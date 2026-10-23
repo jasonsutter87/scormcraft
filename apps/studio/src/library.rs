@@ -21,6 +21,10 @@ pub fn blank_course(title: &str, locale: &str) -> Course {
     course
 }
 
+fn updated(c: &podium_api::CourseSummary) -> String {
+    c.updated_at.format("%Y-%m-%d %H:%M").to_string()
+}
+
 #[component]
 pub fn LibraryPage() -> Element {
     let session = use_context::<Session>();
@@ -99,7 +103,7 @@ pub fn LibraryPage() -> Element {
                             li { key: "{c.id}",
                                 Link { class: "studio-course", to: Route::Editor { id: c.id.to_string() },
                                     strong { "{c.title}" }
-                                    span { class: "studio-muted", "{c.slide_count} slides · revision {c.revision} · {c.updated_at.format(\"%Y-%m-%d %H:%M\")}" }
+                                    span { class: "studio-muted", "{c.slide_count} slides · revision {c.revision} · {updated(&c)}" }
                                 }
                                 if confirm_delete() == Some(c.id.clone()) {
                                     button {
