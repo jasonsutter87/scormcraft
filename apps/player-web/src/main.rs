@@ -43,7 +43,6 @@ fn Root() -> Element {
     });
 
     rsx! {
-        document::Title { "Podium" }
         document::Style { {podium_player_ui::STYLES} }
         match &*course.read_unchecked() {
             None => rsx! { div { class: "podium-message", "Loading course…" } },
