@@ -79,7 +79,7 @@ pub fn AnimationsTab() -> Element {
                     NumberBox { label: "Effect", unit: "s", step: 0.1, value: length, disabled: entrance.is_none() && exit.is_none(),
                         on_change: move |s: f64| actions::set_animation_duration(doc, s * 1000.0) }
                     NumberBox { label: "Appears at", unit: "s", step: 0.5, value: appears,
-                        on_change: move |s: f64| actions::patch_selected(doc, "startSec", move |b| b.base.start_sec = (s > 0.0).then_some(s.clamp(0.0, 86_400.0))) }
+                        on_change: move |s: f64| actions::set_appear_time(doc, s) }
                     NumberBox { label: "Shows for", unit: "s", step: 0.5, value: shows,
                         on_change: move |s: f64| actions::patch_selected(doc, "durationSec", move |b| b.base.duration_sec = (s > 0.0).then_some(s.clamp(0.0, 86_400.0))) }
                 }
