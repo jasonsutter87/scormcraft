@@ -65,6 +65,7 @@ pub fn app(state: AppState) -> Router {
         .route("/assets", get(assets::list).post(assets::upload).layer(upload_limit))
         .route("/assets/{asset}", get(assets::get).delete(assets::delete))
         .route("/assets/{asset}/content", get(assets::content))
+        .route("/media/{file}", get(assets::media))
         .route("/members", post(auth::add_member));
 
     let studio = state.config.studio_dir.clone();
