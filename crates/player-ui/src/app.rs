@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Course, FeedbackStyle, LocalizedString};
+use podium_core::schema::{Course, FeedbackStyle, LocalizedString, StageSize};
 use podium_core::Id;
 use podium_player::{Effect, Input, Player as Engine, Refusal};
 use podium_render::components::{BlockEvent, Env, Stage, View};
@@ -76,42 +76,61 @@ impl Ctl {
             }
             Effect::PlayMedia { block_id } => media(&block_id, "play"),
             Effect::PauseMedia { block_id } => media(&block_id, "pause"),
-            Effect::PlayAudio { src } => {
-                use podium_render::css::Assets;
-                let url = BaseUrl(self.base.read().clone()).url(&src);
-                let quoted = serde_json::to_string(&url).unwrap_or_default();
-                document::eval(&format!("new Audio({quoted}).play()"));
-            }
-            Effect::OpenUrl { url, new_tab } => {
-                if let Some(w) = web_sys::window() {
-                    let target = if new_tab { "_blank" } else { "_self" };
-                    let _ = w.open_with_url_and_target_and_features(&url, target, "noopener,noreferrer");
-                }
-            }
+            Effect::PlayAudio { src } => play_audio(&self.base.read(), &src),
+            Effect::OpenUrl { url, new_tab } => open_url(&url, new_tab),
             Effect::Feedback { message, style } => {
                 let text = self.text(&message);
                 self.toast.set(Some(Toast { text, style }));
             }
             Effect::Graded { id, grade, .. } => self.last_grade.set(Some((id, grade))),
-            Effect::AnswerRejected { incomplete, .. } => self.toast.set(Some(Toast {
-                text: if incomplete { "Please answer before submitting.".into() } else { "That answer can't be accepted.".into() },
-                style: FeedbackStyle::Info,
-            })),
+            Effect::AnswerRejected { incomplete, .. } => self.info(rejected_text(incomplete)),
             Effect::Refused { reason } => {
-                let text = match reason {
-                    Refusal::SlideIncomplete => "Finish this slide to continue.",
-                    Refusal::Locked => "Navigation is locked for now.",
-                    Refusal::NotVisited | Refusal::SceneLocked => "That part of the course isn't available yet.",
-                    Refusal::NoAttemptsLeft => "No attempts left for this question.",
-                    _ => return,
-                };
-                self.toast.set(Some(Toast { text: text.into(), style: FeedbackStyle::Info }));
+                if let Some(text) = refusal_text(reason) {
+                    self.info(text);
+                }
             }
             Effect::Status { completed, passed, score } => {
                 tracing_status(completed, passed, score);
             }
             _ => {}
         }
+    }
+
+    /// Show an informational toast.
+    fn info(mut self, text: &str) {
+        self.toast.set(Some(Toast { text: text.into(), style: FeedbackStyle::Info }));
+    }
+}
+
+fn rejected_text(incomplete: bool) -> &'static str {
+    if incomplete { "Please answer before submitting." } else { "That answer can't be accepted." }
+}
+
+/// What the learner is told when the engine refuses. The rest (at the start
+/// or end, back not allowed, an unknown trigger target) pass silently.
+fn refusal_text(reason: Refusal) -> Option<&'static str> {
+    Some(match reason {
+        Refusal::SlideIncomplete => "Finish this slide to continue.",
+        Refusal::Locked => "Navigation is locked for now.",
+        Refusal::NotVisited | Refusal::SceneLocked => "That part of the course isn't available yet.",
+        Refusal::NoAttemptsLeft => "No attempts left for this question.",
+        _ => return None,
+    })
+}
+
+fn play_audio(base: &str, src: &podium_core::MediaSrc) {
+    use podium_render::css::Assets;
+    let url = BaseUrl(base.to_owned()).url(src);
+    let quoted = serde_json::to_string(&url).unwrap_or_default();
+    document::eval(&format!("new Audio({quoted}).play()"));
+}
+
+/// Opened without an opener or referrer, so the page can't reach back into
+/// the player.
+fn open_url(url: &str, new_tab: bool) {
+    if let Some(w) = web_sys::window() {
+        let target = if new_tab { "_blank" } else { "_self" };
+        let _ = w.open_with_url_and_target_and_features(url, target, "noopener,noreferrer");
     }
 }
 
@@ -131,6 +150,45 @@ fn now_ms() -> f64 {
     web_sys::window().and_then(|w| w.performance()).map(|p| p.now()).unwrap_or(0.0)
 }
 
+/// The engine input for something the learner did to a block.
+fn block_input(e: BlockEvent) -> Input {
+    match e {
+        BlockEvent::Click(block_id) => Input::Click { block_id },
+        BlockEvent::Hover(block_id) => Input::Hover { block_id },
+        BlockEvent::MediaEnded(block_id) => Input::MediaEnded { block_id },
+        BlockEvent::Input { variable, value } => Input::SetVariable { variable_id: variable, value },
+    }
+}
+
+/// Arrow keys navigate; characters and Enter go to keyPress triggers.
+fn key_input(key: Key) -> Option<Input> {
+    match key {
+        Key::ArrowRight => Some(Input::Next),
+        Key::ArrowLeft => Some(Input::Prev),
+        Key::Character(c) => Some(Input::KeyPress { key: c }),
+        Key::Enter => Some(Input::KeyPress { key: "Enter".into() }),
+        _ => None,
+    }
+}
+
+/// Longest tick sent to the engine, so a backgrounded tab doesn't jump the
+/// timeline forward when it wakes.
+const MAX_TICK_MS: f64 = 1000.0;
+
+/// Start the engine once, then advance its clock every [`TICK_MS`].
+fn use_engine_clock(ctl: Ctl) {
+    use_hook(move || ctl.send(Input::Start));
+    use_future(move || async move {
+        let mut last = now_ms();
+        loop {
+            gloo_timers::future::TimeoutFuture::new(TICK_MS).await;
+            let t = now_ms();
+            ctl.send(Input::Tick { ms: (t - last).min(MAX_TICK_MS) });
+            last = t;
+        }
+    });
+}
+
 #[component]
 pub fn Player(course: Arc<Course>, base: String) -> Element {
     let seed = (js_sys::Math::random() * u32::MAX as f64) as u64;
@@ -140,16 +198,8 @@ pub fn Player(course: Arc<Course>, base: String) -> Element {
     let base_url = use_signal(|| base.clone());
     let ctl = Ctl { engine, view, toast: use_signal(|| None), last_grade: use_signal(|| None), locale, base: base_url };
     let mut menu_open = use_signal(|| false);
-    let mut scale = use_signal(|| 1.0f64);
 
-    let emit = Callback::new(move |e: BlockEvent| {
-        ctl.send(match e {
-            BlockEvent::Click(block_id) => Input::Click { block_id },
-            BlockEvent::Hover(block_id) => Input::Hover { block_id },
-            BlockEvent::MediaEnded(block_id) => Input::MediaEnded { block_id },
-            BlockEvent::Input { variable, value } => Input::SetVariable { variable_id: variable, value },
-        })
-    });
+    let emit = Callback::new(move |e: BlockEvent| ctl.send(block_input(e)));
     let course_signal = use_signal(|| course.clone());
     use_context_provider(|| Env {
         course: course_signal,
@@ -160,20 +210,8 @@ pub fn Player(course: Arc<Course>, base: String) -> Element {
         editing: false,
     });
     use_context_provider(|| ctl);
+    use_engine_clock(ctl);
 
-    // Start once, then advance the clock.
-    use_hook(move || ctl.send(Input::Start));
-    use_future(move || async move {
-        let mut last = now_ms();
-        loop {
-            gloo_timers::future::TimeoutFuture::new(TICK_MS).await;
-            let t = now_ms();
-            ctl.send(Input::Tick { ms: (t - last).min(1000.0) });
-            last = t;
-        }
-    });
-
-    let stage = course.stage_size;
     let slide_id = engine.read().current_slide().id().clone();
     let has_quiz = !engine.read().slide_questions().is_empty();
 
@@ -182,41 +220,44 @@ pub fn Player(course: Arc<Course>, base: String) -> Element {
             class: "podium-player",
             tabindex: "0",
             autofocus: true,
-            onkeydown: move |e| match e.key() {
-                Key::ArrowRight => ctl.send(Input::Next),
-                Key::ArrowLeft => ctl.send(Input::Prev),
-                Key::Character(c) => ctl.send(Input::KeyPress { key: c }),
-                Key::Enter => ctl.send(Input::KeyPress { key: "Enter".into() }),
-                _ => {}
-            },
+            onkeydown: move |e| if let Some(input) = key_input(e.key()) { ctl.send(input) },
             Chrome { on_menu: move |_| menu_open.toggle() }
             div { class: "podium-body",
                 if menu_open() {
                     Menu { on_pick: move |_| menu_open.set(false) }
                 }
-                div {
-                    class: "podium-viewport",
-                    onresize: move |e| {
-                        if let Ok(size) = e.get_content_box_size() {
-                            let s = (size.width / stage.width as f64).min(size.height / stage.height as f64);
-                            scale.set(s.max(0.1));
-                        }
-                    },
-                    div {
-                        class: "podium-scaler",
-                        style: "width:{stage.width as f64 * scale()}px;height:{stage.height as f64 * scale()}px;",
-                        div {
-                            style: "transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
-                            Stage { slide_id: slide_id.clone() }
-                        }
-                    }
-                }
+                Viewport { stage: course.stage_size, slide_id: slide_id.clone() }
             }
             if has_quiz {
                 QuizPanel { key: "{slide_id}" }
             }
             ResultsPanel {}
             ToastView {}
+        }
+    }
+}
+
+/// The slide, scaled to fit the space it is given.
+#[component]
+fn Viewport(stage: StageSize, slide_id: Id) -> Element {
+    let mut scale = use_signal(|| 1.0f64);
+    rsx! {
+        div {
+            class: "podium-viewport",
+            onresize: move |e| {
+                if let Ok(size) = e.get_content_box_size() {
+                    let s = (size.width / stage.width as f64).min(size.height / stage.height as f64);
+                    scale.set(s.max(0.1));
+                }
+            },
+            div {
+                class: "podium-scaler",
+                style: "width:{stage.width as f64 * scale()}px;height:{stage.height as f64 * scale()}px;",
+                div {
+                    style: "transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
+                    Stage { slide_id }
+                }
+            }
         }
     }
 }
