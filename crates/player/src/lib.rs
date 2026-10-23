@@ -1,14 +1,8 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! The course runtime: a deterministic engine that plays a Podium course.
+//!
+//! The engine has no I/O. Callers feed it [`Input`]s (navigation, clicks,
+//! answers, elapsed time) and carry out the [`Effect`]s it returns (show a
+//! layer, play media, report completion). The browser player, the studio's
+//! preview and LMS tracking all drive the same engine.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub mod vars;
