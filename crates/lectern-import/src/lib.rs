@@ -74,9 +74,59 @@ pub fn import(json: &str) -> Result<Import, ImportError> {
     remint_ids(&mut v, &mut notes);
     reshape_question_chrome(&mut v, &mut notes);
 
-    match Course::from_value(v) {
-        Ok(course) => Ok(Import { course, assets, notes }),
-        Err(error) => Err(ImportError::Invalid { error, notes }),
+    let mut course = match Course::decode(v) {
+        Ok(c) => c,
+        Err(error) => return Err(ImportError::Invalid { error, notes }),
+    };
+    drop_orphan_timeline_entries(&mut course, &mut notes);
+    drop_broken_triggers(&mut course, &mut notes);
+    match podium_core::Validate::check(&course) {
+        Ok(()) => Ok(Import { course, assets, notes }),
+        Err(e) => Err(ImportError::Invalid { error: CourseError::Invalid(e), notes }),
+    }
+}
+
+/// Remove timeline entries that animate a block the slide doesn't have.
+fn drop_orphan_timeline_entries(course: &mut Course, notes: &mut Vec<String>) {
+    let mut dropped = 0;
+    for slide in course.scenes.iter_mut().flat_map(|s| s.slides.iter_mut()) {
+        let blocks: HashSet<Id> = slide.all_blocks().into_iter().map(|b| b.id().clone()).collect();
+        if let Some(t) = slide.base.timeline.as_mut() {
+            let before = t.entries.len();
+            t.entries.retain(|e| blocks.contains(&e.object_id));
+            dropped += before - t.entries.len();
+        }
+    }
+    if dropped > 0 {
+        notes.push(format!("dropped {dropped} timeline entries for blocks that don't exist in the file"));
+    }
+}
+
+/// Remove triggers that reference slides, blocks, layers or variables that
+/// don't exist. Lectern files exported from Storyline lose some targets,
+/// and a trigger with no target can't fire meaningfully.
+fn drop_broken_triggers(course: &mut Course, notes: &mut Vec<String>) {
+    let Err(errs) = podium_core::Validate::check(course) else { return };
+    // Paths look like /scenes/{s}/slides/{l}/triggers/{t}.
+    let mut broken: Vec<(usize, usize, usize)> = errs
+        .0
+        .iter()
+        .filter(|i| i.message.starts_with("refers to unknown") || i.message.contains("has no state"))
+        .filter_map(|i| {
+            let p: Vec<&str> = i.path.trim_start_matches('/').split('/').collect();
+            match p.as_slice() {
+                ["scenes", s, "slides", l, "triggers", t] => Some((s.parse().ok()?, l.parse().ok()?, t.parse().ok()?)),
+                _ => None,
+            }
+        })
+        .collect();
+    broken.sort_unstable();
+    broken.dedup();
+    for &(s, l, t) in broken.iter().rev() {
+        course.scenes[s].slides[l].base.triggers.remove(t);
+    }
+    if !broken.is_empty() {
+        notes.push(format!("dropped {} triggers whose targets don't exist in the file", broken.len()));
     }
 }
 
@@ -211,6 +261,7 @@ fn action_target_field(kind: &str) -> Option<&'static str> {
         "goToScene" => "sceneId",
         "showLayer" | "hideLayer" | "toggleLayer" => "layerId",
         "playMedia" | "pauseMedia" => "objectId",
+        "openUrl" => "url",
         _ => return None,
     })
 }
@@ -222,6 +273,8 @@ struct Counts {
     timeline: usize,
     targets: usize,
     empty_media: usize,
+    bare_events: usize,
+    https: usize,
 }
 
 fn reshape(v: &mut Value, lang: &str, notes: &mut Vec<String>) {
@@ -237,17 +290,45 @@ fn reshape(v: &mut Value, lang: &str, notes: &mut Vec<String>) {
     say(n.timeline, "renamed blockId to objectId on timeline entries");
     say(n.targets, "renamed trigger action `target` to the specific id field");
     say(n.empty_media, "replaced media blocks with no source by transparent placeholder shapes");
+    say(n.bare_events, "wrapped bare-string trigger events as event objects");
+    say(n.https, "upgraded http:// links in openUrl actions to https://");
 }
 
 fn walk_reshape(v: &mut Value, lang: &str, n: &mut Counts) {
     match v {
         Value::Object(m) => {
             let kind = m.get("type").and_then(Value::as_str).unwrap_or("").to_owned();
-            if let Some(field) = action_target_field(&kind) {
-                if !m.contains_key(field) {
-                    if let Some(t) = m.remove("target") {
-                        m.insert(field.into(), t);
-                        n.targets += 1;
+            // Only trigger actions; button and hotspot actions use `target`.
+            if m.contains_key("event") {
+                for action in m.get_mut("actions").and_then(Value::as_array_mut).into_iter().flatten() {
+                    let Some(a) = action.as_object_mut() else { continue };
+                    let kind = a.get("type").and_then(Value::as_str).unwrap_or("").to_owned();
+                    if kind == "setState" {
+                        for (from, to) in [("target", "targetId"), ("stateName", "state")] {
+                            if !a.contains_key(to) {
+                                if let Some(x) = a.remove(from) {
+                                    a.insert(to.into(), x);
+                                }
+                            }
+                        }
+                    }
+                    let field = action_target_field(a.get("type").and_then(Value::as_str).unwrap_or(""));
+                    if let Some(field) = field {
+                        if !a.contains_key(field) {
+                            if let Some(t) = a.remove("target") {
+                                a.insert(field.into(), t);
+                                n.targets += 1;
+                            }
+                        }
+                    }
+                    // Podium only opens https links; upgrade plain http ones.
+                    if kind == "openUrl" {
+                        if let Some(Value::String(url)) = a.get_mut("url") {
+                            if let Some(rest) = url.strip_prefix("http://") {
+                                *url = format!("https://{rest}");
+                                n.https += 1;
+                            }
+                        }
                     }
                 }
             }
@@ -264,6 +345,20 @@ fn walk_reshape(v: &mut Value, lang: &str, n: &mut Counts) {
                 m.insert("shape".into(), json!("rectangle"));
                 m.insert("fill".into(), json!("transparent"));
                 n.empty_media += 1;
+            }
+            // The editor wrote `"event": "click"` with the clicked block in a
+            // trigger-level `blockId`; the schema form is an event object.
+            if m.contains_key("actions") {
+                if let Some(Value::String(e)) = m.get("event").cloned() {
+                    let mut event = json!({ "type": e });
+                    if let Some(block) = m.remove("blockId") {
+                        if matches!(e.as_str(), "click" | "hover") {
+                            event["targetId"] = block;
+                        }
+                    }
+                    m.insert("event".into(), event);
+                    n.bare_events += 1;
+                }
             }
             walk_legacy(m, lang, n);
             m.values_mut().for_each(|c| walk_reshape(c, lang, n));
