@@ -173,6 +173,13 @@ pub fn Canvas() -> Element {
                 div {
                     style: "position:relative;transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
                     div { style: "pointer-events:none;", Stage { slide_id: slide.id().clone() } }
+                    if let Some(prompt) = question_prompt(&slide) {
+                        div { class: "studio-question-hint",
+                            strong { "Question" }
+                            span { "{prompt}" }
+                            span { class: "studio-muted", "Learners answer in the player's question panel. Edit it in the inspector." }
+                        }
+                    }
                     div {
                         class: "studio-overlay",
                         onpointerdown: move |_| doc.select(vec![]),
@@ -200,6 +207,18 @@ pub fn Canvas() -> Element {
                 }
             }
         }
+    }
+}
+
+/// The prompt of a question slide, shown on the canvas so the slide
+/// isn't blank while editing.
+fn question_prompt(slide: &podium_core::schema::Slide) -> Option<String> {
+    match &slide.kind {
+        podium_core::schema::SlideKind::Quiz { question } => {
+            Some(podium_render::html::plain(question.base.prompt.0.values().next().map(String::as_str).unwrap_or("")))
+        }
+        podium_core::schema::SlideKind::QuizPool { .. } => Some("Drawn from a question pool".into()),
+        _ => None,
     }
 }
 
