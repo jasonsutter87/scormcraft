@@ -114,6 +114,16 @@ fn slugify(name: &str) -> String {
 }
 
 pub async fn signup(State(state): State<AppState>, JsonBody(req): JsonBody<SignupRequest>) -> ApiResult<Response> {
+    // Check the organisation before creating the user: a bad name found after
+    // the user exists would leave an account with no tenant that can't sign
+    // up again.
+    let organization = req.organization.trim();
+    if !(1..=podium_core::limits::MAX_NAME).contains(&organization.chars().count()) {
+        return Err(ApiError::invalid(
+            "organization",
+            format!("must be 1..={} characters", podium_core::limits::MAX_NAME),
+        ));
+    }
     let password = req.password.clone();
     let hash = tokio::task::spawn_blocking(move || podium_auth::hash_password(&password))
         .await
@@ -124,11 +134,11 @@ pub async fn signup(State(state): State<AppState>, JsonBody(req): JsonBody<Signu
         other => other?,
     };
 
-    let base = slugify(&req.organization);
+    let base = slugify(organization);
     let mut tenant = None;
     for attempt in 0..5 {
         let slug = if attempt == 0 { base.clone() } else { format!("{base}-{}", &Id::new().as_str()[..6]) };
-        match state.db.create_tenant(req.organization.trim(), &slug).await {
+        match state.db.create_tenant(organization, &slug).await {
             Err(StoreError::AlreadyExists) => continue,
             other => {
                 tenant = Some(other?);
