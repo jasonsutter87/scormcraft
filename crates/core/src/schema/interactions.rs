@@ -1007,6 +1007,45 @@ mod tests {
         assert!(fib.unwrap().check().is_err());
     }
 
+    /// Pins the per-kind checks in `impl Validate for Question`, with every
+    /// issue's path and message.
+    #[test]
+    fn per_kind_question_issues() {
+        let long = "z".repeat(MAX_NAME + 1);
+        let samples = [
+            json!({ "type": "multiple-choice", "choices": [{ "id": ID, "text": { "en": "A" } }] }),
+            json!({ "type": "matching", "pairs": [{ "id": ID, "prompt": {}, "match": {} }] }),
+            json!({ "type": "fill-in-blank", "acceptedAnswers": [] }),
+            json!({ "type": "drag-drop", "items": [], "zones": [] }),
+            json!({ "type": "drag-drop",
+                "items": [{ "id": ID, "label": {}, "zone": "left" }, { "id": ID, "label": {}, "zone": long },
+                          { "id": ID, "label": {}, "zone": "right" }],
+                "zones": [{ "id": "left", "label": {} }, { "id": long, "label": {} }] }),
+        ];
+        let mut got = Vec::new();
+        for (i, mut raw) in samples.into_iter().enumerate() {
+            raw["id"] = json!(ID);
+            raw["prompt"] = json!({ "en": "?" });
+            let q: Question = serde_json::from_value(raw.clone()).unwrap_or_else(|e| panic!("{raw}: {e}"));
+            let mut v = Validator::default();
+            v.nested(&i.to_string(), &q);
+            got.extend(v.issues().iter().map(|i| i.to_string()));
+        }
+        let too_long = format!("must be at most {MAX_NAME} characters (got {})", MAX_NAME + 1);
+        let want = [
+            "/0/choices: must have 2..=50 items (got 1)".to_string(),
+            "/0/choices: at least one choice must be correct".to_string(),
+            "/1/pairs: must have 2..=50 items (got 1)".to_string(),
+            "/2/acceptedAnswers: must have 1..=50 items (got 0)".to_string(),
+            "/3/items: must have 1..=50 items (got 0)".to_string(),
+            "/3/zones: must have 1..=20 items (got 0)".to_string(),
+            format!("/4/items/1/zone: {too_long}"),
+            "/4/items/2/zone: no drop zone with id \"right\"".to_string(),
+            format!("/4/zones/1/id: {too_long}"),
+        ];
+        assert_eq!(got, want);
+    }
+
     #[test]
     fn variable_default_must_match_type() {
         let var: Variable = serde_json::from_value(json!({
