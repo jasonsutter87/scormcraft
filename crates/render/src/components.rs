@@ -221,10 +221,7 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
     if let Some(o) = frame.opacity {
         style.push_str(&format!("opacity:{:.3};", o * block.base.opacity));
     }
-    let mut transform = Vec::new();
-    if block.base.rotation != 0.0 {
-        transform.push(format!("rotate({}deg)", block.base.rotation));
-    }
+    let mut transform = css::base_transform(&block.base);
     transform.extend(frame.transform.iter().cloned());
     if !frame.transform.is_empty() {
         style.push_str(&format!("transform:{};", transform.join(" ")));
