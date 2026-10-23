@@ -74,6 +74,97 @@ fn every_op_inverts_exactly() {
     }
 }
 
+/// The ops `every_op_inverts_exactly` leaves out: scene and slide inserts,
+/// slide replacement and every course-setting op.
+#[test]
+fn insert_replace_and_setting_ops_invert_exactly() {
+    let original = course();
+    let scene: podium_core::schema::Scene = serde_json::from_value(json!({ "id": id(50), "name": "New",
+        "slides": [{ "id": id(51), "name": "S", "type": "content" }] })).unwrap();
+    let slide: podium_core::schema::Slide =
+        serde_json::from_value(json!({ "id": id(52), "name": "Inserted", "type": "content" })).unwrap();
+    let replacement: podium_core::schema::Slide =
+        serde_json::from_value(json!({ "id": id(4), "name": "Two, replaced", "type": "content", "blocks": [
+            { "id": id(53), "type": "shape", "shape": "circle", "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } }
+        ] })).unwrap();
+    let mut metadata = original.metadata.clone();
+    metadata.title.0.insert(podium_core::LocaleKey::try_from("en").unwrap(), "Retitled".into());
+    let mut theme = original.theme.clone();
+    theme.colors.primary = podium_core::Color::hex("#123456");
+    let mut navigation = original.navigation.clone();
+    navigation.allow_skip = true;
+    let mut scoring = original.scoring.clone();
+    scoring.passing_score = 50.0;
+    let variables = serde_json::from_value(json!([{ "id": id(54), "name": "v", "type": "boolean", "defaultValue": false }])).unwrap();
+    let ops = vec![
+        Op::InsertScene { index: 2, scene },
+        Op::InsertSlide { scene: iid(5), index: 0, slide },
+        Op::ReplaceSlide { slide: replacement },
+        Op::SetMetadata { metadata },
+        Op::SetTheme { theme },
+        Op::SetStageSize { size: podium_core::schema::StageSize { width: 800, height: 600 } },
+        Op::SetNavigation { navigation },
+        Op::SetScoring { scoring },
+        Op::SetVariables { variables },
+        Op::SetPlayer { player: Some(Default::default()) },
+    ];
+    for op in ops {
+        let mut c = original.clone();
+        let label = format!("{op:?}").chars().take(60).collect::<String>();
+        let undo = apply(&mut c, op).unwrap_or_else(|e| panic!("{label}: {e}"));
+        assert_ne!(c, original, "{label} changed nothing");
+        let redo = apply(&mut c, undo).unwrap();
+        assert_eq!(c, original, "{label} didn't invert");
+        apply(&mut c, redo).unwrap();
+        assert_ne!(c, original, "{label} redo");
+    }
+}
+
+/// Each op's error cases, beyond those in `invalid_edits_change_nothing`.
+#[test]
+fn every_op_rejects_bad_targets_and_indexes() {
+    let original = course();
+    let mut c = original.clone();
+    let scene = |n: u32| serde_json::from_value::<podium_core::schema::Scene>(json!({ "id": id(n), "name": "N", "slides": [] })).unwrap();
+    let slide = |n: u32| serde_json::from_value::<podium_core::schema::Slide>(json!({ "id": id(n), "name": "N", "type": "content" })).unwrap();
+    let cases: Vec<(Op, EditError)> = vec![
+        (Op::InsertScene { index: 3, scene: scene(60) }, EditError::BadIndex(3)),
+        (Op::InsertScene { index: 0, scene: scene(3) }, EditError::DuplicateId(iid(3))),
+        (Op::RemoveScene { id: iid(99) }, EditError::NotFound("scene", iid(99))),
+        (Op::RenameScene { id: iid(99), name: "x".into() }, EditError::NotFound("scene", iid(99))),
+        (Op::InsertSlide { scene: iid(99), index: 0, slide: slide(61) }, EditError::NotFound("scene", iid(99))),
+        (Op::InsertSlide { scene: iid(2), index: 3, slide: slide(61) }, EditError::BadIndex(3)),
+        (Op::InsertSlide { scene: iid(2), index: 0, slide: slide(10) }, EditError::DuplicateId(iid(10))),
+        (Op::MoveSlide { id: iid(99), scene: iid(2), index: 0 }, EditError::NotFound("slide", iid(99))),
+        (Op::MoveSlide { id: iid(3), scene: iid(99), index: 0 }, EditError::NotFound("scene", iid(99))),
+        // Within one scene the slide's own place doesn't count.
+        (Op::MoveSlide { id: iid(3), scene: iid(2), index: 2 }, EditError::BadIndex(2)),
+        (Op::MoveSlide { id: iid(3), scene: iid(5), index: 2 }, EditError::BadIndex(2)),
+        (Op::ReplaceSlide { slide: slide(99) }, EditError::NotFound("slide", iid(99))),
+        (Op::InsertBlock { parent: Parent::Layer(iid(99)), index: 0, block: shape(62) }, EditError::NotFound("layer", iid(99))),
+        (Op::InsertBlock { parent: Parent::Slide(iid(99)), index: 0, block: shape(62) }, EditError::NotFound("slide", iid(99))),
+        (Op::InsertBlock { parent: Parent::Block(iid(99)), index: 0, block: shape(62) }, EditError::NotFound("block", iid(99))),
+        (Op::RemoveBlock { id: iid(99) }, EditError::NotFound("block", iid(99))),
+        (Op::MoveBlock { id: iid(99), parent: Parent::Slide(iid(3)), index: 0 }, EditError::NotFound("block", iid(99))),
+        (Op::MoveBlock { id: iid(10), parent: Parent::Slide(iid(3)), index: 2 }, EditError::BadIndex(2)),
+        (Op::MoveBlock { id: iid(10), parent: Parent::Slide(iid(4)), index: 1 }, EditError::BadIndex(1)),
+        (Op::MoveBlock { id: iid(11), parent: Parent::Block(iid(11)), index: 0 }, EditError::Cycle),
+        (Op::ReplaceBlock { block: shape(99) }, EditError::NotFound("block", iid(99))),
+    ];
+    for (op, want) in cases {
+        let label = format!("{op:?}").chars().take(60).collect::<String>();
+        assert_eq!(apply(&mut c, op), Err(want), "{label}");
+        assert_eq!(c, original, "{label} changed the course");
+    }
+    // Replacing keeps the replaced entity's own ids but no one else's.
+    let mut dup = shape(10);
+    dup.kind = BlockKind::Group { children: vec![shape(21)] };
+    assert_eq!(apply(&mut c, Op::ReplaceBlock { block: dup }), Err(EditError::DuplicateId(iid(21))));
+    let mut same = shape(11);
+    same.kind = BlockKind::Group { children: vec![shape(12)] };
+    assert!(apply(&mut c, Op::ReplaceBlock { block: same }).is_ok());
+}
+
 #[test]
 fn invalid_edits_change_nothing() {
     let original = course();
