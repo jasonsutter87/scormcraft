@@ -4,7 +4,7 @@
 use axum::extract::{FromRequestParts, State};
 use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
 use axum::http::request::Parts;
-use axum::http::{HeaderMap, HeaderValue, Method};
+use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use podium_api::{
@@ -15,7 +15,7 @@ use podium_auth::{Permission, Role};
 use podium_core::{now, Id};
 use podium_store::{StoreError, TenantStore, User, UserStore};
 
-use crate::error::{ApiError, ApiResult, JsonBody};
+use crate::error::{ApiError, ApiPath, ApiResult, JsonBody};
 use crate::AppState;
 
 /// An authenticated user.
@@ -47,7 +47,7 @@ impl FromRequestParts<AppState> for Authed {
         };
         let reads_only = matches!(parts.method, Method::GET | Method::HEAD);
         if via_cookie && !reads_only && !parts.headers.contains_key(CSRF_HEADER) {
-            return Err(ApiError::Forbidden("missing CSRF header"));
+            return Err(ApiError::CsrfRequired);
         }
         let token_hash = podium_auth::token_hash(token);
         match state.db.session_user(&token_hash).await {
@@ -83,7 +83,7 @@ async fn me_for(state: &AppState, user: &User) -> ApiResult<Me> {
 }
 
 /// Start a session: return the token in the body and as an HttpOnly cookie.
-async fn start_session(state: &AppState, user: &User) -> ApiResult<Response> {
+async fn start_session(state: &AppState, user: &User, status: StatusCode) -> ApiResult<Response> {
     let token = podium_auth::new_session_token();
     let expires_at = now() + state.config.session_ttl;
     state.db.create_session(&user.id, &podium_auth::token_hash(&token), expires_at).await?;
@@ -93,7 +93,7 @@ async fn start_session(state: &AppState, user: &User) -> ApiResult<Response> {
         state.config.session_ttl.num_seconds()
     );
     let body = SessionResponse { token, expires_at, me: me_for(state, user).await? };
-    let mut res = Json(body).into_response();
+    let mut res = (status, Json(body)).into_response();
     res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&cookie).map_err(|e| ApiError::Internal(e.to_string()))?);
     Ok(res)
 }
@@ -148,7 +148,7 @@ pub async fn signup(State(state): State<AppState>, JsonBody(req): JsonBody<Signu
     }
     let tenant = tenant.ok_or_else(|| ApiError::Internal("could not allocate a tenant slug".into()))?;
     state.db.add_member(&tenant.id, &user.id, Role::Owner).await?;
-    start_session(&state, &user).await
+    start_session(&state, &user, StatusCode::CREATED).await
 }
 
 pub async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginRequest>) -> ApiResult<Response> {
@@ -163,15 +163,15 @@ pub async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginR
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     match found {
-        Some((user, _)) if ok => start_session(&state, &user).await,
-        _ => Err(ApiError::Unauthorized),
+        Some((user, _)) if ok => start_session(&state, &user, StatusCode::OK).await,
+        _ => Err(ApiError::InvalidCredentials),
     }
 }
 
 pub async fn logout(State(state): State<AppState>, authed: Authed) -> ApiResult<Response> {
     state.db.delete_session(&authed.token_hash).await?;
     let clear = format!("{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
-    let mut res = axum::http::StatusCode::NO_CONTENT.into_response();
+    let mut res = StatusCode::NO_CONTENT.into_response();
     res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&clear).expect("static cookie"));
     Ok(res)
 }
@@ -182,10 +182,10 @@ pub async fn me(State(state): State<AppState>, authed: Authed) -> ApiResult<Json
 
 pub async fn add_member(
     State(state): State<AppState>,
-    axum::extract::Path(tenant): axum::extract::Path<Id>,
     authed: Authed,
+    ApiPath(tenant): ApiPath<Id>,
     JsonBody(req): JsonBody<AddMemberRequest>,
-) -> ApiResult<axum::http::StatusCode> {
+) -> ApiResult<StatusCode> {
     let my_role = authed.require(&state, &tenant, Permission::ManageMembers).await?;
     // Nobody can grant a role above their own.
     if req.role < my_role {
@@ -201,7 +201,7 @@ pub async fn add_member(
         return Err(ApiError::Forbidden("cannot change the role of someone above you"));
     }
     state.db.add_member(&tenant, &user.id, req.role).await?;
-    Ok(axum::http::StatusCode::NO_CONTENT)
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
