@@ -1,0 +1,186 @@
+//! Leaf-level schema types with no dependencies on other schema modules.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use crate::limits::*;
+use crate::types::{Color, LocaleKey};
+use crate::validate::{Validate, Validator};
+
+/// A value stored in a variable or compared in a condition.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum ScalarValue {
+    Bool(bool),
+    Number(f64),
+    String(String),
+}
+
+impl Validate for ScalarValue {
+    fn validate(&self, v: &mut Validator) {
+        if let ScalarValue::String(s) = self {
+            v.max_len("", s, MAX_TEXT);
+        }
+    }
+}
+
+/// Text keyed by locale, with each value capped at `MAX` characters.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(transparent)]
+pub struct Localized<const MAX: usize>(pub BTreeMap<LocaleKey, String>);
+
+/// Course-level text such as titles and descriptions.
+pub type LocalizedString = Localized<MAX_CONTENT>;
+/// Per-block text and labels; tighter because it multiplies across blocks.
+pub type BlockLocalizedString = Localized<MAX_BLOCK_CONTENT>;
+
+impl<const MAX: usize> Localized<MAX> {
+    pub fn single(locale: &str, text: impl Into<String>) -> Self {
+        let key = LocaleKey::try_from(locale).expect("valid locale literal");
+        Self(BTreeMap::from([(key, text.into())]))
+    }
+
+    pub fn get(&self, locale: &str) -> Option<&str> {
+        self.0.iter().find(|(k, _)| k.as_str() == locale).map(|(_, s)| s.as_str())
+    }
+
+    /// Text for `locale`, falling back to `fallback`, then to any locale.
+    pub fn resolve(&self, locale: &str, fallback: &str) -> Option<&str> {
+        self.get(locale)
+            .or_else(|| self.get(fallback))
+            .or_else(|| self.0.values().next().map(String::as_str))
+    }
+}
+
+impl<const MAX: usize> Validate for Localized<MAX> {
+    fn validate(&self, v: &mut Validator) {
+        v.count("", self.0.len(), 0, MAX_LOCALES);
+        for (locale, text) in &self.0 {
+            v.max_len(locale.as_str(), text, MAX);
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum BackgroundFit {
+    #[default]
+    Cover,
+    Contain,
+    Fill,
+}
+
+/// Single-layer background. Superseded by `BackgroundStack`, which wins when
+/// both are present.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Background {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub image: Option<String>,
+    #[serde(default)]
+    pub fit: BackgroundFit,
+}
+
+impl Validate for Background {
+    fn validate(&self, v: &mut Validator) {
+        v.opt_max_len("image", &self.image, MAX_URL);
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+pub struct Position {
+    pub x: f64,
+    pub y: f64,
+}
+
+impl Validate for Position {
+    fn validate(&self, _: &mut Validator) {}
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct Size {
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Validate for Size {
+    fn validate(&self, v: &mut Validator) {
+        v.positive("width", self.width);
+        v.positive("height", self.height);
+    }
+}
+
+/// Responsive breakpoints below desktop. Desktop is the base and never
+/// appears as an override key.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum BreakpointId {
+    TabletLandscape,
+    TabletPortrait,
+    PhoneLandscape,
+    PhonePortrait,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Easing {
+    #[default]
+    Linear,
+    Ease,
+    EaseIn,
+    EaseOut,
+    EaseInOut,
+    Bounce,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+pub enum ComparisonOperator {
+    #[serde(rename = "==")]
+    Eq,
+    #[serde(rename = "!=")]
+    Ne,
+    #[serde(rename = ">")]
+    Gt,
+    #[serde(rename = "<")]
+    Lt,
+    #[serde(rename = ">=")]
+    Ge,
+    #[serde(rename = "<=")]
+    Le,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+pub enum FontWeight {
+    #[serde(rename = "100")]
+    W100,
+    #[serde(rename = "200")]
+    W200,
+    #[serde(rename = "300")]
+    W300,
+    #[default]
+    #[serde(rename = "400")]
+    W400,
+    #[serde(rename = "500")]
+    W500,
+    #[serde(rename = "600")]
+    W600,
+    #[serde(rename = "700")]
+    W700,
+    #[serde(rename = "800")]
+    W800,
+    #[serde(rename = "900")]
+    W900,
+}
+
+/// Serde default helpers shared across schema modules.
+pub(crate) mod d {
+    pub fn t() -> bool {
+        true
+    }
+    pub fn one() -> f64 {
+        1.0
+    }
+}

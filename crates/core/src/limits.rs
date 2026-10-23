@@ -1,0 +1,33 @@
+//! Bounds shared by every schema type. One source of truth so the server,
+//! studio and player all reject the same oversized input.
+
+/// Short user-facing strings: names, labels, slugs.
+pub const MAX_NAME: usize = 255;
+/// Medium text: descriptions, notes, changelogs.
+pub const MAX_TEXT: usize = 5_000;
+/// Long content: course-level rich text.
+pub const MAX_CONTENT: usize = 50_000;
+/// Per-course code/data blobs: custom CSS, course-level embed.
+pub const MAX_BLOB: usize = 200_000;
+/// SVG path `d` strings. Per-block render input, so much tighter than MAX_BLOB.
+pub const MAX_PATH_D: usize = 20_000;
+/// URLs and file paths.
+pub const MAX_URL: usize = 2_048;
+/// Colour strings.
+pub const MAX_COLOR: usize = 25;
+/// Items in a bounded list (slides, blocks, ...).
+pub const MAX_ITEMS: usize = 500;
+/// Entries in a bounded map.
+pub const MAX_RECORD_KEYS: usize = 1_000;
+/// Locales in a localized string.
+pub const MAX_LOCALES: usize = 50;
+/// Tags on any taggable entity.
+pub const MAX_TAGS: usize = 50;
+/// Nesting depth for group blocks; matches the player's render depth.
+pub const MAX_GROUP_DEPTH: usize = 5;
+/// Layers in a background stack.
+pub const MAX_BG_LAYERS: usize = 10;
+/// Per-block, per-locale text. A paragraph; split larger text into blocks.
+pub const MAX_BLOCK_CONTENT: usize = 5_000;
+/// Per-block embed / SVG / markup payload.
+pub const MAX_BLOCK_BLOB: usize = 50_000;
