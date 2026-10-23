@@ -134,3 +134,25 @@ pub async fn validate(_authed: Authed, body: Bytes) -> Json<ValidationReport> {
     };
     Json(ValidationReport { valid: issues.is_empty(), issues })
 }
+
+/// Import a Lectern course JSON file as a new course.
+pub async fn import_lectern(
+    State(s): State<AppState>,
+    Path(tenant): Path<Id>,
+    authed: Authed,
+    body: Bytes,
+) -> ApiResult<(StatusCode, Json<podium_api::ImportResponse>)> {
+    use podium_lectern_import::ImportError;
+    authed.require(&s, &tenant, Permission::CreateCourses).await?;
+    let json = std::str::from_utf8(&body).map_err(|_| ApiError::Malformed("body is not UTF-8".into()))?;
+    let out = podium_lectern_import::import(json).map_err(|e| match e {
+        ImportError::Invalid { error: podium_core::schema::CourseError::Invalid(errs), .. } => ApiError::Invalid(errs.0),
+        other => ApiError::Malformed(other.to_string()),
+    })?;
+    let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await.map_err(|e| match e {
+        podium_store::StoreError::AlreadyExists => ApiError::AlreadyExists("a course with that id already exists"),
+        other => other.into(),
+    })?;
+    let body = podium_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.assets.len() };
+    Ok((StatusCode::CREATED, Json(body)))
+}
