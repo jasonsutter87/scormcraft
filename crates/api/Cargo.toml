@@ -8,6 +8,5 @@ publish.workspace = true
 
 [dependencies]
 chrono = { version = "0.4.45", features = ["serde"] }
-podium-auth = { version = "0.1.0", path = "../auth" }
 podium-core = { version = "0.1.0", path = "../core" }
 serde = { version = "1.0.229", features = ["derive"] }

@@ -6,7 +6,7 @@ use podium_core::schema::{Asset, Course};
 use podium_core::{Id, Issue, Timestamp};
 use serde::{Deserialize, Serialize};
 
-pub use podium_auth::Role;
+pub use podium_core::access::Role;
 
 /// Header the server requires on cookie-authenticated writes, as CSRF
 /// protection. Browsers won't add it cross-site without a CORS preflight.
