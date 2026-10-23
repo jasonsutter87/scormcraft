@@ -129,9 +129,15 @@ impl Validate for GlossaryEntry {
 }
 
 /// The chrome around every slide.
+///
+/// Carried over from Lectern's schema so its courses keep these settings.
+/// As of schema 1.0.0 the player reads none of them; they are stored and
+/// edited only, and each needs its behaviour defined when it is implemented.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerConfig {
+    /// Lectern's switch between its two player skins. Podium has one player,
+    /// so this has no meaning yet; kept only so imports round-trip.
     pub modern_player: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub player_background: Option<Color>,
@@ -550,6 +556,10 @@ pub enum SlideKind {
         #[serde(rename = "poolId")]
         pool_id: Id,
     },
+    /// The score page. Pass/fail always uses the course's
+    /// `scoring.passingScore`; this slide's own `passingScore` is stored but
+    /// not read by the player. `maxRetries` limits the Retry button here and
+    /// is separate from `scoring.maxAttempts` and a question's `maxAttempts`.
     Results {
         #[serde(default = "d::t", rename = "showScore")]
         show_score: bool,
