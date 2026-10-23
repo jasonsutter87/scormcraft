@@ -427,4 +427,46 @@ mod tests {
         // An animation frame is composed after these, so flips survive it.
         assert_eq!(base_transform(&b.base), ["rotate(45deg)", "scale(-1, 1)"]);
     }
+
+    /// Pins `block_box` with every optional property set, in output order.
+    #[test]
+    fn block_box_with_every_property() {
+        let b: Block = serde_json::from_value(json!({
+            "id": "00000001-0000-4000-8000-000000000000", "type": "shape", "shape": "rectangle",
+            "position": { "x": 1.5, "y": 2 }, "size": { "width": 30, "height": 40 }, "opacity": 0.5, "layerOrder": 3,
+            "rotation": 10, "flipV": true, "transformOrigin": "top left",
+            "background": { "kind": "solid", "color": "#112233" }, "fill": "#445566",
+            "border": { "width": 1, "style": "dashed", "color": "#ff0000", "radii": { "tl": 1, "tr": 2, "br": 3, "bl": 4 } },
+            "shadow": { "offsetX": 1, "offsetY": 2, "blur": 3, "spread": 4, "color": "#000000", "inset": true },
+            "shadows": [{ "blur": 5 }],
+            "outline": { "width": 2, "color": "#00ff00", "style": "dotted", "offset": 1 },
+            "clip": { "kind": "preset", "shape": "circle" },
+            "backdropFilter": { "blur": 4, "saturate": 1.5 },
+            "cursor": "pointer",
+            "transition": { "property": "opacity", "durationMs": 200, "easing": "easeIn" }
+        }))
+        .unwrap();
+        let css = block_box(&b, &assets());
+        assert_eq!(
+            css,
+            "position:absolute;left:1.5px;top:2px;width:30px;height:40px;box-sizing:border-box;opacity:0.5;z-index:3;\
+             transform:rotate(10deg) scale(1, -1);transform-origin:top left;background:#112233;\
+             border:1px dashed #ff0000;border-radius:1px 2px 3px 4px;\
+             box-shadow:inset 1px 2px 3px 4px #000000, 0px 2px 5px 0px rgba(0,0,0,0.25);\
+             outline:2px dotted #00ff00;outline-offset:1px;clip-path:circle(50% at 50% 50%);\
+             backdrop-filter:blur(4px) saturate(1.5);cursor:pointer;transition:opacity 200ms ease-in;"
+        );
+        let mut no_paint = b.clone();
+        no_paint.base.background = None;
+        no_paint.base.border.as_mut().unwrap().radii = None;
+        no_paint.base.border.as_mut().unwrap().radius = 6.0;
+        no_paint.base.transition.as_mut().unwrap().property = "opacity; x".into();
+        // Falls back to the plain fill, a single radius, and `all` for an
+        // unsafe property name.
+        let want = css
+            .replace("background:#112233;", "background:#445566;")
+            .replace("border-radius:1px 2px 3px 4px;", "border-radius:6px;")
+            .replace("transition:opacity", "transition:all");
+        assert_eq!(block_box(&no_paint, &assets()), want);
+    }
 }
