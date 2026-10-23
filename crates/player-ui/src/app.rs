@@ -74,8 +74,8 @@ impl Ctl {
                 self.last_grade.set(None);
                 self.toast.set(None);
             }
-            Effect::PlayMedia { block_id } => media(&block_id, "play"),
-            Effect::PauseMedia { block_id } => media(&block_id, "pause"),
+            Effect::PlayMedia { block_id } => media(&block_id, true),
+            Effect::PauseMedia { block_id } => media(&block_id, false),
             Effect::PlayAudio { src } => play_audio(&self.base.read(), &src),
             Effect::OpenUrl { url, new_tab } => open_url(&url, new_tab),
             Effect::Feedback { message, style } => {
@@ -118,11 +118,17 @@ fn refusal_text(reason: Refusal) -> Option<&'static str> {
     })
 }
 
+// Media is driven through web-sys rather than `document::eval`: eval needs
+// `'unsafe-eval'` in a page's Content-Security-Policy, and the studio's
+// policy doesn't allow it.
+
 fn play_audio(base: &str, src: &podium_core::MediaSrc) {
     use podium_render::css::Assets;
     let url = BaseUrl(base.to_owned()).url(src);
-    let quoted = serde_json::to_string(&url).unwrap_or_default();
-    document::eval(&format!("new Audio({quoted}).play()"));
+    if let Ok(audio) = web_sys::HtmlAudioElement::new_with_src(&url) {
+        // A refusal (autoplay policy) rejects the promise; nothing to do.
+        let _ = audio.play();
+    }
 }
 
 /// Opened without an opener or referrer, so the page can't reach back into
@@ -136,10 +142,17 @@ fn open_url(url: &str, new_tab: bool) {
 
 /// Play or pause the media element inside a block. Ids are validated
 /// UUIDs, so they are safe in a selector.
-fn media(block: &Id, verb: &str) {
-    document::eval(&format!(
-        "document.querySelector('[data-id=\"{block}\"] video, [data-id=\"{block}\"] audio')?.{verb}()"
-    ));
+fn media(block: &Id, play: bool) {
+    use web_sys::wasm_bindgen::JsCast;
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    let selector = format!("[data-id=\"{block}\"] video, [data-id=\"{block}\"] audio");
+    let Ok(Some(el)) = doc.query_selector(&selector) else { return };
+    let Ok(m) = el.dyn_into::<web_sys::HtmlMediaElement>() else { return };
+    if play {
+        let _ = m.play();
+    } else {
+        let _ = m.pause();
+    }
 }
 
 fn tracing_status(completed: bool, passed: Option<bool>, score: Option<f64>) {
