@@ -546,8 +546,14 @@ fn check_integrity(c: &Course, v: &mut Validator) {
             ids.push((slide.id(), "slide"));
             ids.extend(slide.base.layers.iter().map(|l| (&l.id, "layer")));
             ids.extend(slide.all_blocks().into_iter().map(|b| (b.id(), "block")));
+            if let SlideKind::Quiz { question } = &slide.kind {
+                ids.push((&question.base.id, "question"));
+            }
         }
     }
+    // Answers are keyed by question id, so two questions sharing one would
+    // share a learner's attempts and grade.
+    ids.extend(c.question_pools.iter().flat_map(|p| &p.questions).map(|q| (&q.base.id, "question")));
     ids.extend(c.variables.iter().map(|x| (&x.id, "variable")));
     ids.extend(c.question_pools.iter().map(|x| (&x.id, "question pool")));
     ids.extend(c.components.iter().map(|x| (&x.id, "component")));
@@ -757,6 +763,23 @@ mod tests {
         let c: Course = serde_json::from_value(raw).unwrap();
         let errs = c.check().unwrap_err().0;
         assert!(errs.iter().any(|i| i.message.contains("duplicate id")), "{errs:?}");
+    }
+
+    #[test]
+    fn question_ids_are_unique_across_slides_and_pools() {
+        let mut raw = minimal();
+        let q = json!({ "id": id(60), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true });
+        raw["scenes"][0]["slides"][1] = json!({ "id": id(7), "name": "Q", "type": "quiz", "question": q.clone() });
+        raw["scenes"][0]["slides"].as_array_mut().unwrap().push(
+            json!({ "id": id(8), "name": "Q2", "type": "quiz", "question": q.clone() }));
+        let c: Course = serde_json::from_value(raw.clone()).unwrap();
+        let errs = c.check().unwrap_err().0;
+        assert!(errs.iter().any(|i| i.message.contains("duplicate id") && i.message.contains("question")), "{errs:?}");
+
+        raw["scenes"][0]["slides"].as_array_mut().unwrap().pop();
+        raw["questionPools"] = json!([{ "id": id(61), "name": "P", "drawCount": 1, "questions": [q] }]);
+        let c: Course = serde_json::from_value(raw).unwrap();
+        assert!(c.check().is_err(), "a pool question may not reuse a quiz slide's question id");
     }
 
     #[test]
