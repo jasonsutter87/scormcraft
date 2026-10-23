@@ -137,6 +137,18 @@ pub struct ValidationReport {
 
 pub type AssetInfo = Asset;
 
+/// Result of importing a Lectern course.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ImportResponse {
+    pub course: CourseResponse,
+    /// What the importer changed to make the course valid.
+    pub notes: Vec<String>,
+    /// Entries from the Lectern asset library. Their files still need
+    /// uploading; the course refers to them by path.
+    pub pending_assets: usize,
+}
+
 // ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
