@@ -190,8 +190,20 @@ const NAVIGATION_MODES: [(NavigationMode, &str, &str); 3] = [
 /// Passing score bound, as `podium-core` validates it.
 const MAX_PASSING_SCORE: f64 = 100.0;
 
+/// Course settings, collapsed under the slide's properties.
 #[component]
 pub(super) fn CoursePanel() -> Element {
+    rsx! {
+        details { class: "studio-section",
+            summary { "Course settings" }
+            CourseSettings {}
+        }
+    }
+}
+
+/// The course's title, navigation mode and passing score.
+#[component]
+pub(crate) fn CourseSettings() -> Element {
     let doc = use_context::<Doc>();
     let (meta, navigation, scoring) = {
         let course = doc.course.read();
@@ -203,8 +215,7 @@ pub(super) fn CoursePanel() -> Element {
     let mode = navigation.mode;
     let passing = scoring.passing_score;
     rsx! {
-        details { class: "studio-section",
-            summary { "Course settings" }
+        div { class: "studio-section",
             TextField {
                 label: "Title",
                 value: title,
