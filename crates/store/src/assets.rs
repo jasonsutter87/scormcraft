@@ -91,7 +91,7 @@ fn new_record(tenant: &Id, upload: &NewAsset, kind: AssetType, ext: &str, actor:
     let at = now();
     Asset {
         // Courses store this path verbatim (`media/<id>.<ext>`), the server
-        // serves it at `/api/tenants/{t}/media/{file}` and exports bundle it
+        // serves it at `/api/v1/tenants/{t}/media/{file}` and exports bundle it
         // there, so the shape is permanent.
         path: AssetPath::try_from(format!("media/{id}.{ext}")).expect("generated path is safe"),
         id,
