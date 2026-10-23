@@ -69,3 +69,71 @@ fn renders_safely() {
     assert!(!html.contains("podium-block-shape"), "hidden block rendered: {html}");
     assert!(html.contains("podium-block-text"), "{html}");
 }
+
+/// One block of every kind (and the variants `BlockContent` branches on:
+/// provider video, grid and stacked containers), on one slide.
+fn every_kind_course() -> Course {
+    let geo = |mut b: serde_json::Value, n: u32| {
+        b["id"] = json!(id(n));
+        b["position"] = json!({ "x": n, "y": n });
+        b["size"] = json!({ "width": 120, "height": 60 });
+        b
+    };
+    let en = |s: &str| json!({ "en": s });
+    let child = |n: u32| geo(json!({ "type": "shape", "shape": "circle" }), n);
+    let mut spanned = child(44);
+    spanned["colSpan"] = json!(2);
+    let blocks = vec![
+        geo(json!({ "type": "text", "content": en("<p>Hi</p>"), "style": { "fontSize": 20 } }), 10),
+        geo(json!({ "type": "image", "src": "media/a.png", "alt": en("A & B"), "fit": "contain",
+                    "filter": { "brightness": 1.2, "blendMode": "multiply" } }), 11),
+        geo(json!({ "type": "video", "src": "media/v.mp4", "autoplay": true, "captions": { "en": "media/v.vtt" } }), 12),
+        geo(json!({ "type": "video", "src": "https://youtu.be/dQw4w9WgXcQ", "provider": "youtube" }), 13),
+        geo(json!({ "type": "audio", "src": "media/a.mp3", "autoplay": true }), 14),
+        geo(json!({ "type": "audio", "src": "media/b.mp3", "showOnCanvas": true }), 15),
+        geo(json!({ "type": "shape", "shape": "triangle" }), 16),
+        geo(json!({ "type": "button", "label": en("Go <b>on</b>") }), 17),
+        geo(json!({ "type": "button", "label": en("Styled"), "style": { "fontSize": 12, "color": "#ff0000" } }), 18),
+        geo(json!({ "type": "hotspot", "shape": "circle", "feedback": en("Found") }), 19),
+        geo(json!({ "type": "embed", "html": "<i>e</i>" }), 20),
+        geo(json!({ "type": "slider", "min": 1, "max": 9, "step": 2, "defaultValue": 3, "label": en("Volume"), "showValue": false }), 21),
+        geo(json!({ "type": "dial", "max": 90, "defaultValue": 45 }), 22),
+        geo(json!({ "type": "marker", "label": en("Tip"), "content": en("<p>Body</p>") }), 23),
+        geo(json!({ "type": "scroll-panel", "innerBlocks": [child(40)], "scrollDirection": "horizontal", "showScrollbar": false }), 24),
+        geo(json!({ "type": "character", "characterId": id(90), "pose": "standing" }), 25),
+        geo(json!({ "type": "svg", "src": "", "markup": "<svg a=\"1\"/>" }), 26),
+        geo(json!({ "type": "svg", "src": "media/s.svg" }), 27),
+        geo(json!({ "type": "group", "children": [child(41), child(42)] }), 28),
+        geo(json!({ "type": "component-instance", "componentId": id(91) }), 29),
+        geo(json!({ "type": "container", "layout": "grid", "cols": 3, "gutter": 4, "padding": 2,
+                    "children": [child(43), spanned] }), 30),
+        geo(json!({ "type": "container", "children": [child(45)] }), 31),
+        geo(json!({ "type": "template-instance", "templateId": "hero", "templateVersion": "1.0.0",
+                    "slots": { "a": child(46), "b": [child(47), child(48)] } }), 32),
+    ];
+    serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "Kinds" } },
+        "components": [{ "id": id(91), "name": "C", "width": 240, "height": 120, "blocks": [child(49)] }],
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "One", "type": "content", "blocks": blocks }] }]
+    }))
+    .unwrap()
+}
+
+/// Pins the markup of every block kind. Regenerate the fixture with
+/// `PODIUM_BLESS=1` only for an intended rendering change, and review the diff.
+#[test]
+fn every_block_kind_renders_as_pinned() {
+    let mut dom = VirtualDom::new_with_props(
+        Harness,
+        HarnessProps { course: Arc::new(every_kind_course()), slide: Id::try_from(id(3)).unwrap() },
+    );
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom).replace("><", ">\n<");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/every_block_kind.html");
+    if std::env::var_os("PODIUM_BLESS").is_some() {
+        std::fs::write(path, &html).unwrap();
+    }
+    let want = std::fs::read_to_string(path).expect("fixture missing; run with PODIUM_BLESS=1");
+    assert!(html == want, "rendering changed; diff against {path}:\n{html}");
+}
