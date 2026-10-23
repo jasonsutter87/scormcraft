@@ -21,9 +21,20 @@ impl fmt::Display for Issue {
     }
 }
 
-#[derive(Debug, Clone, thiserror::Error)]
-#[error("{} validation issue(s); first: {}", .0.len(), .0[0])]
+#[derive(Debug, Clone)]
 pub struct ValidationErrors(pub Vec<Issue>);
+
+impl fmt::Display for ValidationErrors {
+    // Hand-written because the field is public, so the list can be empty.
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        match self.0.first() {
+            Some(first) => write!(f, "{} validation issue(s); first: {first}", self.0.len()),
+            None => f.write_str("0 validation issue(s)"),
+        }
+    }
+}
+
+impl std::error::Error for ValidationErrors {}
 
 pub trait Validate {
     fn validate(&self, v: &mut Validator);
@@ -167,3 +178,15 @@ macro_rules! leaf_validate {
     ($($t:ty),*) => { $(impl Validate for $t { fn validate(&self, _: &mut Validator) {} })* };
 }
 leaf_validate!(String, bool, f64, i64, u32, u64);
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn display_survives_an_empty_list() {
+        assert_eq!(ValidationErrors(vec![]).to_string(), "0 validation issue(s)");
+        let one = ValidationErrors(vec![Issue { path: "/a".into(), message: "bad".into() }]);
+        assert_eq!(one.to_string(), "1 validation issue(s); first: /a: bad");
+    }
+}
