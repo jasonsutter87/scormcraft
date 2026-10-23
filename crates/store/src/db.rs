@@ -5,10 +5,21 @@ use std::sync::Arc;
 use libsql::Connection;
 use tokio::sync::Mutex;
 
-use crate::Result;
+use crate::{Result, StoreError};
 
 /// Ordered schema migrations. Append only: a shipped migration never changes.
-/// The applied count is tracked in SQLite's `user_version`.
+/// The applied count is tracked in SQLite's `user_version`; a database whose
+/// count is higher than this list was written by a newer build and is refused.
+///
+/// To change the schema, append a migration with a comment saying what it is
+/// for. Keep it valid SQLite and libSQL, and make it upgrade existing rows
+/// (as migration 3 fills `assets.path`) rather than assume an empty table.
+///
+/// Columns whose names mislead, kept because the migrations shipped:
+/// `assets.kind` holds the file extension (`png`), not the asset type; the
+/// asset type and everything else about an asset live in the
+/// `assets.metadata` JSON, which is what reads use. `course_slides.kind` is
+/// the slide's `type` tag (`quiz-pool`).
 const MIGRATIONS: &[&str] = &[
     // 1: tenants, courses with revision history, slide index, assets.
     r#"
@@ -123,6 +134,8 @@ impl Database {
             libsql::Builder::new_local(url).build().await?
         };
         let conn = db.connect()?;
+        // Local files only: a hosted database keeps its own settings, so
+        // foreign keys are not switched on here for it.
         if !url.contains("://") {
             conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;").await?;
         }
@@ -148,6 +161,12 @@ impl Database {
             None => 0,
         };
         drop(rows);
+        if applied > MIGRATIONS.len() {
+            return Err(StoreError::Corrupt(format!(
+                "database schema version {applied} is newer than this build's {}; run a newer Podium",
+                MIGRATIONS.len()
+            )));
+        }
         for (i, sql) in MIGRATIONS.iter().enumerate().skip(applied) {
             let tx = conn.transaction().await?;
             tx.execute_batch(sql).await?;
