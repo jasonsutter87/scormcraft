@@ -5,6 +5,38 @@ use podium_api::{LoginRequest, SignupRequest};
 
 use crate::{api, Route, Session};
 
+/// The words and password rules that differ between the two modes.
+struct Mode {
+    subtitle: &'static str,
+    submit: &'static str,
+    switch_to_other: &'static str,
+    /// A new password needs `podium_auth::MIN_PASSWORD_LEN` (10) characters;
+    /// an existing one is sent as typed.
+    password_min: &'static str,
+    password_autocomplete: &'static str,
+}
+
+const SIGN_IN: Mode = Mode {
+    subtitle: "Sign in to continue",
+    submit: "Sign in",
+    switch_to_other: "Create an account",
+    password_min: "1",
+    password_autocomplete: "current-password",
+};
+
+const SIGN_UP: Mode = Mode {
+    subtitle: "Create your organisation",
+    submit: "Create account",
+    switch_to_other: "I already have an account",
+    password_min: "10",
+    password_autocomplete: "new-password",
+};
+
+/// What the form says when signing in or up fails.
+fn auth_error(e: &api::ApiError) -> String {
+    if e.is_unauthorized() { "That email and password don't match.".into() } else { e.describe() }
+}
+
 #[component]
 pub fn AuthPage() -> Element {
     let session = use_context::<Session>();
@@ -16,6 +48,7 @@ pub fn AuthPage() -> Element {
     let mut org = use_signal(String::new);
     let mut error = use_signal(|| None::<String>);
     let mut busy = use_signal(|| false);
+    let mode = if signing_up() { &SIGN_UP } else { &SIGN_IN };
 
     let submit = move |e: FormEvent| async move {
         e.prevent_default();
@@ -32,8 +65,7 @@ pub fn AuthPage() -> Element {
                 session.set(s.me);
                 nav.replace(Route::Library {});
             }
-            Err(e) if e.is_unauthorized() => error.set(Some("That email and password don't match.".into())),
-            Err(e) => error.set(Some(e.describe())),
+            Err(e) => error.set(Some(auth_error(&e))),
         }
     };
 
@@ -41,7 +73,7 @@ pub fn AuthPage() -> Element {
         main { class: "studio-auth",
             form { class: "studio-card", onsubmit: submit,
                 h1 { "Podium Studio" }
-                p { class: "studio-muted", if signing_up() { "Create your organisation" } else { "Sign in to continue" } }
+                p { class: "studio-muted", "{mode.subtitle}" }
                 if signing_up() {
                     label { "Your name" input { r#type: "text", required: true, autocomplete: "name", value: "{name}", oninput: move |e| name.set(e.value()) } }
                     label { "Organisation" input { r#type: "text", required: true, autocomplete: "organization", value: "{org}", oninput: move |e| org.set(e.value()) } }
@@ -51,8 +83,8 @@ pub fn AuthPage() -> Element {
                     input {
                         r#type: "password",
                         required: true,
-                        minlength: if signing_up() { "10" } else { "1" },
-                        autocomplete: if signing_up() { "new-password" } else { "current-password" },
+                        minlength: mode.password_min,
+                        autocomplete: mode.password_autocomplete,
                         value: "{password}",
                         oninput: move |e| password.set(e.value()),
                     }
@@ -60,9 +92,7 @@ pub fn AuthPage() -> Element {
                 if let Some(e) = error() {
                     p { class: "studio-error", role: "alert", "{e}" }
                 }
-                button { r#type: "submit", class: "studio-button", disabled: busy(),
-                    if signing_up() { "Create account" } else { "Sign in" }
-                }
+                button { r#type: "submit", class: "studio-button", disabled: busy(), "{mode.submit}" }
                 button {
                     r#type: "button",
                     class: "studio-button ghost",
@@ -70,7 +100,7 @@ pub fn AuthPage() -> Element {
                         signing_up.toggle();
                         error.set(None);
                     },
-                    if signing_up() { "I already have an account" } else { "Create an account" }
+                    "{mode.switch_to_other}"
                 }
             }
         }
