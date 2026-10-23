@@ -12,6 +12,7 @@ mod assets;
 mod blob;
 mod courses;
 mod db;
+mod rows;
 mod tenants;
 mod users;
 
