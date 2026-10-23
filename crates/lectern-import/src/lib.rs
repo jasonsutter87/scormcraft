@@ -153,8 +153,8 @@ fn is_ref_key(key: &str) -> bool {
     key != "id" && (key.ends_with("Id") || key.ends_with("Ids") || key == "ariaDescribedBy")
 }
 
-/// Walk every object with an `id`, except the theme and its presets whose ids
-/// aren't entity ids, minting a fresh id for invalid or repeated values.
+/// Walk every object with an `id`, except the theme and drop zones, whose ids
+/// are author-chosen names that items refer to by `zone`, minting a fresh id for invalid or repeated values.
 fn remint_ids(v: &mut Value, notes: &mut Vec<String>) {
     let mut seen: HashSet<String> = HashSet::new();
     // old id -> new id, when an old value was replaced exactly once.
@@ -189,7 +189,7 @@ fn remint_ids(v: &mut Value, notes: &mut Vec<String>) {
                     }
                 }
                 for (k, child) in m.iter_mut() {
-                    walk(child, k == "theme", seen, mapping, count);
+                    walk(child, k == "theme" || k == "zones", seen, mapping, count);
                 }
             }
             Value::Array(a) => a.iter_mut().for_each(|c| walk(c, skip, seen, mapping, count)),
@@ -495,6 +495,23 @@ mod tests {
         assert!(joined.contains("alt texts"));
         assert!(joined.contains("fill-in-blank answers"));
         assert!(joined.contains("headerBar.color"));
+    }
+
+    #[test]
+    fn keeps_named_drop_zone_ids() {
+        let raw = json!({
+            "id": id(1),
+            "metadata": { "title": { "en": "Zones" } },
+            "scenes": [{ "id": id(2), "name": "S", "slides": [
+                { "id": id(3), "name": "Q", "type": "quiz",
+                  "question": { "id": id(4), "type": "drag-drop", "prompt": { "en": "Sort" },
+                    "zones": [{ "id": "left", "label": { "en": "L" } }, { "id": "right", "label": { "en": "R" } }],
+                    "items": [{ "id": id(5), "label": { "en": "a" }, "zone": "left" },
+                              { "id": id(6), "label": { "en": "b" }, "zone": "right" }] } }
+            ]}]
+        });
+        let out = import(&raw.to_string()).unwrap();
+        assert!(!out.notes.join("\n").contains("invalid or duplicate"), "{:?}", out.notes);
     }
 
     #[test]
