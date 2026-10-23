@@ -1,0 +1,130 @@
+use std::sync::Arc;
+
+use podium_core::schema::{Course, LocalizedString};
+use podium_core::MimeType;
+use podium_store::*;
+
+fn course(title: &str) -> Course {
+    let id = |n: u32| format!("{n:08x}-0000-4000-8000-{:012x}", rand_suffix());
+    serde_json::from_value(serde_json::json!({
+        "id": id(1),
+        "metadata": { "title": { "en": title } },
+        "scenes": [{ "id": id(2), "name": "Scene 1", "slides": [
+            { "id": id(3), "name": "Welcome", "type": "content" },
+            { "id": id(4), "name": "Results", "type": "results" }
+        ]}]
+    }))
+    .unwrap()
+}
+
+fn rand_suffix() -> u64 {
+    use std::sync::atomic::{AtomicU64, Ordering};
+    static N: AtomicU64 = AtomicU64::new(1);
+    N.fetch_add(1, Ordering::Relaxed)
+}
+
+async fn setup() -> (Database, Tenant) {
+    let db = Database::in_memory().await.unwrap();
+    let t = db.create_tenant("Acme Training", "acme").await.unwrap();
+    (db, t)
+}
+
+#[tokio::test]
+async fn course_lifecycle_with_revisions() {
+    let (db, t) = setup().await;
+    let rec = db.create_course(&t.id, course("Safety"), None).await.unwrap();
+    assert_eq!(rec.revision, 1);
+
+    let mut edited = rec.course.clone();
+    edited.metadata.title = LocalizedString::single("en", "Safety 2");
+    let rec2 = db.update_course(&t.id, &rec.id, 1, edited, None).await.unwrap();
+    assert_eq!(rec2.revision, 2);
+
+    let list = db.list_courses(&t.id).await.unwrap();
+    assert_eq!(list.len(), 1);
+    assert_eq!(list[0].title, "Safety 2");
+    assert_eq!(list[0].slide_count, 2);
+
+    let revs = db.list_revisions(&t.id, &rec.id).await.unwrap();
+    assert_eq!(revs.iter().map(|r| r.revision).collect::<Vec<_>>(), [2, 1]);
+    let v1 = db.get_revision(&t.id, &rec.id, 1).await.unwrap();
+    assert_eq!(v1.metadata.title.get("en"), Some("Safety"));
+
+    let idx = db.slide_index(&t.id, &rec.id).await.unwrap();
+    assert_eq!(idx.iter().map(|s| s.kind.as_str()).collect::<Vec<_>>(), ["content", "results"]);
+
+    db.delete_course(&t.id, &rec.id).await.unwrap();
+    assert!(matches!(db.get_course(&t.id, &rec.id).await, Err(StoreError::NotFound)));
+}
+
+#[tokio::test]
+async fn stale_saves_conflict() {
+    let (db, t) = setup().await;
+    let rec = db.create_course(&t.id, course("A"), None).await.unwrap();
+    db.update_course(&t.id, &rec.id, 1, rec.course.clone(), None).await.unwrap();
+    let err = db.update_course(&t.id, &rec.id, 1, rec.course.clone(), None).await.unwrap_err();
+    assert!(matches!(err, StoreError::Conflict { expected: 1, current: 2 }));
+}
+
+#[tokio::test]
+async fn invalid_courses_are_never_stored() {
+    let (db, t) = setup().await;
+    let mut c = course("A");
+    c.scenes[0].slides[1].base.id = c.scenes[0].slides[0].base.id.clone();
+    assert!(matches!(db.create_course(&t.id, c, None).await, Err(StoreError::Invalid(_))));
+    assert!(db.list_courses(&t.id).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn tenants_are_isolated() {
+    let (db, t) = setup().await;
+    let other = db.create_tenant("Other", "other").await.unwrap();
+    let rec = db.create_course(&t.id, course("Private"), None).await.unwrap();
+    assert!(matches!(db.get_course(&other.id, &rec.id).await, Err(StoreError::NotFound)));
+    assert!(db.list_courses(&other.id).await.unwrap().is_empty());
+    assert!(matches!(
+        db.update_course(&other.id, &rec.id, 1, rec.course.clone(), None).await,
+        Err(StoreError::NotFound)
+    ));
+    assert!(matches!(db.create_tenant("Dup", "acme").await, Err(StoreError::AlreadyExists)));
+}
+
+#[tokio::test]
+async fn assets_round_trip_through_disk() {
+    let (db, t) = setup().await;
+    let dir = tempfile::tempdir().unwrap();
+    let assets = Assets::new(db, Arc::new(LocalBlobStore::new(dir.path())));
+    let up = NewAsset {
+        name: "logo.png".into(),
+        mime_type: MimeType::try_from("image/png").unwrap(),
+        bytes: vec![0x89, b'P', b'N', b'G'],
+        alt: None,
+        tags: vec![],
+    };
+    let a = assets.create_asset(&t.id, up.clone(), None).await.unwrap();
+    assert!(a.path.as_str().starts_with("media/") && a.path.as_str().ends_with(".png"));
+    let (_, bytes) = assets.read_asset(&t.id, &a.id).await.unwrap();
+    assert_eq!(bytes, up.bytes);
+    assert_eq!(assets.list_assets(&t.id).await.unwrap().len(), 1);
+
+    let exe = NewAsset { mime_type: MimeType::try_from("application/x-msdownload").unwrap(), ..up };
+    assert!(matches!(assets.create_asset(&t.id, exe, None).await, Err(StoreError::Invalid(_))));
+
+    assets.delete_asset(&t.id, &a.id).await.unwrap();
+    assert!(matches!(assets.read_asset(&t.id, &a.id).await, Err(StoreError::NotFound)));
+}
+
+#[tokio::test]
+async fn file_database_persists_across_opens() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("podium.db");
+    let path = path.to_str().unwrap();
+    let tenant = {
+        let db = Database::open(path, None).await.unwrap();
+        let t = db.create_tenant("Acme", "acme").await.unwrap();
+        db.create_course(&t.id, course("Kept"), None).await.unwrap();
+        t
+    };
+    let db = Database::open(path, None).await.unwrap();
+    assert_eq!(db.list_courses(&tenant.id).await.unwrap()[0].title, "Kept");
+}

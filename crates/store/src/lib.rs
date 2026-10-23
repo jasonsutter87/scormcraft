@@ -1,14 +1,44 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
+//! Persistence for Podium.
+//!
+//! The server talks to storage only through the traits here. The first
+//! backend is libSQL ([`Database`]), which runs on a local SQLite file today
+//! and on a hosted libSQL server such as Turso by changing only the URL.
+//! Media bytes go through [`BlobStore`]; [`LocalBlobStore`] keeps them on disk.
+//!
+//! Every write is validated with `podium-core` before it is stored, so the
+//! database never holds a course the player can't load.
+
+mod assets;
+mod blob;
+mod courses;
+mod db;
+mod tenants;
+
+pub use assets::{AssetStore, Assets, NewAsset};
+pub use blob::{BlobStore, LocalBlobStore};
+pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
+pub use db::Database;
+pub use tenants::{Tenant, TenantStore};
+
+use podium_core::ValidationErrors;
+
+#[derive(Debug, thiserror::Error)]
+pub enum StoreError {
+    #[error("not found")]
+    NotFound,
+    /// The caller saved over a revision other than the latest.
+    #[error("revision conflict: expected {expected}, current is {current}")]
+    Conflict { expected: u64, current: u64 },
+    #[error("already exists")]
+    AlreadyExists,
+    #[error(transparent)]
+    Invalid(#[from] ValidationErrors),
+    #[error("database error: {0}")]
+    Db(#[from] libsql::Error),
+    #[error("stored data is corrupt: {0}")]
+    Corrupt(String),
+    #[error("blob storage error: {0}")]
+    Io(#[from] std::io::Error),
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub type Result<T> = std::result::Result<T, StoreError>;

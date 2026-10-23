@@ -1,0 +1,124 @@
+//! Connection handling and schema migrations.
+
+use std::sync::Arc;
+
+use libsql::Connection;
+use tokio::sync::Mutex;
+
+use crate::Result;
+
+/// Ordered schema migrations. Append only: a shipped migration never changes.
+/// The applied count is tracked in SQLite's `user_version`.
+const MIGRATIONS: &[&str] = &[
+    // 1: tenants, courses with revision history, slide index, assets.
+    r#"
+    CREATE TABLE tenants (
+        id          TEXT PRIMARY KEY,
+        name        TEXT NOT NULL,
+        slug        TEXT NOT NULL UNIQUE,
+        created_at  TEXT NOT NULL
+    );
+
+    CREATE TABLE courses (
+        id          TEXT PRIMARY KEY,
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        title       TEXT NOT NULL,
+        revision    INTEGER NOT NULL,
+        document    TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        deleted_at  TEXT
+    );
+    CREATE INDEX courses_by_tenant ON courses(tenant_id, updated_at);
+
+    -- Every saved document, so any revision can be inspected or restored.
+    CREATE TABLE course_revisions (
+        course_id   TEXT NOT NULL REFERENCES courses(id),
+        revision    INTEGER NOT NULL,
+        document    TEXT NOT NULL,
+        saved_by    TEXT,
+        saved_at    TEXT NOT NULL,
+        PRIMARY KEY (course_id, revision)
+    );
+
+    -- Denormalised slide list for the latest revision: menus, search and
+    -- listings without parsing documents.
+    CREATE TABLE course_slides (
+        course_id   TEXT NOT NULL REFERENCES courses(id),
+        slide_id    TEXT NOT NULL,
+        scene_id    TEXT NOT NULL,
+        position    INTEGER NOT NULL,
+        name        TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        PRIMARY KEY (course_id, slide_id)
+    );
+
+    CREATE TABLE assets (
+        id          TEXT PRIMARY KEY,
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        name        TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        mime_type   TEXT NOT NULL,
+        size        INTEGER NOT NULL,
+        blob_key    TEXT NOT NULL,
+        metadata    TEXT NOT NULL,
+        created_at  TEXT NOT NULL
+    );
+    CREATE INDEX assets_by_tenant ON assets(tenant_id, created_at);
+    "#,
+];
+
+/// A libSQL database with Podium's schema applied.
+#[derive(Clone)]
+pub struct Database {
+    // One connection, serialised: SQLite allows one writer, and this keeps
+    // transactions from interleaving. Revisit for a hosted backend.
+    conn: Arc<Mutex<Connection>>,
+}
+
+impl Database {
+    /// Open a database and apply pending migrations.
+    ///
+    /// `url` is a file path, `:memory:`, or a `libsql://` / `https://` URL
+    /// for a hosted libSQL server (which also needs `auth_token`).
+    pub async fn open(url: &str, auth_token: Option<String>) -> Result<Self> {
+        let db = if url.starts_with("libsql://") || url.starts_with("https://") {
+            libsql::Builder::new_remote(url.to_owned(), auth_token.unwrap_or_default()).build().await?
+        } else {
+            libsql::Builder::new_local(url).build().await?
+        };
+        let conn = db.connect()?;
+        if !url.contains("://") {
+            conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;").await?;
+        }
+        let this = Self { conn: Arc::new(Mutex::new(conn)) };
+        this.migrate().await?;
+        Ok(this)
+    }
+
+    /// A fresh in-memory database, for tests.
+    pub async fn in_memory() -> Result<Self> {
+        Self::open(":memory:", None).await
+    }
+
+    pub(crate) async fn conn(&self) -> tokio::sync::MutexGuard<'_, Connection> {
+        self.conn.lock().await
+    }
+
+    async fn migrate(&self) -> Result<()> {
+        let conn = self.conn().await;
+        let mut rows = conn.query("PRAGMA user_version", ()).await?;
+        let applied: usize = match rows.next().await? {
+            Some(r) => r.get::<i64>(0)? as usize,
+            None => 0,
+        };
+        drop(rows);
+        for (i, sql) in MIGRATIONS.iter().enumerate().skip(applied) {
+            let tx = conn.transaction().await?;
+            tx.execute_batch(sql).await?;
+            tx.execute_batch(&format!("PRAGMA user_version = {}", i + 1)).await?;
+            tx.commit().await?;
+        }
+        Ok(())
+    }
+}

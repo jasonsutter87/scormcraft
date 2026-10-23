@@ -17,8 +17,10 @@ wrong.
 3. **One domain model, many surfaces.** The same `podium-core` types compile
    into the server, the WASM player, the studio UI and the CLI.
 4. **Storage behind a trait.** `podium-store` defines repository traits. The
-   first backend is Postgres for documents/metadata plus an S3-compatible
-   object store for media. Tests use an in-memory backend.
+   backend is libSQL: a local SQLite file today, and a hosted libSQL server
+   such as Turso later by changing only the connection URL. Media bytes sit
+   behind `BlobStore`, which writes to the local filesystem for now and can
+   move to S3 or R2 later. Tests use `:memory:` databases.
 
 ## Layout
 
@@ -31,7 +33,7 @@ crates/
   core/            domain model: course, scenes, slides, blocks, triggers,
                    validation and bounds (successor to Lectern packages/core)
   api/             request/response types shared by server and clients
-  store/           repository traits + Postgres/S3 + in-memory backends
+  store/           repository traits, libSQL backend, blob storage
   auth/            sessions, roles, tenant permissions
   player/          course runtime state machine; compiles to WASM for LMS use
   scorm/  xapi/    LMS packaging + statement generation
@@ -56,8 +58,8 @@ crates/
 
 ## Phases
 
-1. **Foundation**: the domain model in `core`, `store` traits, and the server
-   serving course CRUD. Lectern example courses import cleanly.
+1. **Foundation**: the domain model in `core`, storage in `store`, and the
+   server serving course create/read/update/delete. Lectern example courses import cleanly.
 2. **Runtime**: the player plays a course in the browser via WASM.
 3. **Studio**: Dioxus editor over the API (canvas, blocks, timeline, triggers).
 4. **Publish**: SCORM 1.2/2004, xAPI, HTML, PDF export jobs.
