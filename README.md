@@ -124,7 +124,7 @@ Paths below are relative to `/api/v1`; `{t}` is a tenant id.
 | GET, DELETE | `/tenants/{t}/assets/{a}` | metadata, delete |
 | GET | `/tenants/{t}/assets/{a}/content` | the file |
 | GET | `/tenants/{t}/media/{file}` | the same file by its course-relative path `media/{file}` |
-| POST | `/tenants/{t}/members` | add an existing user with a role, or change their role |
+| POST | `/tenants/{t}/members` | add someone by email with a role, or change their role; an email with no account yet is invited and joins when it signs up (within 30 days), and the answer doesn't say which happened; the last owner can't be demoted |
 | GET | `/openapi.json` | this API, as OpenAPI 3.1 |
 
 Lists return `{ "items": [...], "nextCursor": "..." | null }`, newest first.
@@ -147,7 +147,7 @@ parameter, a wrong method, an oversized body):
 | 404 | `not_found` | no such resource, route, or a tenant you aren't a member of |
 | 405 | `method_not_allowed` | the path exists, the method doesn't (`Allow` lists the right ones) |
 | 409 | `conflict` | a save over a stale revision; `currentRevision` is the latest |
-| 409 | `already_exists` | a course id or email that is taken |
+| 409 | `already_exists` | an email that is taken, or a course id this tenant already has (ids are unique per tenant) |
 | 413 | `payload_too_large` | body over the limit |
 | 415 | `unsupported_media_type` | a JSON route called without `Content-Type: application/json` |
 | 422 | `invalid` | parsed but wrong; `issues[].path` is a JSON pointer (`""` for the whole body) |
