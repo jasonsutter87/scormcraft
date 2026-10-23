@@ -76,7 +76,7 @@
             }
           },
           "409": {
-            "description": "Email already registered (already_exists).",
+            "description": "Email already registered (already_exists). Unavoidable for sign-up; rate limits cap how fast it can be probed.",
             "content": {
               "application/json": {
                 "schema": {
@@ -493,7 +493,7 @@
             }
           },
           "409": {
-            "description": "A course with that id exists (already_exists).",
+            "description": "This tenant already has a course with that id, live or deleted (already_exists). Ids are unique per tenant; another tenant's courses never collide.",
             "content": {
               "application/json": {
                 "schema": {
@@ -632,7 +632,7 @@
             }
           },
           "409": {
-            "description": "A course with that id exists (already_exists).",
+            "description": "This tenant already has a course with that id, live or deleted (already_exists). Ids are unique per tenant; another tenant's courses never collide.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1664,7 +1664,7 @@
     },
     "/tenants/{tenant}/members": {
       "post": {
-        "summary": "Add an existing user to the tenant, or change their role. Nobody can grant or change a role above their own.",
+        "summary": "Add a person to the tenant by email, or change their role. An email without an account is invited and joins on signing up within 30 days; the response is the same either way. Nobody can grant or change a role above their own, and the last owner can't be demoted.",
         "tags": [
           "members"
         ],
@@ -1713,7 +1713,7 @@
             }
           },
           "422": {
-            "description": "The request parsed but is invalid (invalid), with issues.",
+            "description": "The request parsed but is invalid (invalid), with issues: a malformed email (/email), or demoting the last owner (/role).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1981,7 +1981,7 @@
         "properties": {
           "email": {
             "type": "string",
-            "description": "An existing user."
+            "description": "The person's email, registered or not."
           },
           "role": {
             "$ref": "#/components/schemas/Role"
