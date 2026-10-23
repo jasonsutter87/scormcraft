@@ -1,12 +1,13 @@
 //! End-to-end API tests against the real router and an in-memory database.
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
-use podium_server::{app, AppState, Config};
+use podium_server::{app, AppState, Config, Rate};
 use podium_store::{Database, LocalBlobStore};
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -25,9 +26,13 @@ struct Res {
 
 impl Client {
     async fn new() -> Self {
+        Self::with(Config::default()).await
+    }
+
+    async fn with(config: Config) -> Self {
         let db = Database::in_memory().await.unwrap();
         let media = tempfile::tempdir().unwrap();
-        let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), Config::default());
+        let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), config);
         Self { app: app(state), _media: media }
     }
 
@@ -465,4 +470,132 @@ async fn uploads_say_where_the_asset_is() {
     assert_eq!(c.get(&loc, &token).await.body["id"], up.body["id"]);
     let list = c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await;
     assert_eq!(list.body["items"][0]["id"], up.body["id"]);
+}
+
+fn login_from(ip: &str, email: &str, password: &str) -> Request<Body> {
+    let mut req = Request::post("/api/v1/auth/login")
+        .header("content-type", "application/json")
+        .body(Body::from(json!({ "email": email, "password": password }).to_string()))
+        .unwrap();
+    let addr: std::net::SocketAddr = format!("{ip}:40000").parse().unwrap();
+    req.extensions_mut().insert(axum::extract::ConnectInfo(addr));
+    req
+}
+
+fn expect_rate_limited(r: &Res) {
+    assert_eq!(r.status, StatusCode::TOO_MANY_REQUESTS, "{:?}", r.body);
+    assert_eq!(r.body["error"], "rate_limited");
+    let secs: u64 = r.headers["retry-after"].to_str().unwrap().parse().unwrap();
+    assert!(secs >= 1);
+}
+
+fn generous() -> podium_server::Limits {
+    let lots = Rate::new(1000, Duration::from_secs(60));
+    podium_server::Limits {
+        login_per_ip: lots,
+        login_per_account: lots,
+        signup_per_ip: lots,
+        signup_per_email: lots,
+        validate_per_user: lots,
+        ..Default::default()
+    }
+}
+
+#[tokio::test]
+async fn logins_are_rate_limited_per_address() {
+    let limits = podium_server::Limits { login_per_ip: Rate::new(3, Duration::from_secs(60)), ..generous() };
+    let c = Client::with(Config { limits, ..Config::default() }).await;
+    c.signup("ada@example.com", "Acme").await;
+    for _ in 0..3 {
+        assert_eq!(c.send(login_from("10.0.0.1", "ada@example.com", "wrong wrong wrong")).await.status, StatusCode::UNAUTHORIZED);
+    }
+    // The fourth is refused before any password work, right or wrong.
+    expect_rate_limited(&c.send(login_from("10.0.0.1", "ada@example.com", "correct horse battery")).await);
+    // Another address has its own allowance.
+    assert_eq!(c.send(login_from("10.0.0.2", "ada@example.com", "correct horse battery")).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn failed_logins_are_rate_limited_per_account() {
+    let limits = podium_server::Limits { login_per_account: Rate::new(2, Duration::from_secs(600)), ..generous() };
+    let c = Client::with(Config { limits, ..Config::default() }).await;
+    c.signup("ada@example.com", "Acme").await;
+    c.signup("bob@example.com", "Globex").await;
+    // Successes don't use up the allowance.
+    for _ in 0..3 {
+        assert_eq!(c.send(login_from("10.0.0.9", "ada@example.com", "correct horse battery")).await.status, StatusCode::OK);
+    }
+    // Two failures from different addresses, then the account is throttled
+    // whatever the address and whatever the case of the email.
+    assert_eq!(c.send(login_from("10.0.0.1", "ada@example.com", "wrong wrong wrong")).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(c.send(login_from("10.0.0.2", "ada@example.com", "wrong wrong wrong")).await.status, StatusCode::UNAUTHORIZED);
+    expect_rate_limited(&c.send(login_from("10.0.0.3", "ADA@example.com", "correct horse battery")).await);
+    // Other accounts are unaffected.
+    assert_eq!(c.send(login_from("10.0.0.3", "bob@example.com", "correct horse battery")).await.status, StatusCode::OK);
+    // Unknown emails are throttled the same way, so the limit says nothing
+    // about whether an account exists.
+    for _ in 0..2 {
+        assert_eq!(c.send(login_from("10.0.0.4", "who@example.com", "wrong wrong wrong")).await.status, StatusCode::UNAUTHORIZED);
+    }
+    expect_rate_limited(&c.send(login_from("10.0.0.4", "who@example.com", "wrong wrong wrong")).await);
+}
+
+#[tokio::test]
+async fn signups_are_rate_limited() {
+    let limits = podium_server::Limits { signup_per_ip: Rate::new(2, Duration::from_secs(3600)), ..generous() };
+    let c = Client::with(Config { limits, ..Config::default() }).await;
+    c.signup("a@example.com", "A").await;
+    c.signup("b@example.com", "B").await;
+    let body = json!({ "email": "c@example.com", "password": "correct horse battery", "name": "C", "organization": "C" });
+    expect_rate_limited(&c.json("POST", "/api/v1/auth/signup", None, body).await);
+
+    let limits = podium_server::Limits { signup_per_email: Rate::new(1, Duration::from_secs(3600)), ..generous() };
+    let c = Client::with(Config { limits, ..Config::default() }).await;
+    c.signup("a@example.com", "A").await;
+    // Probing whether an email is registered is throttled per email.
+    let body = json!({ "email": "A@example.com", "password": "correct horse battery", "name": "A", "organization": "A" });
+    expect_rate_limited(&c.json("POST", "/api/v1/auth/signup", None, body).await);
+}
+
+#[tokio::test]
+async fn password_hashing_is_bounded() {
+    // No hashing slots and a short wait: a login can't queue forever.
+    let limits = podium_server::Limits { concurrent_hashes: 0, hash_wait: Duration::from_millis(20), ..generous() };
+    let c = Client::with(Config { limits, ..Config::default() }).await;
+    let r = c.json("POST", "/api/v1/auth/login", None, json!({ "email": "a@example.com", "password": "whatever123" })).await;
+    expect_rate_limited(&r);
+    let body = json!({ "email": "a@example.com", "password": "correct horse battery", "name": "A", "organization": "A" });
+    expect_rate_limited(&c.json("POST", "/api/v1/auth/signup", None, body).await);
+}
+
+#[tokio::test]
+async fn validate_is_rate_limited_per_user() {
+    let limits = podium_server::Limits { validate_per_user: Rate::new(2, Duration::from_secs(60)), ..generous() };
+    let c = Client::with(Config { limits, ..Config::default() }).await;
+    let (ada, _) = c.signup("ada@example.com", "Acme").await;
+    let (bob, _) = c.signup("bob@example.com", "Globex").await;
+    for _ in 0..2 {
+        assert_eq!(c.json("POST", "/api/v1/validate", Some(&ada), course()).await.status, StatusCode::OK);
+    }
+    expect_rate_limited(&c.json("POST", "/api/v1/validate", Some(&ada), course()).await);
+    assert_eq!(c.json("POST", "/api/v1/validate", Some(&bob), course()).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn forwarded_addresses_count_only_behind_a_trusted_proxy() {
+    let limits = podium_server::Limits { login_per_ip: Rate::new(1, Duration::from_secs(60)), ..generous() };
+    let from = |xff: &str| {
+        let mut r = login_from("10.0.0.1", "a@example.com", "wrong wrong wrong");
+        r.headers_mut().insert("x-forwarded-for", xff.parse().unwrap());
+        r
+    };
+    // Untrusted: the header is ignored, so changing it doesn't help.
+    let c = Client::with(Config { limits: limits.clone(), ..Config::default() }).await;
+    assert_eq!(c.send(from("1.1.1.1")).await.status, StatusCode::UNAUTHORIZED);
+    expect_rate_limited(&c.send(from("2.2.2.2")).await);
+    // Trusted: the last hop the proxy recorded is the client.
+    let c = Client::with(Config { limits, trust_proxy: true, ..Config::default() }).await;
+    assert_eq!(c.send(from("9.9.9.9, 1.1.1.1")).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(c.send(from("9.9.9.9, 2.2.2.2")).await.status, StatusCode::UNAUTHORIZED);
+    expect_rate_limited(&c.send(from("2.2.2.2")).await);
 }
