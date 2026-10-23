@@ -13,9 +13,10 @@ gloo-timers = { version = "0.4.0", features = ["futures"] }
 podium-api = { version = "0.1.0", path = "../../crates/api" }
 podium-core = { version = "0.1.0", path = "../../crates/core" }
 podium-edit = { version = "0.1.0", path = "../../crates/edit" }
+podium-player = { version = "0.1.0", path = "../../crates/player" }
 podium-player-ui = { version = "0.1.0", path = "../../crates/player-ui" }
 podium-render = { version = "0.1.0", path = "../../crates/render" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 uuid = { version = "1.29.0", features = ["js"] }
-web-sys = { version = "0.3.106", features = ["Window", "Location", "console"] }
+web-sys = { version = "0.3.106", features = ["Window", "Location", "console", "Performance"] }

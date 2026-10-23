@@ -3160,6 +3160,7 @@ dependencies = [
  "podium-api",
  "podium-core",
  "podium-edit",
+ "podium-player",
  "podium-player-ui",
  "podium-render",
  "serde",
