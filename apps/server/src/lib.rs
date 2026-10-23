@@ -27,7 +27,9 @@ pub use limit::{Limits, Rate};
 #[derive(Debug, Clone)]
 pub struct Config {
     pub session_ttl: chrono::Duration,
-    /// Mark the session cookie `Secure`; on whenever served over HTTPS.
+    /// Mark the session cookie `Secure`. On by default; browsers accept
+    /// `Secure` cookies from `http://localhost` too, so turn it off only to
+    /// serve plain HTTP to a browser that doesn't (Safari) in development.
     pub secure_cookies: bool,
     pub max_json_bytes: usize,
     /// Largest file an upload may send. Uploads are streamed to the blob
@@ -48,7 +50,7 @@ impl Default for Config {
     fn default() -> Self {
         Self {
             session_ttl: chrono::Duration::days(14),
-            secure_cookies: false,
+            secure_cookies: true,
             max_json_bytes: 16 * 1024 * 1024,
             max_upload_bytes: 100 * 1024 * 1024,
             studio_dir: None,
