@@ -16,6 +16,7 @@ use podium_core::{now, Id};
 use podium_store::{StoreError, TenantStore, User, UserStore};
 
 use crate::error::{ApiError, ApiPath, ApiResult, JsonBody};
+use crate::limit::ClientIp;
 use crate::AppState;
 
 /// An authenticated user.
@@ -113,7 +114,17 @@ fn slugify(name: &str) -> String {
     s.chars().take(48).collect::<String>().trim_end_matches('-').to_owned()
 }
 
-pub async fn signup(State(state): State<AppState>, JsonBody(req): JsonBody<SignupRequest>) -> ApiResult<Response> {
+/// Rate-limit key for an email: normalised when it is one, so `Ada@X.com`
+/// and `ada@x.com` share a bucket.
+fn account_key(email: &str) -> String {
+    podium_store::normalize_email(email).unwrap_or_else(|| email.trim().to_lowercase())
+}
+
+pub async fn signup(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    JsonBody(req): JsonBody<SignupRequest>,
+) -> ApiResult<Response> {
     // Check the organisation before creating the user: a bad name found after
     // the user exists would leave an account with no tenant that can't sign
     // up again.
@@ -124,10 +135,13 @@ pub async fn signup(State(state): State<AppState>, JsonBody(req): JsonBody<Signu
             format!("must be 1..={} characters", podium_core::limits::MAX_NAME),
         ));
     }
+    state.limits.signup_ip.take(&ip)?;
+    state.limits.signup_email.take(&account_key(&req.email))?;
     let password = req.password.clone();
-    let hash = tokio::task::spawn_blocking(move || podium_auth::hash_password(&password))
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?
+    let hash = state
+        .limits
+        .hash(move || podium_auth::hash_password(&password))
+        .await?
         .map_err(|e| ApiError::invalid("password", e.to_string()))?;
     let user = match state.db.create_user(&req.email, &req.name, &hash).await {
         Err(StoreError::AlreadyExists) => return Err(ApiError::AlreadyExists("that email is already registered")),
@@ -151,7 +165,17 @@ pub async fn signup(State(state): State<AppState>, JsonBody(req): JsonBody<Signu
     start_session(&state, &user, StatusCode::CREATED).await
 }
 
-pub async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginRequest>) -> ApiResult<Response> {
+/// Each attempt counts against the caller's address; failures also count
+/// against the account, so guessing one password from many addresses is
+/// throttled too.
+pub async fn login(
+    State(state): State<AppState>,
+    ClientIp(ip): ClientIp,
+    JsonBody(req): JsonBody<LoginRequest>,
+) -> ApiResult<Response> {
+    state.limits.login_ip.take(&ip)?;
+    let account = account_key(&req.email);
+    state.limits.login_account.take(&account)?;
     let found = match state.db.find_login(&req.email).await {
         Ok(f) => Some(f),
         Err(StoreError::NotFound) => None,
@@ -159,11 +183,12 @@ pub async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginR
     };
     let phc = found.as_ref().map(|(_, h)| h.clone()).unwrap_or_else(|| podium_auth::dummy_hash().to_owned());
     let password = req.password;
-    let ok = tokio::task::spawn_blocking(move || podium_auth::verify_password(&password, &phc))
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let ok = state.limits.hash(move || podium_auth::verify_password(&password, &phc)).await?;
     match found {
-        Some((user, _)) if ok => start_session(&state, &user, StatusCode::OK).await,
+        Some((user, _)) if ok => {
+            state.limits.login_account.give_back(&account);
+            start_session(&state, &user, StatusCode::OK).await
+        }
         _ => Err(ApiError::InvalidCredentials),
     }
 }
