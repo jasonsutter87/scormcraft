@@ -1,0 +1,207 @@
+//! Sign-up, login and sessions, plus the extractors that authenticate a
+//! request and authorise it against a tenant.
+
+use axum::extract::{FromRequestParts, State};
+use axum::http::header::{AUTHORIZATION, COOKIE, SET_COOKIE};
+use axum::http::request::Parts;
+use axum::http::{HeaderMap, HeaderValue, Method};
+use axum::response::{IntoResponse, Response};
+use axum::Json;
+use podium_api::{
+    AddMemberRequest, LoginRequest, Me, SessionResponse, SignupRequest, TenantInfo, UserInfo, CSRF_HEADER,
+    SESSION_COOKIE,
+};
+use podium_auth::{Permission, Role};
+use podium_core::{now, Id};
+use podium_store::{StoreError, TenantStore, User, UserStore};
+
+use crate::error::{ApiError, ApiResult, JsonBody};
+use crate::AppState;
+
+/// An authenticated user.
+pub struct Authed {
+    pub user: User,
+    token_hash: String,
+}
+
+fn bearer(headers: &HeaderMap) -> Option<&str> {
+    headers.get(AUTHORIZATION)?.to_str().ok()?.strip_prefix("Bearer ")
+}
+
+fn cookie(headers: &HeaderMap) -> Option<&str> {
+    headers
+        .get_all(COOKIE)
+        .iter()
+        .filter_map(|v| v.to_str().ok())
+        .flat_map(|v| v.split(';'))
+        .find_map(|kv| kv.trim().strip_prefix(SESSION_COOKIE)?.strip_prefix('='))
+}
+
+impl FromRequestParts<AppState> for Authed {
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &AppState) -> Result<Self, ApiError> {
+        let (token, via_cookie) = match bearer(&parts.headers) {
+            Some(t) => (t, false),
+            None => (cookie(&parts.headers).ok_or(ApiError::Unauthorized)?, true),
+        };
+        let reads_only = matches!(parts.method, Method::GET | Method::HEAD);
+        if via_cookie && !reads_only && !parts.headers.contains_key(CSRF_HEADER) {
+            return Err(ApiError::Forbidden("missing CSRF header"));
+        }
+        let token_hash = podium_auth::token_hash(token);
+        match state.db.session_user(&token_hash).await {
+            Ok(user) => Ok(Authed { user, token_hash }),
+            Err(StoreError::NotFound) => Err(ApiError::Unauthorized),
+            Err(e) => Err(e.into()),
+        }
+    }
+}
+
+impl Authed {
+    /// The caller's role in `tenant`, failing unless it grants `p`.
+    /// Non-members get `NotFound` so tenant ids can't be probed.
+    pub async fn require(&self, state: &AppState, tenant: &Id, p: Permission) -> ApiResult<Role> {
+        let role = state.db.member_role(tenant, &self.user.id).await?.ok_or(ApiError::NotFound)?;
+        if role.allows(p) { Ok(role) } else { Err(ApiError::Forbidden("your role does not allow this")) }
+    }
+}
+
+fn user_info(u: &User) -> UserInfo {
+    UserInfo { id: u.id.clone(), email: u.email.clone(), name: u.name.clone() }
+}
+
+async fn me_for(state: &AppState, user: &User) -> ApiResult<Me> {
+    let tenants = state
+        .db
+        .memberships(&user.id)
+        .await?
+        .into_iter()
+        .map(|m| TenantInfo { id: m.tenant.id, name: m.tenant.name, slug: m.tenant.slug, role: m.role })
+        .collect();
+    Ok(Me { user: user_info(user), tenants })
+}
+
+/// Start a session: return the token in the body and as an HttpOnly cookie.
+async fn start_session(state: &AppState, user: &User) -> ApiResult<Response> {
+    let token = podium_auth::new_session_token();
+    let expires_at = now() + state.config.session_ttl;
+    state.db.create_session(&user.id, &podium_auth::token_hash(&token), expires_at).await?;
+    let secure = if state.config.secure_cookies { "; Secure" } else { "" };
+    let cookie = format!(
+        "{SESSION_COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={}{secure}",
+        state.config.session_ttl.num_seconds()
+    );
+    let body = SessionResponse { token, expires_at, me: me_for(state, user).await? };
+    let mut res = Json(body).into_response();
+    res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&cookie).map_err(|e| ApiError::Internal(e.to_string()))?);
+    Ok(res)
+}
+
+/// Lower-case, hyphenated slug from an organisation name.
+fn slugify(name: &str) -> String {
+    let mut s = String::new();
+    for c in name.to_lowercase().chars() {
+        if c.is_ascii_alphanumeric() {
+            s.push(c);
+        } else if !s.ends_with('-') && !s.is_empty() {
+            s.push('-');
+        }
+    }
+    let s = s.trim_end_matches('-');
+    let s = if s.is_empty() { "org" } else { s };
+    s.chars().take(48).collect::<String>().trim_end_matches('-').to_owned()
+}
+
+pub async fn signup(State(state): State<AppState>, JsonBody(req): JsonBody<SignupRequest>) -> ApiResult<Response> {
+    let password = req.password.clone();
+    let hash = tokio::task::spawn_blocking(move || podium_auth::hash_password(&password))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(|e| ApiError::invalid("password", e.to_string()))?;
+    let user = match state.db.create_user(&req.email, &req.name, &hash).await {
+        Err(StoreError::AlreadyExists) => return Err(ApiError::AlreadyExists("that email is already registered")),
+        other => other?,
+    };
+
+    let base = slugify(&req.organization);
+    let mut tenant = None;
+    for attempt in 0..5 {
+        let slug = if attempt == 0 { base.clone() } else { format!("{base}-{}", &Id::new().as_str()[..6]) };
+        match state.db.create_tenant(req.organization.trim(), &slug).await {
+            Err(StoreError::AlreadyExists) => continue,
+            other => {
+                tenant = Some(other?);
+                break;
+            }
+        }
+    }
+    let tenant = tenant.ok_or_else(|| ApiError::Internal("could not allocate a tenant slug".into()))?;
+    state.db.add_member(&tenant.id, &user.id, Role::Owner).await?;
+    start_session(&state, &user).await
+}
+
+pub async fn login(State(state): State<AppState>, JsonBody(req): JsonBody<LoginRequest>) -> ApiResult<Response> {
+    let found = match state.db.find_login(&req.email).await {
+        Ok(f) => Some(f),
+        Err(StoreError::NotFound) => None,
+        Err(e) => return Err(e.into()),
+    };
+    let phc = found.as_ref().map(|(_, h)| h.clone()).unwrap_or_else(|| podium_auth::dummy_hash().to_owned());
+    let password = req.password;
+    let ok = tokio::task::spawn_blocking(move || podium_auth::verify_password(&password, &phc))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+    match found {
+        Some((user, _)) if ok => start_session(&state, &user).await,
+        _ => Err(ApiError::Unauthorized),
+    }
+}
+
+pub async fn logout(State(state): State<AppState>, authed: Authed) -> ApiResult<Response> {
+    state.db.delete_session(&authed.token_hash).await?;
+    let clear = format!("{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+    let mut res = axum::http::StatusCode::NO_CONTENT.into_response();
+    res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&clear).expect("static cookie"));
+    Ok(res)
+}
+
+pub async fn me(State(state): State<AppState>, authed: Authed) -> ApiResult<Json<Me>> {
+    Ok(Json(me_for(&state, &authed.user).await?))
+}
+
+pub async fn add_member(
+    State(state): State<AppState>,
+    axum::extract::Path(tenant): axum::extract::Path<Id>,
+    authed: Authed,
+    JsonBody(req): JsonBody<AddMemberRequest>,
+) -> ApiResult<axum::http::StatusCode> {
+    let my_role = authed.require(&state, &tenant, Permission::ManageMembers).await?;
+    // Nobody can grant a role above their own.
+    if req.role < my_role {
+        return Err(ApiError::Forbidden("cannot grant a role higher than your own"));
+    }
+    let user = match state.db.find_login(&req.email).await {
+        Ok((u, _)) => u,
+        Err(StoreError::NotFound) => return Err(ApiError::invalid("email", "no user with that email")),
+        Err(e) => return Err(e.into()),
+    };
+    // Nor change the role of someone above them.
+    if state.db.member_role(&tenant, &user.id).await?.is_some_and(|r| r < my_role) {
+        return Err(ApiError::Forbidden("cannot change the role of someone above you"));
+    }
+    state.db.add_member(&tenant, &user.id, req.role).await?;
+    Ok(axum::http::StatusCode::NO_CONTENT)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::slugify;
+
+    #[test]
+    fn slugs() {
+        assert_eq!(slugify("Acme Training, Inc."), "acme-training-inc");
+        assert_eq!(slugify("  ¡¡ "), "org");
+        assert_eq!(slugify("Ünïcode Org"), "n-code-org");
+    }
+}
