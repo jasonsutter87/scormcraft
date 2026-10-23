@@ -95,7 +95,11 @@ fn QuestionView(question: Question) -> Element {
                             onchange: {
                                 let id = p.id.clone();
                                 move |e: Event<FormData>| {
-                                    if let Ok(v) = Id::try_from(e.value()) { pairs.write().insert(id.clone(), v); }
+                                    // Back to "Choose…" clears the pick instead of keeping the old one.
+                                    match Id::try_from(e.value()) {
+                                        Ok(v) => { pairs.write().insert(id.clone(), v); }
+                                        Err(_) => { pairs.write().remove(&id); }
+                                    }
                                 }
                             },
                             option { value: "", "Choose…" }
@@ -114,7 +118,11 @@ fn QuestionView(question: Question) -> Element {
                     select {
                         onchange: {
                             let id = item.id.clone();
-                            move |e: Event<FormData>| { placed.write().insert(id.clone(), e.value()); }
+                            move |e: Event<FormData>| {
+                                let zone = e.value();
+                                // "Choose…" has an empty value: that is unplaced, not a wrong zone.
+                                if zone.is_empty() { placed.write().remove(&id); } else { placed.write().insert(id.clone(), zone); }
+                            }
                         },
                         option { value: "", "Choose…" }
                         for z in zones.iter() {
