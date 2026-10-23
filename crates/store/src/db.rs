@@ -94,6 +94,13 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX sessions_by_user ON sessions(user_id);
     "#,
+    // 3: look assets up by their bundle path (`media/<id>.png`), which is
+    // how courses refer to them.
+    r#"
+    ALTER TABLE assets ADD COLUMN path TEXT;
+    UPDATE assets SET path = json_extract(metadata, '$.path');
+    CREATE UNIQUE INDEX assets_by_path ON assets(tenant_id, path);
+    "#,
 ];
 
 /// A libSQL database with Podium's schema applied.
