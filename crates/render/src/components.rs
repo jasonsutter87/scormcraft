@@ -394,28 +394,9 @@ fn BlockContent(block: Block, t_ms: f64) -> Element {
                 show_value: true, accent: fill_color.to_string(),
             }
         },
-        BlockKind::Marker { label, content, .. } => {
-            let mut open = use_signal(|| false);
-            let title = html::plain(&env.text(label));
-            let body = html::sanitize(&env.text(content));
-            rsx! {
-                button {
-                    r#type: "button",
-                    "aria-expanded": "{open}",
-                    "aria-label": "{title}",
-                    style: "all:unset;cursor:pointer;width:100%;height:100%;border-radius:50%;background:{env.course().theme.colors.primary};",
-                    onclick: move |_| open.toggle(),
-                }
-                if open() {
-                    div {
-                        role: "tooltip",
-                        style: "position:absolute;top:100%;left:0;min-width:200px;padding:8px 12px;background:#fff;color:#222;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.2);z-index:10;font:14px system-ui,sans-serif;",
-                        strong { "{title}" }
-                        div { dangerous_inner_html: "{body}" }
-                    }
-                }
-            }
-        }
+        BlockKind::Marker { label, content, .. } => rsx! {
+            MarkerView { title: html::plain(&env.text(label)), body: html::sanitize(&env.text(content)) }
+        },
         BlockKind::ScrollPanel { inner_blocks, scroll_direction, show_scrollbar } => {
             let overflow = match scroll_direction {
                 podium_core::schema::ScrollDirection::Vertical => "overflow-x:hidden;overflow-y:auto;",
@@ -489,6 +470,31 @@ fn BlockContent(block: Block, t_ms: f64) -> Element {
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// A marker dot that opens a popover. A component of its own so the open
+/// state is a hook at a fixed position, not one inside `BlockContent`'s match.
+#[component]
+fn MarkerView(title: String, body: String) -> Element {
+    let env = use_context::<Env>();
+    let mut open = use_signal(|| false);
+    rsx! {
+        button {
+            r#type: "button",
+            "aria-expanded": "{open}",
+            "aria-label": "{title}",
+            style: "all:unset;cursor:pointer;width:100%;height:100%;border-radius:50%;background:{env.course().theme.colors.primary};",
+            onclick: move |_| open.toggle(),
+        }
+        if open() {
+            div {
+                role: "tooltip",
+                style: "position:absolute;top:100%;left:0;min-width:200px;padding:8px 12px;background:#fff;color:#222;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.2);z-index:10;font:14px system-ui,sans-serif;",
+                strong { "{title}" }
+                div { dangerous_inner_html: "{body}" }
             }
         }
     }
