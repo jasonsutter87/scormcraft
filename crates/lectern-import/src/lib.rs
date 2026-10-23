@@ -322,75 +322,88 @@ fn reshape(v: &mut Value, lang: &str, notes: &mut Vec<String>) {
 fn walk_reshape(v: &mut Value, lang: &str, n: &mut Counts) {
     match v {
         Value::Object(m) => {
-            let kind = m.get("type").and_then(Value::as_str).unwrap_or("").to_owned();
             // Only trigger actions; button and hotspot actions use `target`.
             if m.contains_key("event") {
                 for action in m.get_mut("actions").and_then(Value::as_array_mut).into_iter().flatten() {
-                    let Some(a) = action.as_object_mut() else { continue };
-                    let kind = a.get("type").and_then(Value::as_str).unwrap_or("").to_owned();
-                    if kind == "setState" {
-                        for (from, to) in [("target", "targetId"), ("stateName", "state")] {
-                            if !a.contains_key(to) {
-                                if let Some(x) = a.remove(from) {
-                                    a.insert(to.into(), x);
-                                }
-                            }
-                        }
-                    }
-                    let field = action_target_field(a.get("type").and_then(Value::as_str).unwrap_or(""));
-                    if let Some(field) = field {
-                        if !a.contains_key(field) {
-                            if let Some(t) = a.remove("target") {
-                                a.insert(field.into(), t);
-                                n.targets += 1;
-                            }
-                        }
-                    }
-                    // Podium only opens https links; upgrade plain http ones.
-                    if kind == "openUrl" {
-                        if let Some(Value::String(url)) = a.get_mut("url") {
-                            if let Some(rest) = url.strip_prefix("http://") {
-                                *url = format!("https://{rest}");
-                                n.https += 1;
-                            }
-                        }
+                    if let Some(a) = action.as_object_mut() {
+                        reshape_trigger_action(a, n);
                     }
                 }
             }
-            // An image/video/audio with an empty src can't render; keep its
-            // id and geometry so references still resolve.
-            if matches!(kind.as_str(), "image" | "video" | "audio")
-                && m.get("src").and_then(Value::as_str) == Some("")
-                && m.contains_key("position")
-            {
-                for k in ["src", "alt", "fit", "filter", "provider", "autoplay", "captions", "voiceover", "showOnCanvas"] {
-                    m.remove(k);
-                }
-                m.insert("type".into(), json!("shape"));
-                m.insert("shape".into(), json!("rectangle"));
-                m.insert("fill".into(), json!("transparent"));
-                n.empty_media += 1;
-            }
-            // The editor wrote `"event": "click"` with the clicked block in a
-            // trigger-level `blockId`; the schema form is an event object.
-            if m.contains_key("actions") {
-                if let Some(Value::String(e)) = m.get("event").cloned() {
-                    let mut event = json!({ "type": e });
-                    if let Some(block) = m.remove("blockId") {
-                        if matches!(e.as_str(), "click" | "hover") {
-                            event["targetId"] = block;
-                        }
-                    }
-                    m.insert("event".into(), event);
-                    n.bare_events += 1;
-                }
-            }
+            replace_empty_media(m, n);
+            wrap_bare_event(m, n);
             walk_legacy(m, lang, n);
             m.values_mut().for_each(|c| walk_reshape(c, lang, n));
         }
         Value::Array(a) => a.iter_mut().for_each(|c| walk_reshape(c, lang, n)),
         _ => {}
     }
+}
+
+/// Lectern's editor wrote trigger actions with a generic `target` (and
+/// `setState` with `stateName`), and allowed plain http links.
+fn reshape_trigger_action(a: &mut Map<String, Value>, n: &mut Counts) {
+    let kind = a.get("type").and_then(Value::as_str).unwrap_or("").to_owned();
+    if kind == "setState" {
+        for (from, to) in [("target", "targetId"), ("stateName", "state")] {
+            if !a.contains_key(to) {
+                if let Some(x) = a.remove(from) {
+                    a.insert(to.into(), x);
+                }
+            }
+        }
+    }
+    if let Some(field) = action_target_field(&kind) {
+        if !a.contains_key(field) {
+            if let Some(t) = a.remove("target") {
+                a.insert(field.into(), t);
+                n.targets += 1;
+            }
+        }
+    }
+    // Podium only opens https links; upgrade plain http ones.
+    if kind == "openUrl" {
+        if let Some(Value::String(url)) = a.get_mut("url") {
+            if let Some(rest) = url.strip_prefix("http://") {
+                *url = format!("https://{rest}");
+                n.https += 1;
+            }
+        }
+    }
+}
+
+/// An image/video/audio with an empty src can't render; it becomes a
+/// transparent shape that keeps its id and geometry so references still
+/// resolve.
+fn replace_empty_media(m: &mut Map<String, Value>, n: &mut Counts) {
+    let media = matches!(m.get("type").and_then(Value::as_str), Some("image" | "video" | "audio"));
+    if !(media && m.get("src").and_then(Value::as_str) == Some("") && m.contains_key("position")) {
+        return;
+    }
+    for k in ["src", "alt", "fit", "filter", "provider", "autoplay", "captions", "voiceover", "showOnCanvas"] {
+        m.remove(k);
+    }
+    m.insert("type".into(), json!("shape"));
+    m.insert("shape".into(), json!("rectangle"));
+    m.insert("fill".into(), json!("transparent"));
+    n.empty_media += 1;
+}
+
+/// The editor wrote `"event": "click"` with the clicked block in a
+/// trigger-level `blockId`; the schema form is an event object.
+fn wrap_bare_event(m: &mut Map<String, Value>, n: &mut Counts) {
+    if !m.contains_key("actions") {
+        return;
+    }
+    let Some(Value::String(e)) = m.get("event").cloned() else { return };
+    let mut event = json!({ "type": e });
+    if let Some(block) = m.remove("blockId") {
+        if matches!(e.as_str(), "click" | "hover") {
+            event["targetId"] = block;
+        }
+    }
+    m.insert("event".into(), event);
+    n.bare_events += 1;
 }
 
 fn walk_legacy(m: &mut Map<String, Value>, lang: &str, n: &mut Counts) {
