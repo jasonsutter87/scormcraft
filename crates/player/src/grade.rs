@@ -1,0 +1,241 @@
+//! Grading for questions and freeform interactions.
+//!
+//! Multiple choice, true/false and fill-in-blank are all-or-nothing, with
+//! `incorrectPoints` awarded on a wrong answer. Matching and drag-drop give
+//! proportional credit. An incomplete answer is an error, not a wrong
+//! answer, so it never uses up an attempt.
+
+use std::collections::{BTreeMap, HashSet};
+
+use podium_core::schema::{FreeformInteraction, LocalizedString, Question, QuestionKind};
+use podium_core::Id;
+use serde::{Deserialize, Serialize};
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", content = "value", rename_all = "camelCase")]
+pub enum Answer {
+    /// Selected choice ids (multiple choice), block ids (pick-one/many,
+    /// hotspot) or block ids in order (sequence).
+    Choices(Vec<Id>),
+    TrueFalse(bool),
+    Text(String),
+    /// Matching: each pair's id to the id of the pair whose `match` the
+    /// learner chose for it.
+    Pairs(BTreeMap<Id, Id>),
+    /// Drag-drop: item (or block) id to zone id.
+    Placement(BTreeMap<Id, String>),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Grade {
+    pub correct: bool,
+    pub earned: f64,
+    pub possible: f64,
+    /// The most specific feedback that applies, if the author wrote any.
+    pub feedback: Option<LocalizedString>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum GradeError {
+    /// Nothing selected, or not every item placed or matched.
+    Incomplete,
+    /// The answer's shape doesn't fit the question type.
+    WrongShape,
+}
+
+/// Points for a freeform interaction, which has no points field of its own.
+pub const FREEFORM_POINTS: f64 = 10.0;
+
+pub fn grade_question(q: &Question, answer: &Answer) -> Result<Grade, GradeError> {
+    let possible = q.base.points;
+    let wrong = q.base.incorrect_points;
+    let fb = q.base.feedback.as_ref();
+    let overall = |correct: bool| fb.and_then(|f| if correct { f.correct.clone() } else { f.incorrect.clone() });
+    let all_or_nothing = |correct: bool, specific: Option<LocalizedString>| Grade {
+        correct,
+        earned: if correct { possible } else { wrong },
+        possible,
+        feedback: specific.or_else(|| overall(correct)),
+    };
+
+    match (&q.kind, answer) {
+        (QuestionKind::MultipleChoice { choices, allow_multiple }, Answer::Choices(selected)) => {
+            if selected.is_empty() || (!allow_multiple && selected.len() > 1) {
+                return Err(if selected.is_empty() { GradeError::Incomplete } else { GradeError::WrongShape });
+            }
+            let picked: HashSet<&Id> = selected.iter().collect();
+            if picked.iter().any(|id| !choices.iter().any(|c| &c.id == *id)) {
+                return Err(GradeError::WrongShape);
+            }
+            let right: HashSet<&Id> = choices.iter().filter(|c| c.correct).map(|c| &c.id).collect();
+            let correct = picked == right;
+            let specific = choices.iter().find(|c| picked.contains(&c.id) && c.feedback.is_some()).and_then(|c| c.feedback.clone());
+            Ok(all_or_nothing(correct, specific))
+        }
+        (QuestionKind::TrueFalse { correct_answer }, Answer::TrueFalse(b)) => Ok(all_or_nothing(b == correct_answer, None)),
+        (QuestionKind::FillInBlank { accepted_answers, case_sensitive }, Answer::Text(text)) => {
+            let given = text.trim();
+            if given.is_empty() {
+                return Err(GradeError::Incomplete);
+            }
+            let matched = accepted_answers.iter().find(|a| {
+                if *case_sensitive { a.value.trim() == given } else { a.value.trim().to_lowercase() == given.to_lowercase() }
+            });
+            Ok(all_or_nothing(matched.is_some(), matched.and_then(|a| a.feedback.clone())))
+        }
+        (QuestionKind::Matching { pairs }, Answer::Pairs(chosen)) => {
+            if pairs.iter().any(|p| !chosen.contains_key(&p.id)) {
+                return Err(GradeError::Incomplete);
+            }
+            let right = pairs.iter().filter(|p| chosen.get(&p.id) == Some(&p.id)).count();
+            let correct = right == pairs.len();
+            let first_wrong = pairs.iter().find(|p| chosen.get(&p.id) != Some(&p.id));
+            Ok(Grade {
+                correct,
+                earned: (right as f64 / pairs.len() as f64 * possible).round(),
+                possible,
+                feedback: first_wrong.and_then(|p| p.feedback.clone()).or_else(|| overall(correct)),
+            })
+        }
+        (QuestionKind::DragDrop { items, zones }, Answer::Placement(placed)) => {
+            if items.iter().any(|i| !placed.contains_key(&i.id)) {
+                return Err(GradeError::Incomplete);
+            }
+            let right = items.iter().filter(|i| placed.get(&i.id) == Some(&i.zone)).count();
+            let correct = right == items.len();
+            let wrong_zone = items
+                .iter()
+                .find(|i| placed.get(&i.id) != Some(&i.zone))
+                .and_then(|i| zones.iter().find(|z| Some(&z.id) == placed.get(&i.id)));
+            Ok(Grade {
+                correct,
+                earned: if items.is_empty() { 0.0 } else { (right as f64 / items.len() as f64 * possible).round() },
+                possible,
+                feedback: wrong_zone.and_then(|z| z.feedback.clone()).or_else(|| overall(correct)),
+            })
+        }
+        _ => Err(GradeError::WrongShape),
+    }
+}
+
+/// Grade a slide's freeform interaction. All-or-nothing, out of
+/// [`FREEFORM_POINTS`].
+pub fn grade_freeform(f: &FreeformInteraction, answer: &Answer) -> Result<Grade, GradeError> {
+    let correct = match (f, answer) {
+        (FreeformInteraction::PickOne { choices } | FreeformInteraction::PickMany { choices }, Answer::Choices(sel)) => {
+            if sel.is_empty() {
+                return Err(GradeError::Incomplete);
+            }
+            if matches!(f, FreeformInteraction::PickOne { .. }) && sel.len() > 1 {
+                return Err(GradeError::WrongShape);
+            }
+            let picked: HashSet<&Id> = sel.iter().collect();
+            let right: HashSet<&Id> = choices.iter().filter(|c| c.correct).map(|c| &c.block_id).collect();
+            picked == right
+        }
+        (FreeformInteraction::TextEntry { accepted_answers, case_sensitive, .. }, Answer::Text(t)) => {
+            let given = t.trim();
+            if given.is_empty() {
+                return Err(GradeError::Incomplete);
+            }
+            accepted_answers
+                .iter()
+                .any(|a| if *case_sensitive { a.trim() == given } else { a.trim().to_lowercase() == given.to_lowercase() })
+        }
+        (FreeformInteraction::DragDrop { items, .. }, Answer::Placement(placed)) => {
+            if items.iter().any(|i| !placed.contains_key(&i.block_id)) {
+                return Err(GradeError::Incomplete);
+            }
+            items.iter().all(|i| placed.get(&i.block_id) == Some(&i.target_zone))
+        }
+        (FreeformInteraction::Hotspot { correct_block_ids }, Answer::Choices(clicked)) => {
+            if clicked.is_empty() {
+                return Err(GradeError::Incomplete);
+            }
+            clicked.iter().all(|c| correct_block_ids.contains(c))
+        }
+        (FreeformInteraction::Sequence { ordered_block_ids }, Answer::Choices(order)) => {
+            if order.len() != ordered_block_ids.len() {
+                return Err(GradeError::Incomplete);
+            }
+            order == ordered_block_ids
+        }
+        _ => return Err(GradeError::WrongShape),
+    };
+    Ok(Grade { correct, earned: if correct { FREEFORM_POINTS } else { 0.0 }, possible: FREEFORM_POINTS, feedback: None })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    fn id(n: u32) -> Id {
+        Id::try_from(format!("{n:08x}-0000-4000-8000-000000000000")).unwrap()
+    }
+
+    fn q(v: serde_json::Value) -> Question {
+        let mut base = json!({ "id": id(100).to_string(), "prompt": { "en": "?" } });
+        base.as_object_mut().unwrap().extend(v.as_object().unwrap().clone());
+        serde_json::from_value(base).unwrap()
+    }
+
+    #[test]
+    fn multiple_choice() {
+        let mc = q(json!({ "type": "multiple-choice", "incorrectPoints": -2, "choices": [
+            { "id": id(1).to_string(), "text": { "en": "A" }, "correct": true },
+            { "id": id(2).to_string(), "text": { "en": "B" }, "feedback": { "en": "Not B" } }
+        ]}));
+        let g = grade_question(&mc, &Answer::Choices(vec![id(1)])).unwrap();
+        assert!(g.correct && g.earned == 10.0);
+        let g = grade_question(&mc, &Answer::Choices(vec![id(2)])).unwrap();
+        assert!(!g.correct && g.earned == -2.0);
+        assert_eq!(g.feedback.unwrap().get("en"), Some("Not B"));
+        assert_eq!(grade_question(&mc, &Answer::Choices(vec![])), Err(GradeError::Incomplete));
+        assert_eq!(grade_question(&mc, &Answer::Choices(vec![id(1), id(2)])), Err(GradeError::WrongShape));
+        assert_eq!(grade_question(&mc, &Answer::Choices(vec![id(9)])), Err(GradeError::WrongShape));
+        assert_eq!(grade_question(&mc, &Answer::TrueFalse(true)), Err(GradeError::WrongShape));
+    }
+
+    #[test]
+    fn fill_in_blank_trims_and_ignores_case() {
+        let fib = q(json!({ "type": "fill-in-blank", "acceptedAnswers": [{ "value": "Yoda" }] }));
+        assert!(grade_question(&fib, &Answer::Text("  yoda ".into())).unwrap().correct);
+        assert!(!grade_question(&fib, &Answer::Text("Vader".into())).unwrap().correct);
+        assert_eq!(grade_question(&fib, &Answer::Text("   ".into())), Err(GradeError::Incomplete));
+    }
+
+    #[test]
+    fn matching_gives_partial_credit() {
+        let m = q(json!({ "type": "matching", "pairs": [
+            { "id": id(1).to_string(), "prompt": { "en": "a" }, "match": { "en": "1" } },
+            { "id": id(2).to_string(), "prompt": { "en": "b" }, "match": { "en": "2" } },
+            { "id": id(3).to_string(), "prompt": { "en": "c" }, "match": { "en": "3" }, "feedback": { "en": "c is 3" } },
+            { "id": id(4).to_string(), "prompt": { "en": "d" }, "match": { "en": "4" } }
+        ]}));
+        let half = BTreeMap::from([(id(1), id(1)), (id(2), id(2)), (id(3), id(4)), (id(4), id(3))]);
+        let g = grade_question(&m, &Answer::Pairs(half)).unwrap();
+        assert_eq!((g.correct, g.earned), (false, 5.0));
+        assert_eq!(g.feedback.unwrap().get("en"), Some("c is 3"));
+        let partial = BTreeMap::from([(id(1), id(1))]);
+        assert_eq!(grade_question(&m, &Answer::Pairs(partial)), Err(GradeError::Incomplete));
+    }
+
+    #[test]
+    fn freeform_sequence_and_picks() {
+        let seq: FreeformInteraction = serde_json::from_value(json!({ "type": "sequence",
+            "orderedBlockIds": [id(1).to_string(), id(2).to_string(), id(3).to_string()] })).unwrap();
+        assert!(grade_freeform(&seq, &Answer::Choices(vec![id(1), id(2), id(3)])).unwrap().correct);
+        assert!(!grade_freeform(&seq, &Answer::Choices(vec![id(2), id(1), id(3)])).unwrap().correct);
+        assert_eq!(grade_freeform(&seq, &Answer::Choices(vec![id(1)])), Err(GradeError::Incomplete));
+
+        let pick: FreeformInteraction = serde_json::from_value(json!({ "type": "pick-many", "choices": [
+            { "blockId": id(1).to_string(), "correct": true },
+            { "blockId": id(2).to_string(), "correct": true },
+            { "blockId": id(3).to_string() }
+        ]})).unwrap();
+        assert!(grade_freeform(&pick, &Answer::Choices(vec![id(2), id(1)])).unwrap().correct);
+        assert!(!grade_freeform(&pick, &Answer::Choices(vec![id(1)])).unwrap().correct);
+    }
+}
