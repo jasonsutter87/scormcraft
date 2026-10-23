@@ -462,7 +462,15 @@ pub struct Course {
 impl Course {
     /// Parse JSON and run every structural and integrity check.
     pub fn from_json(json: &str) -> Result<Self, CourseError> {
-        let course: Course = serde_json::from_str(json)?;
+        let de = &mut serde_json::Deserializer::from_str(json);
+        let course: Course = serde_path_to_error::deserialize(de).map_err(CourseError::from_path)?;
+        course.check()?;
+        Ok(course)
+    }
+
+    /// Like [`Course::from_json`], from an already-parsed value.
+    pub fn from_value(value: serde_json::Value) -> Result<Self, CourseError> {
+        let course: Course = serde_path_to_error::deserialize(value).map_err(CourseError::from_path)?;
         course.check()?;
         Ok(course)
     }
@@ -478,10 +486,19 @@ impl Course {
 
 #[derive(Debug, thiserror::Error)]
 pub enum CourseError {
-    #[error("malformed course JSON: {0}")]
-    Json(#[from] serde_json::Error),
+    /// The JSON doesn't have the course's shape. `path` locates the value
+    /// (dotted, e.g. `scenes[0].slides[2].blocks`), as deep as decoding got.
+    #[error("malformed course JSON at {path}: {source}")]
+    Json { path: String, source: serde_json::Error },
     #[error(transparent)]
     Invalid(#[from] ValidationErrors),
+}
+
+impl CourseError {
+    fn from_path(e: serde_path_to_error::Error<serde_json::Error>) -> Self {
+        let path = e.path().to_string();
+        CourseError::Json { path, source: e.into_inner() }
+    }
 }
 
 impl Validate for Course {
