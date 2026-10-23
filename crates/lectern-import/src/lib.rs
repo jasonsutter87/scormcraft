@@ -163,99 +163,114 @@ fn is_ref_key(key: &str) -> bool {
     key != "id" && (key.ends_with("Id") || key.ends_with("Ids") || key == "ariaDescribedBy")
 }
 
-/// Walk every object with an `id`, except the theme and drop zones, whose ids
-/// are author-chosen names that items refer to by `zone`, minting a fresh id for invalid or repeated values.
+/// Mint a fresh id for every invalid or repeated `id` value, then rewrite
+/// references to the invalid ones. The theme and drop zones are skipped:
+/// their ids are author-chosen names (items refer to zones by `zone`).
 fn remint_ids(v: &mut Value, notes: &mut Vec<String>) {
-    let mut seen: HashSet<String> = HashSet::new();
-    // old id -> new id, when an old value was replaced exactly once.
-    let mut mapping: HashMap<String, Option<String>> = HashMap::new();
-    let mut count = 0usize;
-
-    fn walk(
-        v: &mut Value,
-        skip: bool,
-        seen: &mut HashSet<String>,
-        mapping: &mut HashMap<String, Option<String>>,
-        count: &mut usize,
-    ) {
-        match v {
-            Value::Object(m) => {
-                if !skip {
-                    if let Some(Value::String(old)) = m.get("id") {
-                        let old = old.clone();
-                        if !is_valid_id(&old) || seen.contains(&old) {
-                            let new = Id::new().to_string();
-                            // An old value replaced twice has no single target.
-                            mapping
-                                .entry(old.clone())
-                                .and_modify(|e| *e = None)
-                                .or_insert_with(|| Some(new.clone()));
-                            m.insert("id".into(), Value::String(new.clone()));
-                            seen.insert(new);
-                            *count += 1;
-                        } else {
-                            seen.insert(old);
-                        }
-                    }
-                }
-                for (k, child) in m.iter_mut() {
-                    walk(child, k == "theme" || k == "zones", seen, mapping, count);
-                }
-            }
-            Value::Array(a) => a.iter_mut().for_each(|c| walk(c, skip, seen, mapping, count)),
-            _ => {}
-        }
-    }
-    walk(v, false, &mut seen, &mut mapping, &mut count);
-    if count == 0 {
+    let mut minter = Reminter::default();
+    minter.walk(v, false);
+    if minter.count == 0 {
         return;
     }
-    notes.push(format!("replaced {count} invalid or duplicate ids"));
+    notes.push(format!("replaced {} invalid or duplicate ids", minter.count));
 
-    // A valid id that was duplicated stays on its first owner, so references
-    // to it already point somewhere sensible; only rewrite unique mappings
-    // of ids that were invalid to begin with.
-    let rewrite: HashMap<&str, &str> = mapping
-        .iter()
-        .filter(|(old, _)| !is_valid_id(old))
-        .filter_map(|(old, new)| new.as_deref().map(|n| (old.as_str(), n)))
-        .collect();
-    let ambiguous: Vec<&String> = mapping.iter().filter(|(o, n)| n.is_none() && !is_valid_id(o)).map(|(o, _)| o).collect();
-
+    let refs = RefRewrite::from_mapping(&minter.mapping);
     let mut dangling = 0usize;
-    fn fix_refs(v: &mut Value, rewrite: &HashMap<&str, &str>, ambiguous: &[&String], dangling: &mut usize) {
-        match v {
-            Value::Object(m) => {
-                for (k, child) in m.iter_mut() {
-                    if is_ref_key(k) {
-                        let fix = |s: &mut Value, d: &mut usize| {
-                            if let Value::String(old) = s {
-                                if let Some(new) = rewrite.get(old.as_str()) {
-                                    *s = Value::String((*new).into());
-                                } else if ambiguous.iter().any(|a| *a == old) {
-                                    *d += 1;
-                                }
-                            }
-                        };
-                        match child {
-                            Value::Array(a) => a.iter_mut().for_each(|s| fix(s, dangling)),
-                            s => fix(s, dangling),
-                        }
-                    } else {
-                        fix_refs(child, rewrite, ambiguous, dangling);
-                    }
-                }
-            }
-            Value::Array(a) => a.iter_mut().for_each(|c| fix_refs(c, rewrite, ambiguous, dangling)),
-            _ => {}
-        }
-    }
-    fix_refs(v, &rewrite, &ambiguous, &mut dangling);
+    refs.walk(v, &mut dangling);
     if dangling > 0 {
         notes.push(format!(
             "{dangling} references pointed at an id shared by several entities ({}) and could not be resolved",
-            ambiguous.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>().join(", ")
+            refs.ambiguous.iter().map(|s| format!("{s:?}")).collect::<Vec<_>>().join(", ")
         ));
+    }
+}
+
+/// The first pass of [`remint_ids`]: replaces ids, remembering what became
+/// of each old value.
+#[derive(Default)]
+struct Reminter {
+    seen: HashSet<String>,
+    /// Old id -> new id, or `None` when the old value was replaced more than
+    /// once and so has no single target.
+    mapping: HashMap<String, Option<String>>,
+    count: usize,
+}
+
+impl Reminter {
+    fn walk(&mut self, v: &mut Value, skip: bool) {
+        match v {
+            Value::Object(m) => {
+                if !skip {
+                    self.visit(m);
+                }
+                for (k, child) in m.iter_mut() {
+                    self.walk(child, k == "theme" || k == "zones");
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|c| self.walk(c, skip)),
+            _ => {}
+        }
+    }
+
+    fn visit(&mut self, m: &mut Map<String, Value>) {
+        let Some(Value::String(old)) = m.get("id") else { return };
+        let old = old.clone();
+        if is_valid_id(&old) && !self.seen.contains(&old) {
+            self.seen.insert(old);
+            return;
+        }
+        let new = Id::new().to_string();
+        self.mapping.entry(old).and_modify(|e| *e = None).or_insert_with(|| Some(new.clone()));
+        m.insert("id".into(), Value::String(new.clone()));
+        self.seen.insert(new);
+        self.count += 1;
+    }
+}
+
+/// The second pass of [`remint_ids`]: rewrites reference fields.
+///
+/// A valid id that was duplicated stays on its first owner, so references to
+/// it already point somewhere sensible; only ids that were invalid to begin
+/// with, and were replaced exactly once, are rewritten.
+struct RefRewrite<'a> {
+    rewrite: HashMap<&'a str, &'a str>,
+    /// Invalid ids replaced more than once; references to them can't be
+    /// resolved and are counted as dangling.
+    ambiguous: Vec<&'a String>,
+}
+
+impl<'a> RefRewrite<'a> {
+    fn from_mapping(mapping: &'a HashMap<String, Option<String>>) -> Self {
+        let invalid = || mapping.iter().filter(|(old, _)| !is_valid_id(old));
+        RefRewrite {
+            rewrite: invalid().filter_map(|(old, new)| new.as_deref().map(|n| (old.as_str(), n))).collect(),
+            ambiguous: invalid().filter(|(_, n)| n.is_none()).map(|(o, _)| o).collect(),
+        }
+    }
+
+    fn walk(&self, v: &mut Value, dangling: &mut usize) {
+        match v {
+            Value::Object(m) => {
+                for (k, child) in m.iter_mut() {
+                    match child {
+                        Value::Array(a) if is_ref_key(k) => a.iter_mut().for_each(|s| self.fix(s, dangling)),
+                        s if is_ref_key(k) => self.fix(s, dangling),
+                        _ => self.walk(child, dangling),
+                    }
+                }
+            }
+            Value::Array(a) => a.iter_mut().for_each(|c| self.walk(c, dangling)),
+            _ => {}
+        }
+    }
+
+    fn fix(&self, s: &mut Value, dangling: &mut usize) {
+        let Value::String(old) = s else { return };
+        if let Some(new) = self.rewrite.get(old.as_str()) {
+            *s = Value::String((*new).into());
+        } else if self.ambiguous.iter().any(|a| *a == old) {
+            *dangling += 1;
+        }
     }
 }
 
