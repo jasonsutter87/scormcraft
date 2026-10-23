@@ -157,3 +157,27 @@ async fn users_memberships_and_sessions() {
     db.create_session(&u.id, "stale", earlier).await.unwrap();
     assert!(matches!(db.session_user("stale").await, Err(StoreError::NotFound)));
 }
+
+#[tokio::test]
+async fn reopening_migrates_once_and_a_newer_schema_is_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("podium.db");
+    let path = path.to_str().unwrap();
+    let db = Database::open(path, None).await.unwrap();
+    db.create_tenant("Acme", "acme").await.unwrap();
+    drop(db);
+    // Reopening applies nothing new and keeps the data.
+    let db = Database::open(path, None).await.unwrap();
+    assert!(matches!(db.create_tenant("Acme", "acme").await, Err(StoreError::AlreadyExists)));
+    drop(db);
+
+    // A database a future build migrated further must not be used by this one.
+    let raw = libsql::Builder::new_local(path).build().await.unwrap();
+    raw.connect().unwrap().execute_batch("PRAGMA user_version = 999").await.unwrap();
+    drop(raw);
+    match Database::open(path, None).await {
+        Err(StoreError::Corrupt(msg)) => assert!(msg.contains("newer"), "{msg}"),
+        Err(e) => panic!("unexpected error {e}"),
+        Ok(_) => panic!("opened a database from a newer build"),
+    }
+}
