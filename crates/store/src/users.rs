@@ -32,7 +32,28 @@ pub trait UserStore: Send + Sync {
     /// The user and their password hash, for login.
     async fn find_login(&self, email: &str) -> Result<(User, String)>;
 
+    /// Sign-up in one transaction: the user, a tenant named `organization`
+    /// under the first free slug in `slugs`, the user as its owner, and the
+    /// memberships of any live invitations to the email. On any failure
+    /// nothing is kept, so a failed sign-up never strands the email.
+    async fn create_account(
+        &self,
+        email: &str,
+        name: &str,
+        password_hash: &str,
+        organization: &str,
+        slugs: &[String],
+    ) -> Result<(User, Tenant)>;
+
+    /// Add a member or change their role. Refused with `Invalid` (at
+    /// `role`) when it would demote the tenant's last owner: an organisation
+    /// always keeps one.
     async fn add_member(&self, tenant: &Id, user: &Id, role: Role) -> Result<()>;
+    /// Invite an email with no account yet, or change the invitation's role.
+    /// It becomes a membership when that email signs up within
+    /// [`INVITATION_DAYS`].
+    async fn invite(&self, tenant: &Id, email: &str, role: Role) -> Result<()>;
+    async fn invitation_role(&self, tenant: &Id, email: &str) -> Result<Option<Role>>;
     async fn member_role(&self, tenant: &Id, user: &Id) -> Result<Option<Role>>;
     async fn memberships(&self, user: &Id) -> Result<Vec<Membership>>;
 
@@ -41,6 +62,9 @@ pub trait UserStore: Send + Sync {
     async fn session_user(&self, token_hash: &str) -> Result<User>;
     async fn delete_session(&self, token_hash: &str) -> Result<()>;
 }
+
+/// How long an invitation waits for its email to sign up.
+pub const INVITATION_DAYS: i64 = 30;
 
 /// Lower-cased, trimmed email, or `None` if it doesn't look like one.
 pub fn normalize_email(email: &str) -> Option<String> {
@@ -64,36 +88,105 @@ fn user_from(row: &libsql::Row, offset: i32) -> Result<User> {
     })
 }
 
+fn parse_role(s: String) -> Result<Role> {
+    Role::parse(&s).ok_or_else(|| StoreError::Corrupt(format!("unknown role {s:?}")))
+}
+
+/// A validated new user, not yet stored.
+fn new_user(email: &str, name: &str, v: &mut Validator) -> Option<User> {
+    let email = normalize_email(email);
+    if email.is_none() {
+        v.error("email", "is not a valid email address");
+    }
+    v.len_between("name", name.trim(), 1, podium_core::limits::MAX_NAME);
+    Some(User { id: Id::new(), email: email?, name: name.trim().into(), created_at: now() })
+}
+
+async fn insert_user(conn: &libsql::Connection, user: &User, password_hash: &str) -> Result<()> {
+    let res = conn
+        .execute(
+            "INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            libsql::params![user.id.as_str(), user.email.as_str(), user.name.as_str(), password_hash, db_time(user.created_at)],
+        )
+        .await;
+    match res {
+        Ok(_) => Ok(()),
+        Err(e) if e.to_string().contains("UNIQUE") => Err(StoreError::AlreadyExists),
+        Err(e) => Err(e.into()),
+    }
+}
+
+async fn role_of(conn: &libsql::Connection, tenant: &Id, user: &Id) -> Result<Option<Role>> {
+    let mut rows = conn
+        .query("SELECT role FROM memberships WHERE tenant_id = ?1 AND user_id = ?2", [tenant.as_str(), user.as_str()])
+        .await?;
+    rows.next().await?.map(|r| parse_role(r.get(0)?)).transpose()
+}
+
 #[async_trait]
 impl UserStore for Database {
     async fn create_user(&self, email: &str, name: &str, password_hash: &str) -> Result<User> {
         let mut v = Validator::default();
-        let email = normalize_email(email);
-        if email.is_none() {
-            v.error("email", "is not a valid email address");
-        }
-        v.len_between("name", name.trim(), 1, podium_core::limits::MAX_NAME);
+        let user = new_user(email, name, &mut v);
         v.finish()?;
+        let user = user.expect("validated");
+        insert_user(&*self.conn().await, &user, password_hash).await?;
+        Ok(user)
+    }
 
-        let user = User { id: Id::new(), email: email.unwrap(), name: name.trim().into(), created_at: now() };
-        let conn = self.conn().await;
-        let res = conn
-            .execute(
-                "INSERT INTO users (id, email, name, password_hash, created_at) VALUES (?1, ?2, ?3, ?4, ?5)",
-                libsql::params![
-                    user.id.as_str(),
-                    user.email.as_str(),
-                    user.name.as_str(),
-                    password_hash,
-                    db_time(user.created_at)
-                ],
-            )
-            .await;
-        match res {
-            Ok(_) => Ok(user),
-            Err(e) if e.to_string().contains("UNIQUE") => Err(StoreError::AlreadyExists),
-            Err(e) => Err(e.into()),
+    async fn create_account(
+        &self,
+        email: &str,
+        name: &str,
+        password_hash: &str,
+        organization: &str,
+        slugs: &[String],
+    ) -> Result<(User, Tenant)> {
+        let mut v = Validator::default();
+        let user = new_user(email, name, &mut v);
+        v.len_between("organization", organization, 1, podium_core::limits::MAX_NAME);
+        if slugs.is_empty() || !slugs.iter().all(|s| crate::tenants::valid_slug(s)) {
+            v.error("slug", "must be 1-63 lowercase letters, digits or hyphens");
         }
+        v.finish()?;
+        let user = user.expect("validated");
+
+        let conn = self.conn().await;
+        // Dropped without `commit` on any early return, which rolls back.
+        let tx = conn.transaction().await?;
+        insert_user(&tx, &user, password_hash).await?;
+        let mut tenant = None;
+        for slug in slugs {
+            let t = Tenant { id: Id::new(), name: organization.into(), slug: slug.clone(), created_at: user.created_at };
+            let n = tx
+                .execute(
+                    "INSERT INTO tenants (id, name, slug, created_at) VALUES (?1, ?2, ?3, ?4) ON CONFLICT (slug) DO NOTHING",
+                    libsql::params![t.id.as_str(), t.name.as_str(), t.slug.as_str(), db_time(t.created_at)],
+                )
+                .await?;
+            if n == 1 {
+                tenant = Some(t);
+                break;
+            }
+        }
+        let tenant = tenant.ok_or(StoreError::NoFreeSlug)?;
+        let at = db_time(user.created_at);
+        tx.execute(
+            "INSERT INTO memberships (tenant_id, user_id, role, created_at) VALUES (?1, ?2, ?3, ?4)",
+            libsql::params![tenant.id.as_str(), user.id.as_str(), Role::Owner.as_str(), at.as_str()],
+        )
+        .await?;
+        let cutoff = db_time(user.created_at - chrono::Duration::days(INVITATION_DAYS));
+        tx.execute(
+            "INSERT INTO memberships (tenant_id, user_id, role, created_at)
+             SELECT tenant_id, ?1, role, ?2 FROM invitations WHERE email = ?3 AND created_at > ?4
+             ON CONFLICT (tenant_id, user_id) DO NOTHING",
+            libsql::params![user.id.as_str(), at.as_str(), user.email.as_str(), cutoff],
+        )
+        .await?;
+        tx.execute("DELETE FROM invitations WHERE email = ?1", [user.email.as_str()]).await?;
+        tx.commit().await?;
+        Ok((user, tenant))
     }
 
     async fn get_user(&self, id: &Id) -> Result<User> {
@@ -116,30 +209,59 @@ impl UserStore for Database {
 
     async fn add_member(&self, tenant: &Id, user: &Id, role: Role) -> Result<()> {
         let conn = self.conn().await;
-        conn.execute(
+        // The owner count and the change in one transaction, so two owners
+        // demoting each other at once can't both succeed.
+        let tx = conn.transaction().await?;
+        if role != Role::Owner && role_of(&tx, tenant, user).await? == Some(Role::Owner) {
+            let mut rows = tx
+                .query("SELECT COUNT(*) FROM memberships WHERE tenant_id = ?1 AND role = ?2", [tenant.as_str(), Role::Owner.as_str()])
+                .await?;
+            let owners: u64 = rows.next().await?.map(|r| r.get(0)).transpose()?.unwrap_or(0);
+            drop(rows);
+            if owners <= 1 {
+                let mut v = Validator::default();
+                v.error("role", "the organisation's last owner can't be demoted; make someone else owner first");
+                v.finish()?;
+            }
+        }
+        tx.execute(
             "INSERT INTO memberships (tenant_id, user_id, role, created_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = excluded.role",
             libsql::params![tenant.as_str(), user.as_str(), role.as_str(), db_time(now())],
         )
         .await?;
+        tx.commit().await?;
         Ok(())
     }
 
-    async fn member_role(&self, tenant: &Id, user: &Id) -> Result<Option<Role>> {
+    async fn invite(&self, tenant: &Id, email: &str, role: Role) -> Result<()> {
+        let mut v = Validator::default();
+        let email = normalize_email(email);
+        if email.is_none() {
+            v.error("email", "is not a valid email address");
+        }
+        v.finish()?;
+        let conn = self.conn().await;
+        conn.execute(
+            "INSERT INTO invitations (tenant_id, email, role, created_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (tenant_id, email) DO UPDATE SET role = excluded.role, created_at = excluded.created_at",
+            libsql::params![tenant.as_str(), email.expect("validated"), role.as_str(), db_time(now())],
+        )
+        .await?;
+        Ok(())
+    }
+
+    async fn invitation_role(&self, tenant: &Id, email: &str) -> Result<Option<Role>> {
+        let Some(email) = normalize_email(email) else { return Ok(None) };
         let conn = self.conn().await;
         let mut rows = conn
-            .query(
-                "SELECT role FROM memberships WHERE tenant_id = ?1 AND user_id = ?2",
-                [tenant.as_str(), user.as_str()],
-            )
+            .query("SELECT role FROM invitations WHERE tenant_id = ?1 AND email = ?2", [tenant.as_str(), email.as_str()])
             .await?;
-        match rows.next().await? {
-            None => Ok(None),
-            Some(r) => {
-                let s: String = r.get(0)?;
-                Role::parse(&s).map(Some).ok_or_else(|| StoreError::Corrupt(format!("unknown role {s:?}")))
-            }
-        }
+        rows.next().await?.map(|r| parse_role(r.get(0)?)).transpose()
+    }
+
+    async fn member_role(&self, tenant: &Id, user: &Id) -> Result<Option<Role>> {
+        role_of(&*self.conn().await, tenant, user).await
     }
 
     async fn memberships(&self, user: &Id) -> Result<Vec<Membership>> {
@@ -153,7 +275,6 @@ impl UserStore for Database {
             .await?;
         let mut out = Vec::new();
         while let Some(r) = rows.next().await? {
-            let role: String = r.get(4)?;
             out.push(Membership {
                 tenant: Tenant {
                     id: parse_id(r.get(0)?)?,
@@ -161,7 +282,7 @@ impl UserStore for Database {
                     slug: r.get(2)?,
                     created_at: parse_time(r.get(3)?)?,
                 },
-                role: Role::parse(&role).ok_or_else(|| StoreError::Corrupt(format!("unknown role {role:?}")))?,
+                role: parse_role(r.get(4)?)?,
             });
         }
         Ok(out)
