@@ -1,0 +1,650 @@
+//! Player chrome, slides, layers and scenes.
+
+use std::collections::BTreeMap;
+use std::sync::LazyLock;
+
+use serde::{Deserialize, Serialize};
+
+use super::a11y::A11yConfig;
+use super::blocks::{validate_block_list, Block};
+use super::interactions::{FreeformInteraction, Question, ScreenRecording, SlideCompletionRule, Timeline, Trigger, TtsConfig};
+use super::primitives::{d, Background, BreakpointId, Easing, LocalizedString};
+use super::styling::BackgroundStack;
+use crate::limits::*;
+use crate::types::{Color, Id, LocaleKey, MediaSrc};
+use crate::validate::{Validate, Validator};
+
+// ---------------------------------------------------------------------------
+// Player chrome
+// ---------------------------------------------------------------------------
+
+/// A CSS font-family stack: quoted names or identifier words, comma
+/// separated. No `;`, braces or backslashes, so it is safe inside `::cue`.
+static FONT_STACK_RX: LazyLock<regex::Regex> = LazyLock::new(|| {
+    let entry = r#"(?:"[^"\\}<>;]+"|'[^'\\}<>;]+'|[A-Za-z][A-Za-z0-9\- ]*[A-Za-z0-9])"#;
+    regex::Regex::new(&format!(r"^\s*{entry}\s*(?:,\s*{entry}\s*)*$")).unwrap()
+});
+
+pub fn is_font_stack(s: &str) -> bool {
+    FONT_STACK_RX.is_match(s)
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum CaptionPosition {
+    #[default]
+    Bottom,
+    Top,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CaptionStyle {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub font_family: Option<String>,
+    pub font_size_px: u32,
+    pub color: Color,
+    pub background_color: Color,
+    pub background_opacity: f64,
+    pub position: CaptionPosition,
+}
+
+impl Default for CaptionStyle {
+    fn default() -> Self {
+        Self {
+            font_family: None,
+            font_size_px: 16,
+            color: Color::hex("#ffffff"),
+            background_color: Color::hex("#000000"),
+            background_opacity: 0.75,
+            position: CaptionPosition::Bottom,
+        }
+    }
+}
+
+impl Validate for CaptionStyle {
+    fn validate(&self, v: &mut Validator) {
+        if let Some(f) = &self.font_family {
+            v.max_len("fontFamily", f, MAX_NAME);
+            if !is_font_stack(f) {
+                v.error("fontFamily", "must be a CSS font-family list");
+            }
+        }
+        v.range("fontSizePx", self.font_size_px.into(), 10.0, 72.0);
+        v.range("backgroundOpacity", self.background_opacity, 0.0, 1.0);
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Orientation {
+    #[default]
+    Any,
+    Landscape,
+    Portrait,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ResourceType {
+    #[default]
+    Link,
+    File,
+    Video,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Resource {
+    pub id: Id,
+    pub title: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub url: Option<MediaSrc>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub asset_id: Option<Id>,
+    #[serde(default, rename = "type")]
+    pub kind: ResourceType,
+}
+
+impl Validate for Resource {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("title", &self.title, 1, MAX_NAME);
+        if self.url.is_none() && self.asset_id.is_none() {
+            v.error("url", "a resource needs a url or an assetId");
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GlossaryEntry {
+    pub term: String,
+    pub definition: String,
+}
+
+impl Validate for GlossaryEntry {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("term", &self.term, 1, MAX_NAME);
+        v.max_len("definition", &self.definition, MAX_TEXT);
+    }
+}
+
+/// The chrome around every slide.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlayerConfig {
+    pub modern_player: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub player_background: Option<Color>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub cover_photo: Option<MediaSrc>,
+    pub show_seekbar: bool,
+    pub show_sidebar: bool,
+    pub show_resources: bool,
+    pub show_glossary: bool,
+    pub show_notes: bool,
+    pub show_volume: bool,
+    pub show_playback_speed: bool,
+    pub show_captions: bool,
+    pub show_replay: bool,
+    /// Off by default: most LMSs provide their own close control.
+    pub show_exit_course: bool,
+    pub caption_style: CaptionStyle,
+    pub mobile_orientation: Orientation,
+    pub touch_gestures: bool,
+    pub autoplay: bool,
+    pub resources: Vec<Resource>,
+    pub glossary: Vec<GlossaryEntry>,
+}
+
+impl Default for PlayerConfig {
+    fn default() -> Self {
+        Self {
+            modern_player: true,
+            player_background: None,
+            cover_photo: None,
+            show_seekbar: true,
+            show_sidebar: true,
+            show_resources: false,
+            show_glossary: false,
+            show_notes: false,
+            show_volume: true,
+            show_playback_speed: true,
+            show_captions: true,
+            show_replay: false,
+            show_exit_course: false,
+            caption_style: CaptionStyle::default(),
+            mobile_orientation: Orientation::Any,
+            touch_gestures: true,
+            autoplay: false,
+            resources: Vec::new(),
+            glossary: Vec::new(),
+        }
+    }
+}
+
+impl Validate for PlayerConfig {
+    fn validate(&self, v: &mut Validator) {
+        v.nested("captionStyle", &self.caption_style);
+        v.each("resources", &self.resources, 100);
+        v.each("glossary", &self.glossary, MAX_ITEMS);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Slides
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum TransitionType {
+    None,
+    Fade,
+    SlideLeft,
+    SlideRight,
+    SlideUp,
+    SlideDown,
+    Zoom,
+    ZoomOut,
+    Flip,
+    Rotate,
+    Cube,
+    Cover,
+    Uncover,
+    Push,
+    Morph,
+    Dissolve,
+}
+
+fn default_transition_ms() -> f64 {
+    300.0
+}
+
+fn ease() -> Easing {
+    Easing::Ease
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SlideTransition {
+    #[serde(rename = "type")]
+    pub kind: TransitionType,
+    /// Milliseconds.
+    #[serde(default = "default_transition_ms")]
+    pub duration: f64,
+    #[serde(default = "ease")]
+    pub easing: Easing,
+}
+
+impl Validate for SlideTransition {
+    fn validate(&self, v: &mut Validator) {
+        v.positive("duration", self.duration);
+        v.range("duration", self.duration, 0.0, 10_000.0);
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LayerRevisit {
+    #[default]
+    Reset,
+    Resume,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Anchor {
+    TopLeft,
+    TopRight,
+    BottomLeft,
+    BottomRight,
+    Center,
+}
+
+/// An overlay on a slide, shown and hidden by triggers.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlideLayer {
+    pub id: Id,
+    pub name: String,
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+    #[serde(default)]
+    pub visible: bool,
+    /// Modal overlay that dims the slide.
+    #[serde(default)]
+    pub is_dialog: bool,
+    #[serde(default)]
+    pub prevent_base_interaction: bool,
+    /// Hide the base slide's blocks while visible.
+    #[serde(default)]
+    pub hide_base_objects: bool,
+    /// Hide every other layer while visible.
+    #[serde(default)]
+    pub hide_other_layers: bool,
+    #[serde(default)]
+    pub hide_on_timeline_end: bool,
+    #[serde(default)]
+    pub pause_base_timeline: bool,
+    #[serde(default)]
+    pub revisit_behavior: LayerRevisit,
+    /// Partial-canvas layers: percentage of the slide, pinned at `anchor`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub width_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub height_pct: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub anchor: Option<Anchor>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<Timeline>,
+}
+
+impl Validate for SlideLayer {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("name", &self.name, 1, MAX_NAME);
+        validate_block_list(v, "blocks", &self.blocks);
+        v.opt_range("widthPct", self.width_pct, 1.0, 100.0);
+        v.opt_range("heightPct", self.height_pct, 1.0, 100.0);
+        v.nested("timeline", &self.timeline);
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum AdvanceBehavior {
+    /// Wait for the learner to click Next.
+    #[default]
+    User,
+    /// Advance `advanceDelayMs` after the timeline ends.
+    Auto,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SlideRevisit {
+    Reset,
+    Resume,
+    /// Reset content slides, resume quiz and results slides.
+    #[default]
+    Auto,
+}
+
+/// Per-slide navigation overrides; absent fields fall back to the course.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct SlideNavigation {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_back: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub allow_skip: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_next: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_prev: Option<bool>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub show_submit: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct SlideAudio {
+    pub src: BTreeMap<LocaleKey, MediaSrc>,
+    #[serde(default = "d::t")]
+    pub autoplay: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase", deny_unknown_fields)]
+pub struct SlideOverride {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background: Option<Background>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub background_stack: Option<BackgroundStack>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub transition: Option<SlideTransition>,
+}
+
+/// Author-placed alignment guides (editor only).
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct Guides {
+    pub vertical: Vec<i32>,
+    pub horizontal: Vec<i32>,
+}
+
+impl Validate for Guides {
+    fn validate(&self, v: &mut Validator) {
+        v.count("vertical", self.vertical.len(), 0, 50);
+        v.count("horizontal", self.horizontal.len(), 0, 50);
+        for g in self.vertical.iter().chain(&self.horizontal) {
+            if g.abs() > 32_768 {
+                v.error("", "guide positions must be within ±32768");
+            }
+        }
+    }
+}
+
+/// How the slide root lays out its blocks.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LayoutMode {
+    #[default]
+    Free,
+    Grid,
+    /// The slide holds one template-instance block laid out by its template.
+    Template,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct GridConfig {
+    pub cols: u32,
+    pub gutter: f64,
+    pub padding: f64,
+}
+
+impl Default for GridConfig {
+    fn default() -> Self {
+        Self { cols: 12, gutter: 16.0, padding: 0.0 }
+    }
+}
+
+impl Validate for GridConfig {
+    fn validate(&self, v: &mut Validator) {
+        v.range("cols", self.cols.into(), 1.0, 24.0);
+        v.range("gutter", self.gutter, 0.0, 200.0);
+        v.range("padding", self.padding, 0.0, 500.0);
+    }
+}
+
+/// Per-breakpoint vertical scrolling; absent = no scroll.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields)]
+pub struct SlideScroll {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub desktop: Option<bool>,
+    #[serde(rename = "tablet-landscape", skip_serializing_if = "Option::is_none")]
+    pub tablet_landscape: Option<bool>,
+    #[serde(rename = "tablet-portrait", skip_serializing_if = "Option::is_none")]
+    pub tablet_portrait: Option<bool>,
+    #[serde(rename = "phone-landscape", skip_serializing_if = "Option::is_none")]
+    pub phone_landscape: Option<bool>,
+    #[serde(rename = "phone-portrait", skip_serializing_if = "Option::is_none")]
+    pub phone_portrait: Option<bool>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlideBase {
+    pub id: Id,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub notes: Option<String>,
+    #[serde(default)]
+    pub blocks: Vec<Block>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<Background>,
+    /// Preferred over `background` when both are set.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background_stack: Option<BackgroundStack>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<SlideTransition>,
+    #[serde(default)]
+    pub layers: Vec<SlideLayer>,
+    #[serde(default)]
+    pub advance_behavior: AdvanceBehavior,
+    #[serde(default)]
+    pub advance_delay_ms: u64,
+    #[serde(default)]
+    pub revisit_behavior: SlideRevisit,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub navigation: Option<SlideNavigation>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio: Option<SlideAudio>,
+    /// Milliseconds.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timeline: Option<Timeline>,
+    #[serde(default)]
+    pub triggers: Vec<Trigger>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub completion_rule: Option<SlideCompletionRule>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub a11y: Option<A11yConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slide_master_id: Option<Id>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub screen_recording: Option<ScreenRecording>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tts: Option<TtsConfig>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub freeform_interaction: Option<FreeformInteraction>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub overrides: Option<BTreeMap<BreakpointId, SlideOverride>>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub guides: Option<Guides>,
+    /// Hidden slides still play when reached, but aren't listed in the menu.
+    #[serde(default = "d::t")]
+    pub show_in_menu: bool,
+    #[serde(default)]
+    pub layout_mode: LayoutMode,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll: Option<SlideScroll>,
+    /// Canvas height when scrolling is enabled.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub scroll_height: Option<u32>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grid_config: Option<GridConfig>,
+}
+
+impl Validate for SlideBase {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("name", &self.name, 1, MAX_NAME);
+        v.opt_max_len("notes", &self.notes, MAX_TEXT);
+        validate_block_list(v, "blocks", &self.blocks);
+        v.nested("background", &self.background);
+        v.nested("backgroundStack", &self.background_stack);
+        v.nested("transition", &self.transition);
+        v.each("layers", &self.layers, 50);
+        v.range("advanceDelayMs", self.advance_delay_ms as f64, 0.0, 3_600_000.0);
+        if let Some(d) = self.duration {
+            v.positive("duration", d);
+            v.range("duration", d, 0.0, 3_600_000.0);
+        }
+        v.nested("timeline", &self.timeline);
+        v.each("triggers", &self.triggers, 200);
+        v.nested("completionRule", &self.completion_rule);
+        v.nested("a11y", &self.a11y);
+        v.nested("screenRecording", &self.screen_recording);
+        v.nested("tts", &self.tts);
+        v.nested("freeformInteraction", &self.freeform_interaction);
+        if let Some(o) = &self.overrides {
+            for ov in o.values() {
+                v.nested("overrides", &ov.background_stack);
+                v.nested("overrides", &ov.transition);
+            }
+        }
+        v.nested("guides", &self.guides);
+        if let Some(h) = self.scroll_height {
+            v.range("scrollHeight", h.into(), 240.0, 16_000.0);
+        }
+        v.nested("gridConfig", &self.grid_config);
+    }
+}
+
+fn eighty() -> f64 {
+    80.0
+}
+
+fn three() -> u32 {
+    3
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum SlideKind {
+    Content,
+    Quiz {
+        question: Question,
+    },
+    /// Draws questions from a course-level pool.
+    QuizPool {
+        #[serde(rename = "poolId")]
+        pool_id: Id,
+    },
+    Results {
+        #[serde(default = "d::t", rename = "showScore")]
+        show_score: bool,
+        #[serde(default = "d::t", rename = "showPassFail")]
+        show_pass_fail: bool,
+        #[serde(default = "eighty", rename = "passingScore")]
+        passing_score: f64,
+        #[serde(default = "d::t", rename = "retryAllowed")]
+        retry_allowed: bool,
+        #[serde(default = "three", rename = "maxRetries")]
+        max_retries: u32,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Slide {
+    #[serde(flatten)]
+    pub base: SlideBase,
+    #[serde(flatten)]
+    pub kind: SlideKind,
+}
+
+impl Slide {
+    pub fn id(&self) -> &Id {
+        &self.base.id
+    }
+
+    /// Every block on the slide and its layers, including nested children.
+    pub fn all_blocks(&self) -> Vec<&Block> {
+        let mut out = Vec::new();
+        let tops = self.base.blocks.iter().chain(self.base.layers.iter().flat_map(|l| &l.blocks));
+        for b in tops {
+            b.walk(&mut |x| out.push(x));
+        }
+        out
+    }
+}
+
+impl Validate for Slide {
+    fn validate(&self, v: &mut Validator) {
+        self.base.validate(v);
+        match &self.kind {
+            SlideKind::Quiz { question } => v.nested("question", question),
+            SlideKind::Results { passing_score, max_retries, .. } => {
+                v.range("passingScore", *passing_score, 0.0, 100.0);
+                v.range("maxRetries", (*max_retries).into(), 0.0, 100.0);
+            }
+            SlideKind::Content | SlideKind::QuizPool { .. } => {}
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Scenes
+// ---------------------------------------------------------------------------
+
+/// Storyboard card position in the editor.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+pub struct StoryPosition {
+    pub x: f64,
+    pub y: f64,
+}
+
+/// An ordered group of slides, like a chapter.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Scene {
+    pub id: Id,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<LocalizedString>,
+    pub slides: Vec<Slide>,
+    /// Default transition for the scene's slides.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub transition: Option<SlideTransition>,
+    /// Default background for slides that set none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub background: Option<Background>,
+    /// Locked until the previous scene is complete.
+    #[serde(default)]
+    pub locked: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<StoryPosition>,
+}
+
+impl Validate for Scene {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("name", &self.name, 1, MAX_NAME);
+        v.nested("description", &self.description);
+        v.count("slides", self.slides.len(), 1, MAX_ITEMS);
+        v.each("slides", &self.slides, MAX_ITEMS);
+        v.nested("transition", &self.transition);
+        v.nested("background", &self.background);
+        if let Some(p) = self.position {
+            v.range("position/x", p.x, 0.0, 1_000_000.0);
+            v.range("position/y", p.y, 0.0, 1_000_000.0);
+        }
+    }
+}
