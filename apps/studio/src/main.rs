@@ -51,7 +51,6 @@ fn main() {
 fn App() -> Element {
     use_context_provider(|| Session { me: Signal::new(None), tenant: Signal::new(None) });
     rsx! {
-        document::Title { "Podium Studio" }
         document::Style { {STYLES} }
         document::Style { {podium_player_ui::STYLES} }
         Router::<Route> {}
