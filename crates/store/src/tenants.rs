@@ -23,7 +23,7 @@ pub trait TenantStore: Send + Sync {
     async fn get_tenant(&self, id: &Id) -> Result<Tenant>;
 }
 
-fn valid_slug(s: &str) -> bool {
+pub(crate) fn valid_slug(s: &str) -> bool {
     (1..=63).contains(&s.len())
         && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
         && !s.starts_with('-')
