@@ -4,7 +4,7 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Course, FeedbackStyle, LocalizedString, StageSize};
+use podium_core::schema::{Course, FeedbackStyle, LocalizedString, SlideTransition, StageSize, TransitionType};
 use podium_core::Id;
 use podium_player::{Effect, Input, Player as Engine, Refusal};
 use podium_render::components::{BlockEvent, Env, Stage, View};
@@ -189,9 +189,15 @@ fn key_input(key: Key) -> Option<Input> {
 /// timeline forward when it wakes.
 const MAX_TICK_MS: f64 = 1000.0;
 
-/// Start the engine once, then advance its clock every [`TICK_MS`].
-fn use_engine_clock(ctl: Ctl) {
-    use_hook(move || ctl.send(Input::Start));
+/// Start the engine once (jumping to `start_at` if given), then advance its
+/// clock every [`TICK_MS`].
+fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
+    use_hook(move || {
+        ctl.send(Input::Start);
+        if let Some(slide_id) = start_at {
+            ctl.send(Input::GoToSlide { slide_id });
+        }
+    });
     use_future(move || async move {
         let mut last = now_ms();
         loop {
@@ -203,8 +209,10 @@ fn use_engine_clock(ctl: Ctl) {
     });
 }
 
+/// Play `course`. `start_at` opens a particular slide first; whether the
+/// learner may jump there follows the course's navigation rules.
 #[component]
-pub fn Player(course: Arc<Course>, base: String) -> Element {
+pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>) -> Element {
     let seed = (js_sys::Math::random() * u32::MAX as f64) as u64;
     let engine = use_signal(|| Engine::new(course.clone(), seed));
     let view = use_signal(View::default);
@@ -224,9 +232,10 @@ pub fn Player(course: Arc<Course>, base: String) -> Element {
         editing: false,
     });
     use_context_provider(|| ctl);
-    use_engine_clock(ctl);
+    use_engine_clock(ctl, start_at);
 
     let slide_id = engine.read().current_slide().id().clone();
+    let transition = slide_transition(&course, &slide_id);
     let has_quiz = !engine.read().slide_questions().is_empty();
 
     rsx! {
@@ -240,7 +249,7 @@ pub fn Player(course: Arc<Course>, base: String) -> Element {
                 if menu_open() {
                     Menu { on_pick: move |_| menu_open.set(false) }
                 }
-                Viewport { stage: course.stage_size, slide_id: slide_id.clone() }
+                Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition }
             }
             if has_quiz {
                 QuizPanel { key: "{slide_id}" }
@@ -251,9 +260,33 @@ pub fn Player(course: Arc<Course>, base: String) -> Element {
     }
 }
 
-/// The slide, scaled to fit the space it is given.
+/// A slide's transition, or its scene's when it has none.
+fn slide_transition(course: &Course, slide: &Id) -> Option<SlideTransition> {
+    course.scenes.iter().find_map(|scene| {
+        let s = scene.slides.iter().find(|s| s.id() == slide)?;
+        s.base.transition.clone().or_else(|| scene.transition.clone())
+    })
+}
+
+/// The CSS animation that brings a slide in.
+fn transition_class(kind: TransitionType) -> &'static str {
+    match kind {
+        TransitionType::None => "",
+        TransitionType::SlideLeft | TransitionType::Push | TransitionType::Cover => "podium-enter-left",
+        TransitionType::SlideRight | TransitionType::Uncover => "podium-enter-right",
+        TransitionType::SlideUp => "podium-enter-up",
+        TransitionType::SlideDown => "podium-enter-down",
+        TransitionType::Zoom => "podium-enter-zoom",
+        TransitionType::ZoomOut => "podium-enter-zoom-out",
+        TransitionType::Flip | TransitionType::Rotate | TransitionType::Cube => "podium-enter-flip",
+        TransitionType::Fade | TransitionType::Dissolve | TransitionType::Morph => "podium-enter-fade",
+    }
+}
+
+/// The slide, scaled to fit the space it is given. Each new slide plays
+/// its transition as it mounts.
 #[component]
-fn Viewport(stage: StageSize, slide_id: Id) -> Element {
+fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>) -> Element {
     let mut scale = use_signal(|| 1.0f64);
     rsx! {
         div {
@@ -269,7 +302,12 @@ fn Viewport(stage: StageSize, slide_id: Id) -> Element {
                 style: "width:{stage.width as f64 * scale()}px;height:{stage.height as f64 * scale()}px;",
                 div {
                     style: "transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
-                    Stage { slide_id }
+                    div {
+                        key: "{slide_id}",
+                        class: transition.as_ref().map(|t| transition_class(t.kind)).unwrap_or(""),
+                        style: "animation-duration:{transition.as_ref().map(|t| t.duration).unwrap_or(0.0)}ms;",
+                        Stage { slide_id: slide_id.clone() }
+                    }
                 }
             }
         }
