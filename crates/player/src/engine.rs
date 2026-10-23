@@ -151,6 +151,9 @@ pub struct PlayerState {
     pub passed: Option<bool>,
     pub total_ms: f64,
     // Current slide's timeline and interaction state.
+    /// Time spent on the slide, whatever the timeline is doing.
+    pub dwell_ms: f64,
+    /// Timeline position.
     pub slide_ms: f64,
     pub paused: bool,
     pub ended: bool,
@@ -395,6 +398,7 @@ impl Player {
         let s = &mut self.state;
         s.layers.clear();
         s.layer_ms.clear();
+        s.dwell_ms = 0.0;
         s.slide_ms = 0.0;
         s.paused = false;
         s.ended = false;
@@ -447,6 +451,7 @@ impl Player {
             return;
         }
         self.state.total_ms += ms;
+        self.state.dwell_ms += ms;
         let slide = self.current_slide().clone();
         self.tick_layers(&slide, ms, fx);
 
@@ -838,7 +843,7 @@ impl Player {
             None | Some(SlideCompletionRule::Visited) => self.state.visited.contains(slide.id()),
             Some(SlideCompletionRule::Duration { minimum_ms }) => {
                 self.state.completed_slides.contains(slide.id())
-                    || (self.current_slide().id() == slide.id() && self.state.slide_ms >= *minimum_ms as f64)
+                    || (self.current_slide().id() == slide.id() && self.state.dwell_ms >= *minimum_ms as f64)
             }
             Some(SlideCompletionRule::MediaComplete { object_id }) => {
                 self.state.completed_slides.contains(slide.id()) || self.state.media_done.contains(object_id)
