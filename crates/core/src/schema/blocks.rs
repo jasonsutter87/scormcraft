@@ -1087,11 +1087,7 @@ impl Validate for Block {
             }
             BlockKind::Embed { html } => v.max_len("html", html, MAX_BLOCK_BLOB),
             BlockKind::Slider { min, max, step, label, .. } | BlockKind::Dial { min, max, step, label, .. } => {
-                v.positive("step", *step);
-                if min > max {
-                    v.error("min", "must not exceed max");
-                }
-                v.nested("label", label);
+                validate_range_control(v, *min, *max, *step, label)
             }
             BlockKind::Marker { label, content, .. } => {
                 v.nested("label", label);
@@ -1115,25 +1111,44 @@ impl Validate for Block {
                 validate_blocks(v, "children", children);
             }
             BlockKind::TemplateInstance { template_id, template_version, slots, config } => {
-                if !TEMPLATE_ID_RX.is_match(template_id) {
-                    v.error("templateId", "must be kebab-case, at most 64 characters");
-                }
-                if !SEMVER_RX.is_match(template_version) {
-                    v.error("templateVersion", "must be semver, e.g. 1.0.0");
-                }
-                v.at("slots", |v| {
-                    for (k, fill) in slots {
-                        match fill {
-                            SlotFill::One(b) => v.nested(k.as_str(), b.as_ref()),
-                            SlotFill::Many(bs) => validate_blocks(v, k.as_str(), bs),
-                        }
-                    }
-                });
-                if let Some(c) = config {
-                    v.count("config", c.len(), 0, MAX_RECORD_KEYS);
-                }
+                validate_template_instance(v, template_id, template_version, slots, config.as_ref())
             }
         }
+    }
+}
+
+/// Slider and dial share their range rules.
+fn validate_range_control(v: &mut Validator, min: f64, max: f64, step: f64, label: &Option<BlockLocalizedString>) {
+    v.positive("step", step);
+    if min > max {
+        v.error("min", "must not exceed max");
+    }
+    v.nested("label", label);
+}
+
+fn validate_template_instance(
+    v: &mut Validator,
+    template_id: &str,
+    template_version: &str,
+    slots: &BTreeMap<SafeKey, SlotFill>,
+    config: Option<&BTreeMap<SafeKey, serde_json::Value>>,
+) {
+    if !TEMPLATE_ID_RX.is_match(template_id) {
+        v.error("templateId", "must be kebab-case, at most 64 characters");
+    }
+    if !SEMVER_RX.is_match(template_version) {
+        v.error("templateVersion", "must be semver, e.g. 1.0.0");
+    }
+    v.at("slots", |v| {
+        for (k, fill) in slots {
+            match fill {
+                SlotFill::One(b) => v.nested(k.as_str(), b.as_ref()),
+                SlotFill::Many(bs) => validate_blocks(v, k.as_str(), bs),
+            }
+        }
+    });
+    if let Some(c) = config {
+        v.count("config", c.len(), 0, MAX_RECORD_KEYS);
     }
 }
 
