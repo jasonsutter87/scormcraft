@@ -21,7 +21,7 @@ pub fn Backstage() -> Element {
     let mut ui = use_context::<Ui>();
     let nav = navigator();
     let mut page = use_signal(|| Page::Info);
-    let close = move || ui.backstage.set(false);
+    let mut close = move || ui.backstage.set(false);
 
     rsx! {
         div { class: "backstage", role: "dialog", "aria-label": "File",
