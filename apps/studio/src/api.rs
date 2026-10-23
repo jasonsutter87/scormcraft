@@ -6,8 +6,8 @@
 
 use gloo_net::http::{Request, RequestBuilder};
 use podium_api::{
-    AssetInfo, CourseResponse, CourseSummary, ErrorBody, ImportResponse, LoginRequest, Me, SessionResponse,
-    SignupRequest, UpdateCourseRequest, CSRF_HEADER,
+    AssetInfo, CourseResponse, CourseSummary, ErrorBody, ImportResponse, LoginRequest, Me, Page, SessionResponse,
+    SignupRequest, UpdateCourseRequest, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE,
 };
 use podium_core::schema::Course;
 use podium_core::Id;
@@ -21,7 +21,7 @@ pub struct ApiError {
 
 impl ApiError {
     fn network(e: impl std::fmt::Display) -> Self {
-        ApiError { status: 0, body: ErrorBody { error: "network".into(), message: e.to_string(), issues: vec![], current_revision: None } }
+        ApiError { status: 0, body: ErrorBody { error: "network".into(), message: e.to_string(), issues: vec![], current_revision: None, notes: vec![] } }
     }
 
     pub fn is_unauthorized(&self) -> bool {
@@ -36,6 +36,10 @@ impl ApiError {
         }
         if self.body.issues.len() > 5 {
             s.push_str(&format!("\n…and {} more", self.body.issues.len() - 5));
+        }
+        // A failed import says what it changed on the way; that explains the issues.
+        for n in &self.body.notes {
+            s.push_str(&format!("\n- {n}"));
         }
         s
     }
@@ -67,8 +71,28 @@ async fn finish<T: DeserializeOwned>(req: Request) -> ApiResult<T> {
         message: format!("HTTP {status}"),
         issues: vec![],
         current_revision: None,
+        notes: vec![],
     });
     Err(ApiError { status, body })
+}
+
+/// Every page of a list endpoint, concatenated.
+async fn get_all<T: DeserializeOwned>(path: &str) -> ApiResult<Vec<T>> {
+    let mut items = Vec::new();
+    let mut cursor: Option<String> = None;
+    loop {
+        let sep = if path.contains('?') { '&' } else { '?' };
+        let mut url = format!("{path}{sep}limit={MAX_PAGE_SIZE}");
+        if let Some(c) = &cursor {
+            url.push_str(&format!("&cursor={c}"));
+        }
+        let page: Page<T> = get(&url).await?;
+        items.extend(page.items);
+        match page.next_cursor {
+            Some(c) => cursor = Some(c),
+            None => return Ok(items),
+        }
+    }
 }
 
 async fn get<T: DeserializeOwned>(path: &str) -> ApiResult<T> {
@@ -80,27 +104,27 @@ async fn send_json<T: DeserializeOwned, B: serde::Serialize>(b: RequestBuilder, 
 }
 
 pub async fn me() -> ApiResult<Me> {
-    get("/api/me").await
+    get("/api/v1/me").await
 }
 
 pub async fn signup(req: &SignupRequest) -> ApiResult<SessionResponse> {
-    send_json(Request::post("/api/auth/signup"), req).await
+    send_json(Request::post("/api/v1/auth/signup"), req).await
 }
 
 pub async fn login(req: &LoginRequest) -> ApiResult<SessionResponse> {
-    send_json(Request::post("/api/auth/login"), req).await
+    send_json(Request::post("/api/v1/auth/login"), req).await
 }
 
 pub async fn logout() -> ApiResult<()> {
-    finish(with_csrf(Request::post("/api/auth/logout")).build().map_err(ApiError::network)?).await
+    finish(with_csrf(Request::post("/api/v1/auth/logout")).build().map_err(ApiError::network)?).await
 }
 
 fn courses(tenant: &Id) -> String {
-    format!("/api/tenants/{tenant}/courses")
+    format!("{API_PREFIX}/tenants/{tenant}/courses")
 }
 
 pub async fn list_courses(tenant: &Id) -> ApiResult<Vec<CourseSummary>> {
-    get(&courses(tenant)).await
+    get_all(&courses(tenant)).await
 }
 
 pub async fn create_course(tenant: &Id, course: &Course) -> ApiResult<CourseResponse> {
@@ -121,7 +145,7 @@ pub async fn delete_course(tenant: &Id, id: &Id) -> ApiResult<()> {
 }
 
 pub async fn import_lectern(tenant: &Id, json: String) -> ApiResult<ImportResponse> {
-    let req = with_csrf(Request::post(&format!("/api/tenants/{tenant}/import/lectern")))
+    let req = with_csrf(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/import/lectern")))
         .header("content-type", "application/json")
         .body(json)
         .map_err(ApiError::network)?;
@@ -129,12 +153,12 @@ pub async fn import_lectern(tenant: &Id, json: String) -> ApiResult<ImportRespon
 }
 
 pub async fn list_assets(tenant: &Id) -> ApiResult<Vec<AssetInfo>> {
-    get(&format!("/api/tenants/{tenant}/assets")).await
+    get_all(&format!("{API_PREFIX}/tenants/{tenant}/assets")).await
 }
 
 pub async fn upload_asset(tenant: &Id, name: &str, mime: &str, bytes: Vec<u8>) -> ApiResult<AssetInfo> {
     let query: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
-    let req = with_csrf(Request::post(&format!("/api/tenants/{tenant}/assets?name={query}")))
+    let req = with_csrf(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/assets?name={query}")))
         .header("content-type", mime)
         .body(js_bytes(&bytes))
         .map_err(ApiError::network)?;
@@ -147,5 +171,5 @@ fn js_bytes(bytes: &[u8]) -> web_sys::js_sys::Uint8Array {
 
 /// Base URL that course-relative media paths (`media/x.png`) resolve to.
 pub fn media_base(tenant: &Id) -> String {
-    format!("/api/tenants/{tenant}")
+    format!("{API_PREFIX}/tenants/{tenant}")
 }
