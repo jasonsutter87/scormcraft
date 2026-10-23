@@ -1,74 +1,12 @@
-//! Authentication and authorisation primitives: tenant roles and what they
-//! permit, password hashing, and session tokens. Storage lives in
+//! Authentication primitives: password hashing and session tokens. Roles
+//! live in `podium_core::access` and are re-exported here. Storage lives in
 //! `podium-store`; HTTP wiring lives in the server.
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
-use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 
-// ---------------------------------------------------------------------------
-// Roles and permissions
-// ---------------------------------------------------------------------------
-
-/// A member's role within a tenant, from most to least privileged.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Role {
-    Owner,
-    Admin,
-    Author,
-    Reviewer,
-    Viewer,
-}
-
-impl Role {
-    pub fn as_str(self) -> &'static str {
-        match self {
-            Role::Owner => "owner",
-            Role::Admin => "admin",
-            Role::Author => "author",
-            Role::Reviewer => "reviewer",
-            Role::Viewer => "viewer",
-        }
-    }
-
-    pub fn parse(s: &str) -> Option<Self> {
-        Some(match s {
-            "owner" => Role::Owner,
-            "admin" => Role::Admin,
-            "author" => Role::Author,
-            "reviewer" => Role::Reviewer,
-            "viewer" => Role::Viewer,
-            _ => return None,
-        })
-    }
-
-    pub fn allows(self, p: Permission) -> bool {
-        use Permission::*;
-        match self {
-            Role::Owner => true,
-            Role::Admin => p != ManageBilling,
-            Role::Author => matches!(p, ViewCourses | EditCourses | CreateCourses | UploadAssets | Publish | Comment),
-            Role::Reviewer => matches!(p, ViewCourses | Comment),
-            Role::Viewer => p == ViewCourses,
-        }
-    }
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Permission {
-    ViewCourses,
-    CreateCourses,
-    EditCourses,
-    DeleteCourses,
-    UploadAssets,
-    Publish,
-    Comment,
-    ManageMembers,
-    ManageBranding,
-    ManageBilling,
-}
+pub use podium_core::access::{Permission, Role};
 
 // ---------------------------------------------------------------------------
 // Passwords
