@@ -136,8 +136,9 @@ impl Validate for GlossaryEntry {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerConfig {
-    /// Lectern's switch between its two player skins. Podium has one player,
-    /// so this has no meaning yet; kept only so imports round-trip.
+    /// Mirrors Storyline's "modern" versus "classic" player style. Lectern
+    /// had the toggle but nothing read it, and Podium has one player style,
+    /// so it means nothing yet; kept only so imports round-trip.
     pub modern_player: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub player_background: Option<Color>,
