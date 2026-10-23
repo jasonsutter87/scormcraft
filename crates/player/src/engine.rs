@@ -1,0 +1,951 @@
+//! The player state machine.
+//!
+//! [`Player::handle`] takes one [`Input`] and returns the [`Effect`]s the
+//! caller must carry out. All state lives in [`PlayerState`], which
+//! serialises for resume (SCORM suspend data, xAPI state).
+//!
+//! Rules this engine defines:
+//! - **Forward gating.** Next requires the current slide's completion rule
+//!   in linear and locked courses, or when the slide sets `allowSkip: false`.
+//!   A slide's `allowSkip: true` always permits skipping.
+//! - **Trigger navigation** (goToSlide, goToScene, next/prev actions) is the
+//!   author's intent and bypasses learner gating and navigation locks.
+//! - **Cascades.** Actions can raise further events (setVariable fires
+//!   variableChange triggers). Cascades stop at [`MAX_CASCADE`] levels.
+//!   After an action navigates, the rest of that event's actions are skipped.
+//! - **Score** covers every assessable item on the route, answered or not.
+//!   `course.scoring` is authoritative for pass/fail.
+
+use std::collections::{BTreeMap, BTreeSet};
+use std::sync::Arc;
+
+use podium_core::schema::{
+    Block, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
+    NavDirection, NavigationMode, Question, RuleCombinator, ScalarValue, ScoringMode, Slide,
+    SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
+    VariableScope,
+};
+use podium_core::{Id, MediaSrc};
+use serde::{Deserialize, Serialize};
+
+use crate::grade::{grade_freeform, grade_question, Answer, Grade, GradeError};
+use crate::route::{next_position, route, Outline};
+use crate::vars::Variables;
+
+/// Maximum depth of trigger cascades.
+pub const MAX_CASCADE: usize = 8;
+
+// ---------------------------------------------------------------------------
+// Inputs and effects
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Input {
+    Start,
+    Next,
+    Prev,
+    /// The learner picked a slide from the menu or seekbar.
+    GoToSlide { slide_id: Id },
+    Click { block_id: Id },
+    Hover { block_id: Id },
+    MediaEnded { block_id: Id },
+    DragDrop { source_id: Id, target_id: Id },
+    KeyPress { key: String },
+    Swipe { direction: SwipeDirection },
+    /// Time passed, in milliseconds.
+    Tick { ms: f64 },
+    /// Answer a question (by question id) or the slide's freeform
+    /// interaction (by slide id).
+    Submit { id: Id, answer: Answer },
+    /// A control bound to a variable (slider, dial) changed.
+    SetVariable { variable_id: Id, value: ScalarValue },
+    /// Retake the assessment from the results slide.
+    Retry,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum Refusal {
+    /// The current slide's completion rule isn't met yet.
+    SlideIncomplete,
+    /// A trigger locked navigation in this direction.
+    Locked,
+    /// The course or slide doesn't allow going back.
+    BackNotAllowed,
+    /// In a locked course, only visited slides can be revisited.
+    NotVisited,
+    /// The scene is locked until the previous scene is complete.
+    SceneLocked,
+    AtStart,
+    AtEnd,
+    NoAttemptsLeft,
+    RetryNotAllowed,
+    UnknownTarget,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum Effect {
+    SlideEntered { slide_id: Id, revisit: bool },
+    SlideExited { slide_id: Id },
+    LayerShown { layer_id: Id },
+    LayerHidden { layer_id: Id },
+    BlockState { block_id: Id, state: String },
+    AddClass { block_id: Id, class_name: String },
+    PlayMedia { block_id: Id },
+    PauseMedia { block_id: Id },
+    PlayAudio { src: MediaSrc },
+    OpenUrl { url: String, new_tab: bool },
+    Feedback { message: LocalizedString, style: FeedbackStyle },
+    VariableChanged { variable_id: Id, value: ScalarValue },
+    NavLockChanged { forward: bool, back: bool },
+    TimelinePaused,
+    TimelineResumed,
+    TimelineRestarted,
+    Graded { id: Id, grade: Grade, attempts: u32, attempts_left: Option<u32> },
+    /// The answer couldn't be graded (nothing selected, wrong shape).
+    AnswerRejected { id: Id, incomplete: bool },
+    /// Course status changed. `score` is 0..=100, if anything is assessed.
+    Status { completed: bool, passed: Option<bool>, score: Option<f64> },
+    Refused { reason: Refusal },
+}
+
+// ---------------------------------------------------------------------------
+// State
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct NavLock {
+    pub forward: bool,
+    pub back: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnswerRecord {
+    pub attempts: u32,
+    pub grade: Grade,
+}
+
+/// Everything needed to resume a learner where they left off.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct PlayerState {
+    pub started: bool,
+    /// Flat slide position (document order).
+    pub position: usize,
+    pub history: Vec<usize>,
+    pub visited: BTreeSet<Id>,
+    pub completed_slides: BTreeSet<Id>,
+    pub variables: Variables,
+    pub answers: BTreeMap<Id, AnswerRecord>,
+    pub block_states: BTreeMap<Id, String>,
+    pub classes: BTreeMap<Id, BTreeSet<String>>,
+    /// Visible layers on the current slide, in the order shown.
+    pub layers: Vec<Id>,
+    pub nav_lock: NavLock,
+    /// Questions drawn for each quiz-pool slide.
+    pub draws: BTreeMap<Id, Vec<Id>>,
+    pub retries: u32,
+    pub completed: bool,
+    pub passed: Option<bool>,
+    pub total_ms: f64,
+    // Current slide's timeline and interaction state.
+    pub slide_ms: f64,
+    pub paused: bool,
+    pub ended: bool,
+    pub since_end_ms: f64,
+    pub layer_ms: BTreeMap<Id, f64>,
+    pub fired_once: BTreeSet<Id>,
+    pub media_done: BTreeSet<Id>,
+    pub rng: u64,
+}
+
+// ---------------------------------------------------------------------------
+// Player
+// ---------------------------------------------------------------------------
+
+pub struct Player {
+    course: Arc<Course>,
+    outline: Outline,
+    state: PlayerState,
+}
+
+/// A pending trigger event plus the cascade depth it was raised at.
+type Queue = Vec<(TriggerEvent, usize)>;
+
+impl Player {
+    /// A fresh player. `seed` drives quiz-pool draws, so equal seeds give
+    /// equal draws.
+    pub fn new(course: Arc<Course>, seed: u64) -> Self {
+        let outline = Outline::new(&course);
+        let state = PlayerState { variables: Variables::new(&course.variables), rng: seed | 1, ..Default::default() };
+        let mut p = Self { course, outline, state };
+        p.draw_pools();
+        p
+    }
+
+    /// Resume from saved state. Saved values that no longer fit the course
+    /// (a deleted slide or variable) are dropped.
+    pub fn resume(course: Arc<Course>, saved: PlayerState) -> Self {
+        let mut p = Self::new(course, saved.rng);
+        let vars = saved.variables.clone();
+        p.state = PlayerState { variables: p.state.variables.clone(), ..saved };
+        p.state.variables.restore(vars);
+        if p.state.position >= p.outline.len() {
+            p.state.position = 0;
+        }
+        p.state.history.retain(|&h| h < p.outline.len());
+        p
+    }
+
+    pub fn state(&self) -> &PlayerState {
+        &self.state
+    }
+
+    pub fn course(&self) -> &Course {
+        &self.course
+    }
+
+    pub fn current_slide(&self) -> &Slide {
+        self.slide_at(self.state.position)
+    }
+
+    fn slide_at(&self, pos: usize) -> &Slide {
+        let (s, l) = self.outline.slot(pos);
+        &self.course.scenes[s].slides[l]
+    }
+
+    /// The effective state name of a block.
+    pub fn block_state<'a>(&'a self, block: &'a Block) -> &'a str {
+        self.state.block_states.get(block.id()).map(String::as_str).unwrap_or(&block.base.initial_state)
+    }
+
+    /// Questions the current slide asks.
+    pub fn slide_questions(&self) -> Vec<&Question> {
+        self.questions_on(self.current_slide())
+    }
+
+    fn questions_on<'a>(&'a self, slide: &'a Slide) -> Vec<&'a Question> {
+        match &slide.kind {
+            SlideKind::Quiz { question } => vec![question],
+            SlideKind::QuizPool { pool_id } => {
+                let Some(pool) = self.course.question_pools.iter().find(|p| &p.id == pool_id) else { return vec![] };
+                let drawn = self.state.draws.get(slide.id()).cloned().unwrap_or_default();
+                drawn.iter().filter_map(|q| pool.questions.iter().find(|x| &x.base.id == q)).collect()
+            }
+            _ => vec![],
+        }
+    }
+
+    pub fn handle(&mut self, input: Input) -> Vec<Effect> {
+        let mut fx = Vec::new();
+        let mut queue: Queue = Vec::new();
+        match input {
+            Input::Start => {
+                if !self.state.started {
+                    self.state.started = true;
+                    self.enter(self.state.position, 0, &mut fx, &mut queue);
+                }
+            }
+            Input::Next => match self.learner_next() {
+                Ok(pos) => self.go(pos, true, 0, &mut fx, &mut queue),
+                Err(r) => fx.push(Effect::Refused { reason: r }),
+            },
+            Input::Prev => match self.learner_prev() {
+                Ok(pos) => {
+                    self.state.history.pop();
+                    self.go(pos, false, 0, &mut fx, &mut queue)
+                }
+                Err(r) => fx.push(Effect::Refused { reason: r }),
+            },
+            Input::GoToSlide { slide_id } => match self.learner_seek(&slide_id) {
+                Ok(pos) => self.go(pos, true, 0, &mut fx, &mut queue),
+                Err(r) => fx.push(Effect::Refused { reason: r }),
+            },
+            Input::Click { block_id } => queue.push((TriggerEvent::Click { target_id: block_id }, 0)),
+            Input::Hover { block_id } => queue.push((TriggerEvent::Hover { target_id: block_id }, 0)),
+            Input::MediaEnded { block_id } => {
+                self.state.media_done.insert(block_id.clone());
+                queue.push((TriggerEvent::MediaComplete { object_id: block_id }, 0));
+            }
+            Input::DragDrop { source_id, target_id } => queue.push((TriggerEvent::DragDrop { source_id, target_id }, 0)),
+            Input::KeyPress { key } => queue.push((TriggerEvent::KeyPress { key }, 0)),
+            Input::Swipe { direction } => queue.push((TriggerEvent::Swipe { direction }, 0)),
+            Input::Tick { ms } => self.tick(ms.max(0.0), &mut fx, &mut queue),
+            Input::Submit { id, answer } => self.submit(id, answer, &mut fx, &mut queue),
+            Input::SetVariable { variable_id, value } => {
+                if self.state.variables.set(&variable_id, value.clone()) {
+                    fx.push(Effect::VariableChanged { variable_id: variable_id.clone(), value });
+                    queue.push((TriggerEvent::VariableChange { variable_id }, 0));
+                }
+            }
+            Input::Retry => self.retry(&mut fx, &mut queue),
+        }
+        self.run_triggers(&mut queue, &mut fx);
+        self.update_slide_completion();
+        self.update_status(&mut fx);
+        fx
+    }
+
+    // -----------------------------------------------------------------------
+    // Navigation
+    // -----------------------------------------------------------------------
+
+    fn route(&self) -> Vec<usize> {
+        route(&self.course, &self.outline, &self.state.variables)
+    }
+
+    fn forward_gated(&self, slide: &Slide) -> bool {
+        match slide.base.navigation.as_ref().and_then(|n| n.allow_skip) {
+            Some(skip) => !skip,
+            None => self.course.navigation.mode != NavigationMode::Free,
+        }
+    }
+
+    fn learner_next(&self) -> Result<usize, Refusal> {
+        let slide = self.current_slide();
+        if self.state.nav_lock.forward {
+            return Err(Refusal::Locked);
+        }
+        if self.forward_gated(slide) && !self.slide_complete(slide) {
+            return Err(Refusal::SlideIncomplete);
+        }
+        let next = next_position(&self.route(), &self.outline, self.state.position).ok_or(Refusal::AtEnd)?;
+        self.check_scene_unlocked(next)?;
+        Ok(next)
+    }
+
+    fn learner_prev(&self) -> Result<usize, Refusal> {
+        let slide = self.current_slide();
+        let allowed = slide
+            .base
+            .navigation
+            .as_ref()
+            .and_then(|n| n.allow_back)
+            .unwrap_or(self.course.navigation.allow_back);
+        if !allowed {
+            return Err(Refusal::BackNotAllowed);
+        }
+        if self.state.nav_lock.back {
+            return Err(Refusal::Locked);
+        }
+        self.state.history.last().copied().ok_or(Refusal::AtStart)
+    }
+
+    fn learner_seek(&self, slide_id: &Id) -> Result<usize, Refusal> {
+        let pos = self.outline.position(slide_id).ok_or(Refusal::UnknownTarget)?;
+        if self.state.visited.contains(slide_id) {
+            return Ok(pos);
+        }
+        match self.course.navigation.mode {
+            NavigationMode::Locked => Err(Refusal::NotVisited),
+            NavigationMode::Linear => {
+                // Only the next slide, and only once this one is done.
+                if Some(pos) != next_position(&self.route(), &self.outline, self.state.position) {
+                    return Err(Refusal::NotVisited);
+                }
+                self.learner_next()
+            }
+            NavigationMode::Free => {
+                self.check_scene_unlocked(pos)?;
+                Ok(pos)
+            }
+        }
+    }
+
+    /// A locked scene opens once every slide of the previous scene is done.
+    fn check_scene_unlocked(&self, pos: usize) -> Result<(), Refusal> {
+        let (si, _) = self.outline.slot(pos);
+        if si == 0 || !self.course.scenes[si].locked || self.outline.slot(self.state.position).0 == si {
+            return Ok(());
+        }
+        let prev = &self.course.scenes[si - 1];
+        if prev.slides.iter().all(|s| self.state.completed_slides.contains(s.id())) {
+            Ok(())
+        } else {
+            Err(Refusal::SceneLocked)
+        }
+    }
+
+    /// Leave the current slide for `pos`. Pending events for the old slide
+    /// are discarded; the new slide's `SlideStart` is queued at `depth`.
+    fn go(&mut self, pos: usize, push_history: bool, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let from = self.state.position;
+        let mut end: Queue = vec![(TriggerEvent::SlideEnd, depth)];
+        self.run_triggers(&mut end, fx);
+        if self.state.position != from {
+            // A slideEnd trigger navigated elsewhere; that wins.
+            queue.clear();
+            return;
+        }
+        if push_history {
+            self.state.history.push(from);
+        }
+        fx.push(Effect::SlideExited { slide_id: self.current_slide().id().clone() });
+        queue.clear();
+        self.enter(pos, depth, fx, queue);
+    }
+
+    fn enter(&mut self, pos: usize, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        self.state.position = pos;
+        let slide = self.slide_at(pos).clone();
+        let revisit = self.state.visited.contains(slide.id());
+
+        let s = &mut self.state;
+        s.layers.clear();
+        s.layer_ms.clear();
+        s.slide_ms = 0.0;
+        s.paused = false;
+        s.ended = false;
+        s.since_end_ms = 0.0;
+        s.media_done.clear();
+        s.fired_once.clear();
+        if s.nav_lock.forward || s.nav_lock.back {
+            s.nav_lock = NavLock::default();
+            fx.push(Effect::NavLockChanged { forward: false, back: false });
+        }
+        if revisit && effective_revisit(&slide) == SlideRevisit::Reset {
+            for b in slide.all_blocks() {
+                s.block_states.remove(b.id());
+                s.classes.remove(b.id());
+            }
+            s.answers.remove(slide.id());
+        }
+        for v in self.course.variables.iter().filter(|v| v.scope == VariableScope::Slide) {
+            if s.variables.set(&v.id, v.default_value.clone()) {
+                fx.push(Effect::VariableChanged { variable_id: v.id.clone(), value: v.default_value.clone() });
+            }
+        }
+        s.visited.insert(slide.id().clone());
+        for layer in slide.base.layers.iter().filter(|l| l.visible) {
+            s.layers.push(layer.id.clone());
+        }
+        fx.push(Effect::SlideEntered { slide_id: slide.id().clone(), revisit });
+        queue.push((TriggerEvent::SlideStart, depth));
+    }
+
+    // -----------------------------------------------------------------------
+    // Timeline
+    // -----------------------------------------------------------------------
+
+    /// Length of the slide timeline in ms: the authored duration, else the
+    /// slide's duration, else when the last animation or timed block ends.
+    pub fn timeline_length(slide: &Slide) -> f64 {
+        let authored = slide.base.timeline.as_ref().map(|t| t.duration).unwrap_or(0.0);
+        if authored > 0.0 {
+            return authored;
+        }
+        if let Some(d) = slide.base.duration {
+            return d;
+        }
+        content_length(slide.base.timeline.as_ref(), slide.base.blocks.iter())
+    }
+
+    fn tick(&mut self, ms: f64, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        if !self.state.started {
+            return;
+        }
+        self.state.total_ms += ms;
+        let slide = self.current_slide().clone();
+        self.tick_layers(&slide, ms, fx);
+
+        let base_paused = self.state.paused || self.layer_pauses_base(&slide);
+        if !base_paused && !self.state.ended {
+            let from = self.state.slide_ms;
+            let mut to = from + ms;
+            let cues = slide.base.timeline.as_ref().map(|t| t.cue_points.as_slice()).unwrap_or(&[]);
+            let mut crossed: Vec<_> = cues.iter().filter(|c| c.time > from && c.time <= to).collect();
+            crossed.sort_by(|a, b| a.time.total_cmp(&b.time));
+            for cue in crossed {
+                queue.push((TriggerEvent::TimelineReach { cue_point_id: Some(cue.id.clone()), time: None }, 0));
+                if cue.pause_timeline {
+                    to = cue.time;
+                    self.state.paused = true;
+                    fx.push(Effect::TimelinePaused);
+                    break;
+                }
+            }
+            for t in slide.base.triggers.iter() {
+                if let TriggerEvent::TimelineReach { cue_point_id: None, time: Some(at) } = &t.event {
+                    if *at > from && *at <= to {
+                        queue.push((t.event.clone(), 0));
+                    }
+                }
+            }
+            self.state.slide_ms = to;
+            let length = Self::timeline_length(&slide);
+            if !self.state.paused && to >= length {
+                let looping = slide.base.timeline.as_ref().is_some_and(|t| t.looping);
+                if looping && length > 0.0 {
+                    self.state.slide_ms = 0.0;
+                } else {
+                    self.state.slide_ms = length;
+                    self.state.ended = true;
+                    queue.push((TriggerEvent::TimelineEnd, 0));
+                }
+            }
+        } else if self.state.ended {
+            self.state.since_end_ms += ms;
+        }
+
+        // Auto-advance after the timeline ends.
+        let auto = slide.base.advance_behavior == podium_core::schema::AdvanceBehavior::Auto
+            || slide.base.timeline.as_ref().is_some_and(|t| t.auto_advance);
+        if auto && self.state.ended && self.state.since_end_ms >= slide.base.advance_delay_ms as f64 {
+            self.run_triggers(queue, fx);
+            self.update_slide_completion();
+            if let Some(next) = next_position(&self.route(), &self.outline, self.state.position) {
+                if self.current_slide().id() == slide.id() {
+                    self.go(next, true, 0, fx, queue);
+                }
+            }
+        }
+    }
+
+    fn layer_pauses_base(&self, slide: &Slide) -> bool {
+        slide.base.layers.iter().any(|l| l.pause_base_timeline && self.state.layers.contains(&l.id))
+    }
+
+    fn tick_layers(&mut self, slide: &Slide, ms: f64, fx: &mut Vec<Effect>) {
+        for layer in &slide.base.layers {
+            if !self.state.layers.contains(&layer.id) {
+                continue;
+            }
+            let t = self.state.layer_ms.entry(layer.id.clone()).or_insert(0.0);
+            *t += ms;
+            let length = content_length(layer.timeline.as_ref(), layer.blocks.iter());
+            let length = layer.timeline.as_ref().map(|t| t.duration).filter(|d| *d > 0.0).unwrap_or(length);
+            if layer.hide_on_timeline_end && *t >= length {
+                self.hide_layer(&layer.id, fx);
+            }
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Triggers
+    // -----------------------------------------------------------------------
+
+    fn run_triggers(&mut self, queue: &mut Queue, fx: &mut Vec<Effect>) {
+        while !queue.is_empty() {
+            let (event, depth) = queue.remove(0);
+            if depth >= MAX_CASCADE {
+                continue;
+            }
+            let slide = self.current_slide().clone();
+            'triggers: for trigger in slide.base.triggers.iter().filter(|t| t.enabled && event_matches(&t.event, &event)) {
+                if trigger.once && self.state.fired_once.contains(&trigger.id) {
+                    continue;
+                }
+                if !self.state.variables.all_hold(&trigger.conditions) {
+                    continue;
+                }
+                if trigger.once {
+                    self.state.fired_once.insert(trigger.id.clone());
+                }
+                for action in &trigger.actions {
+                    if self.act(action, depth, fx, queue) {
+                        // Navigated: the old slide's remaining work is moot,
+                        // and `queue` now holds the new slide's SlideStart.
+                        break 'triggers;
+                    }
+                }
+            }
+        }
+    }
+
+    /// Run one action. Returns true if it navigated.
+    fn act(&mut self, action: &TriggerAction, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) -> bool {
+        let nav = |this: &mut Self, pos: Option<usize>, fx: &mut Vec<Effect>, queue: &mut Queue| match pos {
+            Some(p) => {
+                this.go(p, true, depth + 1, fx, queue);
+                true
+            }
+            None => {
+                fx.push(Effect::Refused { reason: Refusal::UnknownTarget });
+                false
+            }
+        };
+        match action {
+            TriggerAction::GoToSlide { slide_id } => {
+                let pos = self.outline.position(slide_id);
+                return nav(self, pos, fx, queue);
+            }
+            TriggerAction::GoToScene { scene_id } => {
+                let pos = self.course.scenes.iter().position(|s| &s.id == scene_id).and_then(|i| self.outline.scene_start(i));
+                return nav(self, pos, fx, queue);
+            }
+            TriggerAction::NextSlide => {
+                let pos = next_position(&self.route(), &self.outline, self.state.position);
+                if pos.is_none() {
+                    fx.push(Effect::Refused { reason: Refusal::AtEnd });
+                    return false;
+                }
+                return nav(self, pos, fx, queue);
+            }
+            TriggerAction::PrevSlide => {
+                let Some(pos) = self.state.history.pop() else {
+                    fx.push(Effect::Refused { reason: Refusal::AtStart });
+                    return false;
+                };
+                self.go(pos, false, depth + 1, fx, queue);
+                return true;
+            }
+            TriggerAction::ShowLayer { layer_id } => self.show_layer(layer_id, fx),
+            TriggerAction::HideLayer { layer_id } => self.hide_layer(layer_id, fx),
+            TriggerAction::ToggleLayer { layer_id } => {
+                if self.state.layers.contains(layer_id) {
+                    self.hide_layer(layer_id, fx)
+                } else {
+                    self.show_layer(layer_id, fx)
+                }
+            }
+            TriggerAction::SetVariable { variable_id, value, operator } => {
+                if self.state.variables.apply(variable_id, *operator, value) {
+                    let v = self.state.variables.get(variable_id).cloned().expect("just set");
+                    fx.push(Effect::VariableChanged { variable_id: variable_id.clone(), value: v });
+                    queue.push((TriggerEvent::VariableChange { variable_id: variable_id.clone() }, depth + 1));
+                }
+            }
+            TriggerAction::SubmitResults => {
+                self.update_slide_completion();
+                self.update_status(fx);
+            }
+            TriggerAction::PlayMedia { object_id } => fx.push(Effect::PlayMedia { block_id: object_id.clone() }),
+            TriggerAction::PauseMedia { object_id } => fx.push(Effect::PauseMedia { block_id: object_id.clone() }),
+            TriggerAction::PauseTimeline => {
+                if !self.state.paused {
+                    self.state.paused = true;
+                    fx.push(Effect::TimelinePaused);
+                }
+            }
+            TriggerAction::ResumeTimeline => {
+                if self.state.paused {
+                    self.state.paused = false;
+                    fx.push(Effect::TimelineResumed);
+                }
+            }
+            TriggerAction::RestartTimeline => {
+                self.state.slide_ms = 0.0;
+                self.state.ended = false;
+                self.state.paused = false;
+                self.state.since_end_ms = 0.0;
+                fx.push(Effect::TimelineRestarted);
+            }
+            TriggerAction::OpenUrl { url, target } => {
+                fx.push(Effect::OpenUrl { url: url.clone(), new_tab: *target == LinkTarget::Blank })
+            }
+            TriggerAction::PlayAudio { src } => fx.push(Effect::PlayAudio { src: src.clone() }),
+            TriggerAction::ShowFeedback { message, style } => {
+                fx.push(Effect::Feedback { message: message.clone(), style: *style })
+            }
+            TriggerAction::AddClass { target_id, class_name } => {
+                if self.state.classes.entry(target_id.clone()).or_default().insert(class_name.clone()) {
+                    fx.push(Effect::AddClass { block_id: target_id.clone(), class_name: class_name.clone() });
+                }
+            }
+            TriggerAction::SetState { target_id, state } => {
+                if self.state.block_states.get(target_id) != Some(state) {
+                    self.state.block_states.insert(target_id.clone(), state.clone());
+                    fx.push(Effect::BlockState { block_id: target_id.clone(), state: state.clone() });
+                }
+            }
+            TriggerAction::LockNavigation { direction } => self.set_lock(*direction, true, fx),
+            TriggerAction::UnlockNavigation { direction } => self.set_lock(*direction, false, fx),
+        }
+        false
+    }
+
+    fn set_lock(&mut self, dir: NavDirection, on: bool, fx: &mut Vec<Effect>) {
+        let before = self.state.nav_lock.clone();
+        if matches!(dir, NavDirection::Next | NavDirection::Both) {
+            self.state.nav_lock.forward = on;
+        }
+        if matches!(dir, NavDirection::Prev | NavDirection::Both) {
+            self.state.nav_lock.back = on;
+        }
+        if self.state.nav_lock != before {
+            let NavLock { forward, back } = self.state.nav_lock;
+            fx.push(Effect::NavLockChanged { forward, back });
+        }
+    }
+
+    fn layer(&self, id: &Id) -> Option<SlideLayer> {
+        self.current_slide().base.layers.iter().find(|l| &l.id == id).cloned()
+    }
+
+    fn show_layer(&mut self, id: &Id, fx: &mut Vec<Effect>) {
+        let Some(layer) = self.layer(id) else {
+            fx.push(Effect::Refused { reason: Refusal::UnknownTarget });
+            return;
+        };
+        if layer.hide_other_layers {
+            for other in self.state.layers.clone() {
+                if &other != id {
+                    self.hide_layer(&other, fx);
+                }
+            }
+        }
+        if !self.state.layers.contains(id) {
+            self.state.layers.push(id.clone());
+            self.state.layer_ms.insert(id.clone(), 0.0);
+            fx.push(Effect::LayerShown { layer_id: id.clone() });
+        }
+    }
+
+    fn hide_layer(&mut self, id: &Id, fx: &mut Vec<Effect>) {
+        if let Some(i) = self.state.layers.iter().position(|l| l == id) {
+            self.state.layers.remove(i);
+            self.state.layer_ms.remove(id);
+            fx.push(Effect::LayerHidden { layer_id: id.clone() });
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Answers and scoring
+    // -----------------------------------------------------------------------
+
+    fn max_attempts(&self, q: Option<&Question>) -> Option<u32> {
+        let n = q.and_then(|q| q.base.max_attempts).unwrap_or(self.course.scoring.max_attempts);
+        (n > 0).then_some(n)
+    }
+
+    fn submit(&mut self, id: Id, answer: Answer, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let slide = self.current_slide().clone();
+        let question = self.questions_on(&slide).into_iter().find(|q| q.base.id == id).cloned();
+        let result = match (&question, &slide.base.freeform_interaction) {
+            (Some(q), _) => grade_question(q, &answer),
+            (None, Some(f)) if slide.id() == &id => grade_freeform(f, &answer),
+            _ => {
+                fx.push(Effect::Refused { reason: Refusal::UnknownTarget });
+                return;
+            }
+        };
+        let limit = self.max_attempts(question.as_ref());
+        let attempts = self.state.answers.get(&id).map(|r| r.attempts).unwrap_or(0);
+        if limit.is_some_and(|l| attempts >= l) {
+            fx.push(Effect::Refused { reason: Refusal::NoAttemptsLeft });
+            return;
+        }
+        let grade = match result {
+            Ok(g) => g,
+            Err(e) => {
+                fx.push(Effect::AnswerRejected { id, incomplete: e == GradeError::Incomplete });
+                return;
+            }
+        };
+        let attempts = attempts + 1;
+        self.state.answers.insert(id.clone(), AnswerRecord { attempts, grade: grade.clone() });
+        let attempts_left = limit.map(|l| l - attempts);
+        let correct = grade.correct;
+        fx.push(Effect::Graded { id: id.clone(), grade, attempts, attempts_left });
+        let question_id = question.map(|q| q.base.id);
+        queue.push((
+            if correct { TriggerEvent::QuizPass { question_id } } else { TriggerEvent::QuizFail { question_id } },
+            0,
+        ));
+    }
+
+    /// Every assessable item on the route: (answer key, points possible).
+    fn assessable(&self) -> Vec<(Id, f64)> {
+        let mut out = Vec::new();
+        for pos in self.route() {
+            let slide = self.slide_at(pos);
+            for q in self.questions_on(slide) {
+                out.push((q.base.id.clone(), q.base.points));
+            }
+            if slide.base.freeform_interaction.is_some() {
+                out.push((slide.id().clone(), crate::grade::FREEFORM_POINTS));
+            }
+        }
+        out
+    }
+
+    /// Score as a percentage, if the route assesses anything.
+    pub fn score(&self) -> Option<f64> {
+        let items = self.assessable();
+        let possible: f64 = items.iter().map(|(_, p)| p).sum();
+        if possible <= 0.0 {
+            return None;
+        }
+        let earned: f64 = items.iter().filter_map(|(k, _)| self.state.answers.get(k)).map(|r| r.grade.earned).sum();
+        Some((earned / possible * 100.0).clamp(0.0, 100.0))
+    }
+
+    fn retry(&mut self, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let slide = self.current_slide();
+        let SlideKind::Results { retry_allowed, max_retries, .. } = &slide.kind else {
+            fx.push(Effect::Refused { reason: Refusal::RetryNotAllowed });
+            return;
+        };
+        if !retry_allowed || self.state.retries >= *max_retries {
+            fx.push(Effect::Refused { reason: Refusal::RetryNotAllowed });
+            return;
+        }
+        self.state.retries += 1;
+        let assessed: BTreeSet<Id> = self.assessable().into_iter().map(|(k, _)| k).collect();
+        self.state.answers.retain(|k, _| !assessed.contains(k));
+        self.draw_pools();
+        let first = self.route().into_iter().find(|&p| {
+            let s = self.slide_at(p);
+            matches!(s.kind, SlideKind::Quiz { .. } | SlideKind::QuizPool { .. }) || s.base.freeform_interaction.is_some()
+        });
+        if let Some(pos) = first {
+            self.go(pos, true, 0, fx, queue);
+        }
+    }
+
+    fn next_random(&mut self) -> u64 {
+        // xorshift64*
+        let mut x = self.state.rng;
+        x ^= x >> 12;
+        x ^= x << 25;
+        x ^= x >> 27;
+        self.state.rng = x;
+        x.wrapping_mul(0x2545_F491_4F6C_DD1D)
+    }
+
+    fn draw_pools(&mut self) {
+        let course = self.course.clone();
+        for slide in course.slides() {
+            let SlideKind::QuizPool { pool_id } = &slide.kind else { continue };
+            let Some(pool) = course.question_pools.iter().find(|p| &p.id == pool_id) else { continue };
+            let mut ids: Vec<Id> = pool.questions.iter().map(|q| q.base.id.clone()).collect();
+            for i in (1..ids.len()).rev() {
+                let j = (self.next_random() % (i as u64 + 1)) as usize;
+                ids.swap(i, j);
+            }
+            ids.truncate(pool.draw_count as usize);
+            self.state.draws.insert(slide.id().clone(), ids);
+        }
+    }
+
+    // -----------------------------------------------------------------------
+    // Completion
+    // -----------------------------------------------------------------------
+
+    /// Whether a slide's completion rule is met. Only meaningful for the
+    /// current slide for time and media rules.
+    pub fn slide_complete(&self, slide: &Slide) -> bool {
+        let answered = |k: &Id| self.state.answers.contains_key(k);
+        let keys: Vec<Id> = self
+            .questions_on(slide)
+            .iter()
+            .map(|q| q.base.id.clone())
+            .chain(slide.base.freeform_interaction.as_ref().map(|_| slide.id().clone()))
+            .collect();
+        match &slide.base.completion_rule {
+            None | Some(SlideCompletionRule::Visited) => self.state.visited.contains(slide.id()),
+            Some(SlideCompletionRule::Duration { minimum_ms }) => {
+                self.state.completed_slides.contains(slide.id())
+                    || (self.current_slide().id() == slide.id() && self.state.slide_ms >= *minimum_ms as f64)
+            }
+            Some(SlideCompletionRule::MediaComplete { object_id }) => {
+                self.state.completed_slides.contains(slide.id()) || self.state.media_done.contains(object_id)
+            }
+            Some(SlideCompletionRule::InteractionAttempted) => keys.iter().any(answered),
+            Some(SlideCompletionRule::AllInteractions) => keys.iter().all(answered),
+            Some(SlideCompletionRule::ScoreAtLeast { minimum }) => {
+                let (earned, possible) = keys
+                    .iter()
+                    .filter_map(|k| self.state.answers.get(k))
+                    .fold((0.0, 0.0), |(e, p), r| (e + r.grade.earned, p + r.grade.possible));
+                possible > 0.0 && earned / possible * 100.0 >= *minimum
+            }
+            Some(SlideCompletionRule::VariableEquals { variable_id, value }) => {
+                self.state.variables.get(variable_id) == Some(value)
+            }
+        }
+    }
+
+    fn update_slide_completion(&mut self) {
+        if !self.state.started {
+            return;
+        }
+        let slide = self.current_slide();
+        if self.slide_complete(slide) {
+            let id = slide.id().clone();
+            self.state.completed_slides.insert(id);
+        }
+    }
+
+    fn course_rule_holds(&self, rule: &CourseCompletionRule, route: &[usize]) -> bool {
+        let visited = route.iter().filter(|&&p| self.state.visited.contains(self.slide_at(p).id())).count();
+        match rule {
+            CourseCompletionRule::AllSlides => {
+                route.iter().all(|&p| self.state.completed_slides.contains(self.slide_at(p).id()))
+            }
+            CourseCompletionRule::ScoreAtLeast { minimum } => self.score().is_some_and(|s| s >= *minimum),
+            CourseCompletionRule::SlidesVisited { minimum } => visited >= *minimum as usize,
+            CourseCompletionRule::PercentViewed { minimum } => {
+                !route.is_empty() && visited as f64 / route.len() as f64 * 100.0 >= *minimum
+            }
+            CourseCompletionRule::Custom { variable_id, operator, value } => self
+                .state
+                .variables
+                .get(variable_id)
+                .is_some_and(|v| crate::vars::compare(v, *operator, value)),
+        }
+    }
+
+    fn update_status(&mut self, fx: &mut Vec<Effect>) {
+        if !self.state.started {
+            return;
+        }
+        let default = CompletionConfig::default();
+        let config = self.course.completion.as_ref().unwrap_or(&default);
+        let route = self.route();
+        let holds = |r: &CourseCompletionRule| self.course_rule_holds(r, &route);
+        let completed = self.state.completed
+            || match config.logic_operator {
+                RuleCombinator::All => config.course_rules.iter().all(holds),
+                RuleCombinator::Any => config.course_rules.iter().any(holds),
+            };
+        let score = self.score();
+        let passed = match (self.course.scoring.mode, score) {
+            (ScoringMode::Graded, Some(s)) if completed => Some(s >= self.course.scoring.passing_score),
+            _ => None,
+        };
+        if completed != self.state.completed || passed != self.state.passed {
+            self.state.completed = completed;
+            self.state.passed = passed;
+            fx.push(Effect::Status { completed, passed, score });
+        }
+    }
+}
+
+fn effective_revisit(slide: &Slide) -> SlideRevisit {
+    match slide.base.revisit_behavior {
+        SlideRevisit::Auto => match slide.kind {
+            SlideKind::Content => SlideRevisit::Reset,
+            _ => SlideRevisit::Resume,
+        },
+        other => other,
+    }
+}
+
+/// When the last animation or timed block finishes, in ms.
+fn content_length<'a>(timeline: Option<&Timeline>, blocks: impl Iterator<Item = &'a Block>) -> f64 {
+    let anim = timeline.map(|t| t.entries.iter().map(|e| e.start_time + e.duration).fold(0.0, f64::max)).unwrap_or(0.0);
+    let timed = blocks
+        .map(|b| match (b.base.start_sec, b.base.duration_sec) {
+            (Some(s), Some(d)) => (s + d) * 1000.0,
+            (Some(s), None) => s * 1000.0,
+            _ => 0.0,
+        })
+        .fold(0.0, f64::max);
+    anim.max(timed)
+}
+
+fn event_matches(authored: &TriggerEvent, happened: &TriggerEvent) -> bool {
+    use TriggerEvent::*;
+    match (authored, happened) {
+        (TimelineReach { cue_point_id: Some(a), .. }, TimelineReach { cue_point_id: Some(b), .. }) => a == b,
+        (TimelineReach { cue_point_id: None, time: Some(a) }, TimelineReach { cue_point_id: None, time: Some(b) }) => a == b,
+        (TimelineReach { .. }, _) | (_, TimelineReach { .. }) => false,
+        (KeyPress { key: a }, KeyPress { key: b }) => a.eq_ignore_ascii_case(b),
+        (QuizPass { question_id: None }, QuizPass { .. }) | (QuizFail { question_id: None }, QuizFail { .. }) => true,
+        (a, b) => a == b,
+    }
+}
+
