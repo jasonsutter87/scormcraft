@@ -22,6 +22,8 @@ pub struct NewAsset {
 pub trait AssetStore: Send + Sync {
     async fn create_asset(&self, tenant: &Id, upload: NewAsset, actor: Option<&Id>) -> Result<Asset>;
     async fn get_asset(&self, tenant: &Id, id: &Id) -> Result<Asset>;
+    /// The asset and its bytes, by bundle path (`media/<id>.png`).
+    async fn read_asset_by_path(&self, tenant: &Id, path: &str) -> Result<(Asset, Vec<u8>)>;
     async fn read_asset(&self, tenant: &Id, id: &Id) -> Result<(Asset, Vec<u8>)>;
     async fn list_assets(&self, tenant: &Id) -> Result<Vec<Asset>>;
     async fn delete_asset(&self, tenant: &Id, id: &Id) -> Result<()>;
@@ -109,8 +111,8 @@ impl AssetStore for Assets {
         let conn = self.db.conn().await;
         let res = conn
             .execute(
-                "INSERT INTO assets (id, tenant_id, name, kind, mime_type, size, blob_key, metadata, created_at)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                "INSERT INTO assets (id, tenant_id, name, kind, mime_type, size, blob_key, metadata, created_at, path)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
                 libsql::params![
                     id.as_str(),
                     tenant.as_str(),
@@ -120,7 +122,8 @@ impl AssetStore for Assets {
                     asset.size,
                     key.as_str(),
                     meta,
-                    at.to_rfc3339()
+                    at.to_rfc3339(),
+                    asset.path.as_str()
                 ],
             )
             .await;
@@ -138,6 +141,18 @@ impl AssetStore for Assets {
             .query("SELECT metadata FROM assets WHERE id = ?1 AND tenant_id = ?2", [id.as_str(), tenant.as_str()])
             .await?;
         from_row(&rows.next().await?.ok_or(StoreError::NotFound)?)
+    }
+
+    async fn read_asset_by_path(&self, tenant: &Id, path: &str) -> Result<(Asset, Vec<u8>)> {
+        let conn = self.db.conn().await;
+        let mut rows = conn
+            .query("SELECT metadata FROM assets WHERE tenant_id = ?1 AND path = ?2", [tenant.as_str(), path])
+            .await?;
+        let asset = from_row(&rows.next().await?.ok_or(StoreError::NotFound)?)?;
+        drop(rows);
+        drop(conn);
+        let bytes = self.blobs.get(&blob_key(tenant, &asset.id)).await?;
+        Ok((asset, bytes))
     }
 
     async fn read_asset(&self, tenant: &Id, id: &Id) -> Result<(Asset, Vec<u8>)> {
