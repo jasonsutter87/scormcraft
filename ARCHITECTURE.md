@@ -88,7 +88,7 @@ These are deliberate breaks from Lectern's schema (`crates/core`):
   to put in CSS. Ranges, sizes and cross-field rules are checked by
   `Validate`, which reports every issue with a JSON-pointer path.
 - **Ids are unique course-wide**, across scenes, slides, layers, blocks,
-  variables, pools and components. Any entity is addressable by id alone,
+  variables, pools, questions and components. Any entity is addressable by id alone,
   which is what the API's edit operations rely on.
 - **Integrity is part of validation.** Triggers, timelines, freeform
   interactions, quiz pools, masters, components and branching paths must
