@@ -188,6 +188,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .timeline-span { position: absolute; top: 4px; height: 16px; background: #c5d9f1; border: 1px solid #7ea2cf; cursor: grab; }
 .timeline-track.selected .timeline-span { background: #f8cbad; border-color: var(--o-select); }
 .timeline-span.locked { cursor: not-allowed; opacity: .6; }
+.timeline-span.open { border-right-style: dashed; background-image: linear-gradient(to right, transparent 85%, rgba(255,255,255,.7)); }
 .timeline-anim { position: absolute; top: 0; height: 100%; background: rgba(33,115,70,.55); pointer-events: none; }
 .timeline-anim.exit { background: rgba(192,0,0,.45); }
 .timeline-edge { position: absolute; top: 0; width: 6px; height: 100%; cursor: ew-resize; }
