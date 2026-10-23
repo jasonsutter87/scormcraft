@@ -1,22 +1,38 @@
 //! API errors and their HTTP mapping. Every error body is an [`ErrorBody`].
 
-use axum::http::StatusCode;
+use axum::extract::rejection::PathRejection;
+use axum::extract::{FromRequestParts, Path, Query};
+use axum::http::header::WWW_AUTHENTICATE;
+use axum::http::request::Parts;
+use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use podium_api::error_code as code;
 use podium_api::ErrorBody;
 use podium_core::Issue;
 use podium_store::StoreError;
 
 #[derive(Debug)]
 pub enum ApiError {
+    /// No or an expired session.
     Unauthorized,
+    /// Login with a wrong email or password.
+    InvalidCredentials,
     Forbidden(&'static str),
+    /// A cookie-authenticated write without the CSRF header.
+    CsrfRequired,
     NotFound,
     Conflict { current: u64 },
     AlreadyExists(&'static str),
+    /// The request parsed but breaks a rule; `issues` say where.
     Invalid(Vec<Issue>),
+    /// The request could not be parsed.
     Malformed(String),
+    PayloadTooLarge(String),
+    UnsupportedMediaType(String),
     Internal(String),
+    /// Another error, plus importer notes that explain it.
+    Noted(Box<ApiError>, Vec<String>),
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
@@ -37,38 +53,114 @@ impl ApiError {
     pub fn invalid(field: &str, message: impl Into<String>) -> Self {
         ApiError::Invalid(vec![Issue { path: format!("/{field}"), message: message.into() }])
     }
+
+    pub fn with_notes(self, notes: Vec<String>) -> Self {
+        ApiError::Noted(Box::new(self), notes)
+    }
+
+    fn into_parts(self) -> (StatusCode, ErrorBody) {
+        let plain = |status, code: &str, message: String| {
+            (status, ErrorBody { error: code.into(), message, issues: vec![], current_revision: None, notes: vec![] })
+        };
+        match self {
+            ApiError::Unauthorized => plain(StatusCode::UNAUTHORIZED, code::UNAUTHORIZED, "sign in required".into()),
+            ApiError::InvalidCredentials => {
+                plain(StatusCode::UNAUTHORIZED, code::INVALID_CREDENTIALS, "email or password is incorrect".into())
+            }
+            ApiError::Forbidden(why) => plain(StatusCode::FORBIDDEN, code::FORBIDDEN, why.into()),
+            ApiError::CsrfRequired => plain(
+                StatusCode::FORBIDDEN,
+                code::CSRF_REQUIRED,
+                format!("cookie-authenticated writes need the {} header", podium_api::CSRF_HEADER),
+            ),
+            ApiError::NotFound => plain(StatusCode::NOT_FOUND, code::NOT_FOUND, "not found".into()),
+            ApiError::Conflict { current } => {
+                let (s, mut b) = plain(
+                    StatusCode::CONFLICT,
+                    code::CONFLICT,
+                    "the course was changed by someone else; reload and reapply your edit".into(),
+                );
+                b.current_revision = Some(current);
+                (s, b)
+            }
+            ApiError::AlreadyExists(what) => plain(StatusCode::CONFLICT, code::ALREADY_EXISTS, what.into()),
+            ApiError::Invalid(issues) => {
+                let (s, mut b) = plain(StatusCode::UNPROCESSABLE_ENTITY, code::INVALID, "validation failed".into());
+                b.issues = issues;
+                (s, b)
+            }
+            ApiError::Malformed(msg) => plain(StatusCode::BAD_REQUEST, code::MALFORMED, msg),
+            ApiError::PayloadTooLarge(msg) => plain(StatusCode::PAYLOAD_TOO_LARGE, code::PAYLOAD_TOO_LARGE, msg),
+            ApiError::UnsupportedMediaType(msg) => {
+                plain(StatusCode::UNSUPPORTED_MEDIA_TYPE, code::UNSUPPORTED_MEDIA_TYPE, msg)
+            }
+            ApiError::Internal(detail) => {
+                tracing::error!(%detail, "internal error");
+                plain(StatusCode::INTERNAL_SERVER_ERROR, code::INTERNAL, "internal error".into())
+            }
+            ApiError::Noted(inner, notes) => {
+                let (s, mut b) = inner.into_parts();
+                b.notes = notes;
+                (s, b)
+            }
+        }
+    }
 }
 
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
-        let (status, code, message, issues, current_revision) = match self {
-            ApiError::Unauthorized => (StatusCode::UNAUTHORIZED, "unauthorized", "sign in required".into(), vec![], None),
-            ApiError::Forbidden(why) => (StatusCode::FORBIDDEN, "forbidden", why.into(), vec![], None),
-            ApiError::NotFound => (StatusCode::NOT_FOUND, "not_found", "not found".into(), vec![], None),
-            ApiError::Conflict { current } => (
-                StatusCode::CONFLICT,
-                "conflict",
-                "the course was changed by someone else; reload and reapply your edit".into(),
-                vec![],
-                Some(current),
-            ),
-            ApiError::AlreadyExists(what) => (StatusCode::CONFLICT, "already_exists", what.into(), vec![], None),
-            ApiError::Invalid(issues) => {
-                (StatusCode::UNPROCESSABLE_ENTITY, "invalid", "validation failed".into(), issues, None)
-            }
-            ApiError::Malformed(msg) => (StatusCode::BAD_REQUEST, "malformed", msg, vec![], None),
-            ApiError::Internal(detail) => {
-                tracing::error!(%detail, "internal error");
-                (StatusCode::INTERNAL_SERVER_ERROR, "internal", "internal error".into(), vec![], None)
-            }
-        };
-        let body = ErrorBody { error: code.into(), message, issues, current_revision };
-        (status, Json(body)).into_response()
+        let unauthorized = matches!(self, ApiError::Unauthorized);
+        let (status, body) = self.into_parts();
+        let mut res = (status, Json(body)).into_response();
+        if unauthorized {
+            // RFC 9110 section 11.6.1: a 401 names the scheme it wants.
+            res.headers_mut().insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer realm=\"podium\""));
+        }
+        res
     }
 }
 
-/// JSON body extractor whose failures are [`ApiError::Malformed`] instead of
-/// axum's plain-text rejections.
+/// Path parameters whose failures are an [`ErrorBody`], not axum's plain text.
+pub struct ApiPath<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for ApiPath<T>
+where
+    T: serde::de::DeserializeOwned + Send,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        match Path::<T>::from_request_parts(parts, state).await {
+            Ok(Path(v)) => Ok(ApiPath(v)),
+            // The route and the handler disagree: our bug, not the caller's.
+            Err(e @ PathRejection::MissingPathParams(_)) => Err(ApiError::Internal(e.body_text())),
+            Err(e) => Err(ApiError::Malformed(e.body_text())),
+        }
+    }
+}
+
+/// Query string whose failures are an [`ErrorBody`].
+pub struct ApiQuery<T>(pub T);
+
+impl<S, T> FromRequestParts<S> for ApiQuery<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request_parts(parts: &mut Parts, state: &S) -> Result<Self, ApiError> {
+        Query::<T>::from_request_parts(parts, state)
+            .await
+            .map(|Query(v)| ApiQuery(v))
+            .map_err(|e| ApiError::Malformed(e.body_text()))
+    }
+}
+
+/// JSON body extractor whose failures are an [`ErrorBody`]: bad syntax is
+/// `malformed`, a document of the wrong shape is `invalid`, a missing
+/// content type or an oversized body get their own codes.
 pub struct JsonBody<T>(pub T);
 
 impl<S, T> axum::extract::FromRequest<S> for JsonBody<T>
@@ -81,7 +173,17 @@ where
     async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self, ApiError> {
         match Json::<T>::from_request(req, state).await {
             Ok(Json(v)) => Ok(JsonBody(v)),
-            Err(e) => Err(ApiError::Malformed(e.body_text())),
+            Err(e) => {
+                let text = e.body_text();
+                Err(match e.status() {
+                    StatusCode::UNPROCESSABLE_ENTITY => {
+                        ApiError::Invalid(vec![Issue { path: String::new(), message: text }])
+                    }
+                    StatusCode::UNSUPPORTED_MEDIA_TYPE => ApiError::UnsupportedMediaType(text),
+                    StatusCode::PAYLOAD_TOO_LARGE => ApiError::PayloadTooLarge(text),
+                    _ => ApiError::Malformed(text),
+                })
+            }
         }
     }
 }
