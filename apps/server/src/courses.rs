@@ -128,13 +128,15 @@ pub async fn slides(
 }
 
 /// Check a course without saving it. Malformed JSON is reported as an issue
-/// rather than an error, so editors can show it inline.
-pub async fn validate(_authed: Authed, body: Bytes) -> Json<ValidationReport> {
+/// rather than an error, so editors can show it inline. Rate-limited per
+/// user: it needs no tenant, so nothing else bounds it.
+pub async fn validate(State(s): State<AppState>, authed: Authed, body: Bytes) -> ApiResult<Json<ValidationReport>> {
+    s.limits.validate.take(authed.user.id.as_str())?;
     let issues = match serde_json::from_slice::<Course>(&body) {
         Err(e) => vec![Issue { path: String::new(), message: e.to_string() }],
         Ok(course) => course.check().err().map(|e| e.0).unwrap_or_default(),
     };
-    Json(ValidationReport { valid: issues.is_empty(), issues })
+    Ok(Json(ValidationReport { valid: issues.is_empty(), issues }))
 }
 
 /// Import a Lectern course JSON file as a new course. When conversion fails
