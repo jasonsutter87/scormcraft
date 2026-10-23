@@ -1,16 +1,25 @@
-//! The course editor: outline, canvas, inspector and toolbar around one
-//! shared document.
+//! The course editor, laid out like PowerPoint: the ribbon on top, slide
+//! thumbnails on the left, the canvas with notes and timeline below it, an
+//! optional Format pane on the right, and the status bar along the bottom.
+//! All of it works on one shared document.
 //!
 //! Every change goes through [`Doc::edit`] as a `podium_edit::Op`, so undo,
 //! redo and saving see every edit. The course autosaves shortly after edits
 //! stop, if it passes validation; a save over someone else's newer revision
 //! is refused and reported rather than overwriting their work.
 
+mod actions;
+mod backstage;
 mod canvas;
+mod icons;
 mod inspector;
-mod outline;
+mod notes;
 mod preview;
-mod toolbar;
+mod ribbon;
+mod statusbar;
+mod thumbnails;
+mod timeline;
+mod ui;
 
 use std::sync::Arc;
 
@@ -212,17 +221,32 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
         }
     });
 
+    let ui = use_context_provider(ui::Ui::new);
+
     rsx! {
         div {
-            class: "studio-editor",
-            onkeydown: move |e| shortcuts(doc, e),
-            toolbar::Toolbar {}
-            div { class: "studio-panes",
-                outline::Outline {}
-                canvas::Canvas {}
-                inspector::Inspector {}
+            class: "editor",
+            onkeydown: move |e| shortcuts(doc, ui, e),
+            ribbon::Ribbon {}
+            div { class: "editor-main",
+                thumbnails::Thumbnails {}
+                div { class: "editor-center",
+                    canvas::Canvas {}
+                    if (ui.notes)() {
+                        notes::NotesPane {}
+                    }
+                    if (ui.timeline)() {
+                        timeline::TimelinePane {}
+                    }
+                }
+                if (ui.format_pane)() {
+                    inspector::Inspector {}
+                }
             }
-            IssuesBar {}
+            statusbar::StatusBar { on_issues: move |_| { let mut b = ui.backstage; b.set(true); } }
+            if (ui.backstage)() {
+                backstage::Backstage {}
+            }
             if (doc.previewing)() {
                 preview::Preview {}
             }
@@ -232,9 +256,15 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
 
 /// Editor-wide keyboard shortcuts. Typing in a field never triggers them:
 /// those keys are handled where they originate and don't reach here.
-fn shortcuts(doc: Doc, e: KeyboardEvent) {
+fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
     let cmd = e.modifiers().meta() || e.modifiers().ctrl();
     match e.key() {
+        // F5 plays from the beginning, Shift+F5 from this slide, as in PowerPoint.
+        Key::F5 => {
+            e.prevent_default();
+            ui.preview_from.set(e.modifiers().shift().then(|| doc.slide.peek().clone()));
+            doc.previewing.set(true);
+        }
         Key::Character(c) if cmd && c.eq_ignore_ascii_case("z") => {
             e.prevent_default();
             if e.modifiers().shift() { doc.redo() } else { doc.undo() }
@@ -248,32 +278,5 @@ fn shortcuts(doc: Doc, e: KeyboardEvent) {
             spawn(doc.save_now());
         }
         _ => {}
-    }
-}
-
-#[component]
-fn IssuesBar() -> Element {
-    let doc = use_context::<Doc>();
-    let issues = doc.issues();
-    let error = doc.last_error.read().clone();
-    if issues.is_empty() && error.is_none() {
-        return rsx! {};
-    }
-    rsx! {
-        footer { class: "studio-issues", role: "status",
-            if let Some(e) = error {
-                span { class: "studio-error", "Couldn't apply that change: {e}" }
-            }
-            if !issues.is_empty() {
-                details {
-                    summary { "{issues.len()} problem(s) to fix before this course can be saved" }
-                    ul {
-                        for (i, issue) in issues.iter().enumerate().take(50) {
-                            li { key: "{i}", code { "{issue.path}" } " {issue.message}" }
-                        }
-                    }
-                }
-            }
-        }
     }
 }
