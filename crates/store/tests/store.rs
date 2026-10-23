@@ -94,26 +94,22 @@ async fn assets_round_trip_through_disk() {
     let (db, t) = setup().await;
     let dir = tempfile::tempdir().unwrap();
     let assets = Assets::new(db, Arc::new(LocalBlobStore::new(dir.path())));
-    let up = NewAsset {
-        name: "logo.png".into(),
-        mime_type: MimeType::try_from("image/png").unwrap(),
-        bytes: vec![0x89, b'P', b'N', b'G'],
-        alt: None,
-        tags: vec![],
-    };
-    let a = assets.create_asset(&t.id, up.clone(), None).await.unwrap();
+    let up = NewAsset { name: "logo.png".into(), mime_type: MimeType::try_from("image/png").unwrap(), alt: None, tags: vec![] };
+    let png: &[u8] = &[0x89, b'P', b'N', b'G'];
+    let a = assets.create_asset(&t.id, up.clone(), &mut &png[..], 1024, None).await.unwrap();
     assert!(a.path.as_str().starts_with("media/") && a.path.as_str().ends_with(".png"));
-    let (_, bytes) = assets.read_asset(&t.id, &a.id).await.unwrap();
-    assert_eq!(bytes, up.bytes);
-    let (by_path, _) = assets.read_asset_by_path(&t.id, a.path.as_str()).await.unwrap();
+    assert_eq!(a.size, 4);
+    let (_, reader, len) = assets.open_asset(&t.id, &a.id).await.unwrap();
+    assert_eq!((read_all(reader).await, len), (png.to_vec(), 4));
+    let (by_path, _, _) = assets.open_asset_by_path(&t.id, a.path.as_str()).await.unwrap();
     assert_eq!(by_path.id, a.id);
     assert_eq!(assets.list_assets(&t.id).await.unwrap().len(), 1);
 
     let exe = NewAsset { mime_type: MimeType::try_from("application/x-msdownload").unwrap(), ..up };
-    assert!(matches!(assets.create_asset(&t.id, exe, None).await, Err(StoreError::Invalid(_))));
+    assert!(matches!(assets.create_asset(&t.id, exe, &mut &png[..], 1024, None).await, Err(StoreError::Invalid(_))));
 
     assets.delete_asset(&t.id, &a.id).await.unwrap();
-    assert!(matches!(assets.read_asset(&t.id, &a.id).await, Err(StoreError::NotFound)));
+    assert!(matches!(assets.open_asset(&t.id, &a.id).await, Err(StoreError::NotFound)));
 }
 
 /// Pins the record `create_asset` builds, and that a failed insert leaves no
@@ -127,11 +123,11 @@ async fn created_asset_record_and_cleanup_on_a_failed_insert() {
     let up = NewAsset {
         name: "intro.mp3".into(),
         mime_type: MimeType::try_from("Audio/MPEG").unwrap(),
-        bytes: vec![1, 2, 3],
         alt: Some(serde_json::from_value(serde_json::json!({ "en": "Intro music" })).unwrap()),
         tags: vec!["music".into()],
     };
-    let a = assets.create_asset(&t.id, up.clone(), Some(&actor)).await.unwrap();
+    let mp3: &[u8] = &[1, 2, 3];
+    let a = assets.create_asset(&t.id, up.clone(), &mut &mp3[..], 1024, Some(&actor)).await.unwrap();
     assert_eq!(a.path.as_str(), format!("media/{}.mp3", a.id));
     assert_eq!(a.kind, podium_core::schema::AssetType::Audio);
     assert_eq!((a.size, a.name.as_str(), a.tags.as_slice()), (3, "intro.mp3", ["music".to_string()].as_slice()));
@@ -147,9 +143,52 @@ async fn created_asset_record_and_cleanup_on_a_failed_insert() {
     let blobs = dir.path().join("blobs");
     let assets = Assets::new(file_db, Arc::new(LocalBlobStore::new(&blobs)));
     let missing = podium_core::Id::new();
-    assert!(matches!(assets.create_asset(&missing, up, None).await, Err(StoreError::Db(_))));
+    assert!(matches!(assets.create_asset(&missing, up, &mut &mp3[..], 1024, None).await, Err(StoreError::Db(_))));
     let left: Vec<_> = walk(&blobs);
     assert!(left.is_empty(), "blob left behind: {left:?}");
+}
+
+async fn read_all(mut r: BlobReader) -> Vec<u8> {
+    use tokio::io::AsyncReadExt;
+    let mut out = vec![];
+    r.read_to_end(&mut out).await.unwrap();
+    out
+}
+
+/// Uploads stream to storage; over the limit, empty, or failing mid-way,
+/// nothing is kept.
+#[tokio::test]
+async fn uploads_are_bounded_and_leave_nothing_when_refused() {
+    let (db, t) = setup().await;
+    let dir = tempfile::tempdir().unwrap();
+    let assets = Assets::new(db, Arc::new(LocalBlobStore::new(dir.path())));
+    let up = NewAsset { name: "a.png".into(), mime_type: MimeType::try_from("image/png").unwrap(), alt: None, tags: vec![] };
+    let big = vec![7u8; 1025];
+    let r = assets.create_asset(&t.id, up.clone(), &mut &big[..], 1024, None).await;
+    assert!(matches!(r, Err(StoreError::TooLarge { limit: 1024 })), "{r:?}");
+    let r = assets.create_asset(&t.id, up.clone(), &mut &b""[..], 1024, None).await;
+    assert!(matches!(r, Err(StoreError::Invalid(_))), "{r:?}");
+    // A source that fails part-way, like a client that disconnects.
+    let failing = tokio::io::AsyncReadExt::chain(&b"partial"[..], Failing);
+    let r = assets.create_asset(&t.id, up.clone(), &mut Box::pin(failing), 1024, None).await;
+    assert!(matches!(r, Err(StoreError::Io(_))), "{r:?}");
+    assert!(walk(dir.path()).is_empty(), "left behind: {:?}", walk(dir.path()));
+    assert!(assets.list_assets(&t.id).await.unwrap().is_empty());
+    // Exactly the limit is fine.
+    let a = assets.create_asset(&t.id, up, &mut &big[..1024], 1024, None).await.unwrap();
+    assert_eq!(a.size, 1024);
+}
+
+struct Failing;
+
+impl tokio::io::AsyncRead for Failing {
+    fn poll_read(
+        self: std::pin::Pin<&mut Self>,
+        _: &mut std::task::Context<'_>,
+        _: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::task::Poll::Ready(Err(std::io::Error::other("connection reset")))
+    }
 }
 
 fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
