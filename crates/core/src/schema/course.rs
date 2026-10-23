@@ -11,7 +11,7 @@ use serde::{Deserialize, Serialize};
 use super::a11y::A11yConfig;
 use super::blocks::{Block, BlockKind, Character, Component, SlideMaster, BUILTIN_STATES};
 use super::interactions::{
-    BranchingPath, CompletionConfig, QuestionPool, TriggerAction, TriggerEvent, Variable,
+    BranchingPath, CompletionConfig, QuestionPool, Trigger, TriggerAction, TriggerEvent, Variable,
 };
 use super::media::{validate_map, FontRegistry};
 use super::primitives::{FontWeight, LocalizedString};
@@ -550,8 +550,29 @@ impl Validate for Course {
 /// Course-wide invariants: every id is unique, and every reference points
 /// at something that exists.
 fn check_integrity(c: &Course, v: &mut Validator) {
-    // Ids are unique across the whole document so any entity is
-    // addressable by id alone.
+    check_unique_ids(c, v);
+    let course = CourseIds::of(c);
+    for (si, scene) in c.scenes.iter().enumerate() {
+        for (li, slide) in scene.slides.iter().enumerate() {
+            check_slide_refs(&format!("scenes/{si}/slides/{li}"), slide, &course, v);
+        }
+    }
+    check_branching_paths(c, &course, v);
+}
+
+/// Ids are unique across the whole document so any entity is addressable by
+/// id alone.
+fn check_unique_ids(c: &Course, v: &mut Validator) {
+    let mut seen: HashMap<&Id, &'static str> = HashMap::new();
+    for (id, kind) in all_ids(c) {
+        if let Some(prev) = seen.insert(id, kind) {
+            v.error("", format!("duplicate id \"{id}\" (used by a {prev} and a {kind})"));
+        }
+    }
+}
+
+/// Every id in the document, with what it names, in document order.
+fn all_ids(c: &Course) -> Vec<(&Id, &'static str)> {
     let mut ids: Vec<(&Id, &'static str)> = Vec::new();
     for scene in &c.scenes {
         ids.push((&scene.id, "scene"));
@@ -570,153 +591,202 @@ fn check_integrity(c: &Course, v: &mut Validator) {
     ids.extend(c.variables.iter().map(|x| (&x.id, "variable")));
     ids.extend(c.question_pools.iter().map(|x| (&x.id, "question pool")));
     ids.extend(c.components.iter().map(|x| (&x.id, "component")));
-    let mut seen: HashMap<&Id, &'static str> = HashMap::new();
-    for (id, kind) in ids {
-        if let Some(prev) = seen.insert(id, kind) {
-            v.error("", format!("duplicate id \"{id}\" (used by a {prev} and a {kind})"));
+    ids
+}
+
+/// The course-level ids a slide may refer to.
+struct CourseIds<'a> {
+    scenes: HashSet<&'a Id>,
+    slides: HashSet<&'a Id>,
+    variables: HashSet<&'a Id>,
+    pools: HashSet<&'a Id>,
+    components: HashSet<&'a Id>,
+    characters: HashSet<&'a Id>,
+    masters: HashSet<&'a Id>,
+}
+
+impl<'a> CourseIds<'a> {
+    fn of(c: &'a Course) -> Self {
+        CourseIds {
+            scenes: c.scenes.iter().map(|s| &s.id).collect(),
+            slides: c.slides().map(|s| s.id()).collect(),
+            variables: c.variables.iter().map(|x| &x.id).collect(),
+            pools: c.question_pools.iter().map(|p| &p.id).collect(),
+            components: c.components.iter().map(|x| &x.id).collect(),
+            characters: c.characters.iter().map(|x| &x.id).collect(),
+            masters: c.slide_masters.iter().map(|m| &m.id).collect(),
         }
     }
+}
 
-    let scenes: HashSet<&Id> = c.scenes.iter().map(|s| &s.id).collect();
-    let slides: HashSet<&Id> = c.slides().map(|s| s.id()).collect();
-    let variables: HashSet<&Id> = c.variables.iter().map(|x| &x.id).collect();
-    let pools: HashSet<&Id> = c.question_pools.iter().map(|p| &p.id).collect();
-    let components: HashSet<&Id> = c.components.iter().map(|x| &x.id).collect();
-    let characters: HashSet<&Id> = c.characters.iter().map(|x| &x.id).collect();
-    let masters: HashSet<&Id> = c.slide_masters.iter().map(|m| &m.id).collect();
+/// The ids local to one slide: its blocks (nested ones included), layers
+/// and cue points.
+struct SlideIds<'a> {
+    blocks: HashMap<&'a Id, &'a Block>,
+    layers: HashSet<&'a Id>,
+    cues: HashSet<&'a Id>,
+}
 
-    // `lectern-import` finds triggers to drop by this message prefix (and by
-    // "has no state" below); keep the wording or change both together.
-    let missing = |v: &mut Validator, path: &str, what: &str, id: &Id| {
-        v.error(path, format!("refers to unknown {what} \"{id}\""));
-    };
-
-    for (si, scene) in c.scenes.iter().enumerate() {
-        for (li, slide) in scene.slides.iter().enumerate() {
-            let at = format!("scenes/{si}/slides/{li}");
-            let blocks: HashMap<&Id, &Block> = slide.all_blocks().into_iter().map(|b| (b.id(), b)).collect();
-            let layers: HashSet<&Id> = slide.base.layers.iter().map(|l| &l.id).collect();
-            let cues: HashSet<&Id> = slide
+impl<'a> SlideIds<'a> {
+    fn of(slide: &'a Slide) -> Self {
+        SlideIds {
+            blocks: slide.all_blocks().into_iter().map(|b| (b.id(), b)).collect(),
+            layers: slide.base.layers.iter().map(|l| &l.id).collect(),
+            cues: slide
                 .base
                 .timeline
                 .iter()
                 .chain(slide.base.layers.iter().filter_map(|l| l.timeline.as_ref()))
                 .flat_map(|t| &t.cue_points)
                 .map(|c| &c.id)
-                .collect();
+                .collect(),
+        }
+    }
+}
 
-            if let SlideKind::QuizPool { pool_id } = &slide.kind {
-                if !pools.contains(pool_id) {
-                    missing(v, &format!("{at}/poolId"), "question pool", pool_id);
-                }
-            }
-            if let Some(m) = &slide.base.slide_master_id {
-                if !masters.contains(m) {
-                    missing(v, &format!("{at}/slideMasterId"), "slide master", m);
-                }
-            }
-            if let Some(f) = &slide.base.freeform_interaction {
-                for id in f.block_ids() {
-                    if !blocks.contains_key(id) {
-                        missing(v, &format!("{at}/freeformInteraction"), "block", id);
-                    }
-                }
-            }
-            for t in slide.base.timeline.iter().flat_map(|t| &t.entries) {
-                if !blocks.contains_key(&t.object_id) {
-                    missing(v, &format!("{at}/timeline"), "block", &t.object_id);
-                }
-            }
-            for b in blocks.values() {
-                match &b.kind {
-                    BlockKind::ComponentInstance { component_id } if !components.contains(component_id) => {
-                        missing(v, &format!("{at}/blocks"), "component", component_id)
-                    }
-                    BlockKind::Character { character_id, .. } if !characters.contains(character_id) => {
-                        missing(v, &format!("{at}/blocks"), "character", character_id)
-                    }
-                    BlockKind::Slider { variable_id: Some(id), .. } | BlockKind::Dial { variable_id: Some(id), .. }
-                        if !variables.contains(id) =>
-                    {
-                        missing(v, &format!("{at}/blocks"), "variable", id)
-                    }
-                    _ => {}
-                }
-            }
+// `lectern-import` finds triggers to drop by this message prefix (and by
+// "has no state" in `check_action_refs`); keep the wording or change both
+// together.
+fn missing(v: &mut Validator, path: &str, what: &str, id: &Id) {
+    v.error(path, format!("refers to unknown {what} \"{id}\""));
+}
 
-            for (ti, trig) in slide.base.triggers.iter().enumerate() {
-                let tp = format!("{at}/triggers/{ti}");
-                let block = |v: &mut Validator, id: &Id| {
-                    if !blocks.contains_key(id) {
-                        missing(v, &tp, "block on this slide", id);
-                    }
-                };
-                match &trig.event {
-                    TriggerEvent::Click { target_id } | TriggerEvent::Hover { target_id } => block(v, target_id),
-                    TriggerEvent::MediaComplete { object_id } => block(v, object_id),
-                    TriggerEvent::DragDrop { source_id, target_id } => {
-                        block(v, source_id);
-                        block(v, target_id);
-                    }
-                    TriggerEvent::VariableChange { variable_id } if !variables.contains(variable_id) => {
-                        missing(v, &tp, "variable", variable_id)
-                    }
-                    TriggerEvent::TimelineReach { cue_point_id: Some(id), .. } if !cues.contains(id) => {
-                        missing(v, &tp, "cue point", id)
-                    }
-                    _ => {}
-                }
-                for cond in &trig.conditions {
-                    if !variables.contains(&cond.variable_id) {
-                        missing(v, &tp, "variable", &cond.variable_id);
-                    }
-                }
-                for action in &trig.actions {
-                    match action {
-                        TriggerAction::GoToSlide { slide_id } if !slides.contains(slide_id) => {
-                            missing(v, &tp, "slide", slide_id)
-                        }
-                        TriggerAction::GoToScene { scene_id } if !scenes.contains(scene_id) => {
-                            missing(v, &tp, "scene", scene_id)
-                        }
-                        TriggerAction::ShowLayer { layer_id }
-                        | TriggerAction::HideLayer { layer_id }
-                        | TriggerAction::ToggleLayer { layer_id }
-                            if !layers.contains(layer_id) =>
-                        {
-                            missing(v, &tp, "layer on this slide", layer_id)
-                        }
-                        TriggerAction::SetVariable { variable_id, .. } if !variables.contains(variable_id) => {
-                            missing(v, &tp, "variable", variable_id)
-                        }
-                        TriggerAction::PlayMedia { object_id }
-                        | TriggerAction::PauseMedia { object_id }
-                        | TriggerAction::AddClass { target_id: object_id, .. } => block(v, object_id),
-                        TriggerAction::SetState { target_id, state } => match blocks.get(target_id) {
-                            None => missing(v, &tp, "block on this slide", target_id),
-                            Some(b) => {
-                                let known = BUILTIN_STATES.contains(&state.as_str())
-                                    || b.base.states.iter().any(|s| &s.name == state);
-                                if !known {
-                                    v.error(&tp, format!("block \"{target_id}\" has no state \"{state}\""));
-                                }
-                            }
-                        },
-                        _ => {}
-                    }
-                }
+fn check_slide_refs(at: &str, slide: &Slide, course: &CourseIds, v: &mut Validator) {
+    let local = SlideIds::of(slide);
+    if let SlideKind::QuizPool { pool_id } = &slide.kind {
+        if !course.pools.contains(pool_id) {
+            missing(v, &format!("{at}/poolId"), "question pool", pool_id);
+        }
+    }
+    if let Some(m) = &slide.base.slide_master_id {
+        if !course.masters.contains(m) {
+            missing(v, &format!("{at}/slideMasterId"), "slide master", m);
+        }
+    }
+    if let Some(f) = &slide.base.freeform_interaction {
+        for id in f.block_ids() {
+            if !local.blocks.contains_key(id) {
+                missing(v, &format!("{at}/freeformInteraction"), "block", id);
             }
         }
     }
+    for t in slide.base.timeline.iter().flat_map(|t| &t.entries) {
+        if !local.blocks.contains_key(&t.object_id) {
+            missing(v, &format!("{at}/timeline"), "block", &t.object_id);
+        }
+    }
+    for b in local.blocks.values() {
+        check_block_refs(&format!("{at}/blocks"), b, course, v);
+    }
+    for (ti, trig) in slide.base.triggers.iter().enumerate() {
+        check_trigger_refs(&format!("{at}/triggers/{ti}"), trig, course, &local, v);
+    }
+}
 
+/// Course-level things a block points at: its component, character or bound
+/// variable.
+fn check_block_refs(at: &str, b: &Block, course: &CourseIds, v: &mut Validator) {
+    match &b.kind {
+        BlockKind::ComponentInstance { component_id } if !course.components.contains(component_id) => {
+            missing(v, at, "component", component_id)
+        }
+        BlockKind::Character { character_id, .. } if !course.characters.contains(character_id) => {
+            missing(v, at, "character", character_id)
+        }
+        BlockKind::Slider { variable_id: Some(id), .. } | BlockKind::Dial { variable_id: Some(id), .. }
+            if !course.variables.contains(id) =>
+        {
+            missing(v, at, "variable", id)
+        }
+        _ => {}
+    }
+}
+
+/// A trigger's event, conditions and actions. Every issue is reported at the
+/// trigger's own path.
+fn check_trigger_refs(at: &str, trig: &Trigger, course: &CourseIds, local: &SlideIds, v: &mut Validator) {
+    check_event_refs(at, &trig.event, course, local, v);
+    for cond in &trig.conditions {
+        if !course.variables.contains(&cond.variable_id) {
+            missing(v, at, "variable", &cond.variable_id);
+        }
+    }
+    for action in &trig.actions {
+        check_action_refs(at, action, course, local, v);
+    }
+}
+
+fn check_local_block(at: &str, id: &Id, local: &SlideIds, v: &mut Validator) {
+    if !local.blocks.contains_key(id) {
+        missing(v, at, "block on this slide", id);
+    }
+}
+
+fn check_event_refs(at: &str, event: &TriggerEvent, course: &CourseIds, local: &SlideIds, v: &mut Validator) {
+    match event {
+        TriggerEvent::Click { target_id } | TriggerEvent::Hover { target_id } => {
+            check_local_block(at, target_id, local, v)
+        }
+        TriggerEvent::MediaComplete { object_id } => check_local_block(at, object_id, local, v),
+        TriggerEvent::DragDrop { source_id, target_id } => {
+            check_local_block(at, source_id, local, v);
+            check_local_block(at, target_id, local, v);
+        }
+        TriggerEvent::VariableChange { variable_id } if !course.variables.contains(variable_id) => {
+            missing(v, at, "variable", variable_id)
+        }
+        TriggerEvent::TimelineReach { cue_point_id: Some(id), .. } if !local.cues.contains(id) => {
+            missing(v, at, "cue point", id)
+        }
+        _ => {}
+    }
+}
+
+fn check_action_refs(at: &str, action: &TriggerAction, course: &CourseIds, local: &SlideIds, v: &mut Validator) {
+    match action {
+        TriggerAction::GoToSlide { slide_id } if !course.slides.contains(slide_id) => {
+            missing(v, at, "slide", slide_id)
+        }
+        TriggerAction::GoToScene { scene_id } if !course.scenes.contains(scene_id) => {
+            missing(v, at, "scene", scene_id)
+        }
+        TriggerAction::ShowLayer { layer_id }
+        | TriggerAction::HideLayer { layer_id }
+        | TriggerAction::ToggleLayer { layer_id }
+            if !local.layers.contains(layer_id) =>
+        {
+            missing(v, at, "layer on this slide", layer_id)
+        }
+        TriggerAction::SetVariable { variable_id, .. } if !course.variables.contains(variable_id) => {
+            missing(v, at, "variable", variable_id)
+        }
+        TriggerAction::PlayMedia { object_id }
+        | TriggerAction::PauseMedia { object_id }
+        | TriggerAction::AddClass { target_id: object_id, .. } => check_local_block(at, object_id, local, v),
+        TriggerAction::SetState { target_id, state } => match local.blocks.get(target_id) {
+            None => missing(v, at, "block on this slide", target_id),
+            Some(b) => {
+                let known =
+                    BUILTIN_STATES.contains(&state.as_str()) || b.base.states.iter().any(|s| &s.name == state);
+                if !known {
+                    v.error(at, format!("block \"{target_id}\" has no state \"{state}\""));
+                }
+            }
+        },
+        _ => {}
+    }
+}
+
+fn check_branching_paths(c: &Course, course: &CourseIds, v: &mut Validator) {
     for (bi, path) in c.branching_paths.iter().enumerate() {
+        let at = format!("branchingPaths/{bi}");
         for step in &path.steps {
-            if !scenes.contains(&step.scene_id) {
-                missing(v, &format!("branchingPaths/{bi}"), "scene", &step.scene_id);
+            if !course.scenes.contains(&step.scene_id) {
+                missing(v, &at, "scene", &step.scene_id);
             }
             if let Some(s) = &step.slide_id {
-                if !slides.contains(s) {
-                    missing(v, &format!("branchingPaths/{bi}"), "slide", s);
+                if !course.slides.contains(s) {
+                    missing(v, &at, "slide", s);
                 }
             }
         }
