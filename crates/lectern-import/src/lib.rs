@@ -69,16 +69,15 @@ pub fn import(json: &str) -> Result<Import, ImportError> {
         .unwrap_or("en")
         .to_owned();
 
-    remint_ids(&mut v, &mut notes);
+    // Reshape before re-minting so renamed reference fields get rewritten too.
     reshape(&mut v, &lang, &mut notes);
+    remint_ids(&mut v, &mut notes);
     reshape_question_chrome(&mut v, &mut notes);
 
-    let course: Course = serde_json::from_value(v)
-        .map_err(|e| ImportError::Invalid { error: CourseError::Json(e), notes: notes.clone() })?;
-    if let Err(e) = podium_core::Validate::check(&course) {
-        return Err(ImportError::Invalid { error: CourseError::Invalid(e), notes });
+    match Course::from_value(v) {
+        Ok(course) => Ok(Import { course, assets, notes }),
+        Err(error) => Err(ImportError::Invalid { error, notes }),
     }
-    Ok(Import { course, assets, notes })
 }
 
 fn take_assets(root: &mut Map<String, Value>, notes: &mut Vec<String>) -> Vec<Value> {
@@ -204,40 +203,101 @@ fn remint_ids(v: &mut Value, notes: &mut Vec<String>) {
 // Legacy shapes
 // ---------------------------------------------------------------------------
 
+/// The field a trigger action names its target with, for actions that
+/// Lectern's editor wrote with a generic `target`.
+fn action_target_field(kind: &str) -> Option<&'static str> {
+    Some(match kind {
+        "goToSlide" => "slideId",
+        "goToScene" => "sceneId",
+        "showLayer" | "hideLayer" | "toggleLayer" => "layerId",
+        "playMedia" | "pauseMedia" => "objectId",
+        _ => return None,
+    })
+}
+
+#[derive(Default)]
+struct Counts {
+    alt: usize,
+    answers: usize,
+    timeline: usize,
+    targets: usize,
+    empty_media: usize,
+}
+
 fn reshape(v: &mut Value, lang: &str, notes: &mut Vec<String>) {
-    let (mut alt, mut answers) = (0usize, 0usize);
-    fn walk(v: &mut Value, lang: &str, alt: &mut usize, answers: &mut usize) {
-        match v {
-            Value::Object(m) => {
-                if let Some(a11y) = m.get_mut("a11y").and_then(Value::as_object_mut) {
-                    if let Some(Value::String(s)) = a11y.get("altText") {
-                        let s = s.clone();
-                        a11y.insert("altText".into(), json!({ lang: s }));
-                        *alt += 1;
+    let mut n = Counts::default();
+    walk_reshape(v, lang, &mut n);
+    let mut say = |count: usize, what: &str| {
+        if count > 0 {
+            notes.push(format!("{what} ({count})"));
+        }
+    };
+    say(n.alt, &format!("converted plain-text alt texts to localized text in {lang:?}"));
+    say(n.answers, "converted fill-in-blank answers to answer objects");
+    say(n.timeline, "renamed blockId to objectId on timeline entries");
+    say(n.targets, "renamed trigger action `target` to the specific id field");
+    say(n.empty_media, "replaced media blocks with no source by transparent placeholder shapes");
+}
+
+fn walk_reshape(v: &mut Value, lang: &str, n: &mut Counts) {
+    match v {
+        Value::Object(m) => {
+            let kind = m.get("type").and_then(Value::as_str).unwrap_or("").to_owned();
+            if let Some(field) = action_target_field(&kind) {
+                if !m.contains_key(field) {
+                    if let Some(t) = m.remove("target") {
+                        m.insert(field.into(), t);
+                        n.targets += 1;
                     }
                 }
-                if m.get("type").and_then(Value::as_str) == Some("fill-in-blank") {
-                    if let Some(Value::Array(list)) = m.get_mut("acceptedAnswers") {
-                        for entry in list.iter_mut() {
-                            if let Value::String(s) = entry {
-                                *entry = json!({ "value": s.clone() });
-                                *answers += 1;
-                            }
-                        }
-                    }
-                }
-                m.values_mut().for_each(|c| walk(c, lang, alt, answers));
             }
-            Value::Array(a) => a.iter_mut().for_each(|c| walk(c, lang, alt, answers)),
-            _ => {}
+            // An image/video/audio with an empty src can't render; keep its
+            // id and geometry so references still resolve.
+            if matches!(kind.as_str(), "image" | "video" | "audio")
+                && m.get("src").and_then(Value::as_str) == Some("")
+                && m.contains_key("position")
+            {
+                for k in ["src", "alt", "fit", "filter", "provider", "autoplay", "captions", "voiceover", "showOnCanvas"] {
+                    m.remove(k);
+                }
+                m.insert("type".into(), json!("shape"));
+                m.insert("shape".into(), json!("rectangle"));
+                m.insert("fill".into(), json!("transparent"));
+                n.empty_media += 1;
+            }
+            walk_legacy(m, lang, n);
+            m.values_mut().for_each(|c| walk_reshape(c, lang, n));
+        }
+        Value::Array(a) => a.iter_mut().for_each(|c| walk_reshape(c, lang, n)),
+        _ => {}
+    }
+}
+
+fn walk_legacy(m: &mut Map<String, Value>, lang: &str, n: &mut Counts) {
+    if let Some(a11y) = m.get_mut("a11y").and_then(Value::as_object_mut) {
+        if let Some(Value::String(s)) = a11y.get("altText") {
+            let s = s.clone();
+            a11y.insert("altText".into(), json!({ lang: s }));
+            n.alt += 1;
         }
     }
-    walk(v, lang, &mut alt, &mut answers);
-    if alt > 0 {
-        notes.push(format!("converted {alt} plain-text alt texts to localized text ({lang})"));
+    // Lectern's editor wrote timeline entries with `blockId`; its schema
+    // (and Podium's) calls it `objectId`.
+    if m.contains_key("startTime") && !m.contains_key("objectId") {
+        if let Some(b) = m.remove("blockId") {
+            m.insert("objectId".into(), b);
+            n.timeline += 1;
+        }
     }
-    if answers > 0 {
-        notes.push(format!("converted {answers} fill-in-blank answers to answer objects"));
+    if m.get("type").and_then(Value::as_str) == Some("fill-in-blank") {
+        if let Some(Value::Array(list)) = m.get_mut("acceptedAnswers") {
+            for entry in list.iter_mut() {
+                if let Value::String(s) = entry {
+                    *entry = json!({ "value": s.clone() });
+                    n.answers += 1;
+                }
+            }
+        }
     }
 }
 
