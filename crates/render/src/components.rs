@@ -34,6 +34,10 @@ pub struct View {
     pub states: BTreeMap<Id, String>,
     pub classes: BTreeMap<Id, BTreeSet<String>>,
     pub layers: Vec<Id>,
+    /// In editing mode, show the slide as it looks at `slide_ms` (timeline
+    /// windows and animation frames) instead of every block at rest. The
+    /// studio sets it while the timeline's playhead is being scrubbed.
+    pub timed: bool,
 }
 
 /// Rendering context, provided once by the host app.
@@ -209,11 +213,12 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
     let view = env.view.read();
     let state = view.states.get(block.id()).cloned().unwrap_or_else(|| block.base.initial_state.clone());
     let classes = view.classes.get(block.id()).map(|c| c.iter().cloned().collect::<Vec<_>>().join(" ")).unwrap_or_default();
+    let at_rest = env.editing && !view.timed;
     drop(view);
-    if !env.editing && !motion::block_visible(&block, &state, t_ms) {
+    if !at_rest && !motion::block_visible(&block, &state, t_ms) {
         return rsx! {};
     }
-    let frame = if env.editing { motion::Frame::default() } else { motion::frame(&block, timeline.as_ref(), t_ms) };
+    let frame = if at_rest { motion::Frame::default() } else { motion::frame(&block, timeline.as_ref(), t_ms) };
     let mut style = css::block_box(&block, &env.assets);
     if env.editing && !block.base.visible {
         // Hidden blocks stay visible, faintly, so authors can select them.
