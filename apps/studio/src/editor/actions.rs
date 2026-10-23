@@ -173,8 +173,10 @@ pub fn arrange(doc: Doc, how: Arrange) {
     }
 }
 
-/// Apply `f` to every selected block it changes, as one undo step per
-/// `field` while the same selection keeps editing it.
+/// Apply `f` to every selected block it changes. Edits to the same `field`
+/// of the same selection merge into one undo step until [`Doc::seal`], so a
+/// number box typed into is one step; a button should call
+/// [`patch_selected_once`] instead.
 pub fn patch_selected(doc: Doc, field: &str, f: impl Fn(&mut Block)) {
     let ops: Vec<Op> = selected_blocks(doc)
         .into_iter()
@@ -189,6 +191,11 @@ pub fn patch_selected(doc: Doc, field: &str, f: impl Fn(&mut Block)) {
     }
     let ids: Vec<String> = doc.selection.peek().iter().map(|i| i.to_string()).collect();
     doc.edit(Op::Batch { ops }, Some(&format!("{}:{field}", ids.join(","))));
+}
+
+/// [`patch_selected`] as its own undo step.
+pub fn patch_selected_once(doc: Doc, field: &str, f: impl Fn(&mut Block)) {
+    patch_selected(doc, field, f);
     doc.seal();
 }
 
