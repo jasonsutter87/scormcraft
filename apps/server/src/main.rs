@@ -5,7 +5,8 @@
 //! - `PODIUM_DB_TOKEN`    auth token for a hosted libSQL database
 //! - `PODIUM_MEDIA_DIR`   where uploaded files are kept (default `media`)
 //! - `PODIUM_MAX_UPLOAD_MB` largest upload in MiB (default 100)
-//! - `PODIUM_SECURE_COOKIES=1` when served over HTTPS
+//! - `PODIUM_SECURE_COOKIES` mark the session cookie `Secure` (default `1`;
+//!   `0` only for plain-HTTP development)
 //! - `PODIUM_STUDIO_DIR`  built studio to serve at `/` (optional)
 //! - `PODIUM_TRUST_PROXY=1` take client addresses (for rate limits) from
 //!   `X-Forwarded-For`; only behind a reverse proxy that sets it
@@ -36,7 +37,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     };
     let config = Config {
         max_upload_bytes,
-        secure_cookies: env("PODIUM_SECURE_COOKIES", "0") == "1",
+        secure_cookies: env("PODIUM_SECURE_COOKIES", "1") != "0",
         studio_dir: std::env::var("PODIUM_STUDIO_DIR").ok().map(Into::into),
         trust_proxy: env("PODIUM_TRUST_PROXY", "0") == "1",
         ..defaults
@@ -44,6 +45,9 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
     let addr = env("PODIUM_ADDR", "127.0.0.1:8080");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
+    if !config.secure_cookies && !listener.local_addr()?.ip().is_loopback() {
+        tracing::warn!(%addr, "PODIUM_SECURE_COOKIES=0 on a non-loopback address: session cookies can be sent over plain HTTP");
+    }
     tracing::info!(%addr, db = %db_url, "podium-server listening");
     // Peer addresses feed the per-client rate limits.
     let service = app(AppState::new(db, blobs, config)).into_make_service_with_connect_info::<SocketAddr>();
