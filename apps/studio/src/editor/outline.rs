@@ -28,6 +28,16 @@ fn new_quiz_slide(locale: &str) -> Slide {
     .expect("quiz template")
 }
 
+/// Insert `slide` after the selected one and select it.
+fn add(mut doc: Doc, slide: Slide) {
+    let Some((scene, index)) = after_current(&doc) else { return };
+    let id = slide.id().clone();
+    if doc.edit(Op::InsertSlide { scene, index, slide }, None) {
+        doc.slide.set(id);
+        doc.select(vec![]);
+    }
+}
+
 /// (scene id, index) just after the selected slide.
 fn after_current(doc: &Doc) -> Option<(Id, usize)> {
     let course = doc.course.read();
@@ -45,20 +55,12 @@ pub fn Outline() -> Element {
     let locale = course.metadata.language.to_string();
     let mut renaming = use_signal(|| None::<Id>);
 
-    let add = move |slide: Slide| {
-        let Some((scene, index)) = after_current(&doc) else { return };
-        let id = slide.id().clone();
-        if doc.edit(Op::InsertSlide { scene, index, slide }, None) {
-            doc.slide.set(id);
-            doc.select(vec![]);
-        }
-    };
 
     rsx! {
         nav { class: "studio-outline", "aria-label": "Slides",
             div { class: "studio-outline-actions",
-                button { r#type: "button", class: "studio-button small", onclick: move |_| add(new_slide("New slide")), "+ Slide" }
-                button { r#type: "button", class: "studio-button small ghost", onclick: { let l = locale.clone(); move |_| add(new_quiz_slide(&l)) }, "+ Question" }
+                button { r#type: "button", class: "studio-button small", onclick: move |_| add(doc, new_slide("New slide")), "+ Slide" }
+                button { r#type: "button", class: "studio-button small ghost", onclick: { let l = locale.clone(); move |_| add(doc, new_quiz_slide(&l)) }, "+ Question" }
                 button {
                     r#type: "button",
                     class: "studio-button small ghost",
@@ -125,8 +127,8 @@ fn SlideRow(slide: Slide, scene: Id, index: usize, count: usize, selected: bool)
             doc.edit(Op::MoveSlide { id: id.clone(), scene: scene.clone(), index: to }, None);
         }
     };
-    let mut mv_up = mv.clone();
-    let mut mv_down = mv;
+    let mv_up = mv.clone();
+    let mv_down = mv;
 
     rsx! {
         li { class: if selected { "studio-slide selected" } else { "studio-slide" },
