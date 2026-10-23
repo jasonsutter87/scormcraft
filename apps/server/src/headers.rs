@@ -1,0 +1,110 @@
+//! Security headers on every response: no sniffing, no framing, a short
+//! referrer, and a Content-Security-Policy. API responses (JSON) get a
+//! policy that allows nothing; the studio page gets one it can run under.
+//!
+//! The studio is a Dioxus WebAssembly app. Its policy allows:
+//! - scripts from its own origin, WebAssembly compilation
+//!   (`'wasm-unsafe-eval'`), and the inline scripts of its `index.html` by
+//!   hash (read when the router is built; restart after rebuilding the
+//!   studio). Not `'unsafe-eval'`: nothing in the studio calls
+//!   `document::eval`, and nothing should.
+//! - inline styles, which podium-render emits for every block;
+//! - images, audio, video and fonts from its own origin (the API's media
+//!   routes) and from https, since a course may point at https media;
+//! - frames for the two video providers podium-render embeds.
+//!
+//! An `Embed` block's `srcdoc` frame inherits this policy, so embedded
+//! scripts don't run in the studio; they run in a published player under
+//! `podium_render::components::EMBED_CSP`.
+
+use axum::extract::Request;
+use axum::http::header::{CONTENT_SECURITY_POLICY, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS};
+use axum::http::HeaderValue;
+use axum::middleware::Next;
+use axum::response::Response;
+use sha2::{Digest, Sha256};
+
+/// For JSON and errors: nothing may load, nothing may frame it.
+pub const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+/// The studio's policy, allowing `index_html`'s inline scripts by hash.
+pub fn studio_csp(index_html: &str) -> String {
+    let hashes: String = inline_scripts(index_html).map(|s| format!(" 'sha256-{}'", base64(&Sha256::digest(s)))).collect();
+    format!(
+        "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'{hashes}; style-src 'self' 'unsafe-inline'; \
+         img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data: https:; \
+         connect-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; \
+         object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+    )
+}
+
+/// The bodies of `<script>` elements without a `src`, as a CSP hash covers
+/// them: the exact text between the tags.
+fn inline_scripts(html: &str) -> impl Iterator<Item = &str> {
+    html.split("<script").skip(1).filter_map(|rest| {
+        let (attrs, after) = rest.split_once('>')?;
+        let (body, _) = after.split_once("</script>")?;
+        (!attrs.contains("src=")).then_some(body)
+    })
+}
+
+fn base64(bytes: &[u8]) -> String {
+    const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+    let mut out = String::with_capacity(bytes.len().div_ceil(3) * 4);
+    for chunk in bytes.chunks(3) {
+        let n = chunk.iter().enumerate().fold(0u32, |n, (i, &b)| n | u32::from(b) << (16 - 8 * i));
+        for i in 0..4 {
+            if i <= chunk.len() {
+                out.push(ALPHABET[(n >> (18 - 6 * i) & 63) as usize] as char);
+            } else {
+                out.push('=');
+            }
+        }
+    }
+    out
+}
+
+/// The layer. A response that already set a policy (asset downloads set a
+/// sandbox) keeps it.
+pub async fn security_headers(studio_csp: Option<HeaderValue>, req: Request, next: Next) -> Response {
+    let path = req.uri().path();
+    let studio_page = !path.starts_with("/api/") && path != "/healthz";
+    let csp = match (studio_page, studio_csp) {
+        (true, Some(studio)) => studio,
+        _ => HeaderValue::from_static(API_CSP),
+    };
+    let mut res = next.run(req).await;
+    let h = res.headers_mut();
+    if !h.contains_key(CONTENT_SECURITY_POLICY) {
+        h.insert(CONTENT_SECURITY_POLICY, csp);
+    }
+    h.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
+    h.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    h.insert(REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
+    res
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn base64_matches_the_standard_alphabet() {
+        assert_eq!(base64(b""), "");
+        assert_eq!(base64(b"f"), "Zg==");
+        assert_eq!(base64(b"fo"), "Zm8=");
+        assert_eq!(base64(b"foo"), "Zm9v");
+        assert_eq!(base64(b"foobar"), "Zm9vYmFy");
+        assert_eq!(base64(&[0xff, 0xfe, 0xfd]), "//79");
+    }
+
+    #[test]
+    fn hashes_only_inline_scripts() {
+        let html = "<script type=\"module\" src=\"/app.js\"></script><script>\n  window.x = 1;\n</script>";
+        assert_eq!(inline_scripts(html).collect::<Vec<_>>(), ["\n  window.x = 1;\n"]);
+        let csp = studio_csp(html);
+        // `printf '\n  window.x = 1;\n' | openssl dgst -sha256 -binary | base64`
+        assert!(csp.contains("script-src 'self' 'wasm-unsafe-eval' 'sha256-71QSeJao7s9f8QkiGAobKfw51kYcHKHfLxA3M+VbI04=';"), "{csp}");
+        assert!(!csp.contains("'unsafe-eval'"), "{csp}");
+    }
+}
