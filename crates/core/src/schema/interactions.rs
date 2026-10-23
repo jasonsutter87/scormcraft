@@ -193,31 +193,39 @@ impl Validate for Question {
                 v.count("acceptedAnswers", accepted_answers.len(), 1, 50);
                 v.each("acceptedAnswers", accepted_answers, 50);
             }
-            QuestionKind::DragDrop { items, zones } => {
-                v.count("items", items.len(), 1, 50);
-                v.count("zones", zones.len(), 1, 20);
-                v.at("items", |v| {
-                    for (i, item) in items.iter().enumerate() {
-                        v.at(i, |v| {
-                            v.nested("label", &item.label);
-                            v.max_len("zone", &item.zone, MAX_NAME);
-                            if !zones.iter().any(|z| z.id == item.zone) {
-                                v.error("zone", format!("no drop zone with id \"{}\"", item.zone));
-                            }
-                        });
-                    }
-                });
-                v.at("zones", |v| {
-                    for (i, z) in zones.iter().enumerate() {
-                        v.at(i, |v| {
-                            v.max_len("id", &z.id, MAX_NAME);
-                            v.nested("label", &z.label);
-                            v.nested("feedback", &z.feedback);
-                        });
-                    }
-                });
-            }
+            QuestionKind::DragDrop { items, zones } => validate_drag_drop(v, items, zones),
         }
+    }
+}
+
+/// Items name their zone by its author-chosen id, so each item is checked
+/// against the zone list.
+fn validate_drag_drop(v: &mut Validator, items: &[DragItem], zones: &[DropZone]) {
+    v.count("items", items.len(), 1, 50);
+    v.count("zones", zones.len(), 1, 20);
+    v.at("items", |v| {
+        for (i, item) in items.iter().enumerate() {
+            v.at(i, |v| {
+                v.nested("label", &item.label);
+                v.max_len("zone", &item.zone, MAX_NAME);
+                if !zones.iter().any(|z| z.id == item.zone) {
+                    v.error("zone", format!("no drop zone with id \"{}\"", item.zone));
+                }
+            });
+        }
+    });
+    v.at("zones", |v| {
+        for (i, z) in zones.iter().enumerate() {
+            v.nested(&i.to_string(), z);
+        }
+    });
+}
+
+impl Validate for DropZone {
+    fn validate(&self, v: &mut Validator) {
+        v.max_len("id", &self.id, MAX_NAME);
+        v.nested("label", &self.label);
+        v.nested("feedback", &self.feedback);
     }
 }
 
