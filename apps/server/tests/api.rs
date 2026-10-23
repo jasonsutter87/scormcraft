@@ -717,3 +717,20 @@ async fn media_by_path_is_revalidated_and_content_by_id_is_immutable() {
     let stale = Request::get(&uri).header("authorization", format!("Bearer {token}")).header("if-none-match", "\"other\"");
     assert_eq!(c.send(stale.body(Body::empty()).unwrap()).await.bytes, b"png");
 }
+
+#[tokio::test]
+async fn session_cookies_are_secure_by_default() {
+    let body = json!({ "email": "ada@example.com", "password": "correct horse battery", "name": "Ada", "organization": "Acme" });
+    let c = Client::new().await;
+    let r = c.json("POST", "/api/v1/auth/signup", None, body.clone()).await;
+    let cookie = r.headers["set-cookie"].to_str().unwrap();
+    assert!(cookie.contains("; Secure") && cookie.contains("HttpOnly") && cookie.contains("SameSite=Lax"), "{cookie}");
+    let token = r.body["token"].as_str().unwrap();
+    let out = c.json("POST", "/api/v1/auth/logout", Some(token), json!({})).await;
+    let clear = out.headers["set-cookie"].to_str().unwrap();
+    assert!(clear.contains("Max-Age=0") && clear.contains("; Secure"), "{clear}");
+    // Only an explicit opt-out drops it.
+    let c = Client::with(Config { secure_cookies: false, ..Config::default() }).await;
+    let r = c.json("POST", "/api/v1/auth/signup", None, body).await;
+    assert!(!r.headers["set-cookie"].to_str().unwrap().contains("Secure"));
+}
