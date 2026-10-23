@@ -4,6 +4,15 @@
 //! in `course_slides`. Saves use optimistic concurrency: the caller names the
 //! revision it edited, and the save fails with [`StoreError::Conflict`] if
 //! someone else saved first.
+//!
+//! `course_revisions` keeps every document ever saved, in the format of the
+//! build that saved it, and [`CourseStore::get_revision`] decodes them with
+//! today's types. A format change must therefore either keep old documents
+//! decodable or rewrite every stored revision in a migration.
+//!
+//! Timestamps are written with `to_rfc3339()` on UTC values, and
+//! `list_courses` sorts by that text. Keep one writer format: mixing `Z` and
+//! `+00:00`, or local offsets, breaks the ordering.
 
 use async_trait::async_trait;
 use podium_core::schema::{Course, SlideKind};
@@ -82,6 +91,7 @@ fn title_of(c: &Course) -> String {
     c.metadata.title.resolve(lang, "en").unwrap_or("Untitled").to_owned()
 }
 
+/// The slide's `type` tag as serde writes it, for `course_slides.kind`.
 fn kind_name(k: &SlideKind) -> &'static str {
     match k {
         SlideKind::Content => "content",
@@ -320,5 +330,26 @@ impl CourseStore for Database {
             });
         }
         Ok(out)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn kind_name_matches_the_serde_tag() {
+        let id = "00000001-0000-4000-8000-000000000000";
+        let question = json!({ "id": id, "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true });
+        for raw in [
+            json!({ "type": "content" }),
+            json!({ "type": "quiz", "question": question }),
+            json!({ "type": "quiz-pool", "poolId": id }),
+            json!({ "type": "results" }),
+        ] {
+            let kind: SlideKind = serde_json::from_value(raw.clone()).unwrap();
+            assert_eq!(kind_name(&kind), raw["type"]);
+        }
     }
 }
