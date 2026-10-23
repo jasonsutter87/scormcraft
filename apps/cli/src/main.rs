@@ -3,18 +3,28 @@
 use std::process::ExitCode;
 
 use podium_core::schema::{Course, CourseError};
+use podium_lectern_import::{import, ImportError};
 
-const USAGE: &str = "usage: podium validate <course.json>...";
+const USAGE: &str = "usage:
+  podium validate <course.json>...
+  podium import <lectern.json> [-o <out.json>]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.split_first() {
         Some((cmd, files)) if cmd == "validate" && !files.is_empty() => validate(files),
-        _ => {
-            eprintln!("{USAGE}");
-            ExitCode::from(2)
-        }
+        Some((cmd, rest)) if cmd == "import" => match rest {
+            [input] => import_file(input, None),
+            [input, flag, out] if flag == "-o" => import_file(input, Some(out)),
+            _ => usage(),
+        },
+        _ => usage(),
     }
+}
+
+fn usage() -> ExitCode {
+    eprintln!("{USAGE}");
+    ExitCode::from(2)
 }
 
 fn validate(files: &[String]) -> ExitCode {
@@ -32,6 +42,48 @@ fn validate(files: &[String]) -> ExitCode {
         }
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
+}
+
+/// Convert a Lectern course, print what changed, and write the result to
+/// `out` (or stdout).
+fn import_file(input: &str, out: Option<&str>) -> ExitCode {
+    let json = match std::fs::read_to_string(input) {
+        Ok(j) => j,
+        Err(e) => {
+            eprintln!("{input}: {e}");
+            return ExitCode::FAILURE;
+        }
+    };
+    match import(&json) {
+        Ok(result) => {
+            for n in &result.notes {
+                eprintln!("note  {n}");
+            }
+            let doc = serde_json::to_string_pretty(&result.course).expect("course serializes");
+            match out {
+                Some(path) => {
+                    if let Err(e) = std::fs::write(path, doc) {
+                        eprintln!("{path}: {e}");
+                        return ExitCode::FAILURE;
+                    }
+                    eprintln!("ok    {input} -> {path} ({} slides)", result.course.slides().count());
+                }
+                None => println!("{doc}"),
+            }
+            ExitCode::SUCCESS
+        }
+        Err(ImportError::Invalid { error, notes }) => {
+            for n in &notes {
+                eprintln!("note  {n}");
+            }
+            eprintln!("FAIL  {input}: converted, but still invalid\n{}", describe(&error));
+            ExitCode::FAILURE
+        }
+        Err(e) => {
+            eprintln!("FAIL  {input}: {e}");
+            ExitCode::FAILURE
+        }
+    }
 }
 
 fn describe(e: &CourseError) -> String {
