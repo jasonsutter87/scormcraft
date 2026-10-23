@@ -1,3 +1,4 @@
 //! Rendering for Podium courses, shared by the player and the studio canvas.
 
 pub mod css;
+pub mod html;
