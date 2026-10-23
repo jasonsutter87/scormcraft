@@ -150,7 +150,15 @@ pub fn Player(course: Arc<Course>, base: String) -> Element {
             BlockEvent::Input { variable, value } => Input::SetVariable { variable_id: variable, value },
         })
     });
-    use_context_provider(|| Env { course: course.clone(), assets: BaseUrl(base.clone()), locale: locale(), view, emit });
+    let course_signal = use_signal(|| course.clone());
+    use_context_provider(|| Env {
+        course: course_signal,
+        assets: BaseUrl(base.clone()),
+        locale: locale(),
+        view,
+        emit,
+        editing: false,
+    });
     use_context_provider(|| ctl);
 
     // Start once, then advance the clock.
