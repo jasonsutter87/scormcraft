@@ -1483,6 +1483,17 @@ name = "podium-pptx"
 version = "0.1.0"
 
 [[package]]
+name = "podium-render"
+version = "0.1.0"
+dependencies = [
+ "podium-core",
+ "podium-player",
+ "regex",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "podium-scorm"
 version = "0.1.0"
 
