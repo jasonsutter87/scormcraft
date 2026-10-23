@@ -734,3 +734,47 @@ async fn session_cookies_are_secure_by_default() {
     let r = c.json("POST", "/api/v1/auth/signup", None, body).await;
     assert!(!r.headers["set-cookie"].to_str().unwrap().contains("Secure"));
 }
+
+fn assert_hardened(r: &Res, what: &str) {
+    assert_eq!(r.headers["x-content-type-options"], "nosniff", "{what}");
+    assert_eq!(r.headers["x-frame-options"], "DENY", "{what}");
+    assert_eq!(r.headers["referrer-policy"], "strict-origin-when-cross-origin", "{what}");
+    assert!(r.headers.contains_key("content-security-policy"), "{what}");
+}
+
+#[tokio::test]
+async fn every_response_carries_security_headers() {
+    let dir = tempfile::tempdir().unwrap();
+    let index = "<!doctype html><script>\n  window.x = 1;\n</script><script type=\"module\" src=\"/app.js\"></script>";
+    std::fs::write(dir.path().join("index.html"), index).unwrap();
+    let c = Client::with(Config { studio_dir: Some(dir.path().into()), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+
+    // API responses, success and error, allow nothing and can't be framed.
+    for (r, what) in [
+        (c.get("/api/v1/me", &token).await, "me"),
+        (c.send(Request::get("/api/v1/me").body(Body::empty()).unwrap()).await, "401"),
+        (c.send(Request::get("/api/nope").body(Body::empty()).unwrap()).await, "404"),
+        (c.send(Request::get("/healthz").body(Body::empty()).unwrap()).await, "healthz"),
+    ] {
+        assert_hardened(&r, what);
+        assert_eq!(r.headers["content-security-policy"], "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", "{what}");
+    }
+
+    // The studio page: its own scripts, wasm, its inline script by hash; no eval, no framing.
+    let page = c.send(Request::get("/courses/x/edit").body(Body::empty()).unwrap()).await;
+    assert_hardened(&page, "studio");
+    let csp = page.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.contains("script-src 'self' 'wasm-unsafe-eval' 'sha256-71QSeJao7s9f8QkiGAobKfw51kYcHKHfLxA3M+VbI04=';"), "{csp}");
+    assert!(csp.contains("frame-ancestors 'none'") && csp.contains("object-src 'none'"), "{csp}");
+    assert!(csp.contains("frame-src https://www.youtube-nocookie.com https://player.vimeo.com"), "{csp}");
+    assert!(!csp.contains("'unsafe-eval'"), "{csp}");
+    let script_src = csp.split(';').find(|d| d.trim().starts_with("script-src")).unwrap();
+    assert!(!script_src.contains("'unsafe-inline'"), "{csp}");
+
+    // Downloads keep their own sandbox policy.
+    let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=a.svg"), &token, Some("image/svg+xml"), "<svg/>")).await;
+    let file = c.get(&format!("/api/v1/tenants/{t}/assets/{}/content", up.body["id"].as_str().unwrap()), &token).await;
+    assert_hardened(&file, "asset");
+    assert!(file.headers["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+}
