@@ -188,6 +188,8 @@ pub mod error_code {
     pub const PAYLOAD_TOO_LARGE: &str = "payload_too_large";
     pub const UNSUPPORTED_MEDIA_TYPE: &str = "unsupported_media_type";
     pub const INVALID: &str = "invalid";
+    /// `429`; the `Retry-After` header says how many seconds to wait.
+    pub const RATE_LIMITED: &str = "rate_limited";
     pub const INTERNAL: &str = "internal";
 
     pub const ALL: &[&str] = &[
@@ -203,6 +205,7 @@ pub mod error_code {
         PAYLOAD_TOO_LARGE,
         UNSUPPORTED_MEDIA_TYPE,
         INVALID,
+        RATE_LIMITED,
         INTERNAL,
     ];
 }
