@@ -45,6 +45,7 @@ impl From<StoreError> for ApiError {
             StoreError::NotFound => ApiError::NotFound,
             StoreError::Conflict { current, .. } => ApiError::Conflict { current },
             StoreError::AlreadyExists => ApiError::AlreadyExists("already exists"),
+            StoreError::TooLarge { limit } => ApiError::PayloadTooLarge(format!("over the {limit}-byte limit")),
             StoreError::Invalid(errs) => ApiError::Invalid(errs.0),
             other => ApiError::Internal(other.to_string()),
         }
