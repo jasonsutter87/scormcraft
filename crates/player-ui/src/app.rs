@@ -55,6 +55,7 @@ impl Ctl {
             states: s.block_states.clone(),
             classes: s.classes.clone(),
             layers: s.layers.clone(),
+            timed: false,
         };
         drop(e);
         if *self.view.peek() != next {
