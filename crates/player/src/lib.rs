@@ -6,4 +6,5 @@
 //! preview and LMS tracking all drive the same engine.
 
 pub mod grade;
+pub mod route;
 pub mod vars;
