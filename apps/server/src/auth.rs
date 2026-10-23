@@ -175,9 +175,17 @@ pub async fn login(
         Err(StoreError::NotFound) => None,
         Err(e) => return Err(e.into()),
     };
-    let phc = found.as_ref().map(|(_, h)| h.clone()).unwrap_or_else(|| podium_auth::dummy_hash().to_owned());
+    let phc = found.as_ref().map(|(_, h)| h.clone());
     let password = req.password;
-    let ok = state.limits.hash(move || podium_auth::verify_password(&password, &phc)).await?;
+    // The dummy hash is computed on first use, so that happens on the
+    // bounded pool too.
+    let ok = state
+        .limits
+        .hash(move || {
+            let phc = phc.as_deref().unwrap_or_else(|| podium_auth::dummy_hash());
+            podium_auth::verify_password(&password, phc)
+        })
+        .await?;
     match found {
         Some((user, _)) if ok => {
             state.limits.login_account.give_back(&account);
