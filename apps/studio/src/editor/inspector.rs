@@ -14,10 +14,12 @@ use podium_edit::find_block;
 use super::Doc;
 use block::BlockPanel;
 use slide::{CoursePanel, SlidePanel};
+pub(crate) use slide::CourseSettings;
 
 #[component]
 pub fn Inspector() -> Element {
     let doc = use_context::<Doc>();
+    let mut ui = use_context::<super::ui::Ui>();
     let selection = doc.selection.read().clone();
     let course = doc.course.read().clone();
     let content = match selection.as_slice() {
@@ -34,5 +36,13 @@ pub fn Inspector() -> Element {
         },
         many => rsx! { p { class: "studio-muted", "{many.len()} blocks selected. Drag to move them together, or press Delete." } },
     };
-    rsx! { aside { class: "studio-inspector", "aria-label": "Properties", {content} } }
+    rsx! {
+        aside { class: "studio-inspector", "aria-label": "Format",
+            div { class: "pane-title",
+                span { "Format" }
+                button { r#type: "button", "aria-label": "Close the Format pane", onclick: move |_| ui.format_pane.set(false), "✕" }
+            }
+            {content}
+        }
+    }
 }
