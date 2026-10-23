@@ -3,6 +3,7 @@
 
 use dioxus::prelude::*;
 use podium_core::schema::Block;
+use podium_core::Id;
 
 /// A ribbon tab. `Format` is contextual: it appears while blocks are selected.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -65,6 +66,8 @@ pub struct Ui {
     pub playing: Signal<bool>,
     /// Blocks copied with Copy or Cut, pasted with Paste.
     pub clipboard: Signal<Vec<Block>>,
+    /// The slide a slide show starts from; `None` is the beginning.
+    pub preview_from: Signal<Option<Id>>,
 }
 
 impl Ui {
@@ -80,6 +83,7 @@ impl Ui {
             playhead: Signal::new(None),
             playing: Signal::new(false),
             clipboard: Signal::new(Vec::new()),
+            preview_from: Signal::new(None),
         }
     }
 
