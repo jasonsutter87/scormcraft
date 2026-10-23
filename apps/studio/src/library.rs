@@ -25,6 +25,25 @@ fn updated(c: &podium_api::CourseSummary) -> String {
     c.updated_at.format("%Y-%m-%d %H:%M").to_string()
 }
 
+/// Create a blank course titled `title` (or "Untitled course") and return
+/// its id.
+async fn create_blank(tenant: &Id, title: &str) -> Result<Id, String> {
+    let course = blank_course(if title.is_empty() { "Untitled course" } else { title }, "en");
+    api::create_course(tenant, &course).await.map(|c| c.id).map_err(|e| e.describe())
+}
+
+/// Import a Lectern file; the message says what happened either way.
+async fn import_file(tenant: &Id, file: dioxus::html::FileData) -> (bool, String) {
+    let text = match file.read_string().await {
+        Ok(t) => t,
+        Err(err) => return (false, format!("Couldn't read {}: {err}", file.name())),
+    };
+    match api::import_lectern(tenant, text).await {
+        Ok(r) => (true, format!("Imported with {} changes. {} media files still need uploading.", r.notes.len(), r.pending_assets)),
+        Err(e) => (false, format!("Import failed: {}", e.describe())),
+    }
+}
+
 #[component]
 pub fn LibraryPage() -> Element {
     let session = use_context::<Session>();
@@ -40,20 +59,19 @@ pub fn LibraryPage() -> Element {
     });
     let mut title = use_signal(String::new);
     let mut message = use_signal(|| None::<String>);
-    let mut confirm_delete = use_signal(|| None::<Id>);
+    // One row at a time asks to confirm a delete.
+    let confirm_delete = use_signal(|| None::<Id>);
 
     let tid = tenant.id.clone();
     let create = move |e: FormEvent| {
         let tid = tid.clone();
         async move {
             e.prevent_default();
-            let name = title().trim().to_owned();
-            let course = blank_course(if name.is_empty() { "Untitled course" } else { &name }, "en");
-            match api::create_course(&tid, &course).await {
-                Ok(c) => {
-                    nav.push(Route::Editor { id: c.id.to_string() });
+            match create_blank(&tid, title().trim()).await {
+                Ok(id) => {
+                    nav.push(Route::Editor { id: id.to_string() });
                 }
-                Err(e) => message.set(Some(e.describe())),
+                Err(e) => message.set(Some(e)),
             }
         }
     };
@@ -63,16 +81,10 @@ pub fn LibraryPage() -> Element {
         let tid = tid.clone();
         async move {
             let Some(file) = e.files().into_iter().next() else { return };
-            let text = match file.read_string().await {
-                Ok(t) => t,
-                Err(err) => return message.set(Some(format!("Couldn't read {}: {err}", file.name()))),
-            };
-            match api::import_lectern(&tid, text).await {
-                Ok(r) => {
-                    message.set(Some(format!("Imported with {} changes. {} media files still need uploading.", r.notes.len(), r.pending_assets)));
-                    courses.restart();
-                }
-                Err(e) => message.set(Some(format!("Import failed: {}", e.describe()))),
+            let (imported, note) = import_file(&tid, file).await;
+            message.set(Some(note));
+            if imported {
+                courses.restart();
             }
         }
     };
@@ -100,44 +112,64 @@ pub fn LibraryPage() -> Element {
                 Some(Ok(list)) => rsx! {
                     ul { class: "studio-course-list",
                         for c in list.clone() {
-                            li { key: "{c.id}",
-                                Link { class: "studio-course", to: Route::Editor { id: c.id.to_string() },
-                                    strong { "{c.title}" }
-                                    span { class: "studio-muted", "{c.slide_count} slides · revision {c.revision} · {updated(&c)}" }
-                                }
-                                if confirm_delete() == Some(c.id.clone()) {
-                                    button {
-                                        r#type: "button",
-                                        class: "studio-button danger",
-                                        onclick: {
-                                            let (tid, id) = (tenant.id.clone(), c.id.clone());
-                                            move |_| {
-                                                let (tid, id) = (tid.clone(), id.clone());
-                                                async move {
-                                                    if let Err(e) = api::delete_course(&tid, &id).await {
-                                                        message.set(Some(e.describe()));
-                                                    }
-                                                    confirm_delete.set(None);
-                                                    courses.restart();
-                                                }
-                                            }
-                                        },
-                                        "Yes, delete"
-                                    }
-                                    button { r#type: "button", class: "studio-button ghost", onclick: move |_| confirm_delete.set(None), "Keep" }
-                                } else {
-                                    button {
-                                        r#type: "button",
-                                        class: "studio-button ghost",
-                                        "aria-label": "Delete {c.title}",
-                                        onclick: { let id = c.id.clone(); move |_| confirm_delete.set(Some(id.clone())) },
-                                        "Delete"
-                                    }
-                                }
+                            CourseRow {
+                                key: "{c.id}",
+                                course: c,
+                                tenant: tenant.id.clone(),
+                                confirm_delete,
+                                on_error: move |e: String| message.set(Some(e)),
+                                on_deleted: move |_| courses.restart(),
                             }
                         }
                     }
                 },
+            }
+        }
+    }
+}
+
+/// One course: a link into the editor, and a delete button that asks first.
+#[component]
+fn CourseRow(
+    course: podium_api::CourseSummary,
+    tenant: Id,
+    confirm_delete: Signal<Option<Id>>,
+    on_error: EventHandler<String>,
+    on_deleted: EventHandler<()>,
+) -> Element {
+    let c = course;
+    let id = c.id.clone();
+    rsx! {
+        li {
+            Link { class: "studio-course", to: Route::Editor { id: c.id.to_string() },
+                strong { "{c.title}" }
+                span { class: "studio-muted", "{c.slide_count} slides · revision {c.revision} · {updated(&c)}" }
+            }
+            if confirm_delete() == Some(c.id.clone()) {
+                button {
+                    r#type: "button",
+                    class: "studio-button danger",
+                    onclick: move |_| {
+                        let (tenant, id) = (tenant.clone(), id.clone());
+                        async move {
+                            if let Err(e) = api::delete_course(&tenant, &id).await {
+                                on_error.call(e.describe());
+                            }
+                            confirm_delete.set(None);
+                            on_deleted.call(());
+                        }
+                    },
+                    "Yes, delete"
+                }
+                button { r#type: "button", class: "studio-button ghost", onclick: move |_| confirm_delete.set(None), "Keep" }
+            } else {
+                button {
+                    r#type: "button",
+                    class: "studio-button ghost",
+                    "aria-label": "Delete {c.title}",
+                    onclick: move |_| confirm_delete.set(Some(id.clone())),
+                    "Delete"
+                }
             }
         }
     }
