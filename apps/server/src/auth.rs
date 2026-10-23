@@ -13,7 +13,7 @@ use podium_api::{
 };
 use podium_auth::{Permission, Role};
 use podium_core::{now, Id};
-use podium_store::{StoreError, TenantStore, User, UserStore};
+use podium_store::{StoreError, User, UserStore};
 
 use crate::error::{ApiError, ApiPath, ApiResult, JsonBody};
 use crate::limit::ClientIp;
@@ -125,9 +125,7 @@ pub async fn signup(
     ClientIp(ip): ClientIp,
     JsonBody(req): JsonBody<SignupRequest>,
 ) -> ApiResult<Response> {
-    // Check the organisation before creating the user: a bad name found after
-    // the user exists would leave an account with no tenant that can't sign
-    // up again.
+    // Checked before the expensive hash; the store checks it again.
     let organization = req.organization.trim();
     if !(1..=podium_core::limits::MAX_NAME).contains(&organization.chars().count()) {
         return Err(ApiError::invalid(
@@ -143,25 +141,19 @@ pub async fn signup(
         .hash(move || podium_auth::hash_password(&password))
         .await?
         .map_err(|e| ApiError::invalid("password", e.to_string()))?;
-    let user = match state.db.create_user(&req.email, &req.name, &hash).await {
+    // One transaction: user, tenant and membership exist together or not
+    // at all.
+    let base = slugify(organization);
+    let slugs: Vec<String> = std::iter::once(base.clone())
+        .chain((0..4).map(|_| format!("{base}-{}", &Id::new().as_str()[..6])))
+        .collect();
+    let (user, _) = match state.db.create_account(&req.email, &req.name, &hash, organization, &slugs).await {
+        // Accepted residual risk (MBK-004): sign-up has to say the email is
+        // taken. The per-address and per-email limits above cap how fast
+        // anyone can probe with it.
         Err(StoreError::AlreadyExists) => return Err(ApiError::AlreadyExists("that email is already registered")),
         other => other?,
     };
-
-    let base = slugify(organization);
-    let mut tenant = None;
-    for attempt in 0..5 {
-        let slug = if attempt == 0 { base.clone() } else { format!("{base}-{}", &Id::new().as_str()[..6]) };
-        match state.db.create_tenant(organization, &slug).await {
-            Err(StoreError::AlreadyExists) => continue,
-            other => {
-                tenant = Some(other?);
-                break;
-            }
-        }
-    }
-    let tenant = tenant.ok_or_else(|| ApiError::Internal("could not allocate a tenant slug".into()))?;
-    state.db.add_member(&tenant.id, &user.id, Role::Owner).await?;
     start_session(&state, &user, StatusCode::CREATED).await
 }
 
@@ -216,16 +208,26 @@ pub async fn add_member(
     if req.role < my_role {
         return Err(ApiError::Forbidden("cannot grant a role higher than your own"));
     }
-    let user = match state.db.find_login(&req.email).await {
-        Ok((u, _)) => u,
-        Err(StoreError::NotFound) => return Err(ApiError::invalid("email", "no user with that email")),
+    // The answer is the same whether or not the email has an account: an
+    // unknown email is invited, and joins when it signs up. Only this
+    // tenant's own members and invitations can make it differ (`403` below).
+    let existing = match state.db.find_login(&req.email).await {
+        Ok((u, _)) => Some(u),
+        Err(StoreError::NotFound) => None,
         Err(e) => return Err(e.into()),
     };
+    let current = match &existing {
+        Some(u) => state.db.member_role(&tenant, &u.id).await?,
+        None => state.db.invitation_role(&tenant, &req.email).await?,
+    };
     // Nor change the role of someone above them.
-    if state.db.member_role(&tenant, &user.id).await?.is_some_and(|r| r < my_role) {
+    if current.is_some_and(|r| r < my_role) {
         return Err(ApiError::Forbidden("cannot change the role of someone above you"));
     }
-    state.db.add_member(&tenant, &user.id, req.role).await?;
+    match existing {
+        Some(u) => state.db.add_member(&tenant, &u.id, req.role).await?,
+        None => state.db.invite(&tenant, &req.email, req.role).await?,
+    }
     Ok(StatusCode::NO_CONTENT)
 }
 
