@@ -2975,6 +2975,16 @@ name = "podium-docx"
 version = "0.1.0"
 
 [[package]]
+name = "podium-edit"
+version = "0.1.0"
+dependencies = [
+ "podium-core",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "podium-export"
 version = "0.1.0"
 
