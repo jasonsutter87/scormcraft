@@ -1,0 +1,80 @@
+//! The status bar: slide position, save state and problems on the left;
+//! view toggles and zoom on the right.
+
+use dioxus::prelude::*;
+
+use super::icons::Icon;
+use super::ui::{Ui, Zoom};
+use super::{Doc, SaveState};
+
+#[component]
+pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
+    let doc = use_context::<Doc>();
+    let mut ui = use_context::<Ui>();
+    let course = doc.course.read().clone();
+    let current = doc.slide.read().clone();
+    let total = course.slides().count();
+    let position = course.slides().position(|s| s.id() == &current).map(|i| i + 1).unwrap_or(1);
+    let issues = doc.issues().len();
+    let zoom = ((ui.painted_zoom)() * 100.0).round() as u32;
+    let fit = (ui.zoom)() == Zoom::Fit;
+
+    rsx! {
+        footer { class: "statusbar",
+            span { "Slide {position} of {total}" }
+            SaveText {}
+            if issues > 0 {
+                button { r#type: "button", class: "statusbar-issues", onclick: move |_| on_issues.call(()),
+                    "⚠ {issues} problem(s) to fix before saving"
+                }
+            }
+            if let Some(e) = doc.last_error.read().clone() {
+                span { class: "statusbar-error", title: "{e}", "Couldn't apply that change" }
+            }
+            span { class: "studio-spacer" }
+            button { r#type: "button", class: if (ui.notes)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.notes.toggle(),
+                Icon { name: "notes" } span { "Notes" }
+            }
+            button { r#type: "button", class: if (ui.timeline)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.timeline.toggle(),
+                Icon { name: "timeline" } span { "Timeline" }
+            }
+            button { r#type: "button", class: if (ui.format_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.format_pane.toggle(),
+                Icon { name: "format-pane" } span { "Format" }
+            }
+            span { class: "statusbar-zoom",
+                button { r#type: "button", "aria-label": "Zoom out", onclick: move |_| ui.step_zoom(false), "−" }
+                input {
+                    r#type: "range",
+                    min: "25",
+                    max: "200",
+                    value: "{zoom}",
+                    "aria-label": "Zoom",
+                    oninput: move |e| if let Ok(z) = e.value().parse::<u32>() { ui.zoom.set(Zoom::Percent(z)) },
+                }
+                button { r#type: "button", "aria-label": "Zoom in", onclick: move |_| ui.step_zoom(true), "+" }
+                span { class: "statusbar-percent", "{zoom}%" }
+                button { r#type: "button", class: if fit { "statusbar-toggle on" } else { "statusbar-toggle" }, title: "Fit slide to window",
+                    onclick: move |_| ui.zoom.set(Zoom::Fit), Icon { name: "fit" } }
+            }
+        }
+    }
+}
+
+/// Where saving stands; a conflict offers to reload the newer revision.
+#[component]
+fn SaveText() -> Element {
+    let doc = use_context::<Doc>();
+    let save = doc.save.read().clone();
+    match save {
+        SaveState::Saved => rsx! { span { class: "statusbar-save", "Saved" } },
+        SaveState::Unsaved => rsx! { span { class: "statusbar-save", "Unsaved changes" } },
+        SaveState::Saving => rsx! { span { class: "statusbar-save", "Saving…" } },
+        SaveState::Failed(e) => rsx! { span { class: "statusbar-save bad", title: "{e}", "Save failed" } },
+        SaveState::Conflict { current } => rsx! {
+            span { class: "statusbar-save bad", "Someone else saved revision {current}." }
+            button { r#type: "button", class: "statusbar-issues", onclick: move |_| {
+                if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+            }, "Reload" }
+        },
+    }
+}
