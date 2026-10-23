@@ -329,3 +329,172 @@ fn course_with_no_completion_rules_never_completes_by_itself() {
     p.handle(Input::Start);
     assert!(!p.state().completed);
 }
+
+/// The effects of one input, as JSON, for pinning exact sequences.
+fn step(p: &mut Player, input: Input) -> Value {
+    serde_json::to_value(p.handle(input)).unwrap()
+}
+
+/// Pins the effects of every trigger action that doesn't navigate, and of
+/// repeating it (most are no-ops the second time).
+#[test]
+fn each_in_place_action_emits_exactly_its_effects() {
+    let actions = [
+        json!({ "type": "toggleLayer", "layerId": id(30) }),
+        json!({ "type": "showLayer", "layerId": id(31) }),
+        json!({ "type": "hideLayer", "layerId": id(31) }),
+        json!({ "type": "setVariable", "variableId": id(50), "value": true }),
+        json!({ "type": "submitResults" }),
+        json!({ "type": "playMedia", "objectId": id(20) }),
+        json!({ "type": "pauseMedia", "objectId": id(20) }),
+        json!({ "type": "pauseTimeline" }),
+        json!({ "type": "resumeTimeline" }),
+        json!({ "type": "restartTimeline" }),
+        json!({ "type": "openUrl", "url": "https://example.com", "target": "_self" }),
+        json!({ "type": "playAudio", "src": "media/a.mp3" }),
+        json!({ "type": "showFeedback", "message": { "en": "Well done" } }),
+        json!({ "type": "addClass", "targetId": id(20), "className": "lit" }),
+        json!({ "type": "setState", "targetId": id(20), "state": "visited" }),
+        json!({ "type": "lockNavigation", "direction": "prev" }),
+        json!({ "type": "unlockNavigation", "direction": "both" }),
+    ];
+    let buttons: Vec<Value> = (0..actions.len() as u32).map(|i| button(100 + i)).chain([button(20)]).collect();
+    let triggers: Vec<Value> = actions
+        .iter()
+        .enumerate()
+        .map(|(i, a)| json!({ "id": id(200 + i as u32), "event": { "type": "click", "targetId": id(100 + i as u32) }, "actions": [a] }))
+        .collect();
+    let c = course(
+        vec![slide(10, json!({
+            "blocks": buttons,
+            "layers": [{ "id": id(30), "name": "A", "hideOtherLayers": true }, { "id": id(31), "name": "B" }],
+            "triggers": triggers,
+        })), slide(11, json!({}))],
+        json!({ "variables": [{ "id": id(50), "name": "flag", "type": "boolean", "defaultValue": false }] }),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    let mut got = Vec::new();
+    for i in 0..actions.len() as u32 {
+        let click = || Input::Click { block_id: iid(100 + i) };
+        got.push(json!([actions[i as usize]["type"], step(&mut p, click()), step(&mut p, click())]));
+    }
+    let want = json!([
+        ["toggleLayer", [{ "type": "layerShown", "layerId": id(30) }], [{ "type": "layerHidden", "layerId": id(30) }]],
+        ["showLayer", [{ "type": "layerShown", "layerId": id(31) }], []],
+        ["hideLayer", [{ "type": "layerHidden", "layerId": id(31) }], []],
+        ["setVariable", [{ "type": "variableChanged", "value": true, "variableId": id(50) }], []],
+        ["submitResults", [], []],
+        ["playMedia", [{ "type": "playMedia", "blockId": id(20) }], [{ "type": "playMedia", "blockId": id(20) }]],
+        ["pauseMedia", [{ "type": "pauseMedia", "blockId": id(20) }], [{ "type": "pauseMedia", "blockId": id(20) }]],
+        ["pauseTimeline", [{ "type": "timelinePaused" }], []],
+        ["resumeTimeline", [{ "type": "timelineResumed" }], []],
+        ["restartTimeline", [{ "type": "timelineRestarted" }], [{ "type": "timelineRestarted" }]],
+        ["openUrl", [{ "type": "openUrl", "newTab": false, "url": "https://example.com" }], [{ "type": "openUrl", "newTab": false, "url": "https://example.com" }]],
+        ["playAudio", [{ "type": "playAudio", "src": "media/a.mp3" }], [{ "type": "playAudio", "src": "media/a.mp3" }]],
+        ["showFeedback", [{ "type": "feedback", "message": { "en": "Well done" }, "style": "info" }], [{ "type": "feedback", "message": { "en": "Well done" }, "style": "info" }]],
+        ["addClass", [{ "type": "addClass", "blockId": id(20), "className": "lit" }], []],
+        ["setState", [{ "type": "blockState", "blockId": id(20), "state": "visited" }], []],
+        ["lockNavigation", [{ "type": "navLockChanged", "back": true, "forward": false }], []],
+        ["unlockNavigation", [{ "type": "navLockChanged", "back": false, "forward": false }], []]
+    ]);
+    assert_eq!(Value::Array(got), want);
+}
+
+/// Pins the navigating actions: where each lands, and what is refused. The
+/// `setState` after each one runs only if it didn't navigate.
+#[test]
+fn each_navigating_action_lands_or_is_refused() {
+    let nav = |b: u32, action: Value| json!({ "id": id(b + 100), "event": { "type": "click", "targetId": id(b) },
+        "actions": [action, { "type": "setState", "targetId": id(b), "state": "visited" }] });
+    let c = course(
+        vec![
+            slide(10, json!({ "blocks": [button(20)], "triggers": [nav(20, json!({ "type": "prevSlide" }))] })),
+            slide(11, json!({ "blocks": [button(21)], "triggers": [nav(21, json!({ "type": "goToSlide", "slideId": id(13) }))] })),
+            slide(12, json!({ "blocks": [button(22)], "triggers": [nav(22, json!({ "type": "nextSlide" }))] })),
+            slide(13, json!({ "blocks": [button(23), button(24), button(25)], "triggers": [
+                nav(23, json!({ "type": "goToScene", "sceneId": id(2) })),
+                nav(24, json!({ "type": "prevSlide" })),
+                nav(25, json!({ "type": "nextSlide" })),
+            ] })),
+        ],
+        json!({ "navigation": { "mode": "free" } }),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    let click = |p: &mut Player, b: u32| step(p, Input::Click { block_id: iid(b) });
+    let mut got = vec![click(&mut p, 20)]; // no history
+    p.handle(Input::Next);
+    got.push(click(&mut p, 21)); // goToSlide 13
+    got.push(click(&mut p, 25)); // nextSlide at the end
+    got.push(click(&mut p, 24)); // prevSlide back to 11
+    p.handle(Input::GoToSlide { slide_id: iid(13) });
+    got.push(click(&mut p, 23)); // goToScene: the scene's first slide
+    p.handle(Input::GoToSlide { slide_id: iid(12) });
+    got.push(click(&mut p, 22)); // nextSlide
+    got.push(json!(p.state().history));
+    let want = json!([
+        [{ "type": "refused", "reason": "atStart" }, { "type": "blockState", "blockId": id(20), "state": "visited" }],
+        [{ "type": "slideExited", "slideId": id(11) }, { "type": "slideEntered", "revisit": false, "slideId": id(13) }],
+        [{ "type": "refused", "reason": "atEnd" }, { "type": "blockState", "blockId": id(25), "state": "visited" }],
+        [{ "type": "slideExited", "slideId": id(13) }, { "type": "slideEntered", "revisit": true, "slideId": id(11) }],
+        [{ "type": "slideExited", "slideId": id(13) }, { "type": "slideEntered", "revisit": true, "slideId": id(10) }],
+        [{ "type": "slideExited", "slideId": id(12) }, { "type": "slideEntered", "revisit": true, "slideId": id(13) }],
+        [0, 1, 3, 0, 2]
+    ]);
+    assert_eq!(Value::Array(got), want);
+}
+
+/// Pins `tick`: cues crossed in one tick fire in time order, timed
+/// triggers, a looping timeline, timeline end, the auto-advance delay, and
+/// layer timelines (hide on end, pausing the base).
+#[test]
+fn ticks_fire_cues_timed_triggers_loops_and_auto_advance() {
+    let on = |n: u32, event: Value| json!({ "id": id(n), "event": event, "actions": [{ "type": "showFeedback", "message": { "en": format!("t{n}") } }] });
+    let c = course(
+        vec![
+            slide(10, json!({
+                "timeline": { "duration": 3000, "loop": true, "cuePoints": [
+                    { "id": id(61), "time": 900 }, { "id": id(60), "time": 400 } ] },
+                "triggers": [
+                    on(70, json!({ "type": "timelineReach", "cuePointId": id(60) })),
+                    on(71, json!({ "type": "timelineReach", "cuePointId": id(61) })),
+                    on(72, json!({ "type": "timelineReach", "time": 1500 })),
+                    on(73, json!({ "type": "timelineEnd" })),
+                ]
+            })),
+            slide(11, json!({
+                "advanceBehavior": "auto", "advanceDelayMs": 500,
+                "timeline": { "duration": 1000 },
+                "layers": [{ "id": id(30), "name": "L", "visible": true, "pauseBaseTimeline": true, "hideOnTimelineEnd": true,
+                             "timeline": { "duration": 600 } }],
+                "triggers": [on(74, json!({ "type": "timelineEnd" }))]
+            })),
+            slide(12, json!({})),
+        ],
+        json!({ "navigation": { "mode": "free" } }),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    let mut got = Vec::new();
+    for ms in [1000.0, 1000.0, 1500.0] {
+        got.push(json!([ms, step(&mut p, Input::Tick { ms }), p.state().slide_ms]));
+    }
+    p.handle(Input::Next);
+    for ms in [400.0, 400.0, 1000.0, 300.0, 300.0] {
+        got.push(json!([ms, step(&mut p, Input::Tick { ms }), p.state().slide_ms, p.state().since_end_ms]));
+    }
+    let want = json!([
+        [1000.0, [{ "type": "feedback", "message": { "en": "t70" }, "style": "info" }, { "type": "feedback", "message": { "en": "t71" }, "style": "info" }], 1000.0],
+        [1000.0, [{ "type": "feedback", "message": { "en": "t72" }, "style": "info" }], 2000.0],
+        // Wrapping a looping timeline fires neither timelineEnd nor the cues it
+        // crossed (a known gap, see docs/reviews/01-senior-dev.md); pinned as is.
+        [1500.0, [], 0.0],
+        [400.0, [], 0.0, 0.0],
+        [400.0, [{ "type": "layerHidden", "layerId": id(30) }], 400.0, 0.0],
+        [1000.0, [{ "type": "feedback", "message": { "en": "t74" }, "style": "info" }], 1000.0, 0.0],
+        [300.0, [], 1000.0, 300.0],
+        [300.0, [{ "type": "slideExited", "slideId": id(11) }, { "type": "slideEntered", "revisit": false, "slideId": id(12) }, { "type": "status", "completed": true, "passed": null, "score": null }], 0.0, 0.0]
+    ]);
+    assert_eq!(Value::Array(got), want);
+}
