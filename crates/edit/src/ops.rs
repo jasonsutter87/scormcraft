@@ -72,99 +72,18 @@ pub type Result<T> = std::result::Result<T, EditError>;
 /// unchanged.
 pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
     match op {
-        Op::InsertScene { index, scene } => {
-            check_new_ids(course, scene_ids(&scene))?;
-            if index > course.scenes.len() {
-                return Err(EditError::BadIndex(index));
-            }
-            let id = scene.id.clone();
-            course.scenes.insert(index, scene);
-            Ok(Op::RemoveScene { id })
-        }
-        Op::RemoveScene { id } => {
-            let index = scene_index(course, &id)?;
-            let scene = course.scenes.remove(index);
-            Ok(Op::InsertScene { index, scene })
-        }
-        Op::RenameScene { id, name } => {
-            let i = scene_index(course, &id)?;
-            let old = std::mem::replace(&mut course.scenes[i].name, name);
-            Ok(Op::RenameScene { id, name: old })
-        }
-        Op::InsertSlide { scene, index, slide } => {
-            check_new_ids(course, slide_ids(&slide))?;
-            let si = scene_index(course, &scene)?;
-            let slides = &mut course.scenes[si].slides;
-            if index > slides.len() {
-                return Err(EditError::BadIndex(index));
-            }
-            let id = slide.id().clone();
-            slides.insert(index, slide);
-            Ok(Op::RemoveSlide { id })
-        }
-        Op::RemoveSlide { id } => {
-            let (si, li) = slide_pos(course, &id)?;
-            let slide = course.scenes[si].slides.remove(li);
-            Ok(Op::InsertSlide { scene: course.scenes[si].id.clone(), index: li, slide })
-        }
-        Op::MoveSlide { id, scene, index } => {
-            let (si, li) = slide_pos(course, &id)?;
-            let to = scene_index(course, &scene)?;
-            let max = course.scenes[to].slides.len() - usize::from(si == to);
-            if index > max {
-                return Err(EditError::BadIndex(index));
-            }
-            let slide = course.scenes[si].slides.remove(li);
-            course.scenes[to].slides.insert(index, slide);
-            Ok(Op::MoveSlide { id, scene: course.scenes[si].id.clone(), index: li })
-        }
-        Op::ReplaceSlide { slide } => {
-            let (si, li) = slide_pos(course, slide.id())?;
-            let old_ids: HashSet<Id> = slide_ids(&course.scenes[si].slides[li]).collect();
-            check_new_ids_except(course, slide_ids(&slide), &old_ids)?;
-            let old = std::mem::replace(&mut course.scenes[si].slides[li], slide);
-            Ok(Op::ReplaceSlide { slide: old })
-        }
-        Op::InsertBlock { parent, index, block } => {
-            check_new_ids(course, block_ids(&block))?;
-            let list = parent_list(course, &parent)?;
-            if index > list.len() {
-                return Err(EditError::BadIndex(index));
-            }
-            let id = block.id().clone();
-            list.insert(index, block);
-            Ok(Op::RemoveBlock { id })
-        }
-        Op::RemoveBlock { id } => {
-            let (parent, index) = locate(course, &id).ok_or(EditError::NotFound("block", id.clone()))?;
-            let block = parent_list(course, &parent)?.remove(index);
-            Ok(Op::InsertBlock { parent, index, block })
-        }
-        Op::MoveBlock { id, parent, index } => {
-            let (from, from_index) = locate(course, &id).ok_or(EditError::NotFound("block", id.clone()))?;
-            if let Parent::Block(p) = &parent {
-                let moving = find_block(course, &id).expect("located");
-                if p == &id || block_ids(moving).any(|x| &x == p) {
-                    return Err(EditError::Cycle);
-                }
-            }
-            let target_len = parent_list(course, &parent)?.len();
-            let max = target_len - usize::from(from == parent);
-            if index > max {
-                return Err(EditError::BadIndex(index));
-            }
-            let block = parent_list(course, &from)?.remove(from_index);
-            parent_list(course, &parent)?.insert(index, block);
-            Ok(Op::MoveBlock { id, parent: from, index: from_index })
-        }
-        Op::ReplaceBlock { block } => {
-            let id = block.id().clone();
-            let old_ids: HashSet<Id> = block_ids(find_block(course, &id).ok_or(EditError::NotFound("block", id.clone()))?).collect();
-            check_new_ids_except(course, block_ids(&block), &old_ids)?;
-            let slot = find_block_mut(course, &id).expect("found above");
-            let old = std::mem::replace(slot, block);
-            Ok(Op::ReplaceBlock { block: old })
-        }
+        Op::InsertScene { index, scene } => insert_scene(course, index, scene),
+        Op::RemoveScene { id } => remove_scene(course, id),
+        Op::RenameScene { id, name } => rename_scene(course, id, name),
+        Op::InsertSlide { scene, index, slide } => insert_slide(course, scene, index, slide),
+        Op::RemoveSlide { id } => remove_slide(course, id),
+        Op::MoveSlide { id, scene, index } => move_slide(course, id, scene, index),
+        Op::ReplaceSlide { slide } => replace_slide(course, slide),
+        Op::InsertBlock { parent, index, block } => insert_block(course, parent, index, block),
+        Op::RemoveBlock { id } => remove_block(course, id),
+        Op::MoveBlock { id, parent, index } => move_block(course, id, parent, index),
+        Op::ReplaceBlock { block } => replace_block(course, block),
+        // Course settings are swapped whole; the old value is the inverse.
         Op::SetMetadata { metadata } => Ok(Op::SetMetadata { metadata: std::mem::replace(&mut course.metadata, metadata) }),
         Op::SetTheme { theme } => Ok(Op::SetTheme { theme: std::mem::replace(&mut course.theme, theme) }),
         Op::SetStageSize { size } => Ok(Op::SetStageSize { size: std::mem::replace(&mut course.stage_size, size) }),
@@ -176,23 +95,147 @@ pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
             Ok(Op::SetVariables { variables: std::mem::replace(&mut course.variables, variables) })
         }
         Op::SetPlayer { player } => Ok(Op::SetPlayer { player: std::mem::replace(&mut course.player, player) }),
-        Op::Batch { ops } => {
-            let mut undo = Vec::with_capacity(ops.len());
-            for op in ops {
-                match apply(course, op) {
-                    Ok(inv) => undo.push(inv),
-                    Err(e) => {
-                        for inv in undo.into_iter().rev() {
-                            apply(course, inv).expect("inverse of an applied op applies");
-                        }
-                        return Err(e);
-                    }
+        Op::Batch { ops } => apply_batch(course, ops),
+    }
+}
+
+/// All or nothing: on the first failure, the steps already applied are
+/// undone in reverse.
+fn apply_batch(course: &mut Course, ops: Vec<Op>) -> Result<Op> {
+    let mut undo = Vec::with_capacity(ops.len());
+    for op in ops {
+        match apply(course, op) {
+            Ok(inv) => undo.push(inv),
+            Err(e) => {
+                for inv in undo.into_iter().rev() {
+                    apply(course, inv).expect("inverse of an applied op applies");
                 }
+                return Err(e);
             }
-            undo.reverse();
-            Ok(Op::Batch { ops: undo })
         }
     }
+    undo.reverse();
+    Ok(Op::Batch { ops: undo })
+}
+
+// ---------------------------------------------------------------------------
+// Scenes and slides
+// ---------------------------------------------------------------------------
+
+fn insert_scene(course: &mut Course, index: usize, scene: Scene) -> Result<Op> {
+    check_new_ids(course, scene_ids(&scene))?;
+    if index > course.scenes.len() {
+        return Err(EditError::BadIndex(index));
+    }
+    let id = scene.id.clone();
+    course.scenes.insert(index, scene);
+    Ok(Op::RemoveScene { id })
+}
+
+fn remove_scene(course: &mut Course, id: Id) -> Result<Op> {
+    let index = scene_index(course, &id)?;
+    let scene = course.scenes.remove(index);
+    Ok(Op::InsertScene { index, scene })
+}
+
+fn rename_scene(course: &mut Course, id: Id, name: String) -> Result<Op> {
+    let i = scene_index(course, &id)?;
+    let old = std::mem::replace(&mut course.scenes[i].name, name);
+    Ok(Op::RenameScene { id, name: old })
+}
+
+fn insert_slide(course: &mut Course, scene: Id, index: usize, slide: Slide) -> Result<Op> {
+    check_new_ids(course, slide_ids(&slide))?;
+    let si = scene_index(course, &scene)?;
+    let slides = &mut course.scenes[si].slides;
+    if index > slides.len() {
+        return Err(EditError::BadIndex(index));
+    }
+    let id = slide.id().clone();
+    slides.insert(index, slide);
+    Ok(Op::RemoveSlide { id })
+}
+
+fn remove_slide(course: &mut Course, id: Id) -> Result<Op> {
+    let (si, li) = slide_pos(course, &id)?;
+    let slide = course.scenes[si].slides.remove(li);
+    Ok(Op::InsertSlide { scene: course.scenes[si].id.clone(), index: li, slide })
+}
+
+/// `index` is the slide's place after the move, so within one scene the
+/// slide's current place doesn't count towards the bound.
+fn move_slide(course: &mut Course, id: Id, scene: Id, index: usize) -> Result<Op> {
+    let (si, li) = slide_pos(course, &id)?;
+    let to = scene_index(course, &scene)?;
+    let max = course.scenes[to].slides.len() - usize::from(si == to);
+    if index > max {
+        return Err(EditError::BadIndex(index));
+    }
+    let slide = course.scenes[si].slides.remove(li);
+    course.scenes[to].slides.insert(index, slide);
+    Ok(Op::MoveSlide { id, scene: course.scenes[si].id.clone(), index: li })
+}
+
+/// The new slide may reuse the old one's ids, but no other entity's.
+fn replace_slide(course: &mut Course, slide: Slide) -> Result<Op> {
+    let (si, li) = slide_pos(course, slide.id())?;
+    let old_ids: HashSet<Id> = slide_ids(&course.scenes[si].slides[li]).collect();
+    check_new_ids_except(course, slide_ids(&slide), &old_ids)?;
+    let old = std::mem::replace(&mut course.scenes[si].slides[li], slide);
+    Ok(Op::ReplaceSlide { slide: old })
+}
+
+// ---------------------------------------------------------------------------
+// Blocks
+// ---------------------------------------------------------------------------
+
+fn insert_block(course: &mut Course, parent: Parent, index: usize, block: Block) -> Result<Op> {
+    check_new_ids(course, block_ids(&block))?;
+    let list = parent_list(course, &parent)?;
+    if index > list.len() {
+        return Err(EditError::BadIndex(index));
+    }
+    let id = block.id().clone();
+    list.insert(index, block);
+    Ok(Op::RemoveBlock { id })
+}
+
+fn remove_block(course: &mut Course, id: Id) -> Result<Op> {
+    let (parent, index) = locate(course, &id).ok_or(EditError::NotFound("block", id.clone()))?;
+    let block = parent_list(course, &parent)?.remove(index);
+    Ok(Op::InsertBlock { parent, index, block })
+}
+
+/// Like [`move_slide`], `index` is the place after the move. A block can't
+/// move into itself or one of its descendants.
+fn move_block(course: &mut Course, id: Id, parent: Parent, index: usize) -> Result<Op> {
+    let (from, from_index) = locate(course, &id).ok_or(EditError::NotFound("block", id.clone()))?;
+    if let Parent::Block(p) = &parent {
+        let moving = find_block(course, &id).expect("located");
+        if p == &id || block_ids(moving).any(|x| &x == p) {
+            return Err(EditError::Cycle);
+        }
+    }
+    let target_len = parent_list(course, &parent)?.len();
+    let max = target_len - usize::from(from == parent);
+    if index > max {
+        return Err(EditError::BadIndex(index));
+    }
+    let block = parent_list(course, &from)?.remove(from_index);
+    parent_list(course, &parent)?.insert(index, block);
+    Ok(Op::MoveBlock { id, parent: from, index: from_index })
+}
+
+/// The new block may reuse the old one's ids (its own and its children's),
+/// but no other entity's.
+fn replace_block(course: &mut Course, block: Block) -> Result<Op> {
+    let id = block.id().clone();
+    let old = find_block(course, &id).ok_or(EditError::NotFound("block", id.clone()))?;
+    let old_ids: HashSet<Id> = block_ids(old).collect();
+    check_new_ids_except(course, block_ids(&block), &old_ids)?;
+    let slot = find_block_mut(course, &id).expect("found above");
+    let old = std::mem::replace(slot, block);
+    Ok(Op::ReplaceBlock { block: old })
 }
 
 // ---------------------------------------------------------------------------
