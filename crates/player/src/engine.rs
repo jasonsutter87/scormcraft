@@ -128,6 +128,21 @@ pub struct AnswerRecord {
 }
 
 /// Everything needed to resume a learner where they left off.
+///
+/// This is the resume format (SCORM suspend data, xAPI state), which an LMS
+/// keeps for as long as an enrolment lasts, across republished versions of
+/// the course. No surface persists it yet, so it can still change; before
+/// the first export ships, note that:
+/// - `position` and `history` are flat indices in document order, so a
+///   learner resuming after slides were inserted or reordered lands on a
+///   different slide. Everything else is keyed by id.
+/// - `rng` is a full `u64`. JavaScript (an LMS wrapper, an xAPI tool) holds
+///   numbers above 2^53 inexactly, so a round trip through it changes
+///   later draws.
+/// - There is no version field. Every field defaults, so older saves decode,
+///   but a change of meaning can't be detected.
+/// - The JSON grows with every id visited or answered; SCORM 1.2 allows
+///   4096 characters of suspend data.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerState {
@@ -808,8 +823,9 @@ impl Player {
         }
     }
 
+    /// xorshift64* (Vigna 2016). Draws are reproducible from `rng`, so
+    /// changing the generator changes which questions a seed draws.
     fn next_random(&mut self) -> u64 {
-        // xorshift64*
         let mut x = self.state.rng;
         x ^= x >> 12;
         x ^= x << 25;
