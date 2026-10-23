@@ -5,6 +5,7 @@ mod assets;
 mod auth;
 mod courses;
 mod error;
+mod limit;
 mod middleware;
 mod openapi;
 mod page;
@@ -21,6 +22,7 @@ use podium_store::{Assets, BlobStore, Database};
 use tower_http::trace::TraceLayer;
 
 pub use error::ApiError;
+pub use limit::{Limits, Rate};
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -32,6 +34,12 @@ pub struct Config {
     /// Built studio files to serve at `/`, if any. Unknown paths fall back to
     /// its `index.html` so the studio's own routes work.
     pub studio_dir: Option<std::path::PathBuf>,
+    pub limits: Limits,
+    /// Take the client address for rate limits from the last
+    /// `X-Forwarded-For` entry. Only for a server that is reachable solely
+    /// through a reverse proxy that sets that header; otherwise a client
+    /// could pick its own address.
+    pub trust_proxy: bool,
 }
 
 impl Default for Config {
@@ -42,6 +50,8 @@ impl Default for Config {
             max_json_bytes: 16 * 1024 * 1024,
             max_upload_bytes: 512 * 1024 * 1024,
             studio_dir: None,
+            limits: Limits::default(),
+            trust_proxy: false,
         }
     }
 }
@@ -51,11 +61,13 @@ pub struct AppState {
     pub db: Database,
     pub assets: Assets,
     pub config: Arc<Config>,
+    pub limits: Arc<limit::Limiters>,
 }
 
 impl AppState {
     pub fn new(db: Database, blobs: Arc<dyn BlobStore>, config: Config) -> Self {
-        Self { assets: Assets::new(db.clone(), blobs), db, config: Arc::new(config) }
+        let limits = Arc::new(limit::Limiters::new(&config.limits));
+        Self { assets: Assets::new(db.clone(), blobs), db, config: Arc::new(config), limits }
     }
 }
 
