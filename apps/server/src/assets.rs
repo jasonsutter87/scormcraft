@@ -2,35 +2,37 @@
 //! media type in `Content-Type` and its name in `?name=`.
 
 use axum::body::Bytes;
-use axum::extract::{Path, Query, State};
+use axum::extract::State;
 use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use podium_api::AssetInfo;
+use podium_api::{AssetInfo, Page};
 use podium_auth::Permission;
 use podium_core::{Id, MimeType};
 use podium_store::{AssetStore, NewAsset};
 use serde::Deserialize;
 
 use crate::auth::Authed;
-use crate::error::{ApiError, ApiResult};
-use crate::AppState;
+use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult};
+use crate::page::{paginate, time_key, PageQuery};
+use crate::{created, tenant_path, AppState};
 
 #[derive(Deserialize)]
 pub struct UploadQuery {
-    name: String,
+    name: Option<String>,
 }
 
 pub async fn upload(
     State(s): State<AppState>,
-    Path(tenant): Path<Id>,
-    Query(q): Query<UploadQuery>,
     authed: Authed,
+    Path(tenant): Path<Id>,
+    ApiQuery(q): ApiQuery<UploadQuery>,
     headers: HeaderMap,
     body: Bytes,
-) -> ApiResult<(StatusCode, Json<AssetInfo>)> {
+) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
+    let name = q.name.filter(|n| !n.trim().is_empty()).ok_or_else(|| ApiError::invalid("name", "?name= is required"))?;
     let mime = headers
         .get(CONTENT_TYPE)
         .and_then(|v| v.to_str().ok())
@@ -40,20 +42,26 @@ pub async fn upload(
     if body.is_empty() {
         return Err(ApiError::invalid("body", "file is empty"));
     }
-    let upload = NewAsset { name: q.name, mime_type: mime, bytes: body.to_vec(), alt: None, tags: Vec::new() };
+    let upload = NewAsset { name, mime_type: mime, bytes: body.to_vec(), alt: None, tags: Vec::new() };
     let asset = s.assets.create_asset(&tenant, upload, Some(&authed.user.id)).await?;
-    Ok((StatusCode::CREATED, Json(asset)))
+    created(tenant_path(&tenant, &format!("assets/{}", asset.id)), asset)
 }
 
-pub async fn list(State(s): State<AppState>, Path(tenant): Path<Id>, authed: Authed) -> ApiResult<Json<Vec<AssetInfo>>> {
+pub async fn list(
+    State(s): State<AppState>,
+    authed: Authed,
+    Path(tenant): Path<Id>,
+    ApiQuery(q): ApiQuery<PageQuery>,
+) -> ApiResult<Json<Page<AssetInfo>>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
-    Ok(Json(s.assets.list_assets(&tenant).await?))
+    let items = s.assets.list_assets(&tenant).await?;
+    Ok(Json(paginate(items, &q, |a: &AssetInfo| time_key(&a.created_at, &a.id))?))
 }
 
 pub async fn get(
     State(s): State<AppState>,
-    Path((tenant, id)): Path<(Id, Id)>,
     authed: Authed,
+    Path((tenant, id)): Path<(Id, Id)>,
 ) -> ApiResult<Json<AssetInfo>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     Ok(Json(s.assets.get_asset(&tenant, &id).await?))
@@ -63,8 +71,8 @@ pub async fn get(
 /// can't run script in Podium's origin.
 pub async fn content(
     State(s): State<AppState>,
-    Path((tenant, id)): Path<(Id, Id)>,
     authed: Authed,
+    Path((tenant, id)): Path<(Id, Id)>,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     let (asset, bytes) = s.assets.read_asset(&tenant, &id).await?;
@@ -75,8 +83,8 @@ pub async fn content(
 /// course uses, so the studio resolves media like an exported course does.
 pub async fn media(
     State(s): State<AppState>,
-    Path((tenant, file)): Path<(Id, String)>,
     authed: Authed,
+    Path((tenant, file)): Path<(Id, String)>,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     let path = format!("media/{file}");
@@ -99,8 +107,8 @@ fn serve(asset: &AssetInfo, bytes: Vec<u8>) -> ApiResult<Response> {
 
 pub async fn delete(
     State(s): State<AppState>,
-    Path((tenant, id)): Path<(Id, Id)>,
     authed: Authed,
+    Path((tenant, id)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
     s.assets.delete_asset(&tenant, &id).await?;
