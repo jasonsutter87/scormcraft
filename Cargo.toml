@@ -1,0 +1,32 @@
+[workspace]
+resolver = "2"
+members = ["crates/*", "apps/*"]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2021"
+authors = ["Jason Sutter"]
+license = "UNLICENSED"
+publish = false
+
+[workspace.dependencies]
+podium-core = { path = "crates/core" }
+podium-api = { path = "crates/api" }
+podium-store = { path = "crates/store" }
+podium-auth = { path = "crates/auth" }
+podium-player = { path = "crates/player" }
+podium-scorm = { path = "crates/scorm" }
+podium-xapi = { path = "crates/xapi" }
+podium-export = { path = "crates/export" }
+podium-pptx = { path = "crates/pptx" }
+podium-docx = { path = "crates/docx" }
+podium-i18n = { path = "crates/i18n" }
+podium-templates = { path = "crates/templates" }
+podium-theme-packs = { path = "crates/theme-packs" }
+podium-lectern-import = { path = "crates/lectern-import" }
+
+[profile.release]
+codegen-units = 1
+lto = true
+opt-level = "s"
+strip = true
