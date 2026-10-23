@@ -239,6 +239,22 @@ pub fn base_transform(b: &BlockBase) -> Vec<String> {
     transform
 }
 
+/// The outline of a shape kind, applied to the block's own box. An explicit
+/// mask (`clip`) on the block takes its place.
+pub fn shape_outline(shape: podium_core::schema::ShapeKind) -> &'static str {
+    use podium_core::schema::ShapeKind;
+    match shape {
+        ShapeKind::Rectangle => "",
+        ShapeKind::Circle => "border-radius:50%;",
+        ShapeKind::Triangle => "clip-path:polygon(50% 0, 100% 100%, 0 100%);",
+        ShapeKind::Line => "clip-path:inset(calc(50% - 1px) 0);",
+        ShapeKind::Arrow => "clip-path:polygon(0 35%, 65% 35%, 65% 10%, 100% 50%, 65% 90%, 65% 65%, 0 65%);",
+        ShapeKind::Star => {
+            "clip-path:polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);"
+        }
+    }
+}
+
 /// Inline style for a block's box: geometry, transform and surface paint.
 /// Each part is optional and emitted in a fixed order.
 pub fn block_box(block: &Block, assets: &dyn Assets) -> String {
@@ -259,6 +275,9 @@ pub fn block_box(block: &Block, assets: &dyn Assets) -> String {
     }
     if let Some(c) = b.clip.as_ref().and_then(clip) {
         let _ = write!(s, "clip-path:{c};");
+    } else if let podium_core::schema::BlockKind::Shape { shape, .. } = &block.kind {
+        // The box carries the shape's fill, so the box takes its outline.
+        s.push_str(shape_outline(*shape));
     }
     if let Some(f) = b.backdrop_filter.as_ref().map(backdrop).filter(|f| !f.is_empty()) {
         let _ = write!(s, "backdrop-filter:{f};");
