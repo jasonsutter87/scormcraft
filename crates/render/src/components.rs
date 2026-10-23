@@ -38,16 +38,26 @@ pub struct View {
 /// Rendering context, provided once by the host app.
 #[derive(Clone)]
 pub struct Env {
-    pub course: Arc<Course>,
+    /// The course being shown. The player sets it once; the studio updates
+    /// it on every edit, which repaints the canvas.
+    pub course: Signal<Arc<Course>>,
     pub assets: BaseUrl,
     pub locale: String,
     pub view: Signal<View>,
     pub emit: Callback<BlockEvent>,
+    /// Studio canvas mode: every block shows regardless of timeline windows
+    /// and animations, and media never autoplays.
+    pub editing: bool,
 }
 
 impl Env {
+    pub fn course(&self) -> Arc<Course> {
+        self.course.read().clone()
+    }
+
     fn text<const N: usize>(&self, s: &Localized<N>) -> String {
-        let fallback = self.course.metadata.language.as_str();
+        let course = self.course();
+        let fallback = course.metadata.language.as_str();
         s.resolve(&self.locale, fallback).unwrap_or_default().to_owned()
     }
 
@@ -61,10 +71,10 @@ impl Env {
 #[component]
 pub fn Stage(slide_id: Id) -> Element {
     let env = use_context::<Env>();
-    let Some(slide) = env.course.slides().find(|s| s.id() == &slide_id).cloned() else {
+    let Some(slide) = env.course().slides().find(|s| s.id() == &slide_id).cloned() else {
         return rsx! { div { "Slide not found" } };
     };
-    let size = env.course.stage_size;
+    let size = env.course().stage_size;
     let view = env.view.read();
     let t = view.slide_ms;
     let layers: Vec<SlideLayer> =
@@ -76,7 +86,7 @@ pub fn Stage(slide_id: Id) -> Element {
     rsx! {
         div {
             class: "podium-stage",
-            style: "position:relative;overflow:hidden;width:{size.width}px;height:{size.height}px;background:{env.course.theme.colors.background};",
+            style: "position:relative;overflow:hidden;width:{size.width}px;height:{size.height}px;background:{env.course().theme.colors.background};",
             Background { slide: slide.clone() }
             if !hide_base {
                 div {
@@ -96,7 +106,7 @@ pub fn Stage(slide_id: Id) -> Element {
 #[component]
 fn Background(slide: Slide) -> Element {
     let env = use_context::<Env>();
-    let theme_stack = env.course.theme.background_stack.clone();
+    let theme_stack = env.course().theme.background_stack.clone();
     let own = slide.base.background_stack.clone();
     // A slide stack replaces the theme's unless it says to layer over it.
     let mut layers: Vec<BackgroundLayer> = Vec::new();
@@ -161,7 +171,7 @@ fn background_layer_css(layer: &BackgroundLayer, assets: &BaseUrl) -> Option<Str
 #[component]
 fn LayerView(layer: SlideLayer) -> Element {
     let env = use_context::<Env>();
-    let size = env.course.stage_size;
+    let size = env.course().stage_size;
     let t = env.view.read().layer_ms.get(&layer.id).copied().unwrap_or(0.0);
     let w = layer.width_pct.unwrap_or(100.0);
     let h = layer.height_pct.unwrap_or(100.0);
@@ -199,11 +209,15 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
     let state = view.states.get(block.id()).cloned().unwrap_or_else(|| block.base.initial_state.clone());
     let classes = view.classes.get(block.id()).map(|c| c.iter().cloned().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     drop(view);
-    if !motion::block_visible(&block, &state, t_ms) {
+    if !env.editing && !motion::block_visible(&block, &state, t_ms) {
         return rsx! {};
     }
-    let frame = motion::frame(&block, timeline.as_ref(), t_ms);
+    let frame = if env.editing { motion::Frame::default() } else { motion::frame(&block, timeline.as_ref(), t_ms) };
     let mut style = css::block_box(&block, &env.assets);
+    if env.editing && !block.base.visible {
+        // Hidden blocks stay visible, faintly, so authors can select them.
+        style.push_str("opacity:0.35;");
+    }
     if let Some(o) = frame.opacity {
         style.push_str(&format!("opacity:{:.3};", o * block.base.opacity));
     }
@@ -321,7 +335,7 @@ fn BlockContent(block: Block, t_ms: f64) -> Element {
                 video {
                     src: "{env.url(src)}",
                     controls: true,
-                    autoplay: *autoplay,
+                    autoplay: *autoplay && !env.editing,
                     playsinline: true,
                     style: "width:100%;height:100%;background:#000;",
                     onended: move |_| env.emit.call(BlockEvent::MediaEnded(id.clone())),
@@ -337,7 +351,7 @@ fn BlockContent(block: Block, t_ms: f64) -> Element {
                 audio {
                     src: "{env.url(src)}",
                     controls: visible,
-                    autoplay: *autoplay,
+                    autoplay: *autoplay && !env.editing,
                     style: if visible { "width:100%;" } else { "display:none;" },
                     onended: move |_| env.emit.call(BlockEvent::MediaEnded(id.clone())),
                 }
@@ -392,7 +406,7 @@ fn BlockContent(block: Block, t_ms: f64) -> Element {
                     r#type: "button",
                     "aria-expanded": "{open}",
                     "aria-label": "{title}",
-                    style: "all:unset;cursor:pointer;width:100%;height:100%;border-radius:50%;background:{env.course.theme.colors.primary};",
+                    style: "all:unset;cursor:pointer;width:100%;height:100%;border-radius:50%;background:{env.course().theme.colors.primary};",
                     onclick: move |_| open.toggle(),
                 }
                 if open() {
@@ -449,7 +463,7 @@ fn BlockContent(block: Block, t_ms: f64) -> Element {
             }
         }
         BlockKind::ComponentInstance { component_id } => {
-            let Some(master) = env.course.components.iter().find(|c| &c.id == component_id).cloned() else {
+            let Some(master) = env.course().components.iter().find(|c| &c.id == component_id).cloned() else {
                 return rsx! {};
             };
             let (sx, sy) = (block.base.size.width / master.width, block.base.size.height / master.height);
