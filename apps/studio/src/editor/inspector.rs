@@ -180,12 +180,12 @@ fn BlockPanel(block: Block) -> Element {
         section { class: "studio-section",
             h3 { "Arrange" }
             div { class: "studio-grid",
-                {num!("X".into(), "x", b.position.x, |x: &mut Block, v| x.base.position.x = v)}
-                {num!("Y".into(), "y", b.position.y, |x: &mut Block, v| x.base.position.y = v)}
-                {num!("Width".into(), "w", b.size.width, |x: &mut Block, v: f64| x.base.size.width = v.max(1.0))}
-                {num!("Height".into(), "h", b.size.height, |x: &mut Block, v: f64| x.base.size.height = v.max(1.0))}
-                {num!("Rotation".into(), "rot", b.rotation, |x: &mut Block, v: f64| x.base.rotation = v.rem_euclid(360.0))}
-                {num!("Opacity %".into(), "op", b.opacity * 100.0, |x: &mut Block, v: f64| x.base.opacity = (v / 100.0).clamp(0.0, 1.0))}
+                {num!("X", "x", b.position.x, |x: &mut Block, v: f64| x.base.position.x = v)}
+                {num!("Y", "y", b.position.y, |x: &mut Block, v: f64| x.base.position.y = v)}
+                {num!("Width", "w", b.size.width, |x: &mut Block, v: f64| x.base.size.width = v.max(1.0))}
+                {num!("Height", "h", b.size.height, |x: &mut Block, v: f64| x.base.size.height = v.max(1.0))}
+                {num!("Rotation", "rot", b.rotation, |x: &mut Block, v: f64| x.base.rotation = v.rem_euclid(360.0))}
+                {num!("Opacity %", "op", b.opacity * 100.0, |x: &mut Block, v: f64| x.base.opacity = (v / 100.0).clamp(0.0, 1.0))}
             }
             div { class: "studio-row",
                 Check { label: "Visible", value: b.visible, on_change: { let block = block.clone(); move |v| patch(doc, &block, "visible", |x| x.base.visible = v) } }
@@ -208,8 +208,8 @@ fn BlockPanel(block: Block) -> Element {
                 on_done: done,
             }
             div { class: "studio-grid",
-                {num!("Border".into(), "bw", b.border.as_ref().map(|x| x.width).unwrap_or(0.0), |x: &mut Block, v: f64| x.base.border.get_or_insert_with(Default::default).width = v.clamp(0.0, 100.0))}
-                {num!("Radius".into(), "br", b.border.as_ref().map(|x| x.radius).unwrap_or(0.0), |x: &mut Block, v: f64| x.base.border.get_or_insert_with(Default::default).radius = v.clamp(0.0, 1000.0))}
+                {num!("Border", "bw", b.border.as_ref().map(|x| x.width).unwrap_or(0.0), |x: &mut Block, v: f64| x.base.border.get_or_insert_with(Default::default).width = v.clamp(0.0, 100.0))}
+                {num!("Radius", "br", b.border.as_ref().map(|x| x.radius).unwrap_or(0.0), |x: &mut Block, v: f64| x.base.border.get_or_insert_with(Default::default).radius = v.clamp(0.0, 1000.0))}
             }
             ColorField {
                 label: "Border colour",
@@ -232,7 +232,7 @@ fn LayerOrder(block: Block) -> Element {
     let mv = move |to: usize| {
         doc.edit(Op::MoveBlock { id: block.id().clone(), parent: parent.clone(), index: to }, None);
     };
-    let (mut back, mut fwd) = (mv.clone(), mv);
+    let (back, fwd) = (mv.clone(), mv);
     rsx! {
         div { class: "studio-row",
             button { r#type: "button", class: "studio-button small ghost", disabled: index == 0, onclick: move |_| back(index - 1), "Send back" }
@@ -556,7 +556,7 @@ fn QuestionPanel(slide: Slide, question_kind: QuestionKind, prompt: String, poin
                                     "aria-label": "Choice {i + 1}",
                                     value: "{c.text.get(&locale).unwrap_or_default()}",
                                     oninput: { let s = slide.clone(); let loc = loc.clone(); move |e: FormEvent| { let v = e.value(); edit_q(&s, &format!("choice{i}"), &|q| if let QuestionKind::MultipleChoice { choices, .. } = &mut q.kind { set_text(&mut choices[i].text, &loc, v.clone()) }) } },
-                                    onblur: done,
+                                    onblur: move |_| doc.seal(),
                                     onkeydown: move |e| e.stop_propagation(),
                                 }
                                 button {
