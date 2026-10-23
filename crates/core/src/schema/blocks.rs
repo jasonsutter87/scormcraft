@@ -1359,6 +1359,66 @@ mod tests {
         }
     }
 
+    /// Pins the per-kind checks in `impl Validate for Block`: one invalid
+    /// sample per kind that has any, with every issue's path and message.
+    #[test]
+    fn per_kind_validation_issues() {
+        let geo = |mut k: serde_json::Value, n: u8| {
+            k["id"] = json!(uuid(n));
+            k["position"] = json!({ "x": 0, "y": 0 });
+            k["size"] = json!({ "width": 1, "height": 1 });
+            k
+        };
+        let bad_child = geo(json!({ "type": "shape", "shape": "star", "iconId": "Not Kebab" }), 90);
+        let samples = [
+            json!({ "type": "shape", "shape": "star", "iconId": "Not Kebab" }),
+            json!({ "type": "button", "label": {}, "action": { "type": "openUrl", "target": "javascript:x" } }),
+            json!({ "type": "button", "label": {}, "action": { "type": "goToSlide", "target": "https://x.org" } }),
+            json!({ "type": "hotspot", "action": { "type": "showFeedback", "target": "https://x.org" } }),
+            json!({ "type": "slider", "min": 5, "max": 1, "step": 0 }),
+            json!({ "type": "dial", "min": 5, "max": 1, "step": -1 }),
+            json!({ "type": "character", "characterId": uuid(51), "pose": "p".repeat(101), "expression": "e".repeat(51) }),
+            json!({ "type": "svg", "src": "s".repeat(MAX_URL + 1) }),
+            json!({ "type": "scroll-panel", "innerBlocks": [bad_child] }),
+            json!({ "type": "group", "children": [bad_child] }),
+            json!({ "type": "container", "cols": 0, "gutter": -1, "padding": 501, "children": [bad_child] }),
+            json!({ "type": "template-instance", "templateId": "Bad", "templateVersion": "1",
+                "slots": { "one": bad_child, "many": [bad_child] } }),
+        ];
+        let mut got = Vec::new();
+        for (i, raw) in samples.into_iter().enumerate() {
+            let b: Block = serde_json::from_value(geo(raw.clone(), i as u8 + 1)).unwrap_or_else(|e| panic!("{raw}: {e}"));
+            let mut v = Validator::default();
+            v.nested(&i.to_string(), &b);
+            got.extend(v.issues().iter().map(|i| i.to_string()));
+        }
+        let kebab = "must be kebab-case, at most 64 characters";
+        let want = [
+            format!("/0/iconId: {kebab}"),
+            "/1/action/target: openUrl requires an https:// URL or relative path".to_string(),
+            "/2/action/target: must be an id, not a URL".to_string(),
+            "/3/action/target: must be an id, not a URL".to_string(),
+            "/4/step: must be positive (got 0)".to_string(),
+            "/4/min: must not exceed max".to_string(),
+            "/5/step: must be positive (got -1)".to_string(),
+            "/5/min: must not exceed max".to_string(),
+            "/6/pose: must be at most 100 characters (got 101)".to_string(),
+            "/6/expression: must be at most 50 characters (got 51)".to_string(),
+            format!("/7/src: must be at most {MAX_URL} characters (got {})", MAX_URL + 1),
+            format!("/8/innerBlocks/0/iconId: {kebab}"),
+            format!("/9/children/0/iconId: {kebab}"),
+            "/10/cols: must be between 1 and 24 (got 0)".to_string(),
+            "/10/gutter: must be between 0 and 200 (got -1)".to_string(),
+            "/10/padding: must be between 0 and 500 (got 501)".to_string(),
+            format!("/10/children/0/iconId: {kebab}"),
+            format!("/11/templateId: {kebab}"),
+            "/11/templateVersion: must be semver, e.g. 1.0.0".to_string(),
+            format!("/11/slots/many/0/iconId: {kebab}"),
+            format!("/11/slots/one/iconId: {kebab}"),
+        ];
+        assert_eq!(got, want);
+    }
+
     #[test]
     fn kind_default_fill() {
         let b = Block::new(Position::default(), Size { width: 1.0, height: 1.0 },
