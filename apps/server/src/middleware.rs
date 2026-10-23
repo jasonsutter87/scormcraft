@@ -47,6 +47,7 @@ pub async fn json_errors(req: Request, next: Next) -> Response {
         StatusCode::PAYLOAD_TOO_LARGE => (code::PAYLOAD_TOO_LARGE, "request body too large"),
         StatusCode::UNSUPPORTED_MEDIA_TYPE => (code::UNSUPPORTED_MEDIA_TYPE, "unsupported content type"),
         StatusCode::UNPROCESSABLE_ENTITY => (code::INVALID, "validation failed"),
+        StatusCode::TOO_MANY_REQUESTS => (code::RATE_LIMITED, "too many requests"),
         s if s.is_server_error() => (code::INTERNAL, "internal error"),
         _ => (code::MALFORMED, "bad request"),
     };
@@ -67,8 +68,10 @@ pub async fn json_errors(req: Request, next: Next) -> Response {
     if let Some(allow) = parts.headers.get(ALLOW) {
         res.headers_mut().insert(ALLOW, allow.clone());
     }
-    if let Some(auth) = parts.headers.get(axum::http::header::WWW_AUTHENTICATE) {
-        res.headers_mut().insert(axum::http::header::WWW_AUTHENTICATE, auth.clone());
+    for name in [axum::http::header::WWW_AUTHENTICATE, axum::http::header::RETRY_AFTER] {
+        if let Some(v) = parts.headers.get(&name) {
+            res.headers_mut().insert(name, v.clone());
+        }
     }
     res
 }
