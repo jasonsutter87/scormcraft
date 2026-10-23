@@ -388,7 +388,9 @@ mod tests {
         let sneaky: Fill =
             serde_json::from_value(json!({ "kind": "image", "src": "https://x.com/a\")};body{display:none" })).unwrap();
         let css = fill(&sneaky, &assets()).unwrap_or_default();
-        assert!(!css.contains("\")"), "{css}");
+        // The string can only close where url(...) itself ends.
+        assert_eq!(css.matches("\")").count(), 1, "{css}");
+        assert!(css.contains("a%22%29"), "{css}");
         assert_eq!(position("center; color:red"), None);
         assert_eq!(clip(&ClipPath::Path { d: "M0 0\"); x(".into() }), None);
         let fam = font_family("Inter\"; } body { x");
