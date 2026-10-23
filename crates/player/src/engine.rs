@@ -193,8 +193,16 @@ impl Player {
     pub fn resume(course: Arc<Course>, saved: PlayerState) -> Self {
         let mut p = Self::new(course, saved.rng);
         let vars = saved.variables.clone();
+        let fresh_draws = std::mem::take(&mut p.state.draws);
         p.state = PlayerState { variables: p.state.variables.clone(), ..saved };
         p.state.variables.restore(vars);
+        // Pool slides added since the save have no draw yet; keep saved draws
+        // for the rest so a learner's questions don't change on resume.
+        for (slide, drawn) in fresh_draws {
+            p.state.draws.entry(slide).or_insert(drawn);
+        }
+        // xorshift never leaves 0, so a missing or zeroed seed must not stick.
+        p.state.rng |= 1;
         if p.state.position >= p.outline.len() {
             p.state.position = 0;
         }
@@ -878,7 +886,7 @@ impl Player {
         let visited = route.iter().filter(|&&p| self.state.visited.contains(self.slide_at(p).id())).count();
         match rule {
             CourseCompletionRule::AllSlides => {
-                route.iter().all(|&p| self.state.completed_slides.contains(self.slide_at(p).id()))
+                !route.is_empty() && route.iter().all(|&p| self.state.completed_slides.contains(self.slide_at(p).id()))
             }
             CourseCompletionRule::ScoreAtLeast { minimum } => self.score().is_some_and(|s| s >= *minimum),
             CourseCompletionRule::SlidesVisited { minimum } => visited >= *minimum as usize,
@@ -901,11 +909,14 @@ impl Player {
         let config = self.course.completion.as_ref().unwrap_or(&default);
         let route = self.route();
         let holds = |r: &CourseCompletionRule| self.course_rule_holds(r, &route);
+        // No rules means nothing can complete the course; `all` over an empty
+        // list would otherwise complete it the moment it starts.
         let completed = self.state.completed
-            || match config.logic_operator {
-                RuleCombinator::All => config.course_rules.iter().all(holds),
-                RuleCombinator::Any => config.course_rules.iter().any(holds),
-            };
+            || (!config.course_rules.is_empty()
+                && match config.logic_operator {
+                    RuleCombinator::All => config.course_rules.iter().all(holds),
+                    RuleCombinator::Any => config.course_rules.iter().any(holds),
+                });
         let score = self.score();
         let passed = match (self.course.scoring.mode, score) {
             (ScoringMode::Graded, Some(s)) if completed => Some(s >= self.course.scoring.passing_score),
