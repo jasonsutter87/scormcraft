@@ -810,6 +810,91 @@ mod tests {
         assert!(msgs.iter().any(|m| m.contains("no state \"glowing\"")), "{msgs:?}");
     }
 
+    /// Pins every reference check in `check_integrity`: one broken
+    /// reference of each kind, with the exact path and message reported
+    /// (`lectern-import` depends on both).
+    #[test]
+    fn every_dangling_reference_kind_is_reported_with_its_path() {
+        let b = |n: u32, extra: serde_json::Value| {
+            let mut block = json!({ "id": id(n), "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+            block.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            block
+        };
+        let mut raw = minimal();
+        let slide = &mut raw["scenes"][0]["slides"][0];
+        slide["slideMasterId"] = json!(id(90));
+        slide["freeformInteraction"] = json!({ "type": "hotspot", "correctBlockIds": [id(91)] });
+        slide["timeline"] = json!({ "entries": [{ "objectId": id(92), "startTime": 0, "duration": 1 }],
+                                    "cuePoints": [{ "id": id(30), "time": 0 }] });
+        slide["blocks"].as_array_mut().unwrap().extend([
+            b(10, json!({ "type": "component-instance", "componentId": id(93) })),
+            b(11, json!({ "type": "character", "characterId": id(94), "pose": "standing" })),
+            b(12, json!({ "type": "slider", "variableId": id(95) })),
+            b(13, json!({ "type": "dial", "variableId": id(50) })),
+        ]);
+        slide["triggers"] = json!([
+            { "id": id(20), "event": { "type": "hover", "targetId": id(80) },
+              "conditions": [{ "variableId": id(81), "operator": "==", "value": 1 }],
+              "actions": [
+                { "type": "goToSlide", "slideId": id(82) },
+                { "type": "goToScene", "sceneId": id(83) },
+                { "type": "hideLayer", "layerId": id(84) },
+                { "type": "toggleLayer", "layerId": id(5) },
+                { "type": "setVariable", "variableId": id(85), "value": 1 },
+                { "type": "playMedia", "objectId": id(86) },
+                { "type": "pauseMedia", "objectId": id(4) },
+                { "type": "addClass", "targetId": id(87), "className": "x" },
+                { "type": "setState", "targetId": id(88), "state": "hover" },
+                { "type": "setState", "targetId": id(4), "state": "glowing" },
+                { "type": "setState", "targetId": id(4), "state": "hover" }
+              ] },
+            { "id": id(21), "event": { "type": "dragDrop", "sourceId": id(4), "targetId": id(70) }, "actions": [{ "type": "nextSlide" }] },
+            { "id": id(22), "event": { "type": "mediaComplete", "objectId": id(71) }, "actions": [{ "type": "nextSlide" }] },
+            { "id": id(23), "event": { "type": "variableChange", "variableId": id(72) }, "actions": [{ "type": "nextSlide" }] },
+            { "id": id(24), "event": { "type": "timelineReach", "cuePointId": id(73) }, "actions": [{ "type": "nextSlide" }] },
+            { "id": id(25), "event": { "type": "timelineReach", "cuePointId": id(30) }, "actions": [{ "type": "nextSlide" }] },
+            { "id": id(26), "event": { "type": "click", "targetId": id(13) }, "actions": [{ "type": "nextSlide" }] }
+        ]);
+        raw["scenes"][0]["slides"][1] = json!({ "id": id(7), "name": "Pool", "type": "quiz-pool", "poolId": id(74) });
+        raw["branchingPaths"] = json!([
+            { "id": id(40), "name": "A", "isDefault": true, "steps": [{ "sceneId": id(75) }, { "sceneId": id(2), "slideId": id(76) }] },
+            { "id": id(41), "name": "B", "isDefault": true, "steps": [{ "sceneId": id(2), "slideId": id(3) }] }
+        ]);
+        let c: Course = serde_json::from_value(raw).unwrap();
+        let mut got: Vec<String> = c.check().unwrap_err().0.iter().map(|i| i.to_string()).collect();
+        got.sort();
+        let s = "/scenes/0/slides/0";
+        let t0 = format!("{s}/triggers/0");
+        let mut want = vec![
+            format!("{s}/slideMasterId: refers to unknown slide master \"{}\"", id(90)),
+            format!("{s}/freeformInteraction: refers to unknown block \"{}\"", id(91)),
+            format!("{s}/timeline: refers to unknown block \"{}\"", id(92)),
+            format!("{s}/blocks: refers to unknown component \"{}\"", id(93)),
+            format!("{s}/blocks: refers to unknown character \"{}\"", id(94)),
+            format!("{s}/blocks: refers to unknown variable \"{}\"", id(95)),
+            format!("{t0}: refers to unknown block on this slide \"{}\"", id(80)),
+            format!("{t0}: refers to unknown variable \"{}\"", id(81)),
+            format!("{t0}: refers to unknown slide \"{}\"", id(82)),
+            format!("{t0}: refers to unknown scene \"{}\"", id(83)),
+            format!("{t0}: refers to unknown layer on this slide \"{}\"", id(84)),
+            format!("{t0}: refers to unknown variable \"{}\"", id(85)),
+            format!("{t0}: refers to unknown block on this slide \"{}\"", id(86)),
+            format!("{t0}: refers to unknown block on this slide \"{}\"", id(87)),
+            format!("{t0}: refers to unknown block on this slide \"{}\"", id(88)),
+            format!("{t0}: block \"{}\" has no state \"glowing\"", id(4)),
+            format!("{s}/triggers/1: refers to unknown block on this slide \"{}\"", id(70)),
+            format!("{s}/triggers/2: refers to unknown block on this slide \"{}\"", id(71)),
+            format!("{s}/triggers/3: refers to unknown variable \"{}\"", id(72)),
+            format!("{s}/triggers/4: refers to unknown cue point \"{}\"", id(73)),
+            format!("/scenes/0/slides/1/poolId: refers to unknown question pool \"{}\"", id(74)),
+            format!("/branchingPaths/0: refers to unknown scene \"{}\"", id(75)),
+            format!("/branchingPaths/0: refers to unknown slide \"{}\"", id(76)),
+            "/branchingPaths: at most one path may be the default".to_string(),
+        ];
+        want.sort();
+        assert_eq!(got, want);
+    }
+
     #[test]
     fn primary_language_must_be_supported() {
         let mut raw = minimal();
