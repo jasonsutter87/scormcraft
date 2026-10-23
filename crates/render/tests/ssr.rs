@@ -38,12 +38,14 @@ fn course() -> Course {
 #[component]
 fn Harness(course: Arc<Course>, slide: Id) -> Element {
     let view = use_signal(View::default);
+    let course = use_signal(|| course.clone());
     use_context_provider(|| Env {
-        course: course.clone(),
+        course,
         assets: BaseUrl("https://cdn.example.com/c1".into()),
         locale: "en".into(),
         view,
         emit: Callback::new(|_| {}),
+        editing: false,
     });
     rsx! { Stage { slide_id: slide } }
 }
