@@ -480,53 +480,71 @@ impl Player {
 
         let base_paused = self.state.paused || self.layer_pauses_base(&slide);
         if !base_paused && !self.state.ended {
-            let from = self.state.slide_ms;
-            let mut to = from + ms;
-            let cues = slide.base.timeline.as_ref().map(|t| t.cue_points.as_slice()).unwrap_or(&[]);
-            let mut crossed: Vec<_> = cues.iter().filter(|c| c.time > from && c.time <= to).collect();
-            crossed.sort_by(|a, b| a.time.total_cmp(&b.time));
-            for cue in crossed {
-                queue.push((TriggerEvent::TimelineReach { cue_point_id: Some(cue.id.clone()), time: None }, 0));
-                if cue.pause_timeline {
-                    to = cue.time;
-                    self.state.paused = true;
-                    fx.push(Effect::TimelinePaused);
-                    break;
-                }
-            }
-            for t in slide.base.triggers.iter() {
-                if let TriggerEvent::TimelineReach { cue_point_id: None, time: Some(at) } = &t.event {
-                    if *at > from && *at <= to {
-                        queue.push((t.event.clone(), 0));
-                    }
-                }
-            }
-            self.state.slide_ms = to;
-            let length = Self::timeline_length(&slide);
-            if !self.state.paused && to >= length {
-                let looping = slide.base.timeline.as_ref().is_some_and(|t| t.looping);
-                if looping && length > 0.0 {
-                    self.state.slide_ms = 0.0;
-                } else {
-                    self.state.slide_ms = length;
-                    self.state.ended = true;
-                    queue.push((TriggerEvent::TimelineEnd, 0));
-                }
-            }
+            self.advance_timeline(&slide, ms, fx, queue);
         } else if self.state.ended {
             self.state.since_end_ms += ms;
         }
+        self.auto_advance(&slide, fx, queue);
+    }
 
-        // Auto-advance after the timeline ends.
+    /// Move the slide timeline on by `ms`: queue the cue points and timed
+    /// triggers crossed, stop at a pausing cue, and loop or end at the
+    /// timeline's length.
+    fn advance_timeline(&mut self, slide: &Slide, ms: f64, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let from = self.state.slide_ms;
+        let to = self.cross_cue_points(slide, from, from + ms, fx, queue);
+        for t in slide.base.triggers.iter() {
+            if let TriggerEvent::TimelineReach { cue_point_id: None, time: Some(at) } = &t.event {
+                if *at > from && *at <= to {
+                    queue.push((t.event.clone(), 0));
+                }
+            }
+        }
+        self.state.slide_ms = to;
+        let length = Self::timeline_length(slide);
+        if !self.state.paused && to >= length {
+            let looping = slide.base.timeline.as_ref().is_some_and(|t| t.looping);
+            if looping && length > 0.0 {
+                self.state.slide_ms = 0.0;
+            } else {
+                self.state.slide_ms = length;
+                self.state.ended = true;
+                queue.push((TriggerEvent::TimelineEnd, 0));
+            }
+        }
+    }
+
+    /// Queue the cue points in `(from, to]` in time order. A pausing cue
+    /// pauses the timeline there; returns where the timeline stops.
+    fn cross_cue_points(&mut self, slide: &Slide, from: f64, to: f64, fx: &mut Vec<Effect>, queue: &mut Queue) -> f64 {
+        let cues = slide.base.timeline.as_ref().map(|t| t.cue_points.as_slice()).unwrap_or(&[]);
+        let mut crossed: Vec<_> = cues.iter().filter(|c| c.time > from && c.time <= to).collect();
+        crossed.sort_by(|a, b| a.time.total_cmp(&b.time));
+        for cue in crossed {
+            queue.push((TriggerEvent::TimelineReach { cue_point_id: Some(cue.id.clone()), time: None }, 0));
+            if cue.pause_timeline {
+                self.state.paused = true;
+                fx.push(Effect::TimelinePaused);
+                return cue.time;
+            }
+        }
+        to
+    }
+
+    /// Go to the next slide once the timeline has ended and the slide's
+    /// advance delay has passed, if the slide advances by itself. Triggers
+    /// queued this tick run first, and win if they navigate.
+    fn auto_advance(&mut self, slide: &Slide, fx: &mut Vec<Effect>, queue: &mut Queue) {
         let auto = slide.base.advance_behavior == podium_core::schema::AdvanceBehavior::Auto
             || slide.base.timeline.as_ref().is_some_and(|t| t.auto_advance);
-        if auto && self.state.ended && self.state.since_end_ms >= slide.base.advance_delay_ms as f64 {
-            self.run_triggers(queue, fx);
-            self.update_slide_completion();
-            if let Some(next) = next_position(&self.route(), &self.outline, self.state.position) {
-                if self.current_slide().id() == slide.id() {
-                    self.go(next, true, 0, fx, queue);
-                }
+        if !(auto && self.state.ended && self.state.since_end_ms >= slide.base.advance_delay_ms as f64) {
+            return;
+        }
+        self.run_triggers(queue, fx);
+        self.update_slide_completion();
+        if let Some(next) = next_position(&self.route(), &self.outline, self.state.position) {
+            if self.current_slide().id() == slide.id() {
+                self.go(next, true, 0, fx, queue);
             }
         }
     }
@@ -584,41 +602,62 @@ impl Player {
 
     /// Run one action. Returns true if it navigated.
     fn act(&mut self, action: &TriggerAction, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) -> bool {
-        let nav = |this: &mut Self, pos: Option<usize>, fx: &mut Vec<Effect>, queue: &mut Queue| match pos {
+        match action {
+            TriggerAction::GoToSlide { slide_id } => {
+                let pos = self.outline.position(slide_id);
+                self.go_or_refuse(pos, depth, fx, queue)
+            }
+            TriggerAction::GoToScene { scene_id } => {
+                let pos = self.course.scenes.iter().position(|s| &s.id == scene_id).and_then(|i| self.outline.scene_start(i));
+                self.go_or_refuse(pos, depth, fx, queue)
+            }
+            TriggerAction::NextSlide => match next_position(&self.route(), &self.outline, self.state.position) {
+                Some(pos) => self.go_or_refuse(Some(pos), depth, fx, queue),
+                None => {
+                    fx.push(Effect::Refused { reason: Refusal::AtEnd });
+                    false
+                }
+            },
+            TriggerAction::PrevSlide => match self.state.history.pop() {
+                Some(pos) => {
+                    self.go(pos, false, depth + 1, fx, queue);
+                    true
+                }
+                None => {
+                    fx.push(Effect::Refused { reason: Refusal::AtStart });
+                    false
+                }
+            },
+            _ => {
+                self.act_in_place(action, depth, fx, queue);
+                false
+            }
+        }
+    }
+
+    /// Trigger navigation to `pos`, or an `UnknownTarget` refusal if there is
+    /// none. Returns true if it navigated.
+    fn go_or_refuse(&mut self, pos: Option<usize>, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) -> bool {
+        match pos {
             Some(p) => {
-                this.go(p, true, depth + 1, fx, queue);
+                self.go(p, true, depth + 1, fx, queue);
                 true
             }
             None => {
                 fx.push(Effect::Refused { reason: Refusal::UnknownTarget });
                 false
             }
-        };
+        }
+    }
+
+    /// An action that stays on the slide. Most emit an effect only when they
+    /// change something; media, URL, audio and feedback actions always do.
+    fn act_in_place(&mut self, action: &TriggerAction, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
         match action {
-            TriggerAction::GoToSlide { slide_id } => {
-                let pos = self.outline.position(slide_id);
-                return nav(self, pos, fx, queue);
-            }
-            TriggerAction::GoToScene { scene_id } => {
-                let pos = self.course.scenes.iter().position(|s| &s.id == scene_id).and_then(|i| self.outline.scene_start(i));
-                return nav(self, pos, fx, queue);
-            }
-            TriggerAction::NextSlide => {
-                let pos = next_position(&self.route(), &self.outline, self.state.position);
-                if pos.is_none() {
-                    fx.push(Effect::Refused { reason: Refusal::AtEnd });
-                    return false;
-                }
-                return nav(self, pos, fx, queue);
-            }
-            TriggerAction::PrevSlide => {
-                let Some(pos) = self.state.history.pop() else {
-                    fx.push(Effect::Refused { reason: Refusal::AtStart });
-                    return false;
-                };
-                self.go(pos, false, depth + 1, fx, queue);
-                return true;
-            }
+            TriggerAction::GoToSlide { .. }
+            | TriggerAction::GoToScene { .. }
+            | TriggerAction::NextSlide
+            | TriggerAction::PrevSlide => unreachable!("navigating actions are handled by act"),
             TriggerAction::ShowLayer { layer_id } => self.show_layer(layer_id, fx),
             TriggerAction::HideLayer { layer_id } => self.hide_layer(layer_id, fx),
             TriggerAction::ToggleLayer { layer_id } => {
@@ -641,25 +680,9 @@ impl Player {
             }
             TriggerAction::PlayMedia { object_id } => fx.push(Effect::PlayMedia { block_id: object_id.clone() }),
             TriggerAction::PauseMedia { object_id } => fx.push(Effect::PauseMedia { block_id: object_id.clone() }),
-            TriggerAction::PauseTimeline => {
-                if !self.state.paused {
-                    self.state.paused = true;
-                    fx.push(Effect::TimelinePaused);
-                }
-            }
-            TriggerAction::ResumeTimeline => {
-                if self.state.paused {
-                    self.state.paused = false;
-                    fx.push(Effect::TimelineResumed);
-                }
-            }
-            TriggerAction::RestartTimeline => {
-                self.state.slide_ms = 0.0;
-                self.state.ended = false;
-                self.state.paused = false;
-                self.state.since_end_ms = 0.0;
-                fx.push(Effect::TimelineRestarted);
-            }
+            TriggerAction::PauseTimeline => self.set_paused(true, fx),
+            TriggerAction::ResumeTimeline => self.set_paused(false, fx),
+            TriggerAction::RestartTimeline => self.restart_timeline(fx),
             TriggerAction::OpenUrl { url, target } => {
                 fx.push(Effect::OpenUrl { url: url.clone(), new_tab: *target == LinkTarget::Blank })
             }
@@ -681,7 +704,21 @@ impl Player {
             TriggerAction::LockNavigation { direction } => self.set_lock(*direction, true, fx),
             TriggerAction::UnlockNavigation { direction } => self.set_lock(*direction, false, fx),
         }
-        false
+    }
+
+    fn set_paused(&mut self, paused: bool, fx: &mut Vec<Effect>) {
+        if self.state.paused != paused {
+            self.state.paused = paused;
+            fx.push(if paused { Effect::TimelinePaused } else { Effect::TimelineResumed });
+        }
+    }
+
+    fn restart_timeline(&mut self, fx: &mut Vec<Effect>) {
+        self.state.slide_ms = 0.0;
+        self.state.ended = false;
+        self.state.paused = false;
+        self.state.since_end_ms = 0.0;
+        fx.push(Effect::TimelineRestarted);
     }
 
     fn set_lock(&mut self, dir: NavDirection, on: bool, fx: &mut Vec<Effect>) {
