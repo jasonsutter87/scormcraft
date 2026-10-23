@@ -136,7 +136,7 @@ pub async fn upload_asset(tenant: &Id, name: &str, mime: &str, bytes: Vec<u8>) -
     let query: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
     let req = with_csrf(Request::post(&format!("/api/tenants/{tenant}/assets?name={query}")))
         .header("content-type", mime)
-        .body(gloo_net::http::RequestBody::from(js_bytes(&bytes)))
+        .body(js_bytes(&bytes))
         .map_err(ApiError::network)?;
     finish(req).await
 }
