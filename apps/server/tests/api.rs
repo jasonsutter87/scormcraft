@@ -228,6 +228,10 @@ async fn asset_upload_and_safe_download() {
     assert_eq!(file.headers["content-type"], "image/svg+xml");
     assert!(file.headers["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
     assert_eq!(file.headers["x-content-type-options"], "nosniff");
+    let path = up.body["path"].as_str().unwrap();
+    let by_path = c.get(&format!("/api/tenants/{t}/{path}"), &token).await;
+    assert_eq!(by_path.bytes, svg);
+    assert!(by_path.headers["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
 
     let exe = Request::post(format!("/api/tenants/{t}/assets?name=x.exe"))
         .header("authorization", format!("Bearer {token}"))
