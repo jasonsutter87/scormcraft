@@ -7,7 +7,10 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use podium_core::schema::{FreeformInteraction, LocalizedString, Question, QuestionKind};
+use podium_core::schema::{
+    AcceptedAnswer, AnswerChoice, DragItem, DropZone, FreeformInteraction, LocalizedString, MatchPair, Question,
+    QuestionFeedback, QuestionKind,
+};
 use podium_core::Id;
 use serde::{Deserialize, Serialize};
 
@@ -48,75 +51,111 @@ pub enum GradeError {
 pub const FREEFORM_POINTS: f64 = 10.0;
 
 pub fn grade_question(q: &Question, answer: &Answer) -> Result<Grade, GradeError> {
-    let possible = q.base.points;
-    let wrong = q.base.incorrect_points;
-    let fb = q.base.feedback.as_ref();
-    let overall = |correct: bool| fb.and_then(|f| if correct { f.correct.clone() } else { f.incorrect.clone() });
-    let all_or_nothing = |correct: bool, specific: Option<LocalizedString>| Grade {
-        correct,
-        earned: if correct { possible } else { wrong },
-        possible,
-        feedback: specific.or_else(|| overall(correct)),
-    };
-
+    let marks = Marks { possible: q.base.points, wrong: q.base.incorrect_points, feedback: q.base.feedback.as_ref() };
     match (&q.kind, answer) {
         (QuestionKind::MultipleChoice { choices, allow_multiple }, Answer::Choices(selected)) => {
-            if selected.is_empty() || (!allow_multiple && selected.len() > 1) {
-                return Err(if selected.is_empty() { GradeError::Incomplete } else { GradeError::WrongShape });
-            }
-            let picked: HashSet<&Id> = selected.iter().collect();
-            if picked.iter().any(|id| !choices.iter().any(|c| &c.id == *id)) {
-                return Err(GradeError::WrongShape);
-            }
-            let right: HashSet<&Id> = choices.iter().filter(|c| c.correct).map(|c| &c.id).collect();
-            let correct = picked == right;
-            let specific = choices.iter().find(|c| picked.contains(&c.id) && c.feedback.is_some()).and_then(|c| c.feedback.clone());
-            Ok(all_or_nothing(correct, specific))
+            grade_multiple_choice(&marks, choices, *allow_multiple, selected)
         }
-        (QuestionKind::TrueFalse { correct_answer }, Answer::TrueFalse(b)) => Ok(all_or_nothing(b == correct_answer, None)),
+        (QuestionKind::TrueFalse { correct_answer }, Answer::TrueFalse(b)) => Ok(marks.all_or_nothing(b == correct_answer, None)),
         (QuestionKind::FillInBlank { accepted_answers, case_sensitive }, Answer::Text(text)) => {
-            let given = text.trim();
-            if given.is_empty() {
-                return Err(GradeError::Incomplete);
-            }
-            let matched = accepted_answers.iter().find(|a| {
-                if *case_sensitive { a.value.trim() == given } else { a.value.trim().to_lowercase() == given.to_lowercase() }
-            });
-            Ok(all_or_nothing(matched.is_some(), matched.and_then(|a| a.feedback.clone())))
+            grade_fill_in_blank(&marks, accepted_answers, *case_sensitive, text)
         }
-        (QuestionKind::Matching { pairs }, Answer::Pairs(chosen)) => {
-            if pairs.iter().any(|p| !chosen.contains_key(&p.id)) {
-                return Err(GradeError::Incomplete);
-            }
-            let right = pairs.iter().filter(|p| chosen.get(&p.id) == Some(&p.id)).count();
-            let correct = right == pairs.len();
-            let first_wrong = pairs.iter().find(|p| chosen.get(&p.id) != Some(&p.id));
-            Ok(Grade {
-                correct,
-                earned: (right as f64 / pairs.len() as f64 * possible).round(),
-                possible,
-                feedback: first_wrong.and_then(|p| p.feedback.clone()).or_else(|| overall(correct)),
-            })
-        }
-        (QuestionKind::DragDrop { items, zones }, Answer::Placement(placed)) => {
-            if items.iter().any(|i| !placed.contains_key(&i.id)) {
-                return Err(GradeError::Incomplete);
-            }
-            let right = items.iter().filter(|i| placed.get(&i.id) == Some(&i.zone)).count();
-            let correct = right == items.len();
-            let wrong_zone = items
-                .iter()
-                .find(|i| placed.get(&i.id) != Some(&i.zone))
-                .and_then(|i| zones.iter().find(|z| Some(&z.id) == placed.get(&i.id)));
-            Ok(Grade {
-                correct,
-                earned: if items.is_empty() { 0.0 } else { (right as f64 / items.len() as f64 * possible).round() },
-                possible,
-                feedback: wrong_zone.and_then(|z| z.feedback.clone()).or_else(|| overall(correct)),
-            })
-        }
+        (QuestionKind::Matching { pairs }, Answer::Pairs(chosen)) => grade_matching(&marks, pairs, chosen),
+        (QuestionKind::DragDrop { items, zones }, Answer::Placement(placed)) => grade_drag_drop(&marks, items, zones, placed),
         _ => Err(GradeError::WrongShape),
     }
+}
+
+/// A question's points and its question-level feedback.
+struct Marks<'a> {
+    possible: f64,
+    /// `incorrectPoints`, for all-or-nothing types.
+    wrong: f64,
+    feedback: Option<&'a QuestionFeedback>,
+}
+
+impl Marks<'_> {
+    /// The question's correct or incorrect feedback.
+    fn overall(&self, correct: bool) -> Option<LocalizedString> {
+        self.feedback.and_then(|f| if correct { f.correct.clone() } else { f.incorrect.clone() })
+    }
+
+    /// Full points or `incorrectPoints`; `specific` feedback (a choice's or
+    /// an accepted answer's) wins over the question's.
+    fn all_or_nothing(&self, correct: bool, specific: Option<LocalizedString>) -> Grade {
+        Grade {
+            correct,
+            earned: if correct { self.possible } else { self.wrong },
+            possible: self.possible,
+            feedback: specific.or_else(|| self.overall(correct)),
+        }
+    }
+
+    /// `right` of `total` parts, rounded to whole points; `specific`
+    /// feedback wins over the question's.
+    fn proportional(&self, right: usize, total: usize, specific: Option<LocalizedString>) -> Grade {
+        let correct = right == total;
+        Grade {
+            correct,
+            earned: if total == 0 { 0.0 } else { (right as f64 / total as f64 * self.possible).round() },
+            possible: self.possible,
+            feedback: specific.or_else(|| self.overall(correct)),
+        }
+    }
+}
+
+fn grade_multiple_choice(marks: &Marks, choices: &[AnswerChoice], allow_multiple: bool, selected: &[Id]) -> Result<Grade, GradeError> {
+    if selected.is_empty() {
+        return Err(GradeError::Incomplete);
+    }
+    if !allow_multiple && selected.len() > 1 {
+        return Err(GradeError::WrongShape);
+    }
+    let picked: HashSet<&Id> = selected.iter().collect();
+    if picked.iter().any(|id| !choices.iter().any(|c| &c.id == *id)) {
+        return Err(GradeError::WrongShape);
+    }
+    let right: HashSet<&Id> = choices.iter().filter(|c| c.correct).map(|c| &c.id).collect();
+    let specific = choices.iter().find(|c| picked.contains(&c.id) && c.feedback.is_some()).and_then(|c| c.feedback.clone());
+    Ok(marks.all_or_nothing(picked == right, specific))
+}
+
+/// Both sides are trimmed; unless `case_sensitive`, case is ignored.
+fn grade_fill_in_blank(marks: &Marks, accepted: &[AcceptedAnswer], case_sensitive: bool, text: &str) -> Result<Grade, GradeError> {
+    let given = text.trim();
+    if given.is_empty() {
+        return Err(GradeError::Incomplete);
+    }
+    let matched = accepted.iter().find(|a| same_text(&a.value, given, case_sensitive));
+    Ok(marks.all_or_nothing(matched.is_some(), matched.and_then(|a| a.feedback.clone())))
+}
+
+fn same_text(accepted: &str, given: &str, case_sensitive: bool) -> bool {
+    if case_sensitive { accepted.trim() == given } else { accepted.trim().to_lowercase() == given.to_lowercase() }
+}
+
+/// Feedback comes from the first mismatched pair. `incorrectPoints` is not
+/// applied (proportional credit only).
+fn grade_matching(marks: &Marks, pairs: &[MatchPair], chosen: &BTreeMap<Id, Id>) -> Result<Grade, GradeError> {
+    if pairs.iter().any(|p| !chosen.contains_key(&p.id)) {
+        return Err(GradeError::Incomplete);
+    }
+    let right = pairs.iter().filter(|p| chosen.get(&p.id) == Some(&p.id)).count();
+    let first_wrong = pairs.iter().find(|p| chosen.get(&p.id) != Some(&p.id));
+    Ok(marks.proportional(right, pairs.len(), first_wrong.and_then(|p| p.feedback.clone())))
+}
+
+/// Feedback comes from the zone the first misplaced item was dropped on.
+fn grade_drag_drop(marks: &Marks, items: &[DragItem], zones: &[DropZone], placed: &BTreeMap<Id, String>) -> Result<Grade, GradeError> {
+    if items.iter().any(|i| !placed.contains_key(&i.id)) {
+        return Err(GradeError::Incomplete);
+    }
+    let right = items.iter().filter(|i| placed.get(&i.id) == Some(&i.zone)).count();
+    let wrong_zone = items
+        .iter()
+        .find(|i| placed.get(&i.id) != Some(&i.zone))
+        .and_then(|i| zones.iter().find(|z| Some(&z.id) == placed.get(&i.id)));
+    Ok(marks.proportional(right, items.len(), wrong_zone.and_then(|z| z.feedback.clone())))
 }
 
 /// Grade a slide's freeform interaction. All-or-nothing, out of
