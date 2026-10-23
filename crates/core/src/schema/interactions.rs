@@ -597,8 +597,9 @@ pub enum LogicOperator {
     Or,
 }
 
-/// `variable <operator> value`, chained to the next condition by
-/// `logicOperator`.
+/// `variable <operator> value`. Conditions fold left to right: each one's
+/// `logicOperator` joins it to the result so far (default `and`); the first
+/// condition's operator is ignored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Condition {
