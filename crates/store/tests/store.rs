@@ -105,6 +105,8 @@ async fn assets_round_trip_through_disk() {
     assert!(a.path.as_str().starts_with("media/") && a.path.as_str().ends_with(".png"));
     let (_, bytes) = assets.read_asset(&t.id, &a.id).await.unwrap();
     assert_eq!(bytes, up.bytes);
+    let (by_path, _) = assets.read_asset_by_path(&t.id, a.path.as_str()).await.unwrap();
+    assert_eq!(by_path.id, a.id);
     assert_eq!(assets.list_assets(&t.id).await.unwrap().len(), 1);
 
     let exe = NewAsset { mime_type: MimeType::try_from("application/x-msdownload").unwrap(), ..up };
