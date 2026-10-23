@@ -116,6 +116,50 @@ async fn assets_round_trip_through_disk() {
     assert!(matches!(assets.read_asset(&t.id, &a.id).await, Err(StoreError::NotFound)));
 }
 
+/// Pins the record `create_asset` builds, and that a failed insert leaves no
+/// blob behind.
+#[tokio::test]
+async fn created_asset_record_and_cleanup_on_a_failed_insert() {
+    let (db, t) = setup().await;
+    let dir = tempfile::tempdir().unwrap();
+    let assets = Assets::new(db, Arc::new(LocalBlobStore::new(dir.path())));
+    let actor = podium_core::Id::new();
+    let up = NewAsset {
+        name: "intro.mp3".into(),
+        mime_type: MimeType::try_from("Audio/MPEG").unwrap(),
+        bytes: vec![1, 2, 3],
+        alt: Some(serde_json::from_value(serde_json::json!({ "en": "Intro music" })).unwrap()),
+        tags: vec!["music".into()],
+    };
+    let a = assets.create_asset(&t.id, up.clone(), Some(&actor)).await.unwrap();
+    assert_eq!(a.path.as_str(), format!("media/{}.mp3", a.id));
+    assert_eq!(a.kind, podium_core::schema::AssetType::Audio);
+    assert_eq!((a.size, a.name.as_str(), a.tags.as_slice()), (3, "intro.mp3", ["music".to_string()].as_slice()));
+    assert_eq!(a.tenant_id.as_ref(), Some(&t.id));
+    assert_eq!(a.uploaded_by, Some(actor.to_string()));
+    assert_eq!((a.dimensions, a.duration), (None, None));
+    assert_eq!(a.created_at, a.updated_at);
+    assert_eq!(assets.get_asset(&t.id, &a.id).await.unwrap(), a);
+
+    // A tenant that doesn't exist fails the foreign key, after the blob was
+    // written; the blob is removed again.
+    let file_db = Database::open(&dir.path().join("fk.db").to_string_lossy(), None).await.unwrap();
+    let blobs = dir.path().join("blobs");
+    let assets = Assets::new(file_db, Arc::new(LocalBlobStore::new(&blobs)));
+    let missing = podium_core::Id::new();
+    assert!(matches!(assets.create_asset(&missing, up, None).await, Err(StoreError::Db(_))));
+    let left: Vec<_> = walk(&blobs);
+    assert!(left.is_empty(), "blob left behind: {left:?}");
+}
+
+fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
+    entries
+        .flatten()
+        .flat_map(|e| if e.path().is_dir() { walk(&e.path()) } else { vec![e.path()] })
+        .collect()
+}
+
 #[tokio::test]
 async fn file_database_persists_across_opens() {
     let dir = tempfile::tempdir().unwrap();
