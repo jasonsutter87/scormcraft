@@ -659,3 +659,61 @@ async fn course_ids_do_not_leak_across_tenants() {
     let r = c.json("POST", &format!("/api/v1/tenants/{acme}/courses"), Some(&ada), course()).await;
     assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::CONFLICT, Some("already_exists")));
 }
+
+fn files_under(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
+    let Ok(entries) = std::fs::read_dir(dir) else { return vec![] };
+    entries.flatten().flat_map(|e| if e.path().is_dir() { files_under(&e.path()) } else { vec![e.path()] }).collect()
+}
+
+#[test]
+fn the_default_upload_limit_is_100_mib() {
+    assert_eq!(Config::default().max_upload_bytes, 100 * 1024 * 1024);
+}
+
+#[tokio::test]
+async fn uploads_stream_to_storage_and_stop_at_the_limit() {
+    let c = Client::with(Config { max_upload_bytes: 1024, ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let uri = format!("/api/v1/tenants/{t}/assets?name=a.png");
+    // Declared too large: refused up front.
+    let r = c.send(authed("POST", &uri, &token, Some("image/png"), vec![1u8; 2000])).await;
+    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("payload_too_large")), "{:?}", r.body);
+    // Chunked, with no length: refused once the stream passes the limit.
+    let chunked = |n: usize| {
+        let stream = tokio_util::io::ReaderStream::with_capacity(std::io::Cursor::new(vec![2u8; n]), 100);
+        authed("POST", &uri, &token, Some("image/png"), Body::from_stream(stream))
+    };
+    let r = c.send(chunked(5000)).await;
+    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("payload_too_large")), "{:?}", r.body);
+    let r = c.send(chunked(0)).await;
+    assert_eq!((r.status, r.body["issues"][0]["path"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("/body")), "{:?}", r.body);
+    assert!(files_under(c._media.path()).is_empty(), "refused uploads left files: {:?}", files_under(c._media.path()));
+    // Up to the limit is stored and streams back whole.
+    let r = c.send(chunked(1024)).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["size"], 1024);
+    let file = c.get(&format!("/api/v1/tenants/{t}/assets/{}/content", r.body["id"].as_str().unwrap()), &token).await;
+    assert_eq!(file.headers["content-length"], "1024");
+    assert_eq!(file.bytes, vec![2u8; 1024]);
+}
+
+#[tokio::test]
+async fn media_by_path_is_revalidated_and_content_by_id_is_immutable() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=a.png"), &token, Some("image/png"), "png")).await;
+    let by_id = c.get(&format!("/api/v1/tenants/{t}/assets/{}/content", up.body["id"].as_str().unwrap()), &token).await;
+    assert_eq!(by_id.headers["cache-control"], "private, max-age=31536000, immutable");
+
+    let uri = format!("/api/v1/tenants/{t}/{}", up.body["path"].as_str().unwrap());
+    let first = c.get(&uri, &token).await;
+    assert_eq!(first.headers["cache-control"], "private, no-cache");
+    let tag = first.headers["etag"].to_str().unwrap().to_owned();
+    assert_eq!(tag, format!("\"{}\"", up.body["id"].as_str().unwrap()));
+    let again = Request::get(&uri).header("authorization", format!("Bearer {token}")).header("if-none-match", &tag);
+    let again = c.send(again.body(Body::empty()).unwrap()).await;
+    assert_eq!(again.status, StatusCode::NOT_MODIFIED);
+    assert!(again.bytes.is_empty());
+    let stale = Request::get(&uri).header("authorization", format!("Bearer {token}")).header("if-none-match", "\"other\"");
+    assert_eq!(c.send(stale.body(Body::empty()).unwrap()).await.bytes, b"png");
+}
