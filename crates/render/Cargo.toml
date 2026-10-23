@@ -8,8 +8,13 @@ publish.workspace = true
 
 [dependencies]
 ammonia = "4.2.4"
+dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks"] }
 podium-core = { version = "0.1.0", path = "../core" }
 podium-player = { version = "0.1.0", path = "../player" }
 regex = "1.13.1"
 serde = "1.0.229"
+serde_json = "1.0.154"
+
+[dev-dependencies]
+dioxus-ssr = "=0.7.10"
 serde_json = "1.0.154"
