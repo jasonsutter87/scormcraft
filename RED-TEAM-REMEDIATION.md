@@ -142,8 +142,8 @@ as the owner decided (see the finding).
   `the_default_upload_limit_is_100_mib`, which fails before the fix.
 - **Verification (live):**
   - Server RSS was 14.4 MiB before. It peaked at 20.0 MiB while a 95 MiB
-    upload and its download ran, and was 18.4 MiB after. The old code held
-    about 190 MiB for the same upload.
+    upload and its download ran, and was 18.4 MiB after. By its code, the old
+    handler held two copies of the body (about 190 MiB) for the same upload.
   - A 150 MiB upload was `413` both with `Content-Length` and chunked.
   - The download was byte-identical, and no `.partial` files were left.
 - **Status:** Fixed. Residual: no per-tenant storage quota. Disk use is
