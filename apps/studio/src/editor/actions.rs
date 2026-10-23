@@ -257,7 +257,9 @@ impl Layout {
     }
 }
 
-/// A placeholder text block on a stage `w` pixels wide.
+/// A placeholder text block on a stage `w` pixels wide. Titles are plain
+/// paragraphs styled large and bold: a heading tag would scale the block's
+/// font size again (an `<h1>` is twice its parent's size).
 fn placeholder(locale: &str, html: &str, font: f64, w: f64, y: f64, h: f64) -> Block {
     let margin = 80.0;
     let mut b = Block::new(Position { x: margin, y }, Size { width: w - 2.0 * margin, height: h }, new_text(locale, html, font));
@@ -286,14 +288,14 @@ pub fn layout_slide(layout: Layout, locale: &str, stage: podium_core::schema::St
                 .expect("slide template");
             s.base.blocks = match layout {
                 Layout::Title => vec![
-                    placeholder(locale, "<h1>Click to add title</h1>", 48.0, w, h * 0.30, 120.0),
+                    placeholder(locale, "<p>Click to add title</p>", 48.0, w, h * 0.30, 120.0),
                     placeholder(locale, "<p>Click to add subtitle</p>", 24.0, w, h * 0.30 + 140.0, 80.0),
                 ],
                 Layout::TitleAndContent => vec![
-                    placeholder(locale, "<h1>Click to add title</h1>", 40.0, w, 48.0, 90.0),
+                    placeholder(locale, "<p>Click to add title</p>", 40.0, w, 48.0, 90.0),
                     placeholder(locale, "<ul><li>Click to add text</li></ul>", 24.0, w, 170.0, h - 240.0),
                 ],
-                Layout::Section => vec![placeholder(locale, "<h1>Section title</h1>", 44.0, w, h * 0.40, 110.0)],
+                Layout::Section => vec![placeholder(locale, "<p>Section title</p>", 44.0, w, h * 0.40, 110.0)],
                 _ => vec![],
             };
             if let Some(first) = s.base.blocks.first_mut() {
