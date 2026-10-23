@@ -77,7 +77,14 @@ pub fn plain(html: &str) -> String {
     let mut b = Builder::empty();
     b.tags(HashSet::new());
     let text = b.clean(html).to_string();
-    text.replace("&amp;", "&").replace("&lt;", "<").replace("&gt;", ">").replace("&quot;", "\"").replace("&#39;", "'")
+    // `&amp;` last: decoding it first would turn a literal "&lt;" in the
+    // source ("&amp;lt;") into "<".
+    text.replace("&lt;", "<")
+        .replace("&gt;", ">")
+        .replace("&quot;", "\"")
+        .replace("&#39;", "'")
+        .replace("&nbsp;", "\u{a0}")
+        .replace("&amp;", "&")
 }
 
 #[cfg(test)]
@@ -112,5 +119,7 @@ mod tests {
     #[test]
     fn plain_text() {
         assert_eq!(plain("<p>Tom &amp; <b>Jerry</b></p>"), "Tom & Jerry");
+        // Escaped markup in the source stays literal text.
+        assert_eq!(plain("1 &amp;lt; 2"), "1 &lt; 2");
     }
 }
