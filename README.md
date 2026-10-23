@@ -16,7 +16,15 @@ Phase 1 (foundation) is in place:
 - `apps/server`: the HTTP API
 - `crates/lectern-import` and `apps/cli`: Lectern import and validation
 
-The player, studio and publishing crates are placeholders for later phases.
+Phase 2 (runtime) is in place:
+
+- `crates/player`: the course engine. It is deterministic with no I/O;
+  inputs go in and effects come out.
+- `crates/render`: CSS, HTML sanitising, animation and Dioxus components,
+  shared with the future studio canvas
+- `apps/player-web`: the browser player (WebAssembly)
+
+The studio and publishing crates are placeholders for later phases.
 
 ## Running
 
@@ -31,6 +39,24 @@ cargo run -p podium-server          # serves on 127.0.0.1:8080
 | `PODIUM_DB_TOKEN` | none | auth token for a hosted database |
 | `PODIUM_MEDIA_DIR` | `media` | where uploaded files are stored |
 | `PODIUM_SECURE_COOKIES` | `0` | set to `1` when served over HTTPS |
+
+## Browser player
+
+The player builds to WebAssembly with the Dioxus CLI. On this machine the
+Homebrew `rustc` comes first on `PATH`, so put rustup's toolchain (which has
+the `wasm32-unknown-unknown` target) first for web builds:
+
+```sh
+rustup target add wasm32-unknown-unknown
+cargo install dioxus-cli --version 0.7.10 --locked
+cd apps/player-web
+PATH=$HOME/.cargo/bin:$PATH dx serve        # dev server with reload
+PATH=$HOME/.cargo/bin:$PATH dx build --platform web
+```
+
+The built page loads `course.json` from its own directory, or a same-origin
+relative path given as `?course=other.json`. Media paths resolve against the
+course file's directory.
 
 ## CLI
 
