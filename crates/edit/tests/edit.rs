@@ -138,3 +138,19 @@ fn duplicates_get_fresh_ids_and_keep_internal_references() {
     apply(&mut c, Op::InsertBlock { parent: Parent::Slide(iid(3)), index: 1, block: dup.clone() }).unwrap();
     assert_eq!(locate(&c, dup.id()), Some((Parent::Slide(iid(3)), 1)));
 }
+
+#[test]
+fn duplicating_a_quiz_slide_gives_the_copy_its_own_question_id() {
+    let mut c: Course = serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "Quiz" } },
+        "scenes": [{ "id": id(2), "name": "A", "slides": [{
+            "id": id(3), "name": "Q", "type": "quiz",
+            "question": { "id": id(4), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true }
+        }]}]
+    }))
+    .unwrap();
+    let copy = slide_with_fresh_ids(&c.scenes[0].slides[0]);
+    apply(&mut c, Op::InsertSlide { scene: iid(2), index: 1, slide: copy }).unwrap();
+    c.check().unwrap();
+}
