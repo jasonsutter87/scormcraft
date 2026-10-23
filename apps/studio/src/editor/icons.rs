@@ -44,6 +44,8 @@ fn body(name: &str) -> String {
         "align-center" => format!(r#"<path d="M5 8 H27 M9 13 H23 M5 18 H27 M9 23 H23" stroke="{GREY}" stroke-width="2.5"/>"#),
         "align-right" => format!(r#"<path d="M5 8 H27 M13 13 H27 M5 18 H27 M13 23 H27" stroke="{GREY}" stroke-width="2.5"/>"#),
         "align-justify" => format!(r#"<path d="M5 8 H27 M5 13 H27 M5 18 H27 M5 23 H27" stroke="{GREY}" stroke-width="2.5"/>"#),
+        "grow-font" => format!(r#"<text x="12" y="25" font-size="20" font-family="Segoe UI,Arial" text-anchor="middle" fill="{GREY}">A</text><path d="M22 12 L26 6 L30 12" fill="none" stroke="{BLUE}" stroke-width="2.5"/>"#),
+        "shrink-font" => format!(r#"<text x="12" y="25" font-size="16" font-family="Segoe UI,Arial" text-anchor="middle" fill="{GREY}">A</text><path d="M22 6 L26 12 L30 6" fill="none" stroke="{BLUE}" stroke-width="2.5"/>"#),
         "font-color" => format!(r#"<text x="16" y="21" font-size="18" font-weight="700" font-family="Segoe UI,Arial" text-anchor="middle" fill="{GREY}">A</text><rect x="6" y="24" width="20" height="4" fill="{ORANGE}"/>"#),
         "fill" => format!(r#"<path d="M7 15 L15 7 L24 16 L16 24 Z" fill="{PAPER}" stroke="{GREY}" stroke-width="2"/><path d="M25 18 q3 5 0 6 q-3 -1 0 -6" fill="{BLUE}"/><rect x="4" y="27" width="24" height="3" fill="{YELLOW}"/>"#),
         "border" => format!(r#"<rect x="6" y="6" width="20" height="18" fill="none" stroke="{ORANGE}" stroke-width="3"/><rect x="4" y="27" width="24" height="3" fill="{GREY}"/>"#),
