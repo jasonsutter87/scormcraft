@@ -83,16 +83,18 @@ async fn me_for(state: &AppState, user: &User) -> ApiResult<Me> {
     Ok(Me { user: user_info(user), tenants })
 }
 
+/// The `Set-Cookie` value for the session cookie; `Max-Age=0` clears it.
+fn session_cookie(state: &AppState, token: &str, max_age: i64) -> String {
+    let secure = if state.config.secure_cookies { "; Secure" } else { "" };
+    format!("{SESSION_COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={max_age}{secure}")
+}
+
 /// Start a session: return the token in the body and as an HttpOnly cookie.
 async fn start_session(state: &AppState, user: &User, status: StatusCode) -> ApiResult<Response> {
     let token = podium_auth::new_session_token();
     let expires_at = now() + state.config.session_ttl;
     state.db.create_session(&user.id, &podium_auth::token_hash(&token), expires_at).await?;
-    let secure = if state.config.secure_cookies { "; Secure" } else { "" };
-    let cookie = format!(
-        "{SESSION_COOKIE}={token}; HttpOnly; SameSite=Lax; Path=/; Max-Age={}{secure}",
-        state.config.session_ttl.num_seconds()
-    );
+    let cookie = session_cookie(state, &token, state.config.session_ttl.num_seconds());
     let body = SessionResponse { token, expires_at, me: me_for(state, user).await? };
     let mut res = (status, Json(body)).into_response();
     res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&cookie).map_err(|e| ApiError::Internal(e.to_string()))?);
@@ -187,9 +189,9 @@ pub async fn login(
 
 pub async fn logout(State(state): State<AppState>, authed: Authed) -> ApiResult<Response> {
     state.db.delete_session(&authed.token_hash).await?;
-    let clear = format!("{SESSION_COOKIE}=; HttpOnly; SameSite=Lax; Path=/; Max-Age=0");
+    let clear = session_cookie(&state, "", 0);
     let mut res = StatusCode::NO_CONTENT.into_response();
-    res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&clear).expect("static cookie"));
+    res.headers_mut().insert(SET_COOKIE, HeaderValue::from_str(&clear).expect("ASCII cookie"));
     Ok(res)
 }
 
