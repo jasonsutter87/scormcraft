@@ -254,3 +254,25 @@ async fn validate_reports_issues_without_saving() {
     assert_eq!(garbage.body["valid"], false);
     assert!(c.get(&format!("/api/tenants/{t}/courses"), &token).await.body.as_array().unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn imports_a_lectern_course() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let json = std::fs::read_to_string(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../crates/lectern-import/tests/fixtures/JediCourse-converted.lecture.json"
+    ))
+    .unwrap();
+    let req = Request::post(format!("/api/tenants/{t}/import/lectern"))
+        .header("authorization", format!("Bearer {token}"))
+        .body(Body::from(json))
+        .unwrap();
+    let r = c.send(req).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["course"]["revision"], 1);
+    assert_eq!(r.body["pendingAssets"], 112);
+    assert!(r.body["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("invalid or duplicate ids")));
+    let list = c.get(&format!("/api/tenants/{t}/courses"), &token).await;
+    assert_eq!(list.body[0]["slideCount"], 11);
+}
