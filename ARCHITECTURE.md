@@ -38,6 +38,8 @@ crates/
   auth/            sessions, roles, tenant permissions
   player/          course runtime state machine; compiles to WASM for LMS use
   render/          CSS, HTML sanitising, animation, Dioxus slide components
+  player-ui/       learner-facing player UI, shared by player-web and studio
+  edit/            edits as invertible ops, undo/redo history
   scorm/  xapi/    LMS packaging + statement generation
   export/          publish pipeline (SCORM, xAPI, HTML, PDF)
   pptx/  docx/     document importers
@@ -66,9 +68,16 @@ crates/
 2. **Runtime** (done): the player plays a course in the browser via WASM.
    The engine lives in `crates/player`, rendering in `crates/render`, and the
    app in `apps/player-web`.
-3. **Studio**: Dioxus editor over the API (canvas, blocks, timeline, triggers).
-4. **Publish**: SCORM 1.2/2004, xAPI, HTML, PDF export jobs.
-5. **Import and polish**: PPTX/DOCX import, multi-tenancy, white-label, review.
+3. **Studio** (first version done): Dioxus editor over the API. Done:
+   outline, canvas (select, move, resize, nudge, copy/paste), inspector for
+   common blocks, slides, questions and course settings, undo/redo,
+   autosave with conflict detection, assets, and preview. Still to do:
+   triggers, timeline, layers, rich-text editing, and every question type.
+4. **Import**: Storyline `.story` and PowerPoint `.pptx` straight into
+   Podium. Moved ahead of publishing because customers' existing content
+   lives in those formats. Lectern import stays as is.
+5. **Publish**: SCORM 1.2/2004, xAPI and HTML export.
+6. **Polish**: DOCX import, white-label, review workflow, collaboration.
 
 ## Domain model decisions
 
