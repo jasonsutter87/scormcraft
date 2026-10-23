@@ -1471,6 +1471,11 @@ dependencies = [
 [[package]]
 name = "podium-player"
 version = "0.1.0"
+dependencies = [
+ "podium-core",
+ "serde",
+ "serde_json",
+]
 
 [[package]]
 name = "podium-pptx"
