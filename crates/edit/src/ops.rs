@@ -1,6 +1,11 @@
 //! Course edits as data. Applying an [`Op`] returns its exact inverse,
 //! which is what undo replays. Ops address entities by id, so they stay
 //! meaningful when sent to the server or another collaborator.
+//!
+//! Nothing sends them yet; the studio applies them locally and saves whole
+//! documents. Their serde shape is therefore not a contract. Before it
+//! becomes one, note that insert and move ops also carry an `index`, which
+//! only means the same thing against the same document revision.
 
 use std::collections::HashSet;
 
