@@ -90,6 +90,10 @@ impl Validate for Background {
     }
 }
 
+/// As a block's `position`: stage pixels from the top-left corner, at the
+/// course's `stageSize`; children of a group are relative to the group's
+/// origin. Point lists (hotspot polygons, motion paths) are not rendered
+/// yet, so their frame of reference is still undecided.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
 pub struct Position {
     pub x: f64,
@@ -100,6 +104,7 @@ impl Validate for Position {
     fn validate(&self, _: &mut Validator) {}
 }
 
+/// Stage pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct Size {
     pub width: f64,
@@ -175,7 +180,8 @@ pub enum FontWeight {
     W900,
 }
 
-/// Serde default helpers shared across schema modules.
+/// Serde default helpers shared across schema modules, named short because
+/// they appear in many attributes: `d::t` is `true`, `d::one` is `1.0`.
 pub(crate) mod d {
     pub fn t() -> bool {
         true
