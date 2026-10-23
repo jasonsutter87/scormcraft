@@ -599,3 +599,63 @@ async fn forwarded_addresses_count_only_behind_a_trusted_proxy() {
     assert_eq!(c.send(from("9.9.9.9, 2.2.2.2")).await.status, StatusCode::UNAUTHORIZED);
     expect_rate_limited(&c.send(from("2.2.2.2")).await);
 }
+
+#[tokio::test]
+async fn adding_a_member_does_not_reveal_who_has_an_account() {
+    let c = Client::new().await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    c.signup("val@example.com", "Val's Org").await;
+    let members = format!("/api/v1/tenants/{t}/members");
+    let known = c.json("POST", &members, Some(&owner), json!({ "email": "val@example.com", "role": "author" })).await;
+    let unknown = c.json("POST", &members, Some(&owner), json!({ "email": "new@example.com", "role": "author" })).await;
+    assert_eq!(known.status, StatusCode::NO_CONTENT);
+    assert_eq!((unknown.status, &unknown.bytes), (known.status, &known.bytes));
+    // The invitation turns into a membership when that email signs up.
+    let (newbie, _) = c.signup("New@Example.com", "Newbie Org").await;
+    let me = c.get("/api/v1/me", &newbie).await;
+    let roles: Vec<_> = me.body["tenants"].as_array().unwrap().iter().map(|t| (t["id"].clone(), t["role"].clone())).collect();
+    assert!(roles.contains(&(json!(t), json!("author"))), "{roles:?}");
+    // A malformed email is still a validation error (it says nothing about accounts).
+    let bad = c.json("POST", &members, Some(&owner), json!({ "email": "nope", "role": "author" })).await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(bad.body["issues"][0]["path"], "/email");
+}
+
+#[tokio::test]
+async fn an_organisation_keeps_its_last_owner() {
+    let c = Client::new().await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    c.signup("bob@example.com", "Bob's").await;
+    let members = format!("/api/v1/tenants/{t}/members");
+    let demote = c.json("POST", &members, Some(&owner), json!({ "email": "ada@example.com", "role": "admin" })).await;
+    assert_eq!(demote.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", demote.body);
+    assert_eq!(demote.body["issues"][0]["path"], "/role");
+    assert_eq!(c.get("/api/v1/me", &owner).await.body["tenants"][0]["role"], "owner");
+    // With a second owner, stepping down works.
+    let add = c.json("POST", &members, Some(&owner), json!({ "email": "bob@example.com", "role": "owner" })).await;
+    assert_eq!(add.status, StatusCode::NO_CONTENT);
+    let demote = c.json("POST", &members, Some(&owner), json!({ "email": "ada@example.com", "role": "admin" })).await;
+    assert_eq!(demote.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn course_ids_do_not_leak_across_tenants() {
+    let c = Client::new().await;
+    let (ada, acme) = c.signup("ada@example.com", "Acme").await;
+    let (bob, globex) = c.signup("bob@example.com", "Globex").await;
+    let r = c.json("POST", &format!("/api/v1/tenants/{acme}/courses"), Some(&ada), course()).await;
+    assert_eq!(r.status, StatusCode::CREATED);
+    // Bob creating a course with the same id learns nothing about Acme's:
+    // it is simply his own course.
+    let r = c.json("POST", &format!("/api/v1/tenants/{globex}/courses"), Some(&bob), course()).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let mut edited = course();
+    edited["metadata"]["title"]["en"] = json!("Bob's copy");
+    let r = c.json("PUT", &format!("/api/v1/tenants/{globex}/courses/{}", id(1)), Some(&bob), json!({ "revision": 1, "course": edited })).await;
+    assert_eq!(r.status, StatusCode::OK);
+    let mine = c.get(&format!("/api/v1/tenants/{acme}/courses/{}", id(1)), &ada).await;
+    assert_eq!((mine.body["revision"].as_u64(), mine.body["course"]["metadata"]["title"]["en"].as_str()), (Some(1), Some("Safety 101")));
+    // A replay within the tenant is still 409.
+    let r = c.json("POST", &format!("/api/v1/tenants/{acme}/courses"), Some(&ada), course()).await;
+    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::CONFLICT, Some("already_exists")));
+}
