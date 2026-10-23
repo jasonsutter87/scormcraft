@@ -10,16 +10,15 @@
 //! today's types. A format change must therefore either keep old documents
 //! decodable or rewrite every stored revision in a migration.
 //!
-//! Timestamps are written with `to_rfc3339()` on UTC values, and
-//! `list_courses` sorts by that text. Keep one writer format: mixing `Z` and
-//! `+00:00`, or local offsets, breaks the ordering.
+//! `list_courses` sorts by timestamp text, which is why every writer uses
+//! `rows::db_time`.
 
 use async_trait::async_trait;
 use podium_core::schema::{Course, SlideKind};
 use podium_core::{now, Id, Timestamp, Validate};
 use serde::{Deserialize, Serialize};
 
-use crate::tenants::{parse_id, parse_time};
+use crate::rows::{db_time, parse_id, parse_time};
 use crate::{Database, Result, StoreError};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -161,13 +160,13 @@ impl CourseStore for Database {
         tx.execute(
             "INSERT INTO courses (id, tenant_id, title, revision, document, created_at, updated_at)
              VALUES (?1, ?2, ?3, 1, ?4, ?5, ?5)",
-            libsql::params![course.id.as_str(), tenant.as_str(), title_of(&course), doc.as_str(), at.to_rfc3339()],
+            libsql::params![course.id.as_str(), tenant.as_str(), title_of(&course), doc.as_str(), db_time(at)],
         )
         .await?;
         tx.execute(
             "INSERT INTO course_revisions (course_id, revision, document, saved_by, saved_at)
              VALUES (?1, 1, ?2, ?3, ?4)",
-            libsql::params![course.id.as_str(), doc.as_str(), actor.map(|a| a.to_string()), at.to_rfc3339()],
+            libsql::params![course.id.as_str(), doc.as_str(), actor.map(|a| a.to_string()), db_time(at)],
         )
         .await?;
         write_slide_index(&tx, &course).await?;
@@ -244,13 +243,13 @@ impl CourseStore for Database {
         let next = current + 1;
         tx.execute(
             "UPDATE courses SET title = ?1, revision = ?2, document = ?3, updated_at = ?4 WHERE id = ?5",
-            libsql::params![title_of(&course), next, doc.as_str(), at.to_rfc3339(), id.as_str()],
+            libsql::params![title_of(&course), next, doc.as_str(), db_time(at), id.as_str()],
         )
         .await?;
         tx.execute(
             "INSERT INTO course_revisions (course_id, revision, document, saved_by, saved_at)
              VALUES (?1, ?2, ?3, ?4, ?5)",
-            libsql::params![id.as_str(), next, doc.as_str(), actor.map(|a| a.to_string()), at.to_rfc3339()],
+            libsql::params![id.as_str(), next, doc.as_str(), actor.map(|a| a.to_string()), db_time(at)],
         )
         .await?;
         write_slide_index(&tx, &course).await?;
@@ -269,7 +268,7 @@ impl CourseStore for Database {
         let n = conn
             .execute(
                 "UPDATE courses SET deleted_at = ?1 WHERE id = ?2 AND tenant_id = ?3 AND deleted_at IS NULL",
-                libsql::params![now().to_rfc3339(), id.as_str(), tenant.as_str()],
+                libsql::params![db_time(now()), id.as_str(), tenant.as_str()],
             )
             .await?;
         if n == 0 { Err(StoreError::NotFound) } else { Ok(()) }
