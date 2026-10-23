@@ -68,6 +68,26 @@ pub async fn content(
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     let (asset, bytes) = s.assets.read_asset(&tenant, &id).await?;
+    serve(&asset, bytes)
+}
+
+/// A file by its bundle path, `media/<file>`: the same relative paths a
+/// course uses, so the studio resolves media like an exported course does.
+pub async fn media(
+    State(s): State<AppState>,
+    Path((tenant, file)): Path<(Id, String)>,
+    authed: Authed,
+) -> ApiResult<Response> {
+    authed.require(&s, &tenant, Permission::ViewCourses).await?;
+    let path = format!("media/{file}");
+    if !podium_core::is_safe_asset_path(&path) {
+        return Err(ApiError::NotFound);
+    }
+    let (asset, bytes) = s.assets.read_asset_by_path(&tenant, &path).await?;
+    serve(&asset, bytes)
+}
+
+fn serve(asset: &AssetInfo, bytes: Vec<u8>) -> ApiResult<Response> {
     let mut res = bytes.into_response();
     let h = res.headers_mut();
     h.insert(CONTENT_TYPE, HeaderValue::from_str(asset.mime_type.as_str()).map_err(|e| ApiError::Internal(e.to_string()))?);
