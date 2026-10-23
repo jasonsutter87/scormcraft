@@ -1,0 +1,88 @@
+//! Player chrome: title bar, progress, Back/Next, and the slide menu.
+
+use dioxus::prelude::*;
+use podium_player::Input;
+
+use crate::app::Ctl;
+
+#[component]
+pub fn Chrome(on_menu: EventHandler<()>) -> Element {
+    let ctl = use_context::<Ctl>();
+    let engine = ctl.engine.read();
+    let course = engine.course();
+    let title = ctl.text(&course.metadata.title);
+    let total = course.slides().count().max(1);
+    let visited = engine.state().visited.len().min(total);
+    let pct = visited as f64 / total as f64 * 100.0;
+    let show_menu = course.navigation.show_menu;
+    let show_progress = course.navigation.show_progress;
+    let slide_name = engine.current_slide().base.name.clone();
+    let completed = engine.state().completed;
+    drop(engine);
+
+    rsx! {
+        header { class: "podium-bar",
+            if show_menu {
+                button { r#type: "button", class: "podium-icon", "aria-label": "Slide menu", onclick: move |_| on_menu.call(()), "☰" }
+            }
+            div { class: "podium-title",
+                strong { "{title}" }
+                span { class: "podium-subtitle", "{slide_name}" }
+            }
+            if completed {
+                span { class: "podium-badge", "Complete" }
+            }
+            nav { class: "podium-nav", "aria-label": "Slide navigation",
+                button { r#type: "button", class: "podium-button secondary", onclick: move |_| ctl.send(Input::Prev), "Back" }
+                button { r#type: "button", class: "podium-button", onclick: move |_| ctl.send(Input::Next), "Next" }
+            }
+        }
+        if show_progress {
+            div { class: "podium-progress", role: "progressbar", "aria-valuenow": "{pct.round()}", "aria-valuemin": "0", "aria-valuemax": "100",
+                div { style: "width:{pct}%;" }
+            }
+        }
+    }
+}
+
+#[component]
+pub fn Menu(on_pick: EventHandler<()>) -> Element {
+    let ctl = use_context::<Ctl>();
+    let engine = ctl.engine.read();
+    let current = engine.current_slide().id().clone();
+    let visited = engine.state().visited.clone();
+    let scenes: Vec<_> = engine
+        .course()
+        .scenes
+        .iter()
+        .map(|s| (s.name.clone(), s.slides.iter().filter(|sl| sl.base.show_in_menu).map(|sl| (sl.id().clone(), sl.base.name.clone())).collect::<Vec<_>>()))
+        .collect();
+    drop(engine);
+
+    rsx! {
+        aside { class: "podium-menu", "aria-label": "Slides",
+            for (scene, slides) in scenes {
+                h2 { "{scene}" }
+                ol {
+                    for (id, name) in slides {
+                        li { key: "{id}",
+                            button {
+                                r#type: "button",
+                                class: if id == current { "current" } else if visited.contains(&id) { "visited" } else { "" },
+                                "aria-current": if id == current { "page" } else { "false" },
+                                onclick: {
+                                    let id = id.clone();
+                                    move |_| {
+                                        ctl.send(Input::GoToSlide { slide_id: id.clone() });
+                                        on_pick.call(());
+                                    }
+                                },
+                                "{name}"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
