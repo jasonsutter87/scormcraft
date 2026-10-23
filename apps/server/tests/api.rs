@@ -276,3 +276,23 @@ async fn imports_a_lectern_course() {
     let list = c.get(&format!("/api/tenants/{t}/courses"), &token).await;
     assert_eq!(list.body[0]["slideCount"], 11);
 }
+
+#[tokio::test]
+async fn serves_the_studio_with_spa_fallback_but_not_for_api_paths() {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::write(dir.path().join("index.html"), "<!doctype html><p>studio</p>").unwrap();
+    std::fs::write(dir.path().join("app.js"), "console.log(1)").unwrap();
+    let db = Database::in_memory().await.unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let config = Config { studio_dir: Some(dir.path().into()), ..Config::default() };
+    let c = Client { app: app(AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), config)), _media: media };
+
+    let page = c.send(Request::get("/courses/123/edit").body(Body::empty()).unwrap()).await;
+    assert_eq!(page.status, StatusCode::OK);
+    assert!(String::from_utf8_lossy(&page.bytes).contains("studio"));
+    let js = c.send(Request::get("/app.js").body(Body::empty()).unwrap()).await;
+    assert_eq!(String::from_utf8_lossy(&js.bytes), "console.log(1)");
+    let api = c.send(Request::get("/api/nope").body(Body::empty()).unwrap()).await;
+    assert_eq!(api.status, StatusCode::NOT_FOUND);
+    assert_eq!(api.body["error"], "not_found");
+}
