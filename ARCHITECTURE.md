@@ -1,7 +1,8 @@
 # Podium Architecture
 
-Podium is the production successor to Lectern (the proof of concept at
-`../Lectern`). It is written entirely in Rust, UI included. Lectern is
+Podium is the production successor to Lectern, a TypeScript proof of
+concept kept outside this repository (it sat next to it, at `../Lectern`).
+Podium is written entirely in Rust, UI included. Lectern is
 **reference material, not a spec**: we keep what it proved, such as the course
 model, the player semantics, and the SCORM/xAPI output, and drop what it got
 wrong.
@@ -62,6 +63,8 @@ crates/
 
 ## Phases
 
+Status as of October 2026.
+
 1. **Foundation** (done): the domain model in `core`, storage in `store`,
    auth, the server serving course create/read/update/delete, and Lectern
    import. All four Lectern example courses import cleanly.
@@ -108,5 +111,17 @@ These are deliberate breaks from Lectern's schema (`crates/core`):
 - **Legacy shapes are not accepted by core.** `lectern-import` converts
   them before parsing: bare-string `altText`, bare-string fill-in-blank
   answers, the `assets` map, and broken ids. Lectern's Storyline converter
-  wrote `"utf-8"` as every slide id in `examples/*Jedi*.json`, so these
-  files need their ids re-minted.
+  wrote `"utf-8"` as every slide id in its `examples/*Jedi*.json` (copied
+  into `crates/lectern-import/tests/fixtures`), so these files need their
+  ids re-minted.
+
+## Long-lived formats
+
+The course JSON is stored forever, one document per saved revision, and
+will ship inside exported packages. Its rules (names and defaults frozen,
+casing per enum, units, `schemaVersion`) are in the `podium_core::schema`
+module docs and [decision 0001](docs/decisions/0001-course-format-stability.md).
+The SQL schema changes only by appending to `MIGRATIONS` in
+`crates/store/src/db.rs`. The player's resume state (`PlayerState`) is not
+persisted yet; settle its open questions, listed on the type, before the
+first SCORM or xAPI export ships.
