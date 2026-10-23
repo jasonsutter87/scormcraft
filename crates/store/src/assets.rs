@@ -6,6 +6,7 @@ use async_trait::async_trait;
 use podium_core::schema::{Asset, AssetType, LocalizedString};
 use podium_core::{now, AssetPath, Id, MimeType, Validate};
 
+use crate::rows::db_time;
 use crate::{BlobStore, Database, Result, StoreError};
 
 /// An upload, before it has an id or a storage location.
@@ -77,66 +78,79 @@ fn from_row(row: &libsql::Row) -> Result<Asset> {
     serde_json::from_str(&row.get::<String>(0)?).map_err(|e| StoreError::Corrupt(e.to_string()))
 }
 
+/// The Validation error for a media type outside [`ALLOWED`].
+fn unsupported_type(mime: &MimeType) -> StoreError {
+    let mut v = podium_core::Validator::default();
+    v.error("mimeType", format!("unsupported media type {mime}"));
+    v.finish().unwrap_err().into()
+}
+
+/// The record for a new upload. Its bytes are stored under its id.
+fn new_record(tenant: &Id, upload: &NewAsset, kind: AssetType, ext: &str, actor: Option<&Id>) -> Asset {
+    let id = Id::new();
+    let at = now();
+    Asset {
+        // Courses store this path verbatim (`media/<id>.<ext>`), the server
+        // serves it at `/api/tenants/{t}/media/{file}` and exports bundle it
+        // there, so the shape is permanent.
+        path: AssetPath::try_from(format!("media/{id}.{ext}")).expect("generated path is safe"),
+        id,
+        tenant_id: Some(tenant.clone()),
+        name: upload.name.clone(),
+        kind,
+        mime_type: upload.mime_type.clone(),
+        size: upload.bytes.len() as u64,
+        dimensions: None,
+        duration: None,
+        alt: upload.alt.clone(),
+        tags: upload.tags.clone(),
+        uploaded_by: actor.map(|a| a.to_string()),
+        created_at: at,
+        updated_at: at,
+    }
+}
+
+/// `metadata` is the whole record and what every read decodes; the other
+/// columns are copies for querying. `kind` receives the extension (see the
+/// note on `MIGRATIONS`).
+async fn insert_row(conn: &libsql::Connection, tenant: &Id, asset: &Asset, ext: &str, key: &str) -> Result<()> {
+    let meta = serde_json::to_string(asset).map_err(|e| StoreError::Corrupt(e.to_string()))?;
+    conn.execute(
+        "INSERT INTO assets (id, tenant_id, name, kind, mime_type, size, blob_key, metadata, created_at, path)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
+        libsql::params![
+            asset.id.as_str(),
+            tenant.as_str(),
+            asset.name.as_str(),
+            ext,
+            asset.mime_type.as_str(),
+            asset.size,
+            key,
+            meta,
+            db_time(asset.created_at),
+            asset.path.as_str()
+        ],
+    )
+    .await?;
+    Ok(())
+}
+
 #[async_trait]
 impl AssetStore for Assets {
+    /// Bytes are written before the row, and removed again if the row can't
+    /// be inserted.
     async fn create_asset(&self, tenant: &Id, upload: NewAsset, actor: Option<&Id>) -> Result<Asset> {
-        let Some((kind, ext)) = classify(&upload.mime_type) else {
-            let mut v = podium_core::Validator::default();
-            v.error("mimeType", format!("unsupported media type {}", upload.mime_type));
-            return Err(v.finish().unwrap_err().into());
-        };
-        let id = Id::new();
-        let at = now();
-        let asset = Asset {
-            // Courses store this path verbatim (`media/<id>.<ext>`), the server
-            // serves it at `/api/tenants/{t}/media/{file}` and exports bundle it
-            // there, so the shape is permanent.
-            path: AssetPath::try_from(format!("media/{id}.{ext}")).expect("generated path is safe"),
-            id: id.clone(),
-            tenant_id: Some(tenant.clone()),
-            name: upload.name,
-            kind,
-            mime_type: upload.mime_type,
-            size: upload.bytes.len() as u64,
-            dimensions: None,
-            duration: None,
-            alt: upload.alt,
-            tags: upload.tags,
-            uploaded_by: actor.map(|a| a.to_string()),
-            created_at: at,
-            updated_at: at,
-        };
+        let (kind, ext) = classify(&upload.mime_type).ok_or_else(|| unsupported_type(&upload.mime_type))?;
+        let asset = new_record(tenant, &upload, kind, ext, actor);
         asset.check()?;
 
-        let key = blob_key(tenant, &id);
+        let key = blob_key(tenant, &asset.id);
         self.blobs.put(&key, &upload.bytes).await?;
-        // `metadata` is the whole record and what every read decodes; the other
-        // columns are copies for querying. `kind` receives the extension (see
-        // the note on `MIGRATIONS`).
-        let meta = serde_json::to_string(&asset).map_err(|e| StoreError::Corrupt(e.to_string()))?;
         let conn = self.db.conn().await;
-        let res = conn
-            .execute(
-                "INSERT INTO assets (id, tenant_id, name, kind, mime_type, size, blob_key, metadata, created_at, path)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)",
-                libsql::params![
-                    id.as_str(),
-                    tenant.as_str(),
-                    asset.name.as_str(),
-                    ext,
-                    asset.mime_type.as_str(),
-                    asset.size,
-                    key.as_str(),
-                    meta,
-                    at.to_rfc3339(),
-                    asset.path.as_str()
-                ],
-            )
-            .await;
-        if let Err(e) = res {
+        if let Err(e) = insert_row(&conn, tenant, &asset, ext, &key).await {
             drop(conn);
             let _ = self.blobs.delete(&key).await;
-            return Err(e.into());
+            return Err(e);
         }
         Ok(asset)
     }
