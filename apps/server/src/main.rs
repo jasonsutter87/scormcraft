@@ -6,7 +6,10 @@
 //! - `PODIUM_MEDIA_DIR`   where uploaded files are kept (default `media`)
 //! - `PODIUM_SECURE_COOKIES=1` when served over HTTPS
 //! - `PODIUM_STUDIO_DIR`  built studio to serve at `/` (optional)
+//! - `PODIUM_TRUST_PROXY=1` take client addresses (for rate limits) from
+//!   `X-Forwarded-For`; only behind a reverse proxy that sets it
 
+use std::net::SocketAddr;
 use std::sync::Arc;
 
 use podium_server::{app, AppState, Config};
@@ -28,12 +31,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let config = Config {
         secure_cookies: env("PODIUM_SECURE_COOKIES", "0") == "1",
         studio_dir: std::env::var("PODIUM_STUDIO_DIR").ok().map(Into::into),
+        trust_proxy: env("PODIUM_TRUST_PROXY", "0") == "1",
         ..Config::default()
     };
 
     let addr = env("PODIUM_ADDR", "127.0.0.1:8080");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     tracing::info!(%addr, db = %db_url, "podium-server listening");
-    axum::serve(listener, app(AppState::new(db, blobs, config))).await?;
+    // Peer addresses feed the per-client rate limits.
+    let service = app(AppState::new(db, blobs, config)).into_make_service_with_connect_info::<SocketAddr>();
+    axum::serve(listener, service).await?;
     Ok(())
 }
