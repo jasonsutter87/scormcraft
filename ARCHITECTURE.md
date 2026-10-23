@@ -58,8 +58,9 @@ crates/
 
 ## Phases
 
-1. **Foundation**: the domain model in `core`, storage in `store`, and the
-   server serving course create/read/update/delete. Lectern example courses import cleanly.
+1. **Foundation** (done): the domain model in `core`, storage in `store`,
+   auth, the server serving course create/read/update/delete, and Lectern
+   import. All four Lectern example courses import cleanly.
 2. **Runtime**: the player plays a course in the browser via WASM.
 3. **Studio**: Dioxus editor over the API (canvas, blocks, timeline, triggers).
 4. **Publish**: SCORM 1.2/2004, xAPI, HTML, PDF export jobs.
