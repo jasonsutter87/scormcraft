@@ -21,7 +21,13 @@ use crate::limits::*;
 use crate::types::{now, Color, Id, LocaleKey, MediaSrc, Timestamp};
 use crate::validate::{Validate, ValidationErrors, Validator};
 
-/// Current document schema version.
+/// Version of the course JSON format this build writes, as semver.
+///
+/// Bump the minor version for additive changes (new optional fields, new
+/// enum values) and the major version for anything an older reader would
+/// misread. Nothing reads it back yet: every stored document is 1.0.0, and
+/// the first major bump needs an upgrade step that runs before decoding (see
+/// `docs/decisions/0001-course-format-stability.md`).
 pub const SCHEMA_VERSION: &str = "1.0.0";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -331,7 +337,9 @@ fn default_locales() -> Vec<LocaleKey> {
     vec![en()]
 }
 
-fn default_version() -> String {
+/// The author's own course version, which starts at 1.0.0. Unrelated to
+/// [`SCHEMA_VERSION`] even though the two start out equal.
+fn default_course_version() -> String {
     "1.0.0".into()
 }
 
@@ -346,7 +354,7 @@ pub struct CourseMetadata {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub organization: Option<String>,
     /// Author-facing course version, distinct from the schema version.
-    #[serde(default = "default_version")]
+    #[serde(default = "default_course_version")]
     pub version: String,
     /// Primary locale and fallback for missing translations.
     #[serde(default = "en")]
@@ -362,6 +370,8 @@ pub struct CourseMetadata {
     pub template_id: Option<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub cloned_from_course_id: Option<Id>,
+    /// Missing in a document means "now" at decode time, so decoding such a
+    /// document twice gives two different courses. Writers always set it.
     #[serde(default = "now")]
     pub created_at: Timestamp,
     #[serde(default = "now")]
@@ -424,6 +434,9 @@ fn schema_version() -> String {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Course {
+    /// Format version the document was written in. A document without one
+    /// is read as the current version, which is only right while there has
+    /// never been a second version.
     #[serde(default = "schema_version")]
     pub schema_version: String,
     pub id: Id,
@@ -572,6 +585,8 @@ fn check_integrity(c: &Course, v: &mut Validator) {
     let characters: HashSet<&Id> = c.characters.iter().map(|x| &x.id).collect();
     let masters: HashSet<&Id> = c.slide_masters.iter().map(|m| &m.id).collect();
 
+    // `lectern-import` finds triggers to drop by this message prefix (and by
+    // "has no state" below); keep the wording or change both together.
     let missing = |v: &mut Validator, path: &str, what: &str, id: &Id| {
         v.error(path, format!("refers to unknown {what} \"{id}\""));
     };
