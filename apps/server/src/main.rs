@@ -1,3 +1,34 @@
-fn main() {
-    println!("Hello, world!");
+//! `podium-server`: configuration from the environment, then serve.
+//!
+//! - `PODIUM_ADDR`        listen address (default `127.0.0.1:8080`)
+//! - `PODIUM_DB`          SQLite path or `libsql://` URL (default `podium.db`)
+//! - `PODIUM_DB_TOKEN`    auth token for a hosted libSQL database
+//! - `PODIUM_MEDIA_DIR`   where uploaded files are kept (default `media`)
+//! - `PODIUM_SECURE_COOKIES=1` when served over HTTPS
+
+use std::sync::Arc;
+
+use podium_server::{app, AppState, Config};
+use podium_store::{Database, LocalBlobStore};
+
+fn env(key: &str, default: &str) -> String {
+    std::env::var(key).unwrap_or_else(|_| default.to_owned())
+}
+
+#[tokio::main]
+async fn main() -> Result<(), Box<dyn std::error::Error>> {
+    tracing_subscriber::fmt()
+        .with_env_filter(tracing_subscriber::EnvFilter::try_from_default_env().unwrap_or_else(|_| "info".into()))
+        .init();
+
+    let db_url = env("PODIUM_DB", "podium.db");
+    let db = Database::open(&db_url, std::env::var("PODIUM_DB_TOKEN").ok()).await?;
+    let blobs = Arc::new(LocalBlobStore::new(env("PODIUM_MEDIA_DIR", "media")));
+    let config = Config { secure_cookies: env("PODIUM_SECURE_COOKIES", "0") == "1", ..Config::default() };
+
+    let addr = env("PODIUM_ADDR", "127.0.0.1:8080");
+    let listener = tokio::net::TcpListener::bind(&addr).await?;
+    tracing::info!(%addr, db = %db_url, "podium-server listening");
+    axum::serve(listener, app(AppState::new(db, blobs, config))).await?;
+    Ok(())
 }
