@@ -6,26 +6,39 @@ use async_trait::async_trait;
 use podium_core::schema::{Asset, AssetType, LocalizedString};
 use podium_core::{now, AssetPath, Id, MimeType, Validate};
 
+use tokio::io::{AsyncRead, AsyncReadExt};
+
+use crate::blob::BlobReader;
 use crate::rows::db_time;
 use crate::{BlobStore, Database, Result, StoreError};
 
-/// An upload, before it has an id or a storage location.
+/// An upload's description, before it has an id or a storage location. The
+/// bytes are streamed separately.
 #[derive(Debug, Clone)]
 pub struct NewAsset {
     pub name: String,
     pub mime_type: MimeType,
-    pub bytes: Vec<u8>,
     pub alt: Option<LocalizedString>,
     pub tags: Vec<String>,
 }
 
 #[async_trait]
 pub trait AssetStore: Send + Sync {
-    async fn create_asset(&self, tenant: &Id, upload: NewAsset, actor: Option<&Id>) -> Result<Asset>;
+    /// Stream `data` into storage and record it. More than `max_bytes` is
+    /// [`StoreError::TooLarge`] and an empty file is `Invalid`; either way
+    /// nothing is kept.
+    async fn create_asset(
+        &self,
+        tenant: &Id,
+        upload: NewAsset,
+        data: &mut (dyn AsyncRead + Send + Unpin),
+        max_bytes: u64,
+        actor: Option<&Id>,
+    ) -> Result<Asset>;
     async fn get_asset(&self, tenant: &Id, id: &Id) -> Result<Asset>;
-    /// The asset and its bytes, by bundle path (`media/<id>.png`).
-    async fn read_asset_by_path(&self, tenant: &Id, path: &str) -> Result<(Asset, Vec<u8>)>;
-    async fn read_asset(&self, tenant: &Id, id: &Id) -> Result<(Asset, Vec<u8>)>;
+    /// The asset and a reader for its bytes, by bundle path (`media/<id>.png`).
+    async fn open_asset_by_path(&self, tenant: &Id, path: &str) -> Result<(Asset, BlobReader, u64)>;
+    async fn open_asset(&self, tenant: &Id, id: &Id) -> Result<(Asset, BlobReader, u64)>;
     async fn list_assets(&self, tenant: &Id) -> Result<Vec<Asset>>;
     async fn delete_asset(&self, tenant: &Id, id: &Id) -> Result<()>;
 }
@@ -86,6 +99,7 @@ fn unsupported_type(mime: &MimeType) -> StoreError {
 }
 
 /// The record for a new upload. Its bytes are stored under its id.
+/// `size` is filled in once the bytes are stored.
 fn new_record(tenant: &Id, upload: &NewAsset, kind: AssetType, ext: &str, actor: Option<&Id>) -> Asset {
     let id = Id::new();
     let at = now();
@@ -99,7 +113,7 @@ fn new_record(tenant: &Id, upload: &NewAsset, kind: AssetType, ext: &str, actor:
         name: upload.name.clone(),
         kind,
         mime_type: upload.mime_type.clone(),
-        size: upload.bytes.len() as u64,
+        size: 0,
         dimensions: None,
         duration: None,
         alt: upload.alt.clone(),
@@ -137,18 +151,39 @@ async fn insert_row(conn: &libsql::Connection, tenant: &Id, asset: &Asset, ext: 
 
 #[async_trait]
 impl AssetStore for Assets {
-    /// Bytes are written before the row, and removed again if the row can't
-    /// be inserted.
-    async fn create_asset(&self, tenant: &Id, upload: NewAsset, actor: Option<&Id>) -> Result<Asset> {
+    /// Bytes are written before the row, and removed again if they break a
+    /// rule or the row can't be inserted.
+    async fn create_asset(
+        &self,
+        tenant: &Id,
+        upload: NewAsset,
+        data: &mut (dyn AsyncRead + Send + Unpin),
+        max_bytes: u64,
+        actor: Option<&Id>,
+    ) -> Result<Asset> {
         let (kind, ext) = classify(&upload.mime_type).ok_or_else(|| unsupported_type(&upload.mime_type))?;
-        let asset = new_record(tenant, &upload, kind, ext, actor);
+        let mut asset = new_record(tenant, &upload, kind, ext, actor);
         asset.check()?;
 
         let key = blob_key(tenant, &asset.id);
-        self.blobs.put(&key, &upload.bytes).await?;
-        let conn = self.db.conn().await;
-        if let Err(e) = insert_row(&conn, tenant, &asset, ext, &key).await {
-            drop(conn);
+        // One byte over the limit is enough to know it is too large.
+        let mut limited = data.take(max_bytes.saturating_add(1));
+        let size = self.blobs.put(&key, &mut limited).await?;
+        asset.size = size;
+        let stored = async {
+            if size > max_bytes {
+                return Err(StoreError::TooLarge { limit: max_bytes });
+            }
+            if size == 0 {
+                let mut v = podium_core::Validator::default();
+                v.error("body", "file is empty");
+                v.finish()?;
+            }
+            asset.check()?;
+            insert_row(&*self.db.conn().await, tenant, &asset, ext, &key).await
+        }
+        .await;
+        if let Err(e) = stored {
             let _ = self.blobs.delete(&key).await;
             return Err(e);
         }
@@ -163,7 +198,7 @@ impl AssetStore for Assets {
         from_row(&rows.next().await?.ok_or(StoreError::NotFound)?)
     }
 
-    async fn read_asset_by_path(&self, tenant: &Id, path: &str) -> Result<(Asset, Vec<u8>)> {
+    async fn open_asset_by_path(&self, tenant: &Id, path: &str) -> Result<(Asset, BlobReader, u64)> {
         let conn = self.db.conn().await;
         let mut rows = conn
             .query("SELECT metadata FROM assets WHERE tenant_id = ?1 AND path = ?2", [tenant.as_str(), path])
@@ -171,14 +206,14 @@ impl AssetStore for Assets {
         let asset = from_row(&rows.next().await?.ok_or(StoreError::NotFound)?)?;
         drop(rows);
         drop(conn);
-        let bytes = self.blobs.get(&blob_key(tenant, &asset.id)).await?;
-        Ok((asset, bytes))
+        let (bytes, len) = self.blobs.open(&blob_key(tenant, &asset.id)).await?;
+        Ok((asset, bytes, len))
     }
 
-    async fn read_asset(&self, tenant: &Id, id: &Id) -> Result<(Asset, Vec<u8>)> {
+    async fn open_asset(&self, tenant: &Id, id: &Id) -> Result<(Asset, BlobReader, u64)> {
         let asset = self.get_asset(tenant, id).await?;
-        let bytes = self.blobs.get(&blob_key(tenant, id)).await?;
-        Ok((asset, bytes))
+        let (bytes, len) = self.blobs.open(&blob_key(tenant, id)).await?;
+        Ok((asset, bytes, len))
     }
 
     async fn list_assets(&self, tenant: &Id) -> Result<Vec<Asset>> {
