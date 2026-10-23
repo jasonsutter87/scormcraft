@@ -186,10 +186,26 @@ fn hotspot(env: &Env, shape: HotspotShape, feedback: Option<&BlockLocalizedStrin
     rsx! { button { r#type: "button", "aria-label": "{label}", style: "all:unset;position:absolute;inset:0;cursor:pointer;{radius}" } }
 }
 
+/// The policy every embed runs under, prepended to the author's HTML as a
+/// `<meta>` (the first policy wins; later markup can only add to it). Embeds
+/// are live author HTML, so scripts, styles and https media stay, but they
+/// can't submit forms or open network connections: a phishing form has
+/// nowhere to send what it collects. An embed that needs the network should
+/// frame its provider's page (`frame-src https:`), which runs under the
+/// provider's own policy. A page that hosts the player adds its own policy
+/// on top (an `srcdoc` frame inherits it): the studio's allows no inline
+/// script, so embed scripts run in published players but not in the studio.
+pub const EMBED_CSP: &str = "default-src 'none'; script-src 'unsafe-inline' https:; style-src 'unsafe-inline' https:; \
+img-src https: data: blob:; media-src https: data: blob:; font-src https: data:; frame-src https:; \
+connect-src 'none'; form-action 'none'; base-uri 'none'";
+
 fn embed(html: &str) -> Element {
+    let doc = format!("<meta http-equiv=\"Content-Security-Policy\" content=\"{EMBED_CSP}\">{html}");
     rsx! {
-        // No allow-same-origin: the embed can't touch the player or its cookies.
-        iframe { srcdoc: "{html}", "sandbox": "allow-scripts allow-forms allow-popups", style: "width:100%;height:100%;border:0;" }
+        // No allow-same-origin: the embed runs in an opaque origin and can't
+        // touch the player, its storage or its cookies. No allow-forms or
+        // allow-top-navigation either.
+        iframe { srcdoc: "{doc}", "sandbox": "allow-scripts allow-popups", style: "width:100%;height:100%;border:0;" }
     }
 }
 
