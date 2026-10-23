@@ -112,6 +112,79 @@ const MIGRATIONS: &[&str] = &[
     UPDATE assets SET path = json_extract(metadata, '$.path');
     CREATE UNIQUE INDEX assets_by_path ON assets(tenant_id, path);
     "#,
+    // 4: invitations. A member manager can add an email that has no account
+    // yet; the membership is created when that email signs up. Keeps the
+    // add-member answer the same whether or not the email is registered.
+    r#"
+    CREATE TABLE invitations (
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        email       TEXT NOT NULL,
+        role        TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, email)
+    );
+    CREATE INDEX invitations_by_email ON invitations(email);
+    "#,
+    // 5: course ids are unique per tenant, not across Podium. A course id
+    // comes from the document (an import keeps its file's id), so two
+    // tenants can hold the same one, and a create can no longer tell a
+    // caller that some other tenant has it. The three course tables are
+    // rebuilt keyed by (tenant_id, id); existing rows keep their values.
+    r#"
+    ALTER TABLE course_slides RENAME TO old_course_slides;
+    ALTER TABLE course_revisions RENAME TO old_course_revisions;
+    ALTER TABLE courses RENAME TO old_courses;
+    DROP INDEX courses_by_tenant;
+
+    CREATE TABLE courses (
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        id          TEXT NOT NULL,
+        title       TEXT NOT NULL,
+        revision    INTEGER NOT NULL,
+        document    TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        deleted_at  TEXT,
+        PRIMARY KEY (tenant_id, id)
+    );
+    CREATE INDEX courses_by_tenant ON courses(tenant_id, updated_at);
+
+    CREATE TABLE course_revisions (
+        tenant_id   TEXT NOT NULL,
+        course_id   TEXT NOT NULL,
+        revision    INTEGER NOT NULL,
+        document    TEXT NOT NULL,
+        saved_by    TEXT,
+        saved_at    TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, course_id, revision),
+        FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
+    );
+
+    CREATE TABLE course_slides (
+        tenant_id   TEXT NOT NULL,
+        course_id   TEXT NOT NULL,
+        slide_id    TEXT NOT NULL,
+        scene_id    TEXT NOT NULL,
+        position    INTEGER NOT NULL,
+        name        TEXT NOT NULL,
+        kind        TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, course_id, slide_id),
+        FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
+    );
+
+    INSERT INTO courses (tenant_id, id, title, revision, document, created_at, updated_at, deleted_at)
+        SELECT tenant_id, id, title, revision, document, created_at, updated_at, deleted_at FROM old_courses;
+    INSERT INTO course_revisions (tenant_id, course_id, revision, document, saved_by, saved_at)
+        SELECT c.tenant_id, r.course_id, r.revision, r.document, r.saved_by, r.saved_at
+        FROM old_course_revisions r JOIN old_courses c ON c.id = r.course_id;
+    INSERT INTO course_slides (tenant_id, course_id, slide_id, scene_id, position, name, kind)
+        SELECT c.tenant_id, s.course_id, s.slide_id, s.scene_id, s.position, s.name, s.kind
+        FROM old_course_slides s JOIN old_courses c ON c.id = s.course_id;
+
+    DROP TABLE old_course_slides;
+    DROP TABLE old_course_revisions;
+    DROP TABLE old_courses;
+    "#,
 ];
 
 /// A libSQL database with Podium's schema applied.
@@ -174,5 +247,73 @@ impl Database {
             tx.commit().await?;
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::CourseStore;
+
+    /// Migration 5 rebuilds the course tables; data written under the old
+    /// schema must come through it.
+    #[tokio::test]
+    async fn per_tenant_course_ids_keep_existing_rows() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("old.db");
+        let path = path.to_str().unwrap();
+        let t = "00000000-0000-4000-8000-0000000000aa";
+        let c = "00000001-0000-4000-8000-000000000000";
+        let doc = serde_json::json!({
+            "id": c,
+            "metadata": { "title": { "en": "Old" } },
+            "scenes": [{ "id": "00000002-0000-4000-8000-000000000000", "name": "S", "slides": [
+                { "id": "00000003-0000-4000-8000-000000000000", "name": "One", "type": "content" }
+            ]}]
+        })
+        .to_string();
+        {
+            let raw = libsql::Builder::new_local(path).build().await.unwrap();
+            let conn = raw.connect().unwrap();
+            conn.execute_batch("PRAGMA foreign_keys = ON;").await.unwrap();
+            for (i, sql) in MIGRATIONS[..3].iter().enumerate() {
+                conn.execute_batch(sql).await.unwrap();
+                conn.execute_batch(&format!("PRAGMA user_version = {}", i + 1)).await.unwrap();
+            }
+            let at = "2026-01-01T00:00:00+00:00";
+            conn.execute("INSERT INTO tenants VALUES (?1, 'Acme', 'acme', ?2)", [t, at]).await.unwrap();
+            conn.execute(
+                "INSERT INTO courses VALUES (?1, ?2, 'Old', 2, ?3, ?4, ?4, NULL)",
+                [c, t, doc.as_str(), at],
+            )
+            .await
+            .unwrap();
+            for rev in ["1", "2"] {
+                conn.execute("INSERT INTO course_revisions VALUES (?1, ?2, ?3, NULL, ?4)", [c, rev, doc.as_str(), at])
+                    .await
+                    .unwrap();
+            }
+            conn.execute(
+                "INSERT INTO course_slides VALUES (?1, '00000003-0000-4000-8000-000000000000', '00000002-0000-4000-8000-000000000000', 0, 'One', 'content')",
+                [c],
+            )
+            .await
+            .unwrap();
+        }
+        let db = Database::open(path, None).await.unwrap();
+        let tenant = podium_core::Id::try_from(t.to_owned()).unwrap();
+        let course = podium_core::Id::try_from(c.to_owned()).unwrap();
+        let rec = db.get_course(&tenant, &course).await.unwrap();
+        assert_eq!((rec.revision, rec.course.metadata.title.get("en")), (2, Some("Old")));
+        assert_eq!(db.list_revisions(&tenant, &course).await.unwrap().len(), 2);
+        assert_eq!(db.slide_index(&tenant, &course).await.unwrap()[0].name, "One");
+        assert_eq!(db.list_courses(&tenant).await.unwrap()[0].slide_count, 1);
+        // The old tables are gone and foreign keys still hold.
+        let conn = db.conn().await;
+        let mut rows = conn.query("SELECT COUNT(*) FROM sqlite_master WHERE name LIKE 'old_%'", ()).await.unwrap();
+        assert_eq!(rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(), 0);
+        drop(rows);
+        let mut rows = conn.query("PRAGMA foreign_key_check", ()).await.unwrap();
+        assert!(rows.next().await.unwrap().is_none(), "foreign key violations after migrating");
     }
 }
