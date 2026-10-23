@@ -205,7 +205,7 @@ fn SlideMenu() -> Element {
             None => rsx! {},
         };
     };
-    let close = move || menu.set(None);
+    let mut close = move || menu.set(None);
     rsx! {
         div { class: "context-menu", role: "menu", style: "left:{x}px;top:{y}px;", onclick: move |e| e.stop_propagation(),
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::new_slide(doc, Layout::TitleAndContent) }, "New Slide" }
