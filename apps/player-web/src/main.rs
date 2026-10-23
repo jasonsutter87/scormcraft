@@ -4,10 +4,6 @@
 //! same-origin relative path given as `?course=`. Relative media paths
 //! resolve against the course file's directory.
 
-mod app;
-mod chrome;
-mod quiz;
-
 use std::sync::Arc;
 
 use dioxus::prelude::*;
@@ -48,11 +44,11 @@ fn Root() -> Element {
 
     rsx! {
         document::Title { "Podium" }
-        document::Style { {app::STYLES} }
+        document::Style { {podium_player_ui::STYLES} }
         match &*course.read_unchecked() {
             None => rsx! { div { class: "podium-message", "Loading course…" } },
             Some(Err(e)) => rsx! { div { class: "podium-message podium-error", role: "alert", "{e}" } },
-            Some(Ok(c)) => rsx! { app::Player { course: c.clone(), base: base.clone() } },
+            Some(Ok(c)) => rsx! { podium_player_ui::Player { course: c.clone(), base: base.clone() } },
         }
     }
 }
