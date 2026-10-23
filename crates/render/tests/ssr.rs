@@ -144,3 +144,42 @@ fn every_block_kind_renders_as_pinned() {
     let want = std::fs::read_to_string(path).expect("fixture missing; run with PODIUM_BLESS=1");
     assert!(html == want, "rendering changed; diff against {path}:\n{html}");
 }
+
+/// The studio canvas: every block at rest, or the slide at a moment.
+#[component]
+fn EditingHarness(course: Arc<Course>, slide: Id, timed: bool, at_ms: f64) -> Element {
+    let view = use_signal(|| View { slide_ms: at_ms, timed, ..View::default() });
+    let course = use_signal(|| course.clone());
+    use_context_provider(|| Env {
+        course,
+        assets: BaseUrl("https://cdn.example.com/c1".into()),
+        locale: "en".into(),
+        view,
+        emit: Callback::new(|_| {}),
+        editing: true,
+    });
+    rsx! { Stage { slide_id: slide } }
+}
+
+#[test]
+fn editing_shows_every_block_unless_timed() {
+    let course: Course = serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "Timed" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{
+            "id": id(3), "name": "One", "type": "content",
+            "blocks": [{ "id": id(10), "type": "shape", "shape": "star", "startSec": 5,
+                         "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }]
+        }]}]
+    }))
+    .unwrap();
+    let render = |timed: bool, at_ms: f64| {
+        let props = EditingHarnessProps { course: Arc::new(course.clone()), slide: Id::try_from(id(3)).unwrap(), timed, at_ms };
+        let mut dom = VirtualDom::new_with_props(EditingHarness, props);
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    };
+    assert!(render(false, 0.0).contains("podium-block-shape"), "at rest, a later block still shows");
+    assert!(!render(true, 0.0).contains("podium-block-shape"), "timed at 0 s, it hasn't appeared yet");
+    assert!(render(true, 6000.0).contains("podium-block-shape"), "timed at 6 s, it has");
+}
