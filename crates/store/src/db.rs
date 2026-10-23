@@ -66,6 +66,34 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX assets_by_tenant ON assets(tenant_id, created_at);
     "#,
+    // 2: users, tenant memberships, login sessions.
+    r#"
+    CREATE TABLE users (
+        id              TEXT PRIMARY KEY,
+        email           TEXT NOT NULL UNIQUE,
+        name            TEXT NOT NULL,
+        password_hash   TEXT NOT NULL,
+        created_at      TEXT NOT NULL
+    );
+
+    CREATE TABLE memberships (
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        user_id     TEXT NOT NULL REFERENCES users(id),
+        role        TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, user_id)
+    );
+    CREATE INDEX memberships_by_user ON memberships(user_id);
+
+    -- Only a SHA-256 of each token is stored.
+    CREATE TABLE sessions (
+        token_hash  TEXT PRIMARY KEY,
+        user_id     TEXT NOT NULL REFERENCES users(id),
+        created_at  TEXT NOT NULL,
+        expires_at  TEXT NOT NULL
+    );
+    CREATE INDEX sessions_by_user ON sessions(user_id);
+    "#,
 ];
 
 /// A libSQL database with Podium's schema applied.

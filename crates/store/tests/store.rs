@@ -128,3 +128,30 @@ async fn file_database_persists_across_opens() {
     let db = Database::open(path, None).await.unwrap();
     assert_eq!(db.list_courses(&tenant.id).await.unwrap()[0].title, "Kept");
 }
+
+#[tokio::test]
+async fn users_memberships_and_sessions() {
+    use podium_auth::Role;
+    let (db, t) = setup().await;
+    let u = db.create_user("Ada@Example.com", "Ada", "$argon2id$fake").await.unwrap();
+    assert_eq!(u.email, "ada@example.com");
+    assert!(matches!(db.create_user("ada@example.com", "Again", "x").await, Err(StoreError::AlreadyExists)));
+    let (found, hash) = db.find_login(" ADA@example.com").await.unwrap();
+    assert_eq!((found.id.clone(), hash.as_str()), (u.id.clone(), "$argon2id$fake"));
+
+    assert_eq!(db.member_role(&t.id, &u.id).await.unwrap(), None);
+    db.add_member(&t.id, &u.id, Role::Author).await.unwrap();
+    db.add_member(&t.id, &u.id, Role::Admin).await.unwrap();
+    assert_eq!(db.member_role(&t.id, &u.id).await.unwrap(), Some(Role::Admin));
+    assert_eq!(db.memberships(&u.id).await.unwrap()[0].tenant.slug, "acme");
+
+    let later = podium_core::now() + chrono::Duration::hours(1);
+    db.create_session(&u.id, "live", later).await.unwrap();
+    assert_eq!(db.session_user("live").await.unwrap().id, u.id);
+    db.delete_session("live").await.unwrap();
+    assert!(matches!(db.session_user("live").await, Err(StoreError::NotFound)));
+
+    let earlier = podium_core::now() - chrono::Duration::seconds(1);
+    db.create_session(&u.id, "stale", earlier).await.unwrap();
+    assert!(matches!(db.session_user("stale").await, Err(StoreError::NotFound)));
+}

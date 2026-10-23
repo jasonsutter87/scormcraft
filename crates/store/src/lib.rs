@@ -13,12 +13,14 @@ mod blob;
 mod courses;
 mod db;
 mod tenants;
+mod users;
 
 pub use assets::{AssetStore, Assets, NewAsset};
 pub use blob::{BlobStore, LocalBlobStore};
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;
 pub use tenants::{Tenant, TenantStore};
+pub use users::{normalize_email, Membership, User, UserStore};
 
 use podium_core::ValidationErrors;
 
