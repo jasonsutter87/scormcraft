@@ -5,12 +5,18 @@ mod assets;
 mod auth;
 mod courses;
 mod error;
+mod middleware;
+mod openapi;
+mod page;
 
 use std::sync::Arc;
 
 use axum::extract::DefaultBodyLimit;
+use axum::http::header::LOCATION;
+use axum::http::{HeaderValue, StatusCode};
+use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
-use axum::Router;
+use axum::{Json, Router};
 use podium_store::{Assets, BlobStore, Database};
 use tower_http::trace::TraceLayer;
 
@@ -53,6 +59,17 @@ impl AppState {
     }
 }
 
+/// A `201 Created` with the new resource's URL in `Location`.
+fn created<T: serde::Serialize>(location: String, body: T) -> error::ApiResult<Response> {
+    let location = HeaderValue::try_from(location).map_err(|e| ApiError::Internal(e.to_string()))?;
+    Ok((StatusCode::CREATED, [(LOCATION, location)], Json(body)).into_response())
+}
+
+/// URL of a tenant-scoped resource, e.g. `tenant_path(&t, "courses/{id}")`.
+fn tenant_path(tenant: &podium_core::Id, rest: &str) -> String {
+    format!("{}/tenants/{tenant}/{rest}", podium_api::API_PREFIX)
+}
+
 pub fn app(state: AppState) -> Router {
     let upload_limit = DefaultBodyLimit::max(state.config.max_upload_bytes);
     let tenant = Router::new()
@@ -69,15 +86,19 @@ pub fn app(state: AppState) -> Router {
         .route("/members", post(auth::add_member));
 
     let studio = state.config.studio_dir.clone();
+    let v1 = Router::new()
+        .route("/openapi.json", get(openapi::document))
+        .route("/auth/signup", post(auth::signup))
+        .route("/auth/login", post(auth::login))
+        .route("/auth/logout", post(auth::logout))
+        .route("/me", get(auth::me))
+        .route("/validate", post(courses::validate))
+        .nest("/tenants/{tenant}", tenant);
     let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .route("/api/auth/signup", post(auth::signup))
-        .route("/api/auth/login", post(auth::login))
-        .route("/api/auth/logout", post(auth::logout))
-        .route("/api/me", get(auth::me))
-        .route("/api/validate", post(courses::validate))
-        .nest("/api/tenants/{tenant}", tenant)
-        // Unknown API paths are JSON 404s, never the studio page.
+        .nest(podium_api::API_PREFIX, v1)
+        // Unknown API paths (including an unversioned `/api/me`) are JSON
+        // 404s, never the studio page.
         .route("/api/{*rest}", axum::routing::any(|| async { ApiError::NotFound }));
     if let Some(dir) = studio {
         let index = dir.join("index.html");
@@ -87,6 +108,12 @@ pub fn app(state: AppState) -> Router {
     }
     router
         .layer(DefaultBodyLimit::max(state.config.max_json_bytes))
-        .layer(TraceLayer::new_for_http())
+        .layer(axum::middleware::from_fn(middleware::json_errors))
+        .layer(TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<_>| {
+            let id = req.headers().get(podium_api::REQUEST_ID_HEADER).and_then(|v| v.to_str().ok()).unwrap_or("");
+            tracing::info_span!("request", request_id = %id, method = %req.method(), uri = %req.uri().path())
+        }))
+        // Outermost, so the trace span can see the id.
+        .layer(axum::middleware::from_fn(middleware::request_id))
         .with_state(state)
 }
