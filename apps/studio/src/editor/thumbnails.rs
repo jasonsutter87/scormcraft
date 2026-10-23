@@ -1,0 +1,272 @@
+//! The slide pane: a live thumbnail of every slide, grouped into scenes as
+//! PowerPoint groups slides into sections. Drag to reorder; right-click for
+//! slide commands; double-click a section name to rename it.
+
+use dioxus::prelude::*;
+use podium_core::schema::{Scene, Slide, SlideKind};
+use podium_core::Id;
+use podium_edit::Op;
+use podium_render::components::{Env, Stage, View};
+use podium_render::css::BaseUrl;
+
+use super::actions::{self, Layout};
+use super::Doc;
+
+/// Thumbnail width in screen pixels; the height follows the slide size.
+const THUMB_WIDTH: f64 = 168.0;
+
+fn new_slide(name: &str) -> Slide {
+    serde_json::from_value(serde_json::json!({ "id": Id::new().to_string(), "name": name, "type": "content" }))
+        .expect("slide template")
+}
+
+/// A new scene after the last one, holding one empty slide.
+fn new_scene(number: usize) -> Scene {
+    Scene {
+        id: Id::new(),
+        name: format!("Scene {number}"),
+        description: None,
+        slides: vec![new_slide("Slide 1")],
+        transition: None,
+        background: None,
+        locked: false,
+        position: None,
+    }
+}
+
+/// Append a scene and open its slide.
+pub fn add_scene(mut doc: Doc) {
+    let n = doc.course.peek().scenes.len();
+    let scene = new_scene(n + 1);
+    let first = scene.slides[0].id().clone();
+    if doc.edit(Op::InsertScene { index: n, scene }, None) {
+        doc.slide.set(first);
+    }
+}
+
+fn open_slide(mut doc: Doc, id: Id) {
+    doc.slide.set(id);
+    doc.select(vec![]);
+}
+
+/// The letter shown on a thumbnail for its slide type; none for content.
+fn kind_badge(kind: &SlideKind) -> &'static str {
+    match kind {
+        SlideKind::Content => "",
+        SlideKind::Quiz { .. } => "Q",
+        SlideKind::QuizPool { .. } => "P",
+        SlideKind::Results { .. } => "R",
+    }
+}
+
+/// The slide being dragged, while a reorder is in progress.
+#[derive(Clone, Copy)]
+struct Dragging(Signal<Option<Id>>);
+
+/// Where the open right-click menu is, and for which slide.
+#[derive(Clone, Copy)]
+struct Menu(Signal<Option<(Id, f64, f64)>>);
+
+#[component]
+pub fn Thumbnails() -> Element {
+    let doc = use_context::<Doc>();
+    let tenant = doc.tenant.read().clone();
+    // Thumbnails always show slides at rest, whatever the canvas is doing.
+    let view = use_signal(View::default);
+    use_context_provider(|| Env {
+        course: doc.course,
+        assets: BaseUrl(crate::api::media_base(&tenant)),
+        locale: doc.course.peek().metadata.language.to_string(),
+        view,
+        emit: Callback::new(|_| {}),
+        editing: true,
+    });
+    use_context_provider(|| Dragging(Signal::new(None)));
+    let mut menu = use_context_provider(|| Menu(Signal::new(None)));
+    let course = doc.course.read().clone();
+    let current = doc.slide.read().clone();
+    // Slides are numbered through the whole course, as in PowerPoint.
+    let mut next = 0;
+    let sections: Vec<(Scene, Vec<usize>)> = course
+        .scenes
+        .iter()
+        .map(|scene| {
+            let numbers = scene.slides.iter().map(|_| { next += 1; next }).collect();
+            (scene.clone(), numbers)
+        })
+        .collect();
+
+    rsx! {
+        nav { class: "thumbs", "aria-label": "Slides", onclick: move |_| menu.0.set(None),
+            for (scene, numbers) in sections {
+                SectionHeader { key: "{scene.id}", scene: scene.clone() }
+                ol { class: "thumbs-list",
+                    for (i, (slide, number)) in scene.slides.iter().zip(numbers).enumerate() {
+                        Thumb { key: "{slide.id()}", slide: slide.clone(), scene: scene.id.clone(), index: i, number, selected: slide.id() == &current }
+                    }
+                }
+            }
+            SlideMenu {}
+        }
+    }
+}
+
+/// A scene shown as a section: its name and slide count.
+#[component]
+fn SectionHeader(scene: Scene) -> Element {
+    let doc = use_context::<Doc>();
+    let mut renaming = use_signal(|| false);
+    let id = scene.id.clone();
+    rsx! {
+        div { class: "thumbs-section",
+            if renaming() {
+                RenameField {
+                    value: scene.name.clone(),
+                    on_done: move |name: Option<String>| {
+                        if let Some(name) = name { doc.edit(Op::RenameScene { id: id.clone(), name }, None); }
+                        renaming.set(false);
+                    },
+                }
+            } else {
+                span { class: "thumbs-section-name", title: "Double-click to rename", ondoubleclick: move |_| renaming.set(true), "▾ {scene.name}" }
+                span { class: "thumbs-section-count", "({scene.slides.len()})" }
+            }
+        }
+    }
+}
+
+#[component]
+fn Thumb(slide: Slide, scene: Id, index: usize, number: usize, selected: bool) -> Element {
+    let doc = use_context::<Doc>();
+    let mut dragging = use_context::<Dragging>().0;
+    let mut menu = use_context::<Menu>().0;
+    let mut drop_here = use_signal(|| false);
+    let stage = doc.course.read().stage_size;
+    let scale = THUMB_WIDTH / stage.width as f64;
+    let height = stage.height as f64 * scale;
+    let id = slide.id().clone();
+    let badge = kind_badge(&slide.kind);
+    let (open_id, drag_id, menu_id) = (id.clone(), id.clone(), id.clone());
+    let mut class = String::from("thumb");
+    if selected { class.push_str(" selected"); }
+    if drop_here() { class.push_str(" drop"); }
+
+    rsx! {
+        li {
+            class: "{class}",
+            draggable: "true",
+            ondragstart: move |_| dragging.set(Some(drag_id.clone())),
+            ondragend: move |_| dragging.set(None),
+            ondragover: move |e| { e.prevent_default(); drop_here.set(true); },
+            ondragleave: move |_| drop_here.set(false),
+            ondrop: move |e| {
+                e.prevent_default();
+                drop_here.set(false);
+                if let Some(moving) = dragging.take() {
+                    if moving != slide.base.id {
+                        doc.edit(Op::MoveSlide { id: moving, scene: scene.clone(), index }, None);
+                    }
+                }
+            },
+            oncontextmenu: move |e| {
+                e.prevent_default();
+                open_slide(doc, menu_id.clone());
+                let p = e.client_coordinates();
+                menu.set(Some((menu_id.clone(), p.x, p.y)));
+            },
+            span { class: "thumb-number", "{number}" }
+            button {
+                r#type: "button",
+                class: "thumb-frame",
+                "aria-label": "Slide {number}: {slide.base.name}",
+                "aria-current": if selected { "true" } else { "false" },
+                title: "{slide.base.name}",
+                style: "width:{THUMB_WIDTH}px;height:{height}px;",
+                onclick: move |_| open_slide(doc, open_id.clone()),
+                div { class: "thumb-stage", style: "transform:scale({scale});width:{stage.width}px;height:{stage.height}px;",
+                    Stage { slide_id: id.clone() }
+                }
+                if !badge.is_empty() { span { class: "thumb-badge", "{badge}" } }
+            }
+        }
+    }
+}
+
+/// The right-click menu of slide commands.
+#[component]
+fn SlideMenu() -> Element {
+    let doc = use_context::<Doc>();
+    let mut menu = use_context::<Menu>().0;
+    let mut renaming = use_signal(|| None::<Id>);
+    let rename_target = renaming();
+    let Some((id, x, y)) = menu() else {
+        return match rename_target {
+            Some(target) => rsx! { RenameSlideDialog { slide: target, on_close: move |_| renaming.set(None) } },
+            None => rsx! {},
+        };
+    };
+    let close = move || menu.set(None);
+    rsx! {
+        div { class: "context-menu", role: "menu", style: "left:{x}px;top:{y}px;", onclick: move |e| e.stop_propagation(),
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::new_slide(doc, Layout::TitleAndContent) }, "New Slide" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::duplicate_slide(doc) }, "Duplicate Slide" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::delete_slide(doc) }, "Delete Slide" }
+            hr {}
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(id.clone())) }, "Rename Slide…" }
+        }
+    }
+}
+
+/// A small dialog to rename a slide.
+#[component]
+fn RenameSlideDialog(slide: Id, on_close: EventHandler<()>) -> Element {
+    let doc = use_context::<Doc>();
+    let Some(current) = doc.course.read().find_slide(&slide).cloned() else { return rsx! {} };
+    rsx! {
+        div { class: "dialog-backdrop",
+            div { class: "dialog", role: "dialog", "aria-label": "Rename slide",
+                div { class: "dialog-title", "Rename Slide" }
+                RenameField {
+                    value: current.base.name.clone(),
+                    on_done: move |name: Option<String>| {
+                        if let Some(name) = name {
+                            let mut s = current.clone();
+                            s.base.name = name;
+                            doc.edit(Op::ReplaceSlide { slide: s }, None);
+                        }
+                        on_close.call(());
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// An inline text field: Enter or blur commits, Escape cancels.
+#[component]
+pub fn RenameField(value: String, on_done: EventHandler<Option<String>>) -> Element {
+    let mut text = use_signal(|| value.clone());
+    let commit = move || {
+        let t = text().trim().to_owned();
+        on_done.call(if t.is_empty() { None } else { Some(t) });
+    };
+    rsx! {
+        input {
+            class: "studio-rename",
+            r#type: "text",
+            value: "{text}",
+            autofocus: true,
+            "aria-label": "Name",
+            oninput: move |e| text.set(e.value()),
+            onkeydown: move |e| {
+                e.stop_propagation();
+                match e.key() {
+                    Key::Enter => commit(),
+                    Key::Escape => on_done.call(None),
+                    _ => {}
+                }
+            },
+            onblur: move |_| commit(),
+        }
+    }
+}
