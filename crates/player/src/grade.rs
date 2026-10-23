@@ -223,6 +223,69 @@ mod tests {
     }
 
     #[test]
+    fn true_false_and_overall_feedback() {
+        let tf = q(json!({ "type": "true-false", "correctAnswer": false, "points": 4,
+            "feedback": { "correct": { "en": "Yes" }, "incorrect": { "en": "No" } } }));
+        let g = grade_question(&tf, &Answer::TrueFalse(false)).unwrap();
+        assert_eq!((g.correct, g.earned, g.possible), (true, 4.0, 4.0));
+        assert_eq!(g.feedback.unwrap().get("en"), Some("Yes"));
+        let g = grade_question(&tf, &Answer::TrueFalse(true)).unwrap();
+        assert_eq!((g.correct, g.earned), (false, 0.0));
+        assert_eq!(g.feedback.unwrap().get("en"), Some("No"));
+        assert_eq!(grade_question(&tf, &Answer::Text("false".into())), Err(GradeError::WrongShape));
+
+        // A choice's own feedback wins over the question's; without one, the
+        // question's applies.
+        let mc = q(json!({ "type": "multiple-choice", "allowMultiple": true,
+            "feedback": { "incorrect": { "en": "Overall" } }, "choices": [
+            { "id": id(1).to_string(), "text": { "en": "A" }, "correct": true },
+            { "id": id(2).to_string(), "text": { "en": "B" }, "correct": true },
+            { "id": id(3).to_string(), "text": { "en": "C" } }
+        ]}));
+        let g = grade_question(&mc, &Answer::Choices(vec![id(1)])).unwrap();
+        assert!(!g.correct);
+        assert_eq!(g.feedback.unwrap().get("en"), Some("Overall"));
+        assert!(grade_question(&mc, &Answer::Choices(vec![id(2), id(1)])).unwrap().correct);
+    }
+
+    #[test]
+    fn fill_in_blank_case_and_answer_feedback() {
+        let fib = q(json!({ "type": "fill-in-blank", "caseSensitive": true,
+            "acceptedAnswers": [{ "value": " Yoda ", "feedback": { "en": "Wise" } }] }));
+        let g = grade_question(&fib, &Answer::Text("Yoda".into())).unwrap();
+        assert!(g.correct);
+        assert_eq!(g.feedback.unwrap().get("en"), Some("Wise"));
+        assert!(!grade_question(&fib, &Answer::Text("yoda".into())).unwrap().correct);
+    }
+
+    #[test]
+    fn drag_drop_gives_partial_credit_and_zone_feedback() {
+        let dd = q(json!({ "type": "drag-drop", "points": 9,
+            "feedback": { "correct": { "en": "All placed" } },
+            "items": [
+                { "id": id(1).to_string(), "label": { "en": "a" }, "zone": "left" },
+                { "id": id(2).to_string(), "label": { "en": "b" }, "zone": "left" },
+                { "id": id(3).to_string(), "label": { "en": "c" }, "zone": "right" }
+            ],
+            "zones": [
+                { "id": "left", "label": { "en": "L" }, "feedback": { "en": "Not left" } },
+                { "id": "right", "label": { "en": "R" } }
+            ] }));
+        let place = |zones: [&str; 3]| Answer::Placement((1..=3).map(id).zip(zones.map(String::from)).collect());
+        let g = grade_question(&dd, &place(["left", "right", "left"])).unwrap();
+        assert_eq!((g.correct, g.earned, g.possible), (false, 3.0, 9.0));
+        assert_eq!(g.feedback, None, "the first misplaced item went to a zone without feedback");
+        let g = grade_question(&dd, &place(["left", "left", "left"])).unwrap();
+        assert_eq!((g.correct, g.earned), (false, 6.0));
+        assert_eq!(g.feedback.unwrap().get("en"), Some("Not left"));
+        let g = grade_question(&dd, &place(["left", "left", "right"])).unwrap();
+        assert_eq!((g.correct, g.earned), (true, 9.0));
+        assert_eq!(g.feedback.unwrap().get("en"), Some("All placed"));
+        let partial = Answer::Placement(BTreeMap::from([(id(1), "left".to_string())]));
+        assert_eq!(grade_question(&dd, &partial), Err(GradeError::Incomplete));
+    }
+
+    #[test]
     fn freeform_sequence_and_picks() {
         let seq: FreeformInteraction = serde_json::from_value(json!({ "type": "sequence",
             "orderedBlockIds": [id(1).to_string(), id(2).to_string(), id(3).to_string()] })).unwrap();
