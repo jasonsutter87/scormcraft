@@ -301,3 +301,31 @@ fn quiz_pool_draws_are_seeded() {
     p.handle(Input::Start);
     assert_eq!(p.slide_questions().len(), 2);
 }
+
+#[test]
+fn resume_keeps_saved_draws_and_draws_for_new_pool_slides() {
+    let q = |n: u32| json!({ "id": id(n), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true });
+    let c = course(
+        vec![json!({ "id": id(10), "name": "Pool", "type": "quiz-pool", "poolId": id(90) })],
+        json!({ "questionPools": [{ "id": id(90), "name": "P", "drawCount": 2, "questions": [q(91), q(92), q(93), q(94)] }] }),
+    );
+    let first = Player::new(c.clone(), 5);
+    let mut saved = first.state().clone();
+    // A save from before the pool slide existed, with a zeroed seed.
+    let drawn = saved.draws.clone();
+    saved.rng = 0;
+    let resumed = Player::resume(c.clone(), saved.clone());
+    assert_eq!(resumed.state().draws, drawn, "saved draws survive resume");
+    assert_ne!(resumed.state().rng, 0);
+    saved.draws.clear();
+    let resumed = Player::resume(c, saved);
+    assert_eq!(resumed.state().draws[&iid(10)].len(), 2, "missing draws are filled in");
+}
+
+#[test]
+fn course_with_no_completion_rules_never_completes_by_itself() {
+    let c = course(vec![slide(10, json!({}))], json!({ "completion": { "courseRules": [] } }));
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    assert!(!p.state().completed);
+}
