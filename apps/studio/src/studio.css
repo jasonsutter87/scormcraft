@@ -24,7 +24,7 @@
 }
 * { box-sizing: border-box; }
 html, body, #main { margin: 0; height: 100%; }
-body { background: var(--o-chrome); color: var(--o-text); font: 12px/1.35 var(--o-font); }
+body { background: var(--o-chrome); color: var(--o-text); font: 12px/1.35 var(--o-font); color-scheme: light; }
 button, input, select, textarea { font: inherit; color: inherit; }
 :focus-visible { outline: 1px dotted #000; outline-offset: 1px; }
 .studio-icon { display: block; flex: none; }
@@ -88,7 +88,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ribbon-qat button { appearance: none; border: 1px solid transparent; background: none; padding: 2px; cursor: pointer; }
 .ribbon-qat button:hover:not(:disabled) { background: var(--o-hover); border-color: var(--o-hover-border); }
 .ribbon-qat button:disabled { opacity: .4; cursor: default; }
-.ribbon-tab { appearance: none; border: 1px solid transparent; border-bottom: 0; background: none; height: 23px; padding: 0 12px; cursor: pointer; text-transform: uppercase; font-size: 11px; letter-spacing: .02em; }
+.ribbon-tab { appearance: none; border: 1px solid transparent; border-bottom: 0; background: none; color: #444; height: 23px; padding: 0 12px; cursor: pointer; text-transform: uppercase; font-size: 11px; letter-spacing: .02em; }
 .ribbon-tab:hover { color: var(--o-accent); }
 .ribbon-tab.active { background: var(--o-ribbon); border-color: var(--o-rule); color: var(--o-accent); position: relative; top: 1px; }
 .ribbon-tab.file { background: var(--o-accent); color: #fff; }
