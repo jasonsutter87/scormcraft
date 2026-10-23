@@ -62,3 +62,35 @@ crates/
 3. **Studio**: Dioxus editor over the API (canvas, blocks, timeline, triggers).
 4. **Publish**: SCORM 1.2/2004, xAPI, HTML, PDF export jobs.
 5. **Import and polish**: PPTX/DOCX import, multi-tenancy, white-label, review.
+
+## Domain model decisions
+
+These are deliberate breaks from Lectern's schema (`crates/core`):
+
+- **Validated types.** Ids, colours, locales, asset paths and media URLs are
+  newtypes checked at deserialize, so a `Color` in memory is always safe
+  to put in CSS. Ranges, sizes and cross-field rules are checked by
+  `Validate`, which reports every issue with a JSON-pointer path.
+- **Ids are unique course-wide**, across scenes, slides, layers, blocks,
+  variables, pools and components. Any entity is addressable by id alone,
+  which is what the API's edit operations rely on.
+- **Integrity is part of validation.** Triggers, timelines, freeform
+  interactions, quiz pools, masters, components and branching paths must
+  point at things that exist.
+- **Tenancy and the asset library are not in the course document.** They
+  are server records. Courses refer to media by path or https URL, and
+  export bundles the files.
+- **Nested blocks are typed.** Groups, containers, scroll panels and
+  template slots hold real `Block`s, not `any`, with depth bounded by
+  `MAX_GROUP_DEPTH`.
+- **Per-type defaults live on the type.** For example, shapes and buttons
+  default their fill through `BlockKind::default_fill`, not a duplicated
+  `fill` field.
+- **Tighter strings.** Per-block text uses the 5k per-block cap. Gradients
+  in question chrome are typed `Fill`s rather than raw CSS strings. Every
+  URL slot is https or a relative path.
+- **Legacy shapes are not accepted by core.** `lectern-import` converts
+  them before parsing: bare-string `altText`, bare-string fill-in-blank
+  answers, the `assets` map, and broken ids. Lectern's Storyline converter
+  wrote `"utf-8"` as every slide id in `examples/*Jedi*.json`, so these
+  files need their ids re-minted.

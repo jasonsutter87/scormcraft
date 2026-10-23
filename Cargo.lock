@@ -200,6 +200,10 @@ version = "0.1.0"
 [[package]]
 name = "podium-cli"
 version = "0.1.0"
+dependencies = [
+ "podium-core",
+ "serde_json",
+]
 
 [[package]]
 name = "podium-core"

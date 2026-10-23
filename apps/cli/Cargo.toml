@@ -7,3 +7,9 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+podium-core = { version = "0.1.0", path = "../../crates/core" }
+serde_json = "1.0.154"
+
+[[bin]]
+name = "podium"
+path = "src/main.rs"
