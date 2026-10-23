@@ -17,7 +17,7 @@ mod tenants;
 mod users;
 
 pub use assets::{AssetStore, Assets, NewAsset};
-pub use blob::{BlobStore, LocalBlobStore};
+pub use blob::{BlobReader, BlobStore, LocalBlobStore};
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;
 pub use tenants::{Tenant, TenantStore};
@@ -34,6 +34,9 @@ pub enum StoreError {
     Conflict { expected: u64, current: u64 },
     #[error("already exists")]
     AlreadyExists,
+    /// An upload went over the size limit, in bytes.
+    #[error("larger than {limit} bytes")]
+    TooLarge { limit: u64 },
     /// Every slug offered for a new tenant was taken.
     #[error("no free tenant slug")]
     NoFreeSlug,
