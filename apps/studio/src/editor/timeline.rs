@@ -211,7 +211,7 @@ pub fn TimelinePane() -> Element {
                     div { class: "timeline-inner", style: "width:{width}px;",
                         Ruler { visible_ms, pps, length }
                         for block in slide.base.blocks.iter().rev() {
-                            Track { key: "{block.id()}", block: block.clone(), slide: slide.clone(), length, pps, selected: selection.contains(block.id()), drag }
+                            Track { key: "{block.id()}", block: block.clone(), slide: slide.clone(), length, visible_ms, pps, selected: selection.contains(block.id()), drag }
                         }
                         if let Some(p) = playhead {
                             div { class: "timeline-playhead", style: "left:{p / 1000.0 * pps}px;" }
@@ -295,9 +295,13 @@ fn NameCell(block: Block, selected: bool) -> Element {
 }
 
 #[component]
-fn Track(block: Block, slide: Slide, length: f64, pps: f64, selected: bool, drag: Signal<Option<Drag>>) -> Element {
+fn Track(block: Block, slide: Slide, length: f64, visible_ms: f64, pps: f64, selected: bool, drag: Signal<Option<Drag>>) -> Element {
     let doc = use_context::<Doc>();
     let (start, end) = span(&block, length);
+    // A block with no set duration stays until the slide ends, however long
+    // the learner lingers; draw it to the end of the ruler.
+    let open_ended = !matches!((block.base.timeline_mode, block.base.duration_sec), (None | Some(TimelineMode::Windowed), Some(_)));
+    let shown_end = if open_ended { end.max(visible_ms) } else { end };
     let px = |ms: f64| ms / 1000.0 * pps;
     let entries: Vec<_> = slide.base.timeline.iter().flat_map(|t| &t.entries).filter(|e| &e.object_id == block.id()).cloned().collect();
     let id = block.id().clone();
@@ -316,9 +320,9 @@ fn Track(block: Block, slide: Slide, length: f64, pps: f64, selected: bool, drag
     rsx! {
         div { class: if selected { "timeline-track selected" } else { "timeline-track" },
             div {
-                class: if locked { "timeline-span locked" } else { "timeline-span" },
-                style: "left:{px(start)}px;width:{(px(end) - px(start)).max(EDGE_PX * 2.0)}px;",
-                title: "{seconds(start)} – {seconds(end)}",
+                class: match (locked, open_ended) { (true, _) => "timeline-span locked", (_, true) => "timeline-span open", _ => "timeline-span" },
+                style: "left:{px(start)}px;width:{(px(shown_end) - px(start)).max(EDGE_PX * 2.0)}px;",
+                title: if open_ended { format!("From {} until the slide ends", seconds(start)) } else { format!("{} – {}", seconds(start), seconds(end)) },
                 onpointerdown: move |e| b_bar(e, Grab::Bar),
                 for (i, e) in entries.iter().enumerate() {
                     div {
