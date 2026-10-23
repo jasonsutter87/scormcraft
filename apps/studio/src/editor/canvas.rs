@@ -277,7 +277,10 @@ fn canvas_keys(doc: Doc, clipboard: Clipboard, slide: &Id, e: KeyboardEvent) {
     let step = if e.modifiers().shift() { 10.0 } else { 1.0 };
     let nudge = |dx: f64, dy: f64| {
         let ops = blocks.iter().filter(|b| !b.base.locked).map(|b| Op::ReplaceBlock { block: moved(b, dx, dy) }).collect();
-        doc.edit(Op::Batch { ops }, Some("nudge"));
+        // Keyed by the blocks moved: nudging a different selection is a
+        // different undo step.
+        let key = format!("nudge-{}", selected.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","));
+        doc.edit(Op::Batch { ops }, Some(&key));
     };
     match e.key() {
         Key::Delete | Key::Backspace if !blocks.is_empty() => {
