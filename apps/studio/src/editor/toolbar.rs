@@ -88,7 +88,7 @@ pub fn Toolbar() -> Element {
                     }, "Reload" }
                 },
             }
-            button { r#type: "button", class: "studio-button small ghost", title: "Save (⌘S)", onclick: move |_| spawn(doc.save_now()), "Save" }
+            button { r#type: "button", class: "studio-button small ghost", title: "Save (⌘S)", onclick: move |_| { spawn(doc.save_now()); }, "Save" }
             button { r#type: "button", class: "studio-button small", onclick: move |_| doc.previewing.set(true), "Preview" }
         }
     }
