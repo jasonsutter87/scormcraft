@@ -80,10 +80,12 @@ fn insert_at(doc: Doc, slide: &Slide, block: Block) {
     }
 }
 
-/// The selected blocks, as they are now.
+/// The selected blocks, as they are now. Called while rendering, it
+/// subscribes the caller to the selection and the course, so ribbon groups
+/// refresh as the selection changes.
 pub fn selected_blocks(doc: Doc) -> Vec<Block> {
-    let course = doc.course.peek();
-    doc.selection.peek().iter().filter_map(|i| find_block(&course, i).cloned()).collect()
+    let course = doc.course.read();
+    doc.selection.read().iter().filter_map(|i| find_block(&course, i).cloned()).collect()
 }
 
 pub fn delete_selected(doc: Doc) {
