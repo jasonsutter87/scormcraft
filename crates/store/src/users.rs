@@ -5,7 +5,7 @@ use podium_auth::Role;
 use podium_core::{now, Id, Timestamp, Validator};
 use serde::{Deserialize, Serialize};
 
-use crate::tenants::{parse_id, parse_time};
+use crate::rows::{db_time, parse_id, parse_time};
 use crate::{Database, Result, StoreError, Tenant};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -85,7 +85,7 @@ impl UserStore for Database {
                     user.email.as_str(),
                     user.name.as_str(),
                     password_hash,
-                    user.created_at.to_rfc3339()
+                    db_time(user.created_at)
                 ],
             )
             .await;
@@ -119,7 +119,7 @@ impl UserStore for Database {
         conn.execute(
             "INSERT INTO memberships (tenant_id, user_id, role, created_at) VALUES (?1, ?2, ?3, ?4)
              ON CONFLICT (tenant_id, user_id) DO UPDATE SET role = excluded.role",
-            libsql::params![tenant.as_str(), user.as_str(), role.as_str(), now().to_rfc3339()],
+            libsql::params![tenant.as_str(), user.as_str(), role.as_str(), db_time(now())],
         )
         .await?;
         Ok(())
@@ -171,7 +171,7 @@ impl UserStore for Database {
         let conn = self.conn().await;
         conn.execute(
             "INSERT INTO sessions (token_hash, user_id, created_at, expires_at) VALUES (?1, ?2, ?3, ?4)",
-            libsql::params![token_hash, user.as_str(), now().to_rfc3339(), expires_at.to_rfc3339()],
+            libsql::params![token_hash, user.as_str(), db_time(now()), db_time(expires_at)],
         )
         .await?;
         Ok(())
