@@ -1336,7 +1336,7 @@
             }
           },
           "413": {
-            "description": "Too large (payload_too_large).",
+            "description": "The file is over the server's upload limit (payload_too_large); 100 MiB unless configured. A declared Content-Length over it is refused before the body is read.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1346,7 +1346,7 @@
             }
           },
           "422": {
-            "description": "The request parsed but is invalid (invalid), with issues.",
+            "description": "The request parsed but is invalid (invalid), with issues: no ?name= (/name), a missing or unsupported Content-Type, or an empty file (/body).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1546,6 +1546,20 @@
                   "format": "binary"
                 }
               }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The asset id, quoted. Every upload has a new id and an asset's bytes never change.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable: an id names one upload forever.",
+                "schema": {
+                  "type": "string"
+                }
+              }
             }
           },
           "401": {
@@ -1577,6 +1591,23 @@
                 }
               }
             }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the ETag.",
+            "headers": {
+              "ETag": {
+                "description": "The asset id, quoted. Every upload has a new id and an asset's bytes never change.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable: an id names one upload forever.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1597,6 +1628,15 @@
             "schema": {
               "$ref": "#/components/schemas/Id"
             }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "An ETag from an earlier response; a match is answered 304.",
+            "schema": {
+              "type": "string"
+            }
           }
         ]
       }
@@ -1615,6 +1655,20 @@
                 "schema": {
                   "type": "string",
                   "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The asset id, quoted. Every upload has a new id and an asset's bytes never change.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, no-cache: a path is revalidated on every use.",
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -1638,6 +1692,23 @@
                 }
               }
             }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the ETag.",
+            "headers": {
+              "ETag": {
+                "description": "The asset id, quoted. Every upload has a new id and an asset's bytes never change.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, no-cache: a path is revalidated on every use.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1655,6 +1726,15 @@
             "in": "path",
             "required": true,
             "description": "File name within media/",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "An ETag from an earlier response; a match is answered 304.",
             "schema": {
               "type": "string"
             }
