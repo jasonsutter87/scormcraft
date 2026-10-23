@@ -1460,6 +1460,11 @@ version = "0.1.0"
 [[package]]
 name = "podium-lectern-import"
 version = "0.1.0"
+dependencies = [
+ "podium-core",
+ "serde_json",
+ "thiserror 2.0.21",
+]
 
 [[package]]
 name = "podium-player"
