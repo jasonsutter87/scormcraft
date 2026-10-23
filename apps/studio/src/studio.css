@@ -109,6 +109,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .studio-hit { position: absolute; cursor: move; outline: 0 solid transparent; }
 .studio-hit:hover { outline: 1px dashed var(--s-accent); }
 .studio-hit.selected { outline-style: solid; outline-color: var(--s-accent); }
+.studio-question-hint { position: absolute; right: 32px; bottom: 32px; width: 420px; display: flex; flex-direction: column; gap: 6px; padding: 16px; border: 2px dashed var(--s-accent); border-radius: 10px; background: var(--s-surface); color: var(--s-text); pointer-events: none; font-size: 16px; }
 .studio-handle { position: absolute; background: var(--s-surface); border: 2px solid var(--s-accent); border-radius: 2px; z-index: 2; }
 .studio-handle.n, .studio-handle.s { cursor: ns-resize; }
 .studio-handle.e, .studio-handle.w { cursor: ew-resize; }
