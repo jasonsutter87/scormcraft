@@ -51,7 +51,7 @@ pub async fn create(
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
     let rec = s.db.create_course(&tenant, course, Some(&authed.user.id)).await.map_err(|e| match e {
-        podium_store::StoreError::AlreadyExists => ApiError::AlreadyExists("a course with that id already exists"),
+        podium_store::StoreError::AlreadyExists => ApiError::AlreadyExists("this organisation already has a course with that id"),
         other => other.into(),
     })?;
     created(tenant_path(&tenant, &format!("courses/{}", rec.id)), response(rec))
@@ -165,7 +165,7 @@ pub async fn import_lectern(
         }
     })?;
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await.map_err(|e| match e {
-        podium_store::StoreError::AlreadyExists => ApiError::AlreadyExists("a course with that id already exists"),
+        podium_store::StoreError::AlreadyExists => ApiError::AlreadyExists("this organisation already has a course with that id"),
         other => other.into(),
     })?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
