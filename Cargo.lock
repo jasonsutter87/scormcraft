@@ -3037,11 +3037,8 @@ version = "0.1.0"
 dependencies = [
  "dioxus",
  "gloo-net 0.7.0",
- "gloo-timers 0.4.0",
- "js-sys",
  "podium-core",
- "podium-player",
- "podium-render",
+ "podium-player-ui",
  "serde_json",
  "uuid",
  "web-sys",
