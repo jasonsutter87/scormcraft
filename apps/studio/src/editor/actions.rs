@@ -1,6 +1,7 @@
 //! Editing actions shared by the ribbon, the keyboard and the panes. Each is
 //! one undoable `Op` (several changes travel as a `Batch`).
 
+use dioxus::prelude::*;
 use podium_core::schema::{
     AnimationType, Block, BlockKind, ButtonAction, ButtonActionType, Easing, Localized, Position, ShapeKind, Size,
     Slide, SlideTransition, TextStyle, Timeline, TimelineEntry, TransitionType,
@@ -155,7 +156,8 @@ pub enum Arrange {
 
 /// Restack the single selected block.
 pub fn arrange(doc: Doc, how: Arrange) {
-    let [id] = doc.selection.peek().as_slice() else { return };
+    let selection = doc.selection.peek().clone();
+    let [id] = selection.as_slice() else { return };
     let course = doc.course.peek().clone();
     let Some((parent, index)) = locate(&course, id) else { return };
     let count = match &parent {
@@ -393,12 +395,7 @@ pub fn transition_to_all(doc: Doc) {
     }
 }
 
-/// Whether an animation brings a block in (vs. emphasis or exit).
-pub fn is_entrance(a: AnimationType) -> bool {
-    use AnimationType::*;
-    matches!(a, FadeIn | SlideLeft | SlideRight | SlideUp | SlideDown | ZoomIn | BounceIn | Typewriter | Wipe | Blur | Grow | Flip)
-}
-
+/// Whether an animation takes a block out (vs. entrance or emphasis).
 pub fn is_exit(a: AnimationType) -> bool {
     use AnimationType::*;
     matches!(a, FadeOut | ZoomOut | BounceOut | Shrink)
