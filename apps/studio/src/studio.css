@@ -124,7 +124,7 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .ribbon-swatch { width: 14px; height: 4px; border: 1px solid #999; }
 .ribbon-hint { align-self: center; color: var(--o-muted); padding: 0 12px; max-width: 220px; }
 .ribbon-split { position: relative; display: flex; flex-direction: column; }
-.ribbon-split .ribbon-big { height: 56px; }
+.ribbon-split .ribbon-big { height: 56px; min-width: 60px; }
 .ribbon-split-arrow { appearance: none; border: 1px solid transparent; background: none; height: 14px; line-height: 10px; cursor: pointer; font-size: 10px; }
 .ribbon-split-arrow:hover { background: var(--o-hover); border-color: var(--o-hover-border); }
 .ribbon-menu { position: absolute; top: 72px; left: 0; z-index: 30; width: 320px; display: grid; grid-template-columns: 1fr 1fr; gap: 2px; padding: 4px; background: #fff; border: 1px solid #c6c6c6; box-shadow: 2px 3px 8px rgba(0,0,0,.25); }
