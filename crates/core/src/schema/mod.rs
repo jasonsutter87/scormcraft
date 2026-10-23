@@ -4,7 +4,11 @@
 pub mod primitives;
 pub mod styling;
 pub mod media;
+pub mod a11y;
+pub mod blocks;
 
+pub use a11y::*;
+pub use blocks::*;
 pub use media::*;
 pub use primitives::*;
 pub use styling::*;
