@@ -4,6 +4,7 @@
 //! - `PODIUM_DB`          SQLite path or `libsql://` URL (default `podium.db`)
 //! - `PODIUM_DB_TOKEN`    auth token for a hosted libSQL database
 //! - `PODIUM_MEDIA_DIR`   where uploaded files are kept (default `media`)
+//! - `PODIUM_MAX_UPLOAD_MB` largest upload in MiB (default 100)
 //! - `PODIUM_SECURE_COOKIES=1` when served over HTTPS
 //! - `PODIUM_STUDIO_DIR`  built studio to serve at `/` (optional)
 //! - `PODIUM_TRUST_PROXY=1` take client addresses (for rate limits) from
@@ -28,11 +29,17 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db_url = env("PODIUM_DB", "podium.db");
     let db = Database::open(&db_url, std::env::var("PODIUM_DB_TOKEN").ok()).await?;
     let blobs = Arc::new(LocalBlobStore::new(env("PODIUM_MEDIA_DIR", "media")));
+    let defaults = Config::default();
+    let max_upload_bytes = match std::env::var("PODIUM_MAX_UPLOAD_MB") {
+        Ok(mb) => mb.parse::<usize>().map_err(|e| format!("PODIUM_MAX_UPLOAD_MB: {e}"))? * 1024 * 1024,
+        Err(_) => defaults.max_upload_bytes,
+    };
     let config = Config {
+        max_upload_bytes,
         secure_cookies: env("PODIUM_SECURE_COOKIES", "0") == "1",
         studio_dir: std::env::var("PODIUM_STUDIO_DIR").ok().map(Into::into),
         trust_proxy: env("PODIUM_TRUST_PROXY", "0") == "1",
-        ..Config::default()
+        ..defaults
     };
 
     let addr = env("PODIUM_ADDR", "127.0.0.1:8080");
