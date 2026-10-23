@@ -5,6 +5,10 @@
 //! layer, play media, report completion). The browser player, the studio's
 //! preview and LMS tracking all drive the same engine.
 
+pub mod engine;
 pub mod grade;
 pub mod route;
 pub mod vars;
+
+pub use engine::{Effect, Input, Player, PlayerState, Refusal};
+pub use grade::{Answer, Grade};
