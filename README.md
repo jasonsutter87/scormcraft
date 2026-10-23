@@ -46,6 +46,7 @@ cargo run -p podium-server          # serves on 127.0.0.1:8080
 | `PODIUM_DB_TOKEN` | none | auth token for a hosted database |
 | `PODIUM_MEDIA_DIR` | `media` | where uploaded files are stored |
 | `PODIUM_SECURE_COOKIES` | `0` | set to `1` when served over HTTPS |
+| `PODIUM_STUDIO_DIR` | none | built studio files to serve at `/` (see below) |
 
 ## Browser player
 
@@ -117,7 +118,14 @@ A save over a stale revision returns `409` with `currentRevision`.
 
 ## Development
 
+The two web apps target the browser, so native tests and lints leave them
+out and a WebAssembly build covers them:
+
 ```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets
+cargo test --workspace --exclude podium-studio --exclude podium-player-web
+cargo clippy --workspace --all-targets --exclude podium-studio --exclude podium-player-web
+PATH=$HOME/.cargo/bin:$PATH cargo build -p podium-studio -p podium-player-web --target wasm32-unknown-unknown
 ```
+
+Before changing the course JSON, the SQL schema or the player's resume
+state, read "Long-lived formats" in [ARCHITECTURE.md](ARCHITECTURE.md).
