@@ -226,6 +226,19 @@ fn cursor(c: Cursor) -> &'static str {
     }
 }
 
+/// The block's own transform functions (rotation, flips). An animation frame
+/// composes its functions after these, so they must not be dropped.
+pub fn base_transform(b: &BlockBase) -> Vec<String> {
+    let mut transform = Vec::new();
+    if b.rotation != 0.0 {
+        transform.push(format!("rotate({}deg)", n(b.rotation)));
+    }
+    if b.flip_h || b.flip_v {
+        transform.push(format!("scale({}, {})", if b.flip_h { -1 } else { 1 }, if b.flip_v { -1 } else { 1 }));
+    }
+    transform
+}
+
 /// Inline style for a block's box: geometry, transform and surface paint.
 pub fn block_box(block: &Block, assets: &dyn Assets) -> String {
     let b: &BlockBase = &block.base;
@@ -240,13 +253,7 @@ pub fn block_box(block: &Block, assets: &dyn Assets) -> String {
         n(b.opacity),
         b.layer_order
     );
-    let mut transform = Vec::new();
-    if b.rotation != 0.0 {
-        transform.push(format!("rotate({}deg)", n(b.rotation)));
-    }
-    if b.flip_h || b.flip_v {
-        transform.push(format!("scale({}, {})", if b.flip_h { -1 } else { 1 }, if b.flip_v { -1 } else { 1 }));
-    }
+    let transform = base_transform(b);
     if !transform.is_empty() {
         let _ = write!(s, "transform:{};", transform.join(" "));
     }
@@ -417,5 +424,7 @@ mod tests {
         ] {
             assert!(css.contains(part), "missing {part} in {css}");
         }
+        // An animation frame is composed after these, so flips survive it.
+        assert_eq!(base_transform(&b.base), ["rotate(45deg)", "scale(-1, 1)"]);
     }
 }
