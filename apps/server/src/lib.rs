@@ -5,6 +5,7 @@ mod assets;
 mod auth;
 mod courses;
 mod error;
+mod headers;
 mod limit;
 mod middleware;
 mod openapi;
@@ -117,6 +118,11 @@ pub fn app(state: AppState) -> Router {
         // Unknown API paths (including an unversioned `/api/me`) are JSON
         // 404s, never the studio page.
         .route("/api/{*rest}", axum::routing::any(|| async { ApiError::NotFound }));
+    // Read once: the policy allows the page's own inline scripts by hash.
+    let studio_csp = studio.as_ref().map(|dir| {
+        let index = std::fs::read_to_string(dir.join("index.html")).unwrap_or_default();
+        HeaderValue::from_str(&headers::studio_csp(&index)).expect("the policy is ASCII")
+    });
     if let Some(dir) = studio {
         let index = dir.join("index.html");
         router = router.fallback_service(
@@ -132,5 +138,7 @@ pub fn app(state: AppState) -> Router {
         }))
         // Outermost, so the trace span can see the id.
         .layer(axum::middleware::from_fn(middleware::request_id))
+        // Around everything, so no response leaves without them.
+        .layer(axum::middleware::from_fn(move |req, next| headers::security_headers(studio_csp.clone(), req, next)))
         .with_state(state)
 }
