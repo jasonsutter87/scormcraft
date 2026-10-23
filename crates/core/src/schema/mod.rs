@@ -1,5 +1,32 @@
 //! The course domain model. Modules are ordered leaf-first; each depends only
 //! on the ones above it.
+//!
+//! # Format stability
+//!
+//! These types *are* the course JSON format: what the server stores (every
+//! revision, forever), what the studio edits and what exports will ship. So:
+//!
+//! - **Wire names are frozen.** Renaming a field or an enum value, or changing
+//!   a `rename`/`rename_all`, breaks every stored course. Add new names instead.
+//! - **Serde defaults are part of the format.** A document that omits a field
+//!   means its default, so changing a default (`passingScore` 80, a slider's
+//!   `max` 100, `visible` true, ...) silently changes stored courses.
+//! - **Unknown fields are dropped.** Most structs ignore unknown keys, and a
+//!   flattened struct (`Slide`, `Block`, `Question`) always does, so an older
+//!   build that loads and re-saves a newer document loses the new fields.
+//! - **Case is per enum, not global.** Fields are camelCase. Tags and values
+//!   vary: slide, block, question and freeform types are kebab-case
+//!   (`quiz-pool`, `scroll-panel`), trigger events and actions are camelCase
+//!   (`goToSlide`), most plain enums are lowercase, and fills, clip paths
+//!   and background layers use a `kind` tag where everything else uses
+//!   `type`. Copy the neighbouring enum's convention.
+//! - **Units are in the name or the doc comment.** Time is milliseconds
+//!   (`duration`, `advanceDelayMs`, timeline `startTime`) except a block's own
+//!   `startSec`/`durationSec`, which are seconds. Geometry is stage pixels,
+//!   origin top-left; rotation is degrees; opacity is 0..=1.
+//! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
+//!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
+//!   how one should work before the first incompatible change.
 
 pub mod primitives;
 pub mod styling;
