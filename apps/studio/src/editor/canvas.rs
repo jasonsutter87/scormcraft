@@ -4,7 +4,7 @@
 use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, Position, Size};
+use podium_core::schema::{Block, Position, Size, StageSize};
 use podium_core::Id;
 use podium_edit::{find_block, with_fresh_ids, Op, Parent};
 use podium_render::components::{Env, Stage, View};
@@ -14,6 +14,9 @@ use super::Doc;
 
 /// Smallest size a resize can produce, in stage pixels.
 const MIN_SIZE: f64 = 4.0;
+/// Arrow-key nudge, and with Shift, in stage pixels.
+const NUDGE: f64 = 1.0;
+const NUDGE_FAR: f64 = 10.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Handle {
@@ -96,6 +99,40 @@ fn resized(b: &Block, h: Handle, dx: f64, dy: f64) -> Block {
     b
 }
 
+/// Margin kept around the stage when fitting it to the canvas, in screen
+/// pixels, and the zoom range.
+const FIT_MARGIN: f64 = 48.0;
+const MIN_ZOOM: f64 = 0.1;
+const MAX_ZOOM: f64 = 2.0;
+
+/// The zoom that fits the stage in a canvas of `width` x `height`.
+fn fit_scale(width: f64, height: f64, stage: StageSize) -> f64 {
+    let s = ((width - FIT_MARGIN) / stage.width as f64).min((height - FIT_MARGIN) / stage.height as f64);
+    s.clamp(MIN_ZOOM, MAX_ZOOM)
+}
+
+/// Whether any of `updated` differs from that block as it is now.
+fn changed(doc: Doc, updated: &[Block]) -> bool {
+    let course = doc.course.peek();
+    updated.iter().any(|u| find_block(&course, u.id()) != Some(u))
+}
+
+/// Apply a drag that has moved `(dx, dy)` stage pixels from where it began.
+fn drag_to(doc: Doc, d: &Drag, dx: f64, dy: f64) {
+    let updated: Vec<Block> = d
+        .originals
+        .iter()
+        .map(|b| match d.kind {
+            DragKind::Move => moved(b, dx, dy),
+            DragKind::Resize(h) => resized(b, h, dx, dy),
+        })
+        .collect();
+    if changed(doc, &updated) {
+        let ops = updated.into_iter().map(|block| Op::ReplaceBlock { block }).collect();
+        doc.edit(Op::Batch { ops }, Some(&d.key));
+    }
+}
+
 #[component]
 pub fn Canvas() -> Element {
     let doc = use_context::<Doc>();
@@ -126,21 +163,7 @@ pub fn Canvas() -> Element {
         let Some(d) = drag.peek().clone() else { return };
         let p = e.client_coordinates();
         let s = *scale.peek();
-        let (dx, dy) = ((p.x - d.start.0) / s, (p.y - d.start.1) / s);
-        let updated: Vec<Block> = d
-            .originals
-            .iter()
-            .map(|b| match d.kind {
-                DragKind::Move => moved(b, dx, dy),
-                DragKind::Resize(h) => resized(b, h, dx, dy),
-            })
-            .collect();
-        let course = doc.course.peek().clone();
-        let changed = updated.iter().any(|u| find_block(&course, u.id()) != Some(u));
-        if changed {
-            let ops = updated.into_iter().map(|block| Op::ReplaceBlock { block }).collect();
-            doc.edit(Op::Batch { ops }, Some(&d.key));
-        }
+        drag_to(doc, &d, (p.x - d.start.0) / s, (p.y - d.start.1) / s);
     };
     let end_drag = move |_| {
         if drag.peek().is_some() {
@@ -160,8 +183,7 @@ pub fn Canvas() -> Element {
             onkeydown: on_key,
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
-                    let s = ((size.width - 48.0) / stage.width as f64).min((size.height - 48.0) / stage.height as f64);
-                    scale.set(s.clamp(0.1, 2.0));
+                    scale.set(fit_scale(size.width, size.height, stage));
                 }
             },
             onpointermove: on_move,
@@ -187,24 +209,32 @@ pub fn Canvas() -> Element {
                             HitBox { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()), drag, scale }
                         }
                         if let Some(b) = single {
-                            for h in Handle::ALL {
-                                div {
-                                    key: "{h.class()}",
-                                    class: "studio-handle {h.class()}",
-                                    style: "{handle_style(&b, h, scale())}",
-                                    onpointerdown: {
-                                        let b = b.clone();
-                                        move |e: PointerEvent| {
-                                            e.stop_propagation();
-                                            let p = e.client_coordinates();
-                                            drag.set(Some(Drag { kind: DragKind::Resize(h), start: (p.x, p.y), originals: vec![b.clone()], key: format!("resize-{}", b.id()) }));
-                                        }
-                                    },
-                                }
-                            }
+                            ResizeHandles { block: b, drag, scale }
                         }
                     }
                 }
+            }
+        }
+    }
+}
+
+/// The eight resize handles of the one selected block.
+#[component]
+fn ResizeHandles(block: Block, drag: Signal<Option<Drag>>, scale: Signal<f64>) -> Element {
+    rsx! {
+        for h in Handle::ALL {
+            div {
+                key: "{h.class()}",
+                class: "studio-handle {h.class()}",
+                style: "{handle_style(&block, h, scale())}",
+                onpointerdown: {
+                    let b = block.clone();
+                    move |e: PointerEvent| {
+                        e.stop_propagation();
+                        let p = e.client_coordinates();
+                        drag.set(Some(Drag { kind: DragKind::Resize(h), start: (p.x, p.y), originals: vec![b.clone()], key: format!("resize-{}", b.id()) }));
+                    }
+                },
             }
         }
     }
@@ -233,6 +263,30 @@ fn handle_style(b: &Block, h: Handle, scale: f64) -> String {
     format!("left:{}px;top:{}px;width:{size}px;height:{size}px;", x - size / 2.0, y - size / 2.0)
 }
 
+/// The selection after pressing on `id`: shift toggles it, a plain press
+/// selects only it unless it is already part of the selection.
+fn select_on_press(current: &[Id], id: &Id, shift: bool) -> Vec<Id> {
+    let mut sel = current.to_vec();
+    if shift {
+        if let Some(i) = sel.iter().position(|x| x == id) { sel.remove(i); } else { sel.push(id.clone()); }
+    } else if !sel.contains(id) {
+        sel = vec![id.clone()];
+    }
+    sel
+}
+
+/// Undo key for one drag or nudge of `ids`: moving a different selection
+/// is a different undo step.
+fn selection_key(prefix: &str, ids: &[Id]) -> String {
+    format!("{prefix}-{}", ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","))
+}
+
+/// The selected blocks, as they are now.
+fn current_blocks(doc: Doc, ids: &[Id]) -> Vec<Block> {
+    let course = doc.course.peek();
+    ids.iter().filter_map(|i| find_block(&course, i).cloned()).collect()
+}
+
 #[component]
 fn HitBox(block: Block, selected: bool, drag: Signal<Option<Drag>>, scale: Signal<f64>) -> Element {
     let doc = use_context::<Doc>();
@@ -250,20 +304,13 @@ fn HitBox(block: Block, selected: bool, drag: Signal<Option<Drag>>, scale: Signa
             title: "{label}",
             onpointerdown: move |e: PointerEvent| {
                 e.stop_propagation();
-                let id = block.id().clone();
-                let mut sel = doc.selection.peek().clone();
-                if e.modifiers().shift() {
-                    if let Some(i) = sel.iter().position(|x| x == &id) { sel.remove(i); } else { sel.push(id.clone()); }
-                } else if !sel.contains(&id) {
-                    sel = vec![id.clone()];
-                }
+                let sel = select_on_press(&doc.selection.peek(), block.id(), e.modifiers().shift());
                 doc.select(sel.clone());
                 if locked { return; }
-                let course = doc.course.peek().clone();
-                let originals: Vec<Block> = sel.iter().filter_map(|i| find_block(&course, i).cloned()).filter(|b| !b.base.locked).collect();
+                // Locked blocks in the selection stay put.
+                let originals = current_blocks(doc, &sel).into_iter().filter(|b| !b.base.locked).collect();
                 let p = e.client_coordinates();
-                let key = format!("move-{}", sel.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","));
-                drag.set(Some(Drag { kind: DragKind::Move, start: (p.x, p.y), originals, key }));
+                drag.set(Some(Drag { kind: DragKind::Move, start: (p.x, p.y), originals, key: selection_key("move", &sel) }));
             },
         }
     }
@@ -272,15 +319,11 @@ fn HitBox(block: Block, selected: bool, drag: Signal<Option<Drag>>, scale: Signa
 fn canvas_keys(doc: Doc, clipboard: Clipboard, slide: &Id, e: KeyboardEvent) {
     let cmd = e.modifiers().meta() || e.modifiers().ctrl();
     let selected = doc.selection.peek().clone();
-    let course = doc.course.peek().clone();
-    let blocks: Vec<Block> = selected.iter().filter_map(|id| find_block(&course, id).cloned()).collect();
-    let step = if e.modifiers().shift() { 10.0 } else { 1.0 };
+    let blocks = current_blocks(doc, &selected);
+    let step = if e.modifiers().shift() { NUDGE_FAR } else { NUDGE };
     let nudge = |dx: f64, dy: f64| {
         let ops = blocks.iter().filter(|b| !b.base.locked).map(|b| Op::ReplaceBlock { block: moved(b, dx, dy) }).collect();
-        // Keyed by the blocks moved: nudging a different selection is a
-        // different undo step.
-        let key = format!("nudge-{}", selected.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","));
-        doc.edit(Op::Batch { ops }, Some(&key));
+        doc.edit(Op::Batch { ops }, Some(&selection_key("nudge", &selected)));
     };
     match e.key() {
         Key::Delete | Key::Backspace if !blocks.is_empty() => {
