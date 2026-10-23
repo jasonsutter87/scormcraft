@@ -21,7 +21,7 @@ pub use blob::{BlobStore, LocalBlobStore};
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;
 pub use tenants::{Tenant, TenantStore};
-pub use users::{normalize_email, Membership, User, UserStore};
+pub use users::{normalize_email, Membership, User, UserStore, INVITATION_DAYS};
 
 use podium_core::ValidationErrors;
 
@@ -34,6 +34,9 @@ pub enum StoreError {
     Conflict { expected: u64, current: u64 },
     #[error("already exists")]
     AlreadyExists,
+    /// Every slug offered for a new tenant was taken.
+    #[error("no free tenant slug")]
+    NoFreeSlug,
     #[error(transparent)]
     Invalid(#[from] ValidationErrors),
     #[error("database error: {0}")]
