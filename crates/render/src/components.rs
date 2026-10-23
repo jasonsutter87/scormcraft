@@ -231,7 +231,7 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
 
     rsx! {
         div {
-            class: "podium-block podium-{block.kind.type_name()} state-{state} {classes}",
+            class: "podium-block podium-block-{block.kind.type_name()} state-{state} {classes}",
             "data-id": "{id}",
             style: "{style}",
             "aria-hidden": if a11y.decorative { "true" } else { "false" },
