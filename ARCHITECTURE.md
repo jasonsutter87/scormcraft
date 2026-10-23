@@ -28,6 +28,7 @@ wrong.
 apps/
   server/   axum HTTP API: auth, tenants, courses, assets, publish jobs
   studio/   Dioxus authoring UI: web (WASM) + desktop from one codebase
+  player-web/ the browser player
   cli/      validate / import / publish from the command line
 crates/
   core/            domain model: course, scenes, slides, blocks, triggers,
@@ -36,6 +37,7 @@ crates/
   store/           repository traits, libSQL backend, blob storage
   auth/            sessions, roles, tenant permissions
   player/          course runtime state machine; compiles to WASM for LMS use
+  render/          CSS, HTML sanitising, animation, Dioxus slide components
   scorm/  xapi/    LMS packaging + statement generation
   export/          publish pipeline (SCORM, xAPI, HTML, PDF)
   pptx/  docx/     document importers
@@ -61,7 +63,9 @@ crates/
 1. **Foundation** (done): the domain model in `core`, storage in `store`,
    auth, the server serving course create/read/update/delete, and Lectern
    import. All four Lectern example courses import cleanly.
-2. **Runtime**: the player plays a course in the browser via WASM.
+2. **Runtime** (done): the player plays a course in the browser via WASM.
+   The engine lives in `crates/player`, rendering in `crates/render`, and the
+   app in `apps/player-web`.
 3. **Studio**: Dioxus editor over the API (canvas, blocks, timeline, triggers).
 4. **Publish**: SCORM 1.2/2004, xAPI, HTML, PDF export jobs.
 5. **Import and polish**: PPTX/DOCX import, multi-tenancy, white-label, review.
