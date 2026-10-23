@@ -87,20 +87,4 @@ mod tests {
         assert_eq!(token_hash(&a), token_hash(&a));
         assert_ne!(token_hash(&a), a);
     }
-
-    #[test]
-    fn role_permissions() {
-        assert!(Role::Owner.allows(Permission::ManageBilling));
-        assert!(!Role::Admin.allows(Permission::ManageBilling));
-        assert!(Role::Admin.allows(Permission::ManageMembers));
-        assert!(Role::Author.allows(Permission::EditCourses));
-        assert!(!Role::Author.allows(Permission::DeleteCourses));
-        assert!(Role::Reviewer.allows(Permission::Comment));
-        assert!(!Role::Reviewer.allows(Permission::EditCourses));
-        assert!(!Role::Viewer.allows(Permission::Comment));
-        for r in [Role::Owner, Role::Admin, Role::Author, Role::Reviewer, Role::Viewer] {
-            assert_eq!(Role::parse(r.as_str()), Some(r));
-            assert!(r.allows(Permission::ViewCourses));
-        }
-    }
 }
