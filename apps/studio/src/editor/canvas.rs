@@ -1,15 +1,18 @@
 //! The slide canvas: the player's own renderer in editing mode, with an
-//! overlay that handles selection, moving and resizing.
+//! overlay that handles selection, moving and resizing. While the
+//! timeline's playhead is set, it shows the slide at that moment.
 
 use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
 use podium_core::schema::{Block, Position, Size, StageSize};
 use podium_core::Id;
-use podium_edit::{find_block, with_fresh_ids, Op, Parent};
+use podium_edit::{find_block, Op};
 use podium_render::components::{Env, Stage, View};
 use podium_render::css::BaseUrl;
 
+use super::actions::{self, Arrange};
+use super::ui::{Ui, Zoom};
 use super::Doc;
 
 /// Smallest size a resize can produce, in stage pixels.
@@ -17,6 +20,11 @@ const MIN_SIZE: f64 = 4.0;
 /// Arrow-key nudge, and with Shift, in stage pixels.
 const NUDGE: f64 = 1.0;
 const NUDGE_FAR: f64 = 10.0;
+/// Margin kept around the stage when fitting it to the canvas, in screen
+/// pixels, and the zoom range.
+const FIT_MARGIN: f64 = 48.0;
+const MIN_ZOOM: f64 = 0.1;
+const MAX_ZOOM: f64 = 4.0;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
 enum Handle {
@@ -75,16 +83,6 @@ struct Drag {
     key: String,
 }
 
-/// Blocks copied with Cmd+C, pasted with Cmd+V.
-#[derive(Clone, Copy)]
-struct Clipboard(Signal<Vec<Block>>);
-
-fn moved(b: &Block, dx: f64, dy: f64) -> Block {
-    let mut b = b.clone();
-    b.base.position = Position { x: (b.base.position.x + dx).round(), y: (b.base.position.y + dy).round() };
-    b
-}
-
 fn resized(b: &Block, h: Handle, dx: f64, dy: f64) -> Block {
     let (l, t, r, btm) = h.edges();
     let (mut x0, mut y0) = (b.base.position.x, b.base.position.y);
@@ -98,12 +96,6 @@ fn resized(b: &Block, h: Handle, dx: f64, dy: f64) -> Block {
     b.base.size = Size { width: (x1 - x0).round().max(MIN_SIZE), height: (y1 - y0).round().max(MIN_SIZE) };
     b
 }
-
-/// Margin kept around the stage when fitting it to the canvas, in screen
-/// pixels, and the zoom range.
-const FIT_MARGIN: f64 = 48.0;
-const MIN_ZOOM: f64 = 0.1;
-const MAX_ZOOM: f64 = 2.0;
 
 /// The zoom that fits the stage in a canvas of `width` x `height`.
 fn fit_scale(width: f64, height: f64, stage: StageSize) -> f64 {
@@ -123,7 +115,7 @@ fn drag_to(doc: Doc, d: &Drag, dx: f64, dy: f64) {
         .originals
         .iter()
         .map(|b| match d.kind {
-            DragKind::Move => moved(b, dx, dy),
+            DragKind::Move => actions::moved(b, dx, dy),
             DragKind::Resize(h) => resized(b, h, dx, dy),
         })
         .collect();
@@ -136,8 +128,9 @@ fn drag_to(doc: Doc, d: &Drag, dx: f64, dy: f64) {
 #[component]
 pub fn Canvas() -> Element {
     let doc = use_context::<Doc>();
+    let mut ui = use_context::<Ui>();
     let tenant = doc.tenant.read().clone();
-    let view = use_signal(View::default);
+    let mut view = use_signal(View::default);
     use_context_provider(|| Env {
         course: doc.course,
         assets: BaseUrl(crate::api::media_base(&tenant)),
@@ -146,14 +139,26 @@ pub fn Canvas() -> Element {
         emit: Callback::new(|_| {}),
         editing: true,
     });
-    let clipboard = use_context_provider(|| Clipboard(Signal::new(Vec::new())));
-    let mut scale = use_signal(|| 1.0f64);
+    // Follow the timeline's playhead: the slide at that moment, or at rest.
+    use_effect(move || {
+        let p = (ui.playhead)();
+        view.set(View { slide_ms: p.unwrap_or(0.0), timed: p.is_some(), ..View::default() });
+    });
+    let mut area = use_signal(|| (0.0f64, 0.0f64));
     let mut drag = use_signal(|| None::<Drag>);
+    let mut menu = use_signal(|| None::<(f64, f64)>);
+    let stage = doc.course.read().stage_size;
+    let (w, h) = area();
+    let scale = match (ui.zoom)() {
+        Zoom::Fit => fit_scale(w, h, stage),
+        Zoom::Percent(p) => (p as f64 / 100.0).clamp(MIN_ZOOM, MAX_ZOOM),
+    };
+    // Every hook runs before any early return, so their order never changes.
+    use_effect(use_reactive!(|scale| ui.painted_zoom.set(scale)));
 
     let Some(slide) = doc.current_slide() else {
-        return rsx! { main { class: "studio-canvas", "No slide selected." } };
+        return rsx! { main { class: "canvas", "No slide selected." } };
     };
-    let stage = doc.course.read().stage_size;
     let selection: BTreeSet<Id> = doc.selection.read().iter().cloned().collect();
     let single = (selection.len() == 1)
         .then(|| slide.base.blocks.iter().find(|b| selection.contains(b.id())).cloned())
@@ -162,8 +167,7 @@ pub fn Canvas() -> Element {
     let on_move = move |e: PointerEvent| {
         let Some(d) = drag.peek().clone() else { return };
         let p = e.client_coordinates();
-        let s = *scale.peek();
-        drag_to(doc, &d, (p.x - d.start.0) / s, (p.y - d.start.1) / s);
+        drag_to(doc, &d, (p.x - d.start.0) / scale, (p.y - d.start.1) / scale);
     };
     let end_drag = move |_| {
         if drag.peek().is_some() {
@@ -172,41 +176,39 @@ pub fn Canvas() -> Element {
         }
     };
 
-    let slide_id = slide.id().clone();
-    let on_key = move |e: KeyboardEvent| canvas_keys(doc, clipboard, &slide_id, e);
-
     rsx! {
         main {
-            class: "studio-canvas",
+            class: "canvas",
             tabindex: "0",
             "aria-label": "Slide canvas",
-            onkeydown: on_key,
+            onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, e),
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
-                    scale.set(fit_scale(size.width, size.height, stage));
+                    area.set((size.width, size.height));
                 }
             },
             onpointermove: on_move,
             onpointerup: end_drag,
             onpointerleave: end_drag,
+            onclick: move |_| menu.set(None),
             div {
-                class: "studio-scaler",
-                style: "width:{stage.width as f64 * scale()}px;height:{stage.height as f64 * scale()}px;",
+                class: "canvas-scaler",
+                style: "width:{stage.width as f64 * scale}px;height:{stage.height as f64 * scale}px;",
                 div {
-                    style: "position:relative;transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
+                    style: "position:relative;transform:scale({scale});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
                     div { style: "pointer-events:none;", Stage { slide_id: slide.id().clone() } }
                     if let Some(prompt) = question_prompt(&slide) {
-                        div { class: "studio-question-hint",
+                        div { class: "canvas-question",
                             strong { "Question" }
                             span { "{prompt}" }
-                            span { class: "studio-muted", "Learners answer in the player's question panel. Edit it in the inspector." }
+                            span { class: "studio-muted", "Learners answer in the player's question panel. Edit it in the Format pane." }
                         }
                     }
                     div {
-                        class: "studio-overlay",
-                        onpointerdown: move |_| doc.select(vec![]),
+                        class: "canvas-overlay",
+                        onpointerdown: move |_| { menu.set(None); doc.select(vec![]) },
                         for block in slide.base.blocks.iter() {
-                            HitBox { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()), drag, scale }
+                            HitBox { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()), drag, scale, menu }
                         }
                         if let Some(b) = single {
                             ResizeHandles { block: b, drag, scale }
@@ -214,19 +216,22 @@ pub fn Canvas() -> Element {
                     }
                 }
             }
+            if let Some((x, y)) = menu() {
+                BlockMenu { x, y, on_close: move |_| menu.set(None) }
+            }
         }
     }
 }
 
 /// The eight resize handles of the one selected block.
 #[component]
-fn ResizeHandles(block: Block, drag: Signal<Option<Drag>>, scale: Signal<f64>) -> Element {
+fn ResizeHandles(block: Block, drag: Signal<Option<Drag>>, scale: f64) -> Element {
     rsx! {
         for h in Handle::ALL {
             div {
                 key: "{h.class()}",
-                class: "studio-handle {h.class()}",
-                style: "{handle_style(&block, h, scale())}",
+                class: "canvas-handle {h.class()}",
+                style: "{handle_style(&block, h, scale)}",
                 onpointerdown: {
                     let b = block.clone();
                     move |e: PointerEvent| {
@@ -254,13 +259,13 @@ fn question_prompt(slide: &podium_core::schema::Slide) -> Option<String> {
 
 /// Handles stay the same size on screen at any zoom.
 fn handle_style(b: &Block, h: Handle, scale: f64) -> String {
-    let size = 10.0 / scale;
+    let size = 8.0 / scale;
     let (x0, y0) = (b.base.position.x, b.base.position.y);
     let (w, hh) = (b.base.size.width, b.base.size.height);
     let (l, t, r, btm) = h.edges();
     let x = if l { x0 } else if r { x0 + w } else { x0 + w / 2.0 };
     let y = if t { y0 } else if btm { y0 + hh } else { y0 + hh / 2.0 };
-    format!("left:{}px;top:{}px;width:{size}px;height:{size}px;", x - size / 2.0, y - size / 2.0)
+    format!("left:{}px;top:{}px;width:{size}px;height:{size}px;border-width:{}px;", x - size / 2.0, y - size / 2.0, 1.0 / scale)
 }
 
 /// The selection after pressing on `id`: shift toggles it, a plain press
@@ -281,90 +286,108 @@ fn selection_key(prefix: &str, ids: &[Id]) -> String {
     format!("{prefix}-{}", ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join(","))
 }
 
-/// The selected blocks, as they are now.
-fn current_blocks(doc: Doc, ids: &[Id]) -> Vec<Block> {
-    let course = doc.course.peek();
-    ids.iter().filter_map(|i| find_block(&course, i).cloned()).collect()
-}
-
 #[component]
-fn HitBox(block: Block, selected: bool, drag: Signal<Option<Drag>>, scale: Signal<f64>) -> Element {
+fn HitBox(block: Block, selected: bool, drag: Signal<Option<Drag>>, scale: f64, menu: Signal<Option<(f64, f64)>>) -> Element {
     let doc = use_context::<Doc>();
+    let mut ui = use_context::<Ui>();
     let b = &block.base;
     let style = format!(
         "left:{}px;top:{}px;width:{}px;height:{}px;transform:rotate({}deg);outline-width:{}px;",
-        b.position.x, b.position.y, b.size.width, b.size.height, b.rotation, 2.0 / scale()
+        b.position.x, b.position.y, b.size.width, b.size.height, b.rotation, 1.5 / scale
     );
     let label = b.name.clone().unwrap_or_else(|| block.kind.type_name().to_owned());
     let locked = b.locked;
+    let id = block.id().clone();
+    let menu_id = id.clone();
     rsx! {
         div {
-            class: if selected { "studio-hit selected" } else { "studio-hit" },
+            class: if selected { "canvas-hit selected" } else { "canvas-hit" },
             style: "{style}",
             title: "{label}",
             onpointerdown: move |e: PointerEvent| {
                 e.stop_propagation();
-                let sel = select_on_press(&doc.selection.peek(), block.id(), e.modifiers().shift());
+                let mut menu = menu;
+                menu.set(None);
+                if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) {
+                    return;
+                }
+                let sel = select_on_press(&doc.selection.peek(), &id, e.modifiers().shift());
                 doc.select(sel.clone());
                 if locked { return; }
                 // Locked blocks in the selection stay put.
-                let originals = current_blocks(doc, &sel).into_iter().filter(|b| !b.base.locked).collect();
+                let originals = actions::selected_blocks(doc).into_iter().filter(|b| !b.base.locked).collect();
                 let p = e.client_coordinates();
                 drag.set(Some(Drag { kind: DragKind::Move, start: (p.x, p.y), originals, key: selection_key("move", &sel) }));
+            },
+            ondoubleclick: move |_| ui.format_pane.set(true),
+            oncontextmenu: move |e: MouseEvent| {
+                e.prevent_default();
+                e.stop_propagation();
+                if !doc.selection.peek().contains(&menu_id) {
+                    doc.select(vec![menu_id.clone()]);
+                }
+                let p = e.client_coordinates();
+                let mut menu = menu;
+                menu.set(Some((p.x, p.y)));
             },
         }
     }
 }
 
-fn canvas_keys(doc: Doc, clipboard: Clipboard, slide: &Id, e: KeyboardEvent) {
-    let cmd = e.modifiers().meta() || e.modifiers().ctrl();
-    let selected = doc.selection.peek().clone();
-    let blocks = current_blocks(doc, &selected);
-    let step = if e.modifiers().shift() { NUDGE_FAR } else { NUDGE };
-    let nudge = |dx: f64, dy: f64| {
-        let ops = blocks.iter().filter(|b| !b.base.locked).map(|b| Op::ReplaceBlock { block: moved(b, dx, dy) }).collect();
-        doc.edit(Op::Batch { ops }, Some(&selection_key("nudge", &selected)));
+/// Right-click commands for the selection.
+#[component]
+fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
+    let doc = use_context::<Doc>();
+    let mut ui = use_context::<Ui>();
+    let one = doc.selection.read().len() == 1;
+    let can_paste = !ui.clipboard.read().is_empty();
+    let run = move |f: &dyn Fn()| {
+        f();
+        on_close.call(());
     };
-    match e.key() {
-        Key::Delete | Key::Backspace if !blocks.is_empty() => {
-            e.prevent_default();
-            let ops = selected.iter().map(|id| Op::RemoveBlock { id: id.clone() }).collect();
-            if doc.edit(Op::Batch { ops }, None) {
-                doc.select(vec![]);
-            }
+    rsx! {
+        div { class: "context-menu", role: "menu", style: "position:fixed;left:{x}px;top:{y}px;",
+            onpointerdown: move |e| e.stop_propagation(),
+            onclick: move |e| e.stop_propagation(),
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::cut(ui, doc)), "Cut" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::copy(ui, doc)), "Copy" }
+            button { r#type: "button", role: "menuitem", disabled: !can_paste, onclick: move |_| run(&|| actions::paste(ui, doc)), "Paste" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::duplicate(doc)), "Duplicate" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::delete_selected(doc)), "Delete" }
+            hr {}
+            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Front)), "Bring to Front" }
+            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Back)), "Send to Back" }
+            hr {}
+            button { r#type: "button", role: "menuitem", onclick: move |_| { ui.format_pane.set(true); on_close.call(()); }, "Format…" }
         }
-        Key::ArrowLeft if !blocks.is_empty() => { e.prevent_default(); nudge(-step, 0.0) }
-        Key::ArrowRight if !blocks.is_empty() => { e.prevent_default(); nudge(step, 0.0) }
-        Key::ArrowUp if !blocks.is_empty() => { e.prevent_default(); nudge(0.0, -step) }
-        Key::ArrowDown if !blocks.is_empty() => { e.prevent_default(); nudge(0.0, step) }
-        Key::Escape => doc.select(vec![]),
-        Key::Character(c) if cmd && c.eq_ignore_ascii_case("c") && !blocks.is_empty() => {
-            let mut clip = clipboard.0;
-            clip.set(blocks);
-        }
-        Key::Character(c) if cmd && (c.eq_ignore_ascii_case("v") || c.eq_ignore_ascii_case("d")) => {
-            e.prevent_default();
-            let source = if c.eq_ignore_ascii_case("d") { blocks } else { clipboard.0.peek().clone() };
-            paste(doc, slide, &source);
-        }
-        _ => {}
     }
 }
 
-/// Insert copies of `blocks`, offset so they don't sit exactly on top.
-fn paste(doc: Doc, slide: &Id, blocks: &[Block]) {
-    if blocks.is_empty() {
-        return;
-    }
-    let count = doc.course.peek().find_slide(slide).map(|s| s.base.blocks.len()).unwrap_or(0);
-    let copies: Vec<Block> = blocks.iter().map(|b| moved(&with_fresh_ids(b), 16.0, 16.0)).collect();
-    let ids = copies.iter().map(|b| b.id().clone()).collect();
-    let ops = copies
-        .into_iter()
-        .enumerate()
-        .map(|(i, block)| Op::InsertBlock { parent: Parent::Slide(slide.clone()), index: count + i, block })
-        .collect();
-    if doc.edit(Op::Batch { ops }, None) {
-        doc.select(ids);
+fn canvas_keys(ui: Ui, doc: Doc, e: KeyboardEvent) {
+    let cmd = e.modifiers().meta() || e.modifiers().ctrl();
+    let selected = doc.selection.peek().clone();
+    let any = !selected.is_empty();
+    let step = if e.modifiers().shift() { NUDGE_FAR } else { NUDGE };
+    let nudge = |dx: f64, dy: f64| {
+        let ops = actions::selected_blocks(doc).iter().filter(|b| !b.base.locked).map(|b| Op::ReplaceBlock { block: actions::moved(b, dx, dy) }).collect();
+        doc.edit(Op::Batch { ops }, Some(&selection_key("nudge", &selected)));
+    };
+    let letter = |c: &str| matches!(e.key(), Key::Character(ref k) if cmd && k.eq_ignore_ascii_case(c));
+    match e.key() {
+        Key::Delete | Key::Backspace if any => {
+            e.prevent_default();
+            actions::delete_selected(doc);
+        }
+        Key::ArrowLeft if any => { e.prevent_default(); nudge(-step, 0.0) }
+        Key::ArrowRight if any => { e.prevent_default(); nudge(step, 0.0) }
+        Key::ArrowUp if any => { e.prevent_default(); nudge(0.0, -step) }
+        Key::ArrowDown if any => { e.prevent_default(); nudge(0.0, step) }
+        Key::Escape => doc.select(vec![]),
+        _ if letter("c") => actions::copy(ui, doc),
+        _ if letter("x") => { e.prevent_default(); actions::cut(ui, doc) }
+        _ if letter("v") => { e.prevent_default(); actions::paste(ui, doc) }
+        _ if letter("d") => { e.prevent_default(); actions::duplicate(doc) }
+        _ if letter("a") => { e.prevent_default(); actions::select_all(doc) }
+        _ => {}
     }
 }
