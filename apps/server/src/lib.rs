@@ -30,6 +30,8 @@ pub struct Config {
     /// Mark the session cookie `Secure`; on whenever served over HTTPS.
     pub secure_cookies: bool,
     pub max_json_bytes: usize,
+    /// Largest file an upload may send. Uploads are streamed to the blob
+    /// store, so this bounds disk use per file, not memory.
     pub max_upload_bytes: usize,
     /// Built studio files to serve at `/`, if any. Unknown paths fall back to
     /// its `index.html` so the studio's own routes work.
@@ -48,7 +50,7 @@ impl Default for Config {
             session_ttl: chrono::Duration::days(14),
             secure_cookies: false,
             max_json_bytes: 16 * 1024 * 1024,
-            max_upload_bytes: 512 * 1024 * 1024,
+            max_upload_bytes: 100 * 1024 * 1024,
             studio_dir: None,
             limits: Limits::default(),
             trust_proxy: false,
@@ -83,7 +85,6 @@ fn tenant_path(tenant: &podium_core::Id, rest: &str) -> String {
 }
 
 pub fn app(state: AppState) -> Router {
-    let upload_limit = DefaultBodyLimit::max(state.config.max_upload_bytes);
     let tenant = Router::new()
         .route("/courses", get(courses::list).post(courses::create))
         .route("/import/lectern", post(courses::import_lectern))
@@ -91,7 +92,9 @@ pub fn app(state: AppState) -> Router {
         .route("/courses/{course}/revisions", get(courses::revisions))
         .route("/courses/{course}/revisions/{revision}", get(courses::revision))
         .route("/courses/{course}/slides", get(courses::slides))
-        .route("/assets", get(assets::list).post(assets::upload).layer(upload_limit))
+        // Uploads take the raw body, which `DefaultBodyLimit` doesn't
+        // cover; the handler enforces `max_upload_bytes` as it streams.
+        .route("/assets", get(assets::list).post(assets::upload))
         .route("/assets/{asset}", get(assets::get).delete(assets::delete))
         .route("/assets/{asset}/content", get(assets::content))
         .route("/media/{file}", get(assets::media))
