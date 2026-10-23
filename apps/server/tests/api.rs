@@ -83,6 +83,18 @@ fn course() -> Value {
 }
 
 #[tokio::test]
+async fn signup_with_a_blank_organization_does_not_burn_the_email() {
+    let c = Client::new().await;
+    let body = |org: &str| json!({ "email": "ada@example.com", "password": "correct horse battery", "name": "A", "organization": org });
+    let bad = c.json("POST", "/api/auth/signup", None, body("   ")).await;
+    assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(bad.body["issues"][0]["path"], "/organization");
+    // The same email can still sign up with a valid organization.
+    let ok = c.json("POST", "/api/auth/signup", None, body("Acme")).await;
+    assert_eq!(ok.status, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn signup_login_and_me() {
     let c = Client::new().await;
     let (token, _) = c.signup("ada@example.com", "Acme Training").await;
