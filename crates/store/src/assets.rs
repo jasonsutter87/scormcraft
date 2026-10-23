@@ -88,6 +88,9 @@ impl AssetStore for Assets {
         let id = Id::new();
         let at = now();
         let asset = Asset {
+            // Courses store this path verbatim (`media/<id>.<ext>`), the server
+            // serves it at `/api/tenants/{t}/media/{file}` and exports bundle it
+            // there, so the shape is permanent.
             path: AssetPath::try_from(format!("media/{id}.{ext}")).expect("generated path is safe"),
             id: id.clone(),
             tenant_id: Some(tenant.clone()),
@@ -107,6 +110,9 @@ impl AssetStore for Assets {
 
         let key = blob_key(tenant, &id);
         self.blobs.put(&key, &upload.bytes).await?;
+        // `metadata` is the whole record and what every read decodes; the other
+        // columns are copies for querying. `kind` receives the extension (see
+        // the note on `MIGRATIONS`).
         let meta = serde_json::to_string(&asset).map_err(|e| StoreError::Corrupt(e.to_string()))?;
         let conn = self.db.conn().await;
         let res = conn
