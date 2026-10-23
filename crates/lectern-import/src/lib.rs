@@ -508,6 +508,28 @@ mod tests {
     }
 
     #[test]
+    fn references_to_an_invalid_id_shared_by_several_entities_are_reported() {
+        let shape = |n: u32| json!({ "id": "dup", "type": "shape", "shape": "circle", "name": format!("s{n}"),
+            "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } });
+        let raw = json!({
+            "id": id(1),
+            "metadata": { "title": { "en": "Dup" } },
+            "scenes": [{ "id": id(2), "name": "S", "slides": [
+                { "id": id(3), "name": "One", "type": "content", "blocks": [shape(1), shape(2)],
+                  "triggers": [{ "id": id(5), "event": { "type": "click", "targetId": "dup" },
+                                 "actions": [{ "type": "nextSlide" }] }] }
+            ]}]
+        });
+        // The unresolved reference keeps its invalid id, so the course then
+        // fails to decode; the notes say why.
+        let Err(ImportError::Invalid { notes, .. }) = import(&raw.to_string()) else { panic!("expected Invalid") };
+        assert_eq!(notes, [
+            "replaced 2 invalid or duplicate ids",
+            "1 references pointed at an id shared by several entities (\"dup\") and could not be resolved",
+        ]);
+    }
+
+    #[test]
     fn keeps_named_drop_zone_ids() {
         let raw = json!({
             "id": id(1),
