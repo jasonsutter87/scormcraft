@@ -47,6 +47,7 @@ cargo run -p podium-server          # serves on 127.0.0.1:8080
 | `PODIUM_MEDIA_DIR` | `media` | where uploaded files are stored |
 | `PODIUM_SECURE_COOKIES` | `0` | set to `1` when served over HTTPS |
 | `PODIUM_STUDIO_DIR` | none | built studio files to serve at `/` (see below) |
+| `PODIUM_TRUST_PROXY` | `0` | set to `1` only behind a reverse proxy that sets `X-Forwarded-For`; rate limits then key on its last entry instead of the socket address |
 
 ## Browser player
 
@@ -150,7 +151,14 @@ parameter, a wrong method, an oversized body):
 | 413 | `payload_too_large` | body over the limit |
 | 415 | `unsupported_media_type` | a JSON route called without `Content-Type: application/json` |
 | 422 | `invalid` | parsed but wrong; `issues[].path` is a JSON pointer (`""` for the whole body) |
+| 429 | `rate_limited` | too many requests; wait the seconds in `Retry-After` |
 | 500 | `internal` | a server bug; quote the `x-request-id` |
+
+Login, signup and `/validate` are rate-limited in the server process:
+login per client address and, for failed attempts, per email; signup per
+address and per email; `/validate` per user. Password hashing runs on a
+bounded number of threads, and a request that can't get one within a few
+seconds is also `429`.
 
 A failed Lectern import is a `422 invalid` that also carries `notes`: what
 the importer changed before giving up, which usually explains the issues.
