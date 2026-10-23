@@ -5,6 +5,7 @@
 //! - `PODIUM_DB_TOKEN`    auth token for a hosted libSQL database
 //! - `PODIUM_MEDIA_DIR`   where uploaded files are kept (default `media`)
 //! - `PODIUM_SECURE_COOKIES=1` when served over HTTPS
+//! - `PODIUM_STUDIO_DIR`  built studio to serve at `/` (optional)
 
 use std::sync::Arc;
 
@@ -24,7 +25,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let db_url = env("PODIUM_DB", "podium.db");
     let db = Database::open(&db_url, std::env::var("PODIUM_DB_TOKEN").ok()).await?;
     let blobs = Arc::new(LocalBlobStore::new(env("PODIUM_MEDIA_DIR", "media")));
-    let config = Config { secure_cookies: env("PODIUM_SECURE_COOKIES", "0") == "1", ..Config::default() };
+    let config = Config {
+        secure_cookies: env("PODIUM_SECURE_COOKIES", "0") == "1",
+        studio_dir: std::env::var("PODIUM_STUDIO_DIR").ok().map(Into::into),
+        ..Config::default()
+    };
 
     let addr = env("PODIUM_ADDR", "127.0.0.1:8080");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
