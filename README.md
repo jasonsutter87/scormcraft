@@ -45,6 +45,7 @@ cargo run -p podium-server          # serves on 127.0.0.1:8080
 | `PODIUM_DB` | `podium.db` | SQLite file path, or a `libsql://` URL for a hosted database such as Turso |
 | `PODIUM_DB_TOKEN` | none | auth token for a hosted database |
 | `PODIUM_MEDIA_DIR` | `media` | where uploaded files are stored |
+| `PODIUM_MAX_UPLOAD_MB` | `100` | largest upload, in MiB; uploads stream to disk, so this bounds disk per file, not memory |
 | `PODIUM_SECURE_COOKIES` | `0` | set to `1` when served over HTTPS |
 | `PODIUM_STUDIO_DIR` | none | built studio files to serve at `/` (see below) |
 | `PODIUM_TRUST_PROXY` | `0` | set to `1` only behind a reverse proxy that sets `X-Forwarded-For`; rate limits then key on its last entry instead of the socket address |
@@ -122,8 +123,8 @@ Paths below are relative to `/api/v1`; `{t}` is a tenant id.
 | POST | `/tenants/{t}/import/lectern` | import a Lectern course file |
 | GET, POST | `/tenants/{t}/assets` | list (paged), upload (raw body, `Content-Type`, `?name=`) |
 | GET, DELETE | `/tenants/{t}/assets/{a}` | metadata, delete |
-| GET | `/tenants/{t}/assets/{a}/content` | the file |
-| GET | `/tenants/{t}/media/{file}` | the same file by its course-relative path `media/{file}` |
+| GET | `/tenants/{t}/assets/{a}/content` | the file (cached as immutable: an id names one upload) |
+| GET | `/tenants/{t}/media/{file}` | the same file by its course-relative path `media/{file}` (`no-cache`, revalidated by `ETag`) |
 | POST | `/tenants/{t}/members` | add someone by email with a role, or change their role; an email with no account yet is invited and joins when it signs up (within 30 days), and the answer doesn't say which happened; the last owner can't be demoted |
 | GET | `/openapi.json` | this API, as OpenAPI 3.1 |
 
