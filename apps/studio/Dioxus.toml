@@ -1,0 +1,14 @@
+[application]
+name = "podium-studio"
+default_platform = "web"
+
+[web.app]
+title = "Podium Studio"
+
+# In development `dx serve` forwards API calls to a local podium-server,
+# so the studio and API share an origin as they do in production.
+[[web.proxy]]
+backend = "http://127.0.0.1:8080/api/"
+
+[web.watcher]
+watch_path = ["src"]
