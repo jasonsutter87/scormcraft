@@ -46,7 +46,7 @@ cargo run -p podium-server          # serves on 127.0.0.1:8080
 | `PODIUM_DB_TOKEN` | none | auth token for a hosted database |
 | `PODIUM_MEDIA_DIR` | `media` | where uploaded files are stored |
 | `PODIUM_MAX_UPLOAD_MB` | `100` | largest upload, in MiB; uploads stream to disk, so this bounds disk per file, not memory |
-| `PODIUM_SECURE_COOKIES` | `0` | set to `1` when served over HTTPS |
+| `PODIUM_SECURE_COOKIES` | `1` | the session cookie is `Secure`; set `0` only to serve plain HTTP in development to a browser that refuses `Secure` cookies on `http://localhost` (Safari). The server warns if it is off on a non-loopback address |
 | `PODIUM_STUDIO_DIR` | none | built studio files to serve at `/` (see below) |
 | `PODIUM_TRUST_PROXY` | `0` | set to `1` only behind a reverse proxy that sets `X-Forwarded-For`; rate limits then key on its last entry instead of the socket address |
 
