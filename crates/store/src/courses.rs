@@ -62,7 +62,8 @@ pub struct SlideIndexEntry {
 }
 
 /// All operations are scoped to a tenant; another tenant's course is
-/// indistinguishable from a missing one.
+/// indistinguishable from a missing one. Course ids are unique within a
+/// tenant, so two tenants may each have a course with the same id.
 #[async_trait]
 pub trait CourseStore: Send + Sync {
     async fn create_course(&self, tenant: &Id, course: Course, actor: Option<&Id>) -> Result<CourseRecord>;
@@ -108,15 +109,20 @@ fn from_json(s: &str) -> Result<Course> {
     serde_json::from_str(s).map_err(|e| StoreError::Corrupt(e.to_string()))
 }
 
-async fn write_slide_index(tx: &libsql::Connection, course: &Course) -> Result<()> {
-    tx.execute("DELETE FROM course_slides WHERE course_id = ?1", [course.id.as_str()]).await?;
+async fn write_slide_index(tx: &libsql::Connection, tenant: &Id, course: &Course) -> Result<()> {
+    tx.execute(
+        "DELETE FROM course_slides WHERE tenant_id = ?1 AND course_id = ?2",
+        [tenant.as_str(), course.id.as_str()],
+    )
+    .await?;
     let mut position = 0i64;
     for scene in &course.scenes {
         for slide in &scene.slides {
             tx.execute(
-                "INSERT INTO course_slides (course_id, slide_id, scene_id, position, name, kind)
-                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                "INSERT INTO course_slides (tenant_id, course_id, slide_id, scene_id, position, name, kind)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7)",
                 libsql::params![
+                    tenant.as_str(),
                     course.id.as_str(),
                     slide.id().as_str(),
                     scene.id.as_str(),
@@ -152,7 +158,10 @@ impl CourseStore for Database {
         let at = now();
         let conn = self.conn().await;
         let tx = conn.transaction().await?;
-        let mut exists = tx.query("SELECT 1 FROM courses WHERE id = ?1", [course.id.as_str()]).await?;
+        // Ids are unique per tenant (migration 5), so this only ever reports
+        // a course the caller's own tenant has, deleted or not.
+        let mut exists =
+            tx.query("SELECT 1 FROM courses WHERE tenant_id = ?1 AND id = ?2", [tenant.as_str(), course.id.as_str()]).await?;
         if exists.next().await?.is_some() {
             return Err(StoreError::AlreadyExists);
         }
@@ -164,12 +173,12 @@ impl CourseStore for Database {
         )
         .await?;
         tx.execute(
-            "INSERT INTO course_revisions (course_id, revision, document, saved_by, saved_at)
-             VALUES (?1, 1, ?2, ?3, ?4)",
-            libsql::params![course.id.as_str(), doc.as_str(), actor.map(|a| a.to_string()), db_time(at)],
+            "INSERT INTO course_revisions (tenant_id, course_id, revision, document, saved_by, saved_at)
+             VALUES (?1, ?2, 1, ?3, ?4, ?5)",
+            libsql::params![tenant.as_str(), course.id.as_str(), doc.as_str(), actor.map(|a| a.to_string()), db_time(at)],
         )
         .await?;
-        write_slide_index(&tx, &course).await?;
+        write_slide_index(&tx, tenant, &course).await?;
         tx.commit().await?;
         Ok(CourseRecord { id: course.id.clone(), tenant_id: tenant.clone(), revision: 1, course, created_at: at, updated_at: at })
     }
@@ -199,7 +208,7 @@ impl CourseStore for Database {
         let mut rows = conn
             .query(
                 "SELECT c.id, c.title, c.revision, c.updated_at,
-                        (SELECT COUNT(*) FROM course_slides s WHERE s.course_id = c.id)
+                        (SELECT COUNT(*) FROM course_slides s WHERE s.tenant_id = c.tenant_id AND s.course_id = c.id)
                  FROM courses c WHERE c.tenant_id = ?1 AND c.deleted_at IS NULL
                  ORDER BY c.updated_at DESC",
                 [tenant.as_str()],
@@ -242,18 +251,20 @@ impl CourseStore for Database {
         }
         let next = current + 1;
         tx.execute(
-            "UPDATE courses SET title = ?1, revision = ?2, document = ?3, updated_at = ?4 WHERE id = ?5",
-            libsql::params![title_of(&course), next, doc.as_str(), db_time(at), id.as_str()],
+            "UPDATE courses SET title = ?1, revision = ?2, document = ?3, updated_at = ?4
+             WHERE tenant_id = ?5 AND id = ?6",
+            libsql::params![title_of(&course), next, doc.as_str(), db_time(at), tenant.as_str(), id.as_str()],
         )
         .await?;
         tx.execute(
-            "INSERT INTO course_revisions (course_id, revision, document, saved_by, saved_at)
-             VALUES (?1, ?2, ?3, ?4, ?5)",
-            libsql::params![id.as_str(), next, doc.as_str(), actor.map(|a| a.to_string()), db_time(at)],
+            "INSERT INTO course_revisions (tenant_id, course_id, revision, document, saved_by, saved_at)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            libsql::params![tenant.as_str(), id.as_str(), next, doc.as_str(), actor.map(|a| a.to_string()), db_time(at)],
         )
         .await?;
-        write_slide_index(&tx, &course).await?;
-        let mut rows = tx.query("SELECT created_at FROM courses WHERE id = ?1", [id.as_str()]).await?;
+        write_slide_index(&tx, tenant, &course).await?;
+        let mut rows =
+            tx.query("SELECT created_at FROM courses WHERE tenant_id = ?1 AND id = ?2", [tenant.as_str(), id.as_str()]).await?;
         let created_at = match rows.next().await? {
             Some(r) => parse_time(r.get(0)?)?,
             None => return Err(StoreError::NotFound),
@@ -280,8 +291,8 @@ impl CourseStore for Database {
         let mut rows = conn
             .query(
                 "SELECT revision, saved_by, saved_at FROM course_revisions
-                 WHERE course_id = ?1 ORDER BY revision DESC",
-                [id.as_str()],
+                 WHERE tenant_id = ?1 AND course_id = ?2 ORDER BY revision DESC",
+                [tenant.as_str(), id.as_str()],
             )
             .await?;
         let mut out = Vec::new();
@@ -300,8 +311,8 @@ impl CourseStore for Database {
         current_revision(&conn, tenant, id).await?;
         let mut rows = conn
             .query(
-                "SELECT document FROM course_revisions WHERE course_id = ?1 AND revision = ?2",
-                libsql::params![id.as_str(), revision],
+                "SELECT document FROM course_revisions WHERE tenant_id = ?1 AND course_id = ?2 AND revision = ?3",
+                libsql::params![tenant.as_str(), id.as_str(), revision],
             )
             .await?;
         let row = rows.next().await?.ok_or(StoreError::NotFound)?;
@@ -314,8 +325,8 @@ impl CourseStore for Database {
         let mut rows = conn
             .query(
                 "SELECT slide_id, scene_id, position, name, kind FROM course_slides
-                 WHERE course_id = ?1 ORDER BY position",
-                [id.as_str()],
+                 WHERE tenant_id = ?1 AND course_id = ?2 ORDER BY position",
+                [tenant.as_str(), id.as_str()],
             )
             .await?;
         let mut out = Vec::new();
