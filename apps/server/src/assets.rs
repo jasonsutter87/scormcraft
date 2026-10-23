@@ -1,17 +1,23 @@
 //! Asset endpoints. Uploads are the raw file as the request body, with its
 //! media type in `Content-Type` and its name in `?name=`.
+//!
+//! File bodies are streamed in both directions: an upload goes to the blob
+//! store as it arrives and stops at `Config::max_upload_bytes`, and a
+//! download is read from the store as it is sent.
 
-use axum::body::Bytes;
+use axum::body::Body;
 use axum::extract::State;
-use axum::http::header::{CACHE_CONTROL, CONTENT_TYPE};
+use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
+use http_body_util::BodyExt;
 use podium_api::{AssetInfo, Page};
 use podium_auth::Permission;
 use podium_core::{Id, MimeType};
-use podium_store::{AssetStore, NewAsset};
+use podium_store::{AssetStore, BlobReader, NewAsset};
 use serde::Deserialize;
+use tokio_util::io::{ReaderStream, StreamReader};
 
 use crate::auth::Authed;
 use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult};
@@ -29,7 +35,7 @@ pub async fn upload(
     Path(tenant): Path<Id>,
     ApiQuery(q): ApiQuery<UploadQuery>,
     headers: HeaderMap,
-    body: Bytes,
+    body: Body,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
     let name = q.name.filter(|n| !n.trim().is_empty()).ok_or_else(|| ApiError::invalid("name", "?name= is required"))?;
@@ -39,11 +45,16 @@ pub async fn upload(
         .map(|v| v.split(';').next().unwrap_or("").trim().to_owned())
         .and_then(|v| MimeType::try_from(v).ok())
         .ok_or_else(|| ApiError::invalid("contentType", "a valid Content-Type header is required"))?;
-    if body.is_empty() {
-        return Err(ApiError::invalid("body", "file is empty"));
+    let limit = s.config.max_upload_bytes as u64;
+    // A declared length over the limit is refused before reading anything;
+    // the store enforces the limit on the bytes themselves either way.
+    let declared = headers.get(CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
+    if declared.is_some_and(|n| n > limit) {
+        return Err(podium_store::StoreError::TooLarge { limit }.into());
     }
-    let upload = NewAsset { name, mime_type: mime, bytes: body.to_vec(), alt: None, tags: Vec::new() };
-    let asset = s.assets.create_asset(&tenant, upload, Some(&authed.user.id)).await?;
+    let mut data = StreamReader::new(body.map_err(std::io::Error::other).into_data_stream());
+    let upload = NewAsset { name, mime_type: mime, alt: None, tags: Vec::new() };
+    let asset = s.assets.create_asset(&tenant, upload, &mut data, limit, Some(&authed.user.id)).await?;
     created(tenant_path(&tenant, &format!("assets/{}", asset.id)), asset)
 }
 
@@ -68,40 +79,65 @@ pub async fn get(
 }
 
 /// The file itself. Served with a sandboxing CSP so an uploaded SVG or PDF
-/// can't run script in Podium's origin.
+/// can't run script in Podium's origin. An id names one upload's bytes
+/// forever, so browsers may cache it for good.
 pub async fn content(
     State(s): State<AppState>,
     authed: Authed,
     Path((tenant, id)): Path<(Id, Id)>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
-    let (asset, bytes) = s.assets.read_asset(&tenant, &id).await?;
-    serve(&asset, bytes)
+    let (asset, bytes, len) = s.assets.open_asset(&tenant, &id).await?;
+    serve(&asset, bytes, len, &headers, "private, max-age=31536000, immutable")
 }
 
 /// A file by its bundle path, `media/<file>`: the same relative paths a
 /// course uses, so the studio resolves media like an exported course does.
+/// A path is not a promise about content, so browsers revalidate it every
+/// time (cheaply: a matching `If-None-Match` gets `304`).
 pub async fn media(
     State(s): State<AppState>,
     authed: Authed,
     Path((tenant, file)): Path<(Id, String)>,
+    headers: HeaderMap,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     let path = format!("media/{file}");
     if !podium_core::is_safe_asset_path(&path) {
         return Err(ApiError::NotFound);
     }
-    let (asset, bytes) = s.assets.read_asset_by_path(&tenant, &path).await?;
-    serve(&asset, bytes)
+    let (asset, bytes, len) = s.assets.open_asset_by_path(&tenant, &path).await?;
+    serve(&asset, bytes, len, &headers, "private, no-cache")
 }
 
-fn serve(asset: &AssetInfo, bytes: Vec<u8>) -> ApiResult<Response> {
-    let mut res = bytes.into_response();
+/// The asset id is the validator: every upload gets a new id, and an
+/// asset's bytes never change.
+fn etag(asset: &AssetInfo) -> String {
+    format!("\"{}\"", asset.id)
+}
+
+fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
+    let Some(sent) = headers.get(IF_NONE_MATCH).and_then(|v| v.to_str().ok()) else { return false };
+    sent.split(',').map(str::trim).any(|t| t == "*" || t == etag || t.strip_prefix("W/") == Some(etag))
+}
+
+fn serve(asset: &AssetInfo, bytes: BlobReader, len: u64, req: &HeaderMap, cache: &'static str) -> ApiResult<Response> {
+    let tag = etag(asset);
+    let mut res = if not_modified(req, &tag) {
+        StatusCode::NOT_MODIFIED.into_response()
+    } else {
+        let mut res = Body::from_stream(ReaderStream::new(bytes)).into_response();
+        let h = res.headers_mut();
+        h.insert(CONTENT_TYPE, HeaderValue::from_str(asset.mime_type.as_str()).map_err(|e| ApiError::Internal(e.to_string()))?);
+        h.insert(CONTENT_LENGTH, HeaderValue::from(len));
+        h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
+        h.insert("content-security-policy", HeaderValue::from_static("sandbox; default-src 'none'; style-src 'unsafe-inline'"));
+        res
+    };
     let h = res.headers_mut();
-    h.insert(CONTENT_TYPE, HeaderValue::from_str(asset.mime_type.as_str()).map_err(|e| ApiError::Internal(e.to_string()))?);
-    h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
-    h.insert("content-security-policy", HeaderValue::from_static("sandbox; default-src 'none'; style-src 'unsafe-inline'"));
-    h.insert(CACHE_CONTROL, HeaderValue::from_static("private, max-age=31536000, immutable"));
+    h.insert(ETAG, HeaderValue::from_str(&tag).map_err(|e| ApiError::Internal(e.to_string()))?);
+    h.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
     Ok(res)
 }
 
