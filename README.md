@@ -82,6 +82,17 @@ PODIUM_STUDIO_DIR=target/dx/podium-studio/debug/web/public cargo run -p podium-s
 For live reload, run `podium-server` on :8080 and `dx serve` in `apps/studio`;
 `Dioxus.toml` proxies `/api` to the server.
 
+Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options:
+DENY`, `Referrer-Policy: strict-origin-when-cross-origin` and a
+Content-Security-Policy. The studio's policy allows its own scripts,
+WebAssembly, the inline scripts of its `index.html` by hash (read at startup,
+so restart the server after rebuilding the studio), inline styles, https
+media and the YouTube/Vimeo players; it does not allow `eval`, so studio code
+must not use `document::eval`. An `Embed` block's frame inherits that policy,
+so embedded scripts run in a published player but not in the studio; in
+every host an embed also runs under its own policy (no network connections,
+no form submission).
+
 ## CLI
 
 ```sh
