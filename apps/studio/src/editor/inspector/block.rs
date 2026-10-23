@@ -1,0 +1,362 @@
+//! The selected block's properties: arrangement, fill and border, then a
+//! section for its kind.
+
+use dioxus::prelude::*;
+use podium_core::schema::{
+    Block, BlockKind, BlockLocalizedString, ButtonAction, ButtonActionType, FontWeight, ShapeKind, TextAlign,
+    TextStyle,
+};
+use podium_core::{Color, Id, MediaSrc};
+use podium_edit::{find_block, locate, Op};
+
+use super::super::Doc;
+use super::asset_picker::AssetPicker;
+use super::fields::{set_text, Check, ColorField, NumberField, TextField};
+
+/// Replace the block with `f` applied to its current version. `field` names
+/// the property edited, by its course-JSON name; consecutive edits to the
+/// same block and field merge into one undo step.
+fn patch(doc: Doc, block: &Block, field: &str, f: impl FnOnce(&mut Block)) {
+    // Copy the block out and let go of the course before editing: a live
+    // reference would make the edit copy the whole document.
+    let Some(current) = find_block(&doc.course.peek(), block.id()).cloned() else { return };
+    let mut b = current.clone();
+    f(&mut b);
+    if b != current {
+        doc.edit(Op::ReplaceBlock { block: b }, Some(&format!("{}:{field}", block.id())));
+    }
+}
+
+/// An `on_change` handler that patches `block` with `set`.
+fn setter<T: 'static>(doc: Doc, block: &Block, field: &'static str, set: impl Fn(&mut Block, T) + 'static) -> impl FnMut(T) + 'static {
+    let block = block.clone();
+    move |v: T| patch(doc, &block, field, |x| set(x, v))
+}
+
+/// A select's options: the value, its `<option>` value and its label.
+type Options<T> = [(T, &'static str, &'static str)];
+
+/// The value whose option is `v`, or the first one.
+fn chosen<T: Copy>(options: &Options<T>, v: &str) -> T {
+    options.iter().find(|o| o.1 == v).unwrap_or(&options[0]).0
+}
+
+#[component]
+pub(super) fn BlockPanel(block: Block) -> Element {
+    let doc = use_context::<Doc>();
+    let locale = doc.course.read().metadata.language.to_string();
+    rsx! {
+        h2 { class: "studio-panel-title", "{block.kind.type_name()}" }
+        ArrangeSection { block: block.clone() }
+        FillSection { block: block.clone() }
+        KindPanel { block: block.clone(), locale }
+    }
+}
+
+#[component]
+fn ArrangeSection(block: Block) -> Element {
+    let doc = use_context::<Doc>();
+    let done = move |_| doc.seal();
+    let b = &block.base;
+    rsx! {
+        section { class: "studio-section",
+            h3 { "Arrange" }
+            div { class: "studio-grid",
+                NumberField { label: "X", value: b.position.x, on_done: done,
+                    on_change: setter(doc, &block, "position.x", |x, v: f64| x.base.position.x = v) }
+                NumberField { label: "Y", value: b.position.y, on_done: done,
+                    on_change: setter(doc, &block, "position.y", |x, v: f64| x.base.position.y = v) }
+                NumberField { label: "Width", value: b.size.width, on_done: done,
+                    on_change: setter(doc, &block, "size.width", |x, v: f64| x.base.size.width = v.max(1.0)) }
+                NumberField { label: "Height", value: b.size.height, on_done: done,
+                    on_change: setter(doc, &block, "size.height", |x, v: f64| x.base.size.height = v.max(1.0)) }
+                NumberField { label: "Rotation", value: b.rotation, on_done: done,
+                    on_change: setter(doc, &block, "rotation", |x, v: f64| x.base.rotation = v.rem_euclid(360.0)) }
+                NumberField { label: "Opacity %", value: b.opacity * 100.0, on_done: done,
+                    on_change: setter(doc, &block, "opacity", |x, v: f64| x.base.opacity = (v / 100.0).clamp(0.0, 1.0)) }
+            }
+            div { class: "studio-row",
+                Check { label: "Visible", value: b.visible, on_change: setter(doc, &block, "visible", |x, v: bool| x.base.visible = v) }
+                Check { label: "Locked", value: b.locked, on_change: setter(doc, &block, "locked", |x, v: bool| x.base.locked = v) }
+            }
+            LayerOrder { block: block.clone() }
+            TextField {
+                label: "Name",
+                value: b.name.clone().unwrap_or_default(),
+                on_change: setter(doc, &block, "name", |x, v: String| x.base.name = (!v.trim().is_empty()).then(|| v.trim().to_owned())),
+                on_done: done,
+            }
+        }
+    }
+}
+
+/// Border width and radius bounds, as `podium-core` validates them.
+const MAX_BORDER_WIDTH: f64 = 100.0;
+const MAX_BORDER_RADIUS: f64 = 1000.0;
+
+#[component]
+fn FillSection(block: Block) -> Element {
+    let doc = use_context::<Doc>();
+    let done = move |_| doc.seal();
+    let border = block.base.border.clone();
+    rsx! {
+        section { class: "studio-section",
+            h3 { "Fill and border" }
+            ColorField {
+                label: "Fill",
+                value: block.base.fill.clone(),
+                on_change: setter(doc, &block, "fill", |x, c: Option<Color>| x.base.fill = c),
+                on_done: done,
+            }
+            div { class: "studio-grid",
+                NumberField { label: "Border", value: border.as_ref().map(|x| x.width).unwrap_or(0.0), on_done: done,
+                    on_change: setter(doc, &block, "border.width", |x, v: f64| x.base.border.get_or_insert_with(Default::default).width = v.clamp(0.0, MAX_BORDER_WIDTH)) }
+                NumberField { label: "Radius", value: border.as_ref().map(|x| x.radius).unwrap_or(0.0), on_done: done,
+                    on_change: setter(doc, &block, "border.radius", |x, v: f64| x.base.border.get_or_insert_with(Default::default).radius = v.clamp(0.0, MAX_BORDER_RADIUS)) }
+            }
+            ColorField {
+                label: "Border colour",
+                value: border.as_ref().map(|x| x.color.clone()),
+                // Clearing the text keeps the current colour: a border always has one.
+                on_change: setter(doc, &block, "border.color", |x, c: Option<Color>| if let Some(c) = c { x.base.border.get_or_insert_with(Default::default).color = c }),
+                on_done: done,
+            }
+        }
+    }
+}
+
+/// Stacking order within the block's parent.
+#[component]
+fn LayerOrder(block: Block) -> Element {
+    let doc = use_context::<Doc>();
+    let course = doc.course.read().clone();
+    let Some((parent, index)) = locate(&course, block.id()) else { return rsx! {} };
+    let count = doc.current_slide().map(|s| s.base.blocks.len()).unwrap_or(0);
+    let mv = move |to: usize| {
+        doc.edit(Op::MoveBlock { id: block.id().clone(), parent: parent.clone(), index: to }, None);
+    };
+    let (back, fwd) = (mv.clone(), mv);
+    rsx! {
+        div { class: "studio-row",
+            button { r#type: "button", class: "studio-button small ghost", disabled: index == 0, onclick: move |_| back(index - 1), "Send back" }
+            button { r#type: "button", class: "studio-button small ghost", disabled: index + 1 >= count, onclick: move |_| fwd(index + 1), "Bring forward" }
+        }
+    }
+}
+
+/// The section for the block's kind. Kinds without one yet say so.
+#[component]
+fn KindPanel(block: Block, locale: String) -> Element {
+    let doc = use_context::<Doc>();
+    match &block.kind {
+        BlockKind::Text { content, style } => text_section(doc, &block, &locale, content, style),
+        BlockKind::Image { src, alt, .. } => image_section(doc, &block, &locale, src, alt),
+        BlockKind::Video { src, .. } | BlockKind::Audio { src, .. } => media_section(doc, &block, src),
+        BlockKind::Shape { shape, .. } => shape_section(doc, &block, *shape),
+        BlockKind::Button { label, action, .. } => button_section(doc, &block, &locale, label, action.as_ref()),
+        _ => rsx! { p { class: "studio-muted", "More settings for this block type are coming." } },
+    }
+}
+
+fn text_style(x: &mut Block) -> Option<&mut TextStyle> {
+    match &mut x.kind {
+        BlockKind::Text { style, .. } => Some(style),
+        _ => None,
+    }
+}
+
+/// Font size bounds; `podium-core` allows any positive size up to 1000.
+const MIN_FONT_SIZE: f64 = 1.0;
+const MAX_FONT_SIZE: f64 = 1000.0;
+
+const TEXT_ALIGNS: &Options<TextAlign> = &[
+    (TextAlign::Left, "left", "Left"),
+    (TextAlign::Center, "center", "Centre"),
+    (TextAlign::Right, "right", "Right"),
+    (TextAlign::Justify, "justify", "Justify"),
+];
+
+fn text_section(doc: Doc, block: &Block, locale: &str, content: &BlockLocalizedString, style: &TextStyle) -> Element {
+    let done = move |_| doc.seal();
+    let loc = locale.to_owned();
+    rsx! {
+        section { class: "studio-section",
+            h3 { "Text" }
+            TextField {
+                label: "Content (HTML)",
+                value: content.get(locale).unwrap_or_default().to_owned(),
+                multiline: true,
+                on_change: setter(doc, block, "content", move |x, v: String| if let BlockKind::Text { content, .. } = &mut x.kind { set_text(content, &loc, v) }),
+                on_done: done,
+            }
+            div { class: "studio-grid",
+                NumberField {
+                    label: "Size",
+                    value: style.font_size,
+                    on_change: setter(doc, block, "style.fontSize", |x, v: f64| if let Some(s) = text_style(x) { s.font_size = v.clamp(MIN_FONT_SIZE, MAX_FONT_SIZE) }),
+                    on_done: done,
+                }
+                label { class: "studio-field",
+                    span { "Weight" }
+                    select {
+                        onchange: setter(doc, block, "style.fontWeight", |x, e: FormEvent| {
+                            let w = if e.value() == "700" { FontWeight::W700 } else { FontWeight::W400 };
+                            if let Some(s) = text_style(x) { s.font_weight = w }
+                        }),
+                        option { value: "400", selected: style.font_weight != FontWeight::W700, "Regular" }
+                        option { value: "700", selected: style.font_weight == FontWeight::W700, "Bold" }
+                    }
+                }
+                label { class: "studio-field",
+                    span { "Align" }
+                    select {
+                        onchange: setter(doc, block, "style.textAlign", |x, e: FormEvent| {
+                            let a = chosen(TEXT_ALIGNS, &e.value());
+                            if let Some(s) = text_style(x) { s.text_align = a }
+                        }),
+                        for (a, v, l) in TEXT_ALIGNS {
+                            option { key: "{v}", value: *v, selected: *a == style.text_align, "{l}" }
+                        }
+                    }
+                }
+            }
+            ColorField {
+                label: "Text colour",
+                value: Some(style.color.clone()),
+                on_change: setter(doc, block, "style.color", |x, c: Option<Color>| if let (Some(c), Some(s)) = (c, text_style(x)) { s.color = c }),
+                on_done: done,
+            }
+        }
+    }
+}
+
+fn image_section(doc: Doc, block: &Block, locale: &str, src: &MediaSrc, alt: &BlockLocalizedString) -> Element {
+    let loc = locale.to_owned();
+    rsx! {
+        section { class: "studio-section",
+            h3 { "Image" }
+            AssetPicker {
+                value: src.to_string(),
+                accept: "image/*",
+                on_pick: setter(doc, block, "src", |x, p: MediaSrc| if let BlockKind::Image { src, .. } = &mut x.kind { *src = p }),
+            }
+            TextField {
+                label: "Alt text",
+                value: alt.get(locale).unwrap_or_default().to_owned(),
+                on_change: setter(doc, block, "alt", move |x, v: String| if let BlockKind::Image { alt, .. } = &mut x.kind { set_text(alt, &loc, v) }),
+                on_done: move |_| doc.seal(),
+            }
+        }
+    }
+}
+
+fn media_section(doc: Doc, block: &Block, src: &MediaSrc) -> Element {
+    rsx! {
+        section { class: "studio-section",
+            h3 { "Media" }
+            AssetPicker {
+                value: src.to_string(),
+                accept: "video/*,audio/*",
+                on_pick: setter(doc, block, "src", |x, p: MediaSrc| match &mut x.kind {
+                    BlockKind::Video { src, .. } | BlockKind::Audio { src, .. } => *src = p,
+                    _ => {}
+                }),
+            }
+        }
+    }
+}
+
+const SHAPES: &Options<ShapeKind> = &[
+    (ShapeKind::Rectangle, "rectangle", "rectangle"),
+    (ShapeKind::Circle, "circle", "circle"),
+    (ShapeKind::Triangle, "triangle", "triangle"),
+    (ShapeKind::Line, "line", "line"),
+    (ShapeKind::Arrow, "arrow", "arrow"),
+    (ShapeKind::Star, "star", "star"),
+];
+
+fn shape_section(doc: Doc, block: &Block, shape: ShapeKind) -> Element {
+    rsx! {
+        section { class: "studio-section",
+            h3 { "Shape" }
+            label { class: "studio-field",
+                span { "Kind" }
+                select {
+                    onchange: setter(doc, block, "shape", |x, e: FormEvent| {
+                        let k = chosen(SHAPES, &e.value());
+                        if let BlockKind::Shape { shape, .. } = &mut x.kind { *shape = k }
+                    }),
+                    for (k, v, l) in SHAPES {
+                        option { key: "{v}", value: *v, selected: *k == shape, "{l}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+const BUTTON_ACTIONS: &Options<Option<ButtonActionType>> = &[
+    (None, "", "Nothing (use triggers)"),
+    (Some(ButtonActionType::NextSlide), "next", "Next slide"),
+    (Some(ButtonActionType::PrevSlide), "prev", "Previous slide"),
+    (Some(ButtonActionType::GoToSlide), "slide", "Go to slide…"),
+    (Some(ButtonActionType::OpenUrl), "url", "Open web page…"),
+    (Some(ButtonActionType::Submit), "submit", "Submit"),
+];
+
+fn set_action_target(x: &mut Block, target: String) {
+    if let BlockKind::Button { action: Some(a), .. } = &mut x.kind {
+        a.target = Some(target)
+    }
+}
+
+fn button_section(doc: Doc, block: &Block, locale: &str, label: &BlockLocalizedString, action: Option<&ButtonAction>) -> Element {
+    let slides: Vec<(Id, String)> = doc.course.read().slides().map(|s| (s.id().clone(), s.base.name.clone())).collect();
+    let kind = action.map(|a| a.kind);
+    let target = action.and_then(|a| a.target.clone()).unwrap_or_default();
+    let loc = locale.to_owned();
+    rsx! {
+        section { class: "studio-section",
+            h3 { "Button" }
+            TextField {
+                label: "Label",
+                value: label.get(locale).unwrap_or_default().to_owned(),
+                on_change: setter(doc, block, "label", move |x, v: String| if let BlockKind::Button { label, .. } = &mut x.kind { set_text(label, &loc, v) }),
+                on_done: move |_| doc.seal(),
+            }
+            label { class: "studio-field wide",
+                span { "When clicked" }
+                select {
+                    // A new action starts without a target.
+                    onchange: setter(doc, block, "action", |x, e: FormEvent| {
+                        let a = chosen(BUTTON_ACTIONS, &e.value());
+                        if let BlockKind::Button { action, .. } = &mut x.kind { *action = a.map(|kind| ButtonAction { kind, target: None }) }
+                    }),
+                    for (k, v, l) in BUTTON_ACTIONS {
+                        option { key: "{v}", value: *v, selected: *k == kind, "{l}" }
+                    }
+                }
+            }
+            if kind == Some(ButtonActionType::GoToSlide) {
+                label { class: "studio-field wide",
+                    span { "Slide" }
+                    select {
+                        onchange: setter(doc, block, "action.target", |x, e: FormEvent| set_action_target(x, e.value())),
+                        option { value: "", "Choose…" }
+                        for (id, name) in slides {
+                            option { key: "{id}", value: "{id}", selected: id.as_str() == target, "{name}" }
+                        }
+                    }
+                }
+            }
+            if kind == Some(ButtonActionType::OpenUrl) {
+                TextField {
+                    label: "Web address (https://)",
+                    value: target,
+                    on_change: setter(doc, block, "action.target", set_action_target),
+                    on_done: move |_| doc.seal(),
+                }
+            }
+        }
+    }
+}
