@@ -13,6 +13,25 @@ pub use podium_core::access::Role;
 pub const CSRF_HEADER: &str = "x-podium-csrf";
 /// Name of the HttpOnly session cookie set for browser clients.
 pub const SESSION_COOKIE: &str = "podium_session";
+/// Version prefix of every route. A breaking change ships as `/api/v2`
+/// alongside it; see `docs/reviews/04-api-architect.md`.
+pub const API_PREFIX: &str = "/api/v1";
+/// Response header carrying the id that appears in the server's logs for the
+/// request. Quote it when reporting a problem.
+pub const REQUEST_ID_HEADER: &str = "x-request-id";
+
+/// Default and largest page size of list endpoints.
+pub const DEFAULT_PAGE_SIZE: usize = 50;
+pub const MAX_PAGE_SIZE: usize = 200;
+
+/// One page of a list endpoint. Pass `next_cursor` back as `?cursor=` for the
+/// next page; `None` means this was the last. Cursors are opaque.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Page<T> {
+    pub items: Vec<T>,
+    pub next_cursor: Option<String>,
+}
 
 // ---------------------------------------------------------------------------
 // Auth
@@ -153,11 +172,46 @@ pub struct ImportResponse {
 // Errors
 // ---------------------------------------------------------------------------
 
+/// The `error` codes the server emits. Clients should branch on these, never
+/// on `message`. The OpenAPI document lists the same set, and a test keeps
+/// the two equal.
+pub mod error_code {
+    pub const UNAUTHORIZED: &str = "unauthorized";
+    pub const INVALID_CREDENTIALS: &str = "invalid_credentials";
+    pub const FORBIDDEN: &str = "forbidden";
+    pub const CSRF_REQUIRED: &str = "csrf_required";
+    pub const NOT_FOUND: &str = "not_found";
+    pub const METHOD_NOT_ALLOWED: &str = "method_not_allowed";
+    pub const CONFLICT: &str = "conflict";
+    pub const ALREADY_EXISTS: &str = "already_exists";
+    pub const MALFORMED: &str = "malformed";
+    pub const PAYLOAD_TOO_LARGE: &str = "payload_too_large";
+    pub const UNSUPPORTED_MEDIA_TYPE: &str = "unsupported_media_type";
+    pub const INVALID: &str = "invalid";
+    pub const INTERNAL: &str = "internal";
+
+    pub const ALL: &[&str] = &[
+        UNAUTHORIZED,
+        INVALID_CREDENTIALS,
+        FORBIDDEN,
+        CSRF_REQUIRED,
+        NOT_FOUND,
+        METHOD_NOT_ALLOWED,
+        CONFLICT,
+        ALREADY_EXISTS,
+        MALFORMED,
+        PAYLOAD_TOO_LARGE,
+        UNSUPPORTED_MEDIA_TYPE,
+        INVALID,
+        INTERNAL,
+    ];
+}
+
 /// Body of every non-2xx response.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ErrorBody {
-    /// Stable machine-readable code: `not_found`, `conflict`, `invalid`, ...
+    /// Stable machine-readable code, one of [`error_code::ALL`].
     pub error: String,
     pub message: String,
     /// Validation issues, for `invalid`.
@@ -166,4 +220,8 @@ pub struct ErrorBody {
     /// The latest revision, for `conflict`.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub current_revision: Option<u64>,
+    /// What an importer changed before it gave up, for a failed import. They
+    /// usually explain the `issues`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub notes: Vec<String>,
 }
