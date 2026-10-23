@@ -51,8 +51,10 @@ fn main() {
 fn App() -> Element {
     use_context_provider(|| Session { me: Signal::new(None), tenant: Signal::new(None) });
     rsx! {
-        document::Style { {STYLES} }
+        // The player's styles first, so the studio's own page, colours and
+        // light-only look win where both style the same thing.
         document::Style { {podium_player_ui::STYLES} }
+        document::Style { {STYLES} }
         Router::<Route> {}
     }
 }
