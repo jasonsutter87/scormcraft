@@ -6,7 +6,7 @@ use std::collections::HashSet;
 
 use podium_core::schema::{
     Block, BlockKind, Course, CourseMetadata, NavigationConfig, PlayerConfig, Scene, ScoringConfig, Slide,
-    StageSize, Theme, Variable,
+    SlideKind, StageSize, Theme, Variable,
 };
 use podium_core::Id;
 use serde::{Deserialize, Serialize};
@@ -309,7 +309,12 @@ fn block_ids(b: &Block) -> impl Iterator<Item = Id> + '_ {
 }
 
 fn slide_ids(s: &Slide) -> impl Iterator<Item = Id> + '_ {
+    let question = match &s.kind {
+        SlideKind::Quiz { question } => Some(question.base.id.clone()),
+        _ => None,
+    };
     std::iter::once(s.id().clone())
+        .chain(question)
         .chain(s.base.layers.iter().map(|l| l.id.clone()))
         .chain(s.all_blocks().into_iter().map(|b| b.id().clone()))
 }
@@ -322,7 +327,7 @@ fn scene_ids(s: &Scene) -> impl Iterator<Item = Id> + '_ {
 pub fn all_ids(course: &Course) -> HashSet<Id> {
     let mut ids: HashSet<Id> = course.scenes.iter().flat_map(|s| scene_ids(s).collect::<Vec<_>>()).collect();
     ids.extend(course.variables.iter().map(|v| v.id.clone()));
-    ids.extend(course.question_pools.iter().map(|p| p.id.clone()));
+    ids.extend(course.question_pools.iter().flat_map(|p| std::iter::once(p.id.clone()).chain(p.questions.iter().map(|q| q.base.id.clone()))));
     ids.extend(course.components.iter().map(|c| c.id.clone()));
     ids
 }
