@@ -14,6 +14,12 @@
 //! - `format` and `tenantId` are dropped
 //!
 //! Every change is recorded in [`Import::notes`].
+//!
+//! Lectern was Podium's TypeScript proof of concept; its schema (Zod, in its
+//! `packages/core`) is not part of this repository. The files in
+//! `tests/fixtures` are the record of what Lectern wrote, so keep them when
+//! the Lectern sources are gone. `podium-player`'s `real_courses` test plays
+//! them through this importer too.
 
 use std::collections::{HashMap, HashSet};
 
@@ -105,6 +111,10 @@ fn drop_orphan_timeline_entries(course: &mut Course, notes: &mut Vec<String>) {
 /// Remove triggers that reference slides, blocks, layers or variables that
 /// don't exist. Lectern files exported from Storyline lose some targets,
 /// and a trigger with no target can't fire meaningfully.
+///
+/// Relies on the wording of `podium-core`'s integrity messages ("refers to
+/// unknown ...", "has no state ...") and on their paths; a reworded message
+/// quietly stops the repair, and the import then fails validation.
 fn drop_broken_triggers(course: &mut Course, notes: &mut Vec<String>) {
     let Err(errs) = podium_core::Validate::check(course) else { return };
     // Paths look like /scenes/{s}/slides/{l}/triggers/{t}.
