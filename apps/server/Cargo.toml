@@ -17,6 +17,7 @@ podium-lectern-import = { version = "0.1.0", path = "../../crates/lectern-import
 podium-store = { version = "0.1.0", path = "../../crates/store" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
+sha2 = "0.11.1"
 tokio = { version = "1.54.1", features = ["full"] }
 tokio-util = { version = "0.7.20", features = ["io"] }
 tower-http = { version = "0.7.1", features = ["trace", "limit", "fs"] }
