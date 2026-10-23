@@ -1,24 +1,35 @@
-//! Preview: the real player, playing the course as currently edited.
+//! Slide show: the real player, playing the course as currently edited.
+
+use std::sync::Arc;
 
 use dioxus::prelude::*;
+use podium_core::schema::NavigationMode;
 
+use super::ui::Ui;
 use super::Doc;
 
 #[component]
 pub fn Preview() -> Element {
     let mut doc = use_context::<Doc>();
-    let course = doc.course.read().clone();
+    let ui = use_context::<Ui>();
+    let start_at = (ui.preview_from)();
+    let mut course = (*doc.course.read()).as_ref().clone();
+    // Starting mid-course is the author's choice, so the course's linear
+    // navigation mustn't refuse the jump.
+    if start_at.is_some() {
+        course.navigation.mode = NavigationMode::Free;
+    }
     let base = crate::api::media_base(&doc.tenant.read());
     rsx! {
-        div { class: "studio-preview", role: "dialog", "aria-label": "Preview",
+        div { class: "slideshow", role: "dialog", "aria-label": "Slide show",
             onkeydown: move |e| if e.key() == Key::Escape { doc.previewing.set(false) },
-            div { class: "studio-preview-bar",
-                strong { "Preview" }
-                span { class: "studio-muted", "Plays your unsaved changes. Progress isn't recorded." }
-                button { r#type: "button", class: "studio-button small", onclick: move |_| doc.previewing.set(false), "Close" }
+            div { class: "slideshow-bar",
+                strong { "Slide Show" }
+                span { class: "studio-muted", "Plays your unsaved changes. Progress isn't recorded. Esc to end." }
+                button { r#type: "button", class: "studio-button small", onclick: move |_| doc.previewing.set(false), "End Show" }
             }
-            div { class: "studio-preview-body",
-                podium_player_ui::Player { course, base }
+            div { class: "slideshow-body",
+                podium_player_ui::Player { course: Arc::new(course), base, start_at }
             }
         }
     }
