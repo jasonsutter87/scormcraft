@@ -9,9 +9,9 @@ use std::fmt::Write;
 use std::sync::LazyLock;
 
 use podium_core::schema::{
-    BackdropFilter, BlendMode, Block, BlockBase, BorderStyle, ClipPath, ClipPreset, Cursor, Direction, Easing, Fill,
+    BackdropFilter, BlendMode, Block, BlockBase, Border, BorderStyle, ClipPath, ClipPreset, Cursor, Direction, Easing, Fill,
     FontStyle, GradientStop, ImageFilter, ImageFit, Outline, OutlineStyle, RadialShape, Shadow, TextAlign,
-    TextDecoration, TextOverflow, TextStyle, TextTransform, VerticalAlign,
+    TextDecoration, TextOverflow, TextStyle, TextTransform, Transition, VerticalAlign,
 };
 use podium_core::MediaSrc;
 use regex::Regex;
@@ -240,11 +240,41 @@ pub fn base_transform(b: &BlockBase) -> Vec<String> {
 }
 
 /// Inline style for a block's box: geometry, transform and surface paint.
+/// Each part is optional and emitted in a fixed order.
 pub fn block_box(block: &Block, assets: &dyn Assets) -> String {
     let b: &BlockBase = &block.base;
-    let mut s = String::new();
-    let _ = write!(
-        s,
+    let mut s = box_geometry(b);
+    if let Some(p) = box_paint(block, assets) {
+        let _ = write!(s, "background:{p};");
+    }
+    if let Some(border) = &b.border {
+        s.push_str(&border_css(border));
+    }
+    let shadows: Vec<String> = b.shadow.iter().chain(&b.shadows).map(shadow).collect();
+    if !shadows.is_empty() {
+        let _ = write!(s, "box-shadow:{};", shadows.join(", "));
+    }
+    if let Some(o) = &b.outline {
+        s.push_str(&outline(o));
+    }
+    if let Some(c) = b.clip.as_ref().and_then(clip) {
+        let _ = write!(s, "clip-path:{c};");
+    }
+    if let Some(f) = b.backdrop_filter.as_ref().map(backdrop).filter(|f| !f.is_empty()) {
+        let _ = write!(s, "backdrop-filter:{f};");
+    }
+    if let Some(c) = b.cursor {
+        let _ = write!(s, "cursor:{};", cursor(c));
+    }
+    if let Some(t) = &b.transition {
+        s.push_str(&transition(t));
+    }
+    s
+}
+
+/// Position, size, opacity, stacking and the block's own transform.
+fn box_geometry(b: &BlockBase) -> String {
+    let mut s = format!(
         "position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;box-sizing:border-box;opacity:{};z-index:{};",
         n(b.position.x),
         n(b.position.y),
@@ -260,54 +290,45 @@ pub fn block_box(block: &Block, assets: &dyn Assets) -> String {
     if let Some(o) = b.transform_origin.as_deref().and_then(position) {
         let _ = write!(s, "transform-origin:{o};");
     }
-    let paint = b.background.as_ref().and_then(|f| fill(f, assets)).or_else(|| {
-        b.fill.clone().or_else(|| block.kind.default_fill()).map(|c| c.to_string())
-    });
-    if let Some(p) = paint {
-        let _ = write!(s, "background:{p};");
-    }
-    if let Some(border) = &b.border {
-        let style = match border.style {
-            BorderStyle::Solid => "solid",
-            BorderStyle::Dashed => "dashed",
-            BorderStyle::Dotted => "dotted",
-            BorderStyle::None => "none",
-        };
-        let _ = write!(s, "border:{}px {style} {};", n(border.width), border.color);
-        match &border.radii {
-            Some(r) => {
-                let _ = write!(s, "border-radius:{}px {}px {}px {}px;", n(r.tl), n(r.tr), n(r.br), n(r.bl));
-            }
-            None if border.radius > 0.0 => {
-                let _ = write!(s, "border-radius:{}px;", n(border.radius));
-            }
-            None => {}
+    s
+}
+
+/// The `background` fill if it is paintable, else the plain `fill`, else
+/// the kind's default (shapes and buttons have one).
+fn box_paint(block: &Block, assets: &dyn Assets) -> Option<String> {
+    let b = &block.base;
+    b.background
+        .as_ref()
+        .and_then(|f| fill(f, assets))
+        .or_else(|| b.fill.clone().or_else(|| block.kind.default_fill()).map(|c| c.to_string()))
+}
+
+/// Per-corner radii win over the single radius; a zero radius is omitted.
+fn border_css(border: &Border) -> String {
+    let style = match border.style {
+        BorderStyle::Solid => "solid",
+        BorderStyle::Dashed => "dashed",
+        BorderStyle::Dotted => "dotted",
+        BorderStyle::None => "none",
+    };
+    let mut s = format!("border:{}px {style} {};", n(border.width), border.color);
+    match &border.radii {
+        Some(r) => {
+            let _ = write!(s, "border-radius:{}px {}px {}px {}px;", n(r.tl), n(r.tr), n(r.br), n(r.bl));
         }
-    }
-    let shadows: Vec<String> = b.shadow.iter().chain(&b.shadows).map(shadow).collect();
-    if !shadows.is_empty() {
-        let _ = write!(s, "box-shadow:{};", shadows.join(", "));
-    }
-    if let Some(o) = &b.outline {
-        s.push_str(&outline(o));
-    }
-    if let Some(c) = b.clip.as_ref().and_then(clip) {
-        let _ = write!(s, "clip-path:{c};");
-    }
-    if let Some(bf) = &b.backdrop_filter {
-        let f = backdrop(bf);
-        if !f.is_empty() {
-            let _ = write!(s, "backdrop-filter:{f};");
+        None if border.radius > 0.0 => {
+            let _ = write!(s, "border-radius:{}px;", n(border.radius));
         }
-    }
-    if let Some(c) = b.cursor {
-        let _ = write!(s, "cursor:{};", cursor(c));
-    }
-    if let Some(t) = &b.transition {
-        let prop = if t.property.bytes().all(|c| c.is_ascii_lowercase() || c == b'-') { t.property.as_str() } else { "all" };
-        let _ = write!(s, "transition:{prop} {}ms {};", n(t.duration_ms), easing(t.easing));
+        None => {}
     }
     s
+}
+
+/// A property name that isn't plain lowercase-and-dashes becomes `all`, so
+/// the author's string can't break out of the declaration.
+fn transition(t: &Transition) -> String {
+    let prop = if t.property.bytes().all(|c| c.is_ascii_lowercase() || c == b'-') { t.property.as_str() } else { "all" };
+    format!("transition:{prop} {}ms {};", n(t.duration_ms), easing(t.easing))
 }
 
 /// Inline style for text content.
