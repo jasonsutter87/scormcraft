@@ -470,9 +470,15 @@ impl Course {
 
     /// Like [`Course::from_json`], from an already-parsed value.
     pub fn from_value(value: serde_json::Value) -> Result<Self, CourseError> {
-        let course: Course = serde_path_to_error::deserialize(value).map_err(CourseError::from_path)?;
+        let course = Self::decode(value)?;
         course.check()?;
         Ok(course)
+    }
+
+    /// Decode without validating, for tools that repair a course before
+    /// checking it. Anything stored or played must pass [`Validate::check`].
+    pub fn decode(value: serde_json::Value) -> Result<Self, CourseError> {
+        serde_path_to_error::deserialize(value).map_err(CourseError::from_path)
     }
 
     pub fn slides(&self) -> impl Iterator<Item = &Slide> {
