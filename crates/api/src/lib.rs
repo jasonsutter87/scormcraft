@@ -91,7 +91,9 @@ pub struct SessionResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddMemberRequest {
-    /// An existing user's email.
+    /// The person's email. If it has no account yet it is invited, and
+    /// becomes a member on signing up within 30 days; the response is the
+    /// same either way, so it doesn't reveal who has an account.
     pub email: String,
     pub role: Role,
 }
