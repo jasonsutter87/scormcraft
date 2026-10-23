@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+ammonia = "4.2.4"
 podium-core = { version = "0.1.0", path = "../core" }
 podium-player = { version = "0.1.0", path = "../player" }
 regex = "1.13.1"
