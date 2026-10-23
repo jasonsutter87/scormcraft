@@ -147,13 +147,14 @@ pub fn Big(icon: String, label: String, onclick: EventHandler<()>, disabled: Opt
 #[component]
 pub fn Small(icon: String, label: Option<String>, onclick: EventHandler<()>, disabled: Option<bool>, active: Option<bool>, title: Option<String>) -> Element {
     let aria = label.clone().or(title.clone()).unwrap_or_default();
+    let tip = title.clone().or(label.clone()).unwrap_or_default();
     rsx! {
         button {
             r#type: "button",
             class: if active.unwrap_or(false) { "ribbon-small active" } else { "ribbon-small" },
             "aria-pressed": active.map(|a| if a { "true" } else { "false" }),
             "aria-label": "{aria}",
-            title: title.or(label.clone()).unwrap_or_default(),
+            title: "{tip}",
             disabled: disabled.unwrap_or(false),
             onclick: move |_| onclick.call(()),
             Icon { name: icon }
