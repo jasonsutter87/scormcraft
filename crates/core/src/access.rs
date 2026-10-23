@@ -6,6 +6,12 @@ use serde::{Deserialize, Serialize};
 // ---------------------------------------------------------------------------
 
 /// A member's role within a tenant, from most to least privileged.
+///
+/// The derived ordering follows declaration order, so a *smaller* role is a
+/// *more* privileged one (`Owner < Viewer`). The server relies on that when
+/// deciding who may grant what, so reordering or inserting variants changes
+/// permissions. The lowercase names are stored in `memberships.role` and
+/// sent over the API; they are permanent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum Role {
@@ -67,6 +73,12 @@ pub enum Permission {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn roles_order_from_most_to_least_privileged() {
+        assert!(Role::Owner < Role::Admin && Role::Admin < Role::Author);
+        assert!(Role::Author < Role::Reviewer && Role::Reviewer < Role::Viewer);
+    }
 
     #[test]
     fn role_permissions() {
