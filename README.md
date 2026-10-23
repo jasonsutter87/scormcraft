@@ -24,7 +24,14 @@ Phase 2 (runtime) is in place:
   shared with the future studio canvas
 - `apps/player-web`: the browser player (WebAssembly)
 
-The studio and publishing crates are placeholders for later phases.
+Phase 3 (studio) has its first working version:
+
+- `crates/edit`: edits as invertible ops, with undo/redo
+- `crates/player-ui`: the player UI, shared by `player-web` and the studio
+- `apps/studio`: sign in, course library, and the editor (outline, canvas,
+  inspector, undo/redo, autosave, preview)
+
+Publishing and the `.story`/`.pptx` importers are next.
 
 ## Running
 
@@ -57,6 +64,20 @@ PATH=$HOME/.cargo/bin:$PATH dx build --platform web
 The built page loads `course.json` from its own directory, or a same-origin
 relative path given as `?course=other.json`. Media paths resolve against the
 course file's directory.
+
+## Studio
+
+The studio is served by `podium-server` from the API's own origin, so the
+session cookie and CSRF protection work without cross-origin setup:
+
+```sh
+cd apps/studio && PATH=$HOME/.cargo/bin:$PATH dx build --platform web && cd ../..
+PODIUM_STUDIO_DIR=target/dx/podium-studio/debug/web/public cargo run -p podium-server
+# open http://127.0.0.1:8080
+```
+
+For live reload, run `podium-server` on :8080 and `dx serve` in `apps/studio`;
+`Dioxus.toml` proxies `/api` to the server.
 
 ## CLI
 
