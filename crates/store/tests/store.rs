@@ -225,3 +225,103 @@ async fn reopening_migrates_once_and_a_newer_schema_is_refused() {
         Ok(_) => panic!("opened a database from a newer build"),
     }
 }
+
+#[tokio::test]
+async fn a_failed_signup_keeps_nothing() {
+    let (db, _) = setup().await;
+    // The only slug offered is taken, after the user row was written.
+    let r = db.create_account("ada@example.com", "Ada", "$argon2id$fake", "Acme", &["acme".into()]).await;
+    assert!(matches!(r, Err(StoreError::NoFreeSlug)), "{r:?}");
+    assert!(matches!(db.find_login("ada@example.com").await, Err(StoreError::NotFound)), "orphan user left behind");
+    // So the same email can sign up again.
+    let (u, t) = db
+        .create_account("ada@example.com", "Ada", "$argon2id$fake", "Acme", &["acme".into(), "acme-2".into()])
+        .await
+        .unwrap();
+    assert_eq!(t.slug, "acme-2");
+    assert_eq!(db.member_role(&t.id, &u.id).await.unwrap(), Some(podium_auth::Role::Owner));
+    // Validation happens before anything is written.
+    let bad = db.create_account("not-an-email", "B", "x", "B", &["b".into()]).await;
+    assert!(matches!(bad, Err(StoreError::Invalid(_))));
+    let bad = db.create_account("b@example.com", "B", "x", "B", &["Not A Slug".into()]).await;
+    assert!(matches!(bad, Err(StoreError::Invalid(_))));
+    assert!(matches!(db.create_account("ada@example.com", "A", "x", "A", &["a".into()]).await, Err(StoreError::AlreadyExists)));
+}
+
+#[tokio::test]
+async fn the_last_owner_cannot_be_demoted() {
+    use podium_auth::Role;
+    let db = Database::in_memory().await.unwrap();
+    let (ada, t) = db.create_account("ada@example.com", "Ada", "x", "Acme", &["acme".into()]).await.unwrap();
+    let err = db.add_member(&t.id, &ada.id, Role::Admin).await.unwrap_err();
+    match err {
+        StoreError::Invalid(e) => assert_eq!(e.0[0].path, "/role"),
+        other => panic!("unexpected {other:?}"),
+    }
+    assert_eq!(db.member_role(&t.id, &ada.id).await.unwrap(), Some(Role::Owner));
+    // Re-asserting owner is fine; with a second owner either can step down.
+    db.add_member(&t.id, &ada.id, Role::Owner).await.unwrap();
+    let bob = db.create_user("bob@example.com", "Bob", "x").await.unwrap();
+    db.add_member(&t.id, &bob.id, Role::Owner).await.unwrap();
+    db.add_member(&t.id, &ada.id, Role::Viewer).await.unwrap();
+    assert!(matches!(db.add_member(&t.id, &bob.id, Role::Admin).await, Err(StoreError::Invalid(_))));
+}
+
+#[tokio::test]
+async fn invitations_become_memberships_at_signup() {
+    use podium_auth::Role;
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("podium.db");
+    let path = path.to_str().unwrap();
+    let db = Database::open(path, None).await.unwrap();
+    let acme = db.create_tenant("Acme", "acme").await.unwrap();
+    let globex = db.create_tenant("Globex", "globex").await.unwrap();
+    db.invite(&acme.id, " Bob@Example.com", Role::Viewer).await.unwrap();
+    db.invite(&acme.id, "bob@example.com", Role::Author).await.unwrap();
+    db.invite(&globex.id, "bob@example.com", Role::Admin).await.unwrap();
+    assert_eq!(db.invitation_role(&acme.id, "BOB@example.com").await.unwrap(), Some(Role::Author));
+    assert!(matches!(db.invite(&acme.id, "nope", Role::Viewer).await, Err(StoreError::Invalid(_))));
+
+    // An invitation older than INVITATION_DAYS is not honoured.
+    let raw = libsql::Builder::new_local(path).build().await.unwrap();
+    let old = (podium_core::now() - chrono::Duration::days(INVITATION_DAYS + 1)).to_rfc3339();
+    raw.connect()
+        .unwrap()
+        .execute("UPDATE invitations SET created_at = ?1 WHERE tenant_id = ?2", [old.as_str(), globex.id.as_str()])
+        .await
+        .unwrap();
+
+    let (bob, own) = db.create_account("bob@example.com", "Bob", "x", "Bob's", &["bobs".into()]).await.unwrap();
+    assert_eq!(db.member_role(&own.id, &bob.id).await.unwrap(), Some(Role::Owner));
+    assert_eq!(db.member_role(&acme.id, &bob.id).await.unwrap(), Some(Role::Author));
+    assert_eq!(db.member_role(&globex.id, &bob.id).await.unwrap(), None);
+    // Used up.
+    assert_eq!(db.invitation_role(&acme.id, "bob@example.com").await.unwrap(), None);
+    assert_eq!(db.invitation_role(&globex.id, "bob@example.com").await.unwrap(), None);
+}
+
+#[tokio::test]
+async fn course_ids_are_unique_per_tenant() {
+    let (db, acme) = setup().await;
+    let globex = db.create_tenant("Globex", "globex").await.unwrap();
+    let c = course("Shared");
+    let a = db.create_course(&acme.id, c.clone(), None).await.unwrap();
+    // The same id in another tenant is a separate course.
+    let g = db.create_course(&globex.id, c.clone(), None).await.unwrap();
+    assert_eq!(a.id, g.id);
+    let mut edited = c.clone();
+    edited.metadata.title = LocalizedString::single("en", "Globex's");
+    db.update_course(&globex.id, &g.id, 1, edited, None).await.unwrap();
+    assert_eq!(db.get_course(&acme.id, &a.id).await.unwrap().course.metadata.title.get("en"), Some("Shared"));
+    assert_eq!(db.list_revisions(&acme.id, &a.id).await.unwrap().len(), 1);
+    assert_eq!(db.list_revisions(&globex.id, &g.id).await.unwrap().len(), 2);
+    assert_eq!(db.list_courses(&acme.id).await.unwrap()[0].slide_count, 2);
+    assert_eq!(db.slide_index(&globex.id, &g.id).await.unwrap().len(), 2);
+    assert_eq!(db.get_revision(&acme.id, &a.id, 1).await.unwrap().metadata.title.get("en"), Some("Shared"));
+    assert!(matches!(db.get_revision(&acme.id, &a.id, 2).await, Err(StoreError::NotFound)));
+    // Within a tenant ids stay unique, deleted courses included.
+    assert!(matches!(db.create_course(&acme.id, c.clone(), None).await, Err(StoreError::AlreadyExists)));
+    db.delete_course(&acme.id, &a.id).await.unwrap();
+    assert!(matches!(db.create_course(&acme.id, c, None).await, Err(StoreError::AlreadyExists)));
+    assert_eq!(db.get_course(&globex.id, &g.id).await.unwrap().revision, 2);
+}
