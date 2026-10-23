@@ -488,7 +488,8 @@ pub struct BlockBase {
     pub cursor: Option<Cursor>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub transition: Option<Transition>,
-    /// Seconds before the block enters.
+    /// Seconds before the block enters. Seconds, unlike the slide timeline,
+    /// which counts milliseconds.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_sec: Option<f64>,
     /// Seconds the block stays visible in windowed mode.
@@ -626,6 +627,9 @@ pub enum ButtonActionType {
     Submit,
 }
 
+/// `target` is a slide id for `goToSlide` and a URL for `openUrl`. It is a
+/// plain string, so unlike trigger actions it is not checked to point at a
+/// slide that exists.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ButtonAction {
@@ -726,6 +730,8 @@ fn twelve() -> u32 {
 fn sixteen() -> f64 {
     16.0
 }
+// Also the default surface of shapes and buttons (`BlockKind::default_fill`).
+// Stored documents rely on these values; see the format rules in `schema`.
 fn track_gray() -> Color {
     Color::hex("#cccccc")
 }
@@ -733,6 +739,10 @@ fn accent_blue() -> Color {
     Color::hex("#0066cc")
 }
 
+/// `rename_all` here renames the variants (the `type` tag) only. Fields keep
+/// their Rust names unless renamed, so every multi-word field needs an
+/// explicit camelCase `rename`; a forgotten one ships as snake_case for good.
+/// `wire_names_are_camel_case_and_match_type_name` guards both.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum BlockKind {
@@ -1277,6 +1287,76 @@ mod tests {
         let raw = json!({ "id": uuid(1), "type": "image", "src": "data:image/png;base64,AA", "alt": {},
             "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } });
         assert!(serde_json::from_value::<Block>(raw).is_err());
+    }
+
+    /// One sample of every block kind, with its optional fields set.
+    fn every_kind() -> Vec<serde_json::Value> {
+        let geo = json!({ "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } });
+        let en = json!({ "en": "x" });
+        let child = json!({ "id": uuid(99), "type": "embed", "html": "", "position": geo["position"], "size": geo["size"] });
+        let kinds = [
+            json!({ "type": "text", "content": en }),
+            json!({ "type": "image", "src": "a.png", "alt": en, "fit": "cover" }),
+            json!({ "type": "video", "src": "a.mp4", "provider": "self-hosted", "captions": { "en": "a.vtt" } }),
+            json!({ "type": "audio", "src": "a.mp3", "voiceover": { "en": "b.mp3" }, "captions": { "en": "a.vtt" }, "showOnCanvas": true }),
+            json!({ "type": "shape", "shape": "star", "iconId": "info", "color": "#fff" }),
+            json!({ "type": "button", "label": en, "action": { "type": "nextSlide" } }),
+            json!({ "type": "hotspot", "points": [], "feedback": en, "action": { "type": "showFeedback" } }),
+            json!({ "type": "embed", "html": "<b>x</b>" }),
+            json!({ "type": "slider", "variableId": uuid(50), "label": en }),
+            json!({ "type": "dial", "variableId": uuid(50), "label": en }),
+            json!({ "type": "marker", "customIcon": "i.png", "label": en, "content": en, "popupPosition": "top" }),
+            json!({ "type": "scroll-panel", "innerBlocks": [child], "scrollDirection": "both" }),
+            json!({ "type": "character", "characterId": uuid(51), "pose": "standing" }),
+            json!({ "type": "svg", "src": "a.svg", "markup": "<svg/>" }),
+            json!({ "type": "group", "children": [child] }),
+            json!({ "type": "component-instance", "componentId": uuid(52) }),
+            json!({ "type": "container", "layout": "grid", "children": [child] }),
+            json!({ "type": "template-instance", "templateId": "hero", "templateVersion": "1.0.0",
+                "slots": { "title": child }, "config": { "dark": true } }),
+        ];
+        kinds
+            .into_iter()
+            .enumerate()
+            .map(|(i, mut k)| {
+                k["id"] = json!(uuid(i as u8 + 1));
+                k["position"] = geo["position"].clone();
+                k["size"] = geo["size"].clone();
+                k
+            })
+            .collect()
+    }
+
+    fn snake_keys(v: &serde_json::Value, out: &mut Vec<String>) {
+        match v {
+            serde_json::Value::Object(m) => {
+                for (k, x) in m {
+                    if k.contains('_') {
+                        out.push(k.clone());
+                    }
+                    snake_keys(x, out);
+                }
+            }
+            serde_json::Value::Array(a) => a.iter().for_each(|x| snake_keys(x, out)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn wire_names_are_camel_case_and_match_type_name() {
+        let samples = every_kind();
+        assert_eq!(samples.len(), 18, "add the new block kind to every_kind()");
+        for raw in samples {
+            let b: Block = serde_json::from_value(raw.clone()).unwrap_or_else(|e| panic!("{raw}: {e}"));
+            assert_eq!(b.kind.type_name(), raw["type"], "type_name() disagrees with the serde tag");
+            let back = serde_json::to_value(&b).unwrap();
+            for key in raw.as_object().unwrap().keys() {
+                assert!(back.get(key).is_some(), "\"{key}\" of {} was not read back; missing rename?", raw["type"]);
+            }
+            let mut snake = Vec::new();
+            snake_keys(&back, &mut snake);
+            assert!(snake.is_empty(), "snake_case keys on the wire for {}: {snake:?}", raw["type"]);
+        }
     }
 
     #[test]
