@@ -2,7 +2,7 @@
 
 use axum::extract::rejection::PathRejection;
 use axum::extract::{FromRequestParts, Path, Query};
-use axum::http::header::WWW_AUTHENTICATE;
+use axum::http::header::{RETRY_AFTER, WWW_AUTHENTICATE};
 use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
@@ -30,6 +30,8 @@ pub enum ApiError {
     Malformed(String),
     PayloadTooLarge(String),
     UnsupportedMediaType(String),
+    /// Too many requests from this caller; retry after this many seconds.
+    RateLimited { retry_after: u64 },
     Internal(String),
     /// Another error, plus importer notes that explain it.
     Noted(Box<ApiError>, Vec<String>),
@@ -94,6 +96,11 @@ impl ApiError {
             ApiError::UnsupportedMediaType(msg) => {
                 plain(StatusCode::UNSUPPORTED_MEDIA_TYPE, code::UNSUPPORTED_MEDIA_TYPE, msg)
             }
+            ApiError::RateLimited { retry_after } => plain(
+                StatusCode::TOO_MANY_REQUESTS,
+                code::RATE_LIMITED,
+                format!("too many requests; try again in {retry_after} s"),
+            ),
             ApiError::Internal(detail) => {
                 tracing::error!(%detail, "internal error");
                 plain(StatusCode::INTERNAL_SERVER_ERROR, code::INTERNAL, "internal error".into())
@@ -110,11 +117,18 @@ impl ApiError {
 impl IntoResponse for ApiError {
     fn into_response(self) -> Response {
         let unauthorized = matches!(self, ApiError::Unauthorized);
+        let retry_after = match self {
+            ApiError::RateLimited { retry_after } => Some(retry_after),
+            _ => None,
+        };
         let (status, body) = self.into_parts();
         let mut res = (status, Json(body)).into_response();
         if unauthorized {
             // RFC 9110 section 11.6.1: a 401 names the scheme it wants.
             res.headers_mut().insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer realm=\"podium\""));
+        }
+        if let Some(secs) = retry_after {
+            res.headers_mut().insert(RETRY_AFTER, HeaderValue::from(secs));
         }
         res
     }
