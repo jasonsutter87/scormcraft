@@ -1,0 +1,1017 @@
+//! Logic that runs around blocks: questions, variables, timeline, triggers,
+//! completion rules, branching, screen recordings, TTS and freeform
+//! interactions.
+
+use std::collections::BTreeMap;
+
+use serde::{Deserialize, Serialize};
+
+use super::blocks::is_safe_action_target;
+use super::primitives::{d, ComparisonOperator, Easing, LocalizedString, Position, ScalarValue, Size};
+use crate::limits::*;
+use crate::types::{CaptionSrc, Id, LocaleKey, MediaSrc};
+use crate::validate::{Validate, Validator};
+
+// ---------------------------------------------------------------------------
+// Questions
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct AnswerChoice {
+    pub id: Id,
+    pub text: LocalizedString,
+    #[serde(default)]
+    pub correct: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<LocalizedString>,
+}
+
+impl Validate for AnswerChoice {
+    fn validate(&self, v: &mut Validator) {
+        v.nested("text", &self.text);
+        v.nested("feedback", &self.feedback);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct MatchPair {
+    pub id: Id,
+    pub prompt: LocalizedString,
+    #[serde(rename = "match")]
+    pub matches: LocalizedString,
+    /// Shown when the learner mismatches this pair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<LocalizedString>,
+}
+
+impl Validate for MatchPair {
+    fn validate(&self, v: &mut Validator) {
+        v.nested("prompt", &self.prompt);
+        v.nested("match", &self.matches);
+        v.nested("feedback", &self.feedback);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct AcceptedAnswer {
+    /// Never empty: an empty accepted answer would match an empty response.
+    pub value: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<LocalizedString>,
+}
+
+impl Validate for AcceptedAnswer {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("value", &self.value, 1, MAX_NAME);
+        v.nested("feedback", &self.feedback);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DragItem {
+    pub id: Id,
+    pub label: LocalizedString,
+    pub zone: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct DropZone {
+    pub id: String,
+    pub label: LocalizedString,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<LocalizedString>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+pub struct QuestionFeedback {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub correct: Option<LocalizedString>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub incorrect: Option<LocalizedString>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Remediation {
+    pub slide_id: Id,
+}
+
+fn ten() -> f64 {
+    10.0
+}
+
+/// Fields shared by every question type.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionBase {
+    pub id: Id,
+    pub prompt: LocalizedString,
+    /// At most 10,000 so SCORM 1.2 scores don't overflow.
+    #[serde(default = "ten")]
+    pub points: f64,
+    /// Overrides the course attempt limit; 0 = unlimited.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_attempts: Option<u32>,
+    /// Points for a wrong answer on all-or-nothing types; negative = penalty.
+    #[serde(default)]
+    pub incorrect_points: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<QuestionFeedback>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub remediation: Option<Remediation>,
+}
+
+impl Validate for QuestionBase {
+    fn validate(&self, v: &mut Validator) {
+        v.nested("prompt", &self.prompt);
+        v.range("points", self.points, 0.0, 10_000.0);
+        if let Some(m) = self.max_attempts {
+            v.range("maxAttempts", m.into(), 0.0, 1000.0);
+        }
+        v.range("incorrectPoints", self.incorrect_points, -10_000.0, 10_000.0);
+        if let Some(f) = &self.feedback {
+            v.nested("feedback/correct", &f.correct);
+            v.nested("feedback/incorrect", &f.incorrect);
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case")]
+pub enum QuestionKind {
+    MultipleChoice {
+        choices: Vec<AnswerChoice>,
+        #[serde(default, rename = "allowMultiple")]
+        allow_multiple: bool,
+    },
+    TrueFalse {
+        #[serde(rename = "correctAnswer")]
+        correct_answer: bool,
+    },
+    Matching {
+        pairs: Vec<MatchPair>,
+    },
+    FillInBlank {
+        #[serde(rename = "acceptedAnswers")]
+        accepted_answers: Vec<AcceptedAnswer>,
+        #[serde(default, rename = "caseSensitive")]
+        case_sensitive: bool,
+    },
+    DragDrop {
+        items: Vec<DragItem>,
+        zones: Vec<DropZone>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Question {
+    #[serde(flatten)]
+    pub base: QuestionBase,
+    #[serde(flatten)]
+    pub kind: QuestionKind,
+}
+
+impl Validate for Question {
+    fn validate(&self, v: &mut Validator) {
+        self.base.validate(v);
+        match &self.kind {
+            QuestionKind::MultipleChoice { choices, .. } => {
+                v.count("choices", choices.len(), 2, 50);
+                v.each("choices", choices, 50);
+                if !choices.iter().any(|c| c.correct) {
+                    v.error("choices", "at least one choice must be correct");
+                }
+            }
+            QuestionKind::TrueFalse { .. } => {}
+            QuestionKind::Matching { pairs } => {
+                v.count("pairs", pairs.len(), 2, 50);
+                v.each("pairs", pairs, 50);
+            }
+            QuestionKind::FillInBlank { accepted_answers, .. } => {
+                v.count("acceptedAnswers", accepted_answers.len(), 1, 50);
+                v.each("acceptedAnswers", accepted_answers, 50);
+            }
+            QuestionKind::DragDrop { items, zones } => {
+                v.count("items", items.len(), 1, 50);
+                v.count("zones", zones.len(), 1, 20);
+                v.at("items", |v| {
+                    for (i, item) in items.iter().enumerate() {
+                        v.at(i, |v| {
+                            v.nested("label", &item.label);
+                            v.max_len("zone", &item.zone, MAX_NAME);
+                            if !zones.iter().any(|z| z.id == item.zone) {
+                                v.error("zone", format!("no drop zone with id \"{}\"", item.zone));
+                            }
+                        });
+                    }
+                });
+                v.at("zones", |v| {
+                    for (i, z) in zones.iter().enumerate() {
+                        v.at(i, |v| {
+                            v.max_len("id", &z.id, MAX_NAME);
+                            v.nested("label", &z.label);
+                            v.nested("feedback", &z.feedback);
+                        });
+                    }
+                });
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionPool {
+    pub id: Id,
+    pub name: String,
+    pub questions: Vec<Question>,
+    /// How many questions to draw per attempt.
+    pub draw_count: u32,
+}
+
+impl Validate for QuestionPool {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("name", &self.name, 1, MAX_NAME);
+        v.count("questions", self.questions.len(), 1, MAX_ITEMS);
+        v.each("questions", &self.questions, MAX_ITEMS);
+        let n = self.draw_count as usize;
+        if n == 0 || n > self.questions.len() {
+            v.error("drawCount", format!("must be 1..={} (the pool size)", self.questions.len()));
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Variables
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VariableType {
+    String,
+    Number,
+    Boolean,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum VariableScope {
+    #[default]
+    Course,
+    Slide,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Variable {
+    pub id: Id,
+    pub name: String,
+    #[serde(rename = "type")]
+    pub kind: VariableType,
+    pub default_value: ScalarValue,
+    #[serde(default)]
+    pub scope: VariableScope,
+    /// Managed by the runtime (score, attempts, ...).
+    #[serde(default)]
+    pub system: bool,
+}
+
+impl Validate for Variable {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("name", &self.name, 1, MAX_NAME);
+        v.nested("defaultValue", &self.default_value);
+        let matches = matches!(
+            (self.kind, &self.default_value),
+            (VariableType::String, ScalarValue::String(_))
+                | (VariableType::Number, ScalarValue::Number(_))
+                | (VariableType::Boolean, ScalarValue::Bool(_))
+        );
+        if !matches {
+            v.error("defaultValue", "does not match the variable type");
+        }
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Timeline
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub enum AnimationType {
+    None,
+    #[default]
+    FadeIn,
+    FadeOut,
+    SlideLeft,
+    SlideRight,
+    SlideUp,
+    SlideDown,
+    ZoomIn,
+    ZoomOut,
+    BounceIn,
+    BounceOut,
+    Pulse,
+    Shake,
+    Spin,
+    Flip,
+    Typewriter,
+    Wipe,
+    Blur,
+    Grow,
+    Shrink,
+    Float,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(untagged)]
+pub enum CssValue {
+    Number(f64),
+    Text(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct PropertyTween {
+    pub from: CssValue,
+    pub to: CssValue,
+}
+
+fn ease() -> Easing {
+    Easing::Ease
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TimelineEntry {
+    /// Block this entry animates.
+    pub object_id: Id,
+    /// Milliseconds from slide start.
+    pub start_time: f64,
+    /// Milliseconds.
+    pub duration: f64,
+    #[serde(default)]
+    pub animation: AnimationType,
+    #[serde(default = "ease")]
+    pub easing: Easing,
+    /// Custom CSS properties to tween.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub properties: Option<BTreeMap<String, PropertyTween>>,
+}
+
+const MAX_TIMELINE_MS: f64 = 86_400_000.0;
+
+impl Validate for TimelineEntry {
+    fn validate(&self, v: &mut Validator) {
+        v.range("startTime", self.start_time, 0.0, MAX_TIMELINE_MS);
+        v.range("duration", self.duration, 0.0, MAX_TIMELINE_MS);
+        if let Some(p) = &self.properties {
+            v.count("properties", p.len(), 0, 50);
+            for (k, t) in p {
+                v.max_len("properties", k, 100);
+                for val in [&t.from, &t.to] {
+                    if let CssValue::Text(s) = val {
+                        v.max_len(&format!("properties/{k}"), s, MAX_NAME);
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CuePoint {
+    pub id: Id,
+    /// Milliseconds from slide start.
+    pub time: f64,
+    /// Pause until the learner resumes.
+    #[serde(default)]
+    pub pause_timeline: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<String>,
+}
+
+impl Validate for CuePoint {
+    fn validate(&self, v: &mut Validator) {
+        v.range("time", self.time, 0.0, MAX_TIMELINE_MS);
+        v.opt_max_len("label", &self.label, MAX_NAME);
+    }
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Timeline {
+    /// Milliseconds; 0 = no fixed length.
+    pub duration: f64,
+    pub entries: Vec<TimelineEntry>,
+    pub cue_points: Vec<CuePoint>,
+    pub auto_advance: bool,
+    #[serde(rename = "loop")]
+    pub looping: bool,
+}
+
+impl Validate for Timeline {
+    fn validate(&self, v: &mut Validator) {
+        v.range("duration", self.duration, 0.0, MAX_TIMELINE_MS);
+        v.each("entries", &self.entries, MAX_ITEMS * 4);
+        v.each("cuePoints", &self.cue_points, MAX_ITEMS);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Triggers
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SwipeDirection {
+    Left,
+    Right,
+    Up,
+    Down,
+}
+
+/// What fires a trigger.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum TriggerEvent {
+    Click { target_id: Id },
+    Hover { target_id: Id },
+    SlideStart,
+    SlideEnd,
+    TimelineEnd,
+    /// Fires at a cue point or at `time` milliseconds.
+    TimelineReach {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        cue_point_id: Option<Id>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        time: Option<f64>,
+    },
+    VariableChange { variable_id: Id },
+    MediaComplete { object_id: Id },
+    DragDrop { source_id: Id, target_id: Id },
+    KeyPress { key: String },
+    Swipe { direction: SwipeDirection },
+    QuizPass {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        question_id: Option<Id>,
+    },
+    QuizFail {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        question_id: Option<Id>,
+    },
+}
+
+impl Validate for TriggerEvent {
+    fn validate(&self, v: &mut Validator) {
+        match self {
+            TriggerEvent::TimelineReach { cue_point_id, time } => {
+                v.opt_range("time", *time, 0.0, MAX_TIMELINE_MS);
+                if cue_point_id.is_none() && time.is_none() {
+                    v.error("", "timelineReach needs a cuePointId or a time");
+                }
+            }
+            TriggerEvent::KeyPress { key } => v.len_between("key", key, 1, 50),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum SetOperator {
+    #[default]
+    Set,
+    Add,
+    Subtract,
+    Multiply,
+    Toggle,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum LinkTarget {
+    #[default]
+    #[serde(rename = "_blank")]
+    Blank,
+    #[serde(rename = "_self")]
+    Current,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum FeedbackStyle {
+    Success,
+    Error,
+    #[default]
+    Info,
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum NavDirection {
+    #[default]
+    Next,
+    Prev,
+    Both,
+}
+
+/// What a trigger does.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum TriggerAction {
+    GoToSlide { slide_id: Id },
+    GoToScene { scene_id: Id },
+    NextSlide,
+    PrevSlide,
+    ShowLayer { layer_id: Id },
+    HideLayer { layer_id: Id },
+    ToggleLayer { layer_id: Id },
+    SetVariable {
+        variable_id: Id,
+        value: ScalarValue,
+        #[serde(default)]
+        operator: SetOperator,
+    },
+    SubmitResults,
+    PlayMedia { object_id: Id },
+    PauseMedia { object_id: Id },
+    PauseTimeline,
+    ResumeTimeline,
+    RestartTimeline,
+    OpenUrl {
+        url: String,
+        #[serde(default)]
+        target: LinkTarget,
+    },
+    PlayAudio { src: MediaSrc },
+    ShowFeedback {
+        message: LocalizedString,
+        #[serde(default)]
+        style: FeedbackStyle,
+    },
+    AddClass { target_id: Id, class_name: String },
+    /// Switch a block to a built-in or block-defined state.
+    SetState { target_id: Id, state: String },
+    LockNavigation {
+        #[serde(default)]
+        direction: NavDirection,
+    },
+    UnlockNavigation {
+        #[serde(default)]
+        direction: NavDirection,
+    },
+}
+
+static CLASS_RX: std::sync::LazyLock<regex::Regex> =
+    std::sync::LazyLock::new(|| regex::Regex::new(r"^[A-Za-z_][A-Za-z0-9_-]*$").unwrap());
+
+impl Validate for TriggerAction {
+    fn validate(&self, v: &mut Validator) {
+        match self {
+            TriggerAction::SetVariable { value, .. } => v.nested("value", value),
+            TriggerAction::OpenUrl { url, .. } => {
+                v.max_len("url", url, MAX_URL);
+                if !is_safe_action_target(true, url) {
+                    v.error("url", "must be an https:// URL or relative path");
+                }
+            }
+            TriggerAction::ShowFeedback { message, .. } => v.nested("message", message),
+            TriggerAction::AddClass { class_name, .. } => {
+                v.max_len("className", class_name, MAX_NAME);
+                if !CLASS_RX.is_match(class_name) {
+                    v.error("className", "must be a single CSS class name");
+                }
+            }
+            TriggerAction::SetState { state, .. } => v.len_between("state", state, 1, MAX_NAME),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum LogicOperator {
+    And,
+    Or,
+}
+
+/// `variable <operator> value`, chained to the next condition by
+/// `logicOperator`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Condition {
+    pub variable_id: Id,
+    pub operator: ComparisonOperator,
+    pub value: ScalarValue,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub logic_operator: Option<LogicOperator>,
+}
+
+impl Validate for Condition {
+    fn validate(&self, v: &mut Validator) {
+        v.nested("value", &self.value);
+    }
+}
+
+/// When `event` happens and `conditions` hold, run `actions` in order.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Trigger {
+    pub id: Id,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    pub event: TriggerEvent,
+    #[serde(default)]
+    pub conditions: Vec<Condition>,
+    pub actions: Vec<TriggerAction>,
+    /// Fire at most once per slide visit.
+    #[serde(default)]
+    pub once: bool,
+    #[serde(default = "d::t")]
+    pub enabled: bool,
+}
+
+impl Validate for Trigger {
+    fn validate(&self, v: &mut Validator) {
+        if let Some(n) = &self.name {
+            v.len_between("name", n, 1, MAX_NAME);
+        }
+        v.nested("event", &self.event);
+        v.each("conditions", &self.conditions, 20);
+        v.count("actions", self.actions.len(), 1, 50);
+        v.each("actions", &self.actions, 50);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Completion and branching
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum SlideCompletionRule {
+    Visited,
+    Duration { minimum_ms: u64 },
+    MediaComplete { object_id: Id },
+    InteractionAttempted,
+    ScoreAtLeast { minimum: f64 },
+    AllInteractions,
+    VariableEquals { variable_id: Id, value: ScalarValue },
+}
+
+impl Validate for SlideCompletionRule {
+    fn validate(&self, v: &mut Validator) {
+        match self {
+            SlideCompletionRule::Duration { minimum_ms } => {
+                v.range("minimumMs", *minimum_ms as f64, 0.0, 3_600_000.0)
+            }
+            SlideCompletionRule::ScoreAtLeast { minimum } => v.range("minimum", *minimum, 0.0, 100.0),
+            SlideCompletionRule::VariableEquals { value, .. } => v.nested("value", value),
+            _ => {}
+        }
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum CourseCompletionRule {
+    AllSlides,
+    ScoreAtLeast { minimum: f64 },
+    SlidesVisited { minimum: u32 },
+    PercentViewed { minimum: f64 },
+    Custom { variable_id: Id, operator: ComparisonOperator, value: ScalarValue },
+}
+
+impl Validate for CourseCompletionRule {
+    fn validate(&self, v: &mut Validator) {
+        match self {
+            CourseCompletionRule::ScoreAtLeast { minimum } | CourseCompletionRule::PercentViewed { minimum } => {
+                v.range("minimum", *minimum, 0.0, 100.0)
+            }
+            CourseCompletionRule::SlidesVisited { minimum } => {
+                v.range("minimum", (*minimum).into(), 1.0, MAX_ITEMS as f64)
+            }
+            CourseCompletionRule::Custom { value, .. } => v.nested("value", value),
+            CourseCompletionRule::AllSlides => {}
+        }
+    }
+}
+
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum RuleCombinator {
+    #[default]
+    All,
+    Any,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct CompletionConfig {
+    pub course_rules: Vec<CourseCompletionRule>,
+    pub logic_operator: RuleCombinator,
+}
+
+impl Default for CompletionConfig {
+    fn default() -> Self {
+        Self { course_rules: vec![CourseCompletionRule::AllSlides], logic_operator: RuleCombinator::All }
+    }
+}
+
+impl Validate for CompletionConfig {
+    fn validate(&self, v: &mut Validator) {
+        v.each("courseRules", &self.course_rules, 20);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchStep {
+    pub scene_id: Id,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slide_id: Option<Id>,
+}
+
+impl Validate for BranchStep {
+    fn validate(&self, _: &mut Validator) {}
+}
+
+/// A named route through the course, taken when its entry conditions hold.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BranchingPath {
+    pub id: Id,
+    pub name: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub description: Option<String>,
+    pub steps: Vec<BranchStep>,
+    #[serde(default)]
+    pub entry_conditions: Vec<Condition>,
+    #[serde(default)]
+    pub is_default: bool,
+}
+
+impl Validate for BranchingPath {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("name", &self.name, 1, MAX_NAME);
+        v.opt_max_len("description", &self.description, MAX_TEXT);
+        v.count("steps", self.steps.len(), 1, MAX_ITEMS);
+        v.each("entryConditions", &self.entry_conditions, 20);
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Screen recording, TTS, freeform interactions
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum ScreenRecordingMode {
+    Demo,
+    Try,
+    Test,
+    Video,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct FrameHotspot {
+    pub id: Id,
+    pub frame: u32,
+    pub position: Position,
+    pub size: Size,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub feedback: Option<LocalizedString>,
+    #[serde(default = "d::t")]
+    pub is_correct: bool,
+}
+
+impl Validate for FrameHotspot {
+    fn validate(&self, v: &mut Validator) {
+        v.nested("size", &self.size);
+        v.nested("feedback", &self.feedback);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ScreenRecording {
+    pub id: Id,
+    pub mode: ScreenRecordingMode,
+    pub video_asset_id: Id,
+    #[serde(default)]
+    pub hotspots: Vec<FrameHotspot>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub captions: Option<BTreeMap<LocaleKey, CaptionSrc>>,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Validate for ScreenRecording {
+    fn validate(&self, v: &mut Validator) {
+        v.each("hotspots", &self.hotspots, MAX_ITEMS);
+        v.positive("width", self.width);
+        v.positive("height", self.height);
+    }
+}
+
+fn default_voice() -> String {
+    "default".into()
+}
+
+fn en() -> LocaleKey {
+    LocaleKey::try_from("en").unwrap()
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct TtsConfig {
+    #[serde(default)]
+    pub enabled: bool,
+    /// Platform voice name; printable ASCII only.
+    #[serde(default = "default_voice")]
+    pub voice: String,
+    #[serde(default = "en")]
+    pub locale: LocaleKey,
+    #[serde(default = "d::one")]
+    pub rate: f64,
+    #[serde(default = "d::one")]
+    pub pitch: f64,
+    /// Speak the slide notes when `text` is absent.
+    #[serde(default = "d::t")]
+    pub use_notes: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub text: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub audio_asset_id: Option<Id>,
+}
+
+impl Validate for TtsConfig {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("voice", &self.voice, 1, MAX_NAME);
+        if !self.voice.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+            v.error("voice", "must be printable ASCII");
+        }
+        v.range("rate", self.rate, 0.25, 4.0);
+        v.range("pitch", self.pitch, 0.0, 2.0);
+        v.opt_max_len("text", &self.text, MAX_CONTENT);
+    }
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockChoice {
+    pub block_id: Id,
+    #[serde(default)]
+    pub correct: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct BlockDragItem {
+    pub block_id: Id,
+    pub target_zone: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct FreeformZone {
+    pub id: String,
+    pub label: LocalizedString,
+}
+
+/// Turns a slide's own blocks into an assessed interaction.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
+pub enum FreeformInteraction {
+    PickOne { choices: Vec<BlockChoice> },
+    PickMany { choices: Vec<BlockChoice> },
+    TextEntry {
+        input_block_id: Id,
+        accepted_answers: Vec<String>,
+        #[serde(default)]
+        case_sensitive: bool,
+    },
+    DragDrop { items: Vec<BlockDragItem>, zones: Vec<FreeformZone> },
+    Hotspot { correct_block_ids: Vec<Id> },
+    Sequence { ordered_block_ids: Vec<Id> },
+}
+
+impl FreeformInteraction {
+    /// Every slide block id this interaction depends on.
+    pub fn block_ids(&self) -> Vec<&Id> {
+        match self {
+            FreeformInteraction::PickOne { choices } | FreeformInteraction::PickMany { choices } => {
+                choices.iter().map(|c| &c.block_id).collect()
+            }
+            FreeformInteraction::TextEntry { input_block_id, .. } => vec![input_block_id],
+            FreeformInteraction::DragDrop { items, .. } => items.iter().map(|i| &i.block_id).collect(),
+            FreeformInteraction::Hotspot { correct_block_ids } => correct_block_ids.iter().collect(),
+            FreeformInteraction::Sequence { ordered_block_ids } => ordered_block_ids.iter().collect(),
+        }
+    }
+}
+
+impl Validate for FreeformInteraction {
+    fn validate(&self, v: &mut Validator) {
+        match self {
+            FreeformInteraction::PickOne { choices } | FreeformInteraction::PickMany { choices } => {
+                v.count("choices", choices.len(), 2, 50)
+            }
+            FreeformInteraction::TextEntry { accepted_answers, .. } => {
+                v.count("acceptedAnswers", accepted_answers.len(), 1, 50);
+                for a in accepted_answers {
+                    v.len_between("acceptedAnswers", a, 1, MAX_NAME);
+                }
+            }
+            FreeformInteraction::DragDrop { items, zones } => {
+                v.count("items", items.len(), 1, 50);
+                v.count("zones", zones.len(), 1, 20);
+                for z in zones {
+                    v.max_len("zones", &z.id, MAX_NAME);
+                    v.nested("zones", &z.label);
+                }
+                for it in items {
+                    if !zones.iter().any(|z| z.id == it.target_zone) {
+                        v.error("items", format!("no zone with id \"{}\"", it.target_zone));
+                    }
+                }
+            }
+            FreeformInteraction::Hotspot { correct_block_ids } => {
+                v.count("correctBlockIds", correct_block_ids.len(), 1, 50)
+            }
+            FreeformInteraction::Sequence { ordered_block_ids } => {
+                v.count("orderedBlockIds", ordered_block_ids.len(), 2, 50)
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const ID: &str = "00000001-0000-4000-8000-000000000000";
+
+    #[test]
+    fn trigger_round_trip() {
+        let raw = json!({
+            "id": ID,
+            "event": { "type": "click", "targetId": ID },
+            "conditions": [{ "variableId": ID, "operator": ">=", "value": 3 }],
+            "actions": [
+                { "type": "setVariable", "variableId": ID, "value": true, "operator": "toggle" },
+                { "type": "openUrl", "url": "https://example.com" },
+                { "type": "nextSlide" }
+            ]
+        });
+        let t: Trigger = serde_json::from_value(raw.clone()).unwrap();
+        assert!(t.enabled);
+        assert!(t.check().is_ok());
+        assert_eq!(t.conditions[0].operator, ComparisonOperator::Ge);
+        let back: Trigger = serde_json::from_value(serde_json::to_value(&t).unwrap()).unwrap();
+        assert_eq!(back, t);
+    }
+
+    #[test]
+    fn javascript_open_url_is_rejected() {
+        let t: Trigger = serde_json::from_value(json!({
+            "id": ID, "event": { "type": "slideStart" },
+            "actions": [{ "type": "openUrl", "url": "javascript:alert(1)" }]
+        }))
+        .unwrap();
+        let errs = t.check().unwrap_err().0;
+        assert_eq!(errs[0].path, "/actions/0/url");
+    }
+
+    #[test]
+    fn question_rules() {
+        let q: Question = serde_json::from_value(json!({
+            "id": ID, "type": "multiple-choice", "prompt": { "en": "Pick" },
+            "choices": [
+                { "id": ID, "text": { "en": "A" } },
+                { "id": ID, "text": { "en": "B" } }
+            ]
+        }))
+        .unwrap();
+        assert_eq!(q.base.points, 10.0);
+        let errs = q.check().unwrap_err().0;
+        assert!(errs.iter().any(|i| i.message.contains("at least one choice")));
+
+        let fib: Result<Question, _> = serde_json::from_value(json!({
+            "id": ID, "type": "fill-in-blank", "prompt": { "en": "?" },
+            "acceptedAnswers": [{ "value": "" }]
+        }));
+        assert!(fib.unwrap().check().is_err());
+    }
+
+    #[test]
+    fn variable_default_must_match_type() {
+        let var: Variable = serde_json::from_value(json!({
+            "id": ID, "name": "score", "type": "number", "defaultValue": "zero"
+        }))
+        .unwrap();
+        assert!(var.check().is_err());
+    }
+}
