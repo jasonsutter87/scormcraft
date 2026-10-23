@@ -23,6 +23,9 @@ pub struct Config {
     pub secure_cookies: bool,
     pub max_json_bytes: usize,
     pub max_upload_bytes: usize,
+    /// Built studio files to serve at `/`, if any. Unknown paths fall back to
+    /// its `index.html` so the studio's own routes work.
+    pub studio_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for Config {
@@ -32,6 +35,7 @@ impl Default for Config {
             secure_cookies: false,
             max_json_bytes: 16 * 1024 * 1024,
             max_upload_bytes: 512 * 1024 * 1024,
+            studio_dir: None,
         }
     }
 }
@@ -63,7 +67,8 @@ pub fn app(state: AppState) -> Router {
         .route("/assets/{asset}/content", get(assets::content))
         .route("/members", post(auth::add_member));
 
-    Router::new()
+    let studio = state.config.studio_dir.clone();
+    let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
         .route("/api/auth/signup", post(auth::signup))
         .route("/api/auth/login", post(auth::login))
@@ -71,6 +76,15 @@ pub fn app(state: AppState) -> Router {
         .route("/api/me", get(auth::me))
         .route("/api/validate", post(courses::validate))
         .nest("/api/tenants/{tenant}", tenant)
+        // Unknown API paths are JSON 404s, never the studio page.
+        .route("/api/{*rest}", axum::routing::any(|| async { ApiError::NotFound }));
+    if let Some(dir) = studio {
+        let index = dir.join("index.html");
+        router = router.fallback_service(
+            tower_http::services::ServeDir::new(dir).fallback(tower_http::services::ServeFile::new(index)),
+        );
+    }
+    router
         .layer(DefaultBodyLimit::max(state.config.max_json_bytes))
         .layer(TraceLayer::new_for_http())
         .with_state(state)
