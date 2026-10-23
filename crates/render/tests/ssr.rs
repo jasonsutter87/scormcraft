@@ -64,8 +64,15 @@ fn renders_safely() {
     assert!(html.contains(r#"src="https://cdn.example.com/c1/media/cat.png""#), "{html}");
     assert!(html.contains(r#"alt="A cat""#), "{html}");
     let iframe = html.split("<iframe").nth(1).expect("embed iframe");
-    assert!(iframe.contains(r#"sandbox="allow-scripts allow-forms allow-popups""#), "{iframe}");
-    assert!(!iframe.contains("allow-same-origin"), "{iframe}");
+    assert!(iframe.contains(r#"sandbox="allow-scripts allow-popups""#), "{iframe}");
+    assert!(!iframe.contains("allow-same-origin") && !iframe.contains("allow-forms"), "{iframe}");
+    // The embed's own policy comes first, before any author markup.
+    let srcdoc = iframe.split("srcdoc=\"").nth(1).expect("srcdoc").split('"').next().unwrap();
+    assert!(srcdoc.starts_with("&#60;meta http-equiv=&#34;Content-Security-Policy&#34;"), "{srcdoc}");
+    for rule in ["connect-src 'none'", "form-action 'none'", "base-uri 'none'", "default-src 'none'"] {
+        assert!(podium_render::components::EMBED_CSP.contains(rule), "{rule}");
+    }
+    assert!(srcdoc.ends_with("&#60;script&#62;parent.steal()&#60;/script&#62;"), "{srcdoc}");
     assert!(!html.contains("podium-block-shape"), "hidden block rendered: {html}");
     assert!(html.contains("podium-block-text"), "{html}");
 }
