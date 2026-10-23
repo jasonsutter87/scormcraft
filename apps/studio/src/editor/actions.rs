@@ -442,6 +442,27 @@ pub fn set_animation(doc: Doc, animation: AnimationType, exit: bool) {
     doc.seal();
 }
 
+/// Make the selected blocks appear `secs` seconds into the slide, moving
+/// their animations by the same amount so an entrance still starts as the
+/// block appears.
+pub fn set_appear_time(doc: Doc, secs: f64) {
+    let blocks = selected_blocks(doc);
+    let secs = secs.clamp(0.0, 86_400.0);
+    patch_slide(doc, "startSec", |s| {
+        for b in &blocks {
+            let before = b.base.start_sec.unwrap_or(0.0);
+            if let Some(block) = s.base.blocks.iter_mut().find(|x| x.id() == b.id()) {
+                block.base.start_sec = (secs > 0.0).then_some(secs);
+            }
+            if let Some(t) = &mut s.base.timeline {
+                for e in t.entries.iter_mut().filter(|e| &e.object_id == b.id()) {
+                    e.start_time = (e.start_time + (secs - before) * 1000.0).max(0.0);
+                }
+            }
+        }
+    });
+}
+
 /// Change the length of the selected blocks' animations.
 pub fn set_animation_duration(doc: Doc, ms: f64) {
     let ids: Vec<Id> = doc.selection.peek().clone();
