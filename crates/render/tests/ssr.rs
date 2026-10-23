@@ -64,5 +64,6 @@ fn renders_safely() {
     let iframe = html.split("<iframe").nth(1).expect("embed iframe");
     assert!(iframe.contains(r#"sandbox="allow-scripts allow-forms allow-popups""#), "{iframe}");
     assert!(!iframe.contains("allow-same-origin"), "{iframe}");
-    assert!(!html.contains("podium-shape"), "hidden block rendered: {html}");
+    assert!(!html.contains("podium-block-shape"), "hidden block rendered: {html}");
+    assert!(html.contains("podium-block-text"), "{html}");
 }
