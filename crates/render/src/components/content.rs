@@ -146,23 +146,10 @@ fn audio(env: Env, id: Id, src: &MediaSrc, autoplay: bool, visible: bool) -> Ele
     }
 }
 
-fn shape_content(shape: ShapeKind) -> Element {
-    let clip = shape_clip(shape);
-    // The box carries the paint; reshape it.
-    rsx! { div { style: "position:absolute;inset:0;background:inherit;{clip}" } }
-}
-
-fn shape_clip(shape: ShapeKind) -> &'static str {
-    match shape {
-        ShapeKind::Rectangle => "",
-        ShapeKind::Circle => "border-radius:50%;",
-        ShapeKind::Triangle => "clip-path:polygon(50% 0, 100% 100%, 0 100%);",
-        ShapeKind::Line => "clip-path:inset(calc(50% - 1px) 0);",
-        ShapeKind::Arrow => "clip-path:polygon(0 35%, 65% 35%, 65% 10%, 100% 50%, 65% 90%, 65% 65%, 0 65%);",
-        ShapeKind::Star => {
-            "clip-path:polygon(50% 0, 61% 35%, 98% 35%, 68% 57%, 79% 91%, 50% 70%, 21% 91%, 32% 57%, 2% 35%, 39% 35%);"
-        }
-    }
+/// A shape is its box: `css::block_box` paints it and gives it the shape's
+/// outline, so there is nothing to draw inside.
+fn shape_content(_shape: ShapeKind) -> Element {
+    rsx! {}
 }
 
 /// Text style for a button with no style of its own: centred white label.
