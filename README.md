@@ -92,29 +92,68 @@ valid Podium course.
 
 ## API
 
-All routes are JSON. Authenticate with `Authorization: Bearer <token>`.
-Browsers can use the `podium_session` cookie instead; with the cookie,
-requests that change data must also send an `x-podium-csrf` header.
+The API is versioned in the path: everything lives under `/api/v1`, and a
+breaking change will ship as `/api/v2` beside it. The machine-readable
+description is [`apps/server/openapi.json`](apps/server/openapi.json), also
+served at `GET /api/v1/openapi.json`; a test fails if it and the router
+disagree.
+
+All routes are JSON except file uploads and downloads. Authenticate with
+`Authorization: Bearer <token>`. Browsers can use the `podium_session` cookie
+instead; with the cookie, requests that change data must also send an
+`x-podium-csrf` header. Property names are camelCase, ids are UUIDs and
+timestamps are RFC 3339 in UTC. Every response carries an `x-request-id`
+(send your own to correlate; it appears in the server log).
+
+Paths below are relative to `/api/v1`; `{t}` is a tenant id.
 
 | Method | Path | |
 |---|---|---|
-| POST | `/api/auth/signup` | create a user and their organisation |
-| POST | `/api/auth/login` | start a session |
-| POST | `/api/auth/logout` | end the session |
-| GET | `/api/me` | current user and their tenants |
-| POST | `/api/validate` | check a course without saving it |
-| GET, POST | `/api/tenants/{t}/courses` | list, create |
-| GET, PUT, DELETE | `/api/tenants/{t}/courses/{c}` | read, save (send the `revision` you edited), delete |
-| GET | `/api/tenants/{t}/courses/{c}/revisions[/{n}]` | revision history |
-| GET | `/api/tenants/{t}/courses/{c}/slides` | slide index |
-| POST | `/api/tenants/{t}/import/lectern` | import a Lectern course file |
-| GET, POST | `/api/tenants/{t}/assets` | list, upload (raw body, `Content-Type`, `?name=`) |
-| GET, DELETE | `/api/tenants/{t}/assets/{a}` | metadata, delete |
-| GET | `/api/tenants/{t}/assets/{a}/content` | the file |
-| POST | `/api/tenants/{t}/members` | add an existing user with a role |
+| POST | `/auth/signup` | create a user and their organisation; `201` with a session |
+| POST | `/auth/login` | start a session |
+| POST | `/auth/logout` | end the session |
+| GET | `/me` | current user and their tenants |
+| POST | `/validate` | check a course without saving it |
+| GET, POST | `/tenants/{t}/courses` | list (paged), create (`201` + `Location`) |
+| GET, PUT, DELETE | `/tenants/{t}/courses/{c}` | read, save the whole document (send the `revision` you edited), delete |
+| GET | `/tenants/{t}/courses/{c}/revisions[/{n}]` | revision history (paged), one revision's document |
+| GET | `/tenants/{t}/courses/{c}/slides` | slide index |
+| POST | `/tenants/{t}/import/lectern` | import a Lectern course file |
+| GET, POST | `/tenants/{t}/assets` | list (paged), upload (raw body, `Content-Type`, `?name=`) |
+| GET, DELETE | `/tenants/{t}/assets/{a}` | metadata, delete |
+| GET | `/tenants/{t}/assets/{a}/content` | the file |
+| GET | `/tenants/{t}/media/{file}` | the same file by its course-relative path `media/{file}` |
+| POST | `/tenants/{t}/members` | add an existing user with a role, or change their role |
+| GET | `/openapi.json` | this API, as OpenAPI 3.1 |
 
-Errors share one shape: `{ "error": "<code>", "message": "...", "issues": [...] }`.
-A save over a stale revision returns `409` with `currentRevision`.
+Lists return `{ "items": [...], "nextCursor": "..." | null }`, newest first.
+`?limit=` is 1 to 200 (default 50); pass `nextCursor` back as `?cursor=`
+until it is `null`. Cursors are opaque and stay valid when rows are added or
+deleted between requests.
+
+Errors share one shape, whatever produced them (a handler, a bad path
+parameter, a wrong method, an oversized body):
+`{ "error": "<code>", "message": "...", "issues": [...] }`. Branch on
+`error`, never on `message`:
+
+| Status | `error` | When |
+|---|---|---|
+| 400 | `malformed` | the request couldn't be parsed: bad JSON, a bad id or number in the path or query |
+| 401 | `unauthorized` | no session, or it expired (`WWW-Authenticate: Bearer`) |
+| 401 | `invalid_credentials` | login with a wrong email or password |
+| 403 | `forbidden` | your role doesn't allow it |
+| 403 | `csrf_required` | a cookie-authenticated write without `x-podium-csrf` |
+| 404 | `not_found` | no such resource, route, or a tenant you aren't a member of |
+| 405 | `method_not_allowed` | the path exists, the method doesn't (`Allow` lists the right ones) |
+| 409 | `conflict` | a save over a stale revision; `currentRevision` is the latest |
+| 409 | `already_exists` | a course id or email that is taken |
+| 413 | `payload_too_large` | body over the limit |
+| 415 | `unsupported_media_type` | a JSON route called without `Content-Type: application/json` |
+| 422 | `invalid` | parsed but wrong; `issues[].path` is a JSON pointer (`""` for the whole body) |
+| 500 | `internal` | a server bug; quote the `x-request-id` |
+
+A failed Lectern import is a `422 invalid` that also carries `notes`: what
+the importer changed before giving up, which usually explains the issues.
 
 ## Development
 
