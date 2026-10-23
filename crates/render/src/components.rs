@@ -13,6 +13,8 @@ use crate::css::{self, Assets, BaseUrl};
 use crate::motion;
 
 mod content;
+
+pub use content::EMBED_CSP;
 use content::BlockContent;
 
 /// Something the learner did to a block.
