@@ -53,6 +53,7 @@ pub fn app(state: AppState) -> Router {
     let upload_limit = DefaultBodyLimit::max(state.config.max_upload_bytes);
     let tenant = Router::new()
         .route("/courses", get(courses::list).post(courses::create))
+        .route("/import/lectern", post(courses::import_lectern))
         .route("/courses/{course}", get(courses::get).put(courses::update).delete(courses::delete))
         .route("/courses/{course}/revisions", get(courses::revisions))
         .route("/courses/{course}/revisions/{revision}", get(courses::revision))
