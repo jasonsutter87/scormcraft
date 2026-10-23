@@ -82,7 +82,7 @@ the schema module docs and `docs/decisions/0001-course-format-stability.md`:
 - Unknown fields are dropped. That covers `Slide`, `Block` and `Question`,
   which are flattened, and most other structs. Thirteen small structs
   (style presets, per-breakpoint overrides, button and hotspot actions,
-  grid, scroll and guides config) use `deny_unknown_fields` and reject
+  fill-in-blank accepted answers, grid, scroll and guides config) use `deny_unknown_fields` and reject
   them instead.
 - New enum values break older readers.
 - Casing per enum:
