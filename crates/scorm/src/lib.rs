@@ -13,6 +13,7 @@ mod html;
 mod lossless;
 mod manifest;
 mod model;
+mod preserve;
 mod qti;
 mod xml;
 
