@@ -995,12 +995,18 @@ fn effective_revisit(slide: &Slide) -> SlideRevisit {
 
 /// When the last animation or timed block finishes, in ms.
 fn content_length<'a>(timeline: Option<&Timeline>, blocks: impl Iterator<Item = &'a Block>) -> f64 {
-    let anim = timeline.map(|t| t.entries.iter().map(|e| e.start_time + e.duration).fold(0.0, f64::max)).unwrap_or(0.0);
+    let anim = timeline.map(|t| t.entries.iter().map(|e| e.start_time + e.total_duration()).fold(0.0, f64::max)).unwrap_or(0.0);
     let timed = blocks
-        .map(|b| match (b.base.start_sec, b.base.duration_sec) {
-            (Some(s), Some(d)) => (s + d) * 1000.0,
-            (Some(s), None) => s * 1000.0,
-            _ => 0.0,
+        .map(|b| {
+            let appears = b.base.start_sec.unwrap_or(0.0) * 1000.0;
+            let window = match (b.base.start_sec, b.base.duration_sec) {
+                (Some(s), Some(d)) => (s + d) * 1000.0,
+                (Some(s), None) => s * 1000.0,
+                _ => 0.0,
+            };
+            // Motion paths start when the block appears unless they say.
+            let paths = b.base.motion_paths.iter().map(|m| m.start_time.unwrap_or(appears) + m.duration).fold(0.0, f64::max);
+            window.max(paths)
         })
         .fold(0.0, f64::max);
     anim.max(timed)
