@@ -16,6 +16,7 @@ podium-edit = { version = "0.1.0", path = "../../crates/edit" }
 podium-player = { version = "0.1.0", path = "../../crates/player" }
 podium-player-ui = { version = "0.1.0", path = "../../crates/player-ui" }
 podium-render = { version = "0.1.0", path = "../../crates/render" }
+podium-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 uuid = { version = "1.29.0", features = ["js"] }
