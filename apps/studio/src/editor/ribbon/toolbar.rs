@@ -58,6 +58,8 @@ pub fn Toolbar() -> Element {
                 active: panel == Some(Panel::Transitions), onclick: move |_| ui.toggle_panel(Panel::Transitions) }
             Tool { icon: "animation", label: "Animate", title: "Effects, timing and motion paths",
                 active: (ui.animation_pane)(), onclick: move |_| ui.animation_pane.toggle() }
+            Tool { icon: "mic", label: "Voiceover", title: "Narration and subtitles for this slide",
+                active: (ui.voiceover)(), onclick: move |_| ui.voiceover.set(true) }
             Tool { icon: "timeline", title: "Timeline", active: timeline, onclick: move |_| ui.timeline.toggle() }
             Tool { icon: "layers", title: "Layers", active: (ui.layers_pane)(), onclick: move |_| ui.layers_pane.toggle() }
             Tool { icon: "story", label: "Story", title: "Story View: every scene and where it leads", onclick: move |_| ui.story.set(true) }
@@ -88,6 +90,7 @@ fn MoreMenu() -> Element {
             MenuItem { icon: "scene", label: "New scene", onclick: move |_| add_scene(doc) }
             MenuItem { icon: "settings", label: "Slide properties…", onclick: move |_| { let id = doc.slide.peek().clone(); ui.slide_props.set(Some(id)) } }
             MenuItem { icon: "story", label: "Story View", onclick: move |_| ui.story.set(true) }
+            MenuItem { icon: "mic", label: "Voiceover and subtitles…", onclick: move |_| ui.voiceover.set(true) }
             hr {}
             MenuItem { icon: "notes", label: if (ui.notes)() { "Hide notes" } else { "Show notes" }, onclick: move |_| ui.notes.toggle() }
             MenuItem { icon: "variable", label: "Variables…", onclick: move |_| ui.variables_dialog.set(true) }
