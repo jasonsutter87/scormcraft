@@ -4,21 +4,32 @@
 
 use dioxus::prelude::*;
 
+use super::a11y;
 use super::icons::Icon;
 
 /// A centred modal over the editor. Escape or the close button dismiss it.
-/// Keys typed inside never reach the editor's shortcuts.
+/// Keys typed inside never reach the editor's shortcuts. It takes focus when
+/// it opens, keeps Tab inside, and hands focus back to what opened it.
 #[component]
 pub fn Dialog(title: String, on_close: EventHandler<()>, children: Element) -> Element {
+    let dom_id = use_hook(|| a11y::next_id("dialog"));
+    a11y::use_return_focus();
     rsx! {
         div { class: "dialog-backdrop", onclick: move |_| on_close.call(()),
             div {
+                id: "{dom_id}",
                 class: "dialog props-dialog",
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "{title}",
                 tabindex: "-1",
-                onmounted: move |e| { spawn(async move { let _ = e.set_focus(true).await; }); },
+                onmounted: {
+                    let dom_id = dom_id.clone();
+                    move |e| {
+                        a11y::trap_focus(&dom_id);
+                        spawn(async move { let _ = e.set_focus(true).await; });
+                    }
+                },
                 onclick: move |e| e.stop_propagation(),
                 onkeydown: move |e| {
                     e.stop_propagation();
