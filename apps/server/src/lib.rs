@@ -138,9 +138,14 @@ pub fn app(state: AppState) -> Router {
     });
     if let Some(dir) = studio {
         let index = dir.join("index.html");
-        router = router.fallback_service(
-            tower_http::services::ServeDir::new(dir).fallback(tower_http::services::ServeFile::new(index)),
-        );
+        let files = tower_http::services::ServeDir::new(dir).fallback(tower_http::services::ServeFile::new(index));
+        // The studio's file names don't change between builds, so browsers
+        // must check each time (a 304 when unchanged) or they mix builds.
+        router = router.fallback_service(tower_http::set_header::SetResponseHeader::overriding(
+            files,
+            axum::http::header::CACHE_CONTROL,
+            HeaderValue::from_static("no-cache"),
+        ));
     }
     router
         .layer(DefaultBodyLimit::max(state.config.max_json_bytes))
