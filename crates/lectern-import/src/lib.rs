@@ -23,7 +23,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use podium_core::schema::{Course, CourseError};
+use podium_core::schema::{Block, Course, CourseError};
 use podium_core::{Color, Id};
 use serde_json::{json, Map, Value};
 
@@ -86,6 +86,7 @@ pub fn import(json: &str) -> Result<Import, ImportError> {
     };
     drop_orphan_timeline_entries(&mut course, &mut notes);
     drop_broken_triggers(&mut course, &mut notes);
+    drop_broken_block_actions(&mut course, &mut notes);
     match podium_core::Validate::check(&course) {
         Ok(()) => Ok(Import { course, assets, notes }),
         Err(e) => Err(ImportError::Invalid { error: CourseError::Invalid(e), notes }),
@@ -137,6 +138,60 @@ fn drop_broken_triggers(course: &mut Course, notes: &mut Vec<String>) {
     }
     if !broken.is_empty() {
         notes.push(format!("dropped {} triggers whose targets don't exist in the file", broken.len()));
+    }
+}
+
+/// Clear button and hotspot actions whose target slide or layer isn't in
+/// the file. Their targets are plain strings, so unlike trigger actions the
+/// id re-minting above doesn't follow them.
+fn drop_broken_block_actions(course: &mut Course, notes: &mut Vec<String>) {
+    use podium_core::schema::{BlockKind, ButtonActionType, HotspotActionType};
+
+    fn walk(blocks: &mut [Block], f: &mut impl FnMut(&mut Block)) {
+        for b in blocks {
+            f(b);
+            match &mut b.kind {
+                BlockKind::Group { children } | BlockKind::Container { children, .. } => walk(children, f),
+                BlockKind::ScrollPanel { inner_blocks, .. } => walk(inner_blocks, f),
+                _ => {}
+            }
+        }
+    }
+
+    let slides: HashSet<String> = course.slides().map(|s| s.id().to_string()).collect();
+    let mut dropped = 0;
+    for slide in course.scenes.iter_mut().flat_map(|s| s.slides.iter_mut()) {
+        let layers: HashSet<String> = slide.base.layers.iter().map(|l| l.id.to_string()).collect();
+        let mut clear = |b: &mut Block| match &mut b.kind {
+            BlockKind::Button { action, .. } => {
+                let dangling = action.as_ref().is_some_and(|a| {
+                    a.kind == ButtonActionType::GoToSlide && a.target.as_ref().is_some_and(|t| !slides.contains(t))
+                });
+                if dangling {
+                    *action = None;
+                    dropped += 1;
+                }
+            }
+            BlockKind::Hotspot { action, .. } => {
+                let dangling = action.as_ref().is_some_and(|a| match (a.kind, &a.target) {
+                    (HotspotActionType::GoToSlide, Some(t)) => !slides.contains(t),
+                    (HotspotActionType::ShowLayer, Some(t)) => !layers.contains(t),
+                    _ => false,
+                });
+                if dangling {
+                    *action = None;
+                    dropped += 1;
+                }
+            }
+            _ => {}
+        };
+        walk(&mut slide.base.blocks, &mut clear);
+        for layer in &mut slide.base.layers {
+            walk(&mut layer.blocks, &mut clear);
+        }
+    }
+    if dropped > 0 {
+        notes.push(format!("cleared {dropped} button or hotspot actions whose targets don't exist in the file"));
     }
 }
 
@@ -572,6 +627,36 @@ mod tests {
         });
         let out = import(&raw.to_string()).unwrap();
         assert!(!out.notes.join("\n").contains("invalid or duplicate"), "{:?}", out.notes);
+    }
+
+    #[test]
+    fn button_and_hotspot_actions_with_missing_targets_are_cleared() {
+        let at = json!({ "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } });
+        let block = |n: u32, extra: Value| {
+            let mut b = json!({ "id": id(n) });
+            b.as_object_mut().unwrap().extend(at.as_object().unwrap().clone());
+            b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+            b
+        };
+        let raw = json!({
+            "id": id(1),
+            "metadata": { "title": { "en": "Actions" } },
+            "scenes": [{ "id": id(2), "name": "S", "slides": [
+                { "id": id(3), "name": "One", "type": "content", "blocks": [
+                    block(10, json!({ "type": "button", "label": { "en": "a" }, "action": { "type": "goToSlide", "target": id(3) } })),
+                    block(11, json!({ "type": "button", "label": { "en": "b" }, "action": { "type": "goToSlide", "target": id(99) } })),
+                    block(12, json!({ "type": "hotspot", "action": { "type": "showLayer", "target": id(98) } }))
+                ] }
+            ]}]
+        });
+        let out = import(&raw.to_string()).unwrap();
+        let kept: Vec<bool> = out.course.slides().next().unwrap().base.blocks.iter().map(|b| match &b.kind {
+            podium_core::schema::BlockKind::Button { action, .. } => action.is_some(),
+            podium_core::schema::BlockKind::Hotspot { action, .. } => action.is_some(),
+            _ => unreachable!(),
+        }).collect();
+        assert_eq!(kept, [true, false, false]);
+        assert!(out.notes.join("\n").contains("cleared 2 button or hotspot actions"), "{:?}", out.notes);
     }
 
     #[test]
