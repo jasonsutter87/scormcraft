@@ -12,6 +12,7 @@ mod transitions;
 
 use dioxus::prelude::*;
 
+use super::a11y;
 use super::icons::Icon;
 use super::ui::{Panel, Ui};
 use super::Doc;
@@ -70,12 +71,14 @@ fn PanelCard(panel: Panel) -> Element {
 /// A compact toolbar button: an icon, optionally with a short label.
 #[component]
 pub fn Tool(icon: String, title: String, onclick: EventHandler<()>, label: Option<String>, disabled: Option<bool>, active: Option<bool>) -> Element {
+    // Only a toggle says whether it is pressed; a plain command doesn't.
+    let pressed = active.map(|a| if a { "true" } else { "false" });
     let active = active.unwrap_or(false);
     rsx! {
         button {
             r#type: "button",
             class: if active { "tool active" } else { "tool" },
-            "aria-pressed": if active { "true" } else { "false" },
+            "aria-pressed": pressed,
             "aria-label": "{title}",
             title: "{title}",
             disabled: disabled.unwrap_or(false),
@@ -99,7 +102,8 @@ pub fn ToolUpload(icon: String, title: String, accept: String, on_pick: EventHan
 }
 
 /// A toolbar button with a menu under it. Choosing an item, or clicking
-/// anywhere else, closes the menu.
+/// anywhere else, closes the menu; so does Escape, which puts focus back on
+/// the button. Arrow keys move between the items.
 #[component]
 pub fn Popover(icon: String, title: String, children: Element, label: Option<String>, disabled: Option<bool>) -> Element {
     let mut open = use_signal(|| false);
@@ -119,9 +123,39 @@ pub fn Popover(icon: String, title: String, children: Element, label: Option<Str
                 Icon { name: "chevron-down", size: 12 }
             }
             if open() {
-                div { class: "popover-backdrop", onclick: move |_| open.set(false) }
-                div { class: "popover", role: "menu", onclick: move |_| open.set(false), {children} }
+                PopoverMenu { class: "popover", label: title.clone(), open, {children} }
             }
+        }
+    }
+}
+
+/// The open menu under a [`Popover`] or the account button: a click-away
+/// scrim and the items. A component of its own so focus moves into the menu
+/// when it opens and back to the button when it closes.
+#[component]
+pub fn PopoverMenu(class: String, label: String, open: Signal<bool>, children: Element) -> Element {
+    let dom_id = use_hook(|| a11y::next_id("popover"));
+    let opener = a11y::use_return_focus();
+    rsx! {
+        div { class: "popover-backdrop", "aria-hidden": "true", onclick: move |_| open.set(false) }
+        div {
+            id: "{dom_id}",
+            class: "{class}",
+            role: "menu",
+            "aria-label": "{label}",
+            onmounted: {
+                let dom_id = dom_id.clone();
+                move |_| a11y::menu_keys(&dom_id, &opener)
+            },
+            onclick: move |_| open.set(false),
+            onkeydown: move |e| {
+                // The arrows move between items; they are not for the page behind.
+                e.stop_propagation();
+                if e.key() == Key::Escape {
+                    open.set(false);
+                }
+            },
+            {children}
         }
     }
 }
