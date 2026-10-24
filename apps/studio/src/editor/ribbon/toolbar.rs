@@ -11,6 +11,7 @@ use super::insert::InsertTools;
 use super::{Divider, MenuItem, Popover, Tool, ToolUpload};
 use crate::editor::actions;
 use crate::editor::thumbnails::add_scene;
+use crate::editor::triggers;
 use crate::editor::ui::{Panel, Ui};
 use crate::editor::Doc;
 
@@ -55,6 +56,8 @@ pub fn Toolbar() -> Element {
             Tool { icon: "animation", label: "Animate", title: "Entrance and exit effects for the selection",
                 active: panel == Some(Panel::Animations), onclick: move |_| ui.toggle_panel(Panel::Animations) }
             Tool { icon: "timeline", title: "Timeline", active: timeline, onclick: move |_| ui.timeline.toggle() }
+            Tool { icon: "trigger", label: "Triggers", title: "Triggers: make the slide react (⌘⇧T)",
+                active: (ui.triggers_pane)(), onclick: move |_| triggers::toggle_pane(ui) }
             MoreMenu {}
         }
     }
@@ -80,6 +83,7 @@ fn MoreMenu() -> Element {
             MenuItem { icon: "scene", label: "New scene", onclick: move |_| add_scene(doc) }
             hr {}
             MenuItem { icon: "notes", label: if (ui.notes)() { "Hide notes" } else { "Show notes" }, onclick: move |_| ui.notes.toggle() }
+            MenuItem { icon: "variable", label: "Variables…", onclick: move |_| ui.variables_dialog.set(true) }
             MenuItem { icon: "format-pane", label: if (ui.format_pane)() { "Hide format pane" } else { "Show format pane" }, onclick: move |_| ui.format_pane.toggle() }
         }
     }
