@@ -65,6 +65,7 @@ impl AssetSink {
         Some(placeholder)
     }
 
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.assets.len()
     }
