@@ -10,6 +10,8 @@ use podium_render::components::{Env, Stage, View};
 use podium_render::css::BaseUrl;
 
 use super::actions::{self, Layout};
+use super::icons::Icon;
+use super::ui::Ui;
 use super::Doc;
 
 /// Thumbnail width in screen pixels; the height follows the slide size.
@@ -146,6 +148,7 @@ fn Thumb(slide: Slide, scene: Id, index: usize, number: usize, selected: bool) -
     let height = stage.height as f64 * scale;
     let id = slide.id().clone();
     let badge = kind_badge(&slide.kind);
+    let layers = slide.base.layers.len();
     let (open_id, drag_id, menu_id) = (id.clone(), id.clone(), id.clone());
     let mut class = String::from("thumb");
     if selected { class.push_str(" selected"); }
@@ -187,6 +190,9 @@ fn Thumb(slide: Slide, scene: Id, index: usize, number: usize, selected: bool) -
                     Stage { slide_id: id.clone() }
                 }
                 if !badge.is_empty() { span { class: "thumb-badge", "{badge}" } }
+                if layers > 0 {
+                    span { class: "thumb-layers", title: "{layers} layer(s)", Icon { name: "layers", size: 11 } "{layers}" }
+                }
             }
         }
     }
@@ -196,6 +202,7 @@ fn Thumb(slide: Slide, scene: Id, index: usize, number: usize, selected: bool) -
 #[component]
 fn SlideMenu() -> Element {
     let doc = use_context::<Doc>();
+    let mut ui = use_context::<Ui>();
     let mut menu = use_context::<Menu>().0;
     let mut renaming = use_signal(|| None::<Id>);
     let rename_target = renaming();
@@ -206,13 +213,17 @@ fn SlideMenu() -> Element {
         };
     };
     let mut close = move || menu.set(None);
+    let rename_id = id.clone();
     rsx! {
         div { class: "context-menu", role: "menu", style: "left:{x}px;top:{y}px;", onclick: move |e| e.stop_propagation(),
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::new_slide(doc, Layout::TitleAndContent) }, "New Slide" }
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::duplicate_slide(doc) }, "Duplicate Slide" }
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::delete_slide(doc) }, "Delete Slide" }
             hr {}
-            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(id.clone())) }, "Rename Slide…" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(rename_id.clone())) }, "Rename Slide…" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ui.slide_props.set(Some(id.clone())) }, "Slide Properties…" }
+            hr {}
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ui.story.set(true) }, "Story View" }
         }
     }
 }
