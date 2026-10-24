@@ -1,0 +1,296 @@
+//! Where a course variable is used, and what deleting one takes with it.
+//! Triggers, bound sliders and dials, and slide completion rules refer to a
+//! variable by id, so renaming is free; deleting needs the references
+//! cleaned up or the course would no longer validate.
+
+use podium_core::schema::{
+    Block, BlockKind, Course, Slide, SlideCompletionRule, Trigger, TriggerAction, TriggerEvent, Variable, VariableType,
+};
+use podium_core::Id;
+use podium_edit::Op;
+
+/// The longest variable name the editor accepts.
+pub const MAX_VARIABLE_NAME: usize = 64;
+
+/// Why `name` can't be a variable's name, if it can't. A name is a plain
+/// identifier (letters, digits and underscores, not starting with a digit)
+/// that no other variable has, ignoring case.
+pub fn check_name(variables: &[Variable], name: &str, own_id: Option<&Id>) -> Result<(), String> {
+    let mut chars = name.chars();
+    let Some(first) = chars.next() else { return Err("Give the variable a name.".into()) };
+    if name.chars().count() > MAX_VARIABLE_NAME {
+        return Err(format!("Use at most {MAX_VARIABLE_NAME} characters."));
+    }
+    if !(first.is_ascii_alphabetic() || first == '_') {
+        return Err("Start with a letter or an underscore.".into());
+    }
+    if let Some(bad) = name.chars().find(|c| !(c.is_ascii_alphanumeric() || *c == '_')) {
+        let shown = if bad == ' ' { "spaces".to_owned() } else { format!("“{bad}”") };
+        return Err(format!("Use only letters, digits and underscores, not {shown}."));
+    }
+    let clash = variables.iter().any(|v| Some(&v.id) != own_id && v.name.eq_ignore_ascii_case(name));
+    if clash {
+        return Err(format!("There is already a variable called “{name}”."));
+    }
+    Ok(())
+}
+
+/// A name not yet taken: `variable1`, `variable2`, …
+pub fn next_name(variables: &[Variable]) -> String {
+    (1..)
+        .map(|n| format!("variable{n}"))
+        .find(|name| check_name(variables, name, None).is_ok())
+        .expect("an unused name exists")
+}
+
+/// A new variable of `kind` at its natural default.
+pub fn new_variable(variables: &[Variable], kind: VariableType) -> Variable {
+    Variable {
+        id: Id::new(),
+        name: next_name(variables),
+        kind,
+        default_value: default_for(kind),
+        scope: Default::default(),
+        system: false,
+    }
+}
+
+pub fn default_for(kind: VariableType) -> podium_core::schema::ScalarValue {
+    use podium_core::schema::ScalarValue;
+    match kind {
+        VariableType::Number => ScalarValue::Number(0.0),
+        VariableType::Boolean => ScalarValue::Bool(false),
+        VariableType::String => ScalarValue::String(String::new()),
+    }
+}
+
+/// How many places use a variable.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Usage {
+    /// Triggers that read it, set it or fire when it changes.
+    pub triggers: usize,
+    /// Individual conditions across those triggers.
+    pub conditions: usize,
+    /// Sliders and dials bound to it.
+    pub controls: usize,
+    /// Slide completion rules that test it.
+    pub completion: usize,
+}
+
+impl Usage {
+    pub fn is_unused(&self) -> bool {
+        *self == Usage::default()
+    }
+
+    /// "3 triggers, 1 slider" for a warning; empty when unused.
+    pub fn describe(&self) -> String {
+        let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
+        let mut parts = Vec::new();
+        if self.triggers > 0 {
+            parts.push(plural(self.triggers, "trigger", "triggers"));
+        }
+        if self.conditions > 0 {
+            parts.push(plural(self.conditions, "condition", "conditions"));
+        }
+        if self.controls > 0 {
+            parts.push(plural(self.controls, "slider or dial", "sliders or dials"));
+        }
+        if self.completion > 0 {
+            parts.push(plural(self.completion, "completion rule", "completion rules"));
+        }
+        parts.join(", ")
+    }
+}
+
+fn trigger_uses(t: &Trigger, var: &Id) -> bool {
+    matches!(&t.event, TriggerEvent::VariableChange { variable_id } if variable_id == var)
+        || t.conditions.iter().any(|c| &c.variable_id == var)
+        || t.actions.iter().any(|a| matches!(a, TriggerAction::SetVariable { variable_id, .. } if variable_id == var))
+}
+
+fn bound_to(b: &Block, var: &Id) -> bool {
+    matches!(&b.kind, BlockKind::Slider { variable_id: Some(v), .. } | BlockKind::Dial { variable_id: Some(v), .. } if v == var)
+}
+
+fn completion_tests(s: &Slide, var: &Id) -> bool {
+    matches!(&s.base.completion_rule, Some(SlideCompletionRule::VariableEquals { variable_id, .. }) if variable_id == var)
+}
+
+pub fn usage_of(course: &Course, var: &Id) -> Usage {
+    let mut u = Usage::default();
+    for slide in course.slides() {
+        for t in &slide.base.triggers {
+            if trigger_uses(t, var) {
+                u.triggers += 1;
+                u.conditions += t.conditions.iter().filter(|c| &c.variable_id == var).count();
+            }
+        }
+        u.controls += slide.all_blocks().into_iter().filter(|b| bound_to(b, var)).count();
+        u.completion += usize::from(completion_tests(slide, var));
+    }
+    u
+}
+
+/// A slide with every use of `var` taken out, or `None` if it had none.
+/// Conditions and set-actions on it are dropped; a trigger left with no
+/// action, or fired by the variable, goes too.
+pub fn slide_without(slide: &Slide, var: &Id) -> Option<Slide> {
+    let touched = slide.base.triggers.iter().any(|t| trigger_uses(t, var)) || completion_tests(slide, var);
+    if !touched {
+        return None;
+    }
+    let mut s = slide.clone();
+    s.base.triggers.retain_mut(|t| {
+        if matches!(&t.event, TriggerEvent::VariableChange { variable_id } if variable_id == var) {
+            return false;
+        }
+        t.conditions.retain(|c| &c.variable_id != var);
+        t.actions.retain(|a| !matches!(a, TriggerAction::SetVariable { variable_id, .. } if variable_id == var));
+        !t.actions.is_empty()
+    });
+    if completion_tests(&s, var) {
+        s.base.completion_rule = None;
+    }
+    Some(s)
+}
+
+/// The ops that delete variable `var`, with every use cleaned up first.
+/// Apply them as one batch so a single undo brings it all back.
+pub fn delete_ops(course: &Course, var: &Id) -> Vec<Op> {
+    let mut ops = Vec::new();
+    for slide in course.slides() {
+        if let Some(clean) = slide_without(slide, var) {
+            ops.push(Op::ReplaceSlide { slide: clean });
+        }
+        for b in slide.all_blocks().into_iter().filter(|b| bound_to(b, var)) {
+            let mut unbound = b.clone();
+            if let BlockKind::Slider { variable_id, .. } | BlockKind::Dial { variable_id, .. } = &mut unbound.kind {
+                *variable_id = None;
+            }
+            ops.push(Op::ReplaceBlock { block: unbound });
+        }
+    }
+    let rest: Vec<Variable> = course.variables.iter().filter(|v| &v.id != var).cloned().collect();
+    ops.push(Op::SetVariables { variables: rest });
+    ops
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::editor::triggers::lookup::fixture::{course, id};
+    use podium_core::schema::{ComparisonOperator, Condition, ScalarValue, SetOperator};
+    use podium_core::Validate;
+    use podium_edit::History;
+
+    fn with_logic() -> Course {
+        let mut c = course();
+        let slide = &mut c.scenes[0].slides[0];
+        let set = |v: u32| TriggerAction::SetVariable { variable_id: id(v), value: ScalarValue::Number(1.0), operator: SetOperator::Add };
+        let cond = |v: u32| Condition {
+            variable_id: id(v),
+            operator: ComparisonOperator::Ge,
+            value: ScalarValue::Number(1.0),
+            logic_operator: None,
+        };
+        let mk = |n: u32, event, conditions, actions| Trigger { id: id(n), name: None, event, conditions, actions, once: false, enabled: true };
+        slide.base.triggers = vec![
+            // Sets and tests score.
+            mk(100, TriggerEvent::Click { target_id: id(4) }, vec![cond(50)], vec![set(50), TriggerAction::NextSlide]),
+            // Only sets score: empties out when score goes.
+            mk(101, TriggerEvent::Click { target_id: id(9) }, vec![], vec![set(50)]),
+            // Fires on score changing.
+            mk(102, TriggerEvent::VariableChange { variable_id: id(50) }, vec![], vec![TriggerAction::NextSlide]),
+            // Doesn't touch score.
+            mk(103, TriggerEvent::SlideStart, vec![cond(51)], vec![set(51)]),
+        ];
+        slide.base.completion_rule = Some(SlideCompletionRule::VariableEquals { variable_id: id(50), value: ScalarValue::Number(3.0) });
+        c.check().expect("fixture stays valid");
+        c
+    }
+
+    #[test]
+    fn names_must_be_identifiers_and_unique() {
+        let c = course();
+        let vars = &c.variables;
+        assert_eq!(check_name(vars, "total_2", None), Ok(()));
+        assert_eq!(check_name(vars, "_x", None), Ok(()));
+        assert!(check_name(vars, "", None).is_err());
+        assert!(check_name(vars, "2fast", None).unwrap_err().contains("Start with"));
+        assert!(check_name(vars, "my score", None).unwrap_err().contains("spaces"));
+        assert!(check_name(vars, "a-b", None).unwrap_err().contains("“-”"));
+        assert!(check_name(vars, &"a".repeat(65), None).is_err());
+        assert!(check_name(vars, "Score", None).unwrap_err().contains("already"));
+        // Keeping its own name is not a clash.
+        assert_eq!(check_name(vars, "score", Some(&id(50))), Ok(()));
+    }
+
+    #[test]
+    fn new_variables_get_unused_names() {
+        let mut c = course();
+        assert_eq!(next_name(&c.variables), "variable1");
+        c.variables.push(new_variable(&c.variables, VariableType::Boolean));
+        assert_eq!(c.variables.last().unwrap().name, "variable1");
+        assert_eq!(next_name(&c.variables), "variable2");
+        assert!(c.variables.last().unwrap().default_value == ScalarValue::Bool(false));
+    }
+
+    #[test]
+    fn usage_counts_each_kind_of_use() {
+        let c = with_logic();
+        let u = usage_of(&c, &id(50));
+        assert_eq!(u, Usage { triggers: 3, conditions: 1, controls: 0, completion: 1 });
+        assert_eq!(u.describe(), "3 triggers, 1 condition, 1 completion rule");
+        assert_eq!(usage_of(&c, &id(51)).triggers, 1);
+        assert!(usage_of(&course(), &id(50)).is_unused());
+        assert_eq!(Usage::default().describe(), "");
+    }
+
+    #[test]
+    fn deleting_cleans_up_and_undoes_in_one_step() {
+        let mut c = with_logic();
+        let before = c.clone();
+        let ops = delete_ops(&c, &id(50));
+        let mut history = History::default();
+        history.apply(&mut c, Op::Batch { ops }, None).expect("batch applies");
+
+        assert!(c.variables.iter().all(|v| v.id != id(50)));
+        c.check().expect("the course still validates");
+        let slide = c.find_slide(&id(3)).unwrap();
+        let kept: Vec<_> = slide.base.triggers.iter().map(|t| t.id.clone()).collect();
+        // 100 loses its condition and set but keeps next-slide; 101 and 102 go.
+        assert_eq!(kept, vec![id(100), id(103)]);
+        assert!(slide.base.triggers[0].conditions.is_empty());
+        assert_eq!(slide.base.triggers[0].actions, vec![TriggerAction::NextSlide]);
+        assert!(slide.base.completion_rule.is_none());
+        assert!(usage_of(&c, &id(50)).is_unused());
+
+        assert!(history.undo(&mut c).expect("undo applies"));
+        assert_eq!(c, before);
+    }
+
+    #[test]
+    fn unused_variable_deletes_without_touching_slides() {
+        let c = course();
+        let ops = delete_ops(&c, &id(51));
+        assert_eq!(ops.len(), 1);
+        assert!(matches!(&ops[0], Op::SetVariables { variables } if variables.len() == 1));
+    }
+
+    #[test]
+    fn bound_sliders_are_unbound() {
+        let mut c = course();
+        let slider: Block = serde_json::from_value(serde_json::json!({
+            "id": id(60), "type": "slider", "variableId": id(50),
+            "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 40 }
+        }))
+        .unwrap();
+        c.scenes[0].slides[0].base.blocks.push(slider);
+        c.check().unwrap();
+        assert_eq!(usage_of(&c, &id(50)).controls, 1);
+        let mut history = History::default();
+        let ops = delete_ops(&c, &id(50));
+        history.apply(&mut c, Op::Batch { ops }, None).unwrap();
+        c.check().expect("slider no longer points at the deleted variable");
+    }
+}

@@ -88,6 +88,9 @@ fn body(name: &str) -> &'static str {
         "flag" => r#"<path d="M5 21V4M5 4h12l-2 4 2 4H5"/>"#,
         "warning" => r#"<path d="M10.3 3.9 1.8 18a2 2 0 0 0 1.7 3h17a2 2 0 0 0 1.7-3L13.7 3.9a2 2 0 0 0-3.4 0zM12 9v4M12 17h.01"/>"#,
         "story" => r#"<rect x="2" y="3" width="8" height="7" rx="1.5"/><rect x="14" y="3" width="8" height="7" rx="1.5"/><rect x="8" y="14" width="8" height="7" rx="1.5"/><path d="M10 6.5h4M6 10v2.5a1.5 1.5 0 0 0 1.5 1.5H8M18 10v2.5a1.5 1.5 0 0 1-1.5 1.5H16"/>"#,
+        "trigger" => r#"<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>"#,
+        "variable" => r#"<path d="M8 3H6a2 2 0 0 0-2 2v3a2 2 0 0 1-2 2 2 2 0 0 1 2 2v3a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2 2 2 0 0 0-2 2v3a2 2 0 0 1-2 2h-2M9 9l6 6M15 9l-6 6"/>"#,
+        "edit" => r#"<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>"#,
         _ => r#"<rect x="4" y="4" width="16" height="16" rx="2"/>"#,
     }
 }

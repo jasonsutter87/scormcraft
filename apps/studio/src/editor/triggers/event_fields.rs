@@ -1,0 +1,212 @@
+//! The "When" part of the trigger editor: which event starts the trigger
+//! and the fields that event needs (the object clicked, a key to capture, a
+//! cue point or a time, a variable to watch, …).
+
+use dioxus::prelude::*;
+use podium_core::schema::{SwipeDirection, Trigger, TriggerEvent};
+use podium_core::Id;
+
+use super::kinds::{cue_points, EventKind, EVENT_GROUPS};
+use super::lookup::{number, Lookup};
+use super::pick::{block_options, id_value, media_options, parse_id, variable_options, Opt, Select};
+use super::sentence::{key_label, time_hint};
+use crate::editor::Doc;
+
+/// The event of the trigger being edited.
+#[component]
+pub fn EventFields(trigger: Signal<Trigger>, slide: Id, selected: Option<Id>) -> Element {
+    let doc = use_context::<Doc>();
+    let set = use_callback(move |e: TriggerEvent| trigger.write().event = e);
+    let course = doc.course.read().clone();
+    let Some(current) = course.find_slide(&slide) else { return rsx! {} };
+    let l = Lookup::new(&course, current);
+    let event = trigger.read().event.clone();
+    let kind = EventKind::of(&event);
+    let kinds: Vec<Opt> = EVENT_GROUPS
+        .iter()
+        .flat_map(|(g, ks)| ks.iter().map(move |k| Opt::new(k.info().0, k.info().1).in_group(*g)))
+        .collect();
+    let starting = {
+        let (course, slide_id) = (course.clone(), slide.clone());
+        move |k: EventKind| {
+            let l = Lookup::new(&course, course.find_slide(&slide_id).expect("slide exists while editing"));
+            k.starting(&l, selected.as_ref())
+        }
+    };
+    rsx! {
+        Select {
+            label: "When",
+            value: kind.info().0,
+            options: kinds,
+            wide: true,
+            on_change: move |key: String| {
+                if let Some(k) = EventKind::from_key(&key) {
+                    if k != kind {
+                        set.call(starting(k));
+                    }
+                }
+            },
+        }
+        {kind_fields(&event, &l, set)}
+    }
+}
+
+fn kind_fields(event: &TriggerEvent, l: &Lookup, set: Callback<TriggerEvent>) -> Element {
+    match event {
+        TriggerEvent::Click { target_id } => object_select(l, "Object", target_id, move |id| set.call(TriggerEvent::Click { target_id: id })),
+        TriggerEvent::Hover { target_id } => object_select(l, "Object", target_id, move |id| set.call(TriggerEvent::Hover { target_id: id })),
+        TriggerEvent::MediaComplete { object_id } => {
+            let options = media_options(l);
+            rsx! {
+                if options.is_empty() {
+                    p { class: "studio-muted", "There is no video or audio on this slide." }
+                }
+                Select { label: "Media", wide: true, value: id_value(object_id), options,
+                    on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::MediaComplete { object_id: id }) } }
+            }
+        }
+        TriggerEvent::DragDrop { source_id, target_id } => {
+            let (src, tgt) = (source_id.clone(), target_id.clone());
+            rsx! {
+                {object_select(l, "Dragged object", source_id, move |id| set.call(TriggerEvent::DragDrop { source_id: id, target_id: tgt.clone() }))}
+                {object_select(l, "Dropped on", target_id, move |id| set.call(TriggerEvent::DragDrop { source_id: src.clone(), target_id: id }))}
+            }
+        }
+        TriggerEvent::VariableChange { variable_id } => rsx! {
+            Select { label: "Variable", wide: true, value: id_value(variable_id), options: variable_options(l),
+                on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::VariableChange { variable_id: id }) } }
+        },
+        TriggerEvent::TimelineReach { cue_point_id, time } => reach_fields(cue_point_id.is_some(), cue_point_id.clone(), *time, l, set),
+        TriggerEvent::KeyPress { key } => key_fields(key, set),
+        TriggerEvent::Swipe { direction } => swipe_fields(*direction, set),
+        TriggerEvent::QuizPass { question_id } => question_select(l, question_id.as_ref(), move |q| set.call(TriggerEvent::QuizPass { question_id: q })),
+        TriggerEvent::QuizFail { question_id } => question_select(l, question_id.as_ref(), move |q| set.call(TriggerEvent::QuizFail { question_id: q })),
+        TriggerEvent::SlideStart | TriggerEvent::SlideEnd | TriggerEvent::TimelineEnd => rsx! {},
+    }
+}
+
+fn object_select(l: &Lookup, label: &'static str, current: &Id, on_pick: impl Fn(Id) + 'static) -> Element {
+    let options = block_options(l);
+    rsx! {
+        if options.is_empty() {
+            p { class: "studio-muted", "There are no objects on this slide yet." }
+        }
+        Select { label, wide: true, value: id_value(current), options,
+            on_change: move |v: String| if let Some(id) = parse_id(&v) { on_pick(id) } }
+    }
+}
+
+/// A cue point, or a time in seconds.
+fn reach_fields(by_cue: bool, cue: Option<Id>, time: Option<f64>, l: &Lookup, set: Callback<TriggerEvent>) -> Element {
+    let cues = cue_points(l);
+    let first_cue = cues.first().map(|(id, _)| id.clone());
+    let seconds = time.map(|ms| ms / 1000.0).unwrap_or(0.0);
+    let hint = time.map(time_hint).unwrap_or_default();
+    let options: Vec<Opt> = cues.iter().map(|(id, label)| Opt::new(id, label.clone())).collect();
+    let cue_value = cue.as_ref().map(id_value).unwrap_or_default();
+    rsx! {
+        Select {
+            label: "Reached by",
+            wide: true,
+            value: if by_cue { "cue" } else { "time" },
+            options: vec![Opt::new("time", "A time"), Opt::new("cue", "A cue point")],
+            on_change: move |v: String| set.call(if v == "cue" {
+                TriggerEvent::TimelineReach { cue_point_id: first_cue.clone(), time: None }
+            } else {
+                TriggerEvent::TimelineReach { cue_point_id: None, time: Some(1000.0) }
+            }),
+        }
+        if by_cue {
+            if options.is_empty() {
+                p { class: "studio-muted", "This slide has no cue points. Add one on the timeline." }
+            }
+            Select { label: "Cue point", wide: true, value: cue_value, options,
+                on_change: move |v: String| if let Some(id) = parse_id(&v) {
+                    set.call(TriggerEvent::TimelineReach { cue_point_id: Some(id), time: None })
+                } }
+        } else {
+            label { class: "studio-field",
+                span { "Seconds from slide start" }
+                input {
+                    r#type: "number",
+                    min: "0",
+                    step: "0.1",
+                    value: "{number(seconds)}",
+                    oninput: move |e| if let Ok(s) = e.value().parse::<f64>() {
+                        if s.is_finite() && s >= 0.0 {
+                            set.call(TriggerEvent::TimelineReach { cue_point_id: None, time: Some((s * 1000.0).round()) })
+                        }
+                    },
+                    onkeydown: move |e| e.stop_propagation(),
+                }
+            }
+            if !hint.is_empty() {
+                span { class: "studio-muted", "{hint}" }
+            }
+        }
+    }
+}
+
+/// A field that records the next key pressed in it. The player passes
+/// characters and Enter to key triggers; other keys are ignored there, so
+/// they are ignored here.
+fn key_fields(key: &str, set: Callback<TriggerEvent>) -> Element {
+    let shown = key_label(key);
+    rsx! {
+        label { class: "studio-field wide",
+            span { "Key" }
+            input {
+                r#type: "text",
+                class: "key-capture",
+                readonly: true,
+                value: "{shown}",
+                placeholder: "Click here, then press a key",
+                onkeydown: move |e| {
+                    e.stop_propagation();
+                    let captured = match e.key() {
+                        Key::Character(c) => Some(c),
+                        Key::Enter => Some("Enter".to_owned()),
+                        _ => None,
+                    };
+                    if let Some(k) = captured {
+                        e.prevent_default();
+                        set.call(TriggerEvent::KeyPress { key: k });
+                    }
+                },
+            }
+        }
+        p { class: "studio-muted", "Letters, numbers, symbols, Space and Enter work while the course plays. Arrow keys move between slides." }
+    }
+}
+
+fn swipe_fields(direction: SwipeDirection, set: Callback<TriggerEvent>) -> Element {
+    let key = super::sentence::swipe_label(direction);
+    rsx! {
+        Select {
+            label: "Direction",
+            wide: true,
+            value: key,
+            options: vec![Opt::new("left", "Left"), Opt::new("right", "Right"), Opt::new("up", "Up"), Opt::new("down", "Down")],
+            on_change: move |v: String| set.call(TriggerEvent::Swipe {
+                direction: match v.as_str() {
+                    "right" => SwipeDirection::Right,
+                    "up" => SwipeDirection::Up,
+                    "down" => SwipeDirection::Down,
+                    _ => SwipeDirection::Left,
+                },
+            }),
+        }
+    }
+}
+
+/// Any question, or the question on a quiz slide.
+fn question_select(l: &Lookup, current: Option<&Id>, on_pick: impl Fn(Option<Id>) + 'static) -> Element {
+    let mut options = vec![Opt::new("", "Any question")];
+    if let Some(q) = l.question_id() {
+        options.push(Opt::new(q, "The question on this slide"));
+    }
+    rsx! {
+        Select { label: "Question", wide: true, value: current.map(id_value).unwrap_or_default(), options,
+            on_change: move |v: String| on_pick(parse_id(&v)) }
+    }
+}
