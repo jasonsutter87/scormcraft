@@ -37,6 +37,9 @@
     },
     {
       "name": "voiceover"
+    },
+    {
+      "name": "themes"
     }
   ],
   "paths": {
@@ -1880,6 +1883,362 @@
         }
       }
     },
+    "/tenants/{tenant}/themes": {
+      "get": {
+        "summary": "List the organisation's theme packs, newest first: the ones it imported and the ones built into Podium. The built-in packs are installed for the organisation the first time this is called.",
+        "tags": [
+          "themes"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemePackPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "nextCursor of the previous page. Opaque.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Import a theme pack: the raw bytes of a .podiumtheme file (a zip holding theme.json, fonts/ and media/) as the body. Its fonts and images become assets tagged theme:<id>. Importing an id again replaces the pack when the version is newer. The format is described in docs/themes/README.md.",
+        "tags": [
+          "themes"
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemePackResponse"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "URL of the new resource.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A built-in pack has that id, or this version of the pack or a newer one is already installed (already_exists).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is over the upload limit (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The pack breaks a rule (invalid), with issues whose paths point into theme.json, such as /templates/2/slide/blocks/0/fill.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/zip": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            },
+            "application/octet-stream": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/themes/{theme}": {
+      "get": {
+        "summary": "One theme pack",
+        "tags": [
+          "themes"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ThemePackResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "theme",
+            "in": "path",
+            "required": true,
+            "description": "Theme pack id: 1-64 lowercase letters, digits or hyphens.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{1,64}$"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete an imported theme pack. Its uploaded fonts and images stay, so courses that used the pack keep working. Built-in packs can't be deleted.",
+        "tags": [
+          "themes"
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "theme",
+            "in": "path",
+            "required": true,
+            "description": "Theme pack id: 1-64 lowercase letters, digits or hyphens.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[a-z0-9-]{1,64}$"
+            }
+          }
+        ]
+      }
+    },
     "/tenants/{tenant}/voiceover/generate": {
       "post": {
         "summary": "Speak a script with a voice and store the recording as a WAV asset tagged voiceover. The response times each sentence, ready to become subtitles. The first call after the server starts also loads the model, which takes several seconds; generating takes a few seconds per sentence of speech. Needs the same role as uploading an asset.",
@@ -2834,6 +3193,55 @@
           "durationMs",
           "sentences"
         ]
+      },
+      "ThemePackResponse": {
+        "type": "object",
+        "description": "A theme pack stored for the organisation. pack is theme.json as described in docs/themes/README.md and docs/themes/theme-pack.schema.json, with its font urls and media paths rewritten to the organisation's uploaded assets (media/<id>.<ext>).",
+        "properties": {
+          "pack": {
+            "type": "object",
+            "description": "The theme pack document: podiumThemePack, id, name, version, description, theme, colorways, fonts, templates."
+          },
+          "builtin": {
+            "type": "boolean",
+            "description": "Shipped with Podium."
+          },
+          "createdAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "updatedAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "pack",
+          "builtin",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "ThemePackPage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ThemePackResponse"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Pass as ?cursor= for the next page; null on the last page."
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "description": "One page of theme packs, newest first."
       }
     }
   }
