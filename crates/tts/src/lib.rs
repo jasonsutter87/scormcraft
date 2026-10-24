@@ -13,5 +13,5 @@ mod voice;
 mod wav;
 
 pub use error::TtsError;
-pub use kokoro::{Kokoro, Speech, Spoken, MAX_SPEED, MAX_TEXT_CHARS, MIN_SPEED, SAMPLE_RATE};
+pub use kokoro::{installed_voices, Kokoro, Speech, Spoken, MAX_SPEED, MAX_TEXT_CHARS, MIN_SPEED, SAMPLE_RATE};
 pub use voice::VoiceInfo;
