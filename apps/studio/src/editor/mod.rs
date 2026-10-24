@@ -265,6 +265,7 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
             ui.preview_from.set(e.modifiers().shift().then(|| doc.slide.peek().clone()));
             doc.previewing.set(true);
         }
+        Key::Escape if ui.panel.peek().is_some() => ui.panel.set(None),
         Key::Character(c) if cmd && c.eq_ignore_ascii_case("z") => {
             e.prevent_default();
             if e.modifiers().shift() { doc.redo() } else { doc.undo() }
