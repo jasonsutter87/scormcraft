@@ -629,6 +629,7 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .vo-dialog { width: min(1000px, calc(100vw - 32px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; padding: 0; overflow: hidden; outline: none; }
 .vo-title-slide { margin-left: 10px; font-size: 13px; font-weight: 500; color: var(--muted); }
 .vo-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
+.vo-body > * { flex: none; }
 
 .vo-source { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
 .vo-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line-soft); }
