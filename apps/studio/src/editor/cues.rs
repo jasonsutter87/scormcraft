@@ -1,0 +1,170 @@
+//! Cue points on the timeline: named moments that triggers can react to,
+//! and that can pause the slide until the learner continues.
+//!
+//! Click empty space in the cue row to add one, drag a cue to move it, and
+//! click it to rename it, make it pause, or delete it.
+
+use dioxus::prelude::*;
+use podium_core::schema::{CuePoint, Timeline};
+use podium_core::Id;
+
+use super::actions::patch_slide;
+use super::Doc;
+
+/// Cue times snap to tenths of a second.
+const SNAP_MS: f64 = 100.0;
+
+fn snap(ms: f64) -> f64 {
+    ((ms / SNAP_MS).round() * SNAP_MS).max(0.0)
+}
+
+/// The label cell beside the cue row, in the names column.
+#[component]
+pub fn CueLabel() -> Element {
+    rsx! { div { class: "timeline-cue-label", title: "Click the row to add a cue point", "Cue points" } }
+}
+
+/// A cue being dragged: which, where the pointer started, and its time then.
+#[derive(Clone, PartialEq)]
+struct Grab {
+    id: Id,
+    start_x: f64,
+    start_ms: f64,
+}
+
+#[component]
+pub fn CueRow(cues: Vec<CuePoint>, pps: f64, visible_ms: f64) -> Element {
+    let doc = use_context::<Doc>();
+    let mut open = use_signal(|| None::<Id>);
+    let mut grab = use_signal(|| None::<Grab>);
+    let shown = open().and_then(|id| cues.iter().find(|c| c.id == id).cloned());
+    let count = cues.len();
+
+    let add = move |e: PointerEvent| {
+        let at = snap(e.element_coordinates().x / pps * 1000.0).min(visible_ms);
+        let cue = CuePoint { id: Id::new(), time: at, pause_timeline: false, label: Some(format!("Cue {}", count + 1)) };
+        let id = cue.id.clone();
+        patch_slide(doc, "cue.add", move |s| s.base.timeline.get_or_insert_with(Timeline::default).cue_points.push(cue));
+        doc.seal();
+        open.set(Some(id));
+    };
+    let on_move = move |e: PointerEvent| {
+        let Some(g) = grab.peek().clone() else { return };
+        let to = snap(g.start_ms + (e.client_coordinates().x - g.start_x) / pps * 1000.0);
+        update(doc, &g.id, "time", move |c| c.time = to);
+    };
+    let mut release = move || {
+        if grab.peek().is_some() {
+            grab.set(None);
+            doc.seal();
+        }
+    };
+
+    rsx! {
+        div {
+            class: "timeline-cues",
+            onpointerdown: add,
+            onpointermove: on_move,
+            onpointerup: move |_| release(),
+            onpointerleave: move |_| release(),
+            for cue in cues {
+                Marker {
+                    key: "{cue.id}",
+                    cue: cue.clone(),
+                    left: cue.time / 1000.0 * pps,
+                    active: open() == Some(cue.id.clone()),
+                    on_grab: move |(id, x, ms): (Id, f64, f64)| {
+                        open.set(Some(id.clone()));
+                        grab.set(Some(Grab { id, start_x: x, start_ms: ms }));
+                    },
+                }
+            }
+            if let Some(cue) = shown {
+                CueCard { key: "{cue.id}", cue: cue.clone(), left: cue.time / 1000.0 * pps, on_close: move |_| open.set(None) }
+            }
+        }
+    }
+}
+
+#[component]
+fn Marker(cue: CuePoint, left: f64, active: bool, on_grab: EventHandler<(Id, f64, f64)>) -> Element {
+    let label = cue.label.clone().unwrap_or_else(|| "Cue".into());
+    let (id, time) = (cue.id.clone(), cue.time);
+    let class = match (active, cue.pause_timeline) {
+        (true, _) => "timeline-cue active",
+        (_, true) => "timeline-cue pause",
+        _ => "timeline-cue",
+    };
+    rsx! {
+        div {
+            class: "{class}",
+            style: "left:{left}px;",
+            title: if cue.pause_timeline { format!("{label} at {:.1}s, pauses", time / 1000.0) } else { format!("{label} at {:.1}s", time / 1000.0) },
+            onpointerdown: move |e| {
+                e.stop_propagation();
+                on_grab.call((id.clone(), e.client_coordinates().x, time));
+            },
+            span { "{label}" }
+        }
+    }
+}
+
+/// Rename, pause or delete the open cue.
+#[component]
+fn CueCard(cue: CuePoint, left: f64, on_close: EventHandler<()>) -> Element {
+    let doc = use_context::<Doc>();
+    let ids = use_hook(|| CopyValue::new(cue.id.clone()));
+    let label = cue.label.clone().unwrap_or_default();
+    rsx! {
+        div { class: "cue-card", style: "left:{left}px;", onpointerdown: move |e| e.stop_propagation(),
+            input {
+                class: "cue-card-name",
+                "aria-label": "Cue name",
+                value: "{label}",
+                maxlength: "100",
+                oninput: move |e| {
+                    let v = e.value();
+                    update(doc, &ids.cloned(), "label", move |c| c.label = (!v.trim().is_empty()).then_some(v));
+                },
+                onblur: move |_| doc.seal(),
+                onkeydown: move |e| {
+                    e.stop_propagation();
+                    if e.key() == Key::Enter || e.key() == Key::Escape {
+                        doc.seal();
+                        on_close.call(());
+                    }
+                },
+            }
+            label { class: "studio-check",
+                input { r#type: "checkbox", checked: cue.pause_timeline,
+                    onchange: move |e: FormEvent| {
+                        let on = e.checked();
+                        update(doc, &ids.cloned(), "pause", move |c| c.pause_timeline = on);
+                        doc.seal();
+                    } }
+                "Pause here until the learner continues"
+            }
+            div { class: "cue-card-actions",
+                button { r#type: "button", class: "studio-button ghost small",
+                    onclick: move |_| {
+                        let id = ids.cloned();
+                        patch_slide(doc, "cue.remove", move |s| if let Some(t) = &mut s.base.timeline { t.cue_points.retain(|c| c.id != id) });
+                        doc.seal();
+                        on_close.call(());
+                    },
+                    "Delete"
+                }
+                button { r#type: "button", class: "studio-button small", onclick: move |_| { doc.seal(); on_close.call(()); }, "Done" }
+            }
+        }
+    }
+}
+
+/// Change cue `id` on the current slide; `field` names the undo step.
+fn update(doc: Doc, id: &Id, field: &str, f: impl FnOnce(&mut CuePoint)) {
+    patch_slide(doc, &format!("cue{id}.{field}"), |s| {
+        if let Some(c) = s.base.timeline.as_mut().and_then(|t| t.cue_points.iter_mut().find(|c| &c.id == id)) {
+            f(c);
+        }
+    });
+}
