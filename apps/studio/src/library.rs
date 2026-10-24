@@ -1,5 +1,5 @@
-//! The course library: list, create, import (SCORM, Podium or Lectern
-//! files) and delete courses.
+//! The course library: list, create, import (SCORM, Storyline, Podium or
+//! Lectern files) and delete courses.
 
 use dioxus::prelude::*;
 use podium_core::schema::Course;
@@ -53,6 +53,7 @@ fn import_summary(name: &str, r: &podium_api::ImportResponse) -> String {
     let kind = match r.format.as_str() {
         "podium" => "Podium course".to_owned(),
         "lectern" => "Lectern course".to_owned(),
+        "storyline" => "Storyline course".to_owned(),
         other if other.starts_with("scorm") => other.replacen("scorm", "SCORM", 1),
         _ => "course".to_owned(),
     };
@@ -124,7 +125,7 @@ pub fn LibraryPage() -> Element {
                 }
                 label { class: "studio-button ghost studio-file",
                     "Import course"
-                    input { r#type: "file", accept: ".zip,.json,application/zip,application/json", title: "A SCORM package (.zip) or a Podium or Lectern course (.json)", onchange: import }
+                    input { r#type: "file", accept: ".zip,.story,.json,application/zip,application/json", title: "A SCORM package (.zip), a Storyline file (.story) or a Podium or Lectern course (.json)", onchange: import }
                 }
             }
             if let Some(m) = message() {
@@ -197,5 +198,28 @@ fn CourseRow(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn response(format: &str, notes: &[&str]) -> podium_api::ImportResponse {
+        let now = podium_core::now();
+        podium_api::ImportResponse {
+            course: podium_api::CourseResponse { id: Id::new(), revision: 1, course: blank_course("Imported", "en"), created_at: now, updated_at: now },
+            notes: notes.iter().map(|n| (*n).to_owned()).collect(),
+            pending_assets: 0,
+            format: format.to_owned(),
+        }
+    }
+
+    #[test]
+    fn the_notice_names_the_kind_of_file_and_lists_notes() {
+        let msg = import_summary("Jedi.story", &response("storyline", &["Slide masters were not imported."]));
+        assert_eq!(msg, "Imported Jedi.story (Storyline course).\n• Slide masters were not imported.");
+        assert!(import_summary("a.zip", &response("scorm 1.2", &[])).contains("(SCORM 1.2)"));
+        assert!(import_summary("a.json", &response("lectern", &[])).contains("(Lectern course)"));
     }
 }
