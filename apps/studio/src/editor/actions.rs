@@ -54,7 +54,7 @@ pub fn new_hotspot() -> BlockKind {
 /// The block kind for an uploaded file, by its media type.
 pub fn media_kind(mime: &str, src: MediaSrc) -> BlockKind {
     if mime.starts_with("video/") {
-        BlockKind::Video { src, provider: Default::default(), autoplay: false, captions: None }
+        BlockKind::Video { src, provider: Default::default(), autoplay: false, captions: None, chapters: Vec::new() }
     } else if mime.starts_with("audio/") {
         BlockKind::Audio { src, autoplay: false, voiceover: None, captions: None, show_on_canvas: Some(true) }
     } else {
