@@ -1,0 +1,200 @@
+//! Turns a parsed manifest and its package into a Podium course.
+//!
+//! The organization tree becomes scenes: every top-level item that has
+//! children is a scene of its own (its descendants flattened in course
+//! order), and consecutive top-level items without children share one scene
+//! named after the course. Each launchable resource then becomes one or more
+//! slides, depending on what it holds.
+
+use podium_core::limits::MAX_ITEMS;
+use serde_json::Value;
+
+use crate::archive::Package;
+use crate::assets::{AssetSink, ImportAsset};
+use crate::error::ImportError;
+use crate::manifest::{Item, Manifest, Resource};
+use crate::model::{self, Draft};
+
+/// The most scenes a course may hold.
+const MAX_SCENES: usize = 100;
+
+/// What a finished conversion produced, before validation.
+pub struct Built {
+    pub course: Value,
+    pub assets: Vec<ImportAsset>,
+    pub notes: Vec<String>,
+}
+
+/// Conversion state shared by every resource converter.
+pub(crate) struct Ctx<'a> {
+    pub pkg: &'a Package,
+    pub manifest: &'a Manifest,
+    pub locale: String,
+    pub assets: AssetSink,
+    pub notes: Vec<String>,
+    pub pools: Vec<Value>,
+    pub has_quiz: bool,
+}
+
+pub fn build(pkg: &Package, manifest: &Manifest) -> Result<Built, ImportError> {
+    let locale = model::locale_or_en(manifest.language.as_deref().unwrap_or(""));
+    let mut cx = Ctx {
+        pkg,
+        manifest,
+        locale,
+        assets: AssetSink::default(),
+        notes: manifest.notes.clone(),
+        pools: Vec::new(),
+        has_quiz: false,
+    };
+    let course_title = manifest.title.clone().unwrap_or_default();
+
+    let mut scenes: Vec<Value> = Vec::new();
+    let mut loose: Vec<Value> = Vec::new();
+    for item in &manifest.items {
+        let slides = cx.item_slides(item);
+        if item.children.is_empty() {
+            loose.extend(slides);
+        } else {
+            flush_loose(&mut scenes, &mut loose, &course_title);
+            push_scene(&mut cx.notes, &mut scenes, &item.title, slides);
+        }
+    }
+    flush_loose(&mut scenes, &mut loose, &course_title);
+    if scenes.is_empty() {
+        return Err(ImportError::Empty);
+    }
+    if scenes.len() > MAX_SCENES {
+        cx.notes.push(format!("Only the first {MAX_SCENES} scenes were imported."));
+        scenes.truncate(MAX_SCENES);
+    }
+
+    let pass_percent = manifest.mastery.or_else(|| first_mastery(&manifest.items));
+    let course = model::course(Draft {
+        title: course_title,
+        description: manifest.description.clone(),
+        locale: cx.locale.clone(),
+        scenes,
+        pools: std::mem::take(&mut cx.pools),
+        pass_percent,
+        has_quiz: cx.has_quiz,
+    });
+    Ok(Built { course, assets: cx.assets.into_assets(), notes: cx.notes })
+}
+
+fn first_mastery(items: &[Item]) -> Option<f64> {
+    items.iter().find_map(|i| i.mastery.or_else(|| first_mastery(&i.children)))
+}
+
+fn flush_loose(scenes: &mut Vec<Value>, loose: &mut Vec<Value>, course_title: &str) {
+    if !loose.is_empty() {
+        let name = if course_title.trim().is_empty() { "Course" } else { course_title };
+        let slides = std::mem::take(loose);
+        scenes.push(model::scene(name, cap(slides)));
+    }
+}
+
+fn push_scene(notes: &mut Vec<String>, scenes: &mut Vec<Value>, name: &str, slides: Vec<Value>) {
+    if slides.is_empty() {
+        return;
+    }
+    if slides.len() > MAX_ITEMS {
+        notes.push(format!("Scene \"{}\" was cut to its first {MAX_ITEMS} slides.", model::clip(name, 80)));
+    }
+    scenes.push(model::scene(name, cap(slides)));
+}
+
+fn cap(mut slides: Vec<Value>) -> Vec<Value> {
+    slides.truncate(MAX_ITEMS);
+    slides
+}
+
+/// How a resource's launch file is converted.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Kind {
+    Qti,
+    Html,
+    Image,
+    Video,
+    Audio,
+    Other,
+}
+
+pub(crate) fn classify(res: &Resource) -> Kind {
+    if res.kind.to_ascii_lowercase().contains("qti") {
+        return Kind::Qti;
+    }
+    let ext = res.href.as_deref().map(|h| h.split(['?', '#']).next().unwrap_or(h)).and_then(|h| h.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
+    match ext.as_deref() {
+        Some("html" | "htm" | "xhtml") => Kind::Html,
+        Some("png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "avif") => Kind::Image,
+        Some("mp4" | "m4v" | "webm" | "ogv" | "mov") => Kind::Video,
+        Some("mp3" | "wav" | "oga" | "m4a" | "aac") => Kind::Audio,
+        _ => Kind::Other,
+    }
+}
+
+impl Ctx<'_> {
+    /// Slides for an item and, in order, everything beneath it.
+    fn item_slides(&mut self, item: &Item) -> Vec<Value> {
+        let mut slides = Vec::new();
+        if let Some(res) = item.resource_ref.as_deref().and_then(|r| self.manifest.resource(r)) {
+            slides.extend(self.resource_slides(&item.title, res));
+        }
+        for child in &item.children {
+            slides.extend(self.item_slides(child));
+        }
+        slides
+    }
+
+    /// Slides for one launchable resource.
+    fn resource_slides(&mut self, title: &str, res: &Resource) -> Vec<Value> {
+        let _ = classify(res);
+        let block = model::centered(model::title_block(&self.locale, title));
+        vec![model::content_slide(title, &[block], None)]
+    }
+}
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use crate::archive::testing::zip_of;
+
+    pub const MANIFEST: &str = r#"<?xml version="1.0"?>
+<manifest xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2" xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
+ <metadata><schema>ADL SCORM</schema><schemaversion>1.2</schemaversion></metadata>
+ <organizations default="o"><organization identifier="o"><title>Safety 101</title>
+  <item identifier="i1" identifierref="r1"><title>Welcome</title></item>
+  <item identifier="mod"><title>Module A</title>
+    <item identifier="i2" identifierref="r2"><title>Lesson</title></item>
+    <item identifier="i3" identifierref="r2"><title>Again</title></item>
+  </item>
+ </organization></organizations>
+ <resources>
+  <resource identifier="r1" type="webcontent" adlcp:scormtype="sco" href="a.html"><file href="a.html"/></resource>
+  <resource identifier="r2" type="webcontent" adlcp:scormtype="sco" href="b.html"><file href="b.html"/></resource>
+ </resources>
+</manifest>"#;
+
+    pub fn package(extra: &[(&str, &[u8])]) -> Vec<u8> {
+        let mut files: Vec<(&str, &[u8])> = vec![("imsmanifest.xml", MANIFEST.as_bytes())];
+        files.extend_from_slice(extra);
+        zip_of(&files)
+    }
+
+    #[test]
+    fn items_become_scenes_and_slides() {
+        let imported = crate::import(&package(&[("a.html", b"<p>a</p>"), ("b.html", b"<p>b</p>")])).unwrap();
+        let c = &imported.course;
+        assert_eq!(c.scenes.len(), 2);
+        assert_eq!(c.scenes[0].name, "Safety 101");
+        assert_eq!(c.scenes[0].slides.len(), 1);
+        assert_eq!(c.scenes[1].name, "Module A");
+        assert_eq!(c.scenes[1].slides.len(), 2);
+    }
+
+    #[test]
+    fn empty_package_is_refused() {
+        let z = zip_of(&[("imsmanifest.xml", br#"<manifest><organizations><organization><title>T</title></organization></organizations></manifest>"#)]);
+        assert!(matches!(crate::import(&z), Err(crate::ImportError::Empty)));
+    }
+}
