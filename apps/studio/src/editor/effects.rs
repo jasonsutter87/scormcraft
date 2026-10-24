@@ -1,15 +1,17 @@
-//! Animation effects on the current slide: the catalogue the Animation pane
+//! Animation effects on the current slide (or on the layer being edited): the catalogue the Animation pane
 //! offers, and the edits it and the timeline make.
 //!
 //! A block has at most one entrance and one exit, any number of emphasis
 //! effects, and any number of motion paths. Effects are timeline entries,
-//! addressed by their index in the slide's timeline; motion paths live on
+//! addressed by their index in the timeline being edited (the slide's, or the
+//! active layer's: see [`layers::scope_mut`]); motion paths live on
 //! the block and are addressed by id.
 
 use podium_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Position, Slide, Timeline, TimelineEntry};
 use podium_core::Id;
 
-use super::actions::{patch_slide, selected_blocks, ANIMATION_MS};
+use super::actions::{selected_blocks, ANIMATION_MS};
+use super::layers::{self, edit_blocks, patch_scope};
 use super::Doc;
 
 /// What an effect does to its block.
@@ -129,11 +131,12 @@ impl Item {
         }
     }
 
-    /// When it starts, in ms from slide start.
-    pub fn start(&self, slide: &Slide) -> f64 {
+    /// When it starts, in ms from slide (or layer) start. `blocks` are the
+    /// ones being edited.
+    pub fn start(&self, blocks: &[Block]) -> f64 {
         match self {
             Item::Effect { entry, .. } => entry.start_time,
-            Item::Path { block, path } => path.start_time.unwrap_or_else(|| appears(slide, block)),
+            Item::Path { block, path } => path.start_time.unwrap_or_else(|| appears(blocks, block)),
         }
     }
 
@@ -154,24 +157,24 @@ impl Item {
     }
 }
 
-/// When `block` appears on `slide`, in ms.
-pub fn appears(slide: &Slide, block: &Id) -> f64 {
-    slide.base.blocks.iter().find(|b| b.id() == block).and_then(|b| b.base.start_sec).unwrap_or(0.0) * 1000.0
+/// When `block` appears among `blocks`, in ms.
+pub fn appears(blocks: &[Block], block: &Id) -> f64 {
+    blocks.iter().find(|b| b.id() == block).and_then(|b| b.base.start_sec).unwrap_or(0.0) * 1000.0
 }
 
-/// Every effect and motion path on `slide`, in the order they start.
-pub fn items(slide: &Slide) -> Vec<Item> {
-    let mut out: Vec<Item> = slide
-        .base
-        .timeline
-        .iter()
+/// Every effect and motion path in the timeline being edited (`slide`'s, or
+/// its layer's when `layer` is one of its layers), in the order they start.
+pub fn items(slide: &Slide, layer: Option<&Id>) -> Vec<Item> {
+    let blocks = edit_blocks(slide, layer);
+    let mut out: Vec<Item> = layers::edit_timeline(slide, layer)
+        .into_iter()
         .flat_map(|t| t.entries.iter().enumerate())
         .map(|(index, entry)| Item::Effect { index, entry: entry.clone() })
         .collect();
-    for b in &slide.base.blocks {
+    for b in blocks {
         out.extend(b.base.motion_paths.iter().map(|p| Item::Path { block: b.id().clone(), path: p.clone() }));
     }
-    out.sort_by(|a, b| a.start(slide).total_cmp(&b.start(slide)));
+    out.sort_by(|a, b| a.start(blocks).total_cmp(&b.start(blocks)));
     out
 }
 
@@ -185,8 +188,8 @@ pub fn add_effect(doc: Doc, animation: AnimationType) {
         return;
     }
     let category = category_of(animation);
-    patch_slide(doc, "timeline.add", |s| {
-        let timeline = s.base.timeline.get_or_insert_with(Timeline::default);
+    patch_scope(doc, "timeline.add", |scope| {
+        let timeline = scope.timeline.get_or_insert_with(Timeline::default);
         for b in &blocks {
             let appear = b.base.start_sec.unwrap_or(0.0) * 1000.0;
             let mine = |e: &TimelineEntry| &e.object_id == b.id();
@@ -218,16 +221,16 @@ pub fn add_effect(doc: Doc, animation: AnimationType) {
 /// Change the effect at `index`. Typing in a field merges into one undo
 /// step per field; `field` names it.
 pub fn update_effect(doc: Doc, index: usize, field: &str, f: impl FnOnce(&mut TimelineEntry)) {
-    patch_slide(doc, &format!("effect{index}.{field}"), |s| {
-        if let Some(e) = s.base.timeline.as_mut().and_then(|t| t.entries.get_mut(index)) {
+    patch_scope(doc, &format!("effect{index}.{field}"), |scope| {
+        if let Some(e) = scope.timeline.as_mut().and_then(|t| t.entries.get_mut(index)) {
             f(e);
         }
     });
 }
 
 pub fn remove_effect(doc: Doc, index: usize) {
-    patch_slide(doc, "timeline.remove", |s| {
-        if let Some(t) = s.base.timeline.as_mut() {
+    patch_scope(doc, "timeline.remove", |scope| {
+        if let Some(t) = scope.timeline.as_mut() {
             if index < t.entries.len() {
                 t.entries.remove(index);
             }
@@ -240,8 +243,8 @@ pub fn remove_effect(doc: Doc, index: usize) {
 /// (a custom path bends through a point above halfway).
 pub fn add_path(doc: Doc, kind: MotionPathType) {
     let ids: Vec<Id> = selected_blocks(doc).iter().map(|b| b.id().clone()).collect();
-    patch_slide(doc, "motion.add", |s| {
-        for b in s.base.blocks.iter_mut().filter(|b| ids.contains(b.id())) {
+    patch_scope(doc, "motion.add", |scope| {
+        for b in scope.blocks.iter_mut().filter(|b| ids.contains(b.id())) {
             let points = (kind == MotionPathType::Custom).then(|| vec![Position { x: 100.0, y: -80.0 }]);
             b.base.motion_paths.push(MotionPath {
                 id: Id::new(),
@@ -265,16 +268,16 @@ pub fn add_path(doc: Doc, kind: MotionPathType) {
 
 /// Change motion path `path` of `block`; `field` names the coalescing key.
 pub fn update_path(doc: Doc, block: &Id, path: &Id, field: &str, f: impl FnOnce(&mut MotionPath)) {
-    patch_slide(doc, &format!("path{path}.{field}"), |s| {
-        if let Some(p) = s.base.blocks.iter_mut().find(|b| b.id() == block).and_then(|b| b.base.motion_paths.iter_mut().find(|p| &p.id == path)) {
+    patch_scope(doc, &format!("path{path}.{field}"), |scope| {
+        if let Some(p) = scope.blocks.iter_mut().find(|b| b.id() == block).and_then(|b| b.base.motion_paths.iter_mut().find(|p| &p.id == path)) {
             f(p);
         }
     });
 }
 
 pub fn remove_path(doc: Doc, block: &Id, path: &Id) {
-    patch_slide(doc, "motion.remove", |s| {
-        if let Some(b) = s.base.blocks.iter_mut().find(|b| b.id() == block) {
+    patch_scope(doc, "motion.remove", |scope| {
+        if let Some(b) = scope.blocks.iter_mut().find(|b| b.id() == block) {
             b.base.motion_paths.retain(|p| &p.id != path);
         }
     });
