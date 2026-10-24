@@ -217,8 +217,8 @@ mod tests {
 
     #[test]
     fn the_notice_names_the_kind_of_file_and_lists_notes() {
-        let msg = import_summary("Jedi.story", &response("storyline", &["Slide masters were not imported."]));
-        assert_eq!(msg, "Imported Jedi.story (Storyline course).\n• Slide masters were not imported.");
+        let msg = import_summary("Safety.story", &response("storyline", &["Slide masters were not imported."]));
+        assert_eq!(msg, "Imported Safety.story (Storyline course).\n• Slide masters were not imported.");
         assert!(import_summary("a.zip", &response("scorm 1.2", &[])).contains("(SCORM 1.2)"));
         assert!(import_summary("a.json", &response("lectern", &[])).contains("(Lectern course)"));
     }
