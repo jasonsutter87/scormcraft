@@ -3,14 +3,16 @@
 //! functions over the blocks as they were when the drag began.
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, Position, Size};
+use podium_core::schema::{Block, ContainerLayout, Position, Size};
 use podium_core::Id;
 use podium_edit::{find_block, Op};
 
+use super::flow;
 use super::frame::Handle;
 use super::geom::{self, Guide, Rect, Targets};
 use super::motion_overlay;
 use crate::editor::actions;
+use crate::editor::flow as model;
 use crate::editor::Doc;
 
 /// Smallest size a resize can produce, in stage pixels.
@@ -32,6 +34,12 @@ pub enum DragKind {
     PathEnd(Id),
     /// A motion path's bend point, by index.
     PathBend(Id, usize),
+    /// A flow child dragged to a new place among its `siblings` (where they
+    /// are drawn). Nothing changes until it is dropped.
+    Reorder { dragged: Id, layout: ContainerLayout, siblings: Vec<(Id, Rect)> },
+    /// A flow child resized from `from`, where it is drawn: the handle sets
+    /// fixed sizes. `parent` is its container's layout.
+    FlowResize { handle: Handle, from: Rect, parent: ContainerLayout },
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -70,6 +78,8 @@ pub struct Scene {
     pub grid: Option<f64>,
     /// Snap distance, in stage pixels.
     pub threshold: f64,
+    /// Zoom, for things drawn at a fixed size on screen.
+    pub scale: f64,
 }
 
 impl Scene {
@@ -93,6 +103,17 @@ impl Scene {
 pub struct Outcome {
     pub guides: Vec<Guide>,
     pub marquee: Option<Rect>,
+    /// Where a dragged flow child would land if dropped now.
+    pub drop: Option<Landing>,
+}
+
+/// A flow child's pending move: it goes just before `before`, or last, and
+/// `bar` is the insertion bar to draw.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Landing {
+    pub dragged: Id,
+    pub before: Option<Id>,
+    pub bar: Rect,
 }
 
 // ---------------------------------------------------------------------------
@@ -207,12 +228,12 @@ pub fn apply(doc: Doc, d: &Drag, p: &Pointer, scene: &Scene) -> Outcome {
         DragKind::Move => {
             let (blocks, guides) = move_blocks(&d.originals, dx, dy, scene);
             commit(doc, &d.key, blocks);
-            Outcome { guides, marquee: None }
+            Outcome { guides, marquee: None, drop: None }
         }
         DragKind::Resize(h) => {
             let (blocks, guides) = resize_blocks(&d.originals, *h, dx, dy, scene);
             commit(doc, &d.key, blocks);
-            Outcome { guides, marquee: None }
+            Outcome { guides, marquee: None, drop: None }
         }
         DragKind::Rotate => {
             commit(doc, &d.key, rotate_blocks(&d.originals, d.anchor, p.at, p.shift));
@@ -227,7 +248,22 @@ pub fn apply(doc: Doc, d: &Drag, p: &Pointer, scene: &Scene) -> Outcome {
                     doc.select(next);
                 }
             }
-            Outcome { guides: Vec::new(), marquee: Some(rect) }
+            Outcome { guides: Vec::new(), marquee: Some(rect), drop: None }
+        }
+        DragKind::Reorder { dragged, layout, siblings } => {
+            let target = flow::drop_target(*layout, siblings, dragged, p.at, flow::bar_thickness(scene.scale));
+            let drop = target.map(|(index, bar)| {
+                let before = siblings.iter().map(|(id, _)| id).filter(|id| *id != dragged).nth(index).cloned();
+                Landing { dragged: dragged.clone(), before, bar }
+            });
+            Outcome { drop, ..Outcome::default() }
+        }
+        DragKind::FlowResize { handle, from, parent } => {
+            let to = geom::resize_rect(*from, handle.edges(), dx, dy, MIN_SIZE);
+            let (l, t, r, b) = handle.edges();
+            let (w, h) = ((l || r).then_some(to.w), (t || b).then_some(to.h));
+            commit(doc, &d.key, d.originals.iter().map(|b| model::with_fixed_size(b, *parent, w, h)).collect());
+            Outcome::default()
         }
         DragKind::PathEnd(_) | DragKind::PathBend(..) => {
             motion_overlay::drag_path(doc, d, p.at);
@@ -252,6 +288,7 @@ mod tests {
             guides: true,
             grid: None,
             threshold: 6.0,
+            scale: 1.0,
         }
     }
 
