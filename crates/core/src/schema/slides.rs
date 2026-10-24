@@ -248,6 +248,9 @@ impl Validate for SlideTransition {
     }
 }
 
+/// What a layer does when the learner returns to its slide: `reset` starts
+/// from the authored `visible` flag again, `resume` comes back shown or
+/// hidden as it was when they left (and its blocks keep their states).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum LayerRevisit {
