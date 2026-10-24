@@ -219,7 +219,9 @@ pub fn Canvas() -> Element {
             let target = landing.peek().clone();
             landing.set(None);
             if let Some(l) = target.filter(|_| drop_it) {
-                if let Some(op) = model::move_before_op(&doc.course.peek(), &l.dragged, l.before.as_ref()) {
+                // Bound first, so the course isn't still borrowed when the edit writes it.
+                let op = model::move_before_op(&doc.course.peek(), &l.dragged, l.before.as_ref());
+                if let Some(op) = op {
                     doc.edit(op, None);
                 }
             }
@@ -599,7 +601,8 @@ fn canvas_keys(ui: Ui, doc: Doc, mut bend: Signal<Option<(Id, usize)>>, measured
     };
     let shift_in_flow = |how: model::Shift| {
         let Some((id, _)) = &flow_child else { return };
-        if let Some(op) = model::reorder_op(&doc.course.peek(), id, how) {
+        let op = model::reorder_op(&doc.course.peek(), id, how);
+        if let Some(op) = op {
             if doc.edit(op, None) {
                 doc.seal();
             }
