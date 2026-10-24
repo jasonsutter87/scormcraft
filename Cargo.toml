@@ -23,3 +23,12 @@ codegen-units = 1
 lto = true
 opt-level = "s"
 strip = true
+
+# The player that exports ship in LMS packages, built with
+# `dx build --platform web --profile player` in `apps/player-web`. Release
+# settings, but unstripped: dx's own strip step runs the toolchain's
+# `rust-objcopy`, which fails to start here and, where it runs, removes the
+# section wasm-bindgen needs. Size is cut by wasm-opt instead.
+[profile.player]
+inherits = "release"
+strip = "none"
