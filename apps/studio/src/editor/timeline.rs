@@ -1,5 +1,6 @@
-//! The timeline: when each block on the slide is on screen, and its
-//! entrance and exit animations, on a scrubbable ruler.
+//! The timeline: when each block on the slide is on screen, its effects
+//! (coloured by entrance, emphasis and exit) and motion paths, and the
+//! slide's cue points, on a scrubbable ruler.
 //!
 //! A block's bar runs from `startSec` to `startSec + durationSec` (or to the
 //! slide's end). Dragging the bar moves the block in time, taking its
@@ -13,7 +14,9 @@ use podium_core::Id;
 use podium_edit::Op;
 use podium_player::Player;
 
-use super::actions::{self, is_exit};
+use super::actions;
+use super::cues::{CueLabel, CueRow};
+use super::effects::{category_of, effect_name, path_name};
 use super::icons::Icon;
 use super::ui::Ui;
 use super::Doc;
@@ -28,8 +31,6 @@ const MIN_PX_PER_SEC: f64 = 15.0;
 const MAX_PX_PER_SEC: f64 = 240.0;
 /// Drags and times snap to tenths of a second.
 const SNAP_MS: f64 = 100.0;
-/// How often the playhead advances while playing, in ms.
-const PLAY_TICK_MS: u32 = 33;
 /// Width of the grab zone at each end of a bar, in screen pixels.
 const EDGE_PX: f64 = 6.0;
 
@@ -87,7 +88,7 @@ fn dragged(slide: &Slide, id: &Id, grab: Grab, dms: f64, length: f64) -> Slide {
     }
     if let Some(t) = &mut s.base.timeline {
         for e in t.entries.iter_mut().filter(|e| &e.object_id == id) {
-            if is_exit(e.animation) && grab == Grab::EndEdge {
+            if category_of(e.animation) == super::effects::Category::Exit && grab == Grab::EndEdge {
                 e.start_time = (new_end - e.duration).max(new_start);
             } else if grab != Grab::EndEdge {
                 e.start_time = (e.start_time + shift).max(0.0);
@@ -113,29 +114,6 @@ pub fn TimelinePane() -> Element {
     let playing = (ui.playing)();
     let authored = slide.base.timeline.as_ref().map(|t| t.duration).unwrap_or(0.0);
     let selection = doc.selection.read().clone();
-
-    // Advance the playhead while playing; stop at the slide's end.
-    use_future(move || async move {
-        let mut last = now_ms();
-        loop {
-            gloo_timers::future::TimeoutFuture::new(PLAY_TICK_MS).await;
-            let t = now_ms();
-            let step = t - last;
-            last = t;
-            if !*ui.playing.peek() {
-                continue;
-            }
-            let Some(slide) = doc.current_slide() else { continue };
-            let end = Player::timeline_length(&slide).max(SNAP_MS);
-            let next = ui.playhead.peek().unwrap_or(0.0) + step;
-            if next >= end {
-                ui.playhead.set(Some(end));
-                ui.playing.set(false);
-            } else {
-                ui.playhead.set(Some(next));
-            }
-        }
-    });
 
     let on_move = move |e: PointerEvent| {
         let Some(d) = drag.peek().clone() else { return };
@@ -203,6 +181,7 @@ pub fn TimelinePane() -> Element {
             div { class: "timeline-grid",
                 div { class: "timeline-names",
                     div { class: "timeline-ruler-spacer" }
+                    CueLabel {}
                     for block in slide.base.blocks.iter().rev() {
                         NameCell { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()) }
                     }
@@ -210,6 +189,7 @@ pub fn TimelinePane() -> Element {
                 div { class: "timeline-tracks",
                     div { class: "timeline-inner", style: "width:{width}px;",
                         Ruler { visible_ms, pps, length }
+                        CueRow { cues: slide.base.timeline.as_ref().map(|t| t.cue_points.clone()).unwrap_or_default(), pps, visible_ms }
                         for block in slide.base.blocks.iter().rev() {
                             Track { key: "{block.id()}", block: block.clone(), slide: slide.clone(), length, visible_ms, pps, selected: selection.contains(block.id()), drag }
                         }
@@ -226,10 +206,6 @@ pub fn TimelinePane() -> Element {
 
 fn seconds(ms: f64) -> String {
     format!("{:.1}s", ms / 1000.0)
-}
-
-fn now_ms() -> f64 {
-    web_sys::window().and_then(|w| w.performance()).map(|p| p.now()).unwrap_or(0.0)
 }
 
 /// Second marks; clicking or dragging along it moves the playhead.
@@ -326,10 +302,18 @@ fn Track(block: Block, slide: Slide, length: f64, visible_ms: f64, pps: f64, sel
                 onpointerdown: move |e| b_bar(e, Grab::Bar),
                 for (i, e) in entries.iter().enumerate() {
                     div {
-                        key: "{i}",
-                        class: if is_exit(e.animation) { "timeline-anim exit" } else { "timeline-anim" },
-                        style: "left:{px(e.start_time) - px(start)}px;width:{px(e.duration).max(2.0)}px;",
-                        title: "{e.animation:?}, {seconds(e.duration)}",
+                        key: "e{i}",
+                        class: "timeline-anim {category_of(e.animation).class()}",
+                        style: "left:{px(e.start_time) - px(start)}px;width:{px(e.total_duration()).max(2.0)}px;",
+                        title: "{effect_name(e.animation)}, {seconds(e.total_duration())}",
+                    }
+                }
+                for m in block.base.motion_paths.iter() {
+                    div {
+                        key: "p{m.id}",
+                        class: "timeline-anim path",
+                        style: "left:{px(m.start_time.unwrap_or(start)) - px(start)}px;width:{px(m.duration).max(2.0)}px;",
+                        title: "{path_name(m.kind)} path, {seconds(m.duration)}",
                     }
                 }
                 div { class: "timeline-edge start", onpointerdown: move |e| b_start(e, Grab::StartEdge) }
