@@ -436,7 +436,7 @@ pub fn set_animation(doc: Doc, animation: AnimationType, exit: bool) {
                 (true, None) => previous.map(|p| p.start_time).unwrap_or(appear + 2000.0),
                 (false, _) => appear,
             };
-            timeline.entries.push(TimelineEntry { object_id: b.id().clone(), start_time, duration, animation, easing: Easing::Ease, properties: None });
+            timeline.entries.push(TimelineEntry::new(b.id().clone(), animation, start_time, duration));
         }
     });
     doc.seal();
