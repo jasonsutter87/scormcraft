@@ -350,6 +350,62 @@ fn ease() -> Easing {
     Easing::Ease
 }
 
+fn once() -> u32 {
+    1
+}
+
+fn is_once(n: &u32) -> bool {
+    *n == 1
+}
+
+/// The point of a block that an effect scales and turns around.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
+pub enum Origin {
+    TopLeft,
+    Top,
+    TopRight,
+    Left,
+    #[default]
+    Center,
+    Right,
+    BottomLeft,
+    Bottom,
+    BottomRight,
+}
+
+impl Origin {
+    pub const ALL: [Origin; 9] = [
+        Origin::TopLeft,
+        Origin::Top,
+        Origin::TopRight,
+        Origin::Left,
+        Origin::Center,
+        Origin::Right,
+        Origin::BottomLeft,
+        Origin::Bottom,
+        Origin::BottomRight,
+    ];
+
+    /// The CSS `transform-origin` value.
+    pub fn css(self) -> &'static str {
+        match self {
+            Origin::TopLeft => "0% 0%",
+            Origin::Top => "50% 0%",
+            Origin::TopRight => "100% 0%",
+            Origin::Left => "0% 50%",
+            Origin::Center => "50% 50%",
+            Origin::Right => "100% 50%",
+            Origin::BottomLeft => "0% 100%",
+            Origin::Bottom => "50% 100%",
+            Origin::BottomRight => "100% 100%",
+        }
+    }
+}
+
+/// Most times an effect may repeat.
+pub const MAX_REPEAT: u32 = 100;
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineEntry {
@@ -366,6 +422,37 @@ pub struct TimelineEntry {
     /// Custom CSS properties to tween.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub properties: Option<BTreeMap<String, PropertyTween>>,
+    /// Times the effect plays back to back; `duration` is one play.
+    #[serde(default = "once", skip_serializing_if = "is_once")]
+    pub repeat: u32,
+    /// Play every second repeat backwards.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub alternate: bool,
+    /// The point the effect scales and turns around; the centre if unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub origin: Option<Origin>,
+}
+
+impl TimelineEntry {
+    /// A single play of `animation` with the default easing.
+    pub fn new(object_id: Id, animation: AnimationType, start_time: f64, duration: f64) -> Self {
+        Self {
+            object_id,
+            start_time,
+            duration,
+            animation,
+            easing: Easing::Ease,
+            properties: None,
+            repeat: 1,
+            alternate: false,
+            origin: None,
+        }
+    }
+
+    /// Milliseconds from the first play's start to the last play's end.
+    pub fn total_duration(&self) -> f64 {
+        self.duration * f64::from(self.repeat.max(1))
+    }
 }
 
 const MAX_TIMELINE_MS: f64 = 86_400_000.0;
@@ -374,6 +461,7 @@ impl Validate for TimelineEntry {
     fn validate(&self, v: &mut Validator) {
         v.range("startTime", self.start_time, 0.0, MAX_TIMELINE_MS);
         v.range("duration", self.duration, 0.0, MAX_TIMELINE_MS);
+        v.range("repeat", f64::from(self.repeat), 1.0, f64::from(MAX_REPEAT));
         if let Some(p) = &self.properties {
             v.count("properties", p.len(), 0, 50);
             for (k, t) in p {
@@ -962,6 +1050,30 @@ mod tests {
     use serde_json::json;
 
     const ID: &str = "00000001-0000-4000-8000-000000000000";
+
+    /// Entries written before `repeat`, `alternate` and `origin` existed
+    /// decode to one plain play and serialise back unchanged.
+    #[test]
+    fn timeline_entry_defaults_keep_old_documents() {
+        let raw = json!({ "objectId": ID, "startTime": 0.0, "duration": 500.0, "animation": "fadeIn", "easing": "ease" });
+        let e: TimelineEntry = serde_json::from_value(raw.clone()).unwrap();
+        assert_eq!((e.repeat, e.alternate, e.origin), (1, false, None));
+        assert_eq!(serde_json::to_value(&e).unwrap(), raw);
+        assert!(e.check().is_ok());
+
+        let looped: TimelineEntry = serde_json::from_value(json!({
+            "objectId": ID, "startTime": 0, "duration": 500, "animation": "pulse",
+            "repeat": 3, "alternate": true, "origin": "bottom-left"
+        }))
+        .unwrap();
+        assert_eq!(looped.total_duration(), 1500.0);
+        assert_eq!(looped.origin.map(Origin::css), Some("0% 100%"));
+        for bad in [0, MAX_REPEAT + 1] {
+            let mut e = looped.clone();
+            e.repeat = bad;
+            assert!(e.check().is_err(), "repeat {bad}");
+        }
+    }
 
     #[test]
     fn trigger_round_trip() {
