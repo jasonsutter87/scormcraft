@@ -716,6 +716,30 @@ mod tests {
     }
 
     #[test]
+    fn a_course_without_a_layout_round_trips_unchanged_and_one_with_it_keeps_it() {
+        let base = json!({
+            "id": "00000001-0000-4000-8000-000000000000",
+            "metadata": { "title": { "en": "T" } },
+            "scenes": [{ "id": "00000002-0000-4000-8000-000000000000", "name": "S", "slides": [
+                { "id": "00000003-0000-4000-8000-000000000000", "name": "A", "type": "content" }] }]
+        });
+        let plain = crate::schema::Course::from_json(&base.to_string()).unwrap();
+        assert!(plain.theme.player.is_none());
+        assert!(!serde_json::to_string(&plain).unwrap().contains("\"player\":{\"preset"), "nothing is written for an unset layout");
+
+        let mut doc = base;
+        doc["theme"] = json!({ "id": "t", "name": "T", "player": { "preset": "minimal", "look": { "radius": 12.0 } } });
+        let course = crate::schema::Course::from_json(&doc.to_string()).unwrap();
+        let layout = course.theme.player.clone().unwrap();
+        assert_eq!(layout.preset, PlayerPreset::Minimal);
+        let back = crate::schema::Course::from_json(&serde_json::to_string(&course).unwrap()).unwrap();
+        assert_eq!(back.theme.player, Some(layout));
+        // A bad layout fails the whole course.
+        doc["theme"]["player"]["look"]["radius"] = json!(99.0);
+        assert!(crate::schema::Course::from_json(&doc.to_string()).is_err());
+    }
+
+    #[test]
     fn rejects_bad_values() {
         let bad = |v: serde_json::Value| serde_json::from_value::<PlayerLayout>(v).ok().and_then(|p| p.check().err());
         assert!(bad(json!({ "look": { "radius": 99.0 } })).is_some());
