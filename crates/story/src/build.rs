@@ -1,0 +1,288 @@
+//! Assembles the course: reads the package, converts each scene's slides
+//! and fills in the course-level settings.
+
+use std::collections::HashMap;
+
+use podium_core::schema::{Course, GlossaryEntry, PlayerConfig, Resource, ResourceType, Scene, Slide, Variable, VariableScope, VariableType};
+use podium_core::schema::ScalarValue;
+use podium_core::{Id, LocaleKey, MediaSrc};
+use roxmltree::Document;
+use serde_json::json;
+
+use crate::archive::{resolve_target, Package};
+use crate::ctx::{Notes, Shared};
+use crate::error::ImportError;
+use crate::media::MediaFiles;
+use crate::slide;
+use crate::story::{Story, VarType};
+use crate::xml::{self, attr, child, children, descendants};
+use crate::Imported;
+
+/// Most scenes a course may hold.
+const MAX_SCENES: usize = 100;
+/// Most resources the player lists.
+const MAX_RESOURCES: usize = 100;
+
+pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
+    let story = Story::read(pkg)?;
+    let files = MediaFiles::build(&story, pkg);
+    let locale = story.locale.as_deref().and_then(|l| LocaleKey::try_from(l).ok()).unwrap_or_else(|| LocaleKey::try_from("en").expect("valid"));
+
+    // Every slide's text, then its parsed form, so ids can be given out before any is converted.
+    let texts: Vec<Vec<String>> =
+        story.scenes.iter().map(|s| s.slides.iter().map(|p| pkg.get(p).map(xml::text).unwrap_or_default()).collect()).collect();
+    let docs: Vec<Vec<Option<Document>>> = texts.iter().map(|scene| scene.iter().map(|t| Document::parse(t).ok()).collect()).collect();
+
+    let mut slide_ids: HashMap<String, Id> = HashMap::new();
+    for scene in &docs {
+        for doc in scene.iter().flatten() {
+            if let Some(g) = attr(doc.root_element(), "g") {
+                slide_ids.insert(g.to_owned(), Id::with_prefix("slide"));
+            }
+        }
+    }
+
+    let mut sh = Shared {
+        pkg,
+        files: &files,
+        media: story.media.iter().map(|m| (m.guid.as_str(), m)).collect(),
+        assets: Default::default(),
+        notes: Notes::default(),
+        locale: locale.clone(),
+        vars: story.vars.iter().map(|v| (v.guid.clone(), (Id::with_prefix("var"), v.kind))).collect(),
+        slides: slide_ids,
+        backgrounds: layout_backgrounds(pkg),
+        pass_score: story.pass_score,
+        slide_names: summary_names(pkg),
+        slide_media: Vec::new(),
+        stand_ins: HashMap::new(),
+    };
+
+    let mut scenes: Vec<Scene> = Vec::new();
+    let mut number = 0;
+    for (si, scene) in story.scenes.iter().enumerate() {
+        let mut slides: Vec<Slide> = Vec::new();
+        for (li, doc) in docs[si].iter().enumerate() {
+            number += 1;
+            let Some(doc) = doc else {
+                sh.notes.add(format!("A slide in \"{}\" could not be read and was skipped.", scene.name));
+                continue;
+            };
+            if doc.root_element().tag_name().name() != "sld" {
+                sh.notes.add(format!("{} is not a slide and was skipped.", scene.slides[li]));
+                continue;
+            }
+            sh.slide_media = slide_media(pkg, &scene.slides[li]);
+            slides.extend(slide::convert(&mut sh, doc.root_element(), number));
+        }
+        if slides.is_empty() {
+            continue;
+        }
+        let name = if scene.name.trim().is_empty() { format!("Scene {}", scenes.len() + 1) } else { scene.name.trim().to_owned() };
+        scenes.push(Scene {
+            id: Id::with_prefix("scene"),
+            name: name.chars().take(podium_core::limits::MAX_NAME).collect(),
+            description: None,
+            slides,
+            transition: None,
+            background: None,
+            locked: false,
+            position: None,
+        });
+    }
+    if scenes.is_empty() {
+        return Err(ImportError::Empty);
+    }
+    if scenes.len() > MAX_SCENES {
+        sh.notes.add(format!("Only the first {MAX_SCENES} scenes were imported."));
+        scenes.truncate(MAX_SCENES);
+    }
+
+    general_notes(&mut sh, &story, pkg, &texts, &scenes);
+    let variables = story.vars.iter().filter_map(|v| variable(&sh, v)).collect::<Vec<_>>();
+    let player = player_config(&mut sh, pkg);
+    let props = core_properties(pkg);
+
+    let (width, height) = story.stage.unwrap_or((960.0, 540.0));
+    let title = props.title.clone().filter(|t| !t.trim().is_empty()).unwrap_or_else(|| "Imported Storyline course".to_owned());
+    let mut metadata = json!({
+        "title": { (locale.as_str()): title.chars().take(1000).collect::<String>() },
+        "language": locale,
+        "supportedLocales": [locale],
+    });
+    if let Some(author) = props.author.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
+        metadata["author"] = json!(author.chars().take(podium_core::limits::MAX_NAME).collect::<String>());
+    }
+    for (key, value) in [("createdAt", &props.created), ("updatedAt", &props.modified)] {
+        if let Some(v) = value.as_ref().filter(|v| chrono::DateTime::parse_from_rfc3339(v).is_ok()) {
+            metadata[key] = json!(v);
+        }
+    }
+    let mut course = json!({
+        "id": Id::new(),
+        "metadata": metadata,
+        "stageSize": { "width": width.round().clamp(320.0, 7680.0) as u32, "height": height.round().clamp(240.0, 4320.0) as u32 },
+        "scenes": scenes,
+        "variables": variables,
+        "player": player,
+    });
+    if let Some(p) = story.pass_score {
+        course["scoring"] = json!({ "passingScore": p });
+    }
+
+    let notes = std::mem::take(&mut sh.notes);
+    let assets = std::mem::take(&mut sh.assets).into_assets();
+    match Course::from_value(course) {
+        Ok(course) => Ok(Imported { course, assets, notes: notes.finish() }),
+        Err(error) => {
+            let mut notes = notes.finish();
+            notes.push("The converted course failed validation.".into());
+            Err(ImportError::Invalid { error, notes })
+        }
+    }
+}
+
+fn variable(sh: &Shared, v: &crate::story::StoryVar) -> Option<Variable> {
+    let (id, _) = sh.vars.get(&v.guid)?.clone();
+    let (kind, default_value) = match v.kind {
+        VarType::Number => (VariableType::Number, ScalarValue::Number(v.value.trim().parse().ok().filter(|n: &f64| n.is_finite()).unwrap_or(0.0))),
+        VarType::Text => (VariableType::String, ScalarValue::String(v.value.chars().take(podium_core::limits::MAX_TEXT).collect())),
+        VarType::Bool => (VariableType::Boolean, ScalarValue::Bool(v.value.trim().eq_ignore_ascii_case("true"))),
+    };
+    Some(Variable { id, name: v.name.chars().take(podium_core::limits::MAX_NAME).collect(), kind, default_value, scope: VariableScope::Course, system: false })
+}
+
+/// The media files a slide lists in its relationships.
+fn slide_media(pkg: &Package, slide_path: &str) -> Vec<String> {
+    let (dir, file) = slide_path.rsplit_once('/').unwrap_or(("", slide_path));
+    let Some(bytes) = pkg.get(&format!("{dir}/_rels/{file}.rels")) else { return Vec::new() };
+    let text = xml::text(bytes);
+    let Ok(doc) = Document::parse(&text) else { return Vec::new() };
+    descendants(doc.root_element(), "Relationship")
+        .filter(|r| r.attribute("Type") == Some("media"))
+        .filter_map(|r| resolve_target(slide_path, r.attribute("Target")?))
+        .collect()
+}
+
+/// Slide names from `docProps/summary.xml`, by slide guid.
+fn summary_names(pkg: &Package) -> HashMap<String, String> {
+    let Some(bytes) = pkg.get("docProps/summary.xml") else { return HashMap::new() };
+    let text = xml::text(bytes);
+    let Ok(doc) = Document::parse(&text) else { return HashMap::new() };
+    descendants(doc.root_element(), "slide").filter_map(|s| Some((attr(s, "g")?.to_owned(), attr(s, "name")?.to_owned()))).collect()
+}
+
+/// Notes about the file as a whole.
+fn general_notes(sh: &mut Shared, story: &Story, pkg: &Package, texts: &[Vec<String>], scenes: &[Scene]) {
+    if story.bank_slides > 0 {
+        sh.notes.add(format!("{} slides in question banks were not imported.", story.bank_slides));
+    }
+    if pkg.paths_under("story/slideMasters/").next().is_some() {
+        sh.notes.add("Slide masters and layouts were not imported, apart from plain background colours.");
+    }
+    let themed = texts.iter().flatten().any(|t| t.contains("schemeClr") || t.contains("=&quot;dk") || t.contains("=&quot;lt") || t.contains("=&quot;accent"));
+    if themed {
+        sh.notes.add("Colours Storyline takes from the theme were replaced with approximate fixed colours.");
+    }
+    let generated = scenes.iter().flat_map(|s| &s.slides).any(|s| s.base.audio.as_ref().is_some_and(|a| !a.generated.is_empty()));
+    if generated {
+        sh.notes.add("AI narration was kept as audio, with its script and ElevenLabs voice id, so it can be regenerated.");
+    }
+}
+
+#[derive(Default)]
+struct CoreProps {
+    title: Option<String>,
+    author: Option<String>,
+    created: Option<String>,
+    modified: Option<String>,
+}
+
+fn core_properties(pkg: &Package) -> CoreProps {
+    let mut props = CoreProps::default();
+    let Some(rels) = pkg.get("_rels/.rels") else { return props };
+    let text = xml::text(rels);
+    let Ok(doc) = Document::parse(&text) else { return props };
+    let path = descendants(doc.root_element(), "Relationship")
+        .find(|r| r.attribute("Type").is_some_and(|t| t.ends_with("core-properties")))
+        .and_then(|r| resolve_target("_rels/.rels", r.attribute("Target")?));
+    let Some(bytes) = path.and_then(|p| pkg.get(&p)) else { return props };
+    let text = xml::text(bytes);
+    let Ok(doc) = Document::parse(&text) else { return props };
+    let read = |name: &str| doc.root_element().children().find(|c| c.is_element() && c.tag_name().name() == name).and_then(|c| c.text()).map(|t| t.trim().to_owned());
+    props.title = read("title");
+    props.author = read("creator");
+    props.created = read("created");
+    props.modified = read("modified");
+    props
+}
+
+/// Slide background colours by layout guid.
+fn layout_backgrounds(pkg: &Package) -> HashMap<String, String> {
+    let mut out = HashMap::new();
+    let paths: Vec<&str> = pkg.paths_under("story/slideLayouts/").chain(pkg.paths_under("story/slideMasters/")).filter(|p| p.ends_with(".xml")).collect();
+    for path in paths {
+        let Some(bytes) = pkg.get(path) else { continue };
+        let text = xml::text(bytes);
+        let Ok(doc) = Document::parse(&text) else { continue };
+        for n in doc.descendants().filter(|n| n.is_element() && matches!(n.tag_name().name(), "layout" | "master")) {
+            out.extend(slide::layout_background(n));
+        }
+    }
+    out
+}
+
+/// Player settings: which controls show, the resources list and the glossary.
+fn player_config(sh: &mut Shared, pkg: &Package) -> PlayerConfig {
+    let mut cfg = PlayerConfig::default();
+    let Some(bytes) = pkg.get("story/playerProps.xml") else { return cfg };
+    let text = xml::text(bytes);
+    let Ok(doc) = Document::parse(&text) else { return cfg };
+    let root = doc.root_element();
+    let flag = |name: &str| {
+        root.descendants()
+            .find(|n| n.is_element() && n.tag_name().name().eq_ignore_ascii_case(name))
+            .and_then(|n| n.text())
+            .and_then(|t| match t.trim().to_ascii_lowercase().as_str() {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            })
+    };
+    cfg.show_captions = flag("showclosedcaptionscontrol").unwrap_or(cfg.show_captions);
+    cfg.show_volume = flag("showvolumecontrol").unwrap_or(cfg.show_volume);
+    cfg.show_seekbar = flag("showseekbar").unwrap_or(cfg.show_seekbar);
+    cfg.show_playback_speed = flag("showplaybackspeedcontrol").unwrap_or(cfg.show_playback_speed);
+    let tab = |name: &str| descendants(root, "listitem").find(|n| n.attribute("name") == Some(name)).and_then(|n| n.attribute("value")).map(|v| v == "true");
+    cfg.show_resources = tab("resources").unwrap_or(false);
+    cfg.show_glossary = tab("glossary").unwrap_or(false);
+
+    if let Some(items) = child(root, "resources").and_then(|r| child(r, "items")) {
+        for item in children(items, "item") {
+            let title = attr(item, "title").unwrap_or_default().to_owned();
+            let url = attr(item, "url").filter(|u| u.starts_with("https://"));
+            match (url.and_then(|u| MediaSrc::try_from(u).ok()), title.is_empty()) {
+                (Some(url), false) if cfg.resources.len() < MAX_RESOURCES => cfg.resources.push(Resource {
+                    id: Id::with_prefix("resource"),
+                    title: title.chars().take(podium_core::limits::MAX_NAME).collect(),
+                    url: Some(url),
+                    asset_id: None,
+                    kind: ResourceType::Link,
+                }),
+                _ => sh.notes.count("resources that are not titled https:// links were skipped"),
+            }
+        }
+    }
+    if let Some(terms) = child(root, "glossary").and_then(|g| child(g, "terms")) {
+        for term in children(terms, "term") {
+            let (Some(name), Some(def)) = (attr(term, "name"), attr(term, "definition")) else { continue };
+            if cfg.glossary.len() < podium_core::limits::MAX_ITEMS {
+                cfg.glossary.push(GlossaryEntry {
+                    term: name.chars().take(podium_core::limits::MAX_NAME).collect(),
+                    definition: def.chars().take(podium_core::limits::MAX_TEXT).collect(),
+                });
+            }
+        }
+    }
+    cfg
+}
