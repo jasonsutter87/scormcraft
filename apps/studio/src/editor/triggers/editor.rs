@@ -43,7 +43,8 @@ pub fn TriggerEditor(draft: TriggerDraft) -> Element {
         let slide_id = slide_id.clone();
         move |_| {
             let Some(current) = doc.course.peek().find_slide(&slide_id).cloned() else { return };
-            match with_trigger(&current, trigger.peek().clone()) {
+            let draft = trigger.peek().clone();
+            match with_trigger(&current, draft) {
                 Ok(next) => {
                     if doc.edit(Op::ReplaceSlide { slide: next }, None) {
                         doc.seal();
