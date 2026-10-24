@@ -1,10 +1,11 @@
-//! Importing a course file as a new course: a SCORM package or a Storyline
-//! `.story` file (both zips), a Podium course (JSON with a `schemaVersion`),
-//! or a Lectern course (other JSON).
+//! Importing a course file as a new course: a PowerPoint deck, a SCORM
+//! package or a Storyline `.story` file (all zips), a Podium course (JSON
+//! with a `schemaVersion`), or a Lectern course (other JSON).
 //!
 //! Each import becomes a new course with a fresh id, so the same file can
-//! be imported more than once. The files inside a package are uploaded as the
-//! organisation's assets first, and the course is pointed at them.
+//! be imported more than once. The files inside a package or deck are
+//! uploaded as the organisation's assets first, and the course is pointed at
+//! them.
 
 use std::collections::BTreeMap;
 
@@ -35,6 +36,8 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
     let mut out = if !body.starts_with(b"PK\x03\x04") {
         json(&body)?
+    } else if podium_pptx::is_pptx(&body) {
+        pptx(&s, &tenant, &authed, &body).await?
     } else if podium_story::looks_like_story(&body) {
         storyline(&s, &tenant, &authed, &body).await?
     } else {
@@ -109,6 +112,14 @@ async fn keep_files(
     Ok(Converted { course, notes, pending, format })
 }
 
+/// Convert a PowerPoint deck, upload its pictures and media, and point the
+/// course at them.
+async fn pptx(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
+    authed.require(s, tenant, Permission::UploadAssets).await?;
+    let imported = podium_pptx::import(body).map_err(pptx_error)?;
+    keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "pptx-import", "pptx".into()).await
+}
+
 /// Store one imported file as an asset, returning its media path.
 async fn upload(s: &AppState, tenant: &Id, authed: &Authed, a: &podium_scorm::ImportAsset, tag: &str) -> Result<String, String> {
     let mime = MimeType::try_from(a.mime_type.clone()).map_err(|_| format!("{} is not a supported file type", a.mime_type))?;
@@ -152,6 +163,17 @@ fn scorm_error(e: podium_scorm::ImportError) -> ApiError {
 
 fn story_error(e: podium_story::ImportError) -> ApiError {
     use podium_story::ImportError;
+    let msg = e.to_string();
+    match e {
+        ImportError::Invalid { error, notes } => course_error(error, notes),
+        ImportError::TooLarge => ApiError::PayloadTooLarge(msg),
+        ImportError::NotAZip(_) => ApiError::Malformed(msg),
+        _ => ApiError::Invalid(vec![Issue { path: String::new(), message: msg }]),
+    }
+}
+
+fn pptx_error(e: podium_pptx::ImportError) -> ApiError {
+    use podium_pptx::ImportError;
     let msg = e.to_string();
     match e {
         ImportError::Invalid { error, notes } => course_error(error, notes),
