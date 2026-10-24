@@ -2,23 +2,35 @@
 //! overlay that handles selection, moving and resizing. While the
 //! timeline's playhead is set, it shows the slide at that moment.
 
+mod drag;
+mod frame;
+mod geom;
+mod inline_text;
+mod motion_overlay;
+mod tools;
+
 use std::collections::BTreeSet;
+use std::rc::Rc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, Position, Size, StageSize};
+use podium_core::schema::{Block, BlockKind, StageSize};
 use podium_core::Id;
-use podium_edit::{find_block, Op};
+use podium_edit::Op;
 use podium_render::components::{Env, Stage, View};
 use podium_render::css::BaseUrl;
 
+use self::drag::{Drag, DragKind, Pointer, Scene};
+use self::frame::SelectionFrame;
+use self::geom::{block_bounds, block_rect, union_all, Guide, Rect};
+use self::inline_text::InlineText;
+use self::motion_overlay::MotionOverlay;
+pub use self::tools::{AlignMenu, FlipTools, GridMenuItems};
 use super::actions::{self, Arrange};
 use super::icons::Icon;
 use super::layers;
 use super::ui::{Ui, Zoom};
 use super::Doc;
 
-/// Smallest size a resize can produce, in stage pixels.
-const MIN_SIZE: f64 = 4.0;
 /// Arrow-key nudge, and with Shift, in stage pixels.
 const NUDGE: f64 = 1.0;
 const NUDGE_FAR: f64 = 10.0;
@@ -28,102 +40,31 @@ const FIT_MARGIN: f64 = 48.0;
 const MIN_ZOOM: f64 = 0.1;
 const MAX_ZOOM: f64 = 4.0;
 
-#[derive(Debug, Clone, Copy, PartialEq)]
-enum Handle {
-    N,
-    S,
-    E,
-    W,
-    Ne,
-    Nw,
-    Se,
-    Sw,
-}
-
-impl Handle {
-    const ALL: [Handle; 8] = [Handle::Nw, Handle::N, Handle::Ne, Handle::E, Handle::Se, Handle::S, Handle::Sw, Handle::W];
-
-    fn class(self) -> &'static str {
-        match self {
-            Handle::N => "n",
-            Handle::S => "s",
-            Handle::E => "e",
-            Handle::W => "w",
-            Handle::Ne => "ne",
-            Handle::Nw => "nw",
-            Handle::Se => "se",
-            Handle::Sw => "sw",
-        }
-    }
-
-    /// Which edges this handle moves: (left, top, right, bottom).
-    fn edges(self) -> (bool, bool, bool, bool) {
-        match self {
-            Handle::N => (false, true, false, false),
-            Handle::S => (false, false, false, true),
-            Handle::E => (false, false, true, false),
-            Handle::W => (true, false, false, false),
-            Handle::Ne => (false, true, true, false),
-            Handle::Nw => (true, true, false, false),
-            Handle::Se => (false, false, true, true),
-            Handle::Sw => (true, false, false, true),
-        }
-    }
-}
-
-#[derive(Debug, Clone, PartialEq)]
-enum DragKind {
-    Move,
-    Resize(Handle),
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Drag {
-    kind: DragKind,
-    start: (f64, f64),
-    originals: Vec<Block>,
-    key: String,
-}
-
-fn resized(b: &Block, h: Handle, dx: f64, dy: f64) -> Block {
-    let (l, t, r, btm) = h.edges();
-    let (mut x0, mut y0) = (b.base.position.x, b.base.position.y);
-    let (mut x1, mut y1) = (x0 + b.base.size.width, y0 + b.base.size.height);
-    if l { x0 = (x0 + dx).min(x1 - MIN_SIZE); }
-    if r { x1 = (x1 + dx).max(x0 + MIN_SIZE); }
-    if t { y0 = (y0 + dy).min(y1 - MIN_SIZE); }
-    if btm { y1 = (y1 + dy).max(y0 + MIN_SIZE); }
-    let mut b = b.clone();
-    b.base.position = Position { x: x0.round(), y: y0.round() };
-    b.base.size = Size { width: (x1 - x0).round().max(MIN_SIZE), height: (y1 - y0).round().max(MIN_SIZE) };
-    b
-}
-
 /// The zoom that fits the stage in a canvas of `width` x `height`.
 fn fit_scale(width: f64, height: f64, stage: StageSize) -> f64 {
     let s = ((width - FIT_MARGIN) / stage.width as f64).min((height - FIT_MARGIN) / stage.height as f64);
     s.clamp(MIN_ZOOM, MAX_ZOOM)
 }
 
-/// Whether any of `updated` differs from that block as it is now.
-fn changed(doc: Doc, updated: &[Block]) -> bool {
-    let course = doc.course.peek();
-    updated.iter().any(|u| find_block(&course, u.id()) != Some(u))
-}
-
-/// Apply a drag that has moved `(dx, dy)` stage pixels from where it began.
-fn drag_to(doc: Doc, d: &Drag, dx: f64, dy: f64) {
-    let updated: Vec<Block> = d
-        .originals
+/// What a drag can see of the slide being edited. Holding Alt or ⌘ turns
+/// snapping off for the drag.
+fn scene_of(doc: Doc, ui: Ui, free: bool, scale: f64) -> Scene {
+    let stage = doc.course.peek().stage_size;
+    let slide = doc.current_slide();
+    let active = doc.active_layer();
+    let blocks = slide
         .iter()
-        .map(|b| match d.kind {
-            DragKind::Move => actions::moved(b, dx, dy),
-            DragKind::Resize(h) => resized(b, h, dx, dy),
-        })
+        .flat_map(|s| layers::edit_blocks(s, active.as_ref()))
+        .filter(|b| b.base.visible)
+        .map(|b| (b.id().clone(), block_bounds(b), b.base.locked))
         .collect();
-    if changed(doc, &updated) {
-        let ops = updated.into_iter().map(|block| Op::ReplaceBlock { block }).collect();
-        doc.edit(Op::Batch { ops }, Some(&d.key));
+    let grid = (*ui.grid_snap.peek() && !free).then(|| *ui.grid_size.peek() as f64);
+    Scene {
+        stage: Rect::new(0.0, 0.0, stage.width as f64, stage.height as f64),
+        blocks,
+        guides: *ui.snap_guides.peek() && !free,
+        grid,
+        threshold: geom::SNAP_PX / scale,
     }
 }
 
@@ -165,6 +106,15 @@ pub fn Canvas() -> Element {
     let mut area = use_signal(|| (0.0f64, 0.0f64));
     let mut drag = use_signal(|| None::<Drag>);
     let mut menu = use_signal(|| None::<(f64, f64)>);
+    // Smart guides and the marquee, drawn while a drag is under way.
+    let mut guides = use_signal(Vec::<Guide>::new);
+    let mut marquee = use_signal(|| None::<Rect>);
+    // The motion path bend point selected for deleting, as (path, index).
+    let mut bend = use_signal(|| None::<(Id, usize)>);
+    // The overlay's element, to turn client coordinates into stage ones.
+    let mut overlay = use_signal(|| None::<Rc<MountedData>>);
+    // The text block being edited in place.
+    let mut editing = use_signal(|| None::<Id>);
     let stage = doc.course.read().stage_size;
     let (w, h) = area();
     let scale = match (ui.zoom)() {
@@ -178,20 +128,47 @@ pub fn Canvas() -> Element {
         return rsx! { main { class: "canvas", "No slide selected." } };
     };
     let selection: BTreeSet<Id> = doc.selection.read().iter().cloned().collect();
+    let primary = doc.selection.read().first().cloned();
     // The blocks being edited: the slide's, or those of the active layer.
     let active = doc.active_layer();
     let blocks = layers::edit_blocks(&slide, active.as_ref());
-    let single = (selection.len() == 1).then(|| blocks.iter().find(|b| selection.contains(b.id())).cloned()).flatten();
+    let chosen: Vec<Block> = blocks.iter().filter(|b| selection.contains(b.id())).cloned().collect();
+    let movable: Vec<Block> = chosen.iter().filter(|b| !b.base.locked).cloned().collect();
+    let editing_id = editing();
+    // One block's frame turns with it; several share an upright one.
+    let frame = match chosen.as_slice() {
+        [] => None,
+        [b] if editing_id.as_ref() == Some(b.id()) => None,
+        [b] => Some((block_rect(b), b.base.rotation, false)),
+        many => union_all(many.iter().map(block_bounds)).map(|r| (r, 0.0, true)),
+    };
+    let motion = match chosen.as_slice() {
+        [b] if !b.base.motion_paths.is_empty() => Some(b.clone()),
+        _ => None,
+    };
+    let edited = editing_id.as_ref().and_then(|id| blocks.iter().find(|b| b.id() == id)).cloned();
     let layer_name = active.as_ref().and_then(|id| slide.base.layers.iter().find(|l| &l.id == id)).map(|l| l.name.clone());
+    let grid = (ui.grid_show)().then(|| (ui.grid_size)() as f64);
 
     let on_move = move |e: PointerEvent| {
         let Some(d) = drag.peek().clone() else { return };
         let p = e.client_coordinates();
-        drag_to(doc, &d, (p.x - d.start.0) / scale, (p.y - d.start.1) / scale);
+        let delta = ((p.x - d.start.0) / scale, (p.y - d.start.1) / scale);
+        let pointer = Pointer { delta, at: (d.anchor.0 + delta.0, d.anchor.1 + delta.1), shift: e.modifiers().shift() };
+        let free = e.modifiers().alt() || e.modifiers().meta();
+        let out = drag::apply(doc, &d, &pointer, &scene_of(doc, ui, free, scale));
+        if *guides.peek() != out.guides {
+            guides.set(out.guides);
+        }
+        if *marquee.peek() != out.marquee {
+            marquee.set(out.marquee);
+        }
     };
     let end_drag = move |_| {
         if drag.peek().is_some() {
             drag.set(None);
+            guides.set(Vec::new());
+            marquee.set(None);
             doc.seal();
         }
     };
@@ -201,7 +178,7 @@ pub fn Canvas() -> Element {
             class: "canvas",
             tabindex: "0",
             "aria-label": "Slide canvas",
-            onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, e),
+            onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, bend, e),
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
                     area.set((size.width, size.height));
@@ -228,12 +205,53 @@ pub fn Canvas() -> Element {
                     }
                     div {
                         class: "canvas-overlay",
-                        onpointerdown: move |_| { menu.set(None); doc.select(vec![]) },
+                        style: "{grid_style(grid, scale)}",
+                        onmounted: move |e| overlay.set(Some(e.data())),
+                        // Empty canvas: clear the selection and start a marquee.
+                        onpointerdown: move |e: PointerEvent| {
+                            menu.set(None);
+                            bend.set(None);
+                            editing.set(None);
+                            if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) {
+                                return;
+                            }
+                            let add = e.modifiers().shift();
+                            let base = doc.selection.peek().clone();
+                            if !add {
+                                doc.select(vec![]);
+                            }
+                            let (p, at) = (e.client_coordinates(), e.element_coordinates());
+                            drag.set(Some(Drag {
+                                kind: DragKind::Marquee { base },
+                                start: (p.x, p.y),
+                                anchor: (at.x, at.y),
+                                originals: Vec::new(),
+                                key: String::new(),
+                            }));
+                        },
                         for block in blocks.iter() {
-                            HitBox { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()), drag, scale, menu }
+                            HitBox {
+                                key: "{block.id()}",
+                                block: block.clone(),
+                                selected: selection.contains(block.id()),
+                                primary: primary.as_ref() == Some(block.id()),
+                                drag, scale, menu, bend, editing,
+                            }
                         }
-                        if let Some(b) = single {
-                            ResizeHandles { block: b, drag, scale }
+                        if let Some(r) = marquee() {
+                            div { class: "canvas-marquee", style: "left:{r.x}px;top:{r.y}px;width:{r.w}px;height:{r.h}px;border-width:{1.0 / scale}px;" }
+                        }
+                        if let Some((rect, rotation, group)) = frame {
+                            SelectionFrame { rect, rotation, group, movable: movable.clone(), scale, drag }
+                        }
+                        if let Some(b) = motion {
+                            MotionOverlay { block: b, scale, drag, bend, overlay }
+                        }
+                        for g in guides() {
+                            div { class: "canvas-guide", style: "{guide_style(&g, scale)}" }
+                        }
+                        if let Some(b) = edited {
+                            InlineText { key: "{b.id()}", block: b, on_done: move |_| editing.set(None) }
                         }
                     }
                 }
@@ -252,25 +270,20 @@ pub fn Canvas() -> Element {
     }
 }
 
-/// The eight resize handles of the one selected block.
-#[component]
-fn ResizeHandles(block: Block, drag: Signal<Option<Drag>>, scale: f64) -> Element {
-    rsx! {
-        for h in Handle::ALL {
-            div {
-                key: "{h.class()}",
-                class: "canvas-handle {h.class()}",
-                style: "{handle_style(&block, h, scale)}",
-                onpointerdown: {
-                    let b = block.clone();
-                    move |e: PointerEvent| {
-                        e.stop_propagation();
-                        let p = e.client_coordinates();
-                        drag.set(Some(Drag { kind: DragKind::Resize(h), start: (p.x, p.y), originals: vec![b.clone()], key: format!("resize-{}", b.id()) }));
-                    }
-                },
-            }
-        }
+/// The grid painted over the stage, one line every `size` stage pixels.
+fn grid_style(size: Option<f64>, scale: f64) -> String {
+    let Some(g) = size else { return String::new() };
+    let line = format!("rgba(124,92,255,.22) {}px, transparent {}px", 1.0 / scale, 1.0 / scale);
+    format!("background-image:linear-gradient(to right,{line}),linear-gradient(to bottom,{line});background-size:{g}px {g}px;")
+}
+
+/// A smart guide: a thin line on the stage.
+fn guide_style(g: &Guide, scale: f64) -> String {
+    let t = 1.0 / scale;
+    if g.vertical {
+        format!("left:{}px;top:{}px;width:{t}px;height:{}px;", g.at - t / 2.0, g.from, g.to - g.from)
+    } else {
+        format!("left:{}px;top:{}px;width:{}px;height:{t}px;", g.from, g.at - t / 2.0, g.to - g.from)
     }
 }
 
@@ -286,22 +299,12 @@ fn question_prompt(slide: &podium_core::schema::Slide) -> Option<String> {
     }
 }
 
-/// Handles stay the same size on screen at any zoom.
-fn handle_style(b: &Block, h: Handle, scale: f64) -> String {
-    let size = 8.0 / scale;
-    let (x0, y0) = (b.base.position.x, b.base.position.y);
-    let (w, hh) = (b.base.size.width, b.base.size.height);
-    let (l, t, r, btm) = h.edges();
-    let x = if l { x0 } else if r { x0 + w } else { x0 + w / 2.0 };
-    let y = if t { y0 } else if btm { y0 + hh } else { y0 + hh / 2.0 };
-    format!("left:{}px;top:{}px;width:{size}px;height:{size}px;border-width:{}px;", x - size / 2.0, y - size / 2.0, 1.0 / scale)
-}
-
-/// The selection after pressing on `id`: shift toggles it, a plain press
-/// selects only it unless it is already part of the selection.
-fn select_on_press(current: &[Id], id: &Id, shift: bool) -> Vec<Id> {
+/// The selection after pressing on `id`: with `additive` (Shift, or ⌘/Ctrl)
+/// it toggles `id`; a plain press selects only it unless it is already part
+/// of the selection.
+fn select_on_press(current: &[Id], id: &Id, additive: bool) -> Vec<Id> {
     let mut sel = current.to_vec();
-    if shift {
+    if additive {
         if let Some(i) = sel.iter().position(|x| x == id) { sel.remove(i); } else { sel.push(id.clone()); }
     } else if !sel.contains(id) {
         sel = vec![id.clone()];
@@ -316,7 +319,16 @@ fn selection_key(prefix: &str, ids: &[Id]) -> String {
 }
 
 #[component]
-fn HitBox(block: Block, selected: bool, drag: Signal<Option<Drag>>, scale: f64, menu: Signal<Option<(f64, f64)>>) -> Element {
+fn HitBox(
+    block: Block,
+    selected: bool,
+    primary: bool,
+    drag: Signal<Option<Drag>>,
+    scale: f64,
+    menu: Signal<Option<(f64, f64)>>,
+    bend: Signal<Option<(Id, usize)>>,
+    editing: Signal<Option<Id>>,
+) -> Element {
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let b = &block.base;
@@ -326,29 +338,48 @@ fn HitBox(block: Block, selected: bool, drag: Signal<Option<Drag>>, scale: f64, 
     );
     let label = b.name.clone().unwrap_or_else(|| block.kind.type_name().to_owned());
     let locked = b.locked;
+    let is_text = matches!(block.kind, BlockKind::Text { .. });
     let id = block.id().clone();
     let menu_id = id.clone();
+    let class = match (selected, primary) {
+        (true, true) => "canvas-hit selected primary",
+        (true, false) => "canvas-hit selected secondary",
+        _ => "canvas-hit",
+    };
     rsx! {
         div {
-            class: if selected { "canvas-hit selected" } else { "canvas-hit" },
+            class: "{class}",
             style: "{style}",
             title: "{label}",
             onpointerdown: move |e: PointerEvent| {
                 e.stop_propagation();
                 let mut menu = menu;
+                let mut bend = bend;
+                let mut editing = editing;
                 menu.set(None);
+                bend.set(None);
+                editing.set(None);
                 if e.trigger_button() == Some(dioxus::html::input_data::MouseButton::Secondary) {
                     return;
                 }
-                let sel = select_on_press(&doc.selection.peek(), &id, e.modifiers().shift());
+                let m = e.modifiers();
+                let sel = select_on_press(&doc.selection.peek(), &id, m.shift() || m.meta() || m.ctrl());
                 doc.select(sel.clone());
-                if locked { return; }
+                // A block just taken out of the selection isn't dragged.
+                if locked || !sel.contains(&id) { return; }
                 // Locked blocks in the selection stay put.
                 let originals = actions::selected_blocks(doc).into_iter().filter(|b| !b.base.locked).collect();
                 let p = e.client_coordinates();
-                drag.set(Some(Drag { kind: DragKind::Move, start: (p.x, p.y), originals, key: selection_key("move", &sel) }));
+                drag.set(Some(Drag { kind: DragKind::Move, start: (p.x, p.y), anchor: (0.0, 0.0), originals, key: selection_key("move", &sel) }));
             },
-            ondoubleclick: move |_| ui.format_pane.set(true),
+            ondoubleclick: move |_| {
+                if is_text && !locked {
+                    let mut editing = editing;
+                    editing.set(Some(block.id().clone()));
+                } else {
+                    ui.format_pane.set(true);
+                }
+            },
             oncontextmenu: move |e: MouseEvent| {
                 e.prevent_default();
                 e.stop_propagation();
@@ -387,12 +418,15 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
             button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Front)), "Bring to Front" }
             button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Back)), "Send to Back" }
             hr {}
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, true)), "Flip Horizontal" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, false)), "Flip Vertical" }
+            hr {}
             button { r#type: "button", role: "menuitem", onclick: move |_| { ui.format_pane.set(true); on_close.call(()); }, "Format…" }
         }
     }
 }
 
-fn canvas_keys(ui: Ui, doc: Doc, e: KeyboardEvent) {
+fn canvas_keys(ui: Ui, doc: Doc, mut bend: Signal<Option<(Id, usize)>>, e: KeyboardEvent) {
     let cmd = e.modifiers().meta() || e.modifiers().ctrl();
     let selected = doc.selection.peek().clone();
     let any = !selected.is_empty();
@@ -402,7 +436,17 @@ fn canvas_keys(ui: Ui, doc: Doc, e: KeyboardEvent) {
         doc.edit(Op::Batch { ops }, Some(&selection_key("nudge", &selected)));
     };
     let letter = |c: &str| matches!(e.key(), Key::Character(ref k) if cmd && k.eq_ignore_ascii_case(c));
+    let plain = |c: &str| matches!(e.key(), Key::Character(ref k) if !cmd && !e.modifiers().alt() && k.eq_ignore_ascii_case(c));
+    // Delete takes out a selected motion path bend before the block itself.
+    let selected_bend = bend.peek().clone().filter(|_| selected.len() == 1);
     match e.key() {
+        Key::Delete | Key::Backspace if selected_bend.is_some() => {
+            e.prevent_default();
+            if let (Some((path, index)), [block]) = (selected_bend, selected.as_slice()) {
+                motion_overlay::remove_bend(doc, block, &path, index);
+            }
+            bend.set(None);
+        }
         Key::Delete | Key::Backspace if any => {
             e.prevent_default();
             actions::delete_selected(doc);
@@ -411,12 +455,55 @@ fn canvas_keys(ui: Ui, doc: Doc, e: KeyboardEvent) {
         Key::ArrowRight if any => { e.prevent_default(); nudge(step, 0.0) }
         Key::ArrowUp if any => { e.prevent_default(); nudge(0.0, -step) }
         Key::ArrowDown if any => { e.prevent_default(); nudge(0.0, step) }
-        Key::Escape => doc.select(vec![]),
+        Key::Escape => {
+            bend.set(None);
+            doc.select(vec![]);
+        }
+        _ if plain("h") && any => { e.prevent_default(); tools::flip_selection(doc, true) }
+        _ if plain("v") && any => { e.prevent_default(); tools::flip_selection(doc, false) }
         _ if letter("c") => actions::copy(ui, doc),
         _ if letter("x") => { e.prevent_default(); actions::cut(ui, doc) }
         _ if letter("v") => { e.prevent_default(); actions::paste(ui, doc) }
         _ if letter("d") => { e.prevent_default(); actions::duplicate(doc) }
         _ if letter("a") => { e.prevent_default(); actions::select_all(doc) }
         _ => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn id(n: u32) -> Id {
+        Id::try_from(format!("00000000-0000-4000-8000-{n:012}")).unwrap()
+    }
+
+    #[test]
+    fn pressing_selects_toggles_or_keeps() {
+        let (a, b) = (id(1), id(2));
+        assert_eq!(select_on_press(&[], &a, false), vec![a.clone()]);
+        // Pressing a member of a multi-selection keeps it, so it can be dragged.
+        assert_eq!(select_on_press(&[a.clone(), b.clone()], &a, false), vec![a.clone(), b.clone()]);
+        assert_eq!(select_on_press(&[a.clone()], &b, false), vec![b.clone()]);
+        // Additive presses toggle.
+        assert_eq!(select_on_press(&[a.clone()], &b, true), vec![a.clone(), b.clone()]);
+        assert_eq!(select_on_press(&[a.clone(), b.clone()], &a, true), vec![b]);
+    }
+
+    #[test]
+    fn the_stage_fits_the_canvas() {
+        let s = StageSize { width: 1280, height: 720 };
+        assert!((fit_scale(1328.0, 768.0, s) - 1.0).abs() < 1e-9);
+        assert_eq!(fit_scale(0.0, 0.0, s), MIN_ZOOM);
+    }
+
+    #[test]
+    fn guides_are_hairlines_on_the_stage() {
+        let g = Guide { vertical: true, at: 100.0, from: 10.0, to: 60.0 };
+        assert!(guide_style(&g, 1.0).contains("left:99.5px;top:10px;width:1px;height:50px"));
+        let h = Guide { vertical: false, at: 50.0, from: 0.0, to: 200.0 };
+        assert!(guide_style(&h, 2.0).contains("top:49.75px;width:200px;height:0.5px"));
+        assert_eq!(grid_style(None, 1.0), "");
+        assert!(grid_style(Some(20.0), 1.0).contains("background-size:20px 20px"));
     }
 }
