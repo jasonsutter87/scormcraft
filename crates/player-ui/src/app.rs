@@ -68,7 +68,8 @@ impl Ctl {
         let progress = podium_player::lms::Progress {
             completed: state.completed,
             passed: state.passed,
-            score: engine.score(),
+            // Before any answer the score would read 0, which an LMS shows as a fail.
+            score: engine.score().filter(|_| engine.has_scored_answers()),
             location: &location,
             suspend_data: &suspend,
             session_ms: lms.session_ms(),
