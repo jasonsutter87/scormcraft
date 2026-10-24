@@ -32,7 +32,7 @@ impl Client {
     async fn with(config: Config) -> Self {
         let db = Database::in_memory().await.unwrap();
         let media = tempfile::tempdir().unwrap();
-        let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), config);
+        let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), config).with_builtin_packs(vec![]);
         Self { app: app(state), _media: media }
     }
 
