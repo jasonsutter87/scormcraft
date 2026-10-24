@@ -2,13 +2,6 @@
 //! is a real Podium slide, every `var(--pd-key)` colour is defined, every font
 //! and media file exists, and each template validates as part of a course.
 //!
-//! Colour variables: `Color` validation does not accept `var(--pd-key)` yet (the
-//! import and render work adds it, with the `palette` field on `ThemeColors`).
-//! Until that lands, the validation test is a shim. It replaces each
-//! `var(--pd-key)` with the palette's hex colour (the base palette overridden by
-//! one colourway) and then runs the full `Course` validator on the result. When
-//! `Color` accepts the variables, drop the substitution and validate the pack
-//! as written.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
@@ -50,14 +43,6 @@ fn vars_in(text: &str) -> BTreeSet<String> {
     rx.captures_iter(text).map(|c| c[1].to_owned()).collect()
 }
 
-fn substitute(text: &str, palette: &BTreeMap<String, String>) -> String {
-    let rx = Regex::new(&format!(r"var\(--pd-({KEY})\)")).unwrap();
-    rx.replace_all(text, |c: &regex::Captures| {
-        palette.get(&c[1]).cloned().unwrap_or_else(|| panic!("--pd-{} is not defined", &c[1]))
-    })
-    .into_owned()
-}
-
 /// Strings anywhere in `v` that satisfy `pick`.
 fn strings<'a>(v: &'a Value, pick: &dyn Fn(&str) -> bool, out: &mut Vec<&'a str>) {
     match v {
@@ -87,7 +72,7 @@ fn theme_json_parses_and_describes_the_pack() {
             assert!(!t["name"].as_str().unwrap().is_empty() && !t["description"].as_str().unwrap().is_empty());
         }
 
-        let ways: Vec<_> = pack["colourways"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
+        let ways: Vec<_> = pack["colorways"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
         assert_eq!(ways, ["housing", "volunteering", "safety", "life"], "{id}");
     }
 }
@@ -99,9 +84,7 @@ fn every_template_slide_is_a_podium_slide() {
         let mut seen = BTreeSet::new();
         for t in pack["templates"].as_array().unwrap() {
             let tid = t["id"].as_str().unwrap();
-            // Shim, as below: `Color` rejects var(--pd-key) until the import work lands.
-            let text = substitute(&t["slide"].to_string(), &base_palette(&pack));
-            let slide: Slide = serde_json::from_str(&text).unwrap_or_else(|e| panic!("{id}/{tid}: {e}"));
+            let slide: Slide = serde_json::from_value(t["slide"].clone()).unwrap_or_else(|e| panic!("{id}/{tid}: {e}"));
             assert!(!slide.all_blocks().is_empty(), "{id}/{tid} has no blocks");
             // Ids stay unique across the pack so all templates can sit in one course.
             assert!(seen.insert(slide.id().to_string()), "{id}/{tid}: duplicate slide id");
@@ -147,7 +130,7 @@ fn every_colourway_defines_the_keys_that_vary() {
     for id in PACKS {
         let pack = load(id);
         let base = base_palette(&pack);
-        let ways = pack["colourways"].as_array().unwrap();
+        let ways = pack["colorways"].as_array().unwrap();
         let varying: BTreeSet<String> = ways.iter().flat_map(|c| palette_of(&c["palette"]).into_keys()).collect();
         let want: &[&str] = if id == "field-manual" { &["accent"] } else { &["deep", "main", "tint"] };
         assert_eq!(varying.iter().map(String::as_str).collect::<Vec<_>>(), want, "{id}");
@@ -238,24 +221,14 @@ fn collect_families(v: &Value, out: &mut Vec<String>) {
 fn templates_validate_as_a_course_in_every_colourway() {
     for id in PACKS {
         let pack = load(id);
-        let base = base_palette(&pack);
-        for way in pack["colourways"].as_array().unwrap() {
-            let mut palette = base.clone();
-            palette.extend(palette_of(&way["palette"]));
+        for way in pack["colorways"].as_array().unwrap() {
             let cid = way["id"].as_str().unwrap();
-
-            // The shim: var(--pd-key) becomes the palette colour, in the theme and the slides.
-            let theme: Value = serde_json::from_str(&substitute(&pack["theme"].to_string(), &palette)).unwrap();
-            let slides: Value = serde_json::from_str(&substitute(
-                &Value::Array(pack["templates"].as_array().unwrap().iter().map(|t| t["slide"].clone()).collect()).to_string(),
-                &palette,
-            ))
-            .unwrap();
-            let count = slides.as_array().unwrap().len();
+            let slides: Vec<Value> = pack["templates"].as_array().unwrap().iter().map(|t| t["slide"].clone()).collect();
+            let count = slides.len();
             let course = json!({
                 "id": "00000000-0000-4000-8000-0000000000aa",
                 "metadata": { "title": { "en": format!("{id} / {cid}") } },
-                "theme": theme,
+                "theme": pack["theme"],
                 "scenes": [{ "id": "00000000-0000-4000-8000-0000000000bb", "name": "Templates", "slides": slides }],
             });
             let course = Course::from_json(&course.to_string()).unwrap_or_else(|e| panic!("{id}/{cid}: {e}"));
