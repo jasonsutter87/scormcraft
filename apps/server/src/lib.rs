@@ -5,6 +5,7 @@ mod assets;
 mod auth;
 mod courses;
 mod error;
+mod export;
 mod import;
 mod headers;
 mod limit;
@@ -51,6 +52,9 @@ pub struct Config {
     /// `tokenizer.json`, `voices/`). Without it the voiceover endpoints
     /// answer `503`. The model is loaded on first use, not at startup.
     pub kokoro_dir: Option<std::path::PathBuf>,
+    /// The built player (`apps/player-web`), which LMS exports ship. Without
+    /// it the export endpoint answers `503`. Read on each export.
+    pub player_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for Config {
@@ -64,6 +68,7 @@ impl Default for Config {
             limits: Limits::default(),
             trust_proxy: false,
             kokoro_dir: None,
+            player_dir: None,
         }
     }
 }
@@ -103,6 +108,7 @@ pub fn app(state: AppState) -> Router {
         // A SCORM package or Storyline file may be as large as an upload.
         .route("/import", post(import::import_file).layer(DefaultBodyLimit::max(state.config.max_upload_bytes)))
         .route("/courses/{course}", get(courses::get).put(courses::update).delete(courses::delete))
+        .route("/courses/{course}/export", get(export::export))
         .route("/courses/{course}/revisions", get(courses::revisions))
         .route("/courses/{course}/revisions/{revision}", get(courses::revision))
         .route("/courses/{course}/slides", get(courses::slides))

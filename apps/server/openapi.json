@@ -1207,6 +1207,139 @@
         ]
       }
     },
+    "/tenants/{tenant}/courses/{course}/export": {
+      "get": {
+        "summary": "Export the course for an LMS as a SCORM package (zip)",
+        "description": "Packages the course's last saved revision with the built player, its own files, and an imsmanifest.xml for SCORM 1.2 or SCORM 2004 (4th edition): one SCO, the whole course. The package also carries the course itself (podium/course.json and podium/media/*), so importing it into Podium restores the course exactly. Needs the same permission as viewing the course. The server needs PODIUM_PLAYER_DIR set to a built player.",
+        "tags": [
+          "courses"
+        ],
+        "responses": {
+          "200": {
+            "description": "The package",
+            "content": {
+              "application/zip": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "Content-Disposition": {
+                "description": "attachment, with a file name made from the course title and the format, e.g. Safety-101-scorm12.zip.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The course's files add up to more than the server will package (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "format is missing or is not scorm12 or scorm2004 (invalid).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many exports from this user (rate_limited); the Retry-After header says how long to wait.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no player build (unavailable): PODIUM_PLAYER_DIR is not set, or does not hold a built player.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "required": true,
+            "description": "scorm12 (SCORM 1.2) or scorm2004 (SCORM 2004 4th edition)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "scorm12",
+                "scorm2004"
+              ]
+            }
+          }
+        ]
+      }
+    },
     "/tenants/{tenant}/courses/{course}/revisions": {
       "get": {
         "summary": "Revision history, newest first",

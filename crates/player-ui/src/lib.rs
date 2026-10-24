@@ -3,6 +3,7 @@
 
 mod app;
 mod chrome;
+mod lms;
 mod narration;
 mod quiz;
 

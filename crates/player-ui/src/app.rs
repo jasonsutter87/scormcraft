@@ -11,6 +11,7 @@ use podium_render::components::{BlockEvent, Captions, Env, Stage, View};
 use podium_render::css::{Assets, BaseUrl};
 
 use crate::chrome::{activation_stays_here, focus_menu_button, Chrome, Menu};
+use crate::lms::{self, Lms};
 use crate::narration::{Narration, Want};
 use crate::quiz::QuizPanel;
 
@@ -38,16 +39,45 @@ pub struct Ctl {
     pub base: Signal<String>,
     /// The slide's voiceover audio.
     pub narration: Narration,
+    /// The LMS the course runs in, if any.
+    lms: Signal<Option<Lms>>,
 }
 
 impl Ctl {
     pub fn send(mut self, input: Input) {
         let effects = self.engine.write().handle(input);
         self.sync();
+        let changed = effects.iter().any(|e| matches!(e, Effect::SlideEntered { .. } | Effect::Status { .. } | Effect::Graded { .. }));
         for e in effects {
             self.apply(e);
         }
         self.narrate();
+        if changed {
+            self.track(false);
+        }
+    }
+
+    /// Tell the LMS how the learner is doing, and save their place; with
+    /// `end`, finish the session too. Does nothing outside an LMS.
+    fn track(self, end: bool) {
+        let Some(lms) = self.lms.peek().clone() else { return };
+        let Ok(engine) = self.engine.try_read() else { return };
+        let state = engine.state();
+        let suspend = podium_player::lms::encode_state(state, lms.api().suspend_limit());
+        let location = engine.current_slide().id().to_string();
+        let progress = podium_player::lms::Progress {
+            completed: state.completed,
+            passed: state.passed,
+            score: engine.score(),
+            location: &location,
+            suspend_data: &suspend,
+            session_ms: lms.session_ms(),
+        };
+        if end {
+            lms.finish(&progress);
+        } else {
+            lms.report(&progress);
+        }
     }
 
     /// The learner's locale, else the course's language.
@@ -230,6 +260,8 @@ fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
         if let Some(slide_id) = start_at {
             ctl.send(Input::GoToSlide { slide_id });
         }
+        // A resumed engine has already started, so says nothing above.
+        ctl.track(false);
     });
     use_future(move || async move {
         let mut last = now_ms();
@@ -244,10 +276,18 @@ fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
 
 /// Play `course`. `start_at` opens a particular slide first; whether the
 /// learner may jump there follows the course's navigation rules.
+///
+/// With `lms`, the player looks for the LMS it may be running in, reports
+/// to it and resumes the learner where it last saw them (see [`lms`]).
 #[component]
-pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>) -> Element {
+pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>, #[props(default)] lms: bool) -> Element {
     let seed = (js_sys::Math::random() * u32::MAX as f64) as u64;
-    let engine = use_signal(|| Engine::new(course.clone(), seed));
+    let session = use_hook(|| if lms { Lms::connect() } else { None });
+    let resume = use_hook(|| session.as_ref().map(Lms::resume).unwrap_or_default());
+    let engine = use_signal(|| match resume.state.clone() {
+        Some(saved) => Engine::resume(course.clone(), saved),
+        None => Engine::new(course.clone(), seed),
+    });
     let view = use_signal(View::default);
     let locale = use_signal(|| course.metadata.language.to_string());
     let base_url = use_signal(|| base.clone());
@@ -260,7 +300,13 @@ pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>) -> Elemen
         locale,
         base: base_url,
         narration,
+        lms: use_signal(|| session.clone()),
     };
+    use_hook(move || {
+        if ctl.lms.peek().is_some() {
+            lms::on_exit(move || ctl.track(true));
+        }
+    });
     use_drop(move || narration.stop());
     let mut menu_open = use_signal(|| false);
 
@@ -275,7 +321,9 @@ pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>) -> Elemen
         editing: false,
     });
     use_context_provider(|| ctl);
-    use_engine_clock(ctl, start_at);
+    // Back to the slide the LMS has, if the saved position no longer is it.
+    let restore = resume.location.and_then(|l| Id::try_from(l).ok()).filter(|l| l != engine.read().current_slide().id());
+    use_engine_clock(ctl, start_at.or(restore));
 
     let slide_id = engine.read().current_slide().id().clone();
     let transition = slide_transition(&course, &slide_id);
