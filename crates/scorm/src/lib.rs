@@ -4,6 +4,7 @@ mod archive;
 mod assets;
 mod error;
 mod manifest;
+mod model;
 
 pub use error::ImportError;
 
