@@ -10,7 +10,7 @@ use podium_core::schema::{BackgroundLayer, Block, Course, Localized, ScalarValue
 use podium_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
-use crate::motion;
+use crate::{motion, states};
 
 mod content;
 
@@ -21,7 +21,14 @@ use content::BlockContent;
 #[derive(Debug, Clone, PartialEq)]
 pub enum BlockEvent {
     Click(Id),
+    /// The pointer entered the block.
     Hover(Id),
+    /// The pointer left the block.
+    Leave(Id),
+    /// The pointer was pressed on the block.
+    Down(Id),
+    /// The pointer was released on the block.
+    Up(Id),
     MediaEnded(Id),
     Input { variable: Id, value: ScalarValue },
 }
@@ -38,6 +45,18 @@ pub struct View {
     /// windows and animation frames) instead of every block at rest. The
     /// studio sets it while the timeline's playhead is being scrubbed.
     pub timed: bool,
+}
+
+/// A block shown in one of its states while authoring, whatever state it is
+/// really in. The studio provides it as a context above the canvas; it only
+/// takes effect in editing mode.
+#[derive(Clone, Copy)]
+pub struct StatePreview(pub Signal<Option<(Id, String)>>);
+
+impl StatePreview {
+    fn state_of(&self, block: &Id) -> Option<String> {
+        self.0.read().as_ref().filter(|(id, _)| id == block).map(|(_, state)| state.clone())
+    }
 }
 
 /// Rendering context, provided once by the host app.
@@ -212,9 +231,14 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
     let env = use_context::<Env>();
     let view = env.view.read();
     let state = view.states.get(block.id()).cloned().unwrap_or_else(|| block.base.initial_state.clone());
+    let preview = env.editing.then(try_consume_context::<StatePreview>).flatten();
     let classes = view.classes.get(block.id()).map(|c| c.iter().cloned().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     let at_rest = env.editing && !view.timed;
     drop(view);
+    // The studio can show a block in one of its states while it is being edited.
+    let state = preview.and_then(|p| p.state_of(block.id())).unwrap_or(state);
+    // The block as it looks in its state: the state's overrides applied.
+    let block = states::resolve(&block, &state, &env.locale).into_owned();
     if !at_rest && !motion::block_visible(&block, &state, t_ms) {
         return rsx! {};
     }
@@ -242,7 +266,7 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
         style.push_str("pointer-events:none;filter:grayscale(0.6);opacity:0.6;");
     }
     let id = block.id().clone();
-    let (click_id, hover_id) = (id.clone(), id.clone());
+    let (click_id, hover_id, leave_id, down_id, up_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let a11y = block.base.a11y.clone().unwrap_or_default();
     let label = a11y.alt_text.as_ref().map(|t| env.text(t)).or(a11y.aria_label.clone());
 
@@ -259,6 +283,9 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
                 env.emit.call(BlockEvent::Click(click_id.clone()));
             },
             onmouseenter: move |_| env.emit.call(BlockEvent::Hover(hover_id.clone())),
+            onmouseleave: move |_| env.emit.call(BlockEvent::Leave(leave_id.clone())),
+            onmousedown: move |_| env.emit.call(BlockEvent::Down(down_id.clone())),
+            onmouseup: move |_| env.emit.call(BlockEvent::Up(up_id.clone())),
             BlockContent { block: block.clone(), t_ms }
         }
     }
