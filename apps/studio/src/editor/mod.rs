@@ -19,7 +19,9 @@ mod ribbon;
 mod statusbar;
 mod thumbnails;
 mod timeline;
+mod triggers;
 mod ui;
+mod variables;
 
 use std::sync::Arc;
 
@@ -242,6 +244,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                 if (ui.format_pane)() {
                     inspector::Inspector {}
                 }
+                if (ui.triggers_pane)() {
+                    triggers::TriggersPane {}
+                }
             }
             statusbar::StatusBar { on_issues: move |_| { let mut b = ui.backstage; b.set(true); } }
             if (ui.backstage)() {
@@ -250,6 +255,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             if (doc.previewing)() {
                 preview::Preview {}
             }
+            triggers::TriggerOverlays {}
         }
     }
 }
@@ -266,6 +272,15 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
             doc.previewing.set(true);
         }
         Key::Escape if ui.panel.peek().is_some() => ui.panel.set(None),
+        // Cmd/Ctrl+Shift+T, or Alt+Shift+T where the browser keeps the first.
+        Key::Character(c) if (cmd && e.modifiers().shift() && c.eq_ignore_ascii_case("t")) => {
+            e.prevent_default();
+            triggers::toggle_pane(ui);
+        }
+        _ if e.modifiers().alt() && e.modifiers().shift() && e.code() == Code::KeyT => {
+            e.prevent_default();
+            triggers::toggle_pane(ui);
+        }
         Key::Character(c) if cmd && c.eq_ignore_ascii_case("z") => {
             e.prevent_default();
             if e.modifiers().shift() { doc.redo() } else { doc.undo() }
