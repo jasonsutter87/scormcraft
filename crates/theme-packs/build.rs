@@ -42,7 +42,7 @@ fn main() {
         writeln!(src, "    ({id:?}, &[").unwrap();
         for (rel, path) in files {
             println!("cargo:rerun-if-changed={}", path.display());
-            writeln!(src, "        ({rel:?}, &include_bytes!({:?})[..]),", path.display().to_string()).unwrap();
+            writeln!(src, "        ({rel:?}, include_bytes!({:?})),", path.display().to_string()).unwrap();
         }
         src.push_str("    ]),\n");
     }
