@@ -83,6 +83,9 @@ pub struct MotionPath {
     pub start_position: Option<Position>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub end_position: Option<Position>,
+    /// Milliseconds from slide start; unset starts when the block appears.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub start_time: Option<f64>,
     /// Milliseconds.
     #[serde(default = "default_motion_ms")]
     pub duration: f64,
@@ -130,6 +133,9 @@ impl Validate for MotionPath {
             v.count("points", p.len(), 0, 200);
         }
         v.range("duration", self.duration, 0.0, 60_000.0);
+        if let Some(t) = self.start_time {
+            v.range("startTime", t, 0.0, 86_400_000.0);
+        }
         if let Some(o) = &self.overrides {
             v.at("overrides", |v| {
                 for (bp, ov) in o {
