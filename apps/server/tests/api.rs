@@ -298,6 +298,84 @@ async fn imports_a_lectern_course() {
     assert_eq!(list.body["items"][0]["slideCount"], 11);
 }
 
+/// POST a course file to the import endpoint.
+async fn import(c: &Client, token: &str, t: &str, body: impl Into<Body>) -> Res {
+    c.send(authed("POST", &format!("/api/v1/tenants/{t}/import"), token, None, body)).await
+}
+
+#[tokio::test]
+async fn imports_a_podium_course_file_as_a_new_course_each_time() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/courses/phishing-awareness.json")).unwrap();
+    let first = import(&c, &token, &t, file.clone()).await;
+    assert_eq!(first.status, StatusCode::CREATED, "{:?}", first.body);
+    assert_eq!(first.body["format"], "podium");
+    let second = import(&c, &token, &t, file).await;
+    assert_eq!(second.status, StatusCode::CREATED, "{:?}", second.body);
+    assert_ne!(first.body["course"]["id"], second.body["course"]["id"]);
+    let list = c.get(&format!("/api/v1/tenants/{t}/courses"), &token).await;
+    assert_eq!(list.body["items"].as_array().unwrap().len(), 2);
+}
+
+/// A one-page SCORM 1.2 package with a picture.
+fn scorm_zip() -> Vec<u8> {
+    use std::io::Write;
+    let manifest = r#"<?xml version="1.0"?>
+<manifest identifier="m" version="1.2" xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"
+          xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
+  <metadata><schema>ADL SCORM</schema><schemaversion>1.2</schemaversion></metadata>
+  <organizations default="o"><organization identifier="o"><title>Safety 101</title>
+    <item identifier="i1" identifierref="r1"><title>Welcome</title></item>
+  </organization></organizations>
+  <resources><resource identifier="r1" type="webcontent" adlcp:scormtype="sco" href="index.html">
+    <file href="index.html"/><file href="hard-hat.png"/></resource></resources>
+</manifest>"#;
+    let page = "<html><body><h1>Welcome</h1><p>Wear your hard hat on site.</p><img src=\"hard-hat.png\" alt=\"A hard hat\"></body></html>";
+    // The smallest valid PNG: one transparent pixel.
+    let png: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in [("imsmanifest.xml", manifest.as_bytes()), ("index.html", page.as_bytes()), ("hard-hat.png", png)] {
+        zip.start_file(name, opts).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    out.into_inner()
+}
+
+#[tokio::test]
+async fn imports_a_scorm_package_and_keeps_its_files() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let r = import(&c, &token, &t, scorm_zip()).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert!(r.body["format"].as_str().unwrap().starts_with("scorm"), "{:?}", r.body["format"]);
+    assert_eq!(r.body["pendingAssets"], 0, "{:?}", r.body["notes"]);
+    let id = r.body["course"]["id"].as_str().unwrap();
+    let course = c.get(&format!("/api/v1/tenants/{t}/courses/{id}"), &token).await;
+    let text = course.body.to_string();
+    assert!(text.contains("hard hat"), "the page's text was converted");
+    assert!(!text.contains("scorm-import/"), "every placeholder was swapped for an uploaded asset");
+    let assets = c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await;
+    assert_eq!(assets.body["items"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn import_refuses_what_it_cannot_read() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let junk = import(&c, &token, &t, "definitely not a course").await;
+    assert_eq!(junk.status, StatusCode::BAD_REQUEST);
+    let not_scorm = import(&c, &token, &t, b"PK\x03\x04 broken zip".to_vec()).await;
+    assert_eq!(not_scorm.status, StatusCode::BAD_REQUEST, "{:?}", not_scorm.body);
+}
+
 #[tokio::test]
 async fn serves_the_studio_with_spa_fallback_but_not_for_api_paths() {
     let dir = tempfile::tempdir().unwrap();
