@@ -316,7 +316,7 @@ mod tests {
         assert_eq!(pos(&out[0]), (50.0, 50.0));
         // 37 degrees snaps to 30.
         let to = (100.0 + 100.0 * 37f64.to_radians().sin(), 100.0 - 100.0 * 37f64.to_radians().cos());
-        let out = rotate_blocks(&[a.clone()], (100.0, 0.0), to, true);
+        let out = rotate_blocks(std::slice::from_ref(&a), (100.0, 0.0), to, true);
         assert_eq!(out[0].base.rotation, 30.0);
         let out = rotate_blocks(&[a], (100.0, 0.0), to, false);
         assert_eq!(out[0].base.rotation, 37.0);
