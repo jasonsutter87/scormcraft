@@ -54,6 +54,7 @@ fn import_summary(name: &str, r: &podium_api::ImportResponse) -> String {
         "podium" => "Podium course".to_owned(),
         "lectern" => "Lectern course".to_owned(),
         "storyline" => "Storyline course".to_owned(),
+        "pptx" => "PowerPoint deck".to_owned(),
         other if other.starts_with("scorm") => other.replacen("scorm", "SCORM", 1),
         _ => "course".to_owned(),
     };
@@ -125,7 +126,7 @@ pub fn LibraryPage() -> Element {
                 }
                 label { class: "studio-button ghost studio-file",
                     "Import course"
-                    input { r#type: "file", accept: ".zip,.story,.json,application/zip,application/json", title: "A SCORM package (.zip), a Storyline file (.story) or a Podium or Lectern course (.json)", onchange: import }
+                    input { r#type: "file", accept: ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json", title: "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a Podium or Lectern course (.json)", onchange: import }
                 }
             }
             if let Some(m) = message() {
