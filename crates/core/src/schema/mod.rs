@@ -24,6 +24,11 @@
 //!   (`duration`, `advanceDelayMs`, timeline `startTime`) except a block's own
 //!   `startSec`/`durationSec`, which are seconds. Geometry is stage pixels,
 //!   origin top-left; rotation is degrees; opacity is 0..=1.
+//! - **Colours may name theme colours.** A [`crate::Color`] is a literal or
+//!   exactly `var(--pd-<name>)`, where `<name>` is one of the theme's fixed
+//!   colours or a key of `theme.colors.palette`. The renderer defines the
+//!   variables on the stage. A new colour form is a format change: older builds
+//!   reject a document that uses one. (Added in 1.2.0, with `theme.pack`.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.
