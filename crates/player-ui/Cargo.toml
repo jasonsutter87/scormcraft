@@ -13,4 +13,4 @@ js-sys = "0.3.106"
 podium-core = { version = "0.1.0", path = "../core" }
 podium-player = { version = "0.1.0", path = "../player" }
 podium-render = { version = "0.1.0", path = "../render" }
-web-sys = { version = "0.3.106", features = ["Window", "Performance", "console", "Document", "Element", "HtmlMediaElement", "HtmlAudioElement", "HtmlElement"] }
+web-sys = { version = "0.3.106", features = ["Window", "Performance", "console", "Document", "Element", "HtmlMediaElement", "HtmlAudioElement", "HtmlElement", "EventTarget", "Event"] }
