@@ -12,6 +12,7 @@ use serde_json::Value;
 use crate::archive::Package;
 use crate::assets::{AssetSink, ImportAsset};
 use crate::error::ImportError;
+use crate::html::{self, Outcome};
 use crate::manifest::{Item, Manifest, Resource};
 use crate::model::{self, Draft};
 use crate::qti;
@@ -155,6 +156,12 @@ impl Ctx<'_> {
         slides
     }
 
+    /// The launch file as a package path that exists.
+    fn launch_path(&self, res: &Resource) -> Option<String> {
+        let href = res.href.as_deref()?.split(['?', '#']).next()?;
+        self.pkg.resolve_key(href).map(str::to_owned)
+    }
+
     /// One quiz slide per QTI question in the resource.
     fn qti_slides(&mut self, title: &str, res: &Resource) -> Vec<Value> {
         let Some(href) = res.href.as_deref() else {
@@ -183,6 +190,14 @@ impl Ctx<'_> {
             let slides = self.qti_slides(title, res);
             if !slides.is_empty() {
                 return slides;
+            }
+        }
+        if classify(res) == Kind::Html {
+            if let Some(path) = self.launch_path(res) {
+                match html::convert(self, title, &path) {
+                    Outcome::Slides(slides) => return slides,
+                    Outcome::Preserve(why) => self.notes.push(format!("\"{}\" could not be converted natively: {why}.", model::clip(title, 60))),
+                }
             }
         }
         let block = model::centered(model::title_block(&self.locale, title));
@@ -236,6 +251,15 @@ pub(crate) mod tests {
         let got = crate::import(&z).unwrap();
         let quiz = got.course.scenes[1].slides.iter().filter(|s| matches!(s.kind, podium_core::schema::SlideKind::Quiz { .. })).count();
         assert_eq!(quiz, 2);
+    }
+
+    #[test]
+    fn html_pages_become_text_slides() {
+        let z = package(&[("a.html", b"<body><h1>Hi</h1><p>First page</p></body>"), ("b.html", b"<body><p>Second</p></body>")]);
+        let got = crate::import(&z).unwrap();
+        let json = serde_json::to_string(&got.course).unwrap();
+        assert!(json.contains("First page") && json.contains("Second"));
+        assert!(got.assets.is_empty());
     }
 
     #[test]
