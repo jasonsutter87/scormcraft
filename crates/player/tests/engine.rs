@@ -498,3 +498,22 @@ fn ticks_fire_cues_timed_triggers_loops_and_auto_advance() {
     ]);
     assert_eq!(Value::Array(got), want);
 }
+
+/// A slide lasts until its last effect has played every repeat and its
+/// last motion path has arrived.
+#[test]
+fn slide_length_counts_repeats_and_motion_paths() {
+    let mut b = button(10);
+    let repeated = course(vec![slide(3, json!({
+        "blocks": [b.clone()],
+        "timeline": { "entries": [{ "objectId": id(10), "startTime": 1000, "duration": 500, "animation": "pulse", "repeat": 4 }] }
+    }))], json!({}));
+    assert_eq!(Player::timeline_length(repeated.slides().next().unwrap()), 3000.0);
+
+    b.as_object_mut().unwrap().extend(json!({
+        "startSec": 2,
+        "motionPaths": [{ "id": id(11), "objectId": id(10), "type": "line", "duration": 1500 }]
+    }).as_object().unwrap().clone());
+    let moving = course(vec![slide(3, json!({ "blocks": [b] }))], json!({}));
+    assert_eq!(Player::timeline_length(moving.slides().next().unwrap()), 3500.0);
+}
