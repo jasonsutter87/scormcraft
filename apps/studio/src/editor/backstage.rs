@@ -7,6 +7,7 @@ use web_sys::wasm_bindgen::JsCast;
 use super::a11y;
 use super::icons::Icon;
 use super::inspector::CourseSettings;
+use super::player_page::PlayerPage;
 use super::ui::Ui;
 use super::{Doc, SaveState};
 use crate::{api, Route};
@@ -15,6 +16,7 @@ use crate::{api, Route};
 enum Page {
     Info,
     Settings,
+    Player,
     Export,
 }
 
@@ -42,6 +44,7 @@ pub fn Backstage() -> Element {
                 button { r#type: "button", class: "backstage-back", "aria-label": "Back to the course", onclick: move |_| close(), "←" }
                 button { r#type: "button", class: if page() == Page::Info { "active" } else { "" }, "aria-current": if page() == Page::Info { "page" } else { "false" }, onclick: move |_| page.set(Page::Info), "Info" }
                 button { r#type: "button", class: if page() == Page::Settings { "active" } else { "" }, "aria-current": if page() == Page::Settings { "page" } else { "false" }, onclick: move |_| page.set(Page::Settings), "Settings" }
+                button { r#type: "button", class: if page() == Page::Player { "active" } else { "" }, "aria-current": if page() == Page::Player { "page" } else { "false" }, onclick: move |_| page.set(Page::Player), "Player" }
                 button { r#type: "button", class: if page() == Page::Export { "active" } else { "" }, "aria-current": if page() == Page::Export { "page" } else { "false" }, onclick: move |_| page.set(Page::Export), "Export" }
                 button { r#type: "button", onclick: move |_| { spawn(doc.save_now()); }, "Save" }
                 hr {}
@@ -54,6 +57,7 @@ pub fn Backstage() -> Element {
                         h1 { "Settings" }
                         div { class: "backstage-card", CourseSettings {} }
                     },
+                    Page::Player => rsx! { PlayerPage {} },
                     Page::Export => rsx! { ExportPage {} },
                 }
             }
