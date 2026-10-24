@@ -34,6 +34,9 @@
     },
     {
       "name": "members"
+    },
+    {
+      "name": "voiceover"
     }
   ],
   "paths": {
@@ -1877,6 +1880,196 @@
         }
       }
     },
+    "/tenants/{tenant}/voiceover/generate": {
+      "post": {
+        "summary": "Speak a script with a voice and store the recording as a WAV asset tagged voiceover. The response times each sentence, ready to become subtitles. The first call after the server starts also loads the model, which takes several seconds; generating takes a few seconds per sentence of speech. Needs the same role as uploading an asset.",
+        "tags": [
+          "voiceover"
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoiceoverResponse"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "URL of the new asset.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The recording is over the upload size limit (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues: empty or over-long text, a speed outside 0.5 to 2.0, an unknown voice, or a voice whose language isn't supported yet (Japanese, Chinese).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many voiceovers from this user (rate_limited); the Retry-After header says how long to wait.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "The server has no speech model (unavailable): Kokoro isn't installed on this server.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GenerateVoiceoverRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/voiceover/voices": {
+      "get": {
+        "summary": "List the voices the server can speak with. available is false, with no voices, when the server has no speech model (Kokoro). Listing does not load the model.",
+        "tags": [
+          "voiceover"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VoicesResponse"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
     "/validate": {
       "post": {
         "summary": "Check a course without saving it. Unparseable documents are reported as issues, not errors.",
@@ -2515,6 +2708,132 @@
           "nextCursor"
         ],
         "description": "One page of slides in course order. Not paginated: nextCursor is always null.."
+      },
+      "VoiceInfo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "Send as voice when generating, e.g. af_heart."
+          },
+          "name": {
+            "type": "string"
+          },
+          "language": {
+            "type": "string",
+            "description": "English name of the language, e.g. American English."
+          },
+          "locale": {
+            "type": "string",
+            "description": "BCP 47 tag, e.g. en-US."
+          },
+          "gender": {
+            "type": "string",
+            "enum": [
+              "female",
+              "male"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "language",
+          "locale",
+          "gender"
+        ]
+      },
+      "VoicesResponse": {
+        "type": "object",
+        "properties": {
+          "available": {
+            "type": "boolean",
+            "description": "False when the server has no speech model."
+          },
+          "voices": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoiceInfo"
+            }
+          }
+        },
+        "required": [
+          "available",
+          "voices"
+        ]
+      },
+      "GenerateVoiceoverRequest": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 50000,
+            "description": "The script. Sentences are spoken one by one; a line break also ends a sentence."
+          },
+          "voice": {
+            "type": "string",
+            "description": "A VoiceInfo id."
+          },
+          "speed": {
+            "type": "number",
+            "minimum": 0.5,
+            "maximum": 2.0,
+            "default": 1.0
+          }
+        },
+        "required": [
+          "text",
+          "voice"
+        ]
+      },
+      "VoiceoverSentence": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string"
+          },
+          "startMs": {
+            "type": "integer",
+            "description": "Milliseconds from the start of the recording."
+          },
+          "endMs": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "text",
+          "startMs",
+          "endMs"
+        ]
+      },
+      "VoiceoverResponse": {
+        "type": "object",
+        "properties": {
+          "asset": {
+            "$ref": "#/components/schemas/Asset"
+          },
+          "src": {
+            "type": "string",
+            "description": "The asset's bundle path (media/<file>.wav); use it as a slide audio source."
+          },
+          "durationMs": {
+            "type": "integer"
+          },
+          "sentences": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VoiceoverSentence"
+            },
+            "description": "In order; each is a subtitle."
+          }
+        },
+        "required": [
+          "asset",
+          "src",
+          "durationMs",
+          "sentences"
+        ]
       }
     }
   }
