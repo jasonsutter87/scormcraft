@@ -9,4 +9,5 @@ publish.workspace = true
 [dependencies]
 chrono = { version = "0.4.45", features = ["serde"] }
 podium-core = { version = "0.1.0", path = "../core" }
+podium-theme-packs = { version = "0.1.0", path = "../theme-packs", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }

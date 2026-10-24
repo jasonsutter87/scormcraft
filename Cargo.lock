@@ -3234,6 +3234,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "podium-core",
+ "podium-theme-packs",
  "serde",
 ]
 
@@ -3409,6 +3410,7 @@ dependencies = [
  "podium-scorm",
  "podium-store",
  "podium-story",
+ "podium-theme-packs",
  "podium-tts",
  "serde",
  "serde_json",
@@ -3432,6 +3434,7 @@ dependencies = [
  "libsql",
  "podium-auth",
  "podium-core",
+ "podium-theme-packs",
  "serde",
  "serde_json",
  "tempfile",
@@ -3465,6 +3468,7 @@ dependencies = [
  "podium-player",
  "podium-player-ui",
  "podium-render",
+ "podium-theme-packs",
  "serde",
  "serde_json",
  "uuid",
@@ -3479,6 +3483,14 @@ version = "0.1.0"
 [[package]]
 name = "podium-theme-packs"
 version = "0.1.0"
+dependencies = [
+ "podium-core",
+ "serde",
+ "serde_json",
+ "serde_path_to_error",
+ "thiserror 2.0.21",
+ "zip",
+]
 
 [[package]]
 name = "podium-tts"

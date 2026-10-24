@@ -134,20 +134,33 @@ static HSL_RX: LazyLock<Regex> = LazyLock::new(|| {
     rx(&format!(r"^hsla?\(\s*{NUM}(?:deg|turn|rad|grad)?{SEP}{NUM}%?{SEP}{NUM}%?(?:{SEP}{NUM}%?)?\s*\)$"))
 });
 
+/// `var(--pd-<key>)`: a reference to a theme colour. Only this exact shape
+/// is allowed, with no fallback and no other property, so a colour can't
+/// smuggle anything else into a stylesheet.
+static THEME_VAR_RX: LazyLock<Regex> = LazyLock::new(|| rx(r"^var\(--pd-[a-z][a-z0-9-]{0,31}\)$"));
+static THEME_KEY_RX: LazyLock<Regex> = LazyLock::new(|| rx(r"^[a-z][a-z0-9-]{0,31}$"));
+
+/// Whether `k` is a usable theme colour name (the `<key>` of `var(--pd-<key>)`).
+pub fn is_theme_color_key(k: &str) -> bool {
+    THEME_KEY_RX.is_match(k)
+}
+
 pub fn is_allowed_css_color(c: &str) -> bool {
     c.len() <= crate::limits::MAX_COLOR
         && (c == "transparent"
             || c == "currentColor"
             || HEX_RX.is_match(c)
             || RGB_RX.is_match(c)
-            || HSL_RX.is_match(c))
+            || HSL_RX.is_match(c)
+            || THEME_VAR_RX.is_match(c))
 }
 
 validated_string!(
     /// CSS colour restricted to hex / rgb() / hsl() / `transparent` /
-    /// `currentColor`, so it can be interpolated into CSS without injection.
+    /// `currentColor` / `var(--pd-<key>)` (a theme colour), so it can be
+    /// interpolated into CSS without injection.
     Color, "color",
-    |s| if is_allowed_css_color(s) { Ok(()) } else { Err("expected #hex, rgb(), hsl(), transparent or currentColor") }
+    |s| if is_allowed_css_color(s) { Ok(()) } else { Err("expected #hex, rgb(), hsl(), transparent, currentColor or var(--pd-name)") }
 );
 
 impl Color {
@@ -241,6 +254,39 @@ mod tests {
             assert!(Color::try_from(bad).is_err(), "{bad}");
         }
         assert!(HexColor::try_from("rgb(0,0,0)").is_err());
+    }
+
+    #[test]
+    fn theme_colour_references() {
+        for ok in ["var(--pd-accent)", "var(--pd-text-light)", "var(--pd-tint)", "var(--pd-a1)", &format!("var(--pd-a{})", "b".repeat(31))] {
+            assert!(Color::try_from(ok).is_ok(), "{ok}");
+        }
+        for bad in [
+            "var(--pd-accent, red)",
+            "var(--pd-accent,#fff)",
+            "var(--other)",
+            "var(--pd-)",
+            "var(--pd-Accent)",
+            "var(--pd-1a)",
+            "var(--pd--a)",
+            "var( --pd-accent )",
+            "var(--pd-accent) ",
+            "VAR(--pd-accent)",
+            "var(--pd-accent);color:red",
+            "var(--pd-accent)var(--pd-text)",
+            "var(var(--pd-a))",
+            "calc(var(--pd-a))",
+            "var(--pd-a\\)",
+            &format!("var(--pd-a{})", "b".repeat(32)),
+        ] {
+            assert!(Color::try_from(bad).is_err(), "{bad}");
+        }
+        // Slots that do maths on the value still need a literal colour.
+        assert!(HexColor::try_from("var(--pd-accent)").is_err());
+        assert!(is_theme_color_key("accent") && is_theme_color_key("a-b-9"));
+        for bad in ["", "Accent", "1a", "a_b", "a b", "-a"] {
+            assert!(!is_theme_color_key(bad), "{bad}");
+        }
     }
 
     #[test]

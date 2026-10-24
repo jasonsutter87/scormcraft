@@ -14,6 +14,7 @@ mod courses;
 mod db;
 mod rows;
 mod tenants;
+mod themes;
 mod users;
 
 pub use assets::{AssetStore, Assets, NewAsset};
@@ -21,6 +22,7 @@ pub use blob::{BlobReader, BlobStore, LocalBlobStore};
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;
 pub use tenants::{Tenant, TenantStore};
+pub use themes::{ThemePackRecord, ThemePackStore};
 pub use users::{normalize_email, Membership, User, UserStore, INVITATION_DAYS};
 
 use podium_core::ValidationErrors;

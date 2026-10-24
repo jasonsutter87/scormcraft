@@ -8,6 +8,7 @@ use podium_edit::Op;
 use super::home::FONTS;
 use super::{Big, ColorPick, Group, Row, Small, Stack};
 use crate::editor::actions;
+use crate::editor::themes::{ColorwayPicker, ThemeLibrary};
 use crate::editor::Doc;
 
 /// Slide sizes offered, as in PowerPoint's Slide Size menu.
@@ -25,6 +26,8 @@ pub fn DesignTab() -> Element {
     let theme = course.theme.clone();
     let slide_bg = doc.current_slide().and_then(|s| s.base.background.and_then(|b| b.color)).map(|c| c.to_string()).unwrap_or_default();
     rsx! {
+        Group { label: "Theme Library", ThemeLibrary {} }
+        Group { label: "Colourway", ColorwayPicker {} }
         Group { label: "Slide Size",
             for (label, size) in SLIDE_SIZES {
                 Big {

@@ -185,6 +185,22 @@ const MIGRATIONS: &[&str] = &[
     DROP TABLE old_course_revisions;
     DROP TABLE old_courses;
     "#,
+    // 6: theme packs, one row per organisation and pack id. `document` is the
+    // pack JSON with its font and media paths pointing at uploaded assets;
+    // the other columns are copies for listing.
+    r#"
+    CREATE TABLE theme_packs (
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        id          TEXT NOT NULL,
+        name        TEXT NOT NULL,
+        version     TEXT NOT NULL,
+        builtin     INTEGER NOT NULL DEFAULT 0,
+        document    TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        updated_at  TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, id)
+    );
+    "#,
 ];
 
 /// A libSQL database with Podium's schema applied.

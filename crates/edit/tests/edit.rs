@@ -102,6 +102,7 @@ fn insert_replace_and_setting_ops_invert_exactly() {
         Op::ReplaceSlide { slide: replacement },
         Op::SetMetadata { metadata },
         Op::SetTheme { theme },
+        Op::SetFonts { fonts: serde_json::from_value(json!({ "a": { "id": id(55), "family": "Archivo", "source": "uploaded", "url": "media/a.woff2" } })).unwrap() },
         Op::SetStageSize { size: podium_core::schema::StageSize { width: 800, height: 600 } },
         Op::SetNavigation { navigation },
         Op::SetScoring { scoring },

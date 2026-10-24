@@ -341,3 +341,88 @@ fn the_studio_canvas_is_not_in_the_tab_order() {
     // The stage is inert as a whole, so no block grows a tab stop of its own.
     assert!(!html.contains("tabindex"), "{html}");
 }
+
+/// A themed course: a palette, an uploaded font, and blocks that use both.
+fn themed_course() -> Course {
+    serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "Themed" } },
+        "theme": { "id": "t", "name": "T",
+            "colors": { "accent": "#f4a259", "palette": { "tint": "#fff1e6", "ink": "#101820" } },
+            "fonts": { "heading": "Archivo", "body": "Archivo" },
+            "pack": { "id": "field-manual", "version": "1.0.0", "colorway": "housing" } },
+        "fonts": { "archivo": { "id": id(90), "family": "Archivo", "source": "uploaded",
+            "url": "media/archivo.woff2", "weights": ["400", "900"] } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{
+            "id": id(3), "name": "One", "type": "content",
+            "background": { "color": "var(--pd-tint)" },
+            "blocks": [
+                { "id": id(10), "type": "shape", "shape": "rectangle", "fill": "var(--pd-accent)",
+                  "border": { "width": 2, "style": "solid", "color": "var(--pd-ink)" },
+                  "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } },
+                { "id": id(11), "type": "text", "position": { "x": 0, "y": 20 }, "size": { "width": 100, "height": 40 },
+                  "content": { "en": "<p>Hi <span style=\"color:var(--pd-accent)\">there</span></p>" },
+                  "style": { "color": "var(--pd-ink)", "fontFamily": "var(--pd-font-heading)" } },
+                { "id": id(12), "type": "shape", "shape": "star", "background": { "kind": "linear-gradient", "angle": 90,
+                    "stops": [{ "color": "var(--pd-accent)", "offset": 0 }, { "color": "var(--pd-tint)", "offset": 1 }] },
+                  "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }
+            ]
+        }]}]
+    }))
+    .unwrap()
+}
+
+#[test]
+fn theme_colours_reach_the_css_and_the_stage_defines_them() {
+    let mut dom = VirtualDom::new_with_props(
+        Harness,
+        HarnessProps { course: Arc::new(themed_course()), slide: Id::try_from(id(3)).unwrap() },
+    );
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    // The stage root defines every colour, the palette last so it wins.
+    let root = html.split('>').next().unwrap();
+    for want in ["--pd-primary:#0066cc;", "--pd-accent:#f4a259;", "--pd-tint:#fff1e6;", "--pd-ink:#101820;", "--pd-text-light:#666666;"] {
+        assert!(root.contains(want), "{want} missing from {root}");
+    }
+    assert!(root.contains("--pd-font-heading:&#34;Archivo&#34;, sans-serif;"), "{root}");
+    // Colours stay references in the block styles, for the browser to resolve.
+    assert!(html.contains("background:var(--pd-accent);"), "shape fill: {html}");
+    assert!(html.contains("border:2px solid var(--pd-ink);"), "border: {html}");
+    assert!(html.contains("color:var(--pd-ink);"), "text colour: {html}");
+    assert!(html.contains("font-family:var(--pd-font-heading);"), "theme font: {html}");
+    assert!(html.contains("background:var(--pd-tint);"), "slide background: {html}");
+    assert!(html.contains("linear-gradient(90deg, var(--pd-accent) 0%, var(--pd-tint) 100%)"), "gradient: {html}");
+    // Rich text may use them too: the sanitiser re-checks the value.
+    assert!(html.contains(r#"<span style="color:var(--pd-accent)">there</span>"#), "{html}");
+    // Nothing is drawn with SVG presentation attributes, where var() would not resolve.
+    assert!(!html.contains("fill=\"var(") && !html.contains("stroke=\"var("), "{html}");
+}
+
+#[test]
+fn uploaded_fonts_are_declared_without_google() {
+    let mut dom = VirtualDom::new_with_props(
+        Harness,
+        HarnessProps { course: Arc::new(themed_course()), slide: Id::try_from(id(3)).unwrap() },
+    );
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(
+        html.contains(r#"@font-face{font-family:"Archivo";src:url("https://cdn.example.com/c1/media/archivo.woff2") format("woff2");font-weight:400 900;font-style:normal;font-display:swap}"#),
+        "{html}"
+    );
+    assert!(!html.contains("googleapis") && !html.contains("gstatic"), "{html}");
+    // A course without uploaded fonts has no style element at all.
+    let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { course: Arc::new(course()), slide: Id::try_from(id(3)).unwrap() });
+    dom.rebuild_in_place();
+    assert!(!dioxus_ssr::render(&dom).contains("<style"));
+}
+
+#[test]
+fn a_bad_theme_reference_is_rejected_before_it_can_render() {
+    for bad in ["var(--pd-accent, red)", "var(--x)", "var(--pd-accent);color:red"] {
+        let doc = json!({ "id": id(10), "type": "shape", "shape": "star", "fill": bad,
+            "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+        assert!(serde_json::from_value::<podium_core::schema::Block>(doc).is_err(), "{bad}");
+    }
+}
