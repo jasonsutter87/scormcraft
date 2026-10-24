@@ -50,6 +50,7 @@ pub(super) fn BlockPanel(block: Block) -> Element {
         ArrangeSection { block: block.clone() }
         FillSection { block: block.clone() }
         KindPanel { block: block.clone(), locale }
+        super::states::StatesSection { block: block.clone() }
     }
 }
 
