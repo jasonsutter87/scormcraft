@@ -797,3 +797,95 @@ fn layer_memory_survives_resume_and_old_saves_decode() {
     let old: PlayerState = serde_json::from_value(without).unwrap();
     assert!(old.layer_memory.is_empty());
 }
+
+#[test]
+fn the_learner_pauses_resumes_replays_and_seeks() {
+    let c = course(vec![slide(10, json!({ "duration": 10_000.0 }))], json!({}));
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Tick { ms: 3000.0 });
+    assert_eq!(p.state().slide_ms, 3000.0);
+
+    p.handle(Input::Pause);
+    p.handle(Input::Tick { ms: 1000.0 });
+    assert!(p.state().paused);
+    assert_eq!(p.state().slide_ms, 3000.0);
+
+    p.handle(Input::Resume);
+    p.handle(Input::Tick { ms: 1000.0 });
+    assert_eq!(p.state().slide_ms, 4000.0);
+
+    // Seeking moves the clock, and stays inside the slide.
+    p.handle(Input::Seek { ms: 8000.0 });
+    assert_eq!(p.state().slide_ms, 8000.0);
+    p.handle(Input::Seek { ms: 99_000.0 });
+    assert_eq!(p.state().slide_ms, 10_000.0);
+    p.handle(Input::Seek { ms: -5.0 });
+    assert_eq!(p.state().slide_ms, 0.0);
+    p.handle(Input::Seek { ms: f64::NAN });
+    assert_eq!(p.state().slide_ms, 0.0);
+
+    // Replay after the end starts over, and a seek out of the end plays on.
+    p.handle(Input::Tick { ms: 20_000.0 });
+    assert!(p.state().ended);
+    p.handle(Input::Replay);
+    assert!(!p.state().ended);
+    assert_eq!(p.state().slide_ms, 0.0);
+    p.handle(Input::Tick { ms: 20_000.0 });
+    p.handle(Input::Seek { ms: 2000.0 });
+    assert!(!p.state().ended);
+    p.handle(Input::Tick { ms: 500.0 });
+    assert_eq!(p.state().slide_ms, 2500.0);
+}
+
+#[test]
+fn the_slide_subtitles_are_listed_in_the_learners_language() {
+    let cue = |n: u32, a: f64, b: f64, t: &str| json!({ "id": id(n), "start": a, "end": b, "text": t });
+    let audio = json!({
+        "src": { "en": "a.mp3", "fr": "a-fr.mp3" }, "durationMs": 4000.0,
+        "captions": { "en": [cue(20, 0.0, 1000.0, "One"), cue(21, 1000.0, 2000.0, "Two")], "fr": [cue(22, 0.0, 2000.0, "Un")] }
+    });
+    let c = course(vec![slide(10, json!({ "audio": audio })), slide(11, json!({}))], json!({}));
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    let (en, fr, de) = (
+        podium_core::LocaleKey::try_from("en").unwrap(),
+        podium_core::LocaleKey::try_from("fr").unwrap(),
+        podium_core::LocaleKey::try_from("de").unwrap(),
+    );
+    assert_eq!(p.captions(&en).len(), 2);
+    assert_eq!(p.captions(&fr).len(), 1);
+    // A language with none falls back to the course's.
+    assert_eq!(p.captions(&de).len(), 2);
+    assert_eq!(p.slide_length_ms(), 4000.0);
+    p.handle(Input::Next);
+    assert!(p.captions(&en).is_empty());
+}
+
+#[test]
+fn the_menu_can_ask_which_slides_are_reachable() {
+    let c = course(vec![slide(10, json!({})), slide(11, json!({})), slide(12, json!({}))], json!({}));
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    assert!(p.can_go_to(&iid(10)));
+    // Linear: the next slide, once this one is done, but not the one after.
+    assert!(p.can_go_to(&iid(11)));
+    assert!(!p.can_go_to(&iid(12)));
+    p.handle(Input::Next);
+    assert!(p.can_go_to(&iid(10)) && p.can_go_to(&iid(12)));
+    assert!(!p.can_go_to(&iid(99)));
+}
+
+#[test]
+fn the_learner_can_close_a_shown_layer() {
+    let c = course(vec![slide(10, json!({ "layers": [{ "id": id(5), "name": "Popup", "isDialog": true }],
+        "triggers": [{ "id": id(6), "event": { "type": "slideStart" }, "actions": [{ "type": "showLayer", "layerId": id(5) }] }] }))], json!({}));
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    assert_eq!(p.state().layers, vec![iid(5)]);
+    let fx = p.handle(Input::CloseLayer { layer_id: iid(5) });
+    assert!(p.state().layers.is_empty());
+    assert!(fx.iter().any(|e| matches!(e, Effect::LayerHidden { .. })));
+    // Closing one that is not shown does nothing.
+    assert!(p.handle(Input::CloseLayer { layer_id: iid(5) }).is_empty());
+}
