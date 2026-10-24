@@ -1,5 +1,7 @@
 //! `podium` command-line tool.
 
+mod narrate;
+
 use std::process::ExitCode;
 
 use podium_core::schema::{Course, CourseError};
@@ -7,7 +9,8 @@ use podium_lectern_import::{import, ImportError};
 
 const USAGE: &str = "usage:
   podium validate <course.json>...
-  podium import <lectern.json> [-o <out.json>]";
+  podium import <lectern.json> [-o <out.json>]
+  podium narrate <course.json> <narration.json> -o <course.zip>";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -16,6 +19,16 @@ fn main() -> ExitCode {
         Some((cmd, rest)) if cmd == "import" => match rest {
             [input] => import_file(input, None),
             [input, flag, out] if flag == "-o" => import_file(input, Some(out)),
+            _ => usage(),
+        },
+        Some((cmd, rest)) if cmd == "narrate" => match rest {
+            [course, script, flag, out] if flag == "-o" => match narrate::run(course, script, out) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            },
             _ => usage(),
         },
         _ => usage(),
