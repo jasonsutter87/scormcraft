@@ -1,0 +1,417 @@
+//! IMS QTI items found in SCORM packages (QTI 1.2 and 2.x).
+//!
+//! Supported: single and multiple choice, true/false, text entry (fill in
+//! the blank), inline choice and matching. Anything else (ordering,
+//! hotspots, free-text essays, ...) is skipped with a note rather than
+//! guessed at. An item without a recoverable correct answer is skipped too,
+//! since a quiz question that cannot be graded would be worse than none.
+
+use podium_core::schema::Question;
+use roxmltree::Node;
+
+use crate::archive::Package;
+use crate::model::{self, Choice, Stem};
+use crate::xml;
+
+/// Test files may list item files, but never nest deeper than this.
+const MAX_DEPTH: usize = 2;
+/// Most items read from one resource.
+const MAX_ITEMS: usize = 500;
+
+/// A converted question and the name of the slide it goes on.
+pub struct Named {
+    pub name: String,
+    pub question: Question,
+}
+
+#[derive(Default)]
+pub struct Parsed {
+    pub questions: Vec<Named>,
+    pub notes: Vec<String>,
+}
+
+/// Read the QTI file at `href` (and any item files it lists).
+pub fn load(pkg: &Package, href: &str, locale: &str) -> Parsed {
+    let mut out = Parsed::default();
+    load_file(pkg, href, locale, 0, &mut out);
+    out
+}
+
+fn load_file(pkg: &Package, path: &str, locale: &str, depth: usize, out: &mut Parsed) {
+    let Some(bytes) = pkg.get(path) else {
+        out.notes.push(format!("QTI file {path} is missing from the package."));
+        return;
+    };
+    let text = xml::decode(bytes);
+    let Ok(doc) = xml::parse(&text) else {
+        out.notes.push(format!("QTI file {path} is not well-formed XML."));
+        return;
+    };
+    let root = doc.root_element();
+    match xml::name(root) {
+        "assessmentItem" => item_2x(root, locale, out),
+        "assessmentTest" if depth < MAX_DEPTH => {
+            for r in xml::descendants(root, "assessmentItemRef") {
+                if out.questions.len() >= MAX_ITEMS {
+                    out.notes.push(format!("Only the first {MAX_ITEMS} QTI items were imported."));
+                    break;
+                }
+                match xml::attr(r, "href").and_then(|h| Package::resolve_ref(path, h)) {
+                    Some(p) => load_file(pkg, &p, locale, depth + 1, out),
+                    None => out.notes.push("A QTI item reference could not be resolved.".into()),
+                }
+            }
+        }
+        "questestinterop" => {
+            for item in xml::descendants(root, "item").take(MAX_ITEMS) {
+                item_12(item, locale, out);
+            }
+        }
+        other => out.notes.push(format!("QTI file {path} has an unsupported root element <{other}>.")),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Shared helpers
+// ---------------------------------------------------------------------------
+
+fn collapse(s: &str) -> String {
+    s.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
+fn is_block(name: &str) -> bool {
+    matches!(name, "p" | "div" | "br" | "li" | "ul" | "ol" | "tr" | "table" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "prompt")
+}
+
+/// Text under `n`, with block elements as word breaks. `skip` can drop an
+/// element or replace it with a fixed string.
+fn flat_text(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>) -> String {
+    fn walk(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>, out: &mut String) {
+        for c in n.children() {
+            if c.is_text() {
+                out.push_str(c.text().unwrap_or(""));
+            } else if c.is_element() {
+                if let Some(rep) = skip(c) {
+                    out.push_str(rep);
+                    continue;
+                }
+                let block = is_block(xml::name(c));
+                if block {
+                    out.push(' ');
+                }
+                walk(c, skip, out);
+                if block {
+                    out.push(' ');
+                }
+            }
+        }
+    }
+    let mut out = String::new();
+    walk(n, skip, &mut out);
+    collapse(&out)
+}
+
+fn plain(n: Node) -> String {
+    flat_text(n, &|_| None)
+}
+
+fn is_true_false(texts: &[&str]) -> Option<usize> {
+    if texts.len() != 2 {
+        return None;
+    }
+    let lower: Vec<String> = texts.iter().map(|t| t.trim().to_lowercase()).collect();
+    let t = lower.iter().position(|t| t == "true" || t == "t")?;
+    let f = lower.iter().position(|t| t == "false" || t == "f")?;
+    (t != f).then_some(t)
+}
+
+/// Build the right question for a choice list: true/false when it is
+/// exactly that, otherwise multiple choice.
+fn choice_question(stem: &Stem, choices: Vec<Choice>, multiple: bool) -> Option<Question> {
+    if !choices.iter().any(|c| c.correct) {
+        return None;
+    }
+    if !multiple {
+        let texts: Vec<&str> = choices.iter().map(|c| c.text.as_str()).collect();
+        if let Some(true_idx) = is_true_false(&texts) {
+            let correct_is_true = choices[true_idx].correct;
+            return Some(model::true_false(stem, correct_is_true));
+        }
+    }
+    Some(model::multiple_choice(stem, choices, multiple))
+}
+
+fn push(out: &mut Parsed, name: &str, question: Option<Question>, why_not: impl FnOnce() -> String) {
+    match question {
+        Some(question) => out.questions.push(Named { name: model::slide_name(name), question }),
+        None => out.notes.push(why_not()),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// QTI 2.x
+// ---------------------------------------------------------------------------
+
+#[derive(Default)]
+struct Decl {
+    multiple: bool,
+    correct: Vec<String>,
+    mapped: Vec<String>,
+}
+
+fn declaration(root: Node, id: &str) -> Decl {
+    let Some(d) = xml::children(root, "responseDeclaration").find(|d| xml::attr(*d, "identifier") == Some(id)) else {
+        return Decl::default();
+    };
+    let card = xml::attr(d, "cardinality").unwrap_or("single");
+    Decl {
+        multiple: card.eq_ignore_ascii_case("multiple") || card.eq_ignore_ascii_case("ordered"),
+        correct: xml::child(d, "correctResponse").map(|c| xml::children(c, "value").map(|v| xml::text(v)).collect()).unwrap_or_default(),
+        mapped: xml::descendants(d, "mapEntry").filter_map(|e| xml::attr(e, "mapKey").map(str::to_owned)).collect(),
+    }
+}
+
+const INTERACTIONS: [&str; 6] = [
+    "choiceInteraction",
+    "inlineChoiceInteraction",
+    "textEntryInteraction",
+    "matchInteraction",
+    "orderInteraction",
+    "extendedTextInteraction",
+];
+
+fn is_interaction(n: Node) -> bool {
+    n.is_element() && (INTERACTIONS.contains(&xml::name(n)) || xml::name(n).ends_with("Interaction"))
+}
+
+fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
+    let name = xml::attr(root, "title").or_else(|| xml::attr(root, "identifier")).unwrap_or("Question").to_owned();
+    let Some(body) = xml::child(root, "itemBody") else {
+        out.notes.push(format!("QTI item \"{}\" has no body.", model::clip(&name, 60)));
+        return;
+    };
+    let Some(inter) = body.descendants().find(|n| is_interaction(*n)) else {
+        out.notes.push(format!("QTI item \"{}\" has no interaction and was skipped.", model::clip(&name, 60)));
+        return;
+    };
+    let kind = xml::name(inter);
+    let decl = declaration(root, xml::attr(inter, "responseIdentifier").unwrap_or(""));
+    let inline = matches!(kind, "inlineChoiceInteraction" | "textEntryInteraction");
+
+    let mut prompt = match xml::child(inter, "prompt") {
+        Some(p) if !inline => plain(p),
+        _ => flat_text(body, &|n| {
+            if is_interaction(n) {
+                Some(if n.tag_name().name() == "choiceInteraction" || n.tag_name().name() == "matchInteraction" { " " } else { " ____ " })
+            } else if xml::is(n, "feedbackInline") || xml::is(n, "feedbackBlock") || xml::is(n, "modalFeedback") {
+                Some("")
+            } else {
+                None
+            }
+        }),
+    };
+    if prompt.is_empty() {
+        prompt = name.clone();
+    }
+    let stem = Stem { locale, prompt: &prompt, correct_feedback: None, incorrect_feedback: None };
+
+    let question = match kind {
+        "choiceInteraction" | "inlineChoiceInteraction" => {
+            let tag = if kind == "choiceInteraction" { "simpleChoice" } else { "inlineChoice" };
+            let choices: Vec<Choice> = xml::descendants(inter, tag)
+                .map(|c| Choice {
+                    text: flat_text(c, &|n| (xml::is(n, "feedbackInline") || xml::is(n, "feedbackBlock")).then_some("")),
+                    correct: xml::attr(c, "identifier").is_some_and(|id| decl.correct.iter().any(|v| v == id)),
+                    feedback: xml::descendants(c, "feedbackInline").map(plain).find(|t| !t.is_empty()),
+                })
+                .filter(|c| !c.text.is_empty())
+                .collect();
+            let max = xml::attr(inter, "maxChoices").and_then(|m| m.parse::<u32>().ok()).unwrap_or(1);
+            let multiple = kind == "choiceInteraction" && (decl.multiple || max != 1);
+            if choices.len() < 2 {
+                None
+            } else {
+                choice_question(&stem, choices, multiple)
+            }
+        }
+        "textEntryInteraction" => {
+            let mut answers = decl.correct.clone();
+            answers.extend(decl.mapped.iter().cloned());
+            answers.retain(|a| !a.trim().is_empty());
+            answers.dedup();
+            (!answers.is_empty()).then(|| model::fill_in_blank(&stem, &answers, false))
+        }
+        "matchInteraction" => {
+            let sets: Vec<Node> = xml::children(inter, "simpleMatchSet").collect();
+            let label = |id: &str| {
+                sets.iter().flat_map(|s| s.children()).find(|c| c.is_element() && xml::attr(*c, "identifier") == Some(id)).map(plain)
+            };
+            let pairs: Vec<(String, String)> = decl
+                .correct
+                .iter()
+                .filter_map(|v| {
+                    let (a, b) = v.split_once(char::is_whitespace)?;
+                    Some((label(a)?, label(b.trim())?))
+                })
+                .filter(|(a, b)| !a.is_empty() && !b.is_empty())
+                .collect();
+            (pairs.len() >= 2).then(|| model::matching(&stem, &pairs))
+        }
+        other => {
+            out.notes.push(format!("QTI item \"{}\" uses <{other}>, which is not supported.", model::clip(&name, 60)));
+            return;
+        }
+    };
+    push(out, &name, question, || format!("QTI item \"{}\" has no usable answer key and was skipped.", model::clip(&name, 60)));
+}
+
+// ---------------------------------------------------------------------------
+// QTI 1.2
+// ---------------------------------------------------------------------------
+
+/// Values a `respcondition` rewards: its `varequal`s, when it sets a
+/// positive score. Conditions under `not` are ignored.
+fn rewarded(item: Node) -> Vec<String> {
+    let mut vals = Vec::new();
+    for rc in xml::descendants(item, "respcondition") {
+        let positive = xml::children(rc, "setvar").any(|s| {
+            let t = xml::text(s);
+            t.parse::<f64>().is_ok_and(|v| v > 0.0) && !xml::attr(s, "action").is_some_and(|a| a.eq_ignore_ascii_case("subtract"))
+        });
+        if !positive {
+            continue;
+        }
+        for v in xml::descendants(rc, "varequal") {
+            if !v.ancestors().any(|a| xml::is(a, "not")) {
+                vals.push(xml::text(v));
+            }
+        }
+    }
+    vals
+}
+
+fn item_12(item: Node, locale: &str, out: &mut Parsed) {
+    let name = xml::attr(item, "title").or_else(|| xml::attr(item, "ident")).unwrap_or("Question").to_owned();
+    let Some(pres) = xml::child(item, "presentation") else {
+        out.notes.push(format!("QTI item \"{}\" has no presentation.", model::clip(&name, 60)));
+        return;
+    };
+    let correct = rewarded(item);
+    let response = pres.descendants().find(|n| matches!(xml::name(*n), "response_lid" | "response_str" | "response_grp" | "response_xy" | "response_num"));
+    let Some(response) = response else {
+        out.notes.push(format!("QTI item \"{}\" has no answer area and was skipped.", model::clip(&name, 60)));
+        return;
+    };
+    // The prompt is the material around the answer area, not the labels in it.
+    let mut prompt = flat_text(pres, &|n| match xml::name(n) {
+        "response_lid" | "response_grp" => Some(" "),
+        "response_str" => Some(" ____ "),
+        _ => None,
+    });
+    if prompt.is_empty() {
+        prompt = name.clone();
+    }
+    let stem = Stem { locale, prompt: &prompt, correct_feedback: None, incorrect_feedback: None };
+
+    let question = match xml::name(response) {
+        "response_lid" => {
+            let multiple = xml::attr(response, "rcardinality").is_some_and(|c| c.eq_ignore_ascii_case("multiple"));
+            let choices: Vec<Choice> = xml::descendants(response, "response_label")
+                .map(|l| Choice { text: plain(l), correct: xml::attr(l, "ident").is_some_and(|id| correct.iter().any(|v| v == id)), feedback: None })
+                .filter(|c| !c.text.is_empty())
+                .collect();
+            if choices.len() < 2 {
+                None
+            } else {
+                choice_question(&stem, choices, multiple)
+            }
+        }
+        "response_str" => {
+            let answers: Vec<String> = correct.into_iter().filter(|a| !a.trim().is_empty()).collect();
+            (!answers.is_empty()).then(|| model::fill_in_blank(&stem, &answers, false))
+        }
+        other => {
+            out.notes.push(format!("QTI item \"{}\" uses <{other}>, which is not supported.", model::clip(&name, 60)));
+            return;
+        }
+    };
+    push(out, &name, question, || format!("QTI item \"{}\" has no usable answer key and was skipped.", model::clip(&name, 60)));
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::archive::testing::zip_of;
+    use podium_core::schema::QuestionKind;
+
+    fn parse(files: &[(&str, &str)], href: &str) -> Parsed {
+        let owned: Vec<(&str, &[u8])> = files.iter().map(|(n, c)| (*n, c.as_bytes())).collect();
+        load(&Package::read(&zip_of(&owned)).unwrap(), href, "en")
+    }
+
+    const CHOICE: &str = r#"<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1" identifier="q1" title="Capital">
+ <responseDeclaration identifier="R" cardinality="single" baseType="identifier"><correctResponse><value>B</value></correctResponse></responseDeclaration>
+ <itemBody><p>Intro text.</p><choiceInteraction responseIdentifier="R" maxChoices="1"><prompt>Capital of France?</prompt>
+  <simpleChoice identifier="A">Rome</simpleChoice><simpleChoice identifier="B">Paris<feedbackInline>Right</feedbackInline></simpleChoice></choiceInteraction></itemBody></assessmentItem>"#;
+
+    #[test]
+    fn qti2_choice_with_feedback() {
+        let p = parse(&[("q.xml", CHOICE)], "q.xml");
+        assert_eq!(p.questions.len(), 1, "{:?}", p.notes);
+        match &p.questions[0].question.kind {
+            QuestionKind::MultipleChoice { choices, allow_multiple } => {
+                assert!(!allow_multiple);
+                assert_eq!(choices.len(), 2);
+                assert!(choices[1].correct && !choices[0].correct);
+                assert!(choices[1].feedback.is_some());
+            }
+            _ => panic!("expected multiple choice"),
+        }
+    }
+
+    #[test]
+    fn qti2_true_false_text_entry_match_and_test_file() {
+        let tf = r#"<assessmentItem identifier="t"><responseDeclaration identifier="R" cardinality="single"><correctResponse><value>F</value></correctResponse></responseDeclaration>
+          <itemBody><p>The sky is green.</p><choiceInteraction responseIdentifier="R"><simpleChoice identifier="T">True</simpleChoice><simpleChoice identifier="F">False</simpleChoice></choiceInteraction></itemBody></assessmentItem>"#;
+        let te = r#"<assessmentItem identifier="e"><responseDeclaration identifier="R"><correctResponse><value>Paris</value></correctResponse></responseDeclaration>
+          <itemBody><p>The capital is <textEntryInteraction responseIdentifier="R"/>.</p></itemBody></assessmentItem>"#;
+        let mt = r#"<assessmentItem identifier="m"><responseDeclaration identifier="R" cardinality="multiple"><correctResponse><value>a1 b1</value><value>a2 b2</value></correctResponse></responseDeclaration>
+          <itemBody><matchInteraction responseIdentifier="R"><prompt>Match</prompt><simpleMatchSet><simpleAssociableChoice identifier="a1">Cat</simpleAssociableChoice><simpleAssociableChoice identifier="a2">Dog</simpleAssociableChoice></simpleMatchSet>
+          <simpleMatchSet><simpleAssociableChoice identifier="b1">Meow</simpleAssociableChoice><simpleAssociableChoice identifier="b2">Woof</simpleAssociableChoice></simpleMatchSet></matchInteraction></itemBody></assessmentItem>"#;
+        let test = r#"<assessmentTest><testPart><assessmentSection><assessmentItemRef href="items/tf.xml"/><assessmentItemRef href="items/te.xml"/><assessmentItemRef href="items/mt.xml"/><assessmentItemRef href="../../escape.xml"/></assessmentSection></testPart></assessmentTest>"#;
+        let p = parse(&[("t.xml", test), ("items/tf.xml", tf), ("items/te.xml", te), ("items/mt.xml", mt)], "t.xml");
+        assert_eq!(p.questions.len(), 3, "{:?}", p.notes);
+        assert!(matches!(p.questions[0].question.kind, QuestionKind::TrueFalse { correct_answer: false }));
+        match &p.questions[1].question.kind {
+            QuestionKind::FillInBlank { accepted_answers, .. } => assert_eq!(accepted_answers[0].value, "Paris"),
+            _ => panic!("expected fill in blank"),
+        }
+        assert!(matches!(&p.questions[2].question.kind, QuestionKind::Matching { pairs } if pairs.len() == 2));
+        assert!(!p.notes.is_empty(), "unresolvable ref is reported");
+    }
+
+    #[test]
+    fn unsupported_and_unkeyed_items_are_skipped_with_notes() {
+        let essay = r#"<assessmentItem identifier="x"><itemBody><extendedTextInteraction responseIdentifier="R"/></itemBody></assessmentItem>"#;
+        let nokey = r#"<assessmentItem identifier="y"><responseDeclaration identifier="R"/><itemBody><choiceInteraction responseIdentifier="R"><simpleChoice identifier="A">a</simpleChoice><simpleChoice identifier="B">b</simpleChoice></choiceInteraction></itemBody></assessmentItem>"#;
+        assert!(parse(&[("e.xml", essay)], "e.xml").questions.is_empty());
+        let p = parse(&[("n.xml", nokey)], "n.xml");
+        assert!(p.questions.is_empty() && p.notes.len() == 1);
+        assert!(!parse(&[], "gone.xml").notes.is_empty());
+    }
+
+    #[test]
+    fn qti12_choice_and_fill() {
+        let src = r#"<questestinterop><assessment><section>
+          <item ident="i1" title="Colour"><presentation><material><mattext>Pick red</mattext></material>
+            <response_lid ident="L" rcardinality="Single"><render_choice><response_label ident="a"><material><mattext>Red</mattext></material></response_label><response_label ident="b"><material><mattext>Blue</mattext></material></response_label></render_choice></response_lid></presentation>
+            <resprocessing><respcondition><conditionvar><varequal respident="L">a</varequal></conditionvar><setvar action="Set">100</setvar></respcondition></resprocessing></item>
+          <item ident="i2" title="Fill"><presentation><material><mattext>Type yes</mattext></material><response_str ident="S"><render_fib/></response_str></presentation>
+            <resprocessing><respcondition><conditionvar><varequal respident="S">yes</varequal></conditionvar><setvar action="Set">1</setvar></respcondition></resprocessing></item>
+        </section></assessment></questestinterop>"#;
+        let p = parse(&[("q.xml", src)], "q.xml");
+        assert_eq!(p.questions.len(), 2, "{:?}", p.notes);
+        assert!(matches!(&p.questions[0].question.kind, QuestionKind::MultipleChoice { choices, .. } if choices[0].correct && !choices[1].correct));
+        assert!(matches!(p.questions[1].question.kind, QuestionKind::FillInBlank { .. }));
+    }
+}
