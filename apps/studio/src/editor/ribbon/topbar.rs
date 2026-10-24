@@ -1,0 +1,76 @@
+//! The top bar: back to the library, the File page, the course title
+//! (edited in place), save state, undo and redo, and playing the course.
+
+use dioxus::prelude::*;
+use podium_core::LocaleKey;
+use podium_edit::Op;
+
+use super::Tool;
+use crate::editor::icons::Icon;
+use crate::editor::statusbar::SaveText;
+use crate::editor::ui::Ui;
+use crate::editor::Doc;
+use crate::{Route, UserMenu};
+
+#[component]
+pub fn TopBar() -> Element {
+    let mut doc = use_context::<Doc>();
+    let mut ui = use_context::<Ui>();
+    let h = doc.history.read();
+    let (can_undo, can_redo) = (h.can_undo(), h.can_redo());
+    drop(h);
+    let mut play = move |from_here: bool| {
+        ui.preview_from.set(from_here.then(|| doc.slide.peek().clone()));
+        doc.previewing.set(true);
+    };
+
+    rsx! {
+        header { class: "topbar",
+            Link { class: "topbar-brand", to: Route::Library {}, title: "All courses",
+                span { class: "brand-mark", "aria-hidden": "true" }
+                span { "Podium" }
+            }
+            button { r#type: "button", class: "topbar-menu", onclick: move |_| ui.backstage.set(true), "File" }
+            TitleField {}
+            SaveText {}
+            span { class: "studio-spacer" }
+            Tool { icon: "undo", title: "Undo (⌘Z)", disabled: !can_undo, onclick: move |_| doc.undo() }
+            Tool { icon: "redo", title: "Redo (⇧⌘Z)", disabled: !can_redo, onclick: move |_| doc.redo() }
+            button { r#type: "button", class: "studio-button ghost", title: "Play from this slide (⇧F5)", onclick: move |_| play(true),
+                Icon { name: "play-here" }
+                span { "Preview" }
+            }
+            button { r#type: "button", class: "studio-button", title: "Play from the beginning (F5)", onclick: move |_| play(false),
+                Icon { name: "play" }
+                span { "Present" }
+            }
+            UserMenu {}
+        }
+    }
+}
+
+/// The course title, edited in place. Typing merges into one undo step.
+#[component]
+fn TitleField() -> Element {
+    let doc = use_context::<Doc>();
+    let meta = doc.course.read().metadata.clone();
+    let locale = meta.language.to_string();
+    let title = meta.title.get(&locale).unwrap_or_default().to_owned();
+    rsx! {
+        input {
+            class: "topbar-title",
+            "aria-label": "Course title",
+            placeholder: "Untitled course",
+            value: "{title}",
+            oninput: move |e| {
+                let mut m = meta.clone();
+                if let Ok(k) = LocaleKey::try_from(locale.as_str()) {
+                    m.title.0.insert(k, e.value());
+                }
+                doc.edit(Op::SetMetadata { metadata: m }, Some("course:metadata.title"));
+            },
+            onblur: move |_| doc.seal(),
+            onkeydown: move |e| e.stop_propagation(),
+        }
+    }
+}
