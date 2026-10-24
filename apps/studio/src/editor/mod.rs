@@ -11,12 +11,16 @@
 mod actions;
 mod backstage;
 mod canvas;
+mod dialog;
 mod icons;
 mod inspector;
+mod layers;
 mod notes;
 mod preview;
 mod ribbon;
+mod slide_props;
 mod statusbar;
+mod story;
 mod thumbnails;
 mod timeline;
 mod ui;
@@ -53,6 +57,9 @@ pub struct Doc {
     pub saved_version: Signal<u64>,
     pub save: Signal<SaveState>,
     pub slide: Signal<Id>,
+    /// The layer being edited, if any (read it through
+    /// `Doc::active_layer`, which checks it is on the current slide).
+    pub layer: Signal<Option<Id>>,
     pub selection: Signal<Vec<Id>>,
     pub tenant: Signal<Id>,
     pub last_error: Signal<Option<String>>,
@@ -200,6 +207,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
         saved_version: use_signal(|| 0),
         save: use_signal(|| SaveState::Saved),
         slide: use_signal(|| first_slide),
+        layer: use_signal(|| None),
         selection: use_signal(Vec::new),
         tenant: use_signal(|| tenant.clone()),
         last_error: use_signal(|| None),
@@ -230,6 +238,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             ribbon::Ribbon {}
             div { class: "editor-main",
                 thumbnails::Thumbnails {}
+                if (ui.layers_pane)() {
+                    layers::LayersPane {}
+                }
                 div { class: "editor-center",
                     canvas::Canvas {}
                     if (ui.notes)() {
@@ -247,6 +258,11 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             if (ui.backstage)() {
                 backstage::Backstage {}
             }
+            if (ui.story)() {
+                story::StoryView {}
+            }
+            slide_props::SlideProps {}
+            layers::LayerProps {}
             if (doc.previewing)() {
                 preview::Preview {}
             }
@@ -265,6 +281,10 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
             ui.preview_from.set(e.modifiers().shift().then(|| doc.slide.peek().clone()));
             doc.previewing.set(true);
         }
+        // The innermost thing open closes first: dialogs, then Story View.
+        Key::Escape if ui.slide_props.peek().is_some() => ui.slide_props.set(None),
+        Key::Escape if ui.layer_props.peek().is_some() => ui.layer_props.set(None),
+        Key::Escape if *ui.story.peek() => ui.story.set(false),
         Key::Escape if ui.panel.peek().is_some() => ui.panel.set(None),
         Key::Character(c) if cmd && c.eq_ignore_ascii_case("z") => {
             e.prevent_default();
