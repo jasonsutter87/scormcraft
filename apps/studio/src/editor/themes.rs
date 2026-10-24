@@ -55,7 +55,10 @@ pub fn apply_pack(doc: Doc, pack: &ThemePack, colorway: Option<&str>) {
 }
 
 pub fn set_colorway(doc: Doc, pack: &ThemePack, colorway: &str) {
-    if let Some(op) = colorway_op(&doc.course.peek(), pack, colorway) {
+    // Bound first: in `if let`, the read of the course would last the whole
+    // block and the edit's write would find it still borrowed.
+    let op = colorway_op(&doc.course.peek(), pack, colorway);
+    if let Some(op) = op {
         doc.edit(op, None);
         doc.seal();
     }
