@@ -1,4 +1,5 @@
-//! The timeline: when each block on the slide is on screen, its effects
+//! The timeline: when each block on the slide (or on the layer being edited)
+//! is on screen, its effects
 //! (coloured by entrance, emphasis and exit) and motion paths, and the
 //! slide's cue points, on a scrubbable ruler.
 //!
@@ -12,12 +13,11 @@ use dioxus::prelude::*;
 use podium_core::schema::{Block, Slide, Timeline, TimelineMode};
 use podium_core::Id;
 use podium_edit::Op;
-use podium_player::Player;
 
-use super::actions;
 use super::cues::{CueLabel, CueRow};
 use super::effects::{category_of, effect_name, path_name};
 use super::icons::Icon;
+use super::layers::{edit_blocks, edit_length, edit_timeline, patch_scope, scope_mut};
 use super::ui::Ui;
 use super::Doc;
 
@@ -64,14 +64,18 @@ struct Drag {
     grab: Grab,
     block: Id,
     start_x: f64,
+    /// The layer being edited when the drag began.
+    layer: Option<Id>,
     /// The slide as it was when the drag began.
     slide: Slide,
 }
 
-/// The slide with `id`'s bar dragged by `dms` ms, its animations following.
-fn dragged(slide: &Slide, id: &Id, grab: Grab, dms: f64, length: f64) -> Slide {
+/// The slide with `id`'s bar (in the base layer, or in `layer`) dragged by
+/// `dms` ms, its animations following.
+fn dragged(slide: &Slide, layer: Option<&Id>, id: &Id, grab: Grab, dms: f64, length: f64) -> Slide {
     let mut s = slide.clone();
-    let Some(block) = s.base.blocks.iter_mut().find(|b| b.id() == id) else { return s };
+    let scope = scope_mut(&mut s, layer);
+    let Some(block) = scope.blocks.iter_mut().find(|b| b.id() == id) else { return slide.clone() };
     let (start, end) = span(block, length);
     let open_ended = !matches!((block.base.timeline_mode, block.base.duration_sec), (None | Some(TimelineMode::Windowed), Some(_)));
     let (new_start, new_end) = match grab {
@@ -86,7 +90,7 @@ fn dragged(slide: &Slide, id: &Id, grab: Grab, dms: f64, length: f64) -> Slide {
         block.base.duration_sec = Some((new_end - new_start) / 1000.0);
         block.base.timeline_mode = None;
     }
-    if let Some(t) = &mut s.base.timeline {
+    if let Some(t) = scope.timeline {
         for e in t.entries.iter_mut().filter(|e| &e.object_id == id) {
             if category_of(e.animation) == super::effects::Category::Exit && grab == Grab::EndEdge {
                 e.start_time = (new_end - e.duration).max(new_start);
@@ -106,21 +110,24 @@ pub fn TimelinePane() -> Element {
     let mut drag = use_signal(|| None::<Drag>);
     let Some(slide) = doc.current_slide() else { return rsx! {} };
 
-    let length = Player::timeline_length(&slide);
+    let layer = doc.active_layer();
+    let blocks = edit_blocks(&slide, layer.as_ref()).to_vec();
+    let timeline = edit_timeline(&slide, layer.as_ref()).cloned();
+    let length = edit_length(&slide, layer.as_ref());
     let visible_ms = length.max(MIN_VISIBLE_MS) + TAIL_MS;
     let pps = px_per_sec();
     let width = visible_ms / 1000.0 * pps;
     let playhead = (ui.playhead)();
     let playing = (ui.playing)();
-    let authored = slide.base.timeline.as_ref().map(|t| t.duration).unwrap_or(0.0);
+    let authored = timeline.as_ref().map(|t| t.duration).unwrap_or(0.0);
     let selection = doc.selection.read().clone();
 
     let on_move = move |e: PointerEvent| {
         let Some(d) = drag.peek().clone() else { return };
         let x = e.client_coordinates().x;
         let dms = (x - d.start_x) / *px_per_sec.peek() * 1000.0;
-        let length = Player::timeline_length(&d.slide);
-        let next = dragged(&d.slide, &d.block, d.grab, dms, length);
+        let length = edit_length(&d.slide, d.layer.as_ref());
+        let next = dragged(&d.slide, d.layer.as_ref(), &d.block, d.grab, dms, length);
         if Some(&next) != doc.current_slide().as_ref() {
             doc.edit(Op::ReplaceSlide { slide: next }, Some(&format!("timeline-{}", d.block)));
         }
@@ -165,7 +172,7 @@ pub fn TimelinePane() -> Element {
                         title: "Leave empty to end when the last block or animation does",
                         oninput: move |e| {
                             let secs = e.value().parse::<f64>().unwrap_or(0.0).max(0.0);
-                            actions::patch_slide(doc, "timeline.duration", |s| s.base.timeline.get_or_insert_with(Timeline::default).duration = (secs * 1000.0).min(86_400_000.0));
+                            patch_scope(doc, "timeline.duration", |scope| scope.timeline.get_or_insert_with(Timeline::default).duration = (secs * 1000.0).min(86_400_000.0));
                         },
                         onblur: move |_| doc.seal(),
                         onkeydown: move |e| e.stop_propagation(),
@@ -182,16 +189,16 @@ pub fn TimelinePane() -> Element {
                 div { class: "timeline-names",
                     div { class: "timeline-ruler-spacer" }
                     CueLabel {}
-                    for block in slide.base.blocks.iter().rev() {
+                    for block in blocks.iter().rev() {
                         NameCell { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()) }
                     }
                 }
                 div { class: "timeline-tracks",
                     div { class: "timeline-inner", style: "width:{width}px;",
                         Ruler { visible_ms, pps, length }
-                        CueRow { cues: slide.base.timeline.as_ref().map(|t| t.cue_points.clone()).unwrap_or_default(), pps, visible_ms }
-                        for block in slide.base.blocks.iter().rev() {
-                            Track { key: "{block.id()}", block: block.clone(), slide: slide.clone(), length, visible_ms, pps, selected: selection.contains(block.id()), drag }
+                        CueRow { cues: timeline.as_ref().map(|t| t.cue_points.clone()).unwrap_or_default(), pps, visible_ms }
+                        for block in blocks.iter().rev() {
+                            Track { key: "{block.id()}", block: block.clone(), timeline: timeline.clone(), length, visible_ms, pps, selected: selection.contains(block.id()), drag }
                         }
                         if let Some(p) = playhead {
                             div { class: "timeline-playhead", style: "left:{p / 1000.0 * pps}px;" }
@@ -271,7 +278,7 @@ fn NameCell(block: Block, selected: bool) -> Element {
 }
 
 #[component]
-fn Track(block: Block, slide: Slide, length: f64, visible_ms: f64, pps: f64, selected: bool, drag: Signal<Option<Drag>>) -> Element {
+fn Track(block: Block, timeline: Option<Timeline>, length: f64, visible_ms: f64, pps: f64, selected: bool, drag: Signal<Option<Drag>>) -> Element {
     let doc = use_context::<Doc>();
     let (start, end) = span(&block, length);
     // A block with no set duration stays until the slide ends, however long
@@ -279,7 +286,7 @@ fn Track(block: Block, slide: Slide, length: f64, visible_ms: f64, pps: f64, sel
     let open_ended = !matches!((block.base.timeline_mode, block.base.duration_sec), (None | Some(TimelineMode::Windowed), Some(_)));
     let shown_end = if open_ended { end.max(visible_ms) } else { end };
     let px = |ms: f64| ms / 1000.0 * pps;
-    let entries: Vec<_> = slide.base.timeline.iter().flat_map(|t| &t.entries).filter(|e| &e.object_id == block.id()).cloned().collect();
+    let entries: Vec<_> = timeline.iter().flat_map(|t| &t.entries).filter(|e| &e.object_id == block.id()).cloned().collect();
     let id = block.id().clone();
     let locked = block.base.locked;
     let begin = move |e: PointerEvent, grab: Grab| {
@@ -290,7 +297,8 @@ fn Track(block: Block, slide: Slide, length: f64, visible_ms: f64, pps: f64, sel
         }
         let Some(current) = doc.current_slide() else { return };
         let mut drag = drag;
-        drag.set(Some(Drag { grab, block: id.clone(), start_x: e.client_coordinates().x, slide: current }));
+        let layer = doc.active_layer();
+        drag.set(Some(Drag { grab, block: id.clone(), start_x: e.client_coordinates().x, layer, slide: current }));
     };
     let (b_bar, b_start, b_end) = (begin.clone(), begin.clone(), begin);
     rsx! {
