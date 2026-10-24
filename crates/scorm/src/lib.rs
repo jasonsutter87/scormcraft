@@ -9,6 +9,7 @@ mod archive;
 mod assets;
 mod build;
 mod error;
+mod html;
 mod lossless;
 mod manifest;
 mod model;
