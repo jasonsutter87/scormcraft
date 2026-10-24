@@ -7,6 +7,7 @@ use podium_core::Color;
 
 use super::{Big, ColorPick, Group, MenuItem, Popover, Small, Stack, Tool};
 use crate::editor::actions::{self, Arrange, Layout};
+use crate::editor::themes::{Packs, TemplateMenu};
 use crate::editor::Doc;
 
 /// Fonts offered in the font box: widely installed system faces.
@@ -21,14 +22,24 @@ pub const SIZES: [u32; 16] = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 
 #[component]
 pub fn NewSlideButton() -> Element {
     let doc = use_context::<Doc>();
+    let packs = use_context::<Packs>();
+    // A course themed with a pack offers the pack's templates here.
+    let uses_pack = doc.course.read().theme.pack.is_some();
+    let tenant = doc.tenant;
+    use_effect(move || {
+        if doc.course.read().theme.pack.is_some() {
+            packs.ensure(tenant);
+        }
+    });
     rsx! {
         div { class: "tool-split",
             Tool { icon: "add", label: "Slide", title: "New slide (Title and Content)", onclick: move |_| actions::new_slide(doc, Layout::TitleAndContent) }
-            Popover { icon: "slide", title: "New slide from a layout",
+            Popover { icon: "slide", title: "New slide from a layout or template", wide: uses_pack,
                 div { class: "popover-title", "Layouts" }
                 for layout in Layout::ALL {
                     MenuItem { key: "{layout.label()}", icon: layout.icon(), label: layout.label(), onclick: move |_| actions::new_slide(doc, layout) }
                 }
+                TemplateMenu {}
             }
         }
     }
