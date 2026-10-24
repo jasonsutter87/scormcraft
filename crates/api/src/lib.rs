@@ -168,7 +168,7 @@ pub struct ImportResponse {
     /// Files the course refers to that were not stored (a Lectern asset
     /// library, or package files of a type Podium doesn't keep).
     pub pending_assets: usize,
-    /// What the file was: `podium`, `lectern`, or `scorm …` with its version.
+    /// What the file was: `podium`, `lectern`, `storyline`, or `scorm …` with its version.
     #[serde(default)]
     pub format: String,
 }

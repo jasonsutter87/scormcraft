@@ -44,6 +44,8 @@ crates/
   scorm/  xapi/    LMS packaging + statement generation
   export/          publish pipeline (SCORM, xAPI, HTML, PDF)
   pptx/  docx/     document importers
+  story/           Storyline `.story` importer (scenes, slides, text, audio,
+                   captions, timeline, states, layers, triggers, quizzes)
   i18n/            localisation
   templates/  theme-packs/   data-defined templates and themes
   lectern-import/  converts Lectern `.lectern` / course JSON into Podium

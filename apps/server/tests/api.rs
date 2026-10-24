@@ -366,6 +366,100 @@ async fn imports_a_scorm_package_and_keeps_its_files() {
     assert_eq!(assets.body["items"].as_array().unwrap().len(), 1);
 }
 
+/// A small Storyline file: one scene of two slides, with a picture, AI
+/// narration with captions, a button that jumps to the second slide, and a
+/// file the story names that the zip does not hold.
+fn story_zip() -> Vec<u8> {
+    use std::io::Write;
+    let story = r#"<story>
+  <varLst><var g="v1" name="Score" dataType="num" val="0" type="user"/></varLst>
+  <mediaLst><mediaLst>
+    <media g="m-pic" type="Png" displayName="hat.png" bytes="8"/>
+    <audio g="m-aud" type="Mp3" displayName="Welcome" bytes="9"><aiAudioTts text="Welcome aboard." voiceId="voice123"/></audio>
+    <media g="m-vtt" type="Vtt" displayName="" bytes="46"/>
+    <media g="m-gone" type="Png" displayName="gone.png" bytes="12345"/>
+  </mediaLst></mediaLst>
+  <sceneLst><scene name="Safety"><sldIdLst><sldId>R1</sldId><sldId>R2</sldId></sldIdLst></scene></sceneLst>
+  <propLst><prop id="15"><sz w="960" h="540"/></prop></propLst>
+  <defaultVoice langCode="en-US"/>
+</story>"#;
+    let rels = r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+  <Relationship Type="slide" Target="/story/slides/slide.xml" Id="R1"/>
+  <Relationship Type="slide" Target="/story/slides/slide2.xml" Id="R2"/></Relationships>"#;
+    let doc = "&lt;Document&gt;&lt;Content&gt;&lt;Block&gt;&lt;Span Text=\"Wear your hard hat.\"/&gt;&lt;/Block&gt;&lt;/Content&gt;&lt;/Document&gt;";
+    let slide1 = format!(
+        r#"<sld g="s1" name="Welcome"><tmProps min="4000"/><shapeLst>
+  <textBox g="t1" name="Text Box"><trigLst/><loc l="40" t="40" r="500" b="100"/><text>{doc}</text><plain>Wear your hard hat.</plain></textBox>
+  <pic g="p1" name="Hat" assetG="m-pic"><trigLst/><loc l="40" t="120" r="200" b="260"/></pic>
+  <pic g="p2" name="Gone" assetG="m-gone"><trigLst/><loc l="0" t="0" r="10" b="10"/></pic>
+  <aisound g="a1" assetG="m-aud"><tmCtxLst><sndTmCtx start="0" dur="3000"/></tmCtxLst><loc l="-38" t="511" r="-8" b="540"/><sndProps ccG="m-vtt"/></aisound>
+  <btn g="b1" name="Next"><trigLst><trig><data event="OnClick" action="jumpToSlide" actSubType="spec"><slide jumpG="s2"/></data><condLst/></trig></trigLst>
+    <loc l="400" t="440" r="560" b="490"/><plain>Next</plain></btn>
+</shapeLst></sld>"#
+    );
+    let slide2 = r#"<sld g="s2" name="Done"><shapeLst/></sld>"#;
+    let vtt = "WEBVTT\n\n00:00:00.000 --> 00:00:02.000\nWelcome aboard.\n";
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    let opts = zip::write::SimpleFileOptions::default();
+    let files: [(&str, &[u8]); 7] = [
+        ("story/story.xml", story.as_bytes()),
+        ("story/_rels/story.xml.rels", rels.as_bytes()),
+        ("story/slides/slide.xml", slide1.as_bytes()),
+        ("story/slides/slide2.xml", slide2.as_bytes()),
+        ("story/media/RhatPicture.png", b"PNG-hat!"),
+        ("story/media/RwelcomeAudio.mp3", b"ID3-audio"),
+        ("story/media/RwelcomeCaps.vtt", vtt.as_bytes()),
+    ];
+    for (name, bytes) in files {
+        zip.start_file(name, opts).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    out.into_inner()
+}
+
+#[tokio::test]
+async fn imports_a_storyline_file_and_keeps_its_media() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let r = import(&c, &token, &t, story_zip()).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["format"], "storyline");
+    assert_eq!(r.body["pendingAssets"], 0, "{:?}", r.body["notes"]);
+    let notes = r.body["notes"].to_string();
+    assert!(notes.contains("not in the Storyline file"), "the missing picture is noted: {notes}");
+    let id = r.body["course"]["id"].as_str().unwrap();
+    let course = c.get(&format!("/api/v1/tenants/{t}/courses/{id}"), &token).await;
+    let text = course.body.to_string();
+    assert!(text.contains("Wear your hard hat."), "the slide's text was converted");
+    assert!(text.contains("Welcome aboard."), "the captions were converted");
+    assert!(text.contains("voice123"), "the narration's voice was kept");
+    assert!(!text.contains("story-import/"), "every placeholder was swapped for an uploaded asset");
+    let scene = &course.body["course"]["scenes"][0];
+    assert_eq!(scene["name"], "Safety");
+    assert_eq!(scene["slides"][0]["triggers"][0]["actions"][0]["type"], "goToSlide");
+    let list = c.get(&format!("/api/v1/tenants/{t}/courses"), &token).await;
+    assert_eq!(list.body["items"][0]["slideCount"], 2);
+    let assets = c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await;
+    assert_eq!(assets.body["items"].as_array().unwrap().len(), 2, "the picture and the narration are stored; captions travel in the course");
+}
+
+#[tokio::test]
+async fn a_storyline_file_that_is_not_a_course_is_refused_with_a_reason() {
+    use std::io::Write;
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    zip.start_file("story/story.xml", zip::write::SimpleFileOptions::default()).unwrap();
+    zip.write_all(b"<story><sceneLst/></story>").unwrap();
+    zip.finish().unwrap();
+    let r = import(&c, &token, &t, out.into_inner()).await;
+    assert!(r.status.is_client_error(), "{:?}", r.body);
+    assert!(r.body.to_string().contains("no slides"), "{:?}", r.body);
+}
+
 #[tokio::test]
 async fn import_refuses_what_it_cannot_read() {
     let c = Client::new().await;
