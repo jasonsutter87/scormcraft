@@ -1,4 +1,4 @@
-//! The status bar: slide position, save state and problems on the left;
+//! The status bar: slide position and problems on the left;
 //! view toggles and zoom on the right.
 
 use dioxus::prelude::*;
@@ -22,7 +22,6 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
     rsx! {
         footer { class: "statusbar",
             span { "Slide {position} of {total}" }
-            SaveText {}
             if issues > 0 {
                 button { r#type: "button", class: "statusbar-issues", onclick: move |_| on_issues.call(()),
                     "⚠ {issues} problem(s) to fix before saving"
@@ -60,9 +59,10 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
     }
 }
 
-/// Where saving stands; a conflict offers to reload the newer revision.
+/// Where saving stands, for the top bar; a conflict offers to reload the
+/// newer revision.
 #[component]
-fn SaveText() -> Element {
+pub(super) fn SaveText() -> Element {
     let doc = use_context::<Doc>();
     let save = doc.save.read().clone();
     match save {
