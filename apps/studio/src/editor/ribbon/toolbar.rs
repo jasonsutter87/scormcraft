@@ -10,6 +10,7 @@ use super::home::{ArrangeMenu, NewSlideButton, ShapeTools, TextTools};
 use super::insert::InsertTools;
 use super::{Divider, MenuItem, Popover, Tool, ToolUpload};
 use crate::editor::actions;
+use crate::editor::canvas::{AlignMenu, FlipTools, GridMenuItems};
 use crate::editor::thumbnails::add_scene;
 use crate::editor::triggers;
 use crate::editor::ui::{Panel, Ui};
@@ -42,6 +43,8 @@ pub fn Toolbar() -> Element {
                     ToolUpload { icon: "picture", title: "Replace picture", accept: "image/*", on_pick: move |e| replace_picture(doc, e) }
                 }
                 ArrangeMenu {}
+                AlignMenu {}
+                FlipTools {}
                 Tool { icon: "delete", title: "Delete (Del)", onclick: move |_| actions::delete_selected(doc) }
                 Tool { icon: "size", label: "Position", title: "Size, position, outline and more",
                     active: panel == Some(Panel::Format), onclick: move |_| ui.toggle_panel(Panel::Format) }
@@ -89,6 +92,8 @@ fn MoreMenu() -> Element {
             MenuItem { icon: "notes", label: if (ui.notes)() { "Hide notes" } else { "Show notes" }, onclick: move |_| ui.notes.toggle() }
             MenuItem { icon: "variable", label: "Variables…", onclick: move |_| ui.variables_dialog.set(true) }
             MenuItem { icon: "format-pane", label: if (ui.format_pane)() { "Hide format pane" } else { "Show format pane" }, onclick: move |_| ui.format_pane.toggle() }
+            hr {}
+            GridMenuItems {}
         }
     }
 }
