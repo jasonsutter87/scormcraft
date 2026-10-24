@@ -71,7 +71,7 @@ pub fn FormatTab() -> Element {
 }
 
 /// Upload a new file and point the selected picture at it.
-async fn replace_picture(doc: Doc, e: FormEvent) {
+pub(super) async fn replace_picture(doc: Doc, e: FormEvent) {
     let Some(file) = e.files().into_iter().next() else { return };
     let mime = file.content_type().unwrap_or_else(|| "application/octet-stream".into());
     let Ok(bytes) = file.read_bytes().await else { return };
