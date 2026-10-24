@@ -210,6 +210,10 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .canvas-hit { position: absolute; cursor: move; outline: 0 solid transparent; }
 .canvas-hit:hover { outline: 1.5px solid #b9a7ff; }
 .canvas-hit.selected { outline: 1.5px solid var(--accent); }
+/* A row, column or grid shows its box, so an empty one can be found and filled. */
+.canvas-hit.stack { outline: 1px dashed rgba(124, 92, 255, .4); }
+.canvas-hit.stack.selected { outline: 1.5px solid var(--accent); }
+.canvas-drop-bar { position: absolute; background: var(--accent); border-radius: 2px; pointer-events: none; z-index: 3; }
 .canvas-handle { position: absolute; background: #fff; border: 1.5px solid var(--accent); border-radius: 3px; z-index: 2; box-shadow: 0 1px 2px rgba(16,24,40,.2); }
 .canvas-handle.n, .canvas-handle.s { cursor: ns-resize; }
 .canvas-handle.e, .canvas-handle.w { cursor: ew-resize; }
