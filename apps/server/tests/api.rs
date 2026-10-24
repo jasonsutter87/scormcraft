@@ -366,6 +366,79 @@ async fn imports_a_scorm_package_and_keeps_its_files() {
     assert_eq!(assets.body["items"].as_array().unwrap().len(), 1);
 }
 
+/// A two-slide PowerPoint deck: a title, a picture, speaker notes and a fade.
+fn pptx_zip() -> Vec<u8> {
+    use std::io::Write;
+    let ns = r#"xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships" xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main""#;
+    let rel = "http://schemas.openxmlformats.org/officeDocument/2006/relationships";
+    let rels = |body: &str| format!(r#"<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">{body}</Relationships>"#);
+    let tree = |shapes: &str| format!(r#"<p:cSld><p:spTree><p:nvGrpSpPr><p:cNvPr id="1" name=""/><p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr><p:grpSpPr/>{shapes}</p:spTree></p:cSld>"#);
+    let text = r#"<p:sp><p:nvSpPr><p:cNvPr id="2" name="Title"/><p:cNvSpPr txBox="1"/><p:nvPr/></p:nvSpPr><p:spPr><a:xfrm><a:off x="914400" y="914400"/><a:ext cx="5486400" cy="914400"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:rPr sz="4000" b="1"/><a:t>Wear your hard hat</a:t></a:r></a:p></p:txBody></p:sp>"#;
+    let pic = r#"<p:pic><p:nvPicPr><p:cNvPr id="3" name="Hat" descr="A hard hat"/><p:cNvPicPr/><p:nvPr/></p:nvPicPr><p:blipFill><a:blip r:embed="rId5"/><a:stretch><a:fillRect/></a:stretch></p:blipFill><p:spPr><a:xfrm><a:off x="914400" y="2743200"/><a:ext cx="1828800" cy="1828800"/></a:xfrm><a:prstGeom prst="rect"><a:avLst/></a:prstGeom></p:spPr></p:pic>"#;
+    let notes = format!(r#"<p:notes {ns}><p:cSld><p:spTree><p:sp><p:nvSpPr><p:cNvPr id="2" name="Notes"/><p:cNvSpPr/><p:nvPr><p:ph type="body" idx="1"/></p:nvPr></p:nvSpPr><p:spPr/><p:txBody><a:bodyPr/><a:lstStyle/><a:p><a:r><a:t>Say hello, then show the hat.</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld></p:notes>"#);
+    // The smallest valid PNG: one transparent pixel.
+    let png: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let files: Vec<(&str, Vec<u8>)> = vec![
+        ("[Content_Types].xml", b"<Types xmlns=\"http://schemas.openxmlformats.org/package/2006/content-types\"/>".to_vec()),
+        ("_rels/.rels", rels(&format!(r#"<Relationship Id="rId1" Type="{rel}/officeDocument" Target="ppt/presentation.xml"/>"#)).into_bytes()),
+        ("docProps/core.xml", br#"<cp:coreProperties xmlns:cp="c" xmlns:dc="http://purl.org/dc/elements/1.1/"><dc:title>Site safety</dc:title><dc:creator>Ada</dc:creator></cp:coreProperties>"#.to_vec()),
+        (
+            "ppt/presentation.xml",
+            format!(r#"<p:presentation {ns}><p:sldIdLst><p:sldId id="256" r:id="rId2"/><p:sldId id="257" r:id="rId3"/></p:sldIdLst><p:sldSz cx="12192000" cy="6858000"/></p:presentation>"#).into_bytes(),
+        ),
+        (
+            "ppt/_rels/presentation.xml.rels",
+            rels(&format!(r#"<Relationship Id="rId2" Type="{rel}/slide" Target="slides/slide1.xml"/><Relationship Id="rId3" Type="{rel}/slide" Target="slides/slide2.xml"/>"#)).into_bytes(),
+        ),
+        ("ppt/slides/slide1.xml", format!(r#"<p:sld {ns}>{}<p:transition spd="med"><p:fade/></p:transition></p:sld>"#, tree(&format!("{text}{pic}"))).into_bytes()),
+        (
+            "ppt/slides/_rels/slide1.xml.rels",
+            rels(&format!(r#"<Relationship Id="rId5" Type="{rel}/image" Target="../media/hat.png"/><Relationship Id="rId6" Type="{rel}/notesSlide" Target="../notesSlides/notesSlide1.xml"/>"#)).into_bytes(),
+        ),
+        ("ppt/notesSlides/notesSlide1.xml", notes.into_bytes()),
+        ("ppt/slides/slide2.xml", format!(r#"<p:sld {ns}>{}</p:sld>"#, tree("")).into_bytes()),
+        ("ppt/media/hat.png", png.to_vec()),
+    ];
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in &files {
+        zip.start_file(*name, opts).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    out.into_inner()
+}
+
+#[tokio::test]
+async fn imports_a_powerpoint_deck_and_keeps_its_pictures() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let r = import(&c, &token, &t, pptx_zip()).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["format"], "pptx");
+    assert_eq!(r.body["pendingAssets"], 0, "{:?}", r.body["notes"]);
+    let id = r.body["course"]["id"].as_str().unwrap();
+    let course = c.get(&format!("/api/v1/tenants/{t}/courses/{id}"), &token).await;
+    let text = course.body.to_string();
+    assert!(text.contains("Wear your hard hat"), "the slide's text was converted");
+    assert!(text.contains("Say hello, then show the hat."), "the speaker notes were kept");
+    assert!(!text.contains("scorm-import/"), "every placeholder was swapped for an uploaded asset");
+    let slides = course.body["course"]["scenes"][0]["slides"].as_array().cloned().unwrap_or_else(|| course.body["scenes"][0]["slides"].as_array().cloned().unwrap());
+    assert_eq!(slides.len(), 2);
+    assert_eq!(slides[0]["name"], "Wear your hard hat");
+    assert_eq!(slides[0]["transition"]["type"], "fade");
+    let assets = c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await;
+    assert_eq!(assets.body["items"].as_array().unwrap().len(), 1);
+    // A SCORM package is still told apart from a deck.
+    let scorm = import(&c, &token, &t, scorm_zip()).await;
+    assert!(scorm.body["format"].as_str().unwrap().starts_with("scorm"));
+}
+
 #[tokio::test]
 async fn import_refuses_what_it_cannot_read() {
     let c = Client::new().await;
