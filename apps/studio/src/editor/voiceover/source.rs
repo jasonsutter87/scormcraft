@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
 use podium_core::schema::{GeneratedVoice, SlideAudio};
+use podium_api::GenerateVoiceoverRequest;
 use podium_core::MediaSrc;
 
 use super::model::{self, clock};
@@ -173,7 +174,7 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
         vo.error.set(None);
         vo.pause();
         let tenant = doc.tenant.peek().clone();
-        let made = api::generate_voiceover(&tenant, &api::GenerateVoiceover { text: &text, voice: &v, speed: sp }).await;
+        let made = api::generate_voiceover(&tenant, &GenerateVoiceoverRequest { text: text.clone(), voice: v.clone(), speed: sp }).await;
         vo.busy.set(None);
         let made = match made {
             Ok(m) => m,
@@ -183,11 +184,11 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
             return vo.fail("The server gave the recording a path Podium can't use.");
         };
         let locale = vo.locale.peek().clone();
-        let cues = model::cues_from_timed(made.sentences.iter().map(|s| (s.text.as_str(), s.start_ms, s.end_ms)));
+        let cues = model::cues_from_timed(made.sentences.iter().map(|s| (s.text.as_str(), s.start_ms as f64, s.end_ms as f64)));
         edit_audio(doc, "generate", |a| {
             let audio = a.get_or_insert_with(|| SlideAudio::new(BTreeMap::new()));
             audio.src.insert(locale.clone(), src);
-            audio.duration_ms = Some(made.duration_ms);
+            audio.duration_ms = Some(made.duration_ms as f64);
             if cues.is_empty() {
                 audio.captions.remove(&locale);
             } else {
