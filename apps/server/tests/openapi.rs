@@ -91,7 +91,8 @@ async fn documented_methods_are_exactly_the_routers() {
             .replace("{file}", "x.png")
             .replace("{tenant}", uuid)
             .replace("{course}", uuid)
-            .replace("{asset}", uuid);
+            .replace("{asset}", uuid)
+            .replace("{theme}", "x");
         assert!(!uri.contains('{'), "unfilled parameter in {path}");
         for method in METHODS {
             let documented = item.get(method).is_some();
