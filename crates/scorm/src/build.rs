@@ -14,6 +14,7 @@ use crate::assets::{AssetSink, ImportAsset};
 use crate::error::ImportError;
 use crate::manifest::{Item, Manifest, Resource};
 use crate::model::{self, Draft};
+use crate::qti;
 
 /// The most scenes a course may hold.
 const MAX_SCENES: usize = 100;
@@ -147,9 +148,36 @@ impl Ctx<'_> {
         slides
     }
 
+    /// One quiz slide per QTI question in the resource.
+    fn qti_slides(&mut self, title: &str, res: &Resource) -> Vec<Value> {
+        let Some(href) = res.href.as_deref() else {
+            self.notes.push(format!("QTI resource {} has no launch file.", res.identifier));
+            return Vec::new();
+        };
+        let parsed = qti::load(self.pkg, href, &self.locale);
+        self.notes.extend(parsed.notes);
+        let many = parsed.questions.len() > 1;
+        let slides: Vec<Value> = parsed
+            .questions
+            .iter()
+            .enumerate()
+            .map(|(i, q)| {
+                let name = if many && q.name == "Question" { format!("{title} {}", i + 1) } else { q.name.clone() };
+                model::quiz_slide(&name, &q.question)
+            })
+            .collect();
+        self.has_quiz |= !slides.is_empty();
+        slides
+    }
+
     /// Slides for one launchable resource.
     fn resource_slides(&mut self, title: &str, res: &Resource) -> Vec<Value> {
-        let _ = classify(res);
+        if classify(res) == Kind::Qti {
+            let slides = self.qti_slides(title, res);
+            if !slides.is_empty() {
+                return slides;
+            }
+        }
         let block = model::centered(model::title_block(&self.locale, title));
         vec![model::content_slide(title, &[block], None)]
     }
@@ -190,6 +218,17 @@ pub(crate) mod tests {
         assert_eq!(c.scenes[0].slides.len(), 1);
         assert_eq!(c.scenes[1].name, "Module A");
         assert_eq!(c.scenes[1].slides.len(), 2);
+    }
+
+    #[test]
+    fn qti_resources_become_quiz_slides() {
+        let manifest = MANIFEST.replace(r#"type="webcontent" adlcp:scormtype="sco" href="b.html""#, r#"type="imsqti_item_xmlv2p1" href="b.xml""#);
+        let q = r#"<assessmentItem identifier="q" title="Q"><responseDeclaration identifier="R"><correctResponse><value>A</value></correctResponse></responseDeclaration>
+          <itemBody><choiceInteraction responseIdentifier="R"><prompt>Pick</prompt><simpleChoice identifier="A">x</simpleChoice><simpleChoice identifier="B">y</simpleChoice></choiceInteraction></itemBody></assessmentItem>"#;
+        let z = zip_of(&[("imsmanifest.xml", manifest.as_bytes()), ("a.html", b"<p>a</p>"), ("b.xml", q.as_bytes())]);
+        let got = crate::import(&z).unwrap();
+        let quiz = got.course.scenes[1].slides.iter().filter(|s| matches!(s.kind, podium_core::schema::SlideKind::Quiz { .. })).count();
+        assert_eq!(quiz, 2);
     }
 
     #[test]
