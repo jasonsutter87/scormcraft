@@ -1,6 +1,7 @@
 //! SCORM importer (work in progress).
 
 mod archive;
+mod assets;
 mod error;
 mod manifest;
 
