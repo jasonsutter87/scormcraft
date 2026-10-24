@@ -5,6 +5,7 @@ mod assets;
 mod auth;
 mod courses;
 mod error;
+mod import;
 mod headers;
 mod limit;
 mod middleware;
@@ -91,6 +92,8 @@ pub fn app(state: AppState) -> Router {
     let tenant = Router::new()
         .route("/courses", get(courses::list).post(courses::create))
         .route("/import/lectern", post(courses::import_lectern))
+        // A SCORM package may be as large as an upload.
+        .route("/import", post(import::import_file).layer(DefaultBodyLimit::max(state.config.max_upload_bytes)))
         .route("/courses/{course}", get(courses::get).put(courses::update).delete(courses::delete))
         .route("/courses/{course}/revisions", get(courses::revisions))
         .route("/courses/{course}/revisions/{revision}", get(courses::revision))
