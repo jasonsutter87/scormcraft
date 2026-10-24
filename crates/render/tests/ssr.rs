@@ -341,3 +341,84 @@ fn the_studio_canvas_is_not_in_the_tab_order() {
     // The stage is inert as a whole, so no block grows a tab stop of its own.
     assert!(!html.contains("tabindex"), "{html}");
 }
+
+/// A one-slide course holding `blocks`, and the slide's HTML.
+fn render_blocks(blocks: serde_json::Value) -> String {
+    let c: Course = serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "SSR" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "One", "type": "content", "blocks": blocks,
+            "layers": [{ "id": id(5), "name": "Popup", "isDialog": true }] }] }]
+    }))
+    .unwrap();
+    let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { course: Arc::new(c), slide: Id::try_from(id(3)).unwrap() });
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn a_video_with_chapters_gets_a_chapter_panel() {
+    let at = json!({ "x": 0, "y": 0 });
+    let size = json!({ "width": 800, "height": 450 });
+    let html = render_blocks(json!([{ "id": id(10), "type": "video", "src": "v.mp4", "position": at, "size": size,
+        "chapters": [{ "atSec": 0.0, "title": "Why it matters" }, { "atSec": 75.0, "title": "Three ways" }] }]));
+    assert!(html.contains("Chapters and transcript"), "{html}");
+    assert!(html.contains("Why it matters") && html.contains("1:15"), "{html}");
+    // The video keeps its own controls.
+    assert!(html.contains("<video") && html.contains("controls"), "{html}");
+
+    // Without chapters or captions it stays a plain video.
+    let plain = render_blocks(json!([{ "id": id(10), "type": "video", "src": "v.mp4", "position": at, "size": size }]));
+    assert!(!plain.contains("Chapters and transcript"), "{plain}");
+}
+
+#[test]
+fn audio_on_the_canvas_is_a_player_with_a_transcript_only_when_it_has_captions() {
+    let at = json!({ "x": 0, "y": 0 });
+    let size = json!({ "width": 900, "height": 300 });
+    let html = render_blocks(json!([{ "id": id(10), "type": "audio", "src": "a.mp3", "showOnCanvas": true, "position": at, "size": size,
+        "captions": { "en": "captions/a.en.vtt" } }]));
+    assert!(html.contains("Audio player") && html.contains("Back 10 seconds") && html.contains(r#"aria-label="Transcript""#), "{html}");
+    assert!(html.contains("https://cdn.example.com/c1/captions/a.en.vtt"), "{html}");
+    let bare = render_blocks(json!([{ "id": id(10), "type": "audio", "src": "a.mp3", "showOnCanvas": true, "position": at, "size": size }]));
+    assert!(bare.contains("Audio player") && !bare.contains(r#"aria-label="Transcript""#), "{bare}");
+    // Off the canvas it is a hidden element and nothing more.
+    let hidden = render_blocks(json!([{ "id": id(10), "type": "audio", "src": "a.mp3", "position": at, "size": size }]));
+    assert!(hidden.contains("display:none") && !hidden.contains("Audio player"), "{hidden}");
+}
+
+#[test]
+fn a_dialog_layer_gets_a_close_button_unless_the_course_closes_it() {
+    // render_blocks has no triggers and the layer is shown only when the view says so.
+    let c = |triggers: serde_json::Value| -> Course {
+        serde_json::from_value(json!({
+            "id": id(1), "metadata": { "title": { "en": "SSR" } },
+            "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "One", "type": "content",
+                "layers": [{ "id": id(5), "name": "Popup", "isDialog": true }], "triggers": triggers }] }]
+        }))
+        .unwrap()
+    };
+    let html = |course: Course| {
+        #[component]
+        fn Shown(course: Arc<Course>) -> Element {
+            let view = use_signal(|| View { layers: vec![Id::try_from(id(5)).unwrap()], ..Default::default() });
+            let course = use_signal(|| course.clone());
+            use_context_provider(|| Env {
+                course,
+                assets: BaseUrl(String::new()),
+                locale: "en".into(),
+                view,
+                emit: Callback::new(|_| {}),
+                editing: false,
+            });
+            rsx! { Stage { slide_id: Id::try_from(id(3)).unwrap() } }
+        }
+        let mut dom = VirtualDom::new_with_props(Shown, ShownProps { course: Arc::new(course) });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    };
+    let open = html(c(json!([])));
+    assert!(open.contains(r#"role="dialog""#) && open.contains(r#"aria-modal="true""#) && open.contains("podium-layer-close"), "{open}");
+    let own = html(c(json!([{ "id": id(6), "event": { "type": "slideStart" }, "actions": [{ "type": "hideLayer", "layerId": id(5) }] }])));
+    assert!(own.contains(r#"role="dialog""#) && !own.contains("podium-layer-close"), "{own}");
+}
