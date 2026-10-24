@@ -34,6 +34,12 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
             button { r#type: "button", class: if (ui.notes)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.notes.toggle(),
                 Icon { name: "notes" } span { "Notes" }
             }
+            button { r#type: "button", class: if (ui.story)() { "statusbar-toggle on" } else { "statusbar-toggle" }, title: "Story View", onclick: move |_| ui.story.toggle(),
+                Icon { name: "story" } span { "Story" }
+            }
+            button { r#type: "button", class: if (ui.layers_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.layers_pane.toggle(),
+                Icon { name: "layers" } span { "Layers" }
+            }
             button { r#type: "button", class: if (ui.timeline)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.timeline.toggle(),
                 Icon { name: "timeline" } span { "Timeline" }
             }
