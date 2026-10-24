@@ -15,6 +15,7 @@ use crate::error::ImportError;
 use crate::html::{self, Outcome};
 use crate::manifest::{Item, Manifest, Resource};
 use crate::model::{self, Draft};
+use crate::preserve;
 use crate::qti;
 
 /// The most scenes a course may hold.
@@ -186,22 +187,36 @@ impl Ctx<'_> {
 
     /// Slides for one launchable resource.
     fn resource_slides(&mut self, title: &str, res: &Resource) -> Vec<Value> {
-        if classify(res) == Kind::Qti {
-            let slides = self.qti_slides(title, res);
-            if !slides.is_empty() {
-                return slides;
-            }
-        }
-        if classify(res) == Kind::Html {
-            if let Some(path) = self.launch_path(res) {
-                match html::convert(self, title, &path) {
-                    Outcome::Slides(slides) => return slides,
-                    Outcome::Preserve(why) => self.notes.push(format!("\"{}\" could not be converted natively: {why}.", model::clip(title, 60))),
+        let kind = classify(res);
+        let slides = match (kind, self.launch_path(res)) {
+            (Kind::Qti, _) => {
+                let slides = self.qti_slides(title, res);
+                match (slides.is_empty(), self.launch_path(res)) {
+                    (true, Some(path)) => preserve::unsupported_file(self, title, &path),
+                    _ => slides,
                 }
             }
+            (Kind::Html, Some(path)) => match html::convert(self, title, &path) {
+                Outcome::Slides(slides) => slides,
+                Outcome::Preserve(why) => {
+                    self.notes.push(format!("\"{}\" could not be converted natively: {why}.", model::clip(title, 60)));
+                    preserve::page(self, title, &path)
+                }
+            },
+            (Kind::Image | Kind::Video | Kind::Audio, Some(path)) => preserve::media(self, title, &path, kind),
+            (_, Some(path)) => preserve::unsupported_file(self, title, &path),
+            (_, None) => {
+                if res.href.is_some() {
+                    self.notes.push(format!("\"{}\" refers to a file that is not in the package.", model::clip(title, 60)));
+                }
+                Vec::new()
+            }
+        };
+        if slides.is_empty() {
+            let block = model::centered(model::title_block(&self.locale, title));
+            return vec![model::content_slide(title, &[block], None)];
         }
-        let block = model::centered(model::title_block(&self.locale, title));
-        vec![model::content_slide(title, &[block], None)]
+        slides
     }
 }
 
@@ -260,6 +275,24 @@ pub(crate) mod tests {
         let json = serde_json::to_string(&got.course).unwrap();
         assert!(json.contains("First page") && json.contains("Second"));
         assert!(got.assets.is_empty());
+    }
+
+    #[test]
+    fn interactive_pages_are_embedded_and_unknown_files_kept() {
+        let manifest = MANIFEST.replace(r#"href="b.html""#, r#"href="b.swf""#);
+        let z = zip_of(&[
+            ("imsmanifest.xml", manifest.as_bytes()),
+            ("a.html", b"<body><script>run()</script><img src=\"i.png\"></body>"),
+            ("i.png", b"p"),
+            ("b.swf", b"f"),
+        ]);
+        let got = crate::import(&z).unwrap();
+        let json = serde_json::to_string(&got.course).unwrap();
+        assert!(json.contains("\"embed\""));
+        assert!(json.contains("b.swf"));
+        let names: Vec<_> = got.assets.iter().map(|a| a.name.as_str()).collect();
+        assert!(names.contains(&"i.png") && names.contains(&"b.swf"), "{names:?}");
+        assert!(got.notes.len() >= 3);
     }
 
     #[test]
