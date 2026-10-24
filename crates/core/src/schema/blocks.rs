@@ -634,8 +634,9 @@ pub enum ButtonActionType {
 }
 
 /// `target` is a slide id for `goToSlide` and a URL for `openUrl`. It is a
-/// plain string, so unlike trigger actions it is not checked to point at a
-/// slide that exists.
+/// plain string, but course validation checks that a `goToSlide` target names
+/// a slide that exists, as it does for trigger actions. The player runs the
+/// action when the button is clicked, after the block's click triggers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct ButtonAction {
