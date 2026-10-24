@@ -4,7 +4,7 @@
 //! Tenancy and the asset library are not part of the document. They are
 //! server records; a course refers to assets by path or id.
 
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -20,7 +20,7 @@ use super::primitives::{FontWeight, LocalizedString};
 use super::slides::{PlayerConfig, Scene, Slide, SlideKind};
 use super::styling::{BackgroundStack, Fill, VerticalAlign};
 use crate::limits::*;
-use crate::types::{now, Color, Id, LocaleKey, MediaSrc, Timestamp};
+use crate::types::{is_theme_color_key, now, Color, Id, LocaleKey, MediaSrc, Timestamp};
 use crate::validate::{Validate, ValidationErrors, Validator};
 
 /// Version of the course JSON format this build writes, as semver.
@@ -30,7 +30,7 @@ use crate::validate::{Validate, ValidationErrors, Validator};
 /// misread. Nothing reads it back yet: every stored document is 1.0.0, and
 /// the first major bump needs an upgrade step that runs before decoding (see
 /// `docs/decisions/0001-course-format-stability.md`).
-pub const SCHEMA_VERSION: &str = "1.1.0";
+pub const SCHEMA_VERSION: &str = "1.2.0";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "kebab-case")]
@@ -173,6 +173,82 @@ pub struct ThemeColors {
     pub success: Color,
     pub error: Color,
     pub warning: Color,
+    /// Extra named colours (`tint`, `ink`, ...), each reachable from any
+    /// colour in the course as `var(--pd-<name>)`. The ten fixed colours
+    /// above are reachable the same way (`var(--pd-primary)`,
+    /// `var(--pd-text-light)`, ...); a palette entry named like one of them
+    /// takes precedence. Names are `[a-z][a-z0-9-]{0,31}`. A theme pack's
+    /// colourway is merged in here.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    pub palette: BTreeMap<String, Color>,
+}
+
+/// Most named colours in a theme palette.
+pub const MAX_PALETTE: usize = 64;
+
+impl ThemeColors {
+    /// The fixed colour roles with the name each is known by in
+    /// `var(--pd-<name>)`.
+    pub fn roles(&self) -> [(&'static str, &Color); 10] {
+        [
+            ("primary", &self.primary),
+            ("secondary", &self.secondary),
+            ("accent", &self.accent),
+            ("background", &self.background),
+            ("surface", &self.surface),
+            ("text", &self.text),
+            ("text-light", &self.text_light),
+            ("success", &self.success),
+            ("error", &self.error),
+            ("warning", &self.warning),
+        ]
+    }
+
+    /// Every colour a `var(--pd-<name>)` can name, roles first and palette
+    /// after, so a palette entry replaces a role of the same name.
+    pub fn vars(&self) -> Vec<(String, &Color)> {
+        let mut out: Vec<(String, &Color)> = self.roles().into_iter().map(|(k, v)| (k.to_owned(), v)).collect();
+        for (k, v) in &self.palette {
+            match out.iter_mut().find(|(n, _)| n == k) {
+                Some(slot) => slot.1 = v,
+                None => out.push((k.clone(), v)),
+            }
+        }
+        out
+    }
+
+    /// Merge a colourway's palette over this one. An entry named like a
+    /// fixed role also sets that role, so everything that reads the role
+    /// directly (the stage background, buttons) follows the colourway.
+    pub fn apply_palette(&mut self, palette: &BTreeMap<String, Color>) {
+        for (k, v) in palette {
+            match k.as_str() {
+                "primary" => self.primary = v.clone(),
+                "secondary" => self.secondary = v.clone(),
+                "accent" => self.accent = v.clone(),
+                "background" => self.background = v.clone(),
+                "surface" => self.surface = v.clone(),
+                "text" => self.text = v.clone(),
+                "text-light" => self.text_light = v.clone(),
+                "success" => self.success = v.clone(),
+                "error" => self.error = v.clone(),
+                "warning" => self.warning = v.clone(),
+                _ => {}
+            }
+            self.palette.insert(k.clone(), v.clone());
+        }
+    }
+}
+
+impl Validate for ThemeColors {
+    fn validate(&self, v: &mut Validator) {
+        v.count("palette", self.palette.len(), 0, MAX_PALETTE);
+        for k in self.palette.keys() {
+            if !is_theme_color_key(k) {
+                v.error("palette", format!("\"{k}\" is not a colour name ([a-z][a-z0-9-]{{0,31}})"));
+            }
+        }
+    }
 }
 
 impl Default for ThemeColors {
@@ -189,6 +265,7 @@ impl Default for ThemeColors {
             success: c("#28a745"),
             error: c("#dc3545"),
             warning: c("#ffc107"),
+            palette: BTreeMap::new(),
         }
     }
 }
@@ -271,6 +348,41 @@ impl Validate for QuestionChrome {
     }
 }
 
+/// Which theme pack a course's theme came from, and the colourway of it in
+/// use. The theme itself is a copy: the course keeps working if the pack is
+/// later replaced or deleted. This is the link back, for the studio to offer
+/// the pack's slide templates and colourways.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemePackRef {
+    /// The pack's id: `[a-z0-9-]{1,64}`.
+    pub id: String,
+    /// The pack version the theme was copied from.
+    pub version: String,
+    /// The colourway applied to `colors.palette`, if one is chosen.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub colorway: Option<String>,
+}
+
+/// Whether `s` is a theme pack or colourway id: `[a-z0-9-]{1,64}`.
+pub fn is_pack_id(s: &str) -> bool {
+    (1..=64).contains(&s.len()) && s.bytes().all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'-')
+}
+
+impl Validate for ThemePackRef {
+    fn validate(&self, v: &mut Validator) {
+        if !is_pack_id(&self.id) {
+            v.error("id", "must be 1-64 lowercase letters, digits or hyphens");
+        }
+        v.len_between("version", &self.version, 1, 32);
+        if let Some(c) = &self.colorway {
+            if !is_pack_id(c) {
+                v.error("colorway", "must be 1-64 lowercase letters, digits or hyphens");
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct Theme {
@@ -293,6 +405,9 @@ pub struct Theme {
     pub button_styles: Vec<ButtonStylePreset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question_chrome: Option<QuestionChrome>,
+    /// The theme pack this theme was applied from, if any.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pack: Option<ThemePackRef>,
 }
 
 impl Default for Theme {
@@ -308,12 +423,15 @@ impl Default for Theme {
             text_styles: Vec::new(),
             button_styles: Vec::new(),
             question_chrome: None,
+            pack: None,
         }
     }
 }
 
 impl Validate for Theme {
     fn validate(&self, v: &mut Validator) {
+        v.nested("colors", &self.colors);
+        v.nested("pack", &self.pack);
         v.max_len("id", &self.id, MAX_NAME);
         v.len_between("name", &self.name, 1, MAX_NAME);
         v.max_len("fonts/heading", &self.fonts.heading, MAX_NAME);
@@ -852,6 +970,60 @@ mod tests {
                 ]
             }]
         })
+    }
+
+    #[test]
+    fn theme_palette_and_pack_are_optional_and_round_trip() {
+        // A theme written before palettes and packs existed reads and writes back unchanged.
+        let old = json!({ "id": "default", "name": "Default" });
+        let t: Theme = serde_json::from_value(old).unwrap();
+        assert!(t.colors.palette.is_empty() && t.pack.is_none());
+        let back = serde_json::to_value(&t).unwrap();
+        assert!(back["colors"].get("palette").is_none() && back.get("pack").is_none(), "{back}");
+
+        let t: Theme = serde_json::from_value(json!({
+            "id": "t", "name": "T",
+            "colors": { "palette": { "tint": "#fff1e6", "ink": "var(--pd-text)" } },
+            "pack": { "id": "field-manual", "version": "1.0.0", "colorway": "housing" }
+        }))
+        .unwrap();
+        t.check().unwrap();
+        assert_eq!(t.pack.as_ref().and_then(|p| p.colorway.as_deref()), Some("housing"));
+        assert_eq!(serde_json::to_value(&t).unwrap()["colors"]["palette"]["tint"], "#fff1e6");
+    }
+
+    #[test]
+    fn theme_palette_and_pack_are_checked() {
+        for key in ["Tint", "1a", "a_b", "", "has space"] {
+            let t: Theme =
+                serde_json::from_value(json!({ "id": "t", "name": "T", "colors": { "palette": { key: "#fff" } } })).unwrap();
+            assert!(t.check().is_err(), "palette key {key:?}");
+        }
+        // A palette value is a Color, so it can't carry anything else.
+        assert!(serde_json::from_value::<Theme>(json!({ "id": "t", "name": "T", "colors": { "palette": { "a": "var(--x)" } } })).is_err());
+        for pack in [json!({ "id": "Bad", "version": "1" }), json!({ "id": "ok", "version": "" }), json!({ "id": "ok", "version": "1", "colorway": "A B" })] {
+            let t: Theme = serde_json::from_value(json!({ "id": "t", "name": "T", "pack": pack })).unwrap();
+            assert!(t.check().is_err(), "{pack}");
+        }
+        let many: BTreeMap<String, String> = (0..=MAX_PALETTE).map(|i| (format!("c{i}"), "#fff".into())).collect();
+        let t: Theme = serde_json::from_value(json!({ "id": "t", "name": "T", "colors": { "palette": many } })).unwrap();
+        assert!(t.check().is_err(), "too many palette colours");
+    }
+
+    #[test]
+    fn colourway_palette_merges_over_the_roles_and_the_palette() {
+        let mut colors = ThemeColors::default();
+        colors.palette.insert("tint".into(), Color::hex("#111111"));
+        let way: BTreeMap<String, Color> =
+            [("accent".to_owned(), Color::hex("#f4a259")), ("tint".to_owned(), Color::hex("#fff1e6")), ("ink".to_owned(), Color::hex("#222222"))].into();
+        colors.apply_palette(&way);
+        assert_eq!(colors.accent, Color::hex("#f4a259"), "a role named in the palette follows it");
+        assert_eq!(colors.palette["tint"], Color::hex("#fff1e6"));
+        let vars: BTreeMap<String, String> = colors.vars().into_iter().map(|(k, v)| (k, v.to_string())).collect();
+        assert_eq!(vars["accent"], "#f4a259");
+        assert_eq!(vars["ink"], "#222222");
+        assert_eq!(vars["text-light"], "#666666");
+        assert_eq!(vars.len(), 12, "ten roles, plus tint and ink");
     }
 
     #[test]
