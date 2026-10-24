@@ -108,6 +108,10 @@ fn body(name: &str) -> &'static str {
         "dist-v" => r#"<path d="M3 4h18M3 20h18"/><rect x="7" y="9.5" width="10" height="5" rx="1"/>"#,
         "flip-h" => r#"<path d="M12 3v18" stroke-dasharray="2 3"/><path d="M9 7v10l-6-5zM15 7v10l6-5z"/>"#,
         "flip-v" => r#"<path d="M3 12h18" stroke-dasharray="2 3"/><path d="M7 9h10l-5-6zM7 15h10l-5 6z"/>"#,
+        // Flow layout: a row, a column and a grid of boxes.
+        "layout-row" => r#"<rect x="3" y="6" width="5" height="12" rx="1"/><rect x="9.5" y="6" width="5" height="12" rx="1"/><rect x="16" y="6" width="5" height="12" rx="1"/>"#,
+        "layout-column" => r#"<rect x="6" y="3" width="12" height="5" rx="1"/><rect x="6" y="9.5" width="12" height="5" rx="1"/><rect x="6" y="16" width="12" height="5" rx="1"/>"#,
+        "layout-grid" => r#"<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>"#,
         "grid" => r#"<path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/>"#,
         _ => r#"<rect x="4" y="4" width="16" height="16" rx="2"/>"#,
     }
