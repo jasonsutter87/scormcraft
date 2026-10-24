@@ -1,14 +1,9 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! SCORM importer (work in progress).
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+mod archive;
+mod error;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+pub use error::ImportError;
+
+/// Upper bound on the zip's own size; larger uploads are refused unread.
+pub const MAX_INPUT_BYTES: usize = 100 * 1024 * 1024;
