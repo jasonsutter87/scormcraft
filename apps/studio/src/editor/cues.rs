@@ -1,4 +1,4 @@
-//! Cue points on the timeline: named moments that triggers can react to,
+//! Cue points on the timeline (the slide's, or the layer being edited's): named moments that triggers can react to,
 //! and that can pause the slide until the learner continues.
 //!
 //! Click empty space in the cue row to add one, drag a cue to move it, and
@@ -8,7 +8,7 @@ use dioxus::prelude::*;
 use podium_core::schema::{CuePoint, Timeline};
 use podium_core::Id;
 
-use super::actions::patch_slide;
+use super::layers::patch_scope;
 use super::Doc;
 
 /// Cue times snap to tenths of a second.
@@ -44,7 +44,7 @@ pub fn CueRow(cues: Vec<CuePoint>, pps: f64, visible_ms: f64) -> Element {
         let at = snap(e.element_coordinates().x / pps * 1000.0).min(visible_ms);
         let cue = CuePoint { id: Id::new(), time: at, pause_timeline: false, label: Some(format!("Cue {}", count + 1)) };
         let id = cue.id.clone();
-        patch_slide(doc, "cue.add", move |s| s.base.timeline.get_or_insert_with(Timeline::default).cue_points.push(cue));
+        patch_scope(doc, "cue.add", move |scope| scope.timeline.get_or_insert_with(Timeline::default).cue_points.push(cue));
         doc.seal();
         open.set(Some(id));
     };
@@ -148,7 +148,7 @@ fn CueCard(cue: CuePoint, left: f64, on_close: EventHandler<()>) -> Element {
                 button { r#type: "button", class: "studio-button ghost small",
                     onclick: move |_| {
                         let id = ids.cloned();
-                        patch_slide(doc, "cue.remove", move |s| if let Some(t) = &mut s.base.timeline { t.cue_points.retain(|c| c.id != id) });
+                        patch_scope(doc, "cue.remove", move |scope| if let Some(t) = scope.timeline { t.cue_points.retain(|c| c.id != id) });
                         doc.seal();
                         on_close.call(());
                     },
@@ -160,10 +160,10 @@ fn CueCard(cue: CuePoint, left: f64, on_close: EventHandler<()>) -> Element {
     }
 }
 
-/// Change cue `id` on the current slide; `field` names the undo step.
+/// Change cue `id` in the timeline being edited; `field` names the undo step.
 fn update(doc: Doc, id: &Id, field: &str, f: impl FnOnce(&mut CuePoint)) {
-    patch_slide(doc, &format!("cue{id}.{field}"), |s| {
-        if let Some(c) = s.base.timeline.as_mut().and_then(|t| t.cue_points.iter_mut().find(|c| &c.id == id)) {
+    patch_scope(doc, &format!("cue{id}.{field}"), |scope| {
+        if let Some(c) = scope.timeline.as_mut().and_then(|t| t.cue_points.iter_mut().find(|c| &c.id == id)) {
             f(c);
         }
     });
