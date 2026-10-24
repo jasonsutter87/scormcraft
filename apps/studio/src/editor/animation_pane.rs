@@ -45,7 +45,7 @@ pub fn AnimationPane() -> Element {
             div { class: "pane-title",
                 span { "Animations" }
                 div { class: "pane-actions",
-                    button { r#type: "button", class: "tool", title: if playing { "Stop" } else { "Play the slide" },
+                    button { r#type: "button", class: "tool", title: if playing { "Stop" } else { "Play the slide" }, "aria-label": if playing { "Stop" } else { "Play the slide" },
                         onclick: move |_| if playing { ui.stop_scrubbing() } else { playback::play(ui, 0.0, None) },
                         Icon { name: if playing { "pause" } else { "play" } }
                     }
@@ -80,10 +80,10 @@ fn Picker(pick: Signal<Pick>, selected: bool) -> Element {
     rsx! {
         div { class: "anim-tabs", role: "tablist",
             for c in Category::ALL {
-                button { key: "{c.label()}", r#type: "button", role: "tab", class: if current == Pick::Effects(c) { format!("active {}", c.class()) } else { c.class().to_owned() },
+                button { key: "{c.label()}", r#type: "button", role: "tab", "aria-selected": if current == Pick::Effects(c) { "true" } else { "false" }, class: if current == Pick::Effects(c) { format!("active {}", c.class()) } else { c.class().to_owned() },
                     onclick: move |_| pick.set(Pick::Effects(c)), "{c.label()}" }
             }
-            button { r#type: "button", role: "tab", class: if current == Pick::Paths { "active path" } else { "path" },
+            button { r#type: "button", role: "tab", "aria-selected": if current == Pick::Paths { "true" } else { "false" }, class: if current == Pick::Paths { "active path" } else { "path" },
                 onclick: move |_| pick.set(Pick::Paths), "Path" }
         }
         if !selected {
@@ -336,6 +336,7 @@ fn OriginPicker(value: Origin, on_pick: EventHandler<Origin>) -> Element {
                         role: "radio",
                         class: if o == value { "origin-dot active" } else { "origin-dot" },
                         "aria-checked": if o == value { "true" } else { "false" },
+                        "aria-label": "{o.css()}",
                         title: "{o.css()}",
                         onclick: move |_| on_pick.call(o),
                     }

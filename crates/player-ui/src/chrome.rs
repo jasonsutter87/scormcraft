@@ -1,12 +1,30 @@
 //! Player chrome: title bar, progress, Back/Next, and the slide menu.
 
+use dioxus::document::eval;
 use dioxus::prelude::*;
 use podium_player::Input;
 
 use crate::app::Ctl;
 
+/// The id of the button that opens the slide menu.
+const MENU_BUTTON: &str = "podium-menu-button";
+
+/// Put focus back on the menu button, after the menu closes. Without it the
+/// focused menu item is removed and keys stop reaching the player.
+pub fn focus_menu_button() {
+    eval(&format!("document.getElementById('{MENU_BUTTON}')?.focus();"));
+}
+
+/// Enter and Space belong to the focused button: they activate it, and are
+/// not also a key press for the course's triggers.
+pub fn activation_stays_here(e: KeyboardEvent) {
+    if matches!(e.key(), Key::Enter) || matches!(e.key(), Key::Character(ref c) if c == " ") {
+        e.stop_propagation();
+    }
+}
+
 #[component]
-pub fn Chrome(on_menu: EventHandler<()>) -> Element {
+pub fn Chrome(on_menu: EventHandler<()>, menu_open: bool) -> Element {
     let ctl = use_context::<Ctl>();
     let engine = ctl.engine.read();
     let course = engine.course();
@@ -24,9 +42,18 @@ pub fn Chrome(on_menu: EventHandler<()>) -> Element {
     let offer_narration = *ctl.narration.prompt.read();
 
     rsx! {
-        header { class: "podium-bar",
+        header { class: "podium-bar", onkeydown: activation_stays_here,
             if show_menu {
-                button { r#type: "button", class: "podium-icon", "aria-label": "Slide menu", onclick: move |_| on_menu.call(()), "☰" }
+                button {
+                    r#type: "button",
+                    id: MENU_BUTTON,
+                    class: "podium-icon",
+                    "aria-label": "Slide menu",
+                    "aria-expanded": "{menu_open}",
+                    "aria-controls": "podium-menu",
+                    onclick: move |_| on_menu.call(()),
+                    "☰"
+                }
             }
             div { class: "podium-title",
                 strong { "{title}" }
@@ -54,7 +81,7 @@ pub fn Chrome(on_menu: EventHandler<()>) -> Element {
             }
         }
         if show_progress {
-            div { class: "podium-progress", role: "progressbar", "aria-valuenow": "{pct.round()}", "aria-valuemin": "0", "aria-valuemax": "100",
+            div { class: "podium-progress", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{pct.round()}", "aria-valuemin": "0", "aria-valuemax": "100",
                 div { style: "width:{pct}%;" }
             }
         }
@@ -76,7 +103,7 @@ pub fn Menu(on_pick: EventHandler<()>) -> Element {
     drop(engine);
 
     rsx! {
-        aside { class: "podium-menu", "aria-label": "Slides",
+        aside { id: "podium-menu", class: "podium-menu", "aria-label": "Slides", onkeydown: activation_stays_here,
             for (scene, slides) in scenes {
                 h2 { "{scene}" }
                 ol {
@@ -84,6 +111,11 @@ pub fn Menu(on_pick: EventHandler<()>) -> Element {
                         li { key: "{id}",
                             button {
                                 r#type: "button",
+                                // Opening the menu puts the learner on the slide they are on.
+                                onmounted: {
+                                    let is_current = id == current;
+                                    move |e| if is_current { spawn(async move { let _ = e.set_focus(true).await; }); }
+                                },
                                 class: if id == current { "current" } else if visited.contains(&id) { "visited" } else { "" },
                                 "aria-current": if id == current { "page" } else { "false" },
                                 onclick: {

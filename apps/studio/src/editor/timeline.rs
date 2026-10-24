@@ -8,6 +8,10 @@
 //! animations with it; dragging an edge changes when it appears or how long
 //! it stays. Clicking or dragging on the ruler moves the playhead, and the
 //! canvas shows the slide at that moment.
+//!
+//! From the keyboard: Tab to a ruler or a bar; on the ruler the arrow keys
+//! move the playhead, on a bar they move it in time, with Shift they change
+//! when it ends and with Alt when it starts (Ctrl or ⌘ for whole seconds).
 
 use dioxus::prelude::*;
 use podium_core::schema::{Block, Slide, Timeline, TimelineMode};
@@ -188,7 +192,7 @@ pub fn TimelinePane() -> Element {
             div { class: "timeline-grid",
                 div { class: "timeline-names",
                     div { class: "timeline-ruler-spacer" }
-                    CueLabel {}
+                    CueLabel { count: timeline.as_ref().map(|t| t.cue_points.len()).unwrap_or(0), visible_ms }
                     for block in blocks.iter().rev() {
                         NameCell { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()) }
                     }
@@ -226,9 +230,33 @@ fn Ruler(visible_ms: f64, pps: f64, length: f64) -> Element {
         ui.playing.set(false);
         ui.playhead.set(Some(snap(x / pps * 1000.0).min(visible_ms)));
     };
+    let now = (ui.playhead)().unwrap_or(0.0);
+    let on_key = move |e: KeyboardEvent| {
+        let step = if e.modifiers().shift() { 1000.0 } else { SNAP_MS };
+        let now = ui.playhead.peek().unwrap_or(0.0);
+        let to = match e.key() {
+            Key::ArrowLeft | Key::ArrowDown => now - step,
+            Key::ArrowRight | Key::ArrowUp => now + step,
+            Key::Home => 0.0,
+            Key::End => visible_ms,
+            _ => return,
+        };
+        e.prevent_default();
+        ui.playing.set(false);
+        ui.playhead.set(Some(snap(to).clamp(0.0, visible_ms)));
+    };
     rsx! {
         div {
             class: "timeline-ruler",
+            role: "slider",
+            tabindex: "0",
+            "aria-label": "Playhead",
+            "aria-orientation": "horizontal",
+            "aria-valuemin": "0",
+            "aria-valuemax": "{visible_ms / 1000.0}",
+            "aria-valuenow": "{now / 1000.0}",
+            "aria-valuetext": "{seconds(now)}",
+            onkeydown: on_key,
             onpointerdown: move |e| { scrubbing.set(true); seek(&e); },
             onpointermove: move |e| if scrubbing() { seek(&e) },
             onpointerup: move |_| scrubbing.set(false),
@@ -285,10 +313,13 @@ fn Track(block: Block, timeline: Option<Timeline>, length: f64, visible_ms: f64,
     // the learner lingers; draw it to the end of the ruler.
     let open_ended = !matches!((block.base.timeline_mode, block.base.duration_sec), (None | Some(TimelineMode::Windowed), Some(_)));
     let shown_end = if open_ended { end.max(visible_ms) } else { end };
+    let block_name = block.base.name.clone().unwrap_or_else(|| block.kind.type_name().replace('-', " "));
+    let span_text = if open_ended { format!("from {} until the slide ends", seconds(start)) } else { format!("{} to {}", seconds(start), seconds(end)) };
     let px = |ms: f64| ms / 1000.0 * pps;
     let entries: Vec<_> = timeline.iter().flat_map(|t| &t.entries).filter(|e| &e.object_id == block.id()).cloned().collect();
     let id = block.id().clone();
     let locked = block.base.locked;
+    let (focus_id, key_id) = (id.clone(), id.clone());
     let begin = move |e: PointerEvent, grab: Grab| {
         e.stop_propagation();
         doc.select(vec![id.clone()]);
@@ -301,11 +332,48 @@ fn Track(block: Block, timeline: Option<Timeline>, length: f64, visible_ms: f64,
         drag.set(Some(Drag { grab, block: id.clone(), start_x: e.client_coordinates().x, layer, slide: current }));
     };
     let (b_bar, b_start, b_end) = (begin.clone(), begin.clone(), begin);
+    // The bar from the keyboard: the same edit as dragging it.
+    let on_key = move |e: KeyboardEvent| {
+        let sign = match e.key() {
+            Key::ArrowLeft => -1.0,
+            Key::ArrowRight => 1.0,
+            _ => return,
+        };
+        e.prevent_default();
+        if locked {
+            return;
+        }
+        let step = if e.modifiers().meta() || e.modifiers().ctrl() { 1000.0 } else { SNAP_MS };
+        let grab = if e.modifiers().shift() {
+            Grab::EndEdge
+        } else if e.modifiers().alt() {
+            Grab::StartEdge
+        } else {
+            Grab::Bar
+        };
+        let Some(current) = doc.current_slide() else { return };
+        let layer = doc.active_layer();
+        let length = edit_length(&current, layer.as_ref());
+        let next = dragged(&current, layer.as_ref(), &key_id, grab, sign * step, length);
+        if next != current {
+            doc.edit(Op::ReplaceSlide { slide: next }, Some(&format!("timeline-key-{key_id}")));
+        }
+    };
     rsx! {
         div { class: if selected { "timeline-track selected" } else { "timeline-track" },
             div {
                 class: match (locked, open_ended) { (true, _) => "timeline-span locked", (_, true) => "timeline-span open", _ => "timeline-span" },
                 style: "left:{px(start)}px;width:{(px(shown_end) - px(start)).max(EDGE_PX * 2.0)}px;",
+                tabindex: "0",
+                role: "group",
+                "aria-label": "{block_name} on the timeline, {span_text}. Left and right arrows move it, with Shift they change when it ends, with Alt when it starts.",
+                onfocus: move |_| {
+                    if !doc.selection.peek().contains(&focus_id) {
+                        doc.select(vec![focus_id.clone()]);
+                    }
+                },
+                onkeydown: on_key,
+                onblur: move |_| doc.seal(),
                 title: if open_ended { format!("From {} until the slide ends", seconds(start)) } else { format!("{} – {}", seconds(start), seconds(end)) },
                 onpointerdown: move |e| b_bar(e, Grab::Bar),
                 for (i, e) in entries.iter().enumerate() {

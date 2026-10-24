@@ -245,3 +245,99 @@ fn the_studio_can_preview_a_state_only_while_editing() {
     let playing = render_state(None, Some("hover"), false);
     assert!(playing.contains("left:5px"), "the player ignores previews: {playing}");
 }
+
+/// A slide of things a learner might meet, for the keyboard checks.
+fn keyboard_course() -> Course {
+    let geo = |mut b: serde_json::Value, n: u32| {
+        b["id"] = json!(id(n));
+        b["position"] = json!({ "x": 0, "y": 0 });
+        b["size"] = json!({ "width": 100, "height": 50 });
+        b
+    };
+    let en = |s: &str| json!({ "en": s });
+    serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "Keys" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{
+            "id": id(3), "name": "One", "type": "content",
+            "blocks": [
+                geo(json!({ "type": "button", "label": en("Go") }), 10),
+                geo(json!({ "type": "hotspot", "shape": "rectangle" }), 11),
+                geo(json!({ "type": "hotspot", "shape": "rectangle", "feedback": en("Found it"),
+                            "a11y": { "ariaLabel": "The red door" } }), 12),
+                geo(json!({ "type": "marker", "label": en("Tip"), "content": en("<p>Body</p>") }), 13),
+                geo(json!({ "type": "text", "content": en("<p>Click me</p>") }), 14),
+                geo(json!({ "type": "shape", "shape": "star" }), 15),
+                geo(json!({ "type": "text", "content": en("<p>Plain</p>") }), 16),
+                geo(json!({ "type": "text", "content": en("<p>Ornament</p>"), "a11y": { "decorative": true } }), 17),
+                geo(json!({ "type": "button", "label": en("Off"), "initialState": "disabled" }), 18),
+                geo(json!({ "type": "video", "src": "https://youtu.be/dQw4w9WgXcQ", "provider": "youtube" }), 19),
+            ],
+            "triggers": [
+                { "id": id(30), "event": { "type": "click", "targetId": id(14) }, "actions": [{ "type": "nextSlide" }] },
+                { "id": id(31), "event": { "type": "click", "targetId": id(15) }, "actions": [{ "type": "nextSlide" }] },
+                { "id": id(32), "event": { "type": "click", "targetId": id(16) }, "enabled": false, "actions": [{ "type": "nextSlide" }] },
+            ]
+        }]}]
+    }))
+    .unwrap()
+}
+
+/// The markup of one block, from its `data-id` to the next.
+fn block_html(html: &str, n: u32) -> String {
+    let start = html.find(&format!("data-id=\"{}\"", id(n))).expect("block rendered");
+    let from = html[..start].rfind("<div").unwrap();
+    let after = start + "data-id=".len();
+    let end = html[after..].find("data-id=").map(|i| after + i).unwrap_or(html.len());
+    html[from..end].to_owned()
+}
+
+#[test]
+fn what_a_learner_can_click_is_reachable_by_keyboard() {
+    let mut dom = VirtualDom::new_with_props(
+        Harness,
+        HarnessProps { course: Arc::new(keyboard_course()), slide: Id::try_from(id(3)).unwrap() },
+    );
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+
+    // Real controls are real buttons, each with a name.
+    let button = block_html(&html, 10);
+    assert!(button.contains("<button") && button.contains("type=\"button\"") && button.contains(">Go<"), "{button}");
+    let bare = block_html(&html, 11);
+    assert!(bare.contains("<button") && bare.contains("aria-label=\"Hotspot\""), "an unnamed hotspot still has a name: {bare}");
+    let named = block_html(&html, 12);
+    assert!(named.contains("aria-label=\"The red door\""), "the author's label wins: {named}");
+    let marker = block_html(&html, 13);
+    assert!(marker.contains("<button") && marker.contains("aria-label=\"Tip\"") && marker.contains("aria-expanded=\"false\""), "{marker}");
+
+    // A text block or shape with a click trigger becomes a focusable button.
+    let text = block_html(&html, 14);
+    assert!(text.contains("tabindex=\"0\"") && text.contains("role=\"button\""), "{text}");
+    let shape = block_html(&html, 15);
+    assert!(shape.contains("tabindex=\"0\"") && shape.contains("role=\"button\"") && shape.contains("aria-label=\"Clickable shape\""), "{shape}");
+
+    // Nothing else grows a tab stop: no trigger, or a trigger that is off.
+    let plain = block_html(&html, 16);
+    assert!(!plain.contains("tabindex") && !plain.contains("role=\"button\""), "{plain}");
+    assert!(!html.contains("tabindex=\"1") && !html.contains("tabindex=\"2"), "no positive tabindex");
+
+    // Decorative and disabled blocks leave the focus order; others don't.
+    assert!(block_html(&html, 17).contains("inert=\"true\""));
+    assert!(block_html(&html, 18).contains("inert=\"true\""));
+    assert!(!button.contains("inert"), "{button}");
+
+    // A video frame has a title to be named by.
+    assert!(block_html(&html, 19).contains("title=\"Video\""));
+}
+
+#[test]
+fn the_studio_canvas_is_not_in_the_tab_order() {
+    let props = EditingHarnessProps { course: Arc::new(keyboard_course()), slide: Id::try_from(id(3)).unwrap(), timed: false, at_ms: 0.0 };
+    let mut dom = VirtualDom::new_with_props(EditingHarness, props);
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(html.contains("class=\"podium-stage\"") && html.contains("inert=\"true\""), "{html}");
+    // The stage is inert as a whole, so no block grows a tab stop of its own.
+    assert!(!html.contains("tabindex"), "{html}");
+}

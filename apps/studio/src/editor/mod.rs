@@ -8,6 +8,7 @@
 //! stop, if it passes validation (otherwise the top bar says it can't); a save over someone else's newer revision
 //! is refused and reported rather than overwriting their work.
 
+pub(crate) mod a11y;
 mod actions;
 mod animation_pane;
 mod backstage;
@@ -38,6 +39,8 @@ use dioxus::prelude::*;
 use podium_core::schema::{Course, Slide};
 use podium_core::{Id, Issue, Validate};
 use podium_edit::{History, Op};
+
+pub(crate) use ribbon::PopoverMenu;
 
 use crate::{api, Session};
 
