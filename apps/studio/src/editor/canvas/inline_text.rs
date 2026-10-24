@@ -2,7 +2,7 @@
 //! when it loses focus, through the same sanitizing and content setter the
 //! Format pane uses.
 
-use dioxus::document::eval;
+use crate::editor::a11y;
 use dioxus::prelude::*;
 use podium_core::schema::{Block, BlockKind};
 use podium_core::{Id, LocaleKey};
@@ -35,8 +35,7 @@ fn dom_id(block: &Id) -> String {
 
 /// Read the box's HTML and save it, then close.
 async fn save(doc: Doc, block: Id, locale: String, on_done: EventHandler<()>) {
-    let mut ev = eval(&format!(r#"const el = document.getElementById("{}"); dioxus.send(el ? el.innerHTML : null);"#, dom_id(&block)));
-    if let Ok(Some(html)) = ev.recv::<Option<String>>().await {
+    if let Some(html) = a11y::inner_html(&dom_id(&block)) {
         let current = find_block(&doc.course.peek(), &block).cloned();
         if let Some(next) = current.and_then(|b| with_text(&b, &locale, &html)) {
             doc.edit(Op::ReplaceBlock { block: next }, None);
@@ -60,10 +59,7 @@ pub fn InlineText(block: Block, on_done: EventHandler<()>) -> Element {
         b.position.x, b.position.y, b.size.width, b.size.height, b.rotation
     );
     let block_id = block.id().clone();
-    let focus = format!(
-        r#"const el = document.getElementById("{id}"); if (el) {{ el.focus(); const r = document.createRange(); r.selectNodeContents(el); const s = getSelection(); s.removeAllRanges(); s.addRange(r); }}"#
-    );
-    let blur = format!(r#"document.getElementById("{id}")?.blur();"#);
+    let (focus_id, blur_id) = (id.clone(), id.clone());
     rsx! {
         div { class: "canvas-inline", style: "{frame}",
             onpointerdown: move |e| e.stop_propagation(),
@@ -76,14 +72,12 @@ pub fn InlineText(block: Block, on_done: EventHandler<()>) -> Element {
                 contenteditable: "true",
                 spellcheck: "true",
                 dangerous_inner_html: "{html}",
-                onmounted: move |_| {
-                    eval(&focus);
-                },
+                onmounted: move |_| a11y::focus_and_select_all(&focus_id),
                 // Typing never reaches the canvas's shortcuts; Escape ends the edit.
                 onkeydown: move |e: KeyboardEvent| {
                     e.stop_propagation();
                     if e.key() == Key::Escape {
-                        eval(&blur);
+                        a11y::blur(&blur_id);
                     }
                 },
                 onblur: move |_| {
