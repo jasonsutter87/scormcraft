@@ -735,3 +735,31 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .timeline-cue { appearance: none; border-top: 0; border-right: 0; border-bottom: 0; font-family: inherit; }
 .timeline-cue-label { justify-content: space-between; }
 .timeline-cue-label .timeline-toggle { opacity: 1; }
+
+/* Theme packs: the library in Design, and templates in the New slide menu. */
+.pack-list { display: flex; gap: 12px; margin: 0; padding: 2px 2px 6px; list-style: none; max-width: min(640px, 70vw); overflow-x: auto; }
+.pack-card { flex: none; width: 216px; display: flex; flex-direction: column; gap: 8px; padding: 8px; background: var(--bg); border-radius: var(--r-lg); box-shadow: inset 0 0 0 1px var(--line); }
+.pack-card.in-use { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
+.pack-card .studio-button { align-self: flex-start; }
+.pack-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.pack-badge { padding: 1px 8px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; }
+.pack-description { margin: 0; color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
+.template-thumb { position: relative; overflow: hidden; flex: none; border-radius: var(--r); background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.template-thumb.empty { box-shadow: 0 0 0 1px var(--line); }
+.way-row, .way-list { display: flex; flex-wrap: wrap; gap: 6px; }
+.way-list { max-width: 360px; }
+.way-btn { appearance: none; display: inline-flex; align-items: center; gap: 6px; padding: 4px; border: 0; border-radius: var(--r); background: var(--surface); color: var(--ink); cursor: pointer; box-shadow: inset 0 0 0 1px var(--line); }
+.way-btn.wide { padding: 4px 10px 4px 6px; }
+.way-btn:hover { background: var(--hover); }
+.way-btn.active { background: var(--accent-soft); color: var(--accent); box-shadow: inset 0 0 0 2px var(--accent); }
+.way-btn:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.swatch { display: inline-flex; }
+.swatch-dot { width: 16px; height: 16px; border-radius: 50%; box-shadow: 0 0 0 1px rgba(16, 24, 40, .18); }
+.swatch-dot + .swatch-dot { margin-left: -5px; }
+.popover.wide { width: 360px; max-height: min(78vh, 720px); overflow-y: auto; }
+.template-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; padding: 2px 4px 8px; }
+.template-item { appearance: none; display: flex; flex-direction: column; gap: 4px; padding: 4px; border: 0; border-radius: var(--r); background: none; color: var(--ink); text-align: left; cursor: pointer; }
+.template-item:hover { background: var(--hover); }
+.template-item:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; background: var(--accent-soft); }
+.template-name { font-size: 12px; font-weight: 500; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+@media (prefers-reduced-motion: reduce) { .pack-card, .way-btn { transition: none; } }
