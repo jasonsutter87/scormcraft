@@ -1,0 +1,132 @@
+//! A modal dialog shell and the form rows the property dialogs share (slide
+//! properties, layer properties). Rows report every change as it happens;
+//! the dialogs apply each as its own undoable edit, so there is no OK step.
+
+use dioxus::prelude::*;
+
+use super::icons::Icon;
+
+/// A centred modal over the editor. Escape or the close button dismiss it.
+/// Keys typed inside never reach the editor's shortcuts.
+#[component]
+pub fn Dialog(title: String, on_close: EventHandler<()>, children: Element) -> Element {
+    rsx! {
+        div { class: "dialog-backdrop", onclick: move |_| on_close.call(()),
+            div {
+                class: "dialog props-dialog",
+                role: "dialog",
+                "aria-modal": "true",
+                "aria-label": "{title}",
+                tabindex: "-1",
+                onmounted: move |e| { spawn(async move { let _ = e.set_focus(true).await; }); },
+                onclick: move |e| e.stop_propagation(),
+                onkeydown: move |e| {
+                    e.stop_propagation();
+                    if e.key() == Key::Escape {
+                        on_close.call(());
+                    }
+                },
+                div { class: "props-head",
+                    span { class: "dialog-title", "{title}" }
+                    button { r#type: "button", class: "tool", title: "Close", "aria-label": "Close", onclick: move |_| on_close.call(()),
+                        Icon { name: "close", size: 18 }
+                    }
+                }
+                div { class: "props-body", {children} }
+            }
+        }
+    }
+}
+
+/// A titled group of rows.
+#[component]
+pub fn Section(title: String, children: Element) -> Element {
+    rsx! {
+        section { class: "props-section",
+            h3 { "{title}" }
+            {children}
+        }
+    }
+}
+
+/// A checkbox with an optional explanation underneath.
+#[component]
+pub fn Toggle(label: String, value: bool, on_change: EventHandler<bool>, hint: Option<String>, disabled: Option<bool>) -> Element {
+    rsx! {
+        label { class: "props-toggle",
+            input {
+                r#type: "checkbox",
+                checked: value,
+                disabled: disabled.unwrap_or(false),
+                onchange: move |e| on_change.call(e.checked()),
+            }
+            span {
+                span { "{label}" }
+                if let Some(h) = hint { small { "{h}" } }
+            }
+        }
+    }
+}
+
+/// A drop-down of `(value, label)` options.
+#[component]
+pub fn Choice(label: String, value: String, options: Vec<(String, String)>, on_change: EventHandler<String>, disabled: Option<bool>) -> Element {
+    rsx! {
+        label { class: "props-row",
+            span { "{label}" }
+            select {
+                disabled: disabled.unwrap_or(false),
+                onchange: move |e| on_change.call(e.value()),
+                for (v, l) in options {
+                    option { key: "{v}", value: "{v}", selected: v == value, "{l}" }
+                }
+            }
+        }
+    }
+}
+
+/// A number with an optional unit. Typing merges into one undo step until
+/// the box is left (`on_done`).
+#[component]
+pub fn Number(
+    label: String,
+    value: f64,
+    on_change: EventHandler<f64>,
+    on_done: EventHandler<()>,
+    unit: Option<String>,
+    step: Option<f64>,
+    disabled: Option<bool>,
+) -> Element {
+    rsx! {
+        label { class: "props-row",
+            span { "{label}" }
+            span { class: "props-number",
+                input {
+                    r#type: "number",
+                    step: "{step.unwrap_or(1.0)}",
+                    disabled: disabled.unwrap_or(false),
+                    value: "{(value * 100.0).round() / 100.0}",
+                    oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { if v.is_finite() { on_change.call(v) } },
+                    onblur: move |_| on_done.call(()),
+                }
+                if let Some(u) = unit { em { "{u}" } }
+            }
+        }
+    }
+}
+
+/// A single-line text field.
+#[component]
+pub fn Text(label: String, value: String, on_change: EventHandler<String>, on_done: EventHandler<()>) -> Element {
+    rsx! {
+        label { class: "props-row",
+            span { "{label}" }
+            input {
+                r#type: "text",
+                value: "{value}",
+                oninput: move |e| on_change.call(e.value()),
+                onblur: move |_| on_done.call(()),
+            }
+        }
+    }
+}

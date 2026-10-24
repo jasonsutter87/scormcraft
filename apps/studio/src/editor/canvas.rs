@@ -12,6 +12,8 @@ use podium_render::components::{Env, Stage, View};
 use podium_render::css::BaseUrl;
 
 use super::actions::{self, Arrange};
+use super::icons::Icon;
+use super::layers;
 use super::ui::{Ui, Zoom};
 use super::Doc;
 
@@ -140,9 +142,25 @@ pub fn Canvas() -> Element {
         editing: true,
     });
     // Follow the timeline's playhead: the slide at that moment, or at rest.
+    // Paint the layer being edited and any others whose eye is on; a layer
+    // being edited shares the playhead with its own timeline.
     use_effect(move || {
         let p = (ui.playhead)();
-        view.set(View { slide_ms: p.unwrap_or(0.0), timed: p.is_some(), ..View::default() });
+        let active = doc.active_layer();
+        let shown = doc.current_slide().map(|s| layers::shown_layers(&s, active.as_ref(), &(ui.layer_eyes)())).unwrap_or_default();
+        let layer_ms = p.zip(active).into_iter().map(|(t, l)| (l, t)).collect();
+        let next = View { slide_ms: p.unwrap_or(0.0), timed: p.is_some(), layers: shown, layer_ms, ..View::default() };
+        if *view.peek() != next {
+            view.set(next);
+        }
+    });
+    // Forget a layer that is no longer the slide's, so coming back to a
+    // slide doesn't resume editing a layer from long ago.
+    use_effect(move || {
+        let mut layer = doc.layer;
+        if layer.read().is_some() && doc.active_layer().is_none() {
+            layer.set(None);
+        }
     });
     let mut area = use_signal(|| (0.0f64, 0.0f64));
     let mut drag = use_signal(|| None::<Drag>);
@@ -160,9 +178,11 @@ pub fn Canvas() -> Element {
         return rsx! { main { class: "canvas", "No slide selected." } };
     };
     let selection: BTreeSet<Id> = doc.selection.read().iter().cloned().collect();
-    let single = (selection.len() == 1)
-        .then(|| slide.base.blocks.iter().find(|b| selection.contains(b.id())).cloned())
-        .flatten();
+    // The blocks being edited: the slide's, or those of the active layer.
+    let active = doc.active_layer();
+    let blocks = layers::edit_blocks(&slide, active.as_ref());
+    let single = (selection.len() == 1).then(|| blocks.iter().find(|b| selection.contains(b.id())).cloned()).flatten();
+    let layer_name = active.as_ref().and_then(|id| slide.base.layers.iter().find(|l| &l.id == id)).map(|l| l.name.clone());
 
     let on_move = move |e: PointerEvent| {
         let Some(d) = drag.peek().clone() else { return };
@@ -196,7 +216,9 @@ pub fn Canvas() -> Element {
                 style: "width:{stage.width as f64 * scale}px;height:{stage.height as f64 * scale}px;",
                 div {
                     style: "position:relative;transform:scale({scale});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
-                    div { style: "pointer-events:none;", Stage { slide_id: slide.id().clone() } }
+                    div { class: if layer_name.is_some() { "canvas-stage editing-layer" } else { "canvas-stage" }, style: "pointer-events:none;",
+                        Stage { slide_id: slide.id().clone() }
+                    }
                     if let Some(prompt) = question_prompt(&slide) {
                         div { class: "canvas-question",
                             strong { "Question" }
@@ -207,13 +229,20 @@ pub fn Canvas() -> Element {
                     div {
                         class: "canvas-overlay",
                         onpointerdown: move |_| { menu.set(None); doc.select(vec![]) },
-                        for block in slide.base.blocks.iter() {
+                        for block in blocks.iter() {
                             HitBox { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()), drag, scale, menu }
                         }
                         if let Some(b) = single {
                             ResizeHandles { block: b, drag, scale }
                         }
                     }
+                }
+            }
+            if let Some(name) = &layer_name {
+                div { class: "canvas-layer-bar",
+                    Icon { name: "layers", size: 16 }
+                    span { "Editing layer " strong { "{name}" } }
+                    button { r#type: "button", onclick: move |_| doc.edit_layer(None), "Back to base layer" }
                 }
             }
             if let Some((x, y)) = menu() {

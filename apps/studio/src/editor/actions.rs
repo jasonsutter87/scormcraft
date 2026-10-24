@@ -9,6 +9,7 @@ use podium_core::schema::{
 use podium_core::{Id, MediaSrc};
 use podium_edit::{find_block, locate, slide_with_fresh_ids, with_fresh_ids, Op, Parent};
 
+use super::layers;
 use super::ui::Ui;
 use super::Doc;
 
@@ -72,9 +73,16 @@ pub fn insert_block(doc: Doc, kind: BlockKind, size: Size) {
     insert_at(doc, &slide, Block::new(at, size, kind));
 }
 
+/// The blocks new ones are added to: the active layer's, else the slide's.
+fn edit_target(doc: Doc, slide: &Slide) -> (Parent, usize) {
+    let active = doc.active_layer();
+    (layers::parent_of(slide.id(), active.as_ref()), layers::edit_blocks(slide, active.as_ref()).len())
+}
+
 fn insert_at(doc: Doc, slide: &Slide, block: Block) {
     let id = block.id().clone();
-    let op = Op::InsertBlock { parent: Parent::Slide(slide.id().clone()), index: slide.base.blocks.len(), block };
+    let (parent, index) = edit_target(doc, slide);
+    let op = Op::InsertBlock { parent, index, block };
     if doc.edit(op, None) {
         doc.select(vec![id]);
     }
@@ -122,13 +130,13 @@ fn paste_blocks(doc: Doc, blocks: &[Block]) {
     if blocks.is_empty() {
         return;
     }
-    let count = slide.base.blocks.len();
+    let (parent, count) = edit_target(doc, &slide);
     let copies: Vec<Block> = blocks.iter().map(|b| moved(&with_fresh_ids(b), PASTE_OFFSET, PASTE_OFFSET)).collect();
     let ids = copies.iter().map(|b| b.id().clone()).collect();
     let ops = copies
         .into_iter()
         .enumerate()
-        .map(|(i, block)| Op::InsertBlock { parent: Parent::Slide(slide.id().clone()), index: count + i, block })
+        .map(|(i, block)| Op::InsertBlock { parent: parent.clone(), index: count + i, block })
         .collect();
     if doc.edit(Op::Batch { ops }, None) {
         doc.select(ids);
@@ -143,7 +151,7 @@ pub fn moved(b: &Block, dx: f64, dy: f64) -> Block {
 
 pub fn select_all(doc: Doc) {
     if let Some(s) = doc.current_slide() {
-        doc.select(s.base.blocks.iter().map(|b| b.id().clone()).collect());
+        doc.select(layers::edit_blocks(&s, doc.active_layer().as_ref()).iter().map(|b| b.id().clone()).collect());
     }
 }
 
@@ -162,10 +170,7 @@ pub fn arrange(doc: Doc, how: Arrange) {
     let [id] = selection.as_slice() else { return };
     let course = doc.course.peek().clone();
     let Some((parent, index)) = locate(&course, id) else { return };
-    let count = match &parent {
-        Parent::Slide(s) => course.find_slide(s).map(|s| s.base.blocks.len()).unwrap_or(0),
-        _ => return,
-    };
+    let Some(count) = layers::block_count(&course, &parent) else { return };
     let to = match how {
         Arrange::Front => count - 1,
         Arrange::Forward => (index + 1).min(count - 1),
