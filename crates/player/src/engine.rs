@@ -32,11 +32,11 @@ use std::sync::Arc;
 
 use podium_core::schema::{
     Block, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
-    NavDirection, NavigationMode, Question, RuleCombinator, ScalarValue, ScoringMode, Slide,
+    CaptionCue, NavDirection, NavigationMode, Question, RuleCombinator, ScalarValue, ScoringMode, Slide,
     LayerRevisit, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
     VariableScope,
 };
-use podium_core::{Id, MediaSrc};
+use podium_core::{Id, LocaleKey, MediaSrc};
 use serde::{Deserialize, Serialize};
 
 use crate::grade::{grade_freeform, grade_question, Answer, Grade, GradeError};
@@ -81,6 +81,8 @@ pub enum Input {
     SetVariable { variable_id: Id, value: ScalarValue },
     /// Retake the assessment from the results slide.
     Retry,
+    /// The learner turned subtitles on or off.
+    SetCaptions { on: bool },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -192,6 +194,9 @@ pub struct PlayerState {
     pub paused: bool,
     pub ended: bool,
     pub since_end_ms: f64,
+    /// The learner's subtitle choice; `None` follows the course's
+    /// `showCaptions`. Kept across slides.
+    pub captions: Option<bool>,
     pub layer_ms: BTreeMap<Id, f64>,
     /// Whether each `resume` layer was shown when the learner last left its
     /// slide, for when they come back.
@@ -359,6 +364,7 @@ impl Player {
                 }
             }
             Input::Retry => self.retry(&mut fx, &mut queue),
+            Input::SetCaptions { on } => self.state.captions = Some(on),
         }
         self.run_triggers(&mut queue, &mut fx);
         self.update_slide_completion();
@@ -566,8 +572,14 @@ impl Player {
     // -----------------------------------------------------------------------
 
     /// Length of the slide timeline in ms: the authored duration, else the
-    /// slide's duration, else when the last animation or timed block ends.
+    /// slide's duration, else when the last animation or timed block ends;
+    /// never shorter than the slide's voiceover.
     pub fn timeline_length(slide: &Slide) -> f64 {
+        let voiceover = slide.base.audio.as_ref().and_then(|a| a.duration_ms).unwrap_or(0.0);
+        Self::visual_length(slide).max(voiceover)
+    }
+
+    fn visual_length(slide: &Slide) -> f64 {
         let authored = slide.base.timeline.as_ref().map(|t| t.duration).unwrap_or(0.0);
         if authored > 0.0 {
             return authored;
@@ -677,6 +689,57 @@ impl Player {
             .map(|l| (l.id.clone(), self.state.layers.contains(&l.id)))
             .collect();
         self.state.layer_memory.extend(layers);
+    }
+
+    // -----------------------------------------------------------------------
+    // Voiceover and subtitles
+    // -----------------------------------------------------------------------
+
+    /// The current slide's voiceover recording for `locale`, else for the
+    /// course's language, else for any locale (the first by key).
+    pub fn narration_src(&self, locale: &LocaleKey) -> Option<&MediaSrc> {
+        let audio = self.current_slide().base.audio.as_ref()?;
+        self.locale_fallback(&audio.src, locale).map(|(_, src)| src)
+    }
+
+    /// Whether the voiceover starts by itself when the slide does.
+    pub fn narration_autoplay(&self) -> bool {
+        self.current_slide().base.audio.as_ref().is_some_and(|a| a.autoplay)
+    }
+
+    /// Whether the slide clock is running, so the voiceover should be
+    /// playing: not paused by the learner or a trigger, a layer, or the end.
+    pub fn narration_running(&self) -> bool {
+        let s = &self.state;
+        s.started && !s.paused && !s.ended && !self.layer_pauses_base(self.current_slide())
+    }
+
+    /// Whether the current slide has subtitles in some language.
+    pub fn has_captions(&self) -> bool {
+        self.current_slide().base.audio.as_ref().is_some_and(|a| a.captions.values().any(|c| !c.is_empty()))
+    }
+
+    /// Whether subtitles show: the learner's choice, else the course's
+    /// `showCaptions` (on when the course sets no player config).
+    pub fn captions_on(&self) -> bool {
+        self.state.captions.unwrap_or_else(|| self.course.player.as_ref().map(|p| p.show_captions).unwrap_or(true))
+    }
+
+    /// The subtitle at the slide clock, in `locale` with the same fallbacks
+    /// as [`Player::narration_src`]. Shown or not, whatever the learner's
+    /// choice; see [`Player::captions_on`].
+    pub fn caption_now(&self, locale: &LocaleKey) -> Option<&CaptionCue> {
+        let audio = self.current_slide().base.audio.as_ref()?;
+        let (key, _) = self.locale_fallback(&audio.captions, locale)?;
+        audio.caption_at(key, self.state.slide_ms)
+    }
+
+    /// The entry for `locale`, else for the course's language, else the
+    /// first one.
+    fn locale_fallback<'a, V>(&self, map: &'a BTreeMap<LocaleKey, V>, locale: &LocaleKey) -> Option<(&'a LocaleKey, &'a V)> {
+        map.get_key_value(locale)
+            .or_else(|| map.get_key_value(&self.course.metadata.language))
+            .or_else(|| map.iter().next())
     }
 
     fn layer_pauses_base(&self, slide: &Slide) -> bool {

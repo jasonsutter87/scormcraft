@@ -12,8 +12,10 @@ use podium_core::{Id, MediaSrc};
 use crate::css::{self, Assets, BaseUrl};
 use crate::{motion, states};
 
+mod captions;
 mod content;
 
+pub use captions::Captions;
 pub use content::EMBED_CSP;
 use content::BlockContent;
 
