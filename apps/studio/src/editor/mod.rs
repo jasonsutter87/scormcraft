@@ -9,11 +9,15 @@
 //! is refused and reported rather than overwriting their work.
 
 mod actions;
+mod animation_pane;
 mod backstage;
 mod canvas;
+mod cues;
+mod effects;
 mod icons;
 mod inspector;
 mod notes;
+mod playback;
 mod preview;
 mod ribbon;
 mod statusbar;
@@ -222,6 +226,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     });
 
     let ui = use_context_provider(ui::Ui::new);
+    playback::use_playback(doc, ui);
 
     rsx! {
         div {
@@ -241,6 +246,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                 }
                 if (ui.format_pane)() {
                     inspector::Inspector {}
+                }
+                if (ui.animation_pane)() {
+                    animation_pane::AnimationPane {}
                 }
             }
             statusbar::StatusBar { on_issues: move |_| { let mut b = ui.backstage; b.set(true); } }
