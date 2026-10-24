@@ -15,10 +15,11 @@ use std::collections::{BTreeSet, HashSet};
 
 use dioxus::prelude::*;
 use podium_core::schema::{
-    Anchor, Block, Course, LayerRevisit, Slide, SlideLayer, TriggerAction, TriggerEvent,
+    Anchor, Block, Course, LayerRevisit, Slide, SlideLayer, Timeline,
 };
 use podium_core::Id;
 use podium_edit::{slide_with_fresh_ids, Parent};
+use podium_player::Player;
 
 use super::actions;
 use super::dialog::{Choice, Dialog, Number, Section, Text, Toggle};
@@ -64,6 +65,54 @@ pub fn edit_blocks<'a>(slide: &'a Slide, layer: Option<&Id>) -> &'a [Block] {
         .unwrap_or(&slide.base.blocks)
 }
 
+/// The timeline of the base layer, or of `layer` when it is being edited.
+/// Panes that show or edit the timeline read it through here.
+pub fn edit_timeline<'a>(slide: &'a Slide, layer: Option<&Id>) -> Option<&'a Timeline> {
+    match layer.and_then(|id| slide.base.layers.iter().find(|l| &l.id == id)) {
+        Some(l) => l.timeline.as_ref(),
+        None => slide.base.timeline.as_ref(),
+    }
+}
+
+/// How long the edited layer's timeline runs, in ms: the base slide's, or
+/// the layer's own.
+pub fn edit_length(slide: &Slide, layer: Option<&Id>) -> f64 {
+    match layer.and_then(|id| slide.base.layers.iter().find(|l| &l.id == id)) {
+        Some(l) => Player::layer_length(l),
+        None => Player::timeline_length(slide),
+    }
+}
+
+/// The blocks and timeline being edited, mutably (see [`scope_mut`]).
+pub struct ScopeMut<'a> {
+    pub blocks: &'a mut Vec<Block>,
+    pub timeline: &'a mut Option<Timeline>,
+}
+
+/// The blocks and timeline of the base layer, or of `layer` when it is
+/// being edited, so one edit works on either.
+pub fn scope_mut<'a>(slide: &'a mut Slide, layer: Option<&Id>) -> ScopeMut<'a> {
+    let base = &mut slide.base;
+    match layer.and_then(|id| base.layers.iter().position(|l| &l.id == id)) {
+        Some(i) => {
+            let l = &mut base.layers[i];
+            ScopeMut { blocks: &mut l.blocks, timeline: &mut l.timeline }
+        }
+        None => ScopeMut { blocks: &mut base.blocks, timeline: &mut base.timeline },
+    }
+}
+
+/// [`actions::patch_slide`] for the blocks and timeline being edited. The
+/// layer is part of the undo key, so edits in different layers never merge.
+pub fn patch_scope(doc: Doc, field: &str, f: impl FnOnce(ScopeMut)) {
+    let layer = doc.active_layer();
+    let key = match &layer {
+        Some(l) => format!("{field}@{l}"),
+        None => field.to_owned(),
+    };
+    actions::patch_slide(doc, &key, |s| f(scope_mut(s, layer.as_ref())));
+}
+
 /// How many top-level blocks `parent` holds, for slides and layers.
 pub fn block_count(course: &Course, parent: &Parent) -> Option<usize> {
     match parent {
@@ -106,41 +155,6 @@ pub fn new_layer(slide: &Slide) -> SlideLayer {
         height_pct: None,
         anchor: None,
         timeline: None,
-    }
-}
-
-/// Remove a layer along with everything that points into it: triggers that
-/// show, hide or toggle it, or react to or act on its blocks, and timeline
-/// entries for its blocks. Without this the course would fail validation.
-pub fn remove_layer(slide: &mut Slide, id: &Id) {
-    let Some(at) = slide.base.layers.iter().position(|l| &l.id == id) else { return };
-    let layer = slide.base.layers.remove(at);
-    let mut blocks: HashSet<Id> = HashSet::new();
-    for b in &layer.blocks {
-        b.walk(&mut |x| {
-            blocks.insert(x.id().clone());
-        });
-    }
-    let cues: HashSet<Id> = layer.timeline.iter().flat_map(|t| t.cue_points.iter().map(|c| c.id.clone())).collect();
-    let dead_action = |a: &TriggerAction| match a {
-        TriggerAction::ShowLayer { layer_id } | TriggerAction::HideLayer { layer_id } | TriggerAction::ToggleLayer { layer_id } => layer_id == id,
-        TriggerAction::PlayMedia { object_id } | TriggerAction::PauseMedia { object_id } => blocks.contains(object_id),
-        TriggerAction::AddClass { target_id, .. } | TriggerAction::SetState { target_id, .. } => blocks.contains(target_id),
-        _ => false,
-    };
-    let dead_event = |e: &TriggerEvent| match e {
-        TriggerEvent::Click { target_id } | TriggerEvent::Hover { target_id } => blocks.contains(target_id),
-        TriggerEvent::MediaComplete { object_id } => blocks.contains(object_id),
-        TriggerEvent::DragDrop { source_id, target_id } => blocks.contains(source_id) || blocks.contains(target_id),
-        TriggerEvent::TimelineReach { cue_point_id: Some(c), .. } => cues.contains(c),
-        _ => false,
-    };
-    for t in &mut slide.base.triggers {
-        t.actions.retain(|a| !dead_action(a));
-    }
-    slide.base.triggers.retain(|t| !t.actions.is_empty() && !dead_event(&t.event));
-    if let Some(tl) = &mut slide.base.timeline {
-        tl.entries.retain(|e| !blocks.contains(&e.object_id));
     }
 }
 
@@ -193,8 +207,11 @@ fn duplicate_layer(doc: Doc, id: &Id) {
     doc.edit_layer(Some(new_id));
 }
 
+/// Delete a layer together with everything that points into it (triggers,
+/// timeline entries, hotspot actions), as one undo step.
 fn delete_layer(doc: Doc, mut ui: Ui, id: &Id) {
-    actions::patch_slide(doc, "layers", |s| remove_layer(s, id));
+    let op = podium_edit::remove_layer(&doc.course.peek(), &doc.slide.peek(), id);
+    doc.edit(op, None);
     doc.seal();
     ui.layer_eyes.write().remove(id);
     doc.fix_selection();
@@ -558,32 +575,6 @@ mod tests {
     }
 
     #[test]
-    fn removing_a_layer_removes_what_points_into_it() {
-        let mut s = slide();
-        remove_layer(&mut s, &lid(50));
-        assert_eq!(s.base.layers.len(), 1);
-        // Trigger 60 keeps its other action; 61 (click on a removed block),
-        // 62 (only action toggled the layer) and 63 (set state of a removed
-        // block) are gone.
-        let left: Vec<_> = s.base.triggers.iter().map(|t| t.id.clone()).collect();
-        assert_eq!(left, [lid(60)]);
-        assert_eq!(s.base.triggers[0].actions.len(), 1);
-        let entries: Vec<_> = s.base.timeline.as_ref().unwrap().entries.iter().map(|e| e.object_id.clone()).collect();
-        assert_eq!(entries, [lid(40)]);
-    }
-
-    #[test]
-    fn removed_layers_leave_a_valid_slide() {
-        use podium_core::Validate;
-        let mut s = slide();
-        remove_layer(&mut s, &lid(50));
-        remove_layer(&mut s, &lid(52));
-        assert!(s.base.layers.is_empty());
-        assert!(s.base.triggers.is_empty());
-        assert!(s.check().is_ok());
-    }
-
-    #[test]
     fn layers_swap_with_their_neighbours() {
         let mut s = slide();
         assert!(!move_layer(&mut s, &lid(52), true), "already on top");
@@ -612,6 +603,28 @@ mod tests {
         assert_eq!(edit_blocks(&s, Some(&lid(99)))[0].id(), &lid(40));
         assert_eq!(parent_of(&lid(1), None), Parent::Slide(lid(1)));
         assert_eq!(parent_of(&lid(1), Some(&lid(50))), Parent::Layer(lid(50)));
+    }
+
+    #[test]
+    fn the_timeline_scope_follows_the_active_layer() {
+        let mut s = slide();
+        // The base layer: slide timeline and blocks.
+        assert_eq!(edit_timeline(&s, None).map(|t| t.entries.len()), Some(2));
+        scope_mut(&mut s, None).blocks.clear();
+        assert!(s.base.blocks.is_empty() && s.base.layers[0].blocks.len() == 1);
+
+        // A layer with no timeline of its own gets one on demand, and only it.
+        assert!(edit_timeline(&s, Some(&lid(52))).is_none());
+        let scope = scope_mut(&mut s, Some(&lid(52)));
+        scope.timeline.get_or_insert_with(Timeline::default).duration = 4000.0;
+        scope.blocks.pop();
+        assert_eq!(s.base.layers[1].timeline.as_ref().map(|t| t.duration), Some(4000.0));
+        assert!(s.base.layers[1].blocks.is_empty());
+        assert_eq!(s.base.timeline.as_ref().map(|t| t.duration), Some(0.0), "the base timeline is untouched");
+        assert_eq!(edit_length(&s, Some(&lid(52))), 4000.0);
+
+        // A layer from another slide falls back to the base, like `edit_blocks`.
+        assert_eq!(edit_timeline(&s, Some(&lid(99))).map(|t| t.entries.len()), Some(2));
     }
 
     #[test]
