@@ -174,6 +174,23 @@ pub struct ImportResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Theme packs
+// ---------------------------------------------------------------------------
+
+/// A theme pack stored for an organisation. Its font and media paths point
+/// at the organisation's uploaded assets (`media/<id>.woff2`), so a course
+/// that copies them can load them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ThemePackResponse {
+    pub pack: podium_theme_packs::ThemePack,
+    /// Shipped with Podium. Built-in packs can't be deleted or replaced by an import.
+    pub builtin: bool,
+    pub created_at: Timestamp,
+    pub updated_at: Timestamp,
+}
+
+// ---------------------------------------------------------------------------
 // Voiceover
 // ---------------------------------------------------------------------------
 
