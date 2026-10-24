@@ -30,6 +30,7 @@ mod timeline;
 mod triggers;
 mod ui;
 mod variables;
+mod voiceover;
 
 use std::sync::Arc;
 
@@ -291,6 +292,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             }
             slide_props::SlideProps {}
             layers::LayerProps {}
+            voiceover::VoiceoverDialog {}
             if (doc.previewing)() {
                 preview::Preview {}
             }
