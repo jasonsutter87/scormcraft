@@ -132,7 +132,8 @@ fn every_colourway_defines_the_keys_that_vary() {
         let base = base_palette(&pack);
         let ways = pack["colorways"].as_array().unwrap();
         let varying: BTreeSet<String> = ways.iter().flat_map(|c| palette_of(&c["palette"]).into_keys()).collect();
-        let want: &[&str] = if id == "field-manual" { &["accent"] } else { &["deep", "main", "tint"] };
+        // Soft Modern also sets `primary` (its deep colour), so the player follows the colourway.
+        let want: &[&str] = if id == "field-manual" { &["accent"] } else { &["deep", "main", "primary", "tint"] };
         assert_eq!(varying.iter().map(String::as_str).collect::<Vec<_>>(), want, "{id}");
         for c in ways {
             let pal = palette_of(&c["palette"]);
@@ -148,7 +149,8 @@ fn every_colourway_defines_the_keys_that_vary() {
         // varying colour used differs between colourways.
         let used = vars_in(&pack["templates"].to_string());
         for k in &varying {
-            assert!(used.contains(k), "{id}: slides never use var(--pd-{k})");
+            // `primary` is a fixed theme role: the player chrome reads it, not the slides.
+            assert!(used.contains(k) || k == "primary", "{id}: slides never use var(--pd-{k})");
             let values: BTreeSet<_> = ways.iter().map(|c| palette_of(&c["palette"])[k].clone()).collect();
             assert_eq!(values.len(), ways.len(), "{id}: colourways share a {k}");
         }
