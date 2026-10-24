@@ -9,6 +9,15 @@ authors = ["Jason Sutter"]
 license = "UNLICENSED"
 publish = false
 
+# Development builds keep line numbers for panics and backtraces but not
+# full debug info. Every test binary links all of its dependencies, and
+# with full debug info `target/` grew to tens of gigabytes.
+[profile.dev]
+debug = "line-tables-only"
+
+[profile.dev.package."*"]
+debug = false
+
 [profile.release]
 codegen-units = 1
 lto = true
