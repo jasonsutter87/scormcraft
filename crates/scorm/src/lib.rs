@@ -2,6 +2,7 @@
 
 mod archive;
 mod error;
+mod manifest;
 
 pub use error::ImportError;
 
