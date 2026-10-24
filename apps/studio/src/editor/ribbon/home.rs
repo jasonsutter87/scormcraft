@@ -1,12 +1,12 @@
-//! Home: clipboard, slides, font, paragraph, drawing, arrange, editing.
+//! Everyday tools for the toolbar: new slides by layout, text formatting,
+//! fill and outline, and arrange; plus the shape list Insert shares.
 
 use dioxus::prelude::*;
-use podium_core::schema::{FontStyle, FontWeight, ShapeKind, TextAlign, TextDecoration, VerticalAlign};
+use podium_core::schema::{FontStyle, FontWeight, ShapeKind, TextAlign, TextDecoration};
 use podium_core::Color;
 
-use super::{Big, ColorPick, Group, Row, Small, Stack};
+use super::{Big, ColorPick, Group, MenuItem, Popover, Small, Stack, Tool};
 use crate::editor::actions::{self, Arrange, Layout};
-use crate::editor::ui::Ui;
 use crate::editor::Doc;
 
 /// Fonts offered in the font box: widely installed system faces.
@@ -14,93 +14,20 @@ pub const FONTS: [&str; 10] = [
     "Inter", "Arial", "Calibri", "Segoe UI", "Verdana", "Tahoma", "Georgia", "Times New Roman", "Trebuchet MS", "Courier New",
 ];
 
-/// Point sizes offered in the size box, as in Office.
+/// Point sizes offered in the size box.
 pub const SIZES: [u32; 16] = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 48, 60, 72];
 
-#[component]
-pub fn HomeTab() -> Element {
-    let doc = use_context::<Doc>();
-    rsx! {
-        ClipboardGroup {}
-        SlidesGroup {}
-        FontGroup {}
-        ParagraphGroup {}
-        DrawingGroup {}
-        ArrangeGroup {}
-        Group { label: "Editing",
-            Stack {
-                Small { icon: "select", label: "Select All", onclick: move |_| actions::select_all(doc) }
-            }
-        }
-    }
-}
-
-#[component]
-fn ClipboardGroup() -> Element {
-    let ui = use_context::<Ui>();
-    let doc = use_context::<Doc>();
-    let selected = !doc.selection.read().is_empty();
-    let can_paste = !ui.clipboard.read().is_empty();
-    rsx! {
-        Group { label: "Clipboard",
-            Big { icon: "paste", label: "Paste", disabled: !can_paste, title: "Paste (⌘V)", onclick: move |_| actions::paste(ui, doc) }
-            Stack {
-                Small { icon: "cut", label: "Cut", disabled: !selected, title: "Cut (⌘X)", onclick: move |_| actions::cut(ui, doc) }
-                Small { icon: "copy", label: "Copy", disabled: !selected, title: "Copy (⌘C)", onclick: move |_| actions::copy(ui, doc) }
-                Small { icon: "duplicate", label: "Duplicate", disabled: !selected, title: "Duplicate (⌘D)", onclick: move |_| actions::duplicate(doc) }
-            }
-        }
-    }
-}
-
-#[component]
-pub fn SlidesGroup() -> Element {
-    let doc = use_context::<Doc>();
-    rsx! {
-        Group { label: "Slides",
-            NewSlideButton {}
-            Stack {
-                Small { icon: "duplicate", label: "Duplicate Slide", onclick: move |_| actions::duplicate_slide(doc) }
-                Small { icon: "delete", label: "Delete Slide", onclick: move |_| actions::delete_slide(doc) }
-                Small { icon: "scene", label: "New Scene", onclick: move |_| crate::editor::thumbnails::add_scene(doc) }
-            }
-        }
-    }
-}
-
-/// New Slide, with PowerPoint's layout gallery under the arrow.
+/// New slide, with the layouts under the arrow.
 #[component]
 pub fn NewSlideButton() -> Element {
     let doc = use_context::<Doc>();
-    let mut open = use_signal(|| false);
     rsx! {
-        div { class: "ribbon-split",
-            Big { icon: "slide", label: "New Slide", title: "New slide with the Title and Content layout", onclick: move |_| actions::new_slide(doc, Layout::TitleAndContent) }
-            button {
-                r#type: "button",
-                class: "ribbon-split-arrow",
-                "aria-label": "Choose a layout",
-                "aria-expanded": if open() { "true" } else { "false" },
-                onclick: move |_| open.toggle(),
-                "▾"
-            }
-            if open() {
-                div { class: "ribbon-menu", role: "menu", onmouseleave: move |_| open.set(false),
-                    div { class: "ribbon-menu-title", "Layouts" }
-                    for layout in Layout::ALL {
-                        button {
-                            key: "{layout.label()}",
-                            r#type: "button",
-                            role: "menuitem",
-                            class: "ribbon-menu-item",
-                            onclick: move |_| {
-                                open.set(false);
-                                actions::new_slide(doc, layout);
-                            },
-                            super::super::icons::Icon { name: layout.icon(), size: 32 }
-                            span { "{layout.label()}" }
-                        }
-                    }
+        div { class: "tool-split",
+            Tool { icon: "add", label: "Slide", title: "New slide (Title and Content)", onclick: move |_| actions::new_slide(doc, Layout::TitleAndContent) }
+            Popover { icon: "slide", title: "New slide from a layout",
+                div { class: "popover-title", "Layouts" }
+                for layout in Layout::ALL {
+                    MenuItem { key: "{layout.label()}", icon: layout.icon(), label: layout.label(), onclick: move |_| actions::new_slide(doc, layout) }
                 }
             }
         }
@@ -108,7 +35,7 @@ pub fn NewSlideButton() -> Element {
 }
 
 #[component]
-fn FontGroup() -> Element {
+pub fn TextTools() -> Element {
     let doc = use_context::<Doc>();
     let style = actions::selected_text_style(doc);
     let off = style.is_none();
@@ -120,12 +47,11 @@ fn FontGroup() -> Element {
     let set = move |field: &'static str, f: fn(&mut podium_core::schema::TextStyle)| {
         actions::patch_selected_once(doc, field, move |b| if let Some(s) = actions::text_style_mut(b) { f(s) })
     };
+    let align = move |a: TextAlign| actions::patch_selected_once(doc, "style.textAlign", move |b| if let Some(s) = actions::text_style_mut(b) { s.text_align = a });
     rsx! {
-        Group { label: "Font",
-            Stack {
-                Row {
+        div { class: "tool-cluster", role: "group", "aria-label": "Text",
                     select {
-                        class: "ribbon-select font",
+                        class: "tool-select font",
                         "aria-label": "Font",
                         disabled: off,
                         onchange: move |e: FormEvent| {
@@ -140,7 +66,7 @@ fn FontGroup() -> Element {
                         }
                     }
                     select {
-                        class: "ribbon-select size",
+                        class: "tool-select size",
                         "aria-label": "Font size",
                         disabled: off,
                         onchange: move |e: FormEvent| if let Ok(n) = e.value().parse::<f64>() {
@@ -153,8 +79,6 @@ fn FontGroup() -> Element {
                             option { key: "{n}", value: "{n}", selected: n == size, "{n}" }
                         }
                     }
-                }
-                Row {
                     Small { icon: "bold", title: "Bold", active: bold, disabled: off, onclick: move |_| {
                         if bold { set("style.fontWeight", |s| s.font_weight = FontWeight::W400) } else { set("style.fontWeight", |s| s.font_weight = FontWeight::W700) }
                     } }
@@ -164,8 +88,6 @@ fn FontGroup() -> Element {
                     Small { icon: "underline", title: "Underline", active: underline, disabled: off, onclick: move |_| {
                         if underline { set("style.textDecoration", |s| s.text_decoration = TextDecoration::None) } else { set("style.textDecoration", |s| s.text_decoration = TextDecoration::Underline) }
                     } }
-                    Small { icon: "grow-font", title: "Grow font", disabled: off, onclick: move |_| set("style.fontSize", |s| s.font_size = grow(s.font_size, true)) }
-                    Small { icon: "shrink-font", title: "Shrink font", disabled: off, onclick: move |_| set("style.fontSize", |s| s.font_size = grow(s.font_size, false)) }
                     ColorPick {
                         icon: "font-color",
                         label: "Font colour",
@@ -175,9 +97,24 @@ fn FontGroup() -> Element {
                             actions::patch_selected(doc, "style.color", move |b| if let Some(s) = actions::text_style_mut(b) { s.color = c.clone() })
                         },
                     }
-                }
-            }
+                    Popover { icon: align_icon(style.text_align), title: "Alignment", disabled: off,
+                        MenuItem { icon: "align-left", label: "Left", onclick: move |_| align(TextAlign::Left) }
+                        MenuItem { icon: "align-center", label: "Centre", onclick: move |_| align(TextAlign::Center) }
+                        MenuItem { icon: "align-right", label: "Right", onclick: move |_| align(TextAlign::Right) }
+                        MenuItem { icon: "align-justify", label: "Justify", onclick: move |_| align(TextAlign::Justify) }
+                    }
+                    Small { icon: "shrink-font", title: "Smaller", disabled: off, onclick: move |_| set("style.fontSize", |s| s.font_size = grow(s.font_size, false)) }
+                    Small { icon: "grow-font", title: "Bigger", disabled: off, onclick: move |_| set("style.fontSize", |s| s.font_size = grow(s.font_size, true)) }
         }
+    }
+}
+
+fn align_icon(a: TextAlign) -> &'static str {
+    match a {
+        TextAlign::Center => "align-center",
+        TextAlign::Right => "align-right",
+        TextAlign::Justify => "align-justify",
+        _ => "align-left",
     }
 }
 
@@ -192,44 +129,7 @@ fn grow(size: f64, up: bool) -> f64 {
     next as f64
 }
 
-#[component]
-fn ParagraphGroup() -> Element {
-    let doc = use_context::<Doc>();
-    let style = actions::selected_text_style(doc);
-    let off = style.is_none();
-    let style = style.unwrap_or_default();
-    let align = move |a: TextAlign| actions::patch_selected_once(doc, "style.textAlign", move |b| if let Some(s) = actions::text_style_mut(b) { s.text_align = a });
-    let valign = move |a: VerticalAlign| actions::patch_selected_once(doc, "style.verticalAlign", move |b| if let Some(s) = actions::text_style_mut(b) { s.vertical_align = a });
-    rsx! {
-        Group { label: "Paragraph",
-            Stack {
-                Row {
-                    Small { icon: "align-left", title: "Align left", active: style.text_align == TextAlign::Left, disabled: off, onclick: move |_| align(TextAlign::Left) }
-                    Small { icon: "align-center", title: "Centre", active: style.text_align == TextAlign::Center, disabled: off, onclick: move |_| align(TextAlign::Center) }
-                    Small { icon: "align-right", title: "Align right", active: style.text_align == TextAlign::Right, disabled: off, onclick: move |_| align(TextAlign::Right) }
-                    Small { icon: "align-justify", title: "Justify", active: style.text_align == TextAlign::Justify, disabled: off, onclick: move |_| align(TextAlign::Justify) }
-                }
-                Row {
-                    select {
-                        class: "ribbon-select",
-                        "aria-label": "Vertical alignment",
-                        disabled: off,
-                        onchange: move |e: FormEvent| valign(match e.value().as_str() {
-                            "center" => VerticalAlign::Center,
-                            "bottom" => VerticalAlign::Bottom,
-                            _ => VerticalAlign::Top,
-                        }),
-                        option { value: "top", selected: style.vertical_align == VerticalAlign::Top, "Align top" }
-                        option { value: "center", selected: style.vertical_align == VerticalAlign::Center, "Align middle" }
-                        option { value: "bottom", selected: style.vertical_align == VerticalAlign::Bottom, "Align bottom" }
-                    }
-                }
-            }
-        }
-    }
-}
-
-/// Shapes in the Drawing and Insert galleries.
+/// Shapes offered by Insert.
 pub const SHAPES: [(ShapeKind, &str, &str); 6] = [
     (ShapeKind::Rectangle, "rectangle", "Rectangle"),
     (ShapeKind::Circle, "circle", "Oval"),
@@ -239,33 +139,41 @@ pub const SHAPES: [(ShapeKind, &str, &str); 6] = [
     (ShapeKind::Star, "star", "Star"),
 ];
 
+/// Fill and outline colour of the selection.
 #[component]
-fn DrawingGroup() -> Element {
+pub fn ShapeTools() -> Element {
     let doc = use_context::<Doc>();
     let blocks = actions::selected_blocks(doc);
-    let off = blocks.is_empty();
     let first = blocks.first();
     let fill = first.and_then(|b| b.base.fill.clone().or_else(|| b.kind.default_fill())).map(|c| c.to_string()).unwrap_or_default();
     let line = first.and_then(|b| b.base.border.as_ref().map(|x| x.color.to_string())).unwrap_or_default();
     rsx! {
-        Group { label: "Drawing",
-            div { class: "ribbon-gallery",
-                for (kind, icon, label) in SHAPES {
-                    Small { key: "{icon}", icon: icon, title: "Insert {label}", onclick: move |_| actions::insert_block(doc, actions::new_shape(kind), actions::SHAPE_SIZE) }
-                }
-            }
-            Stack {
-                ColorPick { icon: "fill", label: "Shape fill", value: fill, disabled: off,
-                    on_pick: move |hex: String| if let Ok(c) = Color::try_from(hex) { actions::patch_selected(doc, "fill", move |b| b.base.fill = Some(c.clone())) } }
-                ColorPick { icon: "border", label: "Shape outline", value: line, disabled: off,
-                    on_pick: move |hex: String| if let Ok(c) = Color::try_from(hex) {
-                        actions::patch_selected(doc, "border.color", move |b| {
-                            let border = b.base.border.get_or_insert_with(Default::default);
-                            border.color = c.clone();
-                            if border.width == 0.0 { border.width = 2.0 }
-                        })
-                    } }
-            }
+        div { class: "tool-cluster", role: "group", "aria-label": "Colour",
+            ColorPick { icon: "fill", label: "Fill colour", value: fill,
+                on_pick: move |hex: String| if let Ok(c) = Color::try_from(hex) { actions::patch_selected(doc, "fill", move |b| b.base.fill = Some(c.clone())) } }
+            ColorPick { icon: "border", label: "Outline colour", value: line,
+                on_pick: move |hex: String| if let Ok(c) = Color::try_from(hex) {
+                    actions::patch_selected(doc, "border.color", move |b| {
+                        let border = b.base.border.get_or_insert_with(Default::default);
+                        border.color = c.clone();
+                        if border.width == 0.0 { border.width = 2.0 }
+                    })
+                } }
+        }
+    }
+}
+
+/// Stacking order for one selected block, as a menu.
+#[component]
+pub fn ArrangeMenu() -> Element {
+    let doc = use_context::<Doc>();
+    let one = doc.selection.read().len() == 1;
+    rsx! {
+        Popover { icon: "arrange", title: "Arrange", disabled: !one,
+            MenuItem { icon: "front", label: "Bring to front", onclick: move |_| actions::arrange(doc, Arrange::Front) }
+            MenuItem { icon: "front", label: "Bring forward", onclick: move |_| actions::arrange(doc, Arrange::Forward) }
+            MenuItem { icon: "back", label: "Send backward", onclick: move |_| actions::arrange(doc, Arrange::Backward) }
+            MenuItem { icon: "back", label: "Send to back", onclick: move |_| actions::arrange(doc, Arrange::Back) }
         }
     }
 }
