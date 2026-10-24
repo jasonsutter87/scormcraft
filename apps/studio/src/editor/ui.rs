@@ -87,6 +87,8 @@ pub struct Ui {
     /// A block shown on the canvas in one of its states (chosen in the
     /// States section), whatever state it is really in. A view setting.
     pub state_preview: Signal<Option<(Id, String)>>,
+    /// The Voiceover window is open, for the current slide.
+    pub voiceover: Signal<bool>,
 }
 
 /// Grid spacings offered in the More menu, in stage pixels.
@@ -121,6 +123,7 @@ impl Ui {
             grid_snap: Signal::new(false),
             grid_size: Signal::new(GRID_SIZES[1]),
             state_preview: Signal::new(None),
+            voiceover: Signal::new(false),
         }
     }
 
