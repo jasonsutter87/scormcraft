@@ -52,8 +52,8 @@ pub fn Toolbar() -> Element {
                 active: panel == Some(Panel::Design), onclick: move |_| ui.toggle_panel(Panel::Design) }
             Tool { icon: "transition", label: "Transitions", title: "How this slide comes in",
                 active: panel == Some(Panel::Transitions), onclick: move |_| ui.toggle_panel(Panel::Transitions) }
-            Tool { icon: "animation", label: "Animate", title: "Entrance and exit effects for the selection",
-                active: panel == Some(Panel::Animations), onclick: move |_| ui.toggle_panel(Panel::Animations) }
+            Tool { icon: "animation", label: "Animate", title: "Effects, timing and motion paths",
+                active: (ui.animation_pane)(), onclick: move |_| ui.animation_pane.toggle() }
             Tool { icon: "timeline", title: "Timeline", active: timeline, onclick: move |_| ui.timeline.toggle() }
             MoreMenu {}
         }
