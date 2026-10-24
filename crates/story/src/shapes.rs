@@ -623,7 +623,7 @@ fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     if let Some((placeholder, item)) = guid(node, "assetG").and_then(|g| sh.asset(g)) {
         if item.kind == MediaKind::Video {
             let src = MediaSrc::try_from(placeholder).ok()?;
-            return Some(new_block(geo, BlockKind::Video { src, provider: VideoProvider::SelfHosted, autoplay: false, captions: None }));
+            return Some(new_block(geo, BlockKind::Video { src, provider: VideoProvider::SelfHosted, autoplay: false, captions: None, chapters: Vec::new() }));
         }
     }
     let url = child(node, "url").and_then(|u| u.text()).map(str::trim).filter(|u| u.starts_with("https://"));
@@ -636,7 +636,7 @@ fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
             VideoProvider::SelfHosted
         };
         let src = MediaSrc::try_from(url).ok()?;
-        return Some(new_block(geo, BlockKind::Video { src, provider, autoplay: false, captions: None }));
+        return Some(new_block(geo, BlockKind::Video { src, provider, autoplay: false, captions: None, chapters: Vec::new() }));
     }
     sh.notes.count("videos with no file or web address were skipped");
     None
