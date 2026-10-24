@@ -484,9 +484,9 @@ mod tests {
         assert_eq!(select_on_press(&[], &a, false), vec![a.clone()]);
         // Pressing a member of a multi-selection keeps it, so it can be dragged.
         assert_eq!(select_on_press(&[a.clone(), b.clone()], &a, false), vec![a.clone(), b.clone()]);
-        assert_eq!(select_on_press(&[a.clone()], &b, false), vec![b.clone()]);
+        assert_eq!(select_on_press(std::slice::from_ref(&a), &b, false), vec![b.clone()]);
         // Additive presses toggle.
-        assert_eq!(select_on_press(&[a.clone()], &b, true), vec![a.clone(), b.clone()]);
+        assert_eq!(select_on_press(std::slice::from_ref(&a), &b, true), vec![a.clone(), b.clone()]);
         assert_eq!(select_on_press(&[a.clone(), b.clone()], &a, true), vec![b]);
     }
 
