@@ -234,6 +234,8 @@ fn VoiceoverWindow() -> Element {
         }
     });
 
+    let dom_id = use_hook(|| crate::editor::a11y::next_id("voiceover"));
+    crate::editor::a11y::use_return_focus();
     let close = move |_| {
         vo.pause();
         ui.voiceover.set(false);
@@ -249,12 +251,19 @@ fn VoiceoverWindow() -> Element {
     rsx! {
         div { class: "dialog-backdrop", onclick: close,
             div {
+                id: "{dom_id}",
                 class: "dialog vo-dialog",
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "Voiceover",
                 tabindex: "-1",
-                onmounted: move |e| { spawn(async move { let _ = e.set_focus(true).await; }); },
+                onmounted: {
+                    let dom_id = dom_id.clone();
+                    move |e| {
+                        crate::editor::a11y::trap_focus(&dom_id);
+                        spawn(async move { let _ = e.set_focus(true).await; });
+                    }
+                },
                 onclick: move |e| e.stop_propagation(),
                 onkeydown: move |e| {
                     e.stop_propagation();
