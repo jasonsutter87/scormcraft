@@ -21,6 +21,7 @@ mod inspector;
 mod layers;
 mod notes;
 mod playback;
+mod player_page;
 mod preview;
 mod ribbon;
 mod slide_props;
