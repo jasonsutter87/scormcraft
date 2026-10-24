@@ -1,0 +1,282 @@
+//! Animation effects on the current slide: the catalogue the Animation pane
+//! offers, and the edits it and the timeline make.
+//!
+//! A block has at most one entrance and one exit, any number of emphasis
+//! effects, and any number of motion paths. Effects are timeline entries,
+//! addressed by their index in the slide's timeline; motion paths live on
+//! the block and are addressed by id.
+
+use podium_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Position, Slide, Timeline, TimelineEntry};
+use podium_core::Id;
+
+use super::actions::{patch_slide, selected_blocks, ANIMATION_MS};
+use super::Doc;
+
+/// What an effect does to its block.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Category {
+    /// Brings the block in; it is hidden until the effect starts.
+    Entrance,
+    /// Draws attention while the block is on screen.
+    Emphasis,
+    /// Takes the block away; it stays gone afterwards.
+    Exit,
+}
+
+impl Category {
+    pub const ALL: [Category; 3] = [Category::Entrance, Category::Emphasis, Category::Exit];
+
+    pub fn label(self) -> &'static str {
+        match self {
+            Category::Entrance => "Entrance",
+            Category::Emphasis => "Emphasis",
+            Category::Exit => "Exit",
+        }
+    }
+
+    /// CSS class for the category's colour.
+    pub fn class(self) -> &'static str {
+        match self {
+            Category::Entrance => "entrance",
+            Category::Emphasis => "emphasis",
+            Category::Exit => "exit",
+        }
+    }
+}
+
+/// Every effect the player can play, by category, with its name.
+pub const EFFECTS: [(AnimationType, Category, &str); 20] = [
+    (AnimationType::FadeIn, Category::Entrance, "Fade"),
+    (AnimationType::SlideUp, Category::Entrance, "Fly in from below"),
+    (AnimationType::SlideDown, Category::Entrance, "Fly in from above"),
+    (AnimationType::SlideLeft, Category::Entrance, "Fly in from right"),
+    (AnimationType::SlideRight, Category::Entrance, "Fly in from left"),
+    (AnimationType::ZoomIn, Category::Entrance, "Zoom"),
+    (AnimationType::Grow, Category::Entrance, "Grow"),
+    (AnimationType::BounceIn, Category::Entrance, "Bounce"),
+    (AnimationType::Flip, Category::Entrance, "Flip"),
+    (AnimationType::Wipe, Category::Entrance, "Wipe"),
+    (AnimationType::Typewriter, Category::Entrance, "Typewriter"),
+    (AnimationType::Blur, Category::Entrance, "Blur in"),
+    (AnimationType::Pulse, Category::Emphasis, "Pulse"),
+    (AnimationType::Shake, Category::Emphasis, "Shake"),
+    (AnimationType::Spin, Category::Emphasis, "Spin"),
+    (AnimationType::Float, Category::Emphasis, "Float"),
+    (AnimationType::FadeOut, Category::Exit, "Fade out"),
+    (AnimationType::ZoomOut, Category::Exit, "Zoom out"),
+    (AnimationType::Shrink, Category::Exit, "Shrink"),
+    (AnimationType::BounceOut, Category::Exit, "Bounce out"),
+];
+
+/// The easing curves, with their names.
+pub const EASINGS: [(Easing, &str); 6] = [
+    (Easing::Ease, "Smooth"),
+    (Easing::Linear, "Linear"),
+    (Easing::EaseIn, "Ease in"),
+    (Easing::EaseOut, "Ease out"),
+    (Easing::EaseInOut, "Ease in and out"),
+    (Easing::Bounce, "Bounce"),
+];
+
+/// Motion path shapes, with their names and icons.
+pub const PATHS: [(MotionPathType, &str, &str); 5] = [
+    (MotionPathType::Line, "Line", "line"),
+    (MotionPathType::Arc, "Arc", "path-arc"),
+    (MotionPathType::Circle, "Circle", "circle"),
+    (MotionPathType::Loop, "Loop", "path-loop"),
+    (MotionPathType::Custom, "Custom", "path-custom"),
+];
+
+/// Effects that scale or turn, for which the origin matters.
+pub fn uses_origin(a: AnimationType) -> bool {
+    use AnimationType::*;
+    matches!(a, ZoomIn | ZoomOut | Grow | Shrink | BounceIn | BounceOut | Pulse | Spin | Flip)
+}
+
+pub fn category_of(a: AnimationType) -> Category {
+    EFFECTS.iter().find(|e| e.0 == a).map_or(Category::Entrance, |e| e.1)
+}
+
+pub fn effect_name(a: AnimationType) -> &'static str {
+    EFFECTS.iter().find(|e| e.0 == a).map_or("None", |e| e.2)
+}
+
+pub fn path_name(k: MotionPathType) -> &'static str {
+    PATHS.iter().find(|p| p.0 == k).map_or("Path", |p| p.1)
+}
+
+/// A block's name for lists: its own name, else its kind.
+pub fn block_label(b: &Block) -> String {
+    b.base.name.clone().unwrap_or_else(|| {
+        let kind = b.kind.type_name().replace('-', " ");
+        let mut c = kind.chars();
+        c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or(kind)
+    })
+}
+
+/// One row of the Animation pane: an effect or a motion path.
+#[derive(Debug, Clone, PartialEq)]
+pub enum Item {
+    Effect { index: usize, entry: TimelineEntry },
+    Path { block: Id, path: MotionPath },
+}
+
+impl Item {
+    pub fn object(&self) -> &Id {
+        match self {
+            Item::Effect { entry, .. } => &entry.object_id,
+            Item::Path { block, .. } => block,
+        }
+    }
+
+    /// When it starts, in ms from slide start.
+    pub fn start(&self, slide: &Slide) -> f64 {
+        match self {
+            Item::Effect { entry, .. } => entry.start_time,
+            Item::Path { block, path } => path.start_time.unwrap_or_else(|| appears(slide, block)),
+        }
+    }
+
+    /// How long it plays, every repeat included, in ms.
+    pub fn length(&self) -> f64 {
+        match self {
+            Item::Effect { entry, .. } => entry.total_duration(),
+            Item::Path { path, .. } => path.duration,
+        }
+    }
+
+    /// A key that stays the same while the item is edited.
+    pub fn key(&self) -> String {
+        match self {
+            Item::Effect { index, .. } => format!("e{index}"),
+            Item::Path { path, .. } => format!("p{}", path.id),
+        }
+    }
+}
+
+/// When `block` appears on `slide`, in ms.
+pub fn appears(slide: &Slide, block: &Id) -> f64 {
+    slide.base.blocks.iter().find(|b| b.id() == block).and_then(|b| b.base.start_sec).unwrap_or(0.0) * 1000.0
+}
+
+/// Every effect and motion path on `slide`, in the order they start.
+pub fn items(slide: &Slide) -> Vec<Item> {
+    let mut out: Vec<Item> = slide
+        .base
+        .timeline
+        .iter()
+        .flat_map(|t| t.entries.iter().enumerate())
+        .map(|(index, entry)| Item::Effect { index, entry: entry.clone() })
+        .collect();
+    for b in &slide.base.blocks {
+        out.extend(b.base.motion_paths.iter().map(|p| Item::Path { block: b.id().clone(), path: p.clone() }));
+    }
+    out.sort_by(|a, b| a.start(slide).total_cmp(&b.start(slide)));
+    out
+}
+
+/// Add `animation` to each selected block. A block's entrance or exit is
+/// replaced, keeping its timing; emphasis effects are added after the
+/// block's last effect. Entrances start when the block appears; exits end
+/// when it leaves (or 2 s after it appears, if it stays).
+pub fn add_effect(doc: Doc, animation: AnimationType) {
+    let blocks = selected_blocks(doc);
+    if blocks.is_empty() {
+        return;
+    }
+    let category = category_of(animation);
+    patch_slide(doc, "timeline.add", |s| {
+        let timeline = s.base.timeline.get_or_insert_with(Timeline::default);
+        for b in &blocks {
+            let appear = b.base.start_sec.unwrap_or(0.0) * 1000.0;
+            let mine = |e: &TimelineEntry| &e.object_id == b.id();
+            let replaced = (category != Category::Emphasis)
+                .then(|| timeline.entries.iter().position(|e| mine(e) && category_of(e.animation) == category))
+                .flatten()
+                .map(|i| timeline.entries.remove(i));
+            let entry = match (replaced, category) {
+                (Some(old), _) => TimelineEntry { animation, ..old },
+                (None, Category::Entrance) => TimelineEntry::new(b.id().clone(), animation, appear, ANIMATION_MS),
+                (None, Category::Exit) => {
+                    let start = match b.base.duration_sec {
+                        Some(d) => (appear + d * 1000.0 - ANIMATION_MS).max(appear),
+                        None => appear + 2000.0,
+                    };
+                    TimelineEntry::new(b.id().clone(), animation, start, ANIMATION_MS)
+                }
+                (None, Category::Emphasis) => {
+                    let after = timeline.entries.iter().filter(|e| mine(e)).map(|e| e.start_time + e.total_duration()).fold(appear, f64::max);
+                    TimelineEntry::new(b.id().clone(), animation, after, ANIMATION_MS * 2.0)
+                }
+            };
+            timeline.entries.push(entry);
+        }
+    });
+    doc.seal();
+}
+
+/// Change the effect at `index`. Typing in a field merges into one undo
+/// step per field; `field` names it.
+pub fn update_effect(doc: Doc, index: usize, field: &str, f: impl FnOnce(&mut TimelineEntry)) {
+    patch_slide(doc, &format!("effect{index}.{field}"), |s| {
+        if let Some(e) = s.base.timeline.as_mut().and_then(|t| t.entries.get_mut(index)) {
+            f(e);
+        }
+    });
+}
+
+pub fn remove_effect(doc: Doc, index: usize) {
+    patch_slide(doc, "timeline.remove", |s| {
+        if let Some(t) = s.base.timeline.as_mut() {
+            if index < t.entries.len() {
+                t.entries.remove(index);
+            }
+        }
+    });
+    doc.seal();
+}
+
+/// Give each selected block a motion path of `kind`, 200px to the right
+/// (a custom path bends through a point above halfway).
+pub fn add_path(doc: Doc, kind: MotionPathType) {
+    let ids: Vec<Id> = selected_blocks(doc).iter().map(|b| b.id().clone()).collect();
+    patch_slide(doc, "motion.add", |s| {
+        for b in s.base.blocks.iter_mut().filter(|b| ids.contains(b.id())) {
+            let points = (kind == MotionPathType::Custom).then(|| vec![Position { x: 100.0, y: -80.0 }]);
+            b.base.motion_paths.push(MotionPath {
+                id: Id::new(),
+                object_id: b.id().clone(),
+                kind,
+                points,
+                start_position: None,
+                end_position: Some(Position { x: 200.0, y: 0.0 }),
+                start_time: None,
+                duration: 1000.0,
+                easing: Easing::Ease,
+                reverse: false,
+                relative: true,
+                orient_to_path: false,
+                overrides: None,
+            });
+        }
+    });
+    doc.seal();
+}
+
+/// Change motion path `path` of `block`; `field` names the coalescing key.
+pub fn update_path(doc: Doc, block: &Id, path: &Id, field: &str, f: impl FnOnce(&mut MotionPath)) {
+    patch_slide(doc, &format!("path{path}.{field}"), |s| {
+        if let Some(p) = s.base.blocks.iter_mut().find(|b| b.id() == block).and_then(|b| b.base.motion_paths.iter_mut().find(|p| &p.id == path)) {
+            f(p);
+        }
+    });
+}
+
+pub fn remove_path(doc: Doc, block: &Id, path: &Id) {
+    patch_slide(doc, "motion.remove", |s| {
+        if let Some(b) = s.base.blocks.iter_mut().find(|b| b.id() == block) {
+            b.base.motion_paths.retain(|p| &p.id != path);
+        }
+    });
+    doc.seal();
+}
