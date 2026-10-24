@@ -1,0 +1,18 @@
+{
+  "voice": "af_heart",
+  "speed": 1.0,
+  "slides": {
+    "fda33fd7-1d93-5734-be31-69e1f5c10fe5": "Welcome to Spotting Phishing Emails. In the next few minutes, you'll learn the red flags to look for, how to check a message before you click, and exactly what to do when something looks off.",
+    "150b17b2-6de0-58e4-9ef8-cb0b508fd896": "Here's how this course works. There are five short modules, and each one plays all the way through before Next unlocks. After the last module, the exam opens. It has three questions, and you get one attempt at each. You need eighty percent to pass, which means all three correct. If you miss one, you can retry.",
+    "ab665f48-a583-5edb-9084-d2410e4be29b": "So, what is phishing? It's a message that pretends to come from someone you trust, so it can steal your logins, your money, or your access. Email phishing looks like your bank, your boss, or IT. Smishing is the same trick by text message. Vishing is a phone call that pressures you to act now. And spear phishing uses your name, your role, or your projects to look convincing.",
+    "69eea900-db50-5d8a-a65c-cc633f369546": "Let's read this message like a detective. It has five red flags. First, the sender's domain uses a zero in place of the letter o. Second, it's urgent, with a one hour deadline. Third, it greets you as dear user, so the sender doesn't really know you. Fourth, the link doesn't match the company it claims to be. And fifth, the attachment is an Office file with macros.",
+    "f6ed7b3a-5b9c-540e-8376-c369593cd8be": "Most phishing needs just one thing from you: a click. So check the link first. Hover over it, or long-press on a phone, to see the real address. Read the real domain, which is the part just before the first single slash. Watch for look-alikes, like a one in place of an l. And be wary of surprise files, especially ones that ask you to enable content.",
+    "b751e0fe-f17a-5c9a-9915-384fe0fad674": "Here's a simple habit that stops almost every phishing attempt. Pause. Urgency is the trap, so take a breath before you click, reply, or pay. Verify another way. Call the sender on a number you already know, or type the website address yourself. Then report it. Use the Report Phishing button, or forward it to your security team, and delete it.",
+    "e8e8927b-b557-520a-b595-9522ea117bcd": "Clicked something by mistake? Anyone can be fooled. What matters is how fast you respond. Stop, and don't click anything else in the message. If you opened a file, disconnect from the network. If you typed a password, change it right away, everywhere you use it. Then tell IT what happened. Fast reports limit the damage.",
+    "0892bd7b-c191-5ef7-b288-f1bc14d229a7": "You've finished the training. Nice work. The exam has three questions. Read each one carefully, because your first submitted answer counts. Get all three right to pass. If you miss one, you'll be offered a retry on the results page.",
+    "da67e053-3c5a-5f01-bcf9-1fbaaff17db7": "Question one. An email from IT Support says your password expires in one hour, and asks you to click a link to keep your access. The sender's address is not your company's domain. What should you do?",
+    "044e792c-7e13-5de8-b7b4-eebecfd8a1b5": "Question two. True or false? If an email greets you by your full name and mentions your real job title, it can't be phishing.",
+    "55c8477c-a3d5-56ee-9454-6cfa9b3f20f7": "Question three. Fill in the blank. Before you click a link, hover over it to preview its real what, and check that it matches who the message claims to be from?",
+    "dad0ccbf-6ce2-5d9b-b06c-64652b74ee7d": "That's the end of the exam. You need all three correct to pass. If you didn't pass this time, choose Retry, and the exam starts again at question one."
+  }
+}
