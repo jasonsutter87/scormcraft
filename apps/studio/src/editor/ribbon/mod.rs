@@ -4,7 +4,7 @@
 
 mod design;
 mod format;
-mod home;
+pub(super) mod home;
 mod insert;
 mod toolbar;
 mod topbar;
