@@ -364,3 +364,19 @@ async fn course_ids_are_unique_per_tenant() {
     assert!(matches!(db.create_course(&acme.id, c, None).await, Err(StoreError::AlreadyExists)));
     assert_eq!(db.get_course(&globex.id, &g.id).await.unwrap().revision, 2);
 }
+
+#[tokio::test]
+async fn a_new_password_replaces_the_old_and_signs_out_everywhere() {
+    let (db, _) = setup().await;
+    let u = db.create_user("ada@example.com", "Ada", "$argon2id$old").await.unwrap();
+    let later = podium_core::now() + chrono::Duration::hours(1);
+    db.create_session(&u.id, "phone", later).await.unwrap();
+    db.create_session(&u.id, "laptop", later).await.unwrap();
+
+    assert_eq!(db.set_password(" ADA@example.com", "$argon2id$new").await.unwrap().id, u.id);
+    assert_eq!(db.find_login("ada@example.com").await.unwrap().1, "$argon2id$new");
+    for s in ["phone", "laptop"] {
+        assert!(matches!(db.session_user(s).await, Err(StoreError::NotFound)), "{s}");
+    }
+    assert!(matches!(db.set_password("nobody@example.com", "x").await, Err(StoreError::NotFound)));
+}
