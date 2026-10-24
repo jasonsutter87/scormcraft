@@ -517,3 +517,283 @@ fn slide_length_counts_repeats_and_motion_paths() {
     let moving = course(vec![slide(3, json!({ "blocks": [b] }))], json!({}));
     assert_eq!(Player::timeline_length(moving.slides().next().unwrap()), 3500.0);
 }
+
+// ---------------------------------------------------------------------------
+// Button and hotspot actions, pointer states, layer revisits
+// ---------------------------------------------------------------------------
+
+fn with(mut block: Value, extra: Value) -> Value {
+    block.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+    block
+}
+
+fn button_doing(n: u32, action: Value) -> Value {
+    with(button(n), json!({ "action": action }))
+}
+
+fn hotspot_doing(n: u32, action: Value, extra: Value) -> Value {
+    with(
+        json!({ "id": id(n), "type": "hotspot", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 },
+                "action": action }),
+        extra,
+    )
+}
+
+/// A started player on slide 10 with `blocks`, followed by slides 11 and 12.
+fn playing(blocks: Vec<Value>, extra: Value) -> Player {
+    let c = course(vec![slide(10, with(json!({ "blocks": blocks }), extra)), slide(11, json!({})), slide(12, json!({}))], json!({}));
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p
+}
+
+/// Like [`playing`], for courses validation would reject (a button aimed at
+/// a slide that doesn't exist): the engine must cope with them anyway.
+fn playing_unvalidated(blocks: Vec<Value>, extra: Value) -> Player {
+    let slides = vec![slide(10, with(json!({ "blocks": blocks }), extra)), slide(11, json!({}))];
+    let raw = json!({ "id": id(1), "metadata": { "title": { "en": "T" } },
+                      "scenes": [{ "id": id(2), "name": "S", "slides": slides }] });
+    let course = Course::decode(raw).unwrap();
+    assert!(podium_core::Validate::check(&course).is_err(), "this course is meant to be invalid");
+    let mut p = Player::new(Arc::new(course), 1);
+    p.handle(Input::Start);
+    p
+}
+
+fn click(p: &mut Player, n: u32) -> Vec<Effect> {
+    p.handle(Input::Click { block_id: iid(n) })
+}
+
+#[test]
+fn a_button_runs_its_navigation_action() {
+    let mut p = playing(
+        vec![
+            button_doing(20, json!({ "type": "nextSlide" })),
+            button_doing(21, json!({ "type": "goToSlide", "target": id(12) })),
+        ],
+        json!({}),
+    );
+    // A linear course gates the learner's own Next, but an author's button is not gated.
+    assert_eq!(entered(&click(&mut p, 21)), [iid(12)]);
+    let mut p = playing(vec![button_doing(20, json!({ "type": "nextSlide" }))], json!({}));
+    assert_eq!(entered(&click(&mut p, 20)), [iid(11)]);
+}
+
+#[test]
+fn a_button_can_go_back_open_a_page_and_submit() {
+    let mut p = playing(
+        vec![
+            button_doing(20, json!({ "type": "openUrl", "target": "https://example.com/a" })),
+            button_doing(21, json!({ "type": "submit" })),
+            button_doing(22, json!({ "type": "prevSlide" })),
+        ],
+        json!({}),
+    );
+    assert!(click(&mut p, 20).contains(&Effect::OpenUrl { url: "https://example.com/a".into(), new_tab: true }));
+    assert_eq!(refused(&click(&mut p, 22)), Some(Refusal::AtStart));
+    click(&mut p, 21);
+    p.handle(Input::Next);
+    assert!(p.state().visited.contains(&iid(11)));
+}
+
+#[test]
+fn a_bad_button_target_is_refused_not_a_crash() {
+    let mut p = playing_unvalidated(
+        vec![
+            button_doing(20, json!({ "type": "goToSlide", "target": "not an id" })),
+            button_doing(21, json!({ "type": "goToSlide", "target": id(99) })),
+            button_doing(22, json!({ "type": "goToSlide" })),
+            button_doing(24, json!({ "type": "openUrl" })),
+        ],
+        json!({}),
+    );
+    for n in [20, 21, 22, 24] {
+        let fx = click(&mut p, n);
+        assert_eq!(refused(&fx), Some(Refusal::UnknownTarget), "button {n}");
+        assert!(entered(&fx).is_empty() && !fx.iter().any(|e| matches!(e, Effect::OpenUrl { .. })), "button {n}");
+    }
+    assert_eq!(p.current_slide().id(), &iid(10));
+}
+
+/// Validation rejects an unsafe URL, but the engine also gets courses that
+/// were never validated; it must still not open one.
+#[test]
+fn an_unsafe_button_url_is_never_opened() {
+    let raw = json!({
+        "id": id(1), "metadata": { "title": { "en": "T" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [slide(10, json!({ "blocks": [
+            button_doing(20, json!({ "type": "openUrl", "target": "javascript:alert(1)" }))] }))] }]
+    });
+    let mut p = Player::new(Arc::new(Course::decode(raw).unwrap()), 1);
+    p.handle(Input::Start);
+    let fx = click(&mut p, 20);
+    assert_eq!(refused(&fx), Some(Refusal::UnknownTarget));
+    assert!(!fx.iter().any(|e| matches!(e, Effect::OpenUrl { .. })));
+}
+
+#[test]
+fn a_hotspot_runs_its_action() {
+    let mut p = playing(
+        vec![
+            hotspot_doing(20, json!({ "type": "goToSlide", "target": id(11) }), json!({})),
+            hotspot_doing(21, json!({ "type": "showLayer", "target": id(30) }), json!({})),
+            hotspot_doing(22, json!({ "type": "showFeedback" }), json!({ "feedback": { "en": "Found it" } })),
+            hotspot_doing(23, json!({ "type": "showFeedback" }), json!({})),
+        ],
+        json!({ "layers": [{ "id": id(30), "name": "Pop" }] }),
+    );
+    assert!(click(&mut p, 21).contains(&Effect::LayerShown { layer_id: iid(30) }));
+    let fx = click(&mut p, 22);
+    assert!(matches!(&fx[..], [Effect::Feedback { message, .. }] if message.get("en") == Some("Found it")), "{fx:?}");
+    assert!(click(&mut p, 23).is_empty(), "no feedback text, nothing to show");
+    assert_eq!(entered(&click(&mut p, 20)), [iid(11)]);
+}
+
+#[test]
+fn a_hotspot_aimed_at_a_missing_layer_is_refused() {
+    let mut p = playing_unvalidated(vec![hotspot_doing(24, json!({ "type": "showLayer", "target": "nope" }), json!({}))], json!({}));
+    assert_eq!(refused(&click(&mut p, 24)), Some(Refusal::UnknownTarget));
+}
+
+#[test]
+fn click_triggers_run_first_and_a_navigating_trigger_wins() {
+    let triggers = json!({ "triggers": [
+        { "id": id(40), "event": { "type": "click", "targetId": id(20) },
+          "actions": [{ "type": "setVariable", "variableId": id(50), "value": 7 }] },
+        { "id": id(41), "event": { "type": "click", "targetId": id(21) },
+          "actions": [{ "type": "goToSlide", "slideId": id(12) }] }
+    ]});
+    let c = course(
+        vec![
+            slide(10, with(json!({ "blocks": [button_doing(20, json!({ "type": "nextSlide" })), button_doing(21, json!({ "type": "nextSlide" }))] }), triggers)),
+            slide(11, json!({})),
+            slide(12, json!({})),
+        ],
+        json!({ "variables": [{ "id": id(50), "name": "v", "type": "number", "defaultValue": 0 }] }),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    // The trigger sets the variable, then the button goes on.
+    let fx = click(&mut p, 20);
+    assert_eq!(p.state().variables.get(&iid(50)), Some(&ScalarValue::Number(7.0)));
+    assert_eq!(entered(&fx), [iid(11)]);
+    // The second button's trigger navigates; its own action doesn't also run.
+    let mut p = Player::new(p.course().clone().into(), 1);
+    p.handle(Input::Start);
+    assert_eq!(entered(&click(&mut p, 21)), [iid(12)]);
+}
+
+#[test]
+fn a_disabled_button_does_nothing() {
+    let mut p = playing(
+        vec![with(button_doing(20, json!({ "type": "nextSlide" })), json!({ "initialState": "disabled" }))],
+        json!({}),
+    );
+    assert!(entered(&click(&mut p, 20)).is_empty());
+    assert_eq!(p.current_slide().id(), &iid(10));
+}
+
+fn stateful(n: u32) -> Value {
+    with(button(n), json!({ "states": [{ "name": "hover" }, { "name": "down" }] }))
+}
+
+fn block_state_effects(fx: &[Effect]) -> Vec<String> {
+    fx.iter().filter_map(|e| if let Effect::BlockState { state, .. } = e { Some(state.clone()) } else { None }).collect()
+}
+
+#[test]
+fn pointer_moves_a_block_through_hover_and_down_states() {
+    let mut p = playing(vec![stateful(20), button(21)], json!({}));
+    let on = |p: &mut Player, input: Input| block_state_effects(&p.handle(input));
+    let id20 = iid(20);
+    assert_eq!(on(&mut p, Input::Hover { block_id: id20.clone() }), ["hover"]);
+    assert_eq!(p.block_states().get(&id20).map(String::as_str), Some("hover"));
+    assert_eq!(on(&mut p, Input::PointerDown { block_id: id20.clone() }), ["down"]);
+    assert_eq!(on(&mut p, Input::PointerUp { block_id: id20.clone() }), ["hover"]);
+    assert_eq!(on(&mut p, Input::Leave { block_id: id20.clone() }), ["normal"]);
+    assert!(p.block_states().get(&id20).is_none_or(|s| s == "normal"));
+    // The pointer never touches saved state.
+    assert!(p.state().block_states.is_empty());
+    // A block with no such states shows nothing.
+    assert!(on(&mut p, Input::Hover { block_id: iid(21) }).is_empty());
+}
+
+#[test]
+fn pointer_states_leave_blocks_a_trigger_has_changed_alone() {
+    let mut p = playing(
+        vec![with(stateful(20), json!({ "states": [{ "name": "hover" }, { "name": "selected" }] }))],
+        json!({ "triggers": [{ "id": id(40), "event": { "type": "slideStart" },
+                              "actions": [{ "type": "setState", "targetId": id(20), "state": "selected" }] }] }),
+    );
+    // Entered before the trigger existed on this player; run it by revisiting.
+    p.handle(Input::GoToSlide { slide_id: iid(11) });
+    p.handle(Input::GoToSlide { slide_id: iid(10) });
+    assert_eq!(p.state().block_states.get(&iid(20)).map(String::as_str), Some("selected"));
+    assert!(block_state_effects(&p.handle(Input::Hover { block_id: iid(20) })).is_empty());
+    assert_eq!(p.block_states().get(&iid(20)).map(String::as_str), Some("selected"));
+}
+
+fn leave_and_return(p: &mut Player) {
+    p.handle(Input::GoToSlide { slide_id: iid(11) });
+    p.handle(Input::GoToSlide { slide_id: iid(10) });
+}
+
+#[test]
+fn a_reset_layer_starts_from_its_authored_visibility_each_visit() {
+    let mut p = hidden_layer_player("reset");
+    assert!(p.state().layers.is_empty());
+    leave_and_return(&mut p);
+    assert_eq!(p.state().layers, [iid(30)], "reset restores the authored visibility");
+    assert!(p.state().block_states.is_empty(), "and its blocks' states");
+}
+
+/// A slide whose layer is shown at the start and hidden by a click on button 20.
+fn hidden_layer_player(revisit: &str) -> Player {
+    let layer = json!({ "id": id(30), "name": "Pop", "visible": true, "revisitBehavior": revisit,
+        "blocks": [with(button(31), json!({ "states": [{ "name": "hover" }] }))] });
+    let mut p = playing(
+        vec![button(20)],
+        json!({ "layers": [layer], "triggers": [
+            { "id": id(40), "event": { "type": "click", "targetId": id(20) },
+              "actions": [{ "type": "hideLayer", "layerId": id(30) },
+                          { "type": "setState", "targetId": id(31), "state": "hover" }] }] }),
+    );
+    click(&mut p, 20);
+    p
+}
+
+#[test]
+fn a_resume_layer_comes_back_as_the_learner_left_it() {
+    let mut p = hidden_layer_player("resume");
+    assert!(p.state().layers.is_empty());
+    leave_and_return(&mut p);
+    assert!(p.state().layers.is_empty(), "left hidden, comes back hidden");
+    assert_eq!(p.state().block_states.get(&iid(31)).map(String::as_str), Some("hover"), "its blocks keep their states");
+}
+
+#[test]
+fn a_resume_layer_left_shown_is_shown_even_if_authored_hidden() {
+    let layer = json!({ "id": id(30), "name": "Pop", "visible": false, "revisitBehavior": "resume" });
+    let mut p = playing(
+        vec![button(20)],
+        json!({ "layers": [layer], "triggers": [
+            { "id": id(40), "event": { "type": "click", "targetId": id(20) },
+              "actions": [{ "type": "showLayer", "layerId": id(30) }] }] }),
+    );
+    assert!(p.state().layers.is_empty());
+    click(&mut p, 20);
+    leave_and_return(&mut p);
+    assert_eq!(p.state().layers, [iid(30)]);
+}
+
+#[test]
+fn layer_memory_survives_resume_and_old_saves_decode() {
+    let mut p = hidden_layer_player("resume");
+    leave_and_return(&mut p);
+    let saved = serde_json::to_value(p.state()).unwrap();
+    assert_eq!(saved["layerMemory"][id(30)], json!(false));
+    let mut without = saved.clone();
+    without.as_object_mut().unwrap().remove("layerMemory");
+    let old: PlayerState = serde_json::from_value(without).unwrap();
+    assert!(old.layer_memory.is_empty());
+}
