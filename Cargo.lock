@@ -3384,6 +3384,7 @@ dependencies = [
  "podium-lectern-import",
  "podium-scorm",
  "podium-store",
+ "podium-tts",
  "serde",
  "serde_json",
  "sha2 0.11.1",
