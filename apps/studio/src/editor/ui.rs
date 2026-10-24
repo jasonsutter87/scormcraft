@@ -10,7 +10,6 @@ use podium_core::Id;
 pub enum Panel {
     Design,
     Transitions,
-    Animations,
     Format,
 }
 
@@ -19,7 +18,6 @@ impl Panel {
         match self {
             Panel::Design => "Design",
             Panel::Transitions => "Transitions",
-            Panel::Animations => "Animate",
             Panel::Format => "Format",
         }
     }
@@ -51,6 +49,10 @@ pub struct Ui {
     /// that moment instead of every block at rest.
     pub playhead: Signal<Option<f64>>,
     pub playing: Signal<bool>,
+    /// Where playing stops early, in ms, while previewing one effect.
+    pub play_until: Signal<Option<f64>>,
+    /// The Animation pane is open on the right.
+    pub animation_pane: Signal<bool>,
     /// Blocks copied with Copy or Cut, pasted with Paste.
     pub clipboard: Signal<Vec<Block>>,
     /// The slide a slide show starts from; `None` is the beginning.
@@ -69,6 +71,8 @@ impl Ui {
             painted_zoom: Signal::new(1.0),
             playhead: Signal::new(None),
             playing: Signal::new(false),
+            play_until: Signal::new(None),
+            animation_pane: Signal::new(false),
             clipboard: Signal::new(Vec::new()),
             preview_from: Signal::new(None),
         }
@@ -83,6 +87,7 @@ impl Ui {
     /// Stop showing the slide at a moment; back to every block at rest.
     pub fn stop_scrubbing(mut self) {
         self.playing.set(false);
+        self.play_until.set(None);
         self.playhead.set(None);
     }
 
