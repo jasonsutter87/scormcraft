@@ -77,6 +77,9 @@ pub struct Ui {
     pub slide_props: Signal<Option<Id>>,
     /// The layer whose Layer Properties dialog is open.
     pub layer_props: Signal<Option<Id>>,
+    /// A block shown on the canvas in one of its states (chosen in the
+    /// States section), whatever state it is really in. A view setting.
+    pub state_preview: Signal<Option<(Id, String)>>,
 }
 
 impl Ui {
@@ -103,6 +106,7 @@ impl Ui {
             layer_eyes: Signal::new(BTreeSet::new()),
             slide_props: Signal::new(None),
             layer_props: Signal::new(None),
+            state_preview: Signal::new(None),
         }
     }
 
