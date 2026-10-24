@@ -8,6 +8,10 @@
 //! - `PODIUM_SECURE_COOKIES` mark the session cookie `Secure` (default `1`;
 //!   `0` only for plain-HTTP development)
 //! - `PODIUM_STUDIO_DIR`  built studio to serve at `/` (optional)
+//! - `PODIUM_KOKORO_DIR`  folder with the Kokoro speech model (`model.onnx`,
+//!   `tokenizer.json`, `voices/`); without it voiceover generation answers
+//!   `503`. Loaded on first use. Needs `espeak-ng` installed (or set
+//!   `PODIUM_ESPEAK` to its path)
 //! - `PODIUM_TRUST_PROXY=1` take client addresses (for rate limits) from
 //!   `X-Forwarded-For`; only behind a reverse proxy that sets it
 
@@ -40,6 +44,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         secure_cookies: env("PODIUM_SECURE_COOKIES", "1") != "0",
         studio_dir: std::env::var("PODIUM_STUDIO_DIR").ok().map(Into::into),
         trust_proxy: env("PODIUM_TRUST_PROXY", "0") == "1",
+        kokoro_dir: std::env::var("PODIUM_KOKORO_DIR").ok().filter(|d| !d.is_empty()).map(Into::into),
         ..defaults
     };
 

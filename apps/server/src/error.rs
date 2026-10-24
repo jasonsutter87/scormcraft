@@ -33,6 +33,8 @@ pub enum ApiError {
     /// Too many requests from this caller; retry after this many seconds.
     RateLimited { retry_after: u64 },
     Internal(String),
+    /// An optional part of the server, such as speech, isn't set up.
+    Unavailable(String),
     /// Another error, plus importer notes that explain it.
     Noted(Box<ApiError>, Vec<String>),
 }
@@ -106,6 +108,7 @@ impl ApiError {
                 tracing::error!(%detail, "internal error");
                 plain(StatusCode::INTERNAL_SERVER_ERROR, code::INTERNAL, "internal error".into())
             }
+            ApiError::Unavailable(msg) => plain(StatusCode::SERVICE_UNAVAILABLE, code::UNAVAILABLE, msg),
             ApiError::Noted(inner, notes) => {
                 let (s, mut b) = inner.into_parts();
                 b.notes = notes;

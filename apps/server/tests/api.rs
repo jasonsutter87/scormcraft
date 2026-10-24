@@ -856,3 +856,129 @@ async fn every_response_carries_security_headers() {
     assert_hardened(&file, "asset");
     assert!(file.headers["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
 }
+
+// --- Voiceover -------------------------------------------------------------
+
+const KOKORO_DIR: &str = "/Users/jasonsutter/Documents/Projects/Podium/models/kokoro";
+
+/// The Kokoro model directory, if this machine has one (`PODIUM_KOKORO_DIR`
+/// or the default models folder).
+fn kokoro_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("PODIUM_KOKORO_DIR").map_or_else(|| std::path::PathBuf::from(KOKORO_DIR), Into::into);
+    if dir.join("model.onnx").is_file() {
+        Some(dir)
+    } else {
+        eprintln!("skipping: no Kokoro model in {} (set PODIUM_KOKORO_DIR)", dir.display());
+        None
+    }
+}
+
+#[tokio::test]
+async fn voiceover_without_kokoro_says_so() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+
+    let voices = c.get(&format!("/api/v1/tenants/{t}/voiceover/voices"), &token).await;
+    assert_eq!(voices.status, StatusCode::OK);
+    assert_eq!(voices.body, json!({ "available": false, "voices": [] }));
+
+    let generate = format!("/api/v1/tenants/{t}/voiceover/generate");
+    let r = c.json("POST", &generate, Some(&token), json!({ "text": "Hello there.", "voice": "af_heart" })).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(r.body["error"], "unavailable");
+    assert_eq!(r.body["message"], "Kokoro isn't installed on this server");
+
+    // Signed out, it is still a sign-in problem first.
+    let anon = c.json("POST", &generate, None, json!({ "text": "Hello.", "voice": "af_heart" })).await;
+    assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn a_kokoro_folder_without_the_model_is_not_available() {
+    let empty = tempfile::tempdir().unwrap();
+    let c = Client::with(Config { kokoro_dir: Some(empty.path().into()), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let voices = c.get(&format!("/api/v1/tenants/{t}/voiceover/voices"), &token).await;
+    assert_eq!(voices.body, json!({ "available": false, "voices": [] }));
+    let r = c.json("POST", &format!("/api/v1/tenants/{t}/voiceover/generate"), Some(&token), json!({ "text": "Hi.", "voice": "af_heart" })).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(r.body["message"], "Kokoro isn't installed on this server");
+}
+
+#[tokio::test]
+async fn a_viewer_cannot_generate_a_voiceover() {
+    let c = Client::new().await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
+    let r = c.json("POST", &format!("/api/v1/tenants/{t}/voiceover/generate"), Some(&viewer), json!({ "text": "Hi.", "voice": "af_heart" })).await;
+    assert_eq!(r.status, StatusCode::FORBIDDEN);
+    // Viewers can still see which voices exist.
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/voiceover/voices"), &viewer).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn generates_a_voiceover_and_stores_it_as_an_asset() {
+    let Some(dir) = kokoro_dir() else { return };
+    let c = Client::with(Config { kokoro_dir: Some(dir), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+
+    let voices = c.get(&format!("/api/v1/tenants/{t}/voiceover/voices"), &token).await;
+    assert_eq!(voices.body["available"], true);
+    let heart = voices.body["voices"].as_array().unwrap().iter().find(|v| v["id"] == "af_heart").expect("af_heart is listed");
+    assert_eq!(*heart, json!({ "id": "af_heart", "name": "Heart", "language": "American English", "locale": "en-US", "gender": "female" }));
+
+    let generate = format!("/api/v1/tenants/{t}/voiceover/generate");
+    let r = c
+        .json("POST", &generate, Some(&token), json!({ "text": "Welcome to the course. Take your time, and ask if you are stuck.", "voice": "af_heart", "speed": 1.1 }))
+        .await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert!(r.headers["location"].to_str().unwrap().contains(&format!("/tenants/{t}/assets/")));
+
+    let asset = &r.body["asset"];
+    assert_eq!(asset["mimeType"], "audio/wav");
+    assert_eq!(asset["type"], "audio");
+    assert_eq!(asset["tags"], json!(["voiceover"]));
+    assert_eq!(asset["name"], "Voiceover - Welcome to the course. Take your");
+    assert_eq!(r.body["src"], asset["path"]);
+    assert!(r.body["src"].as_str().unwrap().ends_with(".wav"));
+
+    let duration = r.body["durationMs"].as_u64().unwrap();
+    let sentences = r.body["sentences"].as_array().unwrap();
+    assert_eq!(sentences.len(), 2);
+    assert_eq!(sentences[0]["text"], "Welcome to the course.");
+    assert_eq!(sentences[0]["startMs"], 0);
+    assert!(sentences[0]["endMs"].as_u64().unwrap() < sentences[1]["startMs"].as_u64().unwrap());
+    assert_eq!(sentences[1]["endMs"].as_u64().unwrap(), duration);
+
+    // The stored file is the recording, 16-bit mono at 24 kHz.
+    let id = asset["id"].as_str().unwrap();
+    let wav = c.get(&format!("/api/v1/tenants/{t}/assets/{id}/content"), &token).await;
+    assert_eq!(&wav.bytes[0..4], b"RIFF");
+    assert_eq!(wav.headers["content-type"], "audio/wav");
+    let samples = (wav.bytes.len() - 44) / 2;
+    assert_eq!(samples as u64 * 1000 / 24_000, duration);
+}
+
+#[tokio::test]
+async fn voiceover_requests_are_checked() {
+    let Some(dir) = kokoro_dir() else { return };
+    let c = Client::with(Config { kokoro_dir: Some(dir), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let generate = format!("/api/v1/tenants/{t}/voiceover/generate");
+    let check = |body: Value, path: &'static str| {
+        let (c, generate, token) = (&c, &generate, &token);
+        async move {
+            let r = c.json("POST", generate, Some(token), body).await;
+            assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+            assert_eq!(r.body["issues"][0]["path"], path);
+        }
+    };
+    check(json!({ "text": "   ", "voice": "af_heart" }), "/text").await;
+    check(json!({ "text": "Hi.", "voice": "af_heart", "speed": 3.0 }), "/speed").await;
+    check(json!({ "text": "Hi.", "voice": "../af_heart" }), "/voice").await;
+    check(json!({ "text": "Hi.", "voice": "zf_xiaobei" }), "/voice").await;
+    check(json!({ "text": "a".repeat(50_001), "voice": "af_heart" }), "/text").await;
+    let malformed = c.json("POST", &generate, Some(&token), json!({ "voice": "af_heart" })).await;
+    assert_eq!(malformed.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
