@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use podium_core::schema::{
     Block, BlockKind, BranchingPath, Course, CourseMetadata, NavigationConfig, PlayerConfig, QuestionPool, Scene,
-    ScoringConfig, Slide, SlideKind, StageSize, Theme, Variable,
+    FontRegistry, ScoringConfig, Slide, SlideKind, StageSize, Theme, Variable,
 };
 use podium_core::Id;
 use serde::{Deserialize, Serialize};
@@ -43,6 +43,8 @@ pub enum Op {
     ReplaceBlock { block: Block },
     SetMetadata { metadata: CourseMetadata },
     SetTheme { theme: Theme },
+    /// Swap the course's font registry whole.
+    SetFonts { fonts: FontRegistry },
     SetStageSize { size: StageSize },
     SetNavigation { navigation: NavigationConfig },
     SetScoring { scoring: ScoringConfig },
@@ -90,6 +92,7 @@ pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
         // Course settings are swapped whole; the old value is the inverse.
         Op::SetMetadata { metadata } => Ok(Op::SetMetadata { metadata: std::mem::replace(&mut course.metadata, metadata) }),
         Op::SetTheme { theme } => Ok(Op::SetTheme { theme: std::mem::replace(&mut course.theme, theme) }),
+        Op::SetFonts { fonts } => Ok(Op::SetFonts { fonts: std::mem::replace(&mut course.fonts, fonts) }),
         Op::SetStageSize { size } => Ok(Op::SetStageSize { size: std::mem::replace(&mut course.stage_size, size) }),
         Op::SetNavigation { navigation } => {
             Ok(Op::SetNavigation { navigation: std::mem::replace(&mut course.navigation, navigation) })

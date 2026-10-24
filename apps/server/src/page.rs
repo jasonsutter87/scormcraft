@@ -28,6 +28,11 @@ pub fn time_key(at: &Timestamp, id: &Id) -> String {
     format!("{}|{id}", at.format("%Y-%m-%dT%H:%M:%S%.6fZ"))
 }
 
+/// Sort key for a timestamped item named by text rather than an [`Id`].
+pub fn time_text_key(at: &Timestamp, name: &str) -> String {
+    format!("{}|{name}", at.format("%Y-%m-%dT%H:%M:%S%.6fZ"))
+}
+
 pub fn revision_key(revision: u64) -> String {
     format!("{revision:020}")
 }

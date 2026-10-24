@@ -12,6 +12,7 @@ mod limit;
 mod middleware;
 mod openapi;
 mod page;
+mod themes;
 mod voiceover;
 
 use std::sync::Arc;
@@ -80,13 +81,26 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub limits: Arc<limit::Limiters>,
     voiceover: Arc<voiceover::Voiceover>,
+    /// Held while a tenant's built-in theme packs are installed.
+    theme_seeding: Arc<tokio::sync::Mutex<()>>,
+    /// The theme packs every organisation is given: those built into the binary.
+    builtin_packs: Arc<Vec<podium_theme_packs::Package>>,
 }
 
 impl AppState {
     pub fn new(db: Database, blobs: Arc<dyn BlobStore>, config: Config) -> Self {
         let limits = Arc::new(limit::Limiters::new(&config.limits));
         let voiceover = Arc::new(voiceover::Voiceover::new(config.kokoro_dir.clone()));
-        Self { assets: Assets::new(db.clone(), blobs), db, config: Arc::new(config), limits, voiceover }
+        Self { assets: Assets::new(db.clone(), blobs), db, config: Arc::new(config), limits, voiceover, theme_seeding: Arc::default(), builtin_packs: Arc::new(themes::shipped()) }
+    }
+}
+
+impl AppState {
+    /// Give every organisation these theme packs instead of the ones built
+    /// into the binary. For tests.
+    pub fn with_builtin_packs(mut self, packs: Vec<podium_theme_packs::Package>) -> Self {
+        self.builtin_packs = Arc::new(packs);
+        self
     }
 }
 
@@ -118,6 +132,9 @@ pub fn app(state: AppState) -> Router {
         .route("/assets/{asset}", get(assets::get).delete(assets::delete))
         .route("/assets/{asset}/content", get(assets::content))
         .route("/media/{file}", get(assets::media))
+        // A `.podiumtheme` zip, like an import, so it may be as large as an upload.
+        .route("/themes", get(themes::list).post(themes::import).layer(DefaultBodyLimit::max(state.config.max_upload_bytes)))
+        .route("/themes/{theme}", get(themes::get).delete(themes::delete))
         .route("/voiceover/voices", get(voiceover::voices))
         .route("/voiceover/generate", post(voiceover::generate))
         .route("/members", post(auth::add_member));

@@ -399,9 +399,17 @@ fn serde_json_str<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_value(v).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
 }
 
+/// The two theme font stacks a text style may name instead of a family. The
+/// stage defines them from the theme's `fonts.heading` and `fonts.body`.
+pub const THEME_FONTS: [&str; 2] = ["var(--pd-font-heading)", "var(--pd-font-body)"];
+
 /// A quoted font family with a generic fallback. Characters that could end
-/// the declaration are dropped.
+/// the declaration are dropped. `var(--pd-font-heading)` and
+/// `var(--pd-font-body)` pass through, to follow the theme's fonts.
 pub fn font_family(name: &str) -> String {
+    if THEME_FONTS.contains(&name) {
+        return name.to_owned();
+    }
     let clean: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).collect();
     let clean = clean.trim();
     if clean.is_empty() { "sans-serif".into() } else { format!("\"{clean}\", sans-serif") }

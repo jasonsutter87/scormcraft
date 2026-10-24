@@ -1,14 +1,16 @@
-pub fn add(left: u64, right: u64) -> u64 {
-    left + right
-}
+//! Theme packs: a course theme, colourways, fonts and slide templates in one
+//! `.podiumtheme` file. See `docs/themes/README.md` for the format.
+//!
+//! The types and their checks (`pack`) build for WebAssembly, so the studio
+//! uses them without the zip reader (`archive`) or the packs shipped in the
+//! binary (`builtin`), which are the server's.
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+#[cfg(feature = "archive")]
+pub mod archive;
+#[cfg(feature = "builtin")]
+pub mod builtin;
+pub mod pack;
 
-    #[test]
-    fn it_works() {
-        let result = add(2, 2);
-        assert_eq!(result, 4);
-    }
-}
+#[cfg(feature = "archive")]
+pub use archive::{PackError, Package};
+pub use pack::*;

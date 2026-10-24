@@ -26,6 +26,7 @@ mod ribbon;
 mod slide_props;
 mod statusbar;
 mod story;
+mod themes;
 mod thumbnails;
 mod timeline;
 mod triggers;
@@ -238,6 +239,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
         previewing: use_signal(|| false),
     };
     use_context_provider(|| doc);
+    use_context_provider(themes::Packs::new);
 
     // Autosave once edits pause, if the course is valid.
     use_future(move || async move {

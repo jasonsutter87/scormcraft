@@ -1,0 +1,552 @@
+# Podium theme packs
+
+A **theme pack** is one file, `Something.podiumtheme`, that gives a Podium
+organisation a look and a set of ready-made slides:
+
+- a **theme**: colours, fonts and the default background of every slide;
+- **colourways**: named palettes. Switching colourway recolours every slide
+  that uses theme colours, in one click;
+- **fonts**: the font files, bundled in the pack;
+- **slide templates**: finished slides (cover, section divider, steps,
+  checklist, quiz...) that authors insert from **New slide**.
+
+A designer designs in Claude, then asks Claude to *"make a Podium theme pack"*
+from the design. This document is what Claude follows. It is exact on purpose:
+Podium checks every pack on import and refuses one that breaks a rule, with the
+path of the problem (`/templates/2/slide/blocks/0/fill: ...`).
+
+Contents: [how it fits together](#how-it-fits-together) ·
+[the file](#the-file) · [theme.json](#themejson) · [colours](#colours) ·
+[fonts](#fonts) · [slides and the stage](#slides-and-the-stage) ·
+[text](#text-blocks-and-the-html-they-allow) ·
+[quiz, checklist and other templates](#template-recipes) ·
+[limits](#limits) · [making a pack with Claude](#making-a-pack-with-claude) ·
+[common errors](#common-errors)
+
+The machine-readable outline of `theme.json` is
+[`theme-pack.schema.json`](theme-pack.schema.json). The sample pack Podium's
+own tests use is in `crates/theme-packs/testdata/sample/`; read it next to
+this document.
+
+## How it fits together
+
+1. Someone imports the `.podiumtheme` file (**Courses > Import theme**, or
+   `POST /api/v1/tenants/{tenant}/themes`). Podium checks it, stores the fonts
+   and images as the organisation's assets (tagged `theme:<id>`), and stores
+   the pack for the **whole organisation**.
+2. In a course, **Design > Theme Library** shows the pack. **Apply to this
+   course** copies the pack's theme into the course, adds its fonts to the
+   course, and remembers which pack and colourway it came from
+   (`theme.pack`). The course keeps working even if the pack is later replaced
+   or deleted.
+3. A course that uses a pack gets that pack's templates on **New slide**,
+   grouped by category, drawn as thumbnails. Inserting one copies the slide
+   into the course with new ids.
+4. Choosing another colourway (Design > Colourway) is one undoable edit. Every
+   colour written as `var(--pd-...)` changes; colours written as `#hex` do
+   not. **That is why templates must use theme colours.**
+5. Importing a pack with the same `id` and a newer `version` replaces it.
+   Courses already using it keep their copy until the author applies the
+   update.
+
+Podium also ships built-in packs; every organisation sees them, and they cannot
+be deleted.
+
+## The file
+
+A zip with this layout. `theme.json` must be at the **top level** of the zip,
+not inside a folder.
+
+```
+Field Manual.podiumtheme        (a zip)
+  theme.json                    required
+  fonts/Archivo-Variable.woff2  every font file theme.json names
+  media/cover-art.png           every image theme.json names
+```
+
+- Only `theme.json`, `fonts/` and `media/` are read. Other files (and
+  `__MACOSX/`, `.DS_Store`) are ignored.
+- Fonts: `.woff2` (preferred), `.woff`, `.ttf`, `.otf`. Podium checks the
+  file's first bytes, so a renamed HTML page or a font saved as the wrong type
+  is refused.
+- Images: `.png`, `.jpg`/`.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`.
+- Inside `theme.json`, a file is referred to by its path in the zip, written
+  out in full as a JSON string: `"fonts/Archivo-Variable.woff2"`,
+  `"media/cover-art.png"`. Every file mentioned must exist in the zip. On
+  import Podium swaps these paths for the uploaded assets' paths.
+- Make the zip with `zip -r "../Field Manual.podiumtheme" theme.json fonts
+  media` run **inside** the pack folder (leave out `fonts` or `media` if the
+  pack has none).
+
+## theme.json
+
+```json
+{
+  "podiumThemePack": 1,
+  "id": "field-manual",
+  "name": "Field Manual",
+  "version": "1.0.0",
+  "description": "Bold, condensed type on warm paper.",
+  "theme": { "...": "a Podium Theme, see below" },
+  "colorways": [
+    { "id": "housing", "name": "Finding Housing",
+      "palette": { "accent": "#F4A259", "tint": "#FFF1E6" } }
+  ],
+  "fonts": [
+    { "id": "6f1d3a52-0c1e-4f8e-9a52-2b7d4a1c9e10",
+      "family": "Archivo", "source": "uploaded",
+      "weights": ["400", "900"], "italic": false,
+      "url": "fonts/Archivo-Variable.woff2", "fallback": "sans-serif" }
+  ],
+  "templates": [
+    { "id": "cover", "name": "Course cover", "category": "cover",
+      "description": "Title, subtitle and a colour band.",
+      "slide": { "...": "a Podium Slide, see below" } }
+  ]
+}
+```
+
+| Field | Rule |
+| --- | --- |
+| `podiumThemePack` | The number `1`. |
+| `id` | `[a-z0-9-]`, 1 to 64 characters. Stable forever: it is how Podium knows two files are versions of the same pack. |
+| `name` | 1 to 200 characters. Shown to authors. |
+| `version` | `major.minor.patch`, numbers only (`1.0.0`). Raise it whenever you re-issue the pack; an import only replaces a pack when the version is higher. |
+| `description` | Optional text. |
+| `theme` | A Podium theme, below. Leave out `theme.pack`: Podium sets it. |
+| `colorways` | Optional. Up to 24. Each has a unique `id` (`[a-z0-9-]`), a `name`, and a `palette`. |
+| `fonts` | Optional. Up to 16 font entries. |
+| `templates` | Optional. Up to 100. Each has a unique `id` (`[a-z0-9-]`), a `name`, a `category`, an optional `description`, and a `slide`. |
+
+**Unknown keys at the top level, in a colourway or in a template are
+errors**, so a misspelt `"temlpates"` is caught instead of silently dropped.
+
+### The theme
+
+`theme` is Podium's own `Theme`:
+
+```json
+{
+  "id": "field-manual",
+  "name": "Field Manual",
+  "colors": {
+    "primary": "#1D2B3A", "secondary": "#4D5B6A", "accent": "#F4A259",
+    "background": "#FBF7F0", "surface": "#EFE7DA",
+    "text": "#1D2B3A", "textLight": "#5C6B80",
+    "success": "#2A9D8F", "error": "#C0392B", "warning": "#E9A23B",
+    "palette": { "tint": "#FFF1E6", "ink": "#101820" }
+  },
+  "fonts": { "heading": "Archivo", "body": "Archivo" },
+  "backgroundStack": { "mode": "replace", "layers": [ { "kind": "color", "value": "var(--pd-background)" } ] }
+}
+```
+
+- `colors` holds the ten fixed colours plus an optional `palette` of your own
+  named colours. Every key is optional and defaults to Podium's default theme;
+  **set all ten**, so the pack looks the same wherever it is used.
+- `fonts.heading` and `fonts.body` are font family names: use the `family` of
+  one of the pack's `fonts`.
+- `backgroundStack` (optional) is a background every slide inherits unless it
+  sets its own. Keep it to colours and gradients written with theme colours.
+- `textStyles` and `buttonStyles` (optional lists) are named presets the studio
+  does not expose yet; leave them out.
+- Colours in `playerChrome` are painted by the player outside the slide, where
+  `var(--pd-...)` is **not defined**. If you set them, use `#hex`.
+
+## Colours
+
+Every colour in a slide (fills, borders, outlines, shadows, text colour,
+gradient stops, backgrounds) is one of:
+
+- `#rgb`, `#rrggbb`, `#rrggbbaa`
+- `rgb()`/`rgba()`, `hsl()`/`hsla()`
+- `transparent`, `currentColor`
+- **`var(--pd-<name>)`**: a theme colour.
+
+`var(--pd-<name>)` must be written exactly like that. The name is
+`[a-z][a-z0-9-]{0,31}`. No fallback (`var(--pd-x, red)` is refused), no
+spaces, nothing around it. Other CSS colour names (`red`) and other functions
+(`calc`, `color-mix`) are refused.
+
+The names available:
+
+| Name | Is |
+| --- | --- |
+| `--pd-primary` `--pd-secondary` `--pd-accent` `--pd-background` `--pd-surface` `--pd-text` `--pd-text-light` `--pd-success` `--pd-error` `--pd-warning` | The ten fixed colours of the theme. |
+| `--pd-<key>` | Every key of `theme.colors.palette` (and of the chosen colourway). |
+
+A palette key with the same name as a fixed colour (`accent`, `background`,
+`text-light`...) **replaces** that fixed colour. That is how a colourway
+changes the accent.
+
+### Colourways
+
+A colourway is a `palette` of any of those names. Choosing it merges the
+palette over the theme's: names it lists change, names it doesn't list keep the
+pack's own value. List the same names in every colourway so they swap cleanly,
+and put every name a template uses in `theme.colors` (as a fixed colour or in
+`palette`) as the default.
+
+### Rules of thumb for designing with colours
+
+1. **Never write a `#hex` for something that should change with the
+   colourway.** Backgrounds, accents, tinted panels, headings and body text all
+   use `var(--pd-...)`. Use a literal hex only for colours that must never
+   change (white text on a photo, a brand logo).
+2. Decide the roles first: `background` is the page, `surface` a card on it,
+   `text` and `text-light` the ink, `primary` the dominant brand colour,
+   `accent` the highlight. Add palette keys (`tint`, `ink`, `band`...) for
+   anything else, and give them meaningful names.
+3. Check contrast for **every** colourway: text on `background`, on `surface`,
+   on `primary` and on `accent`.
+4. Semi-transparent colours are fine as a literal (`rgba(0,0,0,.4)`), but a
+   `var()` cannot take an alpha: make a palette colour for a tint instead, or
+   use the block's `opacity`.
+5. `var()` is defined on the slide. It does not work inside the content of an
+   `svg` block's markup, inside SVG image files, or inside an `embed` block's
+   HTML (those are separate documents). Draw shapes with `shape` blocks, or put
+   the colour in the file.
+
+## Fonts
+
+Podium never loads fonts from Google or any other site (the server's content
+security policy forbids it). A pack that needs a typeface **brings the font
+file**:
+
+```json
+{ "id": "6f1d3a52-0c1e-4f8e-9a52-2b7d4a1c9e10",
+  "family": "Archivo", "source": "uploaded",
+  "weights": ["400", "900"], "italic": false,
+  "url": "fonts/Archivo-Variable.woff2", "fallback": "sans-serif" }
+```
+
+- `id`: a UUID (lowercase hex, `8-4-4-4-12`), unique in the pack. Make one up;
+  `uuidgen | tr A-Z a-z` or `crypto.randomUUID()` will do.
+- `family`: the name text uses. It is what `theme.fonts.heading` / `body` and
+  a text block's `fontFamily` say.
+- `source`: always `"uploaded"`. (`"google"` is refused.)
+- `weights`: from `"100"` to `"900"`. **One weight** means a single static
+  file (that weight). **Two or more** means a *variable* font file and covers
+  the range from the lowest to the highest listed. A family with separate
+  files for regular and bold is two entries with the same `family`, one weight
+  each, and `italic: true` for the italic files.
+- `url`: `fonts/<file>` as it is in the zip (no subfolders).
+- `fallback`: `serif`, `sans-serif`, `monospace`, `cursive` or `system-ui`, used
+  while the file loads and if it fails. Anything else is read as `sans-serif`.
+- Only ship fonts the designer is licensed to embed. Keep files small (subset
+  to the languages needed; `.woff2` is the smallest).
+
+To use the fonts in slides, write the text blocks' `fontFamily` as one of:
+
+- `"var(--pd-font-heading)"` or `"var(--pd-font-body)"`. These follow the
+  theme's `fonts.heading` / `fonts.body`, with the fallback above. **Prefer
+  these**, so changing the theme's fonts changes every slide.
+- a family name such as `"Archivo"` (Podium adds `sans-serif` as fallback).
+
+If you don't have the font files, use a font that is on every computer
+(`Arial`, `Georgia`, `Verdana`, `Trebuchet MS`, `Courier New`...), leave
+`fonts` empty, and say so in the description.
+
+## Slides and the stage
+
+A template's `slide` is a Podium `Slide`.
+
+- **The stage is 1280 x 720 pixels** (16:9) unless the course changes its
+  size; the other sizes Podium offers are 1024 x 768 (4:3) and 1280 x 800
+  (16:10). Design templates for 1280 x 720. The player scales the whole stage
+  to fit the window; a template is not re-laid-out for other sizes.
+- **Positions are absolute.** A block's `position` is its top-left corner in
+  stage pixels, measured from the stage's top-left; `size` is its width and
+  height in stage pixels. There is no flow layout, no margins and no
+  percentages. Rotation (`rotation`, degrees) happens around the block's
+  centre. Children of a `group` are positioned relative to the group's
+  top-left.
+- **Stacking**: blocks are drawn in order of `layerOrder` (an integer, higher
+  is on top; default 0). Blocks with the same `layerOrder` are drawn in array
+  order, later on top. Set `layerOrder` explicitly (0, 1, 2...) on anything
+  that overlaps.
+- **Ids**: the slide, each block, trigger and layer needs an `id`: a UUID
+  (`8-4-4-4-12` hex digits), optionally with a lowercase prefix and a hyphen
+  in front (`text-5f0c...`). Make them unique within the slide. Podium
+  replaces all of them when an author inserts the template, so the values don't
+  matter, but they must be well-formed.
+
+### The slide
+
+```json
+{
+  "id": "5a000001-0000-4000-8000-000000000001",
+  "name": "Course cover",
+  "type": "content",
+  "background": { "color": "var(--pd-tint)" },
+  "blocks": [ ... ]
+}
+```
+
+| Field | Notes |
+| --- | --- |
+| `name` | The slide's name in the slide pane. 1 to 200 characters. |
+| `type` | `"content"`, `"quiz"` or `"results"`. Not `"quiz-pool"`: it points at a question pool the course doesn't have. |
+| `background` | `{ "color": "..." }` for a plain background. For layers use `backgroundStack` (`{ "mode": "replace", "layers": [...] }`, layers of kind `color`, `gradient`, `image`, `pattern`). Leave both out to inherit the theme's. |
+| `blocks` | The content, in the order above. |
+| `notes` | Optional speaker notes. |
+| `transition` | Optional: `{ "type": "fade", "duration": 300 }`. Types: `none fade slide-left slide-right slide-up slide-down zoom zoom-out flip rotate cube cover uncover push morph dissolve`. |
+
+A template must be **self-contained**. It is checked as a slide in a course of
+its own, so anything that points outside the slide fails: no variables
+(`setVariable`, conditions), no `component-instance`, `character` or
+`template-instance` blocks, no `goToSlide` to another slide, no `slideMasterId`.
+References inside the slide (a trigger on a block of the same slide) are fine.
+`button` blocks with `nextSlide` / `prevSlide` actions are fine.
+
+### Blocks
+
+Every block has `id`, `type`, `position` (`{x, y}`), `size` (`{width, height}`)
+and any of the shared fields:
+
+| Field | Meaning |
+| --- | --- |
+| `fill` | A colour. The surface of a `shape` or `button`. |
+| `background` | A fill object that wins over `fill`: `{ "kind": "solid", "color": "..." }`, `{ "kind": "linear-gradient", "angle": 90, "stops": [{ "color": "...", "offset": 0 }, { "color": "...", "offset": 1 }] }` (also `radial-gradient`, `conic-gradient`) or `{ "kind": "image", "src": "media/x.png", "fit": "cover", "position": "center" }`. 2 to 10 stops, offsets 0 to 1. |
+| `border` | `{ "width": 2, "style": "solid", "color": "...", "radius": 12 }`. `style`: `solid dashed dotted none`. `radii` `{ "tl", "tr", "br", "bl" }` sets corners separately. |
+| `shadow` | `{ "offsetX": 0, "offsetY": 8, "blur": 24, "spread": 0, "color": "rgba(0,0,0,.18)", "inset": false }`. |
+| `opacity` | 0 to 1. |
+| `rotation` | Degrees, 0 to 360. |
+| `layerOrder` | Stacking, above. |
+| `a11y` | Optional accessibility settings for the block. |
+
+The blocks worth using in templates:
+
+- **`text`**: `content` is `{ "en": "<p>HTML</p>" }` and `style` is the text
+  style (below).
+- **`shape`**: `shape` is `rectangle`, `circle`, `triangle`, `line`, `arrow` or
+  `star`. Colour it with `fill` (or `background`); give a rectangle rounded
+  corners with `border.radius` (set `border.width: 0` for no outline). A bare
+  shape with no `fill` is light grey.
+- **`image`**: `src` is `media/<file>` from the pack (or an `https://` URL),
+  `alt` is `{ "en": "description" }` (use `""` for pure decoration), `fit` is
+  `cover`, `contain`, `fill` or `none`.
+- **`button`**: `label` `{ "en": "Continue" }`, an optional `style` (a text
+  style), and `action` `{ "type": "nextSlide" }` (or `prevSlide`).
+- **`group`** / **`container`**: hold `children`, which are positioned relative
+  to the group.
+- Use `video`, `audio`, `hotspot`, `marker`, `slider`, `dial`, `scroll-panel`,
+  `svg` and `embed` only when a template needs them.
+
+### Text style
+
+`style` on a `text` block (all optional):
+
+| Key | Values |
+| --- | --- |
+| `fontFamily` | `"var(--pd-font-heading)"`, `"var(--pd-font-body)"` or a family name. |
+| `fontSize` | Pixels, up to 1000. |
+| `fontWeight` | `"100"` to `"900"` (a string). |
+| `fontStyle` | `normal`, `italic`. |
+| `color` | A colour, usually `var(--pd-text)`. |
+| `textAlign` | `left`, `center`, `right`, `justify`. |
+| `verticalAlign` | `top`, `center`, `bottom` (where the text sits in the box). |
+| `lineHeight` | A multiple of the font size, e.g. `1.2`. |
+| `letterSpacing` | Pixels, e.g. `-1` or `2`. |
+| `textTransform` | `none`, `uppercase`, `lowercase`, `capitalize`. |
+| `textDecoration` | `none`, `underline`, `line-through`. |
+| `textShadow` | A shadow object, as above. |
+| `overflow` | Omit to clip text that doesn't fit. `expand-x`, `expand-y`, `expand` let the box grow. |
+
+Text that doesn't fit its box is **clipped**. Make boxes tall enough for the
+longest text an author is likely to type, and size fonts with that in mind.
+
+## Text blocks and the HTML they allow
+
+A text block's `content` is HTML per language: `{ "en": "<p>Title</p>" }`. Write
+English under `"en"`; the studio files it under the course's language when a
+template is inserted into a course in another language. Podium cleans the HTML
+every time it draws it:
+
+- **Tags**: `p br span div strong b em i u s sub sup small mark a ul ol li h1
+  h2 h3 h4 h5 h6 blockquote code pre hr`. Anything else (`img`, `table`,
+  `script`, `iframe`, `style`, `button`, `font`...) is removed.
+- **Attributes**: only `style` (on any tag) and `href` (on `a`). Links must be
+  `https://` or `mailto:`; they open with `rel="noopener noreferrer"`. No
+  `class`, `id`, `onclick` or relative links.
+- **Inline `style`** keeps only these properties, each with a value of the
+  right shape; anything else is dropped:
+
+  | Property | Value |
+  | --- | --- |
+  | `color`, `background-color` | A colour: any of the forms above, including `var(--pd-...)`. |
+  | `font-size`, `letter-spacing`, `line-height` | A number with a unit: `px`, `em`, `rem` or `%` (e.g. `28px`, `1.2em`). |
+  | `font-weight` | `normal`, `bold`, or `100` to `900`. |
+  | `font-style` | `normal`, `italic`. |
+  | `text-decoration` | `none`, `underline`, `line-through`, `overline`. |
+  | `text-align` | `left`, `center`, `right`, `justify`. |
+  | `text-transform` | `none`, `uppercase`, `lowercase`, `capitalize`. |
+  | `vertical-align` | A keyword such as `super`. |
+
+  There is **no `font-family`** in inline styles: set the font on the block's
+  `style.fontFamily`. If a heading and a body need different fonts, use two
+  text blocks.
+- Paragraph spacing comes from `lineHeight` and from the block layout, not from
+  CSS margins. Prefer one text block per piece of text over one block with many
+  paragraphs, so each can be positioned and sized exactly.
+- Use `<br>` for a line break and `<strong>`/`<em>` for emphasis. Bullets are
+  real lists (`<ul><li>`), or separate text blocks next to small shapes when
+  the design needs a custom marker.
+- Write **placeholder text that shows the design** ("Course title",
+  "Section title"), not lorem ipsum, so an author knows what to replace.
+
+## Template recipes
+
+Categories: `series`, `cover`, `divider`, `concept`, `steps`, `checklist`,
+`quiz`, `summary`, `other`. They only group templates in the New slide menu.
+A good pack covers most of them:
+
+| Category | Use |
+| --- | --- |
+| `cover` | The course opening: title, subtitle, art. |
+| `divider` | A section break: number and section title. |
+| `concept` | Explaining one idea: heading, body, a picture or callout. |
+| `steps` | A numbered process (3 or 4 steps in a row or a column). |
+| `checklist` | A list of things to do or check. |
+| `quiz` | A knowledge check (a real question slide, below). |
+| `summary` | Recap and next steps; often the last slide. |
+| `series` | A slide that repeats through a course (lesson 3 of 8, a case study page). |
+| `other` | Anything else. |
+
+Give each template a `name` an author recognises and a one-line `description`.
+Template `id`s are `[a-z0-9-]` and unique in the pack.
+
+### Quiz templates
+
+A quiz template is a **real question slide**: `"type": "quiz"` with a
+`question`. The player draws the question itself (prompt, choices, Submit,
+feedback) in its own styled panel **below** the slide, so the slide's blocks are
+the *frame*: a header band, a title such as "Knowledge check", an illustration.
+Don't redraw the answers in blocks.
+
+```json
+{
+  "id": "5a000009-0000-4000-8000-000000000009",
+  "name": "Knowledge check",
+  "type": "quiz",
+  "blocks": [ "...header band and title..." ],
+  "question": {
+    "id": "5a00000a-0000-4000-8000-00000000000a",
+    "type": "multiple-choice",
+    "prompt": { "en": "Which option is correct?" },
+    "points": 10,
+    "allowMultiple": false,
+    "choices": [
+      { "id": "5a00000b-0000-4000-8000-00000000000b", "text": { "en": "The first option" }, "correct": true },
+      { "id": "5a00000c-0000-4000-8000-00000000000c", "text": { "en": "The second option" }, "correct": false }
+    ],
+    "feedback": { "correct": { "en": "Right." }, "incorrect": { "en": "Not quite." } }
+  }
+}
+```
+
+The question types (`type`), each with placeholder content the author will
+replace:
+
+| `type` | Needs |
+| --- | --- |
+| `multiple-choice` | `choices` (2 to 50, each `id`, `text`, `correct`; **at least one correct**) and `allowMultiple` (true for "select all that apply"). |
+| `true-false` | `correctAnswer`: `true` or `false`. |
+| `matching` | `pairs` (2 to 50): `{ "id", "prompt": {"en"}, "match": {"en"} }`. |
+| `fill-in-blank` | `acceptedAnswers` (1 to 50): `{ "value": "answer" }`; `caseSensitive`. |
+| `drag-drop` | `zones` `{ "id": "zone-a", "label": {"en"} }` and `items` `{ "id", "label": {"en"}, "zone": "zone-a" }`; every item's `zone` names a zone. |
+
+Every question has `id`, `prompt` (`{ "en": "..." }`) and optional `points`
+(default 10), `feedback`, `maxAttempts`. A results slide is
+`"type": "results"` (with optional `showScore`, `showPassFail`, `retryAllowed`,
+`maxRetries`); the player draws the score; the blocks are the frame.
+
+### Checklist templates
+
+There is no checklist block. Build the look from blocks and, if it should be
+interactive, from a real question:
+
+- **A visual checklist** (a to-do list to read): a title text block, then for
+  each item a small rounded `shape` (the box, filled with `var(--pd-surface)`
+  and bordered with `var(--pd-primary)`) next to a `text` block. Keep rows on a
+  regular grid (for example boxes at x=96 and text at x=160, rows 96 px apart).
+- **A "select all that apply" checklist**: a `quiz` slide with a
+  `multiple-choice` question with `allowMultiple: true`, framed by the slide's
+  blocks.
+- Keep triggers out unless needed; if one is, it must point at a block of the
+  same slide.
+
+### Steps templates
+
+A title text block, then N repeated groups of a number (a circle `shape` with a
+text block on it, or one text block set in a big font), a heading and a line of
+text, laid out on a regular grid. Use `var(--pd-accent)` for the numbers so the
+colourway recolours them.
+
+## Limits
+
+- Zip: at most 600 entries, 20 MB per file, 64 MB in total once unpacked;
+  the upload limit of the server (100 MB by default) applies to the zip.
+- 24 colourways; 64 palette colours; 16 fonts; 100 templates.
+- A slide: up to 500 blocks, 50 layers.
+- Colour strings are at most 42 characters.
+
+## Making a pack with Claude
+
+**For the designer.** Design the theme and the slides in Claude as you
+normally would (a page, a few key slides, the fonts you want). When you like
+it, say:
+
+> Make a Podium theme pack from this design. Read `docs/themes/README.md` in
+> the Podium repo for the format. Name it "..." with colourways "..." and
+> templates for cover, divider, concept, steps, checklist, quiz and summary.
+> I'm attaching the font files.
+
+Then import the file at **Courses > Import theme** and try it on a course:
+apply it, flip through the colourways, insert every template.
+
+**For Claude.** Work in this order, and tell the designer what you chose:
+
+1. **Palette.** Map the design's colours onto the ten roles and add palette
+   names for the rest. Write down the default values. Then define each
+   colourway as a palette over those names, with sufficient text contrast in
+   each.
+2. **Fonts.** Get the font files (ask the designer for them; don't fetch from
+   Google). Put them in `fonts/`, add a `fonts` entry for each with its
+   weights, and set `theme.fonts.heading`/`body`. If there are none, use
+   system fonts and say so.
+3. **Slides.** For each template, lay out every block at absolute pixel
+   positions on 1280 x 720. Use `var(--pd-...)` for **every** colour that
+   should follow the colourway, and `var(--pd-font-heading)` /
+   `var(--pd-font-body)` for fonts. Use only the HTML and styles above in text.
+   Give every block a unique, well-formed id (use real UUIDs).
+4. **Questions.** Build quiz templates as `"type": "quiz"` slides with a real
+   `question`; never a `quiz-pool`.
+5. **Images.** Put any picture in `media/` and refer to it as `"media/name.png"`.
+   Use SVG files for flat art only if the colours won't need to change.
+6. **Write** `theme.json`, put it at the top of the zip with `fonts/` and
+   `media/`, and name the file `<name>.podiumtheme`.
+7. **Check yourself before handing it over**: every path in `theme.json` is in
+   the zip; every template has the fields above; each colour is a literal or an
+   exact `var(--pd-name)` whose name exists in `theme.colors` (fixed colour or
+   `palette`) **and** in the colourways that are meant to change it; the
+   version is a new, higher `major.minor.patch` if the pack replaces an earlier
+   one.
+
+When Podium refuses a pack, the error lists each problem with its JSON path.
+Fix those and re-zip.
+
+## Common errors
+
+| Message | Cause |
+| --- | --- |
+| `the zip has no theme.json at its top level` | `theme.json` is inside a folder in the zip. Zip the folder's *contents*. |
+| `media/x.png is used but isn't in the zip` | A path in `theme.json` has no file (or a different name/case). |
+| `/templates/0/slide: ... color ...` | A colour that isn't allowed: a name like `red`, `var(--pd-x, red)`, or `var(--other)`. |
+| `/templates/1/slide/triggers/...` | A trigger refers to a block, layer or slide that isn't in the same slide. |
+| `/templates/3/slide/question/choices: at least one choice must be correct` | A quiz question needs a correct answer. |
+| `unknown field "temlpates"` | A misspelt key at the top level, in a colourway or in a template. |
+| `this version of the pack, or a newer one, is already installed` | Raise `version` and import again. |
+| `a built-in theme pack has that id` | Pick another `id`. |
+| `must be "uploaded"` / `must be a font file inside the pack` | A font entry takes its file from a website. Bring the file instead. |
+| `doesn't look like its file type` | The file's contents aren't the type its extension says. |

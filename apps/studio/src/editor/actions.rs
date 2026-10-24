@@ -343,6 +343,21 @@ pub fn new_slide(mut doc: Doc, layout: Layout) {
     }
 }
 
+/// Insert a copy of a pack's template slide after the selected one and open
+/// it. Like a duplicated slide it gets fresh ids for the slide, its blocks,
+/// layers, question, triggers and timeline, with the references between them
+/// following; its English text is filed under the course's language.
+pub fn insert_template(mut doc: Doc, template: &Slide) {
+    let Some((scene, index)) = after_current(doc) else { return };
+    let locale = doc.course.peek().metadata.language.to_string();
+    let copy = slide_with_fresh_ids(&podium_theme_packs::in_locale(template, &locale));
+    let id = copy.id().clone();
+    if doc.edit(Op::InsertSlide { scene, index, slide: copy }, None) {
+        doc.slide.set(id);
+        doc.select(vec![]);
+    }
+}
+
 pub fn duplicate_slide(mut doc: Doc) {
     let Some(slide) = doc.current_slide() else { return };
     let Some((scene, index)) = after_current(doc) else { return };

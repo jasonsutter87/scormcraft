@@ -7,7 +7,7 @@
 use gloo_net::http::{Request, RequestBuilder};
 use podium_api::{
     AssetInfo, CourseResponse, CourseSummary, ErrorBody, GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, Page,
-    SessionResponse, SignupRequest, UpdateCourseRequest, VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER,
+    SessionResponse, SignupRequest, ThemePackResponse, UpdateCourseRequest, VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER,
     MAX_PAGE_SIZE,
 };
 use podium_core::schema::Course;
@@ -181,6 +181,20 @@ fn attachment_name(header: &str) -> Option<String> {
     let rest = header.split("filename=\"").nth(1)?;
     let name = rest.split('"').next()?;
     (!name.is_empty() && !name.contains(['/', '\\'])).then(|| name.to_owned())
+}
+
+/// The organisation's theme packs: its own and the ones built into Podium.
+pub async fn list_theme_packs(tenant: &Id) -> ApiResult<Vec<ThemePackResponse>> {
+    get_all(&format!("{API_PREFIX}/tenants/{tenant}/themes")).await
+}
+
+/// Import a `.podiumtheme` file.
+pub async fn import_theme_pack(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ThemePackResponse> {
+    let req = with_csrf(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/themes")))
+        .header("content-type", "application/zip")
+        .body(js_bytes(&bytes))
+        .map_err(ApiError::network)?;
+    finish(req).await
 }
 
 pub async fn list_assets(tenant: &Id) -> ApiResult<Vec<AssetInfo>> {

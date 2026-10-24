@@ -1,0 +1,520 @@
+{
+  "podiumThemePack": 1,
+  "id": "sample-pack",
+  "name": "Sample Pack",
+  "version": "1.0.0",
+  "description": "A tiny pack used by Podium's tests.",
+  "theme": {
+    "id": "sample-pack",
+    "name": "Sample Pack",
+    "colors": {
+      "primary": "#14213d",
+      "secondary": "#4d4d4d",
+      "accent": "#fca311",
+      "background": "#ffffff",
+      "surface": "#e5e5e5",
+      "text": "#14213d",
+      "textLight": "#5c6b80",
+      "palette": {
+        "tint": "#fff4e0"
+      }
+    },
+    "fonts": {
+      "heading": "Sample Sans",
+      "body": "Sample Sans"
+    }
+  },
+  "colorways": [
+    {
+      "id": "sunrise",
+      "name": "Sunrise",
+      "palette": {
+        "accent": "#fca311",
+        "tint": "#fff4e0"
+      }
+    },
+    {
+      "id": "lagoon",
+      "name": "Lagoon",
+      "palette": {
+        "accent": "#2a9d8f",
+        "tint": "#e0f4f1",
+        "primary": "#0b3c49"
+      }
+    }
+  ],
+  "fonts": [
+    {
+      "id": "5a00001a-0000-4000-8000-00000000001a",
+      "family": "Sample Sans",
+      "source": "uploaded",
+      "weights": [
+        "400",
+        "700"
+      ],
+      "italic": false,
+      "url": "fonts/SampleSans.woff2",
+      "fallback": "sans-serif"
+    }
+  ],
+  "templates": [
+    {
+      "id": "cover",
+      "name": "Course cover",
+      "category": "cover",
+      "description": "Title slide.",
+      "slide": {
+        "id": "5a000005-0000-4000-8000-000000000005",
+        "name": "Course cover",
+        "type": "content",
+        "background": {
+          "color": "var(--pd-tint)"
+        },
+        "blocks": [
+          {
+            "id": "shape-5a000001-0000-4000-8000-000000000001",
+            "type": "shape",
+            "shape": "rectangle",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 24,
+              "height": 720
+            },
+            "fill": "var(--pd-accent)"
+          },
+          {
+            "id": "text-5a000002-0000-4000-8000-000000000002",
+            "type": "text",
+            "position": {
+              "x": 96,
+              "y": 220
+            },
+            "size": {
+              "width": 900,
+              "height": 160
+            },
+            "content": {
+              "en": "<p>COURSE TITLE</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-heading)",
+              "fontSize": 72,
+              "fontWeight": "700",
+              "color": "var(--pd-text)",
+              "textAlign": "left",
+              "verticalAlign": "top"
+            }
+          },
+          {
+            "id": "text-5a000003-0000-4000-8000-000000000003",
+            "type": "text",
+            "position": {
+              "x": 96,
+              "y": 400
+            },
+            "size": {
+              "width": 800,
+              "height": 60
+            },
+            "content": {
+              "en": "<p>A short line about this course</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-body)",
+              "fontSize": 28,
+              "fontWeight": "400",
+              "color": "var(--pd-text-light)",
+              "textAlign": "left",
+              "verticalAlign": "top"
+            }
+          },
+          {
+            "id": "image-5a000004-0000-4000-8000-000000000004",
+            "type": "image",
+            "src": "media/dot.png",
+            "alt": {
+              "en": ""
+            },
+            "position": {
+              "x": 1000,
+              "y": 520
+            },
+            "size": {
+              "width": 120,
+              "height": 120
+            },
+            "fit": "contain"
+          }
+        ]
+      }
+    },
+    {
+      "id": "divider",
+      "name": "Section divider",
+      "category": "divider",
+      "description": "Opens a section.",
+      "slide": {
+        "id": "5a000009-0000-4000-8000-000000000009",
+        "name": "Section divider",
+        "type": "content",
+        "background": {
+          "color": "var(--pd-primary)"
+        },
+        "blocks": [
+          {
+            "id": "shape-5a000006-0000-4000-8000-000000000006",
+            "type": "shape",
+            "shape": "rectangle",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 1280,
+              "height": 720
+            },
+            "fill": "var(--pd-primary)"
+          },
+          {
+            "id": "text-5a000007-0000-4000-8000-000000000007",
+            "type": "text",
+            "position": {
+              "x": 96,
+              "y": 200
+            },
+            "size": {
+              "width": 300,
+              "height": 120
+            },
+            "content": {
+              "en": "<p>01</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-heading)",
+              "fontSize": 96,
+              "fontWeight": "700",
+              "color": "var(--pd-accent)",
+              "textAlign": "left",
+              "verticalAlign": "top"
+            }
+          },
+          {
+            "id": "text-5a000008-0000-4000-8000-000000000008",
+            "type": "text",
+            "position": {
+              "x": 96,
+              "y": 340
+            },
+            "size": {
+              "width": 1000,
+              "height": 120
+            },
+            "content": {
+              "en": "<p>Section title</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-heading)",
+              "fontSize": 56,
+              "fontWeight": "700",
+              "color": "var(--pd-background)",
+              "textAlign": "left",
+              "verticalAlign": "top"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "checklist",
+      "name": "Checklist",
+      "category": "checklist",
+      "description": "Four ticks.",
+      "slide": {
+        "id": "5a000013-0000-4000-8000-000000000013",
+        "name": "Checklist",
+        "type": "content",
+        "background": {
+          "color": "var(--pd-background)"
+        },
+        "blocks": [
+          {
+            "id": "text-5a00000a-0000-4000-8000-00000000000a",
+            "type": "text",
+            "position": {
+              "x": 96,
+              "y": 64
+            },
+            "size": {
+              "width": 1000,
+              "height": 80
+            },
+            "content": {
+              "en": "<p>Before you start</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-heading)",
+              "fontSize": 44,
+              "fontWeight": "700",
+              "color": "var(--pd-text)",
+              "textAlign": "left",
+              "verticalAlign": "top"
+            }
+          },
+          {
+            "id": "shape-5a00000b-0000-4000-8000-00000000000b",
+            "type": "shape",
+            "shape": "rectangle",
+            "position": {
+              "x": 96,
+              "y": 190
+            },
+            "size": {
+              "width": 40,
+              "height": 40
+            },
+            "fill": "var(--pd-surface)",
+            "border": {
+              "width": 0,
+              "style": "none",
+              "color": "transparent",
+              "radius": 8
+            }
+          },
+          {
+            "id": "text-5a00000c-0000-4000-8000-00000000000c",
+            "type": "text",
+            "position": {
+              "x": 160,
+              "y": 184
+            },
+            "size": {
+              "width": 900,
+              "height": 56
+            },
+            "content": {
+              "en": "<p>Checklist item 1</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-body)",
+              "fontSize": 28,
+              "fontWeight": "400",
+              "color": "var(--pd-text)",
+              "textAlign": "left",
+              "verticalAlign": "center"
+            }
+          },
+          {
+            "id": "shape-5a00000d-0000-4000-8000-00000000000d",
+            "type": "shape",
+            "shape": "rectangle",
+            "position": {
+              "x": 96,
+              "y": 286
+            },
+            "size": {
+              "width": 40,
+              "height": 40
+            },
+            "fill": "var(--pd-surface)",
+            "border": {
+              "width": 0,
+              "style": "none",
+              "color": "transparent",
+              "radius": 8
+            }
+          },
+          {
+            "id": "text-5a00000e-0000-4000-8000-00000000000e",
+            "type": "text",
+            "position": {
+              "x": 160,
+              "y": 280
+            },
+            "size": {
+              "width": 900,
+              "height": 56
+            },
+            "content": {
+              "en": "<p>Checklist item 2</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-body)",
+              "fontSize": 28,
+              "fontWeight": "400",
+              "color": "var(--pd-text)",
+              "textAlign": "left",
+              "verticalAlign": "center"
+            }
+          },
+          {
+            "id": "shape-5a00000f-0000-4000-8000-00000000000f",
+            "type": "shape",
+            "shape": "rectangle",
+            "position": {
+              "x": 96,
+              "y": 382
+            },
+            "size": {
+              "width": 40,
+              "height": 40
+            },
+            "fill": "var(--pd-surface)",
+            "border": {
+              "width": 0,
+              "style": "none",
+              "color": "transparent",
+              "radius": 8
+            }
+          },
+          {
+            "id": "text-5a000010-0000-4000-8000-000000000010",
+            "type": "text",
+            "position": {
+              "x": 160,
+              "y": 376
+            },
+            "size": {
+              "width": 900,
+              "height": 56
+            },
+            "content": {
+              "en": "<p>Checklist item 3</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-body)",
+              "fontSize": 28,
+              "fontWeight": "400",
+              "color": "var(--pd-text)",
+              "textAlign": "left",
+              "verticalAlign": "center"
+            }
+          },
+          {
+            "id": "shape-5a000011-0000-4000-8000-000000000011",
+            "type": "shape",
+            "shape": "rectangle",
+            "position": {
+              "x": 96,
+              "y": 478
+            },
+            "size": {
+              "width": 40,
+              "height": 40
+            },
+            "fill": "var(--pd-surface)",
+            "border": {
+              "width": 0,
+              "style": "none",
+              "color": "transparent",
+              "radius": 8
+            }
+          },
+          {
+            "id": "text-5a000012-0000-4000-8000-000000000012",
+            "type": "text",
+            "position": {
+              "x": 160,
+              "y": 472
+            },
+            "size": {
+              "width": 900,
+              "height": 56
+            },
+            "content": {
+              "en": "<p>Checklist item 4</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-body)",
+              "fontSize": 28,
+              "fontWeight": "400",
+              "color": "var(--pd-text)",
+              "textAlign": "left",
+              "verticalAlign": "center"
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "quiz",
+      "name": "Knowledge check",
+      "category": "quiz",
+      "description": "A multiple choice question.",
+      "slide": {
+        "id": "5a000019-0000-4000-8000-000000000019",
+        "name": "Knowledge check",
+        "type": "quiz",
+        "background": {
+          "color": "var(--pd-background)"
+        },
+        "blocks": [
+          {
+            "id": "shape-5a000014-0000-4000-8000-000000000014",
+            "type": "shape",
+            "shape": "rectangle",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 1280,
+              "height": 140
+            },
+            "fill": "var(--pd-primary)"
+          },
+          {
+            "id": "text-5a000015-0000-4000-8000-000000000015",
+            "type": "text",
+            "position": {
+              "x": 96,
+              "y": 36
+            },
+            "size": {
+              "width": 1000,
+              "height": 80
+            },
+            "content": {
+              "en": "<p>Knowledge check</p>"
+            },
+            "style": {
+              "fontFamily": "var(--pd-font-heading)",
+              "fontSize": 44,
+              "fontWeight": "700",
+              "color": "var(--pd-background)",
+              "textAlign": "left",
+              "verticalAlign": "center"
+            }
+          }
+        ],
+        "question": {
+          "id": "5a000016-0000-4000-8000-000000000016",
+          "prompt": {
+            "en": "Which option is correct?"
+          },
+          "points": 10,
+          "type": "multiple-choice",
+          "allowMultiple": false,
+          "choices": [
+            {
+              "id": "5a000017-0000-4000-8000-000000000017",
+              "text": {
+                "en": "The first option"
+              },
+              "correct": true
+            },
+            {
+              "id": "5a000018-0000-4000-8000-000000000018",
+              "text": {
+                "en": "The second option"
+              },
+              "correct": false
+            }
+          ]
+        }
+      }
+    }
+  ]
+}

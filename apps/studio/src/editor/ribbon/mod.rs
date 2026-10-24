@@ -105,7 +105,7 @@ pub fn ToolUpload(icon: String, title: String, accept: String, on_pick: EventHan
 /// anywhere else, closes the menu; so does Escape, which puts focus back on
 /// the button. Arrow keys move between the items.
 #[component]
-pub fn Popover(icon: String, title: String, children: Element, label: Option<String>, disabled: Option<bool>) -> Element {
+pub fn Popover(icon: String, title: String, children: Element, label: Option<String>, disabled: Option<bool>, wide: Option<bool>) -> Element {
     let mut open = use_signal(|| false);
     rsx! {
         div { class: "tool-pop",
@@ -123,7 +123,7 @@ pub fn Popover(icon: String, title: String, children: Element, label: Option<Str
                 Icon { name: "chevron-down", size: 12 }
             }
             if open() {
-                PopoverMenu { class: "popover", label: title.clone(), open, {children} }
+                PopoverMenu { class: if wide.unwrap_or(false) { "popover wide" } else { "popover" }, label: title.clone(), open, {children} }
             }
         }
     }
