@@ -3,6 +3,7 @@
 //! timeline's playhead is set, it shows the slide at that moment.
 
 mod drag;
+mod flow;
 mod frame;
 mod geom;
 mod inline_text;
@@ -13,13 +14,14 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, BlockKind, StageSize};
+use podium_core::schema::{Block, BlockKind, ContainerLayout, StageSize};
 use podium_core::Id;
-use podium_edit::Op;
+use podium_edit::{find_block, Op};
 use podium_render::components::{Env, Stage, View};
 use podium_render::css::BaseUrl;
 
-use self::drag::{Drag, DragKind, Pointer, Scene};
+use self::drag::{Drag, DragKind, Landing, Pointer, Scene};
+use self::flow::{FlowHit, Measured};
 use self::frame::SelectionFrame;
 use self::geom::{block_bounds, block_rect, union_all, Guide, Rect};
 use self::inline_text::InlineText;
@@ -28,6 +30,7 @@ pub use self::tools::{AlignMenu, FlipTools, GridMenuItems};
 use super::a11y;
 use super::actions::{self, Arrange};
 use super::icons::Icon;
+use super::flow as model;
 use super::layers;
 use super::ui::{Ui, Zoom};
 use super::Doc;
@@ -40,6 +43,8 @@ const NUDGE_FAR: f64 = 10.0;
 const FIT_MARGIN: f64 = 48.0;
 const MIN_ZOOM: f64 = 0.1;
 const MAX_ZOOM: f64 = 4.0;
+/// How long after an edit the canvas reads flow layout a second time.
+const LAYOUT_SETTLE_MS: u32 = 150;
 
 /// The zoom that fits the stage in a canvas of `width` x `height`.
 fn fit_scale(width: f64, height: f64, stage: StageSize) -> f64 {
@@ -49,15 +54,16 @@ fn fit_scale(width: f64, height: f64, stage: StageSize) -> f64 {
 
 /// What a drag can see of the slide being edited. Holding Alt or ⌘ turns
 /// snapping off for the drag.
-fn scene_of(doc: Doc, ui: Ui, free: bool, scale: f64) -> Scene {
+fn scene_of(doc: Doc, ui: Ui, free: bool, scale: f64, measured: &Measured) -> Scene {
     let stage = doc.course.peek().stage_size;
     let slide = doc.current_slide();
     let active = doc.active_layer();
+    // Blocks in flow are where the browser put them.
     let blocks = slide
         .iter()
-        .flat_map(|s| layers::edit_blocks(s, active.as_ref()))
-        .filter(|b| b.base.visible)
-        .map(|b| (b.id().clone(), block_bounds(b), b.base.locked))
+        .flat_map(|s| flow::hit_list(layers::edit_blocks(s, active.as_ref()), measured))
+        .filter(|(b, _)| b.base.visible)
+        .map(|(b, hit)| (b.id().clone(), hit.map_or_else(|| block_bounds(&b), |h| h.rect), b.base.locked))
         .collect();
     let grid = (*ui.grid_snap.peek() && !free).then(|| *ui.grid_size.peek() as f64);
     Scene {
@@ -66,6 +72,7 @@ fn scene_of(doc: Doc, ui: Ui, free: bool, scale: f64) -> Scene {
         guides: *ui.snap_guides.peek() && !free,
         grid,
         threshold: geom::SNAP_PX / scale,
+        scale,
     }
 }
 
@@ -114,6 +121,10 @@ pub fn Canvas() -> Element {
     let mut bend = use_signal(|| None::<(Id, usize)>);
     // The overlay's element, to turn client coordinates into stage ones.
     let mut overlay = use_signal(|| None::<Rc<MountedData>>);
+    // Where blocks in flow containers were drawn, for their hit boxes and frames.
+    let mut measured = use_signal(Measured::new);
+    // Where a dragged flow child would land, and what to say about a move.
+    let mut landing = use_signal(|| None::<Landing>);
     // The text block being edited in place.
     let mut editing = use_signal(|| None::<Id>);
     let stage = doc.course.read().stage_size;
@@ -124,6 +135,26 @@ pub fn Canvas() -> Element {
     };
     // Every hook runs before any early return, so their order never changes.
     use_effect(use_reactive!(|scale| ui.painted_zoom.set(scale)));
+    // Flow children are laid out by the browser: read where they landed
+    // after anything that can move them, and once more when images and
+    // fonts have settled.
+    use_effect(use_reactive!(|scale| {
+        let _ = scale;
+        let active = doc.active_layer();
+        let flowing = doc.current_slide().is_some_and(|s| flow::has_flow(layers::edit_blocks(&s, active.as_ref())));
+        let _ = ((ui.playhead)(), (ui.state_preview)());
+        let width = doc.course.peek().stage_size.width as f64;
+        let mut read = move || {
+            let next = if flowing { flow::measure(width) } else { Measured::new() };
+            if *measured.peek() != next {
+                measured.set(next);
+            }
+        };
+        read();
+        if flowing {
+            gloo_timers::callback::Timeout::new(LAYOUT_SETTLE_MS, read).forget();
+        }
+    }));
 
     let Some(slide) = doc.current_slide() else {
         return rsx! { main { class: "canvas", "No slide selected." } };
@@ -133,18 +164,28 @@ pub fn Canvas() -> Element {
     // The blocks being edited: the slide's, or those of the active layer.
     let active = doc.active_layer();
     let blocks = layers::edit_blocks(&slide, active.as_ref());
-    let chosen: Vec<Block> = blocks.iter().filter(|b| selection.contains(b.id())).cloned().collect();
-    let movable: Vec<Block> = chosen.iter().filter(|b| !b.base.locked).cloned().collect();
+    // Every box the canvas can hit: the blocks, then those in flow inside them.
+    let hits = flow::hit_list(blocks, &measured());
+    let picked: Vec<&(Block, Option<FlowHit>)> = hits.iter().filter(|(b, _)| selection.contains(b.id())).collect();
+    // A selection that includes a block in flow can't be dragged or turned
+    // as a whole, only moved within its container.
+    let any_flow = picked.iter().any(|(_, h)| h.is_some());
+    let movable: Vec<Block> = picked.iter().map(|(b, _)| b).filter(|b| !b.base.locked && !any_flow).cloned().collect();
     let editing_id = editing();
     // One block's frame turns with it; several share an upright one.
-    let frame = match chosen.as_slice() {
+    let frame = match picked.as_slice() {
         [] => None,
-        [b] if editing_id.as_ref() == Some(b.id()) => None,
-        [b] => Some((block_rect(b), b.base.rotation, false)),
-        many => union_all(many.iter().map(block_bounds)).map(|r| (r, 0.0, true)),
+        [(b, _)] if editing_id.as_ref() == Some(b.id()) => None,
+        [(_, Some(h))] => Some((h.rect, 0.0, false)),
+        [(b, None)] => Some((block_rect(b), b.base.rotation, false)),
+        many => union_all(many.iter().map(|(b, h)| h.as_ref().map_or_else(|| block_bounds(b), |h| h.rect))).map(|r| (r, 0.0, true)),
     };
-    let motion = match chosen.as_slice() {
-        [b] if !b.base.motion_paths.is_empty() => Some(b.clone()),
+    let frame_flow = match picked.as_slice() {
+        [(b, Some(h))] if !b.base.locked => Some(h.layout),
+        _ => None,
+    };
+    let motion = match picked.as_slice() {
+        [(b, None)] if !b.base.motion_paths.is_empty() => Some(b.clone()),
         _ => None,
     };
     let edited = editing_id.as_ref().and_then(|id| blocks.iter().find(|b| b.id() == id)).cloned();
@@ -157,19 +198,31 @@ pub fn Canvas() -> Element {
         let delta = ((p.x - d.start.0) / scale, (p.y - d.start.1) / scale);
         let pointer = Pointer { delta, at: (d.anchor.0 + delta.0, d.anchor.1 + delta.1), shift: e.modifiers().shift() };
         let free = e.modifiers().alt() || e.modifiers().meta();
-        let out = drag::apply(doc, &d, &pointer, &scene_of(doc, ui, free, scale));
+        let out = drag::apply(doc, &d, &pointer, &scene_of(doc, ui, free, scale, &measured.peek()));
         if *guides.peek() != out.guides {
             guides.set(out.guides);
         }
         if *marquee.peek() != out.marquee {
             marquee.set(out.marquee);
         }
+        if *landing.peek() != out.drop {
+            landing.set(out.drop);
+        }
     };
-    let end_drag = move |_| {
+    // Ending a drag on the canvas drops a flow child where the bar is;
+    // leaving the canvas cancels that.
+    let mut end_drag = move |drop_it: bool| {
         if drag.peek().is_some() {
             drag.set(None);
             guides.set(Vec::new());
             marquee.set(None);
+            let target = landing.peek().clone();
+            landing.set(None);
+            if let Some(l) = target.filter(|_| drop_it) {
+                if let Some(op) = model::move_before_op(&doc.course.peek(), &l.dragged, l.before.as_ref()) {
+                    doc.edit(op, None);
+                }
+            }
             doc.seal();
         }
     };
@@ -179,15 +232,15 @@ pub fn Canvas() -> Element {
             class: "canvas",
             tabindex: "0",
             "aria-label": "Slide canvas",
-            onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, bend, e),
+            onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, bend, measured, e),
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
                     area.set((size.width, size.height));
                 }
             },
             onpointermove: on_move,
-            onpointerup: end_drag,
-            onpointerleave: end_drag,
+            onpointerup: move |_| end_drag(true),
+            onpointerleave: move |_| end_drag(false),
             onclick: move |_| menu.set(None),
             div {
                 class: "canvas-scaler",
@@ -230,20 +283,24 @@ pub fn Canvas() -> Element {
                                 key: String::new(),
                             }));
                         },
-                        for block in blocks.iter() {
+                        for (block, hit) in hits.iter() {
                             HitBox {
                                 key: "{block.id()}",
                                 block: block.clone(),
+                                hit: hit.clone(),
                                 selected: selection.contains(block.id()),
                                 primary: primary.as_ref() == Some(block.id()),
                                 drag, scale, menu, bend, editing,
                             }
                         }
+                        if let Some(l) = landing() {
+                            div { class: "canvas-drop-bar", style: "left:{l.bar.x}px;top:{l.bar.y}px;width:{l.bar.w}px;height:{l.bar.h}px;" }
+                        }
                         if let Some(r) = marquee() {
                             div { class: "canvas-marquee", style: "left:{r.x}px;top:{r.y}px;width:{r.w}px;height:{r.h}px;border-width:{1.0 / scale}px;" }
                         }
                         if let Some((rect, rotation, group)) = frame {
-                            SelectionFrame { rect, rotation, group, movable: movable.clone(), scale, drag }
+                            SelectionFrame { rect, rotation, group, movable: movable.clone(), scale, drag, flow: frame_flow }
                         }
                         if let Some(b) = motion {
                             MotionOverlay { block: b, scale, drag, bend, overlay }
@@ -322,6 +379,9 @@ fn selection_key(prefix: &str, ids: &[Id]) -> String {
 #[component]
 fn HitBox(
     block: Block,
+    /// Set for a block in a flow container: where it is drawn, and where it
+    /// can be moved to. Such a block has no stored position.
+    hit: Option<FlowHit>,
     selected: bool,
     primary: bool,
     drag: Signal<Option<Drag>>,
@@ -333,14 +393,22 @@ fn HitBox(
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let b = &block.base;
-    let style = format!(
-        "left:{}px;top:{}px;width:{}px;height:{}px;transform:rotate({}deg);outline-width:{}px;",
-        b.position.x, b.position.y, b.size.width, b.size.height, b.rotation, 1.5 / scale
-    );
+    let style = match &hit {
+        Some(h) => format!(
+            "left:{}px;top:{}px;width:{}px;height:{}px;outline-width:{}px;",
+            h.rect.x, h.rect.y, h.rect.w, h.rect.h, 1.5 / scale
+        ),
+        None => format!(
+            "left:{}px;top:{}px;width:{}px;height:{}px;transform:rotate({}deg);outline-width:{}px;",
+            b.position.x, b.position.y, b.size.width, b.size.height, b.rotation, 1.5 / scale
+        ),
+    };
+    let is_stack = matches!(&block.kind, BlockKind::Container { layout, .. } if layout.is_flow());
     let label = b.name.clone().unwrap_or_else(|| block.kind.type_name().to_owned());
     let locked = b.locked;
     let spoken = if locked { format!("{label} (locked)") } else { label.clone() };
-    let is_text = matches!(block.kind, BlockKind::Text { .. });
+    // Text in flow is edited in the Format pane: its box isn't where it's stored.
+    let is_text = matches!(block.kind, BlockKind::Text { .. }) && hit.is_none();
     let id = block.id().clone();
     let menu_id = id.clone();
     let (focus_id, key_id, dom_id) = (id.clone(), id.clone(), format!("hit-{id}"));
@@ -353,9 +421,12 @@ fn HitBox(
             super::a11y::refocus_if_lost(&dom_id, "main.canvas");
         }
     });
-    let class = match (selected, primary) {
-        (true, true) => "canvas-hit selected primary",
-        (true, false) => "canvas-hit selected secondary",
+    let class = match (selected, primary, is_stack) {
+        (true, true, false) => "canvas-hit selected primary",
+        (true, false, false) => "canvas-hit selected secondary",
+        (true, true, true) => "canvas-hit selected primary stack",
+        (true, false, true) => "canvas-hit selected secondary stack",
+        (false, _, true) => "canvas-hit stack",
         _ => "canvas-hit",
     };
     rsx! {
@@ -372,6 +443,7 @@ fn HitBox(
             "aria-label": "{spoken}",
             "aria-pressed": if selected { "true" } else { "false" },
             "aria-keyshortcuts": "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Shift+F10",
+            "aria-description": hit.is_some().then_some("In a row, column or grid: the arrow keys move it earlier or later"),
             onfocus: move |_| {
                 if pressed.replace(false) { return; }
                 if !doc.selection.peek().contains(&focus_id) {
@@ -421,9 +493,21 @@ fn HitBox(
                 doc.select(sel.clone());
                 // A block just taken out of the selection isn't dragged.
                 if locked || !sel.contains(&id) { return; }
-                // Locked blocks in the selection stay put.
-                let originals = actions::selected_blocks(doc).into_iter().filter(|b| !b.base.locked).collect();
                 let p = e.client_coordinates();
+                // A block in flow isn't moved; dragging it picks a new place
+                // among its siblings.
+                if let (Some(h), [only]) = (&hit, sel.as_slice()) {
+                    let local = e.element_coordinates();
+                    let kind = DragKind::Reorder { dragged: only.clone(), layout: h.layout, siblings: h.siblings.clone() };
+                    drag.set(Some(Drag { kind, start: (p.x, p.y), anchor: (h.rect.x + local.x, h.rect.y + local.y), originals: Vec::new(), key: String::new() }));
+                    return;
+                }
+                // Locked blocks in the selection stay put, and so do those in flow.
+                let course = doc.course.peek().clone();
+                let originals = actions::selected_blocks(doc)
+                    .into_iter()
+                    .filter(|b| !b.base.locked && model::flow_slot(&course, b.id()).is_none())
+                    .collect();
                 drag.set(Some(Drag { kind: DragKind::Move, start: (p.x, p.y), anchor: (0.0, 0.0), originals, key: selection_key("move", &sel) }));
             },
             ondoubleclick: move |_| {
@@ -490,6 +574,9 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
             button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Front)), "Bring to Front" }
             button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Back)), "Send to Back" }
             hr {}
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Row)), "Wrap in Row" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Column)), "Wrap in Column" }
+            hr {}
             button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, true)), "Flip Horizontal" }
             button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, false)), "Flip Vertical" }
             hr {}
@@ -498,20 +585,45 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
     }
 }
 
-fn canvas_keys(ui: Ui, doc: Doc, mut bend: Signal<Option<(Id, usize)>>, e: KeyboardEvent) {
+fn canvas_keys(ui: Ui, doc: Doc, mut bend: Signal<Option<(Id, usize)>>, measured: Signal<Measured>, e: KeyboardEvent) {
     let cmd = e.modifiers().meta() || e.modifiers().ctrl();
     let selected = doc.selection.peek().clone();
     let any = !selected.is_empty();
     let step = if e.modifiers().shift() { NUDGE_FAR } else { NUDGE };
+    // A lone block in a flow container is moved in the container, not on the slide.
+    let flow_child = match selected.as_slice() {
+        [only] => model::flow_slot(&doc.course.peek(), only)
+            .filter(|_| find_block(&doc.course.peek(), only).is_some_and(|b| !b.base.locked))
+            .map(|slot| (only.clone(), slot)),
+        _ => None,
+    };
+    let shift_in_flow = |how: model::Shift| {
+        let Some((id, _)) = &flow_child else { return };
+        if let Some(op) = model::reorder_op(&doc.course.peek(), id, how) {
+            if doc.edit(op, None) {
+                doc.seal();
+            }
+        }
+    };
+    // Alt+arrows size it: a fixed size, from where it is drawn now.
+    let resize_in_flow = |dw: f64, dh: f64| {
+        let Some((id, slot)) = &flow_child else { return };
+        let course = doc.course.peek();
+        let Some(b) = find_block(&course, id) else { return };
+        let (w, h) = measured.peek().get(id).map_or((b.base.size.width, b.base.size.height), |r| (r.w, r.h));
+        let next = model::with_fixed_size(b, slot.layout, (dw != 0.0).then_some(w + dw), (dh != 0.0).then_some(h + dh));
+        doc.edit(Op::ReplaceBlock { block: next }, Some(&selection_key("resize-key", &selected)));
+    };
+    let on_stage = |b: &Block| !b.base.locked && model::flow_slot(&doc.course.peek(), b.id()).is_none();
     let nudge = |dx: f64, dy: f64| {
-        let ops = actions::selected_blocks(doc).iter().filter(|b| !b.base.locked).map(|b| Op::ReplaceBlock { block: actions::moved(b, dx, dy) }).collect();
+        let ops = actions::selected_blocks(doc).iter().filter(|b| on_stage(b)).map(|b| Op::ReplaceBlock { block: actions::moved(b, dx, dy) }).collect();
         doc.edit(Op::Batch { ops }, Some(&selection_key("nudge", &selected)));
     };
     // Alt+arrows resize instead of moving: the keyboard's resize handle.
     let resize = |dw: f64, dh: f64| {
         let ops = actions::selected_blocks(doc)
             .iter()
-            .filter(|b| !b.base.locked)
+            .filter(|b| on_stage(b))
             .map(|b| {
                 let mut b = b.clone();
                 b.base.size.width = (b.base.size.width + dw).max(1.0).round();
@@ -538,6 +650,18 @@ fn canvas_keys(ui: Ui, doc: Doc, mut bend: Signal<Option<(Id, usize)>>, e: Keybo
             e.prevent_default();
             actions::delete_selected(doc);
         }
+        Key::ArrowLeft | Key::ArrowUp if flow_child.is_some() && !alt => {
+            e.prevent_default();
+            shift_in_flow(if e.modifiers().shift() { model::Shift::First } else { model::Shift::Earlier })
+        }
+        Key::ArrowRight | Key::ArrowDown if flow_child.is_some() && !alt => {
+            e.prevent_default();
+            shift_in_flow(if e.modifiers().shift() { model::Shift::Last } else { model::Shift::Later })
+        }
+        Key::ArrowLeft if flow_child.is_some() => { e.prevent_default(); resize_in_flow(-step, 0.0) }
+        Key::ArrowRight if flow_child.is_some() => { e.prevent_default(); resize_in_flow(step, 0.0) }
+        Key::ArrowUp if flow_child.is_some() => { e.prevent_default(); resize_in_flow(0.0, -step) }
+        Key::ArrowDown if flow_child.is_some() => { e.prevent_default(); resize_in_flow(0.0, step) }
         Key::ArrowLeft if any && alt => { e.prevent_default(); resize(-step, 0.0) }
         Key::ArrowRight if any && alt => { e.prevent_default(); resize(step, 0.0) }
         Key::ArrowUp if any && alt => { e.prevent_default(); resize(0.0, -step) }

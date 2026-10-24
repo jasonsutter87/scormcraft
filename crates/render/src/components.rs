@@ -12,6 +12,7 @@ use podium_core::schema::{
 use podium_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
+use crate::flow::FlowParent;
 use crate::{motion, states, theme};
 
 mod captions;
@@ -247,7 +248,13 @@ fn LayerView(layer: SlideLayer) -> Element {
 
 /// One block: its box (geometry, paint, animation frame) and its content.
 #[component]
-pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::Timeline>) -> Element {
+pub fn BlockView(
+    block: Block,
+    t_ms: f64,
+    timeline: Option<podium_core::schema::Timeline>,
+    /// The flow container this block sits in, if any.
+    flow_parent: Option<FlowParent>,
+) -> Element {
     let env = use_context::<Env>();
     let view = env.view.read();
     let state = view.states.get(block.id()).cloned().unwrap_or_else(|| block.base.initial_state.clone());
@@ -263,7 +270,7 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
         return rsx! {};
     }
     let frame = if at_rest { motion::Frame::default() } else { motion::frame(&block, timeline.as_ref(), t_ms) };
-    let mut style = css::block_box(&block, &env.assets);
+    let mut style = css::block_box_in(&block, &env.assets, flow_parent);
     if env.editing && !block.base.visible {
         // Hidden blocks stay visible, faintly, so authors can select them.
         style.push_str("opacity:0.35;");

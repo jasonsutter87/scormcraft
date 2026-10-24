@@ -16,6 +16,7 @@ mod canvas;
 mod cues;
 mod dialog;
 mod effects;
+mod flow;
 mod icons;
 mod inspector;
 mod layers;
