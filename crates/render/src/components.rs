@@ -17,6 +17,7 @@ use crate::{motion, states, theme};
 
 mod captions;
 mod content;
+mod video;
 
 pub use captions::Captions;
 pub use content::EMBED_CSP;
@@ -35,6 +36,8 @@ pub enum BlockEvent {
     /// The pointer was released on the block.
     Up(Id),
     MediaEnded(Id),
+    /// The learner closed a layer with its built-in close button.
+    CloseLayer(Id),
     Input { variable: Id, value: ScalarValue },
 }
 
@@ -227,14 +230,22 @@ fn LayerView(layer: SlideLayer) -> Element {
         Some(podium_core::schema::Anchor::Center) => ((100.0 - w) / 2.0, (100.0 - h) / 2.0),
         _ => (0.0, 0.0),
     };
+    // A dialog gets a close button, unless the course already closes it.
+    let closable = layer.is_dialog && !closes_layer(&env.course(), &layer.id);
+    let close_id = layer.id.clone();
+    let dialog_look = if layer.is_dialog { "border-radius:8px;box-shadow:0 24px 64px rgba(15,20,30,0.35);" } else { "" };
     rsx! {
         if layer.is_dialog {
-            div { style: "position:absolute;inset:0;background:rgba(0,0,0,0.5);" }
+            div { class: "podium-layer-scrim", style: "position:absolute;inset:0;background:rgba(15,20,30,0.5);" }
         }
         div {
             class: "podium-layer",
+            "data-layer": "{layer.id}",
             role: if layer.is_dialog { "dialog" } else { "group" },
-            style: "position:absolute;left:{left}%;top:{top}%;width:{w}%;height:{h}%;overflow:hidden;",
+            "aria-modal": if layer.is_dialog { Some("true") } else { None },
+            "aria-label": "{layer.name}",
+            tabindex: "-1",
+            style: "position:absolute;left:{left}%;top:{top}%;width:{w}%;height:{h}%;overflow:hidden;outline:none;{dialog_look}",
             // Layer blocks use slide coordinates; offset them back.
             div {
                 style: "position:absolute;left:{-left / 100.0 * size.width as f64}px;top:{-top / 100.0 * size.height as f64}px;width:{size.width}px;height:{size.height}px;",
@@ -242,8 +253,32 @@ fn LayerView(layer: SlideLayer) -> Element {
                     BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: layer.timeline.clone() }
                 }
             }
+            if closable {
+                button {
+                    r#type: "button",
+                    class: "podium-layer-close",
+                    "aria-label": "Close",
+                    style: "position:absolute;top:12px;right:12px;width:44px;height:44px;border:1px solid #D5DBE4;border-radius:6px;background:#fff;color:#152033;display:flex;align-items:center;justify-content:center;cursor:pointer;",
+                    onclick: move |e| {
+                        e.stop_propagation();
+                        env.emit.call(BlockEvent::CloseLayer(close_id.clone()));
+                    },
+                    svg { width: "20", height: "20", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2.2", stroke_linecap: "round", "aria-hidden": "true",
+                        path { d: "M6 6l12 12M18 6L6 18" }
+                    }
+                }
+            }
         }
     }
+}
+
+/// Whether a trigger anywhere hides or toggles `layer`, so the author has
+/// made a way to close it.
+fn closes_layer(course: &Course, layer: &Id) -> bool {
+    use podium_core::schema::TriggerAction;
+    course.slides().flat_map(|s| s.base.triggers.iter()).any(|t| {
+        t.enabled && t.actions.iter().any(|a| matches!(a, TriggerAction::HideLayer { layer_id } | TriggerAction::ToggleLayer { layer_id } if layer_id == layer))
+    })
 }
 
 /// One block: its box (geometry, paint, animation frame) and its content.
