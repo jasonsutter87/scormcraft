@@ -5,6 +5,8 @@ use dioxus::prelude::*;
 use podium_core::schema::Block;
 use podium_core::Id;
 
+use super::triggers::TriggerDraft;
+
 /// A floating panel opened from the toolbar. `Format` needs a selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Panel {
@@ -42,6 +44,11 @@ pub struct Ui {
     /// The File backstage covers the editor while open.
     pub backstage: Signal<bool>,
     pub format_pane: Signal<bool>,
+    /// The Triggers pane on the right, in place of the Format pane.
+    pub triggers_pane: Signal<bool>,
+    /// The trigger being edited in the dialog, if one is open.
+    pub trigger_editor: Signal<Option<TriggerDraft>>,
+    pub variables_dialog: Signal<bool>,
     pub notes: Signal<bool>,
     pub timeline: Signal<bool>,
     pub zoom: Signal<Zoom>,
@@ -63,6 +70,9 @@ impl Ui {
             panel: Signal::new(None),
             backstage: Signal::new(false),
             format_pane: Signal::new(false),
+            triggers_pane: Signal::new(false),
+            trigger_editor: Signal::new(None),
+            variables_dialog: Signal::new(false),
             notes: Signal::new(true),
             timeline: Signal::new(false),
             zoom: Signal::new(Zoom::Fit),
