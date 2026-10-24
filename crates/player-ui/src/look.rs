@@ -25,6 +25,13 @@ pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
     let l = &layout.look;
     let chrome = course.theme.player_chrome.as_ref();
     let mut style = String::new();
+    // The theme's colours, so chrome colours that name them (`var(--pd-ink)`)
+    // resolve here as they do on the stage.
+    let vars = course.theme.colors.vars();
+    for (k, v) in &vars {
+        style.push_str(&format!("--pd-{k}:{v};"));
+    }
+    let real = |c: &Color| resolve(c, &vars);
     let mut set = |name: &str, value: &dyn std::fmt::Display| style.push_str(&format!("--podium-{name}:{value};"));
 
     let surface = l.surface.as_ref().or(chrome.and_then(|c| c.background.as_ref()));
@@ -37,7 +44,7 @@ pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
         }
     }
     set("accent", &accent);
-    set("accent-text", &l.on_primary.as_ref().map(|c| c.to_string()).unwrap_or_else(|| on_color(&accent)));
+    set("accent-text", &l.on_primary.as_ref().map(|c| c.to_string()).unwrap_or_else(|| on_color(&real(&accent))));
     if let Some(c) = chrome.and_then(|c| c.progress_bar.as_ref()) {
         set("progress", c);
     }
@@ -65,7 +72,13 @@ pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
     Look {
         style,
         scheme: match l.scheme.unwrap_or_default() {
-            ChromeScheme::Auto => "auto",
+            // Colours the theme chose decide light or dark, so they never
+            // land on the other scheme's neutrals (dark ink on a dark page).
+            ChromeScheme::Auto => match (l.background.as_ref().or(surface).map(real), text.map(real)) {
+                (Some(bg), _) if luminance(bg.as_str()).is_some() => if luminance(bg.as_str()) > Some(0.4) { "light" } else { "dark" },
+                (_, Some(fg)) if luminance(fg.as_str()).is_some() => if luminance(fg.as_str()) < Some(0.4) { "light" } else { "dark" },
+                _ => "auto",
+            },
             ChromeScheme::Light => "light",
             ChromeScheme::Dark => "dark",
         },
@@ -74,6 +87,21 @@ pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
             Density::Compact => "compact",
         },
     }
+}
+
+/// `color` with theme references (`var(--pd-key)`) followed to the colour
+/// they name, so its lightness can be worked out.
+fn resolve(color: &Color, vars: &[(String, &Color)]) -> Color {
+    let mut c = color.clone();
+    // A few hops: a role may name a palette entry, which names a colour.
+    for _ in 0..4 {
+        let Some(key) = c.as_str().strip_prefix("var(--pd-").and_then(|r| r.strip_suffix(')')) else { break };
+        match vars.iter().find(|(k, _)| k == key) {
+            Some((_, v)) => c = (*v).clone(),
+            None => break,
+        }
+    }
+    c
 }
 
 /// White or black text, whichever reads better on `color`. A colour that
@@ -117,6 +145,7 @@ fn rgb(c: &str) -> Option<[f64; 3]> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use serde_json::json;
 
     fn course(player: serde_json::Value) -> Course {
         let mut c = podium_core::schema::Course::from_json(
@@ -164,6 +193,25 @@ mod tests {
         assert_eq!(c.density, "compact");
         let p = of(serde_json::json!({}));
         assert!(p.style.contains("--podium-r:8px;") && p.style.contains("--podium-pill:6px;"));
+    }
+
+    /// A theme whose chrome names its own colours: the names resolve on the
+    /// player root, the scheme follows them, and the button text reads.
+    #[test]
+    fn theme_colours_in_the_chrome_resolve_and_choose_the_scheme() {
+        let mut c = course(json!({ "preset": "panels" }));
+        c.theme.colors.palette.insert("ground".into(), Color::try_from("#f7f6fb").unwrap());
+        c.theme.colors.palette.insert("ink".into(), Color::try_from("#1c1b29").unwrap());
+        c.theme.colors.palette.insert("deep".into(), Color::try_from("#0f7a55").unwrap());
+        c.theme.colors.primary = Color::try_from("var(--pd-deep)").unwrap();
+        c.theme.player_chrome = Some(serde_json::from_value(json!({ "background": "var(--pd-ground)", "foreground": "var(--pd-ink)" })).unwrap());
+        let l = look(&c, &c.theme.player.as_ref().unwrap().resolve());
+        assert!(l.style.contains("--pd-ground:#f7f6fb;") && l.style.contains("--pd-deep:#0f7a55;"), "{}", l.style);
+        assert_eq!(l.scheme, "light", "a light surface means the light scheme, whatever the OS uses");
+        assert!(l.style.contains("--podium-accent:var(--pd-deep);") && l.style.contains("--podium-accent-text:#ffffff;"), "{}", l.style);
+
+        c.theme.player_chrome = Some(serde_json::from_value(json!({ "foreground": "#f0f0f0" })).unwrap());
+        assert_eq!(look(&c, &c.theme.player.as_ref().unwrap().resolve()).scheme, "dark", "light text means a dark chrome");
     }
 
     #[test]
