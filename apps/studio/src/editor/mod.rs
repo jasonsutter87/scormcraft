@@ -313,6 +313,7 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
             doc.previewing.set(true);
         }
         // The innermost thing open closes first: dialogs, then Story View.
+        Key::Escape if *ui.voiceover.peek() => ui.voiceover.set(false),
         Key::Escape if ui.slide_props.peek().is_some() => ui.slide_props.set(None),
         Key::Escape if ui.layer_props.peek().is_some() => ui.layer_props.set(None),
         Key::Escape if *ui.story.peek() => ui.story.set(false),
