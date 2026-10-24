@@ -44,6 +44,8 @@ body { background: var(--podium-bg); color: var(--podium-text); font: 15px/1.4 s
 .podium-button { appearance: none; border: 1px solid var(--podium-accent); background: var(--podium-accent); color: var(--podium-accent-text); padding: 8px 16px; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer; }
 .podium-button.secondary { background: transparent; color: var(--podium-accent); }
 .podium-button:focus-visible, .podium-icon:focus-visible, .podium-menu button:focus-visible { outline: 3px solid var(--podium-accent); outline-offset: 2px; }
+.podium-button.podium-cc { padding: 8px 10px; }
+.podium-button.podium-cc[aria-pressed="true"] { background: var(--podium-accent); color: var(--podium-accent-text); }
 .podium-icon { appearance: none; border: 0; background: none; color: var(--podium-text); font-size: 20px; cursor: pointer; padding: 4px 8px; }
 
 .podium-body { flex: 1; display: flex; min-height: 0; }
