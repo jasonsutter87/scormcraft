@@ -4,22 +4,26 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use podium_core::schema::{AnswerChoice, DragItem, DropZone, MatchPair, Question, QuestionKind};
+use podium_core::schema::{AnswerChoice, DragItem, DropZone, MatchPair, Question, QuestionKind, Widget};
 use podium_core::Id;
 use podium_player::{Answer, Input};
 
 use crate::app::Ctl;
+use crate::dialog::Dialog;
+use crate::icons::{self, Icon};
+use crate::shell::Shell;
 
 #[component]
 pub fn QuizPanel() -> Element {
     let ctl = use_context::<Ctl>();
     let questions: Vec<Question> = ctl.engine.read().slide_questions().into_iter().cloned().collect();
+    let epoch = *ctl.retry_epoch.read();
     rsx! {
         // Keys typed here belong to the question: arrows move between choices
         // and text is an answer, not a key press or a slide change.
         section { class: "podium-quiz", "aria-label": "Questions", onkeydown: move |e| e.stop_propagation(),
             for q in questions {
-                QuestionView { key: "{q.base.id}", question: q.clone() }
+                QuestionView { key: "{q.base.id}-{epoch}", question: q.clone() }
             }
         }
     }
@@ -28,7 +32,7 @@ pub fn QuizPanel() -> Element {
 /// The answer submitted before the learner has touched the inputs, which
 /// the engine rejects as incomplete. True/false has none: submitting without
 /// a pick is caught here.
-fn unanswered(kind: &QuestionKind) -> Option<Answer> {
+pub(crate) fn unanswered(kind: &QuestionKind) -> Option<Answer> {
     match kind {
         QuestionKind::MultipleChoice { .. } => Some(Answer::Choices(Vec::new())),
         QuestionKind::TrueFalse { .. } => None,
@@ -43,20 +47,28 @@ fn unanswered(kind: &QuestionKind) -> Option<Answer> {
 #[component]
 fn QuestionView(question: Question) -> Element {
     let ctl = use_context::<Ctl>();
+    let shell = use_context::<Shell>();
     let qid = question.base.id.clone();
-    let mut draft = use_signal(|| unanswered(&question.kind));
-
+    let mut drafts = ctl.drafts;
     let record = ctl.engine.read().state().answers.get(&qid).cloned();
-    let grade = ctl.last_grade.read().as_ref().filter(|(id, _)| id == &qid).map(|(_, g)| g.clone());
+    // After the last try, the right answer is shown.
+    let reveal = ctl.last_grade.read().as_ref().is_some_and(|g| g.id == qid && !g.grade.correct && g.left == Some(0));
     let prompt = ctl.text(&question.base.prompt);
     let name = format!("q-{qid}");
-    let on_answer = move |a: Answer| draft.set(Some(a));
+    let on_answer = {
+        let qid = qid.clone();
+        move |a: Answer| {
+            drafts.write().insert(qid.clone(), a);
+        }
+    };
+    // A Submit button elsewhere in the chrome takes this one's place.
+    let outside = shell.layout().regions().iter().any(|(_, r)| r.widgets.iter().any(|w| matches!(w, Widget::Submit { .. })));
 
     let body = match &question.kind {
         QuestionKind::MultipleChoice { choices, allow_multiple } => {
-            rsx! { ChoiceInputs { name, choices: choices.clone(), multiple: *allow_multiple, on_answer } }
+            rsx! { ChoiceInputs { name, choices: choices.clone(), multiple: *allow_multiple, reveal, on_answer } }
         }
-        QuestionKind::TrueFalse { .. } => rsx! { TrueFalseInputs { name, on_answer } },
+        QuestionKind::TrueFalse { correct_answer } => rsx! { TrueFalseInputs { name, reveal: reveal.then_some(*correct_answer), on_answer } },
         QuestionKind::FillInBlank { .. } => rsx! { TextInput { on_answer } },
         QuestionKind::Matching { pairs } => rsx! { MatchingInputs { pairs: pairs.clone(), on_answer } },
         QuestionKind::DragDrop { items, zones } => {
@@ -64,7 +76,8 @@ fn QuestionView(question: Question) -> Element {
         }
     };
 
-    let submit = move |_| match draft() {
+    let kind = question.kind.clone();
+    let submit = move |_| match drafts.peek().get(&qid).cloned().or_else(|| unanswered(&kind)) {
         Some(answer) => ctl.send(Input::Submit { id: qid.clone(), answer }),
         None => {
             let mut toast = ctl.toast;
@@ -80,19 +93,11 @@ fn QuestionView(question: Question) -> Element {
             legend { "{prompt}" }
             {body}
             div { class: "podium-question-footer",
-                button { r#type: "button", class: "podium-button", onclick: submit, "Submit" }
+                if !outside {
+                    button { r#type: "button", class: "podium-button", onclick: submit, "Submit" }
+                }
                 if let Some(r) = record {
                     span { class: "podium-attempts", "Attempt {r.attempts}" }
-                }
-            }
-            if let Some(g) = grade {
-                div {
-                    class: if g.correct { "podium-feedback correct" } else { "podium-feedback incorrect" },
-                    role: "status",
-                    strong { if g.correct { "Correct" } else { "Not quite" } }
-                    if let Some(f) = &g.feedback {
-                        span { " {ctl.text(f)}" }
-                    }
                 }
             }
         }
@@ -101,13 +106,13 @@ fn QuestionView(question: Question) -> Element {
 
 /// Radio buttons, or checkboxes when more than one answer is allowed.
 #[component]
-fn ChoiceInputs(name: String, choices: Vec<AnswerChoice>, multiple: bool, on_answer: EventHandler<Answer>) -> Element {
+fn ChoiceInputs(name: String, choices: Vec<AnswerChoice>, multiple: bool, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
     let ctl = use_context::<Ctl>();
     let mut picked = use_signal(Vec::<Id>::new);
     let kind = if multiple { "checkbox" } else { "radio" };
     rsx! {
         for c in choices.iter() {
-            label { key: "{c.id}", class: "podium-choice",
+            label { key: "{c.id}", class: if reveal && c.correct { "podium-choice right" } else { "podium-choice" },
                 input {
                     r#type: kind,
                     name: "{name}",
@@ -132,11 +137,11 @@ fn ChoiceInputs(name: String, choices: Vec<AnswerChoice>, multiple: bool, on_ans
 }
 
 #[component]
-fn TrueFalseInputs(name: String, on_answer: EventHandler<Answer>) -> Element {
+fn TrueFalseInputs(name: String, reveal: Option<bool>, on_answer: EventHandler<Answer>) -> Element {
     let mut picked = use_signal(|| None::<bool>);
     rsx! {
         for (label, value) in [("True", true), ("False", false)] {
-            label { key: "{label}", class: "podium-choice",
+            label { key: "{label}", class: if reveal == Some(value) { "podium-choice right" } else { "podium-choice" },
                 input {
                     r#type: "radio",
                     name: "{name}",
@@ -227,6 +232,85 @@ fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, on_answer: EventH
                     option { value: "", "Choose…" }
                     for z in zones.iter() {
                         option { key: "{z.id}", value: "{z.id}", "{ctl.text(&z.label)}" }
+                    }
+                }
+            }
+        }
+    }
+}
+
+/// The verdict on an answer, over the page: correct or not quite, what the
+/// author said about it, and the way on.
+#[component]
+pub fn FeedbackDialog() -> Element {
+    let ctl = use_context::<Ctl>();
+    let Some(g) = ctl.last_grade.read().clone() else { return rsx! {} };
+    let correct = g.grade.correct;
+    // A wrong answer with tries left can be tried again.
+    let retry = !correct && g.left != Some(0);
+    let title = if correct { "Correct" } else { "Not quite" };
+    let body = match &g.grade.feedback {
+        Some(f) => ctl.text(f),
+        None if correct => "That's right.".to_owned(),
+        None if retry => "That isn't right. Take another look and try again.".to_owned(),
+        None => "That isn't right. The correct answer is now marked.".to_owned(),
+    };
+    let tries = g.left.map(|n| format!("{n} {} left", if n == 1 { "try" } else { "tries" }));
+    let close = move || {
+        let mut open = ctl.feedback_open;
+        open.set(false);
+    };
+    rsx! {
+        div { class: "podium-scrim" }
+        Dialog {
+            label: title,
+            class: if correct { "podium-feedback-dialog correct" } else { "podium-feedback-dialog incorrect" },
+            role: "alertdialog",
+            on_close: move |_| close(),
+            div { class: "podium-feedback-bar" }
+            div { class: "podium-feedback-body",
+                div { class: "podium-feedback-title",
+                    span { class: "podium-badge-icon", "aria-hidden": "true",
+                        Icon { path: if correct { icons::CHECK } else { icons::ALERT }, size: 24, stroke: 2.6 }
+                    }
+                    h2 { "{title}" }
+                }
+                p { class: "podium-feedback-text", "{body}" }
+                if let Some(t) = tries.filter(|_| retry) {
+                    p { class: "podium-attempts", "{t}" }
+                }
+                div { class: "podium-modal-actions",
+                    if retry {
+                        button {
+                            r#type: "button",
+                            class: "podium-button",
+                            onclick: {
+                                let id = g.id.clone();
+                                move |_| {
+                                    let mut ctl = ctl;
+                                    ctl.drafts.write().remove(&id);
+                                    ctl.retry_epoch += 1;
+                                    close();
+                                }
+                            },
+                            "Try again"
+                        }
+                    } else {
+                        button {
+                            r#type: "button",
+                            class: "podium-button",
+                            onclick: move |_| {
+                                close();
+                                // On to the next slide, when this one's work is done.
+                                let engine = ctl.engine.read();
+                                let done = engine.slide_complete(engine.current_slide());
+                                drop(engine);
+                                if done {
+                                    ctl.send(Input::Next);
+                                }
+                            },
+                            "Continue"
+                        }
                     }
                 }
             }
