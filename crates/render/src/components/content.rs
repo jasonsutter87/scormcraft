@@ -10,10 +10,11 @@ use std::collections::BTreeMap;
 use dioxus::prelude::*;
 use podium_core::schema::{
     Block, BlockKind, BlockLocalizedString, Component, ContainerLayout, HotspotShape, ImageBlockFit, ImageFilter,
-    ScalarValue, ScrollDirection, ShapeKind, SlotFill, TextStyle, VideoProvider,
+    ScalarValue, ScrollDirection, ShapeKind, SlotFill, TextStyle, VideoChapter, VideoProvider,
 };
 use podium_core::{CaptionSrc, Id, LocaleKey, MediaSrc, SafeKey};
 
+use super::video::{AudioPlayer, VideoPlayer};
 use super::{BlockEvent, BlockView, Env};
 use crate::css;
 use crate::html;
@@ -25,9 +26,11 @@ pub(super) fn BlockContent(block: Block, t_ms: f64) -> Element {
     match &block.kind {
         BlockKind::Text { content, style } => text(&env, content, style),
         BlockKind::Image { src, alt, fit, filter } => image(&env, src, alt, *fit, filter.as_ref()),
-        BlockKind::Video { src, provider, autoplay, captions } => video(env, id, src, *provider, *autoplay, captions),
-        BlockKind::Audio { src, autoplay, show_on_canvas, .. } => {
-            audio(env, id, src, *autoplay, show_on_canvas.unwrap_or(false))
+        BlockKind::Video { src, provider, autoplay, captions, chapters } => {
+            video(env, &block, src, *provider, *autoplay, captions, chapters)
+        }
+        BlockKind::Audio { src, autoplay, show_on_canvas, captions, .. } => {
+            audio(env, &block, src, *autoplay, show_on_canvas.unwrap_or(false), captions)
         }
         BlockKind::Shape { shape, .. } => shape_content(*shape),
         BlockKind::Button { label, style, .. } => button(&env, label, style.as_ref()),
@@ -96,16 +99,22 @@ fn image(env: &Env, src: &MediaSrc, alt: &BlockLocalizedString, fit: ImageBlockF
     }
 }
 
+/// From this block width (stage pixels) the chapter panel sits beside the video.
+const WIDE_VIDEO: f64 = 720.0;
+
 /// A provider link plays in the provider's iframe; anything else is a
 /// `<video>` with caption tracks that reports when it ends.
 fn video(
     env: Env,
-    id: Id,
+    block: &Block,
     src: &MediaSrc,
     provider: VideoProvider,
     autoplay: bool,
     captions: &Option<BTreeMap<LocaleKey, CaptionSrc>>,
+    chapters: &[VideoChapter],
 ) -> Element {
+    let id = block.id().clone();
+    let width = block.base.size.width;
     if let Some(url) = embed_url(provider, src.as_str()) {
         return rsx! {
             iframe {
@@ -119,6 +128,13 @@ fn video(
         };
     }
     let base = env.assets.0.trim_end_matches('/').to_owned();
+    // Chapters or a transcript need room beside the video, and the player's own panel.
+    if !chapters.is_empty() || captions.as_ref().is_some_and(|c| !c.is_empty()) {
+        let tracks = captions.iter().flatten().map(|(lang, track)| (lang.to_string(), format!("{base}/{track}"))).collect();
+        return rsx! {
+            VideoPlayer { block: id, src: env.url(src), autoplay: autoplay && !env.editing, tracks, chapters: chapters.to_vec(), wide: width >= WIDE_VIDEO }
+        };
+    }
     rsx! {
         video {
             src: "{env.url(src)}",
@@ -136,15 +152,23 @@ fn video(
     }
 }
 
-/// Audio is hidden unless the author put its controls on the canvas.
-fn audio(env: Env, id: Id, src: &MediaSrc, autoplay: bool, visible: bool) -> Element {
+/// Audio is hidden unless the author put its controls on the canvas, where
+/// it is a player with its own controls and its transcript.
+fn audio(env: Env, block: &Block, src: &MediaSrc, autoplay: bool, visible: bool, captions: &Option<BTreeMap<LocaleKey, CaptionSrc>>) -> Element {
+    let id = block.id().clone();
+    if visible {
+        let base = env.assets.0.trim_end_matches('/').to_owned();
+        let tracks = captions.iter().flatten().map(|(lang, track)| (lang.to_string(), format!("{base}/{track}"))).collect();
+        return rsx! {
+            AudioPlayer { block: id, src: env.url(src), autoplay: autoplay && !env.editing, tracks, wide: block.base.size.width >= WIDE_VIDEO }
+        };
+    }
     rsx! {
         audio {
             src: "{env.url(src)}",
-            controls: visible,
             onkeydown: move |e| e.stop_propagation(),
             autoplay: autoplay && !env.editing,
-            style: if visible { "width:100%;" } else { "display:none;" },
+            style: "display:none;",
             onended: move |_| env.emit.call(BlockEvent::MediaEnded(id.clone())),
         }
     }
@@ -306,7 +330,17 @@ fn embed_url(provider: VideoProvider, src: &str) -> Option<String> {
 fn MarkerView(uid: String, title: String, body: String) -> Element {
     let env = use_context::<Env>();
     let mut open = use_signal(|| false);
+    // A marker the learner has opened shows a tick, so they can see what is left.
+    let mut seen = use_signal(|| false);
     let tip = format!("tip-{uid}");
+    let accent = env.course().theme.colors.primary.to_string();
+    let (fill, ring) = if seen() && !open() {
+        ("#1F7A45".to_owned(), "0 4px 12px rgba(0,0,0,.3)")
+    } else if open() {
+        (accent, "0 0 0 4px #152033, 0 4px 12px rgba(0,0,0,.3)")
+    } else {
+        (accent, "0 4px 12px rgba(0,0,0,.3)")
+    };
     rsx! {
         // Escape closes the popover from the dot or from a link inside it.
         div {
@@ -319,17 +353,25 @@ fn MarkerView(uid: String, title: String, body: String) -> Element {
                 r#type: "button",
                 "aria-expanded": "{open}",
                 "aria-controls": if open() { Some(tip.clone()) } else { None },
-                "aria-label": "{title}",
-                style: "all:unset;cursor:pointer;width:100%;height:100%;border-radius:50%;background:{env.course().theme.colors.primary};",
-                onclick: move |_| open.toggle(),
+                "aria-label": if seen() { format!("{title} (viewed)") } else { title.clone() },
+                style: "all:unset;cursor:pointer;box-sizing:border-box;width:100%;height:100%;border:3px solid #fff;border-radius:50%;background:{fill};box-shadow:{ring};display:flex;align-items:center;justify-content:center;color:#fff;",
+                onclick: move |_| {
+                    open.toggle();
+                    seen.set(true);
+                },
+                if seen() {
+                    svg { width: "60%", height: "60%", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2.6", stroke_linecap: "round", stroke_linejoin: "round", "aria-hidden": "true",
+                        path { d: "M5 12.5l4.5 4.5L19 7.5" }
+                    }
+                }
             }
             if open() {
                 div {
                     id: "{tip}",
                     role: "tooltip",
-                    style: "position:absolute;top:100%;left:0;min-width:200px;padding:8px 12px;background:#fff;color:#222;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.2);z-index:10;font:14px system-ui,sans-serif;",
-                    strong { "{title}" }
-                    div { dangerous_inner_html: "{body}" }
+                    style: "position:absolute;top:calc(100% + 10px);left:0;width:max-content;max-width:320px;min-width:200px;padding:14px 16px;background:#fff;color:#152033;border:1px solid #D5DBE4;border-radius:8px;box-shadow:0 12px 32px rgba(21,32,51,.25);z-index:10;font:16px/1.5 system-ui,sans-serif;",
+                    strong { style: "display:block;font-size:18px;margin-bottom:4px;", "{title}" }
+                    div { style: "color:#45526A;", dangerous_inner_html: "{body}" }
                 }
             }
         }
