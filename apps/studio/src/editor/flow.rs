@@ -44,6 +44,14 @@ pub fn insert_target(course: &Course, selection: &[Id]) -> Option<(Parent, usize
     }
 }
 
+/// How a block added to a flow container sizes itself: it shares the width,
+/// and text is as tall as its words. Kept at its own fixed size, a row would
+/// soon overflow its container.
+pub fn new_child_sizing(kind: &BlockKind) -> FlowItem {
+    let text = matches!(kind, BlockKind::Text { .. });
+    FlowItem { width: Some(Sizing::Fill), height: text.then_some(Sizing::Hug), ..FlowItem::default() }
+}
+
 /// Which way to move a block in its container.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shift {
@@ -393,6 +401,14 @@ mod tests {
         assert_eq!(effective_width(&b, ContainerLayout::Row), Sizing::Fixed(30.0));
         assert_eq!(effective_width(&b, ContainerLayout::Grid), Sizing::Fill);
         assert_eq!(effective_height(&b), Sizing::Fixed(40.0));
+    }
+
+    #[test]
+    fn blocks_added_to_a_stack_share_its_width() {
+        let text = BlockKind::Text { content: Default::default(), style: Default::default() };
+        assert_eq!(new_child_sizing(&text), FlowItem { width: Some(Sizing::Fill), height: Some(Sizing::Hug), ..FlowItem::default() });
+        let (shape, _) = new_container(ContainerLayout::Row);
+        assert_eq!(new_child_sizing(&shape).height, None, "only text hugs its height");
     }
 
     #[test]
