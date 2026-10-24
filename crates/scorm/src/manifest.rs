@@ -6,10 +6,11 @@
 
 use std::collections::HashMap;
 
-use roxmltree::{Document, Node, ParsingOptions};
+use roxmltree::Node;
 
 use crate::archive::Package;
 use crate::error::ImportError;
+use crate::xml::{attr, child, children, parse as parse_xml, text};
 
 /// Manifest filename, at the package root.
 pub const MANIFEST_PATH: &str = "imsmanifest.xml";
@@ -68,6 +69,8 @@ pub struct Manifest {
     pub language: Option<String>,
     pub items: Vec<Item>,
     pub resources: HashMap<String, Resource>,
+    /// Resource identifiers in manifest order.
+    pub resource_order: Vec<String>,
     /// Course-level pass threshold, 0..=100.
     pub mastery: Option<f64>,
     /// Advisory messages produced while parsing (ignored sequencing, ...).
@@ -99,10 +102,8 @@ impl Manifest {
 /// Read and parse the manifest from a package.
 pub fn read(pkg: &Package) -> Result<Manifest, ImportError> {
     let bytes = pkg.get(MANIFEST_PATH).ok_or(ImportError::NoManifest)?;
-    let text = String::from_utf8_lossy(bytes);
-    let text = text.trim_start_matches('\u{feff}');
-    let opts = ParsingOptions { allow_dtd: true, nodes_limit: 200_000, ..ParsingOptions::default() };
-    let doc = Document::parse_with_options(text, opts).map_err(|e| ImportError::BadManifest(e.to_string()))?;
+    let src = crate::xml::decode(bytes);
+    let doc = parse_xml(&src).map_err(|e| ImportError::BadManifest(e.to_string()))?;
     let root = doc.root_element();
     if root.tag_name().name() != "manifest" {
         return Err(ImportError::BadManifest("root element is not <manifest>".into()));
@@ -128,6 +129,7 @@ fn parse(root: Node, pkg: &Package) -> Manifest {
     if title.is_none() {
         notes.push("manifest has no organization title".into());
     }
+    let (resources, resource_order) = parse_resources(root);
     Manifest {
         version,
         schema_version,
@@ -135,7 +137,8 @@ fn parse(root: Node, pkg: &Package) -> Manifest {
         description: lom.description,
         language: lom.language,
         items,
-        resources: parse_resources(root),
+        resources,
+        resource_order,
         mastery,
         notes,
     }
@@ -157,26 +160,6 @@ fn detect_version(root: Node, schema_version: Option<&str>) -> ScormVersion {
     } else {
         ScormVersion::V12
     }
-}
-
-// ---------------------------------------------------------------------------
-// XML helpers (local-name matching)
-// ---------------------------------------------------------------------------
-
-fn child<'a, 'b>(n: Node<'a, 'b>, name: &str) -> Option<Node<'a, 'b>> {
-    n.children().find(|c| c.is_element() && c.tag_name().name() == name)
-}
-
-fn children<'a, 'b>(n: Node<'a, 'b>, name: &'a str) -> impl Iterator<Item = Node<'a, 'b>> {
-    n.children().filter(move |c| c.is_element() && c.tag_name().name() == name)
-}
-
-fn attr<'a>(n: Node<'a, '_>, name: &str) -> Option<&'a str> {
-    n.attributes().find(|a| a.name().eq_ignore_ascii_case(name)).map(|a| a.value())
-}
-
-fn text(n: Node) -> String {
-    n.descendants().filter(|d| d.is_text()).filter_map(|d| d.text()).collect::<String>().trim().to_owned()
 }
 
 // ---------------------------------------------------------------------------
@@ -262,11 +245,11 @@ fn mastery_from_sequencing(seq: Node, notes: &mut Vec<String>) -> Option<f64> {
 // Resources
 // ---------------------------------------------------------------------------
 
-fn parse_resources(root: Node) -> HashMap<String, Resource> {
-    let Some(res_root) = child(root, "resources") else { return HashMap::new() };
+fn parse_resources(root: Node) -> (HashMap<String, Resource>, Vec<String>) {
+    let Some(res_root) = child(root, "resources") else { return Default::default() };
     let root_base = base_of(root, "");
     let group_base = base_of(res_root, &root_base);
-    children(res_root, "resource")
+    let all: Vec<(String, Resource)> = children(res_root, "resource")
         .filter_map(|r| {
             let identifier = attr(r, "identifier")?.to_owned();
             let base = base_of(r, &group_base);
@@ -281,7 +264,9 @@ fn parse_resources(root: Node) -> HashMap<String, Resource> {
             };
             Some((identifier, res))
         })
-        .collect()
+        .collect();
+    let order = all.iter().map(|(id, _)| id.clone()).collect();
+    (all.into_iter().collect(), order)
 }
 
 /// `xml:base` joined onto `parent`, as a directory prefix ending in `/`
@@ -321,8 +306,8 @@ fn lom_metadata(root: Node, pkg: &Package) -> Lom {
     let Some(location) = child(meta, "location").map(text) else { return Lom::default() };
     let Some(path) = Package::resolve_ref(MANIFEST_PATH, &location) else { return Lom::default() };
     let Some(bytes) = pkg.get(&path) else { return Lom::default() };
-    let src = String::from_utf8_lossy(bytes);
-    match Document::parse(src.trim_start_matches('\u{feff}')) {
+    let src = crate::xml::decode(bytes);
+    match parse_xml(&src) {
         Ok(doc) => read_lom(doc.root_element()),
         Err(_) => Lom::default(),
     }
@@ -375,6 +360,7 @@ mod tests {
         assert_eq!(m.items.len(), 2);
         assert_eq!(m.mastery, Some(80.0));
         assert_eq!(m.leaves().len(), 2);
+        assert_eq!(m.resource_order, ["r1", "r2"]);
         let r1 = m.resource("r1").unwrap();
         assert_eq!(r1.href.as_deref(), Some("intro.html"));
         assert_eq!(r1.files, ["intro.html", "img/a b.png"]);
