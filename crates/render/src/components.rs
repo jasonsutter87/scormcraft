@@ -12,7 +12,7 @@ use podium_core::schema::{
 use podium_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
-use crate::{motion, states};
+use crate::{motion, states, theme};
 
 mod captions;
 mod content;
@@ -118,13 +118,19 @@ pub fn Stage(slide_id: Id) -> Element {
         .map(|a| format!("--podium-focus-color:{};--podium-focus-width:{}px;", a.focus_indicator_color, a.focus_indicator_width))
         .unwrap_or_default();
 
+    let vars = theme::theme_vars(&env.course());
+    let faces = theme::font_face_css(&env.course(), &env.assets);
+
     rsx! {
         div {
             class: "podium-stage",
             // The studio paints the stage as a picture to select blocks on: none of
             // its buttons and inputs are for the keyboard.
             "inert": env.editing.then_some("true"),
-            style: "position:relative;overflow:hidden;width:{size.width}px;height:{size.height}px;background:{env.course().theme.colors.background};{focus}",
+            style: "position:relative;overflow:hidden;width:{size.width}px;height:{size.height}px;background:{env.course().theme.colors.background};{vars}{focus}",
+            if !faces.is_empty() {
+                style { dangerous_inner_html: "{faces}" }
+            }
             Background { slide: slide.clone() }
             if !hide_base {
                 div {
