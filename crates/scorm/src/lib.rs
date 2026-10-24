@@ -58,7 +58,8 @@ pub fn import(bytes: &[u8]) -> Result<Imported, ImportError> {
     match lossless::find(&pkg) {
         lossless::Embedded::Course(course) => {
             let scorm_version = manifest::read(&pkg).ok().map(|m| m.version);
-            return Ok(Imported { course: *course, assets: Vec::new(), notes, kind: ImportKind::Lossless, scorm_version });
+            let (course, assets) = lossless::take_files(&pkg, *course).map_err(|error| ImportError::Invalid { error, notes: notes.clone() })?;
+            return Ok(Imported { course, assets, notes, kind: ImportKind::Lossless, scorm_version });
         }
         lossless::Embedded::Unusable(why) => notes.push(why),
         lossless::Embedded::Absent => {}
@@ -91,6 +92,34 @@ mod tests {
         assert_eq!(got.scorm_version, Some(ScormVersion::V12));
         assert_eq!(serde_json::to_value(&got.course).unwrap(), serde_json::to_value(&original).unwrap());
         assert!(got.assets.is_empty());
+    }
+
+    /// A course with its own files: the recording it refers to is kept, the
+    /// course points at the file's placeholder, and no manifest is needed.
+    #[test]
+    fn embedded_course_keeps_its_media() {
+        let mut course = import(&package(&[("a.html", b"<p>a</p>")])).unwrap().course;
+        let en = podium_core::LocaleKey::try_from("en").unwrap();
+        let src = podium_core::MediaSrc::try_from("podium/media/vo-1.wav").unwrap();
+        let missing = podium_core::MediaSrc::try_from("podium/media/gone.wav").unwrap();
+        let mut slides = course.scenes[0].slides.iter_mut();
+        slides.next().unwrap().base.audio = Some(podium_core::schema::SlideAudio::new([(en.clone(), src)].into()));
+        let json = serde_json::to_vec(&course).unwrap();
+        let z = zip_of(&[(lossless::COURSE_PATH, &json), ("podium/media/vo-1.wav", b"RIFF....WAVE")]);
+        let got = import(&z).unwrap();
+        assert_eq!(got.kind, ImportKind::Lossless);
+        assert_eq!(got.assets.len(), 1);
+        let a = &got.assets[0];
+        assert_eq!((a.source_path.as_str(), a.mime_type.as_str(), a.bytes.as_slice()), ("podium/media/vo-1.wav", "audio/wav", &b"RIFF....WAVE"[..]));
+        let audio = got.course.scenes[0].slides[0].base.audio.as_ref().unwrap();
+        assert_eq!(audio.src[&en].as_ref(), a.placeholder);
+
+        // A reference to a file that isn't there is left alone.
+        course.scenes[0].slides[0].base.audio = Some(podium_core::schema::SlideAudio::new([(en.clone(), missing)].into()));
+        let z = zip_of(&[(lossless::COURSE_PATH, &serde_json::to_vec(&course).unwrap())]);
+        let got = import(&z).unwrap();
+        assert!(got.assets.is_empty());
+        assert_eq!(got.course.scenes[0].slides[0].base.audio.as_ref().unwrap().src[&en].as_ref(), "podium/media/gone.wav");
     }
 
     #[test]
