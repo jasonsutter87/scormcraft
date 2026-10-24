@@ -13,8 +13,9 @@ pub const MAX_BLOB: usize = 200_000;
 pub const MAX_PATH_D: usize = 20_000;
 /// URLs and file paths.
 pub const MAX_URL: usize = 2_048;
-/// Colour strings.
-pub const MAX_COLOR: usize = 25;
+/// Colour strings. Room for the longest theme reference, `var(--pd-` plus a
+/// 32-character name plus `)`.
+pub const MAX_COLOR: usize = 42;
 /// Items in a bounded list (slides, blocks, ...).
 pub const MAX_ITEMS: usize = 500;
 /// Entries in a bounded map.
