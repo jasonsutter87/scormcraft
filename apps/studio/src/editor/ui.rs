@@ -1,6 +1,8 @@
 //! The editor's view state: what's open and how it's shown. None of it is
 //! saved with the course.
 
+use std::collections::BTreeSet;
+
 use dioxus::prelude::*;
 use podium_core::schema::Block;
 use podium_core::Id;
@@ -55,6 +57,17 @@ pub struct Ui {
     pub clipboard: Signal<Vec<Block>>,
     /// The slide a slide show starts from; `None` is the beginning.
     pub preview_from: Signal<Option<Id>>,
+    /// Story View covers the editor while open.
+    pub story: Signal<bool>,
+    /// The Layers panel beside the canvas.
+    pub layers_pane: Signal<bool>,
+    /// Layers painted on the canvas besides the one being edited (which is
+    /// `Doc::active_layer`). A view setting, not saved.
+    pub layer_eyes: Signal<BTreeSet<Id>>,
+    /// The slide whose Slide Properties dialog is open.
+    pub slide_props: Signal<Option<Id>>,
+    /// The layer whose Layer Properties dialog is open.
+    pub layer_props: Signal<Option<Id>>,
 }
 
 impl Ui {
@@ -71,6 +84,11 @@ impl Ui {
             playing: Signal::new(false),
             clipboard: Signal::new(Vec::new()),
             preview_from: Signal::new(None),
+            story: Signal::new(false),
+            layers_pane: Signal::new(false),
+            layer_eyes: Signal::new(BTreeSet::new()),
+            slide_props: Signal::new(None),
+            layer_props: Signal::new(None),
         }
     }
 
