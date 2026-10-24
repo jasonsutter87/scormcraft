@@ -1,0 +1,235 @@
+//! One Storyline slide into a Podium slide.
+
+use podium_core::schema::{
+    AdvanceBehavior, Background, Easing, LayerRevisit, LayoutMode, Slide, SlideBase, SlideKind, SlideLayer, SlideNavigation, SlideRevisit,
+    SlideTransition, Timeline, TimelineEntry, TransitionType, MAX_TIMELINE_SEC,
+};
+use podium_core::{Color, Id};
+use roxmltree::Node;
+
+use crate::ctx::{Frame, Owner, Pending, Scope, Shared};
+use crate::question;
+use crate::shapes;
+use crate::text;
+use crate::trigger;
+use crate::xml::{attr, child, children, duration_ms, flag, guid, num};
+
+/// Most triggers Podium keeps on one slide.
+const MAX_TRIGGERS: usize = 200;
+/// Most layers Podium keeps on one slide.
+const MAX_LAYERS: usize = 50;
+/// Longest slide Podium keeps, in ms.
+const MAX_SLIDE_MS: f64 = 3_600_000.0;
+
+/// Interaction objects other than the multiple-choice question and the
+/// results page, which are the ones understood.
+fn other_interaction(tag: &str) -> bool {
+    tag.ends_with("Intr") && !matches!(tag, "multiChoiceIntr" | "rsltsIntr")
+}
+
+pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, number: usize) -> Option<Slide> {
+    let id = sh.slides.get(attr(root, "g")?)?.clone();
+    let own = attr(root, "name").map(str::to_owned).or_else(|| attr(root, "g").and_then(|g| sh.slide_names.get(g).cloned()));
+    let name = own.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
+    let name: String = name.unwrap_or_else(|| format!("Slide {number}")).chars().take(podium_core::limits::MAX_NAME).collect();
+    let len = child(root, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
+    let shapes: Vec<Node> = child(root, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
+    let layer_nodes: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "sldLayer").collect()).unwrap_or_default();
+    let feedback: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "feedBackLayer").collect()).unwrap_or_default();
+
+    let mut sc = Scope::default();
+    for l in &layer_nodes {
+        if let Some(g) = attr(*l, "g") {
+            sc.layers.insert(g.to_owned(), Id::with_prefix("layer"));
+        }
+    }
+
+    let mut kind = SlideKind::Content;
+    if let Some(intr) = shapes.iter().copied().find(|n| n.tag_name().name() == "multiChoiceIntr") {
+        if let Some(b) = question::build(sh, &shapes, intr, &feedback, &name) {
+            sc.exclude = b.exclude;
+            kind = SlideKind::Quiz { question: b.question };
+        }
+    } else if let Some(r) = shapes.iter().find(|n| n.tag_name().name() == "rsltsIntr") {
+        sc.exclude.extend(r.attribute("g").map(str::to_owned));
+        kind = SlideKind::Results {
+            show_score: true,
+            show_pass_fail: true,
+            passing_score: sh.pass_score.unwrap_or(80.0),
+            retry_allowed: true,
+            max_retries: 3,
+        };
+    }
+    for n in shapes.iter().filter(|n| other_interaction(n.tag_name().name())) {
+        sh.notes.count(format!("{} interactions are not supported; the slide kept its other objects", n.tag_name().name()));
+    }
+
+    let frame = Frame { origin: (0.0, 0.0), layer: None, depth: 0, len_ms: len };
+    let mut entries: Vec<TimelineEntry> = Vec::new();
+    let mut blocks = shapes::convert_list(sh, &mut sc, &shapes, &frame, &mut entries);
+    truncate(sh, &mut blocks, "objects on a slide");
+
+    let mut layers = Vec::new();
+    for (i, l) in layer_nodes.iter().enumerate() {
+        if layers.len() >= MAX_LAYERS {
+            sh.notes.count("layers beyond 50 on a slide were skipped");
+            break;
+        }
+        let Some(layer_id) = attr(*l, "g").and_then(|g| sc.layers.get(g)).cloned() else { continue };
+        layers.push(layer(sh, &mut sc, *l, layer_id, i + 1));
+    }
+
+    if let Some(list) = child(root, "trigLst") {
+        sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Slide, trig }));
+    }
+    let pending = std::mem::take(&mut sc.pending);
+    let mut triggers = Vec::new();
+    for p in &pending {
+        if let Some(t) = trigger::convert(sh, &sc, p) {
+            triggers.push(t);
+        }
+    }
+    if triggers.len() > MAX_TRIGGERS {
+        sh.notes.count("triggers beyond 200 on a slide were skipped");
+        triggers.truncate(MAX_TRIGGERS);
+    }
+
+    let mut base = base(id, name);
+    base.blocks = blocks;
+    base.layers = layers;
+    base.triggers = triggers;
+    base.duration = (len > 0.0 && len <= MAX_SLIDE_MS).then_some(len);
+    base.timeline = (!entries.is_empty()).then(|| Timeline { duration: len.min(MAX_SLIDE_MS), entries, ..Timeline::default() });
+    base.audio = sc.audio.take();
+    if base.audio.is_some() && sc.audio_start_ms > 0.0 {
+        sh.notes.count("narration that starts partway into a slide plays from the start of the slide");
+    }
+    base.notes = child(root, "note").and_then(|n| n.text()).and_then(text::plain_of).map(|t| t.chars().take(podium_core::limits::MAX_TEXT).collect());
+    base.background = attr(root, "layoutG").and_then(|g| sh.backgrounds.get(g)).and_then(|c| Color::try_from(c.as_str()).ok()).map(|color| Background { color: Some(color), ..Background::default() });
+    base.transition = child(root, "trans").and_then(transition);
+    base.advance_behavior = if root.attribute("advMode") == Some("auto") { AdvanceBehavior::Auto } else { AdvanceBehavior::User };
+    base.revisit_behavior = match root.attribute("resetMode") {
+        Some("y") => SlideRevisit::Reset,
+        Some("n") => SlideRevisit::Resume,
+        _ => SlideRevisit::Auto,
+    };
+    base.show_in_menu = flag(root, "hideToc") != Some(true);
+    base.navigation = child(root, "navData").and_then(navigation);
+    Some(Slide { base, kind })
+}
+
+fn truncate<T>(sh: &mut Shared, list: &mut Vec<T>, what: &str) {
+    if list.len() > podium_core::limits::MAX_ITEMS {
+        sh.notes.count(format!("{what} beyond {} were skipped", podium_core::limits::MAX_ITEMS));
+        list.truncate(podium_core::limits::MAX_ITEMS);
+    }
+}
+
+fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, number: usize) -> SlideLayer {
+    let name = attr(node, "name").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
+    let name: String = name.unwrap_or_else(|| format!("Layer {number}")).chars().take(podium_core::limits::MAX_NAME).collect();
+    let len = child(node, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
+    let shapes: Vec<Node> = child(node, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
+    let frame = Frame { origin: (0.0, 0.0), layer: Some(id.clone()), depth: 0, len_ms: len };
+    let mut entries: Vec<TimelineEntry> = Vec::new();
+    let mut blocks = shapes::convert_list(sh, sc, &shapes, &frame, &mut entries);
+    truncate(sh, &mut blocks, "objects on a layer");
+    if let Some(list) = child(node, "trigLst") {
+        sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Layer(id.clone()), trig }));
+    }
+    let modal = flag(node, "modal") == Some(true);
+    SlideLayer {
+        id,
+        name,
+        blocks,
+        visible: false,
+        is_dialog: modal,
+        prevent_base_interaction: modal,
+        hide_base_objects: false,
+        hide_other_layers: false,
+        hide_on_timeline_end: flag(node, "hideEnd") == Some(true),
+        pause_base_timeline: flag(node, "pause") == Some(true),
+        revisit_behavior: if node.attribute("resetMode") == Some("n") { LayerRevisit::Resume } else { LayerRevisit::Reset },
+        width_pct: None,
+        height_pct: None,
+        anchor: None,
+        timeline: (!entries.is_empty()).then(|| Timeline { duration: len.min(MAX_TIMELINE_SEC * 1000.0), entries, ..Timeline::default() }),
+    }
+}
+
+fn transition(trans: Node) -> Option<SlideTransition> {
+    let t = trans.children().find(|c| c.is_element())?;
+    let kind = match t.tag_name().name() {
+        "fade" => TransitionType::Fade,
+        "push" => TransitionType::Push,
+        "cover" => TransitionType::Cover,
+        "uncover" => TransitionType::Uncover,
+        "zoom" => TransitionType::Zoom,
+        "flip" => TransitionType::Flip,
+        "cube" => TransitionType::Cube,
+        "dissolve" => TransitionType::Dissolve,
+        _ => return None,
+    };
+    let duration = attr(t, "dur").and_then(duration_ms).unwrap_or(300.0).clamp(0.0, 10_000.0);
+    Some(SlideTransition { kind, duration: if duration > 0.0 { duration } else { 300.0 }, easing: Easing::Ease })
+}
+
+fn navigation(n: Node) -> Option<SlideNavigation> {
+    let nav = SlideNavigation {
+        show_next: (flag(n, "next") == Some(false)).then_some(false),
+        show_prev: (flag(n, "prev") == Some(false)).then_some(false),
+        ..SlideNavigation::default()
+    };
+    (nav != SlideNavigation::default()).then_some(nav)
+}
+
+fn base(id: Id, name: String) -> SlideBase {
+    SlideBase {
+        id,
+        name,
+        notes: None,
+        blocks: Vec::new(),
+        background: None,
+        background_stack: None,
+        transition: None,
+        layers: Vec::new(),
+        advance_behavior: AdvanceBehavior::User,
+        advance_delay_ms: 0,
+        revisit_behavior: SlideRevisit::Auto,
+        navigation: None,
+        audio: None,
+        duration: None,
+        timeline: None,
+        triggers: Vec::new(),
+        completion_rule: None,
+        a11y: None,
+        slide_master_id: None,
+        screen_recording: None,
+        tts: None,
+        freeform_interaction: None,
+        overrides: None,
+        guides: None,
+        show_in_menu: true,
+        layout_mode: LayoutMode::Free,
+        scroll: None,
+        scroll_height: None,
+        grid_config: None,
+    }
+}
+
+/// The background colour a layout paints, if it is a plain fill, under both
+/// of the guids slides may name the layout by.
+pub fn layout_background(root: Node) -> Vec<(String, String)> {
+    let color = (|| {
+        let fill = child(child(root, "bg")?, "solidFill")?;
+        let c = child(fill, "clr")?.children().find(|k| k.is_element() && matches!(k.tag_name().name(), "srgbClr" | "schemeClr"))?;
+        let val = c.attribute("val")?;
+        if c.tag_name().name() == "srgbClr" {
+            (val.len() == 6 && val.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", val.to_ascii_lowercase()))
+        } else {
+            text::color(val)
+        }
+    })();
+    let Some(color) = color else { return Vec::new() };
+    ["g", "internalG"].iter().filter_map(|k| guid(root, k)).map(|g| (g.to_owned(), color.clone())).collect()
+}

@@ -1,0 +1,794 @@
+//! Storyline objects into Podium blocks.
+//!
+//! An object (`textBox`, `pic`, `btn`, `group` ...) has a `loc` rectangle in
+//! slide pixels, a timeline context (when it shows), an entrance and exit
+//! effect, a list of states (each holding a whole copy of the object as it
+//! looks then) and a list of triggers. Text, fill and line come from the
+//! object's own elements; anything the importer does not know is left out
+//! and counted in the notes.
+
+use std::collections::{HashMap, HashSet};
+
+use podium_core::schema::{
+    AnimationType, Block, BlockKind, Border, BorderStyle, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, ImageBlockFit,
+    ObjectState, Position, ShapeKind, Size, SlideAudio, TextAlign, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
+    MAX_AUDIO_MS, MAX_TIMELINE_SEC,
+};
+use podium_core::{CaptionSrc, Color, LocaleKey, MediaSrc};
+use roxmltree::Node;
+use serde_json::{json, Value};
+
+use crate::ctx::{Frame, Owner, Pending, Placed, Scope, Shared};
+use crate::story::MediaKind;
+use crate::text::{self, Align, Look, Text};
+use crate::vtt;
+use crate::xml::{attr, child, children, duration_ms, flag, guid, num};
+
+/// Per-locale text a block may hold, in characters.
+const MAX_HTML: usize = podium_core::limits::MAX_BLOCK_CONTENT;
+/// Groups nest at most this deep in Podium.
+const MAX_DEPTH: usize = podium_core::limits::MAX_GROUP_DEPTH - 1;
+/// A line with no thickness still needs a box to draw in.
+const MIN_EXTENT: f64 = 1.0;
+/// Stage extents beyond this are certainly mistakes.
+const MAX_EXTENT: f64 = 100_000.0;
+/// The effect length when an effect names none, in ms.
+const DEFAULT_EFFECT_MS: f64 = 500.0;
+/// Rounded rectangles round by a sixth of their short side, as in OOXML.
+const ROUND_RECT: f64 = 1.0 / 6.0;
+
+type Kids<'d> = HashMap<String, Vec<Node<'d, 'd>>>;
+
+/// Convert a list of sibling objects. Objects that name a `group` as their
+/// parent become its children.
+pub fn convert_list<'d>(sh: &mut Shared, sc: &mut Scope<'d>, shapes: &[Node<'d, 'd>], frame: &Frame, tl: &mut Vec<TimelineEntry>) -> Vec<Block> {
+    let groups: HashSet<&str> = shapes.iter().filter(|n| n.tag_name().name() == "group").filter_map(|n| n.attribute("g")).collect();
+    let mut kids: Kids = HashMap::new();
+    let mut tops = Vec::new();
+    for n in shapes {
+        match n.attribute("parentG").filter(|p| groups.contains(p)) {
+            Some(p) => kids.entry(p.to_owned()).or_default().push(*n),
+            None => tops.push(*n),
+        }
+    }
+    convert_nodes(sh, sc, &tops, &kids, frame, tl)
+}
+
+fn convert_nodes<'d>(sh: &mut Shared, sc: &mut Scope<'d>, nodes: &[Node<'d, 'd>], kids: &Kids<'d>, frame: &Frame, tl: &mut Vec<TimelineEntry>) -> Vec<Block> {
+    let mut out: Vec<Block> = nodes.iter().flat_map(|n| convert_one(sh, sc, *n, kids, frame, tl)).collect();
+    for (i, b) in out.iter_mut().enumerate() {
+        b.base.layer_order = i.min(podium_core::limits::MAX_ITEMS) as u32;
+    }
+    out
+}
+
+fn convert_one<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, kids: &Kids<'d>, frame: &Frame, tl: &mut Vec<TimelineEntry>) -> Vec<Block> {
+    let tag = node.tag_name().name();
+    let g = node.attribute("g").unwrap_or_default().to_owned();
+    if sc.exclude.contains(&g) || matches!(tag, "radio" | "multiChoiceIntr" | "rsltsIntr") {
+        return Vec::new();
+    }
+    let is_sound = child(node, "sndProps").is_some();
+    let Some(geo) = geometry(node, frame.origin) else {
+        sh.notes.count(format!("{tag} with no position was skipped"));
+        return Vec::new();
+    };
+    let links = LinkMap::of(sh, node);
+    let timing = timing(node);
+
+    let made = if is_sound {
+        match sound(sh, sc, node, &geo, frame, timing) {
+            Some(b) => Some(b),
+            None => return Vec::new(),
+        }
+    } else {
+        match tag {
+            "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "line" | "triangle" => text_or_shape(sh, node, &geo, &links),
+            "btn" => button(sh, node, &geo),
+            "pic" | "svgimage" => image(sh, node, &geo),
+            "video" => video(sh, node, &geo),
+            "marker" => marker(sh, node, &geo),
+            "group" => {
+                let inner = group_children(sh, sc, node, &geo, kids, frame, tl);
+                match inner {
+                    Children::Flat(blocks) => return blocks,
+                    Children::Nested(children) if children.is_empty() => None,
+                    Children::Nested(children) => Some(new_block(&geo, BlockKind::Group { children })),
+                }
+            }
+            "importedVector" => {
+                sh.notes.count("imported vector shapes (freeform drawings) were skipped");
+                None
+            }
+            other => {
+                sh.notes.count(format!("{other} objects are not supported and were skipped"));
+                None
+            }
+        }
+    };
+    let Some(mut block) = made else { return Vec::new() };
+    decorate(sh, sc, node, &mut block, &g, timing, &links, frame, tag == "group", tl);
+    vec![block]
+}
+
+// ---------------------------------------------------------------------------
+// Geometry and timing
+// ---------------------------------------------------------------------------
+
+struct Geo {
+    x: f64,
+    y: f64,
+    w: f64,
+    h: f64,
+    /// Absolute position, which a group's children are relative to.
+    abs: (f64, f64),
+    rotation: f64,
+}
+
+fn round2(v: f64) -> f64 {
+    (v * 100.0).round() / 100.0
+}
+
+/// `loc` holds the left, top, right and bottom edges. Objects flown in from
+/// off the slide can have them reversed, so both orders are read.
+fn geometry(n: Node, origin: (f64, f64)) -> Option<Geo> {
+    let loc = child(n, "loc")?;
+    let (l, t, r, b) = (num(loc, "l")?, num(loc, "t")?, num(loc, "r")?, num(loc, "b")?);
+    let (x0, y0) = (l.min(r), t.min(b));
+    let clamp = |v: f64| round2(v.clamp(-MAX_EXTENT, MAX_EXTENT));
+    // Read as degrees when set; the objects of the one sample file all say -1.
+    let rotation = num(n, "rot").filter(|r| *r >= 0.0).map_or(0.0, |r| r.rem_euclid(360.0));
+    Some(Geo {
+        x: clamp(x0 - origin.0),
+        y: clamp(y0 - origin.1),
+        w: clamp((r - l).abs()).max(MIN_EXTENT),
+        h: clamp((b - t).abs()).max(MIN_EXTENT),
+        abs: (x0, y0),
+        rotation,
+    })
+}
+
+#[derive(Debug, Clone, Copy)]
+pub struct Timing {
+    pub start_ms: f64,
+    pub dur_ms: f64,
+    pub until_end: bool,
+}
+
+/// When the object shows: the first timeline context it has.
+pub fn timing(n: Node) -> Option<Timing> {
+    let ctx = child(n, "tmCtxLst")?.children().find(|c| {
+        let name = c.tag_name().name();
+        c.is_element() && name != "paraTmCtx" && name.to_ascii_lowercase().ends_with("tmctx")
+    })?;
+    Some(Timing {
+        start_ms: num(ctx, "start").unwrap_or(0.0).max(0.0),
+        dur_ms: num(ctx, "dur").unwrap_or(0.0).max(0.0),
+        until_end: flag(ctx, "untilEnd").unwrap_or(false),
+    })
+}
+
+fn apply_timing(b: &mut Block, t: Timing) {
+    let secs = |ms: f64| (ms / 1000.0).clamp(0.0, MAX_TIMELINE_SEC);
+    if t.until_end {
+        if t.start_ms > 0.0 {
+            b.base.timeline_mode = Some(TimelineMode::UntilEnd);
+            b.base.start_sec = Some(secs(t.start_ms));
+        } else {
+            b.base.timeline_mode = Some(TimelineMode::Always);
+        }
+    } else if t.dur_ms > 0.0 {
+        b.base.timeline_mode = Some(TimelineMode::Windowed);
+        b.base.start_sec = Some(secs(t.start_ms));
+        b.base.duration_sec = Some(secs(t.dur_ms));
+    }
+}
+
+/// Entrance and exit effects as timeline entries.
+fn animations(sh: &mut Shared, n: Node, id: &podium_core::Id, t: Option<Timing>, len_ms: f64, tl: &mut Vec<TimelineEntry>) {
+    let Some(effects) = child(n, "animEffect") else { return };
+    let t = t.unwrap_or(Timing { start_ms: 0.0, dur_ms: 0.0, until_end: true });
+    for phase in effects.children().filter(|c| c.is_element()) {
+        let exit = phase.tag_name().name() == "exit";
+        for effect in phase.children().filter(|c| c.is_element()) {
+            let name = effect.tag_name().name();
+            let Some(kind) = effect_kind(exit, name, effect.attribute("dir").unwrap_or_default()) else {
+                sh.notes.count(format!("{} effect \"{name}\" has no match in Podium and was dropped", if exit { "exit" } else { "entrance" }));
+                continue;
+            };
+            let dur = attr(effect, "dur").and_then(duration_ms).unwrap_or(DEFAULT_EFFECT_MS).clamp(0.0, 60_000.0);
+            let start = if exit {
+                let end = if t.until_end || t.dur_ms <= 0.0 { len_ms.max(t.start_ms) } else { t.start_ms + t.dur_ms };
+                (end - dur).max(t.start_ms)
+            } else {
+                t.start_ms
+            };
+            let mut entry = TimelineEntry::new(id.clone(), kind, start, dur);
+            entry.easing = if effect.attribute("easingType") == Some("lin") { Easing::Linear } else { Easing::Ease };
+            tl.push(entry);
+        }
+    }
+}
+
+fn effect_kind(exit: bool, name: &str, dir: &str) -> Option<AnimationType> {
+    use AnimationType as A;
+    Some(match (exit, name) {
+        (false, "fade") => A::FadeIn,
+        (false, "fly") => match dir {
+            "t" | "tl" | "tr" => A::SlideDown,
+            "l" | "bl" => A::SlideRight,
+            "r" | "br" => A::SlideLeft,
+            _ => A::SlideUp,
+        },
+        (false, "float") => if dir == "desc" { A::SlideDown } else { A::SlideUp },
+        (false, "zoom") => A::ZoomIn,
+        (false, "grow") => A::Grow,
+        (false, "wipe") => A::Wipe,
+        (false, "bounce") => A::BounceIn,
+        (true, "fade") => A::FadeOut,
+        (true, "zoom") => A::ZoomOut,
+        (true, "shrink") => A::Shrink,
+        (true, "bounce") => A::BounceOut,
+        _ => return None,
+    })
+}
+
+// ---------------------------------------------------------------------------
+// Shared block decoration: name, states, timing, triggers
+// ---------------------------------------------------------------------------
+
+fn new_block(geo: &Geo, kind: BlockKind) -> Block {
+    let mut b = Block::new(Position { x: geo.x, y: geo.y }, Size { width: geo.w, height: geo.h }, kind);
+    b.base.rotation = geo.rotation;
+    b
+}
+
+#[allow(clippy::too_many_arguments)]
+fn decorate<'d>(
+    sh: &mut Shared,
+    sc: &mut Scope<'d>,
+    node: Node<'d, 'd>,
+    block: &mut Block,
+    g: &str,
+    timing: Option<Timing>,
+    links: &LinkMap,
+    frame: &Frame,
+    is_group: bool,
+    tl: &mut Vec<TimelineEntry>,
+) {
+    if let Some(name) = attr(node, "name").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty()) {
+        block.base.name = Some(name.chars().take(podium_core::limits::MAX_NAME).collect());
+    }
+    let (states, initial) = states_of(sh, node, &block.kind);
+    if !states.is_empty() {
+        sc.states.insert(block.base.id.clone(), states.iter().map(|s| s.name.clone()).collect());
+    }
+    block.base.initial_state = initial.filter(|i| i == "normal" || states.iter().any(|s| &s.name == i) || is_builtin(i)).unwrap_or_else(|| "normal".into());
+    block.base.states = states;
+
+    // A group's children carry their own times.
+    let times = timing.filter(|_| !is_group);
+    if let Some(t) = times {
+        apply_timing(block, t);
+    }
+    animations(sh, node, &block.base.id, timing, frame.len_ms, tl);
+
+    let placed = Placed {
+        id: block.base.id.clone(),
+        start_ms: timing.map_or(0.0, |t| t.start_ms),
+        dur_ms: timing.map_or(0.0, |t| t.dur_ms),
+        until_end: timing.is_none_or(|t| t.until_end),
+        layer: frame.layer.clone(),
+    };
+    if let Some(list) = child(node, "trigLst") {
+        for trig in children(list, "trig") {
+            if trig.attribute("g").is_some_and(|tg| links.consumed.contains(tg)) {
+                continue;
+            }
+            sc.pending.push(Pending { owner: Owner::Object(placed.clone()), trig });
+            block.base.cursor = Some(Cursor::Pointer);
+        }
+    }
+    if !g.is_empty() {
+        sc.shapes.insert(g.to_owned(), placed);
+    }
+}
+
+fn is_builtin(name: &str) -> bool {
+    podium_core::schema::BUILTIN_STATES.contains(&name)
+}
+
+// ---------------------------------------------------------------------------
+// Text, shapes and buttons
+// ---------------------------------------------------------------------------
+
+/// Text hyperlinks: the URL each link id opens, and the triggers that only
+/// exist to make the link (they must not make the whole object clickable).
+struct LinkMap {
+    urls: HashMap<String, String>,
+    consumed: HashSet<String>,
+}
+
+impl LinkMap {
+    fn of(sh: &mut Shared, node: Node) -> LinkMap {
+        let mut map = LinkMap { urls: HashMap::new(), consumed: HashSet::new() };
+        let (Some(items), Some(trigs)) = (child(node, "hLinkLst"), child(node, "trigLst")) else { return map };
+        for item in children(items, "item") {
+            let (Some(id), Some(link)) = (item.attribute("id"), child(item, "txtHlink")) else { continue };
+            let Some(tg) = attr(link, "trigG") else { continue };
+            map.consumed.insert(tg.to_owned());
+            let is_link = |t: &Node| matches!(t.tag_name().name(), "trig" | "hlinkTrig");
+            let data = trigs.children().filter(|t| t.is_element() && is_link(t)).find(|t| t.attribute("g") == Some(tg)).and_then(|t| child(t, "data"));
+            let url = data.filter(|d| d.attribute("action") == Some("jumpToFileUrl")).and_then(|d| child(d, "other")).and_then(|o| attr(o, "open"));
+            match url {
+                Some(u) if u.starts_with("https://") && !u.contains(char::is_whitespace) => {
+                    map.urls.insert(id.to_owned(), u.to_owned());
+                }
+                Some(_) => sh.notes.count("text links that are not https:// addresses were left as plain text"),
+                None => sh.notes.count("text links that do not open a web address were left as plain text"),
+            }
+        }
+        map
+    }
+}
+
+fn align_of(n: Node) -> Option<Align> {
+    match attr(n, "horzAlign").or_else(|| attr(n, "defHorzAlign"))? {
+        "l" => Some(Align::Left),
+        "c" => Some(Align::Center),
+        "r" => Some(Align::Right),
+        _ => None,
+    }
+}
+
+/// The text of an object: its authored runs and formatting, else its plain text.
+fn text_of(n: Node, links: Option<&LinkMap>) -> Option<Text> {
+    let get = |name: &str| child(n, name).and_then(|t| t.text()).unwrap_or_default();
+    let (raw, fmt, plain) = (get("text"), get("fmtText"), get("plain").trim());
+    let lookup = |id: &str| links.and_then(|l| l.urls.get(id).cloned());
+    if let Some(t) = text::convert(&text::Sources { raw, fmt, plain }, align_of(n), &lookup, MAX_HTML) {
+        return Some(t);
+    }
+    if plain.is_empty() {
+        return None;
+    }
+    let look = Look { align: align_of(n), ..text::base_look(fmt) };
+    Some(Text { html: format!("<p>{}</p>", text::escape(plain).replace('\n', "<br>")), plain: plain.to_owned(), look, cut: false })
+}
+
+/// What an object looks like in a state or at rest.
+#[derive(Debug, Default, Clone, PartialEq)]
+struct Face {
+    fill: Option<String>,
+    text_color: Option<String>,
+    html: Option<String>,
+    plain: Option<String>,
+}
+
+impl Face {
+    fn of(n: Node) -> Face {
+        let t = text_of(n, None);
+        Face {
+            fill: paint(n).fill,
+            text_color: t.as_ref().and_then(|t| t.look.color.clone()),
+            html: t.as_ref().map(|t| t.html.clone()),
+            plain: t.map(|t| t.plain),
+        }
+    }
+}
+
+#[derive(Debug, Default)]
+struct Paint {
+    /// A CSS colour, or `transparent` for "no fill"; `None` when the object says nothing.
+    fill: Option<String>,
+    line: Option<(String, f64)>,
+}
+
+/// Fill and line from an object's `bG`.
+fn paint(n: Node) -> Paint {
+    let Some(bg) = child(n, "bG") else { return Paint::default() };
+    let fill = match (child(bg, "solidFill"), child(bg, "noFill")) {
+        (Some(f), _) => clr(f),
+        (None, Some(_)) => Some("transparent".to_owned()),
+        _ => None,
+    };
+    let line = child(bg, "solidLine").and_then(clr).map(|c| (c, child(bg, "lineStyle").and_then(|l| num(l, "w")).unwrap_or(1.0).clamp(0.0, 100.0)));
+    Paint { fill, line }
+}
+
+/// The colour inside a `solidFill` / `solidLine`, with its transparency.
+fn clr(n: Node) -> Option<String> {
+    let c = child(n, "clr")?;
+    let color = c.children().find(|k| k.is_element() && matches!(k.tag_name().name(), "srgbClr" | "schemeClr"))?;
+    let val = color.attribute("val")?;
+    let hex = if color.tag_name().name() == "srgbClr" {
+        (val.len() == 6 && val.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", val.to_ascii_lowercase()))?
+    } else {
+        text::color(val)?
+    };
+    let alpha = child(c, "alpha").and_then(|a| num(a, "val")).map_or(1.0, |a| (a / 100_000.0).clamp(0.0, 1.0));
+    if alpha >= 0.999 {
+        return Some(hex);
+    }
+    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0);
+    Some(format!("rgba({},{},{},{})", channel(1), channel(3), channel(5), round2(alpha)))
+}
+
+fn color_of(css: &str) -> Option<Color> {
+    Color::try_from(css).ok()
+}
+
+fn text_style(look: &Look, node: Node) -> TextStyle {
+    let mut s = TextStyle::default();
+    if let Some(f) = &look.family {
+        s.font_family = f.clone();
+    }
+    if let Some(px) = look.size_px {
+        s.font_size = px;
+    }
+    if let Some(c) = look.color.as_deref().and_then(color_of) {
+        s.color = c;
+    }
+    if look.bold {
+        s.font_weight = FontWeight::W700;
+    }
+    if look.italic {
+        s.font_style = FontStyle::Italic;
+    }
+    s.text_align = match look.align.unwrap_or(Align::Left) {
+        Align::Left => TextAlign::Left,
+        Align::Center => TextAlign::Center,
+        Align::Right => TextAlign::Right,
+        Align::Justify => TextAlign::Justify,
+    };
+    s.vertical_align = match node.attribute("vertAlign") {
+        Some("m") => VerticalAlign::Center,
+        Some("b") => VerticalAlign::Bottom,
+        _ => VerticalAlign::Top,
+    };
+    s.line_height = 1.2;
+    s
+}
+
+fn border_of(line: &(String, f64), radius: f64) -> Option<Border> {
+    Some(Border { width: line.1, color: color_of(&line.0)?, style: BorderStyle::Solid, radius, radii: None })
+}
+
+/// A text box, or a shape; a shape with text in it becomes a text block that
+/// has the shape's fill and line, as Podium has no text inside shapes.
+fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap) -> Option<Block> {
+    let tag = node.tag_name().name();
+    let p = paint(node);
+    let radius = if tag == "roundRect" { round2(geo.w.min(geo.h) * ROUND_RECT) } else { 0.0 };
+    let has_triggers = child(node, "trigLst").is_some_and(|l| children(l, "trig").next().is_some());
+    let mut block = match text_of(node, Some(links)) {
+        Some(t) => {
+            if t.cut {
+                sh.notes.count("text longer than a block holds was cut");
+            }
+            if mentions_variable(&t.plain) {
+                sh.notes.count("text that shows a variable (%Name%) keeps the reference as typed");
+            }
+            let kind = BlockKind::Text { content: sh.localized(t.html.clone()), style: text_style(&t.look, node) };
+            new_block(geo, kind)
+        }
+        None => {
+            let visible = p.line.is_some() || p.fill.as_deref().is_some_and(|f| f != "transparent");
+            if !visible && !has_triggers {
+                return None;
+            }
+            let shape = match tag {
+                "oval" | "ellipse" => ShapeKind::Circle,
+                "triangle" => ShapeKind::Triangle,
+                "line" => ShapeKind::Line,
+                _ => ShapeKind::Rectangle,
+            };
+            let color = (shape == ShapeKind::Line).then(|| p.line.as_ref().and_then(|l| color_of(&l.0))).flatten();
+            new_block(geo, BlockKind::Shape { shape, icon_id: None, color })
+        }
+    };
+    // Shapes would otherwise paint the default grey.
+    block.base.fill = p.fill.as_deref().and_then(color_of).or_else(|| matches!(block.kind, BlockKind::Shape { .. }).then(|| Color::hex("transparent")));
+    if let Some(line) = &p.line {
+        if !matches!(block.kind, BlockKind::Shape { shape: ShapeKind::Line, .. }) {
+            block.base.border = border_of(line, radius);
+        } else if block.base.fill.as_ref().is_none_or(|f| f.as_str() == "transparent") {
+            block.base.fill = color_of(&line.0);
+        }
+    }
+    if block.base.border.is_none() && radius > 0.0 {
+        block.base.border = Some(Border { width: 0.0, radius, ..Border::default() });
+    }
+    Some(block)
+}
+
+/// Whether text holds a `%Variable%` reference, which Storyline fills in as it plays.
+fn mentions_variable(text: &str) -> bool {
+    text.split('%').skip(1).step_by(2).zip(text.split('%').skip(2)).any(|(name, _)| {
+        !name.is_empty() && name.chars().next().is_some_and(|c| c.is_alphabetic()) && name.chars().all(|c| c.is_alphanumeric() || matches!(c, '_' | '.'))
+    })
+}
+
+fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
+    let face = normal_face(node);
+    let t = text_of(node, None).or_else(|| face.and_then(|f| text_of(f, None)));
+    let (label, look) = match &t {
+        Some(t) => (t.plain.replace('\n', " ").trim().to_owned(), t.look.clone()),
+        None => (String::new(), Look::default()),
+    };
+    let style = text_style(&Look { align: look.align.or(Some(Align::Center)), ..look }, node);
+    let kind = BlockKind::Button { label: sh.localized(label.chars().take(podium_core::limits::MAX_NAME).collect::<String>()), style: Some(style), action: None };
+    let mut block = new_block(geo, kind);
+    let own = paint(node);
+    let from_face = face.map(paint).unwrap_or_default();
+    let fill = own.fill.or(from_face.fill);
+    let line = own.line.or(from_face.line);
+    // Buttons would otherwise paint the default blue.
+    block.base.fill = Some(fill.as_deref().and_then(color_of).unwrap_or_else(|| Color::hex("transparent")));
+    block.base.border = line.as_ref().and_then(|l| border_of(l, 0.0));
+    Some(block)
+}
+
+/// The shape inside the object's Normal state.
+fn normal_face<'d>(node: Node<'d, 'd>) -> Option<Node<'d, 'd>> {
+    state_faces(node).into_iter().find(|(name, _)| name.eq_ignore_ascii_case("normal")).map(|(_, face)| face)
+}
+
+fn state_faces<'d>(node: Node<'d, 'd>) -> Vec<(String, Node<'d, 'd>)> {
+    let Some(list) = child(node, "stateLst") else { return Vec::new() };
+    children(list, "state")
+        .filter_map(|s| {
+            let face = child(s, "shapeLst")?.children().find(|c| c.is_element())?;
+            Some((attr(s, "name")?.to_owned(), face))
+        })
+        .collect()
+}
+
+// ---------------------------------------------------------------------------
+// Object states
+// ---------------------------------------------------------------------------
+
+/// Podium's name for a Storyline state.
+pub fn state_name(raw: &str) -> String {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if is_builtin(&lower) { lower } else { trimmed.chars().take(podium_core::limits::MAX_NAME).collect() }
+}
+
+/// The states other than Normal, with how each differs from Normal, and the
+/// state the object starts in.
+fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>, Option<String>) {
+    let faces = state_faces(node);
+    let initial = attr(node, "initState").map(state_name);
+    if faces.is_empty() {
+        return (Vec::new(), initial);
+    }
+    let base = faces.iter().find(|(n, _)| n.eq_ignore_ascii_case("normal")).map_or_else(|| Face::of(node), |(_, f)| Face::of(*f));
+    let mut out: Vec<ObjectState> = Vec::new();
+    for (name, face) in &faces {
+        let name = state_name(name);
+        if name == "normal" || out.iter().any(|s| s.name == name) {
+            continue;
+        }
+        if out.len() >= 49 {
+            sh.notes.count("objects with more than 49 states kept only the first 49");
+            break;
+        }
+        let f = Face::of(*face);
+        let mut o: std::collections::BTreeMap<String, Value> = Default::default();
+        if f.fill != base.fill {
+            if let Some(c) = f.fill.as_deref().and_then(color_of) {
+                o.insert("fill".into(), json!(c.as_str()));
+            }
+        }
+        if f.text_color != base.text_color {
+            if let Some(c) = f.text_color.as_deref().and_then(color_of) {
+                o.insert("textColor".into(), json!(c.as_str()));
+            }
+        }
+        match kind {
+            BlockKind::Text { .. } if f.html != base.html => {
+                if let Some(h) = &f.html {
+                    o.insert("text".into(), json!(h));
+                }
+            }
+            BlockKind::Button { .. } if f.plain != base.plain => {
+                if let Some(p) = &f.plain {
+                    o.insert("label".into(), json!(p.replace('\n', " ")));
+                }
+            }
+            _ => {}
+        }
+        out.push(ObjectState { name, overrides: (!o.is_empty()).then_some(o), enter_animation: None, exit_animation: None });
+    }
+    (out, initial)
+}
+
+// ---------------------------------------------------------------------------
+// Pictures, video, markers and groups
+// ---------------------------------------------------------------------------
+
+fn image(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
+    let Some(asset) = guid(node, "assetG").and_then(|g| sh.asset(g)) else {
+        sh.notes.count("pictures whose file is not in the Storyline file were skipped");
+        return None;
+    };
+    let src = MediaSrc::try_from(asset.0).ok()?;
+    let alt = child(node, "alt").and_then(|a| a.text()).map(|t| t.trim().chars().take(1000).collect::<String>()).unwrap_or_default();
+    let fit = if child(node, "crop").is_some() { ImageBlockFit::Cover } else { ImageBlockFit::Fill };
+    Some(new_block(geo, BlockKind::Image { src, alt: sh.localized(alt), fit, filter: None }))
+}
+
+fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
+    if let Some((placeholder, item)) = guid(node, "assetG").and_then(|g| sh.asset(g)) {
+        if item.kind == MediaKind::Video {
+            let src = MediaSrc::try_from(placeholder).ok()?;
+            return Some(new_block(geo, BlockKind::Video { src, provider: VideoProvider::SelfHosted, autoplay: false, captions: None }));
+        }
+    }
+    let url = child(node, "url").and_then(|u| u.text()).map(str::trim).filter(|u| u.starts_with("https://"));
+    if let Some(url) = url {
+        let provider = if url.contains("youtube.com") || url.contains("youtu.be") {
+            VideoProvider::Youtube
+        } else if url.contains("vimeo.com") {
+            VideoProvider::Vimeo
+        } else {
+            VideoProvider::SelfHosted
+        };
+        let src = MediaSrc::try_from(url).ok()?;
+        return Some(new_block(geo, BlockKind::Video { src, provider, autoplay: false, captions: None }));
+    }
+    sh.notes.count("videos with no file or web address were skipped");
+    None
+}
+
+fn marker(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
+    let props = child(node, "markerProps");
+    let part = |name: &str| props.and_then(|p| child(p, name)).and_then(|s| text_of(s, None)).map(|t| t.plain).unwrap_or_default();
+    let label = part("ttlShp");
+    let content = part("descShp");
+    let kind = BlockKind::Marker {
+        icon: Default::default(),
+        custom_icon: None,
+        label: sh.localized(if label.trim().is_empty() { "Marker".to_owned() } else { label.chars().take(podium_core::limits::MAX_NAME).collect() }),
+        content: sh.localized(content.chars().take(MAX_HTML).collect::<String>()),
+        popup_position: Default::default(),
+    };
+    Some(new_block(geo, kind))
+}
+
+enum Children {
+    /// The group was too deep to keep; its children go in its parent.
+    Flat(Vec<Block>),
+    Nested(Vec<Block>),
+}
+
+fn group_children<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, geo: &Geo, kids: &Kids<'d>, frame: &Frame, tl: &mut Vec<TimelineEntry>) -> Children {
+    let g = node.attribute("g").unwrap_or_default();
+    let nodes = kids.get(g).cloned().unwrap_or_default();
+    if frame.depth >= MAX_DEPTH {
+        sh.notes.count("groups nested too deeply were flattened");
+        return Children::Flat(convert_nodes(sh, sc, &nodes, kids, frame, tl));
+    }
+    let inner = Frame { origin: geo.abs, depth: frame.depth + 1, ..frame.clone() };
+    Children::Nested(convert_nodes(sh, sc, &nodes, kids, &inner, tl))
+}
+
+// ---------------------------------------------------------------------------
+// Narration and sound
+// ---------------------------------------------------------------------------
+
+/// A sound object. The first one on the slide itself is the slide's
+/// narration; any other becomes a hidden audio block on the timeline.
+fn sound<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, geo: &Geo, frame: &Frame, timing: Option<Timing>) -> Option<Block> {
+    let Some((placeholder, item)) = guid(node, "assetG").and_then(|g| sh.asset(g)) else {
+        sh.notes.count("sounds whose file is not in the Storyline file were skipped");
+        return None;
+    };
+    let props = child(node, "sndProps");
+    let captions_guid = props.and_then(|p| guid(p, "ccG")).map(str::to_owned);
+    let dur = timing.map_or(0.0, |t| t.dur_ms);
+    let limit = if dur > 0.0 { dur } else { MAX_AUDIO_MS };
+    let on_slide = frame.layer.is_none() && frame.depth == 0 && sc.audio.is_none();
+    let src = MediaSrc::try_from(placeholder).ok()?;
+
+    if on_slide {
+        let mut audio = SlideAudio::new([(sh.locale.clone(), src)].into());
+        audio.duration_ms = (dur > 0.0).then_some(dur.min(MAX_AUDIO_MS));
+        if let Some(text) = captions_guid.as_deref().and_then(|g| sh.file_text(g)) {
+            let cues = vtt::parse(&text, limit);
+            if !cues.is_empty() {
+                audio.captions.insert(sh.locale.clone(), cues);
+            }
+        }
+        if let Some(tts) = &item.tts {
+            let voice = tts.voice_id.clone().filter(|v| !v.is_empty() && v.bytes().all(|b| (0x20..=0x7e).contains(&b)) && v.len() <= 255);
+            if let Some(voice) = voice {
+                audio.generated.insert(sh.locale.clone(), GeneratedVoice { engine: "elevenlabs".into(), voice, speed: 1.0, text: tts.text.clone() });
+            }
+        }
+        sc.audio_start_ms = timing.map_or(0.0, |t| t.start_ms);
+        sc.audio = Some(audio);
+        return None;
+    }
+
+    let captions = captions_guid.as_deref().and_then(|g| {
+        let (p, _) = sh.asset(g)?;
+        let src = CaptionSrc::try_from(p).ok()?;
+        Some(std::collections::BTreeMap::<LocaleKey, CaptionSrc>::from([(sh.locale.clone(), src)]))
+    });
+    if frame.layer.is_none() {
+        sh.notes.count("extra sounds on a slide became hidden audio blocks");
+    }
+    Some(new_block(geo, BlockKind::Audio { src, autoplay: true, voiceover: None, captions, show_on_canvas: Some(false) }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn effects_map_to_the_closest_podium_animation() {
+        use AnimationType as A;
+        assert_eq!(effect_kind(false, "fade", "none"), Some(A::FadeIn));
+        assert_eq!(effect_kind(false, "fly", "b"), Some(A::SlideUp));
+        assert_eq!(effect_kind(false, "fly", "r"), Some(A::SlideLeft));
+        assert_eq!(effect_kind(false, "fly", "l"), Some(A::SlideRight));
+        assert_eq!(effect_kind(false, "fly", "t"), Some(A::SlideDown));
+        assert_eq!(effect_kind(false, "float", "asc"), Some(A::SlideUp));
+        assert_eq!(effect_kind(true, "fade", "none"), Some(A::FadeOut));
+        assert_eq!(effect_kind(true, "fly", "b"), None);
+        assert_eq!(effect_kind(false, "swivel", ""), None);
+    }
+
+    #[test]
+    fn variable_references_are_spotted() {
+        assert!(mentions_variable("%Quiz1.ScorePoints% / 30 points"));
+        assert!(mentions_variable("Hi %Learner%!"));
+        assert!(!mentions_variable("100% sure"));
+        assert!(!mentions_variable("50% and 60% of it"));
+        assert!(!mentions_variable("no percent signs"));
+    }
+
+    #[test]
+    fn state_names() {
+        assert_eq!(state_name("Normal"), "normal");
+        assert_eq!(state_name(" Hover "), "hover");
+        assert_eq!(state_name("Drop Correct"), "Drop Correct");
+        assert_eq!(state_name("Down"), "Down");
+    }
+
+    #[test]
+    fn colours_come_from_the_fill_and_keep_transparency() {
+        let doc = roxmltree::Document::parse(
+            r#"<o><bG><solidFill><clr><srgbClr val="29B494"/><alpha val="50000"/></clr></solidFill>
+               <solidLine><clr><schemeClr val="accent3"/></clr></solidLine><lineStyle w="3"/></bG></o>"#,
+        )
+        .unwrap();
+        let p = paint(doc.root_element());
+        assert_eq!(p.fill.as_deref(), Some("rgba(41,180,148,0.5)"));
+        assert_eq!(p.line, Some(("#a5a5a5".to_owned(), 3.0)));
+        let none = roxmltree::Document::parse("<o><bG><noFill/><noLine/></bG></o>").unwrap();
+        assert_eq!(paint(none.root_element()).fill.as_deref(), Some("transparent"));
+        let nothing = roxmltree::Document::parse("<o/>").unwrap();
+        assert!(paint(nothing.root_element()).fill.is_none());
+    }
+
+    #[test]
+    fn geometry_reads_either_corner_order_and_makes_children_relative() {
+        let doc = roxmltree::Document::parse(r#"<o rot="30"><loc l="960" t="4" r="320" b="545"/></o>"#).unwrap();
+        let g = geometry(doc.root_element(), (300.0, 0.0)).unwrap();
+        assert_eq!((g.x, g.y, g.w, g.h, g.rotation), (20.0, 4.0, 640.0, 541.0, 30.0));
+        let unset = roxmltree::Document::parse(r#"<o rot="-1"><loc l="0" t="0" r="10" b="0"/></o>"#).unwrap();
+        let g = geometry(unset.root_element(), (0.0, 0.0)).unwrap();
+        assert_eq!((g.h, g.rotation), (MIN_EXTENT, 0.0));
+        assert!(geometry(roxmltree::Document::parse("<o/>").unwrap().root_element(), (0.0, 0.0)).is_none());
+    }
+
+    #[test]
+    fn timing_reads_the_first_context() {
+        let doc = roxmltree::Document::parse(r#"<o><tmCtxLst><paraTmCtx start="9"/><txtTmCtx start="3500" dur="8438" untilEnd="true"/></tmCtxLst></o>"#).unwrap();
+        let t = timing(doc.root_element()).unwrap();
+        assert_eq!((t.start_ms, t.dur_ms, t.until_end), (3500.0, 8438.0, true));
+    }
+}
