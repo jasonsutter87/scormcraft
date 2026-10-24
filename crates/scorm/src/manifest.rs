@@ -32,6 +32,8 @@ impl ScormVersion {
 
 /// A `<resource>`: a launchable file plus the files it needs.
 #[derive(Debug, Clone, Default)]
+// The parsed manifest keeps every field it reads; not all have a consumer yet.
+#[allow(dead_code)]
 pub struct Resource {
     pub identifier: String,
     /// The `type` attribute, e.g. `webcontent` or `imsqti_item_xmlv2p1`.
@@ -48,6 +50,8 @@ pub struct Resource {
 
 /// An `<item>` of the default organization.
 #[derive(Debug, Clone, Default)]
+// The parsed manifest keeps every field it reads; not all have a consumer yet.
+#[allow(dead_code)]
 pub struct Item {
     pub identifier: String,
     pub title: String,
@@ -59,6 +63,8 @@ pub struct Item {
 }
 
 #[derive(Debug, Clone)]
+// The parsed manifest keeps every field it reads; not all have a consumer yet.
+#[allow(dead_code)]
 pub struct Manifest {
     pub version: ScormVersion,
     /// Raw `<schemaversion>` text, if present.
@@ -84,6 +90,7 @@ impl Manifest {
 
     /// Items that carry content, in course order: an item with a resource
     /// counts itself first, then its children.
+    #[cfg(test)]
     pub fn leaves(&self) -> Vec<&Item> {
         fn walk<'a>(items: &'a [Item], out: &mut Vec<&'a Item>) {
             for i in items {
