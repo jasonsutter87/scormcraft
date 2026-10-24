@@ -83,6 +83,17 @@ pub enum Input {
     Retry,
     /// The learner turned subtitles on or off.
     SetCaptions { on: bool },
+    /// The learner paused the slide's timeline.
+    Pause,
+    /// The learner resumed it.
+    Resume,
+    /// The learner replayed the slide from its start.
+    Replay,
+    /// The learner closed a layer with the player's own close control.
+    CloseLayer { layer_id: Id },
+    /// The learner jumped to a time on the slide's timeline, in ms (a
+    /// transcript line, the seekbar).
+    Seek { ms: f64 },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -365,6 +376,11 @@ impl Player {
             }
             Input::Retry => self.retry(&mut fx, &mut queue),
             Input::SetCaptions { on } => self.state.captions = Some(on),
+            Input::Pause => self.set_paused(true, &mut fx),
+            Input::Resume => self.set_paused(false, &mut fx),
+            Input::Replay => self.restart_timeline(&mut fx),
+            Input::Seek { ms } => self.seek(ms),
+            Input::CloseLayer { layer_id } => self.hide_layer(&layer_id, &mut fx),
         }
         self.run_triggers(&mut queue, &mut fx);
         self.update_slide_completion();
@@ -725,6 +741,24 @@ impl Player {
         self.state.captions.unwrap_or_else(|| self.course.player.as_ref().map(|p| p.show_captions).unwrap_or(true))
     }
 
+    /// The current slide's subtitles in `locale` (same fallbacks as
+    /// [`Player::narration_src`]), in time order.
+    pub fn captions(&self, locale: &LocaleKey) -> &[CaptionCue] {
+        let Some(audio) = self.current_slide().base.audio.as_ref() else { return &[] };
+        self.locale_fallback(&audio.captions, locale).map(|(_, cues)| cues.as_slice()).unwrap_or(&[])
+    }
+
+    /// Whether the learner could jump to `slide_id` now (the menu shows
+    /// the ones they can't as locked).
+    pub fn can_go_to(&self, slide_id: &Id) -> bool {
+        self.learner_seek(slide_id).is_ok()
+    }
+
+    /// Length of the current slide's timeline, in ms.
+    pub fn slide_length_ms(&self) -> f64 {
+        Self::timeline_length(self.current_slide())
+    }
+
     /// The subtitle at the slide clock, in `locale` with the same fallbacks
     /// as [`Player::narration_src`]. Shown or not, whatever the learner's
     /// choice; see [`Player::captions_on`].
@@ -903,6 +937,15 @@ impl Player {
             self.state.paused = paused;
             fx.push(if paused { Effect::TimelinePaused } else { Effect::TimelineResumed });
         }
+    }
+
+    /// Jump the timeline to `ms`, within the slide. Cue points and timed
+    /// triggers between are not fired; the learner chose to skip them.
+    fn seek(&mut self, ms: f64) {
+        let length = Self::timeline_length(self.current_slide());
+        self.state.slide_ms = if ms.is_finite() { ms.clamp(0.0, length) } else { 0.0 };
+        self.state.ended = false;
+        self.state.since_end_ms = 0.0;
     }
 
     fn restart_timeline(&mut self, fx: &mut Vec<Effect>) {
