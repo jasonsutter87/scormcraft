@@ -169,7 +169,8 @@ pub fn Waveform(peaks: Peaks, cues: Vec<CaptionCue>, duration: f64) -> Element {
             vo.seek(to);
         }
         Key::Enter => {
-            if let Some((a, b)) = *vo.selection.peek() {
+            let selection = *vo.selection.peek();
+            if let Some((a, b)) = selection {
                 add_from_selection(doc, vo, &loc, a, b, duration);
             }
         }
