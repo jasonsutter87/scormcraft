@@ -144,10 +144,11 @@ pub async fn delete_course(tenant: &Id, id: &Id) -> ApiResult<()> {
     finish(with_csrf(Request::delete(&format!("{}/{id}", courses(tenant)))).build().map_err(ApiError::network)?).await
 }
 
-pub async fn import_lectern(tenant: &Id, json: String) -> ApiResult<ImportResponse> {
-    let req = with_csrf(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/import/lectern")))
-        .header("content-type", "application/json")
-        .body(json)
+/// Import a course file: a SCORM zip, a Podium course or a Lectern course.
+pub async fn import_course(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ImportResponse> {
+    let req = with_csrf(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/import")))
+        .header("content-type", "application/octet-stream")
+        .body(js_bytes(&bytes))
         .map_err(ApiError::network)?;
     finish(req).await
 }
