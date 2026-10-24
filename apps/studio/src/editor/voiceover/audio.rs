@@ -1,0 +1,107 @@
+//! The browser side of the voiceover: decoding a recording into
+//! [`Peaks`] with Web Audio, and playing it.
+
+use web_sys::js_sys::{Promise, Uint8Array};
+use web_sys::wasm_bindgen::JsCast;
+use web_sys::{AudioBuffer, AudioContext, HtmlAudioElement};
+
+use super::peaks::Peaks;
+
+/// Decode a recording (any format the browser plays) into its levels.
+pub async fn decode(bytes: &[u8]) -> Result<Peaks, String> {
+    let ctx = AudioContext::new().map_err(|_| "This browser can't decode audio".to_owned())?;
+    let buffer = Uint8Array::from(bytes).buffer();
+    let decoded = match ctx.decode_audio_data(&buffer) {
+        Ok(p) => wait(p).await,
+        Err(_) => Err(()),
+    };
+    let _ = ctx.close();
+    let audio: AudioBuffer = decoded.ok().and_then(|v| v.dyn_into().ok()).ok_or_else(|| "The recording couldn't be read".to_owned())?;
+    // The loudest of the channels at each moment.
+    let mut mono = audio.get_channel_data(0).unwrap_or_default();
+    for ch in 1..audio.number_of_channels() {
+        if let Ok(data) = audio.get_channel_data(ch) {
+            for (m, s) in mono.iter_mut().zip(data) {
+                if s.abs() > m.abs() {
+                    *m = s;
+                }
+            }
+        }
+    }
+    Ok(Peaks::from_samples(&mono, audio.sample_rate()))
+}
+
+async fn wait(p: Promise) -> Result<web_sys::wasm_bindgen::JsValue, ()> {
+    wasm_bindgen_futures::JsFuture::from(p).await.map_err(|_| ())
+}
+
+/// Fetch a recording the server holds and decode it.
+pub async fn fetch_and_decode(url: &str) -> Result<Peaks, String> {
+    let res = gloo_net::http::Request::get(url).send().await.map_err(|e| e.to_string())?;
+    if !res.ok() {
+        return Err(format!("The recording couldn't be loaded (HTTP {})", res.status()));
+    }
+    let bytes = res.binary().await.map_err(|e| e.to_string())?;
+    decode(&bytes).await
+}
+
+/// Plays one recording. Times are in ms.
+#[derive(Clone)]
+pub struct Narration {
+    el: HtmlAudioElement,
+    url: String,
+}
+
+impl Narration {
+    pub fn new(url: &str) -> Option<Self> {
+        let el = HtmlAudioElement::new_with_src(url).ok()?;
+        el.set_preload("auto");
+        Some(Narration { el, url: url.to_owned() })
+    }
+
+    pub fn url(&self) -> &str {
+        &self.url
+    }
+
+    /// Play from `ms`. The browser may refuse; the returned promise is
+    /// ignored and [`Narration::playing`] tells.
+    pub fn play_from(&self, ms: f64) {
+        self.el.set_current_time(ms / 1000.0);
+        let _ = self.el.play();
+    }
+
+    pub fn pause(&self) {
+        let _ = self.el.pause();
+    }
+
+    pub fn seek(&self, ms: f64) {
+        self.el.set_current_time(ms / 1000.0);
+    }
+
+    pub fn time(&self) -> f64 {
+        self.el.current_time() * 1000.0
+    }
+
+    pub fn playing(&self) -> bool {
+        !self.el.paused() && !self.el.ended()
+    }
+}
+
+/// Offer `text` to the user as a file called `name`.
+pub fn save_text(name: &str, mime: &str, text: &str) {
+    let parts = web_sys::js_sys::Array::of1(&text.into());
+    let opts = web_sys::BlobPropertyBag::new();
+    opts.set_type(mime);
+    let Ok(blob) = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts) else { return };
+    let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) else { return };
+    let link = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.create_element("a").ok())
+        .and_then(|a| a.dyn_into::<web_sys::HtmlAnchorElement>().ok());
+    if let Some(a) = link {
+        a.set_href(&url);
+        a.set_download(name);
+        a.click();
+    }
+    let _ = web_sys::Url::revoke_object_url(&url);
+}
