@@ -10,6 +10,7 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 use super::a11y::BlockA11y;
+use super::flow::{FlowAlign, FlowItem, FlowJustify, Sides, Track, MAX_TRACKS};
 use super::primitives::{d, BlockLocalizedString, BreakpointId, Easing, FontWeight, Position, Size};
 use super::styling::{Border, ClipPath, Fill, FontStyle, ImageFilter, Shadow, TextStyle, VerticalAlign};
 use crate::limits::*;
@@ -506,6 +507,10 @@ pub struct BlockBase {
     /// Column span inside a grid layout; ignored elsewhere.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub col_span: Option<u32>,
+    /// Sizing inside a flow container (`row`, `column`, `grid`); ignored in
+    /// any other parent, where `position` and `size` place the block.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub flow: Option<FlowItem>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overrides: Option<BTreeMap<BreakpointId, BlockOverride>>,
 }
@@ -543,6 +548,7 @@ impl BlockBase {
             duration_sec: None,
             timeline_mode: None,
             col_span: None,
+            flow: None,
             overrides: None,
         }
     }
@@ -575,6 +581,7 @@ impl Validate for BlockBase {
         if let Some(c) = self.col_span {
             v.range("colSpan", c.into(), 1.0, 24.0);
         }
+        v.nested("flow", &self.flow);
         if let Some(o) = &self.overrides {
             v.at("overrides", |v| {
                 for (bp, ov) in o {
@@ -710,8 +717,19 @@ pub enum ContainerLayout {
     /// Children are absolutely positioned within the container.
     #[default]
     Free,
-    /// Children flow into a CSS grid sized by `colSpan`.
+    /// Children flow into a CSS grid sized by `colSpan`, or by `columns`.
     Grid,
+    /// Children flow left to right (CSS flex, `flex-direction: row`).
+    Row,
+    /// Children flow top to bottom (CSS flex, `flex-direction: column`).
+    Column,
+}
+
+impl ContainerLayout {
+    /// Whether children are placed by flow, not by their own `position`.
+    pub fn is_flow(self) -> bool {
+        self != ContainerLayout::Free
+    }
 }
 
 /// A template slot holds one block or a list, per the template manifest.
@@ -910,6 +928,33 @@ pub enum BlockKind {
         padding: f64,
         #[serde(default)]
         children: Vec<Block>,
+        /// Space between children in a row or column; in a grid, the default
+        /// for `rowGap` and `columnGap` (which fall back to `gutter`).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        gap: Option<f64>,
+        #[serde(default, rename = "rowGap", skip_serializing_if = "Option::is_none")]
+        row_gap: Option<f64>,
+        #[serde(default, rename = "columnGap", skip_serializing_if = "Option::is_none")]
+        column_gap: Option<f64>,
+        /// Per-side padding; wins over `padding`.
+        #[serde(default, rename = "paddingSides", skip_serializing_if = "Option::is_none")]
+        padding_sides: Option<Sides>,
+        /// Cross-axis alignment of children; `start` when unset.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        align: Option<FlowAlign>,
+        /// Main-axis distribution of a row or column; `start` when unset.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        justify: Option<FlowJustify>,
+        /// Let a row or column start a new line instead of overflowing.
+        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+        wrap: bool,
+        /// Explicit grid column tracks; wins over `cols`.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        columns: Option<Vec<Track>>,
+        /// Hide what overflows the container's box (CSS `overflow: hidden`).
+        /// Not `clip`: that name is the block's clip-path mask.
+        #[serde(default, rename = "clipContent", skip_serializing_if = "std::ops::Not::not")]
+        clip_content: bool,
     },
     /// A templated block laid out by its template, not by geometry.
     TemplateInstance {
@@ -1111,10 +1156,18 @@ impl Validate for Block {
             }
             BlockKind::Group { children } => validate_blocks(v, "children", children),
             BlockKind::ComponentInstance { .. } => {}
-            BlockKind::Container { cols, gutter, padding, children, .. } => {
+            BlockKind::Container { cols, gutter, padding, children, gap, row_gap, column_gap, padding_sides, columns, .. } => {
                 v.range("cols", (*cols).into(), 1.0, 24.0);
                 v.range("gutter", *gutter, 0.0, 200.0);
                 v.range("padding", *padding, 0.0, 500.0);
+                v.opt_range("gap", *gap, 0.0, 200.0);
+                v.opt_range("rowGap", *row_gap, 0.0, 200.0);
+                v.opt_range("columnGap", *column_gap, 0.0, 200.0);
+                v.nested("paddingSides", padding_sides);
+                if let Some(c) = columns {
+                    v.count("columns", c.len(), 1, MAX_TRACKS);
+                    v.at("columns", |v| c.iter().enumerate().for_each(|(i, t)| v.nested(&i.to_string(), t)));
+                }
                 validate_blocks(v, "children", children);
             }
             BlockKind::TemplateInstance { template_id, template_version, slots, config } => {
@@ -1256,6 +1309,7 @@ impl Validate for Component {
 
 #[cfg(test)]
 mod tests {
+    use super::super::flow::Sizing;
     use super::*;
     use serde_json::json;
 
@@ -1284,12 +1338,12 @@ mod tests {
     fn nested_children_are_typed_and_depth_bounded() {
         let mut leaf = json!({ "id": uuid(9), "type": "shape", "shape": "circle",
             "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } });
-        for i in 0..7 {
+        for i in 0..10 {
             leaf = json!({ "id": uuid(i), "type": "group", "children": [leaf],
                 "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } });
         }
         let b: Block = serde_json::from_value(leaf).unwrap();
-        assert_eq!(b.depth(), 7);
+        assert_eq!(b.depth(), 10);
         let mut v = Validator::default();
         validate_block_list(&mut v, "blocks", std::slice::from_ref(&b));
         assert!(v.issues().iter().any(|i| i.path == "/blocks/0"));
@@ -1439,6 +1493,117 @@ mod tests {
             format!("/11/slots/one/iconId: {kebab}"),
         ];
         assert_eq!(got, want);
+    }
+
+    fn flow_block(extra: serde_json::Value) -> serde_json::Value {
+        let mut b = json!({ "id": uuid(1), "type": "container", "position": { "x": 0, "y": 0 },
+            "size": { "width": 100, "height": 100 } });
+        for (k, v) in extra.as_object().unwrap() {
+            b[k] = v.clone();
+        }
+        b
+    }
+
+    /// A container stored before flow layout existed decodes to the same
+    /// values and writes back none of the new keys.
+    #[test]
+    fn containers_from_before_flow_layout_are_unchanged() {
+        for raw in [
+            flow_block(json!({})),
+            flow_block(json!({ "layout": "grid", "cols": 3, "gutter": 4, "padding": 2 })),
+        ] {
+            let b: Block = serde_json::from_value(raw).unwrap();
+            let back = serde_json::to_value(&b).unwrap();
+            for key in ["gap", "rowGap", "columnGap", "paddingSides", "align", "justify", "wrap", "columns", "clipContent", "flow"] {
+                assert!(back.get(key).is_none(), "{key} appeared on an old container: {back}");
+            }
+            assert_eq!(serde_json::from_value::<Block>(back).unwrap(), b);
+            assert!(b.check().is_ok());
+        }
+    }
+
+    #[test]
+    fn flow_containers_and_children_round_trip() {
+        let child = json!({ "id": uuid(2), "type": "embed", "html": "", "position": { "x": 0, "y": 0 },
+            "size": { "width": 50, "height": 20 }, "colSpan": 2,
+            "flow": { "width": "fill", "height": { "fixed": 80 }, "minWidth": 10, "maxWidth": 400,
+                      "grow": 2, "alignSelf": "center", "rowSpan": 2 } });
+        let raw = flow_block(json!({
+            "layout": "row", "gap": 12.0, "paddingSides": { "top": 8.0, "left": 16.0, "right": 0.0, "bottom": 0.0 }, "align": "center",
+            "justify": "space-between", "wrap": true, "clipContent": true, "children": [child],
+            "columns": [{ "fr": 1.0 }, { "px": 200.0 }, "auto"], "rowGap": 4.0, "columnGap": 6.0,
+        }));
+        let b: Block = serde_json::from_value(raw.clone()).unwrap();
+        let BlockKind::Container { layout, justify, columns, padding_sides, children, .. } = &b.kind else { panic!() };
+        assert_eq!(*layout, ContainerLayout::Row);
+        assert_eq!(*justify, Some(FlowJustify::SpaceBetween));
+        assert_eq!(columns.as_deref(), Some(&[Track::Fr(1.0), Track::Px(200.0), Track::Auto][..]));
+        assert_eq!(padding_sides.unwrap().right, 0.0);
+        let item = children[0].base.flow.as_ref().unwrap();
+        assert_eq!((item.width, item.height), (Some(Sizing::Fill), Some(Sizing::Fixed(80.0))));
+        assert!(b.check().is_ok());
+        let back = serde_json::to_value(&b).unwrap();
+        for (k, v) in raw.as_object().unwrap().iter().filter(|(k, _)| !["children", "id", "type", "position", "size"].contains(&k.as_str())) {
+            assert_eq!(&back[k], v, "{k}");
+        }
+        assert_eq!(serde_json::from_value::<Block>(back).unwrap(), b);
+    }
+
+    #[test]
+    fn flow_values_are_typed_and_ranged() {
+        // Free-form CSS never decodes.
+        for bad in [
+            json!({ "align": "flex-start" }),
+            json!({ "justify": "left; color:red" }),
+            json!({ "columns": ["1fr"] }),
+            json!({ "columns": [{ "em": 3 }] }),
+            json!({ "flow": { "width": "calc(100% - 4px)" } }),
+        ] {
+            let raw = if bad.get("flow").is_some() {
+                let mut b = flow_block(json!({ "layout": "column" }));
+                b["flow"] = bad["flow"].clone();
+                b
+            } else {
+                flow_block(bad.clone())
+            };
+            assert!(serde_json::from_value::<Block>(raw).is_err(), "{bad}");
+        }
+        let raw = flow_block(json!({
+            "layout": "grid", "gap": 201, "rowGap": -1, "paddingSides": { "top": 501 },
+            "columns": [{ "fr": 0 }, { "px": 0 }], "flow": { "grow": -1, "minWidth": 9, "maxWidth": 3, "rowSpan": 0,
+            "width": { "fixed": 0 } },
+        }));
+        let b: Block = serde_json::from_value(raw).unwrap();
+        let got: Vec<String> = b.check().unwrap_err().0.iter().map(|i| i.to_string()).collect();
+        for want in [
+            "/gap: must be between 0 and 200 (got 201)",
+            "/rowGap: must be between 0 and 200 (got -1)",
+            "/paddingSides/top: must be between 0 and 500 (got 501)",
+            "/columns/0/fr: must be between 0.1 and 100 (got 0)",
+            "/columns/1/px: must be between 1 and 10000 (got 0)",
+            "/flow/grow: must be between 0 and 100 (got -1)",
+            "/flow/rowSpan: must be between 1 and 24 (got 0)",
+            "/flow/minWidth: must not exceed maxWidth",
+            "/flow/width/fixed: must be between 1 and 10000 (got 0)",
+        ] {
+            assert!(got.iter().any(|g| g == want), "missing {want} in {got:?}");
+        }
+        let too_many = flow_block(json!({ "layout": "grid", "columns": vec![json!("auto"); 25] }));
+        assert!(serde_json::from_value::<Block>(too_many).unwrap().check().is_err());
+    }
+
+    #[test]
+    fn flow_containers_nest_to_a_real_slides_depth() {
+        let mut leaf = json!({ "id": uuid(99), "type": "embed", "html": "", "position": { "x": 0, "y": 0 },
+            "size": { "width": 1, "height": 1 } });
+        for i in 0..MAX_GROUP_DEPTH {
+            leaf = flow_block(json!({ "layout": if i % 2 == 0 { "row" } else { "column" }, "children": [leaf] }));
+            leaf["id"] = json!(uuid(i as u8));
+        }
+        let b: Block = serde_json::from_value(leaf).unwrap();
+        let mut v = Validator::default();
+        validate_block_list(&mut v, "blocks", std::slice::from_ref(&b));
+        assert!(v.issues().is_empty(), "{:?}", v.issues());
     }
 
     #[test]
