@@ -18,7 +18,7 @@ use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult, JsonBody};
 use crate::page::{paginate, revision_key, time_key, PageQuery};
 use crate::{created, tenant_path, AppState};
 
-fn response(r: CourseRecord) -> CourseResponse {
+pub(crate) fn response(r: CourseRecord) -> CourseResponse {
     CourseResponse { id: r.id, revision: r.revision, course: r.course, created_at: r.created_at, updated_at: r.updated_at }
 }
 
@@ -147,27 +147,13 @@ pub async fn import_lectern(
     Path(tenant): Path<Id>,
     body: Bytes,
 ) -> ApiResult<Response> {
-    use podium_lectern_import::ImportError;
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
     let json = std::str::from_utf8(&body).map_err(|_| ApiError::Malformed("body is not UTF-8".into()))?;
-    let out = podium_lectern_import::import(json).map_err(|e| {
-        let msg = e.to_string();
-        match e {
-            ImportError::Invalid { error: podium_core::schema::CourseError::Invalid(errs), notes } => {
-                ApiError::Invalid(errs.0).with_notes(notes)
-            }
-            ImportError::Invalid { notes, .. } => {
-                ApiError::Invalid(vec![Issue { path: String::new(), message: msg }]).with_notes(notes)
-            }
-            ImportError::NotJson(_) => ApiError::Malformed(msg),
-            ImportError::NotACourse(_) => ApiError::Invalid(vec![Issue { path: String::new(), message: msg }]),
-            ImportError::TooLarge => ApiError::PayloadTooLarge(msg),
-        }
-    })?;
+    let out = podium_lectern_import::import(json).map_err(crate::import::lectern_error)?;
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await.map_err(|e| match e {
         podium_store::StoreError::AlreadyExists => ApiError::AlreadyExists("this organisation already has a course with that id"),
         other => other.into(),
     })?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
-    created(location, podium_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.assets.len() })
+    created(location, podium_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.assets.len(), format: "lectern".into() })
 }
