@@ -353,11 +353,101 @@ pub struct SlideNavigation {
     pub show_submit: Option<bool>,
 }
 
+/// Longest voiceover, in ms (an hour).
+pub const MAX_AUDIO_MS: f64 = 3_600_000.0;
+
+/// A slide's voiceover: a recording per language, its subtitles, and, when
+/// it was generated rather than recorded, how.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct SlideAudio {
     pub src: BTreeMap<LocaleKey, MediaSrc>,
     #[serde(default = "d::t")]
     pub autoplay: bool,
+    /// Length of the recording, in ms. The slide lasts at least this long.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_ms: Option<f64>,
+    /// Subtitles per language, in time order.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub captions: BTreeMap<LocaleKey, Vec<CaptionCue>>,
+    /// Per language, the script and voice a generated recording was made from.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub generated: BTreeMap<LocaleKey, GeneratedVoice>,
+}
+
+impl SlideAudio {
+    pub fn new(src: BTreeMap<LocaleKey, MediaSrc>) -> Self {
+        SlideAudio { src, autoplay: true, duration_ms: None, captions: BTreeMap::new(), generated: BTreeMap::new() }
+    }
+
+    /// The subtitle showing at `ms` into the recording, in `locale`.
+    pub fn caption_at(&self, locale: &LocaleKey, ms: f64) -> Option<&CaptionCue> {
+        self.captions.get(locale)?.iter().find(|c| c.start <= ms && ms < c.end)
+    }
+}
+
+impl Validate for SlideAudio {
+    fn validate(&self, v: &mut Validator) {
+        v.count("src", self.src.len(), 0, MAX_LOCALES);
+        v.opt_range("durationMs", self.duration_ms, 0.0, MAX_AUDIO_MS);
+        v.count("captions", self.captions.len(), 0, MAX_LOCALES);
+        for (locale, cues) in &self.captions {
+            v.at("captions", |v| v.each(locale.as_ref(), cues, MAX_CAPTIONS));
+        }
+        v.count("generated", self.generated.len(), 0, MAX_LOCALES);
+        for (locale, g) in &self.generated {
+            v.at("generated", |v| v.nested(locale.as_ref(), g));
+        }
+    }
+}
+
+/// Most subtitles per language on one slide.
+pub const MAX_CAPTIONS: usize = 2_000;
+
+/// One subtitle: `text` shows from `start` to `end`, in ms into the recording.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct CaptionCue {
+    pub id: Id,
+    pub start: f64,
+    pub end: f64,
+    pub text: String,
+}
+
+impl Validate for CaptionCue {
+    fn validate(&self, v: &mut Validator) {
+        v.range("start", self.start, 0.0, MAX_AUDIO_MS);
+        v.range("end", self.end, 0.0, MAX_AUDIO_MS);
+        if self.end <= self.start {
+            v.error("end", "must be after start");
+        }
+        v.len_between("text", &self.text, 1, MAX_TEXT);
+    }
+}
+
+/// How a recording was generated: the speech engine, its voice and speed,
+/// and the script it read.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct GeneratedVoice {
+    /// The engine, e.g. `kokoro`; printable ASCII.
+    pub engine: String,
+    /// The engine's voice name, e.g. `af_heart`; printable ASCII.
+    pub voice: String,
+    #[serde(default = "d::one")]
+    pub speed: f64,
+    pub text: String,
+}
+
+impl Validate for GeneratedVoice {
+    fn validate(&self, v: &mut Validator) {
+        for (field, s) in [("engine", &self.engine), ("voice", &self.voice)] {
+            v.len_between(field, s, 1, MAX_NAME);
+            if !s.bytes().all(|b| (0x20..=0x7e).contains(&b)) {
+                v.error(field, "must be printable ASCII");
+            }
+        }
+        v.range("speed", self.speed, 0.5, 2.0);
+        v.len_between("text", &self.text, 1, MAX_CONTENT);
+    }
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -519,6 +609,7 @@ impl Validate for SlideBase {
             v.positive("duration", d);
             v.range("duration", d, 0.0, 3_600_000.0);
         }
+        v.nested("audio", &self.audio);
         v.nested("timeline", &self.timeline);
         v.each("triggers", &self.triggers, 200);
         v.nested("completionRule", &self.completion_rule);
@@ -660,5 +751,53 @@ impl Validate for Scene {
             v.range("position/x", p.x, 0.0, 1_000_000.0);
             v.range("position/y", p.y, 0.0, 1_000_000.0);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    const ID: &str = "00000001-0000-4000-8000-000000000000";
+
+    /// Slide audio written before subtitles existed reads and writes back
+    /// unchanged.
+    #[test]
+    fn slide_audio_defaults_keep_old_documents() {
+        let raw = json!({ "src": { "en": "media/a/vo.mp3" }, "autoplay": true });
+        let a: SlideAudio = serde_json::from_value(raw.clone()).unwrap();
+        assert!(a.captions.is_empty() && a.generated.is_empty() && a.duration_ms.is_none());
+        assert_eq!(serde_json::to_value(&a).unwrap(), raw);
+        assert!(a.check().is_ok());
+    }
+
+    #[test]
+    fn slide_audio_subtitles_and_generated_voice() {
+        let a: SlideAudio = serde_json::from_value(json!({
+            "src": { "en": "media/a/vo.wav" },
+            "durationMs": 4000.0,
+            "captions": { "en": [
+                { "id": ID, "start": 0.0, "end": 1500.0, "text": "Welcome." },
+                { "id": ID, "start": 1500.0, "end": 4000.0, "text": "Let's begin." }
+            ] },
+            "generated": { "en": { "engine": "kokoro", "voice": "af_heart", "speed": 1.0, "text": "Welcome. Let's begin." } }
+        }))
+        .unwrap();
+        assert!(a.check().is_ok());
+        let en = LocaleKey::try_from("en").unwrap();
+        assert_eq!(a.caption_at(&en, 1499.0).map(|c| c.text.as_str()), Some("Welcome."));
+        assert_eq!(a.caption_at(&en, 1500.0).map(|c| c.text.as_str()), Some("Let's begin."));
+        assert!(a.caption_at(&en, 4000.0).is_none());
+
+        let mut bad = a.clone();
+        bad.captions.get_mut(&en).unwrap()[0].end = 0.0;
+        assert!(bad.check().is_err(), "a cue must end after it starts");
+        let mut bad = a.clone();
+        bad.captions.get_mut(&en).unwrap()[1].text.clear();
+        assert!(bad.check().is_err(), "a cue needs text");
+        let mut bad = a;
+        bad.generated.get_mut(&en).unwrap().voice = "af\u{1}".into();
+        assert!(bad.check().is_err(), "voice names are printable ASCII");
     }
 }
