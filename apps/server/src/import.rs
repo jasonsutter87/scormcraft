@@ -1,8 +1,9 @@
-//! Importing a course file as a new course: a SCORM package (zip), a Podium
-//! course (JSON with a `schemaVersion`), or a Lectern course (other JSON).
+//! Importing a course file as a new course: a SCORM package or a Storyline
+//! `.story` file (both zips), a Podium course (JSON with a `schemaVersion`),
+//! or a Lectern course (other JSON).
 //!
 //! Each import becomes a new course with a fresh id, so the same file can
-//! be imported more than once. A SCORM package's files are uploaded as the
+//! be imported more than once. The files inside a package are uploaded as the
 //! organisation's assets first, and the course is pointed at them.
 
 use std::collections::BTreeMap;
@@ -32,7 +33,13 @@ struct Converted {
 
 pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Bytes) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
-    let mut out = if body.starts_with(b"PK\x03\x04") { scorm(&s, &tenant, &authed, &body).await? } else { json(&body)? };
+    let mut out = if !body.starts_with(b"PK\x03\x04") {
+        json(&body)?
+    } else if podium_story::looks_like_story(&body) {
+        storyline(&s, &tenant, &authed, &body).await?
+    } else {
+        scorm(&s, &tenant, &authed, &body).await?
+    };
     out.course.id = Id::new();
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
@@ -55,16 +62,38 @@ fn json(body: &[u8]) -> ApiResult<Converted> {
 async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
     let imported = podium_scorm::import(body).map_err(scorm_error)?;
-    let mut course = imported.course;
-    let mut notes = imported.notes;
     let format = match imported.scorm_version {
         Some(v) => format!("scorm {}", v.label().trim_start_matches("SCORM ")),
         None => "scorm".into(),
     };
+    keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "scorm-import", format).await
+}
+
+/// Convert a Storyline file, upload its media, and point the course at them.
+async fn storyline(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
+    authed.require(s, tenant, Permission::UploadAssets).await?;
+    let imported = podium_story::import(body).map_err(story_error)?;
+    keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "storyline-import", "storyline".into()).await
+}
+
+/// Upload an importer's files as assets tagged `tag`, then swap the
+/// placeholders in `course` for the uploaded paths. A file that can't be kept
+/// is counted and noted; the course still imports.
+#[allow(clippy::too_many_arguments)]
+async fn keep_files(
+    s: &AppState,
+    tenant: &Id,
+    authed: &Authed,
+    mut course: Course,
+    mut notes: Vec<String>,
+    assets: Vec<podium_scorm::ImportAsset>,
+    tag: &str,
+    format: String,
+) -> ApiResult<Converted> {
     let mut media = BTreeMap::new();
     let mut pending = 0;
-    for a in imported.assets {
-        match upload(s, tenant, authed, &a).await {
+    for a in assets {
+        match upload(s, tenant, authed, &a, tag).await {
             Ok(path) => {
                 media.insert(a.placeholder, path);
             }
@@ -81,9 +110,9 @@ async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiRe
 }
 
 /// Store one imported file as an asset, returning its media path.
-async fn upload(s: &AppState, tenant: &Id, authed: &Authed, a: &podium_scorm::ImportAsset) -> Result<String, String> {
+async fn upload(s: &AppState, tenant: &Id, authed: &Authed, a: &podium_scorm::ImportAsset, tag: &str) -> Result<String, String> {
     let mime = MimeType::try_from(a.mime_type.clone()).map_err(|_| format!("{} is not a supported file type", a.mime_type))?;
-    let new = podium_store::NewAsset { name: a.name.clone(), mime_type: mime, alt: None, tags: vec!["scorm-import".into()] };
+    let new = podium_store::NewAsset { name: a.name.clone(), mime_type: mime, alt: None, tags: vec![tag.into()] };
     let mut bytes: &[u8] = &a.bytes;
     let limit = s.config.max_upload_bytes as u64;
     let asset = s.assets.create_asset(tenant, new, &mut bytes, limit, Some(&authed.user.id)).await.map_err(|e| e.to_string())?;
@@ -112,6 +141,17 @@ pub fn lectern_error(e: podium_lectern_import::ImportError) -> ApiError {
 
 fn scorm_error(e: podium_scorm::ImportError) -> ApiError {
     use podium_scorm::ImportError;
+    let msg = e.to_string();
+    match e {
+        ImportError::Invalid { error, notes } => course_error(error, notes),
+        ImportError::TooLarge => ApiError::PayloadTooLarge(msg),
+        ImportError::NotAZip(_) => ApiError::Malformed(msg),
+        _ => ApiError::Invalid(vec![Issue { path: String::new(), message: msg }]),
+    }
+}
+
+fn story_error(e: podium_story::ImportError) -> ApiError {
+    use podium_story::ImportError;
     let msg = e.to_string();
     match e {
         ImportError::Invalid { error, notes } => course_error(error, notes),
