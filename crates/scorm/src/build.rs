@@ -37,6 +37,13 @@ pub(crate) struct Ctx<'a> {
     pub has_quiz: bool,
 }
 
+impl<'a> Ctx<'a> {
+    #[cfg(test)]
+    pub(crate) fn for_tests(pkg: &'a Package, manifest: &'a Manifest) -> Self {
+        Ctx { pkg, manifest, locale: "en".into(), assets: AssetSink::default(), notes: Vec::new(), pools: Vec::new(), has_quiz: false }
+    }
+}
+
 pub fn build(pkg: &Package, manifest: &Manifest) -> Result<Built, ImportError> {
     let locale = model::locale_or_en(manifest.language.as_deref().unwrap_or(""));
     let mut cx = Ctx {
