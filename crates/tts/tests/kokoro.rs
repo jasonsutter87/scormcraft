@@ -22,6 +22,7 @@ fn speaks_a_paragraph_with_increasing_sentence_timings() {
     let Some(dir) = model_dir() else { return };
     let kokoro = Kokoro::load(&dir).unwrap();
     assert!(kokoro.voices().iter().any(|v| v.id == "af_heart"));
+    assert_eq!(podium_tts::installed_voices(&dir).unwrap(), kokoro.voices());
 
     let started = std::time::Instant::now();
     let speech = kokoro
