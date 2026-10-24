@@ -2,7 +2,7 @@
   "podiumThemePack": 1,
   "id": "soft-modern",
   "name": "Soft Modern",
-  "version": "1.0.0",
+  "version": "1.0.1",
   "description": "Friendly and rounded: Plus Jakarta Sans, pill buttons, soft shadows and a tint, main and deep colour per course.",
   "theme": {
     "id": "soft-modern",
@@ -30,7 +30,8 @@
         "ring": "#C9C6D8",
         "tint": "#FFF1E6",
         "main": "#FFB380",
-        "deep": "#B54708"
+        "deep": "#B54708",
+        "primary": "#B54708"
       }
     },
     "fonts": {
@@ -133,7 +134,8 @@
       "palette": {
         "tint": "#FFF1E6",
         "main": "#FFB380",
-        "deep": "#B54708"
+        "deep": "#B54708",
+        "primary": "#B54708"
       }
     },
     {
@@ -142,7 +144,8 @@
       "palette": {
         "tint": "#E7F8F0",
         "main": "#7DD8B0",
-        "deep": "#0F7A55"
+        "deep": "#0F7A55",
+        "primary": "#0F7A55"
       }
     },
     {
@@ -151,7 +154,8 @@
       "palette": {
         "tint": "#FFF8DB",
         "main": "#FFD84D",
-        "deep": "#8A6100"
+        "deep": "#8A6100",
+        "primary": "#8A6100"
       }
     },
     {
@@ -160,7 +164,8 @@
       "palette": {
         "tint": "#EAF0FF",
         "main": "#9DB7FF",
-        "deep": "#2F4FC4"
+        "deep": "#2F4FC4",
+        "primary": "#2F4FC4"
       }
     }
   ],
