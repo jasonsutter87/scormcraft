@@ -2,13 +2,16 @@
 //! and that can pause the slide until the learner continues.
 //!
 //! Click empty space in the cue row to add one, drag a cue to move it, and
-//! click it to rename it, make it pause, or delete it.
+//! click it to rename it, make it pause, or delete it. From the keyboard,
+//! "Add cue point" puts one at the playhead, Tab reaches each cue, Enter
+//! opens it and the left and right arrows move it.
 
 use dioxus::prelude::*;
 use podium_core::schema::{CuePoint, Timeline};
 use podium_core::Id;
 
 use super::layers::patch_scope;
+use super::ui::Ui;
 use super::Doc;
 
 /// Cue times snap to tenths of a second.
@@ -18,10 +21,30 @@ fn snap(ms: f64) -> f64 {
     ((ms / SNAP_MS).round() * SNAP_MS).max(0.0)
 }
 
-/// The label cell beside the cue row, in the names column.
+/// The label cell beside the cue row, in the names column, with the
+/// keyboard's way to add a cue: at the playhead.
 #[component]
-pub fn CueLabel() -> Element {
-    rsx! { div { class: "timeline-cue-label", title: "Click the row to add a cue point", "Cue points" } }
+pub fn CueLabel(count: usize, visible_ms: f64) -> Element {
+    let doc = use_context::<Doc>();
+    let ui = use_context::<Ui>();
+    rsx! {
+        div { class: "timeline-cue-label", title: "Click the row to add a cue point",
+            span { "Cue points" }
+            button {
+                r#type: "button",
+                class: "timeline-toggle",
+                title: "Add a cue point at the playhead",
+                "aria-label": "Add a cue point at the playhead",
+                onclick: move |_| {
+                    let at = snap(ui.playhead.peek().unwrap_or(0.0)).min(visible_ms);
+                    let cue = CuePoint { id: Id::new(), time: at, pause_timeline: false, label: Some(format!("Cue {}", count + 1)) };
+                    patch_scope(doc, "cue.add", move |scope| scope.timeline.get_or_insert_with(Timeline::default).cue_points.push(cue));
+                    doc.seal();
+                },
+                "+"
+            }
+        }
+    }
 }
 
 /// A cue being dragged: which, where the pointer started, and its time then.
@@ -73,6 +96,7 @@ pub fn CueRow(cues: Vec<CuePoint>, pps: f64, visible_ms: f64) -> Element {
                     cue: cue.clone(),
                     left: cue.time / 1000.0 * pps,
                     active: open() == Some(cue.id.clone()),
+                    on_open: move |id: Id| open.set(Some(id)),
                     on_grab: move |(id, x, ms): (Id, f64, f64)| {
                         open.set(Some(id.clone()));
                         grab.set(Some(Grab { id, start_x: x, start_ms: ms }));
@@ -87,18 +111,39 @@ pub fn CueRow(cues: Vec<CuePoint>, pps: f64, visible_ms: f64) -> Element {
 }
 
 #[component]
-fn Marker(cue: CuePoint, left: f64, active: bool, on_grab: EventHandler<(Id, f64, f64)>) -> Element {
+fn Marker(cue: CuePoint, left: f64, active: bool, on_open: EventHandler<Id>, on_grab: EventHandler<(Id, f64, f64)>) -> Element {
+    let doc = use_context::<Doc>();
     let label = cue.label.clone().unwrap_or_else(|| "Cue".into());
     let (id, time) = (cue.id.clone(), cue.time);
+    let (open_id, key_id) = (id.clone(), id.clone());
     let class = match (active, cue.pause_timeline) {
         (true, _) => "timeline-cue active",
         (_, true) => "timeline-cue pause",
         _ => "timeline-cue",
     };
     rsx! {
-        div {
+        button {
+            r#type: "button",
             class: "{class}",
             style: "left:{left}px;",
+            "aria-label": "Cue point {label} at {time / 1000.0:.1} seconds. Enter to edit, left and right arrows to move.",
+            onclick: move |e| {
+                e.stop_propagation();
+                on_open.call(open_id.clone());
+            },
+            onkeydown: move |e| {
+                let sign = match e.key() {
+                    Key::ArrowLeft => -1.0,
+                    Key::ArrowRight => 1.0,
+                    _ => return,
+                };
+                e.prevent_default();
+                e.stop_propagation();
+                let step = if e.modifiers().shift() { 1000.0 } else { SNAP_MS };
+                let to = snap(time + sign * step);
+                update(doc, &key_id, "time", move |c| c.time = to);
+            },
+            onblur: move |_| doc.seal(),
             title: if cue.pause_timeline { format!("{label} at {:.1}s, pauses", time / 1000.0) } else { format!("{label} at {:.1}s", time / 1000.0) },
             onpointerdown: move |e| {
                 e.stop_propagation();
