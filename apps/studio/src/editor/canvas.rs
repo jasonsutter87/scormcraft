@@ -12,6 +12,7 @@ mod tools;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
+use dioxus::document::eval;
 use dioxus::prelude::*;
 use podium_core::schema::{Block, BlockKind, StageSize};
 use podium_core::Id;
@@ -25,6 +26,7 @@ use self::geom::{block_bounds, block_rect, union_all, Guide, Rect};
 use self::inline_text::InlineText;
 use self::motion_overlay::MotionOverlay;
 pub use self::tools::{AlignMenu, FlipTools, GridMenuItems};
+use super::a11y;
 use super::actions::{self, Arrange};
 use super::icons::Icon;
 use super::layers;
@@ -338,9 +340,23 @@ fn HitBox(
     );
     let label = b.name.clone().unwrap_or_else(|| block.kind.type_name().to_owned());
     let locked = b.locked;
+    let spoken = if locked { format!("{label} (locked)") } else { label.clone() };
     let is_text = matches!(block.kind, BlockKind::Text { .. });
     let id = block.id().clone();
     let menu_id = id.clone();
+    let (focus_id, key_id, dom_id) = (id.clone(), id.clone(), format!("hit-{id}"));
+    // A press focuses the box too; only focus that came from Tab selects.
+    let mut pressed = use_signal(|| false);
+    // A box deleted while it has focus would strand the keyboard on the page.
+    use_drop({
+        let dom_id = dom_id.clone();
+        move || {
+            eval(&format!(
+                r#"const el = document.getElementById("{dom_id}");
+                if (el && el === document.activeElement) setTimeout(() => document.querySelector("main.canvas")?.focus(), 0);"#
+            ));
+        }
+    });
     let class = match (selected, primary) {
         (true, true) => "canvas-hit selected primary",
         (true, false) => "canvas-hit selected secondary",
@@ -348,10 +364,52 @@ fn HitBox(
     };
     rsx! {
         div {
+            id: "{dom_id}",
             class: "{class}",
             style: "{style}",
             title: "{label}",
+            // Tab walks the blocks in stacking order and selects each; the
+            // arrow keys then nudge it (the canvas handles them), Enter opens
+            // it for editing, and the menu key opens its commands.
+            tabindex: "0",
+            role: "button",
+            "aria-label": "{spoken}",
+            "aria-pressed": if selected { "true" } else { "false" },
+            "aria-keyshortcuts": "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Shift+F10",
+            onfocus: move |_| {
+                if pressed.replace(false) { return; }
+                if !doc.selection.peek().contains(&focus_id) {
+                    doc.select(vec![focus_id.clone()]);
+                }
+            },
+            onblur: move |_| pressed.set(false),
+            onkeydown: move |e: KeyboardEvent| {
+                let menu_key = e.key() == Key::ContextMenu || (e.key() == Key::F10 && e.modifiers().shift());
+                if menu_key {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    let (id, anchor) = (key_id.clone(), dom_id.clone());
+                    spawn(async move {
+                        let (x, y) = a11y::anchor_of(&anchor).await;
+                        if !doc.selection.peek().contains(&id) {
+                            doc.select(vec![id]);
+                        }
+                        let mut menu = menu;
+                        menu.set(Some((x, y)));
+                    });
+                } else if e.key() == Key::Enter {
+                    e.prevent_default();
+                    e.stop_propagation();
+                    if is_text && !locked {
+                        let mut editing = editing;
+                        editing.set(Some(key_id.clone()));
+                    } else {
+                        ui.format_pane.set(true);
+                    }
+                }
+            },
             onpointerdown: move |e: PointerEvent| {
+                pressed.set(true);
                 e.stop_propagation();
                 let mut menu = menu;
                 let mut bend = bend;
@@ -405,10 +463,28 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
         f();
         on_close.call(());
     };
+    let dom_id = use_hook(|| a11y::next_id("block-menu"));
+    let opener = a11y::use_return_focus();
     rsx! {
-        div { class: "context-menu", role: "menu", style: "position:fixed;left:{x}px;top:{y}px;",
+        div {
+            id: "{dom_id}",
+            class: "context-menu",
+            role: "menu",
+            "aria-label": "Block commands",
+            style: "position:fixed;left:{x}px;top:{y}px;",
+            onmounted: {
+                let dom_id = dom_id.clone();
+                move |_| a11y::menu_keys(&dom_id, &opener)
+            },
             onpointerdown: move |e| e.stop_propagation(),
             onclick: move |e| e.stop_propagation(),
+            onkeydown: move |e| {
+                // The arrows move between items; they are not for the page behind.
+                e.stop_propagation();
+                if e.key() == Key::Escape {
+                    on_close.call(());
+                }
+            },
             button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::cut(ui, doc)), "Cut" }
             button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::copy(ui, doc)), "Copy" }
             button { r#type: "button", role: "menuitem", disabled: !can_paste, onclick: move |_| run(&|| actions::paste(ui, doc)), "Paste" }
@@ -435,6 +511,21 @@ fn canvas_keys(ui: Ui, doc: Doc, mut bend: Signal<Option<(Id, usize)>>, e: Keybo
         let ops = actions::selected_blocks(doc).iter().filter(|b| !b.base.locked).map(|b| Op::ReplaceBlock { block: actions::moved(b, dx, dy) }).collect();
         doc.edit(Op::Batch { ops }, Some(&selection_key("nudge", &selected)));
     };
+    // Alt+arrows resize instead of moving: the keyboard's resize handle.
+    let resize = |dw: f64, dh: f64| {
+        let ops = actions::selected_blocks(doc)
+            .iter()
+            .filter(|b| !b.base.locked)
+            .map(|b| {
+                let mut b = b.clone();
+                b.base.size.width = (b.base.size.width + dw).max(1.0).round();
+                b.base.size.height = (b.base.size.height + dh).max(1.0).round();
+                Op::ReplaceBlock { block: b }
+            })
+            .collect();
+        doc.edit(Op::Batch { ops }, Some(&selection_key("resize-key", &selected)));
+    };
+    let alt = e.modifiers().alt();
     let letter = |c: &str| matches!(e.key(), Key::Character(ref k) if cmd && k.eq_ignore_ascii_case(c));
     let plain = |c: &str| matches!(e.key(), Key::Character(ref k) if !cmd && !e.modifiers().alt() && k.eq_ignore_ascii_case(c));
     // Delete takes out a selected motion path bend before the block itself.
@@ -451,6 +542,10 @@ fn canvas_keys(ui: Ui, doc: Doc, mut bend: Signal<Option<(Id, usize)>>, e: Keybo
             e.prevent_default();
             actions::delete_selected(doc);
         }
+        Key::ArrowLeft if any && alt => { e.prevent_default(); resize(-step, 0.0) }
+        Key::ArrowRight if any && alt => { e.prevent_default(); resize(step, 0.0) }
+        Key::ArrowUp if any && alt => { e.prevent_default(); resize(0.0, -step) }
+        Key::ArrowDown if any && alt => { e.prevent_default(); resize(0.0, step) }
         Key::ArrowLeft if any => { e.prevent_default(); nudge(-step, 0.0) }
         Key::ArrowRight if any => { e.prevent_default(); nudge(step, 0.0) }
         Key::ArrowUp if any => { e.prevent_default(); nudge(0.0, -step) }
