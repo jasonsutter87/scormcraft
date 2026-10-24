@@ -12,6 +12,7 @@ mod error;
 mod lossless;
 mod manifest;
 mod model;
+mod qti;
 mod xml;
 
 pub use assets::{mime_for, resolve, ImportAsset, PLACEHOLDER_PREFIX};
