@@ -3193,6 +3193,7 @@ dependencies = [
  "podium-auth",
  "podium-core",
  "podium-lectern-import",
+ "podium-scorm",
  "podium-store",
  "serde",
  "serde_json",
@@ -3204,6 +3205,7 @@ dependencies = [
  "tower-http 0.7.1",
  "tracing",
  "tracing-subscriber",
+ "zip",
 ]
 
 [[package]]
