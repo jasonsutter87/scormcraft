@@ -612,6 +612,25 @@ pub enum VideoProvider {
     SelfHosted,
 }
 
+/// Most chapters on one video.
+pub const MAX_CHAPTERS: usize = 100;
+
+/// A named point in a video.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VideoChapter {
+    /// Seconds into the video.
+    pub at_sec: f64,
+    pub title: String,
+}
+
+impl Validate for VideoChapter {
+    fn validate(&self, v: &mut Validator) {
+        v.range("atSec", self.at_sec, 0.0, 86_400.0);
+        v.len_between("title", &self.title, 1, MAX_NAME);
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub enum ShapeKind {
@@ -775,6 +794,9 @@ pub enum BlockKind {
         autoplay: bool,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         captions: Option<BTreeMap<LocaleKey, CaptionSrc>>,
+        /// Named points in the video, for the player's chapter list.
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        chapters: Vec<VideoChapter>,
     },
     Audio {
         src: MediaSrc,
@@ -1070,7 +1092,10 @@ impl Validate for Block {
                 v.nested("alt", alt);
                 v.nested("filter", filter);
             }
-            BlockKind::Video { .. } | BlockKind::Audio { .. } => {}
+            BlockKind::Video { chapters, .. } => {
+                v.each("chapters", chapters, MAX_CHAPTERS);
+            }
+            BlockKind::Audio { .. } => {}
             BlockKind::Shape { icon_id, .. } => {
                 if icon_id.as_deref().is_some_and(|i| !TEMPLATE_ID_RX.is_match(i)) {
                     v.error("iconId", "must be kebab-case, at most 64 characters");
