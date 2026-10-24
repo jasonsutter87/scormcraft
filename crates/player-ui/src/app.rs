@@ -5,12 +5,13 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use podium_core::schema::{Course, FeedbackStyle, LocalizedString, SlideTransition, StageSize, TransitionType};
-use podium_core::Id;
+use podium_core::{Id, LocaleKey};
 use podium_player::{Effect, Input, Player as Engine, Refusal};
-use podium_render::components::{BlockEvent, Env, Stage, View};
-use podium_render::css::BaseUrl;
+use podium_render::components::{BlockEvent, Captions, Env, Stage, View};
+use podium_render::css::{Assets, BaseUrl};
 
 use crate::chrome::{Chrome, Menu};
+use crate::narration::{Narration, Want};
 use crate::quiz::QuizPanel;
 
 pub const STYLES: &str = include_str!("player.css");
@@ -35,6 +36,8 @@ pub struct Ctl {
     pub locale: Signal<String>,
     /// Base URL that relative media paths resolve against.
     pub base: Signal<String>,
+    /// The slide's voiceover audio.
+    pub narration: Narration,
 }
 
 impl Ctl {
@@ -44,6 +47,34 @@ impl Ctl {
         for e in effects {
             self.apply(e);
         }
+        self.narrate();
+    }
+
+    /// The learner's locale, else the course's language.
+    fn locale_key(&self) -> LocaleKey {
+        let fallback = self.engine.read().course().metadata.language.clone();
+        LocaleKey::try_from(self.locale.read().as_str()).unwrap_or(fallback)
+    }
+
+    /// Keep the voiceover in step with the engine's clock.
+    fn narrate(self) {
+        let locale = self.locale_key();
+        let e = self.engine.read();
+        let want = Want {
+            slide: e.current_slide().id().clone(),
+            url: e.narration_src(&locale).map(|src| BaseUrl(self.base.read().clone()).url(src)),
+            autoplay: e.narration_autoplay(),
+            running: e.narration_running(),
+            at_ms: e.state().slide_ms,
+        };
+        drop(e);
+        self.narration.sync(want);
+    }
+
+    /// The learner chose to hear the narration.
+    pub fn play_narration(self) {
+        let at_ms = self.engine.read().state().slide_ms;
+        self.narration.play_now(at_ms);
     }
 
     fn sync(mut self) {
@@ -124,7 +155,6 @@ fn refusal_text(reason: Refusal) -> Option<&'static str> {
 // policy doesn't allow it.
 
 fn play_audio(base: &str, src: &podium_core::MediaSrc) {
-    use podium_render::css::Assets;
     let url = BaseUrl(base.to_owned()).url(src);
     if let Ok(audio) = web_sys::HtmlAudioElement::new_with_src(&url) {
         // A refusal (autoplay policy) rejects the promise; nothing to do.
@@ -221,7 +251,17 @@ pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>) -> Elemen
     let view = use_signal(View::default);
     let locale = use_signal(|| course.metadata.language.to_string());
     let base_url = use_signal(|| base.clone());
-    let ctl = Ctl { engine, view, toast: use_signal(|| None), last_grade: use_signal(|| None), locale, base: base_url };
+    let narration = use_hook(Narration::new);
+    let ctl = Ctl {
+        engine,
+        view,
+        toast: use_signal(|| None),
+        last_grade: use_signal(|| None),
+        locale,
+        base: base_url,
+        narration,
+    };
+    use_drop(move || narration.stop());
     let mut menu_open = use_signal(|| false);
 
     let emit = Callback::new(move |e: BlockEvent| ctl.send(block_input(e)));
@@ -304,17 +344,33 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>)
                 class: "podium-scaler",
                 style: "width:{stage.width as f64 * scale()}px;height:{stage.height as f64 * scale()}px;",
                 div {
-                    style: "transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
+                    style: "position:relative;transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
                     div {
                         key: "{slide_id}",
                         class: transition.as_ref().map(|t| transition_class(t.kind)).unwrap_or(""),
                         style: "animation-duration:{transition.as_ref().map(|t| t.duration).unwrap_or(0.0)}ms;",
                         Stage { slide_id: slide_id.clone() }
                     }
+                    SubtitleOverlay {}
                 }
             }
         }
     }
+}
+
+/// The subtitle at the slide clock, when the learner has them on.
+#[component]
+fn SubtitleOverlay() -> Element {
+    let ctl = use_context::<Ctl>();
+    let locale = ctl.locale_key();
+    let e = ctl.engine.read();
+    if !e.has_captions() {
+        return rsx! {};
+    }
+    let text = if e.captions_on() { e.caption_now(&locale).map(|c| c.text.clone()) } else { None };
+    let style = e.course().player.as_ref().map(|p| p.caption_style.clone()).unwrap_or_default();
+    drop(e);
+    rsx! { Captions { text, style } }
 }
 
 #[component]
