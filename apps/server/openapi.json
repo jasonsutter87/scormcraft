@@ -37,107 +37,6 @@
     }
   ],
   "paths": {
-    "/openapi.json": {
-      "get": {
-        "summary": "This document",
-        "tags": [
-          "meta"
-        ],
-        "responses": {
-          "200": {
-            "description": "OpenAPI 3.1 document",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "type": "object"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
-    "/auth/signup": {
-      "post": {
-        "summary": "Create a user and their organisation, and start a session",
-        "tags": [
-          "auth"
-        ],
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/SessionResponse"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "Email already registered (already_exists). Unavoidable for sign-up; rate limits cap how fast it can be probed.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The request parsed but is invalid (invalid), with issues.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "Too many sign-ups from this address or for this email, or every password-hashing slot is busy (rate_limited).",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before trying again.",
-                "schema": {
-                  "type": "integer",
-                  "minimum": 1
-                }
-              }
-            },
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/SignupRequest"
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
     "/auth/login": {
       "post": {
         "summary": "Start a session",
@@ -251,6 +150,86 @@
         }
       }
     },
+    "/auth/signup": {
+      "post": {
+        "summary": "Create a user and their organisation, and start a session",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionResponse"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Email already registered (already_exists). Unavoidable for sign-up; rate limits cap how fast it can be probed.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many sign-ups from this address or for this email, or every password-hashing slot is busy (rate_limited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupRequest"
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/me": {
       "get": {
         "summary": "The current user and their tenants",
@@ -281,19 +260,135 @@
         }
       }
     },
-    "/validate": {
-      "post": {
-        "summary": "Check a course without saving it. Unparseable documents are reported as issues, not errors.",
+    "/openapi.json": {
+      "get": {
+        "summary": "This document",
         "tags": [
-          "courses"
+          "meta"
         ],
         "responses": {
           "200": {
-            "description": "A report; valid may be false",
+            "description": "OpenAPI 3.1 document",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/ValidationReport"
+                  "type": "object"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
+    "/tenants/{tenant}/assets": {
+      "get": {
+        "summary": "List assets, newest first",
+        "tags": [
+          "assets"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AssetPage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "limit",
+            "in": "query",
+            "schema": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50
+            }
+          },
+          {
+            "name": "cursor",
+            "in": "query",
+            "description": "nextCursor of the previous page. Opaque.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Upload a file: the raw bytes as the body, its media type as Content-Type",
+        "tags": [
+          "assets"
+        ],
+        "responses": {
+          "201": {
+            "description": "Created",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Asset"
+                }
+              }
+            },
+            "headers": {
+              "Location": {
+                "description": "URL of the new resource.",
+                "schema": {
+                  "type": "string"
                 }
               }
             }
@@ -318,17 +413,38 @@
               }
             }
           },
-          "429": {
-            "description": "Too many validations by this user (rate_limited).",
-            "headers": {
-              "Retry-After": {
-                "description": "Seconds to wait before trying again.",
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
                 "schema": {
-                  "type": "integer",
-                  "minimum": 1
+                  "$ref": "#/components/schemas/ErrorBody"
                 }
               }
-            },
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The file is over the server's upload limit (payload_too_large); 100 MiB unless configured. A declared Content-Length over it is refused before the body is read.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues: no ?name= (/name), a missing or unsupported Content-Type, or an empty file (/body).",
             "content": {
               "application/json": {
                 "schema": {
@@ -338,16 +454,289 @@
             }
           }
         },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "name",
+            "in": "query",
+            "required": true,
+            "description": "File name.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
         "requestBody": {
           "required": true,
           "content": {
-            "application/json": {
+            "*/*": {
               "schema": {
-                "$ref": "#/components/schemas/Course"
+                "type": "string",
+                "format": "binary"
               }
             }
           }
         }
+      }
+    },
+    "/tenants/{tenant}/assets/{asset}": {
+      "get": {
+        "summary": "Asset metadata",
+        "tags": [
+          "assets"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Asset"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "path",
+            "required": true,
+            "description": "Asset id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      },
+      "delete": {
+        "summary": "Delete an asset",
+        "tags": [
+          "assets"
+        ],
+        "responses": {
+          "204": {
+            "description": "Deleted"
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "path",
+            "required": true,
+            "description": "Asset id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant}/assets/{asset}/content": {
+      "get": {
+        "summary": "The file itself, served with a sandboxing CSP and nosniff",
+        "tags": [
+          "assets"
+        ],
+        "responses": {
+          "200": {
+            "description": "The file, with its stored media type",
+            "content": {
+              "*/*": {
+                "schema": {
+                  "type": "string",
+                  "format": "binary"
+                }
+              }
+            },
+            "headers": {
+              "ETag": {
+                "description": "The asset id, quoted. Every upload has a new id and an asset's bytes never change.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable: an id names one upload forever.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "Not modified: If-None-Match matched the ETag.",
+            "headers": {
+              "ETag": {
+                "description": "The asset id, quoted. Every upload has a new id and an asset's bytes never change.",
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "Cache-Control": {
+                "description": "private, max-age=31536000, immutable: an id names one upload forever.",
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "asset",
+            "in": "path",
+            "required": true,
+            "description": "Asset id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "required": false,
+            "description": "An ETag from an earlier response; a match is answered 304.",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ]
       }
     },
     "/tenants/{tenant}/courses": {
@@ -560,126 +949,6 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/Course"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/tenants/{tenant}/import/lectern": {
-      "post": {
-        "summary": "Import a Lectern course file as a new course. A failed conversion returns the importer's notes in the error body.",
-        "tags": [
-          "courses"
-        ],
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImportResponse"
-                }
-              }
-            },
-            "headers": {
-              "Location": {
-                "description": "URL of the new resource.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No or an expired session (unauthorized).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found. Also returned to non-members of the tenant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "This tenant already has a course with that id, live or deleted (already_exists). Ids are unique per tenant; another tenant's courses never collide.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Too large (payload_too_large).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The request parsed but is invalid (invalid), with issues.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "tenant",
-            "in": "path",
-            "required": true,
-            "description": "Tenant id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "description": "A Lectern course file."
               }
             }
           }
@@ -1183,98 +1452,11 @@
         ]
       }
     },
-    "/tenants/{tenant}/assets": {
-      "get": {
-        "summary": "List assets, newest first",
-        "tags": [
-          "assets"
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/AssetPage"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No or an expired session (unauthorized).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found. Also returned to non-members of the tenant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The request parsed but is invalid (invalid), with issues.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "tenant",
-            "in": "path",
-            "required": true,
-            "description": "Tenant id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "schema": {
-              "type": "integer",
-              "minimum": 1,
-              "maximum": 200,
-              "default": 50
-            }
-          },
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "nextCursor of the previous page. Opaque.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
-      },
+    "/tenants/{tenant}/import": {
       "post": {
-        "summary": "Upload a file: the raw bytes as the body, its media type as Content-Type",
+        "summary": "Import a course file as a new course: a SCORM 1.2 or 2004 package (zip, uploaded files become assets), a Podium course (JSON), or a Lectern course (JSON). Each import gets a new course id. A failed conversion returns the importer's notes in the error body.",
         "tags": [
-          "assets"
+          "courses"
         ],
         "responses": {
           "201": {
@@ -1282,7 +1464,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Asset"
+                  "$ref": "#/components/schemas/ImportResponse"
                 }
               }
             },
@@ -1335,8 +1517,18 @@
               }
             }
           },
+          "409": {
+            "description": "This tenant already has a course with that id, live or deleted (already_exists). Ids are unique per tenant; another tenant's courses never collide.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "413": {
-            "description": "The file is over the server's upload limit (payload_too_large); 100 MiB unless configured. A declared Content-Length over it is refused before the body is read.",
+            "description": "Too large (payload_too_large).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1346,7 +1538,7 @@
             }
           },
           "422": {
-            "description": "The request parsed but is invalid (invalid), with issues: no ?name= (/name), a missing or unsupported Content-Type, or an empty file (/body).",
+            "description": "The request parsed but is invalid (invalid), with issues.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1364,108 +1556,46 @@
             "description": "Tenant id",
             "schema": {
               "$ref": "#/components/schemas/Id"
-            }
-          },
-          {
-            "name": "name",
-            "in": "query",
-            "required": true,
-            "description": "File name.",
-            "schema": {
-              "type": "string"
             }
           }
         ],
         "requestBody": {
           "required": true,
           "content": {
-            "*/*": {
+            "application/json": {
               "schema": {
-                "type": "string",
-                "format": "binary"
+                "type": "object",
+                "description": "A Lectern course file."
               }
             }
           }
         }
       }
     },
-    "/tenants/{tenant}/assets/{asset}": {
-      "get": {
-        "summary": "Asset metadata",
+    "/tenants/{tenant}/import/lectern": {
+      "post": {
+        "summary": "Import a Lectern course file as a new course. A failed conversion returns the importer's notes in the error body.",
         "tags": [
-          "assets"
+          "courses"
         ],
         "responses": {
-          "200": {
-            "description": "OK",
+          "201": {
+            "description": "Created",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/Asset"
+                  "$ref": "#/components/schemas/ImportResponse"
                 }
               }
-            }
-          },
-          "401": {
-            "description": "No or an expired session (unauthorized).",
-            "content": {
-              "application/json": {
+            },
+            "headers": {
+              "Location": {
+                "description": "URL of the new resource.",
                 "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
+                  "type": "string"
                 }
               }
             }
-          },
-          "404": {
-            "description": "Not found. Also returned to non-members of the tenant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "tenant",
-            "in": "path",
-            "required": true,
-            "description": "Tenant id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          },
-          {
-            "name": "asset",
-            "in": "path",
-            "required": true,
-            "description": "Asset id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ]
-      },
-      "delete": {
-        "summary": "Delete an asset",
-        "tags": [
-          "assets"
-        ],
-        "responses": {
-          "204": {
-            "description": "Deleted"
           },
           "401": {
             "description": "No or an expired session (unauthorized).",
@@ -1506,6 +1636,36 @@
                 }
               }
             }
+          },
+          "409": {
+            "description": "This tenant already has a course with that id, live or deleted (already_exists). Ids are unique per tenant; another tenant's courses never collide.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "Too large (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
           }
         },
         "parameters": [
@@ -1517,128 +1677,19 @@
             "schema": {
               "$ref": "#/components/schemas/Id"
             }
-          },
-          {
-            "name": "asset",
-            "in": "path",
-            "required": true,
-            "description": "Asset id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
           }
-        ]
-      }
-    },
-    "/tenants/{tenant}/assets/{asset}/content": {
-      "get": {
-        "summary": "The file itself, served with a sandboxing CSP and nosniff",
-        "tags": [
-          "assets"
         ],
-        "responses": {
-          "200": {
-            "description": "The file, with its stored media type",
-            "content": {
-              "*/*": {
-                "schema": {
-                  "type": "string",
-                  "format": "binary"
-                }
-              }
-            },
-            "headers": {
-              "ETag": {
-                "description": "The asset id, quoted. Every upload has a new id and an asset's bytes never change.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Cache-Control": {
-                "description": "private, max-age=31536000, immutable: an id names one upload forever.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No or an expired session (unauthorized).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found. Also returned to non-members of the tenant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "304": {
-            "description": "Not modified: If-None-Match matched the ETag.",
-            "headers": {
-              "ETag": {
-                "description": "The asset id, quoted. Every upload has a new id and an asset's bytes never change.",
-                "schema": {
-                  "type": "string"
-                }
-              },
-              "Cache-Control": {
-                "description": "private, max-age=31536000, immutable: an id names one upload forever.",
-                "schema": {
-                  "type": "string"
-                }
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "type": "object",
+                "description": "A Lectern course file."
               }
             }
           }
-        },
-        "parameters": [
-          {
-            "name": "tenant",
-            "in": "path",
-            "required": true,
-            "description": "Tenant id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          },
-          {
-            "name": "asset",
-            "in": "path",
-            "required": true,
-            "description": "Asset id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          },
-          {
-            "name": "If-None-Match",
-            "in": "header",
-            "required": false,
-            "description": "An ETag from an earlier response; a match is answered 304.",
-            "schema": {
-              "type": "string"
-            }
-          }
-        ]
+        }
       }
     },
     "/tenants/{tenant}/media/{file}": {
@@ -1820,6 +1871,75 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AddMemberRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/validate": {
+      "post": {
+        "summary": "Check a course without saving it. Unparseable documents are reported as issues, not errors.",
+        "tags": [
+          "courses"
+        ],
+        "responses": {
+          "200": {
+            "description": "A report; valid may be false",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ValidationReport"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many validations by this user (rate_limited).",
+            "headers": {
+              "Retry-After": {
+                "description": "Seconds to wait before trying again.",
+                "schema": {
+                  "type": "integer",
+                  "minimum": 1
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/Course"
               }
             }
           }
@@ -2291,6 +2411,10 @@
           "pendingAssets": {
             "type": "integer",
             "description": "Lectern library entries whose files still need uploading."
+          },
+          "format": {
+            "type": "string",
+            "description": "What the file was: podium, lectern, or scorm with its version."
           }
         },
         "required": [
