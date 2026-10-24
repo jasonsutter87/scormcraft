@@ -24,8 +24,9 @@ pub const MAX_RECORD_KEYS: usize = 1_000;
 pub const MAX_LOCALES: usize = 50;
 /// Tags on any taggable entity.
 pub const MAX_TAGS: usize = 50;
-/// Nesting depth for group blocks; matches the player's render depth.
-pub const MAX_GROUP_DEPTH: usize = 5;
+/// Nesting depth for group and container blocks. Flow layouts nest rows in
+/// columns in cards, so a real slide needs more than a decorative group does.
+pub const MAX_GROUP_DEPTH: usize = 8;
 /// Layers in a background stack.
 pub const MAX_BG_LAYERS: usize = 10;
 /// Per-block, per-locale text. A paragraph; split larger text into blocks.

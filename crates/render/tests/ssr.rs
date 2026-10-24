@@ -426,3 +426,133 @@ fn a_bad_theme_reference_is_rejected_before_it_can_render() {
         assert!(serde_json::from_value::<podium_core::schema::Block>(doc).is_err(), "{bad}");
     }
 }
+
+/// A fully flow slide: a root column filling the stage, a header row, a
+/// card grid with explicit columns and a legacy 12-column grid.
+fn flow_course() -> Course {
+    let at = json!({ "x": 0, "y": 0 });
+    let en = |s: &str| json!({ "en": s });
+    let text = |n: u32, s: &str, flow: serde_json::Value| {
+        json!({ "id": id(n), "type": "text", "content": en(s), "position": at,
+                "size": { "width": 200, "height": 40 }, "flow": flow })
+    };
+    let card = |n: u32| {
+        json!({ "id": id(n), "type": "container", "layout": "column", "gap": 8, "padding": 12,
+                "position": at, "size": { "width": 100, "height": 100 },
+                "background": { "kind": "solid", "color": "#ffffff" },
+                "border": { "width": 1, "radius": 8 }, "shadow": { "blur": 6 }, "clipContent": true,
+                "flow": { "width": "fill", "height": "hug" },
+                "children": [text(n + 1, "Card", json!({ "width": "fill", "height": "hug" }))] })
+    };
+    let mut late = text(14, "Late", json!({}));
+    late["startSec"] = json!(5);
+    let mut wide = card(25);
+    wide["colSpan"] = json!(2);
+    wide["flow"]["rowSpan"] = json!(2);
+    let root = json!({
+        "id": id(10), "type": "container", "layout": "column", "gap": 24,
+        "paddingSides": { "top": 40, "right": 60, "bottom": 40, "left": 60 },
+        "position": at, "size": { "width": 1280, "height": 720 },
+        "children": [
+            { "id": id(11), "type": "container", "layout": "row", "gap": 16, "align": "center",
+              "justify": "space-between", "wrap": true, "position": at, "size": { "width": 100, "height": 60 },
+              "flow": { "width": "fill", "height": { "fixed": 60 } },
+              "children": [
+                text(12, "Title", json!({ "grow": 1, "height": "hug" })),
+                text(13, "Step 1", json!({ "width": "hug", "height": "hug", "alignSelf": "end", "minWidth": 80, "maxWidth": 300 })),
+                late,
+              ] },
+            { "id": id(20), "type": "container", "layout": "grid", "rowGap": 20, "columnGap": 10,
+              "columns": [{ "fr": 1 }, { "fr": 2 }, { "px": 90 }, "auto"], "align": "stretch",
+              "position": at, "size": { "width": 100, "height": 300 },
+              "flow": { "width": "fill", "height": "fill", "grow": 1 },
+              "children": [card(21), card(23), wide] },
+            { "id": id(30), "type": "container", "layout": "grid", "cols": 3, "gutter": 4, "padding": 2,
+              "position": at, "size": { "width": 100, "height": 50 },
+              "children": [text(31, "Old", json!({}))] },
+        ]
+    });
+    serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "Flow" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "One", "type": "content", "blocks": [root] }] }]
+    }))
+    .unwrap()
+}
+
+fn render_flow(timed: bool, at_ms: f64) -> String {
+    let props = EditingHarnessProps { course: Arc::new(flow_course()), slide: Id::try_from(id(3)).unwrap(), timed, at_ms };
+    let mut dom = VirtualDom::new_with_props(EditingHarness, props);
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+/// The tag that opens the block with this `data-id`, up to its `style`.
+fn open_tag(html: &str, n: u32) -> String {
+    let at = html.find(&format!("data-id=\"{}\"", id(n))).expect("block rendered");
+    let from = html[..at].rfind("<div").unwrap();
+    html[from..].split('>').next().unwrap().to_owned()
+}
+
+#[test]
+fn flow_containers_become_flex_and_grid() {
+    let html = render_flow(false, 0.0);
+    let root = open_tag(&html, 10);
+    // The root is placed absolutely; the stack rules sit on the same box.
+    for part in ["position:absolute;", "display:flex;flex-direction:column;", "gap:24px;", "align-items:flex-start;",
+                 "justify-content:flex-start;", "padding:40px 60px 40px 60px;"] {
+        assert!(root.contains(part), "{part} missing from {root}");
+    }
+    let header = open_tag(&html, 11);
+    for part in ["position:relative;", "align-self:stretch;", "height:60px;", "flex-direction:row;", "flex-wrap:wrap;",
+                 "align-items:center;", "justify-content:space-between;"] {
+        assert!(header.contains(part), "{part} missing from {header}");
+    }
+    assert!(!header.contains("left:") && !header.contains("position:absolute"), "{header}");
+    let title = open_tag(&html, 12);
+    assert!(title.contains("flex-grow:1;") && title.contains("height:fit-content;") && title.contains("width:200px;"), "{title}");
+    let step = open_tag(&html, 13);
+    for part in ["width:fit-content;", "align-self:flex-end;", "min-width:80px;", "max-width:300px;"] {
+        assert!(step.contains(part), "{part} missing from {step}");
+    }
+    let grid = open_tag(&html, 20);
+    for part in ["display:grid;", "grid-template-columns:minmax(0, 1fr) minmax(0, 2fr) 90px auto;", "gap:16px;",
+                 "row-gap:20px;", "column-gap:10px;", "align-items:stretch;"] {
+        assert!(grid.contains(part), "{part} missing from {grid}");
+    }
+    assert!(grid.contains("flex:1 1 0;min-height:0;") && grid.contains("flex-grow:1;"), "{grid}");
+    // Explicit columns place children one per cell unless they span.
+    assert!(open_tag(&html, 21).contains("grid-column:span 1;"));
+    let wide = open_tag(&html, 25);
+    assert!(wide.contains("grid-column:span 2;") && wide.contains("grid-row:span 2;"), "{wide}");
+    let card = open_tag(&html, 21);
+    for part in ["background:#ffffff;", "border:1px solid #000000;border-radius:8px;", "overflow:hidden;", "padding:12px;"] {
+        assert!(card.contains(part), "{part} missing from {card}");
+    }
+    // The older 12-column grid keeps its tracks, and its children fill the row.
+    let old = open_tag(&html, 30);
+    assert!(old.contains("grid-template-columns:repeat(3, 1fr);gap:4px;") && old.contains("padding:2px;"), "{old}");
+    let old_child = open_tag(&html, 31);
+    assert!(old_child.contains("grid-column:span 3;") && !old_child.contains("width:200px"), "{old_child}");
+}
+
+#[test]
+fn flow_children_still_follow_the_timeline() {
+    assert!(!render_flow(true, 0.0).contains(&id(14)), "a timed child waits for its start");
+    let later = render_flow(true, 6000.0);
+    let tag = open_tag(&later, 14);
+    assert!(tag.contains("position:relative;") && !tag.contains("position:absolute"), "{tag}");
+}
+
+/// Pins the markup of the flow slide. Regenerate with `PODIUM_BLESS=1` only
+/// for an intended rendering change, and review the diff.
+#[test]
+fn flow_slide_renders_as_pinned() {
+    let html = render_flow(false, 0.0).replace("><", ">\n<");
+    let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/flow_slide.html");
+    if std::env::var_os("PODIUM_BLESS").is_some() {
+        std::fs::write(path, &html).unwrap();
+    }
+    let want = std::fs::read_to_string(path).expect("fixture missing; run with PODIUM_BLESS=1");
+    assert!(html == want, "rendering changed; diff against {path}:\n{html}");
+}

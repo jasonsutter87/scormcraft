@@ -28,16 +28,16 @@ fn patch(doc: Doc, block: &Block, field: &str, f: impl FnOnce(&mut Block)) {
 }
 
 /// An `on_change` handler that patches `block` with `set`.
-fn setter<T: 'static>(doc: Doc, block: &Block, field: &'static str, set: impl Fn(&mut Block, T) + 'static) -> impl FnMut(T) + 'static {
+pub(super) fn setter<T: 'static>(doc: Doc, block: &Block, field: &'static str, set: impl Fn(&mut Block, T) + 'static) -> impl FnMut(T) + 'static {
     let block = block.clone();
     move |v: T| patch(doc, &block, field, |x| set(x, v))
 }
 
 /// A select's options: the value, its `<option>` value and its label.
-type Options<T> = [(T, &'static str, &'static str)];
+pub(super) type Options<T> = [(T, &'static str, &'static str)];
 
 /// The value whose option is `v`, or the first one.
-fn chosen<T: Copy>(options: &Options<T>, v: &str) -> T {
+pub(super) fn chosen<T: Copy>(options: &Options<T>, v: &str) -> T {
     options.iter().find(|o| o.1 == v).unwrap_or(&options[0]).0
 }
 
@@ -48,6 +48,8 @@ pub(super) fn BlockPanel(block: Block) -> Element {
     rsx! {
         h2 { class: "studio-panel-title", "{block.kind.type_name()}" }
         ArrangeSection { block: block.clone() }
+        super::flow::LayoutSection { block: block.clone() }
+        super::flow::SizingSection { block: block.clone() }
         FillSection { block: block.clone() }
         KindPanel { block: block.clone(), locale }
         super::states::StatesSection { block: block.clone() }

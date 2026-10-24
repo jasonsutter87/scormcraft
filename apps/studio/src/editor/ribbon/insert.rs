@@ -1,7 +1,7 @@
 //! Insert tools: text, shapes, pictures, media and interactive elements.
 
 use dioxus::prelude::*;
-use podium_core::schema::Size;
+use podium_core::schema::{ContainerLayout, Size};
 use podium_core::MediaSrc;
 
 use super::home::SHAPES;
@@ -39,6 +39,8 @@ pub fn InsertTools() -> Element {
     let doc = use_context::<Doc>();
     let locale = doc.course.read().metadata.language.to_string();
     let (l1, l2) = (locale.clone(), locale);
+    // Wrapping needs a selection; the click re-checks that the blocks share a parent.
+    let can_wrap = !doc.selection.read().is_empty();
     rsx! {
         div { class: "tool-cluster", role: "group", "aria-label": "Insert",
             Tool { icon: "text", label: "Text", title: "Add a text box", onclick: move |_| actions::insert_block(doc, actions::new_text(&l1, "<p>New text</p>", actions::TEXT_FONT_SIZE), actions::TEXT_SIZE) }
@@ -51,6 +53,13 @@ pub fn InsertTools() -> Element {
             }
             ToolUpload { icon: "picture", title: "Add a picture", accept: "image/*", on_pick: move |e| upload_and_insert(doc, e) }
             ToolUpload { icon: "media", title: "Add video or audio", accept: "video/*,audio/*", on_pick: move |e| upload_and_insert(doc, e) }
+            Popover { icon: "layout-row", title: "Add a row, column or grid, or wrap the selection in one",
+                MenuItem { icon: "layout-row", label: "Row", onclick: move |_| actions::insert_container(doc, ContainerLayout::Row) }
+                MenuItem { icon: "layout-column", label: "Column", onclick: move |_| actions::insert_container(doc, ContainerLayout::Column) }
+                MenuItem { icon: "layout-grid", label: "Grid", onclick: move |_| actions::insert_container(doc, ContainerLayout::Grid) }
+                MenuItem { icon: "layout-row", label: "Wrap selection in row", disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Row) }
+                MenuItem { icon: "layout-column", label: "Wrap selection in column", disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Column) }
+            }
             Tool { icon: "button", title: "Add a button", onclick: move |_| actions::insert_block(doc, actions::new_button(&l2), actions::BUTTON_SIZE) }
             Tool { icon: "hotspot", title: "Add a hotspot: a clickable area for triggers", onclick: move |_| actions::insert_block(doc, actions::new_hotspot(), actions::HOTSPOT_SIZE) }
             Popover { icon: "question", label: "Quiz", title: "Add a question slide",

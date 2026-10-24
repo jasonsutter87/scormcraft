@@ -3,7 +3,7 @@
 //! blocks share an upright frame around all of them.
 
 use dioxus::prelude::*;
-use podium_core::schema::Block;
+use podium_core::schema::{Block, ContainerLayout};
 
 use super::drag::{Drag, DragKind};
 use super::geom::{rotate_vec, Edges, Rect};
@@ -65,9 +65,19 @@ impl Handle {
 }
 
 /// The frame of the selection. `movable` are the selected blocks that
-/// aren't locked; with none, the frame is just an outline.
+/// aren't locked; with none, the frame is just an outline. For a block in a
+/// flow container, `flow` is that container's layout: the handles then set
+/// fixed sizes, and there is no rotation handle.
 #[component]
-pub fn SelectionFrame(rect: Rect, rotation: f64, group: bool, movable: Vec<Block>, scale: f64, drag: Signal<Option<Drag>>) -> Element {
+pub fn SelectionFrame(
+    rect: Rect,
+    rotation: f64,
+    group: bool,
+    movable: Vec<Block>,
+    scale: f64,
+    drag: Signal<Option<Drag>>,
+    flow: Option<ContainerLayout>,
+) -> Element {
     let t = 1.0 / scale;
     let frame = format!(
         "left:{}px;top:{}px;width:{}px;height:{}px;transform:rotate({rotation}deg);outline-width:{}px;",
@@ -90,7 +100,9 @@ pub fn SelectionFrame(rect: Rect, rotation: f64, group: bool, movable: Vec<Block
     rsx! {
         div { class: if group { "canvas-frame group" } else { "canvas-frame" }, style: "{frame}",
             if can {
-                div { class: "canvas-rot-stem", style: "{stem}" }
+                if flow.is_none() {
+                    div { class: "canvas-rot-stem", style: "{stem}" }
+                }
                 for h in Handle::ALL {
                     div {
                         key: "{h.class()}",
@@ -103,14 +115,18 @@ pub fn SelectionFrame(rect: Rect, rotation: f64, group: bool, movable: Vec<Block
                             move |e: PointerEvent| {
                                 e.stop_propagation();
                                 let p = e.client_coordinates();
-                                drag.set(Some(Drag { kind: DragKind::Resize(h), start: (p.x, p.y), anchor: (0.0, 0.0), originals: originals.clone(), key: key.clone() }));
+                                let kind = match flow {
+                                    Some(parent) => DragKind::FlowResize { handle: h, from: rect, parent },
+                                    None => DragKind::Resize(h),
+                                };
+                                drag.set(Some(Drag { kind, start: (p.x, p.y), anchor: (0.0, 0.0), originals: originals.clone(), key: key.clone() }));
                             }
                         },
                     }
                 }
             }
         }
-        if can {
+        if can && flow.is_none() {
             div {
                 class: "canvas-rotate",
                 style: "{knob_style}",

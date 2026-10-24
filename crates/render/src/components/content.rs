@@ -9,13 +9,14 @@ use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
 use podium_core::schema::{
-    Block, BlockKind, BlockLocalizedString, Component, ContainerLayout, HotspotShape, ImageBlockFit, ImageFilter,
+    Block, BlockKind, BlockLocalizedString, Component, HotspotShape, ImageBlockFit, ImageFilter,
     ScalarValue, ScrollDirection, ShapeKind, SlotFill, TextStyle, VideoProvider,
 };
 use podium_core::{CaptionSrc, Id, LocaleKey, MediaSrc, SafeKey};
 
 use super::{BlockEvent, BlockView, Env};
 use crate::css;
+use crate::flow::FlowParent;
 use crate::html;
 
 #[component]
@@ -53,10 +54,9 @@ pub(super) fn BlockContent(block: Block, t_ms: f64) -> Element {
         }
         BlockKind::Svg { src, markup } => svg(&env, src, markup.as_deref()),
         BlockKind::Group { children } => rsx! { Children { blocks: children.clone(), t_ms } },
-        BlockKind::Container { layout: ContainerLayout::Grid, cols, gutter, padding, children } => {
-            grid(*cols, *gutter, *padding, children, t_ms)
+        BlockKind::Container { children, .. } => {
+            rsx! { Children { blocks: children.clone(), t_ms, flow_parent: FlowParent::of(&block.kind) } }
         }
-        BlockKind::Container { children, .. } => rsx! { Children { blocks: children.clone(), t_ms } },
         BlockKind::ComponentInstance { component_id } => {
             match env.course().components.iter().find(|c| &c.id == component_id) {
                 Some(master) => component_instance(&block, master, t_ms),
@@ -237,18 +237,6 @@ fn svg(env: &Env, src: &str, markup: Option<&str>) -> Element {
 }
 
 /// Grid children flow in CSS grid cells instead of their own positions.
-fn grid(cols: u32, gutter: f64, padding: f64, children: &[Block], t_ms: f64) -> Element {
-    rsx! {
-        div { style: "display:grid;grid-template-columns:repeat({cols}, 1fr);gap:{gutter}px;padding:{padding}px;width:100%;height:100%;box-sizing:border-box;",
-            for child in children.iter() {
-                div { key: "{child.id()}", style: "position:relative;grid-column:span {child.base.col_span.unwrap_or(cols)};min-height:{child.base.size.height}px;",
-                    BlockContent { block: child.clone(), t_ms }
-                }
-            }
-        }
-    }
-}
-
 /// The master's blocks at the master's size, scaled to the instance's box.
 fn component_instance(block: &Block, master: &Component, t_ms: f64) -> Element {
     let (sx, sy) = (block.base.size.width / master.width, block.base.size.height / master.height);
@@ -369,10 +357,10 @@ fn RangeControl(min: f64, max: f64, step: f64, initial: f64, variable: Option<Id
 }
 
 #[component]
-fn Children(blocks: Vec<Block>, t_ms: f64) -> Element {
+fn Children(blocks: Vec<Block>, t_ms: f64, flow_parent: Option<FlowParent>) -> Element {
     rsx! {
         for child in blocks.iter() {
-            BlockView { key: "{child.id()}", block: child.clone(), t_ms, timeline: None }
+            BlockView { key: "{child.id()}", block: child.clone(), t_ms, timeline: None, flow_parent }
         }
     }
 }
