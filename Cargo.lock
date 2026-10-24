@@ -3337,6 +3337,7 @@ dependencies = [
  "podium-core",
  "podium-player",
  "podium-render",
+ "serde_json",
  "web-sys",
 ]
 
@@ -3372,11 +3373,14 @@ dependencies = [
  "ammonia",
  "dioxus",
  "dioxus-ssr",
+ "gloo-timers 0.4.0",
+ "js-sys",
  "podium-core",
  "podium-player",
  "regex",
  "serde",
  "serde_json",
+ "web-sys",
 ]
 
 [[package]]
