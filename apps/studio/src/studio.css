@@ -622,3 +622,86 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .motion-handle.bend.selected { background: var(--accent); }
 .canvas-inline { position: absolute; background: #fff; outline: 2px solid var(--accent); z-index: 6; }
 .canvas-inline-text { outline: none; cursor: text; overflow: auto; user-select: text; -webkit-user-select: text; }
+
+/* ---------------------------------------------------------------------------
+   Voiceover window
+   ------------------------------------------------------------------------- */
+.vo-dialog { width: min(1000px, calc(100vw - 32px)); max-height: calc(100vh - 40px); display: flex; flex-direction: column; padding: 0; overflow: hidden; outline: none; }
+.vo-title-slide { margin-left: 10px; font-size: 13px; font-weight: 500; color: var(--muted); }
+.vo-body { flex: 1; min-height: 0; overflow: auto; padding: 4px 22px 22px; display: flex; flex-direction: column; gap: 14px; }
+
+.vo-source { border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); }
+.vo-tabs { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line-soft); }
+.vo-tab { appearance: none; display: inline-flex; align-items: center; gap: 7px; height: 32px; padding: 0 12px; border: 0; border-radius: var(--r); background: none; color: var(--muted); font: inherit; font-size: 13px; font-weight: 500; cursor: pointer; }
+.vo-tab:hover { background: var(--hover); color: var(--ink); }
+.vo-tab.on { background: var(--accent-soft); color: var(--accent); font-weight: 600; }
+.vo-made-by { font-size: 12px; color: var(--muted); margin-right: 6px; }
+.vo-panel { padding: 14px; display: flex; flex-direction: column; gap: 12px; }
+.vo-script textarea { font-family: var(--font); font-size: 13.5px; line-height: 1.5; min-height: 84px; }
+.vo-script-head { display: flex; align-items: center; gap: 10px; }
+.vo-script-head small { color: var(--faint); font-size: 11.5px; }
+.vo-link { appearance: none; border: 0; background: none; padding: 0; color: var(--accent); font: inherit; font-size: 12px; cursor: pointer; }
+.vo-link:hover { text-decoration: underline; }
+.vo-gen-row { display: flex; align-items: flex-end; gap: 14px; flex-wrap: wrap; }
+.vo-gen-row .studio-field { width: 220px; }
+.vo-speed em { font-style: normal; color: var(--ink); font-weight: 600; }
+.vo-speed input[type=range] { height: 32px; padding: 0; border: 0; accent-color: var(--accent); }
+.vo-busy { font-size: 12.5px; color: var(--accent); }
+.vo-note { margin: 0; font-size: 12.5px; color: var(--warn); }
+.vo-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px; border: 1.5px dashed var(--line); border-radius: var(--r-lg); color: var(--muted); cursor: pointer; text-align: center; transition: border-color .12s, background .12s; }
+.vo-drop:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent); }
+.vo-drop strong { color: var(--ink); font-size: 13.5px; }
+.vo-drop small { font-size: 12px; }
+.vo-drop.busy { opacity: .6; pointer-events: none; }
+.vo-drop input[type=file] { position: absolute; inset: 0; opacity: 0; cursor: pointer; }
+
+.vo-error { display: flex; align-items: center; gap: 8px; padding: 8px 8px 8px 12px; border-radius: var(--r); background: #fef2f2; color: var(--bad); font-size: 12.5px; }
+.vo-error span { flex: 1; }
+.vo-empty, .vo-loading { display: flex; flex-direction: column; align-items: center; gap: 6px; padding: 36px 20px; color: var(--muted); text-align: center; border: 1px solid var(--line-soft); border-radius: var(--r-lg); }
+.vo-empty p { margin: 0; color: var(--ink); font-weight: 600; }
+.vo-empty small { max-width: 440px; }
+
+.vo-transport { display: flex; align-items: center; gap: 10px; min-height: 34px; flex-wrap: wrap; }
+.vo-play { appearance: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--accent); color: #fff; cursor: pointer; box-shadow: 0 1px 2px rgba(109,74,255,.3); }
+.vo-play:hover { background: var(--accent-hover); }
+.vo-time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink); min-width: 110px; }
+.vo-hint { font-size: 12px; color: var(--faint); }
+.vo-sel-label { font-size: 12.5px; color: var(--accent); font-variant-numeric: tabular-nums; font-weight: 600; }
+.vo-zoom { display: inline-flex; align-items: center; gap: 2px; }
+.vo-zoom input[type=range] { width: 110px; accent-color: var(--accent); }
+
+.vo-wave-scroll { position: relative; overflow-x: auto; overflow-y: hidden; border: 1px solid var(--line); border-radius: var(--r-lg); background: linear-gradient(var(--surface), var(--bg)); outline: none; }
+.vo-wave-scroll:focus-visible { box-shadow: 0 0 0 3px var(--accent-ring); border-color: var(--accent); }
+.vo-wave { position: relative; height: 150px; min-width: 100%; }
+.vo-ruler { position: absolute; left: 0; right: 0; top: 0; height: 20px; border-bottom: 1px solid var(--line-soft); }
+.vo-ruler span { position: absolute; top: 4px; padding-left: 4px; border-left: 1px solid var(--line); font-size: 10.5px; line-height: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
+.vo-bars { position: absolute; left: 0; top: 28px; display: block; }
+.vo-bars path { stroke: var(--accent); stroke-linecap: round; opacity: .8; fill: none; }
+.vo-region { position: absolute; top: 22px; bottom: 6px; border-radius: 6px; background: rgba(20, 184, 166, .14); box-shadow: inset 0 0 0 1px rgba(20, 184, 166, .55); pointer-events: none; overflow: hidden; }
+.vo-region span { position: absolute; left: 6px; right: 6px; bottom: 4px; font-size: 11px; font-weight: 600; color: #0f766e; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vo-region::before, .vo-region::after { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; background: rgba(20, 184, 166, .7); }
+.vo-region::before { left: 0; border-radius: 6px 0 0 6px; }
+.vo-region::after { right: 0; border-radius: 0 6px 6px 0; }
+.vo-region.chosen { background: rgba(20, 184, 166, .26); box-shadow: inset 0 0 0 2px #14b8a6; }
+.vo-selection { position: absolute; top: 20px; bottom: 0; background: var(--accent-ring); border-left: 1.5px solid var(--accent); border-right: 1.5px solid var(--accent); pointer-events: none; }
+.vo-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; will-change: transform; }
+.vo-playhead::before { content: ""; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top: 6px solid var(--ink); }
+.vo-hit { position: absolute; inset: 0; cursor: text; touch-action: none; }
+.vo-hit.edge { cursor: ew-resize; }
+.vo-hit.move { cursor: grab; }
+
+.vo-subs-head { display: flex; align-items: center; gap: 8px; }
+.vo-subs-head h3 { margin: 0; font-size: 13px; font-weight: 700; display: flex; align-items: center; gap: 6px; }
+.vo-count { min-width: 20px; height: 18px; padding: 0 6px; border-radius: 9px; background: var(--hover); color: var(--muted); font-size: 11px; display: inline-grid; place-items: center; }
+.vo-subs-empty { margin: 0; padding: 14px; border: 1px dashed var(--line); border-radius: var(--r-lg); color: var(--muted); font-size: 12.5px; text-align: center; }
+.vo-subs { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.vo-sub { display: grid; grid-template-columns: 22px 28px auto 1fr 28px; align-items: center; gap: 8px; padding: 4px 6px; border-radius: var(--r); border: 1px solid transparent; }
+.vo-sub:hover { background: var(--hover); }
+.vo-sub.speaking { background: rgba(20, 184, 166, .08); }
+.vo-sub.chosen { border-color: #14b8a6; background: rgba(20, 184, 166, .08); }
+.vo-sub-n { font-size: 11px; color: var(--faint); text-align: right; font-variant-numeric: tabular-nums; }
+.vo-sub-times { display: inline-flex; align-items: center; gap: 4px; color: var(--faint); font-size: 12px; }
+.vo-sub-times em { font-style: normal; }
+.vo-sub-times input { width: 64px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
+.vo-sub-text { width: 100%; min-height: 30px; padding: 5px 9px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.4; resize: vertical; field-sizing: content; }
+.vo-sub-times input:focus, .vo-sub-text:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
