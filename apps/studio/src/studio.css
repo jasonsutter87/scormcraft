@@ -706,3 +706,32 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .vo-sub-times input { width: 64px; height: 28px; padding: 0 6px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: 12px; font-variant-numeric: tabular-nums; }
 .vo-sub-text { width: 100%; min-height: 30px; padding: 5px 9px; border: 1px solid var(--line); border-radius: var(--r-sm); background: var(--surface); color: var(--ink); font: inherit; font-size: 13px; line-height: 1.4; resize: vertical; field-sizing: content; }
 .vo-sub-times input:focus, .vo-sub-text:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+
+/* Keyboard focus. The base ring is the global :focus-visible above (accent
+   outline); these keep it visible where a control sits in a clipped or tight
+   container, or where the real focusable is a hidden input. */
+.tool:focus-visible, .ribbon-small:focus-visible, .ribbon-big:focus-visible, .popover-item:focus-visible, .context-menu button:focus-visible,
+.timeline-toggle:focus-visible, .timeline-name-label:focus-visible, .backstage-menu button:focus-visible, .avatar:focus-visible {
+  outline-offset: -2px; box-shadow: 0 0 0 3px var(--accent-ring);
+}
+.avatar:focus-visible { outline-offset: 2px; }
+.thumb-frame:focus-visible, .story-frame:focus-visible { outline-offset: 3px; }
+.popover-item:focus-visible, .context-menu button:focus-visible { background: var(--accent-soft); }
+/* A file or colour picker is a hidden input inside its label: ring the label. */
+.studio-file:focus-within, .ribbon-color:focus-within, .vo-drop:focus-within { outline: 2px solid var(--accent); outline-offset: 1px; box-shadow: 0 0 0 3px var(--accent-ring); }
+.vo-drop:focus-within { border-color: var(--accent); background: var(--accent-soft); }
+.studio-file input:focus-visible, .ribbon-color input:focus-visible, .vo-drop input:focus-visible { outline: none; }
+/* The canvas, and the block that has focus on it. */
+.canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; border-radius: 0; }
+.canvas-hit:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; box-shadow: 0 0 0 5px var(--accent-ring); border-radius: 2px; }
+.notes:focus-within { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-ring); }
+/* Timeline: the ruler, a block's bar and a cue marker are tab stops. */
+.timeline-ruler:focus-visible, .timeline-span:focus-visible, .timeline-cue:focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; }
+.timeline-ruler:focus-visible { outline-offset: -2px; }
+/* Things that used to be double-click-only text are buttons now. */
+.thumbs-section-name, .story-scene-name { appearance: none; border: 0; background: none; padding: 0; text-align: left; font: inherit; color: inherit; border-radius: var(--r-sm); }
+.thumbs-section-name { font-weight: 600; color: var(--ink); }
+.story-scene-name { font-weight: 700; font-size: 14px; }
+.timeline-cue { appearance: none; border-top: 0; border-right: 0; border-bottom: 0; font-family: inherit; }
+.timeline-cue-label { justify-content: space-between; }
+.timeline-cue-label .timeline-toggle { opacity: 1; }
