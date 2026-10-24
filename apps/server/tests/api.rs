@@ -1153,3 +1153,300 @@ async fn voiceover_requests_are_checked() {
     let malformed = c.json("POST", &generate, Some(&token), json!({ "voice": "af_heart" })).await;
     assert_eq!(malformed.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// A small theme pack: a font, a picture, and two templates.
+fn theme_zip(id: &str, version: &str) -> Vec<u8> {
+    let png: &[u8] = &[
+        0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+        0x08, 0x06, 0x00, 0x00, 0x00, 0x1f, 0x15, 0xc4, 0x89, 0x00, 0x00, 0x00, 0x0d, 0x49, 0x44, 0x41, 0x54, 0x78, 0x9c, 0x63, 0x00, 0x01, 0x00, 0x00,
+        0x05, 0x00, 0x01, 0x0d, 0x0a, 0x2d, 0xb4, 0x00, 0x00, 0x00, 0x00, 0x49, 0x45, 0x4e, 0x44, 0xae, 0x42, 0x60, 0x82,
+    ];
+    let block = |n: u32, rest: Value| {
+        let mut b = json!({ "id": format!("text-{n:08x}-0000-4000-8000-000000000000"), "type": "text",
+            "position": { "x": 10, "y": 10 }, "size": { "width": 400, "height": 80 }, "content": { "en": "<p>Title</p>" },
+            "style": { "color": "var(--pd-text)", "fontFamily": "var(--pd-font-heading)" } });
+        b.as_object_mut().unwrap().extend(rest.as_object().unwrap().clone());
+        b
+    };
+    let pack = json!({
+        "podiumThemePack": 1, "id": id, "name": "Test Pack", "version": version, "description": "For tests.",
+        "theme": { "id": id, "name": "Test Pack", "colors": { "accent": "#f4a259", "palette": { "tint": "#fff1e6" } },
+                   "fonts": { "heading": "Test Sans", "body": "Test Sans" } },
+        "colorways": [{ "id": "housing", "name": "Housing", "palette": { "accent": "#2a9d8f", "tint": "#e0f4f1" } }],
+        "fonts": [{ "id": "00000009-0000-4000-8000-000000000000", "family": "Test Sans", "source": "uploaded",
+                    "weights": ["400", "700"], "url": "fonts/TestSans.woff2" }],
+        "templates": [
+            { "id": "cover", "name": "Cover", "category": "cover", "slide": {
+                "id": "00000001-0000-4000-8000-000000000000", "name": "Cover", "type": "content",
+                "background": { "color": "var(--pd-tint)" },
+                "blocks": [
+                    block(1, json!({})),
+                    { "id": "image-00000002-0000-4000-8000-000000000000", "type": "image", "src": "media/dot.png", "alt": { "en": "" },
+                      "position": { "x": 500, "y": 10 }, "size": { "width": 50, "height": 50 } }
+                ],
+                "triggers": [{ "id": "00000003-0000-4000-8000-000000000000",
+                    "event": { "type": "click", "targetId": "text-00000001-0000-4000-8000-000000000000" },
+                    "actions": [{ "type": "goToSlide", "slideId": "00000001-0000-4000-8000-000000000000" }] }]
+            } },
+            { "id": "quiz", "name": "Check", "category": "quiz", "slide": {
+                "id": "00000004-0000-4000-8000-000000000000", "name": "Check", "type": "quiz",
+                "blocks": [block(5, json!({}))],
+                "question": { "id": "00000006-0000-4000-8000-000000000000", "prompt": { "en": "Pick one" }, "type": "true-false", "correctAnswer": true }
+            } }
+        ]
+    });
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    let opts = zip::write::SimpleFileOptions::default();
+    for (name, bytes) in [
+        ("theme.json", pack.to_string().into_bytes()),
+        ("fonts/TestSans.woff2", [b"wOF2".as_slice(), &[0u8; 40]].concat()),
+        ("media/dot.png", png.to_vec()),
+        (".DS_Store", vec![0]),
+    ] {
+        use std::io::Write;
+        zip.start_file(name, opts).unwrap();
+        zip.write_all(&bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    out.into_inner()
+}
+
+async fn import_theme(c: &Client, token: &str, t: &str, body: impl Into<Body>) -> Res {
+    c.send(authed("POST", &format!("/api/v1/tenants/{t}/themes"), token, Some("application/zip"), body)).await
+}
+
+#[tokio::test]
+async fn imports_a_theme_pack_and_serves_its_fonts_and_pictures() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let r = import_theme(&c, &token, &t, theme_zip("test-pack", "1.0.0")).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.headers["location"], format!("/api/v1/tenants/{t}/themes/test-pack").as_str());
+    assert_eq!(r.body["builtin"], false);
+    let pack = &r.body["pack"];
+    assert_eq!(pack["name"], "Test Pack");
+    assert_eq!(pack["templates"].as_array().unwrap().len(), 2);
+
+    // The zip's paths were swapped for uploaded assets, and those are served.
+    let font_url = pack["fonts"][0]["url"].as_str().unwrap();
+    assert!(font_url.starts_with("media/") && font_url.ends_with(".woff2"), "{font_url}");
+    let image = pack["templates"][0]["slide"]["blocks"][1]["src"].as_str().unwrap();
+    assert!(image.starts_with("media/") && image.ends_with(".png"), "{image}");
+    let font = c.get(&format!("/api/v1/tenants/{t}/{font_url}"), &token).await;
+    assert_eq!((font.status, font.headers["content-type"].to_str().unwrap()), (StatusCode::OK, "font/woff2"));
+    let png = c.get(&format!("/api/v1/tenants/{t}/{image}"), &token).await;
+    assert_eq!(png.headers["content-type"], "image/png");
+
+    // Both files are assets tagged with the pack; junk in the zip isn't kept.
+    let assets = c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await;
+    let items = assets.body["items"].as_array().unwrap();
+    assert_eq!(items.len(), 2, "{items:?}");
+    assert!(items.iter().all(|a| a["tags"][0] == "theme:test-pack"));
+
+    let one = c.get(&format!("/api/v1/tenants/{t}/themes/test-pack"), &token).await;
+    assert_eq!(one.body["pack"], r.body["pack"]);
+    let list = c.get(&format!("/api/v1/tenants/{t}/themes"), &token).await;
+    assert_eq!(list.status, StatusCode::OK);
+    assert!(list.body["items"].as_array().unwrap().iter().any(|p| p["pack"]["id"] == "test-pack"));
+    // The stored template slide still passes the course's own checks.
+    let slide: podium_core::schema::Slide = serde_json::from_value(pack["templates"][0]["slide"].clone()).unwrap();
+    assert!(podium_core::Validate::check(&slide).is_ok());
+}
+
+#[tokio::test]
+async fn a_newer_version_replaces_a_pack_and_an_old_one_does_not() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    assert_eq!(import_theme(&c, &token, &t, theme_zip("test-pack", "1.0.0")).await.status, StatusCode::CREATED);
+    for same_or_older in ["1.0.0", "0.9.0"] {
+        let r = import_theme(&c, &token, &t, theme_zip("test-pack", same_or_older)).await;
+        assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::CONFLICT, Some("already_exists")), "{same_or_older}");
+    }
+    let newer = import_theme(&c, &token, &t, theme_zip("test-pack", "1.2.0")).await;
+    assert_eq!(newer.status, StatusCode::CREATED, "{:?}", newer.body);
+    let list = c.get(&format!("/api/v1/tenants/{t}/themes"), &token).await;
+    let mine: Vec<_> = list.body["items"].as_array().unwrap().iter().filter(|p| p["pack"]["id"] == "test-pack").collect();
+    assert_eq!(mine.len(), 1);
+    assert_eq!(mine[0]["pack"]["version"], "1.2.0");
+}
+
+/// A zip of `(path, bytes)` pairs.
+fn zip_of(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
+    use std::io::Write;
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    for (name, bytes) in files {
+        zip.start_file(*name, zip::write::SimpleFileOptions::default()).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    out.into_inner()
+}
+
+/// The test pack's zip with its manifest edited by `edit`.
+fn theme_zip_edited(edit: impl FnOnce(&mut Value)) -> Vec<u8> {
+    let full = podium_theme_packs::Package::from_zip(&theme_zip("test-pack", "1.0.0")).unwrap();
+    let mut manifest = serde_json::to_value(&full.pack).unwrap();
+    edit(&mut manifest);
+    zip_of(&[
+        ("theme.json", manifest.to_string().into_bytes()),
+        ("fonts/TestSans.woff2", full.files["fonts/TestSans.woff2"].clone()),
+        ("media/dot.png", full.files["media/dot.png"].clone()),
+    ])
+}
+
+#[tokio::test]
+async fn a_bad_theme_pack_is_refused_with_issues_and_nothing_is_kept() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let not_zip = import_theme(&c, &token, &t, "just text").await;
+    assert_eq!((not_zip.status, not_zip.body["error"].as_str()), (StatusCode::BAD_REQUEST, Some("malformed")));
+
+    // A colour with a fallback isn't a colour; the issue says which template.
+    let r = import_theme(&c, &token, &t, theme_zip_edited(|v| v["templates"][0]["slide"]["blocks"][0]["style"]["color"] = json!("var(--pd-text, red)"))).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+    assert!(r.body["issues"].to_string().contains("/templates/0/slide"), "{:?}", r.body["issues"]);
+
+    // A trigger aimed at a block that isn't on the slide is caught by the course's own checks.
+    let r = import_theme(&c, &token, &t, theme_zip_edited(|v| v["templates"][0]["slide"]["triggers"][0]["event"]["targetId"] = json!("00000009-0000-4000-8000-0000000000ff"))).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+    assert!(r.body["issues"].to_string().contains("/templates/0/slide/triggers"), "{:?}", r.body["issues"]);
+
+    // A picture the pack uses but doesn't hold.
+    let full = podium_theme_packs::Package::from_zip(&theme_zip("test-pack", "1.0.0")).unwrap();
+    let missing = zip_of(&[("theme.json", full.pack.to_json().into_bytes()), ("fonts/TestSans.woff2", full.files["fonts/TestSans.woff2"].clone())]);
+    let r = import_theme(&c, &token, &t, missing).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert!(r.body["issues"].to_string().contains("media/dot.png is used but isn't in the zip"), "{:?}", r.body);
+
+    // A font the pack takes from Google.
+    let r = import_theme(&c, &token, &t, theme_zip_edited(|v| v["fonts"][0]["source"] = json!("google"))).await;
+    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
+
+    assert!(c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await.body["items"].as_array().unwrap().is_empty(), "a refused pack uploads nothing");
+    let list = c.get(&format!("/api/v1/tenants/{t}/themes"), &token).await;
+    assert!(!list.body["items"].as_array().unwrap().iter().any(|p| p["pack"]["id"] == "test-pack"));
+}
+
+#[tokio::test]
+async fn theme_packs_follow_roles_and_tenants() {
+    let c = Client::new().await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
+    let (other, other_t) = c.signup("olu@example.com", "Other").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
+    assert_eq!(import_theme(&c, &owner, &t, theme_zip("test-pack", "1.0.0")).await.status, StatusCode::CREATED);
+
+    // A viewer reads but can neither import nor delete.
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/themes/test-pack"), &viewer).await.status, StatusCode::OK);
+    assert_eq!(import_theme(&c, &viewer, &t, theme_zip("other-pack", "1.0.0")).await.status, StatusCode::FORBIDDEN);
+    let del = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/themes/test-pack"), &viewer, None, Body::empty())).await;
+    assert_eq!(del.status, StatusCode::FORBIDDEN);
+
+    // Another organisation sees nothing of it; and no one without a session.
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/themes"), &other).await.status, StatusCode::NOT_FOUND);
+    let own = c.get(&format!("/api/v1/tenants/{other_t}/themes/test-pack"), &other).await;
+    assert_eq!(own.status, StatusCode::NOT_FOUND);
+    let anon = c.send(Request::get(format!("/api/v1/tenants/{t}/themes")).body(Body::empty()).unwrap()).await;
+    assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+
+    // Deleting a pack keeps its assets, so courses themed with it keep their fonts.
+    let del = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/themes/test-pack"), &owner, None, Body::empty())).await;
+    assert_eq!(del.status, StatusCode::NO_CONTENT);
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/themes/test-pack"), &owner).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/assets"), &owner).await.body["items"].as_array().unwrap().len(), 2);
+}
+
+/// A client whose built-in packs are the one at `version`, and what it holds.
+async fn client_with_builtin(version: &str) -> Client {
+    let built_in = podium_theme_packs::Package::from_zip(&theme_zip("shipped", version)).unwrap();
+    let db = Database::in_memory().await.unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), Config::default()).with_builtin_packs(vec![built_in]);
+    Client { app: app(state), _media: media }
+}
+
+#[tokio::test]
+async fn built_in_packs_are_installed_per_organisation_and_protected() {
+    let c = client_with_builtin("1.0.0").await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let (other, other_t) = c.signup("olu@example.com", "Other").await;
+
+    // The first read installs the pack and its files for this organisation only.
+    assert!(c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await.body["items"].as_array().unwrap().is_empty());
+    let list = c.get(&format!("/api/v1/tenants/{t}/themes"), &token).await;
+    let items = list.body["items"].as_array().unwrap();
+    assert_eq!((items.len(), items[0]["builtin"].clone(), items[0]["pack"]["id"].clone()), (1, json!(true), json!("shipped")));
+    let font_url = items[0]["pack"]["fonts"][0]["url"].as_str().unwrap();
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/{font_url}"), &token).await.status, StatusCode::OK);
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await.body["items"].as_array().unwrap().len(), 2);
+    assert!(c.get(&format!("/api/v1/tenants/{other_t}/assets"), &other).await.body["items"].as_array().unwrap().is_empty());
+
+    // Listing again (or reading one) installs nothing more.
+    let one = c.get(&format!("/api/v1/tenants/{t}/themes/shipped"), &token).await;
+    assert_eq!(one.body["builtin"], true);
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/themes"), &token).await.body["items"].as_array().unwrap().len(), 1);
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await.body["items"].as_array().unwrap().len(), 2);
+
+    // It can't be deleted, and an import can't take its id.
+    let del = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/themes/shipped"), &token, None, Body::empty())).await;
+    assert_eq!(del.status, StatusCode::FORBIDDEN);
+    let clash = import_theme(&c, &token, &t, theme_zip("shipped", "99.0.0")).await;
+    assert_eq!((clash.status, clash.body["error"].as_str()), (StatusCode::CONFLICT, Some("already_exists")));
+}
+
+#[tokio::test]
+async fn built_in_packs_are_listed_even_to_a_viewer_who_may_not_import() {
+    let c = client_with_builtin("1.0.0").await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
+    let list = c.get(&format!("/api/v1/tenants/{t}/themes"), &viewer).await;
+    assert_eq!(list.body["items"].as_array().unwrap().len(), 1);
+}
+
+/// A client on `db` and `blobs` whose built-in packs are `built_in`: one build of the server.
+fn build(db: &Database, blobs: &Arc<dyn podium_store::BlobStore>, built_in: Vec<podium_theme_packs::Package>) -> Client {
+    let state = AppState::new(db.clone(), blobs.clone(), Config::default()).with_builtin_packs(built_in);
+    Client { app: app(state), _media: tempfile::tempdir().unwrap() }
+}
+
+fn shipped(version: &str) -> Vec<podium_theme_packs::Package> {
+    vec![podium_theme_packs::Package::from_zip(&theme_zip("shipped", version)).unwrap()]
+}
+
+#[tokio::test]
+async fn a_newer_build_refreshes_the_built_in_packs() {
+    let db = Database::in_memory().await.unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let blobs: Arc<dyn podium_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
+    let old = build(&db, &blobs, shipped("1.0.0"));
+    let (token, t) = old.signup("ada@example.com", "Acme").await;
+    let uri = format!("/api/v1/tenants/{t}/themes/shipped");
+    assert_eq!(old.get(&uri, &token).await.body["pack"]["version"], "1.0.0");
+
+    let same = build(&db, &blobs, shipped("1.0.0"));
+    same.get(&uri, &token).await;
+    assert_eq!(same.get(&format!("/api/v1/tenants/{t}/assets"), &token).await.body["items"].as_array().unwrap().len(), 2, "the same version installs nothing new");
+
+    let newer = build(&db, &blobs, shipped("1.1.0"));
+    let one = newer.get(&uri, &token).await;
+    assert_eq!((one.body["pack"]["version"].clone(), one.body["builtin"].clone()), (json!("1.1.0"), json!(true)));
+}
+
+#[tokio::test]
+async fn an_organisations_own_pack_with_a_built_in_id_is_left_alone() {
+    let db = Database::in_memory().await.unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let blobs: Arc<dyn podium_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
+    // Imported while the build shipped no pack of that id...
+    let before = build(&db, &blobs, vec![]);
+    let (token, t) = before.signup("ada@example.com", "Acme").await;
+    assert_eq!(import_theme(&before, &token, &t, theme_zip("shipped", "1.0.0")).await.status, StatusCode::CREATED);
+    // ...and a later build that ships one neither overwrites nor duplicates it.
+    let after = build(&db, &blobs, shipped("2.0.0"));
+    let list = after.get(&format!("/api/v1/tenants/{t}/themes"), &token).await;
+    let items = list.body["items"].as_array().unwrap();
+    assert_eq!((items.len(), items[0]["builtin"].clone(), items[0]["pack"]["version"].clone()), (1, json!(false), json!("1.0.0")));
+}
