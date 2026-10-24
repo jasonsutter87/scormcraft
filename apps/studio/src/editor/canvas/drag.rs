@@ -311,7 +311,7 @@ mod tests {
     fn rotating_follows_the_pointer_and_snaps_with_shift() {
         let a = block(50.0, 50.0, 100.0, 100.0);
         // Centre (100, 100): from straight up to straight right is a quarter turn.
-        let out = rotate_blocks(&[a.clone()], (100.0, 0.0), (200.0, 100.0), false);
+        let out = rotate_blocks(std::slice::from_ref(&a), (100.0, 0.0), (200.0, 100.0), false);
         assert_eq!(out[0].base.rotation, 90.0);
         assert_eq!(pos(&out[0]), (50.0, 50.0));
         // 37 degrees snaps to 30.
