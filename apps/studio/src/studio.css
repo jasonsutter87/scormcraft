@@ -347,3 +347,112 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 @media (prefers-reduced-motion: reduce) {
   .popover, .panel-card, .context-menu { animation: none; }
 }
+
+/* ===== Story View, Layers and the property dialogs ===== */
+
+/* Story View: the whole course as a map, over the editor */
+.story { outline: none; position: fixed; inset: 0; z-index: 40; background: var(--bg); display: flex; flex-direction: column; }
+.story-head { position: relative; z-index: 2; flex: none; display: flex; align-items: center; gap: 12px; padding: 0 16px; background: var(--surface); box-shadow: var(--shadow-sm); }
+.story-title { font-size: 15px; }
+.story-count { color: var(--muted); }
+.story-legend { display: flex; gap: 12px; color: var(--muted); font-size: 12px; }
+.story-key { display: inline-flex; align-items: center; gap: 6px; }
+.story-key::before { content: ""; width: 20px; border-top: 2px solid currentColor; }
+.story-key.trigger { color: var(--accent); }
+.story-key.block { color: var(--accent); }
+.story-key.block::before, .story-key.remediation::before { border-top-style: dashed; }
+.story-key.remediation { color: var(--warn); }
+.story-key.path { color: var(--muted); }
+.story-key.path::before { border-top-style: dotted; }
+.story-flow-toggle { display: flex; align-items: center; gap: 6px; cursor: pointer; color: var(--ink); }
+.story-flow-toggle input { accent-color: var(--accent); }
+.story-zoom { display: flex; align-items: center; gap: 4px; }
+.story-zoom > button:not(.tool) { appearance: none; border: 0; background: none; width: 26px; height: 26px; border-radius: 50%; cursor: pointer; font-size: 16px; }
+.story-zoom > button:not(.tool):hover { background: var(--press); }
+.story-percent { min-width: 40px; text-align: center; font-variant-numeric: tabular-nums; }
+.story-view { position: absolute; left: 0; right: 0; bottom: 0; overflow: hidden; cursor: grab; touch-action: none; background-image: radial-gradient(circle, #d6d9e3 1px, transparent 1.5px); background-size: 24px 24px; }
+.story-view.panning { cursor: grabbing; }
+.story-world { position: absolute; left: 0; top: 0; transform-origin: 0 0; }
+.story-scene { position: absolute; border-radius: var(--r-xl); background: rgba(255,255,255,.78); box-shadow: var(--shadow-sm), 0 0 0 1px var(--line); cursor: default; }
+.story-scene.drop { box-shadow: 0 0 0 2px var(--accent), 0 0 0 6px var(--accent-ring); }
+.story-scene-head { display: flex; align-items: center; gap: 8px; height: 46px; padding: 0 10px 0 18px; }
+.story-scene-name { font-weight: 700; font-size: 14px; cursor: text; }
+.story-scene-count { min-width: 20px; padding: 0 6px; border-radius: 999px; background: var(--hover); color: var(--muted); font-size: 11px; text-align: center; }
+.story-edges { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; }
+.story-edge { fill: none; stroke-width: 2; stroke-linecap: round; }
+.story-edge.flow { stroke: #c3c7d4; stroke-width: 1.5; }
+.story-edge.path { stroke: #a4a9ba; stroke-width: 1.75; stroke-dasharray: 2 5; }
+.story-edge.trigger { stroke: var(--accent); }
+.story-edge.block { stroke: var(--accent); stroke-dasharray: 6 5; opacity: .85; }
+.story-edge.remediation { stroke: var(--warn); stroke-dasharray: 6 5; }
+.story-arrowhead.flow { fill: #c3c7d4; }
+.story-arrowhead.path { fill: #a4a9ba; }
+.story-arrowhead.trigger, .story-arrowhead.block { fill: var(--accent); }
+.story-arrowhead.remediation { fill: var(--warn); }
+.story-label rect { fill: var(--surface); stroke: var(--accent-soft-strong); }
+.story-label text { font: 600 11px var(--font); fill: var(--accent); text-anchor: middle; }
+.story-label.remediation rect { stroke: #f2d9a6; }
+.story-label.remediation text { fill: var(--warn); }
+.story-node { position: absolute; cursor: default; }
+.story-frame { appearance: none; position: relative; display: block; padding: 0; border: 0; border-radius: var(--r); background: #fff; overflow: hidden; cursor: pointer; box-shadow: 0 0 0 1px var(--line), var(--shadow-sm); transition: box-shadow .12s; }
+.story-frame:hover { box-shadow: 0 0 0 2px #cfd3dd, var(--shadow-sm); }
+.story-node.selected .story-frame { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-ring); }
+.story-node.drop .story-frame { box-shadow: 0 0 0 2px var(--good), 0 0 0 5px rgba(22,163,74,.25); }
+.story-node.warn .story-frame { box-shadow: 0 0 0 2px #f0b429; }
+.story-node.warn.selected .story-frame { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-ring); }
+.story-badges { position: absolute; top: 6px; left: 6px; display: flex; flex-wrap: wrap; gap: 4px; pointer-events: none; }
+.story-badge { display: inline-flex; align-items: center; gap: 3px; height: 18px; padding: 0 7px; border-radius: 999px; background: rgba(29,33,48,.78); color: #fff; font-size: 10.5px; font-weight: 700; pointer-events: auto; }
+.story-badge.start { background: var(--good); }
+.story-badge.kind { background: var(--accent); }
+.story-badge.bad { background: #d97706; }
+.story-label-line { display: flex; align-items: center; gap: 6px; padding-top: 6px; min-width: 0; }
+.story-num { color: var(--faint); font-variant-numeric: tabular-nums; }
+.story-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 500; cursor: text; }
+.story-node.selected .story-num { color: var(--accent); font-weight: 700; }
+.thumb-layers { position: absolute; left: 4px; bottom: 4px; display: inline-flex; align-items: center; gap: 3px; padding: 1px 6px; border-radius: 999px; background: rgba(29,33,48,.78); color: #fff; font-size: 10px; font-weight: 700; }
+
+/* Layers panel, docked beside the canvas */
+.layers-pane { width: 232px; flex: none; display: flex; flex-direction: column; overflow: auto; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-sm); padding: 0 8px 12px; }
+.layers-pane .pane-title { margin: 0 -8px 4px; }
+.layers-pane-tools { display: flex; gap: 2px; }
+.layers-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 2px; }
+.layer-row { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; padding: 3px 4px; border-radius: var(--r); }
+.layer-row:hover { background: var(--hover); }
+.layer-row.active { background: var(--accent-soft); }
+.layer-row.base { margin-top: 6px; border-top: 1px solid var(--line-soft); border-radius: 0 0 var(--r) var(--r); padding-top: 6px; }
+.layer-eye, .layer-eye-gap { appearance: none; flex: none; width: 28px; height: 28px; border: 0; background: none; border-radius: var(--r-sm); display: grid; place-items: center; color: var(--faint); cursor: pointer; }
+.layer-eye.on { color: var(--ink); }
+.layer-eye:disabled { cursor: default; color: var(--accent); }
+.layer-eye:hover:not(:disabled) { background: var(--press); }
+.layer-name { appearance: none; flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; height: 28px; padding: 0 6px; border: 0; background: none; border-radius: var(--r-sm); text-align: left; cursor: pointer; }
+.layer-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.layer-name em { font-style: normal; font-size: 10px; font-weight: 700; color: var(--accent); background: var(--accent-soft-strong); padding: 0 6px; border-radius: 999px; }
+.layer-row.active .layer-name { font-weight: 600; }
+.layer-actions { flex-basis: 100%; display: flex; justify-content: flex-end; gap: 0; padding-left: 28px; }
+.layer-actions .tool { width: 28px; height: 28px; }
+.layers-hint { margin: 12px 8px 0; color: var(--muted); font-size: 12px; }
+
+/* Canvas while editing a layer: the base layer recedes */
+/* The stage paints its base blocks in the one full-size wrapper that is neither a layer nor a background paint; podium-render has no class for it (its HTML is pinned by a snapshot test). */
+.canvas-stage.editing-layer .podium-stage > div:not(.podium-layer):not([style*="background"])[style*="inset:0"] { opacity: .35; filter: saturate(.5); }
+.canvas-layer-bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--ink); color: #fff; box-shadow: var(--shadow); white-space: nowrap; }
+.canvas-layer-bar button { appearance: none; border: 0; border-radius: 999px; height: 24px; padding: 0 12px; background: rgba(255,255,255,.16); color: #fff; cursor: pointer; }
+.canvas-layer-bar button:hover { background: rgba(255,255,255,.28); }
+
+/* Property dialogs (slide, layer) */
+.props-dialog { width: 520px; max-width: calc(100vw - 32px); max-height: calc(100vh - 48px); display: flex; flex-direction: column; padding: 0; overflow: hidden; outline: none; }
+.props-head { flex: none; display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 8px 22px; }
+.props-head .dialog-title { margin: 0; padding: 0; }
+.props-body { flex: 1; overflow: auto; padding: 4px 22px 20px; display: flex; flex-direction: column; gap: 10px; }
+.props-section { border-top: 1px solid var(--line-soft); padding-top: 12px; display: flex; flex-direction: column; gap: 10px; }
+.props-section h3 { margin: 0; font-size: 12px; font-weight: 700; color: var(--ink); }
+.props-row { display: grid; grid-template-columns: 190px 1fr; align-items: center; gap: 12px; color: var(--muted); font-size: 12.5px; }
+.props-row input, .props-row select { height: 32px; width: 100%; min-width: 0; padding: 0 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); font-size: 13px; }
+.props-row input:focus, .props-row select:focus { outline: none; border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.props-number { display: flex; align-items: center; gap: 8px; }
+.props-number em { font-style: normal; color: var(--muted); min-width: 18px; }
+.props-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
+.props-toggle input { accent-color: var(--accent); width: 15px; height: 15px; margin-top: 2px; }
+.props-toggle small { display: block; color: var(--muted); font-size: 11.5px; }
+.props-note { margin: -4px 0 0; color: var(--muted); font-size: 11.5px; }
+.props-actions { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
