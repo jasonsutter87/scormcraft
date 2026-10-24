@@ -103,10 +103,13 @@ fn edit_target(doc: Doc, slide: &Slide) -> (Parent, usize) {
     (layers::parent_of(slide.id(), active.as_ref()), layers::edit_blocks(slide, active.as_ref()).len())
 }
 
-fn insert_at(doc: Doc, slide: &Slide, block: Block) {
+fn insert_at(doc: Doc, slide: &Slide, mut block: Block) {
     let id = block.id().clone();
     // With a row, column or grid selected, the new block goes inside it.
     let inside = flow::insert_target(&doc.course.peek(), &doc.selection.peek());
+    if inside.is_some() && block.base.flow.is_none() {
+        block.base.flow = Some(flow::new_child_sizing(&block.kind));
+    }
     let (parent, index) = inside.unwrap_or_else(|| edit_target(doc, slide));
     let op = Op::InsertBlock { parent, index, block };
     if doc.edit(op, None) {
