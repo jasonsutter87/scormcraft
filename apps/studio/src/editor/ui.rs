@@ -77,7 +77,17 @@ pub struct Ui {
     pub slide_props: Signal<Option<Id>>,
     /// The layer whose Layer Properties dialog is open.
     pub layer_props: Signal<Option<Id>>,
+    /// Smart guides: snap to other blocks and the slide while dragging.
+    pub snap_guides: Signal<bool>,
+    /// Paint the grid on the canvas, and snap drags to it.
+    pub grid_show: Signal<bool>,
+    pub grid_snap: Signal<bool>,
+    /// Grid spacing, in stage pixels.
+    pub grid_size: Signal<u32>,
 }
+
+/// Grid spacings offered in the More menu, in stage pixels.
+pub const GRID_SIZES: [u32; 4] = [10, 20, 40, 80];
 
 impl Ui {
     pub fn new() -> Self {
@@ -103,6 +113,10 @@ impl Ui {
             layer_eyes: Signal::new(BTreeSet::new()),
             slide_props: Signal::new(None),
             layer_props: Signal::new(None),
+            snap_guides: Signal::new(true),
+            grid_show: Signal::new(false),
+            grid_snap: Signal::new(false),
+            grid_size: Signal::new(GRID_SIZES[1]),
         }
     }
 
