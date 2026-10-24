@@ -7,6 +7,8 @@ mod asset_picker;
 mod block;
 mod fields;
 mod slide;
+mod states;
+mod states_model;
 
 use dioxus::prelude::*;
 use podium_edit::find_block;
@@ -14,6 +16,7 @@ use podium_edit::find_block;
 use super::Doc;
 use block::BlockPanel;
 use slide::{CoursePanel, SlidePanel};
+pub(crate) use asset_picker::AssetPicker;
 pub(crate) use slide::CourseSettings;
 
 #[component]
