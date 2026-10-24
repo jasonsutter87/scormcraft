@@ -17,6 +17,9 @@
 //!   without it the export endpoint answers `503`
 //! - `PODIUM_TRUST_PROXY=1` take client addresses (for rate limits) from
 //!   `X-Forwarded-For`; only behind a reverse proxy that sets it
+//!
+//! A forgotten password is reset with `podium-reset-password <email>`, run
+//! with the same `PODIUM_DB`.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
