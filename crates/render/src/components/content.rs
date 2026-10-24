@@ -31,7 +31,7 @@ pub(super) fn BlockContent(block: Block, t_ms: f64) -> Element {
         }
         BlockKind::Shape { shape, .. } => shape_content(*shape),
         BlockKind::Button { label, style, .. } => button(&env, label, style.as_ref()),
-        BlockKind::Hotspot { shape, feedback, .. } => hotspot(&env, *shape, feedback.as_ref()),
+        BlockKind::Hotspot { shape, feedback, .. } => hotspot(&env, &block, *shape, feedback.as_ref()),
         BlockKind::Embed { html } => embed(html),
         BlockKind::Slider { min, max, step, default_value, variable_id, label, show_value, fill_color, .. } => rsx! {
             RangeControl {
@@ -46,7 +46,7 @@ pub(super) fn BlockContent(block: Block, t_ms: f64) -> Element {
             }
         },
         BlockKind::Marker { label, content, .. } => rsx! {
-            MarkerView { title: html::plain(&env.text(label)), body: html::sanitize(&env.text(content)) }
+            MarkerView { uid: id.to_string(), title: html::plain(&env.text(label)), body: html::sanitize(&env.text(content)) }
         },
         BlockKind::ScrollPanel { inner_blocks, scroll_direction, show_scrollbar } => {
             scroll_panel(inner_blocks, *scroll_direction, *show_scrollbar, t_ms)
@@ -110,6 +110,7 @@ fn video(
         return rsx! {
             iframe {
                 src: "{url}",
+                title: "Video",
                 style: "width:100%;height:100%;border:0;",
                 allow: "fullscreen; picture-in-picture",
                 "sandbox": "allow-scripts allow-same-origin allow-presentation",
@@ -124,6 +125,8 @@ fn video(
             controls: true,
             autoplay: autoplay && !env.editing,
             playsinline: true,
+            // The arrow keys seek in the player; they are not slide navigation.
+            onkeydown: move |e| e.stop_propagation(),
             style: "width:100%;height:100%;background:#000;",
             onended: move |_| env.emit.call(BlockEvent::MediaEnded(id.clone())),
             for (lang, track) in captions.iter().flatten() {
@@ -139,6 +142,7 @@ fn audio(env: Env, id: Id, src: &MediaSrc, autoplay: bool, visible: bool) -> Ele
         audio {
             src: "{env.url(src)}",
             controls: visible,
+            onkeydown: move |e| e.stop_propagation(),
             autoplay: autoplay && !env.editing,
             style: if visible { "width:100%;" } else { "display:none;" },
             onended: move |_| env.emit.call(BlockEvent::MediaEnded(id.clone())),
@@ -167,9 +171,16 @@ fn button(env: &Env, label: &BlockLocalizedString, style: Option<&TextStyle>) ->
     }
 }
 
-fn hotspot(env: &Env, shape: HotspotShape, feedback: Option<&BlockLocalizedString>) -> Element {
+/// A hotspot has no text, so its name is what the author wrote for it: the
+/// block's alt text or label, else its feedback, else "Hotspot".
+fn hotspot(env: &Env, block: &Block, shape: HotspotShape, feedback: Option<&BlockLocalizedString>) -> Element {
     let radius = if shape == HotspotShape::Circle { "border-radius:50%;" } else { "" };
-    let label = plain_label(env, feedback);
+    let a11y = block.base.a11y.as_ref();
+    let label = a11y
+        .and_then(|a| a.alt_text.as_ref().map(|t| html::plain(&env.text(t))).or(a.aria_label.clone()))
+        .filter(|l| !l.is_empty())
+        .unwrap_or_else(|| plain_label(env, feedback));
+    let label = if label.is_empty() { block.base.name.clone().unwrap_or_else(|| "Hotspot".into()) } else { label };
     rsx! { button { r#type: "button", "aria-label": "{label}", style: "all:unset;position:absolute;inset:0;cursor:pointer;{radius}" } }
 }
 
@@ -192,7 +203,7 @@ fn embed(html: &str) -> Element {
         // No allow-same-origin: the embed runs in an opaque origin and can't
         // touch the player, its storage or its cookies. No allow-forms or
         // allow-top-navigation either.
-        iframe { srcdoc: "{doc}", "sandbox": "allow-scripts allow-popups", style: "width:100%;height:100%;border:0;" }
+        iframe { srcdoc: "{doc}", title: "Embedded content", "sandbox": "allow-scripts allow-popups", style: "width:100%;height:100%;border:0;" }
     }
 }
 
@@ -292,23 +303,34 @@ fn embed_url(provider: VideoProvider, src: &str) -> Option<String> {
 /// A marker dot that opens a popover. A component of its own so the open
 /// state is a hook at a fixed position, not one inside `BlockContent`'s match.
 #[component]
-fn MarkerView(title: String, body: String) -> Element {
+fn MarkerView(uid: String, title: String, body: String) -> Element {
     let env = use_context::<Env>();
     let mut open = use_signal(|| false);
+    let tip = format!("tip-{uid}");
     rsx! {
-        button {
-            r#type: "button",
-            "aria-expanded": "{open}",
-            "aria-label": "{title}",
-            style: "all:unset;cursor:pointer;width:100%;height:100%;border-radius:50%;background:{env.course().theme.colors.primary};",
-            onclick: move |_| open.toggle(),
-        }
-        if open() {
-            div {
-                role: "tooltip",
-                style: "position:absolute;top:100%;left:0;min-width:200px;padding:8px 12px;background:#fff;color:#222;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.2);z-index:10;font:14px system-ui,sans-serif;",
-                strong { "{title}" }
-                div { dangerous_inner_html: "{body}" }
+        // Escape closes the popover from the dot or from a link inside it.
+        div {
+            style: "display:contents;",
+            onkeydown: move |e| if open() && e.key() == Key::Escape {
+                e.stop_propagation();
+                open.set(false);
+            },
+            button {
+                r#type: "button",
+                "aria-expanded": "{open}",
+                "aria-controls": if open() { Some(tip.clone()) } else { None },
+                "aria-label": "{title}",
+                style: "all:unset;cursor:pointer;width:100%;height:100%;border-radius:50%;background:{env.course().theme.colors.primary};",
+                onclick: move |_| open.toggle(),
+            }
+            if open() {
+                div {
+                    id: "{tip}",
+                    role: "tooltip",
+                    style: "position:absolute;top:100%;left:0;min-width:200px;padding:8px 12px;background:#fff;color:#222;border-radius:6px;box-shadow:0 4px 16px rgba(0,0,0,.2);z-index:10;font:14px system-ui,sans-serif;",
+                    strong { "{title}" }
+                    div { dangerous_inner_html: "{body}" }
+                }
             }
         }
     }
@@ -330,6 +352,8 @@ fn RangeControl(min: f64, max: f64, step: f64, initial: f64, variable: Option<Id
                 step: "{step}",
                 value: "{value}",
                 style: "width:100%;accent-color:{accent};",
+                // Arrow keys change the value; they are not slide navigation.
+                onkeydown: move |e| e.stop_propagation(),
                 oninput: move |e| {
                     if let Ok(v) = e.value().parse::<f64>() {
                         value.set(v);
