@@ -5,6 +5,7 @@ mod assets;
 mod error;
 mod manifest;
 mod model;
+mod xml;
 
 pub use error::ImportError;
 
