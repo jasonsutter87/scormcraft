@@ -1,13 +1,14 @@
 //! The Animation pane: add effects to the selection, see every effect on
-//! the slide in the order it plays, and tune each one (timing, easing,
+//! the slide (or the layer being edited) in the order it plays, and tune each one (timing, easing,
 //! repeats, origin, motion path shape).
 
 use dioxus::prelude::*;
-use podium_core::schema::{Easing, MotionPath, MotionPathType, Origin, Position, Slide, TimelineEntry, MAX_REPEAT};
+use podium_core::schema::{Block, Easing, MotionPath, MotionPathType, Origin, Position, TimelineEntry, MAX_REPEAT};
 use podium_core::Id;
 
 use super::effects::{self, Category, Item, EASINGS, EFFECTS, PATHS};
 use super::icons::Icon;
+use super::layers;
 use super::playback;
 use super::ribbon::NumberBox;
 use super::ui::Ui;
@@ -27,7 +28,9 @@ pub fn AnimationPane() -> Element {
     let pick = use_signal(|| Pick::Effects(Category::Entrance));
     let chosen = use_signal(|| None::<String>);
     let Some(slide) = doc.current_slide() else { return rsx! {} };
-    let items = effects::items(&slide);
+    let layer = doc.active_layer();
+    let items = effects::items(&slide, layer.as_ref());
+    let blocks = layers::edit_blocks(&slide, layer.as_ref()).to_vec();
     let selection = doc.selection.read().clone();
     // One row is open: the one last clicked while its object is still
     // selected, else the selected object's first effect.
@@ -53,7 +56,7 @@ pub fn AnimationPane() -> Element {
             }
             Picker { pick, selected: !selection.is_empty() }
             div { class: "anim-list-head",
-                span { "On this slide" }
+                span { if layer.is_some() { "On this layer" } else { "On this slide" } }
                 span { class: "studio-muted", "{items.len()}" }
             }
             if items.is_empty() {
@@ -61,7 +64,7 @@ pub fn AnimationPane() -> Element {
             }
             ul { class: "anim-list",
                 for item in items {
-                    Row { key: "{item.key()}", open: open.as_deref() == Some(item.key().as_str()), slide: slide.clone(), chosen, item }
+                    Row { key: "{item.key()}", open: open.as_deref() == Some(item.key().as_str()), blocks: blocks.clone(), chosen, item }
                 }
             }
         }
@@ -122,12 +125,12 @@ fn effect_icon(c: Category) -> &'static str {
 /// One effect or path: a summary line, and its options while its block is
 /// selected.
 #[component]
-fn Row(item: Item, slide: Slide, open: bool, chosen: Signal<Option<String>>) -> Element {
+fn Row(item: Item, blocks: Vec<Block>, open: bool, chosen: Signal<Option<String>>) -> Element {
     let doc = use_context::<Doc>();
     let ui = use_context::<Ui>();
     let object = item.object().clone();
-    let name = slide.base.blocks.iter().find(|b| b.id() == &object).map(effects::block_label).unwrap_or_else(|| "Missing object".into());
-    let start = item.start(&slide);
+    let name = blocks.iter().find(|b| b.id() == &object).map(effects::block_label).unwrap_or_else(|| "Missing object".into());
+    let start = item.start(&blocks);
     let end = start + item.length();
     let (class, what) = match &item {
         Item::Effect { entry, .. } => (effects::category_of(entry.animation).class(), effects::effect_name(entry.animation).to_owned()),

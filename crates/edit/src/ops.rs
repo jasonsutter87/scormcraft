@@ -10,8 +10,8 @@
 use std::collections::HashSet;
 
 use podium_core::schema::{
-    Block, BlockKind, Course, CourseMetadata, NavigationConfig, PlayerConfig, Scene, ScoringConfig, Slide,
-    SlideKind, StageSize, Theme, Variable,
+    Block, BlockKind, BranchingPath, Course, CourseMetadata, NavigationConfig, PlayerConfig, QuestionPool, Scene,
+    ScoringConfig, Slide, SlideKind, StageSize, Theme, Variable,
 };
 use podium_core::Id;
 use serde::{Deserialize, Serialize};
@@ -47,6 +47,10 @@ pub enum Op {
     SetNavigation { navigation: NavigationConfig },
     SetScoring { scoring: ScoringConfig },
     SetVariables { variables: Vec<Variable> },
+    /// Swap the course's branching paths whole (used to repair them after a removal).
+    SetBranchingPaths { paths: Vec<BranchingPath> },
+    /// Swap the question pools whole (used to repair them after a removal).
+    SetQuestionPools { pools: Vec<QuestionPool> },
     SetPlayer { player: Option<PlayerConfig> },
     /// Several ops applied together; all or nothing.
     Batch { ops: Vec<Op> },
@@ -93,6 +97,12 @@ pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
         Op::SetScoring { scoring } => Ok(Op::SetScoring { scoring: std::mem::replace(&mut course.scoring, scoring) }),
         Op::SetVariables { variables } => {
             Ok(Op::SetVariables { variables: std::mem::replace(&mut course.variables, variables) })
+        }
+        Op::SetBranchingPaths { paths } => {
+            Ok(Op::SetBranchingPaths { paths: std::mem::replace(&mut course.branching_paths, paths) })
+        }
+        Op::SetQuestionPools { pools } => {
+            Ok(Op::SetQuestionPools { pools: std::mem::replace(&mut course.question_pools, pools) })
         }
         Op::SetPlayer { player } => Ok(Op::SetPlayer { player: std::mem::replace(&mut course.player, player) }),
         Op::Batch { ops } => apply_batch(course, ops),
@@ -264,7 +274,7 @@ pub fn children(b: &Block) -> Option<&Vec<Block>> {
     }
 }
 
-fn children_mut(b: &mut Block) -> Option<&mut Vec<Block>> {
+pub(crate) fn children_mut(b: &mut Block) -> Option<&mut Vec<Block>> {
     match &mut b.kind {
         BlockKind::Group { children } | BlockKind::Container { children, .. } => Some(children),
         BlockKind::ScrollPanel { inner_blocks, .. } => Some(inner_blocks),

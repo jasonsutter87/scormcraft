@@ -3,7 +3,6 @@
 //! `play_until` (set when previewing one effect).
 
 use dioxus::prelude::*;
-use podium_player::Player;
 
 use super::ui::Ui;
 use super::Doc;
@@ -31,7 +30,7 @@ pub fn use_playback(doc: Doc, mut ui: Ui) {
                 continue;
             }
             let Some(slide) = doc.current_slide() else { continue };
-            let slide_end = Player::timeline_length(&slide).max(MIN_PLAY_MS);
+            let slide_end = super::layers::edit_length(&slide, doc.active_layer().as_ref()).max(MIN_PLAY_MS);
             let end = ui.play_until.peek().map_or(slide_end, |u| u.min(slide_end));
             let next = ui.playhead.peek().unwrap_or(0.0) + step;
             if next >= end {

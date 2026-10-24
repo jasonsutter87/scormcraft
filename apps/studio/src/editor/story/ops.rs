@@ -65,9 +65,10 @@ pub fn duplicate_scene(mut doc: Doc, scene: &Id) {
     }
 }
 
-/// Delete a scene and its slides, unless it is the course's only scene.
+/// Delete a scene and its slides, unless it is the course's only scene,
+/// and fix what pointed into it in the same undo step.
 pub fn delete_scene(doc: Doc, scene: &Id) {
-    if doc.course.peek().scenes.len() > 1 && doc.edit(Op::RemoveScene { id: scene.clone() }, None) {
+    if doc.course.peek().scenes.len() > 1 && doc.edit(podium_edit::remove_scene(&doc.course.peek(), scene), None) {
         doc.fix_selection();
     }
 }

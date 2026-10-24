@@ -2799,10 +2799,6 @@
                 "visible": true
               },
               {
-                "action": {
-                  "target": "637672ab-bc70-4495-89d4-4b34b3e38181",
-                  "type": "goToSlide"
-                },
                 "fill": "#2563eb",
                 "flipH": false,
                 "flipV": false,
@@ -4893,10 +4889,6 @@
                 "visible": true
               },
               {
-                "action": {
-                  "target": "e67ebf69-2ebf-4133-bb0e-9b5e6ecb6238",
-                  "type": "goToSlide"
-                },
                 "fill": "#2563eb",
                 "flipH": false,
                 "flipV": false,
@@ -4924,10 +4916,6 @@
                 "visible": true
               },
               {
-                "action": {
-                  "target": "f7a989e0-e474-4d0c-acfd-2c33a7e49380",
-                  "type": "goToSlide"
-                },
                 "fill": "#2563eb",
                 "flipH": false,
                 "flipV": false,
@@ -4955,10 +4943,6 @@
                 "visible": true
               },
               {
-                "action": {
-                  "target": "f27fd787-85d7-450b-9974-2721ffe9e10d",
-                  "type": "goToSlide"
-                },
                 "fill": "#2563eb",
                 "flipH": false,
                 "flipV": false,
@@ -4986,10 +4970,6 @@
                 "visible": true
               },
               {
-                "action": {
-                  "target": "f316aba7-b4b4-462f-922a-7f33717e8b11",
-                  "type": "goToSlide"
-                },
                 "fill": "#2563eb",
                 "flipH": false,
                 "flipV": false,
@@ -10976,6 +10956,7 @@
     "upgraded http:// links in openUrl actions to https:// (1)",
     "replaced 19 invalid or duplicate ids",
     "dropped 1 timeline entries for blocks that don't exist in the file",
-    "dropped 38 triggers whose targets don't exist in the file"
+    "dropped 38 triggers whose targets don't exist in the file",
+    "cleared 5 button or hotspot actions whose targets don't exist in the file"
   ]
 }

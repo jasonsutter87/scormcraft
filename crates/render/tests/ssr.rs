@@ -183,3 +183,65 @@ fn editing_shows_every_block_unless_timed() {
     assert!(!render(true, 0.0).contains("podium-block-shape"), "timed at 0 s, it hasn't appeared yet");
     assert!(render(true, 6000.0).contains("podium-block-shape"), "timed at 6 s, it has");
 }
+
+/// A shape with a hover state that recolours and moves it.
+fn stateful_course() -> Course {
+    serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "States" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{
+            "id": id(3), "name": "One", "type": "content",
+            "blocks": [{ "id": id(10), "type": "shape", "shape": "rectangle", "fill": "#00ff00",
+                         "position": { "x": 5, "y": 5 }, "size": { "width": 10, "height": 10 },
+                         "states": [{ "name": "hover", "overrides": { "fill": "#ff0000", "x": 40, "opacity": 0.5 } }] }]
+        }]}]
+    }))
+    .unwrap()
+}
+
+#[component]
+fn StateHarness(state: Option<String>, preview: Option<String>, editing: bool) -> Element {
+    let states = state.map(|s| [(Id::try_from(id(10)).unwrap(), s)].into()).unwrap_or_default();
+    let view = use_signal(|| View { states, ..View::default() });
+    let course = use_signal(|| Arc::new(stateful_course()));
+    let shown = use_signal(|| preview.map(|p| (Id::try_from(id(10)).unwrap(), p)));
+    use_context_provider(|| podium_render::components::StatePreview(shown));
+    use_context_provider(|| Env {
+        course,
+        assets: BaseUrl("https://cdn.example.com/c1".into()),
+        locale: "en".into(),
+        view,
+        emit: Callback::new(|_| {}),
+        editing,
+    });
+    rsx! { Stage { slide_id: Id::try_from(id(3)).unwrap() } }
+}
+
+fn render_state(state: Option<&str>, preview: Option<&str>, editing: bool) -> String {
+    let props = StateHarnessProps { state: state.map(String::from), preview: preview.map(String::from), editing };
+    let mut dom = VirtualDom::new_with_props(StateHarness, props);
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn a_block_in_a_state_is_painted_with_its_overrides() {
+    let normal = render_state(None, None, false);
+    assert!(normal.contains("left:5px") && normal.contains("#00ff00") && normal.contains("state-normal"), "{normal}");
+
+    let hover = render_state(Some("hover"), None, false);
+    assert!(hover.contains("left:40px") && hover.contains("#ff0000") && hover.contains("opacity:0.5"), "{hover}");
+    assert!(hover.contains("state-hover") && !hover.contains("#00ff00"), "{hover}");
+
+    // A state the block doesn't define changes nothing but the class.
+    let other = render_state(Some("glowing"), None, false);
+    assert!(other.contains("left:5px") && other.contains("state-glowing"), "{other}");
+}
+
+#[test]
+fn the_studio_can_preview_a_state_only_while_editing() {
+    let editing = render_state(None, Some("hover"), true);
+    assert!(editing.contains("left:40px") && editing.contains("state-hover"), "{editing}");
+    let playing = render_state(None, Some("hover"), false);
+    assert!(playing.contains("left:5px"), "the player ignores previews: {playing}");
+}
