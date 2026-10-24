@@ -2,7 +2,6 @@
 //! one slim toolbar (insert tools, then controls for whatever is selected,
 //! then panel buttons), and the floating panel those buttons open.
 
-mod animations;
 mod design;
 mod format;
 mod home;
@@ -57,7 +56,6 @@ fn PanelCard(panel: Panel) -> Element {
                 match panel {
                     Panel::Design => rsx! { design::DesignTab {} },
                     Panel::Transitions => rsx! { transitions::TransitionsTab {} },
-                    Panel::Animations => rsx! { animations::AnimationsTab {} },
                     Panel::Format => rsx! { format::FormatTab {} },
                 }
             }
