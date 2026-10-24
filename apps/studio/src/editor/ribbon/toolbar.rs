@@ -55,6 +55,8 @@ pub fn Toolbar() -> Element {
             Tool { icon: "animation", label: "Animate", title: "Effects, timing and motion paths",
                 active: (ui.animation_pane)(), onclick: move |_| ui.animation_pane.toggle() }
             Tool { icon: "timeline", title: "Timeline", active: timeline, onclick: move |_| ui.timeline.toggle() }
+            Tool { icon: "layers", title: "Layers", active: (ui.layers_pane)(), onclick: move |_| ui.layers_pane.toggle() }
+            Tool { icon: "story", label: "Story", title: "Story View: every scene and where it leads", onclick: move |_| ui.story.set(true) }
             MoreMenu {}
         }
     }
@@ -78,6 +80,8 @@ fn MoreMenu() -> Element {
             MenuItem { icon: "duplicate", label: "Duplicate slide", onclick: move |_| actions::duplicate_slide(doc) }
             MenuItem { icon: "delete", label: "Delete slide", onclick: move |_| actions::delete_slide(doc) }
             MenuItem { icon: "scene", label: "New scene", onclick: move |_| add_scene(doc) }
+            MenuItem { icon: "settings", label: "Slide properties…", onclick: move |_| { let id = doc.slide.peek().clone(); ui.slide_props.set(Some(id)) } }
+            MenuItem { icon: "story", label: "Story View", onclick: move |_| ui.story.set(true) }
             hr {}
             MenuItem { icon: "notes", label: if (ui.notes)() { "Hide notes" } else { "Show notes" }, onclick: move |_| ui.notes.toggle() }
             MenuItem { icon: "format-pane", label: if (ui.format_pane)() { "Hide format pane" } else { "Show format pane" }, onclick: move |_| ui.format_pane.toggle() }
