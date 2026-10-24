@@ -18,7 +18,10 @@ pub fn Chrome(on_menu: EventHandler<()>) -> Element {
     let show_progress = course.navigation.show_progress;
     let slide_name = engine.current_slide().base.name.clone();
     let completed = engine.state().completed;
+    let has_captions = engine.has_captions();
+    let captions_on = engine.captions_on();
     drop(engine);
+    let offer_narration = *ctl.narration.prompt.read();
 
     rsx! {
         header { class: "podium-bar",
@@ -31,6 +34,19 @@ pub fn Chrome(on_menu: EventHandler<()>) -> Element {
             }
             if completed {
                 span { class: "podium-badge", "Complete" }
+            }
+            if offer_narration {
+                button { r#type: "button", class: "podium-button secondary", onclick: move |_| ctl.play_narration(), "Play narration" }
+            }
+            if has_captions {
+                button {
+                    r#type: "button",
+                    class: "podium-button secondary podium-cc",
+                    "aria-label": "Subtitles",
+                    "aria-pressed": "{captions_on}",
+                    onclick: move |_| ctl.send(Input::SetCaptions { on: !captions_on }),
+                    "CC"
+                }
             }
             nav { class: "podium-nav", "aria-label": "Slide navigation",
                 button { r#type: "button", class: "podium-button secondary", onclick: move |_| ctl.send(Input::Prev), "Back" }
