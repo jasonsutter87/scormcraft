@@ -1,4 +1,4 @@
-# 0002: Flow layout for slides
+# 0003: Flow layout for slides
 
 Status: accepted. Recorded 2026-10-24. Format version 1.2.0.
 
