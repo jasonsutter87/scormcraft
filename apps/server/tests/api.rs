@@ -391,6 +391,10 @@ async fn serves_the_studio_with_spa_fallback_but_not_for_api_paths() {
     assert!(String::from_utf8_lossy(&page.bytes).contains("studio"));
     let js = c.send(Request::get("/app.js").body(Body::empty()).unwrap()).await;
     assert_eq!(String::from_utf8_lossy(&js.bytes), "console.log(1)");
+    // Build files keep their names, so the browser must check them each time.
+    for res in [&page, &js] {
+        assert_eq!(res.headers["cache-control"], "no-cache");
+    }
     let api = c.send(Request::get("/api/nope").body(Body::empty()).unwrap()).await;
     assert_eq!(api.status, StatusCode::NOT_FOUND);
     assert_eq!(api.body["error"], "not_found");
