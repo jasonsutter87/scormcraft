@@ -75,25 +75,12 @@ impl Kokoro {
     /// Load the model from a directory holding `model.onnx`,
     /// `tokenizer.json` and `voices/<id>.bin`.
     pub fn load(dir: &Path) -> Result<Self, TtsError> {
-        let missing = |what: &str| TtsError::NotInstalled { dir: dir.to_owned(), why: format!("{what} is missing") };
-        let model = dir.join("model.onnx");
-        let tokenizer = dir.join("tokenizer.json");
-        let voices_dir = dir.join("voices");
-        if !model.is_file() {
-            return Err(missing("model.onnx"));
-        }
-        if !tokenizer.is_file() {
-            return Err(missing("tokenizer.json"));
-        }
-        if !voices_dir.is_dir() {
-            return Err(missing("the voices folder"));
-        }
-        let json = std::fs::read_to_string(&tokenizer).map_err(|source| TtsError::Read { path: tokenizer, source })?;
+        let files = Files::find(dir)?;
+        let json = std::fs::read_to_string(&files.tokenizer).map_err(|source| TtsError::Read { path: files.tokenizer.clone(), source })?;
         let vocab = Vocab::from_json(&json)?;
-        let voices = list_voices(&voices_dir)?;
-        if voices.is_empty() {
-            return Err(missing("every voice file"));
-        }
+        let voices = files.voices()?;
+        let model = files.model;
+        let voices_dir = files.voices_dir;
         let threads = std::thread::available_parallelism().map_or(4, usize::from);
         let session = Session::builder(environment()?)?.with_intra_threads(threads)?.commit_from_file(&model)?;
         check_signature(&session)?;
@@ -191,6 +178,51 @@ impl Kokoro {
         let style = Arc::new(floats);
         cache.insert(voice.to_owned(), style.clone());
         Ok(style)
+    }
+}
+
+/// The voices installed in `dir`, without loading the model. Fails the way
+/// [`Kokoro::load`] does when the model files aren't all there.
+pub fn installed_voices(dir: &Path) -> Result<Vec<VoiceInfo>, TtsError> {
+    Ok(Files::find(dir)?.voices()?.into_values().collect())
+}
+
+/// Where the parts of a Kokoro install are.
+struct Files {
+    dir: PathBuf,
+    model: PathBuf,
+    tokenizer: PathBuf,
+    voices_dir: PathBuf,
+}
+
+impl Files {
+    /// Check that `dir` holds a model, a tokenizer and a voices folder.
+    fn find(dir: &Path) -> Result<Self, TtsError> {
+        let files = Self {
+            dir: dir.to_owned(),
+            model: dir.join("model.onnx"),
+            tokenizer: dir.join("tokenizer.json"),
+            voices_dir: dir.join("voices"),
+        };
+        let missing = |what: &str| TtsError::NotInstalled { dir: files.dir.clone(), why: format!("{what} is missing") };
+        if !files.model.is_file() {
+            return Err(missing("model.onnx"));
+        }
+        if !files.tokenizer.is_file() {
+            return Err(missing("tokenizer.json"));
+        }
+        if !files.voices_dir.is_dir() {
+            return Err(missing("the voices folder"));
+        }
+        Ok(files)
+    }
+
+    fn voices(&self) -> Result<BTreeMap<String, VoiceInfo>, TtsError> {
+        let voices = list_voices(&self.voices_dir)?;
+        if voices.is_empty() {
+            return Err(TtsError::NotInstalled { dir: self.dir.clone(), why: "there are no voice files".into() });
+        }
+        Ok(voices)
     }
 }
 
