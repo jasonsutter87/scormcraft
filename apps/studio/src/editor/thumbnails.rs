@@ -9,6 +9,7 @@ use podium_edit::Op;
 use podium_render::components::{Env, Stage, View};
 use podium_render::css::BaseUrl;
 
+use super::a11y;
 use super::actions::{self, Layout};
 use super::icons::Icon;
 use super::ui::Ui;
@@ -104,7 +105,7 @@ pub fn Thumbnails() -> Element {
                 SectionHeader { key: "{scene.id}", scene: scene.clone() }
                 ol { class: "thumbs-list",
                     for (i, (slide, number)) in scene.slides.iter().zip(numbers).enumerate() {
-                        Thumb { key: "{slide.id()}", slide: slide.clone(), scene: scene.id.clone(), index: i, number, selected: slide.id() == &current }
+                        Thumb { key: "{slide.id()}", slide: slide.clone(), scene: scene.id.clone(), index: i, last: i + 1 == scene.slides.len(), number, selected: slide.id() == &current }
                     }
                 }
             }
@@ -130,7 +131,17 @@ fn SectionHeader(scene: Scene) -> Element {
                     },
                 }
             } else {
-                span { class: "thumbs-section-name", title: "Double-click to rename", ondoubleclick: move |_| renaming.set(true), "▾ {scene.name}" }
+                button {
+                    r#type: "button",
+                    class: "thumbs-section-name",
+                    title: "Double-click, or press Enter, to rename",
+                    ondoubleclick: move |_| renaming.set(true),
+                    onkeydown: move |e| if a11y::activates(&e) || e.key() == Key::F2 {
+                        e.prevent_default();
+                        renaming.set(true);
+                    },
+                    "▾ {scene.name}"
+                }
                 span { class: "thumbs-section-count", "({scene.slides.len()})" }
             }
         }
@@ -138,7 +149,7 @@ fn SectionHeader(scene: Scene) -> Element {
 }
 
 #[component]
-fn Thumb(slide: Slide, scene: Id, index: usize, number: usize, selected: bool) -> Element {
+fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selected: bool) -> Element {
     let doc = use_context::<Doc>();
     let mut dragging = use_context::<Dragging>().0;
     let mut menu = use_context::<Menu>().0;
@@ -149,7 +160,9 @@ fn Thumb(slide: Slide, scene: Id, index: usize, number: usize, selected: bool) -
     let id = slide.id().clone();
     let badge = kind_badge(&slide.kind);
     let layers = slide.base.layers.len();
-    let (open_id, drag_id, menu_id) = (id.clone(), id.clone(), id.clone());
+    let (open_id, drag_id, menu_id, key_id) = (id.clone(), id.clone(), id.clone(), id.clone());
+    let (frame_id, anchor_id) = (format!("thumb-{id}"), format!("thumb-{id}"));
+    let scene_id = scene.clone();
     let mut class = String::from("thumb");
     if selected { class.push_str(" selected"); }
     if drop_here() { class.push_str(" drop"); }
@@ -181,11 +194,46 @@ fn Thumb(slide: Slide, scene: Id, index: usize, number: usize, selected: bool) -
             button {
                 r#type: "button",
                 class: "thumb-frame",
+                id: "{frame_id}",
                 "aria-label": "Slide {number}: {slide.base.name}",
                 "aria-current": if selected { "true" } else { "false" },
+                "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown Shift+F10",
                 title: "{slide.base.name}",
                 style: "width:{THUMB_WIDTH}px;height:{height}px;",
                 onclick: move |_| open_slide(doc, open_id.clone()),
+                onkeydown: move |e: KeyboardEvent| {
+                    let (id, scene, anchor) = (key_id.clone(), scene_id.clone(), anchor_id.clone());
+                    let alt = e.modifiers().alt();
+                    match e.key() {
+                        // Move the slide earlier or later in its scene.
+                        Key::ArrowUp if alt && index > 0 => {
+                            e.prevent_default();
+                            doc.edit(Op::MoveSlide { id, scene, index: index - 1 }, None);
+                        }
+                        Key::ArrowDown if alt && !last => {
+                            e.prevent_default();
+                            doc.edit(Op::MoveSlide { id, scene, index: index + 1 }, None);
+                        }
+                        // The slide menu, where the pointer would right-click.
+                        Key::ContextMenu => {
+                            e.prevent_default();
+                            spawn(async move {
+                                let (x, y) = a11y::anchor_of(&anchor).await;
+                                open_slide(doc, id.clone());
+                                menu.set(Some((id, x, y)));
+                            });
+                        }
+                        Key::F10 if e.modifiers().shift() => {
+                            e.prevent_default();
+                            spawn(async move {
+                                let (x, y) = a11y::anchor_of(&anchor).await;
+                                open_slide(doc, id.clone());
+                                menu.set(Some((id, x, y)));
+                            });
+                        }
+                        _ => {}
+                    }
+                },
                 div { class: "thumb-stage", style: "transform:scale({scale});width:{stage.width}px;height:{stage.height}px;",
                     Stage { slide_id: id.clone() }
                 }
@@ -201,9 +249,7 @@ fn Thumb(slide: Slide, scene: Id, index: usize, number: usize, selected: bool) -
 /// The right-click menu of slide commands.
 #[component]
 fn SlideMenu() -> Element {
-    let doc = use_context::<Doc>();
-    let mut ui = use_context::<Ui>();
-    let mut menu = use_context::<Menu>().0;
+    let menu = use_context::<Menu>().0;
     let mut renaming = use_signal(|| None::<Id>);
     let rename_target = renaming();
     let Some((id, x, y)) = menu() else {
@@ -212,10 +258,38 @@ fn SlideMenu() -> Element {
             None => rsx! {},
         };
     };
+    rsx! { SlideMenuList { id, x, y, menu, renaming } }
+}
+
+/// The open menu. A component of its own so focus goes to the menu when it
+/// opens and back to the slide when it closes.
+#[component]
+fn SlideMenuList(id: Id, x: f64, y: f64, menu: Signal<Option<(Id, f64, f64)>>, renaming: Signal<Option<Id>>) -> Element {
+    let doc = use_context::<Doc>();
+    let mut ui = use_context::<Ui>();
+    let dom_id = use_hook(|| a11y::next_id("slide-menu"));
+    let opener = a11y::use_return_focus();
     let mut close = move || menu.set(None);
     let rename_id = id.clone();
     rsx! {
-        div { class: "context-menu", role: "menu", style: "left:{x}px;top:{y}px;", onclick: move |e| e.stop_propagation(),
+        div {
+            id: "{dom_id}",
+            class: "context-menu",
+            role: "menu",
+            "aria-label": "Slide commands",
+            style: "left:{x}px;top:{y}px;",
+            onmounted: {
+                let dom_id = dom_id.clone();
+                move |_| a11y::menu_keys(&dom_id, &opener)
+            },
+            onclick: move |e| e.stop_propagation(),
+            onkeydown: move |e| {
+                // The arrows move between items; they are not for the page behind.
+                e.stop_propagation();
+                if e.key() == Key::Escape {
+                    close();
+                }
+            },
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::new_slide(doc, Layout::TitleAndContent) }, "New Slide" }
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::duplicate_slide(doc) }, "Duplicate Slide" }
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::delete_slide(doc) }, "Delete Slide" }
@@ -232,10 +306,11 @@ fn SlideMenu() -> Element {
 #[component]
 fn RenameSlideDialog(slide: Id, on_close: EventHandler<()>) -> Element {
     let doc = use_context::<Doc>();
+    a11y::use_return_focus();
     let Some(current) = doc.course.read().find_slide(&slide).cloned() else { return rsx! {} };
     rsx! {
         div { class: "dialog-backdrop",
-            div { class: "dialog", role: "dialog", "aria-label": "Rename slide",
+            div { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": "Rename slide",
                 div { class: "dialog-title", "Rename Slide" }
                 RenameField {
                     value: current.base.name.clone(),
