@@ -16,6 +16,7 @@ use super::interactions::{
     BranchingPath, CompletionConfig, QuestionPool, Trigger, TriggerAction, TriggerEvent, Variable,
 };
 use super::media::{validate_map, FontRegistry};
+use super::player_layout::PlayerLayout;
 use super::primitives::{FontWeight, LocalizedString};
 use super::slides::{PlayerConfig, Scene, Slide, SlideKind};
 use super::styling::{BackgroundStack, Fill, VerticalAlign};
@@ -293,6 +294,10 @@ pub struct Theme {
     pub button_styles: Vec<ButtonStylePreset>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question_chrome: Option<QuestionChrome>,
+    /// The learner player's layout and look. Without it the player uses the
+    /// `panels` preset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub player: Option<PlayerLayout>,
 }
 
 impl Default for Theme {
@@ -308,6 +313,7 @@ impl Default for Theme {
             text_styles: Vec::new(),
             button_styles: Vec::new(),
             question_chrome: None,
+            player: None,
         }
     }
 }
@@ -324,6 +330,7 @@ impl Validate for Theme {
         v.each("buttonStyles", &self.button_styles, MAX_ITEMS);
         v.unique_by("buttonStyles", &self.button_styles, |p| p.id.clone(), "button style id");
         v.nested("questionChrome", &self.question_chrome);
+        v.nested("player", &self.player);
     }
 }
 
