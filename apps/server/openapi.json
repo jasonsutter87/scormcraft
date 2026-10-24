@@ -2018,7 +2018,8 @@
           "unsupported_media_type",
           "invalid",
           "rate_limited",
-          "internal"
+          "internal",
+          "unavailable"
         ],
         "description": "Stable; branch on this, never on message."
       },

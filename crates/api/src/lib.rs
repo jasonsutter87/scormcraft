@@ -261,6 +261,8 @@ pub mod error_code {
     /// `429`; the `Retry-After` header says how many seconds to wait.
     pub const RATE_LIMITED: &str = "rate_limited";
     pub const INTERNAL: &str = "internal";
+    /// `503`; an optional part of the server, such as speech, isn't set up.
+    pub const UNAVAILABLE: &str = "unavailable";
 
     pub const ALL: &[&str] = &[
         UNAUTHORIZED,
@@ -277,6 +279,7 @@ pub mod error_code {
         INVALID,
         RATE_LIMITED,
         INTERNAL,
+        UNAVAILABLE,
     ];
 }
 
