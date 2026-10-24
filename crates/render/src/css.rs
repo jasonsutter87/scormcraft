@@ -16,6 +16,8 @@ use podium_core::schema::{
 use podium_core::MediaSrc;
 use regex::Regex;
 
+use crate::flow::{self, FlowParent};
+
 /// Turns a course media reference into a URL the browser can load.
 pub trait Assets {
     /// `src` is already a validated relative path or https URL.
@@ -258,8 +260,16 @@ pub fn shape_outline(shape: podium_core::schema::ShapeKind) -> &'static str {
 /// Inline style for a block's box: geometry, transform and surface paint.
 /// Each part is optional and emitted in a fixed order.
 pub fn block_box(block: &Block, assets: &dyn Assets) -> String {
+    block_box_in(block, assets, None)
+}
+
+/// [`block_box`] for a block that may sit in a flow container: `parent` is
+/// that container, and the block is sized by flow, not placed by `position`.
+/// A flow container also gets its own layout rules.
+pub fn block_box_in(block: &Block, assets: &dyn Assets, parent: Option<FlowParent>) -> String {
     let b: &BlockBase = &block.base;
-    let mut s = box_geometry(b);
+    let mut s = box_geometry(b, parent);
+    s.push_str(&flow::container_css(&block.kind));
     if let Some(p) = box_paint(block, assets) {
         let _ = write!(s, "background:{p};");
     }
@@ -292,16 +302,18 @@ pub fn block_box(block: &Block, assets: &dyn Assets) -> String {
 }
 
 /// Position, size, opacity, stacking and the block's own transform.
-fn box_geometry(b: &BlockBase) -> String {
-    let mut s = format!(
-        "position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;box-sizing:border-box;opacity:{};z-index:{};",
-        n(b.position.x),
-        n(b.position.y),
-        n(b.size.width),
-        n(b.size.height),
-        n(b.opacity),
-        b.layer_order
-    );
+fn box_geometry(b: &BlockBase, parent: Option<FlowParent>) -> String {
+    let mut s = match parent {
+        None => format!(
+            "position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;box-sizing:border-box;",
+            n(b.position.x),
+            n(b.position.y),
+            n(b.size.width),
+            n(b.size.height),
+        ),
+        Some(p) => flow::child_css(b, p),
+    };
+    let _ = write!(s, "opacity:{};z-index:{};", n(b.opacity), b.layer_order);
     let transform = base_transform(b);
     if !transform.is_empty() {
         let _ = write!(s, "transform:{};", transform.join(" "));
