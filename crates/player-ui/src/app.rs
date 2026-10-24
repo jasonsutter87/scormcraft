@@ -1,19 +1,27 @@
 //! The running player: owns the engine, drives its clock, routes learner
 //! input to it, and carries out its effects.
 
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Course, FeedbackStyle, LocalizedString, SlideTransition, StageSize, TransitionType};
+use podium_core::schema::{
+    Course, FeedbackStyle, LocalizedString, PhonePanels, RegionName, SlideTransition, StageSize, TransitionType,
+};
 use podium_core::{Id, LocaleKey};
-use podium_player::{Effect, Input, Player as Engine, Refusal};
+use podium_player::{Answer, Effect, Input, Player as Engine, Refusal};
 use podium_render::components::{BlockEvent, Captions, Env, Stage, View};
 use podium_render::css::{Assets, BaseUrl};
 
-use crate::chrome::{activation_stays_here, focus_menu_button, Chrome, Menu};
+use crate::chrome::{activation_stays_here, Bar};
+use crate::dialog::Dialog;
+use crate::focus;
 use crate::lms::{self, Lms};
+use crate::look::look;
 use crate::narration::{Narration, Want};
-use crate::quiz::QuizPanel;
+use crate::panels::{available, Popup, SideContent, SidePanel};
+use crate::quiz::{unanswered, FeedbackDialog, QuizPanel};
+use crate::shell::{use_shell, Exit, Shell};
 
 pub const STYLES: &str = include_str!("player.css");
 
@@ -27,18 +35,41 @@ pub struct Toast {
     pub style: FeedbackStyle,
 }
 
+/// The last answer checked, for the feedback dialog.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Graded {
+    pub id: Id,
+    pub grade: podium_player::Grade,
+    pub attempts: u32,
+    /// Tries still allowed, when the question has a limit.
+    pub left: Option<u32>,
+}
+
 /// Shared, reactive handle the player's child components use.
 #[derive(Clone, Copy)]
 pub struct Ctl {
     pub engine: Signal<Engine>,
     pub view: Signal<View>,
     pub toast: Signal<Option<Toast>>,
-    pub last_grade: Signal<Option<(Id, podium_player::Grade)>>,
+    pub last_grade: Signal<Option<Graded>>,
+    /// Whether the feedback dialog for `last_grade` is up.
+    pub feedback_open: Signal<bool>,
+    /// Counts "Try again", so the answer inputs start over.
+    pub retry_epoch: Signal<u32>,
+    /// The answers the learner has entered and not yet submitted.
+    pub drafts: Signal<BTreeMap<Id, Answer>>,
+    /// Playback speed of the slide clock and the media.
+    pub speed: Signal<f64>,
+    /// Volume, 0 to 1.
+    pub volume: Signal<f64>,
+    pub muted: Signal<bool>,
     pub locale: Signal<String>,
     /// Base URL that relative media paths resolve against.
     pub base: Signal<String>,
     /// The slide's voiceover audio.
     pub narration: Narration,
+    /// Where focus was when each open layer appeared.
+    layer_focus: Signal<Vec<Option<web_sys::HtmlElement>>>,
     /// The LMS the course runs in, if any.
     lms: Signal<Option<Lms>>,
 }
@@ -81,7 +112,7 @@ impl Ctl {
     }
 
     /// The learner's locale, else the course's language.
-    fn locale_key(&self) -> LocaleKey {
+    pub(crate) fn locale_key(&self) -> LocaleKey {
         let fallback = self.engine.read().course().metadata.language.clone();
         LocaleKey::try_from(self.locale.read().as_str()).unwrap_or(fallback)
     }
@@ -96,9 +127,73 @@ impl Ctl {
             autoplay: e.narration_autoplay(),
             running: e.narration_running(),
             at_ms: e.state().slide_ms,
+            rate: *self.speed.peek(),
+            volume: if *self.muted.peek() { 0.0 } else { *self.volume.peek() },
         };
         drop(e);
         self.narration.sync(want);
+    }
+
+    pub fn set_speed(mut self, speed: f64) {
+        self.speed.set(speed);
+        self.levels();
+    }
+
+    pub fn set_volume(mut self, volume: f64) {
+        self.volume.set(volume.clamp(0.0, 1.0));
+        self.muted.set(false);
+        self.levels();
+    }
+
+    pub fn set_muted(mut self, muted: bool) {
+        self.muted.set(muted);
+        self.levels();
+    }
+
+    /// Carry the speed and volume to the narration and to the media on the slide.
+    fn levels(self) {
+        self.narrate();
+        let volume = if *self.muted.peek() { 0.0 } else { *self.volume.peek() };
+        media_levels(volume, *self.speed.peek());
+    }
+
+    /// Submit the answers entered on this slide, from one button outside the
+    /// questions. Questions already answered right are left alone.
+    pub fn submit_all(self) {
+        let questions: Vec<_> = self.engine.read().slide_questions().into_iter().cloned().collect();
+        let mut sent = false;
+        for q in questions {
+            let id = q.base.id.clone();
+            if self.engine.read().state().answers.get(&id).is_some_and(|r| r.grade.correct) {
+                continue;
+            }
+            let answer = self.drafts.peek().get(&id).cloned().or_else(|| unanswered(&q.kind));
+            match answer {
+                Some(answer) => {
+                    sent = true;
+                    self.send(Input::Submit { id, answer });
+                }
+                None => self.info(rejected_text(true)),
+            }
+        }
+        if !sent && self.toast.peek().is_none() {
+            self.info("Nothing left to submit.");
+        }
+    }
+
+    /// Whether the course is running inside an LMS.
+    pub fn in_lms(&self) -> bool {
+        self.lms.peek().is_some()
+    }
+
+    /// The learner chose to leave: end the LMS session, and try to close
+    /// the window (a browser only allows it for a window a script opened).
+    pub fn leave(self) {
+        self.track(true);
+        self.narration.stop();
+        if let Some(w) = web_sys::window() {
+            let _ = w.close();
+        }
     }
 
     /// The learner chose to hear the narration.
@@ -134,7 +229,30 @@ impl Ctl {
         match effect {
             Effect::SlideEntered { .. } => {
                 self.last_grade.set(None);
+                self.feedback_open.set(false);
+                self.drafts.write().clear();
                 self.toast.set(None);
+                // The new slide's media start at the learner's speed and volume.
+                let (volume, speed) = (if *self.muted.peek() { 0.0 } else { *self.volume.peek() }, *self.speed.peek());
+                spawn(async move {
+                    gloo_timers::future::TimeoutFuture::new(100).await;
+                    media_levels(volume, speed);
+                });
+            }
+            Effect::LayerShown { layer_id } => {
+                // Focus goes into a layer that opens as a dialog, and back
+                // to where it was when the layer closes.
+                let before = focus::active();
+                self.layer_focus.write().push(before);
+                let sel = format!("[data-layer=\"{layer_id}\"]");
+                spawn(async move {
+                    gloo_timers::future::TimeoutFuture::new(0).await;
+                    focus::focus_selector(&sel);
+                });
+            }
+            Effect::LayerHidden { .. } => {
+                let back = self.layer_focus.write().pop().flatten();
+                focus::focus_later(back);
             }
             Effect::PlayMedia { block_id } => media(&block_id, true),
             Effect::PauseMedia { block_id } => media(&block_id, false),
@@ -144,7 +262,10 @@ impl Ctl {
                 let text = self.text(&message);
                 self.toast.set(Some(Toast { text, style }));
             }
-            Effect::Graded { id, grade, .. } => self.last_grade.set(Some((id, grade))),
+            Effect::Graded { id, grade, attempts, attempts_left } => {
+                self.last_grade.set(Some(Graded { id, grade, attempts, left: attempts_left }));
+                self.feedback_open.set(true);
+            }
             Effect::AnswerRejected { incomplete, .. } => self.info(rejected_text(incomplete)),
             Effect::Refused { reason } => {
                 if let Some(text) = refusal_text(reason) {
@@ -216,6 +337,19 @@ fn media(block: &Id, play: bool) {
     }
 }
 
+/// Set the volume and speed of the video and audio blocks on the slide.
+fn media_levels(volume: f64, speed: f64) {
+    use web_sys::wasm_bindgen::JsCast;
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    let Ok(list) = doc.query_selector_all(".podium-stage video, .podium-stage audio") else { return };
+    for i in 0..list.length() {
+        if let Some(m) = list.item(i).and_then(|n| n.dyn_into::<web_sys::HtmlMediaElement>().ok()) {
+            m.set_volume(volume);
+            m.set_playback_rate(speed);
+        }
+    }
+}
+
 fn tracing_status(completed: bool, passed: Option<bool>, score: Option<f64>) {
     web_sys::console::log_1(&format!("podium: completed={completed} passed={passed:?} score={score:?}").into());
 }
@@ -233,6 +367,7 @@ fn block_input(e: BlockEvent) -> Input {
         BlockEvent::Down(block_id) => Input::PointerDown { block_id },
         BlockEvent::Up(block_id) => Input::PointerUp { block_id },
         BlockEvent::MediaEnded(block_id) => Input::MediaEnded { block_id },
+        BlockEvent::CloseLayer(layer_id) => Input::CloseLayer { layer_id },
         BlockEvent::Input { variable, value } => Input::SetVariable { variable_id: variable, value },
     }
 }
@@ -268,7 +403,7 @@ fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
         loop {
             gloo_timers::future::TimeoutFuture::new(TICK_MS).await;
             let t = now_ms();
-            ctl.send(Input::Tick { ms: (t - last).min(MAX_TICK_MS) });
+            ctl.send(Input::Tick { ms: (t - last).min(MAX_TICK_MS) * *ctl.speed.peek() });
             last = t;
         }
     });
@@ -279,6 +414,8 @@ fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
 ///
 /// With `lms`, the player looks for the LMS it may be running in, reports
 /// to it and resumes the learner where it last saw them (see [`lms`]).
+///
+/// The chrome follows the course's `theme.player` (see `docs/player.md`).
 #[component]
 pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>, #[props(default)] lms: bool) -> Element {
     let seed = (js_sys::Math::random() * u32::MAX as f64) as u64;
@@ -297,9 +434,16 @@ pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>, #[props(d
         view,
         toast: use_signal(|| None),
         last_grade: use_signal(|| None),
+        feedback_open: use_signal(|| false),
+        retry_epoch: use_signal(|| 0),
+        drafts: use_signal(BTreeMap::new),
+        speed: use_signal(|| 1.0),
+        volume: use_signal(|| 1.0),
+        muted: use_signal(|| false),
         locale,
         base: base_url,
         narration,
+        layer_focus: use_signal(Vec::new),
         lms: use_signal(|| session.clone()),
     };
     use_hook(move || {
@@ -308,7 +452,9 @@ pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>, #[props(d
         }
     });
     use_drop(move || narration.stop());
-    let mut menu_open = use_signal(|| false);
+    let layout = course.theme.player.clone().unwrap_or_default().resolve();
+    let look = look(&course, &layout);
+    let shell = use_shell(layout);
 
     let emit = Callback::new(move |e: BlockEvent| ctl.send(block_input(e)));
     let course_signal = use_signal(|| course.clone());
@@ -328,36 +474,186 @@ pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>, #[props(d
     let slide_id = engine.read().current_slide().id().clone();
     let transition = slide_transition(&course, &slide_id);
     let has_quiz = !engine.read().slide_questions().is_empty();
+    let layout = shell.layout();
+    let phone = *shell.phone.read();
+    let modal = shell.modal() || *ctl.feedback_open.read();
+
+    // On a phone the controls move to the bottom bar, the title stays on top.
+    let (top, bottom) = if phone && layout.phone_bottom_bar {
+        let (moved, kept): (Vec<_>, Vec<_>) = layout.top.widgets.iter().cloned().partition(|w| w.is_control());
+        (kept, moved.into_iter().chain(layout.bottom.widgets.iter().cloned()).collect())
+    } else {
+        (layout.top.widgets.clone(), layout.bottom.widgets.clone())
+    };
+    let breakpoint = layout.breakpoint;
+    let drawer = *shell.drawer.read();
+    let sheet = layout.phone_panels == PhonePanels::Sheet;
+    let popup = *shell.popup.read();
+    let exit = *shell.exit.read();
+    let mut shell_phone = shell.phone;
+
+    if exit == Exit::Left {
+        return rsx! {
+            div { class: "podium-player", style: "{look.style}", "data-scheme": look.scheme, "data-density": look.density,
+                ExitedView {}
+            }
+        };
+    }
 
     rsx! {
         div {
             class: "podium-player",
+            style: "{look.style}",
+            "data-scheme": look.scheme,
+            "data-density": look.density,
+            "data-phone": "{phone}",
             // Not a tab stop (it has no ring to show), but it can hold focus so
-            // the arrow keys work from the start and after a menu closes.
+            // the arrow keys work from the start and after a panel closes.
             tabindex: "-1",
             autofocus: true,
+            onresize: move |e| {
+                if let Ok(size) = e.get_border_box_size() {
+                    let narrow = size.width < breakpoint;
+                    if *shell_phone.peek() != narrow {
+                        shell_phone.set(narrow);
+                    }
+                }
+            },
             onkeydown: move |e| {
-                if e.key() == Key::Escape && menu_open() {
-                    menu_open.set(false);
-                    focus_menu_button();
+                // Escape closes the layer on top, if it is a dialog.
+                if e.key() == Key::Escape {
+                    let top = {
+                        let eng = ctl.engine.read();
+                        let slide = eng.current_slide();
+                        eng.state().layers.iter().rev().find(|id| slide.base.layers.iter().any(|l| &l.id == *id && l.is_dialog)).cloned()
+                    };
+                    if let Some(layer_id) = top {
+                        ctl.send(Input::CloseLayer { layer_id });
+                    }
                 } else if let Some(input) = key_input(e.key()) {
                     ctl.send(input)
                 }
             },
-            Chrome { on_menu: move |_| menu_open.toggle(), menu_open: menu_open() }
-            div { class: "podium-body",
-                if menu_open() {
-                    Menu { on_pick: move |_| { menu_open.set(false); focus_menu_button(); } }
+            // Behind a dialog nothing can be reached.
+            div { class: "podium-chrome", "inert": modal.then_some("true"),
+                Bar { region: RegionName::Top, widgets: top }
+                div { class: "podium-body",
+                    if !phone {
+                        SidePanel { region: RegionName::Left }
+                    }
+                    main { class: "podium-main",
+                        div { class: "podium-stagearea",
+                            Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone }
+                            if has_quiz {
+                                QuizPanel { key: "{slide_id}" }
+                            }
+                            ResultsPanel {}
+                        }
+                        if phone {
+                            CaptionsBelow {}
+                        }
+                        Bar { region: RegionName::Bottom, widgets: bottom }
+                    }
+                    if !phone {
+                        SidePanel { region: RegionName::Right }
+                    }
+                    Bar { region: RegionName::Overlay, widgets: layout.overlay.widgets.clone() }
                 }
-                Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition }
             }
-            if has_quiz {
-                QuizPanel { key: "{slide_id}" }
-            }
-            ResultsPanel {}
             ToastView {}
+            if phone {
+                if let Some(region) = drawer {
+                    DrawerView { region, sheet }
+                }
+            }
+            if let Some(panel) = popup {
+                Popup { panel }
+            }
+            if exit == Exit::Asking {
+                ExitDialog {}
+            }
+            if *ctl.feedback_open.read() {
+                FeedbackDialog {}
+            }
         }
     }
+}
+
+/// A side region on a phone: a drawer from the left, or a sheet from below.
+#[component]
+fn DrawerView(region: RegionName, sheet: bool) -> Element {
+    let ctl = use_context::<Ctl>();
+    let mut shell = use_context::<Shell>();
+    let layout = shell.layout();
+    // A region with nothing to show has no drawer.
+    if available(&ctl, &layout.region(region).widgets).is_empty() {
+        return rsx! {};
+    }
+    let class = if sheet { "podium-drawer sheet" } else { "podium-drawer" };
+    rsx! {
+        div { class: "podium-scrim", onclick: move |_| shell.drawer.set(None) }
+        Dialog { label: "Course panels", class, on_close: move |_| shell.drawer.set(None),
+            SideContent { region, phone: true }
+        }
+    }
+}
+
+/// "Leave the course?"
+#[component]
+fn ExitDialog() -> Element {
+    let ctl = use_context::<Ctl>();
+    let mut shell = use_context::<Shell>();
+    rsx! {
+        div { class: "podium-scrim", onclick: move |_| shell.exit.set(Exit::Closed) }
+        Dialog { label: "Leave the course?", class: "podium-modal", on_close: move |_| shell.exit.set(Exit::Closed),
+            h2 { "Leave the course?" }
+            p { "Your progress is saved. Next time you'll pick up right where you left off." }
+            div { class: "podium-modal-actions",
+                button { r#type: "button", class: "podium-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), "Stay" }
+                button {
+                    r#type: "button",
+                    class: "podium-button",
+                    onclick: move |_| {
+                        ctl.leave();
+                        shell.exit.set(Exit::Left);
+                    },
+                    "Exit course"
+                }
+            }
+        }
+    }
+}
+
+/// What shows once the learner has left.
+#[component]
+fn ExitedView() -> Element {
+    let ctl = use_context::<Ctl>();
+    let mut shell = use_context::<Shell>();
+    rsx! {
+        div { class: "podium-message", role: "status",
+            div { class: "podium-exited",
+                h1 { "You have left the course" }
+                p { "Your progress is saved. You can close this window." }
+                // An LMS session ends for good; a course on its own can go on.
+                if !ctl.in_lms() {
+                    button { r#type: "button", class: "podium-button", onclick: move |_| shell.exit.set(Exit::Closed), "Return to the course" }
+                }
+            }
+        }
+    }
+}
+
+/// The subtitle under the slide, on a phone, where it can't cover the slide.
+#[component]
+fn CaptionsBelow() -> Element {
+    let ctl = use_context::<Ctl>();
+    let locale = ctl.locale_key();
+    let e = ctl.engine.read();
+    if !e.has_captions() || !e.captions_on() {
+        return rsx! {};
+    }
+    let text = e.caption_now(&locale).map(|c| c.text.clone()).unwrap_or_default();
+    rsx! { div { class: "podium-captions-below", "aria-live": "polite", "aria-atomic": "true", "{text}" } }
 }
 
 /// A slide's transition, or its scene's when it has none.
@@ -386,7 +682,7 @@ fn transition_class(kind: TransitionType) -> &'static str {
 /// The slide, scaled to fit the space it is given. Each new slide plays
 /// its transition as it mounts.
 #[component]
-fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>) -> Element {
+fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>, phone: bool) -> Element {
     let mut scale = use_signal(|| 1.0f64);
     rsx! {
         div {
@@ -408,7 +704,9 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>)
                         style: "animation-duration:{transition.as_ref().map(|t| t.duration).unwrap_or(0.0)}ms;",
                         Stage { slide_id: slide_id.clone() }
                     }
-                    SubtitleOverlay {}
+                    if !phone {
+                        SubtitleOverlay {}
+                    }
                 }
             }
         }
