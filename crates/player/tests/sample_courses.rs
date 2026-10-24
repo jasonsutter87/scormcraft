@@ -252,3 +252,15 @@ fn answers_alone_do_not_complete_the_course() {
     assert_eq!(p.state().passed, None);
     assert_eq!(p.state().visited.len(), 1, "only the title slide has been visited");
 }
+
+/// Before any answer the score is a plain zero (never -0) and nothing counts
+/// as answered, so an LMS isn't told the learner failed.
+#[test]
+fn nothing_is_scored_before_the_first_answer() {
+    for name in ["workplace-safety", "phishing-awareness", "customer-service"] {
+        let p = started(&load(name));
+        assert!(!p.has_scored_answers(), "{name}");
+        let score = p.score().unwrap();
+        assert!(score == 0.0 && score.is_sign_positive(), "{name}: {score}");
+    }
+}
