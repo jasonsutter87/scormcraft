@@ -91,6 +91,19 @@ fn body(name: &str) -> &'static str {
         "trigger" => r#"<path d="M13 2 4 14h7l-1 8 9-12h-7z"/>"#,
         "variable" => r#"<path d="M8 3H6a2 2 0 0 0-2 2v3a2 2 0 0 1-2 2 2 2 0 0 1 2 2v3a2 2 0 0 0 2 2h2M16 3h2a2 2 0 0 1 2 2v3a2 2 0 0 0 2 2 2 2 0 0 0-2 2v3a2 2 0 0 1-2 2h-2M9 9l6 6M15 9l-6 6"/>"#,
         "edit" => r#"<path d="M12 20h9M16.5 3.5a2.1 2.1 0 0 1 3 3L7 19l-4 1 1-4z"/>"#,
+        // Canvas: align and distribute objects, flip, grid.
+        "align-objects" => r#"<path d="M3 4h18M3 20h18"/><rect x="6" y="8" width="5" height="8" rx="1"/><rect x="13" y="8" width="5" height="8" rx="1"/>"#,
+        "obj-left" => r#"<path d="M4 3v18"/><rect x="7" y="6" width="12" height="4" rx="1"/><rect x="7" y="14" width="7" height="4" rx="1"/>"#,
+        "obj-center" => r#"<path d="M12 3v18"/><rect x="5" y="6" width="14" height="4" rx="1"/><rect x="8" y="14" width="8" height="4" rx="1"/>"#,
+        "obj-right" => r#"<path d="M20 3v18"/><rect x="5" y="6" width="12" height="4" rx="1"/><rect x="10" y="14" width="7" height="4" rx="1"/>"#,
+        "obj-top" => r#"<path d="M3 4h18"/><rect x="6" y="7" width="4" height="12" rx="1"/><rect x="14" y="7" width="4" height="7" rx="1"/>"#,
+        "obj-middle" => r#"<path d="M3 12h18"/><rect x="6" y="5" width="4" height="14" rx="1"/><rect x="14" y="8" width="4" height="8" rx="1"/>"#,
+        "obj-bottom" => r#"<path d="M3 20h18"/><rect x="6" y="5" width="4" height="12" rx="1"/><rect x="14" y="10" width="4" height="7" rx="1"/>"#,
+        "dist-h" => r#"<path d="M4 3v18M20 3v18"/><rect x="9.5" y="7" width="5" height="10" rx="1"/>"#,
+        "dist-v" => r#"<path d="M3 4h18M3 20h18"/><rect x="7" y="9.5" width="10" height="5" rx="1"/>"#,
+        "flip-h" => r#"<path d="M12 3v18" stroke-dasharray="2 3"/><path d="M9 7v10l-6-5zM15 7v10l6-5z"/>"#,
+        "flip-v" => r#"<path d="M3 12h18" stroke-dasharray="2 3"/><path d="M7 9h10l-5-6zM7 15h10l-5 6z"/>"#,
+        "grid" => r#"<path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/>"#,
         _ => r#"<rect x="4" y="4" width="16" height="16" rx="2"/>"#,
     }
 }
