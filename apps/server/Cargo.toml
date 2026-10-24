@@ -21,6 +21,7 @@ podium-store = { version = "0.1.0", path = "../../crates/store" }
 podium-story = { version = "0.1.0", path = "../../crates/story" }
 podium-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs" }
 podium-tts = { version = "0.1.0", path = "../../crates/tts" }
+rpassword = "7.5.4"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
