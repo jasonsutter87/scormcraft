@@ -135,6 +135,7 @@ pub fn quiz_slide(name: &str, question: &Question) -> Value {
     json!({ "id": new_id("slide"), "name": slide_name(name), "type": "quiz", "question": question })
 }
 
+#[allow(dead_code)] // for quiz pools; QTI tests are not drawn from a pool yet
 pub fn pool_slide(name: &str, pool_id: &str) -> Value {
     json!({ "id": new_id("slide"), "name": slide_name(name), "type": "quiz-pool", "poolId": pool_id })
 }
@@ -152,6 +153,7 @@ pub fn scene(name: &str, slides: Vec<Value>) -> Value {
     json!({ "id": new_id("scene"), "name": slide_name(name), "slides": slides })
 }
 
+#[allow(dead_code)] // for quiz pools; QTI tests are not drawn from a pool yet
 pub fn pool(name: &str, questions: Vec<Question>) -> (String, Value) {
     let id = Id::new().to_string();
     let draw = questions.len();
