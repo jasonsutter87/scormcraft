@@ -1,6 +1,5 @@
 //! Player chrome: title bar, progress, Back/Next, and the slide menu.
 
-use dioxus::document::eval;
 use dioxus::prelude::*;
 use podium_player::Input;
 
@@ -12,7 +11,11 @@ const MENU_BUTTON: &str = "podium-menu-button";
 /// Put focus back on the menu button, after the menu closes. Without it the
 /// focused menu item is removed and keys stop reaching the player.
 pub fn focus_menu_button() {
-    eval(&format!("document.getElementById('{MENU_BUTTON}')?.focus();"));
+    // Script text is forbidden by the page's security policy; use the DOM.
+    let button = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(MENU_BUTTON));
+    if let Some(b) = button.and_then(|el| web_sys::wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlElement>(el).ok()) {
+        let _ = b.focus();
+    }
 }
 
 /// Enter and Space belong to the focused button: they activate it, and are
