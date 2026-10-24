@@ -31,6 +31,10 @@ pub trait UserStore: Send + Sync {
     async fn get_user(&self, id: &Id) -> Result<User>;
     /// The user and their password hash, for login.
     async fn find_login(&self, email: &str) -> Result<(User, String)>;
+    /// Give the account with this email a new password and end all its
+    /// sessions, so every device has to sign in again. `NotFound` if no
+    /// account has the email.
+    async fn set_password(&self, email: &str, password_hash: &str) -> Result<User>;
 
     /// Sign-up in one transaction: the user, a tenant named `organization`
     /// under the first free slug in `slugs`, the user as its owner, and the
@@ -195,6 +199,16 @@ impl UserStore for Database {
             .query("SELECT id, email, name, created_at FROM users WHERE id = ?1", [id.as_str()])
             .await?;
         user_from(&rows.next().await?.ok_or(StoreError::NotFound)?, 0)
+    }
+
+    async fn set_password(&self, email: &str, password_hash: &str) -> Result<User> {
+        let (user, _) = self.find_login(email).await?;
+        let conn = self.conn().await;
+        let tx = conn.transaction().await?;
+        tx.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", [password_hash, user.id.as_str()]).await?;
+        tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user.id.as_str()]).await?;
+        tx.commit().await?;
+        Ok(user)
     }
 
     async fn find_login(&self, email: &str) -> Result<(User, String)> {
