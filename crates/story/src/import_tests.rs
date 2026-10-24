@@ -1,0 +1,358 @@
+//! The importer on a small synthetic Storyline file (see `testing`).
+
+use std::collections::BTreeMap;
+
+use podium_core::schema::{
+    AnimationType, BlockKind, ComparisonOperator, Course, Easing, LinkTarget, QuestionKind, ScalarValue, Slide, SlideKind, SlideRevisit, TimelineMode,
+    TriggerAction, TriggerEvent, VariableType,
+};
+use podium_core::{Id, Validate};
+
+use crate::archive::testing::zip_of;
+use crate::testing::{self, AUDIO, PIC, VTT};
+use crate::{import, ImportError, Imported};
+
+fn imported() -> Imported {
+    import(&testing::story_zip()).expect("the synthetic story imports")
+}
+
+fn with_files(edit: impl FnOnce(&mut Vec<(String, Vec<u8>)>)) -> Result<Imported, ImportError> {
+    let mut files = testing::files();
+    edit(&mut files);
+    import(&testing::zip_of_owned(&files))
+}
+
+fn replace(files: &mut [(String, Vec<u8>)], path: &str, from: &str, to: &str) {
+    let f = files.iter_mut().find(|(p, _)| p == path).expect("file");
+    let text = String::from_utf8(f.1.clone()).unwrap().replace(from, to);
+    f.1 = text.into_bytes();
+}
+
+fn slide<'a>(c: &'a Course, name: &str) -> &'a Slide {
+    c.slides().find(|s| s.base.name == name).unwrap_or_else(|| panic!("no slide {name}"))
+}
+
+fn welcome(c: &Course) -> &Slide {
+    slide(c, "Welcome")
+}
+
+fn block<'a>(s: &'a Slide, name: &str) -> &'a podium_core::schema::Block {
+    s.all_blocks().into_iter().find(|b| b.base.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no block {name}"))
+}
+
+fn has_note(i: &Imported, part: &str) -> bool {
+    i.notes.iter().any(|n| n.contains(part))
+}
+
+#[test]
+fn scenes_slides_and_course_details() {
+    let got = imported();
+    let c = &got.course;
+    assert!(c.check().is_ok());
+    let scenes: Vec<_> = c.scenes.iter().map(|s| (s.name.as_str(), s.slides.iter().map(|s| s.base.name.as_str()).collect::<Vec<_>>())).collect();
+    assert_eq!(scenes, [("Introduction", vec!["Welcome", "Second"]), ("Check", vec!["Question 1", "Results"])]);
+    let kinds: Vec<_> = c.slides().map(|s| std::mem::discriminant(&s.kind)).collect();
+    assert_eq!(kinds[0], std::mem::discriminant(&SlideKind::Content));
+    assert!(matches!(slide(c, "Question 1").kind, SlideKind::Quiz { .. }));
+    assert!(matches!(slide(c, "Results").kind, SlideKind::Results { .. }));
+    assert_eq!((c.stage_size.width, c.stage_size.height), (960, 540));
+    assert_eq!(c.metadata.title.get("en-US"), Some("Safety Basics"));
+    assert_eq!(c.metadata.author.as_deref(), Some("Pat Author"));
+    assert_eq!(c.metadata.language.as_str(), "en-US");
+    assert_eq!(c.metadata.created_at.to_rfc3339(), "2021-09-08T16:43:00.353348800+00:00");
+    assert_eq!(c.scoring.passing_score, 70.0);
+    let w = welcome(c);
+    assert_eq!(w.base.notes.as_deref(), Some("Speaker notes here."));
+    assert_eq!(w.base.duration, Some(5000.0));
+    assert_eq!(w.base.revisit_behavior, SlideRevisit::Reset);
+    assert!(has_note(&got, "Slide masters"), "{:?}", got.notes);
+}
+
+#[test]
+fn a_text_box_keeps_its_words_look_position_and_timing() {
+    let got = imported();
+    let b = block(welcome(&got.course), "Text Box");
+    let BlockKind::Text { content, style } = &b.kind else { panic!("not text") };
+    assert_eq!(content.get("en-US"), Some("<p>Big bold</p>"));
+    assert_eq!(style.font_family, "Montserrat");
+    assert_eq!(style.font_size, 32.0);
+    assert_eq!(style.color.as_str(), "#112233");
+    assert_eq!(style.font_weight, podium_core::schema::FontWeight::W700);
+    assert_eq!(style.text_align, podium_core::schema::TextAlign::Center);
+    assert_eq!(style.vertical_align, podium_core::schema::VerticalAlign::Center);
+    assert_eq!((b.base.position.x, b.base.position.y, b.base.size.width, b.base.size.height), (100.0, 50.0, 400.0, 60.0));
+    assert_eq!((b.base.timeline_mode, b.base.start_sec), (Some(TimelineMode::UntilEnd), Some(0.5)));
+    let fade = welcome(&got.course).base.timeline.as_ref().unwrap().entries.iter().find(|e| e.object_id == b.base.id).unwrap();
+    assert_eq!((fade.animation, fade.start_time, fade.duration, fade.easing), (AnimationType::FadeIn, 500.0, 750.0, Easing::Linear));
+}
+
+#[test]
+fn pictures_become_images_with_placeholder_files() {
+    let got = imported();
+    let b = block(welcome(&got.course), "Logo");
+    let BlockKind::Image { src, alt, .. } = &b.kind else { panic!("not an image") };
+    assert_eq!(alt.get("en-US"), Some("The logo"));
+    assert_eq!(b.base.rotation, 90.0);
+    assert_eq!(b.base.timeline_mode, Some(TimelineMode::Always));
+    let asset = got.assets.iter().find(|a| a.placeholder == src.as_str()).expect("the file is returned");
+    assert_eq!((asset.mime_type.as_str(), asset.bytes.as_slice()), ("image/png", PIC));
+    assert!(src.as_str().starts_with(crate::PLACEHOLDER_PREFIX));
+}
+
+#[test]
+fn narration_becomes_slide_audio_with_captions_and_its_script() {
+    let got = imported();
+    let w = welcome(&got.course);
+    let a = w.base.audio.as_ref().expect("slide audio");
+    let en = podium_core::LocaleKey::try_from("en-US").unwrap();
+    assert_eq!(a.duration_ms, Some(3000.0));
+    assert!(a.autoplay);
+    let cues: Vec<_> = a.captions[&en].iter().map(|c| (c.start, c.end, c.text.as_str())).collect();
+    assert_eq!(cues, [(0.0, 1500.0, "Hello there."), (1500.0, 3000.0, "Welcome aboard.")]);
+    let g = &a.generated[&en];
+    assert_eq!((g.engine.as_str(), g.voice.as_str(), g.text.as_str()), ("elevenlabs", "voice123", "Hello there.\nWelcome aboard."));
+    let file = got.assets.iter().find(|x| x.placeholder == a.src[&en].as_str()).unwrap();
+    assert_eq!((file.mime_type.as_str(), file.bytes.as_slice()), ("audio/mpeg", AUDIO));
+    assert!(w.all_blocks().iter().all(|b| !matches!(b.kind, BlockKind::Audio { .. })), "the narration is not also a block");
+    assert!(has_note(&got, "starts partway"));
+    assert!(has_note(&got, "ElevenLabs"));
+    assert!(VTT.contains("Hello there"));
+}
+
+#[test]
+fn buttons_have_labels_fill_line_and_states() {
+    let got = imported();
+    let b = block(welcome(&got.course), "Button");
+    let BlockKind::Button { label, .. } = &b.kind else { panic!("not a button") };
+    assert_eq!(label.get("en-US"), Some("Start"));
+    assert_eq!(b.base.fill.as_ref().map(|c| c.as_str()), Some("#29b494"));
+    assert_eq!(b.base.border.as_ref().map(|x| (x.width, x.color.as_str().to_owned())), Some((2.0, "#000000".to_owned())));
+    assert_eq!(b.base.initial_state, "normal");
+    let names: Vec<_> = b.base.states.iter().map(|s| s.name.as_str()).collect();
+    assert_eq!(names, ["hover", "disabled"]);
+    let hover = b.base.states[0].overrides.as_ref().unwrap();
+    assert_eq!(hover["fill"], "#ff0000");
+    assert_eq!(hover["label"], "Start now");
+    assert!(b.base.states[1].overrides.is_none(), "disabled looks like normal");
+    assert_eq!((b.base.timeline_mode, b.base.start_sec), (Some(TimelineMode::UntilEnd), Some(2.0)));
+}
+
+#[test]
+fn shapes_keep_fill_transparency_radius_and_effects() {
+    let got = imported();
+    let w = welcome(&got.course);
+    let b = block(w, "Panel");
+    assert!(matches!(b.kind, BlockKind::Shape { shape: podium_core::schema::ShapeKind::Rectangle, .. }));
+    assert_eq!(b.base.fill.as_ref().map(|c| c.as_str()), Some("rgba(68,114,196,0.5)"));
+    assert!(b.base.border.as_ref().is_some_and(|x| (x.radius - 8.33).abs() < 0.01));
+    assert_eq!((b.base.timeline_mode, b.base.duration_sec), (Some(TimelineMode::Windowed), Some(2.5)));
+    let effects: Vec<_> = w.base.timeline.as_ref().unwrap().entries.iter().filter(|e| e.object_id == b.base.id).map(|e| (e.animation, e.start_time, e.duration)).collect();
+    assert_eq!(effects, [(AnimationType::SlideUp, 0.0, 1000.0), (AnimationType::FadeOut, 2000.0, 500.0)]);
+}
+
+#[test]
+fn groups_hold_children_relative_to_their_origin() {
+    let got = imported();
+    let g = block(welcome(&got.course), "Group");
+    let BlockKind::Group { children } = &g.kind else { panic!("not a group") };
+    assert_eq!(children.len(), 1);
+    let c = &children[0];
+    assert_eq!((c.base.position.x, c.base.position.y), (10.0, 10.0));
+    assert!(matches!(&c.kind, BlockKind::Text { content, .. } if content.get("en-US") == Some("<p>In a group</p>")));
+}
+
+#[test]
+fn layers_keep_their_settings_and_a_close_button_hides_its_own_layer() {
+    let got = imported();
+    let w = welcome(&got.course);
+    let l = &w.base.layers[0];
+    assert_eq!(l.name, "Popup");
+    assert!(l.is_dialog && l.prevent_base_interaction && l.pause_base_timeline && !l.visible);
+    assert_eq!(l.revisit_behavior, podium_core::schema::LayerRevisit::Resume);
+    assert_eq!(l.blocks.len(), 2);
+    let close = l.blocks.iter().find(|b| b.base.name.as_deref() == Some("Close group")).unwrap();
+    let hide = w.base.triggers.iter().find(|t| matches!(&t.event, TriggerEvent::Click { target_id } if target_id == &close.base.id)).unwrap();
+    assert_eq!(hide.actions, [TriggerAction::HideLayer { layer_id: l.id.clone() }]);
+}
+
+#[test]
+fn triggers_become_podium_triggers_and_the_rest_are_noted() {
+    let got = imported();
+    let w = welcome(&got.course);
+    let button = block(w, "Button").base.id.clone();
+    let layer = w.base.layers[0].id.clone();
+    let of_button: Vec<_> = w.base.triggers.iter().filter(|t| matches!(&t.event, TriggerEvent::Click { target_id } if *target_id == button)).collect();
+    assert_eq!(of_button.len(), 4);
+    assert_eq!(of_button[0].actions, [TriggerAction::ShowLayer { layer_id: layer }]);
+    let next = got.course.find_slide(match &of_button[1].actions[0] {
+        TriggerAction::GoToSlide { slide_id } => slide_id,
+        other => panic!("{other:?}"),
+    });
+    assert_eq!(next.map(|s| s.base.name.as_str()), Some("Second"));
+    assert!(matches!(&of_button[2].actions[0], TriggerAction::SetVariable { value: ScalarValue::Number(n), .. } if *n == 1.0));
+    assert_eq!(of_button[3].actions, [TriggerAction::OpenUrl { url: "https://example.com/more".into(), target: LinkTarget::Blank }]);
+    let disabled = w.base.triggers.iter().find(|t| t.event == TriggerEvent::SlideStart && matches!(&t.actions[0], TriggerAction::SetState { .. })).unwrap();
+    assert_eq!(disabled.actions, [TriggerAction::SetState { target_id: button, state: "disabled".into() }]);
+    let set_name = w.base.triggers.iter().find(|t| matches!(&t.actions[0], TriggerAction::SetVariable { value: ScalarValue::String(_), .. })).unwrap();
+    assert_eq!(set_name.event, TriggerEvent::SlideStart);
+    assert_eq!(w.base.triggers.len(), 7, "the Next button trigger is not among them");
+    assert!(has_note(&got, "Next and Previous buttons"));
+}
+
+#[test]
+fn variables_skip_the_players_own() {
+    let got = imported();
+    let vars: Vec<_> = got.course.variables.iter().map(|v| (v.name.as_str(), v.kind, v.default_value.clone())).collect();
+    assert_eq!(
+        vars,
+        [
+            ("Score", VariableType::Number, ScalarValue::Number(2.0)),
+            ("Learner", VariableType::String, ScalarValue::String("Ann".into())),
+            ("Seen", VariableType::Boolean, ScalarValue::Bool(true)),
+        ]
+    );
+}
+
+#[test]
+fn a_question_slide_becomes_a_quiz_and_its_objects_are_replaced() {
+    let got = imported();
+    let s = slide(&got.course, "Question 1");
+    let SlideKind::Quiz { question } = &s.kind else { panic!("not a quiz") };
+    assert_eq!(question.base.prompt.get("en-US"), Some("Pick the right one"));
+    let QuestionKind::MultipleChoice { choices, allow_multiple } = &question.kind else { panic!("not multiple choice") };
+    let got_choices: Vec<_> = choices.iter().map(|c| (c.text.get("en-US").unwrap(), c.correct)).collect();
+    assert_eq!(got_choices, [("Wrong", false), ("Right", true)]);
+    assert!(!allow_multiple);
+    assert_eq!(question.base.max_attempts, Some(1));
+    assert_eq!(question.base.feedback.as_ref().unwrap().correct.as_ref().unwrap().get("en-US"), Some("Hello there.\nWelcome aboard."));
+    assert!(s.base.blocks.is_empty(), "choices, title and Submit are drawn by the question");
+    assert!(s.base.layers.is_empty(), "feedback layers became the question's feedback");
+}
+
+#[test]
+fn a_results_slide_uses_the_pass_mark_and_submits_results() {
+    let got = imported();
+    let s = slide(&got.course, "Results");
+    assert!(matches!(s.kind, SlideKind::Results { passing_score, .. } if passing_score == 70.0));
+    assert_eq!(s.base.triggers.len(), 1);
+    assert_eq!(s.base.triggers[0].event, TriggerEvent::SlideStart);
+    assert_eq!(s.base.triggers[0].actions, [TriggerAction::SubmitResults]);
+    assert_eq!(s.base.background.as_ref().and_then(|b| b.color.as_ref()).map(|c| c.as_str()), Some("#000132"));
+}
+
+#[test]
+fn player_settings_resources_and_glossary() {
+    let got = imported();
+    let p = got.course.player.as_ref().unwrap();
+    assert!(!p.show_volume && p.show_seekbar && p.show_resources && !p.show_glossary);
+    assert_eq!(p.resources.len(), 1);
+    assert_eq!((p.resources[0].title.as_str(), p.resources[0].url.as_ref().map(|u| u.as_str())), ("Docs", Some("https://example.com/docs")));
+    assert_eq!((p.glossary[0].term.as_str(), p.glossary[0].definition.as_str()), ("Term", "What it means."));
+    assert!(has_note(&got, "resources that are not titled https"));
+}
+
+#[test]
+fn what_is_not_understood_is_ignored_and_noted() {
+    let got = imported();
+    assert!(has_note(&got, "mysteryShape objects are not supported"), "{:?}", got.notes);
+    assert!(has_note(&got, "imported vector shapes"));
+    assert!(!got.course.slides().flat_map(|s| s.all_blocks()).any(|b| b.base.name.as_deref() == Some("Mystery")));
+}
+
+#[test]
+fn uploaded_files_replace_the_placeholders() {
+    let mut got = imported();
+    let media: BTreeMap<String, String> = got.assets.iter().enumerate().map(|(i, a)| (a.placeholder.clone(), format!("media/real-{i}.bin"))).collect();
+    crate::resolve(&mut got.course, &media, &BTreeMap::new()).expect("still valid");
+    let json = serde_json::to_string(&got.course).unwrap();
+    assert!(!json.contains(crate::PLACEHOLDER_PREFIX));
+    assert!(json.contains("media/real-"));
+}
+
+#[test]
+fn a_missing_file_skips_the_picture_not_the_import() {
+    let got = with_files(|f| f.retain(|(p, _)| !p.ends_with(".png"))).unwrap();
+    assert!(has_note(&got, "pictures whose file is not in the Storyline file"));
+    assert!(welcome(&got.course).all_blocks().iter().all(|b| b.base.name.as_deref() != Some("Logo")));
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn a_cropped_picture_finds_its_edited_copy_among_the_slides_files() {
+    let got = with_files(|f| {
+        replace(f, "story/slides/slide2.xml", "</shapeLst>", r#"<pic g="p2" name="Cropped" assetG="m-lost"><loc l="0" t="0" r="50" b="50"/><crop><rect l="1" t="1" r="9" b="9"/></crop></pic></shapeLst>"#);
+        f.push(("story/slides/_rels/slide2.xml.rels".into(), br#"<Relationships><Relationship Type="media" Target="/story/media/RstandInstandIn.png" Id="x"/><Relationship Type="media" Target="/story/media/RpicPicPicPic.png" Id="y"/></Relationships>"#.to_vec()));
+        f.push(("story/media/RstandInstandIn.png".into(), b"edited-copy".to_vec()));
+    })
+    .unwrap();
+    let b = block(slide(&got.course, "Second"), "Cropped");
+    let BlockKind::Image { src, fit, .. } = &b.kind else { panic!("not an image") };
+    assert_eq!(*fit, podium_core::schema::ImageBlockFit::Cover);
+    assert_eq!(got.assets.iter().find(|a| a.placeholder == src.as_str()).unwrap().bytes, b"edited-copy");
+    assert!(has_note(&got, "edited (cropped or resized) copy"));
+}
+
+#[test]
+fn a_slide_that_cannot_be_read_is_skipped() {
+    let got = with_files(|f| f.iter_mut().find(|(p, _)| p == "story/slides/slide2.xml").unwrap().1 = b"<sld>".to_vec()).unwrap();
+    assert!(got.course.slides().all(|s| s.base.name != "Second"));
+    assert!(has_note(&got, "could not be read"));
+    assert!(got.course.check().is_ok());
+    // A jump to the lost slide is dropped rather than left dangling.
+    assert!(welcome(&got.course).base.triggers.iter().all(|t| !matches!(t.actions[0], TriggerAction::GoToSlide { .. })));
+}
+
+#[test]
+fn comparisons_in_conditions_keep_their_operator() {
+    let got = with_files(|f| {
+        replace(
+            f,
+            "story/slides/slide2.xml",
+            "<trigLst></trigLst>",
+            r#"<trigLst><trig><data enabled="true" event="OnStart" action="jumpToSlide" actSubType="next"><slide/></data>
+               <condLst><trigCond op="gte" dataType="num" floatVal1="3" varG="v-score"/></condLst></trig></trigLst>"#,
+        );
+    })
+    .unwrap();
+    let t = &slide(&got.course, "Second").base.triggers[0];
+    assert_eq!(t.actions, [TriggerAction::NextSlide]);
+    assert_eq!((t.conditions[0].operator, t.conditions[0].value.clone()), (ComparisonOperator::Ge, ScalarValue::Number(3.0)));
+}
+
+#[test]
+fn files_that_are_not_stories_are_refused() {
+    assert!(matches!(import(b"definitely not a zip"), Err(ImportError::NotAZip(_))));
+    assert!(matches!(import(&zip_of(&[("imsmanifest.xml", b"<manifest/>")])), Err(ImportError::NotStoryline)));
+    assert!(matches!(import(&zip_of(&[("story/story.xml", b"<nope/>")])), Err(ImportError::BadStory(_))));
+    assert!(matches!(import(&vec![0u8; crate::MAX_INPUT_BYTES + 1]), Err(ImportError::TooLarge)));
+}
+
+#[test]
+fn unsafe_entries_and_relationships_are_refused() {
+    let mut files = testing::files();
+    files.push(("../evil.txt".into(), b"x".to_vec()));
+    assert!(matches!(import(&testing::zip_of_owned(&files)), Err(ImportError::UnsafePath(_))));
+
+    // A relationship that points out of the package finds no slide.
+    let err = with_files(|f| {
+        let rels = br#"<Relationships><Relationship Type="slide" Target="/../../etc/passwd" Id="R1"/><Relationship Type="slide" Target="/../x.xml" Id="R2"/></Relationships>"#;
+        f.iter_mut().find(|(p, _)| p == "story/_rels/story.xml.rels").unwrap().1 = rels.to_vec();
+    })
+    .unwrap_err();
+    assert!(matches!(err, ImportError::Empty), "{err}");
+}
+
+#[test]
+fn too_many_entries_are_refused() {
+    let names: Vec<String> = (0..=crate::archive::MAX_ENTRIES).map(|i| format!("f{i}")).collect();
+    let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b""[..])).collect();
+    assert!(matches!(import(&zip_of(&files)), Err(ImportError::Limit("entry count"))));
+}
+
+#[test]
+fn imported_ids_are_fresh_each_time() {
+    let (a, b) = (imported(), imported());
+    assert_ne!(a.course.id, b.course.id);
+    let ids = |c: &Course| c.slides().map(|s| s.id().clone()).collect::<Vec<Id>>();
+    assert_ne!(ids(&a.course), ids(&b.course));
+}
