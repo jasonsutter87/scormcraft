@@ -1,4 +1,5 @@
-//! The course library: list, create, import and delete courses.
+//! The course library: list, create, import (SCORM, Podium or Lectern
+//! files) and delete courses.
 
 use dioxus::prelude::*;
 use podium_core::schema::Course;
@@ -32,16 +33,40 @@ async fn create_blank(tenant: &Id, title: &str) -> Result<Id, String> {
     api::create_course(tenant, &course).await.map(|c| c.id).map_err(|e| e.describe())
 }
 
-/// Import a Lectern file; the message says what happened either way.
+/// Most importer notes shown after an import; the rest are counted.
+const SHOWN_NOTES: usize = 6;
+
+/// Import a course file; the message says what happened either way.
 async fn import_file(tenant: &Id, file: dioxus::html::FileData) -> (bool, String) {
-    let text = match file.read_string().await {
-        Ok(t) => t,
+    let bytes = match file.read_bytes().await {
+        Ok(b) => b.to_vec(),
         Err(err) => return (false, format!("Couldn't read {}: {err}", file.name())),
     };
-    match api::import_lectern(tenant, text).await {
-        Ok(r) => (true, format!("Imported with {} changes. {} media files still need uploading.", r.notes.len(), r.pending_assets)),
-        Err(e) => (false, format!("Import failed: {}", e.describe())),
+    match api::import_course(tenant, bytes).await {
+        Ok(r) => (true, import_summary(&file.name(), &r)),
+        Err(e) => (false, format!("Couldn't import {}: {}", file.name(), e.describe())),
     }
+}
+
+/// What an import did, for the notice under the library heading.
+fn import_summary(name: &str, r: &podium_api::ImportResponse) -> String {
+    let kind = match r.format.as_str() {
+        "podium" => "Podium course".to_owned(),
+        "lectern" => "Lectern course".to_owned(),
+        other if other.starts_with("scorm") => other.replacen("scorm", "SCORM", 1),
+        _ => "course".to_owned(),
+    };
+    let mut msg = format!("Imported {name} ({kind}).");
+    if r.pending_assets > 0 {
+        msg.push_str(&format!(" {} file(s) couldn't be kept.", r.pending_assets));
+    }
+    for n in r.notes.iter().take(SHOWN_NOTES) {
+        msg.push_str(&format!("\n• {n}"));
+    }
+    if r.notes.len() > SHOWN_NOTES {
+        msg.push_str(&format!("\n…and {} more notes.", r.notes.len() - SHOWN_NOTES));
+    }
+    msg
 }
 
 #[component]
@@ -98,8 +123,8 @@ pub fn LibraryPage() -> Element {
                     button { r#type: "submit", class: "studio-button", "New course" }
                 }
                 label { class: "studio-button ghost studio-file",
-                    "Import Lectern file"
-                    input { r#type: "file", accept: ".json,application/json", onchange: import }
+                    "Import course"
+                    input { r#type: "file", accept: ".zip,.json,application/zip,application/json", title: "A SCORM package (.zip) or a Podium or Lectern course (.json)", onchange: import }
                 }
             }
             if let Some(m) = message() {
