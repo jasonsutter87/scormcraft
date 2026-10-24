@@ -3,6 +3,7 @@
 
 mod app;
 mod chrome;
+mod narration;
 mod quiz;
 
 pub use app::{Player, STYLES};
