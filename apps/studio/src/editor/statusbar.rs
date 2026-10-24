@@ -66,15 +66,24 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
 }
 
 /// Where saving stands, for the top bar; a conflict offers to reload the
-/// newer revision.
+/// newer revision, and problems that block saving link to the problem list.
 #[component]
 pub(super) fn SaveText() -> Element {
     let doc = use_context::<Doc>();
+    let mut ui = use_context::<Ui>();
     let save = doc.save.read().clone();
     match save {
         SaveState::Saved => rsx! { span { class: "statusbar-save", "Saved" } },
         SaveState::Unsaved => rsx! { span { class: "statusbar-save", "Unsaved changes" } },
         SaveState::Saving => rsx! { span { class: "statusbar-save", "Saving…" } },
+        SaveState::Blocked => {
+            let n = doc.issues().len();
+            rsx! {
+                button { r#type: "button", class: "statusbar-save bad", title: "Show the problems", onclick: move |_| ui.backstage.set(true),
+                    "Can't save: {n} problem(s)"
+                }
+            }
+        }
         SaveState::Failed(e) => rsx! { span { class: "statusbar-save bad", title: "{e}", "Save failed" } },
         SaveState::Conflict { current } => rsx! {
             span { class: "statusbar-save bad", "Someone else saved revision {current}." }
