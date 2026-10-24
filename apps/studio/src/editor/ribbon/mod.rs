@@ -1,106 +1,153 @@
-//! The ribbon: a quick access toolbar and tab strip, then the active tab's
-//! groups of buttons, in the classic Office arrangement. A contextual Format
-//! tab appears while blocks are selected.
+//! The editor's top: a top bar for the course (title, saving, undo, play),
+//! one slim toolbar (insert tools, then controls for whatever is selected,
+//! then panel buttons), and the floating panel those buttons open.
 
 mod animations;
 mod design;
 mod format;
 mod home;
 mod insert;
-mod slideshow;
+mod toolbar;
+mod topbar;
 mod transitions;
-mod view;
 
 use dioxus::prelude::*;
-use podium_core::schema::BlockKind;
 
 use super::icons::Icon;
-use super::ui::{Tab, Ui};
-use super::{actions, Doc};
+use super::ui::{Panel, Ui};
+use super::Doc;
 
 #[component]
 pub fn Ribbon() -> Element {
     let ui = use_context::<Ui>();
     let doc = use_context::<Doc>();
     let has_selection = !doc.selection.read().is_empty();
-    // The contextual tab shows Home once its selection goes away.
-    let current = match (ui.tab)() {
-        Tab::Format if !has_selection => Tab::Home,
-        t => t,
+    // The Format panel has nothing to show once its selection goes away.
+    let panel = match (ui.panel)() {
+        Some(Panel::Format) if !has_selection => None,
+        p => p,
     };
-    let format_label = format_tab_label(doc);
-
     rsx! {
         div { class: "ribbon",
-            div { class: "ribbon-strip", role: "tablist", "aria-label": "Ribbon",
-                QuickAccess {}
-                for t in Tab::STRIP {
-                    button {
-                        key: "{t.label()}",
-                        r#type: "button",
-                        role: "tab",
-                        class: if t == Tab::File { "ribbon-tab file" } else if current == t { "ribbon-tab active" } else { "ribbon-tab" },
-                        "aria-selected": if current == t { "true" } else { "false" },
-                        onclick: move |_| ui.open_tab(t),
-                        "{t.label()}"
-                    }
-                }
-                if has_selection {
-                    button {
-                        r#type: "button",
-                        role: "tab",
-                        class: if current == Tab::Format { "ribbon-tab contextual active" } else { "ribbon-tab contextual" },
-                        "aria-selected": if current == Tab::Format { "true" } else { "false" },
-                        onclick: move |_| ui.open_tab(Tab::Format),
-                        "{format_label}"
-                    }
-                }
-            }
-            div { class: "ribbon-body", role: "tabpanel",
-                match current {
-                    Tab::Home | Tab::File => rsx! { home::HomeTab {} },
-                    Tab::Insert => rsx! { insert::InsertTab {} },
-                    Tab::Design => rsx! { design::DesignTab {} },
-                    Tab::Transitions => rsx! { transitions::TransitionsTab {} },
-                    Tab::Animations => rsx! { animations::AnimationsTab {} },
-                    Tab::SlideShow => rsx! { slideshow::SlideShowTab {} },
-                    Tab::View => rsx! { view::ViewTab {} },
-                    Tab::Format => rsx! { format::FormatTab {} },
+            topbar::TopBar {}
+            div { class: "toolbar-wrap",
+                toolbar::Toolbar {}
+                if let Some(p) = panel {
+                    PanelCard { panel: p }
                 }
             }
         }
     }
 }
 
-/// "Shape Format", "Picture Format" or "Text Format", from what is selected.
-fn format_tab_label(doc: Doc) -> &'static str {
-    let blocks = actions::selected_blocks(doc);
-    match blocks.first().map(|b| &b.kind) {
-        Some(BlockKind::Image { .. }) => "Picture Format",
-        Some(BlockKind::Video { .. } | BlockKind::Audio { .. }) => "Media Format",
-        Some(BlockKind::Text { .. }) => "Text Format",
-        _ => "Shape Format",
-    }
-}
-
-/// Save, Undo and Redo, always one click away, left of the tabs.
+/// A floating panel of grouped settings under the toolbar.
 #[component]
-fn QuickAccess() -> Element {
-    let doc = use_context::<Doc>();
-    let h = doc.history.read();
-    let (can_undo, can_redo) = (h.can_undo(), h.can_redo());
-    drop(h);
+fn PanelCard(panel: Panel) -> Element {
+    let mut ui = use_context::<Ui>();
     rsx! {
-        div { class: "ribbon-qat", role: "toolbar", "aria-label": "Quick access",
-            button { r#type: "button", title: "Save (⌘S)", "aria-label": "Save", onclick: move |_| { spawn(doc.save_now()); }, Icon { name: "save" } }
-            button { r#type: "button", title: "Undo (⌘Z)", "aria-label": "Undo", disabled: !can_undo, onclick: move |_| doc.undo(), Icon { name: "undo" } }
-            button { r#type: "button", title: "Redo (⇧⌘Z)", "aria-label": "Redo", disabled: !can_redo, onclick: move |_| doc.redo(), Icon { name: "redo" } }
+        div { class: "panel-card", role: "dialog", "aria-label": "{panel.label()}",
+            onkeydown: move |e| if e.key() == Key::Escape { ui.panel.set(None) },
+            div { class: "panel-card-head",
+                strong { "{panel.label()}" }
+                button { r#type: "button", class: "tool", title: "Close", "aria-label": "Close", onclick: move |_| ui.panel.set(None),
+                    Icon { name: "close" }
+                }
+            }
+            div { class: "panel-card-body",
+                match panel {
+                    Panel::Design => rsx! { design::DesignTab {} },
+                    Panel::Transitions => rsx! { transitions::TransitionsTab {} },
+                    Panel::Animations => rsx! { animations::AnimationsTab {} },
+                    Panel::Format => rsx! { format::FormatTab {} },
+                }
+            }
         }
     }
 }
 
 // ---------------------------------------------------------------------------
-// Building blocks for the tabs
+// Toolbar building blocks
+// ---------------------------------------------------------------------------
+
+/// A compact toolbar button: an icon, optionally with a short label.
+#[component]
+pub fn Tool(icon: String, title: String, onclick: EventHandler<()>, label: Option<String>, disabled: Option<bool>, active: Option<bool>) -> Element {
+    let active = active.unwrap_or(false);
+    rsx! {
+        button {
+            r#type: "button",
+            class: if active { "tool active" } else { "tool" },
+            "aria-pressed": if active { "true" } else { "false" },
+            "aria-label": "{title}",
+            title: "{title}",
+            disabled: disabled.unwrap_or(false),
+            onclick: move |_| onclick.call(()),
+            Icon { name: icon, size: 18 }
+            if let Some(l) = label { span { "{l}" } }
+        }
+    }
+}
+
+/// A toolbar button that opens a file picker and hands over the chosen file.
+#[component]
+pub fn ToolUpload(icon: String, title: String, accept: String, on_pick: EventHandler<FormEvent>, label: Option<String>) -> Element {
+    rsx! {
+        label { class: "tool studio-file", title: "{title}",
+            Icon { name: icon, size: 18 }
+            if let Some(l) = label { span { "{l}" } }
+            input { r#type: "file", "aria-label": "{title}", accept: "{accept}", onchange: move |e| on_pick.call(e) }
+        }
+    }
+}
+
+/// A toolbar button with a menu under it. Choosing an item, or clicking
+/// anywhere else, closes the menu.
+#[component]
+pub fn Popover(icon: String, title: String, children: Element, label: Option<String>, disabled: Option<bool>) -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        div { class: "tool-pop",
+            button {
+                r#type: "button",
+                class: if open() { "tool open" } else { "tool" },
+                title: "{title}",
+                "aria-label": "{title}",
+                "aria-haspopup": "menu",
+                "aria-expanded": if open() { "true" } else { "false" },
+                disabled: disabled.unwrap_or(false),
+                onclick: move |_| open.toggle(),
+                Icon { name: icon, size: 18 }
+                if let Some(l) = label { span { "{l}" } }
+                Icon { name: "chevron-down", size: 12 }
+            }
+            if open() {
+                div { class: "popover-backdrop", onclick: move |_| open.set(false) }
+                div { class: "popover", role: "menu", onclick: move |_| open.set(false), {children} }
+            }
+        }
+    }
+}
+
+/// One choice in a popover menu.
+#[component]
+pub fn MenuItem(icon: String, label: String, onclick: EventHandler<()>, hint: Option<String>, disabled: Option<bool>) -> Element {
+    rsx! {
+        button { r#type: "button", role: "menuitem", class: "popover-item", disabled: disabled.unwrap_or(false), onclick: move |_| onclick.call(()),
+            Icon { name: icon, size: 18 }
+            span { "{label}" }
+            if let Some(h) = hint { kbd { "{h}" } }
+        }
+    }
+}
+
+/// A thin rule between clusters of tools.
+#[component]
+pub fn Divider() -> Element {
+    rsx! { span { class: "tool-divider", role: "separator" } }
+}
+
+// ---------------------------------------------------------------------------
+// Panel building blocks
 // ---------------------------------------------------------------------------
 
 /// A labelled group of controls, separated from its neighbours by a rule.
@@ -114,7 +161,7 @@ pub fn Group(label: String, children: Element) -> Element {
     }
 }
 
-/// A column of small controls, three to a column as in Office.
+/// A column of small controls.
 #[component]
 pub fn Stack(children: Element) -> Element {
     rsx! { div { class: "ribbon-stack", {children} } }
@@ -126,7 +173,7 @@ pub fn Row(children: Element) -> Element {
     rsx! { div { class: "ribbon-row", {children} } }
 }
 
-/// A large button: 32px icon over a label.
+/// A tile button: an icon over a label.
 #[component]
 pub fn Big(icon: String, label: String, onclick: EventHandler<()>, disabled: Option<bool>, active: Option<bool>, title: Option<String>) -> Element {
     rsx! {
@@ -137,7 +184,7 @@ pub fn Big(icon: String, label: String, onclick: EventHandler<()>, disabled: Opt
             title: title.unwrap_or_default(),
             disabled: disabled.unwrap_or(false),
             onclick: move |_| onclick.call(()),
-            Icon { name: icon, size: 32 }
+            Icon { name: icon, size: 22 }
             span { "{label}" }
         }
     }
@@ -168,7 +215,7 @@ pub fn Small(icon: String, label: Option<String>, onclick: EventHandler<()>, dis
 pub fn BigUpload(icon: String, label: String, accept: String, on_pick: EventHandler<FormEvent>) -> Element {
     rsx! {
         label { class: "ribbon-big studio-file", title: "{label}",
-            Icon { name: icon, size: 32 }
+            Icon { name: icon, size: 22 }
             span { "{label}" }
             input { r#type: "file", accept: "{accept}", onchange: move |e| on_pick.call(e) }
         }
