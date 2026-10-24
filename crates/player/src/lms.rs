@@ -214,7 +214,8 @@ fn number(n: f64) -> String {
 
 /// `n` to at most `places` decimals, without trailing zeros.
 fn number_to(n: f64, places: usize) -> String {
-    let s = format!("{n:.places$}");
+    // Adding 0.0 turns -0.0 into 0.0, so nothing is ever reported as "-0".
+    let s = format!("{:.places$}", n + 0.0);
     if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_owned() } else { s }
 }
 
@@ -349,6 +350,8 @@ mod tests {
         let v = cmi_values(Api::Scorm2004, &progress(true, Some(false), Some(0.0)));
         assert_eq!(get(&v, "cmi.success_status"), Some("failed"));
         assert_eq!(get(&v, "cmi.score.scaled"), Some("0"));
+        let v = cmi_values(Api::Scorm12, &progress(false, None, Some(-0.0)));
+        assert_eq!(get(&v, "cmi.core.score.raw"), Some("0"), "never -0");
     }
 
     #[test]
