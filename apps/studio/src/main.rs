@@ -101,35 +101,74 @@ fn Shell() -> Element {
 
     let me = session.me.read().clone();
     let tenant = session.tenant.read().clone();
+    // The editor has its own top bar.
+    let in_editor = matches!(use_route::<Route>(), Route::Editor { .. });
     rsx! {
         match (&*loaded.read_unchecked(), me) {
             (Some(Err(e)), _) => rsx! { div { class: "studio-empty", role: "alert", "Couldn't reach the server: {e}" } },
-            (_, Some(me)) => rsx! {
+            (_, Some(_)) => rsx! {
                 div { class: "studio",
-                    header { class: "studio-header",
-                        Link { class: "studio-brand", to: Route::Library {}, "Podium Studio" }
-                        if let Some(t) = &tenant {
-                            span { class: "studio-tenant", "{t.name}" }
-                        }
-                        span { class: "studio-spacer" }
-                        span { class: "studio-user", "{me.user.name}" }
-                        button {
-                            r#type: "button",
-                            class: "studio-button ghost",
-                            onclick: move |_| async move {
-                                let _ = api::logout().await;
-                                let mut s = session;
-                                s.me.set(None);
-                                s.tenant.set(None);
-                                nav.replace(Route::Login {});
-                            },
-                            "Sign out"
+                    if !in_editor {
+                        header { class: "studio-header",
+                            Link { class: "topbar-brand", to: Route::Library {},
+                                span { class: "brand-mark", "aria-hidden": "true" }
+                                span { "Podium" }
+                            }
+                            if let Some(t) = &tenant {
+                                span { class: "studio-tenant", "{t.name}" }
+                            }
+                            span { class: "studio-spacer" }
+                            UserMenu {}
                         }
                     }
                     Outlet::<Route> {}
                 }
             },
             _ => rsx! { div { class: "studio-empty", "Loading…" } },
+        }
+    }
+}
+
+/// The signed-in person as a round badge of initials, with a menu to sign
+/// out.
+#[component]
+pub(crate) fn UserMenu() -> Element {
+    let session = use_context::<Session>();
+    let nav = navigator();
+    let mut open = use_signal(|| false);
+    let Some(me) = session.me.read().clone() else { return rsx! {} };
+    let initials: String = me.user.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
+    rsx! {
+        div { class: "tool-pop",
+            button {
+                r#type: "button",
+                class: "avatar",
+                title: "{me.user.name}",
+                "aria-label": "Account",
+                "aria-haspopup": "menu",
+                "aria-expanded": if open() { "true" } else { "false" },
+                onclick: move |_| open.toggle(),
+                "{initials}"
+            }
+            if open() {
+                div { class: "popover-backdrop", onclick: move |_| open.set(false) }
+                div { class: "popover right", role: "menu",
+                    div { class: "popover-title", "{me.user.name}" }
+                    button {
+                        r#type: "button",
+                        role: "menuitem",
+                        class: "popover-item",
+                        onclick: move |_| async move {
+                            let _ = api::logout().await;
+                            let mut s = session;
+                            s.me.set(None);
+                            s.tenant.set(None);
+                            nav.replace(Route::Login {});
+                        },
+                        span { "Sign out" }
+                    }
+                }
+            }
         }
     }
 }
