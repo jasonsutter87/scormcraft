@@ -1,0 +1,11 @@
+# ONNX Runtime's prebuilt macOS library (used by podium-tts) was built
+# against a newer SDK than some Command Line Tools ship, and refers to two
+# Core ML classes (macOS 14.4+) the older SDK doesn't list. Let those two
+# resolve when the program starts instead of when it links, and keep the
+# linker's alignment chatter about that library out of the build output.
+[target.aarch64-apple-darwin]
+rustflags = [
+    "-C", "link-arg=-Wl,-U,_OBJC_CLASS_$_MLComputePlan",
+    "-C", "link-arg=-Wl,-U,_OBJC_CLASS_$_MLOptimizationHints",
+    "-A", "linker-messages",
+]
