@@ -1,9 +1,10 @@
-//! Importing a course file as a new course: a SCORM package (zip), a Podium
-//! course (JSON with a `schemaVersion`), or a Lectern course (other JSON).
+//! Importing a course file as a new course: a PowerPoint deck or a SCORM
+//! package (zip), a Podium course (JSON with a `schemaVersion`), or a
+//! Lectern course (other JSON).
 //!
 //! Each import becomes a new course with a fresh id, so the same file can
-//! be imported more than once. A SCORM package's files are uploaded as the
-//! organisation's assets first, and the course is pointed at them.
+//! be imported more than once. A package's or deck's files are uploaded as
+//! the organisation's assets first, and the course is pointed at them.
 
 use std::collections::BTreeMap;
 
@@ -32,7 +33,13 @@ struct Converted {
 
 pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Bytes) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
-    let mut out = if body.starts_with(b"PK\x03\x04") { scorm(&s, &tenant, &authed, &body).await? } else { json(&body)? };
+    let mut out = if podium_pptx::is_pptx(&body) {
+        pptx(&s, &tenant, &authed, &body).await?
+    } else if body.starts_with(b"PK\x03\x04") {
+        scorm(&s, &tenant, &authed, &body).await?
+    } else {
+        json(&body)?
+    };
     out.course.id = Id::new();
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
@@ -80,6 +87,30 @@ async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiRe
     Ok(Converted { course, notes, pending, format })
 }
 
+/// Convert a PowerPoint deck, upload its pictures and media, and point the
+/// course at them.
+async fn pptx(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
+    authed.require(s, tenant, Permission::UploadAssets).await?;
+    let imported = podium_pptx::import(body).map_err(pptx_error)?;
+    let mut course = imported.course;
+    let mut notes = imported.notes;
+    let mut media = BTreeMap::new();
+    let mut pending = 0;
+    for a in imported.assets {
+        match upload(s, tenant, authed, &a).await {
+            Ok(path) => {
+                media.insert(a.placeholder, path);
+            }
+            Err(why) => {
+                pending += 1;
+                notes.push(format!("Couldn't keep {}: {why}", a.source_path));
+            }
+        }
+    }
+    podium_pptx::resolve(&mut course, &media, &BTreeMap::new()).map_err(|e| course_error(e, notes.clone()))?;
+    Ok(Converted { course, notes, pending, format: "pptx".into() })
+}
+
 /// Store one imported file as an asset, returning its media path.
 async fn upload(s: &AppState, tenant: &Id, authed: &Authed, a: &podium_scorm::ImportAsset) -> Result<String, String> {
     let mime = MimeType::try_from(a.mime_type.clone()).map_err(|_| format!("{} is not a supported file type", a.mime_type))?;
@@ -112,6 +143,17 @@ pub fn lectern_error(e: podium_lectern_import::ImportError) -> ApiError {
 
 fn scorm_error(e: podium_scorm::ImportError) -> ApiError {
     use podium_scorm::ImportError;
+    let msg = e.to_string();
+    match e {
+        ImportError::Invalid { error, notes } => course_error(error, notes),
+        ImportError::TooLarge => ApiError::PayloadTooLarge(msg),
+        ImportError::NotAZip(_) => ApiError::Malformed(msg),
+        _ => ApiError::Invalid(vec![Issue { path: String::new(), message: msg }]),
+    }
+}
+
+fn pptx_error(e: podium_pptx::ImportError) -> ApiError {
+    use podium_pptx::ImportError;
     let msg = e.to_string();
     match e {
         ImportError::Invalid { error, notes } => course_error(error, notes),
