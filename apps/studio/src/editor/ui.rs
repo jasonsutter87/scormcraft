@@ -5,36 +5,22 @@ use dioxus::prelude::*;
 use podium_core::schema::Block;
 use podium_core::Id;
 
-/// A ribbon tab. `Format` is contextual: it appears while blocks are selected.
+/// A floating panel opened from the toolbar. `Format` needs a selection.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Tab {
-    File,
-    Home,
-    Insert,
+pub enum Panel {
     Design,
     Transitions,
     Animations,
-    SlideShow,
-    View,
     Format,
 }
 
-impl Tab {
-    /// The always-present tabs, in ribbon order. `File` opens the backstage.
-    pub const STRIP: [Tab; 8] =
-        [Tab::File, Tab::Home, Tab::Insert, Tab::Design, Tab::Transitions, Tab::Animations, Tab::SlideShow, Tab::View];
-
+impl Panel {
     pub fn label(self) -> &'static str {
         match self {
-            Tab::File => "File",
-            Tab::Home => "Home",
-            Tab::Insert => "Insert",
-            Tab::Design => "Design",
-            Tab::Transitions => "Transitions",
-            Tab::Animations => "Animations",
-            Tab::SlideShow => "Slide Show",
-            Tab::View => "View",
-            Tab::Format => "Format",
+            Panel::Design => "Design",
+            Panel::Transitions => "Transitions",
+            Panel::Animations => "Animate",
+            Panel::Format => "Format",
         }
     }
 }
@@ -51,7 +37,8 @@ pub const ZOOM_STEPS: [u32; 9] = [25, 33, 50, 66, 75, 100, 125, 150, 200];
 
 #[derive(Clone, Copy)]
 pub struct Ui {
-    pub tab: Signal<Tab>,
+    /// The floating panel under the toolbar, if one is open.
+    pub panel: Signal<Option<Panel>>,
     /// The File backstage covers the editor while open.
     pub backstage: Signal<bool>,
     pub format_pane: Signal<bool>,
@@ -73,7 +60,7 @@ pub struct Ui {
 impl Ui {
     pub fn new() -> Self {
         Self {
-            tab: Signal::new(Tab::Home),
+            panel: Signal::new(None),
             backstage: Signal::new(false),
             format_pane: Signal::new(false),
             notes: Signal::new(true),
@@ -87,12 +74,10 @@ impl Ui {
         }
     }
 
-    pub fn open_tab(mut self, tab: Tab) {
-        if tab == Tab::File {
-            self.backstage.set(true);
-        } else {
-            self.tab.set(tab);
-        }
+    /// Open `panel`, or close it if it is the one open.
+    pub fn toggle_panel(mut self, panel: Panel) {
+        let open = *self.panel.peek() == Some(panel);
+        self.panel.set((!open).then_some(panel));
     }
 
     /// Stop showing the slide at a moment; back to every block at rest.
