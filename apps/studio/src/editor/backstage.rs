@@ -60,6 +60,7 @@ fn InfoPage() -> Element {
         SaveState::Saved => "All changes saved".to_owned(),
         SaveState::Unsaved => "Unsaved changes".to_owned(),
         SaveState::Saving => "Saving…".to_owned(),
+        SaveState::Blocked => "Not saved: fix the problems below first".to_owned(),
         SaveState::Failed(e) => format!("Save failed: {e}"),
         SaveState::Conflict { current } => format!("Someone else saved revision {current}; reload to continue"),
     };
