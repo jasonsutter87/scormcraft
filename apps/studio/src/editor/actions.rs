@@ -3,12 +3,13 @@
 
 use dioxus::prelude::*;
 use podium_core::schema::{
-    Block, BlockKind, ButtonAction, ButtonActionType, Easing, Localized, Position, ShapeKind, Size,
+    Block, BlockKind, ButtonAction, ButtonActionType, ContainerLayout, Easing, Localized, Position, ShapeKind, Size,
     Slide, SlideTransition, TextStyle, TransitionType,
 };
 use podium_core::{Id, MediaSrc};
 use podium_edit::{find_block, locate, slide_with_fresh_ids, with_fresh_ids, Op, Parent};
 
+use super::flow;
 use super::layers;
 use super::ui::Ui;
 use super::Doc;
@@ -73,6 +74,29 @@ pub fn insert_block(doc: Doc, kind: BlockKind, size: Size) {
     insert_at(doc, &slide, Block::new(at, size, kind));
 }
 
+/// Insert an empty row, column or grid, selected, ready to be filled.
+pub fn insert_container(doc: Doc, layout: ContainerLayout) {
+    let (kind, size) = flow::new_container(layout);
+    insert_block(doc, kind, size);
+}
+
+/// Wrap the selected blocks in a new row or column, ordered by where they
+/// are now, and select it.
+pub fn wrap_selection(doc: Doc, layout: ContainerLayout) {
+    let ids = doc.selection.peek().clone();
+    let Some(op) = flow::wrap_op(&doc.course.peek(), &ids, layout) else { return };
+    let stack = match &op {
+        Op::Batch { ops } => ops.iter().find_map(|o| match o {
+            Op::InsertBlock { block, .. } => Some(block.id().clone()),
+            _ => None,
+        }),
+        _ => None,
+    };
+    if doc.edit(op, None) {
+        doc.select(stack.into_iter().collect());
+    }
+}
+
 /// The blocks new ones are added to: the active layer's, else the slide's.
 fn edit_target(doc: Doc, slide: &Slide) -> (Parent, usize) {
     let active = doc.active_layer();
@@ -81,7 +105,9 @@ fn edit_target(doc: Doc, slide: &Slide) -> (Parent, usize) {
 
 fn insert_at(doc: Doc, slide: &Slide, block: Block) {
     let id = block.id().clone();
-    let (parent, index) = edit_target(doc, slide);
+    // With a row, column or grid selected, the new block goes inside it.
+    let inside = flow::insert_target(&doc.course.peek(), &doc.selection.peek());
+    let (parent, index) = inside.unwrap_or_else(|| edit_target(doc, slide));
     let op = Op::InsertBlock { parent, index, block };
     if doc.edit(op, None) {
         doc.select(vec![id]);
