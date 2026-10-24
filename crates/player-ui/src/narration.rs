@@ -19,6 +19,9 @@ pub struct Want {
     /// Whether the slide clock is running.
     pub running: bool,
     pub at_ms: f64,
+    /// The learner's playback speed and volume (0 to 1).
+    pub rate: f64,
+    pub volume: f64,
 }
 
 struct Track {
@@ -60,6 +63,12 @@ impl Narration {
         }
         let mut guard = self.track.write();
         let Some(t) = guard.as_mut() else { return };
+        if (t.el.playback_rate() - want.rate).abs() > f64::EPSILON {
+            t.el.set_playback_rate(want.rate);
+        }
+        if (t.el.volume() - want.volume).abs() > f64::EPSILON {
+            t.el.set_volume(want.volume.clamp(0.0, 1.0));
+        }
         let state = Playback {
             running: want.running && t.wanted,
             paused: t.el.paused(),
