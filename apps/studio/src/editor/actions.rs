@@ -96,9 +96,15 @@ pub fn selected_blocks(doc: Doc) -> Vec<Block> {
     doc.selection.read().iter().filter_map(|i| find_block(&course, i).cloned()).collect()
 }
 
+/// Delete the selected blocks, and with them everything that pointed at
+/// them (triggers, timeline entries, interactions), as one undo step.
 pub fn delete_selected(doc: Doc) {
-    let ops: Vec<Op> = doc.selection.peek().iter().map(|id| Op::RemoveBlock { id: id.clone() }).collect();
-    if !ops.is_empty() && doc.edit(Op::Batch { ops }, None) {
+    let ids = doc.selection.peek().clone();
+    if ids.is_empty() {
+        return;
+    }
+    let op = podium_edit::remove_blocks(&doc.course.peek(), &ids);
+    if doc.edit(op, None) {
         doc.select(vec![]);
     }
 }
@@ -348,11 +354,12 @@ pub fn duplicate_slide(mut doc: Doc) {
     }
 }
 
-/// Delete the selected slide, unless it is its scene's only one.
+/// Delete the selected slide, unless it is its scene's only one, and fix
+/// what pointed at it (triggers, buttons, branches) in the same undo step.
 pub fn delete_slide(doc: Doc) {
     let id = doc.slide.peek().clone();
     let alone = doc.course.peek().scenes.iter().any(|s| s.slides.len() == 1 && s.slides[0].id() == &id);
-    if !alone && doc.edit(Op::RemoveSlide { id }, None) {
+    if !alone && doc.edit(podium_edit::remove_slide(&doc.course.peek(), &id), None) {
         doc.fix_selection();
     }
 }
