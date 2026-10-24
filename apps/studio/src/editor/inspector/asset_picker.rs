@@ -10,7 +10,7 @@ use crate::api;
 
 /// Choose an uploaded asset, or upload a new one.
 #[component]
-pub(super) fn AssetPicker(value: String, accept: String, on_pick: EventHandler<MediaSrc>) -> Element {
+pub(crate) fn AssetPicker(value: String, accept: String, on_pick: EventHandler<MediaSrc>) -> Element {
     let doc = use_context::<Doc>();
     let tenant = doc.tenant.read().clone();
     let t = tenant.clone();
