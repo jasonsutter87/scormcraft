@@ -70,16 +70,9 @@ impl Package {
         self.files.keys().find(|k| k.eq_ignore_ascii_case(path)).map(String::as_str)
     }
 
-    pub fn paths(&self) -> impl Iterator<Item = &str> {
-        self.files.keys().map(String::as_str)
-    }
-
+    #[cfg(test)]
     pub fn len(&self) -> usize {
         self.files.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.files.is_empty()
     }
 
     /// Resolve a reference found in the file at `from` (a package path) to
