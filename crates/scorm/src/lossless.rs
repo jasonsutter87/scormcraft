@@ -1,14 +1,23 @@
 //! Packages that Podium exported carry the original course next to the SCORM
 //! content, in `podium/course.json`. Importing one of those restores the
 //! course exactly, instead of converting the lossy SCORM rendition of it.
+//!
+//! The course's own files (pictures, recordings) travel under
+//! `podium/media/`, and the course refers to them by those paths. Importing
+//! keeps each one the course refers to, like any other package file.
 
 use podium_core::schema::Course;
+use serde_json::Value;
 
 use crate::archive::Package;
+use crate::assets::{AssetSink, ImportAsset};
 use crate::xml;
 
 /// Where an exported package keeps its source course.
 pub const COURSE_PATH: &str = "podium/course.json";
+
+/// Where an exported package keeps the course's files.
+pub const MEDIA_DIR: &str = "podium/media/";
 
 /// What looking for the embedded course found.
 pub enum Embedded {
@@ -27,6 +36,33 @@ pub fn find(pkg: &Package) -> Embedded {
     match Course::from_json(&xml::decode(bytes)) {
         Ok(course) => Embedded::Course(Box::new(course)),
         Err(e) => Embedded::Unusable(format!("{COURSE_PATH} was ignored because it is not a valid course: {e}")),
+    }
+}
+
+/// Point every reference to a file under [`MEDIA_DIR`] at an import
+/// placeholder, and return those files to be uploaded. A reference to a
+/// file the package doesn't have is left as it is.
+pub fn take_files(pkg: &Package, course: Course) -> Result<(Course, Vec<ImportAsset>), podium_core::schema::CourseError> {
+    let mut sink = AssetSink::default();
+    let mut value = serde_json::to_value(&course).map_err(|source| podium_core::schema::CourseError::Json { path: String::new(), source })?;
+    swap(&mut value, pkg, &mut sink);
+    let assets = sink.into_assets();
+    if assets.is_empty() {
+        return Ok((course, assets));
+    }
+    Ok((Course::from_value(value)?, assets))
+}
+
+fn swap(v: &mut Value, pkg: &Package, sink: &mut AssetSink) {
+    match v {
+        Value::String(s) if s.starts_with(MEDIA_DIR) => {
+            if let Some(placeholder) = sink.intern(pkg, s) {
+                *s = placeholder;
+            }
+        }
+        Value::Array(items) => items.iter_mut().for_each(|i| swap(i, pkg, sink)),
+        Value::Object(map) => map.values_mut().for_each(|i| swap(i, pkg, sink)),
+        _ => {}
     }
 }
 
