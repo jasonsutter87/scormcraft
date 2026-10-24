@@ -48,6 +48,29 @@ async fn import_file(tenant: &Id, file: dioxus::html::FileData) -> (bool, String
     }
 }
 
+/// Import a theme pack; the message says what happened either way.
+async fn import_theme(tenant: &Id, file: dioxus::html::FileData) -> String {
+    let bytes = match file.read_bytes().await {
+        Ok(b) => b.to_vec(),
+        Err(err) => return format!("Couldn't read {}: {err}", file.name()),
+    };
+    match api::import_theme_pack(tenant, bytes).await {
+        Ok(r) => theme_summary(&r),
+        Err(e) => format!("Couldn't import {}: {}", file.name(), e.describe()),
+    }
+}
+
+/// What a theme import did, for the notice under the library heading.
+fn theme_summary(r: &podium_api::ThemePackResponse) -> String {
+    let p = &r.pack;
+    let templates = match p.templates.len() {
+        0 => String::new(),
+        1 => ", 1 slide template".to_owned(),
+        n => format!(", {n} slide templates"),
+    };
+    format!("Imported the theme {} v{} ({} colourway(s){templates}). Apply it from Design > Theme Library in a course.", p.name, p.version, p.colorways.len())
+}
+
 /// What an import did, for the notice under the library heading.
 fn import_summary(name: &str, r: &podium_api::ImportResponse) -> String {
     let kind = match r.format.as_str() {
@@ -116,6 +139,15 @@ pub fn LibraryPage() -> Element {
         }
     };
 
+    let tid = tenant.id.clone();
+    let import_theme_file = move |e: FormEvent| {
+        let tid = tid.clone();
+        async move {
+            let Some(file) = e.files().into_iter().next() else { return };
+            message.set(Some(import_theme(&tid, file).await));
+        }
+    };
+
     rsx! {
         main { class: "studio-library",
             div { class: "studio-library-head",
@@ -127,6 +159,10 @@ pub fn LibraryPage() -> Element {
                 label { class: "studio-button ghost studio-file",
                     "Import course"
                     input { r#type: "file", accept: ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json", title: "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a Podium or Lectern course (.json)", onchange: import }
+                }
+                label { class: "studio-button ghost studio-file",
+                    "Import theme"
+                    input { r#type: "file", accept: ".podiumtheme,.zip,application/zip", title: "A Podium theme pack (.podiumtheme): colours, fonts and slide templates for your courses", onchange: import_theme_file }
                 }
             }
             if let Some(m) = message() {
@@ -214,6 +250,21 @@ mod tests {
             pending_assets: 0,
             format: format.to_owned(),
         }
+    }
+
+    #[test]
+    fn the_theme_notice_names_the_pack_and_what_it_holds() {
+        let now = podium_core::now();
+        let pack = serde_json::from_value(serde_json::json!({
+            "podiumThemePack": 1, "id": "field-manual", "name": "Field Manual", "version": "1.2.0",
+            "theme": { "id": "fm", "name": "Field Manual" },
+            "colorways": [{ "id": "a", "name": "A", "palette": { "accent": "#fff" } }],
+            "templates": []
+        }))
+        .unwrap();
+        let r = podium_api::ThemePackResponse { pack, builtin: false, created_at: now, updated_at: now };
+        let msg = theme_summary(&r);
+        assert!(msg.starts_with("Imported the theme Field Manual v1.2.0 (1 colourway(s))."), "{msg}");
     }
 
     #[test]
