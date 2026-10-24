@@ -12,7 +12,6 @@ mod tools;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 
-use dioxus::document::eval;
 use dioxus::prelude::*;
 use podium_core::schema::{Block, BlockKind, StageSize};
 use podium_core::Id;
@@ -351,10 +350,7 @@ fn HitBox(
     use_drop({
         let dom_id = dom_id.clone();
         move || {
-            eval(&format!(
-                r#"const el = document.getElementById("{dom_id}");
-                if (el && el === document.activeElement) setTimeout(() => document.querySelector("main.canvas")?.focus(), 0);"#
-            ));
+            super::a11y::refocus_if_lost(&dom_id, "main.canvas");
         }
     });
     let class = match (selected, primary) {
