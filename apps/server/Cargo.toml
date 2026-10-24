@@ -14,6 +14,7 @@ podium-api = { version = "0.1.0", path = "../../crates/api" }
 podium-auth = { version = "0.1.0", path = "../../crates/auth" }
 podium-core = { version = "0.1.0", path = "../../crates/core" }
 podium-lectern-import = { version = "0.1.0", path = "../../crates/lectern-import" }
+podium-scorm = { version = "0.1.0", path = "../../crates/scorm" }
 podium-store = { version = "0.1.0", path = "../../crates/store" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
@@ -25,5 +26,6 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
+zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 tempfile = "3.27.0"
 tower = { version = "0.5.3", features = ["util"] }
