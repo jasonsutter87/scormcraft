@@ -6,8 +6,9 @@
 
 use gloo_net::http::{Request, RequestBuilder};
 use podium_api::{
-    AssetInfo, CourseResponse, CourseSummary, ErrorBody, ImportResponse, LoginRequest, Me, Page, SessionResponse,
-    SignupRequest, UpdateCourseRequest, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE,
+    AssetInfo, CourseResponse, CourseSummary, ErrorBody, GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, Page,
+    SessionResponse, SignupRequest, UpdateCourseRequest, VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER,
+    MAX_PAGE_SIZE,
 };
 use podium_core::schema::Course;
 use podium_core::Id;
@@ -166,53 +167,13 @@ pub async fn upload_asset(tenant: &Id, name: &str, mime: &str, bytes: Vec<u8>) -
     finish(req).await
 }
 
-/// A voice the server's speech engine offers.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-pub struct Voice {
-    pub id: String,
-    pub name: String,
-    pub language: String,
-    pub gender: String,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-pub struct Voices {
-    pub available: bool,
-    pub voices: Vec<Voice>,
-}
-
-#[derive(Debug, Clone, serde::Serialize)]
-pub struct GenerateVoiceover<'a> {
-    pub text: &'a str,
-    pub voice: &'a str,
-    pub speed: f64,
-}
-
-/// One sentence of a generated recording and when it is spoken, in ms.
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct SpokenSentence {
-    pub text: String,
-    pub start_ms: f64,
-    pub end_ms: f64,
-}
-
-#[derive(Debug, Clone, PartialEq, serde::Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct GeneratedVoiceover {
-    pub asset: AssetInfo,
-    pub src: String,
-    pub duration_ms: f64,
-    pub sentences: Vec<SpokenSentence>,
-}
-
-pub async fn voices(tenant: &Id) -> ApiResult<Voices> {
+pub async fn voices(tenant: &Id) -> ApiResult<VoicesResponse> {
     get(&format!("{API_PREFIX}/tenants/{tenant}/voiceover/voices")).await
 }
 
 /// Read `text` aloud with the server's speech engine, keeping the recording
 /// as an asset.
-pub async fn generate_voiceover(tenant: &Id, req: &GenerateVoiceover<'_>) -> ApiResult<GeneratedVoiceover> {
+pub async fn generate_voiceover(tenant: &Id, req: &GenerateVoiceoverRequest) -> ApiResult<VoiceoverResponse> {
     send_json(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/voiceover/generate")), req).await
 }
 
