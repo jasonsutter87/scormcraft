@@ -11,6 +11,7 @@ mod limit;
 mod middleware;
 mod openapi;
 mod page;
+mod voiceover;
 
 use std::sync::Arc;
 
@@ -46,6 +47,10 @@ pub struct Config {
     /// through a reverse proxy that sets that header; otherwise a client
     /// could pick its own address.
     pub trust_proxy: bool,
+    /// Where the Kokoro speech model is installed (`model.onnx`,
+    /// `tokenizer.json`, `voices/`). Without it the voiceover endpoints
+    /// answer `503`. The model is loaded on first use, not at startup.
+    pub kokoro_dir: Option<std::path::PathBuf>,
 }
 
 impl Default for Config {
@@ -58,6 +63,7 @@ impl Default for Config {
             studio_dir: None,
             limits: Limits::default(),
             trust_proxy: false,
+            kokoro_dir: None,
         }
     }
 }
@@ -68,12 +74,14 @@ pub struct AppState {
     pub assets: Assets,
     pub config: Arc<Config>,
     pub limits: Arc<limit::Limiters>,
+    voiceover: Arc<voiceover::Voiceover>,
 }
 
 impl AppState {
     pub fn new(db: Database, blobs: Arc<dyn BlobStore>, config: Config) -> Self {
         let limits = Arc::new(limit::Limiters::new(&config.limits));
-        Self { assets: Assets::new(db.clone(), blobs), db, config: Arc::new(config), limits }
+        let voiceover = Arc::new(voiceover::Voiceover::new(config.kokoro_dir.clone()));
+        Self { assets: Assets::new(db.clone(), blobs), db, config: Arc::new(config), limits, voiceover }
     }
 }
 
@@ -104,6 +112,8 @@ pub fn app(state: AppState) -> Router {
         .route("/assets/{asset}", get(assets::get).delete(assets::delete))
         .route("/assets/{asset}/content", get(assets::content))
         .route("/media/{file}", get(assets::media))
+        .route("/voiceover/voices", get(voiceover::voices))
+        .route("/voiceover/generate", post(voiceover::generate))
         .route("/members", post(auth::add_member));
 
     let studio = state.config.studio_dir.clone();

@@ -174,6 +174,71 @@ pub struct ImportResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Voiceover
+// ---------------------------------------------------------------------------
+
+/// A voice the server can speak with.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceInfo {
+    /// What to send as `voice` when generating, such as `af_heart`.
+    pub id: String,
+    pub name: String,
+    /// English name of the language, such as "American English".
+    pub language: String,
+    /// BCP 47 tag of the language, such as `en-US`.
+    pub locale: String,
+    /// `female` or `male`.
+    pub gender: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoicesResponse {
+    /// False when the server has no speech model; `voices` is then empty.
+    pub available: bool,
+    pub voices: Vec<VoiceInfo>,
+}
+
+fn one() -> f64 {
+    1.0
+}
+
+/// Ask for a spoken recording of `text`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct GenerateVoiceoverRequest {
+    /// The script, up to 50 000 characters.
+    pub text: String,
+    /// A voice `id` from the voices list.
+    pub voice: String,
+    /// 0.5 to 2.0; 1.0 (the default) is normal speed.
+    #[serde(default = "one")]
+    pub speed: f64,
+}
+
+/// When one sentence is heard in the recording, in ms from its start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceoverSentence {
+    pub text: String,
+    pub start_ms: u64,
+    pub end_ms: u64,
+}
+
+/// A generated recording, stored as an asset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct VoiceoverResponse {
+    pub asset: AssetInfo,
+    /// The asset's bundle path, ready to use as a slide audio source.
+    pub src: String,
+    pub duration_ms: u64,
+    /// One entry per sentence, in order: the subtitles.
+    pub sentences: Vec<VoiceoverSentence>,
+}
+
+// ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 
@@ -196,6 +261,8 @@ pub mod error_code {
     /// `429`; the `Retry-After` header says how many seconds to wait.
     pub const RATE_LIMITED: &str = "rate_limited";
     pub const INTERNAL: &str = "internal";
+    /// `503`; an optional part of the server, such as speech, isn't set up.
+    pub const UNAVAILABLE: &str = "unavailable";
 
     pub const ALL: &[&str] = &[
         UNAUTHORIZED,
@@ -212,6 +279,7 @@ pub mod error_code {
         INVALID,
         RATE_LIMITED,
         INTERNAL,
+        UNAVAILABLE,
     ];
 }
 
