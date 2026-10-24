@@ -150,6 +150,24 @@ pub fn Waveform(peaks: Peaks, cues: Vec<CaptionCue>, duration: f64) -> Element {
             e.prevent_default();
             vo.toggle();
         }
+        // Left and right move the playhead; with Shift they stretch a
+        // highlight from where it started (Ctrl or ⌘ for 5 s steps).
+        Key::ArrowLeft | Key::ArrowRight => {
+            e.prevent_default();
+            let step = if e.modifiers().meta() || e.modifiers().ctrl() { 5000.0 } else { 500.0 };
+            let now = *vo.time.peek();
+            let to = (if e.key() == Key::ArrowLeft { now - step } else { now + step }).clamp(0.0, duration);
+            if e.modifiers().shift() {
+                let anchor = match *vo.selection.peek() {
+                    Some((a, b)) => if (now - a).abs() < 1e-6 { b } else { a },
+                    None => now,
+                };
+                vo.selection.set(Some((anchor.min(to), anchor.max(to))));
+            } else {
+                vo.selection.set(None);
+            }
+            vo.seek(to);
+        }
         Key::Enter => {
             if let Some((a, b)) = *vo.selection.peek() {
                 add_from_selection(doc, vo, &loc, a, b, duration);
@@ -182,16 +200,16 @@ pub fn Waveform(peaks: Peaks, cues: Vec<CaptionCue>, duration: f64) -> Element {
                     Icon { name: "captions", size: 14 } "Add subtitle"
                 }
             } else {
-                span { class: "vo-hint", "Drag across the waveform to highlight a part, then add it as a subtitle" }
+                span { class: "vo-hint", "Drag across the waveform, or Shift+arrows in it, to highlight a part, then add it as a subtitle" }
             }
             span { class: "vo-zoom",
-                button { r#type: "button", class: "tool", title: "Zoom out", onclick: move |_| { let z = (*vo.pps.peek() / 1.5).max(MIN_PPS); vo.pps.set(z) }, Icon { name: "zoom-out", size: 16 } }
+                button { r#type: "button", class: "tool", title: "Zoom out", "aria-label": "Zoom out", onclick: move |_| { let z = (*vo.pps.peek() / 1.5).max(MIN_PPS); vo.pps.set(z) }, Icon { name: "zoom-out", size: 16 } }
                 input { r#type: "range", min: "{MIN_PPS}", max: "{MAX_PPS}", step: "1", value: "{pps}", "aria-label": "Zoom",
                     oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { vo.pps.set(v) } }
-                button { r#type: "button", class: "tool", title: "Zoom in", onclick: move |_| { let z = (*vo.pps.peek() * 1.5).min(MAX_PPS); vo.pps.set(z) }, Icon { name: "zoom", size: 16 } }
+                button { r#type: "button", class: "tool", title: "Zoom in", "aria-label": "Zoom in", onclick: move |_| { let z = (*vo.pps.peek() * 1.5).min(MAX_PPS); vo.pps.set(z) }, Icon { name: "zoom", size: 16 } }
             }
         }
-        div { class: "vo-wave-scroll", tabindex: "0", "aria-label": "Waveform. Space plays, Enter adds the highlight as a subtitle, Delete removes the chosen subtitle.", onkeydown: on_key,
+        div { class: "vo-wave-scroll", tabindex: "0", "aria-label": "Waveform. Space plays. Left and right arrows move the playhead; with Shift they highlight. Enter adds the highlight as a subtitle. Delete removes the chosen subtitle.", onkeydown: on_key,
             div { class: "vo-wave", style: "width:{width}px;",
                 div { class: "vo-ruler",
                     for s in marks {

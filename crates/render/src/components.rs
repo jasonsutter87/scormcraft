@@ -6,7 +6,9 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{BackgroundLayer, Block, Course, Localized, ScalarValue, Slide, SlideLayer};
+use podium_core::schema::{
+    BackgroundLayer, Block, BlockKind, Course, Localized, ScalarValue, Slide, SlideLayer, TriggerEvent,
+};
 use podium_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
@@ -108,11 +110,21 @@ pub fn Stage(slide_id: Id) -> Element {
     drop(view);
     let hide_base = layers.iter().any(|l| l.hide_base_objects);
     let block_base = layers.iter().any(|l| l.prevent_base_interaction || l.is_dialog);
+    // The author's focus ring, for the player's stylesheet to draw.
+    let focus = env
+        .course()
+        .a11y
+        .as_ref()
+        .map(|a| format!("--podium-focus-color:{};--podium-focus-width:{}px;", a.focus_indicator_color, a.focus_indicator_width))
+        .unwrap_or_default();
 
     rsx! {
         div {
             class: "podium-stage",
-            style: "position:relative;overflow:hidden;width:{size.width}px;height:{size.height}px;background:{env.course().theme.colors.background};",
+            // The studio paints the stage as a picture to select blocks on: none of
+            // its buttons and inputs are for the keyboard.
+            "inert": env.editing.then_some("true"),
+            style: "position:relative;overflow:hidden;width:{size.width}px;height:{size.height}px;background:{env.course().theme.colors.background};{focus}",
             Background { slide: slide.clone() }
             if !hide_base {
                 div {
@@ -271,6 +283,15 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
     let (click_id, hover_id, leave_id, down_id, up_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let a11y = block.base.a11y.clone().unwrap_or_default();
     let label = a11y.alt_text.as_ref().map(|t| env.text(t)).or(a11y.aria_label.clone());
+    // A block with a click trigger that is not a control already (text, an
+    // image, a shape) is a button to the keyboard: it takes Tab, and Enter or
+    // Space is a click.
+    let keyboard = !env.editing && !a11y.decorative && !is_control(&block.kind) && has_click_trigger(&env.course(), &id);
+    let role = a11y.role.clone().or(keyboard.then(|| "button".to_owned()));
+    let label = label.or_else(|| keyboard.then(|| unnamed(&block)).flatten());
+    let key_id = id.clone();
+    // Decorative blocks leave the focus order; a disabled block can't be used.
+    let inert = !env.editing && (a11y.decorative || state == "disabled");
 
     rsx! {
         div {
@@ -279,7 +300,21 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
             style: "{style}",
             "aria-hidden": if a11y.decorative { "true" } else { "false" },
             "aria-label": label,
-            role: a11y.role.clone(),
+            "inert": inert.then_some("true"),
+            tabindex: keyboard.then_some("0"),
+            role,
+            onkeydown: move |e| {
+                // Enter and Space are the focused control's, not a key press.
+                let activates = matches!(e.key(), Key::Enter) || matches!(e.key(), Key::Character(ref c) if c == " ");
+                if !activates {
+                    return;
+                }
+                e.stop_propagation();
+                if keyboard {
+                    e.prevent_default();
+                    env.emit.call(BlockEvent::Click(key_id.clone()));
+                }
+            },
             onclick: move |e| {
                 e.stop_propagation();
                 env.emit.call(BlockEvent::Click(click_id.clone()));
@@ -290,5 +325,36 @@ pub fn BlockView(block: Block, t_ms: f64, timeline: Option<podium_core::schema::
             onmouseup: move |_| env.emit.call(BlockEvent::Up(up_id.clone())),
             BlockContent { block: block.clone(), t_ms }
         }
+    }
+}
+
+/// Blocks that are controls themselves: they take Tab and Enter or Space
+/// without help.
+fn is_control(kind: &BlockKind) -> bool {
+    matches!(
+        kind,
+        BlockKind::Button { .. }
+            | BlockKind::Hotspot { .. }
+            | BlockKind::Marker { .. }
+            | BlockKind::Slider { .. }
+            | BlockKind::Dial { .. }
+            | BlockKind::Video { .. }
+            | BlockKind::Audio { .. }
+            | BlockKind::Embed { .. }
+    )
+}
+
+/// Whether an enabled trigger on the course waits for a click on `id`.
+fn has_click_trigger(course: &Course, id: &Id) -> bool {
+    course.slides().flat_map(|s| s.base.triggers.iter()).any(|t| {
+        t.enabled && matches!(&t.event, TriggerEvent::Click { target_id } if target_id == id)
+    })
+}
+
+/// A name for a clickable block that has no text of its own to be named by.
+fn unnamed(block: &Block) -> Option<String> {
+    match block.kind {
+        BlockKind::Text { .. } | BlockKind::Image { .. } => None,
+        _ => Some(block.base.name.clone().unwrap_or_else(|| format!("Clickable {}", block.kind.type_name().replace('-', " ")))),
     }
 }

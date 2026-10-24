@@ -10,7 +10,7 @@ use podium_player::{Effect, Input, Player as Engine, Refusal};
 use podium_render::components::{BlockEvent, Captions, Env, Stage, View};
 use podium_render::css::{Assets, BaseUrl};
 
-use crate::chrome::{Chrome, Menu};
+use crate::chrome::{activation_stays_here, focus_menu_button, Chrome, Menu};
 use crate::narration::{Narration, Want};
 use crate::quiz::QuizPanel;
 
@@ -284,13 +284,22 @@ pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>) -> Elemen
     rsx! {
         div {
             class: "podium-player",
-            tabindex: "0",
+            // Not a tab stop (it has no ring to show), but it can hold focus so
+            // the arrow keys work from the start and after a menu closes.
+            tabindex: "-1",
             autofocus: true,
-            onkeydown: move |e| if let Some(input) = key_input(e.key()) { ctl.send(input) },
-            Chrome { on_menu: move |_| menu_open.toggle() }
+            onkeydown: move |e| {
+                if e.key() == Key::Escape && menu_open() {
+                    menu_open.set(false);
+                    focus_menu_button();
+                } else if let Some(input) = key_input(e.key()) {
+                    ctl.send(input)
+                }
+            },
+            Chrome { on_menu: move |_| menu_open.toggle(), menu_open: menu_open() }
             div { class: "podium-body",
                 if menu_open() {
-                    Menu { on_pick: move |_| menu_open.set(false) }
+                    Menu { on_pick: move |_| { menu_open.set(false); focus_menu_button(); } }
                 }
                 Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition }
             }
@@ -383,7 +392,7 @@ fn ToastView() -> Element {
         FeedbackStyle::Info => "info",
     };
     rsx! {
-        div { class: "podium-toast podium-toast-{kind}", role: "status",
+        div { class: "podium-toast podium-toast-{kind}", role: "status", onkeydown: activation_stays_here,
             span { "{t.text}" }
             button { r#type: "button", "aria-label": "Dismiss", onclick: move |_| ctl.toast.set(None), "×" }
         }
@@ -404,7 +413,7 @@ fn ResultsPanel() -> Element {
     let retries_left = max_retries.saturating_sub(engine.state().retries);
     drop(engine);
     rsx! {
-        div { class: "podium-results", role: "region", "aria-label": "Results",
+        div { class: "podium-results", role: "region", "aria-label": "Results", onkeydown: activation_stays_here,
             if show_score {
                 if let Some(s) = score {
                     div { class: "podium-score", "{s.round()}%" }

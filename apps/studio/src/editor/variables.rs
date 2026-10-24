@@ -11,6 +11,7 @@ use podium_edit::Op;
 use super::triggers::{
     check_name, default_for, delete_ops, new_variable, type_name, usage_of, Opt, Select, Usage, ValueField,
 };
+use super::a11y;
 use super::Doc;
 
 /// Variables are listed at most this many (`Course` validation).
@@ -60,6 +61,8 @@ fn patch_variable(doc: Doc, id: &Id, field: &str, f: impl FnOnce(&mut Variable))
 pub fn VariablesDialog(on_close: EventHandler<()>) -> Element {
     let doc = use_context::<Doc>();
     let mut new_kind = use_signal(|| VariableType::Number);
+    let dom_id = use_hook(|| a11y::next_id("variables"));
+    a11y::use_return_focus();
     let course = doc.course.read().clone();
     let rows: Vec<(Variable, Usage)> = course.variables.iter().map(|v| (v.clone(), usage_of(&course, &v.id))).collect();
     let full = rows.len() >= MAX_VARIABLES;
@@ -74,10 +77,19 @@ pub fn VariablesDialog(on_close: EventHandler<()>) -> Element {
     rsx! {
         div { class: "dialog-backdrop",
             div {
+                id: "{dom_id}",
                 class: "dialog wide variables-dialog",
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "Variables",
+                tabindex: "-1",
+                onmounted: {
+                    let dom_id = dom_id.clone();
+                    move |e| {
+                        a11y::trap_focus(&dom_id);
+                        spawn(async move { let _ = e.set_focus(true).await; });
+                    }
+                },
                 onkeydown: move |e| {
                     e.stop_propagation();
                     if e.key() == Key::Escape {

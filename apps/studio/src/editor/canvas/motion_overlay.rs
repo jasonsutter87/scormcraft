@@ -259,6 +259,7 @@ fn PathView(
                         div {
                             key: "{id}-{i}",
                             class: if selected_bend == Some(i) { "motion-handle bend selected" } else { "motion-handle bend" },
+                            "aria-hidden": "true",
                             style: "{handle_style(at, scale)}",
                             title: "Bend point. Drag to move, Delete to remove",
                             onpointerdown: move |e: PointerEvent| {
@@ -272,6 +273,8 @@ fn PathView(
         }
         div {
             class: "motion-handle end",
+            // Pointer-only: the Animation pane has the end point's X and Y.
+            "aria-hidden": "true",
             style: "{handle_style(end, scale)}",
             title: "End of the path. Drag to move",
             onpointerdown: move |e: PointerEvent| begin_drag(drag, &end_block, scale, e, end, end_kind.clone()),

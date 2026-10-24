@@ -151,8 +151,7 @@ pub(crate) fn UserMenu() -> Element {
                 "{initials}"
             }
             if open() {
-                div { class: "popover-backdrop", onclick: move |_| open.set(false) }
-                div { class: "popover right", role: "menu",
+                editor::PopoverMenu { class: "popover right", label: "Account", open,
                     div { class: "popover-title", "{me.user.name}" }
                     button {
                         r#type: "button",

@@ -3,6 +3,7 @@
 
 use dioxus::prelude::*;
 
+use super::a11y;
 use super::icons::Icon;
 use super::inspector::CourseSettings;
 use super::ui::Ui;
@@ -22,14 +23,23 @@ pub fn Backstage() -> Element {
     let nav = navigator();
     let mut page = use_signal(|| Page::Info);
     let mut close = move || ui.backstage.set(false);
+    let dom_id = use_hook(|| a11y::next_id("backstage"));
+    a11y::use_return_focus();
 
     rsx! {
-        div { class: "backstage", role: "dialog", "aria-label": "File",
+        div { id: "{dom_id}", class: "backstage", role: "dialog", "aria-modal": "true", "aria-label": "File", tabindex: "-1",
+            onmounted: {
+                let dom_id = dom_id.clone();
+                move |e| {
+                    a11y::trap_focus(&dom_id);
+                    spawn(async move { let _ = e.set_focus(true).await; });
+                }
+            },
             onkeydown: move |e| if e.key() == Key::Escape { ui.backstage.set(false) },
             nav { class: "backstage-menu",
                 button { r#type: "button", class: "backstage-back", "aria-label": "Back to the course", onclick: move |_| close(), "←" }
-                button { r#type: "button", class: if page() == Page::Info { "active" } else { "" }, onclick: move |_| page.set(Page::Info), "Info" }
-                button { r#type: "button", class: if page() == Page::Settings { "active" } else { "" }, onclick: move |_| page.set(Page::Settings), "Settings" }
+                button { r#type: "button", class: if page() == Page::Info { "active" } else { "" }, "aria-current": if page() == Page::Info { "page" } else { "false" }, onclick: move |_| page.set(Page::Info), "Info" }
+                button { r#type: "button", class: if page() == Page::Settings { "active" } else { "" }, "aria-current": if page() == Page::Settings { "page" } else { "false" }, onclick: move |_| page.set(Page::Settings), "Settings" }
                 button { r#type: "button", onclick: move |_| { spawn(doc.save_now()); }, "Save" }
                 hr {}
                 button { r#type: "button", onclick: move |_| { nav.push(Route::Library {}); }, "Close" }

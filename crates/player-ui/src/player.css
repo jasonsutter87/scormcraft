@@ -31,7 +31,7 @@ body { background: var(--podium-bg); color: var(--podium-text); font: 15px/1.4 s
 .podium-message { display: grid; place-items: center; height: 100%; padding: 24px; color: var(--podium-muted); text-align: center; }
 .podium-error { color: var(--podium-bad); white-space: pre-wrap; }
 
-.podium-player { display: flex; flex-direction: column; height: 100%; outline: none; position: relative; }
+.podium-player { display: flex; flex-direction: column; height: 100%; position: relative; }
 .podium-bar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; background: var(--podium-surface); border-bottom: 1px solid var(--podium-border); }
 .podium-title { display: flex; flex-direction: column; min-width: 0; flex: 1; }
 .podium-title strong, .podium-subtitle { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -43,7 +43,26 @@ body { background: var(--podium-bg); color: var(--podium-text); font: 15px/1.4 s
 
 .podium-button { appearance: none; border: 1px solid var(--podium-accent); background: var(--podium-accent); color: var(--podium-accent-text); padding: 8px 16px; border-radius: 6px; font: inherit; font-weight: 600; cursor: pointer; }
 .podium-button.secondary { background: transparent; color: var(--podium-accent); }
+/* One focus ring for everything the keyboard can reach. */
+:focus-visible { outline: 3px solid var(--podium-accent); outline-offset: 2px; }
 .podium-button:focus-visible, .podium-icon:focus-visible, .podium-menu button:focus-visible { outline: 3px solid var(--podium-accent); outline-offset: 2px; }
+.podium-menu button:focus-visible { outline-offset: -3px; }
+.podium-toast button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 4px; }
+.podium-choice:focus-within { outline: 2px solid var(--podium-accent); outline-offset: 2px; border-radius: 6px; }
+.podium-choice input:focus-visible { outline: none; }
+.podium-choice input { margin-top: 3px; accent-color: var(--podium-accent); }
+.podium-text:focus-visible, .podium-match select:focus-visible { outline-offset: 0; border-color: var(--podium-accent); }
+/* Slide content: buttons, hotspots and markers reset their own styles inline
+   (all:unset), so the ring needs !important. The halo keeps it visible on any
+   slide background. The course can set the colour and width (accessibility
+   settings); the stage passes them down. */
+.podium-block button:focus-visible, .podium-block [tabindex]:focus-visible, .podium-block input:focus-visible {
+  outline: var(--podium-focus-width, 3px) solid var(--podium-focus-color, var(--podium-accent)) !important;
+  outline-offset: 2px !important;
+  box-shadow: 0 0 0 2px #fff !important;
+}
+/* The player itself holds focus for the arrow keys; it is not a control. */
+.podium-player:focus { outline: none; }
 .podium-button.podium-cc { padding: 8px 10px; }
 .podium-button.podium-cc[aria-pressed="true"] { background: var(--podium-accent); color: var(--podium-accent-text); }
 .podium-icon { appearance: none; border: 0; background: none; color: var(--podium-text); font-size: 20px; cursor: pointer; padding: 4px 8px; }

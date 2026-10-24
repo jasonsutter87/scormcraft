@@ -314,10 +314,14 @@ fn LayerRow(layer: SlideLayer, active: bool, shown: bool, can_up: bool, can_down
                 button {
                     r#type: "button",
                     class: "layer-name",
-                    title: "Click to edit this layer, double-click to rename",
+                    title: "Click to edit this layer, double-click or press F2 to rename",
                     "aria-current": if active { "true" } else { "false" },
                     onclick: move |_| doc.edit_layer(Some(select_id.clone())),
                     ondoubleclick: move |_| renaming.set(true),
+                    onkeydown: move |e| if e.key() == Key::F2 {
+                        e.prevent_default();
+                        renaming.set(true);
+                    },
                     Icon { name: "layers", size: 16 }
                     span { "{layer.name}" }
                     if layer.is_dialog { em { title: "Modal: dims the slide behind it", "Modal" } }

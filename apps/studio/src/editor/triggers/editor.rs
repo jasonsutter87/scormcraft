@@ -14,6 +14,7 @@ use super::lookup::Lookup;
 use super::model::{check_trigger, starting_condition, with_trigger};
 use super::sentence::Sentence;
 use super::TriggerDraft;
+use crate::editor::a11y;
 use crate::editor::ui::Ui;
 use crate::editor::Doc;
 
@@ -28,6 +29,8 @@ pub fn TriggerEditor(draft: TriggerDraft) -> Element {
     let mut ui = use_context::<Ui>();
     let trigger = use_signal(|| draft.trigger.clone());
     let mut save_error = use_signal(|| None::<String>);
+    let dom_id = use_hook(|| a11y::next_id("trigger-editor"));
+    a11y::use_return_focus();
     let course = doc.course.read().clone();
     let Some(slide) = course.find_slide(&draft.slide) else { return rsx! {} };
     let l = Lookup::new(&course, slide);
@@ -55,10 +58,19 @@ pub fn TriggerEditor(draft: TriggerDraft) -> Element {
     rsx! {
         div { class: "dialog-backdrop",
             div {
+                id: "{dom_id}",
                 class: "dialog wide trigger-dialog",
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": if draft.is_new { "New trigger" } else { "Edit trigger" },
+                tabindex: "-1",
+                onmounted: {
+                    let dom_id = dom_id.clone();
+                    move |e| {
+                        a11y::trap_focus(&dom_id);
+                        spawn(async move { let _ = e.set_focus(true).await; });
+                    }
+                },
                 onkeydown: move |e| {
                     e.stop_propagation();
                     if e.key() == Key::Escape {

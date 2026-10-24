@@ -15,7 +15,9 @@ pub fn QuizPanel() -> Element {
     let ctl = use_context::<Ctl>();
     let questions: Vec<Question> = ctl.engine.read().slide_questions().into_iter().cloned().collect();
     rsx! {
-        section { class: "podium-quiz", "aria-label": "Questions",
+        // Keys typed here belong to the question: arrows move between choices
+        // and text is an answer, not a key press or a slide change.
+        section { class: "podium-quiz", "aria-label": "Questions", onkeydown: move |e| e.stop_propagation(),
             for q in questions {
                 QuestionView { key: "{q.base.id}", question: q.clone() }
             }

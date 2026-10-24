@@ -24,6 +24,7 @@ use podium_render::css::BaseUrl;
 
 use self::graph::{analyze, Edge, EdgeKind};
 use self::layout::{connect, fit, zoom_at, Layout, Metrics, Rect};
+use super::a11y;
 use super::actions::{self, Layout as NewSlideLayout};
 use super::icons::Icon;
 use super::thumbnails::{add_scene, RenameField};
@@ -87,6 +88,8 @@ pub fn StoryView() -> Element {
     let mut menu = use_signal(|| None::<(Target, f64, f64)>);
     let renaming = use_signal(|| None::<Target>);
     let mut show_flow = use_signal(|| true);
+    let dom_id = use_hook(|| a11y::next_id("story"));
+    a11y::use_return_focus();
 
     let course = doc.course.read().clone();
     let map = map_layout(&course);
@@ -107,13 +110,21 @@ pub fn StoryView() -> Element {
 
     rsx! {
         div {
+            id: "{dom_id}",
             class: "story",
             role: "region",
             "aria-label": "Story View",
             // Focus lives inside, so Escape reaches the editor's shortcuts
-            // wherever on the map the learner last clicked.
+            // wherever on the map the learner last clicked. Tab stays on the
+            // map: the editor underneath is not reachable until it closes.
             tabindex: "-1",
-            onmounted: move |e| { spawn(async move { let _ = e.set_focus(true).await; }); },
+            onmounted: {
+                let dom_id = dom_id.clone();
+                move |e| {
+                    a11y::trap_focus(&dom_id);
+                    spawn(async move { let _ = e.set_focus(true).await; });
+                }
+            },
             header { class: "story-head", style: "height:{HEADER_H}px;",
                 button { r#type: "button", class: "studio-button ghost", onclick: move |_| ui.story.set(false),
                     Icon { name: "arrow-left" }
@@ -336,6 +347,8 @@ fn SceneCard(scene: Scene, rect: Rect, dragging: Signal<Option<Id>>, menu: Signa
     let mut over = use_signal(|| false);
     let id = scene.id.clone();
     let (drop_id, menu_id, rename_id) = (id.clone(), id.clone(), id.clone());
+    let name_id = format!("story-scene-{id}");
+    let (anchor_id, key_menu) = (name_id.clone(), id.clone());
     let rename = Target::Scene(id.clone());
     let is_renaming = renaming() == Some(rename.clone());
     let last = scene.slides.last().map(|s| s.id().clone());
@@ -368,7 +381,31 @@ fn SceneCard(scene: Scene, rect: Rect, dragging: Signal<Option<Id>>, menu: Signa
                         },
                     }
                 } else {
-                    span { class: "story-scene-name", title: "Double-click to rename", ondoubleclick: move |_| renaming.set(Some(rename.clone())), "{scene.name}" }
+                    button {
+                        r#type: "button",
+                        id: "{name_id}",
+                        class: "story-scene-name",
+                        title: "Double-click, or press Enter, to rename",
+                        ondoubleclick: {
+                            let rename = rename.clone();
+                            move |_| renaming.set(Some(rename.clone()))
+                        },
+                        onkeydown: move |e: KeyboardEvent| {
+                            let menu_key = e.key() == Key::ContextMenu || (e.key() == Key::F10 && e.modifiers().shift());
+                            if a11y::activates(&e) || e.key() == Key::F2 {
+                                e.prevent_default();
+                                renaming.set(Some(rename.clone()));
+                            } else if menu_key {
+                                e.prevent_default();
+                                let (id, anchor) = (key_menu.clone(), anchor_id.clone());
+                                spawn(async move {
+                                    let (x, y) = a11y::anchor_of(&anchor).await;
+                                    menu.set(Some((Target::Scene(id), x, y)));
+                                });
+                            }
+                        },
+                        "{scene.name}"
+                    }
                     span { class: "story-scene-count", "{scene.slides.len()}" }
                 }
                 span { class: "studio-spacer" }
@@ -426,6 +463,9 @@ fn SlideNode(
     let stage = doc.course.read().stage_size;
     let id = slide.id().clone();
     let (open_id, select_id, drag_id, menu_id, rename_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
+    let (key_open, key_menu, key_rename) = (id.clone(), id.clone(), id.clone());
+    let frame_id = format!("story-frame-{id}");
+    let anchor_id = frame_id.clone();
     let target = Target::Slide(id.clone());
     let is_renaming = renaming() == Some(target.clone());
     let kind = kind_label(&slide.kind);
@@ -474,12 +514,32 @@ fn SlideNode(
             },
             button {
                 r#type: "button",
+                id: "{frame_id}",
                 class: "story-frame",
-                "aria-label": "Slide {number}: {slide.base.name}. Double-click to open.",
+                "aria-label": "Slide {number}: {slide.base.name}. Press Enter or double-click to open.",
                 "aria-current": if current { "true" } else { "false" },
+                "aria-keyshortcuts": "Enter F2 Shift+F10",
                 style: "width:{rect.w}px;height:{rect.h}px;",
                 onclick: move |_| doc.slide.set(select_id.clone()),
                 ondoubleclick: move |_| open_slide(doc, ui, &open_id),
+                onkeydown: move |e: KeyboardEvent| {
+                    let menu_key = e.key() == Key::ContextMenu || (e.key() == Key::F10 && e.modifiers().shift());
+                    if e.key() == Key::Enter {
+                        e.prevent_default();
+                        open_slide(doc, ui, &key_open);
+                    } else if e.key() == Key::F2 {
+                        e.prevent_default();
+                        renaming.set(Some(Target::Slide(key_rename.clone())));
+                    } else if menu_key {
+                        e.prevent_default();
+                        let (id, anchor) = (key_menu.clone(), anchor_id.clone());
+                        spawn(async move {
+                            let (x, y) = a11y::anchor_of(&anchor).await;
+                            doc.slide.set(id.clone());
+                            menu.set(Some((Target::Slide(id), x, y)));
+                        });
+                    }
+                },
                 div { class: "thumb-stage", style: "transform:scale({scale});width:{stage.width}px;height:{stage.height}px;",
                     Stage { slide_id: id.clone() }
                 }
@@ -525,10 +585,28 @@ fn StoryMenu(target: Target, x: f64, y: f64, menu: Signal<MenuState>, renaming: 
     let scenes = doc.course.read().scenes.len();
     let only_slide = |c: &Course, id: &Id| find_scene_of(c, id).map(|s| s.slides.len() == 1).unwrap_or(true);
     let mut close = move || menu.set(None);
+    let dom_id = use_hook(|| a11y::next_id("story-menu"));
+    let opener = a11y::use_return_focus();
     rsx! {
-        div { class: "context-menu", role: "menu", style: "left:{x}px;top:{y}px;",
+        div {
+            id: "{dom_id}",
+            class: "context-menu",
+            role: "menu",
+            "aria-label": "Story commands",
+            style: "left:{x}px;top:{y}px;",
+            onmounted: {
+                let dom_id = dom_id.clone();
+                move |_| a11y::menu_keys(&dom_id, &opener)
+            },
             onpointerdown: move |e| e.stop_propagation(),
             onclick: move |e| e.stop_propagation(),
+            onkeydown: move |e| {
+                // The arrows move between items; they are not for the page behind.
+                e.stop_propagation();
+                if e.key() == Key::Escape {
+                    close();
+                }
+            },
             match target {
                 Target::Slide(id) => {
                     let (a, b, c, d) = (id.clone(), id.clone(), id.clone(), id.clone());

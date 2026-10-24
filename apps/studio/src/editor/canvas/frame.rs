@@ -95,6 +95,8 @@ pub fn SelectionFrame(rect: Rect, rotation: f64, group: bool, movable: Vec<Block
                     div {
                         key: "{h.class()}",
                         class: "canvas-handle {h.class()}",
+                        // Pointer-only: Alt+arrows and the Format pane resize from the keyboard.
+                        "aria-hidden": "true",
                         style: "left:{h.at().0}%;top:{h.at().1}%;width:{size}px;height:{size}px;border-width:{1.5 * t}px;",
                         onpointerdown: {
                             let (originals, key) = (originals.clone(), resize_key.clone());
@@ -112,6 +114,8 @@ pub fn SelectionFrame(rect: Rect, rotation: f64, group: bool, movable: Vec<Block
             div {
                 class: "canvas-rotate",
                 style: "{knob_style}",
+                // Pointer-only: the Format pane's Rotation field turns from the keyboard.
+                "aria-hidden": "true",
                 title: "Rotate (Shift snaps to 15°)",
                 onpointerdown: move |e: PointerEvent| {
                     e.stop_propagation();
