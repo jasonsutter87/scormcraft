@@ -31,19 +31,19 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
                 span { class: "statusbar-error", title: "{e}", "Couldn't apply that change" }
             }
             span { class: "studio-spacer" }
-            button { r#type: "button", class: if (ui.notes)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.notes.toggle(),
+            button { r#type: "button", class: if (ui.notes)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.notes)() { "true" } else { "false" }, onclick: move |_| ui.notes.toggle(),
                 Icon { name: "notes" } span { "Notes" }
             }
-            button { r#type: "button", class: if (ui.story)() { "statusbar-toggle on" } else { "statusbar-toggle" }, title: "Story View", onclick: move |_| ui.story.toggle(),
+            button { r#type: "button", class: if (ui.story)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.story)() { "true" } else { "false" }, title: "Story View", onclick: move |_| ui.story.toggle(),
                 Icon { name: "story" } span { "Story" }
             }
-            button { r#type: "button", class: if (ui.layers_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.layers_pane.toggle(),
+            button { r#type: "button", class: if (ui.layers_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.layers_pane)() { "true" } else { "false" }, onclick: move |_| ui.layers_pane.toggle(),
                 Icon { name: "layers" } span { "Layers" }
             }
-            button { r#type: "button", class: if (ui.timeline)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.timeline.toggle(),
+            button { r#type: "button", class: if (ui.timeline)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.timeline)() { "true" } else { "false" }, onclick: move |_| ui.timeline.toggle(),
                 Icon { name: "timeline" } span { "Timeline" }
             }
-            button { r#type: "button", class: if (ui.format_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, onclick: move |_| ui.format_pane.toggle(),
+            button { r#type: "button", class: if (ui.format_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.format_pane)() { "true" } else { "false" }, onclick: move |_| ui.format_pane.toggle(),
                 Icon { name: "format-pane" } span { "Format" }
             }
             span { class: "statusbar-zoom",
@@ -58,7 +58,7 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
                 }
                 button { r#type: "button", "aria-label": "Zoom in", onclick: move |_| ui.step_zoom(true), "+" }
                 span { class: "statusbar-percent", "{zoom}%" }
-                button { r#type: "button", class: if fit { "statusbar-toggle on" } else { "statusbar-toggle" }, title: "Fit slide to window",
+                button { r#type: "button", class: if fit { "statusbar-toggle on" } else { "statusbar-toggle" }, title: "Fit slide to window", "aria-label": "Fit slide to window", "aria-pressed": if fit { "true" } else { "false" },
                     onclick: move |_| ui.zoom.set(Zoom::Fit), Icon { name: "fit" } }
             }
         }
