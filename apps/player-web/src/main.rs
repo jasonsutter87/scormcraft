@@ -1,8 +1,10 @@
 //! Podium's browser player: loads a course and plays it.
 //!
-//! The course is `course.json` next to the page (how exports ship), or a
-//! same-origin relative path given as `?course=`. Relative media paths
-//! resolve against the course file's directory.
+//! The course is `course.json` next to the page, or a same-origin relative
+//! path given as `?course=` or by the page's `podium-course` meta tag (how
+//! exports ship it). Relative media paths resolve against the course file's
+//! directory, or the `podium-base` meta tag's folder when the page has one. Inside an LMS it reports to
+//! the LMS and resumes the learner.
 
 use std::sync::Arc;
 
@@ -13,14 +15,25 @@ fn main() {
     dioxus::launch(Root);
 }
 
+fn is_relative(p: &str) -> bool {
+    podium_core::is_safe_asset_path(p) && !p.contains(':')
+}
+
+/// What the page's `<meta name="...">` says, if it is a safe relative path.
+fn meta(name: &str) -> Option<String> {
+    let doc = web_sys::window()?.document()?;
+    let tag = doc.query_selector(&format!("meta[name=\"{name}\"]")).ok()??;
+    tag.get_attribute("content").filter(|p| is_relative(p))
+}
+
 /// Where to load the course from: `?course=` if it is a safe relative
-/// path, else `course.json`.
+/// path, else the page's `podium-course`, else `course.json`.
 fn course_url() -> String {
     let query = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
     let param = web_sys::UrlSearchParams::new_with_str(&query).ok().and_then(|p| p.get("course"));
     match param {
-        Some(p) if podium_core::is_safe_asset_path(&p) && !p.contains(':') => p,
-        _ => "course.json".into(),
+        Some(p) if is_relative(&p) => p,
+        _ => meta("podium-course").unwrap_or_else(|| "course.json".into()),
     }
 }
 
@@ -36,7 +49,7 @@ async fn load(url: &str) -> Result<Course, String> {
 #[component]
 fn Root() -> Element {
     let url = course_url();
-    let base = url.rsplit_once('/').map(|(dir, _)| dir.to_owned()).unwrap_or_else(|| ".".into());
+    let base = meta("podium-base").or_else(|| url.rsplit_once('/').map(|(dir, _)| dir.to_owned())).unwrap_or_else(|| ".".into());
     let course = use_resource(move || {
         let url = url.clone();
         async move { load(&url).await.map(Arc::new) }
@@ -47,7 +60,7 @@ fn Root() -> Element {
         match &*course.read_unchecked() {
             None => rsx! { div { class: "podium-message", "Loading course…" } },
             Some(Err(e)) => rsx! { div { class: "podium-message podium-error", role: "alert", "{e}" } },
-            Some(Ok(c)) => rsx! { podium_player_ui::Player { course: c.clone(), base: base.clone() } },
+            Some(Ok(c)) => rsx! { podium_player_ui::Player { course: c.clone(), base: base.clone(), lms: true } },
         }
     }
 }

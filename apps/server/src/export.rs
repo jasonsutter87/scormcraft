@@ -1,0 +1,162 @@
+//! LMS export: a course as a SCORM package, from `GET .../export`.
+//!
+//! The package is built in memory from the course's last saved revision,
+//! the files it refers to (read from the asset store), and the built
+//! player on disk (`Config::player_dir`).
+
+use std::collections::HashMap;
+use std::path::Path as FsPath;
+
+use axum::extract::State;
+use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
+use axum::http::HeaderValue;
+use axum::response::{IntoResponse, Response};
+use podium_auth::Permission;
+use podium_core::{Id, MediaSrc};
+use podium_export::{export_scorm, media_refs, Version};
+use podium_store::{AssetStore, CourseStore};
+use serde::Deserialize;
+use tokio::io::AsyncReadExt;
+
+use crate::auth::Authed;
+use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult};
+use crate::AppState;
+
+/// Most the course's files may add up to. The package is built in memory.
+const MAX_MEDIA_BYTES: u64 = 512 * 1024 * 1024;
+
+/// Most the player build may add up to, and the deepest it may nest.
+const MAX_PLAYER_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_PLAYER_DEPTH: usize = 8;
+
+const NOT_CONFIGURED: &str = "player build not configured: set PODIUM_PLAYER_DIR to the built player \
+    (apps/player-web, built with `dx build --platform web --profile player`)";
+
+#[derive(Deserialize)]
+pub struct ExportQuery {
+    format: Option<String>,
+}
+
+pub async fn export(
+    State(s): State<AppState>,
+    authed: Authed,
+    Path((tenant, id)): Path<(Id, Id)>,
+    ApiQuery(q): ApiQuery<ExportQuery>,
+) -> ApiResult<Response> {
+    authed.require(&s, &tenant, Permission::ViewCourses).await?;
+    let version = q
+        .format
+        .as_deref()
+        .and_then(Version::parse)
+        .ok_or_else(|| ApiError::invalid("format", "?format= must be scorm12 or scorm2004"))?;
+    // Checked before any work, as every request that gets here is expensive.
+    let dir = s.config.player_dir.clone().ok_or_else(|| ApiError::Unavailable(NOT_CONFIGURED.into()))?;
+    s.limits.export.take(authed.user.id.as_str())?;
+
+    let record = s.db.get_course(&tenant, &id).await?;
+    let course = record.course;
+
+    let mut media = HashMap::new();
+    let mut total = 0u64;
+    for src in media_refs(&course) {
+        // A reference to a file the tenant doesn't have is left in the course as it is.
+        let Ok((_, mut reader, len)) = s.assets.open_asset_by_path(&tenant, src.as_str()).await else { continue };
+        total += len;
+        if total > MAX_MEDIA_BYTES {
+            return Err(ApiError::PayloadTooLarge(format!("the course's files are over the {} MiB export limit", MAX_MEDIA_BYTES >> 20)));
+        }
+        let mut bytes = Vec::with_capacity(len as usize);
+        reader.read_to_end(&mut bytes).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+        media.insert(src, bytes);
+    }
+
+    let title = {
+        let language = course.metadata.language.as_str();
+        course.metadata.title.resolve(language, language).unwrap_or_default().to_owned()
+    };
+    let zip = tokio::task::spawn_blocking(move || {
+        let player = read_player(&dir)?;
+        export_scorm(&course, |src: &MediaSrc| media.get(src).cloned(), &player, version).map_err(|e| ApiError::Internal(e.to_string()))
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))??;
+
+    let name = format!("{}-{}.zip", file_stem(&title), version.name());
+    let len = zip.len();
+    let mut res = zip.into_response();
+    let h = res.headers_mut();
+    h.insert(CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    h.insert(CONTENT_LENGTH, HeaderValue::from(len as u64));
+    h.insert(CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).map_err(|e| ApiError::Internal(e.to_string()))?);
+    h.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    Ok(res)
+}
+
+/// The built player's files as (path from `dir`, bytes). Hidden files
+/// (`.DS_Store`, dx's `.manifest.json`) and symbolic links are left out.
+fn read_player(dir: &FsPath) -> ApiResult<Vec<(String, Vec<u8>)>> {
+    fn walk(dir: &FsPath, prefix: &str, depth: usize, total: &mut u64, out: &mut Vec<(String, Vec<u8>)>) -> std::io::Result<()> {
+        if depth > MAX_PLAYER_DEPTH {
+            return Err(std::io::Error::other("the player build nests too deeply"));
+        }
+        let mut entries: Vec<_> = std::fs::read_dir(dir)?.collect::<Result<_, _>>()?;
+        entries.sort_by_key(|e| e.file_name());
+        for entry in entries {
+            let name = entry.file_name().to_string_lossy().into_owned();
+            let kind = entry.file_type()?;
+            if name.starts_with('.') || kind.is_symlink() {
+                continue;
+            }
+            let path = if prefix.is_empty() { name } else { format!("{prefix}/{name}") };
+            if kind.is_dir() {
+                walk(&entry.path(), &path, depth + 1, total, out)?;
+            } else {
+                *total += entry.metadata()?.len();
+                if *total > MAX_PLAYER_BYTES {
+                    return Err(std::io::Error::other("the player build is too large"));
+                }
+                out.push((path, std::fs::read(entry.path())?));
+            }
+        }
+        Ok(())
+    }
+    let mut out = Vec::new();
+    walk(dir, "", 0, &mut 0, &mut out).map_err(|e| match e.kind() {
+        std::io::ErrorKind::NotFound => ApiError::Unavailable(format!("player build not found: PODIUM_PLAYER_DIR points at a missing folder ({e})")),
+        _ => ApiError::Internal(format!("reading the player build: {e}")),
+    })?;
+    if !out.iter().any(|(p, _)| p == "index.html") {
+        return Err(ApiError::Unavailable("player build not usable: PODIUM_PLAYER_DIR has no index.html".into()));
+    }
+    Ok(out)
+}
+
+/// A file name for a course title: letters and digits, with runs of
+/// anything else as one hyphen. Header-safe by construction.
+fn file_stem(title: &str) -> String {
+    let mut out = String::new();
+    for c in title.chars() {
+        if c.is_ascii_alphanumeric() {
+            out.push(c);
+        } else if !out.ends_with('-') && !out.is_empty() {
+            out.push('-');
+        }
+    }
+    let stem: String = out.trim_end_matches('-').chars().take(80).collect();
+    if stem.is_empty() { "course".into() } else { stem.trim_end_matches('-').to_owned() }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn file_names_come_from_titles() {
+        assert_eq!(file_stem("Safety 101"), "Safety-101");
+        assert_eq!(file_stem("  Fire & Rescue: \"Basics\"! "), "Fire-Rescue-Basics");
+        assert_eq!(file_stem("Sécurité"), "S-curit");
+        assert_eq!(file_stem("日本語"), "course");
+        assert_eq!(file_stem(""), "course");
+        assert_eq!(file_stem(&"a".repeat(200)).len(), 80);
+    }
+}

@@ -3293,6 +3293,14 @@ dependencies = [
 [[package]]
 name = "podium-export"
 version = "0.1.0"
+dependencies = [
+ "podium-core",
+ "podium-scorm",
+ "roxmltree",
+ "serde_json",
+ "thiserror 2.0.21",
+ "zip",
+]
 
 [[package]]
 name = "podium-i18n"
@@ -3311,6 +3319,8 @@ dependencies = [
 name = "podium-player"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
+ "flate2",
  "podium-core",
  "podium-lectern-import",
  "serde",
@@ -3393,6 +3403,7 @@ dependencies = [
  "podium-api",
  "podium-auth",
  "podium-core",
+ "podium-export",
  "podium-lectern-import",
  "podium-pptx",
  "podium-scorm",

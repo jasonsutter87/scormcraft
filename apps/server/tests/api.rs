@@ -1153,3 +1153,123 @@ async fn voiceover_requests_are_checked() {
     let malformed = c.json("POST", &generate, Some(&token), json!({ "voice": "af_heart" })).await;
     assert_eq!(malformed.status, StatusCode::UNPROCESSABLE_ENTITY);
 }
+
+/// A built player's folder with fake files, as `dx build` lays one out.
+fn fake_player() -> tempfile::TempDir {
+    let dir = tempfile::tempdir().unwrap();
+    std::fs::create_dir(dir.path().join("assets")).unwrap();
+    std::fs::write(dir.path().join("index.html"), "<html><head></head><body><script src=\"/./assets/p.js\"></script></body></html>").unwrap();
+    std::fs::write(dir.path().join("assets/p.js"), "// player").unwrap();
+    std::fs::write(dir.path().join(".DS_Store"), "junk").unwrap();
+    dir
+}
+
+fn unzip(bytes: &[u8]) -> std::collections::BTreeMap<String, Vec<u8>> {
+    use std::io::Read;
+    let mut zip = zip::ZipArchive::new(std::io::Cursor::new(bytes)).unwrap();
+    (0..zip.len())
+        .map(|i| {
+            let mut f = zip.by_index(i).unwrap();
+            let mut data = Vec::new();
+            f.read_to_end(&mut data).unwrap();
+            (f.name().unwrap().into_owned(), data)
+        })
+        .collect()
+}
+
+#[tokio::test]
+async fn exports_a_course_as_a_scorm_package_that_imports_back() {
+    let player = fake_player();
+    let c = Client::with(Config { player_dir: Some(player.path().into()), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=vo.wav"), &token, Some("audio/wav"), "RIFF....WAVE")).await;
+    assert_eq!(up.status, StatusCode::CREATED, "{:?}", up.body);
+    let media = up.body["path"].as_str().unwrap().to_owned();
+    let mut body = course();
+    body["scenes"][0]["slides"][0]["audio"] = json!({ "src": { "en": media } });
+    body["scenes"][0]["slides"][0]["name"] = json!("Welcome");
+    assert_eq!(c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), body).await.status, StatusCode::CREATED);
+
+    for (format, version) in [("scorm12", podium_scorm::ScormVersion::V12), ("scorm2004", podium_scorm::ScormVersion::V2004)] {
+        let r = c.get(&format!("/api/v1/tenants/{t}/courses/{}/export?format={format}", id(1)), &token).await;
+        assert_eq!(r.status, StatusCode::OK, "{format}");
+        assert_eq!(r.headers["content-type"], "application/zip");
+        assert_eq!(r.headers["content-disposition"], format!("attachment; filename=\"Safety-101-{format}.zip\""));
+        assert_eq!(r.headers["content-length"].to_str().unwrap().parse::<usize>().unwrap(), r.bytes.len());
+
+        let files = unzip(&r.bytes);
+        let name = media.strip_prefix("media/").unwrap();
+        for f in ["imsmanifest.xml", "index.html", "assets/p.js", "podium/course.json", &format!("podium/media/{name}")] {
+            assert!(files.contains_key(f), "{f} in {:?}", files.keys());
+        }
+        assert!(!files.contains_key(".DS_Store"));
+        assert_eq!(files[&format!("podium/media/{name}")], b"RIFF....WAVE");
+        assert!(String::from_utf8_lossy(&files["index.html"]).contains("src=\"./assets/p.js\""));
+
+        let imported = podium_scorm::import(&r.bytes).unwrap();
+        assert_eq!(imported.kind, podium_scorm::ImportKind::Lossless);
+        assert_eq!(imported.scorm_version, Some(version));
+        assert_eq!(imported.course.slides().count(), 1);
+        assert_eq!(imported.assets.len(), 1);
+        assert_eq!(imported.assets[0].bytes, b"RIFF....WAVE");
+    }
+}
+
+#[tokio::test]
+async fn export_needs_a_player_build_and_a_format() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
+    let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
+
+    let unconfigured = c.get(&format!("{uri}?format=scorm12"), &token).await;
+    assert_eq!(unconfigured.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(unconfigured.body["error"], "unavailable");
+    assert!(unconfigured.body["message"].as_str().unwrap().contains("PODIUM_PLAYER_DIR"));
+
+    let missing = tempfile::tempdir().unwrap();
+    let c = Client::with(Config { player_dir: Some(missing.path().join("nope")), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
+    let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
+    assert_eq!(c.get(&format!("{uri}?format=scorm12"), &token).await.status, StatusCode::SERVICE_UNAVAILABLE);
+
+    let empty = tempfile::tempdir().unwrap();
+    let c = Client::with(Config { player_dir: Some(empty.path().into()), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
+    let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
+    let r = c.get(&format!("{uri}?format=scorm12"), &token).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert!(r.body["message"].as_str().unwrap().contains("index.html"));
+
+    let player = fake_player();
+    let c = Client::with(Config { player_dir: Some(player.path().into()), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
+    let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
+    for bad in ["", "?format=scorm", "?format=SCORM12", "?format=xapi"] {
+        let r = c.get(&format!("{uri}{bad}"), &token).await;
+        assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
+        assert_eq!(r.body["issues"][0]["path"], "/format");
+    }
+    let gone = c.get(&format!("/api/v1/tenants/{t}/courses/{}/export?format=scorm12", id(99)), &token).await;
+    assert_eq!(gone.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn export_follows_who_may_view_the_course() {
+    let player = fake_player();
+    let c = Client::with(Config { player_dir: Some(player.path().into()), ..Config::default() }).await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
+    let (outsider, _) = c.signup("out@example.com", "Elsewhere").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&owner), course()).await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
+    let uri = format!("/api/v1/tenants/{t}/courses/{}/export?format=scorm2004", id(1));
+
+    assert_eq!(c.get(&uri, &viewer).await.status, StatusCode::OK);
+    assert_eq!(c.get(&uri, &outsider).await.status, StatusCode::NOT_FOUND);
+    let anon = c.send(Request::get(&uri).body(Body::empty()).unwrap()).await;
+    assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
+}
