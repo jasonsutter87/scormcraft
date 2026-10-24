@@ -154,6 +154,35 @@ pub async fn import_course(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ImportRespo
     finish(req).await
 }
 
+/// The course's last saved revision as an LMS package: its file name and
+/// bytes. `format` is `scorm12` or `scorm2004`.
+pub async fn export_course(tenant: &Id, id: &Id, format: &str) -> ApiResult<(String, Vec<u8>)> {
+    let res = with_csrf(Request::get(&format!("{}/{id}/export?format={format}", courses(tenant))))
+        .send()
+        .await
+        .map_err(ApiError::network)?;
+    let status = res.status();
+    if !(200..300).contains(&status) {
+        let body = res.json::<ErrorBody>().await.unwrap_or_else(|_| ErrorBody {
+            error: "http".into(),
+            message: format!("HTTP {status}"),
+            issues: vec![],
+            current_revision: None,
+            notes: vec![],
+        });
+        return Err(ApiError { status, body });
+    }
+    let name = res.headers().get("content-disposition").and_then(|d| attachment_name(&d)).unwrap_or_else(|| format!("course-{format}.zip"));
+    Ok((name, res.binary().await.map_err(ApiError::network)?))
+}
+
+/// The `filename="..."` of a `Content-Disposition` header.
+fn attachment_name(header: &str) -> Option<String> {
+    let rest = header.split("filename=\"").nth(1)?;
+    let name = rest.split('"').next()?;
+    (!name.is_empty() && !name.contains(['/', '\\'])).then(|| name.to_owned())
+}
+
 pub async fn list_assets(tenant: &Id) -> ApiResult<Vec<AssetInfo>> {
     get_all(&format!("{API_PREFIX}/tenants/{tenant}/assets")).await
 }
@@ -184,4 +213,17 @@ fn js_bytes(bytes: &[u8]) -> web_sys::js_sys::Uint8Array {
 /// Base URL that course-relative media paths (`media/x.png`) resolve to.
 pub fn media_base(tenant: &Id) -> String {
     format!("{API_PREFIX}/tenants/{tenant}")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::attachment_name;
+
+    #[test]
+    fn file_name_from_content_disposition() {
+        assert_eq!(attachment_name("attachment; filename=\"Safety-101-scorm12.zip\"").as_deref(), Some("Safety-101-scorm12.zip"));
+        assert_eq!(attachment_name("attachment"), None);
+        assert_eq!(attachment_name("attachment; filename=\"\""), None);
+        assert_eq!(attachment_name("attachment; filename=\"../x.zip\""), None);
+    }
 }
