@@ -13,6 +13,17 @@
 //! - **Cascades.** Actions can raise further events (setVariable fires
 //!   variableChange triggers). Cascades stop at [`MAX_CASCADE`] levels.
 //!   After an action navigates, the rest of that event's actions are skipped.
+//! - **Button and hotspot actions.** Clicking a block runs its click
+//!   triggers first, then its own `action` as if it were one more trigger
+//!   action (so it navigates, opens, shows like the equivalent trigger
+//!   action), unless a trigger already navigated or the block is disabled.
+//!   A target that can't be followed is refused as `UnknownTarget`.
+//! - **Pointer states.** A block with a `hover` (or `down`) state shows it
+//!   while the pointer is over (or pressing) it, if it is resting in its
+//!   initial state. This is not saved: it follows the pointer.
+//! - **Layer revisit.** A layer set to `resume` comes back as it was when
+//!   the learner left the slide (shown or hidden, and its blocks' states);
+//!   one set to `reset` starts from its authored visibility every visit.
 //! - **Score** covers every assessable item on the route, answered or not.
 //!   `course.scoring` is authoritative for pass/fail.
 
@@ -22,13 +33,14 @@ use std::sync::Arc;
 use podium_core::schema::{
     Block, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
     NavDirection, NavigationMode, Question, RuleCombinator, ScalarValue, ScoringMode, Slide,
-    SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
+    LayerRevisit, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
     VariableScope,
 };
 use podium_core::{Id, MediaSrc};
 use serde::{Deserialize, Serialize};
 
 use crate::grade::{grade_freeform, grade_question, Answer, Grade, GradeError};
+use crate::interact::{builtin_action, shown_state, Pointer};
 use crate::route::{next_position, route, Outline};
 use crate::vars::Variables;
 
@@ -48,7 +60,14 @@ pub enum Input {
     /// The learner picked a slide from the menu or seekbar.
     GoToSlide { slide_id: Id },
     Click { block_id: Id },
+    /// The pointer moved onto a block.
     Hover { block_id: Id },
+    /// The pointer left a block.
+    Leave { block_id: Id },
+    /// The pointer was pressed on a block.
+    PointerDown { block_id: Id },
+    /// The pointer was released (anywhere).
+    PointerUp { block_id: Id },
     MediaEnded { block_id: Id },
     DragDrop { source_id: Id, target_id: Id },
     KeyPress { key: String },
@@ -174,6 +193,9 @@ pub struct PlayerState {
     pub ended: bool,
     pub since_end_ms: f64,
     pub layer_ms: BTreeMap<Id, f64>,
+    /// Whether each `resume` layer was shown when the learner last left its
+    /// slide, for when they come back.
+    pub layer_memory: BTreeMap<Id, bool>,
     pub fired_once: BTreeSet<Id>,
     pub media_done: BTreeSet<Id>,
     pub rng: u64,
@@ -187,6 +209,8 @@ pub struct Player {
     course: Arc<Course>,
     outline: Outline,
     state: PlayerState,
+    /// Blocks the pointer is on. Follows the pointer, so it isn't saved.
+    pointer: BTreeMap<Id, Pointer>,
 }
 
 /// A pending trigger event plus the cascade depth it was raised at.
@@ -198,7 +222,7 @@ impl Player {
     pub fn new(course: Arc<Course>, seed: u64) -> Self {
         let outline = Outline::new(&course);
         let state = PlayerState { variables: Variables::new(&course.variables), rng: seed | 1, ..Default::default() };
-        let mut p = Self { course, outline, state };
+        let mut p = Self { course, outline, state, pointer: BTreeMap::new() };
         p.draw_pools();
         p
     }
@@ -242,9 +266,27 @@ impl Player {
         &self.course.scenes[s].slides[l]
     }
 
-    /// The effective state name of a block.
+    /// The state a block is shown in: the one a trigger or its initial state
+    /// gives it, or its hover or down state while the pointer is on it.
     pub fn block_state<'a>(&'a self, block: &'a Block) -> &'a str {
-        self.state.block_states.get(block.id()).map(String::as_str).unwrap_or(&block.base.initial_state)
+        let base = self.state.block_states.get(block.id()).map(String::as_str).unwrap_or(&block.base.initial_state);
+        shown_state(block, base, self.pointer.get(block.id()).copied())
+    }
+
+    /// Every block's shown state that differs from its initial state, for
+    /// painting: [`PlayerState::block_states`] with the pointer's states on top.
+    pub fn block_states(&self) -> BTreeMap<Id, String> {
+        let mut states = self.state.block_states.clone();
+        for id in self.pointer.keys() {
+            if let Some(block) = self.find_block(id) {
+                states.insert(id.clone(), self.block_state(block).to_owned());
+            }
+        }
+        states
+    }
+
+    fn find_block(&self, id: &Id) -> Option<&Block> {
+        self.current_slide().all_blocks().into_iter().find(|b| b.id() == id)
     }
 
     /// Questions the current slide asks.
@@ -289,8 +331,18 @@ impl Player {
                 Ok(pos) => self.go(pos, true, 0, &mut fx, &mut queue),
                 Err(r) => fx.push(Effect::Refused { reason: r }),
             },
-            Input::Click { block_id } => queue.push((TriggerEvent::Click { target_id: block_id }, 0)),
-            Input::Hover { block_id } => queue.push((TriggerEvent::Hover { target_id: block_id }, 0)),
+            Input::Click { block_id } => self.click(block_id, &mut fx, &mut queue),
+            Input::Hover { block_id } => {
+                self.set_pointer(&block_id, Some(Pointer::Over), &mut fx);
+                queue.push((TriggerEvent::Hover { target_id: block_id }, 0));
+            }
+            Input::Leave { block_id } => self.set_pointer(&block_id, None, &mut fx),
+            Input::PointerDown { block_id } => self.set_pointer(&block_id, Some(Pointer::Down), &mut fx),
+            Input::PointerUp { block_id } => {
+                if self.pointer.get(&block_id) == Some(&Pointer::Down) {
+                    self.set_pointer(&block_id, Some(Pointer::Over), &mut fx);
+                }
+            }
             Input::MediaEnded { block_id } => {
                 self.state.media_done.insert(block_id.clone());
                 queue.push((TriggerEvent::MediaComplete { object_id: block_id }, 0));
@@ -312,6 +364,48 @@ impl Player {
         self.update_slide_completion();
         self.update_status(&mut fx);
         fx
+    }
+
+    // -----------------------------------------------------------------------
+    // Pointer
+    // -----------------------------------------------------------------------
+
+    /// A click: the block's click triggers, then its own button or hotspot
+    /// action unless a trigger already navigated.
+    fn click(&mut self, block_id: Id, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let action = match self.find_block(&block_id) {
+            Some(b) if self.block_state(b) != "disabled" => builtin_action(b),
+            _ => None,
+        };
+        queue.push((TriggerEvent::Click { target_id: block_id }, 0));
+        let before = fx.len();
+        self.run_triggers(queue, fx);
+        if fx[before..].iter().any(|e| matches!(e, Effect::SlideEntered { .. })) {
+            return;
+        }
+        match action {
+            Some(Ok(action)) => {
+                self.act(&action, 0, fx, queue);
+            }
+            Some(Err(reason)) => fx.push(Effect::Refused { reason }),
+            None => {}
+        }
+    }
+
+    /// Record where the pointer is on a block and report its new state if
+    /// that changed what the block shows. Blocks not on the slide are ignored.
+    fn set_pointer(&mut self, id: &Id, to: Option<Pointer>, fx: &mut Vec<Effect>) {
+        let Some(block) = self.find_block(id) else { return };
+        let before = self.block_state(block).to_owned();
+        match to {
+            Some(p) => self.pointer.insert(id.clone(), p),
+            None => self.pointer.remove(id),
+        };
+        let Some(block) = self.find_block(id) else { return };
+        let after = self.block_state(block);
+        if after != before {
+            fx.push(Effect::BlockState { block_id: id.clone(), state: after.to_owned() });
+        }
     }
 
     // -----------------------------------------------------------------------
@@ -409,6 +503,7 @@ impl Player {
             self.state.history.push(from);
         }
         fx.push(Effect::SlideExited { slide_id: self.current_slide().id().clone() });
+        self.remember_layers();
         queue.clear();
         self.enter(pos, depth, fx, queue);
     }
@@ -428,12 +523,20 @@ impl Player {
         s.since_end_ms = 0.0;
         s.media_done.clear();
         s.fired_once.clear();
+
         if s.nav_lock.forward || s.nav_lock.back {
             s.nav_lock = NavLock::default();
             fx.push(Effect::NavLockChanged { forward: false, back: false });
         }
         if revisit && effective_revisit(&slide) == SlideRevisit::Reset {
-            for b in slide.all_blocks() {
+            // Blocks in a `resume` layer keep their states with the layer.
+            let mut resumed: BTreeSet<Id> = BTreeSet::new();
+            for layer in slide.base.layers.iter().filter(|l| l.revisit_behavior == LayerRevisit::Resume) {
+                layer.blocks.iter().for_each(|b| b.walk(&mut |x| {
+                    resumed.insert(x.id().clone());
+                }));
+            }
+            for b in slide.all_blocks().into_iter().filter(|b| !resumed.contains(b.id())) {
                 s.block_states.remove(b.id());
                 s.classes.remove(b.id());
             }
@@ -445,8 +548,14 @@ impl Player {
             }
         }
         s.visited.insert(slide.id().clone());
-        for layer in slide.base.layers.iter().filter(|l| l.visible) {
-            s.layers.push(layer.id.clone());
+        for layer in &slide.base.layers {
+            let visible = match (layer.revisit_behavior, s.layer_memory.get(&layer.id)) {
+                (LayerRevisit::Resume, Some(&was_shown)) => was_shown,
+                _ => layer.visible,
+            };
+            if visible {
+                s.layers.push(layer.id.clone());
+            }
         }
         fx.push(Effect::SlideEntered { slide_id: slide.id().clone(), revisit });
         queue.push((TriggerEvent::SlideStart, depth));
@@ -467,6 +576,13 @@ impl Player {
             return d;
         }
         content_length(slide.base.timeline.as_ref(), slide.base.blocks.iter())
+    }
+
+    /// Length of a layer's own timeline in ms: its authored duration, else
+    /// when its last animation or timed block ends.
+    pub fn layer_length(layer: &SlideLayer) -> f64 {
+        let authored = layer.timeline.as_ref().map(|t| t.duration).filter(|d| *d > 0.0);
+        authored.unwrap_or_else(|| content_length(layer.timeline.as_ref(), layer.blocks.iter()))
     }
 
     fn tick(&mut self, ms: f64, fx: &mut Vec<Effect>, queue: &mut Queue) {
@@ -549,6 +665,20 @@ impl Player {
         }
     }
 
+    /// On leaving a slide, note whether each `resume` layer was shown, for
+    /// when the learner returns.
+    fn remember_layers(&mut self) {
+        let layers: Vec<(Id, bool)> = self
+            .current_slide()
+            .base
+            .layers
+            .iter()
+            .filter(|l| l.revisit_behavior == LayerRevisit::Resume)
+            .map(|l| (l.id.clone(), self.state.layers.contains(&l.id)))
+            .collect();
+        self.state.layer_memory.extend(layers);
+    }
+
     fn layer_pauses_base(&self, slide: &Slide) -> bool {
         slide.base.layers.iter().any(|l| l.pause_base_timeline && self.state.layers.contains(&l.id))
     }
@@ -560,8 +690,7 @@ impl Player {
             }
             let t = self.state.layer_ms.entry(layer.id.clone()).or_insert(0.0);
             *t += ms;
-            let length = content_length(layer.timeline.as_ref(), layer.blocks.iter());
-            let length = layer.timeline.as_ref().map(|t| t.duration).filter(|d| *d > 0.0).unwrap_or(length);
+            let length = Self::layer_length(layer);
             if layer.hide_on_timeline_end && *t >= length {
                 self.hide_layer(&layer.id, fx);
             }
