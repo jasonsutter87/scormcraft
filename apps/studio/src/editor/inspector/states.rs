@@ -10,6 +10,7 @@ use podium_edit::Op;
 use serde_json::{json, Value};
 
 use super::super::triggers::{Opt, Select};
+use super::super::ui::Ui;
 use super::super::Doc;
 use super::fields::{Check, ColorField, NumberField, TextField};
 use super::states_model::{
@@ -162,6 +163,7 @@ pub(super) fn StatesSection(block: Block) -> Element {
 #[component]
 fn StateItem(block: Block, state: ObjectState, index: usize) -> Element {
     let doc = use_context::<Doc>();
+    let mut ui = use_context::<Ui>();
     let locale = doc.course.read().metadata.language.to_string();
     let mut renaming = use_signal(|| state.name.clone());
     let mut rename_problem = use_signal(|| None::<String>);
@@ -170,6 +172,7 @@ fn StateItem(block: Block, state: ObjectState, index: usize) -> Element {
     let builtin = is_builtin(&name);
     let uses = slide_of(doc, &block).map_or(0, |s| trigger_uses(&s, block.id(), &name));
     let count = state.overrides.as_ref().map_or(0, |o| o.len());
+    let shown = (ui.state_preview)().is_some_and(|(id, s)| &id == block.id() && s == name);
 
     let remove = {
         let (block, name) = (block.clone(), name.clone());
@@ -207,6 +210,20 @@ fn StateItem(block: Block, state: ObjectState, index: usize) -> Element {
                     span { class: "state-tag", "{count} changed" }
                 }
                 span { class: "studio-spacer" }
+                button {
+                    r#type: "button",
+                    class: if shown { "studio-button small" } else { "studio-button small ghost" },
+                    title: "Show the object in this state on the slide",
+                    "aria-pressed": "{shown}",
+                    onclick: {
+                        let (id, name) = (block.id().clone(), name.clone());
+                        move |e| {
+                            e.prevent_default();
+                            ui.state_preview.set((!shown).then(|| (id.clone(), name.clone())));
+                        }
+                    },
+                    "Preview"
+                }
                 button {
                     r#type: "button",
                     class: "studio-icon-button",

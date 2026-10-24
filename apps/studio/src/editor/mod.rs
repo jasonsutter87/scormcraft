@@ -5,7 +5,7 @@
 //!
 //! Every change goes through [`Doc::edit`] as a `podium_edit::Op`, so undo,
 //! redo and saving see every edit. The course autosaves shortly after edits
-//! stop, if it passes validation; a save over someone else's newer revision
+//! stop, if it passes validation (otherwise the top bar says it can't); a save over someone else's newer revision
 //! is refused and reported rather than overwriting their work.
 
 mod actions;
@@ -48,6 +48,10 @@ pub enum SaveState {
     Saved,
     Unsaved,
     Saving,
+    /// The course has problems (see `Doc::issues`) and can't be saved until
+    /// they are fixed. Any edit sets `Unsaved` again, and the next save
+    /// attempt checks again.
+    Blocked,
     /// Someone else saved a newer revision.
     Conflict { current: u64 },
     Failed(String),
@@ -159,8 +163,18 @@ impl Doc {
         self.course.read().check().err().map(|e| e.0).unwrap_or_default()
     }
 
+    /// Whether the course passes validation. If not, says so in the save
+    /// state, so the author sees why nothing is being saved.
+    fn can_save(mut self) -> bool {
+        let valid = self.course.peek().check().is_ok();
+        if !valid {
+            self.save.set(SaveState::Blocked);
+        }
+        valid
+    }
+
     pub async fn save_now(mut self) {
-        if matches!(*self.save.peek(), SaveState::Saving | SaveState::Conflict { .. }) {
+        if matches!(*self.save.peek(), SaveState::Saving | SaveState::Conflict { .. }) || !self.can_save() {
             return;
         }
         let version = self.history.peek().version();
@@ -229,13 +243,14 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             let now = doc.history.peek().version();
             let quiet = now == seen;
             seen = now;
-            if quiet && doc.dirty() && doc.course.peek().check().is_ok() && *doc.save.peek() == SaveState::Unsaved {
+            if quiet && doc.dirty() && *doc.save.peek() == SaveState::Unsaved {
                 doc.save_now().await;
             }
         }
     });
 
     let ui = use_context_provider(ui::Ui::new);
+    use_context_provider(|| podium_render::components::StatePreview(ui.state_preview));
     playback::use_playback(doc, ui);
 
     rsx! {

@@ -9,7 +9,9 @@ use std::collections::{HashMap, HashSet};
 use serde::{Deserialize, Serialize};
 
 use super::a11y::A11yConfig;
-use super::blocks::{Block, BlockKind, Character, Component, SlideMaster, BUILTIN_STATES};
+use super::blocks::{
+    Block, BlockKind, ButtonActionType, Character, Component, HotspotActionType, SlideMaster, BUILTIN_STATES,
+};
 use super::interactions::{
     BranchingPath, CompletionConfig, QuestionPool, Trigger, TriggerAction, TriggerEvent, Variable,
 };
@@ -676,17 +678,27 @@ fn check_slide_refs(at: &str, slide: &Slide, course: &CourseIds, v: &mut Validat
         }
     }
     for b in local.blocks.values() {
-        check_block_refs(&format!("{at}/blocks"), b, course, v);
+        check_block_refs(&format!("{at}/blocks"), b, course, &local, v);
     }
     for (ti, trig) in slide.base.triggers.iter().enumerate() {
         check_trigger_refs(&format!("{at}/triggers/{ti}"), trig, course, &local, v);
     }
 }
 
-/// Course-level things a block points at: its component, character or bound
-/// variable.
-fn check_block_refs(at: &str, b: &Block, course: &CourseIds, v: &mut Validator) {
+/// Things a block points at: its component, character or bound variable, and
+/// the slide or layer its button or hotspot action goes to. An action with
+/// no target is left alone (it does nothing); one with a target must name
+/// something that exists.
+fn check_block_refs(at: &str, b: &Block, course: &CourseIds, local: &SlideIds, v: &mut Validator) {
     match &b.kind {
+        BlockKind::Button { action: Some(a), .. } if a.kind == ButtonActionType::GoToSlide => {
+            check_action_slide(at, a.target.as_deref(), course, v)
+        }
+        BlockKind::Hotspot { action: Some(a), .. } => match a.kind {
+            HotspotActionType::GoToSlide => check_action_slide(at, a.target.as_deref(), course, v),
+            HotspotActionType::ShowLayer => check_action_layer(at, a.target.as_deref(), local, v),
+            HotspotActionType::ShowFeedback => {}
+        },
         BlockKind::ComponentInstance { component_id } if !course.components.contains(component_id) => {
             missing(v, at, "component", component_id)
         }
@@ -699,6 +711,18 @@ fn check_block_refs(at: &str, b: &Block, course: &CourseIds, v: &mut Validator) 
             missing(v, at, "variable", id)
         }
         _ => {}
+    }
+}
+
+fn check_action_slide(at: &str, target: Option<&str>, course: &CourseIds, v: &mut Validator) {
+    if let Some(t) = target.filter(|t| !course.slides.iter().any(|s| s.as_str() == *t)) {
+        v.error(at, format!("refers to unknown slide \"{t}\""));
+    }
+}
+
+fn check_action_layer(at: &str, target: Option<&str>, local: &SlideIds, v: &mut Validator) {
+    if let Some(t) = target.filter(|t| !local.layers.iter().any(|l| l.as_str() == *t)) {
+        v.error(at, format!("refers to unknown layer on this slide \"{t}\""));
     }
 }
 
@@ -901,6 +925,12 @@ mod tests {
             b(11, json!({ "type": "character", "characterId": id(94), "pose": "standing" })),
             b(12, json!({ "type": "slider", "variableId": id(95) })),
             b(13, json!({ "type": "dial", "variableId": id(50) })),
+            b(14, json!({ "type": "button", "label": { "en": "x" }, "action": { "type": "goToSlide", "target": id(96) } })),
+            b(15, json!({ "type": "button", "label": { "en": "x" }, "action": { "type": "goToSlide", "target": id(3) } })),
+            b(16, json!({ "type": "button", "label": { "en": "x" }, "action": { "type": "goToSlide" } })),
+            b(17, json!({ "type": "hotspot", "action": { "type": "goToSlide", "target": "not an id" } })),
+            b(18, json!({ "type": "hotspot", "action": { "type": "showLayer", "target": id(97) } })),
+            b(19, json!({ "type": "hotspot", "action": { "type": "showLayer", "target": id(5) } })),
         ]);
         slide["triggers"] = json!([
             { "id": id(20), "event": { "type": "hover", "targetId": id(80) },
@@ -942,6 +972,9 @@ mod tests {
             format!("{s}/blocks: refers to unknown component \"{}\"", id(93)),
             format!("{s}/blocks: refers to unknown character \"{}\"", id(94)),
             format!("{s}/blocks: refers to unknown variable \"{}\"", id(95)),
+            format!("{s}/blocks: refers to unknown slide \"{}\"", id(96)),
+            format!("{s}/blocks: refers to unknown slide \"not an id\""),
+            format!("{s}/blocks: refers to unknown layer on this slide \"{}\"", id(97)),
             format!("{t0}: refers to unknown block on this slide \"{}\"", id(80)),
             format!("{t0}: refers to unknown variable \"{}\"", id(81)),
             format!("{t0}: refers to unknown slide \"{}\"", id(82)),

@@ -52,7 +52,7 @@ impl Ctl {
         let next = View {
             slide_ms: s.slide_ms,
             layer_ms: s.layer_ms.clone(),
-            states: s.block_states.clone(),
+            states: e.block_states(),
             classes: s.classes.clone(),
             layers: s.layers.clone(),
             timed: false,
@@ -169,6 +169,9 @@ fn block_input(e: BlockEvent) -> Input {
     match e {
         BlockEvent::Click(block_id) => Input::Click { block_id },
         BlockEvent::Hover(block_id) => Input::Hover { block_id },
+        BlockEvent::Leave(block_id) => Input::Leave { block_id },
+        BlockEvent::Down(block_id) => Input::PointerDown { block_id },
+        BlockEvent::Up(block_id) => Input::PointerUp { block_id },
         BlockEvent::MediaEnded(block_id) => Input::MediaEnded { block_id },
         BlockEvent::Input { variable, value } => Input::SetVariable { variable_id: variable, value },
     }

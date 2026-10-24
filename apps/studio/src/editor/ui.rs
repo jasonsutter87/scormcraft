@@ -84,6 +84,9 @@ pub struct Ui {
     pub grid_snap: Signal<bool>,
     /// Grid spacing, in stage pixels.
     pub grid_size: Signal<u32>,
+    /// A block shown on the canvas in one of its states (chosen in the
+    /// States section), whatever state it is really in. A view setting.
+    pub state_preview: Signal<Option<(Id, String)>>,
 }
 
 /// Grid spacings offered in the More menu, in stage pixels.
@@ -117,6 +120,7 @@ impl Ui {
             grid_show: Signal::new(false),
             grid_snap: Signal::new(false),
             grid_size: Signal::new(GRID_SIZES[1]),
+            state_preview: Signal::new(None),
         }
     }
 

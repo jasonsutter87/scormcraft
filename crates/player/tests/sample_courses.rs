@@ -105,7 +105,7 @@ fn courses_validate_and_are_configured_for_an_80_percent_exam() {
     for name in COURSES {
         let course = load(name);
         assert_eq!(course.scoring.passing_score, 80.0, "{name}");
-        assert_eq!(course.navigation.allow_skip, false, "{name}");
+        assert!(!course.navigation.allow_skip, "{name}");
         let quizzes: Vec<_> = course.slides().filter(|s| matches!(s.kind, SlideKind::Quiz { .. })).collect();
         assert_eq!(quizzes.len(), 3, "{name}: exam has 3 questions");
         let slides = course.slides().count();

@@ -7,6 +7,7 @@
 
 pub mod engine;
 pub mod grade;
+mod interact;
 pub mod route;
 pub mod vars;
 
