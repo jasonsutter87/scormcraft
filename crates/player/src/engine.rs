@@ -1018,6 +1018,11 @@ impl Player {
         out
     }
 
+    /// Whether the learner has answered anything that is scored.
+    pub fn has_scored_answers(&self) -> bool {
+        self.assessable().iter().any(|(k, _)| self.state.answers.contains_key(k))
+    }
+
     /// Score as a percentage, if the route assesses anything.
     pub fn score(&self) -> Option<f64> {
         let items = self.assessable();
@@ -1025,7 +1030,8 @@ impl Player {
         if possible <= 0.0 {
             return None;
         }
-        let earned: f64 = items.iter().filter_map(|(k, _)| self.state.answers.get(k)).map(|r| r.grade.earned).sum();
+        // A float sum of nothing is -0.0, which an LMS reads as "-0".
+        let earned = items.iter().filter_map(|(k, _)| self.state.answers.get(k)).map(|r| r.grade.earned).fold(0.0, |a, b| a + b);
         Some((earned / possible * 100.0).clamp(0.0, 100.0))
     }
 
