@@ -16,6 +16,14 @@ Content slides animate their parts in, and the look comes from the course
 theme (Inter type, a dark title/exam/results treatment, light content slides
 with card layouts, one accent colour per course).
 
+The slides are built in flow layout: each is one root column holding rows,
+columns and grids of cards, not blocks at fixed positions. So on a phone held
+upright they reflow into a single scrolling column (see
+[decision 0004](../../docs/decisions/0004-phone-reflow.md)). Their colours and
+fonts are theme references (`var(--pd-accent)`, `var(--pd-font-heading)`), so
+applying another theme or colourway restyles them. Decoration (the edge bar,
+the circles on the dark slides) is freely positioned and stays put.
+
 ## How "you have to watch the course" is enforced
 
 All of this is plain course data, read by the player engine. Nothing is

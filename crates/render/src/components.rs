@@ -23,6 +23,21 @@ pub use captions::Captions;
 pub use content::EMBED_CSP;
 use content::BlockContent;
 
+/// Lay flow slides out for a phone held upright (see [`crate::flow`]),
+/// `width` stage pixels wide and at least `min_height` tall. Provided by
+/// the player, or the studio's phone view, around a [`Stage`]; without it
+/// the slide keeps the stage's size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Reflow {
+    pub width: f64,
+    pub min_height: f64,
+}
+
+/// Whether the slide being drawn is reflowed.
+pub(crate) fn reflowing() -> bool {
+    try_consume_context::<Reflow>().is_some()
+}
+
 /// Something the learner did to a block.
 #[derive(Debug, Clone, PartialEq)]
 pub enum BlockEvent {
@@ -124,6 +139,12 @@ pub fn Stage(slide_id: Id) -> Element {
 
     let vars = theme::theme_vars(&env.course());
     let faces = theme::font_face_css(&env.course(), &env.assets);
+    // Reflowed, the stage is a phone's width and grows with the slide.
+    let reflow = try_consume_context::<Reflow>();
+    let (geometry, blocks_box) = match reflow {
+        Some(r) => (format!("width:{}px;min-height:{}px;", r.width, r.min_height), "position:relative;min-height:inherit;display:flex;flex-direction:column;"),
+        None => (format!("width:{}px;height:{}px;", size.width, size.height), "position:absolute;inset:0;"),
+    };
 
     rsx! {
         div {
@@ -131,14 +152,14 @@ pub fn Stage(slide_id: Id) -> Element {
             // The studio paints the stage as a picture to select blocks on: none of
             // its buttons and inputs are for the keyboard.
             "inert": env.editing.then_some("true"),
-            style: "position:relative;overflow:hidden;width:{size.width}px;height:{size.height}px;background:{env.course().theme.colors.background};{vars}{focus}",
+            style: "position:relative;overflow:hidden;{geometry}background:{env.course().theme.colors.background};{vars}{focus}",
             if !faces.is_empty() {
                 style { dangerous_inner_html: "{faces}" }
             }
             Background { slide: slide.clone() }
             if !hide_base {
                 div {
-                    style: if block_base { "position:absolute;inset:0;pointer-events:none;" } else { "position:absolute;inset:0;" },
+                    style: if block_base { "{blocks_box}pointer-events:none;" } else { "{blocks_box}" },
                     for block in slide.base.blocks.iter() {
                         BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: slide.base.timeline.clone() }
                     }
@@ -305,7 +326,7 @@ pub fn BlockView(
         return rsx! {};
     }
     let frame = if at_rest { motion::Frame::default() } else { motion::frame(&block, timeline.as_ref(), t_ms) };
-    let mut style = css::block_box_in(&block, &env.assets, flow_parent);
+    let mut style = css::block_box_in(&block, &env.assets, flow_parent, reflowing());
     if env.editing && !block.base.visible {
         // Hidden blocks stay visible, faintly, so authors can select them.
         style.push_str("opacity:0.35;");
