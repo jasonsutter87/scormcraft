@@ -11,15 +11,17 @@ use super::a11y;
 /// How far one arrow key press moves the handle, in px.
 const KEY_STEP: f64 = 16.0;
 
-/// The largest share of the window's height a panel may take.
-const MAX_SHARE: f64 = 0.75;
+/// Height kept for everything above and beside the panel when it grows: the
+/// top bar, toolbar, a canvas big enough to work on, the notes and the status
+/// bar.
+const KEEP: f64 = 480.0;
 
 fn window_height() -> f64 {
     web_sys::window().and_then(|w| w.inner_height().ok()).and_then(|h| h.as_f64()).unwrap_or(800.0)
 }
 
 fn clamp(size: f64, min: f64) -> f64 {
-    size.min(window_height() * MAX_SHARE).max(min)
+    size.min(window_height() - KEEP).max(min)
 }
 
 /// Resizes `size` (the panel's height in px), never below `min`.
