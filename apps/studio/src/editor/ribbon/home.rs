@@ -178,13 +178,24 @@ pub fn ShapeTools() -> Element {
 #[component]
 pub fn ArrangeMenu() -> Element {
     let doc = use_context::<Doc>();
-    let one = doc.selection.read().len() == 1;
+    let selection = doc.selection.read().clone();
+    let one = selection.len() == 1;
+    let (can_group, can_ungroup) = {
+        let course = doc.course.read();
+        (
+            crate::editor::group::group_op(&course, &selection).is_some(),
+            crate::editor::group::selected_group(&course, &selection).is_some(),
+        )
+    };
     rsx! {
-        Popover { icon: "arrange", title: "Arrange", disabled: !one,
-            MenuItem { icon: "front", label: "Bring to front", onclick: move |_| actions::arrange(doc, Arrange::Front) }
-            MenuItem { icon: "front", label: "Bring forward", onclick: move |_| actions::arrange(doc, Arrange::Forward) }
-            MenuItem { icon: "back", label: "Send backward", onclick: move |_| actions::arrange(doc, Arrange::Backward) }
-            MenuItem { icon: "back", label: "Send to back", onclick: move |_| actions::arrange(doc, Arrange::Back) }
+        Popover { icon: "arrange", title: "Arrange", disabled: selection.is_empty(),
+            MenuItem { icon: "front", label: "Bring to front", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Front) }
+            MenuItem { icon: "front", label: "Bring forward", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Forward) }
+            MenuItem { icon: "back", label: "Send backward", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Backward) }
+            MenuItem { icon: "back", label: "Send to back", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Back) }
+            hr {}
+            MenuItem { icon: "select", label: "Group", hint: "⌘G", disabled: !can_group, onclick: move |_| actions::group_selected(doc) }
+            MenuItem { icon: "select", label: "Ungroup", hint: "⇧⌘G", disabled: !can_ungroup, onclick: move |_| actions::ungroup_selected(doc) }
         }
     }
 }
