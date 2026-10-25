@@ -17,6 +17,7 @@ enum Page {
     Info,
     Settings,
     Player,
+    History,
     Export,
 }
 
@@ -45,6 +46,7 @@ pub fn Backstage() -> Element {
                 button { r#type: "button", class: if page() == Page::Info { "active" } else { "" }, "aria-current": if page() == Page::Info { "page" } else { "false" }, onclick: move |_| page.set(Page::Info), "Info" }
                 button { r#type: "button", class: if page() == Page::Settings { "active" } else { "" }, "aria-current": if page() == Page::Settings { "page" } else { "false" }, onclick: move |_| page.set(Page::Settings), "Settings" }
                 button { r#type: "button", class: if page() == Page::Player { "active" } else { "" }, "aria-current": if page() == Page::Player { "page" } else { "false" }, onclick: move |_| page.set(Page::Player), "Player" }
+                button { r#type: "button", class: if page() == Page::History { "active" } else { "" }, "aria-current": if page() == Page::History { "page" } else { "false" }, onclick: move |_| page.set(Page::History), "History" }
                 button { r#type: "button", class: if page() == Page::Export { "active" } else { "" }, "aria-current": if page() == Page::Export { "page" } else { "false" }, onclick: move |_| page.set(Page::Export), "Export" }
                 button { r#type: "button", onclick: move |_| { spawn(doc.save_now()); }, "Save" }
                 hr {}
@@ -59,6 +61,7 @@ pub fn Backstage() -> Element {
                         div { class: "backstage-card", super::accessibility::AccessibilitySettings {} }
                     },
                     Page::Player => rsx! { PlayerPage {} },
+                    Page::History => rsx! { super::history::HistoryPage {} },
                     Page::Export => rsx! { ExportPage {} },
                 }
             }

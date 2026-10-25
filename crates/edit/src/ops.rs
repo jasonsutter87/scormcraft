@@ -56,6 +56,9 @@ pub enum Op {
     SetPlayer { player: Option<PlayerConfig> },
     /// The course's accessibility settings (`None`: Podium's defaults).
     SetA11y { a11y: Option<A11yConfig> },
+    /// Everything at once, as when an earlier version is restored. The
+    /// course keeps its id whatever `course` says.
+    ReplaceCourse { course: Box<Course> },
     /// Several ops applied together; all or nothing.
     Batch { ops: Vec<Op> },
 }
@@ -111,6 +114,10 @@ pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
         }
         Op::SetPlayer { player } => Ok(Op::SetPlayer { player: std::mem::replace(&mut course.player, player) }),
         Op::SetA11y { a11y } => Ok(Op::SetA11y { a11y: std::mem::replace(&mut course.a11y, a11y) }),
+        Op::ReplaceCourse { course: mut new } => {
+            new.id = course.id.clone();
+            Ok(Op::ReplaceCourse { course: Box::new(std::mem::replace(course, *new)) })
+        }
         Op::Batch { ops } => apply_batch(course, ops),
     }
 }

@@ -246,3 +246,18 @@ fn duplicating_a_quiz_slide_gives_the_copy_its_own_question_id() {
     apply(&mut c, Op::InsertSlide { scene: iid(2), index: 1, slide: copy }).unwrap();
     c.check().unwrap();
 }
+
+#[test]
+fn replacing_the_course_restores_another_version_and_undoes() {
+    let mut now = course();
+    let before = now.clone();
+    let mut older = course();
+    older.metadata.title = serde_json::from_value(json!({ "en": "Older" })).unwrap();
+    // A restored version keeps this course's id, whatever its file says.
+    older.id = iid(999);
+    let undo = apply(&mut now, Op::ReplaceCourse { course: Box::new(older) }).unwrap();
+    assert_eq!(now.id, before.id);
+    assert_eq!(now.metadata.title.resolve("en", "en"), Some("Older"));
+    apply(&mut now, undo).unwrap();
+    assert_eq!(now, before);
+}

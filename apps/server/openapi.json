@@ -4440,6 +4440,10 @@
               "null"
             ]
           },
+          "savedByName": {
+            "type": "string",
+            "description": "The saver's name, while they are still a member."
+          },
           "savedAt": {
             "$ref": "#/components/schemas/Timestamp"
           }

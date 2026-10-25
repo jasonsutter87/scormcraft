@@ -11,7 +11,7 @@ use podium_api::{
 use podium_auth::Permission;
 use podium_core::schema::Course;
 use podium_core::{Id, Issue, Validate};
-use podium_store::{CourseRecord, CourseStore};
+use podium_store::{CourseRecord, CourseStore, UserStore};
 
 use crate::auth::Authed;
 use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult, JsonBody};
@@ -95,9 +95,16 @@ pub async fn revisions(
 ) -> ApiResult<Json<Page<RevisionInfo>>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     let revs = s.db.list_revisions(&tenant, &id).await?;
+    let names: std::collections::HashMap<Id, String> =
+        s.db.members(&tenant).await?.into_iter().map(|m| (m.user.id, m.user.name)).collect();
     let items = revs
         .into_iter()
-        .map(|r| RevisionInfo { revision: r.revision, saved_by: r.saved_by, saved_at: r.saved_at })
+        .map(|r| RevisionInfo {
+            saved_by_name: r.saved_by.as_ref().and_then(|u| names.get(u).cloned()),
+            revision: r.revision,
+            saved_by: r.saved_by,
+            saved_at: r.saved_at,
+        })
         .collect();
     Ok(Json(paginate(items, &q, |r: &RevisionInfo| revision_key(r.revision))?))
 }
