@@ -380,3 +380,33 @@ async fn a_new_password_replaces_the_old_and_signs_out_everywhere() {
     }
     assert!(matches!(db.set_password("nobody@example.com", "x").await, Err(StoreError::NotFound)));
 }
+
+#[tokio::test]
+async fn members_are_listed_removed_and_invitations_withdrawn() {
+    use podium_auth::Role;
+    let db = Database::in_memory().await.unwrap();
+    let (ada, t) = db.create_account("ada@example.com", "Ada", "x", "Acme", &["acme".into()]).await.unwrap();
+    let bob = db.create_user("bob@example.com", "Bob", "x").await.unwrap();
+    db.add_member(&t.id, &bob.id, Role::Author).await.unwrap();
+    db.invite(&t.id, "Cy@Example.com", Role::Reviewer).await.unwrap();
+
+    let members = db.members(&t.id).await.unwrap();
+    let names: Vec<_> = members.iter().map(|m| (m.user.name.as_str(), m.role)).collect();
+    assert_eq!(names, [("Ada", Role::Owner), ("Bob", Role::Author)], "owners first");
+    let invites = db.invitations(&t.id).await.unwrap();
+    assert_eq!(invites.len(), 1);
+    assert_eq!((invites[0].email.as_str(), invites[0].role), ("cy@example.com", Role::Reviewer));
+
+    // The last owner stays; anyone else can go.
+    match db.remove_member(&t.id, &ada.id).await.unwrap_err() {
+        StoreError::Invalid(e) => assert_eq!(e.0[0].path, "/user"),
+        other => panic!("unexpected {other:?}"),
+    }
+    db.remove_member(&t.id, &bob.id).await.unwrap();
+    assert!(matches!(db.remove_member(&t.id, &bob.id).await, Err(StoreError::NotFound)));
+    assert_eq!(db.members(&t.id).await.unwrap().len(), 1);
+
+    db.cancel_invitation(&t.id, "cy@example.com").await.unwrap();
+    assert!(db.invitations(&t.id).await.unwrap().is_empty());
+    assert!(matches!(db.cancel_invitation(&t.id, "cy@example.com").await, Err(StoreError::NotFound)));
+}

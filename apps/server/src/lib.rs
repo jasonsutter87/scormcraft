@@ -10,6 +10,7 @@ mod import;
 mod headers;
 mod limit;
 mod mail;
+mod members;
 mod middleware;
 mod openapi;
 mod page;
@@ -176,7 +177,9 @@ pub fn app(state: AppState) -> Router {
         .route("/themes/{theme}", get(themes::get).delete(themes::delete))
         .route("/voiceover/voices", get(voiceover::voices))
         .route("/voiceover/generate", post(voiceover::generate))
-        .route("/members", post(auth::add_member))
+        .route("/members", get(members::list).post(members::add))
+        .route("/members/{user}", axum::routing::delete(members::remove))
+        .route("/invitations/cancel", post(members::cancel_invitation))
         .route("/courses/{course}/review-links", get(review::links).post(review::create_link))
         .route("/courses/{course}/review-links/{link}", get(review::link).delete(review::revoke_link))
         .route("/courses/{course}/review-links/{link}/renew", post(review::renew_link))

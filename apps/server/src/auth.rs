@@ -8,14 +8,14 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use podium_api::{
-    AddMemberRequest, LoginRequest, Me, SessionResponse, SignupRequest, TenantInfo, UserInfo, CSRF_HEADER,
+    LoginRequest, Me, SessionResponse, SignupRequest, TenantInfo, UserInfo, CSRF_HEADER,
     SESSION_COOKIE,
 };
 use podium_auth::{Permission, Role};
 use podium_core::{now, Id};
 use podium_store::{StoreError, User, UserStore};
 
-use crate::error::{ApiError, ApiPath, ApiResult, JsonBody};
+use crate::error::{ApiError, ApiResult, JsonBody};
 use crate::limit::ClientIp;
 use crate::AppState;
 
@@ -205,40 +205,6 @@ pub async fn logout(State(state): State<AppState>, authed: Authed) -> ApiResult<
 
 pub async fn me(State(state): State<AppState>, authed: Authed) -> ApiResult<Json<Me>> {
     Ok(Json(me_for(&state, &authed.user).await?))
-}
-
-pub async fn add_member(
-    State(state): State<AppState>,
-    authed: Authed,
-    ApiPath(tenant): ApiPath<Id>,
-    JsonBody(req): JsonBody<AddMemberRequest>,
-) -> ApiResult<StatusCode> {
-    let my_role = authed.require(&state, &tenant, Permission::ManageMembers).await?;
-    // Nobody can grant a role above their own.
-    if req.role < my_role {
-        return Err(ApiError::Forbidden("cannot grant a role higher than your own"));
-    }
-    // The answer is the same whether or not the email has an account: an
-    // unknown email is invited, and joins when it signs up. Only this
-    // tenant's own members and invitations can make it differ (`403` below).
-    let existing = match state.db.find_login(&req.email).await {
-        Ok((u, _)) => Some(u),
-        Err(StoreError::NotFound) => None,
-        Err(e) => return Err(e.into()),
-    };
-    let current = match &existing {
-        Some(u) => state.db.member_role(&tenant, &u.id).await?,
-        None => state.db.invitation_role(&tenant, &req.email).await?,
-    };
-    // Nor change the role of someone above them.
-    if current.is_some_and(|r| r < my_role) {
-        return Err(ApiError::Forbidden("cannot change the role of someone above you"));
-    }
-    match existing {
-        Some(u) => state.db.add_member(&tenant, &u.id, req.role).await?,
-        None => state.db.invite(&tenant, &req.email, req.role).await?,
-    }
-    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
