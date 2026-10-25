@@ -199,6 +199,22 @@ pub struct ValidationReport {
 
 pub type AssetInfo = Asset;
 
+/// A course that uses an asset.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetUser {
+    pub id: Id,
+    pub title: String,
+}
+
+/// The courses that use one asset. Assets no course uses aren't listed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AssetUsage {
+    pub asset_id: Id,
+    pub courses: Vec<AssetUser>,
+}
+
 /// Result of importing a course file.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -450,6 +466,8 @@ pub mod error_code {
     pub const METHOD_NOT_ALLOWED: &str = "method_not_allowed";
     pub const CONFLICT: &str = "conflict";
     pub const ALREADY_EXISTS: &str = "already_exists";
+    /// `409`; something still uses what was to be deleted.
+    pub const IN_USE: &str = "in_use";
     pub const MALFORMED: &str = "malformed";
     pub const PAYLOAD_TOO_LARGE: &str = "payload_too_large";
     pub const UNSUPPORTED_MEDIA_TYPE: &str = "unsupported_media_type";
@@ -469,6 +487,7 @@ pub mod error_code {
         METHOD_NOT_ALLOWED,
         CONFLICT,
         ALREADY_EXISTS,
+        IN_USE,
         MALFORMED,
         PAYLOAD_TOO_LARGE,
         UNSUPPORTED_MEDIA_TYPE,

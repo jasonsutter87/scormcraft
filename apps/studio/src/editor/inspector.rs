@@ -4,6 +4,7 @@
 //! entity's id and the field's course-JSON name (`<id>:border.width`).
 
 mod asset_picker;
+pub(crate) use asset_picker::UploadButton;
 mod block;
 pub(crate) mod fields;
 mod flow;

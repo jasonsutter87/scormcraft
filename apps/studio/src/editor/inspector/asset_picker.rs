@@ -55,7 +55,7 @@ fn matching(assets: Vec<AssetInfo>, accept: &str) -> Vec<AssetInfo> {
 /// A file input that uploads the chosen file and reports progress or the
 /// error below itself.
 #[component]
-fn UploadButton(tenant: Id, accept: String, on_uploaded: EventHandler<AssetInfo>) -> Element {
+pub(crate) fn UploadButton(tenant: Id, accept: String, on_uploaded: EventHandler<AssetInfo>) -> Element {
     let mut status = use_signal(|| None::<String>);
     rsx! {
         label { class: "studio-button small ghost studio-file",

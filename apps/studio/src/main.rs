@@ -5,6 +5,7 @@
 //! server; nothing is kept in browser storage.
 
 mod api;
+mod assets;
 mod auth;
 mod editor;
 mod library;
@@ -26,6 +27,8 @@ enum Route {
         Editor { id: String },
         #[route("/team")]
         Team {},
+        #[route("/assets")]
+        Assets {},
     #[end_layout]
     #[route("/login")]
     Login {},
@@ -84,6 +87,11 @@ fn Library() -> Element {
 #[component]
 fn Team() -> Element {
     rsx! { team::TeamPage {} }
+}
+
+#[component]
+fn Assets() -> Element {
+    rsx! { assets::AssetsPage {} }
 }
 
 #[component]
@@ -170,6 +178,13 @@ pub(crate) fn UserMenu() -> Element {
             if open() {
                 editor::PopoverMenu { class: "popover right", label: "Account", open,
                     div { class: "popover-title", "{me.user.name}" }
+                    button {
+                        r#type: "button",
+                        role: "menuitem",
+                        class: "popover-item",
+                        onclick: move |_| { nav.push(Route::Assets {}); },
+                        span { "Assets" }
+                    }
                     if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(podium_core::access::Permission::ManageMembers)) {
                         button {
                             r#type: "button",

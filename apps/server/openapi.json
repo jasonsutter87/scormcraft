@@ -496,6 +496,80 @@
         }
       }
     },
+    "/tenants/{tenant}/assets/usage": {
+      "get": {
+        "summary": "Which courses use each asset; assets no course uses are left out",
+        "tags": [
+          "assets"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AssetUsage"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
     "/tenants/{tenant}/assets/{asset}": {
       "get": {
         "summary": "Asset metadata",
@@ -566,7 +640,7 @@
         ]
       },
       "delete": {
-        "summary": "Delete an asset",
+        "summary": "Delete an asset no course uses",
         "tags": [
           "assets"
         ],
@@ -606,6 +680,16 @@
           },
           "400": {
             "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "A course still uses it (in_use); the message names the courses.",
             "content": {
               "application/json": {
                 "schema": {
@@ -1281,7 +1365,7 @@
             }
           },
           "422": {
-            "description": "format is missing or is not scorm12, scorm2004 or web (invalid).",
+            "description": "format is missing or is not scorm12, scorm2004, xapi or web (invalid).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1334,12 +1418,13 @@
             "name": "format",
             "in": "query",
             "required": true,
-            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), or web (a website for any web host: the same package without imsmanifest.xml, nothing tracked)",
+            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), xapi (an xAPI package with tincan.xml; the player reports to the Learning Record Store the LMS launches it with), or web (a website for any web host: the same package without imsmanifest.xml, nothing tracked)",
             "schema": {
               "type": "string",
               "enum": [
                 "scorm12",
                 "scorm2004",
+                "xapi",
                 "web"
               ]
             }
@@ -4081,6 +4166,7 @@
           "method_not_allowed",
           "conflict",
           "already_exists",
+          "in_use",
           "malformed",
           "payload_too_large",
           "unsupported_media_type",
@@ -4553,6 +4639,41 @@
           "updatedAt"
         ],
         "description": "Other optional fields (dimensions, duration, alt, uploadedBy) follow crates/core."
+      },
+      "AssetUser": {
+        "type": "object",
+        "description": "A course that uses an asset.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "title"
+        ]
+      },
+      "AssetUsage": {
+        "type": "object",
+        "description": "The courses that use one asset.",
+        "properties": {
+          "assetId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "courses": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/AssetUser"
+            }
+          }
+        },
+        "required": [
+          "assetId",
+          "courses"
+        ]
       },
       "ImportResponse": {
         "type": "object",
