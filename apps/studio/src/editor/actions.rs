@@ -433,7 +433,15 @@ pub fn duplicate_slide(mut doc: Doc) {
 pub fn delete_slide(doc: Doc) {
     let id = doc.slide.peek().clone();
     let alone = doc.course.peek().scenes.iter().any(|s| s.slides.len() == 1 && s.slides[0].id() == &id);
-    if !alone && doc.edit(podium_edit::remove_slide(&doc.course.peek(), &id), None) {
+    if alone {
+        let mut last_error = doc.last_error;
+        last_error.set(Some("A scene needs at least one slide. Delete the scene instead, in Story View.".into()));
+        return;
+    }
+    // Built before the edit: reading the course inside `doc.edit(..)` would
+    // still hold it while the edit writes it, and the studio would crash.
+    let op = podium_edit::remove_slide(&doc.course.peek(), &id);
+    if doc.edit(op, None) {
         doc.fix_selection();
     }
 }
