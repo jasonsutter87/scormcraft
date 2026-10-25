@@ -78,3 +78,35 @@ test('⌘G groups the selected blocks and ⇧⌘G takes the group apart', async 
   expect(blocks.some((b: any) => b.type === 'group')).toBe(false);
   expect(blocks.filter((b: any) => b.type === 'shape').length).toBe(count);
 });
+
+test('blocks become a component, instances go on other slides, and one detaches into a group', async ({ page }) => {
+  const id = await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: 'Layers', exact: true }).first().click();
+  const top = page.getByRole('list', { name: 'Objects, front first' }).locator('li[data-depth="0"]');
+  const shapes = top.filter({ hasText: /^Shape$/ });
+  await shapes.nth(0).locator('.layer-name').click();
+  await shapes.nth(1).locator('.layer-name').click({ modifiers: ['Meta'] });
+  await page.getByRole('button', { name: 'Arrange' }).click();
+  await page.getByRole('menuitem', { name: 'Make a component' }).click();
+  await waitSaved(page);
+  let c = (await savedCourse(id)).course;
+  expect(c.components.length).toBe(1);
+  expect(c.scenes[0].slides[0].blocks.filter((b: any) => b.type === 'component-instance').length).toBe(1);
+
+  await page.getByRole('button', { name: /^Slide 3:/ }).click();
+  await page.getByRole('button', { name: 'Add one of the course\'s components' }).click();
+  await page.getByRole('menuitem', { name: /^Component 1/ }).click();
+  await waitSaved(page);
+  c = (await savedCourse(id)).course;
+  const placed = c.scenes[0].slides[2].blocks.find((b: any) => b.type === 'component-instance');
+  expect(placed?.componentId).toBe(c.components[0].id);
+
+  // It is selected after inserting: detach it.
+  await page.getByRole('button', { name: 'Arrange' }).click();
+  await page.getByRole('menuitem', { name: 'Detach from component' }).click();
+  await waitSaved(page);
+  c = (await savedCourse(id)).course;
+  const group = c.scenes[0].slides[2].blocks.find((b: any) => b.id === placed.id);
+  expect(group.type).toBe('group');
+  expect(group.children.length).toBe(2);
+});

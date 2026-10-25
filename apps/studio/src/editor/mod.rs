@@ -13,6 +13,7 @@ mod accessibility;
 mod history;
 pub(crate) mod group;
 mod masters;
+pub(crate) mod components;
 mod objects;
 pub(crate) mod popout;
 mod actions;
