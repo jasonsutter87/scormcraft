@@ -86,19 +86,30 @@ pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
         }
     }
 
+    let scheme = match l.scheme.unwrap_or_default() {
+        // Colours the theme chose decide light or dark, so they never
+        // land on the other scheme's neutrals (dark ink on a dark page).
+        ChromeScheme::Auto => match (l.background.as_ref().or(surface).map(real), text.map(real)) {
+            (Some(bg), _) if luminance(bg.as_str()).is_some() => if luminance(bg.as_str()) > Some(0.4) { "light" } else { "dark" },
+            (_, Some(fg)) if luminance(fg.as_str()).is_some() => if luminance(fg.as_str()) < Some(0.4) { "light" } else { "dark" },
+            _ => "auto",
+        },
+        ChromeScheme::Light => "light",
+        ChromeScheme::Dark => "dark",
+    };
+    // Feedback in the theme's own success, error and warning colours. A dark
+    // chrome keeps the player's lighter ones: theme colours are picked for a
+    // light page and would be hard to read on a dark one.
+    if scheme != "dark" {
+        let c = &course.theme.colors;
+        for (name, color) in [("good", &c.success), ("bad", &c.error), ("warn", &c.warning)] {
+            style.push_str(&format!("--podium-{name}:{color};"));
+        }
+    }
+
     Look {
         style,
-        scheme: match l.scheme.unwrap_or_default() {
-            // Colours the theme chose decide light or dark, so they never
-            // land on the other scheme's neutrals (dark ink on a dark page).
-            ChromeScheme::Auto => match (l.background.as_ref().or(surface).map(real), text.map(real)) {
-                (Some(bg), _) if luminance(bg.as_str()).is_some() => if luminance(bg.as_str()) > Some(0.4) { "light" } else { "dark" },
-                (_, Some(fg)) if luminance(fg.as_str()).is_some() => if luminance(fg.as_str()) < Some(0.4) { "light" } else { "dark" },
-                _ => "auto",
-            },
-            ChromeScheme::Light => "light",
-            ChromeScheme::Dark => "dark",
-        },
+        scheme,
         density: match density {
             Density::Comfortable => "comfortable",
             Density::Compact => "compact",
@@ -210,6 +221,18 @@ mod tests {
         assert_eq!(c.density, "compact");
         let p = of(serde_json::json!({}));
         assert!(p.style.contains("--podium-r:8px;") && p.style.contains("--podium-pill:6px;"));
+    }
+
+    #[test]
+    fn feedback_takes_the_themes_colours_on_a_light_chrome_only() {
+        let mut c = course(json!({ "preset": "panels", "look": { "scheme": "light" } }));
+        c.theme.colors.success = Color::try_from("#0a7d4f").unwrap();
+        c.theme.colors.error = Color::try_from("#c0262d").unwrap();
+        let l = look(&c, &c.theme.player.as_ref().unwrap().resolve());
+        assert!(l.style.contains("--podium-good:#0a7d4f;") && l.style.contains("--podium-bad:#c0262d;"), "{}", l.style);
+        let dark = course(json!({ "preset": "panels", "look": { "scheme": "dark" } }));
+        let l = look(&dark, &dark.theme.player.as_ref().unwrap().resolve());
+        assert!(!l.style.contains("--podium-good:"), "a dark chrome keeps its own: {}", l.style);
     }
 
     #[test]
