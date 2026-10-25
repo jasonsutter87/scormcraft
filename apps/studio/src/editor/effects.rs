@@ -107,13 +107,52 @@ pub fn path_name(k: MotionPathType) -> &'static str {
     PATHS.iter().find(|p| p.0 == k).map_or("Path", |p| p.1)
 }
 
-/// A block's name for lists: its own name, else its kind.
+/// Longest label a list shows before cutting it with an ellipsis.
+const LABEL_CHARS: usize = 32;
+
+/// A block's name for lists: its own name, else what it says (a text's
+/// first words, a button's label, a picture's alt text), else its kind.
 pub fn block_label(b: &Block) -> String {
-    b.base.name.clone().unwrap_or_else(|| {
-        let kind = b.kind.type_name().replace('-', " ");
-        let mut c = kind.chars();
-        c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or(kind)
-    })
+    use podium_core::schema::BlockKind;
+    if let Some(n) = b.base.name.clone().filter(|n| !n.trim().is_empty()) {
+        return n;
+    }
+    let first = |m: &podium_core::schema::BlockLocalizedString| m.0.values().next().map(|s| plain_text(s));
+    let said = match &b.kind {
+        BlockKind::Text { content, .. } => first(content),
+        BlockKind::Button { label, .. } => first(label),
+        BlockKind::Image { alt, .. } => first(alt),
+        BlockKind::Marker { label, .. } => first(label),
+        _ => None,
+    }
+    .filter(|s| !s.is_empty());
+    match said {
+        Some(s) if s.chars().count() > LABEL_CHARS => format!("{}…", s.chars().take(LABEL_CHARS - 1).collect::<String>().trim_end()),
+        Some(s) => s,
+        None => {
+            let kind = b.kind.type_name().replace('-', " ");
+            let mut c = kind.chars();
+            c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or(kind)
+        }
+    }
+}
+
+/// Rich text as one line of plain words.
+fn plain_text(html: &str) -> String {
+    let mut out = String::new();
+    let mut tag = false;
+    for c in html.chars() {
+        match c {
+            '<' => {
+                tag = true;
+                out.push(' ');
+            }
+            '>' => tag = false,
+            c if !tag => out.push(c),
+            _ => {}
+        }
+    }
+    out.replace("&amp;", "&").replace("&nbsp;", " ").split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// One row of the Animation pane: an effect or a motion path.
@@ -282,4 +321,25 @@ pub fn remove_path(doc: Doc, block: &Id, path: &Id) {
         }
     });
     doc.seal();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::block_label;
+    use podium_core::schema::Block;
+
+    fn block(v: serde_json::Value) -> Block {
+        let mut b = serde_json::json!({ "id": "00000001-0000-4000-8000-000000000000", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+        b.as_object_mut().unwrap().extend(v.as_object().unwrap().clone());
+        serde_json::from_value(b).unwrap()
+    }
+
+    #[test]
+    fn lists_name_a_block_by_what_it_says() {
+        assert_eq!(block_label(&block(serde_json::json!({ "type": "text", "name": "Title", "content": { "en": "<p>Hi</p>" } }))), "Title");
+        assert_eq!(block_label(&block(serde_json::json!({ "type": "text", "content": { "en": "<p>Spot <b>the</b> hazard</p>" } }))), "Spot the hazard");
+        let long = block(serde_json::json!({ "type": "text", "content": { "en": "<p>Wet floors, loose cables and cluttered aisles everywhere</p>" } }));
+        assert!(block_label(&long).ends_with('…') && block_label(&long).chars().count() <= 32);
+        assert_eq!(block_label(&block(serde_json::json!({ "type": "shape", "shape": "rectangle" }))), "Shape");
+    }
 }

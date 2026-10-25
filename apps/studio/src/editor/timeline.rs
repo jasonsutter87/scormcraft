@@ -277,7 +277,7 @@ fn Ruler(visible_ms: f64, pps: f64, length: f64) -> Element {
 fn NameCell(block: Block, selected: bool) -> Element {
     let doc = use_context::<Doc>();
     let id = block.id().clone();
-    let label = block.base.name.clone().unwrap_or_else(|| block.kind.type_name().replace('-', " "));
+    let label = super::effects::block_label(&block);
     let icon = match block.kind.type_name() {
         "text" => "text",
         "image" => "picture",
