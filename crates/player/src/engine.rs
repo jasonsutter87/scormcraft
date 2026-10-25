@@ -84,6 +84,10 @@ pub enum Input {
     SetVariable { variable_id: Id, value: ScalarValue },
     /// Retake the assessment from the results slide.
     Retry,
+    /// Go to the remediation slide of a question the learner last answered
+    /// wrong. The author chose the route, so the course's navigation rules
+    /// don't stop it, as with a trigger's jump.
+    Remediate { question_id: Id },
     /// The learner turned subtitles on or off.
     SetCaptions { on: bool },
     /// The learner paused the slide's timeline.
@@ -345,6 +349,13 @@ impl Player {
                     self.go(pos, false, 0, &mut fx, &mut queue)
                 }
                 Err(r) => fx.push(Effect::Refused { reason: r }),
+            },
+            Input::Remediate { question_id } => match self.remediation(&question_id).cloned() {
+                Some(slide_id) => {
+                    let pos = self.outline.position(&slide_id);
+                    self.go_or_refuse(pos, 0, &mut fx, &mut queue);
+                }
+                None => fx.push(Effect::Refused { reason: Refusal::UnknownTarget }),
             },
             Input::GoToSlide { slide_id } => match self.learner_seek(&slide_id) {
                 Ok(pos) => self.go(pos, true, 0, &mut fx, &mut queue),
@@ -1021,6 +1032,15 @@ impl Player {
     fn max_attempts(&self, q: Option<&Question>) -> Option<u32> {
         let n = q.and_then(|q| q.base.max_attempts).unwrap_or(self.course.scoring.max_attempts);
         (n > 0).then_some(n)
+    }
+
+    /// Where a question sends a learner whose last answer was wrong: its
+    /// remediation slide. `None` until then, or when it has none.
+    pub fn remediation(&self, question_id: &Id) -> Option<&Id> {
+        let record = self.state.answers.get(question_id)?;
+        let q = self.course.slides().flat_map(|s| self.questions_on(s)).find(|q| &q.base.id == question_id)?;
+        let target = &q.base.remediation.as_ref()?.slide_id;
+        (!record.grade.correct && self.outline.position(target).is_some()).then_some(target)
     }
 
     fn submit(&mut self, id: Id, answer: Answer, fx: &mut Vec<Effect>, queue: &mut Queue) {

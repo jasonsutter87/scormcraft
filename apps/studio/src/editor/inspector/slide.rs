@@ -2,7 +2,7 @@
 //! question if it is a quiz slide, and the course settings.
 
 use dioxus::prelude::*;
-use podium_core::schema::{AnswerChoice, Background, Localized, NavigationMode, Question, QuestionKind, Slide, SlideKind};
+use podium_core::schema::{AnswerChoice, Background, Localized, NavigationMode, Question, QuestionKind, Remediation, Slide, SlideKind};
 use podium_core::{Color, Id};
 use podium_edit::Op;
 
@@ -83,6 +83,12 @@ fn QuestionPanel(slide: Slide, question_kind: QuestionKind, prompt: String, poin
     let doc = use_context::<Doc>();
     let done = move |_| doc.seal();
     let loc = locale.clone();
+    let remediation = match &slide.kind {
+        SlideKind::Quiz { question } => question.base.remediation.as_ref().map(|r| r.slide_id.clone()),
+        _ => None,
+    };
+    let others: Vec<(Id, String)> =
+        doc.course.read().slides().filter(|s| s.id() != slide.id()).map(|s| (s.id().clone(), s.base.name.clone())).collect();
     rsx! {
         section { class: "studio-section",
             h3 { "Question" }
@@ -98,6 +104,19 @@ fn QuestionPanel(slide: Slide, question_kind: QuestionKind, prompt: String, poin
                 value: points,
                 on_change: question_setter(doc, &slide, "question.points", |q, v: f64| q.base.points = v.clamp(0.0, MAX_POINTS)),
                 on_done: done,
+            }
+            label { class: "studio-field wide",
+                span { "Review slide when wrong" }
+                select {
+                    title: "A learner who answers wrong can go to this slide from the feedback; the course's navigation rules don't stop it",
+                    onchange: question_setter(doc, &slide, "question.remediation", |q, e: FormEvent| {
+                        q.base.remediation = Id::try_from(e.value()).ok().map(|slide_id| Remediation { slide_id });
+                    }),
+                    option { value: "", selected: remediation.is_none(), "None" }
+                    for (id, name) in others {
+                        option { key: "{id}", value: "{id}", selected: remediation.as_ref() == Some(&id), "{name}" }
+                    }
+                }
             }
             match question_kind {
                 QuestionKind::MultipleChoice { choices, allow_multiple } => rsx! {

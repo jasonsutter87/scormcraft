@@ -255,6 +255,8 @@ pub fn FeedbackDialog() -> Element {
     let correct = g.grade.correct;
     // A wrong answer with tries left can be tried again.
     let retry = !correct && g.left != Some(0);
+    // A wrong answer can also be reviewed, when the author set a slide for it.
+    let review = if correct { None } else { ctl.engine.peek().remediation(&g.id).cloned() };
     let title = if correct { "Correct" } else { "Not quite" };
     let body = match &g.grade.feedback {
         Some(f) => ctl.text(f),
@@ -287,6 +289,20 @@ pub fn FeedbackDialog() -> Element {
                     p { class: "podium-attempts", "{t}" }
                 }
                 div { class: "podium-modal-actions",
+                    if review.is_some() {
+                        button {
+                            r#type: "button",
+                            class: "podium-button secondary",
+                            onclick: {
+                                let id = g.id.clone();
+                                move |_| {
+                                    close();
+                                    ctl.send(Input::Remediate { question_id: id.clone() });
+                                }
+                            },
+                            "Review the topic"
+                        }
+                    }
                     if retry {
                         button {
                             r#type: "button",

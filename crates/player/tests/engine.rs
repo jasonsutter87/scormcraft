@@ -168,6 +168,28 @@ fn quiz_attempts_score_and_pass() {
 }
 
 #[test]
+fn a_wrong_answer_can_go_to_its_remediation_slide_even_when_navigation_is_locked() {
+    let c = course(
+        vec![
+            slide(10, json!({})),
+            json!({ "id": id(11), "name": "Q", "type": "quiz", "question": {
+                "id": id(111), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true,
+                "remediation": { "slideId": id(10) } } }),
+        ],
+        json!({ "navigation": { "mode": "locked" } }),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    assert_eq!(entered(&p.handle(Input::Next)), [iid(11)]);
+    let p = &mut p;
+    assert_eq!(p.remediation(&iid(111)), None, "nothing to review before answering");
+    assert_eq!(refused(&p.handle(Input::Remediate { question_id: iid(111) })), Some(Refusal::UnknownTarget));
+    p.handle(Input::Submit { id: iid(111), answer: Answer::TrueFalse(false) });
+    assert_eq!(p.remediation(&iid(111)), Some(&iid(10)));
+    assert_eq!(entered(&p.handle(Input::Remediate { question_id: iid(111) })), [iid(10)]);
+}
+
+#[test]
 fn retry_clears_answers_and_returns_to_the_first_question() {
     let c = course(
         vec![
