@@ -228,7 +228,7 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .notes-text:focus { outline: none; }
 
 /* Timeline */
-.timeline { flex: none; height: 220px; max-height: 75vh; display: flex; flex-direction: column; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); overflow: hidden; user-select: none; }
+.timeline { flex: none; height: 220px; max-height: max(120px, calc(100vh - 480px)); display: flex; flex-direction: column; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); overflow: hidden; user-select: none; }
 /* Sits in the gap above a panel: the negative margins cancel the extra gap it adds. */
 .splitter { flex: none; position: relative; z-index: 2; height: 12px; margin: -12px 0; cursor: row-resize; touch-action: none; }
 .splitter::after { content: ""; position: absolute; left: 50%; top: 4px; width: 40px; height: 4px; margin-left: -20px; border-radius: 2px; background: var(--line); opacity: 0; transition: opacity .12s; }
