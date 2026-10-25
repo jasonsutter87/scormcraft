@@ -8,7 +8,11 @@ organisation a look and a set of ready-made slides:
   that uses theme colours, in one click;
 - **fonts**: the font files, bundled in the pack;
 - **slide templates**: finished slides (cover, section divider, steps,
-  checklist, quiz...) that authors insert from **New slide**.
+  checklist, quiz...) that authors insert from **New slide**;
+- **layouts**: templates with no words of their own. A pack with layouts
+  lays out **every slide of a course** when it is applied, and changing to
+  another pack lays them all out again in that pack's layouts. The course's
+  words never change. See [layouts](#layouts).
 
 A designer designs in Claude, then asks Claude to *"make a Podium theme pack"*
 from the design. This document is what Claude follows. It is exact on purpose:
@@ -20,6 +24,7 @@ Contents: [how it fits together](#how-it-fits-together) ·
 [fonts](#fonts) · [slides and the stage](#slides-and-the-stage) ·
 [text](#text-blocks-and-the-html-they-allow) ·
 [quiz, checklist and other templates](#template-recipes) ·
+[layouts](#layouts) ·
 [limits](#limits) · [making a pack with Claude](#making-a-pack-with-claude) ·
 [common errors](#common-errors)
 
@@ -48,8 +53,13 @@ this document.
      the slides' boxes were laid out for them.
    - The pack's player layout replaces the course's. A pack without one leaves
      the course's own layout alone.
+   - If the pack has [layouts](#layouts), every slide is **laid out again** in
+     the pack's layout for its kind (cover, section, steps...). Its words,
+     pictures, buttons, animations and triggers stay; its positions, sizes,
+     panels and background come from the layout.
 
-   The code is `crates/theme-packs/src/restyle.rs`.
+   The code is `crates/theme-packs/src/restyle.rs` and
+   `crates/designs/src/layout.rs`.
 3. A course that uses a pack gets that pack's templates on **New slide**,
    grouped by category, drawn as thumbnails. Inserting one copies the slide
    into the course with new ids.
@@ -505,6 +515,143 @@ text block on it, or one text block set in a big font), a heading and a line of
 text, laid out on a regular grid. Use `var(--pd-accent)` for the numbers so the
 colourway recolours them.
 
+## Layouts
+
+A **layout** is a template that says *where things go* but holds no words of
+its own. When a pack with layouts is applied, Podium reads each slide's content
+by role (its title, its lead paragraph, its items...) and pours it into the
+pack's layout for that kind of slide. Apply another pack and the same content
+is poured into that pack's layouts; apply the first again and you get exactly
+the first result back. This is what makes a theme change the *layout* of a
+course, not just its colours.
+
+### What makes a template a layout
+
+1. Its slide has **one top-level `container` named `Layout: <category>`**, at
+   `0,0`, the size of the stage (`Layout: cover`, `Layout: steps`). The
+   category must be the template's `category`. Decoration that sits under it
+   (a big shape, a stripe) goes in the slide's `blocks` *before* it.
+2. **Every `text` block in it is a slot, named by role.** A layout has no words
+   of its own: the text you type in a slot is only a placeholder the author
+   sees when inserting it, and is never shown in a course. Podium refuses a
+   layout with an unnamed text.
+3. Item parts sit **inside a container or group named `Item 1`**.
+
+### The slots
+
+| Name | Takes |
+| --- | --- |
+| `Eyebrow` | The small label above the title ("Part 2", "Module 1 · Planning"). |
+| `Title` | The slide's title. |
+| `Lead` | The first paragraph after the title. |
+| `Extra` | Every other paragraph, one after another, each drawn like this slot. |
+| `Footer` | A closing line at the end. |
+| `Item 1` | A container or group: **one item, repeated for every item the slide has.** Two items, two copies; ten items, ten copies. |
+| `Item 1 title`, `Item 1 body` | An item's heading and its text (several body paragraphs repeat the body slot). |
+| `Item 1 mark` | An item's own short mark, if it has one (the S, T, O, P of a mnemonic). |
+| `Item 1 number` | The item's number, drawn by the layout: write `1` or `01` and every item is numbered the same way. If the item has its own mark, the mark is shown here instead. |
+| `Item 1 check` | A tick or symbol drawn on every item (`✓`). |
+| `Button` | The slide's buttons, in order. Name a `button` block `Button`. |
+| `Media` | The slide's pictures and video, in order (an `image` block named `Media`). |
+
+Everything else in a layout is decoration: panels, cards, rules, circles,
+stripes. It is copied onto every slide that uses the layout. Use theme colours
+(`var(--pd-…)`) for all of it, so colourways still work.
+
+A slot the slide has nothing for is left out, so design for a missing eyebrow
+or lead. Content the layout has no slot for is never dropped: it goes after the
+last slot, drawn like it. Put the item container inside a flow container
+(`row`, `column` or `grid`) so any number of items lays itself out; in a
+`free` container, items past the ones you drew continue the step between the
+last two.
+
+### The layouts a pack should have
+
+One per category the course uses: `cover`, `divider`, `concept`, `steps`,
+`checklist`, `quiz`, `summary`. When a pack lacks one, the nearest is used
+(a `checklist` slide takes `steps`, a `divider` takes `cover`...). A quiz
+layout is a `"type": "quiz"` slide with a sample `question` (the course keeps
+its own question; only the frame is the layout's). Results slides use the
+`summary` layout.
+
+| Category | The slots it usually has |
+| --- | --- |
+| `cover` | Eyebrow, Title, Lead, Button |
+| `divider` | Eyebrow (the part: "Part 2"), Title, Lead |
+| `concept` | Eyebrow, Title, Lead, Extra, and an `Item 1` (title, body) for key points |
+| `steps` | Eyebrow, Title, Lead, `Item 1` (number, title, body) |
+| `checklist` | Eyebrow, Title, Lead, `Item 1` (check, title, body); fit 10 items, so two columns |
+| `quiz` | Eyebrow, Title, Lead, in a band at the top |
+| `summary` | Eyebrow, Title, Lead, `Item 1` (number, title, body), Footer, Button |
+
+Build layouts in flow (see `docs/ai-authoring.md`): a root `column`, rows,
+grids and cards with `hug` and `fill` sizes. Then they fit any amount of text,
+any number of items, and reflow on phones.
+
+### A layout, whole
+
+```json
+{
+  "id": "layout-steps", "name": "Steps layout", "category": "steps",
+  "description": "Numbered cards side by side.",
+  "slide": {
+    "id": "5b000001-0000-4000-8000-000000000001", "name": "Steps", "type": "content",
+    "background": { "color": "var(--pd-ground)" },
+    "blocks": [{
+      "id": "container-5b000002-0000-4000-8000-000000000002", "type": "container", "name": "Layout: steps",
+      "layout": "column", "gap": 14, "position": { "x": 0, "y": 0 }, "size": { "width": 1280, "height": 720 },
+      "paddingSides": { "top": 52, "right": 64, "bottom": 52, "left": 64 },
+      "children": [
+        { "id": "text-5b000003-0000-4000-8000-000000000003", "type": "text", "name": "Title",
+          "position": { "x": 0, "y": 0 }, "size": { "width": 900, "height": 56 },
+          "content": { "en": "<p>Steps title</p>" }, "flow": { "width": "fill", "height": "hug" },
+          "style": { "fontFamily": "var(--pd-font-heading)", "fontSize": 44, "fontWeight": "800", "color": "var(--pd-ink)" } },
+        { "id": "container-5b000004-0000-4000-8000-000000000004", "type": "container", "layout": "row", "gap": 18,
+          "position": { "x": 0, "y": 0 }, "size": { "width": 1150, "height": 300 }, "flow": { "width": "fill", "height": "hug" },
+          "children": [
+            { "id": "container-5b000005-0000-4000-8000-000000000005", "type": "container", "name": "Item 1",
+              "layout": "column", "gap": 10, "position": { "x": 0, "y": 0 }, "size": { "width": 280, "height": 240 },
+              "paddingSides": { "top": 24, "right": 24, "bottom": 24, "left": 24 },
+              "background": { "kind": "solid", "color": "var(--pd-surface)" },
+              "border": { "width": 0, "style": "solid", "color": "#000000", "radius": 24 },
+              "flow": { "width": "fill", "height": "fill" },
+              "children": [
+                { "id": "text-5b000006-0000-4000-8000-000000000006", "type": "text", "name": "Item 1 number",
+                  "position": { "x": 0, "y": 0 }, "size": { "width": 48, "height": 30 }, "content": { "en": "<p>1</p>" },
+                  "flow": { "width": "fill", "height": "hug" },
+                  "style": { "fontSize": 24, "fontWeight": "800", "color": "var(--pd-accent)" } },
+                { "id": "text-5b000007-0000-4000-8000-000000000007", "type": "text", "name": "Item 1 title",
+                  "position": { "x": 0, "y": 0 }, "size": { "width": 230, "height": 28 }, "content": { "en": "<p>Step title</p>" },
+                  "flow": { "width": "fill", "height": "hug" },
+                  "style": { "fontFamily": "var(--pd-font-heading)", "fontSize": 20, "fontWeight": "800", "color": "var(--pd-ink)" } },
+                { "id": "text-5b000008-0000-4000-8000-000000000008", "type": "text", "name": "Item 1 body",
+                  "position": { "x": 0, "y": 0 }, "size": { "width": 230, "height": 48 }, "content": { "en": "<p>What to do.</p>" },
+                  "flow": { "width": "fill", "height": "hug" },
+                  "style": { "fontSize": 15, "color": "var(--pd-body)", "lineHeight": 1.55 } }
+              ] }
+          ] }
+      ]
+    }]
+  }
+}
+```
+
+The built-in packs' layouts are made by `crates/theme-packs/tools/layouts.py`;
+read it for two complete sets that look nothing alike (Trail Guide and Soft
+Modern).
+
+### Writing a course for layouts
+
+A course made to be themed names its texts by role too: put each slide's
+content in one container named `Layout: <category>` and name the texts
+`Eyebrow`, `Title`, `Lead`, `Extra`, `Item 1 title`, `Item 1 body`... with no
+positions, colours or fonts that matter. Apply a pack and it is drawn. A slide
+not written that way is read by look (its largest text is the title, bold
+texts start items), so older courses take layouts too.
+
+From the command line, `podium theme course.json pack/theme.json -o out.json`
+applies a pack to a course file exactly as the studio does.
+
 ## Limits
 
 - Zip: at most 600 entries, 20 MB per file, 64 MB in total once unpacked;
@@ -521,7 +668,7 @@ it, say:
 
 > Make a Podium theme pack from this design. Read `docs/themes/README.md` in
 > the Podium repo for the format. Name it "..." with colourways "..." and
-> templates for cover, divider, concept, steps, checklist, quiz and summary.
+> **layouts** for cover, divider, concept, steps, checklist, quiz and summary.
 > I'm attaching the font files.
 
 Then import the file at **Courses > Import theme** and try it on a course:
@@ -537,11 +684,14 @@ apply it, flip through the colourways, insert every template.
    Google). Put them in `fonts/`, add a `fonts` entry for each with its
    weights, and set `theme.fonts.heading`/`body`. If there are none, use
    system fonts and say so.
-3. **Slides.** For each template, lay out every block at absolute pixel
-   positions on 1280 x 720. Use `var(--pd-...)` for **every** colour that
-   should follow the colourway, and `var(--pd-font-heading)` /
-   `var(--pd-font-body)` for fonts. Use only the HTML and styles above in text.
-   Give every block a unique, well-formed id (use real UUIDs).
+3. **Layouts.** For each category (cover, divider, concept, steps,
+   checklist, quiz, summary), build a layout as described in
+   [layouts](#layouts): a root container named `Layout: <category>` in flow,
+   every text named by role, item parts inside `Item 1`. Use `var(--pd-...)`
+   for **every** colour that should follow the colourway, and
+   `var(--pd-font-heading)` / `var(--pd-font-body)` for fonts. Use only the
+   HTML and styles above in text. Give every block a unique, well-formed id
+   (use real UUIDs). Sample slides with real words are optional extras.
 4. **Questions.** Build quiz templates as `"type": "quiz"` slides with a real
    `question`; never a `quiz-pool`.
 5. **Images.** Put any picture in `media/` and refer to it as `"media/name.png"`.

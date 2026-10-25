@@ -9,6 +9,7 @@ training section you have to watch, then a 3-question exam. You pass with
 | `workplace-safety.json` | Workplace Safety Essentials | 12 | multiple choice, select-all (multiple response), true/false |
 | `phishing-awareness.json` | Spotting Phishing Emails | 12 | multiple choice, true/false, fill in the blank |
 | `customer-service.json` | Customer Service Basics | 12 | true/false, multiple choice, select-all (multiple response) |
+| `hiking-safety.json` | Safety While Hiking | 18 | multiple choice, select-all, true/false. Written as content only (every text named by role) and laid out by the Trail Guide pack: apply another pack with layouts and every slide is laid out again |
 
 Every course has the same shape: a title slide, "How this course works", five
 short modules, exam instructions, three question slides and a results slide.

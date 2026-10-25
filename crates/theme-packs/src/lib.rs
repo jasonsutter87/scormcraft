@@ -9,6 +9,7 @@
 pub mod archive;
 #[cfg(feature = "builtin")]
 pub mod builtin;
+pub mod layout;
 pub mod pack;
 pub mod restyle;
 

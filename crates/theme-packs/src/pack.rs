@@ -53,6 +53,21 @@ impl TemplateCategory {
         Self::Other,
     ];
 
+    /// The name in JSON (`"steps"`), and after `Layout: ` in a layout.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::Series => "series",
+            Self::Cover => "cover",
+            Self::Divider => "divider",
+            Self::Concept => "concept",
+            Self::Steps => "steps",
+            Self::Checklist => "checklist",
+            Self::Quiz => "quiz",
+            Self::Summary => "summary",
+            Self::Other => "other",
+        }
+    }
+
     pub fn label(self) -> &'static str {
         match self {
             Self::Series => "Series",
@@ -130,6 +145,16 @@ impl ThemePack {
 
     pub fn colorway(&self, id: &str) -> Option<&Colorway> {
         self.colorways.iter().find(|c| c.id == id)
+    }
+
+    /// The pack's layout for a category (see [`crate::layout`]), if it has one.
+    pub fn layout(&self, category: TemplateCategory) -> Option<&Slide> {
+        self.templates.iter().map(|t| &t.slide).find(|s| crate::layout::layout_category(s) == Some(category))
+    }
+
+    /// Whether the pack lays slides out: it has at least one layout.
+    pub fn has_layouts(&self) -> bool {
+        self.templates.iter().any(|t| crate::layout::layout_category(&t.slide).is_some())
     }
 
     pub fn template(&self, id: &str) -> Option<&PackTemplate> {
@@ -315,6 +340,7 @@ impl Validate for PackTemplate {
             "metadata": { "title": { "en": "Template" } },
             "scenes": [{ "id": Id::new(), "name": "Template", "slides": [self.slide.clone()] }],
         });
+        crate::layout::check(&self.slide, self.category, v);
         if let Err(e) = Course::from_value(course) {
             match e {
                 podium_core::schema::CourseError::Invalid(errs) => {
