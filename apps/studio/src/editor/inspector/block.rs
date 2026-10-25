@@ -157,6 +157,11 @@ fn KindPanel(block: Block, locale: String) -> Element {
         BlockKind::Video { src, .. } | BlockKind::Audio { src, .. } => media_section(doc, &block, src),
         BlockKind::Shape { shape, .. } => shape_section(doc, &block, *shape),
         BlockKind::Button { label, action, .. } => button_section(doc, &block, &locale, label, action.as_ref()),
+        BlockKind::Embed { html } => embed_section(doc, &block, html),
+        BlockKind::Marker { label, content, .. } => marker_section(doc, &block, &locale, label, content),
+        BlockKind::Slider { min, max, step, variable_id, .. } | BlockKind::Dial { min, max, step, variable_id, .. } => {
+            range_section(doc, &block, *min, *max, *step, variable_id.clone())
+        }
         _ => rsx! { p { class: "studio-muted", "More settings for this block type are coming." } },
     }
 }
@@ -342,6 +347,86 @@ const BUTTON_ACTIONS: &Options<Option<ButtonActionType>> = &[
 fn set_action_target(x: &mut Block, target: String) {
     if let BlockKind::Button { action: Some(a), .. } = &mut x.kind {
         a.target = Some(target)
+    }
+}
+
+fn embed_section(doc: Doc, block: &Block, html: &str) -> Element {
+    rsx! {
+        section { class: "studio-section",
+            h3 { "Embed" }
+            TextField {
+                label: "Embed code (HTML)",
+                value: html.to_owned(),
+                multiline: true,
+                on_change: setter(doc, block, "html", |x, v: String| if let BlockKind::Embed { html } = &mut x.kind { *html = v }),
+                on_done: move |_| doc.seal(),
+            }
+            p { class: "studio-muted", "Scripts run only in the published course, in a sandbox, not in the studio." }
+        }
+    }
+}
+
+fn marker_section(doc: Doc, block: &Block, locale: &str, label: &BlockLocalizedString, content: &BlockLocalizedString) -> Element {
+    let (l1, l2) = (locale.to_owned(), locale.to_owned());
+    rsx! {
+        section { class: "studio-section",
+            h3 { "Info marker" }
+            TextField {
+                label: "Title",
+                value: label.get(locale).unwrap_or_default().to_owned(),
+                on_change: setter(doc, block, "label", move |x, v: String| if let BlockKind::Marker { label, .. } = &mut x.kind { set_text(label, &l1, v) }),
+                on_done: move |_| doc.seal(),
+            }
+            TextField {
+                label: "Pop-up text (HTML)",
+                value: content.get(locale).unwrap_or_default().to_owned(),
+                multiline: true,
+                on_change: setter(doc, block, "content", move |x, v: String| if let BlockKind::Marker { content, .. } = &mut x.kind { set_text(content, &l2, v) }),
+                on_done: move |_| doc.seal(),
+            }
+        }
+    }
+}
+
+/// A slider's or dial's range and the variable it sets.
+fn range_section(doc: Doc, block: &Block, min: f64, max: f64, step: f64, variable: Option<Id>) -> Element {
+    let numbers: Vec<(Id, String)> = doc
+        .course
+        .read()
+        .variables
+        .iter()
+        .filter(|v| matches!(v.default_value, podium_core::schema::ScalarValue::Number(_)))
+        .map(|v| (v.id.clone(), v.name.clone()))
+        .collect();
+    fn range(x: &mut Block) -> Option<(&mut f64, &mut f64, &mut f64, &mut Option<Id>)> {
+        match &mut x.kind {
+            BlockKind::Slider { min, max, step, variable_id, .. } | BlockKind::Dial { min, max, step, variable_id, .. } => {
+                Some((min, max, step, variable_id))
+            }
+            _ => None,
+        }
+    }
+    let done = move |_| doc.seal();
+    rsx! {
+        section { class: "studio-section",
+            h3 { if matches!(block.kind, BlockKind::Dial { .. }) { "Dial" } else { "Slider" } }
+            div { class: "studio-grid",
+                NumberField { label: "From", value: min, on_change: setter(doc, block, "min", |x, v: f64| if let Some(r) = range(x) { *r.0 = v }), on_done: done }
+                NumberField { label: "To", value: max, on_change: setter(doc, block, "max", |x, v: f64| if let Some(r) = range(x) { *r.1 = v }), on_done: done }
+                NumberField { label: "Step", value: step, on_change: setter(doc, block, "step", |x, v: f64| if let Some(r) = range(x) { *r.2 = v.max(0.001) }), on_done: done }
+            }
+            label { class: "studio-field wide",
+                span { "Sets the variable" }
+                select {
+                    onchange: setter(doc, block, "variableId", |x, e: FormEvent| if let Some(r) = range(x) { *r.3 = Id::try_from(e.value()).ok() }),
+                    option { value: "", selected: variable.is_none(), "None" }
+                    for (id, name) in numbers {
+                        option { key: "{id}", value: "{id}", selected: variable.as_ref() == Some(&id), "{name}" }
+                    }
+                }
+            }
+            p { class: "studio-muted", "Make number variables with Variables… in the ⋯ menu, or the Triggers pane." }
+        }
     }
 }
 
