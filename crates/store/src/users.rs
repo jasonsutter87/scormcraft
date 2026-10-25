@@ -24,6 +24,22 @@ pub struct Membership {
     pub role: Role,
 }
 
+/// A member of a tenant, as its members page lists them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Member {
+    pub user: User,
+    pub role: Role,
+    pub since: Timestamp,
+}
+
+/// An invitation still waiting for its email to sign up.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Invitation {
+    pub email: String,
+    pub role: Role,
+    pub sent_at: Timestamp,
+}
+
 #[async_trait]
 pub trait UserStore: Send + Sync {
     /// `password_hash` is a PHC string from `podium_auth::hash_password`.
@@ -60,6 +76,15 @@ pub trait UserStore: Send + Sync {
     async fn invitation_role(&self, tenant: &Id, email: &str) -> Result<Option<Role>>;
     async fn member_role(&self, tenant: &Id, user: &Id) -> Result<Option<Role>>;
     async fn memberships(&self, user: &Id) -> Result<Vec<Membership>>;
+    /// The tenant's members, owners first, then by name.
+    async fn members(&self, tenant: &Id) -> Result<Vec<Member>>;
+    /// The tenant's invitations that haven't expired, newest first.
+    async fn invitations(&self, tenant: &Id) -> Result<Vec<Invitation>>;
+    /// Take someone out of the tenant. `NotFound` if they aren't in it, and
+    /// refused with `Invalid` (at `user`) for the last owner.
+    async fn remove_member(&self, tenant: &Id, user: &Id) -> Result<()>;
+    /// Withdraw an invitation. `NotFound` if there is none for the email.
+    async fn cancel_invitation(&self, tenant: &Id, email: &str) -> Result<()>;
 
     async fn create_session(&self, user: &Id, token_hash: &str, expires_at: Timestamp) -> Result<()>;
     /// The user behind an unexpired session.
@@ -300,6 +325,75 @@ impl UserStore for Database {
             });
         }
         Ok(out)
+    }
+
+    async fn members(&self, tenant: &Id) -> Result<Vec<Member>> {
+        let conn = self.conn().await;
+        let mut rows = conn
+            .query(
+                "SELECT u.id, u.email, u.name, u.created_at, m.role, m.created_at FROM memberships m
+                 JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ?1",
+                [tenant.as_str()],
+            )
+            .await?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next().await? {
+            out.push(Member { user: user_from(&r, 0)?, role: parse_role(r.get(4)?)?, since: parse_time(r.get(5)?)? });
+        }
+        out.sort_by(|a, b| a.role.cmp(&b.role).then_with(|| a.user.name.to_lowercase().cmp(&b.user.name.to_lowercase())));
+        Ok(out)
+    }
+
+    async fn invitations(&self, tenant: &Id) -> Result<Vec<Invitation>> {
+        let conn = self.conn().await;
+        let cutoff = db_time(now() - chrono::Duration::days(INVITATION_DAYS));
+        let mut rows = conn
+            .query(
+                "SELECT email, role, created_at FROM invitations WHERE tenant_id = ?1 AND created_at > ?2
+                 ORDER BY created_at DESC",
+                [tenant.as_str(), cutoff.as_str()],
+            )
+            .await?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next().await? {
+            out.push(Invitation { email: r.get(0)?, role: parse_role(r.get(1)?)?, sent_at: parse_time(r.get(2)?)? });
+        }
+        Ok(out)
+    }
+
+    async fn remove_member(&self, tenant: &Id, user: &Id) -> Result<()> {
+        let conn = self.conn().await;
+        // Counted and removed in one transaction, like a demotion.
+        let tx = conn.transaction().await?;
+        match role_of(&tx, tenant, user).await? {
+            None => return Err(StoreError::NotFound),
+            Some(Role::Owner) => {
+                let mut rows = tx
+                    .query("SELECT COUNT(*) FROM memberships WHERE tenant_id = ?1 AND role = ?2", [tenant.as_str(), Role::Owner.as_str()])
+                    .await?;
+                let owners: u64 = rows.next().await?.map(|r| r.get(0)).transpose()?.unwrap_or(0);
+                drop(rows);
+                if owners <= 1 {
+                    let mut v = Validator::default();
+                    v.error("user", "the organisation's last owner can't be removed; make someone else owner first");
+                    v.finish()?;
+                }
+            }
+            Some(_) => {}
+        }
+        tx.execute("DELETE FROM memberships WHERE tenant_id = ?1 AND user_id = ?2", [tenant.as_str(), user.as_str()]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
+    async fn cancel_invitation(&self, tenant: &Id, email: &str) -> Result<()> {
+        let Some(email) = normalize_email(email) else { return Err(StoreError::NotFound) };
+        let conn = self.conn().await;
+        let n = conn.execute("DELETE FROM invitations WHERE tenant_id = ?1 AND email = ?2", [tenant.as_str(), email.as_str()]).await?;
+        if n == 0 {
+            return Err(StoreError::NotFound);
+        }
+        Ok(())
     }
 
     async fn create_session(&self, user: &Id, token_hash: &str, expires_at: Timestamp) -> Result<()> {

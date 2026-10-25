@@ -2820,8 +2820,67 @@
       }
     },
     "/tenants/{tenant}/members": {
+      "get": {
+        "summary": "The organisation's members, owners first, and its open invitations. Needs a role that manages members.",
+        "tags": [
+          "members"
+        ],
+        "responses": {
+          "200": {
+            "description": "Members and invitations",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MembersInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      },
       "post": {
-        "summary": "Add a person to the tenant by email, or change their role. An email without an account is invited and joins on signing up within 30 days; the response is the same either way. Nobody can grant or change a role above their own, and the last owner can't be demoted.",
+        "summary": "Add a person to the tenant by email, or change their role. An email without an account is invited and joins on signing up within 30 days; the response is the same either way. Nobody can grant or change a role above their own, and the last owner can't be demoted. Emails the person to tell them (a no-op when email isn't set up).",
         "tags": [
           "members"
         ],
@@ -2897,6 +2956,163 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/AddMemberRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/members/{user}": {
+      "delete": {
+        "summary": "Take someone out of the organisation. Nobody can remove a role above their own, and the last owner stays.",
+        "tags": [
+          "members"
+        ],
+        "responses": {
+          "204": {
+            "description": "Removed"
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues: removing the last owner (/user).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "user",
+            "in": "path",
+            "required": true,
+            "description": "User id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant}/invitations/cancel": {
+      "post": {
+        "summary": "Withdraw the invitation to an email. The email is in the body, not the URL.",
+        "tags": [
+          "members"
+        ],
+        "responses": {
+          "204": {
+            "description": "Withdrawn"
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelInvitationRequest"
               }
             }
           }
@@ -4043,6 +4259,91 @@
         "required": [
           "email",
           "role"
+        ]
+      },
+      "MemberInfo": {
+        "type": "object",
+        "description": "Someone in the organisation.",
+        "properties": {
+          "userId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "since": {
+            "$ref": "#/components/schemas/Timestamp"
+          }
+        },
+        "required": [
+          "userId",
+          "name",
+          "email",
+          "role",
+          "since"
+        ]
+      },
+      "InvitationInfo": {
+        "type": "object",
+        "description": "An invitation waiting for its email to sign up.",
+        "properties": {
+          "email": {
+            "type": "string"
+          },
+          "role": {
+            "$ref": "#/components/schemas/Role"
+          },
+          "sentAt": {
+            "$ref": "#/components/schemas/Timestamp"
+          },
+          "expiresAt": {
+            "$ref": "#/components/schemas/Timestamp",
+            "description": "When it lapses if nobody signs up with the email."
+          }
+        },
+        "required": [
+          "email",
+          "role",
+          "sentAt",
+          "expiresAt"
+        ]
+      },
+      "MembersInfo": {
+        "type": "object",
+        "properties": {
+          "members": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MemberInfo"
+            }
+          },
+          "invitations": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/InvitationInfo"
+            }
+          }
+        },
+        "required": [
+          "members",
+          "invitations"
+        ]
+      },
+      "CancelInvitationRequest": {
+        "type": "object",
+        "properties": {
+          "email": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "email"
         ]
       },
       "Course": {

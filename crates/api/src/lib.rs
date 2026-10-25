@@ -98,6 +98,44 @@ pub struct AddMemberRequest {
     pub role: Role,
 }
 
+/// Someone in the organisation.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberInfo {
+    pub user_id: Id,
+    pub name: String,
+    pub email: String,
+    pub role: Role,
+    pub since: Timestamp,
+}
+
+/// An invitation waiting for its email to sign up.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitationInfo {
+    pub email: String,
+    pub role: Role,
+    pub sent_at: Timestamp,
+    /// When it lapses if nobody signs up with the email.
+    pub expires_at: Timestamp,
+}
+
+/// The organisation's people: members (owners first) and open invitations.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MembersInfo {
+    pub members: Vec<MemberInfo>,
+    pub invitations: Vec<InvitationInfo>,
+}
+
+/// Withdraw the invitation to `email`. The email goes in the body, never
+/// the URL, so it stays out of logs.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CancelInvitationRequest {
+    pub email: String,
+}
+
 // ---------------------------------------------------------------------------
 // Courses
 // ---------------------------------------------------------------------------

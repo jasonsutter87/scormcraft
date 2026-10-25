@@ -1805,3 +1805,51 @@ async fn review_comments_are_rate_limited_per_link() {
     let third = c.json("POST", &comments, None, json!({ "body": "Hi" })).await;
     assert_eq!(third.status, StatusCode::TOO_MANY_REQUESTS);
 }
+
+#[tokio::test]
+async fn members_are_listed_invited_by_email_and_removed() {
+    let config = Config { public_url: "https://podium.example.com".into(), ..Config::default() };
+    let (c, outbox) = Client::with_mail(config).await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    let (bob, _) = c.signup("bob@example.com", "Bob's").await;
+    outbox.take();
+    let members = format!("/api/v1/tenants/{t}/members");
+
+    // Adding someone emails them: an invitation to sign up, or a note that they're in.
+    c.json("POST", &members, Some(&owner), json!({ "email": "cy@example.com", "role": "reviewer" })).await;
+    c.json("POST", &members, Some(&owner), json!({ "email": "bob@example.com", "role": "author" })).await;
+    let sent = outbox.take();
+    assert_eq!(sent.len(), 2);
+    assert_eq!(sent[0].to, "cy@example.com");
+    assert!(sent[0].subject.contains("invited you to Acme"), "{}", sent[0].subject);
+    assert!(sent[0].text.contains("as a reviewer") && sent[0].text.contains("https://podium.example.com/login"), "{}", sent[0].text);
+    assert!(sent[1].subject.contains("added you to Acme"), "{}", sent[1].subject);
+    // Changing a role doesn't email again.
+    c.json("POST", &members, Some(&owner), json!({ "email": "bob@example.com", "role": "admin" })).await;
+    assert!(outbox.take().is_empty());
+
+    let list = c.get(&members, &owner).await;
+    assert_eq!(list.status, StatusCode::OK, "{:?}", list.body);
+    let names: Vec<_> = list.body["members"].as_array().unwrap().iter().map(|m| (m["email"].clone(), m["role"].clone())).collect();
+    assert_eq!(names, [(json!("ada@example.com"), json!("owner")), (json!("bob@example.com"), json!("admin"))]);
+    assert_eq!(list.body["invitations"][0]["email"], "cy@example.com");
+    let bob_id = list.body["members"][1]["userId"].as_str().unwrap().to_owned();
+    let ada_id = list.body["members"][0]["userId"].as_str().unwrap().to_owned();
+
+    // An admin can't remove the owner above them; nobody can remove the last owner.
+    let up = c.json("DELETE", &format!("{members}/{ada_id}"), Some(&bob), json!(null)).await;
+    assert_eq!(up.status, StatusCode::FORBIDDEN);
+    let last = c.json("DELETE", &format!("{members}/{ada_id}"), Some(&owner), json!(null)).await;
+    assert_eq!(last.status, StatusCode::UNPROCESSABLE_ENTITY);
+    assert_eq!(last.body["issues"][0]["path"], "/user");
+
+    let cancel = c.json("POST", &format!("/api/v1/tenants/{t}/invitations/cancel"), Some(&owner), json!({ "email": "cy@example.com" })).await;
+    assert_eq!(cancel.status, StatusCode::NO_CONTENT);
+    let gone = c.json("DELETE", &format!("{members}/{bob_id}"), Some(&owner), json!(null)).await;
+    assert_eq!(gone.status, StatusCode::NO_CONTENT);
+    let list = c.get(&members, &owner).await;
+    assert_eq!(list.body["members"].as_array().unwrap().len(), 1);
+    assert!(list.body["invitations"].as_array().unwrap().is_empty());
+    // Bob, no longer a member, can't see the list.
+    assert_eq!(c.get(&members, &bob).await.status, StatusCode::NOT_FOUND);
+}
