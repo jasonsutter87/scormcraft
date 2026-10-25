@@ -118,7 +118,21 @@ fn completion_tests(s: &Slide, var: &Id) -> bool {
 
 pub fn usage_of(course: &Course, var: &Id) -> Usage {
     let mut u = Usage::default();
-    for slide in course.slides() {
+    for (_, _, here) in places_of(course, var) {
+        u.triggers += here.triggers;
+        u.conditions += here.conditions;
+        u.controls += here.controls;
+        u.completion += here.completion;
+    }
+    u
+}
+
+/// Each slide that uses `var`, in course order: its id, "Slide 4: Quiz",
+/// and what on it uses the variable.
+pub fn places_of(course: &Course, var: &Id) -> Vec<(Id, String, Usage)> {
+    let mut out = Vec::new();
+    for (i, slide) in course.slides().enumerate() {
+        let mut u = Usage::default();
         for t in &slide.base.triggers {
             if trigger_uses(t, var) {
                 u.triggers += 1;
@@ -127,8 +141,11 @@ pub fn usage_of(course: &Course, var: &Id) -> Usage {
         }
         u.controls += slide.all_blocks().into_iter().filter(|b| bound_to(b, var)).count();
         u.completion += usize::from(completion_tests(slide, var));
+        if !u.is_unused() {
+            out.push((slide.id().clone(), format!("Slide {}: {}", i + 1, slide.base.name), u));
+        }
     }
-    u
+    out
 }
 
 /// A slide with every use of `var` taken out, or `None` if it had none.
@@ -244,6 +261,18 @@ mod tests {
         assert_eq!(usage_of(&c, &id(51)).triggers, 1);
         assert!(usage_of(&course(), &id(50)).is_unused());
         assert_eq!(Usage::default().describe(), "");
+    }
+
+    #[test]
+    fn places_name_each_slide_that_uses_it() {
+        let c = with_logic();
+        let places = places_of(&c, &id(50));
+        assert_eq!(places.len(), 1);
+        let (slide, label, here) = &places[0];
+        assert_eq!(slide, c.scenes[0].slides[0].id());
+        assert_eq!(label, &format!("Slide 1: {}", c.scenes[0].slides[0].base.name));
+        assert_eq!(*here, usage_of(&c, &id(50)));
+        assert!(places_of(&course(), &id(50)).is_empty());
     }
 
     #[test]

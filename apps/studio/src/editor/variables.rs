@@ -9,9 +9,10 @@ use podium_core::Id;
 use podium_edit::Op;
 
 use super::triggers::{
-    check_name, default_for, delete_ops, new_variable, type_name, usage_of, Opt, Select, Usage, ValueField,
+    check_name, default_for, delete_ops, new_variable, places_of, type_name, usage_of, Opt, Select, Usage, ValueField,
 };
 use super::a11y;
+use super::ui::Ui;
 use super::Doc;
 
 /// Variables are listed at most this many (`Course` validation).
@@ -130,6 +131,9 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
     let doc = use_context::<Doc>();
     let mut text = use_signal(|| var.name.clone());
     let mut confirming = use_signal(|| false);
+    // The list of slides that use it, shown from "Used in …".
+    let mut showing = use_signal(|| false);
+    let mut ui = use_context::<Ui>();
     let id = var.id.clone();
     let locked = var.system;
     let error = check_name(&doc.course.read().variables, &text(), Some(&id)).err();
@@ -221,7 +225,15 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                 if locked {
                     span { class: "trigger-badge", "System: set by the course" }
                 } else if used {
-                    span { title: "Where this variable is used", "Used in {usage.describe()}" }
+                    button {
+                        r#type: "button",
+                        class: "variable-uses",
+                        "aria-expanded": if showing() { "true" } else { "false" },
+                        title: "Show where this variable is used",
+                        onclick: move |_| showing.toggle(),
+                        "Used in {usage.describe()} "
+                        span { "aria-hidden": "true", if showing() { "▴" } else { "▾" } }
+                    }
                 } else {
                     span { class: "studio-muted", "Not used" }
                 }
@@ -236,6 +248,30 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                             move |e| if used { confirming.set(true) } else { delete(e) }
                         },
                         "✕"
+                    }
+                }
+            }
+            if showing() && used {
+                ul { class: "variable-places", "aria-label": "Where {var.name} is used",
+                    for (slide, label, here) in places_of(&doc.course.read(), &id) {
+                        li { key: "{slide}",
+                            span { strong { "{label}" } " · {here.describe()}" }
+                            button {
+                                r#type: "button",
+                                class: "studio-button ghost small",
+                                "aria-label": "Go to {label}",
+                                onclick: move |_| {
+                                    let mut current = doc.slide;
+                                    current.set(slide.clone());
+                                    // Uses in triggers are read in the Triggers pane.
+                                    if here.triggers > 0 {
+                                        ui.triggers_pane.set(true);
+                                    }
+                                    ui.variables_dialog.set(false);
+                                },
+                                "Go to slide"
+                            }
+                        }
                     }
                 }
             }
