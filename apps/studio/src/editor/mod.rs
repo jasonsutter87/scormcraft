@@ -14,6 +14,7 @@ mod animation_pane;
 mod backstage;
 mod canvas;
 mod cues;
+mod designs;
 mod dialog;
 mod effects;
 mod flow;
@@ -261,8 +262,8 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
 
     let ui = use_context_provider(ui::Ui::new);
     use_context_provider(|| podium_render::components::StatePreview(ui.state_preview));
-    playback::use_playback(doc, ui);
     review::use_review(doc, ui);
+    playback::use_playback(doc, ui);
 
     rsx! {
         div {
@@ -309,6 +310,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             if (doc.previewing)() {
                 preview::Preview {}
             }
+            if (ui.design_gallery)() {
+                designs::DesignGallery {}
+            }
             triggers::TriggerOverlays {}
         }
     }
@@ -327,6 +331,7 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
         }
         // The innermost thing open closes first: dialogs, then Story View.
         Key::Escape if *ui.voiceover.peek() => ui.voiceover.set(false),
+        Key::Escape if *ui.design_gallery.peek() => ui.design_gallery.set(false),
         Key::Escape if ui.slide_props.peek().is_some() => ui.slide_props.set(None),
         Key::Escape if ui.layer_props.peek().is_some() => ui.layer_props.set(None),
         Key::Escape if *ui.story.peek() => ui.story.set(false),

@@ -884,3 +884,16 @@ details.studio-section[open] summary { margin-bottom: 6px; }
   .review-drawer { position: fixed; left: 0; right: 0; bottom: 0; z-index: 40; width: auto; max-height: 72vh; border-radius: var(--r-xl) var(--r-xl) 0 0; box-shadow: var(--shadow-lg); }
 }
 .studio-course .review-badge { align-self: flex-start; width: auto; height: 20px; padding: 0 8px; line-height: 20px; border-radius: 10px; }
+
+/* Change design: the slide's content in every design, as live thumbnails. */
+.props-dialog.wide { width: min(1120px, 94vw); max-height: 88vh; }
+.design-head { display: flex; align-items: center; gap: 16px; flex-wrap: wrap; margin-bottom: 14px; }
+.design-head .review-tabs { width: 300px; }
+.design-head p { margin: 0; }
+.design-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(236px, 1fr)); gap: 16px; }
+.design-card { appearance: none; display: flex; flex-direction: column; gap: 8px; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); cursor: pointer; text-align: left; transition: border-color .12s, box-shadow .12s; }
+.design-card:hover { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-ring); }
+.design-card.current { border-color: var(--accent); }
+.design-card .template-thumb { border-radius: var(--r); box-shadow: 0 0 0 1px var(--line); }
+.design-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); }
+.design-label em { font-style: normal; color: var(--accent); }

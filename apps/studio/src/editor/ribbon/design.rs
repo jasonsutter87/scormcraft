@@ -25,7 +25,11 @@ pub fn DesignTab() -> Element {
     let stage = course.stage_size;
     let theme = course.theme.clone();
     let slide_bg = doc.current_slide().and_then(|s| s.base.background.and_then(|b| b.color)).map(|c| c.to_string()).unwrap_or_default();
+    let ui = use_context::<crate::editor::ui::Ui>();
     rsx! {
+        Group { label: "Slide Design",
+            Big { icon: "layout", label: "Designs", title: "This slide's content in other layouts", onclick: move |_| crate::editor::designs::open(ui) }
+        }
         Group { label: "Theme Library", ThemeLibrary {} }
         Group { label: "Colourway", ColorwayPicker {} }
         Group { label: "Slide Size",

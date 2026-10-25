@@ -12,6 +12,7 @@ gloo-net = { version = "0.7.0", default-features = false, features = ["http", "j
 gloo-timers = { version = "0.4.0", features = ["futures"] }
 podium-api = { version = "0.1.0", path = "../../crates/api" }
 podium-core = { version = "0.1.0", path = "../../crates/core" }
+podium-designs = { version = "0.1.0", path = "../../crates/designs" }
 podium-edit = { version = "0.1.0", path = "../../crates/edit" }
 podium-player = { version = "0.1.0", path = "../../crates/player" }
 podium-player-ui = { version = "0.1.0", path = "../../crates/player-ui" }

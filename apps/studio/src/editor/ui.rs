@@ -93,6 +93,8 @@ pub struct Ui {
     pub voiceover: Signal<bool>,
     /// The Review pane on the right: comments and review links.
     pub review_pane: Signal<bool>,
+    /// The Change design gallery is open, for the slide on screen.
+    pub design_gallery: Signal<bool>,
 }
 
 /// Grid spacings offered in the More menu, in stage pixels.
@@ -130,6 +132,7 @@ impl Ui {
             state_preview: Signal::new(None),
             voiceover: Signal::new(false),
             review_pane: Signal::new(false),
+            design_gallery: Signal::new(false),
         }
     }
 

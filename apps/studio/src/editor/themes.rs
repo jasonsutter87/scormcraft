@@ -168,7 +168,7 @@ fn Swatch(way: Colorway) -> Element {
 /// slides, in the given theme and fonts. Make the element's `key` change
 /// with the theme, or it keeps showing the old one.
 #[component]
-fn TemplateThumb(slide: Slide, theme: Theme, fonts: FontRegistry, stage: StageSize, width: f64) -> Element {
+pub(crate) fn TemplateThumb(slide: Slide, theme: Theme, fonts: FontRegistry, stage: StageSize, width: f64) -> Element {
     let doc = use_context::<Doc>();
     let tenant = doc.tenant.read().clone();
     let id = slide.id().clone();
