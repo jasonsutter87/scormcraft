@@ -9,7 +9,9 @@ publish.workspace = true
 [dependencies]
 async-trait = "0.1.92"
 chrono = { version = "0.4.45", features = ["serde"] }
-libsql = "0.10.0"
+# Local files and hosted libSQL over HTTPS. Not replication or sync, which
+# Podium doesn't use and which bring an old gRPC and HTTP/2 stack.
+libsql = { version = "0.10.0", default-features = false, features = ["core", "remote", "tls"] }
 podium-auth = { version = "0.1.0", path = "../auth" }
 podium-core = { version = "0.1.0", path = "../core" }
 podium-theme-packs = { version = "0.1.0", path = "../theme-packs", default-features = false }

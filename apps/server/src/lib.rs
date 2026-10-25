@@ -213,6 +213,7 @@ pub fn app(state: AppState) -> Router {
         let index = std::fs::read_to_string(dir.join("index.html")).unwrap_or_default();
         HeaderValue::from_str(&headers::studio_csp(&index)).expect("the policy is ASCII")
     });
+    let policy = headers::Policy { studio_csp, hsts: state.config.public_url.starts_with("https://") };
     if let Some(dir) = studio {
         let index = dir.join("index.html");
         let files = tower_http::services::ServeDir::new(dir).fallback(tower_http::services::ServeFile::new(index));
@@ -234,7 +235,7 @@ pub fn app(state: AppState) -> Router {
         // Outermost, so the trace span can see the id.
         .layer(axum::middleware::from_fn(middleware::request_id))
         // Around everything, so no response leaves without them.
-        .layer(axum::middleware::from_fn(move |req, next| headers::security_headers(studio_csp.clone(), req, next)))
+        .layer(axum::middleware::from_fn(move |req, next| headers::security_headers(policy.clone(), req, next)))
         .with_state(state)
 }
 

@@ -1,6 +1,9 @@
 //! Security headers on every response: no sniffing, no framing, a short
-//! referrer, and a Content-Security-Policy. API responses (JSON) get a
-//! policy that allows nothing; the studio page gets one it can run under.
+//! referrer, no browser features the studio doesn't use, a window and
+//! resources other sites can't reach into, and a Content-Security-Policy.
+//! API responses (JSON) get a policy that allows nothing and aren't cached;
+//! the studio page gets one it can run under. Behind HTTPS (a `public_url`
+//! that starts `https://`), browsers are told to use nothing else.
 //!
 //! The studio is a Dioxus WebAssembly app. Its policy allows:
 //! - scripts from its own origin, WebAssembly compilation
@@ -18,7 +21,9 @@
 //! `podium_render::components::EMBED_CSP`.
 
 use axum::extract::Request;
-use axum::http::header::{CONTENT_SECURITY_POLICY, REFERRER_POLICY, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS};
+use axum::http::header::{
+    CACHE_CONTROL, CONTENT_SECURITY_POLICY, REFERRER_POLICY, STRICT_TRANSPORT_SECURITY, X_CONTENT_TYPE_OPTIONS, X_FRAME_OPTIONS,
+};
 use axum::http::HeaderValue;
 use axum::middleware::Next;
 use axum::response::Response;
@@ -26,6 +31,26 @@ use sha2::{Digest, Sha256};
 
 /// For JSON and errors: nothing may load, nothing may frame it.
 pub const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
+
+/// Browser features: none, except fullscreen for the studio and the video
+/// players it embeds, and copying (a reviewer's link).
+pub const PERMISSIONS_POLICY: &str = "accelerometer=(), autoplay=(self \"https://www.youtube-nocookie.com\" \"https://player.vimeo.com\"), camera=(), display-capture=(), geolocation=(), \
+    gyroscope=(), hid=(), magnetometer=(), microphone=(), midi=(), payment=(), publickey-credentials-get=(), serial=(), usb=(), \
+    xr-spatial-tracking=(), clipboard-write=(self), \
+    fullscreen=(self \"https://www.youtube-nocookie.com\" \"https://player.vimeo.com\"), picture-in-picture=(self \"https://www.youtube-nocookie.com\" \"https://player.vimeo.com\")";
+
+/// Two years, every subdomain. Not `preload`: that is a promise to the
+/// browser vendors that is slow to take back, and is the operator's call.
+pub const HSTS: &str = "max-age=63072000; includeSubDomains";
+
+/// What the layer adds, fixed when the router is built.
+#[derive(Clone)]
+pub struct Policy {
+    /// The studio page's CSP, when the server serves the studio.
+    pub studio_csp: Option<HeaderValue>,
+    /// Send `Strict-Transport-Security`: the server is reached over HTTPS.
+    pub hsts: bool,
+}
 
 /// The studio's policy, allowing `index_html`'s inline scripts by hash.
 pub fn studio_csp(index_html: &str) -> String {
@@ -65,11 +90,11 @@ fn base64(bytes: &[u8]) -> String {
 }
 
 /// The layer. A response that already set a policy (asset downloads set a
-/// sandbox) keeps it.
-pub async fn security_headers(studio_csp: Option<HeaderValue>, req: Request, next: Next) -> Response {
+/// sandbox) or a cache rule (files are cached by ETag) keeps it.
+pub async fn security_headers(policy: Policy, req: Request, next: Next) -> Response {
     let path = req.uri().path();
-    let studio_page = !path.starts_with("/api/") && path != "/healthz";
-    let csp = match (studio_page, studio_csp) {
+    let api = path.starts_with("/api/");
+    let csp = match (!api && path != "/healthz", policy.studio_csp) {
         (true, Some(studio)) => studio,
         _ => HeaderValue::from_static(API_CSP),
     };
@@ -78,9 +103,21 @@ pub async fn security_headers(studio_csp: Option<HeaderValue>, req: Request, nex
     if !h.contains_key(CONTENT_SECURITY_POLICY) {
         h.insert(CONTENT_SECURITY_POLICY, csp);
     }
+    // Courses, members and sessions stay out of shared and disk caches.
+    if api && !h.contains_key(CACHE_CONTROL) {
+        h.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    }
+    if policy.hsts {
+        h.insert(STRICT_TRANSPORT_SECURITY, HeaderValue::from_static(HSTS));
+    }
     h.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     h.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
     h.insert(REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
+    h.insert("permissions-policy", HeaderValue::from_static(PERMISSIONS_POLICY));
+    // Pop-out panels are same-origin, so they keep their opener.
+    h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
+    h.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
+    h.insert("x-permitted-cross-domain-policies", HeaderValue::from_static("none"));
     res
 }
 
