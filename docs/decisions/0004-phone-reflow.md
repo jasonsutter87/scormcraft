@@ -38,7 +38,8 @@ Nothing in the course format changes. This is how the player draws a slide.
      fixed (a badge stays round). Pictures and shapes keep their height.
    - Padding and gaps are capped at 24px.
    - Freely positioned blocks beside the root keep their stage geometry, so
-     decoration stays put and is clipped by the page.
+     decoration stays put and is clipped by the page. One that runs from the
+     stage's top to its bottom (an edge bar) runs the length of the page.
 4. **Panels.** On a reflowed page the question and results panels follow the
    slide instead of floating over it, and the slide is only as tall as its
    content so the panel isn't a screen away.
@@ -54,5 +55,5 @@ Nothing in the course format changes. This is how the player draws a slide.
   them to flow is the way to make them reflow.
 - Per-breakpoint `overrides` stay unrendered. If authors need to adjust a
   reflowed layout by hand, those are where the adjustments belong.
-- A full-height decoration (an edge bar) keeps the stage's height and can end
-  before a long page does.
+- A full-height decoration (an edge bar) stretches with the page. Other
+  decoration keeps its stage geometry.

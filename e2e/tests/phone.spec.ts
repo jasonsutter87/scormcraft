@@ -38,3 +38,16 @@ test('the font box names the theme font text follows', async ({ page }) => {
   const font = page.getByRole('combobox', { name: 'Font', exact: true });
   expect(await font.evaluate((s: HTMLSelectElement) => s.options[s.selectedIndex].text)).toMatch(/^Theme (heading|body) \(/);
 });
+
+test('on a long phone page, a full-height edge bar runs the length of the page', async ({ page }) => {
+  await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: /^Slide 2:/ }).click();
+  await page.getByRole('group', { name: 'Show the slide on' }).getByRole('button', { name: 'Phone' }).click();
+  const stage = page.locator('#phone-screen .podium-stage');
+  await expect(stage).toBeVisible();
+  const [pageHeight, tallest] = await stage.evaluate((s) => {
+    const blocks = [...s.querySelectorAll('[data-id]')].filter((b) => getComputedStyle(b).position === 'absolute');
+    return [s.getBoundingClientRect().height, Math.max(...blocks.map((b) => b.getBoundingClientRect().height))];
+  });
+  expect(Math.abs(pageHeight - tallest)).toBeLessThan(2);
+});
