@@ -1,6 +1,6 @@
 //! What a learner's pointer does to a block besides firing its triggers:
-//! the built-in action of a button or hotspot, and the hover and down
-//! states.
+//! the built-in action of a button or hotspot, the hover and down states,
+//! and the selected and visited states a click sets.
 //!
 //! Both are pure functions of the block, so the engine only has to decide
 //! when to call them.
@@ -58,6 +58,23 @@ fn open_url(target: Option<&str>) -> Result<TriggerAction, Refusal> {
         }
         _ => Err(Refusal::UnknownTarget),
     }
+}
+
+/// The state a click leaves a block in, from its `base` state, or `None`
+/// to leave it. A block with a `selected` state toggles it; one with a
+/// `visited` state takes it on its first click and keeps it. Only a block
+/// resting in its initial state changes (or, for `selected`, one showing it):
+/// a state a trigger set wins.
+pub(crate) fn clicked_state(block: &Block, base: &str) -> Option<String> {
+    let has = |name: &str| block.base.states.iter().any(|s| s.name == name);
+    let resting = base == block.base.initial_state || base == "normal";
+    if has("selected") {
+        if base == "selected" {
+            return Some(block.base.initial_state.clone());
+        }
+        return resting.then(|| "selected".to_owned());
+    }
+    (has("visited") && resting && base != "visited").then(|| "visited".to_owned())
 }
 
 /// Where the pointer is on a block.

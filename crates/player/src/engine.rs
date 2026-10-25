@@ -21,6 +21,9 @@
 //! - **Pointer states.** A block with a `hover` (or `down`) state shows it
 //!   while the pointer is over (or pressing) it, if it is resting in its
 //!   initial state. This is not saved: it follows the pointer.
+//! - **Selected and visited.** Clicking a block with a `selected` state
+//!   toggles it; one with a `visited` state keeps it after the first click.
+//!   This happens before the click's triggers run, so they can test it.
 //! - **Layer revisit.** A layer set to `resume` comes back as it was when
 //!   the learner left the slide (shown or hidden, and its blocks' states);
 //!   one set to `reset` starts from its authored visibility every visit.
@@ -40,7 +43,7 @@ use podium_core::{Id, LocaleKey, MediaSrc};
 use serde::{Deserialize, Serialize};
 
 use crate::grade::{grade_freeform, grade_question, Answer, Grade, GradeError};
-use crate::interact::{builtin_action, shown_state, Pointer};
+use crate::interact::{builtin_action, clicked_state, shown_state, Pointer};
 use crate::route::{next_position, route, Outline};
 use crate::vars::Variables;
 
@@ -395,10 +398,20 @@ impl Player {
     /// A click: the block's click triggers, then its own button or hotspot
     /// action unless a trigger already navigated.
     fn click(&mut self, block_id: Id, fx: &mut Vec<Effect>, queue: &mut Queue) {
-        let action = match self.find_block(&block_id) {
-            Some(b) if self.block_state(b) != "disabled" => builtin_action(b),
-            _ => None,
+        let (action, clicked) = match self.find_block(&block_id) {
+            Some(b) if self.block_state(b) != "disabled" => {
+                let base = self.state.block_states.get(b.id()).map(String::as_str).unwrap_or(&b.base.initial_state);
+                (builtin_action(b), clicked_state(b, base))
+            }
+            _ => (None, None),
         };
+        if let Some(state) = clicked {
+            self.state.block_states.insert(block_id.clone(), state);
+            if let Some(b) = self.find_block(&block_id) {
+                let shown = self.block_state(b).to_owned();
+                fx.push(Effect::BlockState { block_id: block_id.clone(), state: shown });
+            }
+        }
         queue.push((TriggerEvent::Click { target_id: block_id }, 0));
         let before = fx.len();
         self.run_triggers(queue, fx);
