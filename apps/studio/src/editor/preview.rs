@@ -14,10 +14,14 @@ pub fn Preview() -> Element {
     let ui = use_context::<Ui>();
     let start_at = (ui.preview_from)();
     let mut course = (*doc.course.read()).as_ref().clone();
-    // Starting mid-course is the author's choice, so the course's linear
-    // navigation mustn't refuse the jump.
+    // Starting mid-course is the author's choice, so neither the course's
+    // linear navigation nor a locked scene may refuse the jump, or the slides
+    // after it. Playing from the beginning keeps the learner's rules.
     if start_at.is_some() {
         course.navigation.mode = NavigationMode::Free;
+        for scene in &mut course.scenes {
+            scene.locked = false;
+        }
     }
     let base = crate::api::media_base(&doc.tenant.read());
     rsx! {

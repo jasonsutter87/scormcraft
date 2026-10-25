@@ -70,6 +70,8 @@ pub struct Ui {
     pub story: Signal<bool>,
     /// The Layers panel beside the canvas.
     pub layers_pane: Signal<bool>,
+    /// The timeline's height in px, set by dragging the handle above it.
+    pub timeline_height: Signal<f64>,
     /// Layers painted on the canvas besides the one being edited (which is
     /// `Doc::active_layer`). A view setting, not saved.
     pub layer_eyes: Signal<BTreeSet<Id>>,
@@ -115,6 +117,7 @@ impl Ui {
             preview_from: Signal::new(None),
             story: Signal::new(false),
             layers_pane: Signal::new(false),
+            timeline_height: Signal::new(220.0),
             layer_eyes: Signal::new(BTreeSet::new()),
             slide_props: Signal::new(None),
             layer_props: Signal::new(None),

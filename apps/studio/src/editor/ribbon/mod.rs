@@ -131,11 +131,14 @@ pub fn Popover(icon: String, title: String, children: Element, label: Option<Str
 
 /// The open menu under a [`Popover`] or the account button: a click-away
 /// scrim and the items. A component of its own so focus moves into the menu
-/// when it opens and back to the button when it closes.
+/// when it opens and back to the button when it closes. A menu that would
+/// run past the right edge of the window opens leftwards from its button.
 #[component]
 pub fn PopoverMenu(class: String, label: String, open: Signal<bool>, children: Element) -> Element {
     let dom_id = use_hook(|| a11y::next_id("popover"));
     let opener = a11y::use_return_focus();
+    let mut flip = use_signal(|| false);
+    let class = if flip() { format!("{class} right") } else { class };
     rsx! {
         div { class: "popover-backdrop", "aria-hidden": "true", onclick: move |_| open.set(false) }
         div {
@@ -145,7 +148,12 @@ pub fn PopoverMenu(class: String, label: String, open: Signal<bool>, children: E
             "aria-label": "{label}",
             onmounted: {
                 let dom_id = dom_id.clone();
-                move |_| a11y::menu_keys(&dom_id, &opener)
+                move |_| {
+                    if a11y::overflows_right(&dom_id) {
+                        flip.set(true);
+                    }
+                    a11y::menu_keys(&dom_id, &opener)
+                }
             },
             onclick: move |_| open.set(false),
             onkeydown: move |e| {
