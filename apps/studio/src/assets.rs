@@ -1,12 +1,12 @@
 //! The Assets page: every picture, video, sound, font and document the
-//! organisation has uploaded, with the courses that use each. A file a
-//! course still uses can't be deleted (the server refuses, naming the
-//! courses), so deleting never leaves a hole in a course.
+//! organisation has uploaded, with the courses and themes that use each. A
+//! file still in use can't be deleted (the server refuses, naming what uses
+//! it), so deleting never leaves a hole in a course or a theme.
 
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use podium_api::{AssetInfo, AssetUser};
+use podium_api::{AssetInfo, AssetUsage};
 use podium_core::access::Permission;
 use podium_core::schema::AssetType;
 use podium_core::Id;
@@ -44,8 +44,8 @@ fn kind_name(k: AssetType) -> &'static str {
     }
 }
 
-/// The assets, and the courses using each.
-type Library = (Vec<AssetInfo>, BTreeMap<Id, Vec<AssetUser>>);
+/// The assets, and what uses each.
+type Library = (Vec<AssetInfo>, BTreeMap<Id, AssetUsage>);
 
 #[component]
 pub fn AssetsPage() -> Element {
@@ -59,7 +59,7 @@ pub fn AssetsPage() -> Element {
             let Some(t) = tid else { return Err("You aren't a member of any organisation yet.".to_owned()) };
             let assets = api::list_assets(&t).await.map_err(|e| e.describe())?;
             let usage = api::asset_usage(&t).await.map_err(|e| e.describe())?;
-            Ok::<Library, String>((assets, usage.into_iter().map(|u| (u.asset_id, u.courses)).collect()))
+            Ok::<Library, String>((assets, usage.into_iter().map(|u| (u.asset_id.clone(), u)).collect()))
         }
     });
     let mut kind = use_signal(|| None::<AssetType>);
@@ -132,7 +132,7 @@ pub fn AssetsPage() -> Element {
                                 AssetRow {
                                     key: "{a.id}",
                                     asset: a.clone(),
-                                    used_in: usage.get(&a.id).cloned().unwrap_or_default(),
+                                    usage: usage.get(&a.id).cloned(),
                                     base: base.clone(),
                                     can_change,
                                     confirm,
@@ -157,7 +157,7 @@ pub fn AssetsPage() -> Element {
 #[component]
 fn AssetRow(
     asset: AssetInfo,
-    used_in: Vec<AssetUser>,
+    usage: Option<AssetUsage>,
     base: String,
     can_change: bool,
     confirm: Signal<Option<Id>>,
@@ -166,7 +166,9 @@ fn AssetRow(
     let nav = navigator();
     let session = use_context::<Session>();
     let url = format!("{base}/{}", asset.path);
-    let used = !used_in.is_empty();
+    let (used_in, themes) = usage.map(|u| (u.courses, u.themes)).unwrap_or_default();
+    let used = !used_in.is_empty() || !themes.is_empty();
+    let theme_names = themes.join(", ");
     let asking = confirm() == Some(asset.id.clone());
     let delete = {
         let (id, name) = (asset.id.clone(), asset.name.clone());
@@ -190,7 +192,10 @@ fn AssetRow(
             div { class: "assets-what",
                 strong { "{asset.name}" }
                 span { class: "studio-muted", "{kind_name(asset.kind)} · {size(asset.size)}{dims} · added {asset.created_at.format(\"%-d %b %Y\")}" }
-                if used {
+                if !themes.is_empty() {
+                    span { class: "assets-used", "Part of the theme {theme_names}" }
+                }
+                if !used_in.is_empty() {
                     span { class: "assets-used",
                         "Used in "
                         for (i, c) in used_in.iter().cloned().enumerate() {
@@ -205,7 +210,8 @@ fn AssetRow(
                             }
                         }
                     }
-                } else {
+                }
+                if !used {
                     span { class: "studio-muted", "Not used in any course" }
                 }
             }
@@ -219,7 +225,7 @@ fn AssetRow(
                         r#type: "button",
                         class: "studio-button ghost small",
                         disabled: used,
-                        title: if used { "A course uses this file. Take it out of those courses to delete it." } else { "Delete this file" },
+                        title: if used { "A course or theme uses this file. Take it out of those to delete it." } else { "Delete this file" },
                         "aria-label": "Delete {asset.name}…",
                         onclick: {
                             let id = asset.id.clone();

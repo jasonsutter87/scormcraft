@@ -1,4 +1,6 @@
-import { test, expect, importCourse, sample, uploadAsset } from './helpers';
+import { test, expect, importCourse, sample, uploadAsset, fixture } from './helpers';
+import { request } from '@playwright/test';
+import { BASE } from '../playwright.config';
 
 // A 1x1 PNG.
 const PNG = Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64');
@@ -11,6 +13,11 @@ test('the Assets page uploads, says where a file is used, and deletes only unuse
   c.scenes[0].slides[0].blocks.push({ id: '00000000-0000-4000-8000-0000000000e1', type: 'image', src: used.path, alt: { en: 'A dot' },
     position: { x: 0, y: 0 }, size: { width: 10, height: 10 } });
   await importCourse(c);
+  // Listing the themes installs the built-in packs, and their fonts.
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
+  expect((await api.get(`/api/v1/tenants/${f.tenant}/themes`)).ok()).toBeTruthy();
+  await api.dispose();
 
   await page.goto('/');
   await page.getByRole('button', { name: 'Account' }).click();
@@ -26,6 +33,12 @@ test('the Assets page uploads, says where a file is used, and deletes only unuse
   await expect(usedRow.getByText('Used in')).toBeVisible();
   await expect(usedRow.getByRole('button', { name: 'Uses the picture' }).first()).toBeVisible();
   await expect(usedRow.getByRole('button', { name: 'Delete in-a-course.png…' })).toBeDisabled();
+  // A theme's fonts are in use by the theme.
+  await page.getByRole('button', { name: 'Fonts', exact: true }).click();
+  const font = files.getByRole('listitem').first();
+  await expect(font.getByText(/^Part of the theme /)).toBeVisible();
+  await expect(font.getByRole('button', { name: /^Delete .*…$/ })).toBeDisabled();
+  await page.getByRole('button', { name: 'All', exact: true }).click();
 
   // Find and delete the spare one.
   await page.getByRole('searchbox', { name: 'Find by name' }).fill('spare');

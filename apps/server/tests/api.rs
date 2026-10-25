@@ -1873,7 +1873,7 @@ async fn assets_say_which_courses_use_them_and_a_used_one_cannot_be_deleted() {
 
     let usage = c.get(&format!("/api/v1/tenants/{t}/assets/usage"), &token).await;
     assert_eq!(usage.status, StatusCode::OK, "{:?}", usage.body);
-    assert_eq!(usage.body, json!([{ "assetId": used_id, "courses": [{ "id": id(1), "title": "Safety 101" }] }]));
+    assert_eq!(usage.body, json!([{ "assetId": used_id, "courses": [{ "id": id(1), "title": "Safety 101" }], "themes": [] }]));
 
     let refused = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/assets/{used_id}"), &token, None, "")).await;
     assert_eq!(refused.status, StatusCode::CONFLICT);
@@ -1882,4 +1882,21 @@ async fn assets_say_which_courses_use_them_and_a_used_one_cannot_be_deleted() {
 
     let deleted = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/assets/{spare_id}"), &token, None, "")).await;
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+}
+
+#[tokio::test]
+async fn a_theme_packs_files_are_in_use_by_the_theme() {
+    let c = client_with_builtin("1.0.0").await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    // Listing themes installs the pack and uploads its files.
+    let themes = c.get(&format!("/api/v1/tenants/{t}/themes"), &token).await;
+    let name = themes.body["items"][0]["pack"]["name"].as_str().unwrap().to_owned();
+    let usage = c.get(&format!("/api/v1/tenants/{t}/assets/usage"), &token).await;
+    let used = usage.body.as_array().unwrap();
+    assert_eq!(used.len(), 2, "both of the pack's files: {usage:?}", usage = usage.body);
+    assert!(used.iter().all(|u| u["themes"] == json!([name]) && u["courses"] == json!([])));
+    let asset = used[0]["assetId"].as_str().unwrap();
+    let refused = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/assets/{asset}"), &token, None, "")).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert!(refused.body["message"].as_str().unwrap().contains(&format!("the theme “{name}”")));
 }
