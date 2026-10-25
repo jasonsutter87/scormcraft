@@ -174,6 +174,9 @@ pub struct CourseSummary {
 pub struct RevisionInfo {
     pub revision: u64,
     pub saved_by: Option<Id>,
+    /// The saver's name, while they are still a member.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub saved_by_name: Option<String>,
     pub saved_at: Timestamp,
 }
 

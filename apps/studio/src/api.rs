@@ -6,7 +6,7 @@
 
 use gloo_net::http::{Request, RequestBuilder};
 use podium_api::{
-    AddMemberRequest, AssetInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
+    AddMemberRequest, AssetInfo, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
     GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
     ReviewLinkInfo, ReviewSession, SessionResponse, SetResolvedRequest, SignupRequest, ThemePackResponse, UpdateCourseRequest,
     VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE, REVIEW_PATH,
@@ -140,6 +140,16 @@ pub async fn get_course(tenant: &Id, id: &Id) -> ApiResult<CourseResponse> {
 pub async fn save_course(tenant: &Id, id: &Id, revision: u64, course: &Course) -> ApiResult<CourseResponse> {
     let body = UpdateCourseRequest { revision, course: course.clone() };
     send_json(Request::put(&format!("{}/{id}", courses(tenant))), &body).await
+}
+
+/// Every saved version of a course, newest first.
+pub async fn revisions(tenant: &Id, id: &Id) -> ApiResult<Vec<RevisionInfo>> {
+    get_all(&format!("{}/{id}/revisions", courses(tenant))).await
+}
+
+/// The course as it was at `revision`.
+pub async fn revision(tenant: &Id, id: &Id, revision: u64) -> ApiResult<Course> {
+    get(&format!("{}/{id}/revisions/{revision}", courses(tenant))).await
 }
 
 pub async fn delete_course(tenant: &Id, id: &Id) -> ApiResult<()> {

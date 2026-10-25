@@ -935,3 +935,10 @@ body.studio-popout > div, .popout { height: 100%; display: flex; flex-direction:
 .team-heading { margin: 24px 0 8px; font-size: 15px; }
 .team-list select { height: 30px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 0 6px; }
 .team-role { color: var(--muted); font-size: 13px; padding: 0 8px; }
+
+/* File > History */
+.history-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; max-height: 60vh; overflow: auto; }
+.history-list li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r); }
+.history-list li:hover { background: var(--hover); }
+.history-what { flex: 1; display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.history-current { color: var(--accent); font-weight: 600; font-size: 12px; padding: 0 8px; }

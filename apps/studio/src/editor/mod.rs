@@ -10,6 +10,7 @@
 
 pub(crate) mod a11y;
 mod accessibility;
+mod history;
 mod objects;
 pub(crate) mod popout;
 mod actions;
