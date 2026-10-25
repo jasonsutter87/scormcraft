@@ -5,7 +5,7 @@
 
 mod asset_picker;
 mod block;
-mod fields;
+pub(crate) mod fields;
 mod flow;
 mod slide;
 mod states;

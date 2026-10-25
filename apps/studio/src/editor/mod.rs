@@ -24,6 +24,7 @@ mod layers;
 mod notes;
 mod playback;
 mod player_page;
+mod pools;
 mod preview;
 mod review;
 mod ribbon;
@@ -312,6 +313,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             }
             if (ui.design_gallery)() {
                 designs::DesignGallery {}
+            }
+            if (ui.pool_dialog)() {
+                pools::PoolDialog {}
             }
             triggers::TriggerOverlays {}
         }

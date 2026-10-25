@@ -2,7 +2,7 @@
 //! question if it is a quiz slide, and the course settings.
 
 use dioxus::prelude::*;
-use podium_core::schema::{AnswerChoice, Background, Localized, NavigationMode, Question, QuestionKind, Remediation, Slide, SlideKind};
+use podium_core::schema::{AnswerChoice, Background, Localized, NavigationMode, Question, QuestionKind, Remediation, ScoringMode, Slide, SlideKind};
 use podium_core::{Color, Id};
 use podium_edit::Op;
 
@@ -68,6 +68,9 @@ pub(super) fn SlidePanel(slide: Slide) -> Element {
                 value: slide.base.show_in_menu,
                 on_change: { let s = slide.clone(); move |v| patch_slide(doc, &s, "showInMenu", |x| x.base.show_in_menu = v) },
             }
+        }
+        if let SlideKind::QuizPool { pool_id } = &slide.kind {
+            super::super::pools::PoolPanel { slide: slide.clone(), pool_id: pool_id.clone() }
         }
         if let SlideKind::Quiz { question } = &slide.kind {
             QuestionPanel { slide: slide.clone(), question_kind: question.kind.clone(), prompt: question.base.prompt.get(&locale).unwrap_or_default().to_owned(), points: question.base.points, locale }
@@ -233,6 +236,8 @@ pub(crate) fn CourseSettings() -> Element {
     let done = move |_| doc.seal();
     let mode = navigation.mode;
     let passing = scoring.passing_score;
+    let graded = scoring.mode == ScoringMode::Graded;
+    let scoring_mode = scoring.clone();
     rsx! {
         div { class: "studio-section",
             TextField {
@@ -256,6 +261,21 @@ pub(crate) fn CourseSettings() -> Element {
                     for (m, v, l) in NAVIGATION_MODES {
                         option { key: "{v}", value: v, selected: mode == m, "{l}" }
                     }
+                }
+            }
+            label { class: "studio-field wide",
+                span { "Questions are" }
+                select {
+                    title: "Graded questions count toward the score the LMS gets; a knowledge check is practice and never fails the course",
+                    onchange: {
+                        move |e: FormEvent| {
+                            let mut s = scoring_mode.clone();
+                            s.mode = if e.value() == "check" { ScoringMode::KnowledgeCheck } else { ScoringMode::Graded };
+                            doc.edit(Op::SetScoring { scoring: s }, None);
+                        }
+                    },
+                    option { value: "graded", selected: graded, "Graded (reported to the LMS)" }
+                    option { value: "check", selected: !graded, "Knowledge check (practice)" }
                 }
             }
             NumberField {
