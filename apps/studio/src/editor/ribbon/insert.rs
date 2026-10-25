@@ -63,7 +63,7 @@ pub fn InsertTools() -> Element {
             }
             Tool { icon: "button", title: "Add a button", onclick: move |_| actions::insert_block(doc, actions::new_button(&l2), actions::BUTTON_SIZE) }
             Tool { icon: "hotspot", title: "Add a hotspot: a clickable area for triggers", onclick: move |_| actions::insert_block(doc, actions::new_hotspot(), actions::HOTSPOT_SIZE) }
-            Popover { icon: "add", label: "More", title: "Add a slider, dial, info marker or embed",
+            Popover { icon: "add", label: "Interactive", title: "Add a slider, dial, info marker or embed",
                 MenuItem { icon: "add", label: "Slider", onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
                 MenuItem { icon: "circle", label: "Dial", onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
                 MenuItem { icon: "question", label: "Info marker", onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }

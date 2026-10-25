@@ -52,7 +52,7 @@ pub fn new_hotspot() -> BlockKind {
     BlockKind::Hotspot { shape: Default::default(), points: None, feedback: None, action: None }
 }
 
-/// A slider bound to no variable yet: 0 to 100.
+/// A slider bound to no variable yet: 0 to 100. (Insert > Interactive.)
 pub fn new_slider(locale: &str) -> BlockKind {
     kind_from(serde_json::json!({ "type": "slider", "label": { locale: "Value" } }))
 }
