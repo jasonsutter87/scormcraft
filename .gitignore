@@ -2,3 +2,5 @@
 .DS_Store
 .env
 /models/
+# Local play data: the real account, courses and media for trying Podium out
+/play-data/
