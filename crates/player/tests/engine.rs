@@ -733,6 +733,24 @@ fn pointer_states_leave_blocks_a_trigger_has_changed_alone() {
     assert_eq!(p.block_states().get(&iid(20)).map(String::as_str), Some("selected"));
 }
 
+#[test]
+fn a_click_toggles_selected_and_sets_visited_for_good() {
+    let selectable = with(button(20), json!({ "states": [{ "name": "selected" }] }));
+    let visitable = with(button(21), json!({ "states": [{ "name": "visited" }] }));
+    let mut p = playing(vec![selectable, visitable, button(22)], json!({}));
+    let states = |p: &Player, n: u32| p.state().block_states.get(&iid(n)).cloned();
+    assert_eq!(block_state_effects(&click(&mut p, 20)), ["selected"]);
+    assert_eq!(states(&p, 20).as_deref(), Some("selected"));
+    click(&mut p, 20);
+    assert_eq!(states(&p, 20).as_deref(), Some("normal"), "a second click unselects");
+
+    click(&mut p, 21);
+    click(&mut p, 21);
+    assert_eq!(states(&p, 21).as_deref(), Some("visited"), "visited stays");
+    // A block without those states isn't touched.
+    assert!(block_state_effects(&click(&mut p, 22)).is_empty());
+}
+
 fn leave_and_return(p: &mut Player) {
     p.handle(Input::GoToSlide { slide_id: iid(11) });
     p.handle(Input::GoToSlide { slide_id: iid(10) });
