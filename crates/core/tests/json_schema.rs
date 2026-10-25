@@ -23,7 +23,25 @@ fn schema() -> Value {
     let o = s.as_object_mut().unwrap();
     o.insert("$id".into(), format!("urn:podium:course:{SCHEMA_VERSION}").into());
     o.insert("title".into(), format!("Podium course, format {SCHEMA_VERSION}").into());
-    s
+    sorted(s)
+}
+
+/// `v` with every object's keys in order, so the file is the same whether
+/// or not a build keeps JSON objects in insertion order. A timestamp that
+/// defaults to "now" has no fixed default, so none is written.
+fn sorted(v: Value) -> Value {
+    match v {
+        Value::Object(mut map) => {
+            if map.get("format").and_then(Value::as_str) == Some("date-time") {
+                map.remove("default");
+            }
+            let mut entries: Vec<(String, Value)> = map.into_iter().collect();
+            entries.sort_by(|a, b| a.0.cmp(&b.0));
+            Value::Object(entries.into_iter().map(|(k, v)| (k, sorted(v))).collect())
+        }
+        Value::Array(items) => Value::Array(items.into_iter().map(sorted).collect()),
+        other => other,
+    }
 }
 
 #[test]

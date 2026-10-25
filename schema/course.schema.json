@@ -2319,7 +2319,6 @@
           ]
         },
         "createdAt": {
-          "default": "2026-10-25T16:11:49.643874Z",
           "description": "Missing in a document means \"now\" at decode time, so decoding such a\ndocument twice gives two different courses. Writers always set it.",
           "format": "date-time",
           "type": "string"
@@ -2386,7 +2385,6 @@
           "$ref": "#/$defs/Localized"
         },
         "updatedAt": {
-          "default": "2026-10-25T16:11:49.643891Z",
           "format": "date-time",
           "type": "string"
         },
