@@ -6,7 +6,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use podium_core::schema::{
-    Course, FeedbackStyle, LocalizedString, PhonePanels, RegionName, SlideTransition, StageSize, TransitionType,
+    Course, FeedbackStyle, LocalizedString, PhonePanels, RegionName, SlideTransition, StageSize, SwipeDirection, TransitionType,
 };
 use podium_core::{Id, LocaleKey};
 use podium_player::{Answer, Effect, Input, Player as Engine, Refusal};
@@ -369,6 +369,7 @@ fn block_input(e: BlockEvent) -> Input {
         BlockEvent::Up(block_id) => Input::PointerUp { block_id },
         BlockEvent::MediaEnded(block_id) => Input::MediaEnded { block_id },
         BlockEvent::CloseLayer(layer_id) => Input::CloseLayer { layer_id },
+        BlockEvent::Drop { source, target } => Input::DragDrop { source_id: source, target_id: target },
         BlockEvent::Input { variable, value } => Input::SetVariable { variable_id: variable, value },
     }
 }
@@ -408,6 +409,40 @@ fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
             last = t;
         }
     });
+}
+
+/// Shortest swipe, in px, and longest, in ms.
+const SWIPE_PX: f64 = 60.0;
+const SWIPE_MS: f64 = 700.0;
+
+/// The swipe a pointer movement of `dx`, `dy` px over `ms` made, if any: a
+/// quick, mostly straight stroke. Vertical ones only when `vertical`.
+fn swipe(dx: f64, dy: f64, ms: f64, vertical: bool) -> Option<SwipeDirection> {
+    if ms > SWIPE_MS {
+        return None;
+    }
+    if dx.abs() >= SWIPE_PX && dx.abs() > 1.5 * dy.abs() {
+        return Some(if dx < 0.0 { SwipeDirection::Left } else { SwipeDirection::Right });
+    }
+    if vertical && dy.abs() >= SWIPE_PX && dy.abs() > 1.5 * dx.abs() {
+        return Some(if dy < 0.0 { SwipeDirection::Up } else { SwipeDirection::Down });
+    }
+    None
+}
+
+#[cfg(test)]
+mod swipe_tests {
+    use super::*;
+
+    #[test]
+    fn a_quick_straight_stroke_is_a_swipe() {
+        assert_eq!(swipe(-120.0, 10.0, 200.0, true), Some(SwipeDirection::Left));
+        assert_eq!(swipe(0.0, 90.0, 200.0, true), Some(SwipeDirection::Down));
+        assert_eq!(swipe(0.0, 90.0, 200.0, false), None, "a page that scrolls keeps vertical strokes");
+        assert_eq!(swipe(-120.0, 100.0, 200.0, true), None, "diagonal");
+        assert_eq!(swipe(-120.0, 0.0, 900.0, true), None, "slow");
+        assert_eq!(swipe(-30.0, 0.0, 100.0, true), None, "short");
+    }
 }
 
 /// Whether the learner's system asks for reduced motion.
@@ -730,6 +765,21 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
     let reflows = slide.is_some_and(podium_render::flow::reflows);
     drop(engine);
     let mut scale = use_signal(|| 1.0f64);
+    // Where a pointer went down, for telling a swipe: client px and ms.
+    let mut swipe_from = use_signal(|| None::<(f64, f64, f64)>);
+    let swipe_down = move |e: PointerEvent| {
+        let p = e.client_coordinates();
+        swipe_from.set(Some((p.x, p.y, js_sys::Date::now())));
+    };
+    // A page that scrolls takes vertical drags for itself.
+    let vertical = !(phone && reflows);
+    let swipe_up = move |e: PointerEvent| {
+        let Some((x, y, t)) = swipe_from.take() else { return };
+        let p = e.client_coordinates();
+        if let Some(direction) = swipe(p.x - x, p.y - y, js_sys::Date::now() - t, vertical) {
+            ctl.send(Input::Swipe { direction });
+        }
+    };
     // The space the slide is given, in px.
     let mut area = use_signal(|| (0.0f64, 0.0f64));
     let (w, h) = area();
@@ -741,6 +791,8 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
         return rsx! {
             div {
                 class: "podium-viewport reflow",
+                onpointerdown: swipe_down,
+                onpointerup: swipe_up,
                 onresize: move |e| {
                     if let Ok(size) = e.get_content_box_size() {
                         area.set((size.width, size.height));
@@ -761,6 +813,8 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
     rsx! {
         div {
             class: "podium-viewport",
+            onpointerdown: swipe_down,
+            onpointerup: swipe_up,
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
                     area.set((size.width, size.height));
