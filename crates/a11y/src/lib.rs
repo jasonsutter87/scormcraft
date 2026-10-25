@@ -306,5 +306,34 @@ fn check_slide(course: &Course, slide: &Slide, config: Option<&A11yConfig>, targ
     }
 }
 
+/// `course` as the player shows it: text under the course's minimum size
+/// (`course.a11y.minimumFontSize`, when the course sets accessibility) is
+/// raised to it, on slides, layers, masters and components.
+pub fn enforce_minimum_text(course: &mut Course) {
+    let Some(min) = course.a11y.as_ref().map(|a| a.minimum_font_size) else { return };
+    fn raise(blocks: &mut [Block], min: f64) {
+        for b in blocks {
+            match &mut b.kind {
+                BlockKind::Text { style, .. } if style.font_size < min => style.font_size = min,
+                BlockKind::Group { children } | BlockKind::Container { children, .. } => raise(children, min),
+                BlockKind::ScrollPanel { inner_blocks, .. } => raise(inner_blocks, min),
+                _ => {}
+            }
+        }
+    }
+    for slide in course.scenes.iter_mut().flat_map(|s| s.slides.iter_mut()) {
+        raise(&mut slide.base.blocks, min);
+        for layer in &mut slide.base.layers {
+            raise(&mut layer.blocks, min);
+        }
+    }
+    for m in &mut course.slide_masters {
+        raise(&mut m.blocks, min);
+    }
+    for c in &mut course.components {
+        raise(&mut c.blocks, min);
+    }
+}
+
 #[cfg(test)]
 mod tests;

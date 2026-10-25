@@ -86,3 +86,24 @@ fn the_sample_courses_pass_aa() {
         assert!(f.is_empty(), "{name}: {:#?}", f.iter().take(5).collect::<Vec<_>>());
     }
 }
+
+#[test]
+fn the_player_raises_text_to_the_minimum() {
+    let text = |n, size: f64| block(n, 0.0, json!({ "type": "text", "content": { "en": "<p>Hi</p>" }, "style": { "fontSize": size } }));
+    let card = block(9, 0.0, json!({ "type": "container", "children": [text(2, 10.0)] }));
+    let sizes = |c: &Course| {
+        let mut out = Vec::new();
+        for b in c.slides().flat_map(|s| s.all_blocks()) {
+            if let BlockKind::Text { style, .. } = &b.kind {
+                out.push(style.font_size);
+            }
+        }
+        out
+    };
+    let mut c = course(json!([text(1, 11.0), card, text(3, 20.0)]), json!({}));
+    enforce_minimum_text(&mut c);
+    assert_eq!(sizes(&c), [11.0, 10.0, 20.0], "no accessibility settings, no change");
+    c.a11y = Some(A11yConfig { minimum_font_size: 16.0, ..Default::default() });
+    enforce_minimum_text(&mut c);
+    assert_eq!(sizes(&c), [16.0, 16.0, 20.0]);
+}

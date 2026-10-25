@@ -56,6 +56,7 @@ pub fn Backstage() -> Element {
                     Page::Settings => rsx! {
                         h1 { "Settings" }
                         div { class: "backstage-card", CourseSettings {} }
+                        div { class: "backstage-card", super::accessibility::AccessibilitySettings {} }
                     },
                     Page::Player => rsx! { PlayerPage {} },
                     Page::Export => rsx! { ExportPage {} },
@@ -94,6 +95,7 @@ fn InfoPage() -> Element {
                 dt { "Language" } dd { "{locale}" }
             }
         }
+        super::accessibility::AccessibilityCard {}
         div { class: "backstage-card",
             h2 { "Check for problems" }
             if issues.is_empty() {

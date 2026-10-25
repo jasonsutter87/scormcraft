@@ -52,6 +52,7 @@ pub(super) fn BlockPanel(block: Block) -> Element {
         super::flow::SizingSection { block: block.clone() }
         FillSection { block: block.clone() }
         KindPanel { block: block.clone(), locale }
+        super::super::accessibility::BlockA11ySection { block: block.clone() }
         super::states::StatesSection { block: block.clone() }
     }
 }

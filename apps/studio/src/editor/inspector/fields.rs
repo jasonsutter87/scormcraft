@@ -94,7 +94,7 @@ pub(super) fn ColorField(label: String, value: Option<Color>, on_change: EventHa
 }
 
 #[component]
-pub(super) fn Check(label: String, value: bool, on_change: EventHandler<bool>) -> Element {
+pub(crate) fn Check(label: String, value: bool, on_change: EventHandler<bool>) -> Element {
     rsx! {
         label { class: "studio-check",
             input { r#type: "checkbox", checked: value, onchange: move |e| on_change.call(e.checked()) }

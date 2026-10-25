@@ -9,6 +9,7 @@
 //! is refused and reported rather than overwriting their work.
 
 pub(crate) mod a11y;
+mod accessibility;
 mod actions;
 mod animation_pane;
 mod backstage;

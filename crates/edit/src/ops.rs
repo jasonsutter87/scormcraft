@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use podium_core::schema::{
-    Block, BlockKind, BranchingPath, Course, CourseMetadata, NavigationConfig, PlayerConfig, QuestionPool, Scene,
+    A11yConfig, Block, BlockKind, BranchingPath, Course, CourseMetadata, NavigationConfig, PlayerConfig, QuestionPool, Scene,
     FontRegistry, ScoringConfig, Slide, SlideKind, StageSize, Theme, Variable,
 };
 use podium_core::Id;
@@ -54,6 +54,8 @@ pub enum Op {
     /// Swap the question pools whole (used to repair them after a removal).
     SetQuestionPools { pools: Vec<QuestionPool> },
     SetPlayer { player: Option<PlayerConfig> },
+    /// The course's accessibility settings (`None`: Podium's defaults).
+    SetA11y { a11y: Option<A11yConfig> },
     /// Several ops applied together; all or nothing.
     Batch { ops: Vec<Op> },
 }
@@ -108,6 +110,7 @@ pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
             Ok(Op::SetQuestionPools { pools: std::mem::replace(&mut course.question_pools, pools) })
         }
         Op::SetPlayer { player } => Ok(Op::SetPlayer { player: std::mem::replace(&mut course.player, player) }),
+        Op::SetA11y { a11y } => Ok(Op::SetA11y { a11y: std::mem::replace(&mut course.a11y, a11y) }),
         Op::Batch { ops } => apply_batch(course, ops),
     }
 }
