@@ -68,6 +68,9 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                         MenuItem { icon: "media", label: "Embed", onclick: move |_| actions::insert_block(doc, actions::new_embed(), actions::EMBED_SIZE) }
                         MenuItem { icon: "question", label: "Multiple choice slide", onclick: move |_| actions::new_slide(doc, Layout::MultipleChoice) }
                         MenuItem { icon: "check", label: "True or false slide", onclick: move |_| actions::new_slide(doc, Layout::TrueFalse) }
+                        MenuItem { icon: "question", label: "Matching slide", onclick: move |_| actions::new_slide(doc, Layout::Matching) }
+                        MenuItem { icon: "text", label: "Fill in the blank slide", onclick: move |_| actions::new_slide(doc, Layout::FillInBlank) }
+                        MenuItem { icon: "hotspot", label: "Drag and drop slide", onclick: move |_| actions::new_slide(doc, Layout::DragDrop) }
                         MenuItem { icon: "scene", label: "Question pool from slides…", onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
                     }
                 }
@@ -106,6 +109,9 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
             Popover { icon: "question", label: "Quiz", title: "Add a question slide",
                 MenuItem { icon: "question", label: "Multiple choice", onclick: move |_| actions::new_slide(doc, Layout::MultipleChoice) }
                 MenuItem { icon: "check", label: "True or false", onclick: move |_| actions::new_slide(doc, Layout::TrueFalse) }
+                MenuItem { icon: "question", label: "Matching", onclick: move |_| actions::new_slide(doc, Layout::Matching) }
+                MenuItem { icon: "text", label: "Fill in the blank", onclick: move |_| actions::new_slide(doc, Layout::FillInBlank) }
+                MenuItem { icon: "hotspot", label: "Drag and drop", onclick: move |_| actions::new_slide(doc, Layout::DragDrop) }
                 MenuItem { icon: "scene", label: "Question pool from slides…", onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
             }
         }

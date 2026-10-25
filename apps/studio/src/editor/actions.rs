@@ -304,11 +304,23 @@ pub enum Layout {
     Section,
     MultipleChoice,
     TrueFalse,
+    Matching,
+    FillInBlank,
+    DragDrop,
 }
 
 impl Layout {
-    pub const ALL: [Layout; 6] =
-        [Layout::Title, Layout::TitleAndContent, Layout::Section, Layout::Blank, Layout::MultipleChoice, Layout::TrueFalse];
+    pub const ALL: [Layout; 9] = [
+        Layout::Title,
+        Layout::TitleAndContent,
+        Layout::Section,
+        Layout::Blank,
+        Layout::MultipleChoice,
+        Layout::TrueFalse,
+        Layout::Matching,
+        Layout::FillInBlank,
+        Layout::DragDrop,
+    ];
 
     pub fn label(self) -> &'static str {
         match self {
@@ -318,12 +330,15 @@ impl Layout {
             Layout::Section => "Section Header",
             Layout::MultipleChoice => "Multiple Choice",
             Layout::TrueFalse => "True / False",
+            Layout::Matching => "Matching",
+            Layout::FillInBlank => "Fill in the Blank",
+            Layout::DragDrop => "Drag and Drop",
         }
     }
 
     pub fn icon(self) -> &'static str {
         match self {
-            Layout::MultipleChoice | Layout::TrueFalse => "question",
+            Layout::MultipleChoice | Layout::TrueFalse | Layout::Matching | Layout::FillInBlank | Layout::DragDrop => "question",
             _ => "slide",
         }
     }
@@ -355,6 +370,18 @@ pub fn layout_slide(layout: Layout, locale: &str, stage: podium_core::schema::St
             { "id": Id::new().to_string(), "text": { (locale): "Wrong answer" } }
         ]})),
         Layout::TrueFalse => question(serde_json::json!({ "type": "true-false", "correctAnswer": true })),
+        Layout::Matching => question(serde_json::json!({ "type": "matching", "pairs": [
+            { "id": Id::new().to_string(), "prompt": { (locale): "First term" }, "match": { (locale): "Its match" } },
+            { "id": Id::new().to_string(), "prompt": { (locale): "Second term" }, "match": { (locale): "Its match" } }
+        ]})),
+        Layout::FillInBlank => question(serde_json::json!({ "type": "fill-in-blank", "acceptedAnswers": [{ "value": "answer" }] })),
+        Layout::DragDrop => question(serde_json::json!({ "type": "drag-drop",
+            "zones": [{ "id": "zone-1", "label": { (locale): "First group" } }, { "id": "zone-2", "label": { (locale): "Second group" } }],
+            "items": [
+                { "id": Id::new().to_string(), "label": { (locale): "Belongs in the first" }, "zone": "zone-1" },
+                { "id": Id::new().to_string(), "label": { (locale): "Belongs in the second" }, "zone": "zone-2" }
+            ]
+        })),
         _ => {
             let mut s: Slide = serde_json::from_value(serde_json::json!({ "id": Id::new().to_string(), "name": layout.label(), "type": "content" }))
                 .expect("slide template");
@@ -512,6 +539,16 @@ mod tests {
             (new_embed(), EMBED_SIZE),
         ] {
             c.scenes[0].slides[0].base.blocks.push(Block::new(Position { x: 0.0, y: 0.0 }, size, kind));
+        }
+        assert!(c.check().is_ok(), "{:?}", c.check().err());
+    }
+
+    #[test]
+    fn every_layout_makes_a_valid_slide() {
+        let mut c = crate::library::blank_course("T", "en");
+        let stage = c.stage_size;
+        for layout in Layout::ALL {
+            c.scenes[0].slides.push(layout_slide(layout, "en", stage));
         }
         assert!(c.check().is_ok(), "{:?}", c.check().err());
     }
