@@ -1,6 +1,7 @@
-//! SCORM export: packages a course as a zip any SCORM 1.2 or SCORM 2004
-//! (4th edition) LMS can launch and track, and that `podium-scorm` imports
-//! again without loss.
+//! Export: packages a course as a zip any SCORM 1.2 or SCORM 2004 (4th
+//! edition) LMS can launch and track, or as a website for any web host
+//! ([`Version::Web`]: the same files, no manifest). `podium-scorm` imports
+//! either again without loss.
 //!
 //! The package is the built player (the files the caller passes in), the
 //! course as `podium/course.json` and its files under `podium/media/`
@@ -90,9 +91,11 @@ pub fn export_scorm(
 
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
-    // The manifest comes first, where readers expect it.
-    zip.start_file(manifest::PATH, options)?;
-    zip.write_all(manifest.as_bytes())?;
+    // The manifest comes first, where readers expect it. A website has none.
+    if version != Version::Web {
+        zip.start_file(manifest::PATH, options)?;
+        zip.write_all(manifest.as_bytes())?;
+    }
     for (path, bytes) in &files.0 {
         zip.start_file(path, options)?;
         zip.write_all(bytes)?;
@@ -366,6 +369,19 @@ mod tests {
     /// everything but the media paths, which are now the import's
     /// placeholders for the files that come back as assets.
     #[test]
+    fn a_website_is_the_package_without_a_manifest() {
+        let files = export(Version::Web);
+        assert!(!files.contains_key("imsmanifest.xml"));
+        assert!(files.contains_key("index.html") && files.contains_key(COURSE_PATH));
+        assert!(files.keys().any(|p| p.starts_with(MEDIA_DIR)), "the course's files come along");
+        let page = std::str::from_utf8(&files["index.html"]).unwrap();
+        assert!(page.contains("podium/course.json"), "the page opens the course: {page}");
+        // And it comes back into Podium whole, like a SCORM package.
+        let back = podium_scorm::import(&export_scorm(&course_with_media(), media, &player(), Version::Web).unwrap()).unwrap();
+        assert_eq!((back.kind, back.scorm_version), (ImportKind::Lossless, None));
+    }
+
+    #[test]
     fn round_trips_through_import() {
         for version in [Version::Scorm12, Version::Scorm2004] {
             let original = course_with_media();
@@ -377,6 +393,7 @@ mod tests {
                 Some(match version {
                     Version::Scorm12 => podium_scorm::ScormVersion::V12,
                     Version::Scorm2004 => podium_scorm::ScormVersion::V2004,
+                    Version::Web => unreachable!("only SCORM here"),
                 })
             );
             assert!(got.notes.is_empty(), "{:?}", got.notes);
@@ -445,6 +462,7 @@ mod tests {
     fn version_names() {
         assert_eq!(Version::parse("scorm12"), Some(Version::Scorm12));
         assert_eq!(Version::parse("scorm2004"), Some(Version::Scorm2004));
+        assert_eq!(Version::parse("web"), Some(Version::Web));
         assert_eq!(Version::parse("scorm"), None);
         assert_eq!(Version::Scorm2004.name(), "scorm2004");
     }

@@ -1283,6 +1283,20 @@ async fn export_follows_who_may_view_the_course() {
     assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
 }
 
+#[tokio::test]
+async fn a_course_exports_as_a_website() {
+    let player = fake_player();
+    let c = Client::with(Config { player_dir: Some(player.path().into()), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
+    let r = c.get(&format!("/api/v1/tenants/{t}/courses/{}/export?format=web", id(1)), &token).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert!(r.headers["content-disposition"].to_str().unwrap().contains("-web.zip"));
+    let files = unzip(&r.bytes);
+    assert!(files.contains_key("index.html") && files.contains_key("podium/course.json"), "{:?}", files.keys());
+    assert!(!files.contains_key("imsmanifest.xml"));
+}
+
 /// A small theme pack: a font, a picture, and two templates.
 fn theme_zip(id: &str, version: &str) -> Vec<u8> {
     let png: &[u8] = &[

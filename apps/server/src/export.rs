@@ -48,7 +48,7 @@ pub async fn export(
         .format
         .as_deref()
         .and_then(Version::parse)
-        .ok_or_else(|| ApiError::invalid("format", "?format= must be scorm12 or scorm2004"))?;
+        .ok_or_else(|| ApiError::invalid("format", "?format= must be scorm12, scorm2004 or web"))?;
     // Checked before any work, as every request that gets here is expensive.
     let dir = s.config.player_dir.clone().ok_or_else(|| ApiError::Unavailable(NOT_CONFIGURED.into()))?;
     s.limits.export.take(authed.user.id.as_str())?;
