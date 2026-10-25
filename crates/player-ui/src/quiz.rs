@@ -42,6 +42,12 @@ pub(crate) fn unanswered(kind: &QuestionKind) -> Option<Answer> {
     }
 }
 
+/// What the theme calls the Submit button (`theme.questionChrome.submitLabel`).
+pub(crate) fn theme_submit_label(ctl: &Ctl) -> Option<String> {
+    let engine = ctl.engine.peek();
+    engine.course().theme.question_chrome.as_ref()?.submit_label.clone().filter(|l| !l.trim().is_empty())
+}
+
 /// One question: its prompt, the inputs for its type, Submit, and the grade.
 /// The inputs report the answer so far; Submit sends it.
 #[component]
@@ -61,6 +67,7 @@ fn QuestionView(question: Question) -> Element {
             drafts.write().insert(qid.clone(), a);
         }
     };
+    let submit_label = theme_submit_label(&ctl).unwrap_or_else(|| "Submit".into());
     // A Submit button elsewhere in the chrome takes this one's place.
     let outside = shell.layout().regions().iter().any(|(_, r)| r.widgets.iter().any(|w| matches!(w, Widget::Submit { .. })));
 
@@ -94,7 +101,7 @@ fn QuestionView(question: Question) -> Element {
             {body}
             div { class: "podium-question-footer",
                 if !outside {
-                    button { r#type: "button", class: "podium-button", onclick: submit, "Submit" }
+                    button { r#type: "button", class: "podium-button", onclick: submit, "{submit_label}" }
                 }
                 if let Some(r) = record {
                     span { class: "podium-attempts", "Attempt {r.attempts}" }

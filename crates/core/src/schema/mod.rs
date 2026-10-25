@@ -29,6 +29,10 @@
 //!   colours or a key of `theme.colors.palette`. The renderer defines the
 //!   variables on the stage. A new colour form is a format change: older builds
 //!   reject a document that uses one. (Added in 1.2.0, with `theme.pack`.)
+//! - **Text and buttons may follow a theme style.** `style.preset` names a
+//!   `theme.textStyles` or `theme.buttonStyles` id; the style's values are
+//!   copied into the block, so it renders the same without it. (Added in
+//!   1.3.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.

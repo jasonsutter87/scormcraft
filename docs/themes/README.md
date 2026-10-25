@@ -38,7 +38,18 @@ this document.
    course** copies the pack's theme into the course, adds its fonts to the
    course, and remembers which pack and colourway it came from
    (`theme.pack`). The course keeps working even if the pack is later replaced
-   or deleted.
+   or deleted. Applying also **restyles the slides**, in the same undo step:
+   - Every fixed colour becomes the course's theme colour it is closest to,
+     and every fixed font becomes the theme's heading or body font. That way
+     slides made before themes, and imported ones, change with the new theme.
+   - Text takes the pack's text style for its role (Display, Heading, Card
+     title, Body, Label) and buttons take its button style (Primary). The
+     style's font, weight and spacing are copied in; sizes are kept, because
+     the slides' boxes were laid out for them.
+   - The pack's player layout replaces the course's. A pack without one leaves
+     the course's own layout alone.
+
+   The code is `crates/theme-packs/src/restyle.rs`.
 3. A course that uses a pack gets that pack's templates on **New slide**,
    grouped by category, drawn as thumbnails. Inserting one copies the slide
    into the course with new ids.
@@ -149,10 +160,20 @@ errors**, so a misspelt `"temlpates"` is caught instead of silently dropped.
   one of the pack's `fonts`.
 - `backgroundStack` (optional) is a background every slide inherits unless it
   sets its own. Keep it to colours and gradients written with theme colours.
-- `textStyles` and `buttonStyles` (optional lists) are named presets the studio
-  does not expose yet; leave them out.
-- Colours in `playerChrome` are painted by the player outside the slide, where
-  `var(--pd-...)` is **not defined**. If you set them, use `#hex`.
+- `textStyles` and `buttonStyles` (optional lists) are named presets. Name
+  text styles by role so restyling can match them: `Display`, `Heading`,
+  `Card title`, `Body`, `Label`. Name the main button style `Primary`. In the
+  studio, the Format pane's **Theme style** picker applies one to the selected
+  text or button, size and colour included. The block remembers it in
+  `style.preset`.
+- `questionChrome` (optional) styles the player's question panel:
+  `optionRadius`, `optionBorderColor`, `optionSelectedFill` (solid),
+  `headerFill` (solid) with `headerHeight`, a band across the panel's top,
+  and `submitLabel`, the Submit button's text.
+- `player` (optional) is the learner player's layout and look (see
+  `docs/player.md`): a preset, regions, and colours, corners and fonts.
+- Colours in `playerChrome`, `questionChrome` and `player` may name theme
+  colours (`var(--pd-ink)`): the player defines them on its root.
 
 ## Colours
 

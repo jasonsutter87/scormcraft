@@ -5,7 +5,13 @@
 //! colourway's palette merged in, and the fonts), plus `theme.pack`, which
 //! says where it came from. So the course keeps working if the pack changes
 //! or goes away; the pack is only needed to switch colourway or to offer its
-//! templates. Slides that use `var(--pd-…)` colours recolour with the theme.
+//! templates.
+//!
+//! Applying a pack also restyles the slides
+//! (`podium_theme_packs::restyle_slide`): fixed colours and fonts become the
+//! theme's, and text and buttons take the pack's text and button styles, so
+//! a course built before themes changes too. A colourway switch changes only
+//! colours; slides already refer to them by name.
 
 use std::sync::Arc;
 
@@ -16,7 +22,7 @@ use podium_core::Id;
 use podium_edit::Op;
 use podium_render::components::{Env, Stage, View};
 use podium_render::css::BaseUrl;
-use podium_theme_packs::{font_registry, preview_course, Colorway, PackTemplate, TemplateCategory, ThemePack};
+use podium_theme_packs::{font_registry, preview_course, restyle_slide, Colorway, PackTemplate, TemplateCategory, ThemePack};
 
 use super::actions;
 use super::Doc;
@@ -26,13 +32,30 @@ use crate::api;
 // What the course takes from a pack
 // ---------------------------------------------------------------------------
 
-/// Apply `pack` to `course`: its theme (with `colorway` merged in, or the
-/// first colourway) replaces the course's, and its fonts join the course's
-/// font registry. One undo step.
+/// Apply `pack` to `course`: every slide is restyled for it, its theme
+/// (with `colorway` merged in, or the first colourway) replaces the
+/// course's, and its fonts join the course's font registry. The course keeps
+/// its own player layout and logo when the pack has none. One undo step.
 pub fn apply_pack_op(course: &Course, pack: &ThemePack, colorway: Option<&str>) -> Op {
     let mut fonts = course.fonts.clone();
     fonts.extend(font_registry(&pack.fonts));
-    Op::Batch { ops: vec![Op::SetTheme { theme: pack.themed(colorway) }, Op::SetFonts { fonts }] }
+    let mut theme = pack.themed(colorway);
+    if theme.player.is_none() {
+        theme.player = course.theme.player.clone();
+    }
+    if theme.logo.is_none() {
+        theme.logo = course.theme.logo.clone();
+    }
+    let mut ops: Vec<Op> = course
+        .slides()
+        .filter_map(|s| {
+            let restyled = restyle_slide(s, &course.theme, &theme);
+            (restyled != *s).then_some(Op::ReplaceSlide { slide: restyled })
+        })
+        .collect();
+    ops.push(Op::SetTheme { theme });
+    ops.push(Op::SetFonts { fonts });
+    Op::Batch { ops }
 }
 
 /// Switch the course to another colourway of the pack it uses: the pack's
@@ -471,6 +494,27 @@ mod tests {
         assert_eq!(c.fonts.len(), 1);
         assert!(podium_core::Validate::check(&c).is_ok());
         // One undo restores both the theme and the fonts.
+        podium_edit::apply(&mut c, undo).unwrap();
+        assert_eq!(c, before);
+    }
+
+    #[test]
+    fn applying_restyles_fixed_colours_and_keeps_the_player_layout_in_the_same_undo_step() {
+        let mut c = course();
+        c.theme.player = Some(serde_json::from_value(json!({ "preset": "minimal" })).unwrap());
+        let slide = c.scenes[0].slides[0].id().clone();
+        let block: podium_core::schema::Block = serde_json::from_value(json!({
+            "id": "0000000b-0000-4000-8000-000000000000", "type": "shape", "shape": "rectangle",
+            "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 }, "fill": c.theme.colors.primary.as_str()
+        }))
+        .unwrap();
+        c.scenes[0].slides[0].base.blocks.push(block);
+        let before = c.clone();
+        let undo = podium_edit::apply(&mut c, apply_pack_op(&before, &pack(), None)).unwrap();
+        let fill = c.find_slide(&slide).unwrap().base.blocks.last().unwrap().base.fill.clone().unwrap();
+        assert_eq!(fill.as_str(), "var(--pd-primary)", "the theme's own colour, so it follows the new theme");
+        assert_eq!(c.theme.player, before.theme.player, "a pack without a layout keeps the course's");
+        assert!(podium_core::Validate::check(&c).is_ok());
         podium_edit::apply(&mut c, undo).unwrap();
         assert_eq!(c, before);
     }

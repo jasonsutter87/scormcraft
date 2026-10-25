@@ -2,7 +2,7 @@
   "podiumThemePack": 1,
   "id": "soft-modern",
   "name": "Soft Modern",
-  "version": "1.0.1",
+  "version": "1.1.0",
   "description": "Friendly and rounded: Plus Jakarta Sans, pill buttons, soft shadows and a tint, main and deep colour per course.",
   "theme": {
     "id": "soft-modern",
@@ -125,6 +125,24 @@
         "color": "var(--pd-tint)"
       },
       "submitLabel": "Check answer"
+    },
+    "player": {
+      "preset": "panels",
+      "look": {
+        "background": "var(--pd-ground)",
+        "surface": "var(--pd-surface)",
+        "text": "var(--pd-ink)",
+        "muted": "var(--pd-label)",
+        "line": "var(--pd-line)",
+        "primary": "var(--pd-deep)",
+        "onPrimary": "var(--pd-white)",
+        "soft": "var(--pd-tint)",
+        "radius": 20,
+        "font": "Plus Jakarta Sans",
+        "headingFont": "Plus Jakarta Sans",
+        "density": "comfortable",
+        "scheme": "light"
+      }
     }
   },
   "colorways": [

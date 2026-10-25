@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 
 use super::primitives::{d, FontWeight};
 use crate::limits::*;
-use crate::types::{Color, HexColor};
+use crate::types::{Color, HexColor, Id};
 use crate::validate::{Validate, Validator};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
@@ -542,6 +542,12 @@ pub struct TextStyle {
     pub text_transform: TextTransform,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub overflow: Option<TextOverflow>,
+    /// The theme style this text follows: a `theme.textStyles` id on a text
+    /// block, a `theme.buttonStyles` id on a button. The style's values are
+    /// copied in when it is picked, and again when a theme is applied, so a
+    /// course renders the same without it. (Added in 1.3.0.)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub preset: Option<Id>,
 }
 
 impl Default for TextStyle {
@@ -560,6 +566,7 @@ impl Default for TextStyle {
             text_shadow: None,
             text_transform: TextTransform::None,
             overflow: None,
+            preset: None,
         }
     }
 }

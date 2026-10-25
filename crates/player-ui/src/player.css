@@ -226,8 +226,10 @@ body { background: var(--podium-bg); color: var(--podium-text); font: 15px/1.4 s
 .podium-quiz, .podium-results { position: absolute; z-index: 2; right: 16px; bottom: 16px; width: min(420px, calc(100% - 32px)); max-height: 80%; overflow: auto; background: var(--podium-surface); border: 1px solid var(--podium-border); border-radius: var(--podium-r); padding: 16px; box-shadow: 0 8px 32px rgba(0,0,0,.2); }
 .podium-question { border: 0; margin: 0 0 12px; padding: 0; }
 .podium-question legend { font-weight: 700; font-size: 17px; line-height: 1.35; margin-bottom: 10px; }
-.podium-choice { display: flex; gap: 14px; align-items: center; min-height: 48px; padding: 8px 14px; margin-bottom: 8px; border: 2px solid var(--podium-border); border-radius: var(--podium-rs); background: var(--podium-surface); cursor: pointer; font-weight: 600; }
-.podium-choice:has(input:checked) { background: var(--podium-soft); border-color: var(--podium-accent); }
+.podium-choice { display: flex; gap: 14px; align-items: center; min-height: 48px; padding: 8px 14px; margin-bottom: 8px; border: 2px solid var(--podium-option-border, var(--podium-border)); border-radius: var(--podium-option-r, var(--podium-rs)); background: var(--podium-surface); cursor: pointer; font-weight: 600; }
+.podium-choice:has(input:checked) { background: var(--podium-option-selected, var(--podium-soft)); border-color: var(--podium-accent); }
+/* The theme's question header: a band across the top of the panel. */
+.podium-quiz { border-top: var(--podium-quiz-header-h, 1px) solid var(--podium-quiz-header, var(--podium-border)); }
 .podium-choice.right { background: color-mix(in srgb, var(--podium-good) 14%, var(--podium-surface)); border-color: var(--podium-good); }
 .podium-choice input { appearance: none; -webkit-appearance: none; flex: none; width: 22px; height: 22px; margin: 0; border: 2px solid var(--podium-muted); border-radius: 50%; background: var(--podium-surface); display: grid; place-content: center; cursor: pointer; }
 .podium-choice input[type="checkbox"] { border-radius: 5px; }
