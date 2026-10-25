@@ -1,4 +1,5 @@
-//! The player's connection to an LMS, when it runs inside one.
+//! The player's connection to an LMS, when it runs inside one: through a
+//! SCORM API, or an xAPI Learning Record Store (see `crate::xapi`).
 //!
 //! The LMS offers a SCORM API object (`API` for 1.2, `API_1484_11` for
 //! 2004) on a window above the player's, or on the window that opened it.
@@ -8,9 +9,11 @@
 
 use std::cell::Cell;
 use std::rc::Rc;
+use std::sync::Arc;
 
 use js_sys::{Function, Reflect};
 use podium_player::lms::{self, Api, Progress};
+use podium_core::schema::Course;
 use podium_player::PlayerState;
 use web_sys::wasm_bindgen::closure::Closure;
 use web_sys::wasm_bindgen::{JsCast, JsValue};
@@ -18,13 +21,24 @@ use web_sys::wasm_bindgen::{JsCast, JsValue};
 /// How many windows up to look, as the SCORM standard's search does.
 const MAX_DEPTH: usize = 500;
 
+use crate::xapi::{Link, XapiStart};
+
 /// A live session with an LMS.
 #[derive(Clone)]
 pub struct Lms {
-    api: Api,
-    object: JsValue,
+    backend: Backend,
     started_ms: f64,
     finished: Rc<Cell<bool>>,
+}
+
+#[derive(Clone)]
+enum Backend {
+    Scorm { api: Api, object: JsValue },
+    Xapi(Rc<Link>),
+}
+
+fn now_ms() -> f64 {
+    web_sys::window().and_then(|w| w.performance()).map(|p| p.now()).unwrap_or(0.0)
 }
 
 /// Where the learner was, from an earlier launch.
@@ -44,8 +58,7 @@ impl Lms {
             let opener = window.opener().ok()?.dyn_into::<web_sys::Window>().ok()?;
             find_in(&opener)
         })?;
-        let started_ms = window.performance().map(|p| p.now()).unwrap_or(0.0);
-        let lms = Lms { api, object, started_ms, finished: Rc::new(Cell::new(false)) };
+        let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::new(Cell::new(false)) };
         let [init, ..] = lms::api_calls(api);
         if lms.call(init, &[""]).as_deref() != Some("true") {
             web_sys::console::warn_1(&"podium: the LMS refused to start the session".into());
@@ -54,20 +67,33 @@ impl Lms {
         Some(lms)
     }
 
-    pub fn api(&self) -> Api {
-        self.api
+    /// A session with the LRS an xAPI launch named, and where the learner was.
+    pub fn from_xapi(start: XapiStart, course: Arc<Course>) -> (Lms, Resume) {
+        let state = start.saved_state().and_then(lms::decode_state);
+        let link = Link::open(start, course);
+        let lms = Lms { backend: Backend::Xapi(link), started_ms: now_ms(), finished: Rc::new(Cell::new(false)) };
+        (lms, Resume { state, location: None })
+    }
+
+    /// How many characters of resume data the LMS keeps.
+    pub fn suspend_limit(&self) -> usize {
+        match &self.backend {
+            Backend::Scorm { api, .. } => api.suspend_limit(),
+            Backend::Xapi(_) => podium_player::xapi::STATE_LIMIT,
+        }
     }
 
     /// Milliseconds since the session started.
     pub fn session_ms(&self) -> f64 {
-        let now = web_sys::window().and_then(|w| w.performance()).map(|p| p.now()).unwrap_or(0.0);
-        (now - self.started_ms).max(0.0)
+        (now_ms() - self.started_ms).max(0.0)
     }
 
-    /// What the LMS kept from the last launch.
+    /// What the LMS kept from the last launch. (An xAPI session reads it
+    /// before the player starts: see [`Lms::from_xapi`].)
     pub fn resume(&self) -> Resume {
-        let (location, suspend) = lms::resume_elements(self.api);
-        let [_, _, get, ..] = lms::api_calls(self.api);
+        let Backend::Scorm { api, .. } = &self.backend else { return Resume::default() };
+        let (location, suspend) = lms::resume_elements(*api);
+        let [_, _, get, ..] = lms::api_calls(*api);
         let read = |element: &str| self.call(get, &[element]).filter(|v| !v.is_empty());
         Resume { state: read(suspend).and_then(|text| lms::decode_state(&text)), location: read(location) }
     }
@@ -77,13 +103,18 @@ impl Lms {
         if self.finished.get() {
             return;
         }
-        let [_, _, _, set, commit] = lms::api_calls(self.api);
-        for (element, value) in lms::cmi_values(self.api, progress) {
-            if self.call(set, &[element, &value]).as_deref() != Some("true") {
-                web_sys::console::warn_1(&format!("podium: the LMS did not accept {element}").into());
+        match &self.backend {
+            Backend::Scorm { api, .. } => {
+                let [_, _, _, set, commit] = lms::api_calls(*api);
+                for (element, value) in lms::cmi_values(*api, progress) {
+                    if self.call(set, &[element, &value]).as_deref() != Some("true") {
+                        web_sys::console::warn_1(&format!("podium: the LMS did not accept {element}").into());
+                    }
+                }
+                self.call(commit, &[""]);
             }
+            Backend::Xapi(link) => link.report(progress),
         }
-        self.call(commit, &[""]);
     }
 
     /// Report one last time and end the session. Later calls do nothing.
@@ -91,19 +122,28 @@ impl Lms {
         if self.finished.get() {
             return;
         }
-        self.report(progress);
-        self.finished.set(true);
-        let [_, finish, ..] = lms::api_calls(self.api);
-        self.call(finish, &[""]);
+        match &self.backend {
+            Backend::Scorm { api, .. } => {
+                self.report(progress);
+                self.finished.set(true);
+                let [_, finish, ..] = lms::api_calls(*api);
+                self.call(finish, &[""]);
+            }
+            Backend::Xapi(link) => {
+                self.finished.set(true);
+                link.finish(progress);
+            }
+        }
     }
 
-    /// Call an API function with string arguments; its string result.
+    /// Call a SCORM API function with string arguments; its string result.
     fn call(&self, name: &str, args: &[&str]) -> Option<String> {
-        let function = Reflect::get(&self.object, &name.into()).ok()?.dyn_into::<Function>().ok()?;
+        let Backend::Scorm { object, .. } = &self.backend else { return None };
+        let function = Reflect::get(object, &name.into()).ok()?.dyn_into::<Function>().ok()?;
         let result = match args {
-            [a] => function.call1(&self.object, &(*a).into()),
-            [a, b] => function.call2(&self.object, &(*a).into(), &(*b).into()),
-            _ => function.call0(&self.object),
+            [a] => function.call1(object, &(*a).into()),
+            [a, b] => function.call2(object, &(*a).into(), &(*b).into()),
+            _ => function.call0(object),
         };
         result.ok()?.as_string()
     }

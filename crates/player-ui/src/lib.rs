@@ -13,5 +13,7 @@ mod panels;
 mod quiz;
 mod shell;
 mod transition;
+mod xapi;
 
 pub use app::{Player, STYLES};
+pub use xapi::{xapi_start, XapiStart};

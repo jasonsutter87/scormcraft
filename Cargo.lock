@@ -3630,6 +3630,7 @@ dependencies = [
  "podium-player",
  "podium-render",
  "serde_json",
+ "wasm-bindgen-futures",
  "web-sys",
 ]
 

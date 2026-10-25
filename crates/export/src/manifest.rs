@@ -5,16 +5,22 @@
 
 use podium_core::schema::Course;
 
-/// Manifest filename, at the package root.
+/// A SCORM package's manifest, at the package root.
 pub const PATH: &str = "imsmanifest.xml";
 
-/// Which package to make: SCORM for an LMS, or a plain website.
+/// An xAPI package's manifest, at the package root.
+pub const XAPI_PATH: &str = "tincan.xml";
+
+/// Which package to make: SCORM or xAPI for an LMS, or a plain website.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Version {
     /// SCORM 1.2.
     Scorm12,
     /// SCORM 2004, 4th edition.
     Scorm2004,
+    /// xAPI ("Tin Can"): the LMS launches the player with a Learning
+    /// Record Store to report to (see `podium_player::xapi`).
+    Xapi,
     /// A website: the same files with no manifest, for any web host. The
     /// player runs without an LMS, so nothing is tracked.
     Web,
@@ -26,6 +32,7 @@ impl Version {
         match name {
             "scorm12" => Some(Version::Scorm12),
             "scorm2004" => Some(Version::Scorm2004),
+            "xapi" => Some(Version::Xapi),
             "web" => Some(Version::Web),
             _ => None,
         }
@@ -35,13 +42,29 @@ impl Version {
         match self {
             Version::Scorm12 => "scorm12",
             Version::Scorm2004 => "scorm2004",
+            Version::Xapi => "xapi",
             Version::Web => "web",
+        }
+    }
+
+    /// Where the package's manifest goes; a website has none.
+    pub fn manifest_path(self) -> Option<&'static str> {
+        match self {
+            Version::Scorm12 | Version::Scorm2004 => Some(PATH),
+            Version::Xapi => Some(XAPI_PATH),
+            Version::Web => None,
         }
     }
 }
 
+/// The course's xAPI activity id, which its statements are about.
+pub fn activity_id(course: &Course) -> String {
+    format!("urn:podium:course:{}", course.id)
+}
+
 /// The manifest for a package holding `files`, whose launch file is
-/// `index.html`. A website has none: empty.
+/// `index.html`. A website has none: empty. An xAPI manifest lists the
+/// activity, not the files.
 pub fn build(course: &Course, version: Version, files: &[&str]) -> String {
     let language = course.metadata.language.as_str();
     let title = course.metadata.title.resolve(language, language).unwrap_or("Course");
@@ -111,6 +134,22 @@ pub fn build(course: &Course, version: Version, files: &[&str]) -> String {
 </manifest>
 "#
         ),
+        Version::Xapi => {
+            let activity = escape(&activity_id(course));
+            let lang = escape(language);
+            format!(
+                r#"{head}
+<tincan xmlns="http://projecttincan.com/tincan.xsd">
+  <activities>
+    <activity id="{activity}" type="http://adlnet.gov/expapi/activities/course">
+      <name lang="{lang}">{title}</name>
+      <launch lang="{lang}">index.html</launch>
+    </activity>
+  </activities>
+</tincan>
+"#
+            )
+        }
         Version::Web => String::new(),
     }
 }

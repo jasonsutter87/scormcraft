@@ -95,7 +95,7 @@ impl Ctl {
         let Some(lms) = self.lms.peek().clone() else { return };
         let Ok(engine) = self.engine.try_read() else { return };
         let state = engine.state();
-        let suspend = podium_player::lms::encode_state(state, lms.api().suspend_limit());
+        let suspend = podium_player::lms::encode_state(state, lms.suspend_limit());
         let location = engine.current_slide().id().to_string();
         let progress = podium_player::lms::Progress {
             completed: state.completed,
@@ -469,6 +469,8 @@ pub fn Player(
     base: String,
     start_at: Option<Id>,
     #[props(default)] lms: bool,
+    /// An xAPI launch, from [`crate::xapi_start`]. Wins over `lms`.
+    #[props(default)] xapi: Option<crate::XapiStart>,
     #[props(default)] showing: Option<Signal<Option<Id>>>,
 ) -> Element {
     // Text under the course's minimum size is shown at it.
@@ -482,8 +484,19 @@ pub fn Player(
     });
     let contrast = if course.a11y.as_ref().is_some_and(|a| a.high_contrast) { "more" } else { "normal" };
     let seed = (js_sys::Math::random() * u32::MAX as f64) as u64;
-    let session = use_hook(|| if lms { Lms::connect() } else { None });
-    let resume = use_hook(|| session.as_ref().map(Lms::resume).unwrap_or_default());
+    // An xAPI launch read its saved place before the player started; a
+    // SCORM LMS is asked now.
+    let (session, resume) = use_hook(|| match xapi {
+        Some(start) => {
+            let (session, resume) = Lms::from_xapi(start, course.clone());
+            (Some(session), resume)
+        }
+        None => {
+            let session = if lms { Lms::connect() } else { None };
+            let resume = session.as_ref().map(Lms::resume).unwrap_or_default();
+            (session, resume)
+        }
+    });
     let engine = use_signal(|| match resume.state.clone() {
         Some(saved) => Engine::resume(course.clone(), saved),
         None => Engine::new(course.clone(), seed),
