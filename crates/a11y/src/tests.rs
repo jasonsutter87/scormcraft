@@ -1,0 +1,88 @@
+use podium_core::schema::Course;
+use serde_json::{json, Value};
+
+use super::*;
+
+fn course(blocks: Value, extra: Value) -> Course {
+    let id = |n: u32| format!("{n:08x}-0000-4000-8000-000000000000");
+    let mut c = json!({
+        "id": id(1), "metadata": { "title": { "en": "T" } },
+        "theme": { "id": "t", "name": "T", "colors": { "background": "#ffffff", "text": "#111111", "primary": "#1d4ed8" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "One", "type": "content", "blocks": blocks }] }]
+    });
+    if let (Value::Object(c), Value::Object(e)) = (&mut c, extra) {
+        c.extend(e);
+    }
+    serde_json::from_value(c).unwrap()
+}
+
+fn block(n: u32, x: f64, kind: Value) -> Value {
+    let mut b = json!({ "id": format!("{n:08x}-0000-4000-8000-0000000000bb"), "position": { "x": x, "y": 100 }, "size": { "width": 300, "height": 60 } });
+    if let (Value::Object(b), Value::Object(k)) = (&mut b, kind) {
+        b.extend(k);
+    }
+    b
+}
+
+fn rules(c: &Course) -> Vec<Rule> {
+    check(c).into_iter().map(|f| f.rule).collect()
+}
+
+#[test]
+fn pictures_need_alt_text_unless_decorative() {
+    let img = |n, extra: Value| {
+        let mut b = block(n, 0.0, json!({ "type": "image", "src": "media/a.png", "alt": { "en": "" } }));
+        b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        b
+    };
+    let c = course(json!([img(1, json!({})), img(2, json!({ "a11y": { "decorative": true } })), img(3, json!({ "alt": { "en": "A ladder" } }))]), json!({}));
+    assert_eq!(rules(&c), [Rule::AltText]);
+}
+
+#[test]
+fn contrast_is_checked_against_what_is_behind_the_text() {
+    let text = |n, x, color: &str, size: f64| block(n, x, json!({ "type": "text", "content": { "en": "<p>Hello there</p>" }, "style": { "color": color, "fontSize": size } }));
+    // Pale grey on white fails; dark on white passes; white on a dark card
+    // drawn under it passes, though the slide is white.
+    let card = block(9, 400.0, json!({ "type": "shape", "shape": "rectangle", "fill": "#111111" }));
+    let c = course(json!([text(1, 0.0, "#cccccc", 16.0), text(2, 0.0, "var(--pd-text)", 16.0), card, text(3, 400.0, "#ffffff", 16.0)]), json!({}));
+    let f = check(&c);
+    assert_eq!(f.iter().map(|f| f.rule).collect::<Vec<_>>(), [Rule::Contrast]);
+    assert!(f[0].message.contains("“Hello there”"), "{}", f[0].message);
+    // Large text needs less.
+    let c = course(json!([text(1, 0.0, "#888888", 30.0)]), json!({}));
+    assert!(rules(&c).is_empty(), "3.5:1 is enough for large text at AA");
+    // AAA asks for more.
+    let c = course(json!([text(1, 0.0, "#666666", 16.0)]), json!({ "a11y": { "wcagLevel": "AAA" } }));
+    assert_eq!(rules(&c), [Rule::Contrast]);
+}
+
+#[test]
+fn small_text_is_flagged_when_the_course_sets_a_minimum() {
+    let small = block(1, 0.0, json!({ "type": "text", "content": { "en": "<p>Fine print</p>" }, "style": { "fontSize": 11, "color": "#111111" } }));
+    assert!(rules(&course(json!([small.clone()]), json!({}))).is_empty(), "no minimum set");
+    assert_eq!(rules(&course(json!([small]), json!({ "a11y": { "minimumFontSize": 14 } }))), [Rule::TextSize]);
+}
+
+#[test]
+fn controls_need_names_and_videos_captions() {
+    let c = course(
+        json!([
+            block(1, 0.0, json!({ "type": "hotspot" })),
+            block(2, 0.0, json!({ "type": "hotspot", "a11y": { "ariaLabel": "Fire exit" } })),
+            block(3, 0.0, json!({ "type": "video", "src": "media/v.mp4" })),
+        ]),
+        json!({}),
+    );
+    assert_eq!(rules(&c), [Rule::Name, Rule::Captions]);
+}
+
+#[test]
+fn the_sample_courses_pass_aa() {
+    for name in ["workplace-safety", "phishing-awareness", "customer-service"] {
+        let path = format!("{}/../../examples/courses/{name}.json", env!("CARGO_MANIFEST_DIR"));
+        let c = Course::from_json(&std::fs::read_to_string(path).unwrap()).unwrap();
+        let f = check(&c);
+        assert!(f.is_empty(), "{name}: {:#?}", f.iter().take(5).collect::<Vec<_>>());
+    }
+}
