@@ -11,6 +11,7 @@ use crate::types::{now, AssetPath, Id, MimeType, SafeKey, Timestamp};
 use crate::validate::{Validate, Validator};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum FontSource {
     System,
@@ -27,6 +28,7 @@ fn default_fallback() -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct FontEntry {
     pub id: Id,
@@ -71,6 +73,7 @@ impl Validate for FontEntry {
 pub type FontRegistry = BTreeMap<SafeKey, FontEntry>;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum AssetType {
     Image,
@@ -82,6 +85,7 @@ pub enum AssetType {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Asset {
     pub id: Id,

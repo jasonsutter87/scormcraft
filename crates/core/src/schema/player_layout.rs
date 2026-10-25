@@ -24,6 +24,7 @@ pub const MAX_WIDGETS: usize = 24;
 
 /// A starting layout. A course overrides it field by field.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum PlayerPreset {
     /// A top bar, a left panel with Menu, Resources, Glossary and Transcript
@@ -38,6 +39,7 @@ pub enum PlayerPreset {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum RegionName {
     Top,
@@ -49,6 +51,7 @@ pub enum RegionName {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ProgressStyle {
     /// A rounded bar, with its label when `label` is set.
@@ -63,6 +66,7 @@ pub enum ProgressStyle {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Density {
     #[default]
@@ -71,6 +75,7 @@ pub enum Density {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ChromeScheme {
     /// Follow the learner's light or dark setting.
@@ -81,6 +86,7 @@ pub enum ChromeScheme {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum PhonePanels {
     /// Side panels slide in from the left, over the slide.
@@ -96,6 +102,7 @@ fn on() -> bool {
 
 /// One piece of chrome. `type` names it; the rest are its options.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum Widget {
     /// The course title, with the slide name under it unless `subtitle` is off.
@@ -263,6 +270,7 @@ impl Validate for Widget {
 
 /// One region of the chrome. Every field overrides the preset's when set.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct Region {
     /// The region's widgets, in order. Replaces the preset's list.
@@ -292,6 +300,7 @@ pub const MIN_PANEL_WIDTH: f64 = 200.0;
 pub const MAX_PANEL_WIDTH: f64 = 640.0;
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct Regions {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -331,6 +340,7 @@ impl Regions {
 /// How the chrome looks. Colours left out come from the theme's colours
 /// (`primary` is the theme's primary) and the light or dark scheme.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerLook {
     /// Behind the panels and the slide.
@@ -392,6 +402,7 @@ impl Validate for PlayerLook {
 
 /// What the chrome does on a narrow screen.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct PhoneLayout {
     /// The width in pixels below which the phone layout applies (760).
@@ -415,6 +426,7 @@ impl Validate for PhoneLayout {
 
 /// `theme.player`: a preset and what the course changes about it.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerLayout {
     pub preset: PlayerPreset,

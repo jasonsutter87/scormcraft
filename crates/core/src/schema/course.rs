@@ -34,6 +34,7 @@ use crate::validate::{Validate, ValidationErrors, Validator};
 pub const SCHEMA_VERSION: &str = "1.3.0";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ScoringMode {
     #[default]
@@ -42,6 +43,7 @@ pub enum ScoringMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct ScoringConfig {
     pub mode: ScoringMode,
@@ -73,6 +75,7 @@ impl Validate for ScoringConfig {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum NavigationMode {
     Free,
@@ -82,6 +85,7 @@ pub enum NavigationMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct NavigationConfig {
     pub mode: NavigationMode,
@@ -103,6 +107,7 @@ impl Default for NavigationConfig {
 
 /// Named typography bundle; only the set fields are applied.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct TextStylePreset {
     pub id: Id,
@@ -134,6 +139,7 @@ impl Validate for TextStylePreset {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ButtonStylePreset {
     pub id: Id,
@@ -162,6 +168,7 @@ impl Validate for ButtonStylePreset {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct ThemeColors {
     pub primary: Color,
@@ -272,6 +279,7 @@ impl Default for ThemeColors {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct ThemeFonts {
     pub heading: String,
@@ -285,6 +293,7 @@ impl Default for ThemeFonts {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerChrome {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -296,6 +305,7 @@ pub struct PlayerChrome {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum DecorationPosition {
     TopRight,
@@ -304,6 +314,7 @@ pub enum DecorationPosition {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct QuestionDecoration {
     pub src: MediaSrc,
@@ -317,6 +328,7 @@ pub struct QuestionDecoration {
 /// Branded chrome for question slides. Gradients are typed [`Fill`]s
 /// rather than free CSS strings.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct QuestionChrome {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -354,6 +366,7 @@ impl Validate for QuestionChrome {
 /// later replaced or deleted. This is the link back, for the studio to offer
 /// the pack's slide templates and colourways.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ThemePackRef {
     /// The pack's id: `[a-z0-9-]{1,64}`.
@@ -385,6 +398,7 @@ impl Validate for ThemePackRef {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Theme {
     pub id: String,
@@ -471,6 +485,7 @@ fn default_course_version() -> String {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CourseMetadata {
     pub title: LocalizedString,
@@ -532,6 +547,7 @@ impl Validate for CourseMetadata {
 
 /// Author-time canvas size, painted at the desktop breakpoint.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct StageSize {
     pub width: u32,
     pub height: u32,
@@ -559,6 +575,7 @@ fn schema_version() -> String {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Course {
     /// Format version the document was written in. A document without one

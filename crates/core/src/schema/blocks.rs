@@ -26,6 +26,7 @@ pub const BUILTIN_STATES: [&str; 8] =
     ["normal", "hover", "selected", "disabled", "hidden", "visited", "drop-correct", "drop-incorrect"];
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ObjectState {
     pub name: String,
@@ -53,6 +54,7 @@ impl Validate for ObjectState {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum MotionPathType {
     Line,
@@ -71,6 +73,7 @@ fn ease() -> Easing {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct MotionPath {
     pub id: Id,
@@ -106,6 +109,7 @@ pub struct MotionPath {
 
 /// Sparse per-breakpoint diff over a motion path.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct MotionPathOverride {
     #[serde(rename = "type", skip_serializing_if = "Option::is_none")]
@@ -159,6 +163,7 @@ impl Validate for MotionPath {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum CharacterType {
     Illustrated,
@@ -170,6 +175,7 @@ fn default_expressions() -> Vec<String> {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Character {
     pub id: Id,
@@ -204,6 +210,7 @@ impl Validate for Character {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum OutlineStyle {
     #[default]
@@ -216,6 +223,7 @@ pub enum OutlineStyle {
 
 /// CSS `outline`: drawn outside the border without taking layout space.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct Outline {
     pub width: f64,
@@ -239,6 +247,7 @@ impl Validate for Outline {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct BackdropFilter {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -261,6 +270,7 @@ impl Validate for BackdropFilter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Cursor {
     Default,
@@ -282,6 +292,7 @@ fn default_transition_ms() -> f64 {
 
 /// CSS transition used when the block changes state.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Transition {
     #[serde(default = "default_transition_property")]
@@ -301,6 +312,7 @@ impl Validate for Transition {
 
 /// When a block is visible along the slide timeline. Absent = windowed.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum TimelineMode {
     /// Visible during `[startSec, startSec + durationSec)`.
@@ -317,6 +329,7 @@ pub const MAX_TIMELINE_SEC: f64 = 86_400.0;
 /// Per-breakpoint text-style diff. Wider enums than [`TextStyle`] because
 /// overrides accept a few extra CSS keywords.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct StyleOverride {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -344,6 +357,7 @@ pub struct StyleOverride {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum OverrideFontStyle {
     Normal,
@@ -361,6 +375,7 @@ impl From<FontStyle> for OverrideFontStyle {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum OverrideTextAlign {
     Left,
@@ -372,6 +387,7 @@ pub enum OverrideTextAlign {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum OverrideTextDecoration {
     None,
@@ -391,6 +407,7 @@ impl Validate for StyleOverride {
 
 /// Sparse per-breakpoint diff over a block's desktop values.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct BlockOverride {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -438,6 +455,7 @@ fn default_state() -> String {
 
 /// Geometry, styling and behaviour shared by every block type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BlockBase {
     pub id: Id,
@@ -601,6 +619,7 @@ impl Validate for BlockBase {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ImageBlockFit {
     Cover,
@@ -611,6 +630,7 @@ pub enum ImageBlockFit {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum VideoProvider {
     Youtube,
@@ -624,6 +644,7 @@ pub const MAX_CHAPTERS: usize = 100;
 
 /// A named point in a video.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct VideoChapter {
     /// Seconds into the video.
@@ -639,6 +660,7 @@ impl Validate for VideoChapter {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ShapeKind {
     Rectangle,
@@ -650,6 +672,7 @@ pub enum ShapeKind {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum ButtonActionType {
     GoToSlide,
@@ -664,6 +687,7 @@ pub enum ButtonActionType {
 /// a slide that exists, as it does for trigger actions. The player runs the
 /// action when the button is clicked, after the block's click triggers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct ButtonAction {
     #[serde(rename = "type")]
@@ -673,6 +697,7 @@ pub struct ButtonAction {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum HotspotShape {
     #[default]
@@ -682,6 +707,7 @@ pub enum HotspotShape {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum HotspotActionType {
     GoToSlide,
@@ -690,6 +716,7 @@ pub enum HotspotActionType {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct HotspotAction {
     #[serde(rename = "type")]
@@ -699,6 +726,7 @@ pub struct HotspotAction {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum MarkerIcon {
     #[default]
@@ -711,6 +739,7 @@ pub enum MarkerIcon {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum PopupPosition {
     Top,
@@ -722,6 +751,7 @@ pub enum PopupPosition {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ScrollDirection {
     #[default]
@@ -731,6 +761,7 @@ pub enum ScrollDirection {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ContainerLayout {
     /// Children are absolutely positioned within the container.
@@ -753,6 +784,7 @@ impl ContainerLayout {
 
 /// A template slot holds one block or a list, per the template manifest.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum SlotFill {
     Many(Vec<Block>),
@@ -788,6 +820,7 @@ fn accent_blue() -> Color {
 /// explicit camelCase `rename`; a forgotten one ships as snake_case for good.
 /// `wire_names_are_camel_case_and_match_type_name` guards both.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum BlockKind {
     Text {
@@ -1044,6 +1077,7 @@ impl BlockKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Block {
     #[serde(flatten)]
     pub base: BlockBase,
@@ -1252,6 +1286,7 @@ pub fn validate_block_list(v: &mut Validator, field: &str, blocks: &[Block]) {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum PlaceholderType {
     Text,
@@ -1262,6 +1297,7 @@ pub enum PlaceholderType {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Placeholder {
     pub id: Id,
     pub name: String,
@@ -1280,6 +1316,7 @@ impl Validate for Placeholder {
 
 /// Reusable slide layout.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SlideMaster {
     pub id: Id,
     pub name: String,
@@ -1312,6 +1349,7 @@ fn default_component_height() -> f64 {
 
 /// Reusable block subtree; instances scale it to their own bounds.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Component {
     pub id: Id,
     pub name: String,

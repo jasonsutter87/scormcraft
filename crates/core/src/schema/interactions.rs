@@ -17,6 +17,7 @@ use crate::validate::{Validate, Validator};
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct AnswerChoice {
     pub id: Id,
     pub text: LocalizedString,
@@ -34,6 +35,7 @@ impl Validate for AnswerChoice {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct MatchPair {
     pub id: Id,
     pub prompt: LocalizedString,
@@ -53,6 +55,7 @@ impl Validate for MatchPair {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
 pub struct AcceptedAnswer {
     /// Never empty: an empty accepted answer would match an empty response.
@@ -69,6 +72,7 @@ impl Validate for AcceptedAnswer {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DragItem {
     pub id: Id,
     pub label: LocalizedString,
@@ -76,6 +80,7 @@ pub struct DragItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DropZone {
     pub id: String,
     pub label: LocalizedString,
@@ -84,6 +89,7 @@ pub struct DropZone {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct QuestionFeedback {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -93,6 +99,7 @@ pub struct QuestionFeedback {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Remediation {
     pub slide_id: Id,
@@ -104,6 +111,7 @@ fn ten() -> f64 {
 
 /// Fields shared by every question type.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct QuestionBase {
     pub id: Id,
@@ -139,6 +147,7 @@ impl Validate for QuestionBase {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum QuestionKind {
     MultipleChoice {
@@ -166,6 +175,7 @@ pub enum QuestionKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Question {
     #[serde(flatten)]
     pub base: QuestionBase,
@@ -230,6 +240,7 @@ impl Validate for DropZone {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct QuestionPool {
     pub id: Id,
@@ -256,6 +267,7 @@ impl Validate for QuestionPool {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum VariableType {
     String,
@@ -264,6 +276,7 @@ pub enum VariableType {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum VariableScope {
     #[default]
@@ -272,6 +285,7 @@ pub enum VariableScope {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Variable {
     pub id: Id,
@@ -307,6 +321,7 @@ impl Validate for Variable {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum AnimationType {
     None,
@@ -334,6 +349,7 @@ pub enum AnimationType {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum CssValue {
     Number(f64),
@@ -341,6 +357,7 @@ pub enum CssValue {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct PropertyTween {
     pub from: CssValue,
     pub to: CssValue,
@@ -360,6 +377,7 @@ fn is_once(n: &u32) -> bool {
 
 /// The point of a block that an effect scales and turns around.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Origin {
     TopLeft,
@@ -407,6 +425,7 @@ impl Origin {
 pub const MAX_REPEAT: u32 = 100;
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TimelineEntry {
     /// Block this entry animates.
@@ -477,6 +496,7 @@ impl Validate for TimelineEntry {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct CuePoint {
     pub id: Id,
@@ -497,6 +517,7 @@ impl Validate for CuePoint {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct Timeline {
     /// Milliseconds; 0 = no fixed length.
@@ -521,6 +542,7 @@ impl Validate for Timeline {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum SwipeDirection {
     Left,
@@ -531,6 +553,7 @@ pub enum SwipeDirection {
 
 /// What fires a trigger.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum TriggerEvent {
     Click { target_id: Id },
@@ -576,6 +599,7 @@ impl Validate for TriggerEvent {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum SetOperator {
     #[default]
@@ -587,6 +611,7 @@ pub enum SetOperator {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum LinkTarget {
     #[default]
     #[serde(rename = "_blank")]
@@ -596,6 +621,7 @@ pub enum LinkTarget {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum FeedbackStyle {
     Success,
@@ -605,6 +631,7 @@ pub enum FeedbackStyle {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum NavDirection {
     #[default]
@@ -615,6 +642,7 @@ pub enum NavDirection {
 
 /// What a trigger does.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum TriggerAction {
     GoToSlide { slide_id: Id },
@@ -687,6 +715,7 @@ impl Validate for TriggerAction {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum LogicOperator {
     And,
@@ -697,6 +726,7 @@ pub enum LogicOperator {
 /// `logicOperator` joins it to the result so far (default `and`); the first
 /// condition's operator is ignored.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Condition {
     pub variable_id: Id,
@@ -714,6 +744,7 @@ impl Validate for Condition {
 
 /// When `event` happens and `conditions` hold, run `actions` in order.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Trigger {
     pub id: Id,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -746,6 +777,7 @@ impl Validate for Trigger {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum SlideCompletionRule {
     Visited,
@@ -771,6 +803,7 @@ impl Validate for SlideCompletionRule {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum CourseCompletionRule {
     AllSlides,
@@ -796,6 +829,7 @@ impl Validate for CourseCompletionRule {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum RuleCombinator {
     #[default]
@@ -804,6 +838,7 @@ pub enum RuleCombinator {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct CompletionConfig {
     pub course_rules: Vec<CourseCompletionRule>,
@@ -823,6 +858,7 @@ impl Validate for CompletionConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BranchStep {
     pub scene_id: Id,
@@ -836,6 +872,7 @@ impl Validate for BranchStep {
 
 /// A named route through the course, taken when its entry conditions hold.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BranchingPath {
     pub id: Id,
@@ -863,6 +900,7 @@ impl Validate for BranchingPath {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ScreenRecordingMode {
     Demo,
@@ -872,6 +910,7 @@ pub enum ScreenRecordingMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct FrameHotspot {
     pub id: Id,
@@ -892,6 +931,7 @@ impl Validate for FrameHotspot {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct ScreenRecording {
     pub id: Id,
@@ -922,6 +962,7 @@ fn en() -> LocaleKey {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct TtsConfig {
     #[serde(default)]
@@ -957,6 +998,7 @@ impl Validate for TtsConfig {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BlockChoice {
     pub block_id: Id,
@@ -965,6 +1007,7 @@ pub struct BlockChoice {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BlockDragItem {
     pub block_id: Id,
@@ -972,6 +1015,7 @@ pub struct BlockDragItem {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct FreeformZone {
     pub id: String,
     pub label: LocalizedString,
@@ -979,6 +1023,7 @@ pub struct FreeformZone {
 
 /// Turns a slide's own blocks into an assessed interaction.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "kebab-case", rename_all_fields = "camelCase")]
 pub enum FreeformInteraction {
     PickOne { choices: Vec<BlockChoice> },

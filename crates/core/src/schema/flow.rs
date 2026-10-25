@@ -21,6 +21,7 @@ pub const MAX_TRACKS: usize = 24;
 
 /// Cross-axis alignment: `y` in a row, `x` in a column.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum FlowAlign {
     #[default]
@@ -33,6 +34,7 @@ pub enum FlowAlign {
 
 /// Main-axis distribution of a stack's children.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum FlowJustify {
     #[default]
@@ -46,6 +48,7 @@ pub enum FlowJustify {
 
 /// One side-specific length, in stage pixels.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct Sides {
     pub top: f64,
@@ -64,6 +67,7 @@ impl Validate for Sides {
 
 /// A grid column: `{"fr": 1}`, `{"px": 240}` or `"auto"`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Track {
     /// A share of the free space (CSS `fr`).
@@ -87,6 +91,7 @@ impl Validate for Track {
 /// How a flow child sizes itself along one axis: `"hug"`, `"fill"` or
 /// `{"fixed": 240}`.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Sizing {
     /// Exactly this many stage pixels.
@@ -110,6 +115,7 @@ impl Validate for Sizing {
 /// field is optional; an unset `width`/`height` uses the block's `size` as a
 /// fixed size, except `width` in a grid, which fills the cell.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct FlowItem {
     #[serde(skip_serializing_if = "Option::is_none")]
