@@ -470,6 +470,16 @@ pub fn Player(
     #[props(default)] lms: bool,
     #[props(default)] showing: Option<Signal<Option<Id>>>,
 ) -> Element {
+    // Text under the course's minimum size is shown at it.
+    let course = use_hook(move || match course.a11y {
+        Some(_) => {
+            let mut c = (*course).clone();
+            podium_a11y::enforce_minimum_text(&mut c);
+            Arc::new(c)
+        }
+        None => course,
+    });
+    let contrast = if course.a11y.as_ref().is_some_and(|a| a.high_contrast) { "more" } else { "normal" };
     let seed = (js_sys::Math::random() * u32::MAX as f64) as u64;
     let session = use_hook(|| if lms { Lms::connect() } else { None });
     let resume = use_hook(|| session.as_ref().map(Lms::resume).unwrap_or_default());
@@ -568,6 +578,7 @@ pub fn Player(
             style: "{look.style}",
             "data-scheme": look.scheme,
             "data-density": look.density,
+            "data-contrast": contrast,
             "data-phone": "{phone}",
             // Not a tab stop (it has no ring to show), but it can hold focus so
             // the arrow keys work from the start and after a panel closes.

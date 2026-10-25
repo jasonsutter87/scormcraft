@@ -10,6 +10,7 @@ publish.workspace = true
 dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "document"] }
 gloo-timers = { version = "0.4.0", features = ["futures"] }
 js-sys = "0.3.106"
+podium-a11y = { version = "0.1.0", path = "../a11y" }
 podium-core = { version = "0.1.0", path = "../core" }
 podium-player = { version = "0.1.0", path = "../player" }
 podium-render = { version = "0.1.0", path = "../render" }

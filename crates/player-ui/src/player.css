@@ -64,6 +64,26 @@ body { background: var(--podium-bg); color: var(--podium-text); font: 15px/1.4 s
 @media (prefers-color-scheme: dark) {
   .podium-player[data-scheme="auto"] { --podium-warn: #ffb27a; }
 }
+
+/* High contrast controls: the course asks for it (data-contrast) or the
+   learner's device does. Muted text and lines become full strength, and
+   focus rings thicker. It beats the course's colours, set inline. */
+.podium-player[data-contrast="more"] {
+  --podium-muted: var(--podium-text) !important;
+  --podium-border: var(--podium-text) !important;
+  --podium-line-soft: var(--podium-text) !important;
+  --podium-soft: var(--podium-surface) !important;
+}
+.podium-player[data-contrast="more"] :focus-visible { outline: 3px solid var(--podium-text) !important; outline-offset: 2px; }
+@media (prefers-contrast: more) {
+  .podium-player {
+    --podium-muted: var(--podium-text) !important;
+    --podium-border: var(--podium-text) !important;
+    --podium-line-soft: var(--podium-text) !important;
+    --podium-soft: var(--podium-surface) !important;
+  }
+  .podium-player :focus-visible { outline: 3px solid var(--podium-text) !important; outline-offset: 2px; }
+}
 /* An inline variable beats the scheme's neutral, because inline wins. */
 .podium-player h1, .podium-player h2 { font-family: var(--podium-heading-font, inherit); }
 /* The player itself holds focus for the arrow keys; it is not a control. */

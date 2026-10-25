@@ -10,6 +10,7 @@ publish.workspace = true
 dioxus = { version = "=0.7.10", features = ["web", "router"] }
 gloo-net = { version = "0.7.0", default-features = false, features = ["http", "json"] }
 gloo-timers = { version = "0.4.0", features = ["futures"] }
+podium-a11y = { version = "0.1.0", path = "../../crates/a11y" }
 podium-api = { version = "0.1.0", path = "../../crates/api" }
 podium-core = { version = "0.1.0", path = "../../crates/core" }
 podium-designs = { version = "0.1.0", path = "../../crates/designs" }

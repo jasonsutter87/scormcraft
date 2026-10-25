@@ -903,3 +903,10 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .pool-pick .review-check { align-items: flex-start; line-height: 1.4; }
 .pool-questions { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
 .pool-questions li { display: flex; flex-direction: column; gap: 2px; }
+
+/* File > Info: accessibility findings, each with a way to it. */
+.a11y-findings { list-style: none; margin: 8px 0 0; padding: 0; display: grid; gap: 8px; max-height: 420px; overflow: auto; }
+.a11y-findings li { display: grid; grid-template-columns: 1fr auto; gap: 2px 12px; align-items: center; padding: 8px 10px; border: 1px solid var(--line); border-radius: 6px; }
+.a11y-findings li > div { grid-column: 1; }
+.a11y-findings li > p { grid-column: 1; margin: 0; }
+.a11y-findings li > button { grid-column: 2; grid-row: 1 / span 2; }
