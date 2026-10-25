@@ -1257,7 +1257,7 @@ async fn export_needs_a_player_build_and_a_format() {
     let (token, t) = c.signup("ada@example.com", "Acme").await;
     c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
     let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
-    for bad in ["", "?format=scorm", "?format=SCORM12", "?format=xapi"] {
+    for bad in ["", "?format=scorm", "?format=SCORM12", "?format=cmi5"] {
         let r = c.get(&format!("{uri}{bad}"), &token).await;
         assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{bad}");
         assert_eq!(r.body["issues"][0]["path"], "/format");
