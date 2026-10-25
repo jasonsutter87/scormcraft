@@ -55,3 +55,26 @@ test('the Objects list selects, restacks, hides and renames blocks', async ({ pa
   expect(back.name).toBe('Backdrop');
   await expect(top.last()).toContainText('Backdrop');
 });
+
+test('⌘G groups the selected blocks and ⇧⌘G takes the group apart', async ({ page }) => {
+  const id = await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: 'Layers', exact: true }).first().click();
+  const top = page.getByRole('list', { name: 'Objects, front first' }).locator('li[data-depth="0"]');
+  const shapes = top.filter({ hasText: /^Shape$/ });
+  const count = (await savedCourse(id)).course.scenes[0].slides[0].blocks.filter((b: any) => b.type === 'shape').length;
+  await expect(shapes).toHaveCount(count);
+  await shapes.nth(0).locator('.layer-name').click();
+  await shapes.nth(1).locator('.layer-name').click({ modifiers: ['Meta'] });
+  await page.keyboard.press('Meta+g');
+  await waitSaved(page);
+  let blocks = (await savedCourse(id)).course.scenes[0].slides[0].blocks;
+  const group = blocks.find((b: any) => b.type === 'group');
+  expect(group?.children?.length).toBe(2);
+  await expect(top.filter({ hasText: /^Group$/ })).toHaveCount(1);
+
+  await page.keyboard.press('Meta+Shift+g');
+  await waitSaved(page);
+  blocks = (await savedCourse(id)).course.scenes[0].slides[0].blocks;
+  expect(blocks.some((b: any) => b.type === 'group')).toBe(false);
+  expect(blocks.filter((b: any) => b.type === 'shape').length).toBe(count);
+});

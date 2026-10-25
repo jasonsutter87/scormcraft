@@ -127,6 +127,26 @@ pub fn wrap_selection(doc: Doc, layout: ContainerLayout) {
     }
 }
 
+/// Group the selected blocks (⌘G), and select the group.
+pub fn group_selected(doc: Doc) {
+    let Some((op, id)) = super::group::group_op(&doc.course.peek(), &doc.selection.peek()) else { return };
+    if doc.edit(op, None) {
+        doc.seal();
+        doc.select(vec![id]);
+    }
+}
+
+/// Take the selected group apart (⇧⌘G), and select what was in it.
+pub fn ungroup_selected(doc: Doc) {
+    let course = doc.course.peek().clone();
+    let Some(group) = super::group::selected_group(&course, &doc.selection.peek()) else { return };
+    let Some((op, ids)) = super::group::ungroup_op(&course, &group) else { return };
+    if doc.edit(op, None) {
+        doc.seal();
+        doc.select(ids);
+    }
+}
+
 /// The blocks new ones are added to: the active layer's, else the slide's.
 fn edit_target(doc: Doc, slide: &Slide) -> (Parent, usize) {
     let active = doc.active_layer();

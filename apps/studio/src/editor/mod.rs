@@ -11,6 +11,7 @@
 pub(crate) mod a11y;
 mod accessibility;
 mod history;
+pub(crate) mod group;
 mod objects;
 pub(crate) mod popout;
 mod actions;
@@ -362,6 +363,10 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
         Key::Character(c) if cmd && c.eq_ignore_ascii_case("y") => {
             e.prevent_default();
             doc.redo();
+        }
+        Key::Character(c) if cmd && c.eq_ignore_ascii_case("g") => {
+            e.prevent_default();
+            if e.modifiers().shift() { actions::ungroup_selected(doc) } else { actions::group_selected(doc) }
         }
         Key::Character(c) if cmd && c.eq_ignore_ascii_case("s") => {
             e.prevent_default();
