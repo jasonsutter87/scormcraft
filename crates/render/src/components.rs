@@ -120,14 +120,23 @@ impl Env {
     }
 }
 
-/// The slide canvas at authored size: background, blocks, then visible
-/// layers on top. The host scales it to fit.
+/// The slide canvas at authored size: background, the slide master's
+/// blocks, the slide's blocks, then visible layers on top. The host scales
+/// it to fit.
 #[component]
 pub fn Stage(slide_id: Id) -> Element {
     let env = use_context::<Env>();
-    let Some(slide) = env.course().slides().find(|s| s.id() == &slide_id).cloned() else {
+    let Some(mut slide) = env.course().slides().find(|s| s.id() == &slide_id).cloned() else {
         return rsx! { div { "Slide not found" } };
     };
+    // A master lends the slide its background, when the slide has none, and
+    // draws its blocks (a logo, a footer) behind the slide's own.
+    let master = slide.base.slide_master_id.as_ref().and_then(|m| env.course().slide_masters.iter().find(|x| &x.id == m).cloned());
+    if let Some(m) = &master {
+        if slide.base.background.is_none() && slide.base.background_stack.is_none() {
+            slide.base.background = m.background.clone();
+        }
+    }
     let size = env.course().stage_size;
     let view = env.view.read();
     let t = view.slide_ms;
@@ -164,6 +173,14 @@ pub fn Stage(slide_id: Id) -> Element {
                 style { dangerous_inner_html: "{faces}" }
             }
             Background { slide: slide.clone() }
+            // Not reflowed: a phone's column has no room for a frame.
+            if let (Some(m), None, false) = (&master, reflow, hide_base) {
+                div { class: "podium-master", style: "position:absolute;inset:0;pointer-events:none;",
+                    for block in m.blocks.iter() {
+                        BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: None }
+                    }
+                }
+            }
             if !hide_base {
                 div {
                     style: if block_base { "{blocks_box}pointer-events:none;" } else { "{blocks_box}" },
