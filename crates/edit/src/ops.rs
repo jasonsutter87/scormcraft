@@ -11,7 +11,7 @@ use std::collections::HashSet;
 
 use podium_core::schema::{
     A11yConfig, Block, BlockKind, BranchingPath, Course, CourseMetadata, NavigationConfig, PlayerConfig, QuestionPool, Scene,
-    FontRegistry, ScoringConfig, Slide, SlideKind, StageSize, Theme, Variable,
+    FontRegistry, ScoringConfig, Slide, SlideKind, SlideMaster, StageSize, Theme, Variable,
 };
 use podium_core::Id;
 use serde::{Deserialize, Serialize};
@@ -59,6 +59,7 @@ pub enum Op {
     /// Everything at once, as when an earlier version is restored. The
     /// course keeps its id whatever `course` says.
     ReplaceCourse { course: Box<Course> },
+    SetSlideMasters { masters: Vec<SlideMaster> },
     /// Several ops applied together; all or nothing.
     Batch { ops: Vec<Op> },
 }
@@ -114,6 +115,9 @@ pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
         }
         Op::SetPlayer { player } => Ok(Op::SetPlayer { player: std::mem::replace(&mut course.player, player) }),
         Op::SetA11y { a11y } => Ok(Op::SetA11y { a11y: std::mem::replace(&mut course.a11y, a11y) }),
+        Op::SetSlideMasters { masters } => {
+            Ok(Op::SetSlideMasters { masters: std::mem::replace(&mut course.slide_masters, masters) })
+        }
         Op::ReplaceCourse { course: mut new } => {
             new.id = course.id.clone();
             Ok(Op::ReplaceCourse { course: Box::new(std::mem::replace(course, *new)) })

@@ -324,8 +324,8 @@ pub fn SlideProps() -> Element {
                     }
                 }
             }
-            if masters.len() > 1 {
-                Section { title: "Design",
+            Section { title: "Design",
+                if masters.len() > 1 {
                     Choice {
                         label: "Slide master",
                         value: slide.base.slide_master_id.as_ref().map(|m| m.to_string()).unwrap_or_default(),
@@ -334,6 +334,13 @@ pub fn SlideProps() -> Element {
                             patch(doc, &master_id, "slideMasterId", |s| s.base.slide_master_id = Id::try_from(v.as_str()).ok());
                             doc.seal();
                         },
+                    }
+                }
+                p { class: "studio-muted", "A master draws its blocks (a logo, a footer) and background behind every slide that uses it." }
+                div { class: "props-buttons",
+                    button { r#type: "button", class: "studio-button ghost small", onclick: { let id = slide.id().clone(); move |_| super::masters::make_master(doc, &id) }, "New master from this slide" }
+                    if let Some(m) = slide.base.slide_master_id.clone() {
+                        button { r#type: "button", class: "studio-button ghost small", onclick: move |_| super::masters::delete_master(doc, &m), "Delete this master" }
                     }
                 }
             }
