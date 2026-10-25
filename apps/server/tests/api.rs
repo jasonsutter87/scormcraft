@@ -998,6 +998,13 @@ fn assert_hardened(r: &Res, what: &str) {
     assert_eq!(r.headers["x-frame-options"], "DENY", "{what}");
     assert_eq!(r.headers["referrer-policy"], "strict-origin-when-cross-origin", "{what}");
     assert!(r.headers.contains_key("content-security-policy"), "{what}");
+    assert_eq!(r.headers["cross-origin-opener-policy"], "same-origin", "{what}");
+    assert_eq!(r.headers["cross-origin-resource-policy"], "same-origin", "{what}");
+    assert_eq!(r.headers["x-permitted-cross-domain-policies"], "none", "{what}");
+    let features = r.headers["permissions-policy"].to_str().unwrap();
+    assert!(features.contains("camera=()") && features.contains("microphone=()") && features.contains("geolocation=()"), "{what}: {features}");
+    // Plain HTTP: telling the browser to insist on HTTPS would lock out localhost.
+    assert!(!r.headers.contains_key("strict-transport-security"), "{what}");
 }
 
 #[tokio::test]
@@ -1018,6 +1025,8 @@ async fn every_response_carries_security_headers() {
         assert_hardened(&r, what);
         assert_eq!(r.headers["content-security-policy"], "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'", "{what}");
     }
+    // What the API says about an account is never stored by the browser.
+    assert_eq!(c.get("/api/v1/me", &token).await.headers["cache-control"], "no-store");
 
     // The studio page: its own scripts, wasm, its inline script by hash; no eval, no framing.
     let page = c.send(Request::get("/courses/x/edit").body(Body::empty()).unwrap()).await;
@@ -1035,6 +1044,17 @@ async fn every_response_carries_security_headers() {
     let file = c.get(&format!("/api/v1/tenants/{t}/assets/{}/content", up.body["id"].as_str().unwrap()), &token).await;
     assert_hardened(&file, "asset");
     assert!(file.headers["content-security-policy"].to_str().unwrap().starts_with("sandbox"));
+    // Files keep their own cache rule; they are revalidated by ETag.
+    assert_ne!(file.headers["cache-control"], "no-store");
+}
+
+#[tokio::test]
+async fn behind_https_browsers_are_told_to_insist_on_it() {
+    let c = Client::with(Config { public_url: "https://podium.example.com".into(), ..Config::default() }).await;
+    for path in ["/healthz", "/api/v1/me", "/api/nope"] {
+        let r = c.send(Request::get(path).body(Body::empty()).unwrap()).await;
+        assert_eq!(r.headers["strict-transport-security"], "max-age=63072000; includeSubDomains", "{path}");
+    }
 }
 
 // --- Voiceover -------------------------------------------------------------
