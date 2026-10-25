@@ -76,6 +76,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                 }
                 ToolUpload { icon: "picture", title: "Add a picture", accept: "image/*", on_pick: move |e| upload_and_insert(doc, e) }
                 ToolUpload { icon: "media", title: "Add video or audio", accept: "video/*,audio/*", on_pick: move |e| upload_and_insert(doc, e) }
+                ComponentsMenu {}
             }
         };
     }
@@ -113,6 +114,31 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                 MenuItem { icon: "text", label: "Fill in the blank", onclick: move |_| actions::new_slide(doc, Layout::FillInBlank) }
                 MenuItem { icon: "hotspot", label: "Drag and drop", onclick: move |_| actions::new_slide(doc, Layout::DragDrop) }
                 MenuItem { icon: "scene", label: "Question pool from slides…", onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
+            }
+            ComponentsMenu {}
+        }
+    }
+}
+
+/// The course's components, to add one to the slide. Shown once there is
+/// one; a component nothing uses can be deleted here.
+#[component]
+fn ComponentsMenu() -> Element {
+    let doc = use_context::<Doc>();
+    let list: Vec<(podium_core::Id, String, usize)> = {
+        let course = doc.course.read();
+        course.components.iter().map(|c| (c.id.clone(), c.name.clone(), crate::editor::components::uses(&course, &c.id))).collect()
+    };
+    if list.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        Popover { icon: "duplicate", label: "Components", title: "Add one of the course's components",
+            for (id, name, uses) in list {
+                MenuItem { key: "{id}", icon: "duplicate", label: "{name}", hint: "{uses} in use", onclick: { let id = id.clone(); move |_| actions::insert_component(doc, &id) } }
+                if uses == 0 {
+                    MenuItem { key: "del-{id}", icon: "delete", label: "Delete {name}", onclick: { let id = id.clone(); move |_| actions::delete_component(doc, &id) } }
+                }
             }
         }
     }

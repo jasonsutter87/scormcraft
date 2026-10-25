@@ -147,6 +147,40 @@ pub fn ungroup_selected(doc: Doc) {
     }
 }
 
+/// Make the selection a component, with an instance in its place.
+pub fn make_component(doc: Doc) {
+    let Some((op, id)) = super::components::make_op(&doc.course.peek(), &doc.selection.peek()) else { return };
+    if doc.edit(op, None) {
+        doc.seal();
+        doc.select(vec![id]);
+    }
+}
+
+/// Turn the selected component instance into a group of its own.
+pub fn detach_component(doc: Doc) {
+    let selection = doc.selection.peek().clone();
+    let [id] = selection.as_slice() else { return };
+    let Some((op, id)) = super::components::detach_op(&doc.course.peek(), id) else { return };
+    if doc.edit(op, None) {
+        doc.seal();
+        doc.select(vec![id]);
+    }
+}
+
+/// Add an instance of component `id` to the slide.
+pub fn insert_component(doc: Doc, id: &Id) {
+    let Some(slide) = doc.current_slide() else { return };
+    let Some(c) = doc.course.peek().components.iter().find(|c| &c.id == id).cloned() else { return };
+    insert_at(doc, &slide, super::components::instance(&c, Position { x: 80.0, y: 80.0 }));
+}
+
+/// Remove component `id`, if nothing uses it.
+pub fn delete_component(doc: Doc, id: &Id) {
+    let Some(op) = super::components::delete_op(&doc.course.peek(), id) else { return };
+    doc.edit(op, None);
+    doc.seal();
+}
+
 /// The blocks new ones are added to: the active layer's, else the slide's.
 fn edit_target(doc: Doc, slide: &Slide) -> (Parent, usize) {
     let active = doc.active_layer();

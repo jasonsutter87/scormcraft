@@ -180,11 +180,13 @@ pub fn ArrangeMenu() -> Element {
     let doc = use_context::<Doc>();
     let selection = doc.selection.read().clone();
     let one = selection.len() == 1;
-    let (can_group, can_ungroup) = {
+    let (can_group, can_ungroup, can_component, can_detach) = {
         let course = doc.course.read();
         (
             crate::editor::group::group_op(&course, &selection).is_some(),
             crate::editor::group::selected_group(&course, &selection).is_some(),
+            crate::editor::components::make_op(&course, &selection).is_some(),
+            selection.len() == 1 && crate::editor::components::detach_op(&course, &selection[0]).is_some(),
         )
     };
     rsx! {
@@ -196,6 +198,9 @@ pub fn ArrangeMenu() -> Element {
             hr {}
             MenuItem { icon: "select", label: "Group", hint: "⌘G", disabled: !can_group, onclick: move |_| actions::group_selected(doc) }
             MenuItem { icon: "select", label: "Ungroup", hint: "⇧⌘G", disabled: !can_ungroup, onclick: move |_| actions::ungroup_selected(doc) }
+            hr {}
+            MenuItem { icon: "duplicate", label: "Make a component", disabled: !can_component, onclick: move |_| actions::make_component(doc) }
+            MenuItem { icon: "duplicate", label: "Detach from component", disabled: !can_detach, onclick: move |_| actions::detach_component(doc) }
         }
     }
 }
