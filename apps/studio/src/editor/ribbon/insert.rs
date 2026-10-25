@@ -34,14 +34,48 @@ pub async fn upload_and_insert(doc: Doc, e: FormEvent) {
     }
 }
 
+/// The insert tools. `compact` (while something is selected, so the
+/// formatting tools have the room) folds them into one Insert menu, all but
+/// the file pickers: a menu closes on click, which would take the picker
+/// with it before a file is chosen.
 #[component]
-pub fn InsertTools() -> Element {
+pub fn InsertTools(compact: Option<bool>) -> Element {
     let doc = use_context::<Doc>();
     let ui = use_context::<crate::editor::ui::Ui>();
     let locale = doc.course.read().metadata.language.to_string();
     let (l1, l2, l3, l4) = (locale.clone(), locale.clone(), locale.clone(), locale);
     // Wrapping needs a selection; the click re-checks that the blocks share a parent.
     let can_wrap = !doc.selection.read().is_empty();
+    if compact.unwrap_or(false) {
+        return rsx! {
+            div { class: "tool-cluster", role: "group", "aria-label": "Insert",
+                Popover { icon: "add", label: "Insert", title: "Insert text, shapes, buttons, interactions or a question",
+                    div { class: "popover-grid",
+                        MenuItem { icon: "text", label: "Text box", onclick: move |_| actions::insert_block(doc, actions::new_text(&l1, "<p>New text</p>", actions::TEXT_FONT_SIZE), actions::TEXT_SIZE) }
+                        MenuItem { icon: "button", label: "Button", onclick: move |_| actions::insert_block(doc, actions::new_button(&l2), actions::BUTTON_SIZE) }
+                        MenuItem { icon: "hotspot", label: "Hotspot", onclick: move |_| actions::insert_block(doc, actions::new_hotspot(), actions::HOTSPOT_SIZE) }
+                        for (kind, icon, label) in SHAPES {
+                            MenuItem { key: "{icon}", icon: icon, label: label, onclick: move |_| actions::insert_block(doc, actions::new_shape(kind), actions::SHAPE_SIZE) }
+                        }
+                        MenuItem { icon: "layout-row", label: "Row", onclick: move |_| actions::insert_container(doc, ContainerLayout::Row) }
+                        MenuItem { icon: "layout-column", label: "Column", onclick: move |_| actions::insert_container(doc, ContainerLayout::Column) }
+                        MenuItem { icon: "layout-grid", label: "Grid", onclick: move |_| actions::insert_container(doc, ContainerLayout::Grid) }
+                        MenuItem { icon: "layout-row", label: "Wrap selection in row", disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Row) }
+                        MenuItem { icon: "layout-column", label: "Wrap selection in column", disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Column) }
+                        MenuItem { icon: "add", label: "Slider", onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
+                        MenuItem { icon: "circle", label: "Dial", onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
+                        MenuItem { icon: "question", label: "Info marker", onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }
+                        MenuItem { icon: "media", label: "Embed", onclick: move |_| actions::insert_block(doc, actions::new_embed(), actions::EMBED_SIZE) }
+                        MenuItem { icon: "question", label: "Multiple choice slide", onclick: move |_| actions::new_slide(doc, Layout::MultipleChoice) }
+                        MenuItem { icon: "check", label: "True or false slide", onclick: move |_| actions::new_slide(doc, Layout::TrueFalse) }
+                        MenuItem { icon: "scene", label: "Question pool from slides…", onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
+                    }
+                }
+                ToolUpload { icon: "picture", title: "Add a picture", accept: "image/*", on_pick: move |e| upload_and_insert(doc, e) }
+                ToolUpload { icon: "media", title: "Add video or audio", accept: "video/*,audio/*", on_pick: move |e| upload_and_insert(doc, e) }
+            }
+        };
+    }
     rsx! {
         div { class: "tool-cluster", role: "group", "aria-label": "Insert",
             Tool { icon: "text", label: "Text", title: "Add a text box", onclick: move |_| actions::insert_block(doc, actions::new_text(&l1, "<p>New text</p>", actions::TEXT_FONT_SIZE), actions::TEXT_SIZE) }

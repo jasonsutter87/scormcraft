@@ -31,7 +31,7 @@ pub fn Toolbar() -> Element {
         div { class: "toolbar", role: "toolbar", "aria-label": "Tools",
             NewSlideButton {}
             Divider {}
-            InsertTools {}
+            InsertTools { compact: selected && has_text }
             Divider {}
             if selected {
                 if has_text {

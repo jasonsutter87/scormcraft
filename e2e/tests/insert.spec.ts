@@ -13,8 +13,8 @@ test('every insert tool adds its block, and undo takes it away', async ({ page }
   const id = await openCourse(page, 'customer-service');
   await page.getByRole('button', { name: /^Slide 2:/ }).click();
   const before = await blockTypes(id);
-  await page.getByRole('button', { name: 'Add a text box' }).click();
-  await page.getByRole('button', { name: 'Add a button' }).click();
+  // A selected button or text has text tools, and the insert tools fold
+  // into one Insert menu to make room.
   await page.getByRole('button', { name: /Add a hotspot/ }).click();
   await page.getByRole('button', { name: 'Add a shape' }).click();
   await page.getByRole('menuitem', { name: /Oval|Rectangle/ }).first().click();
@@ -22,6 +22,9 @@ test('every insert tool adds its block, and undo takes it away', async ({ page }
     await page.getByRole('button', { name: /Add a slider, dial/ }).click();
     await page.getByRole('menuitem', { name: item }).click();
   }
+  await page.getByRole('button', { name: 'Add a button' }).click();
+  await page.getByRole('button', { name: /^Insert text, shapes/ }).click();
+  await page.getByRole('menuitem', { name: 'Text box' }).click();
   await waitSaved(page);
   const after = await blockTypes(id);
   for (const t of ['text', 'button', 'hotspot', 'shape', 'slider', 'dial', 'marker', 'embed']) {
@@ -29,5 +32,26 @@ test('every insert tool adds its block, and undo takes it away', async ({ page }
   }
   await page.keyboard.press('Meta+z');
   await waitSaved(page);
-  expect((await blockTypes(id)).filter((x) => x === 'embed').length).toBe(before.filter((x) => x === 'embed').length);
+  // Undo takes away the last one in: the text box.
+  expect((await blockTypes(id)).filter((x) => x === 'text').length).toBe(after.filter((x) => x === 'text').length - 1);
+});
+
+test('with text selected, the insert tools fold into one Insert menu and the toolbar keeps to one row', async ({ page }) => {
+  const id = await openCourse(page, 'customer-service');
+  await page.setViewportSize({ width: 1440, height: 900 });
+  await page.getByRole('button', { name: /^Slide 2:/ }).click();
+  const before = await blockTypes(id);
+  await page.getByRole('button', { name: 'Add a text box' }).click();
+  await expect(page.getByRole('button', { name: 'Add a text box' })).toBeHidden();
+  // One row: every tool sits at the same height as the first.
+  const rows = await page.evaluate(() => {
+    const tools = [...document.querySelectorAll('.toolbar > *')].filter((e) => (e as HTMLElement).offsetHeight > 0);
+    return new Set(tools.map((e) => Math.round(e.getBoundingClientRect().top + e.getBoundingClientRect().height / 2))).size;
+  });
+  expect(rows).toBe(1);
+  await page.getByRole('button', { name: /^Insert text, shapes/ }).click();
+  await page.getByRole('menuitem', { name: 'Hotspot' }).click();
+  await waitSaved(page);
+  const after = await blockTypes(id);
+  expect(after.filter((x) => x === 'hotspot').length).toBeGreaterThan(before.filter((x) => x === 'hotspot').length);
 });
