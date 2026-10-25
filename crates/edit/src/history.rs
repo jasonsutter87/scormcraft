@@ -17,6 +17,7 @@ struct Entry {
     key: Option<String>,
 }
 
+#[derive(Default)]
 pub struct History {
     undo: Vec<Entry>,
     redo: Vec<Op>,
@@ -24,11 +25,6 @@ pub struct History {
     version: u64,
 }
 
-impl Default for History {
-    fn default() -> Self {
-        Self { undo: Vec::new(), redo: Vec::new(), version: 0 }
-    }
-}
 
 impl History {
     /// Apply an edit. With a `coalesce` key equal to the previous edit's,
