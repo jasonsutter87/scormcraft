@@ -1,11 +1,14 @@
 //! Undo and redo over [`Op`]s.
+//!
+//! The history is unlimited: undo goes back to when the course was opened.
+//! It lives only as long as the editor; it is not saved with the course
+//! (saved revisions are the server's history). Each step holds the inverse
+//! of one edit, usually a single block or slide, and runs of typing or
+//! dragging merge into one step, so even a long session stays small.
 
 use podium_core::schema::Course;
 
 use crate::ops::{apply, Op, Result};
-
-/// Undo entries kept before the oldest are dropped.
-pub const DEFAULT_LIMIT: usize = 200;
 
 struct Entry {
     undo: Op,
@@ -17,14 +20,13 @@ struct Entry {
 pub struct History {
     undo: Vec<Entry>,
     redo: Vec<Op>,
-    limit: usize,
     /// Bumped on every change, so callers can tell when to save.
     version: u64,
 }
 
 impl Default for History {
     fn default() -> Self {
-        Self { undo: Vec::new(), redo: Vec::new(), limit: DEFAULT_LIMIT, version: 0 }
+        Self { undo: Vec::new(), redo: Vec::new(), version: 0 }
     }
 }
 
@@ -43,9 +45,6 @@ impl History {
             }
         }
         self.undo.push(Entry { undo, key: coalesce.map(String::from) });
-        if self.undo.len() > self.limit {
-            self.undo.remove(0);
-        }
         Ok(())
     }
 
