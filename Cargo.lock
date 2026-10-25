@@ -3548,6 +3548,7 @@ name = "podium-studio"
 version = "0.1.0"
 dependencies = [
  "dioxus",
+ "futures-util",
  "gloo-net 0.7.0",
  "gloo-timers 0.4.0",
  "podium-a11y",

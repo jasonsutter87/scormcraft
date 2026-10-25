@@ -37,8 +37,19 @@ pub enum Zoom {
 /// Zoom steps offered by the status bar's − and + buttons.
 pub const ZOOM_STEPS: [u32; 9] = [25, 33, 50, 66, 75, 100, 125, 150, 200];
 
+/// A pane that can be popped out into a window of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
+pub enum Popout {
+    Notes,
+    Layers,
+    Timeline,
+    Format,
+}
+
 #[derive(Clone, Copy)]
 pub struct Ui {
+    /// Panes out in windows of their own (see `popout.rs`).
+    pub popped: Signal<BTreeSet<Popout>>,
     /// The floating panel under the toolbar, if one is open.
     pub panel: Signal<Option<Panel>>,
     /// The File backstage covers the editor while open.
@@ -105,6 +116,7 @@ pub const GRID_SIZES: [u32; 4] = [10, 20, 40, 80];
 impl Ui {
     pub fn new() -> Self {
         Self {
+            popped: Signal::new(BTreeSet::new()),
             panel: Signal::new(None),
             backstage: Signal::new(false),
             format_pane: Signal::new(false),
