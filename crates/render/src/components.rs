@@ -389,6 +389,15 @@ pub fn BlockView(
     let reduced = try_consume_context::<ReducedMotion>().is_some_and(|r| r.0);
     let frame = if at_rest { motion::Frame::default() } else { motion::frame_with(&block, timeline.as_ref(), t_ms, reduced) };
     let mut style = css::block_box_in(&block, &env.assets, flow_parent, reflowing());
+    // Reflowed, a free block from the stage's top to its bottom (an edge
+    // bar, a side panel) runs the length of the page, however long it grows.
+    if reflowing() && flow_parent.is_none() && !crate::flow::is_reflow_root(&block) {
+        let stage = env.course().stage_size.height as f64;
+        let b = &block.base;
+        if b.position.y <= 0.5 && b.position.y + b.size.height >= stage - 0.5 {
+            style.push_str("height:auto;bottom:0;");
+        }
+    }
     if env.editing && !block.base.visible {
         // Hidden blocks stay visible, faintly, so authors can select them.
         style.push_str("opacity:0.35;");
