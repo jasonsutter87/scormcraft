@@ -1,0 +1,14 @@
+import { test, expect, openCourse } from './helpers';
+
+for (const [label, suffix] of [['SCORM 1.2', 'scorm12'], ['SCORM 2004 (4th edition)', 'scorm2004'], ['Website (HTML)', 'web']]) {
+  test(`File > Export downloads a ${label} package`, async ({ page }) => {
+    await openCourse(page, 'customer-service');
+    await page.getByRole('button', { name: 'File' }).click();
+    await page.getByRole('button', { name: 'Export' }).click();
+    await page.getByText(label, { exact: true }).click();
+    const download = page.waitForEvent('download');
+    await page.getByRole('button', { name: 'Download package' }).click();
+    const file = await download;
+    expect(file.suggestedFilename()).toContain(`-${suffix}.zip`);
+  });
+}
