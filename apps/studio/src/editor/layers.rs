@@ -234,6 +234,7 @@ pub fn LayersPane() -> Element {
             div { class: "pane-title",
                 span { "Layers" }
                 span { class: "layers-pane-tools",
+                    super::popout::PopOutButton { which: super::ui::Popout::Layers }
                     button { r#type: "button", class: "tool", title: "New layer", "aria-label": "New layer", onclick: move |_| add_layer(doc),
                         Icon { name: "add", size: 18 }
                     }

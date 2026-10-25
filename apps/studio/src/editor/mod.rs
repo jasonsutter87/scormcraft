@@ -11,6 +11,7 @@
 pub(crate) mod a11y;
 mod accessibility;
 mod objects;
+pub(crate) mod popout;
 mod actions;
 mod animation_pane;
 mod backstage;
@@ -267,6 +268,8 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     use_context_provider(|| podium_render::components::StatePreview(ui.state_preview));
     review::use_review(doc, ui);
     playback::use_playback(doc, ui);
+    // Pop-out windows go with the editor.
+    use_drop(move || popout::dock_all(ui));
 
     rsx! {
         div {
@@ -275,19 +278,19 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             ribbon::Ribbon {}
             div { class: "editor-main",
                 thumbnails::Thumbnails {}
-                if (ui.layers_pane)() {
+                if (ui.layers_pane)() && !popout::is_out(ui, ui::Popout::Layers) {
                     layers::LayersPane {}
                 }
                 div { class: "editor-center",
                     canvas::Canvas {}
-                    if (ui.notes)() {
+                    if (ui.notes)() && !popout::is_out(ui, ui::Popout::Notes) {
                         notes::NotesPane {}
                     }
-                    if (ui.timeline)() {
+                    if (ui.timeline)() && !popout::is_out(ui, ui::Popout::Timeline) {
                         timeline::TimelinePane {}
                     }
                 }
-                if (ui.format_pane)() {
+                if (ui.format_pane)() && !popout::is_out(ui, ui::Popout::Format) {
                     inspector::Inspector {}
                 }
                 if (ui.animation_pane)() {

@@ -917,3 +917,12 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .object-row:active { cursor: grabbing; }
 .object-row.drop { box-shadow: inset 0 2px 0 var(--accent); }
 .object-row .layer-name { gap: 6px; }
+
+/* Pop-out windows: the pane fills its window. */
+body.studio-popout { margin: 0; height: 100vh; background: var(--bg); overflow: hidden; }
+body.studio-popout > div, .popout { height: 100%; display: flex; flex-direction: column; }
+.popout > * { flex: 1; min-height: 0; width: auto !important; max-height: none !important; height: auto !important; margin: 0; border-radius: 0; }
+.popout .notes-text { height: 100%; }
+.notes { position: relative; }
+.notes > .popout-button { position: absolute; top: 6px; right: 6px; z-index: 1; }
+.popout-button { width: 28px; height: 28px; min-width: 28px; padding: 0; }

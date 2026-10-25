@@ -44,6 +44,7 @@ pub fn Inspector() -> Element {
         aside { class: "studio-inspector", "aria-label": "Format",
             div { class: "pane-title",
                 span { "Format" }
+                super::popout::PopOutButton { which: super::ui::Popout::Format }
                 button { r#type: "button", "aria-label": "Close the Format pane", onclick: move |_| ui.format_pane.set(false), "✕" }
             }
             {content}

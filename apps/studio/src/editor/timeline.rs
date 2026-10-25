@@ -190,6 +190,7 @@ pub fn TimelinePane() -> Element {
                 span { class: "studio-spacer" }
                 button { r#type: "button", class: "ribbon-small", title: "Zoom out", onclick: move |_| px_per_sec.set((pps / 1.5).max(MIN_PX_PER_SEC)), "−" }
                 button { r#type: "button", class: "ribbon-small", title: "Zoom in", onclick: move |_| px_per_sec.set((pps * 1.5).min(MAX_PX_PER_SEC)), "+" }
+                super::popout::PopOutButton { which: super::ui::Popout::Timeline }
                 button { r#type: "button", class: "ribbon-small", title: "Close the timeline", "aria-label": "Close timeline",
                     onclick: move |_| { ui.stop_scrubbing(); ui.timeline.set(false); }, "✕" }
             }

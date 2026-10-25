@@ -11,6 +11,7 @@ pub fn NotesPane() -> Element {
     let notes = slide.base.notes.clone().unwrap_or_default();
     rsx! {
         div { class: "notes",
+            super::popout::PopOutButton { which: super::ui::Popout::Notes }
             textarea {
                 key: "{slide.id()}",
                 class: "notes-text",
