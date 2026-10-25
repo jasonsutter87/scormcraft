@@ -226,6 +226,7 @@ fn MenuBody() -> Element {
                                     Status::Locked => "podium-outline-item locked",
                                 },
                                 "aria-current": if st == Status::Current { "page" } else { "false" },
+                                "aria-disabled": if st == Status::Locked { "true" } else { "false" },
                                 // Opening the panel puts the learner on the slide they are on.
                                 onmounted: {
                                     let is_current = st == Status::Current;
