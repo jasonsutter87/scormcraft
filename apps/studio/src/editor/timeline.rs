@@ -310,7 +310,7 @@ fn Track(block: Block, timeline: Option<Timeline>, length: f64, visible_ms: f64,
     // the learner lingers; draw it to the end of the ruler.
     let open_ended = !matches!((block.base.timeline_mode, block.base.duration_sec), (None | Some(TimelineMode::Windowed), Some(_)));
     let shown_end = if open_ended { end.max(visible_ms) } else { end };
-    let block_name = block.base.name.clone().unwrap_or_else(|| block.kind.type_name().replace('-', " "));
+    let block_name = super::effects::block_label(&block);
     let span_text = if open_ended { format!("from {} until the slide ends", seconds(start)) } else { format!("{} to {}", seconds(start), seconds(end)) };
     let px = |ms: f64| ms / 1000.0 * pps;
     let entries: Vec<_> = timeline.iter().flat_map(|t| &t.entries).filter(|e| &e.object_id == block.id()).cloned().collect();
