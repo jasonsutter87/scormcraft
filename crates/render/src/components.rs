@@ -201,6 +201,7 @@ pub fn Stage(slide_id: Id) -> Element {
             // its buttons and inputs are for the keyboard.
             "inert": env.editing.then_some("true"),
             style: "position:relative;overflow:hidden;{geometry}background:{env.course().theme.colors.background};{vars}{focus}",
+            style { dangerous_inner_html: STAGE_CSS }
             if !faces.is_empty() {
                 style { dangerous_inner_html: "{faces}" }
             }
@@ -227,6 +228,13 @@ pub fn Stage(slide_id: Id) -> Element {
         }
     }
 }
+
+/// Rules every stage needs, wherever it is drawn (studio, player, export).
+/// A text's paragraphs keep the space between them, but not the browser's
+/// 1em above the first and below the last: a text box sized to its words
+/// (flow `hug`) would otherwise be two lines taller than they are.
+pub const STAGE_CSS: &str = ".podium-block-text :is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre):first-child{margin-top:0}\
+.podium-block-text :is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre):last-child{margin-bottom:0}";
 
 #[component]
 fn Background(slide: Slide) -> Element {

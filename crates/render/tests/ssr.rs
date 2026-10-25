@@ -412,10 +412,10 @@ fn uploaded_fonts_are_declared_without_google() {
         "{html}"
     );
     assert!(!html.contains("googleapis") && !html.contains("gstatic"), "{html}");
-    // A course without uploaded fonts has no style element at all.
+    // A course without uploaded fonts declares none.
     let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { course: Arc::new(course()), slide: Id::try_from(id(3)).unwrap() });
     dom.rebuild_in_place();
-    assert!(!dioxus_ssr::render(&dom).contains("<style"));
+    assert!(!dioxus_ssr::render(&dom).contains("@font-face"));
 }
 
 #[test]
