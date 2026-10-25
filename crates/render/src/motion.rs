@@ -3,6 +3,11 @@
 //! Rather than handing animations to CSS, the renderer asks for the exact
 //! frame at time `t`. Pausing on a cue point, scrubbing the studio timeline
 //! and resuming a course all land on the same frame.
+//!
+//! With reduced motion (the learner's setting, or the course's), nothing
+//! moves: entrances and exits become fades on the same timing, so a slide
+//! still builds in order, emphasis effects don't play, and a block on a
+//! motion path sits at the path's end.
 
 use podium_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Position, Timeline, TimelineEntry, TimelineMode};
 
@@ -93,9 +98,17 @@ fn is_entrance(a: AnimationType) -> bool {
     matches!(a, FadeIn | SlideLeft | SlideRight | SlideUp | SlideDown | ZoomIn | BounceIn | Typewriter | Wipe | Blur | Grow | Flip)
 }
 
-fn apply(a: AnimationType, p: f64, raw: f64, f: &mut Frame) {
+fn apply(a: AnimationType, p: f64, raw: f64, reduced: bool, f: &mut Frame) {
     use AnimationType::*;
     let inv = 1.0 - p;
+    if reduced {
+        match a {
+            FadeOut | ZoomOut | Shrink | BounceOut => f.opacity = Some(inv),
+            _ if is_entrance(a) => f.opacity = Some(p),
+            _ => {}
+        }
+        return;
+    }
     match a {
         None => {}
         FadeIn => f.opacity = Some(p),
@@ -142,8 +155,15 @@ fn progress(e: &TimelineEntry, t_ms: f64) -> Option<(f64, bool)> {
 /// The frame for `block` at `t_ms`, combining every timeline entry that
 /// targets it and its motion paths.
 pub fn frame(block: &Block, timeline: Option<&Timeline>, t_ms: f64) -> Frame {
+    frame_with(block, timeline, t_ms, false)
+}
+
+/// [`frame`], with `reduced` motion: fades instead of movement, and motion
+/// paths at their end.
+pub fn frame_with(block: &Block, timeline: Option<&Timeline>, t_ms: f64, reduced: bool) -> Frame {
     let mut f = Frame::default();
-    motion_paths(block, t_ms, &mut f);
+    // Far enough on that every path has finished.
+    motion_paths(block, if reduced { 1.0e12 } else { t_ms }, &mut f);
     let Some(t) = timeline else { return f };
     let mut entries: Vec<&TimelineEntry> = t.entries.iter().filter(|e| &e.object_id == block.id()).collect();
     entries.sort_by(|a, b| a.start_time.total_cmp(&b.start_time));
@@ -162,11 +182,11 @@ pub fn frame(block: &Block, timeline: Option<&Timeline>, t_ms: f64) -> Frame {
         if done {
             // Finished entrances leave no trace; finished exits stay applied.
             if !is_entrance(e.animation) && !matches!(e.animation, AnimationType::Pulse | AnimationType::Shake | AnimationType::Float | AnimationType::Spin) {
-                apply(e.animation, ease(e.easing, raw), raw, &mut f);
+                apply(e.animation, ease(e.easing, raw), raw, reduced, &mut f);
             }
             continue;
         }
-        apply(e.animation, ease(e.easing, raw), raw, &mut f);
+        apply(e.animation, ease(e.easing, raw), raw, reduced, &mut f);
     }
     f
 }
