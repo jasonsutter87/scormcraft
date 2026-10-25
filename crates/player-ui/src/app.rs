@@ -417,8 +417,17 @@ fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
 /// to it and resumes the learner where it last saw them (see [`lms`]).
 ///
 /// The chrome follows the course's `theme.player` (see `docs/player.md`).
+///
+/// `showing`, if given, is kept set to the slide on screen, for a page
+/// around the player that needs it (the review page attaches comments to it).
 #[component]
-pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>, #[props(default)] lms: bool) -> Element {
+pub fn Player(
+    course: Arc<Course>,
+    base: String,
+    start_at: Option<Id>,
+    #[props(default)] lms: bool,
+    #[props(default)] showing: Option<Signal<Option<Id>>>,
+) -> Element {
     let seed = (js_sys::Math::random() * u32::MAX as f64) as u64;
     let session = use_hook(|| if lms { Lms::connect() } else { None });
     let resume = use_hook(|| session.as_ref().map(Lms::resume).unwrap_or_default());
@@ -471,6 +480,13 @@ pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>, #[props(d
     // Back to the slide the LMS has, if the saved position no longer is it.
     let restore = resume.location.and_then(|l| Id::try_from(l).ok()).filter(|l| l != engine.read().current_slide().id());
     use_engine_clock(ctl, start_at.or(restore));
+    use_effect(move || {
+        let Some(mut showing) = showing else { return };
+        let id = engine.read().current_slide().id().clone();
+        if showing.peek().as_ref() != Some(&id) {
+            showing.set(Some(id));
+        }
+    });
 
     let slide_id = engine.read().current_slide().id().clone();
     let transition = slide_transition(&course, &slide_id);

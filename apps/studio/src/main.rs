@@ -8,6 +8,7 @@ mod api;
 mod auth;
 mod editor;
 mod library;
+mod review;
 
 use dioxus::prelude::*;
 use podium_api::{Me, TenantInfo};
@@ -25,6 +26,9 @@ enum Route {
     #[end_layout]
     #[route("/login")]
     Login {},
+    /// A reviewer's page: no account, the token is the credential.
+    #[route("/review/:token")]
+    Review { token: String },
 }
 
 /// Who is signed in and which organisation they are working in.
@@ -62,6 +66,11 @@ fn App() -> Element {
 #[component]
 fn Login() -> Element {
     rsx! { auth::AuthPage {} }
+}
+
+#[component]
+fn Review(token: String) -> Element {
+    rsx! { review::ReviewPage { token } }
 }
 
 #[component]

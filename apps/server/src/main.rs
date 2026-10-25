@@ -17,6 +17,14 @@
 //!   without it the export endpoint answers `503`
 //! - `PODIUM_TRUST_PROXY=1` take client addresses (for rate limits) from
 //!   `X-Forwarded-For`; only behind a reverse proxy that sets it
+//! - `PODIUM_PUBLIC_URL`  the address people reach the server at, for links
+//!   in email (default `http://` and `PODIUM_ADDR`)
+//! - `PODIUM_SMTP_URL`    SMTP server for email, such as
+//!   `smtps://user:password@smtp.example.com:465` or
+//!   `smtp://user:password@smtp.example.com:587?tls=required`; without it
+//!   no email is sent, and each one is logged by recipient and subject
+//! - `PODIUM_MAIL_FROM`   the `From` of that email, such as
+//!   `Podium <podium@example.com>` (required with `PODIUM_SMTP_URL`)
 //!
 //! A forgotten password is reset with `podium-reset-password <email>`, run
 //! with the same `PODIUM_DB`.
@@ -24,7 +32,7 @@
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use podium_server::{app, AppState, Config};
+use podium_server::{app, AppState, Config, MailConfig};
 use podium_store::{Database, LocalBlobStore};
 
 fn env(key: &str, default: &str) -> String {
@@ -46,6 +54,15 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(mb) => mb.parse::<usize>().map_err(|e| format!("PODIUM_MAX_UPLOAD_MB: {e}"))? * 1024 * 1024,
         Err(_) => defaults.max_upload_bytes,
     };
+    let addr = env("PODIUM_ADDR", "127.0.0.1:8080");
+    let mail = match std::env::var("PODIUM_SMTP_URL").ok().filter(|u| !u.is_empty()) {
+        Some(url) => {
+            let from = std::env::var("PODIUM_MAIL_FROM").map_err(|_| "PODIUM_MAIL_FROM is required with PODIUM_SMTP_URL")?;
+            MailConfig::smtp(&url, &from)?
+        }
+        None => MailConfig::Off,
+    };
+    let public_url = env("PODIUM_PUBLIC_URL", &format!("http://{addr}")).trim_end_matches('/').to_owned();
     let config = Config {
         max_upload_bytes,
         secure_cookies: env("PODIUM_SECURE_COOKIES", "1") != "0",
@@ -53,15 +70,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         trust_proxy: env("PODIUM_TRUST_PROXY", "0") == "1",
         kokoro_dir: std::env::var("PODIUM_KOKORO_DIR").ok().filter(|d| !d.is_empty()).map(Into::into),
         player_dir: std::env::var("PODIUM_PLAYER_DIR").ok().filter(|d| !d.is_empty()).map(Into::into),
+        public_url,
+        mail,
         ..defaults
     };
 
-    let addr = env("PODIUM_ADDR", "127.0.0.1:8080");
     let listener = tokio::net::TcpListener::bind(&addr).await?;
     if !config.secure_cookies && !listener.local_addr()?.ip().is_loopback() {
         tracing::warn!(%addr, "PODIUM_SECURE_COOKIES=0 on a non-loopback address: session cookies can be sent over plain HTTP");
     }
     tracing::info!(%addr, db = %db_url, "podium-server listening");
+    match &config.mail {
+        MailConfig::Off => tracing::info!("no PODIUM_SMTP_URL: email (review links, comment news) is logged, not sent"),
+        MailConfig::Smtp { from, .. } => tracing::info!(%from, public_url = %config.public_url, "sending email"),
+    }
     // Peer addresses feed the per-client rate limits.
     let service = app(AppState::new(db, blobs, config)).into_make_service_with_connect_info::<SocketAddr>();
     axum::serve(listener, service).await?;

@@ -7,7 +7,7 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
-use podium_server::{app, AppState, Config, Rate};
+use podium_server::{app, AppState, Config, Outbox, Rate};
 use podium_store::{Database, LocalBlobStore};
 use serde_json::{json, Value};
 use tower::ServiceExt;
@@ -34,6 +34,15 @@ impl Client {
         let media = tempfile::tempdir().unwrap();
         let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), config).with_builtin_packs(vec![]);
         Self { app: app(state), _media: media }
+    }
+
+    /// A client whose server "sends" email into the returned outbox.
+    async fn with_mail(config: Config) -> (Self, Outbox) {
+        let db = Database::in_memory().await.unwrap();
+        let media = tempfile::tempdir().unwrap();
+        let (state, outbox) =
+            AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), config).with_builtin_packs(vec![]).with_outbox();
+        (Self { app: app(state), _media: media }, outbox)
     }
 
     async fn send(&self, req: Request<Body>) -> Res {
@@ -1602,4 +1611,183 @@ async fn an_organisations_own_pack_with_a_built_in_id_is_left_alone() {
     let list = after.get(&format!("/api/v1/tenants/{t}/themes"), &token).await;
     let items = list.body["items"].as_array().unwrap();
     assert_eq!((items.len(), items[0]["builtin"].clone(), items[0]["pack"]["version"].clone()), (1, json!(false), json!("1.0.0")));
+}
+
+// ---------------------------------------------------------------------------
+// Review
+// ---------------------------------------------------------------------------
+
+/// A course shared with Grace: (client, outbox, owner token, tenant, link response).
+async fn shared() -> (Client, Outbox, String, String, Value) {
+    let config = Config { public_url: "https://podium.example.com".into(), ..Config::default() };
+    let (c, outbox) = Client::with_mail(config).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    assert_eq!(c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await.status, StatusCode::CREATED);
+    let link = c
+        .json(
+            "POST",
+            &format!("/api/v1/tenants/{t}/courses/{}/review-links", id(1)),
+            Some(&token),
+            json!({ "name": "Grace", "email": "grace@example.com" }),
+        )
+        .await;
+    assert_eq!(link.status, StatusCode::CREATED, "{:?}", link.body);
+    (c, outbox, token, t, link.body)
+}
+
+#[tokio::test]
+async fn a_review_link_is_emailed_and_opens_the_course_as_shared() {
+    let (c, outbox, token, t, link) = shared().await;
+    let review = link["token"].as_str().unwrap();
+    assert_eq!(link["path"], format!("/review/{review}"));
+    assert_eq!(link["emailed"], true);
+    assert_eq!(link["link"]["revision"], 1);
+    let sent = outbox.take();
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].to, "grace@example.com");
+    assert!(sent[0].subject.contains("Safety 101"), "{}", sent[0].subject);
+    assert!(sent[0].text.contains(&format!("https://podium.example.com/review/{review}")), "{}", sent[0].text);
+
+    // Edits after sharing don't reach the reviewer.
+    let mut edited = course();
+    edited["metadata"]["title"]["en"] = json!("Safety 102");
+    let saved = c.json("PUT", &format!("/api/v1/tenants/{t}/courses/{}", id(1)), Some(&token), json!({ "revision": 1, "course": edited })).await;
+    assert_eq!(saved.status, StatusCode::OK);
+
+    // No session needed: the token is enough.
+    let page = c.send(Request::get(format!("/api/v1/review/{review}")).body(Body::empty()).unwrap()).await;
+    assert_eq!(page.status, StatusCode::OK, "{:?}", page.body);
+    assert_eq!(page.body["reviewerName"], "Grace");
+    assert_eq!(page.body["organization"], "Acme");
+    assert_eq!(page.body["sharedBy"], "Ada");
+    assert_eq!(page.body["course"]["metadata"]["title"]["en"], "Safety 101");
+
+    let bad = c.send(Request::get(format!("/api/v1/review/{}", "0".repeat(64))).body(Body::empty()).unwrap()).await;
+    assert_eq!(bad.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(bad.body["error"], "unauthorized");
+}
+
+#[tokio::test]
+async fn a_reviewer_comment_reaches_the_builders_and_their_reply_reaches_the_reviewer() {
+    let (c, outbox, token, t, link) = shared().await;
+    outbox.take();
+    let review = link["token"].as_str().unwrap();
+    let comments = format!("/api/v1/review/{review}/comments");
+
+    let pinned = json!({ "body": "The logo is cut off", "slideId": id(3), "x": 0.9, "y": 0.1 });
+    let posted = c.json("POST", &comments, None, pinned).await;
+    assert_eq!(posted.status, StatusCode::CREATED, "{:?}", posted.body);
+    assert_eq!(posted.body["authorName"], "Grace");
+    assert_eq!(posted.body["fromReviewer"], true);
+    assert!(posted.body.get("linkId").is_none(), "a reviewer isn't told link ids");
+    let sent = outbox.take();
+    assert_eq!(sent.iter().map(|e| e.to.as_str()).collect::<Vec<_>>(), ["ada@example.com"]);
+    assert!(sent[0].text.contains("The logo is cut off") && sent[0].text.contains("“Welcome”"), "{}", sent[0].text);
+    assert!(sent[0].text.contains(&format!("https://podium.example.com/courses/{}", id(1))), "{}", sent[0].text);
+
+    // A slide that isn't in the shared course is refused.
+    let stray = c.json("POST", &comments, None, json!({ "body": "Hm", "slideId": id(99) })).await;
+    assert_eq!(stray.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // The builder sees it, counted as unseen until they look.
+    let counts = c.get(&format!("/api/v1/tenants/{t}/comments"), &token).await;
+    assert_eq!(counts.body["items"][0]["open"], 1);
+    assert_eq!(counts.body["items"][0]["unseen"], 1);
+    let all = c.get(&format!("/api/v1/tenants/{t}/courses/{}/comments", id(1)), &token).await;
+    let thread = all.body["items"][0]["id"].as_str().unwrap().to_owned();
+    assert_eq!(all.body["items"][0]["linkId"], link["link"]["id"]);
+    let seen = c.json("POST", &format!("/api/v1/tenants/{t}/courses/{}/comments/seen", id(1)), Some(&token), json!({})).await;
+    assert_eq!(seen.status, StatusCode::NO_CONTENT);
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/comments"), &token).await.body["items"][0]["unseen"], 0);
+
+    let reply = json!({ "body": "Fixed in the next version", "parentId": thread });
+    let r = c.json("POST", &format!("/api/v1/tenants/{t}/courses/{}/comments", id(1)), Some(&token), reply).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    let sent = outbox.take();
+    assert_eq!(sent.iter().map(|e| e.to.as_str()).collect::<Vec<_>>(), ["grace@example.com"]);
+    assert!(sent[0].text.contains("Fixed in the next version"));
+
+    // The reviewer sees their thread with the answer.
+    let mine = c.send(Request::get(&comments).body(Body::empty()).unwrap()).await;
+    let bodies: Vec<&str> = mine.body["items"].as_array().unwrap().iter().map(|c| c["body"].as_str().unwrap()).collect();
+    assert_eq!(bodies, ["The logo is cut off", "Fixed in the next version"]);
+
+    let resolved = c
+        .json("PUT", &format!("/api/v1/tenants/{t}/courses/{}/comments/{thread}/resolved", id(1)), Some(&token), json!({ "resolved": true }))
+        .await;
+    assert_eq!(resolved.status, StatusCode::OK);
+    assert!(resolved.body["resolvedAt"].is_string());
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/comments"), &token).await.body["items"][0]["open"], 0);
+}
+
+#[tokio::test]
+async fn a_withdrawn_link_stops_working_and_renewing_issues_a_new_one() {
+    let (c, outbox, token, t, link) = shared().await;
+    outbox.take();
+    let old = link["token"].as_str().unwrap();
+    let at = format!("/api/v1/tenants/{t}/courses/{}/review-links/{}", id(1), link["link"]["id"].as_str().unwrap());
+    let get = |tok: &str| Request::get(format!("/api/v1/review/{tok}")).body(Body::empty()).unwrap();
+
+    assert_eq!(c.json("DELETE", &at, Some(&token), json!({})).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(c.send(get(old)).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(c.get(&at, &token).await.body["live"], false);
+
+    let renewed = c.json("POST", &format!("{at}/renew"), Some(&token), json!({ "expiresInDays": 7 })).await;
+    assert_eq!(renewed.status, StatusCode::OK, "{:?}", renewed.body);
+    let new = renewed.body["token"].as_str().unwrap();
+    assert_ne!(new, old);
+    assert_eq!(c.send(get(old)).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(c.send(get(new)).await.status, StatusCode::OK);
+    assert_eq!(outbox.take().len(), 1, "the new link is emailed");
+
+    let too_long = c.json("POST", &format!("{at}/renew"), Some(&token), json!({ "expiresInDays": 400 })).await;
+    assert_eq!(too_long.status, StatusCode::UNPROCESSABLE_ENTITY);
+}
+
+#[tokio::test]
+async fn only_roles_that_publish_can_share_and_viewers_cannot_comment() {
+    let (c, _outbox, owner, t, _) = shared().await;
+    let (viewer, _) = c.signup("val@example.com", "Val's").await;
+    let add = c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
+    assert_eq!(add.status, StatusCode::NO_CONTENT);
+    let links = format!("/api/v1/tenants/{t}/courses/{}/review-links", id(1));
+    assert_eq!(c.get(&links, &viewer).await.status, StatusCode::FORBIDDEN);
+    let share = c.json("POST", &links, Some(&viewer), json!({ "name": "X", "email": "x@example.com" })).await;
+    assert_eq!(share.status, StatusCode::FORBIDDEN);
+    let comment = c.json("POST", &format!("/api/v1/tenants/{t}/courses/{}/comments", id(1)), Some(&viewer), json!({ "body": "Hi" })).await;
+    assert_eq!(comment.status, StatusCode::FORBIDDEN);
+    assert_eq!(c.get(&format!("/api/v1/tenants/{t}/courses/{}/comments", id(1)), &viewer).await.status, StatusCode::OK);
+
+    // Another organisation can't see the course's links at all.
+    let (stranger, _) = c.signup("eve@example.com", "Eve's").await;
+    assert_eq!(c.get(&links, &stranger).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn without_email_the_link_is_made_but_not_sent() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
+    let link = c
+        .json("POST", &format!("/api/v1/tenants/{t}/courses/{}/review-links", id(1)), Some(&token), json!({ "name": "Grace", "email": "grace@example.com" }))
+        .await;
+    assert_eq!(link.status, StatusCode::CREATED);
+    assert_eq!(link.body["emailed"], false);
+}
+
+#[tokio::test]
+async fn review_comments_are_rate_limited_per_link() {
+    let limits = podium_server::Limits { review_comment_per_link: Rate::new(2, Duration::from_secs(3600)), ..Default::default() };
+    let (c, _outbox) = Client::with_mail(Config { limits, ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
+    let link = c
+        .json("POST", &format!("/api/v1/tenants/{t}/courses/{}/review-links", id(1)), Some(&token), json!({ "name": "Grace", "email": "grace@example.com" }))
+        .await;
+    let comments = format!("/api/v1/review/{}/comments", link.body["token"].as_str().unwrap());
+    for _ in 0..2 {
+        assert_eq!(c.json("POST", &comments, None, json!({ "body": "Hi" })).await.status, StatusCode::CREATED);
+    }
+    let third = c.json("POST", &comments, None, json!({ "body": "Hi" })).await;
+    assert_eq!(third.status, StatusCode::TOO_MANY_REQUESTS);
 }

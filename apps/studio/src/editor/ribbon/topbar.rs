@@ -36,6 +36,7 @@ pub fn TopBar() -> Element {
             span { class: "studio-spacer" }
             Tool { icon: "undo", title: "Undo (⌘Z)", disabled: !can_undo, onclick: move |_| doc.undo() }
             Tool { icon: "redo", title: "Redo (⇧⌘Z)", disabled: !can_redo, onclick: move |_| doc.redo() }
+            crate::editor::review::ReviewButton {}
             button { r#type: "button", class: "studio-button ghost", title: "Play from this slide (⇧F5)", onclick: move |_| play(true),
                 Icon { name: "play-here" }
                 span { "Preview" }

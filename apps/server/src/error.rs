@@ -16,6 +16,8 @@ use podium_store::StoreError;
 pub enum ApiError {
     /// No or an expired session.
     Unauthorized,
+    /// A review link that is unknown, expired or withdrawn.
+    ReviewLinkInvalid,
     /// Login with a wrong email or password.
     InvalidCredentials,
     Forbidden(&'static str),
@@ -69,6 +71,11 @@ impl ApiError {
         };
         match self {
             ApiError::Unauthorized => plain(StatusCode::UNAUTHORIZED, code::UNAUTHORIZED, "sign in required".into()),
+            ApiError::ReviewLinkInvalid => plain(
+                StatusCode::UNAUTHORIZED,
+                code::UNAUTHORIZED,
+                "this review link has expired or been withdrawn; ask whoever sent it for a new one".into(),
+            ),
             ApiError::InvalidCredentials => {
                 plain(StatusCode::UNAUTHORIZED, code::INVALID_CREDENTIALS, "email or password is incorrect".into())
             }

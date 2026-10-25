@@ -53,6 +53,8 @@ pub struct Limits {
     /// LMS exports built by one user. Each one reads the course's files and
     /// compresses the package.
     pub export_per_user: Rate,
+    /// Comments written through one review link, which needs no account.
+    pub review_comment_per_link: Rate,
     /// Password hashes computed at once. More wait up to `hash_wait`, then
     /// get `429`.
     pub concurrent_hashes: usize,
@@ -71,6 +73,7 @@ impl Default for Limits {
             validate_per_user: Rate::new(30, MINUTE),
             voiceover_per_user: Rate::new(10, MINUTE),
             export_per_user: Rate::new(10, MINUTE),
+            review_comment_per_link: Rate::new(30, 10 * MINUTE),
             concurrent_hashes: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4),
             hash_wait: Duration::from_secs(5),
         }
@@ -152,6 +155,7 @@ pub struct Limiters {
     pub validate: Limiter,
     pub voiceover: Limiter,
     pub export: Limiter,
+    pub review_comment: Limiter,
     hashing: std::sync::Arc<tokio::sync::Semaphore>,
     hash_wait: Duration,
 }
@@ -166,6 +170,7 @@ impl Limiters {
             validate: Limiter::new(l.validate_per_user),
             voiceover: Limiter::new(l.voiceover_per_user),
             export: Limiter::new(l.export_per_user),
+            review_comment: Limiter::new(l.review_comment_per_link),
             hashing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_hashes)),
             hash_wait: l.hash_wait,
         }

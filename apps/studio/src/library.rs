@@ -107,6 +107,12 @@ pub fn LibraryPage() -> Element {
         let tid = tid.clone();
         async move { api::list_courses(&tid).await }
     });
+    // Comment counts per course; a course without comments isn't listed.
+    let tid = tenant.id.clone();
+    let counts = use_resource(move || {
+        let tid = tid.clone();
+        async move { api::comment_counts(&tid).await.unwrap_or_default() }
+    });
     let mut title = use_signal(String::new);
     let mut message = use_signal(|| None::<String>);
     // One row at a time asks to confirm a delete.
@@ -177,6 +183,7 @@ pub fn LibraryPage() -> Element {
                         for c in list.clone() {
                             CourseRow {
                                 key: "{c.id}",
+                                comments: counts.read().as_ref().and_then(|all| all.iter().find(|n| n.course_id == c.id).cloned()),
                                 course: c,
                                 tenant: tenant.id.clone(),
                                 confirm_delete,
@@ -191,10 +198,15 @@ pub fn LibraryPage() -> Element {
     }
 }
 
+fn plural(n: u64) -> &'static str {
+    if n == 1 { "" } else { "s" }
+}
+
 /// One course: a link into the editor, and a delete button that asks first.
 #[component]
 fn CourseRow(
     course: podium_api::CourseSummary,
+    comments: Option<podium_api::CommentCountsInfo>,
     tenant: Id,
     confirm_delete: Signal<Option<Id>>,
     on_error: EventHandler<String>,
@@ -207,6 +219,11 @@ fn CourseRow(
             Link { class: "studio-course", to: Route::Editor { id: c.id.to_string() },
                 strong { "{c.title}" }
                 span { class: "studio-muted", "{c.slide_count} slides · revision {c.revision} · {updated(&c)}" }
+                match comments {
+                    Some(n) if n.unseen > 0 => rsx! { span { class: "review-badge new", "{n.unseen} new comment{plural(n.unseen)}" } },
+                    Some(n) if n.open > 0 => rsx! { span { class: "review-badge", "{n.open} open comment{plural(n.open)}" } },
+                    _ => rsx! {},
+                }
             }
             if confirm_delete() == Some(c.id.clone()) {
                 button {
