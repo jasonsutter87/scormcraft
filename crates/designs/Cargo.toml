@@ -1,0 +1,12 @@
+[package]
+name = "podium-designs"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+podium-core = { version = "0.1.0", path = "../core" }
+podium-theme-packs = { version = "0.1.0", path = "../theme-packs", default-features = false }
+serde_json = "1.0.154"

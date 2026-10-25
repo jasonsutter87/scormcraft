@@ -294,6 +294,15 @@ fn SlideMenuList(id: Id, x: f64, y: f64, menu: Signal<Option<(Id, f64, f64)>>, r
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::duplicate_slide(doc) }, "Duplicate Slide" }
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::delete_slide(doc) }, "Delete Slide" }
             hr {}
+            button { r#type: "button", role: "menuitem", onclick: {
+                let id = id.clone();
+                move |_| {
+                    close();
+                    let mut d = doc;
+                    d.slide.set(id.clone());
+                    super::designs::open(ui);
+                }
+            }, "Change Design…" }
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(rename_id.clone())) }, "Rename Slide…" }
             button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ui.slide_props.set(Some(id.clone())) }, "Slide Properties…" }
             hr {}

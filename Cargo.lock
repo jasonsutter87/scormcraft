@@ -3342,6 +3342,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "podium-designs"
+version = "0.1.0"
+dependencies = [
+ "podium-core",
+ "podium-theme-packs",
+ "serde_json",
+]
+
+[[package]]
 name = "podium-docx"
 version = "0.1.0"
 
@@ -3534,6 +3543,7 @@ dependencies = [
  "gloo-timers 0.4.0",
  "podium-api",
  "podium-core",
+ "podium-designs",
  "podium-edit",
  "podium-player",
  "podium-player-ui",

@@ -11,14 +11,14 @@ use super::icons::Icon;
 /// Keys typed inside never reach the editor's shortcuts. It takes focus when
 /// it opens, keeps Tab inside, and hands focus back to what opened it.
 #[component]
-pub fn Dialog(title: String, on_close: EventHandler<()>, children: Element) -> Element {
+pub fn Dialog(title: String, on_close: EventHandler<()>, #[props(default)] wide: bool, children: Element) -> Element {
     let dom_id = use_hook(|| a11y::next_id("dialog"));
     a11y::use_return_focus();
     rsx! {
         div { class: "dialog-backdrop", onclick: move |_| on_close.call(()),
             div {
                 id: "{dom_id}",
-                class: "dialog props-dialog",
+                class: if wide { "dialog props-dialog wide" } else { "dialog props-dialog" },
                 role: "dialog",
                 "aria-modal": "true",
                 "aria-label": "{title}",
