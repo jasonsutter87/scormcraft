@@ -87,6 +87,82 @@ pub fn plain(html: &str) -> String {
         .replace("&amp;", "&")
 }
 
+/// Sanitized rich text with only the first `fraction` of its characters
+/// showing, for the Typewriter effect. The rest is still laid out, but
+/// transparent, so lines don't move as the text types, and screen readers
+/// still read it all. Markup is kept as it is; an entity counts as one
+/// character.
+pub fn typed(html: &str, fraction: f64) -> String {
+    let total = visible_chars(html);
+    let mut left = (fraction.clamp(0.0, 1.0) * total as f64).ceil() as usize;
+    if left >= total {
+        return html.to_owned();
+    }
+    let mut out = String::with_capacity(html.len() + 64);
+    let mut rest = html;
+    while !rest.is_empty() {
+        if rest.starts_with('<') {
+            let end = rest.find('>').map_or(rest.len(), |i| i + 1);
+            out.push_str(&rest[..end]);
+            rest = &rest[end..];
+            continue;
+        }
+        let end = rest.find('<').unwrap_or(rest.len());
+        let run = &rest[..end];
+        rest = &rest[end..];
+        // Split the run where typing has got to.
+        let mut cut = run.len();
+        let mut i = 0;
+        for (n, c) in chars(run).enumerate() {
+            if n == left {
+                cut = i;
+                break;
+            }
+            i += c.len();
+        }
+        let shown = run[..cut].len();
+        left -= chars(&run[..shown]).count();
+        out.push_str(&run[..cut]);
+        if cut < run.len() {
+            out.push_str(HIDDEN_OPEN);
+            out.push_str(&run[cut..]);
+            out.push_str("</span>");
+        }
+    }
+    out
+}
+
+/// The span that holds text not typed yet.
+const HIDDEN_OPEN: &str = "<span style=\"opacity:0\">";
+
+/// The characters of a run of text, an entity (`&amp;`) as one.
+fn chars(run: &str) -> impl Iterator<Item = &str> + '_ {
+    let mut rest = run;
+    std::iter::from_fn(move || {
+        let c = rest.chars().next()?;
+        let len = if c == '&' { rest.find(';').filter(|&i| i <= 10).map_or(1, |i| i + 1) } else { c.len_utf8() };
+        let (head, tail) = rest.split_at(len);
+        rest = tail;
+        Some(head)
+    })
+}
+
+/// How many characters of text `html` shows.
+fn visible_chars(html: &str) -> usize {
+    let mut n = 0;
+    let mut rest = html;
+    while !rest.is_empty() {
+        if rest.starts_with('<') {
+            rest = rest.find('>').map_or("", |i| &rest[i + 1..]);
+            continue;
+        }
+        let end = rest.find('<').unwrap_or(rest.len());
+        n += chars(&rest[..end]).count();
+        rest = &rest[end..];
+    }
+    n
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -121,5 +197,17 @@ mod tests {
         assert_eq!(plain("<p>Tom &amp; <b>Jerry</b></p>"), "Tom & Jerry");
         // Escaped markup in the source stays literal text.
         assert_eq!(plain("1 &amp;lt; 2"), "1 &lt; 2");
+    }
+
+    #[test]
+    fn typing_hides_the_rest_without_touching_markup() {
+        let html = "<p>Hi <strong>there</strong> &amp; you</p>";
+        assert_eq!(typed(html, 1.0), html);
+        // 14 characters; half is 7: "Hi ther".
+        assert_eq!(
+            typed(html, 0.5),
+            "<p>Hi <strong>ther<span style=\"opacity:0\">e</span></strong><span style=\"opacity:0\"> &amp; you</span></p>"
+        );
+        assert_eq!(typed(html, 0.0), "<p><span style=\"opacity:0\">Hi </span><strong><span style=\"opacity:0\">there</span></strong><span style=\"opacity:0\"> &amp; you</span></p>");
     }
 }

@@ -325,7 +325,6 @@ body { background: var(--podium-bg); color: var(--podium-text); font: 15px/1.4 s
 .podium-enter-down { animation-name: podium-from-above; animation-timing-function: ease-out; }
 .podium-enter-zoom { animation-name: podium-zoom-in; animation-timing-function: ease-out; }
 .podium-enter-zoom-out { animation-name: podium-zoom-out; animation-timing-function: ease-out; }
-.podium-enter-flip { animation-name: podium-flip; animation-timing-function: ease-out; }
 @keyframes podium-fade { from { opacity: 0; } to { opacity: 1; } }
 @keyframes podium-from-right { from { transform: translateX(100%); } to { transform: none; } }
 @keyframes podium-from-left { from { transform: translateX(-100%); } to { transform: none; } }
@@ -333,7 +332,39 @@ body { background: var(--podium-bg); color: var(--podium-text); font: 15px/1.4 s
 @keyframes podium-from-above { from { transform: translateY(-100%); } to { transform: none; } }
 @keyframes podium-zoom-in { from { transform: scale(.6); opacity: 0; } to { transform: none; opacity: 1; } }
 @keyframes podium-zoom-out { from { transform: scale(1.4); opacity: 0; } to { transform: none; opacity: 1; } }
-@keyframes podium-flip { from { transform: perspective(1200px) rotateY(90deg); opacity: 0; } to { transform: none; opacity: 1; } }
+.podium-enter-dissolve { animation-name: podium-dissolve; animation-timing-function: steps(8, jump-start); }
+.podium-enter-cover { animation-name: podium-from-right; animation-timing-function: ease-out; box-shadow: -12px 0 32px rgba(0,0,0,.25); }
+.podium-enter-rotate { animation-name: podium-rotate-in; animation-timing-function: ease-out; }
+/* Both faces turn about the cube's centre, half a stage width (1280px) behind the screen. */
+.podium-enter-cube { animation-name: podium-cube-in; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
+@keyframes podium-dissolve { from { opacity: 0; filter: blur(3px) contrast(1.4); } to { opacity: 1; filter: none; } }
+@keyframes podium-rotate-in { from { transform: rotate(-180deg) scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
+/* Mid-turn the cube backs off, so its near edge stays inside the slide. */
+@keyframes podium-cube-in { from { transform: perspective(2400px) translateZ(0) rotateY(90deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(0deg); } }
+.podium-enter-flip { animation-timing-function: ease-out; animation-name: podium-flip-in; }
+@keyframes podium-flip-in { 0%, 50% { transform: perspective(1200px) rotateY(-90deg); opacity: 0; } 51% { opacity: 1; } to { transform: perspective(1200px) rotateY(0deg); opacity: 1; } }
+
+/* The slide leaving, under or over the one coming in. */
+.podium-leaving { animation-fill-mode: both; }
+.podium-leave-hold { animation-name: podium-hold; }
+.podium-leave-fade { animation-name: podium-fade-out; animation-timing-function: ease; }
+.podium-leave-left { animation-name: podium-to-left; animation-timing-function: ease-out; }
+.podium-leave-uncover { animation-name: podium-to-left; animation-timing-function: ease-in-out; box-shadow: 12px 0 32px rgba(0,0,0,.25); }
+.podium-leave-grow { animation-name: podium-grow-out; animation-timing-function: ease-out; }
+.podium-leave-flip { animation-name: podium-flip-out; animation-timing-function: ease-in; }
+.podium-leave-cube { animation-name: podium-cube-out; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
+@keyframes podium-hold { from, to { opacity: 1; } }
+@keyframes podium-fade-out { from { opacity: 1; } to { opacity: 0; } }
+@keyframes podium-to-left { from { transform: none; } to { transform: translateX(-100%); } }
+@keyframes podium-grow-out { from { transform: none; opacity: 1; } to { transform: scale(.7); opacity: 0; } }
+@keyframes podium-flip-out { 0% { transform: perspective(1200px) rotateY(0deg); opacity: 1; } 50% { transform: perspective(1200px) rotateY(90deg); opacity: 1; } 51%, to { transform: perspective(1200px) rotateY(90deg); opacity: 0; } }
+@keyframes podium-cube-out { from { transform: perspective(2400px) translateZ(0) rotateY(0deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(-45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(-90deg); } }
+
+/* Morph: a block shared with the slide before starts on its old box. */
+@keyframes podium-morph { from { translate: var(--pd-mx) var(--pd-my); scale: var(--pd-msx) var(--pd-msy); } }
+
 @media (prefers-reduced-motion: reduce) {
   [class^="podium-enter-"] { animation-name: podium-fade !important; }
+  .podium-leaving { display: none; }
+  .podium-block { animation: none !important; }
 }

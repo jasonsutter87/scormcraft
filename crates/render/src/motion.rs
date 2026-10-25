@@ -67,9 +67,24 @@ pub struct Frame {
     pub clip: Option<String>,
     /// CSS `transform-origin` for the transforms above.
     pub origin: Option<&'static str>,
+    /// How much of the text is typed so far, `0..=1`, while a Typewriter
+    /// entrance plays. Blocks without text wipe on in steps instead
+    /// ([`Frame::typed_clip`]).
+    pub typed: Option<f64>,
 }
 
+/// How many steps a block without text takes to type on.
+const TYPE_STEPS: f64 = 12.0;
+
 impl Frame {
+    /// Typewriter on a block without text: a wipe that moves in steps, like
+    /// keys striking.
+    pub fn typed_clip(&self) -> Option<String> {
+        let p = self.typed?;
+        let shown = (p * TYPE_STEPS).ceil() / TYPE_STEPS;
+        Some(format!("inset(0 {:.2}% 0 0)", (1.0 - shown) * 100.0))
+    }
+
     /// Inline CSS for the frame, empty when nothing is animating.
     pub fn css(&self) -> String {
         let mut s = String::new();
@@ -98,6 +113,9 @@ fn is_entrance(a: AnimationType) -> bool {
     matches!(a, FadeIn | SlideLeft | SlideRight | SlideUp | SlideDown | ZoomIn | BounceIn | Typewriter | Wipe | Blur | Grow | Flip)
 }
 
+/// The size Grow starts from and Shrink ends at.
+const GROW_FROM: f64 = 0.6;
+
 fn apply(a: AnimationType, p: f64, raw: f64, reduced: bool, f: &mut Frame) {
     use AnimationType::*;
     let inv = 1.0 - p;
@@ -117,13 +135,27 @@ fn apply(a: AnimationType, p: f64, raw: f64, reduced: bool, f: &mut Frame) {
         SlideRight => f.transform.push(format!("translateX({:.2}%)", -inv * 100.0)),
         SlideUp => f.transform.push(format!("translateY({:.2}%)", inv * 100.0)),
         SlideDown => f.transform.push(format!("translateY({:.2}%)", -inv * 100.0)),
-        ZoomIn | Grow | BounceIn => f.transform.push(format!("scale({p:.4})")),
-        ZoomOut | Shrink | BounceOut => f.transform.push(format!("scale({inv:.4})")),
+        ZoomIn => f.transform.push(format!("scale({p:.4})")),
+        ZoomOut => f.transform.push(format!("scale({inv:.4})")),
+        // Grow fades in from a little smaller; Zoom comes from nothing.
+        Grow => {
+            f.opacity = Some(p);
+            f.transform.push(format!("scale({:.4})", GROW_FROM + (1.0 - GROW_FROM) * p));
+        }
+        Shrink => {
+            f.opacity = Some(inv);
+            f.transform.push(format!("scale({:.4})", 1.0 - (1.0 - GROW_FROM) * p));
+        }
+        // Bounces whatever the easing, which is what tells it from Zoom.
+        BounceIn => f.transform.push(format!("scale({:.4})", ease(Easing::Bounce, raw))),
+        BounceOut => f.transform.push(format!("scale({:.4})", ease(Easing::Bounce, 1.0 - raw))),
         Pulse => f.transform.push(format!("scale({:.4})", 1.0 + 0.08 * (raw * std::f64::consts::PI).sin())),
         Shake => f.transform.push(format!("translateX({:.2}px)", 8.0 * (raw * 6.0 * std::f64::consts::PI).sin() * (1.0 - raw))),
         Spin => f.transform.push(format!("rotate({:.2}deg)", p * 360.0)),
         Flip => f.transform.push(format!("perspective(600px) rotateY({:.2}deg)", inv * 90.0)),
-        Typewriter | Wipe => f.clip = Some(format!("inset(0 {:.2}% 0 0)", inv * 100.0)),
+        Wipe => f.clip = Some(format!("inset(0 {:.2}% 0 0)", inv * 100.0)),
+        // Character by character, at an even pace whatever the easing.
+        Typewriter => f.typed = Some(raw),
         Blur => {
             f.opacity = Some(p);
             f.filter = Some(format!("blur({:.2}px)", inv * 12.0));
@@ -326,6 +358,40 @@ mod tests {
         assert_eq!(frame(&b, Some(&t), 3000.0), Frame::default());
         assert_eq!(frame(&b, Some(&t), 4500.0).opacity, Some(0.5));
         assert_eq!(frame(&b, Some(&t), 9000.0).opacity, Some(0.0));
+    }
+
+    /// The frame halfway through a one-second `animation` with `easing`.
+    fn halfway(animation: &str, easing: &str) -> Frame {
+        let t: Timeline = serde_json::from_value(json!({ "entries": [
+            { "objectId": "00000001-0000-4000-8000-000000000000", "startTime": 0, "duration": 1000, "animation": animation, "easing": easing }
+        ]})).unwrap();
+        frame(&block(json!({})), Some(&t), 500.0)
+    }
+
+    #[test]
+    fn no_two_entrances_look_alike() {
+        let names = ["fadeIn", "slideLeft", "slideRight", "slideUp", "slideDown", "zoomIn", "bounceIn", "typewriter", "wipe", "blur", "grow", "flip"];
+        let frames: Vec<Frame> = names.iter().map(|n| halfway(n, "linear")).collect();
+        for (i, a) in frames.iter().enumerate() {
+            for (j, b) in frames.iter().enumerate().skip(i + 1) {
+                assert_ne!(a, b, "{} looks like {}", names[i], names[j]);
+            }
+        }
+        // Typewriter types at an even pace whatever the easing.
+        assert_eq!(halfway("typewriter", "easeIn").typed, Some(0.5));
+        // Grow starts from a little smaller and fades; Bounce bounces even when linear.
+        assert_eq!(halfway("grow", "linear").opacity, Some(0.5));
+        assert_ne!(halfway("bounceIn", "linear"), halfway("zoomIn", "linear"));
+        assert_ne!(halfway("shrink", "linear"), halfway("zoomOut", "linear"));
+    }
+
+    #[test]
+    fn typewriter_steps_on_blocks_without_text() {
+        let f = Frame { typed: Some(0.5), ..Frame::default() };
+        assert_eq!(f.typed_clip().as_deref(), Some("inset(0 50.00% 0 0)"));
+        let f = Frame { typed: Some(0.51), ..Frame::default() };
+        // The next step, not a smooth wipe.
+        assert_eq!(f.typed_clip().as_deref(), Some("inset(0 41.67% 0 0)"));
     }
 
     #[test]

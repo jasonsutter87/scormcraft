@@ -10,7 +10,7 @@ use podium_core::schema::{
 };
 use podium_core::{Id, LocaleKey};
 use podium_player::{Answer, Effect, Input, Player as Engine, Refusal};
-use podium_render::components::{BlockEvent, Captions, Env, ReducedMotion, Reflow, Stage, View};
+use podium_render::components::{BlockEvent, Captions, Env, MorphFrom, ReducedMotion, Reflow, Stage, View};
 use podium_render::css::{Assets, BaseUrl};
 
 use crate::chrome::{activation_stays_here, Bar};
@@ -22,6 +22,7 @@ use crate::narration::{Narration, Want};
 use crate::panels::{available, Popup, SideContent, SidePanel};
 use crate::quiz::{unanswered, FeedbackDialog, QuizPanel};
 use crate::shell::{use_shell, Exit, Shell};
+use crate::transition::{self, moves, Incoming, Leaving, Outgoing};
 
 pub const STYLES: &str = include_str!("player.css");
 
@@ -733,19 +734,57 @@ fn slide_transition(course: &Course, slide: &Id) -> Option<SlideTransition> {
     })
 }
 
-/// The CSS animation that brings a slide in.
-fn transition_class(kind: TransitionType) -> &'static str {
-    match kind {
-        TransitionType::None => "",
-        TransitionType::SlideLeft | TransitionType::Push | TransitionType::Cover => "podium-enter-left",
-        TransitionType::SlideRight | TransitionType::Uncover => "podium-enter-right",
-        TransitionType::SlideUp => "podium-enter-up",
-        TransitionType::SlideDown => "podium-enter-down",
-        TransitionType::Zoom => "podium-enter-zoom",
-        TransitionType::ZoomOut => "podium-enter-zoom-out",
-        TransitionType::Flip | TransitionType::Rotate | TransitionType::Cube => "podium-enter-flip",
-        TransitionType::Fade | TransitionType::Dissolve | TransitionType::Morph => "podium-enter-fade",
+/// The slide leaving as `slide_id` comes in by `transition`, until the
+/// transition has played. `None` when nothing leaves: the first slide,
+/// no transition, or reduced motion.
+fn use_leaving(slide_id: &Id, transition: Option<&SlideTransition>) -> Option<Leaving> {
+    let env = use_context::<Env>();
+    let reduced = try_consume_context::<ReducedMotion>().is_some_and(|r| r.0);
+    // The view as it last was, to draw the old slide as it looked.
+    let last_view = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(View::default())));
+    let seen = last_view.clone();
+    use_effect(move || *seen.borrow_mut() = env.view.read().clone());
+    // The slide on screen, and the one leaving it.
+    let shown = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new((slide_id.clone(), None::<Leaving>))));
+    // Bumped when a transition has played, to draw the slide alone again.
+    let mut played = use_signal(|| 0u32);
+    let _ = played();
+    let mut now = shown.borrow_mut();
+    if &now.0 != slide_id {
+        let leaving = transition.filter(|t| !reduced && t.kind != TransitionType::None && t.duration > 0.0).map(|t| Leaving {
+            slide_id: now.0.clone(),
+            view: last_view.borrow().clone(),
+            kind: t.kind,
+            duration_ms: t.duration,
+        });
+        if let Some(l) = &leaving {
+            let (shown, id) = (shown.clone(), l.slide_id.clone());
+            gloo_timers::callback::Timeout::new(l.duration_ms as u32 + 50, move || {
+                let mut s = shown.borrow_mut();
+                if s.1.as_ref().is_some_and(|l| l.slide_id == id) {
+                    s.1 = None;
+                    drop(s);
+                    // The viewport may be gone by now.
+                    if let Ok(mut n) = played.try_write() {
+                        *n += 1;
+                    }
+                }
+            })
+            .forget();
+        }
+        *now = (slide_id.clone(), leaving);
     }
+    now.1.clone()
+}
+
+/// For a Morph transition, where the incoming slide's shared blocks were.
+fn morph_from(ctl: &Ctl, leaving: Option<&Leaving>, slide_id: &Id) -> Option<MorphFrom> {
+    let l = leaving.filter(|l| l.kind == TransitionType::Morph)?;
+    let engine = ctl.engine.peek();
+    let course = engine.course();
+    let old = course.slides().find(|s| s.id() == &l.slide_id)?;
+    let new = course.slides().find(|s| s.id() == slide_id)?;
+    Some(MorphFrom { blocks: transition::morph(old, new), duration_ms: l.duration_ms })
 }
 
 /// How wide a slide is laid out on a phone held upright, in stage pixels.
@@ -791,6 +830,8 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
             ctl.send(Input::Swipe { direction });
         }
     };
+    // The slide leaving, kept on screen while the transition plays.
+    let leaving = use_leaving(&slide_id, transition.as_ref());
     // The space the slide is given, in px.
     let mut area = use_signal(|| (0.0f64, 0.0f64));
     let (w, h) = area();
@@ -837,12 +878,20 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
                 class: "podium-scaler",
                 style: "width:{stage.width as f64 * scale()}px;height:{stage.height as f64 * scale()}px;",
                 div {
-                    style: "position:relative;transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;",
-                    div {
-                        key: "{slide_id}",
-                        class: transition.as_ref().map(|t| transition_class(t.kind)).unwrap_or(""),
-                        style: "animation-duration:{transition.as_ref().map(|t| t.duration).unwrap_or(0.0)}ms;",
-                        Stage { slide_id: slide_id.clone() }
+                    style: "position:relative;transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;overflow:hidden;",
+                    // In lists so a new key mounts a new slide, which plays its
+                    // transition: a lone keyed child would keep the old one.
+                    for l in leaving.clone() {
+                        Outgoing { key: "leaving-{l.slide_id}", leaving: l }
+                    }
+                    for id in [slide_id.clone()] {
+                        Incoming {
+                            key: "{id}",
+                            slide_id: id.clone(),
+                            class: transition.as_ref().map(|t| moves(t.kind).enter).unwrap_or(""),
+                            duration_ms: transition.as_ref().map(|t| t.duration).unwrap_or(0.0),
+                            morph: morph_from(&ctl, leaving.as_ref(), &id),
+                        }
                     }
                     if !phone {
                         SubtitleOverlay {}
@@ -878,7 +927,7 @@ fn PhonePage(slide_id: Id, transition: Option<SlideTransition>, scale: f64, min_
                 },
                 div {
                     key: "{slide_id}",
-                    class: transition.as_ref().map(|t| transition_class(t.kind)).unwrap_or(""),
+                    class: transition.as_ref().map(|t| moves(t.kind).enter).unwrap_or(""),
                     style: "animation-duration:{transition.as_ref().map(|t| t.duration).unwrap_or(0.0)}ms;",
                     Stage { slide_id: slide_id.clone() }
                 }
