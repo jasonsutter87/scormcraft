@@ -24,3 +24,24 @@ test('applying a theme pack restyles the course', async ({ page }) => {
   expect(c.theme.pack?.id).toBe('field-manual');
   expect(c.theme.player?.preset).toBe('classic');
 });
+
+test("a pack's colourway recolours the course", async ({ page }) => {
+  const id = await openCourse(page, 'customer-service');
+  await page.getByRole('button', { name: 'Slide size, theme and background' }).click();
+  const card = page.locator('.pack-card').filter({ hasText: 'Field Manual' });
+  await card.getByRole('button', { name: /Apply/ }).click();
+  await waitSaved(page);
+  const before = (await savedCourse(id)).course.theme.colors.accent;
+  const ways = card.getByRole('button', { name: /^Colourway / });
+  expect(await ways.count()).toBeGreaterThan(1);
+  // Pick one that isn't the one in use.
+  const n = await ways.count();
+  for (let i = 0; i < n; i++) {
+    if ((await ways.nth(i).getAttribute('aria-pressed')) !== 'true') {
+      await ways.nth(i).click();
+      break;
+    }
+  }
+  await waitSaved(page);
+  expect((await savedCourse(id)).course.theme.colors.accent).not.toBe(before);
+});

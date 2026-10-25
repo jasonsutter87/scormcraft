@@ -25,4 +25,16 @@ test('share for review, comment as the reviewer, and the team sees it', async ({
   // The Review button counts the new comment.
   await page.getByRole('button', { name: /^Review.*1 new/ }).click();
   await expect(page.getByText('The second bullet has a typo.')).toBeVisible();
+
+  // Reply, resolve (the thread leaves the open list), and reopen.
+  await page.getByRole('button', { name: 'Reply', exact: true }).first().click();
+  await page.getByRole('textbox', { name: 'Your reply' }).fill('Fixed, thanks.');
+  await page.getByRole('button', { name: 'Reply', exact: true }).last().click();
+  await expect(page.getByText('Fixed, thanks.')).toBeVisible();
+  await page.getByRole('button', { name: 'Resolve', exact: true }).click();
+  await expect(page.getByText('The second bullet has a typo.')).toBeHidden();
+  await page.getByRole('checkbox', { name: 'Resolved (1)' }).check();
+  await expect(page.getByText('The second bullet has a typo.')).toBeVisible();
+  await page.getByRole('button', { name: 'Reopen', exact: true }).click();
+  await expect(page.getByRole('button', { name: 'Resolve', exact: true })).toBeVisible();
 });
