@@ -9,9 +9,11 @@ mod export;
 mod import;
 mod headers;
 mod limit;
+mod mail;
 mod middleware;
 mod openapi;
 mod page;
+mod review;
 mod themes;
 mod voiceover;
 
@@ -28,6 +30,7 @@ use tower_http::trace::TraceLayer;
 
 pub use error::ApiError;
 pub use limit::{Limits, Rate};
+pub use mail::{Email, MailConfig, Outbox};
 
 #[derive(Debug, Clone)]
 pub struct Config {
@@ -56,6 +59,10 @@ pub struct Config {
     /// The built player (`apps/player-web`), which LMS exports ship. Without
     /// it the export endpoint answers `503`. Read on each export.
     pub player_dir: Option<std::path::PathBuf>,
+    /// The address people reach the server at, without a trailing slash,
+    /// for links in email (`https://podium.example.com`).
+    pub public_url: String,
+    pub mail: MailConfig,
 }
 
 impl Default for Config {
@@ -70,6 +77,8 @@ impl Default for Config {
             trust_proxy: false,
             kokoro_dir: None,
             player_dir: None,
+            public_url: "http://127.0.0.1:8080".into(),
+            mail: MailConfig::Off,
         }
     }
 }
@@ -81,6 +90,7 @@ pub struct AppState {
     pub config: Arc<Config>,
     pub limits: Arc<limit::Limiters>,
     voiceover: Arc<voiceover::Voiceover>,
+    mailer: Arc<mail::Mailer>,
     /// Held while a tenant's built-in theme packs are installed.
     theme_seeding: Arc<tokio::sync::Mutex<()>>,
     /// The theme packs every organisation is given: those built into the binary.
@@ -91,7 +101,17 @@ impl AppState {
     pub fn new(db: Database, blobs: Arc<dyn BlobStore>, config: Config) -> Self {
         let limits = Arc::new(limit::Limiters::new(&config.limits));
         let voiceover = Arc::new(voiceover::Voiceover::new(config.kokoro_dir.clone()));
-        Self { assets: Assets::new(db.clone(), blobs), db, config: Arc::new(config), limits, voiceover, theme_seeding: Arc::default(), builtin_packs: Arc::new(themes::shipped()) }
+        let mailer = Arc::new(mail::Mailer::new(&config.mail));
+        Self {
+            assets: Assets::new(db.clone(), blobs),
+            db,
+            config: Arc::new(config),
+            limits,
+            voiceover,
+            mailer,
+            theme_seeding: Arc::default(),
+            builtin_packs: Arc::new(themes::shipped()),
+        }
     }
 }
 
@@ -101,6 +121,13 @@ impl AppState {
     pub fn with_builtin_packs(mut self, packs: Vec<podium_theme_packs::Package>) -> Self {
         self.builtin_packs = Arc::new(packs);
         self
+    }
+
+    /// Keep email in memory, as if sent, for a test to read. For tests.
+    pub fn with_outbox(mut self) -> (Self, Outbox) {
+        let (mailer, outbox) = mail::Mailer::memory();
+        self.mailer = Arc::new(mailer);
+        (self, outbox)
     }
 }
 
@@ -113,6 +140,18 @@ fn created<T: serde::Serialize>(location: String, body: T) -> error::ApiResult<R
 /// URL of a tenant-scoped resource, e.g. `tenant_path(&t, "courses/{id}")`.
 fn tenant_path(tenant: &podium_core::Id, rest: &str) -> String {
     format!("{}/tenants/{tenant}/{rest}", podium_api::API_PREFIX)
+}
+
+/// A request path as logged: a review token is a credential, so it is cut out.
+fn logged_path(path: &str) -> std::borrow::Cow<'_, str> {
+    let review = format!("{}{}", podium_api::API_PREFIX, podium_api::REVIEW_PATH);
+    match path.strip_prefix(review.as_str()) {
+        Some(rest) => {
+            let after = rest.find('/').map_or("", |i| &rest[i..]);
+            format!("{review}…{after}").into()
+        }
+        None => path.into(),
+    }
 }
 
 pub fn app(state: AppState) -> Router {
@@ -137,7 +176,14 @@ pub fn app(state: AppState) -> Router {
         .route("/themes/{theme}", get(themes::get).delete(themes::delete))
         .route("/voiceover/voices", get(voiceover::voices))
         .route("/voiceover/generate", post(voiceover::generate))
-        .route("/members", post(auth::add_member));
+        .route("/members", post(auth::add_member))
+        .route("/courses/{course}/review-links", get(review::links).post(review::create_link))
+        .route("/courses/{course}/review-links/{link}", get(review::link).delete(review::revoke_link))
+        .route("/courses/{course}/review-links/{link}/renew", post(review::renew_link))
+        .route("/courses/{course}/comments", get(review::comments).post(review::add_comment))
+        .route("/courses/{course}/comments/seen", post(review::mark_seen))
+        .route("/courses/{course}/comments/{comment}/resolved", axum::routing::put(review::set_resolved))
+        .route("/comments", get(review::counts));
 
     let studio = state.config.studio_dir.clone();
     let v1 = Router::new()
@@ -147,6 +193,10 @@ pub fn app(state: AppState) -> Router {
         .route("/auth/logout", post(auth::logout))
         .route("/me", get(auth::me))
         .route("/validate", post(courses::validate))
+        // A reviewer's link: the token in the path is the credential.
+        .route("/review/{token}", get(review::session))
+        .route("/review/{token}/media/{file}", get(review::media))
+        .route("/review/{token}/comments", get(review::reviewer_comments).post(review::reviewer_comment))
         .nest("/tenants/{tenant}", tenant);
     let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
@@ -175,11 +225,23 @@ pub fn app(state: AppState) -> Router {
         .layer(axum::middleware::from_fn(middleware::json_errors))
         .layer(TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<_>| {
             let id = req.headers().get(podium_api::REQUEST_ID_HEADER).and_then(|v| v.to_str().ok()).unwrap_or("");
-            tracing::info_span!("request", request_id = %id, method = %req.method(), uri = %req.uri().path())
+            tracing::info_span!("request", request_id = %id, method = %req.method(), uri = %logged_path(req.uri().path()))
         }))
         // Outermost, so the trace span can see the id.
         .layer(axum::middleware::from_fn(middleware::request_id))
         // Around everything, so no response leaves without them.
         .layer(axum::middleware::from_fn(move |req, next| headers::security_headers(studio_csp.clone(), req, next)))
         .with_state(state)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::logged_path;
+
+    #[test]
+    fn review_tokens_stay_out_of_the_logs() {
+        assert_eq!(logged_path("/api/v1/review/abc123"), "/api/v1/review/…");
+        assert_eq!(logged_path("/api/v1/review/abc123/media/x.png"), "/api/v1/review/…/media/x.png");
+        assert_eq!(logged_path("/api/v1/me"), "/api/v1/me");
+    }
 }

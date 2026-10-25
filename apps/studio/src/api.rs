@@ -6,9 +6,10 @@
 
 use gloo_net::http::{Request, RequestBuilder};
 use podium_api::{
-    AssetInfo, CourseResponse, CourseSummary, ErrorBody, GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, Page,
-    SessionResponse, SignupRequest, ThemePackResponse, UpdateCourseRequest, VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER,
-    MAX_PAGE_SIZE,
+    AssetInfo, CommentCountsInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
+    GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
+    ReviewLinkInfo, ReviewSession, SessionResponse, SetResolvedRequest, SignupRequest, ThemePackResponse, UpdateCourseRequest,
+    VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE, REVIEW_PATH,
 };
 use podium_core::schema::Course;
 use podium_core::Id;
@@ -223,6 +224,80 @@ pub async fn voices(tenant: &Id) -> ApiResult<VoicesResponse> {
 /// as an asset.
 pub async fn generate_voiceover(tenant: &Id, req: &GenerateVoiceoverRequest) -> ApiResult<VoiceoverResponse> {
     send_json(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/voiceover/generate")), req).await
+}
+
+// Review, for members.
+
+pub async fn review_links(tenant: &Id, course: &Id) -> ApiResult<Vec<ReviewLinkInfo>> {
+    get_all(&format!("{}/{course}/review-links", courses(tenant))).await
+}
+
+/// Share the course with one reviewer; the server emails them if it can.
+pub async fn create_review_link(tenant: &Id, course: &Id, req: &CreateReviewLinkRequest) -> ApiResult<ReviewLinkCreated> {
+    send_json(Request::post(&format!("{}/{course}/review-links", courses(tenant))), req).await
+}
+
+/// A new link for the same reviewer; the old one stops working.
+pub async fn renew_review_link(tenant: &Id, course: &Id, link: &Id) -> ApiResult<ReviewLinkCreated> {
+    send_json(Request::post(&format!("{}/{course}/review-links/{link}/renew", courses(tenant))), &RenewReviewLinkRequest::default())
+        .await
+}
+
+pub async fn revoke_review_link(tenant: &Id, course: &Id, link: &Id) -> ApiResult<()> {
+    let url = format!("{}/{course}/review-links/{link}", courses(tenant));
+    finish(with_csrf(Request::delete(&url)).build().map_err(ApiError::network)?).await
+}
+
+pub async fn comments(tenant: &Id, course: &Id) -> ApiResult<Vec<CommentInfo>> {
+    get_all(&format!("{}/{course}/comments", courses(tenant))).await
+}
+
+pub async fn add_comment(tenant: &Id, course: &Id, req: &NewCommentRequest) -> ApiResult<CommentInfo> {
+    send_json(Request::post(&format!("{}/{course}/comments", courses(tenant))), req).await
+}
+
+pub async fn set_resolved(tenant: &Id, course: &Id, comment: &Id, resolved: bool) -> ApiResult<CommentInfo> {
+    let url = format!("{}/{course}/comments/{comment}/resolved", courses(tenant));
+    send_json(Request::put(&url), &SetResolvedRequest { resolved }).await
+}
+
+pub async fn mark_comments_seen(tenant: &Id, course: &Id) -> ApiResult<()> {
+    let url = format!("{}/{course}/comments/seen", courses(tenant));
+    finish(with_csrf(Request::post(&url)).build().map_err(ApiError::network)?).await
+}
+
+/// Open and unseen comment counts, per course.
+pub async fn comment_counts(tenant: &Id) -> ApiResult<Vec<CommentCountsInfo>> {
+    get_all(&format!("{API_PREFIX}/tenants/{tenant}/comments")).await
+}
+
+// Review, for a reviewer: the token is the credential.
+
+fn review(token: &str) -> String {
+    format!("{API_PREFIX}{REVIEW_PATH}{token}")
+}
+
+pub async fn review_session(token: &str) -> ApiResult<ReviewSession> {
+    get(&review(token)).await
+}
+
+pub async fn my_comments(token: &str) -> ApiResult<Vec<CommentInfo>> {
+    get_all(&format!("{}/comments", review(token))).await
+}
+
+pub async fn send_review_comment(token: &str, req: &NewCommentRequest) -> ApiResult<CommentInfo> {
+    send_json(Request::post(&format!("{}/comments", review(token))), req).await
+}
+
+/// Base URL for the shared course's `media/...` paths.
+pub fn review_media_base(token: &str) -> String {
+    review(token)
+}
+
+/// The reviewer's page for a link, on this server.
+pub fn review_url(path: &str) -> String {
+    let origin = web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default();
+    format!("{origin}{path}")
 }
 
 fn js_bytes(bytes: &[u8]) -> web_sys::js_sys::Uint8Array {

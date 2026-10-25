@@ -211,6 +211,56 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (tenant_id, id)
     );
     "#,
+    // 8: review links and comments. A link lets one outside reviewer, with
+    // no account, play one revision of a course and comment on it; only a
+    // SHA-256 of its token is stored, as for sessions. A comment is written
+    // through a link (`link_id`) or by a member (`user_id`), and a reply
+    // names the comment it answers. `review_seen` is when each member last
+    // looked at a course's comments, for the unread count.
+    r#"
+    CREATE TABLE review_links (
+        id              TEXT PRIMARY KEY,
+        tenant_id       TEXT NOT NULL,
+        course_id       TEXT NOT NULL,
+        revision        INTEGER NOT NULL,
+        token_hash      TEXT NOT NULL UNIQUE,
+        reviewer_name   TEXT NOT NULL,
+        reviewer_email  TEXT NOT NULL,
+        created_by      TEXT NOT NULL REFERENCES users(id),
+        created_at      TEXT NOT NULL,
+        expires_at      TEXT NOT NULL,
+        revoked_at      TEXT,
+        FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
+    );
+    CREATE INDEX review_links_by_course ON review_links(tenant_id, course_id);
+
+    CREATE TABLE review_comments (
+        id              TEXT PRIMARY KEY,
+        tenant_id       TEXT NOT NULL,
+        course_id       TEXT NOT NULL,
+        revision        INTEGER NOT NULL,
+        slide_id        TEXT,
+        x               REAL,
+        y               REAL,
+        parent_id       TEXT REFERENCES review_comments(id),
+        link_id         TEXT REFERENCES review_links(id),
+        user_id         TEXT REFERENCES users(id),
+        author_name     TEXT NOT NULL,
+        body            TEXT NOT NULL,
+        created_at      TEXT NOT NULL,
+        resolved_at     TEXT,
+        FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
+    );
+    CREATE INDEX review_comments_by_course ON review_comments(tenant_id, course_id, created_at);
+
+    CREATE TABLE review_seen (
+        tenant_id   TEXT NOT NULL,
+        course_id   TEXT NOT NULL,
+        user_id     TEXT NOT NULL REFERENCES users(id),
+        seen_at     TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, course_id, user_id)
+    );
+    "#,
 ];
 
 /// A libSQL database with Podium's schema applied.

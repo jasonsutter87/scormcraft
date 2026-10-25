@@ -24,6 +24,7 @@ mod notes;
 mod playback;
 mod player_page;
 mod preview;
+mod review;
 mod ribbon;
 mod slide_props;
 mod splitter;
@@ -261,6 +262,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     let ui = use_context_provider(ui::Ui::new);
     use_context_provider(|| podium_render::components::StatePreview(ui.state_preview));
     playback::use_playback(doc, ui);
+    review::use_review(doc, ui);
 
     rsx! {
         div {
@@ -289,6 +291,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                 }
                 if (ui.triggers_pane)() {
                     triggers::TriggersPane {}
+                }
+                if (ui.review_pane)() {
+                    review::ReviewPane {}
                 }
             }
             statusbar::StatusBar { on_issues: move |_| { let mut b = ui.backstage; b.set(true); } }

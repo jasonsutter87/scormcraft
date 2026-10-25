@@ -314,6 +314,7 @@ pub fn Canvas() -> Element {
                             InlineText { key: "{b.id()}", block: b, on_done: move |_| editing.set(None) }
                         }
                     }
+                    super::review::CanvasPins { scale }
                 }
             }
             if let Some(name) = &layer_name {

@@ -91,6 +91,8 @@ pub struct Ui {
     pub state_preview: Signal<Option<(Id, String)>>,
     /// The Voiceover window is open, for the current slide.
     pub voiceover: Signal<bool>,
+    /// The Review pane on the right: comments and review links.
+    pub review_pane: Signal<bool>,
 }
 
 /// Grid spacings offered in the More menu, in stage pixels.
@@ -127,6 +129,7 @@ impl Ui {
             grid_size: Signal::new(GRID_SIZES[1]),
             state_preview: Signal::new(None),
             voiceover: Signal::new(false),
+            review_pane: Signal::new(false),
         }
     }
 

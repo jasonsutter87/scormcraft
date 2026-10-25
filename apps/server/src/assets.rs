@@ -103,12 +103,18 @@ pub async fn media(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
+    media_file(&s, &tenant, &file, &headers).await
+}
+
+/// `media/<file>` of a tenant, to whoever the caller has already let in:
+/// a member above, or a reviewer's link.
+pub(crate) async fn media_file(s: &AppState, tenant: &Id, file: &str, headers: &HeaderMap) -> ApiResult<Response> {
     let path = format!("media/{file}");
     if !podium_core::is_safe_asset_path(&path) {
         return Err(ApiError::NotFound);
     }
-    let (asset, bytes, len) = s.assets.open_asset_by_path(&tenant, &path).await?;
-    serve(&asset, bytes, len, &headers, "private, no-cache")
+    let (asset, bytes, len) = s.assets.open_asset_by_path(tenant, &path).await?;
+    serve(&asset, bytes, len, headers, "private, no-cache")
 }
 
 /// The asset id is the validator: every upload gets a new id, and an

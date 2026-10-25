@@ -257,6 +257,143 @@ pub struct VoiceoverResponse {
 }
 
 // ---------------------------------------------------------------------------
+// Review
+// ---------------------------------------------------------------------------
+
+/// Where a reviewer opens a review link: this, then the token.
+pub const REVIEW_PATH: &str = "/review/";
+
+/// Default and longest life of a review link, in days.
+pub const REVIEW_LINK_DAYS: u32 = 30;
+pub const MAX_REVIEW_LINK_DAYS: u32 = 365;
+
+/// Share a course for review with one person.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CreateReviewLinkRequest {
+    /// The reviewer's name, shown on their comments.
+    pub name: String,
+    /// Where the link is emailed, when the server can send email.
+    pub email: String,
+    /// How long the link works, 1 to 365 days; 30 if left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<u32>,
+}
+
+/// Renew a link: a new token, and a new expiry from now.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RenewReviewLinkRequest {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub expires_in_days: Option<u32>,
+}
+
+/// A review link, without its token.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewLinkInfo {
+    pub id: Id,
+    /// The revision the reviewer sees.
+    pub revision: u64,
+    pub reviewer_name: String,
+    pub reviewer_email: String,
+    pub created_by: Id,
+    pub created_at: Timestamp,
+    pub expires_at: Timestamp,
+    pub revoked_at: Option<Timestamp>,
+    /// Neither withdrawn nor expired.
+    pub live: bool,
+    /// Comments written through the link.
+    pub comments: u64,
+}
+
+/// A link just made or renewed. The token is never shown again.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewLinkCreated {
+    pub link: ReviewLinkInfo,
+    pub token: String,
+    /// The reviewer's page, relative to the server: [`REVIEW_PATH`] and the token.
+    pub path: String,
+    /// The link was handed to the server's mailer for the reviewer. False
+    /// when the server has no email set up; send it yourself.
+    pub emailed: bool,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentInfo {
+    pub id: Id,
+    /// The revision it was written against.
+    pub revision: u64,
+    /// The slide it is about; absent for the course as a whole.
+    pub slide_id: Option<Id>,
+    /// Where on the slide it points: fractions of the slide's width and
+    /// height from the top-left.
+    pub x: Option<f64>,
+    pub y: Option<f64>,
+    /// The thread's first comment, for a reply.
+    pub parent_id: Option<Id>,
+    pub author_name: String,
+    /// Written through a review link rather than by a member.
+    pub from_reviewer: bool,
+    /// The review link it came through; members only.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub link_id: Option<Id>,
+    pub body: String,
+    pub created_at: Timestamp,
+    /// On a thread's first comment, when it was resolved.
+    pub resolved_at: Option<Timestamp>,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct NewCommentRequest {
+    /// Up to 5 000 characters.
+    pub body: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub slide_id: Option<Id>,
+    /// A pin, as fractions of the slide; both or neither, and only with `slideId`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub x: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub y: Option<f64>,
+    /// Reply to this thread.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub parent_id: Option<Id>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetResolvedRequest {
+    pub resolved: bool,
+}
+
+/// A course's comment counts for the signed-in member.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommentCountsInfo {
+    pub course_id: Id,
+    /// Threads not yet resolved.
+    pub open: u64,
+    /// Comments by others since the member last opened the course's comments.
+    pub unseen: u64,
+}
+
+/// What a reviewer's page needs: the course as shared, and who they are.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewSession {
+    pub reviewer_name: String,
+    pub organization: String,
+    /// The member who shared it.
+    pub shared_by: String,
+    pub revision: u64,
+    pub expires_at: Timestamp,
+    pub course: Course,
+}
+
+// ---------------------------------------------------------------------------
 // Errors
 // ---------------------------------------------------------------------------
 
