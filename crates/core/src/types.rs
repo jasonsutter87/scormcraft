@@ -73,6 +73,25 @@ macro_rules! validated_string {
     };
 }
 
+/// A JSON Schema for a validated string: a string, described, and matching
+/// `pattern` (in JSON Schema's own regex dialect) where the rule is one.
+macro_rules! string_schema {
+    ($name:ident, $description:literal $(, $pattern:literal)?) => {
+        #[cfg(feature = "schema")]
+        impl schemars::JsonSchema for $name {
+            fn schema_name() -> std::borrow::Cow<'static, str> {
+                stringify!($name).into()
+            }
+            fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+                #[allow(unused_mut)]
+                let mut s = schemars::json_schema!({ "type": "string", "description": $description });
+                $( s.insert("pattern".into(), $pattern.into()); )?
+                s
+            }
+        }
+    };
+}
+
 fn rx(pattern: &str) -> Regex {
     Regex::new(pattern).expect("static regex")
 }
@@ -232,6 +251,19 @@ validated_string!(
     MimeType, "mime type",
     |s| if s.len() <= 127 && MIME_RX.is_match(s) { Ok(()) } else { Err("expected type/subtype") }
 );
+
+string_schema!(Id, "A UUID, optionally prefixed with a kind tag such as `text-`.",
+    "^(?:[a-zA-Z]+-)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$");
+string_schema!(LocaleKey, "A locale code such as `en` or `en-US`.",
+    "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$");
+string_schema!(SafeKey, "A key of letters, digits, `.`, `_` or `-`, at most 80 characters.", "^[A-Za-z0-9._-]{1,80}$");
+string_schema!(Color, "A CSS colour: `#hex`, `rgb()`, `hsl()`, `transparent`, `currentColor`, or `var(--pd-<name>)` for a theme colour.");
+string_schema!(HexColor, "A hex colour: `#rgb`, `#rrggbb` or `#rrggbbaa`.",
+    "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$");
+string_schema!(AssetPath, "A path inside the course bundle: relative, with no `..`, leading slash, drive letter or encoded slash.");
+string_schema!(MediaSrc, "A path inside the course bundle, or an `https://` URL.");
+string_schema!(CaptionSrc, "A path inside the course bundle (captions are never fetched from elsewhere).");
+string_schema!(MimeType, "A media type such as `image/png`.", "^[a-zA-Z]+/[a-zA-Z0-9.+-]+$");
 
 #[cfg(test)]
 mod tests {

@@ -10,6 +10,7 @@ use crate::validate::{Validate, Validator};
 
 /// A value stored in a variable or compared in a condition.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(untagged)]
 pub enum ScalarValue {
     Bool(bool),
@@ -29,6 +30,22 @@ impl Validate for ScalarValue {
 #[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Localized<const MAX: usize>(pub BTreeMap<LocaleKey, String>);
+
+/// Every `Localized` is the same shape in JSON; the length cap is checked
+/// when a course is validated.
+#[cfg(feature = "schema")]
+impl<const MAX: usize> schemars::JsonSchema for Localized<MAX> {
+    fn schema_name() -> std::borrow::Cow<'static, str> {
+        "Localized".into()
+    }
+    fn json_schema(_: &mut schemars::SchemaGenerator) -> schemars::Schema {
+        schemars::json_schema!({
+            "type": "object",
+            "description": "Text by locale code, e.g. `{\"en\": \"Hello\"}`.",
+            "additionalProperties": { "type": "string" }
+        })
+    }
+}
 
 /// Course-level text such as titles and descriptions.
 pub type LocalizedString = Localized<MAX_CONTENT>;
@@ -63,6 +80,7 @@ impl<const MAX: usize> Validate for Localized<MAX> {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum BackgroundFit {
     #[default]
@@ -74,6 +92,7 @@ pub enum BackgroundFit {
 /// Single-layer background. Superseded by `BackgroundStack`, which wins when
 /// both are present.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Background {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -95,6 +114,7 @@ impl Validate for Background {
 /// origin. Point lists (hotspot polygons, motion paths) are not rendered
 /// yet, so their frame of reference is still undecided.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Position {
     pub x: f64,
     pub y: f64,
@@ -106,6 +126,7 @@ impl Validate for Position {
 
 /// Stage pixels.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Size {
     pub width: f64,
     pub height: f64,
@@ -121,6 +142,7 @@ impl Validate for Size {
 /// Responsive breakpoints below desktop. Desktop is the base and never
 /// appears as an override key.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum BreakpointId {
     TabletLandscape,
@@ -130,6 +152,7 @@ pub enum BreakpointId {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub enum Easing {
     #[default]
@@ -142,6 +165,7 @@ pub enum Easing {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ComparisonOperator {
     #[serde(rename = "==")]
     Eq,
@@ -158,6 +182,7 @@ pub enum ComparisonOperator {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum FontWeight {
     #[serde(rename = "100")]
     W100,

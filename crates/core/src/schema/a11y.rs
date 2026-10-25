@@ -8,6 +8,7 @@ use crate::types::{Color, Id};
 use crate::validate::{Validate, Validator};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum WcagLevel {
     A,
     #[default]
@@ -16,6 +17,7 @@ pub enum WcagLevel {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct A11yConfig {
     pub wcag_level: WcagLevel,
@@ -51,6 +53,7 @@ impl Validate for A11yConfig {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct BlockA11y {
     #[serde(default, skip_serializing_if = "Option::is_none")]

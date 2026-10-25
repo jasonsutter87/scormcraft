@@ -30,6 +30,7 @@ pub fn is_font_stack(s: &str) -> bool {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum CaptionPosition {
     #[default]
@@ -38,6 +39,7 @@ pub enum CaptionPosition {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct CaptionStyle {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -76,6 +78,7 @@ impl Validate for CaptionStyle {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Orientation {
     #[default]
@@ -85,6 +88,7 @@ pub enum Orientation {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ResourceType {
     #[default]
@@ -94,6 +98,7 @@ pub enum ResourceType {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct Resource {
     pub id: Id,
@@ -116,6 +121,7 @@ impl Validate for Resource {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GlossaryEntry {
     pub term: String,
     pub definition: String,
@@ -134,6 +140,7 @@ impl Validate for GlossaryEntry {
 /// As of schema 1.0.0 the player reads none of them; they are stored and
 /// edited only, and each needs its behaviour defined when it is implemented.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerConfig {
     /// Mirrors Storyline's "modern" versus "classic" player style. Lectern
@@ -202,6 +209,7 @@ impl Validate for PlayerConfig {
 // ---------------------------------------------------------------------------
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum TransitionType {
     None,
@@ -231,6 +239,7 @@ fn ease() -> Easing {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct SlideTransition {
     #[serde(rename = "type")]
     pub kind: TransitionType,
@@ -252,6 +261,7 @@ impl Validate for SlideTransition {
 /// from the authored `visible` flag again, `resume` comes back shown or
 /// hidden as it was when they left (and its blocks keep their states).
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum LayerRevisit {
     #[default]
@@ -260,6 +270,7 @@ pub enum LayerRevisit {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum Anchor {
     TopLeft,
@@ -271,6 +282,7 @@ pub enum Anchor {
 
 /// An overlay on a slide, shown and hidden by triggers.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SlideLayer {
     pub id: Id,
@@ -318,6 +330,7 @@ impl Validate for SlideLayer {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum AdvanceBehavior {
     /// Wait for the learner to click Next.
@@ -328,6 +341,7 @@ pub enum AdvanceBehavior {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum SlideRevisit {
     Reset,
@@ -339,6 +353,7 @@ pub enum SlideRevisit {
 
 /// Per-slide navigation overrides; absent fields fall back to the course.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct SlideNavigation {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -359,6 +374,7 @@ pub const MAX_AUDIO_MS: f64 = 3_600_000.0;
 /// A slide's voiceover: a recording per language, its subtitles, and, when
 /// it was generated rather than recorded, how.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SlideAudio {
     pub src: BTreeMap<LocaleKey, MediaSrc>,
@@ -406,6 +422,7 @@ pub const MAX_CAPTIONS: usize = 2_000;
 
 /// One subtitle: `text` shows from `start` to `end`, in ms into the recording.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct CaptionCue {
     pub id: Id,
     pub start: f64,
@@ -427,6 +444,7 @@ impl Validate for CaptionCue {
 /// How a recording was generated: the speech engine, its voice and speed,
 /// and the script it read.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GeneratedVoice {
     /// The engine, e.g. `kokoro`; printable ASCII.
     pub engine: String,
@@ -451,6 +469,7 @@ impl Validate for GeneratedVoice {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase", deny_unknown_fields)]
 pub struct SlideOverride {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -463,6 +482,7 @@ pub struct SlideOverride {
 
 /// Author-placed alignment guides (editor only).
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct Guides {
     pub vertical: Vec<i32>,
@@ -483,6 +503,7 @@ impl Validate for Guides {
 
 /// How the slide root lays out its blocks.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum LayoutMode {
     #[default]
@@ -493,6 +514,7 @@ pub enum LayoutMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct GridConfig {
     pub cols: u32,
@@ -516,6 +538,7 @@ impl Validate for GridConfig {
 
 /// Per-breakpoint vertical scrolling; absent = no scroll.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, deny_unknown_fields)]
 pub struct SlideScroll {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -531,6 +554,7 @@ pub struct SlideScroll {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct SlideBase {
     pub id: Id,
@@ -640,6 +664,7 @@ fn three() -> u32 {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "type", rename_all = "kebab-case")]
 pub enum SlideKind {
     Content,
@@ -670,6 +695,7 @@ pub enum SlideKind {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Slide {
     #[serde(flatten)]
     pub base: SlideBase,
@@ -713,6 +739,7 @@ impl Validate for Slide {
 
 /// Storyboard card position in the editor.
 #[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct StoryPosition {
     pub x: f64,
     pub y: f64,
@@ -720,6 +747,7 @@ pub struct StoryPosition {
 
 /// An ordered group of slides, like a chapter.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct Scene {
     pub id: Id,
     pub name: String,

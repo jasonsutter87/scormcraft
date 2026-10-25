@@ -1,0 +1,7865 @@
+{
+  "$defs": {
+    "A11yConfig": {
+      "properties": {
+        "focusIndicatorColor": {
+          "$ref": "#/$defs/Color",
+          "default": "#005fcc"
+        },
+        "focusIndicatorWidth": {
+          "default": 2.0,
+          "format": "double",
+          "type": "number"
+        },
+        "highContrast": {
+          "default": false,
+          "type": "boolean"
+        },
+        "keyboardNavigable": {
+          "default": true,
+          "type": "boolean"
+        },
+        "minimumFontSize": {
+          "default": 14.0,
+          "format": "double",
+          "type": "number"
+        },
+        "reducedMotion": {
+          "default": false,
+          "type": "boolean"
+        },
+        "screenReaderOptimized": {
+          "default": false,
+          "type": "boolean"
+        },
+        "wcagLevel": {
+          "$ref": "#/$defs/WcagLevel",
+          "default": "AA"
+        }
+      },
+      "type": "object"
+    },
+    "AcceptedAnswer": {
+      "additionalProperties": false,
+      "properties": {
+        "feedback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "value": {
+          "description": "Never empty: an empty accepted answer would match an empty response.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "value"
+      ],
+      "type": "object"
+    },
+    "AdvanceBehavior": {
+      "oneOf": [
+        {
+          "const": "user",
+          "description": "Wait for the learner to click Next.",
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Advance `advanceDelayMs` after the timeline ends.",
+          "type": "string"
+        }
+      ]
+    },
+    "Anchor": {
+      "enum": [
+        "top-left",
+        "top-right",
+        "bottom-left",
+        "bottom-right",
+        "center"
+      ],
+      "type": "string"
+    },
+    "AnimationType": {
+      "enum": [
+        "none",
+        "fadeIn",
+        "fadeOut",
+        "slideLeft",
+        "slideRight",
+        "slideUp",
+        "slideDown",
+        "zoomIn",
+        "zoomOut",
+        "bounceIn",
+        "bounceOut",
+        "pulse",
+        "shake",
+        "spin",
+        "flip",
+        "typewriter",
+        "wipe",
+        "blur",
+        "grow",
+        "shrink",
+        "float"
+      ],
+      "type": "string"
+    },
+    "AnswerChoice": {
+      "properties": {
+        "correct": {
+          "default": false,
+          "type": "boolean"
+        },
+        "feedback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "text": {
+          "$ref": "#/$defs/Localized"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
+    },
+    "BackdropFilter": {
+      "properties": {
+        "blur": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "brightness": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "contrast": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "saturate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Background": {
+      "description": "Single-layer background. Superseded by `BackgroundStack`, which wins when\nboth are present.",
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fit": {
+          "$ref": "#/$defs/BackgroundFit",
+          "default": "cover"
+        },
+        "image": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "BackgroundFit": {
+      "enum": [
+        "cover",
+        "contain",
+        "fill"
+      ],
+      "type": "string"
+    },
+    "BackgroundLayer": {
+      "description": "One layer in a background stack, painted back to front.",
+      "oneOf": [
+        {
+          "properties": {
+            "blendMode": {
+              "$ref": "#/$defs/BlendMode",
+              "default": "normal"
+            },
+            "kind": {
+              "const": "color",
+              "type": "string"
+            },
+            "opacity": {
+              "default": 1.0,
+              "format": "double",
+              "type": "number"
+            },
+            "value": {
+              "$ref": "#/$defs/Color"
+            },
+            "visible": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "blendMode": {
+              "$ref": "#/$defs/BlendMode",
+              "default": "normal"
+            },
+            "fill": {
+              "$ref": "#/$defs/Fill"
+            },
+            "kind": {
+              "const": "gradient",
+              "type": "string"
+            },
+            "opacity": {
+              "default": 1.0,
+              "format": "double",
+              "type": "number"
+            },
+            "visible": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "fill"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "blendMode": {
+              "$ref": "#/$defs/BlendMode",
+              "default": "normal"
+            },
+            "fit": {
+              "$ref": "#/$defs/ImageFit",
+              "default": "cover"
+            },
+            "kind": {
+              "const": "image",
+              "type": "string"
+            },
+            "opacity": {
+              "default": 1.0,
+              "format": "double",
+              "type": "number"
+            },
+            "position": {
+              "default": "center",
+              "type": "string"
+            },
+            "scale": {
+              "default": 1.0,
+              "description": "Zoom applied around `position`; 1 = none.",
+              "format": "double",
+              "type": "number"
+            },
+            "src": {
+              "type": "string"
+            },
+            "visible": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "src"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "blendMode": {
+              "$ref": "#/$defs/BlendMode",
+              "default": "normal"
+            },
+            "color": {
+              "$ref": "#/$defs/Color",
+              "default": "#000000"
+            },
+            "kind": {
+              "const": "pattern",
+              "type": "string"
+            },
+            "opacity": {
+              "default": 1.0,
+              "format": "double",
+              "type": "number"
+            },
+            "preset": {
+              "description": "Id into the pattern preset library.",
+              "type": "string"
+            },
+            "rotation": {
+              "default": 0.0,
+              "format": "double",
+              "type": "number"
+            },
+            "scale": {
+              "default": 1.0,
+              "format": "double",
+              "type": "number"
+            },
+            "visible": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "preset"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "blendMode": {
+              "$ref": "#/$defs/BlendMode",
+              "default": "normal"
+            },
+            "color": {
+              "$ref": "#/$defs/Color",
+              "default": "#000000"
+            },
+            "kind": {
+              "const": "decoration",
+              "type": "string"
+            },
+            "opacity": {
+              "default": 1.0,
+              "format": "double",
+              "type": "number"
+            },
+            "position": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Position"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Stage position; absent = stretch to cover the stage."
+            },
+            "preset": {
+              "description": "Id into the decoration preset library.",
+              "type": "string"
+            },
+            "size": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Size"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "visible": {
+              "default": true,
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "kind",
+            "preset"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "BackgroundStack": {
+      "properties": {
+        "layers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/BackgroundLayer"
+          },
+          "type": "array"
+        },
+        "mode": {
+          "$ref": "#/$defs/StackMode",
+          "default": "replace",
+          "description": "Only meaningful on slides; ignored on themes."
+        }
+      },
+      "type": "object"
+    },
+    "BlendMode": {
+      "enum": [
+        "normal",
+        "multiply",
+        "screen",
+        "overlay",
+        "soft-light",
+        "hard-light",
+        "darken",
+        "lighten",
+        "color-dodge"
+      ],
+      "type": "string"
+    },
+    "Block": {
+      "description": "Geometry, styling and behaviour shared by every block type.",
+      "oneOf": [
+        {
+          "properties": {
+            "content": {
+              "$ref": "#/$defs/Localized",
+              "description": "Rich-text HTML per locale."
+            },
+            "style": {
+              "$ref": "#/$defs/TextStyle",
+              "default": {
+                "color": "#000000",
+                "fontFamily": "Inter",
+                "fontSize": 16.0,
+                "fontStyle": "normal",
+                "fontWeight": "400",
+                "letterSpacing": 0.0,
+                "lineHeight": 1.5,
+                "textAlign": "left",
+                "textDecoration": "none",
+                "textTransform": "none",
+                "verticalAlign": "top"
+              }
+            },
+            "type": {
+              "const": "text",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "alt": {
+              "$ref": "#/$defs/Localized"
+            },
+            "filter": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ImageFilter"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "fit": {
+              "$ref": "#/$defs/ImageBlockFit",
+              "default": "contain"
+            },
+            "src": {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            "type": {
+              "const": "image",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "src",
+            "alt"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "autoplay": {
+              "default": false,
+              "type": "boolean"
+            },
+            "captions": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$": {
+                  "$ref": "#/$defs/CaptionSrc"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "chapters": {
+              "description": "Named points in the video, for the player's chapter list.",
+              "items": {
+                "$ref": "#/$defs/VideoChapter"
+              },
+              "type": "array"
+            },
+            "provider": {
+              "$ref": "#/$defs/VideoProvider",
+              "default": "self-hosted"
+            },
+            "src": {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            "type": {
+              "const": "video",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "src"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "autoplay": {
+              "default": false,
+              "type": "boolean"
+            },
+            "captions": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$": {
+                  "$ref": "#/$defs/CaptionSrc"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "showOnCanvas": {
+              "description": "Show native player controls; otherwise the audio is timeline-only.",
+              "type": [
+                "boolean",
+                "null"
+              ]
+            },
+            "src": {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            "type": {
+              "const": "audio",
+              "type": "string"
+            },
+            "voiceover": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$": {
+                  "$ref": "#/$defs/MediaSrc"
+                }
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            }
+          },
+          "required": [
+            "type",
+            "src"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "color": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Color"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Icon stroke colour; absent = inherit."
+            },
+            "iconId": {
+              "description": "Key into the bundled icon registry, painted over the fill.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "shape": {
+              "$ref": "#/$defs/ShapeKind"
+            },
+            "type": {
+              "const": "shape",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "shape"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "action": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ButtonAction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "label": {
+              "$ref": "#/$defs/Localized"
+            },
+            "style": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/TextStyle"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "button",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "label"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "action": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/HotspotAction"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "feedback": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Localized"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "points": {
+              "items": {
+                "$ref": "#/$defs/Position"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "shape": {
+              "$ref": "#/$defs/HotspotShape",
+              "default": "rectangle"
+            },
+            "type": {
+              "const": "hotspot",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "html": {
+              "type": "string"
+            },
+            "type": {
+              "const": "embed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "html"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "defaultValue": {
+              "default": 0.0,
+              "format": "double",
+              "type": "number"
+            },
+            "fillColor": {
+              "$ref": "#/$defs/Color",
+              "default": "#0066cc"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Localized"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "max": {
+              "default": 100.0,
+              "format": "double",
+              "type": "number"
+            },
+            "min": {
+              "default": 0.0,
+              "format": "double",
+              "type": "number"
+            },
+            "showValue": {
+              "default": true,
+              "type": "boolean"
+            },
+            "step": {
+              "default": 1.0,
+              "format": "double",
+              "type": "number"
+            },
+            "trackColor": {
+              "$ref": "#/$defs/Color",
+              "default": "#cccccc"
+            },
+            "type": {
+              "const": "slider",
+              "type": "string"
+            },
+            "variableId": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Variable the value is bound to."
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "defaultValue": {
+              "default": 0.0,
+              "format": "double",
+              "type": "number"
+            },
+            "fillColor": {
+              "$ref": "#/$defs/Color",
+              "default": "#0066cc"
+            },
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Localized"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "max": {
+              "default": 360.0,
+              "format": "double",
+              "type": "number"
+            },
+            "min": {
+              "default": 0.0,
+              "format": "double",
+              "type": "number"
+            },
+            "step": {
+              "default": 1.0,
+              "format": "double",
+              "type": "number"
+            },
+            "trackColor": {
+              "$ref": "#/$defs/Color",
+              "default": "#cccccc"
+            },
+            "type": {
+              "const": "dial",
+              "type": "string"
+            },
+            "variableId": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "content": {
+              "$ref": "#/$defs/Localized"
+            },
+            "customIcon": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/MediaSrc"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "icon": {
+              "$ref": "#/$defs/MarkerIcon",
+              "default": "pin"
+            },
+            "label": {
+              "$ref": "#/$defs/Localized"
+            },
+            "popupPosition": {
+              "$ref": "#/$defs/PopupPosition",
+              "default": "auto"
+            },
+            "type": {
+              "const": "marker",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "label",
+            "content"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "innerBlocks": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Block"
+              },
+              "type": "array"
+            },
+            "scrollDirection": {
+              "$ref": "#/$defs/ScrollDirection",
+              "default": "vertical"
+            },
+            "showScrollbar": {
+              "default": true,
+              "type": "boolean"
+            },
+            "type": {
+              "const": "scroll-panel",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "characterId": {
+              "$ref": "#/$defs/Id"
+            },
+            "expression": {
+              "default": "neutral",
+              "type": "string"
+            },
+            "mirrored": {
+              "default": false,
+              "type": "boolean"
+            },
+            "pose": {
+              "type": "string"
+            },
+            "type": {
+              "const": "character",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "characterId",
+            "pose"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "markup": {
+              "description": "Inline markup, as an alternative to `src`.",
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "src": {
+              "type": "string"
+            },
+            "type": {
+              "const": "svg",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "src"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Children use coordinates relative to the group origin.",
+          "properties": {
+            "children": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Block"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "group",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Instance of a course-level [`Component`]; renders the master's tree.",
+          "properties": {
+            "componentId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "component-instance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "componentId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "align": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FlowAlign"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Cross-axis alignment of children; `start` when unset."
+            },
+            "children": {
+              "default": [],
+              "items": {
+                "$ref": "#/$defs/Block"
+              },
+              "type": "array"
+            },
+            "clipContent": {
+              "description": "Hide what overflows the container's box (CSS `overflow: hidden`).\nNot `clip`: that name is the block's clip-path mask.",
+              "type": "boolean"
+            },
+            "cols": {
+              "default": 12,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "columnGap": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "columns": {
+              "description": "Explicit grid column tracks; wins over `cols`.",
+              "items": {
+                "$ref": "#/$defs/Track"
+              },
+              "type": [
+                "array",
+                "null"
+              ]
+            },
+            "gap": {
+              "description": "Space between children in a row or column; in a grid, the default\nfor `rowGap` and `columnGap` (which fall back to `gutter`).",
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "gutter": {
+              "default": 16.0,
+              "format": "double",
+              "type": "number"
+            },
+            "justify": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/FlowJustify"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Main-axis distribution of a row or column; `start` when unset."
+            },
+            "layout": {
+              "$ref": "#/$defs/ContainerLayout",
+              "default": "free"
+            },
+            "padding": {
+              "default": 0.0,
+              "format": "double",
+              "type": "number"
+            },
+            "paddingSides": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Sides"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Per-side padding; wins over `padding`."
+            },
+            "rowGap": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "container",
+              "type": "string"
+            },
+            "wrap": {
+              "description": "Let a row or column start a new line instead of overflowing.",
+              "type": "boolean"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A templated block laid out by its template, not by geometry.",
+          "properties": {
+            "config": {
+              "additionalProperties": false,
+              "description": "Template-specific settings, validated by the template itself.",
+              "patternProperties": {
+                "^[A-Za-z0-9._-]{1,80}$": true
+              },
+              "type": [
+                "object",
+                "null"
+              ]
+            },
+            "slots": {
+              "additionalProperties": false,
+              "patternProperties": {
+                "^[A-Za-z0-9._-]{1,80}$": {
+                  "$ref": "#/$defs/SlotFill"
+                }
+              },
+              "type": "object"
+            },
+            "templateId": {
+              "type": "string"
+            },
+            "templateVersion": {
+              "description": "Manifest version at author time (semver).",
+              "type": "string"
+            },
+            "type": {
+              "const": "template-instance",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "templateId",
+            "templateVersion",
+            "slots"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "a11y": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlockA11y"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "backdropFilter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackdropFilter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fill"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Surface paint; supersedes `fill` when set."
+        },
+        "border": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Border"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "clip": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ClipPath"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "colSpan": {
+          "description": "Column span inside a grid layout; ignored elsewhere.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "cursor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Cursor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "durationSec": {
+          "description": "Seconds the block stays visible in windowed mode.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Scalar surface colour. When absent, renderers use the block type's\ndefault from [`BlockKind::default_fill`]."
+        },
+        "flipH": {
+          "default": false,
+          "type": "boolean"
+        },
+        "flipV": {
+          "default": false,
+          "type": "boolean"
+        },
+        "flow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlowItem"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Sizing inside a flow container (`row`, `column`, `grid`); ignored in\nany other parent, where `position` and `size` place the block."
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "initialState": {
+          "default": "normal",
+          "type": "string"
+        },
+        "layerOrder": {
+          "default": 0,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "locked": {
+          "default": false,
+          "type": "boolean"
+        },
+        "motionPaths": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/MotionPath"
+          },
+          "type": "array"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "opacity": {
+          "default": 1.0,
+          "format": "double",
+          "type": "number"
+        },
+        "outline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Outline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "overrides": {
+          "additionalProperties": false,
+          "properties": {
+            "phone-landscape": {
+              "$ref": "#/$defs/BlockOverride"
+            },
+            "phone-portrait": {
+              "$ref": "#/$defs/BlockOverride"
+            },
+            "tablet-landscape": {
+              "$ref": "#/$defs/BlockOverride"
+            },
+            "tablet-portrait": {
+              "$ref": "#/$defs/BlockOverride"
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "rotation": {
+          "default": 0.0,
+          "description": "Degrees.",
+          "format": "double",
+          "type": "number"
+        },
+        "shadow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shadow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "shadows": {
+          "default": [],
+          "description": "Extra box-shadows, painted after `shadow`.",
+          "items": {
+            "$ref": "#/$defs/Shadow"
+          },
+          "type": "array"
+        },
+        "size": {
+          "$ref": "#/$defs/Size"
+        },
+        "startSec": {
+          "description": "Seconds before the block enters. Seconds, unlike the slide timeline,\nwhich counts milliseconds.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "states": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ObjectState"
+          },
+          "type": "array"
+        },
+        "timelineMode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TimelineMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transformOrigin": {
+          "description": "CSS `transform-origin`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "transition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Transition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "visible": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "position",
+        "size"
+      ],
+      "type": "object"
+    },
+    "BlockA11y": {
+      "properties": {
+        "altText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ariaDescribedBy": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "ariaLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "decorative": {
+          "default": false,
+          "description": "Removed from focus order and hidden from screen readers.",
+          "type": "boolean"
+        },
+        "focusOrder": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "role": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "skipNavigation": {
+          "default": false,
+          "type": "boolean"
+        },
+        "tabIndex": {
+          "format": "int32",
+          "type": [
+            "integer",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "BlockChoice": {
+      "properties": {
+        "blockId": {
+          "$ref": "#/$defs/Id"
+        },
+        "correct": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "blockId"
+      ],
+      "type": "object"
+    },
+    "BlockDragItem": {
+      "properties": {
+        "blockId": {
+          "$ref": "#/$defs/Id"
+        },
+        "targetZone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "blockId",
+        "targetZone"
+      ],
+      "type": "object"
+    },
+    "BlockOverride": {
+      "additionalProperties": false,
+      "description": "Sparse per-breakpoint diff over a block's desktop values.",
+      "properties": {
+        "colSpan": {
+          "description": "Grid column span at this breakpoint.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "opacity": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Position"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "rotation": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "size": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Size"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "stackOrder": {
+          "description": "Reading order when a layout collapses to one column; lower = higher.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StyleOverride"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "visible": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Border": {
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Color",
+          "default": "#000000"
+        },
+        "radii": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CornerRadii"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "radius": {
+          "default": 0.0,
+          "description": "Uniform radius, used when `radii` is absent.",
+          "format": "double",
+          "type": "number"
+        },
+        "style": {
+          "$ref": "#/$defs/BorderStyle",
+          "default": "solid"
+        },
+        "width": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "BorderStyle": {
+      "enum": [
+        "solid",
+        "dashed",
+        "dotted",
+        "none"
+      ],
+      "type": "string"
+    },
+    "BranchStep": {
+      "properties": {
+        "sceneId": {
+          "$ref": "#/$defs/Id"
+        },
+        "slideId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "sceneId"
+      ],
+      "type": "object"
+    },
+    "BranchingPath": {
+      "description": "A named route through the course, taken when its entry conditions hold.",
+      "properties": {
+        "description": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "entryConditions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "isDefault": {
+          "default": false,
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "steps": {
+          "items": {
+            "$ref": "#/$defs/BranchStep"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "steps"
+      ],
+      "type": "object"
+    },
+    "ButtonAction": {
+      "additionalProperties": false,
+      "description": "`target` is a slide id for `goToSlide` and a URL for `openUrl`. It is a\nplain string, but course validation checks that a `goToSlide` target names\na slide that exists, as it does for trigger actions. The player runs the\naction when the button is clicked, after the block's click triggers.",
+      "properties": {
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "$ref": "#/$defs/ButtonActionType"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "ButtonActionType": {
+      "enum": [
+        "goToSlide",
+        "openUrl",
+        "nextSlide",
+        "prevSlide",
+        "submit"
+      ],
+      "type": "string"
+    },
+    "ButtonStylePreset": {
+      "additionalProperties": false,
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "cornerRadius": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontFamily": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fontSize": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fontWeight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FontWeight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "CaptionCue": {
+      "description": "One subtitle: `text` shows from `start` to `end`, in ms into the recording.",
+      "properties": {
+        "end": {
+          "format": "double",
+          "type": "number"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "start": {
+          "format": "double",
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "start",
+        "end",
+        "text"
+      ],
+      "type": "object"
+    },
+    "CaptionPosition": {
+      "enum": [
+        "bottom",
+        "top"
+      ],
+      "type": "string"
+    },
+    "CaptionSrc": {
+      "description": "A path inside the course bundle (captions are never fetched from elsewhere).",
+      "type": "string"
+    },
+    "CaptionStyle": {
+      "properties": {
+        "backgroundColor": {
+          "$ref": "#/$defs/Color",
+          "default": "#000000"
+        },
+        "backgroundOpacity": {
+          "default": 0.75,
+          "format": "double",
+          "type": "number"
+        },
+        "color": {
+          "$ref": "#/$defs/Color",
+          "default": "#ffffff"
+        },
+        "fontFamily": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fontSizePx": {
+          "default": 16,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "position": {
+          "$ref": "#/$defs/CaptionPosition",
+          "default": "bottom"
+        }
+      },
+      "type": "object"
+    },
+    "Character": {
+      "properties": {
+        "expressions": {
+          "default": [
+            "neutral",
+            "happy",
+            "sad",
+            "surprised",
+            "thinking"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "poses": {
+          "additionalProperties": false,
+          "description": "Pose name to asset id.",
+          "patternProperties": {
+            "^[A-Za-z0-9._-]{1,80}$": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "type": "object"
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "type": {
+          "$ref": "#/$defs/CharacterType"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "poses"
+      ],
+      "type": "object"
+    },
+    "CharacterType": {
+      "enum": [
+        "illustrated",
+        "photographic"
+      ],
+      "type": "string"
+    },
+    "ChromeScheme": {
+      "oneOf": [
+        {
+          "enum": [
+            "light",
+            "dark"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Follow the learner's light or dark setting.",
+          "type": "string"
+        }
+      ]
+    },
+    "ClipPath": {
+      "oneOf": [
+        {
+          "properties": {
+            "kind": {
+              "const": "preset",
+              "type": "string"
+            },
+            "params": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ClipPresetParams"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "shape": {
+              "$ref": "#/$defs/ClipPreset"
+            }
+          },
+          "required": [
+            "kind",
+            "shape"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Raw SVG path `d`, for imported shapes with no preset equivalent.",
+          "properties": {
+            "d": {
+              "type": "string"
+            },
+            "kind": {
+              "const": "path",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "d"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "ClipPreset": {
+      "enum": [
+        "circle",
+        "ellipse",
+        "rounded-rect",
+        "stadium",
+        "pill",
+        "arch",
+        "halfmoon"
+      ],
+      "type": "string"
+    },
+    "ClipPresetParams": {
+      "description": "Preset mask parameters; each preset reads only the fields it needs.",
+      "properties": {
+        "bl": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "br": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "direction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Direction"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which side an arch / halfmoon bulges toward."
+        },
+        "height": {
+          "description": "Bulge height as a fraction of the short edge.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "inset": {
+          "description": "Shrinks the shape inside the block bounds.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tl": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "tr": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Color": {
+      "description": "A CSS colour: `#hex`, `rgb()`, `hsl()`, `transparent`, `currentColor`, or `var(--pd-<name>)` for a theme colour.",
+      "type": "string"
+    },
+    "ComparisonOperator": {
+      "enum": [
+        "==",
+        "!=",
+        ">",
+        "<",
+        ">=",
+        "<="
+      ],
+      "type": "string"
+    },
+    "CompletionConfig": {
+      "properties": {
+        "courseRules": {
+          "default": [
+            {
+              "type": "allSlides"
+            }
+          ],
+          "items": {
+            "$ref": "#/$defs/CourseCompletionRule"
+          },
+          "type": "array"
+        },
+        "logicOperator": {
+          "$ref": "#/$defs/RuleCombinator",
+          "default": "all"
+        }
+      },
+      "type": "object"
+    },
+    "Component": {
+      "description": "Reusable block subtree; instances scale it to their own bounds.",
+      "properties": {
+        "blocks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "type": "array"
+        },
+        "height": {
+          "default": 80.0,
+          "format": "double",
+          "type": "number"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "width": {
+          "default": 240.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "Condition": {
+      "description": "`variable <operator> value`. Conditions fold left to right: each one's\n`logicOperator` joins it to the result so far (default `and`); the first\ncondition's operator is ignored.",
+      "properties": {
+        "logicOperator": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/LogicOperator"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "operator": {
+          "$ref": "#/$defs/ComparisonOperator"
+        },
+        "value": {
+          "$ref": "#/$defs/ScalarValue"
+        },
+        "variableId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "variableId",
+        "operator",
+        "value"
+      ],
+      "type": "object"
+    },
+    "ContainerLayout": {
+      "oneOf": [
+        {
+          "const": "free",
+          "description": "Children are absolutely positioned within the container.",
+          "type": "string"
+        },
+        {
+          "const": "grid",
+          "description": "Children flow into a CSS grid sized by `colSpan`, or by `columns`.",
+          "type": "string"
+        },
+        {
+          "const": "row",
+          "description": "Children flow left to right (CSS flex, `flex-direction: row`).",
+          "type": "string"
+        },
+        {
+          "const": "column",
+          "description": "Children flow top to bottom (CSS flex, `flex-direction: column`).",
+          "type": "string"
+        }
+      ]
+    },
+    "CornerRadii": {
+      "properties": {
+        "bl": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "br": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "tl": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "tr": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "CourseCompletionRule": {
+      "oneOf": [
+        {
+          "properties": {
+            "type": {
+              "const": "allSlides",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "minimum": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "scoreAtLeast",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "minimum"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "minimum": {
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "slidesVisited",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "minimum"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "minimum": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "percentViewed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "minimum"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "operator": {
+              "$ref": "#/$defs/ComparisonOperator"
+            },
+            "type": {
+              "const": "custom",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ScalarValue"
+            },
+            "variableId": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "variableId",
+            "operator",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "CourseMetadata": {
+      "properties": {
+        "author": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "clonedFromCourseId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "createdAt": {
+          "default": "2026-10-25T16:11:49.643874Z",
+          "description": "Missing in a document means \"now\" at decode time, so decoding such a\ndocument twice gives two different courses. Writers always set it.",
+          "format": "date-time",
+          "type": "string"
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "language": {
+          "$ref": "#/$defs/LocaleKey",
+          "default": "en",
+          "description": "Primary locale and fallback for missing translations."
+        },
+        "organization": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "supportedLocales": {
+          "default": [
+            "en"
+          ],
+          "items": {
+            "$ref": "#/$defs/LocaleKey"
+          },
+          "type": "array"
+        },
+        "tags": {
+          "default": [],
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "templateId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Template this course was created from."
+        },
+        "thumbnail": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "title": {
+          "$ref": "#/$defs/Localized"
+        },
+        "updatedAt": {
+          "default": "2026-10-25T16:11:49.643891Z",
+          "format": "date-time",
+          "type": "string"
+        },
+        "version": {
+          "default": "1.0.0",
+          "description": "Author-facing course version, distinct from the schema version.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "title"
+      ],
+      "type": "object"
+    },
+    "CssValue": {
+      "anyOf": [
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ]
+    },
+    "CuePoint": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "pauseTimeline": {
+          "default": false,
+          "description": "Pause until the learner resumes.",
+          "type": "boolean"
+        },
+        "time": {
+          "description": "Milliseconds from slide start.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "time"
+      ],
+      "type": "object"
+    },
+    "Cursor": {
+      "enum": [
+        "default",
+        "pointer",
+        "grab",
+        "text",
+        "move",
+        "help",
+        "not-allowed"
+      ],
+      "type": "string"
+    },
+    "DecorationPosition": {
+      "enum": [
+        "top-right",
+        "bottom-left",
+        "watermark"
+      ],
+      "type": "string"
+    },
+    "Density": {
+      "enum": [
+        "comfortable",
+        "compact"
+      ],
+      "type": "string"
+    },
+    "Direction": {
+      "enum": [
+        "up",
+        "down",
+        "left",
+        "right"
+      ],
+      "type": "string"
+    },
+    "DragItem": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "label": {
+          "$ref": "#/$defs/Localized"
+        },
+        "zone": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "label",
+        "zone"
+      ],
+      "type": "object"
+    },
+    "DropZone": {
+      "properties": {
+        "feedback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "$ref": "#/$defs/Localized"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "DuotoneFilter": {
+      "properties": {
+        "highlight": {
+          "$ref": "#/$defs/HexColor",
+          "description": "Colour mapped to highlights."
+        },
+        "intensity": {
+          "default": 1.0,
+          "description": "1 = full duotone, 0 = original image.",
+          "format": "double",
+          "type": "number"
+        },
+        "shadow": {
+          "$ref": "#/$defs/HexColor",
+          "description": "Colour mapped to shadows. Hex-only: the duotone maths parses hex."
+        }
+      },
+      "required": [
+        "shadow",
+        "highlight"
+      ],
+      "type": "object"
+    },
+    "Easing": {
+      "enum": [
+        "linear",
+        "ease",
+        "easeIn",
+        "easeOut",
+        "easeInOut",
+        "bounce"
+      ],
+      "type": "string"
+    },
+    "FeedbackStyle": {
+      "enum": [
+        "success",
+        "error",
+        "info"
+      ],
+      "type": "string"
+    },
+    "Fill": {
+      "description": "Every \"paint a colour / gradient / image\" site.",
+      "oneOf": [
+        {
+          "properties": {
+            "color": {
+              "$ref": "#/$defs/Color"
+            },
+            "kind": {
+              "const": "solid",
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "color"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "angle": {
+              "default": 180.0,
+              "description": "Degrees; 180 = top to bottom.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "linear-gradient",
+              "type": "string"
+            },
+            "stops": {
+              "items": {
+                "$ref": "#/$defs/GradientStop"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "stops"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "kind": {
+              "const": "radial-gradient",
+              "type": "string"
+            },
+            "shape": {
+              "$ref": "#/$defs/RadialShape",
+              "default": "ellipse"
+            },
+            "stops": {
+              "items": {
+                "$ref": "#/$defs/GradientStop"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "stops"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "from": {
+              "default": 0.0,
+              "description": "Starting angle in degrees.",
+              "format": "double",
+              "type": "number"
+            },
+            "kind": {
+              "const": "conic-gradient",
+              "type": "string"
+            },
+            "stops": {
+              "items": {
+                "$ref": "#/$defs/GradientStop"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "kind",
+            "stops"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "fit": {
+              "$ref": "#/$defs/ImageFit",
+              "default": "cover"
+            },
+            "kind": {
+              "const": "image",
+              "type": "string"
+            },
+            "position": {
+              "default": "center",
+              "description": "CSS `background-position`.",
+              "type": "string"
+            },
+            "src": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "kind",
+            "src"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FlowAlign": {
+      "description": "Cross-axis alignment: `y` in a row, `x` in a column.",
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "stretch",
+        "baseline"
+      ],
+      "type": "string"
+    },
+    "FlowItem": {
+      "description": "A child's sizing inside a flow container, ignored anywhere else. Every\nfield is optional; an unset `width`/`height` uses the block's `size` as a\nfixed size, except `width` in a grid, which fills the cell.",
+      "properties": {
+        "alignSelf": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FlowAlign"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Overrides the container's `align` for this child. A child that\n`fill`s the cross axis stretches regardless."
+        },
+        "grow": {
+          "description": "Share of leftover main-axis space (CSS `flex-grow`). Wins over what\n`fill` implies on that axis.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "height": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sizing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "maxHeight": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "maxWidth": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minHeight": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "minWidth": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rowSpan": {
+          "description": "Grid rows spanned (columns use the block's `colSpan`).",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "width": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sizing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "FlowJustify": {
+      "description": "Main-axis distribution of a stack's children.",
+      "enum": [
+        "start",
+        "center",
+        "end",
+        "space-between",
+        "space-around",
+        "space-evenly"
+      ],
+      "type": "string"
+    },
+    "FontEntry": {
+      "properties": {
+        "assetId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fallback": {
+          "default": "sans-serif",
+          "type": "string"
+        },
+        "family": {
+          "type": "string"
+        },
+        "googleFamily": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "italic": {
+          "default": false,
+          "type": "boolean"
+        },
+        "source": {
+          "$ref": "#/$defs/FontSource"
+        },
+        "url": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "weights": {
+          "default": [
+            "400"
+          ],
+          "items": {
+            "$ref": "#/$defs/FontWeight"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "family",
+        "source"
+      ],
+      "type": "object"
+    },
+    "FontSource": {
+      "enum": [
+        "system",
+        "google",
+        "uploaded"
+      ],
+      "type": "string"
+    },
+    "FontStyle": {
+      "enum": [
+        "normal",
+        "italic"
+      ],
+      "type": "string"
+    },
+    "FontWeight": {
+      "enum": [
+        "100",
+        "200",
+        "300",
+        "400",
+        "500",
+        "600",
+        "700",
+        "800",
+        "900"
+      ],
+      "type": "string"
+    },
+    "FrameHotspot": {
+      "properties": {
+        "feedback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "frame": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "isCorrect": {
+          "default": true,
+          "type": "boolean"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "size": {
+          "$ref": "#/$defs/Size"
+        }
+      },
+      "required": [
+        "id",
+        "frame",
+        "position",
+        "size"
+      ],
+      "type": "object"
+    },
+    "FreeformInteraction": {
+      "description": "Turns a slide's own blocks into an assessed interaction.",
+      "oneOf": [
+        {
+          "properties": {
+            "choices": {
+              "items": {
+                "$ref": "#/$defs/BlockChoice"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "pick-one",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "choices"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "choices": {
+              "items": {
+                "$ref": "#/$defs/BlockChoice"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "pick-many",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "choices"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "acceptedAnswers": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            },
+            "caseSensitive": {
+              "default": false,
+              "type": "boolean"
+            },
+            "inputBlockId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "text-entry",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "inputBlockId",
+            "acceptedAnswers"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/BlockDragItem"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "drag-drop",
+              "type": "string"
+            },
+            "zones": {
+              "items": {
+                "$ref": "#/$defs/FreeformZone"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "items",
+            "zones"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "correctBlockIds": {
+              "items": {
+                "$ref": "#/$defs/Id"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "hotspot",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "correctBlockIds"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "orderedBlockIds": {
+              "items": {
+                "$ref": "#/$defs/Id"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "sequence",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "orderedBlockIds"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "FreeformZone": {
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "label": {
+          "$ref": "#/$defs/Localized"
+        }
+      },
+      "required": [
+        "id",
+        "label"
+      ],
+      "type": "object"
+    },
+    "GeneratedVoice": {
+      "description": "How a recording was generated: the speech engine, its voice and speed,\nand the script it read.",
+      "properties": {
+        "engine": {
+          "description": "The engine, e.g. `kokoro`; printable ASCII.",
+          "type": "string"
+        },
+        "speed": {
+          "default": 1.0,
+          "format": "double",
+          "type": "number"
+        },
+        "text": {
+          "type": "string"
+        },
+        "voice": {
+          "description": "The engine's voice name, e.g. `af_heart`; printable ASCII.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "engine",
+        "voice",
+        "text"
+      ],
+      "type": "object"
+    },
+    "GlossaryEntry": {
+      "properties": {
+        "definition": {
+          "type": "string"
+        },
+        "term": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "term",
+        "definition"
+      ],
+      "type": "object"
+    },
+    "GradientStop": {
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Color"
+        },
+        "offset": {
+          "description": "Offset along the gradient, 0..=1.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "color",
+        "offset"
+      ],
+      "type": "object"
+    },
+    "GridConfig": {
+      "additionalProperties": false,
+      "properties": {
+        "cols": {
+          "default": 12,
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "gutter": {
+          "default": 16.0,
+          "format": "double",
+          "type": "number"
+        },
+        "padding": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "Guides": {
+      "additionalProperties": false,
+      "description": "Author-placed alignment guides (editor only).",
+      "properties": {
+        "horizontal": {
+          "default": [],
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        },
+        "vertical": {
+          "default": [],
+          "items": {
+            "format": "int32",
+            "type": "integer"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
+    "HexColor": {
+      "description": "A hex colour: `#rgb`, `#rrggbb` or `#rrggbbaa`.",
+      "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
+      "type": "string"
+    },
+    "HotspotAction": {
+      "additionalProperties": false,
+      "properties": {
+        "target": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "type": {
+          "$ref": "#/$defs/HotspotActionType"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "HotspotActionType": {
+      "enum": [
+        "goToSlide",
+        "showLayer",
+        "showFeedback"
+      ],
+      "type": "string"
+    },
+    "HotspotShape": {
+      "enum": [
+        "rectangle",
+        "circle",
+        "polygon"
+      ],
+      "type": "string"
+    },
+    "Id": {
+      "description": "A UUID, optionally prefixed with a kind tag such as `text-`.",
+      "pattern": "^(?:[a-zA-Z]+-)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$",
+      "type": "string"
+    },
+    "ImageBlockFit": {
+      "enum": [
+        "cover",
+        "contain",
+        "fill",
+        "none"
+      ],
+      "type": "string"
+    },
+    "ImageFilter": {
+      "description": "CSS filter adjustments plus optional duotone. Absent fields contribute\nnothing to the rendered filter.",
+      "properties": {
+        "blendMode": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BlendMode"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blur": {
+          "description": "Pixels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "brightness": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "contrast": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "duotone": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DuotoneFilter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "grayscale": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hueRotate": {
+          "description": "Degrees.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "invert": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "saturate": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "sepia": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ImageFit": {
+      "enum": [
+        "cover",
+        "contain",
+        "fill",
+        "tile"
+      ],
+      "type": "string"
+    },
+    "LayerRevisit": {
+      "description": "What a layer does when the learner returns to its slide: `reset` starts\nfrom the authored `visible` flag again, `resume` comes back shown or\nhidden as it was when they left (and its blocks keep their states).",
+      "enum": [
+        "reset",
+        "resume"
+      ],
+      "type": "string"
+    },
+    "LayoutMode": {
+      "description": "How the slide root lays out its blocks.",
+      "oneOf": [
+        {
+          "enum": [
+            "free",
+            "grid"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "template",
+          "description": "The slide holds one template-instance block laid out by its template.",
+          "type": "string"
+        }
+      ]
+    },
+    "LinkTarget": {
+      "enum": [
+        "_blank",
+        "_self"
+      ],
+      "type": "string"
+    },
+    "LocaleKey": {
+      "description": "A locale code such as `en` or `en-US`.",
+      "pattern": "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$",
+      "type": "string"
+    },
+    "Localized": {
+      "additionalProperties": {
+        "type": "string"
+      },
+      "description": "Text by locale code, e.g. `{\"en\": \"Hello\"}`.",
+      "type": "object"
+    },
+    "LogicOperator": {
+      "enum": [
+        "and",
+        "or"
+      ],
+      "type": "string"
+    },
+    "MarkerIcon": {
+      "enum": [
+        "pin",
+        "info",
+        "question",
+        "exclamation",
+        "star",
+        "custom"
+      ],
+      "type": "string"
+    },
+    "MatchPair": {
+      "properties": {
+        "feedback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Shown when the learner mismatches this pair."
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "match": {
+          "$ref": "#/$defs/Localized"
+        },
+        "prompt": {
+          "$ref": "#/$defs/Localized"
+        }
+      },
+      "required": [
+        "id",
+        "prompt",
+        "match"
+      ],
+      "type": "object"
+    },
+    "MediaSrc": {
+      "description": "A path inside the course bundle, or an `https://` URL.",
+      "type": "string"
+    },
+    "MotionPath": {
+      "properties": {
+        "duration": {
+          "default": 1000.0,
+          "description": "Milliseconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "easing": {
+          "$ref": "#/$defs/Easing",
+          "default": "ease"
+        },
+        "endPosition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Position"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "objectId": {
+          "$ref": "#/$defs/Id"
+        },
+        "orientToPath": {
+          "default": false,
+          "description": "Rotate the object to follow the path direction.",
+          "type": "boolean"
+        },
+        "overrides": {
+          "additionalProperties": false,
+          "properties": {
+            "phone-landscape": {
+              "$ref": "#/$defs/MotionPathOverride"
+            },
+            "phone-portrait": {
+              "$ref": "#/$defs/MotionPathOverride"
+            },
+            "tablet-landscape": {
+              "$ref": "#/$defs/MotionPathOverride"
+            },
+            "tablet-portrait": {
+              "$ref": "#/$defs/MotionPathOverride"
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "points": {
+          "description": "Bezier points for custom paths.",
+          "items": {
+            "$ref": "#/$defs/Position"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "relative": {
+          "default": true,
+          "description": "Relative to the object's current position.",
+          "type": "boolean"
+        },
+        "reverse": {
+          "default": false,
+          "type": "boolean"
+        },
+        "startPosition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Position"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "startTime": {
+          "description": "Milliseconds from slide start; unset starts when the block appears.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "type": {
+          "$ref": "#/$defs/MotionPathType"
+        }
+      },
+      "required": [
+        "id",
+        "objectId",
+        "type"
+      ],
+      "type": "object"
+    },
+    "MotionPathOverride": {
+      "additionalProperties": false,
+      "description": "Sparse per-breakpoint diff over a motion path.",
+      "properties": {
+        "duration": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "easing": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Easing"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "endPosition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Position"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "orientToPath": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "points": {
+          "items": {
+            "$ref": "#/$defs/Position"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "relative": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "reverse": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "startPosition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Position"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "type": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MotionPathType"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "MotionPathType": {
+      "enum": [
+        "line",
+        "arc",
+        "custom",
+        "circle",
+        "loop"
+      ],
+      "type": "string"
+    },
+    "NavDirection": {
+      "enum": [
+        "next",
+        "prev",
+        "both"
+      ],
+      "type": "string"
+    },
+    "NavigationConfig": {
+      "properties": {
+        "allowBack": {
+          "default": true,
+          "type": "boolean"
+        },
+        "allowSkip": {
+          "default": false,
+          "type": "boolean"
+        },
+        "mode": {
+          "$ref": "#/$defs/NavigationMode",
+          "default": "linear"
+        },
+        "showMenu": {
+          "default": true,
+          "type": "boolean"
+        },
+        "showProgress": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "NavigationMode": {
+      "enum": [
+        "free",
+        "linear",
+        "locked"
+      ],
+      "type": "string"
+    },
+    "ObjectState": {
+      "properties": {
+        "enterAnimation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "exitAnimation": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "overrides": {
+          "additionalProperties": true,
+          "description": "Partial property overrides applied while in this state.",
+          "type": [
+            "object",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "name"
+      ],
+      "type": "object"
+    },
+    "Orientation": {
+      "enum": [
+        "any",
+        "landscape",
+        "portrait"
+      ],
+      "type": "string"
+    },
+    "Origin": {
+      "description": "The point of a block that an effect scales and turns around.",
+      "enum": [
+        "top-left",
+        "top",
+        "top-right",
+        "left",
+        "center",
+        "right",
+        "bottom-left",
+        "bottom",
+        "bottom-right"
+      ],
+      "type": "string"
+    },
+    "Outline": {
+      "description": "CSS `outline`: drawn outside the border without taking layout space.",
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Color",
+          "default": "#000000"
+        },
+        "offset": {
+          "default": 0.0,
+          "description": "`outline-offset`; negative values inset the outline.",
+          "format": "double",
+          "type": "number"
+        },
+        "style": {
+          "$ref": "#/$defs/OutlineStyle",
+          "default": "solid"
+        },
+        "width": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "OutlineStyle": {
+      "enum": [
+        "solid",
+        "dashed",
+        "dotted",
+        "double",
+        "none"
+      ],
+      "type": "string"
+    },
+    "OverrideFontStyle": {
+      "enum": [
+        "normal",
+        "italic",
+        "oblique"
+      ],
+      "type": "string"
+    },
+    "OverrideTextAlign": {
+      "enum": [
+        "left",
+        "center",
+        "right",
+        "justify",
+        "start",
+        "end"
+      ],
+      "type": "string"
+    },
+    "OverrideTextDecoration": {
+      "enum": [
+        "none",
+        "underline",
+        "line-through",
+        "overline"
+      ],
+      "type": "string"
+    },
+    "PhoneLayout": {
+      "description": "What the chrome does on a narrow screen.",
+      "properties": {
+        "bottomBar": {
+          "description": "The controls move to a bar along the bottom (true).",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "breakpoint": {
+          "description": "The width in pixels below which the phone layout applies (760).",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "panels": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PhonePanels"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Side panels become a drawer or a sheet."
+        }
+      },
+      "type": "object"
+    },
+    "PhonePanels": {
+      "oneOf": [
+        {
+          "const": "drawer",
+          "description": "Side panels slide in from the left, over the slide.",
+          "type": "string"
+        },
+        {
+          "const": "sheet",
+          "description": "Side panels rise from the bottom, as a sheet.",
+          "type": "string"
+        }
+      ]
+    },
+    "Placeholder": {
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "size": {
+          "$ref": "#/$defs/Size"
+        },
+        "type": {
+          "$ref": "#/$defs/PlaceholderType",
+          "default": "any"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "position",
+        "size"
+      ],
+      "type": "object"
+    },
+    "PlaceholderType": {
+      "enum": [
+        "text",
+        "image",
+        "media",
+        "any"
+      ],
+      "type": "string"
+    },
+    "PlayerChrome": {
+      "properties": {
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "foreground": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "progressBar": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "PlayerConfig": {
+      "description": "The chrome around every slide.\n\nCarried over from Lectern's schema so its courses keep these settings.\nAs of schema 1.0.0 the player reads none of them; they are stored and\nedited only, and each needs its behaviour defined when it is implemented.",
+      "properties": {
+        "autoplay": {
+          "default": false,
+          "type": "boolean"
+        },
+        "captionStyle": {
+          "$ref": "#/$defs/CaptionStyle",
+          "default": {
+            "backgroundColor": "#000000",
+            "backgroundOpacity": 0.75,
+            "color": "#ffffff",
+            "fontSizePx": 16,
+            "position": "bottom"
+          }
+        },
+        "coverPhoto": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "glossary": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/GlossaryEntry"
+          },
+          "type": "array"
+        },
+        "mobileOrientation": {
+          "$ref": "#/$defs/Orientation",
+          "default": "any"
+        },
+        "modernPlayer": {
+          "default": true,
+          "description": "Mirrors Storyline's \"modern\" versus \"classic\" player style. Lectern\nhad the toggle but nothing read it, and Podium has one player style,\nso it means nothing yet; kept only so imports round-trip.",
+          "type": "boolean"
+        },
+        "playerBackground": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "resources": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Resource"
+          },
+          "type": "array"
+        },
+        "showCaptions": {
+          "default": true,
+          "type": "boolean"
+        },
+        "showExitCourse": {
+          "default": false,
+          "description": "Off by default: most LMSs provide their own close control.",
+          "type": "boolean"
+        },
+        "showGlossary": {
+          "default": false,
+          "type": "boolean"
+        },
+        "showNotes": {
+          "default": false,
+          "type": "boolean"
+        },
+        "showPlaybackSpeed": {
+          "default": true,
+          "type": "boolean"
+        },
+        "showReplay": {
+          "default": false,
+          "type": "boolean"
+        },
+        "showResources": {
+          "default": false,
+          "type": "boolean"
+        },
+        "showSeekbar": {
+          "default": true,
+          "type": "boolean"
+        },
+        "showSidebar": {
+          "default": true,
+          "type": "boolean"
+        },
+        "showVolume": {
+          "default": true,
+          "type": "boolean"
+        },
+        "touchGestures": {
+          "default": true,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "PlayerLayout": {
+      "description": "`theme.player`: a preset and what the course changes about it.",
+      "properties": {
+        "look": {
+          "$ref": "#/$defs/PlayerLook"
+        },
+        "phone": {
+          "$ref": "#/$defs/PhoneLayout"
+        },
+        "preset": {
+          "$ref": "#/$defs/PlayerPreset",
+          "default": "panels"
+        },
+        "regions": {
+          "$ref": "#/$defs/Regions"
+        }
+      },
+      "type": "object"
+    },
+    "PlayerLook": {
+      "description": "How the chrome looks. Colours left out come from the theme's colours\n(`primary` is the theme's primary) and the light or dark scheme.",
+      "properties": {
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Behind the panels and the slide."
+        },
+        "density": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Density"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "font": {
+          "description": "A CSS font-family list for the chrome.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "headingFont": {
+          "description": "A CSS font-family list for headings.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "line": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Borders and the progress track."
+        },
+        "muted": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Secondary text."
+        },
+        "onPrimary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Text on `primary`."
+        },
+        "primary": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Buttons, the progress fill and the current item."
+        },
+        "radius": {
+          "description": "Corner radius in pixels, 0 to 40. Buttons get the same, rounded off\nto a pill when it is 24 or more.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scheme": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ChromeScheme"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "soft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The current item's tint."
+        },
+        "surface": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Bars, panels and cards."
+        },
+        "text": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Main text."
+        }
+      },
+      "type": "object"
+    },
+    "PlayerPreset": {
+      "description": "A starting layout. A course overrides it field by field.",
+      "oneOf": [
+        {
+          "const": "panels",
+          "description": "A top bar, a left panel with Menu, Resources, Glossary and Transcript\ntabs, and a control bar under the slide.",
+          "type": "string"
+        },
+        {
+          "const": "classic",
+          "description": "The original layout: one top bar with a menu button, the title and\nthe buttons, a thin progress strip and a menu that slides in.",
+          "type": "string"
+        },
+        {
+          "const": "minimal",
+          "description": "The slide and a slim bottom bar.",
+          "type": "string"
+        }
+      ]
+    },
+    "PopupPosition": {
+      "enum": [
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "auto"
+      ],
+      "type": "string"
+    },
+    "Position": {
+      "description": "As a block's `position`: stage pixels from the top-left corner, at the\ncourse's `stageSize`; children of a group are relative to the group's\norigin. Point lists (hotspot polygons, motion paths) are not rendered\nyet, so their frame of reference is still undecided.",
+      "properties": {
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "ProgressStyle": {
+      "oneOf": [
+        {
+          "const": "bar",
+          "description": "A rounded bar, with its label when `label` is set.",
+          "type": "string"
+        },
+        {
+          "const": "strip",
+          "description": "A thin strip across the whole width, under the region's row.",
+          "type": "string"
+        },
+        {
+          "const": "steps",
+          "description": "One step per slide.",
+          "type": "string"
+        },
+        {
+          "const": "text",
+          "description": "The percentage as text.",
+          "type": "string"
+        }
+      ]
+    },
+    "PropertyTween": {
+      "properties": {
+        "from": {
+          "$ref": "#/$defs/CssValue"
+        },
+        "to": {
+          "$ref": "#/$defs/CssValue"
+        }
+      },
+      "required": [
+        "from",
+        "to"
+      ],
+      "type": "object"
+    },
+    "Question": {
+      "description": "Fields shared by every question type.",
+      "oneOf": [
+        {
+          "properties": {
+            "allowMultiple": {
+              "default": false,
+              "type": "boolean"
+            },
+            "choices": {
+              "items": {
+                "$ref": "#/$defs/AnswerChoice"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "multiple-choice",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "choices"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "correctAnswer": {
+              "type": "boolean"
+            },
+            "type": {
+              "const": "true-false",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "correctAnswer"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "pairs": {
+              "items": {
+                "$ref": "#/$defs/MatchPair"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "matching",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "pairs"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "acceptedAnswers": {
+              "items": {
+                "$ref": "#/$defs/AcceptedAnswer"
+              },
+              "type": "array"
+            },
+            "caseSensitive": {
+              "default": false,
+              "type": "boolean"
+            },
+            "type": {
+              "const": "fill-in-blank",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "acceptedAnswers"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "items": {
+              "items": {
+                "$ref": "#/$defs/DragItem"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "drag-drop",
+              "type": "string"
+            },
+            "zones": {
+              "items": {
+                "$ref": "#/$defs/DropZone"
+              },
+              "type": "array"
+            }
+          },
+          "required": [
+            "type",
+            "items",
+            "zones"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "feedback": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionFeedback"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "incorrectPoints": {
+          "default": 0.0,
+          "description": "Points for a wrong answer on all-or-nothing types; negative = penalty.",
+          "format": "double",
+          "type": "number"
+        },
+        "maxAttempts": {
+          "description": "Overrides the course attempt limit; 0 = unlimited.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "points": {
+          "default": 10.0,
+          "description": "At most 10,000 so SCORM 1.2 scores don't overflow.",
+          "format": "double",
+          "type": "number"
+        },
+        "prompt": {
+          "$ref": "#/$defs/Localized"
+        },
+        "remediation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Remediation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "prompt"
+      ],
+      "type": "object"
+    },
+    "QuestionChrome": {
+      "description": "Branded chrome for question slides. Gradients are typed [`Fill`]s\nrather than free CSS strings.",
+      "properties": {
+        "decoration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionDecoration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "headerFill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "headerHeight": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "optionBorderColor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "optionRadius": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "optionSelectedFill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Fill"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "submitLabel": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "QuestionDecoration": {
+      "properties": {
+        "opacity": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "position": {
+          "$ref": "#/$defs/DecorationPosition"
+        },
+        "src": {
+          "$ref": "#/$defs/MediaSrc"
+        },
+        "widthPct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "src",
+        "position"
+      ],
+      "type": "object"
+    },
+    "QuestionFeedback": {
+      "properties": {
+        "correct": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "incorrect": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "QuestionPool": {
+      "properties": {
+        "drawCount": {
+          "description": "How many questions to draw per attempt.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "questions": {
+          "items": {
+            "$ref": "#/$defs/Question"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "questions",
+        "drawCount"
+      ],
+      "type": "object"
+    },
+    "RadialShape": {
+      "enum": [
+        "circle",
+        "ellipse"
+      ],
+      "type": "string"
+    },
+    "Region": {
+      "description": "One region of the chrome. Every field overrides the preset's when set.",
+      "properties": {
+        "collapsible": {
+          "description": "A side region can be closed and opened again.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "open": {
+          "description": "Whether a side region is open when the course starts.",
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "widgets": {
+          "description": "The region's widgets, in order. Replaces the preset's list.",
+          "items": {
+            "$ref": "#/$defs/Widget"
+          },
+          "type": [
+            "array",
+            "null"
+          ]
+        },
+        "width": {
+          "description": "A side region's width in pixels.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "RegionName": {
+      "enum": [
+        "top",
+        "bottom",
+        "left",
+        "right",
+        "overlay"
+      ],
+      "type": "string"
+    },
+    "Regions": {
+      "properties": {
+        "bottom": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Region"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "left": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Region"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "overlay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Region"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "right": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Region"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "top": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Region"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "Remediation": {
+      "properties": {
+        "slideId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "slideId"
+      ],
+      "type": "object"
+    },
+    "Resource": {
+      "properties": {
+        "assetId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "title": {
+          "type": "string"
+        },
+        "type": {
+          "$ref": "#/$defs/ResourceType",
+          "default": "link"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "title"
+      ],
+      "type": "object"
+    },
+    "ResourceType": {
+      "enum": [
+        "link",
+        "file",
+        "video"
+      ],
+      "type": "string"
+    },
+    "RuleCombinator": {
+      "enum": [
+        "all",
+        "any"
+      ],
+      "type": "string"
+    },
+    "ScalarValue": {
+      "anyOf": [
+        {
+          "type": "boolean"
+        },
+        {
+          "format": "double",
+          "type": "number"
+        },
+        {
+          "type": "string"
+        }
+      ],
+      "description": "A value stored in a variable or compared in a condition."
+    },
+    "Scene": {
+      "description": "An ordered group of slides, like a chapter.",
+      "properties": {
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Background"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default background for slides that set none."
+        },
+        "description": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "locked": {
+          "default": false,
+          "description": "Locked until the previous scene is complete.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "position": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/StoryPosition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "slides": {
+          "items": {
+            "$ref": "#/$defs/Slide"
+          },
+          "type": "array"
+        },
+        "transition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlideTransition"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Default transition for the scene's slides."
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "slides"
+      ],
+      "type": "object"
+    },
+    "ScoringConfig": {
+      "properties": {
+        "maxAttempts": {
+          "default": 1,
+          "description": "0 = unlimited.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "mode": {
+          "$ref": "#/$defs/ScoringMode",
+          "default": "graded"
+        },
+        "passingScore": {
+          "default": 80.0,
+          "format": "double",
+          "type": "number"
+        },
+        "showResults": {
+          "default": true,
+          "type": "boolean"
+        },
+        "trackInteractions": {
+          "default": true,
+          "description": "Report each interaction to the LMS.",
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "ScoringMode": {
+      "enum": [
+        "graded",
+        "knowledge-check"
+      ],
+      "type": "string"
+    },
+    "ScreenRecording": {
+      "properties": {
+        "captions": {
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$": {
+              "$ref": "#/$defs/CaptionSrc"
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "height": {
+          "format": "double",
+          "type": "number"
+        },
+        "hotspots": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/FrameHotspot"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "mode": {
+          "$ref": "#/$defs/ScreenRecordingMode"
+        },
+        "videoAssetId": {
+          "$ref": "#/$defs/Id"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "id",
+        "mode",
+        "videoAssetId",
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "ScreenRecordingMode": {
+      "enum": [
+        "demo",
+        "try",
+        "test",
+        "video"
+      ],
+      "type": "string"
+    },
+    "ScrollDirection": {
+      "enum": [
+        "vertical",
+        "horizontal",
+        "both"
+      ],
+      "type": "string"
+    },
+    "SetOperator": {
+      "enum": [
+        "set",
+        "add",
+        "subtract",
+        "multiply",
+        "toggle"
+      ],
+      "type": "string"
+    },
+    "Shadow": {
+      "properties": {
+        "blur": {
+          "default": 4.0,
+          "format": "double",
+          "type": "number"
+        },
+        "color": {
+          "$ref": "#/$defs/Color",
+          "default": "rgba(0,0,0,0.25)"
+        },
+        "inset": {
+          "default": false,
+          "description": "Inner shadow instead of drop shadow.",
+          "type": "boolean"
+        },
+        "offsetX": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "offsetY": {
+          "default": 2.0,
+          "format": "double",
+          "type": "number"
+        },
+        "spread": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "ShapeKind": {
+      "enum": [
+        "rectangle",
+        "circle",
+        "triangle",
+        "line",
+        "arrow",
+        "star"
+      ],
+      "type": "string"
+    },
+    "Sides": {
+      "description": "One side-specific length, in stage pixels.",
+      "properties": {
+        "bottom": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "left": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "right": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "top": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "Size": {
+      "description": "Stage pixels.",
+      "properties": {
+        "height": {
+          "format": "double",
+          "type": "number"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "Sizing": {
+      "description": "How a flow child sizes itself along one axis: `\"hug\"`, `\"fill\"` or\n`{\"fixed\": 240}`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "Exactly this many stage pixels.",
+          "properties": {
+            "fixed": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "fixed"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "hug",
+          "description": "As big as the content.",
+          "type": "string"
+        },
+        {
+          "const": "fill",
+          "description": "The rest of the space: a share of the free space along the parent's\nmain axis, the whole extent across it, the whole cell in a grid.",
+          "type": "string"
+        }
+      ]
+    },
+    "Slide": {
+      "oneOf": [
+        {
+          "properties": {
+            "type": {
+              "const": "content",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "question": {
+              "$ref": "#/$defs/Question"
+            },
+            "type": {
+              "const": "quiz",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "question"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Draws questions from a course-level pool.",
+          "properties": {
+            "poolId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "quiz-pool",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "poolId"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The score page. Pass/fail always uses the course's\n`scoring.passingScore`; this slide's own `passingScore` is stored but\nnot read by the player. `maxRetries` limits the Retry button here and\nis separate from `scoring.maxAttempts` and a question's `maxAttempts`.",
+          "properties": {
+            "maxRetries": {
+              "default": 3,
+              "format": "uint32",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "passingScore": {
+              "default": 80.0,
+              "format": "double",
+              "type": "number"
+            },
+            "retryAllowed": {
+              "default": true,
+              "type": "boolean"
+            },
+            "showPassFail": {
+              "default": true,
+              "type": "boolean"
+            },
+            "showScore": {
+              "default": true,
+              "type": "boolean"
+            },
+            "type": {
+              "const": "results",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ],
+      "properties": {
+        "a11y": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/A11yConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "advanceBehavior": {
+          "$ref": "#/$defs/AdvanceBehavior",
+          "default": "user"
+        },
+        "advanceDelayMs": {
+          "default": 0,
+          "format": "uint64",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "audio": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlideAudio"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Background"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "backgroundStack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackgroundStack"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Preferred over `background` when both are set."
+        },
+        "blocks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "type": "array"
+        },
+        "completionRule": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlideCompletionRule"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "duration": {
+          "description": "Milliseconds.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "freeformInteraction": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FreeformInteraction"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "gridConfig": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/GridConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "guides": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Guides"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "layers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/SlideLayer"
+          },
+          "type": "array"
+        },
+        "layoutMode": {
+          "$ref": "#/$defs/LayoutMode",
+          "default": "free"
+        },
+        "name": {
+          "type": "string"
+        },
+        "navigation": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlideNavigation"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "notes": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "overrides": {
+          "additionalProperties": false,
+          "properties": {
+            "phone-landscape": {
+              "$ref": "#/$defs/SlideOverride"
+            },
+            "phone-portrait": {
+              "$ref": "#/$defs/SlideOverride"
+            },
+            "tablet-landscape": {
+              "$ref": "#/$defs/SlideOverride"
+            },
+            "tablet-portrait": {
+              "$ref": "#/$defs/SlideOverride"
+            }
+          },
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "revisitBehavior": {
+          "$ref": "#/$defs/SlideRevisit",
+          "default": "auto"
+        },
+        "screenRecording": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScreenRecording"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scroll": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlideScroll"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "scrollHeight": {
+          "description": "Canvas height when scrolling is enabled.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "showInMenu": {
+          "default": true,
+          "description": "Hidden slides still play when reached, but aren't listed in the menu.",
+          "type": "boolean"
+        },
+        "slideMasterId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "timeline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timeline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlideTransition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "triggers": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Trigger"
+          },
+          "type": "array"
+        },
+        "tts": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TtsConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "SlideAudio": {
+      "description": "A slide's voiceover: a recording per language, its subtitles, and, when\nit was generated rather than recorded, how.",
+      "properties": {
+        "autoplay": {
+          "default": true,
+          "type": "boolean"
+        },
+        "captions": {
+          "additionalProperties": false,
+          "description": "Subtitles per language, in time order.",
+          "patternProperties": {
+            "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$": {
+              "items": {
+                "$ref": "#/$defs/CaptionCue"
+              },
+              "type": "array"
+            }
+          },
+          "type": "object"
+        },
+        "durationMs": {
+          "description": "Length of the recording, in ms. The slide lasts at least this long.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "generated": {
+          "additionalProperties": false,
+          "description": "Per language, the script and voice a generated recording was made from.",
+          "patternProperties": {
+            "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$": {
+              "$ref": "#/$defs/GeneratedVoice"
+            }
+          },
+          "type": "object"
+        },
+        "src": {
+          "additionalProperties": false,
+          "patternProperties": {
+            "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$": {
+              "$ref": "#/$defs/MediaSrc"
+            }
+          },
+          "type": "object"
+        }
+      },
+      "required": [
+        "src"
+      ],
+      "type": "object"
+    },
+    "SlideCompletionRule": {
+      "oneOf": [
+        {
+          "properties": {
+            "type": {
+              "const": "visited",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "minimumMs": {
+              "format": "uint64",
+              "minimum": 0,
+              "type": "integer"
+            },
+            "type": {
+              "const": "duration",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "minimumMs"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "objectId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "mediaComplete",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "objectId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "interactionAttempted",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "minimum": {
+              "format": "double",
+              "type": "number"
+            },
+            "type": {
+              "const": "scoreAtLeast",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "minimum"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "allInteractions",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "variableEquals",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ScalarValue"
+            },
+            "variableId": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "variableId",
+            "value"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "SlideLayer": {
+      "description": "An overlay on a slide, shown and hidden by triggers.",
+      "properties": {
+        "anchor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Anchor"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blocks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "type": "array"
+        },
+        "heightPct": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "hideBaseObjects": {
+          "default": false,
+          "description": "Hide the base slide's blocks while visible.",
+          "type": "boolean"
+        },
+        "hideOnTimelineEnd": {
+          "default": false,
+          "type": "boolean"
+        },
+        "hideOtherLayers": {
+          "default": false,
+          "description": "Hide every other layer while visible.",
+          "type": "boolean"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "isDialog": {
+          "default": false,
+          "description": "Modal overlay that dims the slide.",
+          "type": "boolean"
+        },
+        "name": {
+          "type": "string"
+        },
+        "pauseBaseTimeline": {
+          "default": false,
+          "type": "boolean"
+        },
+        "preventBaseInteraction": {
+          "default": false,
+          "type": "boolean"
+        },
+        "revisitBehavior": {
+          "$ref": "#/$defs/LayerRevisit",
+          "default": "reset"
+        },
+        "timeline": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Timeline"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "visible": {
+          "default": false,
+          "type": "boolean"
+        },
+        "widthPct": {
+          "description": "Partial-canvas layers: percentage of the slide, pinned at `anchor`.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "SlideMaster": {
+      "description": "Reusable slide layout.",
+      "properties": {
+        "a11y": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/A11yConfig"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Background"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "blocks": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "type": "array"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "placeholders": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Placeholder"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "SlideNavigation": {
+      "additionalProperties": false,
+      "description": "Per-slide navigation overrides; absent fields fall back to the course.",
+      "properties": {
+        "allowBack": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "allowSkip": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "showNext": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "showPrev": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "showSubmit": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SlideOverride": {
+      "additionalProperties": false,
+      "properties": {
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Background"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "backgroundStack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackgroundStack"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "transition": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/SlideTransition"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SlideRevisit": {
+      "oneOf": [
+        {
+          "enum": [
+            "reset",
+            "resume"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "auto",
+          "description": "Reset content slides, resume quiz and results slides.",
+          "type": "string"
+        }
+      ]
+    },
+    "SlideScroll": {
+      "additionalProperties": false,
+      "description": "Per-breakpoint vertical scrolling; absent = no scroll.",
+      "properties": {
+        "desktop": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "phone-landscape": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "phone-portrait": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "tablet-landscape": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        },
+        "tablet-portrait": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SlideTransition": {
+      "properties": {
+        "duration": {
+          "default": 300.0,
+          "description": "Milliseconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "easing": {
+          "$ref": "#/$defs/Easing",
+          "default": "ease"
+        },
+        "type": {
+          "$ref": "#/$defs/TransitionType"
+        }
+      },
+      "required": [
+        "type"
+      ],
+      "type": "object"
+    },
+    "SlotFill": {
+      "anyOf": [
+        {
+          "items": {
+            "$ref": "#/$defs/Block"
+          },
+          "type": "array"
+        },
+        {
+          "$ref": "#/$defs/Block"
+        }
+      ],
+      "description": "A template slot holds one block or a list, per the template manifest."
+    },
+    "StackMode": {
+      "oneOf": [
+        {
+          "const": "replace",
+          "description": "Ignore the theme background.",
+          "type": "string"
+        },
+        {
+          "const": "over",
+          "description": "Paint over the theme background.",
+          "type": "string"
+        }
+      ]
+    },
+    "StageSize": {
+      "description": "Author-time canvas size, painted at the desktop breakpoint.",
+      "properties": {
+        "height": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "width": {
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        }
+      },
+      "required": [
+        "width",
+        "height"
+      ],
+      "type": "object"
+    },
+    "StoryPosition": {
+      "description": "Storyboard card position in the editor.",
+      "properties": {
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y"
+      ],
+      "type": "object"
+    },
+    "StyleOverride": {
+      "additionalProperties": false,
+      "description": "Per-breakpoint text-style diff. Wider enums than [`TextStyle`] because\noverrides accept a few extra CSS keywords.",
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontFamily": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fontSize": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fontStyle": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OverrideFontStyle"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontWeight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FontWeight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "letterSpacing": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lineHeight": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "textAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OverrideTextAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "textDecoration": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/OverrideTextDecoration"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "textTransform": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextTransform"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "verticalAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerticalAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "SwipeDirection": {
+      "enum": [
+        "left",
+        "right",
+        "up",
+        "down"
+      ],
+      "type": "string"
+    },
+    "TextAlign": {
+      "enum": [
+        "left",
+        "center",
+        "right",
+        "justify"
+      ],
+      "type": "string"
+    },
+    "TextDecoration": {
+      "enum": [
+        "none",
+        "underline",
+        "line-through"
+      ],
+      "type": "string"
+    },
+    "TextOverflow": {
+      "description": "How a text box handles overflowing content. Absent = clip. The expand\nmodes grow the box at author time; the player only mirrors `nowrap`.",
+      "enum": [
+        "expand-x",
+        "expand-y",
+        "expand"
+      ],
+      "type": "string"
+    },
+    "TextStyle": {
+      "properties": {
+        "color": {
+          "$ref": "#/$defs/Color",
+          "default": "#000000"
+        },
+        "fontFamily": {
+          "default": "Inter",
+          "type": "string"
+        },
+        "fontSize": {
+          "default": 16.0,
+          "format": "double",
+          "type": "number"
+        },
+        "fontStyle": {
+          "$ref": "#/$defs/FontStyle",
+          "default": "normal"
+        },
+        "fontWeight": {
+          "$ref": "#/$defs/FontWeight",
+          "default": "400"
+        },
+        "letterSpacing": {
+          "default": 0.0,
+          "format": "double",
+          "type": "number"
+        },
+        "lineHeight": {
+          "default": 1.5,
+          "format": "double",
+          "type": "number"
+        },
+        "overflow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextOverflow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "preset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The theme style this text follows: a `theme.textStyles` id on a text\nblock, a `theme.buttonStyles` id on a button. The style's values are\ncopied in when it is picked, and again when a theme is applied, so a\ncourse renders the same without it. (Added in 1.3.0.)"
+        },
+        "textAlign": {
+          "$ref": "#/$defs/TextAlign",
+          "default": "left"
+        },
+        "textDecoration": {
+          "$ref": "#/$defs/TextDecoration",
+          "default": "none"
+        },
+        "textShadow": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Shadow"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "textTransform": {
+          "$ref": "#/$defs/TextTransform",
+          "default": "none"
+        },
+        "verticalAlign": {
+          "$ref": "#/$defs/VerticalAlign",
+          "default": "top"
+        }
+      },
+      "type": "object"
+    },
+    "TextStylePreset": {
+      "additionalProperties": false,
+      "description": "Named typography bundle; only the set fields are applied.",
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "fontFamily": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "fontSize": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "fontWeight": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FontWeight"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "letterSpacing": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "lineHeight": {
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "verticalAlign": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/VerticalAlign"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "TextTransform": {
+      "enum": [
+        "none",
+        "uppercase",
+        "lowercase",
+        "capitalize"
+      ],
+      "type": "string"
+    },
+    "Theme": {
+      "properties": {
+        "backgroundStack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/BackgroundStack"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Inherited by every slide; slides choose to replace or layer over it."
+        },
+        "buttonStyles": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/ButtonStylePreset"
+          },
+          "type": "array"
+        },
+        "colors": {
+          "$ref": "#/$defs/ThemeColors",
+          "default": {
+            "accent": "#ff6600",
+            "background": "#ffffff",
+            "error": "#dc3545",
+            "primary": "#0066cc",
+            "secondary": "#4d4d4d",
+            "success": "#28a745",
+            "surface": "#f5f5f5",
+            "text": "#333333",
+            "textLight": "#666666",
+            "warning": "#ffc107"
+          }
+        },
+        "fonts": {
+          "$ref": "#/$defs/ThemeFonts",
+          "default": {
+            "body": "Inter",
+            "heading": "Inter"
+          }
+        },
+        "id": {
+          "type": "string"
+        },
+        "logo": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "type": "string"
+        },
+        "pack": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ThemePackRef"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The theme pack this theme was applied from, if any."
+        },
+        "player": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlayerLayout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The learner player's layout and look. Without it the player uses the\n`panels` preset."
+        },
+        "playerChrome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/PlayerChrome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "questionChrome": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionChrome"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "textStyles": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TextStylePreset"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "type": "object"
+    },
+    "ThemeColors": {
+      "properties": {
+        "accent": {
+          "$ref": "#/$defs/Color",
+          "default": "#ff6600"
+        },
+        "background": {
+          "$ref": "#/$defs/Color",
+          "default": "#ffffff"
+        },
+        "error": {
+          "$ref": "#/$defs/Color",
+          "default": "#dc3545"
+        },
+        "palette": {
+          "additionalProperties": {
+            "$ref": "#/$defs/Color"
+          },
+          "description": "Extra named colours (`tint`, `ink`, ...), each reachable from any\ncolour in the course as `var(--pd-<name>)`. The ten fixed colours\nabove are reachable the same way (`var(--pd-primary)`,\n`var(--pd-text-light)`, ...); a palette entry named like one of them\ntakes precedence. Names are `[a-z][a-z0-9-]{0,31}`. A theme pack's\ncolourway is merged in here.",
+          "type": "object"
+        },
+        "primary": {
+          "$ref": "#/$defs/Color",
+          "default": "#0066cc"
+        },
+        "secondary": {
+          "$ref": "#/$defs/Color",
+          "default": "#4d4d4d"
+        },
+        "success": {
+          "$ref": "#/$defs/Color",
+          "default": "#28a745"
+        },
+        "surface": {
+          "$ref": "#/$defs/Color",
+          "default": "#f5f5f5"
+        },
+        "text": {
+          "$ref": "#/$defs/Color",
+          "default": "#333333"
+        },
+        "textLight": {
+          "$ref": "#/$defs/Color",
+          "default": "#666666"
+        },
+        "warning": {
+          "$ref": "#/$defs/Color",
+          "default": "#ffc107"
+        }
+      },
+      "type": "object"
+    },
+    "ThemeFonts": {
+      "properties": {
+        "body": {
+          "default": "Inter",
+          "type": "string"
+        },
+        "heading": {
+          "default": "Inter",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "ThemePackRef": {
+      "description": "Which theme pack a course's theme came from, and the colourway of it in\nuse. The theme itself is a copy: the course keeps working if the pack is\nlater replaced or deleted. This is the link back, for the studio to offer\nthe pack's slide templates and colourways.",
+      "properties": {
+        "colorway": {
+          "description": "The colourway applied to `colors.palette`, if one is chosen.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "id": {
+          "description": "The pack's id: `[a-z0-9-]{1,64}`.",
+          "type": "string"
+        },
+        "version": {
+          "description": "The pack version the theme was copied from.",
+          "type": "string"
+        }
+      },
+      "required": [
+        "id",
+        "version"
+      ],
+      "type": "object"
+    },
+    "Timeline": {
+      "properties": {
+        "autoAdvance": {
+          "default": false,
+          "type": "boolean"
+        },
+        "cuePoints": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/CuePoint"
+          },
+          "type": "array"
+        },
+        "duration": {
+          "default": 0.0,
+          "description": "Milliseconds; 0 = no fixed length.",
+          "format": "double",
+          "type": "number"
+        },
+        "entries": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/TimelineEntry"
+          },
+          "type": "array"
+        },
+        "loop": {
+          "default": false,
+          "type": "boolean"
+        }
+      },
+      "type": "object"
+    },
+    "TimelineEntry": {
+      "properties": {
+        "alternate": {
+          "description": "Play every second repeat backwards.",
+          "type": "boolean"
+        },
+        "animation": {
+          "$ref": "#/$defs/AnimationType",
+          "default": "fadeIn"
+        },
+        "duration": {
+          "description": "Milliseconds.",
+          "format": "double",
+          "type": "number"
+        },
+        "easing": {
+          "$ref": "#/$defs/Easing",
+          "default": "ease"
+        },
+        "objectId": {
+          "$ref": "#/$defs/Id",
+          "description": "Block this entry animates."
+        },
+        "origin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Origin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The point the effect scales and turns around; the centre if unset."
+        },
+        "properties": {
+          "additionalProperties": {
+            "$ref": "#/$defs/PropertyTween"
+          },
+          "description": "Custom CSS properties to tween.",
+          "type": [
+            "object",
+            "null"
+          ]
+        },
+        "repeat": {
+          "description": "Times the effect plays back to back; `duration` is one play.",
+          "format": "uint32",
+          "minimum": 0,
+          "type": "integer"
+        },
+        "startTime": {
+          "description": "Milliseconds from slide start.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "objectId",
+        "startTime",
+        "duration"
+      ],
+      "type": "object"
+    },
+    "TimelineMode": {
+      "description": "When a block is visible along the slide timeline. Absent = windowed.",
+      "oneOf": [
+        {
+          "const": "windowed",
+          "description": "Visible during `[startSec, startSec + durationSec)`.",
+          "type": "string"
+        },
+        {
+          "const": "always",
+          "description": "Visible for the whole slide.",
+          "type": "string"
+        },
+        {
+          "const": "until-end",
+          "description": "Appears at `startSec` and stays until the slide ends.",
+          "type": "string"
+        }
+      ]
+    },
+    "Track": {
+      "description": "A grid column: `{\"fr\": 1}`, `{\"px\": 240}` or `\"auto\"`.",
+      "oneOf": [
+        {
+          "additionalProperties": false,
+          "description": "A share of the free space (CSS `fr`).",
+          "properties": {
+            "fr": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "fr"
+          ],
+          "type": "object"
+        },
+        {
+          "additionalProperties": false,
+          "description": "A fixed width in stage pixels.",
+          "properties": {
+            "px": {
+              "format": "double",
+              "type": "number"
+            }
+          },
+          "required": [
+            "px"
+          ],
+          "type": "object"
+        },
+        {
+          "const": "auto",
+          "description": "As wide as its content needs.",
+          "type": "string"
+        }
+      ]
+    },
+    "Transition": {
+      "description": "CSS transition used when the block changes state.",
+      "properties": {
+        "durationMs": {
+          "default": 200.0,
+          "format": "double",
+          "type": "number"
+        },
+        "easing": {
+          "$ref": "#/$defs/Easing",
+          "default": "ease"
+        },
+        "property": {
+          "default": "all",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "TransitionType": {
+      "enum": [
+        "none",
+        "fade",
+        "slide-left",
+        "slide-right",
+        "slide-up",
+        "slide-down",
+        "zoom",
+        "zoom-out",
+        "flip",
+        "rotate",
+        "cube",
+        "cover",
+        "uncover",
+        "push",
+        "morph",
+        "dissolve"
+      ],
+      "type": "string"
+    },
+    "Trigger": {
+      "description": "When `event` happens and `conditions` hold, run `actions` in order.",
+      "properties": {
+        "actions": {
+          "items": {
+            "$ref": "#/$defs/TriggerAction"
+          },
+          "type": "array"
+        },
+        "conditions": {
+          "default": [],
+          "items": {
+            "$ref": "#/$defs/Condition"
+          },
+          "type": "array"
+        },
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "event": {
+          "$ref": "#/$defs/TriggerEvent"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "once": {
+          "default": false,
+          "description": "Fire at most once per slide visit.",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "event",
+        "actions"
+      ],
+      "type": "object"
+    },
+    "TriggerAction": {
+      "description": "What a trigger does.",
+      "oneOf": [
+        {
+          "properties": {
+            "slideId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "goToSlide",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "slideId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "sceneId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "goToScene",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "sceneId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "nextSlide",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "prevSlide",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "showLayer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "layerId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "hideLayer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "layerId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "toggleLayer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "layerId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "operator": {
+              "$ref": "#/$defs/SetOperator",
+              "default": "set"
+            },
+            "type": {
+              "const": "setVariable",
+              "type": "string"
+            },
+            "value": {
+              "$ref": "#/$defs/ScalarValue"
+            },
+            "variableId": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "variableId",
+            "value"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "submitResults",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "objectId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "playMedia",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "objectId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "objectId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "pauseMedia",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "objectId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "pauseTimeline",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "resumeTimeline",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "restartTimeline",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "target": {
+              "$ref": "#/$defs/LinkTarget",
+              "default": "_blank"
+            },
+            "type": {
+              "const": "openUrl",
+              "type": "string"
+            },
+            "url": {
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "url"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "src": {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            "type": {
+              "const": "playAudio",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "src"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "message": {
+              "$ref": "#/$defs/Localized"
+            },
+            "style": {
+              "$ref": "#/$defs/FeedbackStyle",
+              "default": "info"
+            },
+            "type": {
+              "const": "showFeedback",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "message"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "className": {
+              "type": "string"
+            },
+            "targetId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "addClass",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "targetId",
+            "className"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Switch a block to a built-in or block-defined state.",
+          "properties": {
+            "state": {
+              "type": "string"
+            },
+            "targetId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "setState",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "targetId",
+            "state"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/NavDirection",
+              "default": "next"
+            },
+            "type": {
+              "const": "lockNavigation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/NavDirection",
+              "default": "next"
+            },
+            "type": {
+              "const": "unlockNavigation",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TriggerEvent": {
+      "description": "What fires a trigger.",
+      "oneOf": [
+        {
+          "properties": {
+            "targetId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "click",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "targetId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "targetId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "hover",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "targetId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "slideStart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "slideEnd",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "timelineEnd",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Fires at a cue point or at `time` milliseconds.",
+          "properties": {
+            "cuePointId": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "time": {
+              "format": "double",
+              "type": [
+                "number",
+                "null"
+              ]
+            },
+            "type": {
+              "const": "timelineReach",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "variableChange",
+              "type": "string"
+            },
+            "variableId": {
+              "$ref": "#/$defs/Id"
+            }
+          },
+          "required": [
+            "type",
+            "variableId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "objectId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "mediaComplete",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "objectId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "sourceId": {
+              "$ref": "#/$defs/Id"
+            },
+            "targetId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "dragDrop",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "sourceId",
+            "targetId"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "key": {
+              "type": "string"
+            },
+            "type": {
+              "const": "keyPress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "key"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "direction": {
+              "$ref": "#/$defs/SwipeDirection"
+            },
+            "type": {
+              "const": "swipe",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "direction"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "questionId": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "quizPass",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "questionId": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "quizFail",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    },
+    "TtsConfig": {
+      "properties": {
+        "audioAssetId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "locale": {
+          "$ref": "#/$defs/LocaleKey",
+          "default": "en"
+        },
+        "pitch": {
+          "default": 1.0,
+          "format": "double",
+          "type": "number"
+        },
+        "rate": {
+          "default": 1.0,
+          "format": "double",
+          "type": "number"
+        },
+        "text": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "useNotes": {
+          "default": true,
+          "description": "Speak the slide notes when `text` is absent.",
+          "type": "boolean"
+        },
+        "voice": {
+          "default": "default",
+          "description": "Platform voice name; printable ASCII only.",
+          "type": "string"
+        }
+      },
+      "type": "object"
+    },
+    "Variable": {
+      "properties": {
+        "defaultValue": {
+          "$ref": "#/$defs/ScalarValue"
+        },
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "name": {
+          "type": "string"
+        },
+        "scope": {
+          "$ref": "#/$defs/VariableScope",
+          "default": "course"
+        },
+        "system": {
+          "default": false,
+          "description": "Managed by the runtime (score, attempts, ...).",
+          "type": "boolean"
+        },
+        "type": {
+          "$ref": "#/$defs/VariableType"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "type",
+        "defaultValue"
+      ],
+      "type": "object"
+    },
+    "VariableScope": {
+      "enum": [
+        "course",
+        "slide"
+      ],
+      "type": "string"
+    },
+    "VariableType": {
+      "enum": [
+        "string",
+        "number",
+        "boolean"
+      ],
+      "type": "string"
+    },
+    "VerticalAlign": {
+      "enum": [
+        "top",
+        "center",
+        "bottom"
+      ],
+      "type": "string"
+    },
+    "VideoChapter": {
+      "description": "A named point in a video.",
+      "properties": {
+        "atSec": {
+          "description": "Seconds into the video.",
+          "format": "double",
+          "type": "number"
+        },
+        "title": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "atSec",
+        "title"
+      ],
+      "type": "object"
+    },
+    "VideoProvider": {
+      "enum": [
+        "youtube",
+        "vimeo",
+        "self-hosted"
+      ],
+      "type": "string"
+    },
+    "WcagLevel": {
+      "enum": [
+        "A",
+        "AA",
+        "AAA"
+      ],
+      "type": "string"
+    },
+    "Widget": {
+      "description": "One piece of chrome. `type` names it; the rest are its options.",
+      "oneOf": [
+        {
+          "description": "The course title, with the slide name under it unless `subtitle` is off.",
+          "properties": {
+            "subtitle": {
+              "default": true,
+              "type": "boolean"
+            },
+            "type": {
+              "const": "title",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The theme's logo. Nothing shows when the theme has none.",
+          "properties": {
+            "type": {
+              "const": "logo",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Complete\" once the course is.",
+          "properties": {
+            "type": {
+              "const": "badge",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "How far through the course the learner is.",
+          "properties": {
+            "label": {
+              "default": true,
+              "description": "Write the percentage beside a bar.",
+              "type": "boolean"
+            },
+            "style": {
+              "$ref": "#/$defs/ProgressStyle",
+              "default": "bar"
+            },
+            "type": {
+              "const": "progress",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"6 / 14\".",
+          "properties": {
+            "type": {
+              "const": "slide-counter",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Opens and closes a side region.",
+          "properties": {
+            "target": {
+              "$ref": "#/$defs/RegionName",
+              "default": "left"
+            },
+            "type": {
+              "const": "panel-toggle",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The outline: scenes and slides.",
+          "properties": {
+            "type": {
+              "const": "menu",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "resources",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "glossary",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The slide voiceover's subtitles; the current line is highlighted and\na line can be clicked to jump to it.",
+          "properties": {
+            "type": {
+              "const": "transcript",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The slide's notes.",
+          "properties": {
+            "type": {
+              "const": "notes",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Localized"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "back",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Localized"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "next",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Submits the slide's questions. Without it each question has its own.",
+          "properties": {
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Localized"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "submit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Leaves the course, after asking.",
+          "properties": {
+            "label": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Localized"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "exit",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "play-pause",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "replay",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "volume",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "properties": {
+            "type": {
+              "const": "speed",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The subtitles toggle. Only shows on slides that have subtitles.",
+          "properties": {
+            "type": {
+              "const": "cc",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The slide's timeline, which can be scrubbed.",
+          "properties": {
+            "type": {
+              "const": "seekbar",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "\"Play narration\", when the browser would not start the voiceover.",
+          "properties": {
+            "type": {
+              "const": "narration-prompt",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Pushes what follows to the end of the row.",
+          "properties": {
+            "type": {
+              "const": "spacer",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        }
+      ]
+    }
+  },
+  "$id": "urn:podium:course:1.3.0",
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "properties": {
+    "a11y": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/A11yConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "branchingPaths": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/BranchingPath"
+      },
+      "type": "array"
+    },
+    "characters": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Character"
+      },
+      "type": "array"
+    },
+    "completion": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/CompletionConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "components": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Component"
+      },
+      "type": "array"
+    },
+    "fonts": {
+      "additionalProperties": false,
+      "default": {},
+      "patternProperties": {
+        "^[A-Za-z0-9._-]{1,80}$": {
+          "$ref": "#/$defs/FontEntry"
+        }
+      },
+      "type": "object"
+    },
+    "id": {
+      "$ref": "#/$defs/Id"
+    },
+    "metadata": {
+      "$ref": "#/$defs/CourseMetadata"
+    },
+    "navigation": {
+      "$ref": "#/$defs/NavigationConfig",
+      "default": {
+        "allowBack": true,
+        "allowSkip": false,
+        "mode": "linear",
+        "showMenu": true,
+        "showProgress": true
+      }
+    },
+    "player": {
+      "anyOf": [
+        {
+          "$ref": "#/$defs/PlayerConfig"
+        },
+        {
+          "type": "null"
+        }
+      ]
+    },
+    "questionPools": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/QuestionPool"
+      },
+      "type": "array"
+    },
+    "scenes": {
+      "items": {
+        "$ref": "#/$defs/Scene"
+      },
+      "type": "array"
+    },
+    "schemaVersion": {
+      "default": "1.3.0",
+      "description": "Format version the document was written in. A document without one\nis read as the current version, which is only right while there has\nnever been a second version.",
+      "type": "string"
+    },
+    "scoring": {
+      "$ref": "#/$defs/ScoringConfig",
+      "default": {
+        "maxAttempts": 1,
+        "mode": "graded",
+        "passingScore": 80.0,
+        "showResults": true,
+        "trackInteractions": true
+      }
+    },
+    "slideMasters": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/SlideMaster"
+      },
+      "type": "array"
+    },
+    "stageSize": {
+      "$ref": "#/$defs/StageSize",
+      "default": {
+        "height": 720,
+        "width": 1280
+      }
+    },
+    "theme": {
+      "$ref": "#/$defs/Theme",
+      "default": {
+        "buttonStyles": [],
+        "colors": {
+          "accent": "#ff6600",
+          "background": "#ffffff",
+          "error": "#dc3545",
+          "primary": "#0066cc",
+          "secondary": "#4d4d4d",
+          "success": "#28a745",
+          "surface": "#f5f5f5",
+          "text": "#333333",
+          "textLight": "#666666",
+          "warning": "#ffc107"
+        },
+        "fonts": {
+          "body": "Inter",
+          "heading": "Inter"
+        },
+        "id": "default",
+        "name": "Default",
+        "textStyles": []
+      }
+    },
+    "variables": {
+      "default": [],
+      "items": {
+        "$ref": "#/$defs/Variable"
+      },
+      "type": "array"
+    }
+  },
+  "required": [
+    "id",
+    "metadata",
+    "scenes"
+  ],
+  "title": "Podium course, format 1.3.0",
+  "type": "object"
+}

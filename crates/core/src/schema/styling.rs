@@ -9,6 +9,7 @@ use crate::types::{Color, HexColor, Id};
 use crate::validate::{Validate, Validator};
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct CornerRadii {
     pub tl: f64,
@@ -26,6 +27,7 @@ impl Validate for CornerRadii {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum BorderStyle {
     #[default]
@@ -36,6 +38,7 @@ pub enum BorderStyle {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct Border {
     pub width: f64,
@@ -62,6 +65,7 @@ impl Validate for Border {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum ClipPreset {
     Circle,
@@ -74,6 +78,7 @@ pub enum ClipPreset {
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum Direction {
     Up,
@@ -84,6 +89,7 @@ pub enum Direction {
 
 /// Preset mask parameters; each preset reads only the fields it needs.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct ClipPresetParams {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -116,6 +122,7 @@ impl Validate for ClipPresetParams {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum ClipPath {
     Preset {
@@ -137,6 +144,7 @@ impl Validate for ClipPath {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct Shadow {
     pub offset_x: f64,
@@ -171,6 +179,7 @@ impl Validate for Shadow {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct GradientStop {
     pub color: Color,
     /// Offset along the gradient, 0..=1.
@@ -184,6 +193,7 @@ impl Validate for GradientStop {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum BlendMode {
     #[default]
@@ -199,6 +209,7 @@ pub enum BlendMode {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DuotoneFilter {
     /// Colour mapped to shadows. Hex-only: the duotone maths parses hex.
     pub shadow: HexColor,
@@ -218,6 +229,7 @@ impl Validate for DuotoneFilter {
 /// CSS filter adjustments plus optional duotone. Absent fields contribute
 /// nothing to the rendered filter.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct ImageFilter {
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -259,6 +271,7 @@ impl Validate for ImageFilter {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum ImageFit {
     #[default]
@@ -269,6 +282,7 @@ pub enum ImageFit {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum RadialShape {
     Circle,
@@ -286,6 +300,7 @@ fn default_position() -> String {
 
 /// Every "paint a colour / gradient / image" site.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "kebab-case")]
 pub enum Fill {
     Solid {
@@ -337,6 +352,7 @@ impl Validate for Fill {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "camelCase")]
 pub struct LayerCommon {
     #[serde(default = "d::one")]
@@ -365,6 +381,7 @@ fn black() -> Color {
 
 /// One layer in a background stack, painted back to front.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(tag = "kind", rename_all = "lowercase")]
 pub enum BackgroundLayer {
     Color {
@@ -445,6 +462,7 @@ impl Validate for BackgroundLayer {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum StackMode {
     /// Ignore the theme background.
@@ -455,6 +473,7 @@ pub enum StackMode {
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default)]
 pub struct BackgroundStack {
     pub layers: Vec<BackgroundLayer>,
@@ -469,6 +488,7 @@ impl Validate for BackgroundStack {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum FontStyle {
     #[default]
@@ -477,6 +497,7 @@ pub enum FontStyle {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum TextAlign {
     #[default]
@@ -487,6 +508,7 @@ pub enum TextAlign {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum VerticalAlign {
     #[default]
@@ -496,6 +518,7 @@ pub enum VerticalAlign {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum TextDecoration {
     #[default]
@@ -505,6 +528,7 @@ pub enum TextDecoration {
 }
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "lowercase")]
 pub enum TextTransform {
     #[default]
@@ -517,6 +541,7 @@ pub enum TextTransform {
 /// How a text box handles overflowing content. Absent = clip. The expand
 /// modes grow the box at author time; the player only mirrors `nowrap`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
 pub enum TextOverflow {
     ExpandX,
@@ -525,6 +550,7 @@ pub enum TextOverflow {
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct TextStyle {
     pub font_family: String,
