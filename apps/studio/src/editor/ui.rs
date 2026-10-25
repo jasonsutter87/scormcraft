@@ -95,6 +95,8 @@ pub struct Ui {
     pub review_pane: Signal<bool>,
     /// The Change design gallery is open, for the slide on screen.
     pub design_gallery: Signal<bool>,
+    /// The dialog that gathers quiz slides into a question pool.
+    pub pool_dialog: Signal<bool>,
 }
 
 /// Grid spacings offered in the More menu, in stage pixels.
@@ -133,6 +135,7 @@ impl Ui {
             voiceover: Signal::new(false),
             review_pane: Signal::new(false),
             design_gallery: Signal::new(false),
+            pool_dialog: Signal::new(false),
         }
     }
 

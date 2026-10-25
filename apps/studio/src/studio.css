@@ -897,3 +897,9 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .design-card .template-thumb { border-radius: var(--r); box-shadow: 0 0 0 1px var(--line); }
 .design-label { font-size: 11px; font-weight: 600; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); }
 .design-label em { font-style: normal; color: var(--accent); }
+
+/* Question pools: picking slides, and the draw slide's question list. */
+.pool-pick { list-style: none; margin: 8px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 6px; max-height: 280px; overflow: auto; }
+.pool-pick .review-check { align-items: flex-start; line-height: 1.4; }
+.pool-questions { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.pool-questions li { display: flex; flex-direction: column; gap: 2px; }

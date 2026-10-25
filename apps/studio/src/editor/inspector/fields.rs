@@ -8,7 +8,7 @@ use podium_core::schema::Localized;
 use podium_core::Color;
 
 #[component]
-pub(super) fn NumberField(label: String, value: f64, on_change: EventHandler<f64>, on_done: EventHandler<()>, step: Option<f64>) -> Element {
+pub(crate) fn NumberField(label: String, value: f64, on_change: EventHandler<f64>, on_done: EventHandler<()>, step: Option<f64>) -> Element {
     rsx! {
         label { class: "studio-field",
             span { "{label}" }
@@ -25,7 +25,7 @@ pub(super) fn NumberField(label: String, value: f64, on_change: EventHandler<f64
 }
 
 #[component]
-pub(super) fn TextField(label: String, value: String, on_change: EventHandler<String>, on_done: EventHandler<()>, multiline: Option<bool>) -> Element {
+pub(crate) fn TextField(label: String, value: String, on_change: EventHandler<String>, on_done: EventHandler<()>, multiline: Option<bool>) -> Element {
     rsx! {
         label { class: "studio-field wide",
             span { "{label}" }

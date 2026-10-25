@@ -37,6 +37,7 @@ pub async fn upload_and_insert(doc: Doc, e: FormEvent) {
 #[component]
 pub fn InsertTools() -> Element {
     let doc = use_context::<Doc>();
+    let ui = use_context::<crate::editor::ui::Ui>();
     let locale = doc.course.read().metadata.language.to_string();
     let (l1, l2, l3, l4) = (locale.clone(), locale.clone(), locale.clone(), locale);
     // Wrapping needs a selection; the click re-checks that the blocks share a parent.
@@ -71,6 +72,7 @@ pub fn InsertTools() -> Element {
             Popover { icon: "question", label: "Quiz", title: "Add a question slide",
                 MenuItem { icon: "question", label: "Multiple choice", onclick: move |_| actions::new_slide(doc, Layout::MultipleChoice) }
                 MenuItem { icon: "check", label: "True or false", onclick: move |_| actions::new_slide(doc, Layout::TrueFalse) }
+                MenuItem { icon: "scene", label: "Question pool from slides…", onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
             }
         }
     }
