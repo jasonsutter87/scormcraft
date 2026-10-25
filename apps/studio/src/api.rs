@@ -6,7 +6,7 @@
 
 use gloo_net::http::{Request, RequestBuilder};
 use podium_api::{
-    AssetInfo, CommentCountsInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
+    AddMemberRequest, AssetInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
     GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
     ReviewLinkInfo, ReviewSession, SessionResponse, SetResolvedRequest, SignupRequest, ThemePackResponse, UpdateCourseRequest,
     VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE, REVIEW_PATH,
@@ -269,6 +269,27 @@ pub async fn mark_comments_seen(tenant: &Id, course: &Id) -> ApiResult<()> {
 /// Open and unseen comment counts, per course.
 pub async fn comment_counts(tenant: &Id) -> ApiResult<Vec<CommentCountsInfo>> {
     get_all(&format!("{API_PREFIX}/tenants/{tenant}/comments")).await
+}
+
+// The organisation's people.
+
+pub async fn members(tenant: &Id) -> ApiResult<MembersInfo> {
+    get(&format!("{API_PREFIX}/tenants/{tenant}/members")).await
+}
+
+/// Add or invite someone, or change their role. The server emails them.
+pub async fn add_member(tenant: &Id, req: &AddMemberRequest) -> ApiResult<()> {
+    send_json(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/members")), req).await
+}
+
+pub async fn remove_member(tenant: &Id, user: &Id) -> ApiResult<()> {
+    let url = format!("{API_PREFIX}/tenants/{tenant}/members/{user}");
+    finish(with_csrf(Request::delete(&url)).build().map_err(ApiError::network)?).await
+}
+
+pub async fn cancel_invitation(tenant: &Id, email: &str) -> ApiResult<()> {
+    let url = format!("{API_PREFIX}/tenants/{tenant}/invitations/cancel");
+    send_json(Request::post(&url), &CancelInvitationRequest { email: email.to_owned() }).await
 }
 
 // Review, for a reviewer: the token is the credential.
