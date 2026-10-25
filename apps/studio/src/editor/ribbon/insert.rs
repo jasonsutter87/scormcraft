@@ -38,7 +38,7 @@ pub async fn upload_and_insert(doc: Doc, e: FormEvent) {
 pub fn InsertTools() -> Element {
     let doc = use_context::<Doc>();
     let locale = doc.course.read().metadata.language.to_string();
-    let (l1, l2) = (locale.clone(), locale);
+    let (l1, l2, l3, l4) = (locale.clone(), locale.clone(), locale.clone(), locale);
     // Wrapping needs a selection; the click re-checks that the blocks share a parent.
     let can_wrap = !doc.selection.read().is_empty();
     rsx! {
@@ -62,6 +62,12 @@ pub fn InsertTools() -> Element {
             }
             Tool { icon: "button", title: "Add a button", onclick: move |_| actions::insert_block(doc, actions::new_button(&l2), actions::BUTTON_SIZE) }
             Tool { icon: "hotspot", title: "Add a hotspot: a clickable area for triggers", onclick: move |_| actions::insert_block(doc, actions::new_hotspot(), actions::HOTSPOT_SIZE) }
+            Popover { icon: "add", label: "More", title: "Add a slider, dial, info marker or embed",
+                MenuItem { icon: "add", label: "Slider", onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
+                MenuItem { icon: "circle", label: "Dial", onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
+                MenuItem { icon: "question", label: "Info marker", onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }
+                MenuItem { icon: "media", label: "Embed", onclick: move |_| actions::insert_block(doc, actions::new_embed(), actions::EMBED_SIZE) }
+            }
             Popover { icon: "question", label: "Quiz", title: "Add a question slide",
                 MenuItem { icon: "question", label: "Multiple choice", onclick: move |_| actions::new_slide(doc, Layout::MultipleChoice) }
                 MenuItem { icon: "check", label: "True or false", onclick: move |_| actions::new_slide(doc, Layout::TrueFalse) }

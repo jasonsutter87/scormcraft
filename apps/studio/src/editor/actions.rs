@@ -52,6 +52,36 @@ pub fn new_hotspot() -> BlockKind {
     BlockKind::Hotspot { shape: Default::default(), points: None, feedback: None, action: None }
 }
 
+/// A slider bound to no variable yet: 0 to 100.
+pub fn new_slider(locale: &str) -> BlockKind {
+    kind_from(serde_json::json!({ "type": "slider", "label": { locale: "Value" } }))
+}
+
+/// A dial: one full turn, 0 to 360.
+pub fn new_dial() -> BlockKind {
+    kind_from(serde_json::json!({ "type": "dial" }))
+}
+
+/// An info marker: an icon that opens a short pop-up.
+pub fn new_marker(locale: &str) -> BlockKind {
+    kind_from(serde_json::json!({ "type": "marker", "label": { locale: "More info" }, "content": { locale: "<p>Add the detail here.</p>" } }))
+}
+
+/// An embed: HTML from another site (a form, a map, a video player).
+pub fn new_embed() -> BlockKind {
+    kind_from(serde_json::json!({ "type": "embed", "html": "<p>Paste the embed code in the Format pane.</p>" }))
+}
+
+/// A block kind from its course JSON, for kinds whose defaults live there.
+fn kind_from(v: serde_json::Value) -> BlockKind {
+    serde_json::from_value(v).expect("a valid block kind")
+}
+
+pub const SLIDER_SIZE: Size = Size { width: 360.0, height: 64.0 };
+pub const DIAL_SIZE: Size = Size { width: 160.0, height: 160.0 };
+pub const MARKER_SIZE: Size = Size { width: 44.0, height: 44.0 };
+pub const EMBED_SIZE: Size = Size { width: 560.0, height: 315.0 };
+
 /// The block kind for an uploaded file, by its media type.
 pub fn media_kind(mime: &str, src: MediaSrc) -> BlockKind {
     if mime.starts_with("video/") {
@@ -457,3 +487,24 @@ pub fn transition_to_all(doc: Doc) {
 
 /// Default animation length, in ms.
 pub const ANIMATION_MS: f64 = 500.0;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use podium_core::schema::Block;
+    use podium_core::Validate;
+
+    #[test]
+    fn the_more_blocks_make_a_valid_course() {
+        let mut c = crate::library::blank_course("T", "en");
+        for (kind, size) in [
+            (new_slider("en"), SLIDER_SIZE),
+            (new_dial(), DIAL_SIZE),
+            (new_marker("en"), MARKER_SIZE),
+            (new_embed(), EMBED_SIZE),
+        ] {
+            c.scenes[0].slides[0].base.blocks.push(Block::new(Position { x: 0.0, y: 0.0 }, size, kind));
+        }
+        assert!(c.check().is_ok(), "{:?}", c.check().err());
+    }
+}
