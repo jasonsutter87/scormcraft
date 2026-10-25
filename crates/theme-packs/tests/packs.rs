@@ -11,7 +11,8 @@ use podium_core::schema::{Course, Slide};
 use regex::Regex;
 use serde_json::{json, Value};
 
-const PACKS: [&str; 2] = ["field-manual", "soft-modern"];
+const LAYOUTS: [&str; 7] = ["layout-cover", "layout-divider", "layout-concept", "layout-steps", "layout-checklist", "layout-quiz", "layout-summary"];
+const PACKS: [&str; 3] = ["field-manual", "soft-modern", "trail-guide"];
 const CATEGORIES: [&str; 9] = ["series", "cover", "divider", "concept", "steps", "checklist", "quiz", "summary", "other"];
 const KEY: &str = r"[a-z][a-z0-9-]{0,31}";
 
@@ -40,7 +41,8 @@ fn base_palette(pack: &Value) -> BTreeMap<String, String> {
 /// Every `var(--pd-key)` key used anywhere in `text`.
 fn vars_in(text: &str) -> BTreeSet<String> {
     let rx = Regex::new(&format!(r"var\(--pd-({KEY})\)")).unwrap();
-    rx.captures_iter(text).map(|c| c[1].to_owned()).collect()
+    // The theme's two fonts are variables too, but not colours.
+    rx.captures_iter(text).map(|c| c[1].to_owned()).filter(|k| !matches!(k.as_str(), "font-heading" | "font-body")).collect()
 }
 
 /// Strings anywhere in `v` that satisfy `pick`.
@@ -66,14 +68,23 @@ fn theme_json_parses_and_describes_the_pack() {
 
         let templates = pack["templates"].as_array().unwrap();
         let ids: Vec<_> = templates.iter().map(|t| t["id"].as_str().unwrap()).collect();
-        assert_eq!(ids, ["series", "cover", "divider", "concept", "steps", "checklist", "quiz", "summary"], "{id}");
+        // Sample slides, then layouts (Trail Guide has only layouts).
+        let samples: Vec<_> = ids.iter().copied().filter(|t| !t.starts_with("layout-")).collect();
+        let layouts: Vec<_> = ids.iter().copied().filter(|t| t.starts_with("layout-")).collect();
+        if id != "trail-guide" {
+            assert_eq!(samples, ["series", "cover", "divider", "concept", "steps", "checklist", "quiz", "summary"], "{id}");
+        }
+        if id != "field-manual" {
+            assert_eq!(layouts, LAYOUTS, "{id}");
+        }
         for t in templates {
             assert!(CATEGORIES.contains(&t["category"].as_str().unwrap()), "{id}/{}", t["id"]);
             assert!(!t["name"].as_str().unwrap().is_empty() && !t["description"].as_str().unwrap().is_empty());
         }
 
         let ways: Vec<_> = pack["colorways"].as_array().unwrap().iter().map(|c| c["id"].as_str().unwrap()).collect();
-        assert_eq!(ways, ["housing", "volunteering", "safety", "life"], "{id}");
+        let want: &[&str] = if id == "trail-guide" { &["night", "canyon", "alpine"] } else { &["housing", "volunteering", "safety", "life"] };
+        assert_eq!(ways, want, "{id}");
     }
 }
 
@@ -93,7 +104,7 @@ fn every_template_slide_is_a_podium_slide() {
             }
         }
         // The quiz template is a real question slide.
-        let quiz = pack["templates"].as_array().unwrap().iter().find(|t| t["id"] == "quiz").unwrap();
+        let quiz = pack["templates"].as_array().unwrap().iter().find(|t| t["category"] == "quiz").unwrap();
         assert_eq!(quiz["slide"]["type"], "quiz", "{id}");
         assert_eq!(quiz["slide"]["question"]["type"], "multiple-choice", "{id}");
     }
@@ -117,8 +128,9 @@ fn every_colour_variable_is_in_the_base_palette() {
         for k in &used {
             assert!(base.contains_key(k), "{id}: var(--pd-{k}) is not in the base palette");
         }
-        // The fixed palette keys the brief asks for.
-        for k in ["ink", "body", "ground", "line"] {
+        // The fixed palette keys the brief for the first two packs asked for.
+        let brief: &[&str] = if id == "trail-guide" { &["ink", "mist", "ground", "line"] } else { &["ink", "body", "ground", "line"] };
+        for &k in brief {
             assert!(base.contains_key(k), "{id}: base palette has no {k:?}");
         }
     }
@@ -133,7 +145,15 @@ fn every_colourway_defines_the_keys_that_vary() {
         let ways = pack["colorways"].as_array().unwrap();
         let varying: BTreeSet<String> = ways.iter().flat_map(|c| palette_of(&c["palette"]).into_keys()).collect();
         // Soft Modern also sets `primary` (its deep colour), so the player follows the colourway.
-        let want: &[&str] = if id == "field-manual" { &["accent"] } else { &["deep", "main", "primary", "tint"] };
+        // Trail Guide is dark in every colourway, so each one moves every colour.
+        let want: &[&str] = match id {
+            "field-manual" => &["accent"],
+            "soft-modern" => &["deep", "main", "primary", "tint"],
+            _ => &[
+                "accent", "background", "blaze", "contour", "deep", "ground", "ink", "line", "mist", "moss", "panel", "panel-hi", "primary", "surface",
+                "text", "text-light",
+            ],
+        };
         assert_eq!(varying.iter().map(String::as_str).collect::<Vec<_>>(), want, "{id}");
         for c in ways {
             let pal = palette_of(&c["palette"]);
@@ -145,12 +165,15 @@ fn every_colourway_defines_the_keys_that_vary() {
                 assert!(hex.is_match(v), "{id}/{}: {k}={v}", c["id"]);
             }
         }
-        // Every colour that varies is actually used by the slides, and every
-        // varying colour used differs between colourways.
-        let used = vars_in(&pack["templates"].to_string());
+        // Every colour that varies is actually used by the slides or the
+        // theme (the player, the question panel), and differs between colourways.
+        let mut theme = pack["theme"].clone();
+        theme["colors"]["palette"] = Value::Null;
+        let used: BTreeSet<_> = vars_in(&pack["templates"].to_string()).union(&vars_in(&theme.to_string())).cloned().collect();
         for k in &varying {
-            // `primary` is a fixed theme role: the player chrome reads it, not the slides.
-            assert!(used.contains(k) || k == "primary", "{id}: slides never use var(--pd-{k})");
+            // Fixed theme roles are read by the player chrome and the theme, not only the slides.
+            let role = ["primary", "background", "surface", "accent", "text", "text-light"].contains(&k.as_str());
+            assert!(used.contains(k) || role, "{id}: slides never use var(--pd-{k})");
             let values: BTreeSet<_> = ways.iter().map(|c| palette_of(&c["palette"])[k].clone()).collect();
             assert_eq!(values.len(), ways.len(), "{id}: colourways share a {k}");
         }
@@ -163,7 +186,17 @@ fn font_and_media_files_exist() {
         let dir = pack_dir(id);
         let pack = load(id);
         let fonts = pack["fonts"].as_array().unwrap();
-        assert!(!fonts.is_empty());
+        if id == "trail-guide" {
+            // Fonts every computer has, so the pack ships none.
+            assert!(fonts.is_empty());
+            let mut asked = Vec::new();
+            collect_families(&pack["templates"], &mut asked);
+            collect_families(&pack["theme"], &mut asked);
+            for fam in &asked {
+                assert!(["Georgia", "Trebuchet MS", "var(--pd-font-heading)", "var(--pd-font-body)"].contains(&fam.as_str()), "{id}: {fam}");
+            }
+            continue;
+        }
         let mut families = BTreeSet::new();
         for f in fonts {
             let url = f["url"].as_str().unwrap();
@@ -188,6 +221,9 @@ fn font_and_media_files_exist() {
         collect_families(&pack["theme"], &mut asked);
         assert!(!asked.is_empty());
         for fam in &asked {
+            if fam.starts_with("var(--pd-font-") {
+                continue;
+            }
             assert!(families.contains(fam), "{id}: font family {fam:?} is not in the pack's fonts");
         }
 

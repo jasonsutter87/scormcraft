@@ -397,7 +397,9 @@ pub fn read(slide: &Slide) -> Result<Content, Refusal> {
     }
     // Names are only trusted on a page a design built: other slides may name
     // a text "Title" without naming the rest.
-    let designed = blocks.iter().any(|b| s(b, "name").is_some_and(|n| n.starts_with(crate::build::DESIGN_PREFIX)));
+    let designed = blocks.iter().any(|b| {
+        s(b, "name").is_some_and(|n| n.starts_with(crate::build::DESIGN_PREFIX) || n.starts_with(podium_theme_packs::layout::LAYOUT_PREFIX))
+    });
     if designed {
         by_name(leaves, &mut c);
     } else {

@@ -27,6 +27,7 @@
 
 mod build;
 mod content;
+pub mod layout;
 
 use podium_core::schema::{Slide, StageSize, Theme};
 

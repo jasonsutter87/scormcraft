@@ -10,8 +10,10 @@
 //! Applying a pack also restyles the slides
 //! (`podium_theme_packs::restyle_slide`): fixed colours and fonts become the
 //! theme's, and text and buttons take the pack's text and button styles, so
-//! a course built before themes changes too. A colourway switch changes only
-//! colours; slides already refer to them by name.
+//! a course built before themes changes too. A pack with layouts also lays
+//! every slide out again in its layout (`podium_designs::layout`), keeping
+//! every word. A colourway switch changes only colours; slides already refer
+//! to them by name.
 
 use std::sync::Arc;
 
@@ -22,7 +24,7 @@ use podium_core::Id;
 use podium_edit::Op;
 use podium_render::components::{Env, Stage, View};
 use podium_render::css::BaseUrl;
-use podium_theme_packs::{font_registry, preview_course, restyle_slide, Colorway, PackTemplate, TemplateCategory, ThemePack};
+use podium_theme_packs::{font_registry, preview_course, Colorway, PackTemplate, TemplateCategory, ThemePack};
 
 use super::actions;
 use super::Doc;
@@ -32,29 +34,14 @@ use crate::api;
 // What the course takes from a pack
 // ---------------------------------------------------------------------------
 
-/// Apply `pack` to `course`: every slide is restyled for it, its theme
-/// (with `colorway` merged in, or the first colourway) replaces the
-/// course's, and its fonts join the course's font registry. The course keeps
-/// its own player layout and logo when the pack has none. One undo step.
+/// Apply `pack` to `course` (`podium_designs::layout::apply_pack`): its
+/// theme replaces the course's, its fonts join the course's, and every slide
+/// is restyled, and laid out again if the pack has layouts. One undo step.
 pub fn apply_pack_op(course: &Course, pack: &ThemePack, colorway: Option<&str>) -> Op {
-    let mut fonts = course.fonts.clone();
-    fonts.extend(font_registry(&pack.fonts));
-    let mut theme = pack.themed(colorway);
-    if theme.player.is_none() {
-        theme.player = course.theme.player.clone();
-    }
-    if theme.logo.is_none() {
-        theme.logo = course.theme.logo.clone();
-    }
-    let mut ops: Vec<Op> = course
-        .slides()
-        .filter_map(|s| {
-            let restyled = restyle_slide(s, &course.theme, &theme);
-            (restyled != *s).then_some(Op::ReplaceSlide { slide: restyled })
-        })
-        .collect();
-    ops.push(Op::SetTheme { theme });
-    ops.push(Op::SetFonts { fonts });
+    let applied = podium_designs::layout::apply_pack(course, pack, colorway);
+    let mut ops: Vec<Op> = applied.slides.into_iter().map(|slide| Op::ReplaceSlide { slide }).collect();
+    ops.push(Op::SetTheme { theme: applied.theme });
+    ops.push(Op::SetFonts { fonts: applied.fonts });
     Op::Batch { ops }
 }
 

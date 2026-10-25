@@ -608,7 +608,7 @@ fn bands(c: &Content, s: &Scale) -> Option<Value> {
 }
 
 /// The ids in a block tree.
-fn ids(v: &Value, out: &mut Vec<String>) {
+pub(crate) fn ids(v: &Value, out: &mut Vec<String>) {
     if let Some(id) = v.get("id").and_then(Value::as_str) {
         out.push(id.to_owned());
     }

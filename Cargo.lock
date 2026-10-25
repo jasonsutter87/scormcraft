@@ -3302,8 +3302,10 @@ name = "podium-cli"
 version = "0.1.0"
 dependencies = [
  "podium-core",
+ "podium-designs",
  "podium-lectern-import",
  "podium-scorm",
+ "podium-theme-packs",
  "podium-tts",
  "serde",
  "serde_json",
