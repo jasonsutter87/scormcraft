@@ -1,4 +1,4 @@
-import { test, expect, openCourse } from './helpers';
+import { test, expect, openCourse, waitSaved } from './helpers';
 
 test('Present plays the course in the real player, Next moves on, Escape ends it', async ({ page }) => {
   await openCourse(page, 'phishing-awareness');
@@ -29,4 +29,20 @@ test('in a linear course the menu shows slides ahead as locked, and says why', a
   // Still on the first slides: the click was refused, with the reason.
   await expect(show.locator('.podium-toast, [role=status]').filter({ hasText: /./ }).first()).toBeVisible();
   await expect(show.getByText(/^(1|2) \/ 12$/)).toBeVisible();
+});
+
+test('a wrong answer offers the review slide, and going there skips the navigation rules', async ({ page }) => {
+  await openCourse(page, 'phishing-awareness');
+  // Exam question 1 sends wrong answers back to "Red flags in the message" (slide 4).
+  await page.getByRole('button', { name: /^Slide 9:/ }).click();
+  await page.getByRole('button', { name: 'Format', exact: true }).last().click();
+  await page.getByRole('combobox', { name: 'Review slide when wrong' }).selectOption({ label: 'Red flags in the message' });
+  await waitSaved(page);
+  await page.keyboard.press('Shift+F5');
+  const show = page.getByRole('dialog', { name: 'Slide show' });
+  await expect(show.getByText('9 / 12')).toBeVisible();
+  await show.getByText(/^Click the link quickly/).click();
+  await show.getByRole('button', { name: /^Submit/ }).click();
+  await show.getByRole('button', { name: 'Review the topic' }).click();
+  await expect(show.getByText('4 / 12')).toBeVisible();
 });
