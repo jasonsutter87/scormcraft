@@ -10,7 +10,7 @@ use podium_core::schema::{
 };
 use podium_core::{Id, LocaleKey};
 use podium_player::{Answer, Effect, Input, Player as Engine, Refusal};
-use podium_render::components::{BlockEvent, Captions, Env, Reflow, Stage, View};
+use podium_render::components::{BlockEvent, Captions, Env, ReducedMotion, Reflow, Stage, View};
 use podium_render::css::{Assets, BaseUrl};
 
 use crate::chrome::{activation_stays_here, Bar};
@@ -410,6 +410,13 @@ fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
     });
 }
 
+/// Whether the learner's system asks for reduced motion.
+fn prefers_reduced_motion() -> bool {
+    web_sys::window()
+        .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten())
+        .is_some_and(|m| m.matches())
+}
+
 /// Play `course`. `start_at` opens a particular slide first; whether the
 /// learner may jump there follows the course's navigation rules.
 ///
@@ -477,6 +484,9 @@ pub fn Player(
         editing: false,
     });
     use_context_provider(|| ctl);
+    // Reduced motion, from the course or the learner's system setting.
+    let reduced = course.a11y.as_ref().is_some_and(|a| a.reduced_motion) || prefers_reduced_motion();
+    use_context_provider(|| ReducedMotion(reduced));
     // Back to the slide the LMS has, if the saved position no longer is it.
     let restore = resume.location.and_then(|l| Id::try_from(l).ok()).filter(|l| l != engine.read().current_slide().id());
     use_engine_clock(ctl, start_at.or(restore));

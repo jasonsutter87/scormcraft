@@ -76,6 +76,11 @@ pub struct View {
 #[derive(Clone, Copy)]
 pub struct StatePreview(pub Signal<Option<(Id, String)>>);
 
+/// Provided by a player whose learner asked for reduced motion: blocks fade
+/// instead of moving (see [`motion::frame_with`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReducedMotion(pub bool);
+
 impl StatePreview {
     fn state_of(&self, block: &Id) -> Option<String> {
         self.0.read().as_ref().filter(|(id, _)| id == block).map(|(_, state)| state.clone())
@@ -325,7 +330,8 @@ pub fn BlockView(
     if !at_rest && !motion::block_visible(&block, &state, t_ms) {
         return rsx! {};
     }
-    let frame = if at_rest { motion::Frame::default() } else { motion::frame(&block, timeline.as_ref(), t_ms) };
+    let reduced = try_consume_context::<ReducedMotion>().is_some_and(|r| r.0);
+    let frame = if at_rest { motion::Frame::default() } else { motion::frame_with(&block, timeline.as_ref(), t_ms, reduced) };
     let mut style = css::block_box_in(&block, &env.assets, flow_parent, reflowing());
     if env.editing && !block.base.visible {
         // Hidden blocks stay visible, faintly, so authors can select them.

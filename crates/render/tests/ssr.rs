@@ -744,3 +744,25 @@ fn only_a_slide_with_a_flow_root_reflows() {
     assert!(!podium_render::flow::reflows(free.slides().next().unwrap()));
     assert!(podium_render::flow::reflows(flow_course().slides().next().unwrap()));
 }
+
+#[test]
+fn reduced_motion_fades_instead_of_moving() {
+    use podium_core::schema::{Block, Timeline};
+    use podium_render::motion::{frame, frame_with};
+    let block: Block = serde_json::from_value(serde_json::json!({
+        "id": "00000001-0000-4000-8000-000000000000", "type": "shape", "shape": "rectangle",
+        "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 }
+    }))
+    .unwrap();
+    let timeline: Timeline = serde_json::from_value(serde_json::json!({ "entries": [
+        { "objectId": "00000001-0000-4000-8000-000000000000", "startTime": 0, "duration": 1000, "animation": "slideLeft", "easing": "linear" },
+        { "objectId": "00000001-0000-4000-8000-000000000000", "startTime": 1000, "duration": 1000, "animation": "shake" }
+    ]}))
+    .unwrap();
+    let moving = frame(&block, Some(&timeline), 500.0);
+    assert!(!moving.transform.is_empty(), "it slides in normally");
+    let still = frame_with(&block, Some(&timeline), 500.0, true);
+    assert!(still.transform.is_empty(), "no movement: {:?}", still.transform);
+    assert_eq!(still.opacity, Some(0.5), "but it still comes in, as a fade");
+    assert!(frame_with(&block, Some(&timeline), 1500.0, true).transform.is_empty(), "no shake");
+}
