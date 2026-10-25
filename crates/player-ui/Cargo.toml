@@ -14,7 +14,8 @@ podium-a11y = { version = "0.1.0", path = "../a11y" }
 podium-core = { version = "0.1.0", path = "../core" }
 podium-player = { version = "0.1.0", path = "../player" }
 podium-render = { version = "0.1.0", path = "../render" }
-web-sys = { version = "0.3.106", features = ["Window", "Performance", "console", "Document", "Element", "HtmlMediaElement", "HtmlAudioElement", "HtmlElement", "EventTarget", "Event", "Node", "NodeList", "ScrollIntoViewOptions", "ScrollLogicalPosition", "MediaQueryList"] }
+serde_json = "1.0.154"
+wasm-bindgen-futures = "0.4.79"
+web-sys = { version = "0.3.106", features = ["Window", "Performance", "console", "Document", "Element", "HtmlMediaElement", "HtmlAudioElement", "HtmlElement", "EventTarget", "Event", "Node", "NodeList", "ScrollIntoViewOptions", "ScrollLogicalPosition", "MediaQueryList", "Location", "Headers", "RequestInit", "Response", "Crypto"] }
 
 [dev-dependencies]
-serde_json = "1.0.154"

@@ -4,7 +4,8 @@
 //! path given as `?course=` or by the page's `podium-course` meta tag (how
 //! exports ship it). Relative media paths resolve against the course file's
 //! directory, or the `podium-base` meta tag's folder when the page has one. Inside an LMS it reports to
-//! the LMS and resumes the learner.
+//! the LMS and resumes the learner: through the LMS's SCORM API, or the
+//! xAPI Learning Record Store named in the launch URL.
 
 use std::sync::Arc;
 
@@ -50,9 +51,13 @@ async fn load(url: &str) -> Result<Course, String> {
 fn Root() -> Element {
     let url = course_url();
     let base = meta("podium-base").or_else(|| url.rsplit_once('/').map(|(dir, _)| dir.to_owned())).unwrap_or_else(|| ".".into());
+    // The course, and an xAPI launch with the learner's saved place.
     let course = use_resource(move || {
         let url = url.clone();
-        async move { load(&url).await.map(Arc::new) }
+        async move {
+            let course = load(&url).await.map(Arc::new)?;
+            Ok::<_, String>((course, podium_player_ui::xapi_start().await))
+        }
     });
 
     rsx! {
@@ -60,7 +65,7 @@ fn Root() -> Element {
         match &*course.read_unchecked() {
             None => rsx! { div { class: "podium-message", "Loading course…" } },
             Some(Err(e)) => rsx! { div { class: "podium-message podium-error", role: "alert", "{e}" } },
-            Some(Ok(c)) => rsx! { podium_player_ui::Player { course: c.clone(), base: base.clone(), lms: true } },
+            Some(Ok((c, xapi))) => rsx! { podium_player_ui::Player { course: c.clone(), base: base.clone(), lms: true, xapi: xapi.clone() } },
         }
     }
 }

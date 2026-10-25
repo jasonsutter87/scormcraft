@@ -9,6 +9,7 @@ pub mod engine;
 pub mod grade;
 mod interact;
 pub mod lms;
+pub mod xapi;
 pub mod route;
 pub mod vars;
 

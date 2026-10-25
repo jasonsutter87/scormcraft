@@ -46,6 +46,17 @@ export async function importCourse(course: object): Promise<string> {
   return id;
 }
 
+/** Upload `bytes` as an asset named `name`. Returns the asset. */
+export async function uploadAsset(name: string, mime: string, bytes: Buffer): Promise<any> {
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-podium-csrf': '1' } });
+  const r = await api.post(`/api/v1/tenants/${f.tenant}/assets?name=${name}`, { headers: { 'content-type': mime }, data: bytes });
+  if (!r.ok()) throw new Error(`upload ${name}: ${r.status()} ${await r.text()}`);
+  const asset = await r.json();
+  await api.dispose();
+  return asset;
+}
+
 /** A sample course, as JSON, to change before importing. */
 export function sample(name: string): any {
   return JSON.parse(readFileSync(`../examples/courses/${name}.json`, 'utf8'));

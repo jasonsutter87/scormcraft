@@ -1,0 +1,96 @@
+import { test, expect, importCourse, sample, fixture } from './helpers';
+import { request, Page } from '@playwright/test';
+import { execFileSync } from 'child_process';
+import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'fs';
+import { tmpdir } from 'os';
+import { join, extname } from 'path';
+import { BASE } from '../playwright.config';
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.css': 'text/css', '.json': 'application/json',
+};
+
+/** Export `id` as an xAPI package and unzip it. Returns the folder. */
+async function exportXapi(id: string): Promise<string> {
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
+  const r = await api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=xapi`);
+  expect(r.ok(), await r.text()).toBeTruthy();
+  const dir = mkdtempSync(join(tmpdir(), 'podium-xapi-'));
+  writeFileSync(join(dir, 'pkg.zip'), await r.body());
+  execFileSync('unzip', ['-q', join(dir, 'pkg.zip'), '-d', join(dir, 'pkg')]);
+  await api.dispose();
+  return join(dir, 'pkg');
+}
+
+type Lrs = { statements: any[]; state: string | null; puts: number };
+
+/** Serve the package from a pretend LMS, and stand in for its LRS. */
+async function launch(page: Page, pkg: string, lrs: Lrs) {
+  await page.route('https://lms.test/**', (route) => {
+    const path = decodeURIComponent(new URL(route.request().url()).pathname.replace(/^\/pkg\//, ''));
+    const file = join(pkg, path);
+    if (!existsSync(file)) return route.fulfill({ status: 404 });
+    return route.fulfill({ status: 200, body: readFileSync(file), contentType: TYPES[extname(file)] ?? 'application/octet-stream' });
+  });
+  await page.route('https://lrs.test/**', async (route) => {
+    const req = route.request();
+    const headers = { 'access-control-allow-origin': 'https://lms.test', 'access-control-allow-headers': '*', 'access-control-allow-methods': '*' };
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers });
+    expect(req.headers()['authorization']).toBe('Basic dGVzdDp0ZXN0');
+    expect(req.headers()['x-experience-api-version']).toBe('1.0.3');
+    const url = new URL(req.url());
+    if (url.pathname === '/xapi/statements') {
+      lrs.statements.push(...JSON.parse(req.postData() ?? '[]'));
+      return route.fulfill({ status: 200, headers, contentType: 'application/json', body: '[]' });
+    }
+    if (url.pathname === '/xapi/activities/state') {
+      expect(url.searchParams.get('stateId')).toBe('podium-resume');
+      expect(JSON.parse(url.searchParams.get('agent')!).mbox).toBe('mailto:tess@example.com');
+      if (req.method() === 'GET') {
+        return lrs.state === null ? route.fulfill({ status: 404, headers }) : route.fulfill({ status: 200, headers, body: lrs.state });
+      }
+      lrs.state = req.postData();
+      lrs.puts += 1;
+      return route.fulfill({ status: 204, headers });
+    }
+    return route.fulfill({ status: 404, headers });
+  });
+  const q = new URLSearchParams({
+    endpoint: 'https://lrs.test/xapi/',
+    auth: 'Basic dGVzdDp0ZXN0',
+    actor: JSON.stringify({ mbox: 'mailto:tess@example.com', name: 'Tess Tester' }),
+    activity_id: 'urn:podium:course:test',
+    registration: '760e3480-ba55-4991-94b0-01820dbd23a2',
+  });
+  await page.goto(`https://lms.test/pkg/index.html?${q}`);
+}
+
+const verbs = (lrs: Lrs) => lrs.statements.map((s) => s.verb.display['en-US']);
+
+test('an xAPI package reports to the LRS it was launched with, and resumes from it', async ({ page }) => {
+  const c = sample('customer-service');
+  c.navigation.mode = 'free';
+  const pkg = await exportXapi(await importCourse(c));
+  expect(readFileSync(join(pkg, 'tincan.xml'), 'utf8')).toContain('<launch lang="en">index.html</launch>');
+
+  const lrs: Lrs = { statements: [], state: null, puts: 0 };
+  await launch(page, pkg, lrs);
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  await expect.poll(() => verbs(lrs)).toEqual(expect.arrayContaining(['initialized', 'experienced']));
+  const first = lrs.statements.find((s) => s.verb.display['en-US'] === 'experienced');
+  expect(first.actor.name).toBe('Tess Tester');
+  expect(first.object.id).toMatch(/^urn:podium:course:test\/slides\//);
+  expect(first.context.registration).toBe('760e3480-ba55-4991-94b0-01820dbd23a2');
+
+  await page.getByRole('button', { name: /^Next/ }).click();
+  await expect(page.getByText('2 / 12')).toBeVisible();
+  await expect.poll(() => verbs(lrs).filter((v) => v === 'experienced').length).toBe(2);
+  await expect.poll(() => lrs.puts).toBeGreaterThan(0);
+
+  // Launched again, the learner is back on slide 2.
+  const again = await page.context().newPage();
+  const second: Lrs = { statements: [], state: lrs.state, puts: 0 };
+  await launch(again, pkg, second);
+  await expect(again.getByText('2 / 12')).toBeVisible();
+});

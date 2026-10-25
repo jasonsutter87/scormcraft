@@ -1,6 +1,7 @@
 //! Export: packages a course as a zip any SCORM 1.2 or SCORM 2004 (4th
-//! edition) LMS can launch and track, or as a website for any web host
-//! ([`Version::Web`]: the same files, no manifest). `podium-scorm` imports
+//! edition) LMS can launch and track, as an xAPI package ([`Version::Xapi`],
+//! with `tincan.xml`), or as a website for any web host ([`Version::Web`]:
+//! the same files, no manifest). `podium-scorm` imports
 //! either again without loss.
 //!
 //! The package is the built player (the files the caller passes in), the
@@ -73,7 +74,7 @@ pub fn export_scorm(
     let page = player_files.iter().find(|(p, _)| p == "index.html").ok_or(ExportError::NoPlayerPage)?;
 
     let mut files = Files(Vec::new());
-    for (path, bytes) in player_files.iter().filter(|(p, _)| p != "index.html" && p != manifest::PATH) {
+    for (path, bytes) in player_files.iter().filter(|(p, _)| p != "index.html" && p != manifest::PATH && p != manifest::XAPI_PATH) {
         files.add(path.clone(), if path.ends_with(".js") { relative_links(bytes) } else { bytes.clone() });
     }
     files.add("index.html", launch_page(&page.1));
@@ -92,8 +93,8 @@ pub fn export_scorm(
     let mut zip = ZipWriter::new(Cursor::new(Vec::new()));
     let options = SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated);
     // The manifest comes first, where readers expect it. A website has none.
-    if version != Version::Web {
-        zip.start_file(manifest::PATH, options)?;
+    if let Some(path) = version.manifest_path() {
+        zip.start_file(path, options)?;
         zip.write_all(manifest.as_bytes())?;
     }
     for (path, bytes) in &files.0 {
@@ -382,6 +383,23 @@ mod tests {
     }
 
     #[test]
+    fn an_xapi_package_names_its_activity_and_launch_page() {
+        let files = export(Version::Xapi);
+        assert!(!files.contains_key("imsmanifest.xml"));
+        let doc = std::str::from_utf8(&files["tincan.xml"]).unwrap();
+        let xml = roxmltree::Document::parse(doc).unwrap();
+        let activity = xml.descendants().find(|n| n.has_tag_name("activity")).unwrap();
+        assert_eq!(activity.attribute("id"), Some(format!("urn:podium:course:{}", course_with_media().id).as_str()));
+        assert_eq!(activity.attribute("type"), Some("http://adlnet.gov/expapi/activities/course"));
+        let launch = activity.children().find(|n| n.has_tag_name("launch")).unwrap();
+        assert_eq!(launch.text(), Some("index.html"));
+        assert!(files.contains_key("index.html") && files.contains_key(COURSE_PATH));
+        // It comes back into Podium whole too.
+        let back = podium_scorm::import(&export_scorm(&course_with_media(), media, &player(), Version::Xapi).unwrap()).unwrap();
+        assert_eq!(back.kind, ImportKind::Lossless);
+    }
+
+    #[test]
     fn round_trips_through_import() {
         for version in [Version::Scorm12, Version::Scorm2004] {
             let original = course_with_media();
@@ -393,7 +411,7 @@ mod tests {
                 Some(match version {
                     Version::Scorm12 => podium_scorm::ScormVersion::V12,
                     Version::Scorm2004 => podium_scorm::ScormVersion::V2004,
-                    Version::Web => unreachable!("only SCORM here"),
+                    Version::Xapi | Version::Web => unreachable!("only SCORM here"),
                 })
             );
             assert!(got.notes.is_empty(), "{:?}", got.notes);
@@ -463,6 +481,8 @@ mod tests {
         assert_eq!(Version::parse("scorm12"), Some(Version::Scorm12));
         assert_eq!(Version::parse("scorm2004"), Some(Version::Scorm2004));
         assert_eq!(Version::parse("web"), Some(Version::Web));
+        assert_eq!(Version::parse("xapi"), Some(Version::Xapi));
+        assert_eq!(Version::Xapi.manifest_path(), Some("tincan.xml"));
         assert_eq!(Version::parse("scorm"), None);
         assert_eq!(Version::Scorm2004.name(), "scorm2004");
     }
