@@ -53,6 +53,8 @@ pub enum BlockEvent {
     MediaEnded(Id),
     /// The learner closed a layer with its built-in close button.
     CloseLayer(Id),
+    /// The learner dragged `source` and let go over `target`.
+    Drop { source: Id, target: Id },
     Input { variable: Id, value: ScalarValue },
 }
 
@@ -317,6 +319,11 @@ pub fn BlockView(
     flow_parent: Option<FlowParent>,
 ) -> Element {
     let env = use_context::<Env>();
+    // A drag in progress: where it started (client px), the stage's scale,
+    // and how far it has moved (stage px).
+    let mut drag = use_signal(|| None::<Drag>);
+    // The click a browser sends after a drag isn't a click.
+    let mut after_drag = use_signal(|| false);
     let view = env.view.read();
     let state = view.states.get(block.id()).cloned().unwrap_or_else(|| block.base.initial_state.clone());
     let preview = env.editing.then(try_consume_context::<StatePreview>).flatten();
@@ -355,6 +362,17 @@ pub fn BlockView(
         style.push_str("pointer-events:none;filter:grayscale(0.6);opacity:0.6;");
     }
     let id = block.id().clone();
+    // A block a drag-drop trigger starts from can be picked up and dropped.
+    let draggable = !env.editing && state != "disabled" && is_drag_source(&env.course(), &id);
+    if draggable {
+        style.push_str("cursor:grab;touch-action:none;");
+    }
+    if let Some(d) = drag() {
+        // It follows the pointer, above everything, and lets the pointer see
+        // what is under it.
+        transform.push(format!("translate({:.1}px,{:.1}px)", d.dx, d.dy));
+        style.push_str(&format!("transform:{};z-index:1000;pointer-events:none;cursor:grabbing;", transform.join(" ")));
+    }
     let (click_id, hover_id, leave_id, down_id, up_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let a11y = block.base.a11y.clone().unwrap_or_default();
     let label = a11y.alt_text.as_ref().map(|t| env.text(t)).or(a11y.aria_label.clone());
@@ -392,7 +410,49 @@ pub fn BlockView(
             },
             onclick: move |e| {
                 e.stop_propagation();
+                if *after_drag.peek() {
+                    after_drag.set(false);
+                    return;
+                }
                 env.emit.call(BlockEvent::Click(click_id.clone()));
+            },
+            onpointerdown: {
+                let id = id.clone();
+                let width = block.base.size.width;
+                move |e: PointerEvent| {
+                    if !draggable {
+                        return;
+                    }
+                    e.stop_propagation();
+                    let p = e.client_coordinates();
+                    let scale = rendered_width(&id).map_or(1.0, |w| w / width.max(1.0));
+                    capture_pointer(&id, e.data().pointer_id());
+                    drag.set(Some(Drag { x: p.x, y: p.y, scale, dx: 0.0, dy: 0.0, moved: false }));
+                }
+            },
+            onpointermove: move |e: PointerEvent| {
+                let Some(mut d) = *drag.peek() else { return };
+                let p = e.client_coordinates();
+                d.dx = (p.x - d.x) / d.scale;
+                d.dy = (p.y - d.y) / d.scale;
+                d.moved |= d.dx.abs() + d.dy.abs() > 4.0;
+                drag.set(Some(d));
+            },
+            onpointerup: {
+                let id = id.clone();
+                move |e: PointerEvent| {
+                    let Some(d) = *drag.peek() else { return };
+                    if d.moved {
+                        let p = e.client_coordinates();
+                        if let Some(target) = block_at(p.x, p.y).filter(|t| t != &id) {
+                            env.emit.call(BlockEvent::Drop { source: id.clone(), target });
+                        }
+                    }
+                    // Back to its place either way; a trigger moves it if it
+                    // should.
+                    after_drag.set(d.moved);
+                    drag.set(None);
+                }
             },
             onmouseenter: move |_| env.emit.call(BlockEvent::Hover(hover_id.clone())),
             onmouseleave: move |_| env.emit.call(BlockEvent::Leave(leave_id.clone())),
@@ -417,6 +477,64 @@ fn is_control(kind: &BlockKind) -> bool {
             | BlockKind::Audio { .. }
             | BlockKind::Embed { .. }
     )
+}
+
+/// A drag of a block: where it started (client px), the stage's scale, and
+/// how far it has moved (stage px).
+#[derive(Debug, Clone, Copy, PartialEq)]
+struct Drag {
+    x: f64,
+    y: f64,
+    scale: f64,
+    dx: f64,
+    dy: f64,
+    moved: bool,
+}
+
+/// Whether an enabled drag-drop trigger starts from `id`.
+fn is_drag_source(course: &Course, id: &Id) -> bool {
+    course.slides().flat_map(|s| s.base.triggers.iter()).any(|t| {
+        t.enabled && matches!(&t.event, TriggerEvent::DragDrop { source_id, .. } if source_id == id)
+    })
+}
+
+#[cfg(target_arch = "wasm32")]
+fn block_element(id: &Id) -> Option<web_sys::Element> {
+    web_sys::window()?.document()?.query_selector(&format!("[data-id=\"{id}\"]")).ok()?
+}
+
+/// A block's width on screen, in client px.
+#[cfg(target_arch = "wasm32")]
+fn rendered_width(id: &Id) -> Option<f64> {
+    Some(block_element(id)?.get_bounding_client_rect().width())
+}
+
+#[cfg(target_arch = "wasm32")]
+fn capture_pointer(id: &Id, pointer: i32) {
+    if let Some(el) = block_element(id) {
+        let _ = el.set_pointer_capture(pointer);
+    }
+}
+
+/// The block under a point on screen.
+#[cfg(target_arch = "wasm32")]
+fn block_at(x: f64, y: f64) -> Option<Id> {
+    let doc = web_sys::window()?.document()?;
+    let hit = doc.element_from_point(x as f32, y as f32)?;
+    let block = hit.closest("[data-id]").ok()??;
+    Id::try_from(block.get_attribute("data-id")?).ok()
+}
+
+// Off the web (server rendering, tests) there is no pointer to drag with.
+#[cfg(not(target_arch = "wasm32"))]
+fn rendered_width(_: &Id) -> Option<f64> {
+    None
+}
+#[cfg(not(target_arch = "wasm32"))]
+fn capture_pointer(_: &Id, _: i32) {}
+#[cfg(not(target_arch = "wasm32"))]
+fn block_at(_: f64, _: f64) -> Option<Id> {
+    None
 }
 
 /// Whether an enabled trigger on the course waits for a click on `id`.
