@@ -10,7 +10,9 @@ pub mod archive;
 #[cfg(feature = "builtin")]
 pub mod builtin;
 pub mod pack;
+pub mod restyle;
 
 #[cfg(feature = "archive")]
 pub use archive::{PackError, Package};
 pub use pack::*;
+pub use restyle::{pick_button_style, pick_text_style, restyle_slide};

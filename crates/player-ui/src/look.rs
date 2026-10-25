@@ -4,7 +4,7 @@
 //! Every value comes from a validated type (a colour, a font stack, a
 //! number), so it is safe inside a `style` attribute.
 
-use podium_core::schema::{is_font_stack, ChromeScheme, Course, Density, ResolvedPlayer};
+use podium_core::schema::{is_font_stack, ChromeScheme, Course, Density, Fill, ResolvedPlayer};
 use podium_core::Color;
 
 /// Default corner radius, in pixels.
@@ -62,6 +62,23 @@ pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
     };
     set("control", &format!("{control}px"));
     set("gap", &format!("{gap}px"));
+
+    // The theme's question styling, for the question panel's options.
+    if let Some(q) = &course.theme.question_chrome {
+        if let Some(r) = q.option_radius {
+            set("option-r", &format!("{r}px"));
+        }
+        if let Some(c) = &q.option_border_color {
+            set("option-border", c);
+        }
+        if let Some(Fill::Solid { color }) = &q.option_selected_fill {
+            set("option-selected", color);
+        }
+        if let Some(Fill::Solid { color }) = &q.header_fill {
+            set("quiz-header", color);
+            set("quiz-header-h", &format!("{}px", q.header_height.unwrap_or(4.0)));
+        }
+    }
 
     for (name, font) in [("font", &l.font), ("heading-font", &l.heading_font)] {
         if let Some(f) = font.as_deref().filter(|f| is_font_stack(f)) {
@@ -193,6 +210,20 @@ mod tests {
         assert_eq!(c.density, "compact");
         let p = of(serde_json::json!({}));
         assert!(p.style.contains("--podium-r:8px;") && p.style.contains("--podium-pill:6px;"));
+    }
+
+    #[test]
+    fn the_themes_question_styling_reaches_the_options() {
+        let mut c = course(json!({ "preset": "panels" }));
+        c.theme.question_chrome = Some(serde_json::from_value(json!({
+            "optionRadius": 0, "optionBorderColor": "var(--pd-ink)", "headerHeight": 6,
+            "optionSelectedFill": { "kind": "solid", "color": "var(--pd-accent)" },
+            "headerFill": { "kind": "solid", "color": "#111111" }
+        })).unwrap());
+        let l = look(&c, &c.theme.player.as_ref().unwrap().resolve());
+        for want in ["--podium-option-r:0px;", "--podium-option-border:var(--pd-ink);", "--podium-option-selected:var(--pd-accent);", "--podium-quiz-header:#111111;", "--podium-quiz-header-h:6px;"] {
+            assert!(l.style.contains(want), "{want} in {}", l.style);
+        }
     }
 
     /// A theme whose chrome names its own colours: the names resolve on the

@@ -2,7 +2,7 @@
   "podiumThemePack": 1,
   "id": "field-manual",
   "name": "Field Manual",
-  "version": "1.0.0",
+  "version": "1.1.0",
   "description": "Bold, condensed and flat: heavy Archivo display type, Space Mono labels, thick black rules and one flat colour per course.",
   "theme": {
     "id": "field-manual",
@@ -124,6 +124,24 @@
         "color": "var(--pd-accent)"
       },
       "submitLabel": "Check answer"
+    },
+    "player": {
+      "preset": "classic",
+      "look": {
+        "background": "var(--pd-ground)",
+        "surface": "var(--pd-ground)",
+        "text": "var(--pd-ink)",
+        "muted": "var(--pd-muted)",
+        "line": "var(--pd-ink)",
+        "primary": "var(--pd-ink)",
+        "onPrimary": "var(--pd-ground)",
+        "soft": "var(--pd-accent)",
+        "radius": 0,
+        "font": "Archivo",
+        "headingFont": "Archivo Cond 72",
+        "density": "compact",
+        "scheme": "light"
+      }
     }
   },
   "colorways": [

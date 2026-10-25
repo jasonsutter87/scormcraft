@@ -272,7 +272,9 @@ fn SubmitButton(label: Option<LocalizedString>) -> Element {
     if ctl.engine.read().slide_questions().is_empty() {
         return rsx! {};
     }
-    let text = label_of(&ctl, &label, "Submit");
+    // The chrome's own label, else the theme's, else "Submit".
+    let fallback = crate::quiz::theme_submit_label(&ctl).unwrap_or_else(|| "Submit".into());
+    let text = label_of(&ctl, &label, &fallback);
     rsx! {
         button { r#type: "button", class: "podium-button podium-submit", onclick: move |_| ctl.submit_all(), "{text}" }
     }

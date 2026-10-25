@@ -179,12 +179,44 @@ const TEXT_ALIGNS: &Options<TextAlign> = &[
     (TextAlign::Justify, "justify", "Justify"),
 ];
 
+/// The theme's styles of one kind, as (id, name), and the one in use.
+#[component]
+fn ThemeStylePicker(label: String, styles: Vec<(Id, String)>, current: Option<Id>, on_pick: EventHandler<Option<Id>>) -> Element {
+    if styles.is_empty() {
+        return rsx! {};
+    }
+    // A style id the theme no longer has reads as no style.
+    let current = current.filter(|c| styles.iter().any(|(id, _)| id == c));
+    rsx! {
+        label { class: "studio-field wide",
+            span { "{label}" }
+            select {
+                onchange: move |e: FormEvent| on_pick.call(Id::try_from(e.value()).ok()),
+                option { value: "", selected: current.is_none(), "None" }
+                for (id, name) in styles {
+                    option { key: "{id}", value: "{id}", selected: current.as_ref() == Some(&id), "{name}" }
+                }
+            }
+        }
+    }
+}
+
 fn text_section(doc: Doc, block: &Block, locale: &str, content: &BlockLocalizedString, style: &TextStyle) -> Element {
     let done = move |_| doc.seal();
     let loc = locale.to_owned();
+    let presets = doc.course.read().theme.text_styles.clone();
+    let names: Vec<(Id, String)> = presets.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+    let pick = setter(doc, block, "style.preset", move |x, id: Option<Id>| {
+        let Some(s) = text_style(x) else { return };
+        match id.and_then(|id| presets.iter().find(|p| p.id == id)) {
+            Some(p) => podium_theme_packs::pick_text_style(s, p),
+            None => s.preset = None,
+        }
+    });
     rsx! {
         section { class: "studio-section",
             h3 { "Text" }
+            ThemeStylePicker { label: "Theme style", styles: names, current: style.preset.clone(), on_pick: pick }
             TextField {
                 label: "Content (HTML)",
                 value: content.get(locale).unwrap_or_default().to_owned(),
@@ -315,12 +347,27 @@ fn set_action_target(x: &mut Block, target: String) {
 
 fn button_section(doc: Doc, block: &Block, locale: &str, label: &BlockLocalizedString, action: Option<&ButtonAction>) -> Element {
     let slides: Vec<(Id, String)> = doc.course.read().slides().map(|s| (s.id().clone(), s.base.name.clone())).collect();
+    let presets = doc.course.read().theme.button_styles.clone();
+    let names: Vec<(Id, String)> = presets.iter().map(|p| (p.id.clone(), p.name.clone())).collect();
+    let current = match &block.kind {
+        BlockKind::Button { style, .. } => style.as_ref().and_then(|s| s.preset.clone()),
+        _ => None,
+    };
+    let pick = setter(doc, block, "style.preset", move |x, id: Option<Id>| match id.and_then(|id| presets.iter().find(|p| p.id == id)) {
+        Some(p) => podium_theme_packs::pick_button_style(x, p),
+        None => {
+            if let BlockKind::Button { style: Some(s), .. } = &mut x.kind {
+                s.preset = None;
+            }
+        }
+    });
     let kind = action.map(|a| a.kind);
     let target = action.and_then(|a| a.target.clone()).unwrap_or_default();
     let loc = locale.to_owned();
     rsx! {
         section { class: "studio-section",
             h3 { "Button" }
+            ThemeStylePicker { label: "Theme style", styles: names, current, on_pick: pick }
             TextField {
                 label: "Label",
                 value: label.get(locale).unwrap_or_default().to_owned(),
