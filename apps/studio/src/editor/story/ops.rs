@@ -68,7 +68,10 @@ pub fn duplicate_scene(mut doc: Doc, scene: &Id) {
 /// Delete a scene and its slides, unless it is the course's only scene,
 /// and fix what pointed into it in the same undo step.
 pub fn delete_scene(doc: Doc, scene: &Id) {
-    if doc.course.peek().scenes.len() > 1 && doc.edit(podium_edit::remove_scene(&doc.course.peek(), scene), None) {
+    // The op is built first, so the course isn't still being read when the
+    // edit writes it.
+    let op = (doc.course.peek().scenes.len() > 1).then(|| podium_edit::remove_scene(&doc.course.peek(), scene));
+    if op.is_some_and(|op| doc.edit(op, None)) {
         doc.fix_selection();
     }
 }
