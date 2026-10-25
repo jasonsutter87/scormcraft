@@ -11,7 +11,9 @@
 //! organisation gets its own copy, stored the same way as an import the first
 //! time its packs are listed or read, because a pack's fonts and pictures
 //! have to be assets the organisation can serve. They are refreshed when the
-//! build carries a newer version.
+//! build carries a newer version. An organisation may delete a built-in pack,
+//! which then stays deleted for it, or replace it by importing a pack with its
+//! id.
 
 use std::collections::BTreeMap;
 use axum::body::Bytes;
@@ -53,11 +55,10 @@ pub async fn import(State(s): State<AppState>, authed: Authed, Path(tenant): Pat
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
     let package = Package::from_zip(&body).map_err(pack_error)?;
     let id = package.pack.id.clone();
-    if s.builtin_packs.iter().any(|b| b.pack.id == id) {
-        return Err(ApiError::AlreadyExists("a built-in theme pack has that id"));
-    }
+    // A pack with a built-in's id replaces the built-in, whatever its version,
+    // and is the organisation's own from then on.
     match s.db.get_theme_pack(&tenant, &id).await {
-        Ok(existing) if existing.builtin => return Err(ApiError::AlreadyExists("a built-in theme pack has that id")),
+        Ok(existing) if existing.builtin => {}
         Ok(existing) if !is_newer(&package.pack.version, &existing.pack.version) => {
             return Err(ApiError::AlreadyExists("this version of the pack, or a newer one, is already installed"))
         }
@@ -110,7 +111,8 @@ async fn install(s: &AppState, tenant: &Id, actor: Option<&Id>, package: Package
 }
 
 /// Give the organisation its copy of each built-in pack, or a newer one. A
-/// pack of the organisation's own with a built-in's id is left alone.
+/// pack of the organisation's own with a built-in's id is left alone, and a
+/// built-in it deleted isn't installed again.
 async fn ensure_builtins(s: &AppState, tenant: &Id) -> ApiResult<()> {
     let wanted = &s.builtin_packs;
     if wanted.is_empty() {
@@ -119,9 +121,10 @@ async fn ensure_builtins(s: &AppState, tenant: &Id) -> ApiResult<()> {
     // One at a time, so two requests can't both upload the same pack's files.
     let _one_at_a_time = s.theme_seeding.lock().await;
     let have = s.db.list_theme_packs(tenant).await?;
+    let removed = s.db.removed_builtin_packs(tenant).await?;
     for package in wanted.iter() {
         let stale = match have.iter().find(|r| r.pack.id == package.pack.id) {
-            None => true,
+            None => !removed.contains(&package.pack.id),
             Some(r) => r.builtin && is_newer(&package.pack.version, &r.pack.version),
         };
         if stale {
@@ -151,9 +154,6 @@ pub async fn get(State(s): State<AppState>, authed: Authed, Path((tenant, id)): 
 
 pub async fn delete(State(s): State<AppState>, authed: Authed, Path((tenant, id)): Path<(Id, String)>) -> ApiResult<StatusCode> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
-    if s.db.get_theme_pack(&tenant, &id).await?.builtin {
-        return Err(ApiError::Forbidden("built-in theme packs can't be deleted"));
-    }
     s.db.delete_theme_pack(&tenant, &id).await?;
     Ok(StatusCode::NO_CONTENT)
 }

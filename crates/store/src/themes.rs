@@ -30,7 +30,10 @@ pub trait ThemePackStore: Send + Sync {
     async fn get_theme_pack(&self, tenant: &Id, id: &str) -> Result<ThemePackRecord>;
     /// Every pack of the tenant, by id.
     async fn list_theme_packs(&self, tenant: &Id) -> Result<Vec<ThemePackRecord>>;
+    /// Deleting a built-in pack also records that the tenant removed it.
     async fn delete_theme_pack(&self, tenant: &Id, id: &str) -> Result<()>;
+    /// Ids of the built-in packs the tenant deleted, by id.
+    async fn removed_builtin_packs(&self, tenant: &Id) -> Result<Vec<String>>;
 }
 
 fn from_row(row: &libsql::Row) -> Result<ThemePackRecord> {
@@ -100,10 +103,30 @@ impl ThemePackStore for Database {
 
     async fn delete_theme_pack(&self, tenant: &Id, id: &str) -> Result<()> {
         let conn = self.conn().await;
-        let n = conn.execute("DELETE FROM theme_packs WHERE tenant_id = ?1 AND id = ?2", [tenant.as_str(), id]).await?;
-        if n == 0 {
-            return Err(StoreError::NotFound);
+        let tx = conn.transaction().await?;
+        let mut rows = tx.query("SELECT builtin FROM theme_packs WHERE tenant_id = ?1 AND id = ?2", [tenant.as_str(), id]).await?;
+        let builtin = rows.next().await?.ok_or(StoreError::NotFound)?.get::<i64>(0)? != 0;
+        drop(rows);
+        tx.execute("DELETE FROM theme_packs WHERE tenant_id = ?1 AND id = ?2", [tenant.as_str(), id]).await?;
+        if builtin {
+            tx.execute(
+                "INSERT INTO removed_builtin_packs (tenant_id, id, removed_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (tenant_id, id) DO NOTHING",
+                libsql::params![tenant.as_str(), id, db_time(now())],
+            )
+            .await?;
         }
+        tx.commit().await?;
         Ok(())
+    }
+
+    async fn removed_builtin_packs(&self, tenant: &Id) -> Result<Vec<String>> {
+        let conn = self.conn().await;
+        let mut rows = conn.query("SELECT id FROM removed_builtin_packs WHERE tenant_id = ?1 ORDER BY id", [tenant.as_str()]).await?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next().await? {
+            out.push(row.get::<String>(0)?);
+        }
+        Ok(out)
     }
 }

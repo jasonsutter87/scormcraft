@@ -188,6 +188,11 @@ pub async fn list_theme_packs(tenant: &Id) -> ApiResult<Vec<ThemePackResponse>> 
     get_all(&format!("{API_PREFIX}/tenants/{tenant}/themes")).await
 }
 
+/// Delete a theme pack. A built-in one stays deleted for the organisation.
+pub async fn delete_theme_pack(tenant: &Id, id: &str) -> ApiResult<()> {
+    finish(with_csrf(Request::delete(&format!("{API_PREFIX}/tenants/{tenant}/themes/{id}"))).build().map_err(ApiError::network)?).await
+}
+
 /// Import a `.podiumtheme` file.
 pub async fn import_theme_pack(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ThemePackResponse> {
     let req = with_csrf(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/themes")))

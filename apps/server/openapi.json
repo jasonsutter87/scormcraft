@@ -2169,7 +2169,7 @@
             }
           },
           "409": {
-            "description": "A built-in pack has that id, or this version of the pack or a newer one is already installed (already_exists).",
+            "description": "This version of the pack, or a newer one, is already installed (already_exists). A pack with a built-in pack's id replaces the built-in whatever its version.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2300,7 +2300,7 @@
         ]
       },
       "delete": {
-        "summary": "Delete an imported theme pack. Its uploaded fonts and images stay, so courses that used the pack keep working. Built-in packs can't be deleted.",
+        "summary": "Delete a theme pack. Its uploaded fonts and images stay, so courses that used the pack keep working. A deleted built-in pack is not installed for the organisation again.",
         "tags": [
           "themes"
         ],

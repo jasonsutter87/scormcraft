@@ -784,6 +784,7 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .pack-card.in-use { box-shadow: inset 0 0 0 2px var(--accent); background: var(--accent-soft); }
 .pack-card .studio-button { align-self: flex-start; }
 .pack-card-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; }
+.pack-delete { display: flex; gap: 6px; }
 .pack-badge { padding: 1px 8px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 11px; font-weight: 600; }
 .pack-description { margin: 0; color: var(--muted); font-size: 12px; display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
 .template-thumb { position: relative; overflow: hidden; flex: none; border-radius: var(--r); background: #fff; box-shadow: 0 0 0 1px var(--line); }

@@ -54,3 +54,23 @@ async fn a_pack_is_checked_before_it_is_stored() {
     assert!(matches!(db.put_theme_pack(&t.id, unrewritten, false).await, Err(StoreError::Invalid(_))));
     assert!(db.list_theme_packs(&t.id).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn deleting_a_built_in_pack_is_remembered() {
+    let db = Database::in_memory().await.unwrap();
+    let acme = db.create_tenant("Acme", "acme").await.unwrap();
+    let globex = db.create_tenant("Globex", "globex").await.unwrap();
+    db.put_theme_pack(&acme.id, pack("shipped", "1.0.0"), true).await.unwrap();
+    db.put_theme_pack(&acme.id, pack("own", "1.0.0"), false).await.unwrap();
+    db.put_theme_pack(&globex.id, pack("shipped", "1.0.0"), true).await.unwrap();
+
+    db.delete_theme_pack(&acme.id, "shipped").await.unwrap();
+    db.delete_theme_pack(&acme.id, "own").await.unwrap();
+    assert_eq!(db.removed_builtin_packs(&acme.id).await.unwrap(), ["shipped"], "only the built-in is remembered");
+    assert!(db.removed_builtin_packs(&globex.id).await.unwrap().is_empty());
+
+    // Deleting it again after a reinstall doesn't fail on the existing record.
+    db.put_theme_pack(&acme.id, pack("shipped", "1.0.0"), true).await.unwrap();
+    db.delete_theme_pack(&acme.id, "shipped").await.unwrap();
+    assert_eq!(db.removed_builtin_packs(&acme.id).await.unwrap(), ["shipped"]);
+}

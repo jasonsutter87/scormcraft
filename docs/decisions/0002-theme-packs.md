@@ -47,8 +47,13 @@ server, which have to stay stable (see decision 0001).
    crate.** A font or picture has to be an asset of the organisation to be
    served at its media route, so the first list or read installs (and later
    refreshes, when the build has a newer version) each built-in pack the same
-   way an import would. Built-ins can't be deleted or taken over by an import.
-   An organisation's own pack with a built-in's id is left alone.
+   way an import would. An organisation's own pack with a built-in's id is
+   left alone.
+
+   *Amended 2026-10-24:* built-ins can be deleted, and the deletion is kept in
+   `removed_builtin_packs` so they aren't installed again. An import may take
+   a built-in's id, whatever its version, and becomes the organisation's own
+   pack.
 7. **Permissions.** Reading is `ViewCourses`; importing and deleting are
    `UploadAssets`, as for assets (authors and up).
 
