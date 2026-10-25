@@ -207,12 +207,16 @@ pub struct AssetUser {
     pub title: String,
 }
 
-/// The courses that use one asset. Assets no course uses aren't listed.
+/// The courses and theme packs that use one asset. Assets nothing uses
+/// aren't listed.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AssetUsage {
     pub asset_id: Id,
     pub courses: Vec<AssetUser>,
+    /// Names of the theme packs whose fonts or pictures it is.
+    #[serde(default)]
+    pub themes: Vec<String>,
 }
 
 /// Result of importing a course file.

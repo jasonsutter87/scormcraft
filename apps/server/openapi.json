@@ -498,7 +498,7 @@
     },
     "/tenants/{tenant}/assets/usage": {
       "get": {
-        "summary": "Which courses use each asset; assets no course uses are left out",
+        "summary": "Which courses and theme packs use each asset; assets nothing uses are left out",
         "tags": [
           "assets"
         ],
@@ -640,7 +640,7 @@
         ]
       },
       "delete": {
-        "summary": "Delete an asset no course uses",
+        "summary": "Delete an asset nothing uses",
         "tags": [
           "assets"
         ],
@@ -689,7 +689,7 @@
             }
           },
           "409": {
-            "description": "A course still uses it (in_use); the message names the courses.",
+            "description": "A course or theme pack still uses it (in_use); the message names them.",
             "content": {
               "application/json": {
                 "schema": {
@@ -4658,7 +4658,7 @@
       },
       "AssetUsage": {
         "type": "object",
-        "description": "The courses that use one asset.",
+        "description": "The courses and theme packs that use one asset.",
         "properties": {
           "assetId": {
             "$ref": "#/components/schemas/Id"
@@ -4668,6 +4668,13 @@
             "items": {
               "$ref": "#/components/schemas/AssetUser"
             }
+          },
+          "themes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the theme packs whose fonts or pictures it is."
           }
         },
         "required": [

@@ -15,7 +15,7 @@ use http_body_util::BodyExt;
 use podium_api::{AssetInfo, AssetUsage, AssetUser, Page};
 use podium_auth::Permission;
 use podium_core::{Id, MimeType};
-use podium_store::{AssetStore, BlobReader, CourseStore, NewAsset};
+use podium_store::{AssetStore, BlobReader, CourseStore, NewAsset, ThemePackStore};
 use serde::Deserialize;
 use tokio_util::io::{ReaderStream, StreamReader};
 
@@ -156,8 +156,9 @@ pub async fn delete(
 ) -> ApiResult<StatusCode> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
     if let Some(u) = usage_of(&s, &tenant).await?.into_iter().find(|u| u.asset_id == id) {
-        let titles: Vec<String> = u.courses.iter().map(|c| format!("“{}”", c.title)).collect();
-        return Err(ApiError::InUse(format!("used in {}; take it out of those courses first", titles.join(", "))));
+        let mut users: Vec<String> = u.courses.iter().map(|c| format!("the course “{}”", c.title)).collect();
+        users.extend(u.themes.iter().map(|t| format!("the theme “{t}”")));
+        return Err(ApiError::InUse(format!("used by {}; take it out of those first", users.join(", "))));
     }
     s.assets.delete_asset(&tenant, &id).await?;
     Ok(StatusCode::NO_CONTENT)
@@ -173,21 +174,37 @@ pub async fn usage(
     Ok(Json(usage_of(&s, &tenant).await?))
 }
 
-/// Every asset some course uses, with those courses. A course uses an asset
-/// when it names the asset's path (`media/…`) or its id (fonts, sets of
-/// pictures) anywhere in its document.
+/// Every asset a course or theme pack uses, with what uses it. A document
+/// uses an asset when it names the asset's path (`media/…`) or its id
+/// anywhere: a course's pictures and sounds, the fonts a theme brought in,
+/// a pack's own fonts and pictures.
 async fn usage_of(s: &AppState, tenant: &Id) -> ApiResult<Vec<AssetUsage>> {
     let assets = s.assets.list_assets(tenant).await?;
-    let mut out: Vec<AssetUsage> = assets.iter().map(|a| AssetUsage { asset_id: a.id.clone(), courses: Vec::new() }).collect();
+    let mut out: Vec<AssetUsage> =
+        assets.iter().map(|a| AssetUsage { asset_id: a.id.clone(), courses: Vec::new(), themes: Vec::new() }).collect();
+    let uses = |json: &str, asset: &AssetInfo| json.contains(&format!("\"{}\"", asset.path)) || json.contains(asset.id.as_str());
     for summary in s.db.list_courses(tenant).await? {
         let record = s.db.get_course(tenant, &summary.id).await?;
-        let json = serde_json::to_string(&record.course).map_err(|e| ApiError::Internal(e.to_string()))?;
+        let json = to_json(&record.course)?;
         for (asset, used) in assets.iter().zip(out.iter_mut()) {
-            if json.contains(&format!("\"{}\"", asset.path)) || json.contains(asset.id.as_str()) {
+            if uses(&json, asset) {
                 used.courses.push(AssetUser { id: summary.id.clone(), title: summary.title.clone() });
             }
         }
     }
-    out.retain(|u| !u.courses.is_empty());
+    for record in s.db.list_theme_packs(tenant).await? {
+        let json = to_json(&record.pack)?;
+        for (asset, used) in assets.iter().zip(out.iter_mut()) {
+            if uses(&json, asset) {
+                used.themes.push(record.pack.name.clone());
+            }
+        }
+    }
+    out.retain(|u| !u.courses.is_empty() || !u.themes.is_empty());
     Ok(out)
+}
+
+/// A stored document as JSON text, to search for an asset's path or id.
+fn to_json(v: &impl serde::Serialize) -> ApiResult<String> {
+    serde_json::to_string(v).map_err(|e| ApiError::Internal(e.to_string()))
 }
