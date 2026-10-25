@@ -58,7 +58,8 @@ pub(super) fn BlockContent(block: Block, t_ms: f64) -> Element {
         BlockKind::Svg { src, markup } => svg(&env, src, markup.as_deref()),
         BlockKind::Group { children } => rsx! { Children { blocks: children.clone(), t_ms } },
         BlockKind::Container { children, .. } => {
-            rsx! { Children { blocks: children.clone(), t_ms, flow_parent: FlowParent::of(&block.kind) } }
+            let flow_parent = FlowParent::of(&block.kind).map(|p| p.reflowed(super::reflowing()));
+            rsx! { Children { blocks: children.clone(), t_ms, flow_parent } }
         }
         BlockKind::ComponentInstance { component_id } => {
             match env.course().components.iter().find(|c| &c.id == component_id) {

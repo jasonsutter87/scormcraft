@@ -121,6 +121,13 @@ On a phone the left and right regions become a modal drawer or sheet opened by
 `panel-toggle`, subtitles show under the slide, and controls (`back`, `next`,
 `play-pause`, `seekbar`, ...) join the bottom bar.
 
+On a phone held upright, a slide built in flow layout (a `row`, `column` or
+`grid` container at the stage's top-left corner) is reflowed instead of
+scaled: it is laid out 480 stage pixels wide, rows stack, grids become one
+column, text grows to fit, and the page scrolls, with the question or results
+panel after it. Other slides keep the stage's shape. The rules are in
+[decision 0004](decisions/0004-phone-reflow.md).
+
 ## Presets
 
 ### `panels` (default)

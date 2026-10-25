@@ -5,7 +5,7 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use podium_core::schema::Course;
 use podium_core::Id;
-use podium_render::components::{Env, Stage, View};
+use podium_render::components::{Env, Reflow, Stage, View};
 use podium_render::css::BaseUrl;
 use serde_json::json;
 
@@ -636,4 +636,111 @@ fn a_dialog_layer_gets_a_close_button_unless_the_course_closes_it() {
     assert!(open.contains(r#"role="dialog""#) && open.contains(r#"aria-modal="true""#) && open.contains("podium-layer-close"), "{open}");
     let own = html(c(json!([{ "id": id(6), "event": { "type": "slideStart" }, "actions": [{ "type": "hideLayer", "layerId": id(5) }] }])));
     assert!(own.contains(r#"role="dialog""#) && !own.contains("podium-layer-close"), "{own}");
+}
+
+#[component]
+fn PhoneHarness(course: Arc<Course>, slide: Id) -> Element {
+    let view = use_signal(View::default);
+    let course = use_signal(|| course.clone());
+    use_context_provider(|| Env {
+        course,
+        assets: BaseUrl("https://cdn.example.com/c1".into()),
+        locale: "en".into(),
+        view,
+        emit: Callback::new(|_| {}),
+        editing: false,
+    });
+    use_context_provider(|| Reflow { width: 480.0, min_height: 800.0 });
+    rsx! { Stage { slide_id: slide } }
+}
+
+fn render_phone(course: Course) -> String {
+    let props = PhoneHarnessProps { course: Arc::new(course), slide: Id::try_from(id(3)).unwrap() };
+    let mut dom = VirtualDom::new_with_props(PhoneHarness, props);
+    dom.rebuild_in_place();
+    dioxus_ssr::render(&dom)
+}
+
+#[test]
+fn a_reflowed_flow_slide_is_a_phone_wide_page() {
+    let html = render_phone(flow_course());
+    let stage = html[html.find("podium-stage").unwrap()..].split('>').next().unwrap().to_owned();
+    assert!(stage.contains("width:480px;min-height:800px;") && !stage.contains("height:720px"), "{stage}");
+
+    // The root fills the width and grows; its padding is capped for the phone.
+    let root = open_tag(&html, 10);
+    for part in [podium_render::flow::REFLOW_ROOT_CSS, "flex-direction:column;", "gap:24px;", "padding:24px 24px 24px 24px;"] {
+        assert!(root.contains(part), "{part} missing from {root}");
+    }
+    assert!(!root.contains("position:absolute"), "{root}");
+
+    // A row that wraps keeps its items side by side.
+    let header = open_tag(&html, 11);
+    assert!(header.contains("flex-direction:row;") && header.contains("flex-wrap:wrap;"), "{header}");
+
+    // Grids become one column, whatever their columns or spans were.
+    for n in [20, 30] {
+        let grid = open_tag(&html, n);
+        assert!(grid.contains("grid-template-columns:minmax(0, 1fr);"), "{grid}");
+    }
+    for n in [21, 25, 31] {
+        let cell = open_tag(&html, n);
+        assert!(cell.contains("width:100%;") && cell.contains("grid-column:1 / -1;") && !cell.contains("span"), "{cell}");
+    }
+    // A card grows to fit its text instead of keeping a fixed height.
+    let card = open_tag(&html, 21);
+    assert!(card.contains("height:fit-content;") && !card.contains("height:100px"), "{card}");
+}
+
+#[test]
+fn a_reflowed_row_that_does_not_wrap_stacks() {
+    let at = json!({ "x": 0, "y": 0 });
+    let text = |n: u32| json!({ "id": id(n), "type": "text", "content": { "en": "Side" }, "position": at, "size": { "width": 500, "height": 200 } });
+    let picture = json!({ "id": id(14), "type": "shape", "shape": "rectangle", "position": at, "size": { "width": 300, "height": 120 } });
+    let badge = json!({ "id": id(15), "type": "text", "content": { "en": "1" }, "position": at, "size": { "width": 52, "height": 52 },
+                        "flow": { "width": { "fixed": 52 }, "height": { "fixed": 52 } } });
+    let course: Course = serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "Row" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "One", "type": "content", "blocks": [
+            { "id": id(10), "type": "container", "layout": "column", "position": at, "size": { "width": 1280, "height": 720 },
+              "children": [{ "id": id(11), "type": "container", "layout": "row", "gap": 48, "position": at,
+                             "size": { "width": 1200, "height": 300 }, "children": [text(12), text(13), picture, badge] }] },
+            { "id": id(20), "type": "shape", "shape": "circle", "position": { "x": 900, "y": 400 }, "size": { "width": 200, "height": 200 } }
+        ] }] }]
+    }))
+    .unwrap();
+    let slide = course.slides().next().unwrap().clone();
+    assert!(podium_render::flow::reflows(&slide));
+
+    let html = render_phone(course);
+    let row = open_tag(&html, 11);
+    for part in ["flex-direction:column;", "align-items:stretch;", "gap:24px;"] {
+        assert!(row.contains(part), "{part} missing from {row}");
+    }
+    // A fixed width is kept but never wider than the phone; text grows to fit.
+    for n in [12, 13] {
+        let side = open_tag(&html, n);
+        assert!(side.contains("max-width:100%;") && side.contains("width:500px;") && side.contains("height:auto;"), "{side}");
+    }
+    // A badge whose height is fixed keeps it, so it stays round.
+    assert!(open_tag(&html, 15).contains("width:52px;") && open_tag(&html, 15).contains("height:52px;"), "{}", open_tag(&html, 15));
+    // A picture keeps its height; a freely placed block keeps its stage geometry.
+    assert!(open_tag(&html, 14).contains("height:120px;"), "{}", open_tag(&html, 14));
+    assert!(open_tag(&html, 20).contains("position:absolute;left:900px;top:400px;"), "{}", open_tag(&html, 20));
+}
+
+#[test]
+fn only_a_slide_with_a_flow_root_reflows() {
+    let free: Course = serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "Free" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "One", "type": "content", "blocks": [
+            { "id": id(10), "type": "container", "layout": "column", "position": { "x": 40, "y": 40 }, "size": { "width": 400, "height": 300 } },
+            { "id": id(11), "type": "text", "content": { "en": "Hi" }, "position": { "x": 0, "y": 0 }, "size": { "width": 400, "height": 30 } }
+        ] }] }]
+    }))
+    .unwrap();
+    assert!(!podium_render::flow::reflows(free.slides().next().unwrap()));
+    assert!(podium_render::flow::reflows(flow_course().slides().next().unwrap()));
 }

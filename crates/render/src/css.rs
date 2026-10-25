@@ -260,16 +260,17 @@ pub fn shape_outline(shape: podium_core::schema::ShapeKind) -> &'static str {
 /// Inline style for a block's box: geometry, transform and surface paint.
 /// Each part is optional and emitted in a fixed order.
 pub fn block_box(block: &Block, assets: &dyn Assets) -> String {
-    block_box_in(block, assets, None)
+    block_box_in(block, assets, None, false)
 }
 
 /// [`block_box`] for a block that may sit in a flow container: `parent` is
 /// that container, and the block is sized by flow, not placed by `position`.
-/// A flow container also gets its own layout rules.
-pub fn block_box_in(block: &Block, assets: &dyn Assets, parent: Option<FlowParent>) -> String {
+/// A flow container also gets its own layout rules. With `reflow`, the slide
+/// is laid out for a phone (see [`flow`]).
+pub fn block_box_in(block: &Block, assets: &dyn Assets, parent: Option<FlowParent>, reflow: bool) -> String {
     let b: &BlockBase = &block.base;
-    let mut s = box_geometry(b, parent);
-    s.push_str(&flow::container_css(&block.kind));
+    let mut s = box_geometry(block, parent, reflow);
+    s.push_str(&flow::container_css(&block.kind, reflow));
     if let Some(p) = box_paint(block, assets) {
         let _ = write!(s, "background:{p};");
     }
@@ -302,8 +303,10 @@ pub fn block_box_in(block: &Block, assets: &dyn Assets, parent: Option<FlowParen
 }
 
 /// Position, size, opacity, stacking and the block's own transform.
-fn box_geometry(b: &BlockBase, parent: Option<FlowParent>) -> String {
+fn box_geometry(block: &Block, parent: Option<FlowParent>, reflow: bool) -> String {
+    let b = &block.base;
     let mut s = match parent {
+        None if reflow && flow::is_reflow_root(block) => flow::REFLOW_ROOT_CSS.to_owned(),
         None => format!(
             "position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;box-sizing:border-box;",
             n(b.position.x),
@@ -311,7 +314,7 @@ fn box_geometry(b: &BlockBase, parent: Option<FlowParent>) -> String {
             n(b.size.width),
             n(b.size.height),
         ),
-        Some(p) => flow::child_css(b, p),
+        Some(p) => flow::child_css(block, p),
     };
     let _ = write!(s, "opacity:{};z-index:{};", n(b.opacity), b.layer_order);
     let transform = base_transform(b);

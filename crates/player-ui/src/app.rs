@@ -10,7 +10,7 @@ use podium_core::schema::{
 };
 use podium_core::{Id, LocaleKey};
 use podium_player::{Answer, Effect, Input, Player as Engine, Refusal};
-use podium_render::components::{BlockEvent, Captions, Env, Stage, View};
+use podium_render::components::{BlockEvent, Captions, Env, Reflow, Stage, View};
 use podium_render::css::{Assets, BaseUrl};
 
 use crate::chrome::{activation_stays_here, Bar};
@@ -544,11 +544,7 @@ pub fn Player(course: Arc<Course>, base: String, start_at: Option<Id>, #[props(d
                     }
                     main { class: "podium-main",
                         div { class: "podium-stagearea",
-                            Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone }
-                            if has_quiz {
-                                QuizPanel { key: "{slide_id}" }
-                            }
-                            ResultsPanel {}
+                            Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
                         }
                         if phone {
                             CaptionsBelow {}
@@ -680,16 +676,68 @@ fn transition_class(kind: TransitionType) -> &'static str {
     }
 }
 
+/// How wide a slide is laid out on a phone held upright, in stage pixels.
+/// The page is scaled from this to the screen's width, so text designed for
+/// the stage stays readable.
+const PHONE_WIDTH: f64 = 480.0;
+
+/// Below this, a measured size is a layout still settling, not a screen.
+const MIN_PHONE_SIDE: f64 = 200.0;
+
 /// The slide, scaled to fit the space it is given. Each new slide plays
 /// its transition as it mounts.
+///
+/// On a phone held upright, a flow slide is reflowed instead: laid out
+/// [`PHONE_WIDTH`] wide, stacked like a web page and scrolled (decision
+/// 0004). Other slides keep the stage's shape.
+///
+/// The question and results panels float over the slide, except on a
+/// reflowed page, where they follow it.
 #[component]
-fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>, phone: bool) -> Element {
+fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>, phone: bool, has_quiz: bool) -> Element {
+    let ctl = use_context::<Ctl>();
+    // Peeked, not read: the slide is the `slide_id` prop, and reading the
+    // engine would re-render this on every clock tick.
+    let engine = ctl.engine.peek();
+    let slide = engine.course().slides().find(|s| s.id() == &slide_id);
+    let results = slide.is_some_and(|s| matches!(s.kind, podium_core::schema::SlideKind::Results { .. }));
+    let reflows = slide.is_some_and(podium_render::flow::reflows);
+    drop(engine);
     let mut scale = use_signal(|| 1.0f64);
+    // The space the slide is given, in px.
+    let mut area = use_signal(|| (0.0f64, 0.0f64));
+    let (w, h) = area();
+    if phone && reflows && h > w && w >= MIN_PHONE_SIDE {
+        let scale = w / PHONE_WIDTH;
+        // A page with a panel after it is only as tall as its content, so the
+        // panel isn't a screen away.
+        let min_height = if has_quiz || results { 0.0 } else { h / scale };
+        return rsx! {
+            div {
+                class: "podium-viewport reflow",
+                onresize: move |e| {
+                    if let Ok(size) = e.get_content_box_size() {
+                        area.set((size.width, size.height));
+                    }
+                },
+                // In a list so a new key mounts a new page: a lone keyed child
+                // would keep the old one, and its old size.
+                for key in [format!("{slide_id}-{}-{}", min_height.round(), (scale * 1000.0).round())] {
+                    PhonePage { key: "{key}", slide_id: slide_id.clone(), transition: transition.clone(), scale, min_height }
+                }
+                if has_quiz {
+                    QuizPanel { key: "{slide_id}" }
+                }
+                ResultsPanel {}
+            }
+        };
+    }
     rsx! {
         div {
             class: "podium-viewport",
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
+                    area.set((size.width, size.height));
                     let s = (size.width / stage.width as f64).min(size.height / stage.height as f64);
                     scale.set(s.max(0.1));
                 }
@@ -708,6 +756,40 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
                     if !phone {
                         SubtitleOverlay {}
                     }
+                }
+            }
+        }
+        if has_quiz {
+            QuizPanel { key: "{slide_id}" }
+        }
+        ResultsPanel {}
+    }
+}
+
+/// A reflowed slide: laid out [`PHONE_WIDTH`] wide and at least
+/// `min_height` tall, scaled by `scale` to the screen. Mounted afresh for
+/// each slide and size, which is when its [`Reflow`] is provided.
+#[component]
+fn PhonePage(slide_id: Id, transition: Option<SlideTransition>, scale: f64, min_height: f64) -> Element {
+    use_context_provider(|| Reflow { width: PHONE_WIDTH, min_height });
+    // The page's height before scaling, which grows with the slide.
+    let mut page = use_signal(|| min_height);
+    rsx! {
+        div {
+            class: "podium-scaler",
+            style: "width:{PHONE_WIDTH * scale}px;height:{page() * scale}px;",
+            div {
+                style: "position:relative;transform:scale({scale});transform-origin:0 0;width:{PHONE_WIDTH}px;",
+                onresize: move |e| {
+                    if let Ok(size) = e.get_border_box_size() {
+                        page.set(size.height.max(min_height));
+                    }
+                },
+                div {
+                    key: "{slide_id}",
+                    class: transition.as_ref().map(|t| transition_class(t.kind)).unwrap_or(""),
+                    style: "animation-duration:{transition.as_ref().map(|t| t.duration).unwrap_or(0.0)}ms;",
+                    Stage { slide_id: slide_id.clone() }
                 }
             }
         }
