@@ -281,6 +281,9 @@ pub fn ThemeLibrary() -> Element {
 #[component]
 fn PackCard(pack: ThemePackResponse) -> Element {
     let doc = use_context::<Doc>();
+    let packs = use_context::<Packs>();
+    let mut confirm_delete = use_signal(|| false);
+    let mut delete_error = use_signal(|| None::<String>);
     let course = doc.course.read().clone();
     let used = course.theme.pack.clone().filter(|p| p.id == pack.pack.id);
     let first = pack.pack.colorways.first().map(|c| c.id.clone());
@@ -348,6 +351,45 @@ fn PackCard(pack: ThemePackResponse) -> Element {
                 class: "studio-button small",
                 onclick: move |_| apply_pack(doc, &apply_pack_to, shown.as_deref()),
                 "{apply_label}"
+            }
+            // Courses keep their copy of the theme, so deleting a pack doesn't change them.
+            if confirm_delete() {
+                div { class: "pack-delete", role: "group", "aria-label": "Delete {p.name}?",
+                    button {
+                        r#type: "button",
+                        class: "studio-button small danger",
+                        onclick: {
+                            let id = p.id.clone();
+                            move |_| {
+                                let id = id.clone();
+                                async move {
+                                    let tenant = doc.tenant.peek().clone();
+                                    match api::delete_theme_pack(&tenant, &id).await {
+                                        Ok(()) => packs.load(doc.tenant),
+                                        Err(e) => delete_error.set(Some(e.describe())),
+                                    }
+                                    confirm_delete.set(false);
+                                }
+                            }
+                        },
+                        "Yes, delete"
+                    }
+                    button { r#type: "button", class: "studio-button small ghost", onclick: move |_| confirm_delete.set(false), "Keep" }
+                }
+            } else {
+                button {
+                    r#type: "button",
+                    class: "studio-button small ghost",
+                    "aria-label": "Delete the theme {p.name}",
+                    onclick: move |_| {
+                        delete_error.set(None);
+                        confirm_delete.set(true);
+                    },
+                    "Delete"
+                }
+            }
+            if let Some(e) = delete_error() {
+                p { class: "studio-notice", role: "alert", "Couldn't delete: {e}" }
             }
         }
     }

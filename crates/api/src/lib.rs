@@ -184,7 +184,8 @@ pub struct ImportResponse {
 #[serde(rename_all = "camelCase")]
 pub struct ThemePackResponse {
     pub pack: podium_theme_packs::ThemePack,
-    /// Shipped with Podium. Built-in packs can't be deleted or replaced by an import.
+    /// Shipped with Podium. An organisation may delete a built-in pack, or replace
+    /// it by importing a pack with its id.
     pub builtin: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

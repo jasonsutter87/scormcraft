@@ -1488,7 +1488,7 @@ async fn client_with_builtin(version: &str) -> Client {
 }
 
 #[tokio::test]
-async fn built_in_packs_are_installed_per_organisation_and_protected() {
+async fn built_in_packs_are_installed_per_organisation() {
     let c = client_with_builtin("1.0.0").await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
     let (other, other_t) = c.signup("olu@example.com", "Other").await;
@@ -1508,12 +1508,45 @@ async fn built_in_packs_are_installed_per_organisation_and_protected() {
     assert_eq!(one.body["builtin"], true);
     assert_eq!(c.get(&format!("/api/v1/tenants/{t}/themes"), &token).await.body["items"].as_array().unwrap().len(), 1);
     assert_eq!(c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await.body["items"].as_array().unwrap().len(), 2);
+}
 
-    // It can't be deleted, and an import can't take its id.
-    let del = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/themes/shipped"), &token, None, Body::empty())).await;
-    assert_eq!(del.status, StatusCode::FORBIDDEN);
-    let clash = import_theme(&c, &token, &t, theme_zip("shipped", "99.0.0")).await;
-    assert_eq!((clash.status, clash.body["error"].as_str()), (StatusCode::CONFLICT, Some("already_exists")));
+#[tokio::test]
+async fn a_deleted_built_in_pack_stays_deleted() {
+    let db = Database::in_memory().await.unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let blobs: Arc<dyn podium_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
+    let c = build(&db, &blobs, shipped("1.0.0"));
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let (other, other_t) = c.signup("olu@example.com", "Other").await;
+    let themes = format!("/api/v1/tenants/{t}/themes");
+    assert_eq!(c.get(&themes, &token).await.body["items"].as_array().unwrap().len(), 1);
+
+    let del = c.send(authed("DELETE", &format!("{themes}/shipped"), &token, None, Body::empty())).await;
+    assert_eq!(del.status, StatusCode::NO_CONTENT);
+    // Listing or reading doesn't install it again, nor does a build with a newer version.
+    assert!(c.get(&themes, &token).await.body["items"].as_array().unwrap().is_empty());
+    assert_eq!(c.get(&format!("{themes}/shipped"), &token).await.status, StatusCode::NOT_FOUND);
+    let newer = build(&db, &blobs, shipped("2.0.0"));
+    assert!(newer.get(&themes, &token).await.body["items"].as_array().unwrap().is_empty());
+    // Another organisation still has it.
+    assert_eq!(c.get(&format!("/api/v1/tenants/{other_t}/themes"), &other).await.body["items"].as_array().unwrap().len(), 1);
+}
+
+#[tokio::test]
+async fn an_import_replaces_a_built_in_pack_whatever_its_version() {
+    let db = Database::in_memory().await.unwrap();
+    let media = tempfile::tempdir().unwrap();
+    let blobs: Arc<dyn podium_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
+    let c = build(&db, &blobs, shipped("2.0.0"));
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.get(&format!("/api/v1/tenants/{t}/themes"), &token).await;
+
+    let r = import_theme(&c, &token, &t, theme_zip("shipped", "1.0.0")).await;
+    assert_eq!((r.status, r.body["builtin"].clone()), (StatusCode::CREATED, json!(false)));
+    // It is the organisation's own now: a newer build leaves it alone.
+    let newer = build(&db, &blobs, shipped("3.0.0"));
+    let one = newer.get(&format!("/api/v1/tenants/{t}/themes/shipped"), &token).await;
+    assert_eq!((one.body["pack"]["version"].clone(), one.body["builtin"].clone()), (json!("1.0.0"), json!(false)));
 }
 
 #[tokio::test]

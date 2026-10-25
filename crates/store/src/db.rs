@@ -201,6 +201,16 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (tenant_id, id)
     );
     "#,
+    // 7: built-in theme packs an organisation deleted, so they aren't
+    // installed for it again.
+    r#"
+    CREATE TABLE removed_builtin_packs (
+        tenant_id   TEXT NOT NULL REFERENCES tenants(id),
+        id          TEXT NOT NULL,
+        removed_at  TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, id)
+    );
+    "#,
 ];
 
 /// A libSQL database with Podium's schema applied.

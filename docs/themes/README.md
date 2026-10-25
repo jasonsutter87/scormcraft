@@ -49,8 +49,9 @@ this document.
    Courses already using it keep their copy until the author applies the
    update.
 
-Podium also ships built-in packs; every organisation sees them, and they cannot
-be deleted.
+Podium also ships built-in packs; every organisation gets them. An
+organisation can delete one, and it stays deleted, or replace one by importing
+a pack with the same `id` (any `version`), which is then its own.
 
 ## The file
 
@@ -547,6 +548,5 @@ Fix those and re-zip.
 | `/templates/3/slide/question/choices: at least one choice must be correct` | A quiz question needs a correct answer. |
 | `unknown field "temlpates"` | A misspelt key at the top level, in a colourway or in a template. |
 | `this version of the pack, or a newer one, is already installed` | Raise `version` and import again. |
-| `a built-in theme pack has that id` | Pick another `id`. |
 | `must be "uploaded"` / `must be a font file inside the pack` | A font entry takes its file from a website. Bring the file instead. |
 | `doesn't look like its file type` | The file's contents aren't the type its extension says. |
