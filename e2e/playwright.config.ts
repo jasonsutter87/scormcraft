@@ -11,6 +11,8 @@ export default defineConfig({
   reporter: [['list'], ['html', { open: 'never' }]],
   globalSetup: './setup.ts',
   use: {
+    // Never a visible window: tests run while people work.
+    headless: true,
     baseURL: BASE,
     storageState: '.auth.json',
     viewport: { width: 1440, height: 900 },

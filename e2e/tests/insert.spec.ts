@@ -1,0 +1,33 @@
+import { test, expect, openCourse, savedCourse, waitSaved } from './helpers';
+
+async function blockTypes(id: string, slide = 1): Promise<string[]> {
+  const c = await savedCourse(id);
+  const s = c.course.scenes.flatMap((x: any) => x.slides)[slide];
+  const out: string[] = [];
+  const walk = (bs: any[]) => bs.forEach((b) => { out.push(b.type); if (b.children) walk(b.children); });
+  walk(s.blocks);
+  return out;
+}
+
+test('every insert tool adds its block, and undo takes it away', async ({ page }) => {
+  const id = await openCourse(page, 'customer-service');
+  await page.getByRole('button', { name: /^Slide 2:/ }).click();
+  const before = await blockTypes(id);
+  await page.getByRole('button', { name: 'Add a text box' }).click();
+  await page.getByRole('button', { name: 'Add a button' }).click();
+  await page.getByRole('button', { name: /Add a hotspot/ }).click();
+  await page.getByRole('button', { name: 'Add a shape' }).click();
+  await page.getByRole('menuitem', { name: /Oval|Rectangle/ }).first().click();
+  for (const item of ['Slider', 'Dial', 'Info marker', 'Embed']) {
+    await page.getByRole('button', { name: /Add a slider, dial/ }).click();
+    await page.getByRole('menuitem', { name: item }).click();
+  }
+  await waitSaved(page);
+  const after = await blockTypes(id);
+  for (const t of ['text', 'button', 'hotspot', 'shape', 'slider', 'dial', 'marker', 'embed']) {
+    expect(after.filter((x) => x === t).length, t).toBeGreaterThan(before.filter((x) => x === t).length);
+  }
+  await page.keyboard.press('Meta+z');
+  await waitSaved(page);
+  expect((await blockTypes(id)).filter((x) => x === 'embed').length).toBe(before.filter((x) => x === 'embed').length);
+});

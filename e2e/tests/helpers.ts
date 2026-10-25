@@ -1,4 +1,16 @@
-import { expect, Page, request } from '@playwright/test';
+import { expect, Page, request, test as base } from '@playwright/test';
+
+/** `test` that fails when the page throws: a crash in the studio (a Rust
+ * panic in the WebAssembly) must never pass unnoticed. */
+export const test = base.extend<{ crashes: string[] }>({
+  crashes: [async ({ page }, use) => {
+    const crashes: string[] = [];
+    page.on('pageerror', (e) => crashes.push(e.message));
+    await use(crashes);
+    expect(crashes, 'the page threw').toEqual([]);
+  }, { auto: true }],
+});
+export { expect };
 import { readFileSync } from 'fs';
 import { BASE } from '../playwright.config';
 
@@ -8,9 +20,25 @@ export function fixture(): Fixture {
   return JSON.parse(readFileSync('.fixture.json', 'utf8'));
 }
 
-/** Open a sample course in the editor and wait for its canvas. */
+/** Import a fresh copy of a sample course, so a test never sees another
+ * test's edits. Returns its id. */
+export async function freshCourse(name: string): Promise<string> {
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-podium-csrf': '1' } });
+  const r = await api.post(`/api/v1/tenants/${f.tenant}/import`, {
+    headers: { 'content-type': 'application/json' },
+    data: readFileSync(`../examples/courses/${name}.json`),
+  });
+  if (!r.ok()) throw new Error(`import ${name}: ${r.status()} ${await r.text()}`);
+  const id = (await r.json()).course.id;
+  await api.dispose();
+  return id;
+}
+
+/** Open a fresh copy of a sample course in the editor and wait for its
+ * canvas. Returns the copy's id. */
 export async function openCourse(page: Page, name: string) {
-  const id = fixture().courses[name];
+  const id = await freshCourse(name);
   await page.goto(`/courses/${id}`);
   await expect(page.getByRole('main', { name: 'Slide canvas' })).toBeVisible();
   return id;
