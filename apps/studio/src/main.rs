@@ -9,6 +9,7 @@ mod auth;
 mod editor;
 mod library;
 mod review;
+mod team;
 
 use dioxus::prelude::*;
 use podium_api::{Me, TenantInfo};
@@ -23,6 +24,8 @@ enum Route {
         Library {},
         #[route("/courses/:id")]
         Editor { id: String },
+        #[route("/team")]
+        Team {},
     #[end_layout]
     #[route("/login")]
     Login {},
@@ -76,6 +79,11 @@ fn Review(token: String) -> Element {
 #[component]
 fn Library() -> Element {
     rsx! { library::LibraryPage {} }
+}
+
+#[component]
+fn Team() -> Element {
+    rsx! { team::TeamPage {} }
 }
 
 #[component]
@@ -162,6 +170,15 @@ pub(crate) fn UserMenu() -> Element {
             if open() {
                 editor::PopoverMenu { class: "popover right", label: "Account", open,
                     div { class: "popover-title", "{me.user.name}" }
+                    if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(podium_core::access::Permission::ManageMembers)) {
+                        button {
+                            r#type: "button",
+                            role: "menuitem",
+                            class: "popover-item",
+                            onclick: move |_| { nav.push(Route::Team {}); },
+                            span { "Team" }
+                        }
+                    }
                     button {
                         r#type: "button",
                         role: "menuitem",
