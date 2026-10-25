@@ -278,15 +278,7 @@ fn NameCell(block: Block, selected: bool) -> Element {
     let doc = use_context::<Doc>();
     let id = block.id().clone();
     let label = super::effects::block_label(&block);
-    let icon = match block.kind.type_name() {
-        "text" => "text",
-        "image" => "picture",
-        "video" => "video",
-        "audio" => "audio",
-        "button" => "button",
-        "hotspot" => "hotspot",
-        _ => "shape",
-    };
+    let icon = super::effects::block_icon(&block);
     let (visible, locked) = (block.base.visible, block.base.locked);
     let (b1, b2) = (block.clone(), block.clone());
     rsx! {

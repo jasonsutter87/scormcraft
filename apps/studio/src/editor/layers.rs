@@ -265,6 +265,7 @@ pub fn LayersPane() -> Element {
             if count == 0 {
                 p { class: "layers-hint", "Layers hold pop-ups, feedback and other content that appears on top of the slide, shown by a trigger." }
             }
+            super::objects::ObjectsList {}
         }
     }
 }

@@ -10,6 +10,7 @@
 
 pub(crate) mod a11y;
 mod accessibility;
+mod objects;
 mod actions;
 mod animation_pane;
 mod backstage;

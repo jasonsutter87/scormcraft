@@ -137,6 +137,19 @@ pub fn block_label(b: &Block) -> String {
     }
 }
 
+/// The icon lists show for a block's kind.
+pub fn block_icon(b: &Block) -> &'static str {
+    match b.kind.type_name() {
+        "text" => "text",
+        "image" => "picture",
+        "video" => "video",
+        "audio" => "audio",
+        "button" => "button",
+        "hotspot" => "hotspot",
+        _ => "shape",
+    }
+}
+
 /// Rich text as one line of plain words.
 fn plain_text(html: &str) -> String {
     let mut out = String::new();

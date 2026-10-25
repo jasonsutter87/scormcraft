@@ -910,3 +910,10 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .a11y-findings li > div { grid-column: 1; }
 .a11y-findings li > p { grid-column: 1; margin: 0; }
 .a11y-findings li > button { grid-column: 2; grid-row: 1 / span 2; }
+
+/* Layers pane: the Objects list, front first. */
+.layers-pane .pane-subtitle { margin: 14px 4px 4px; padding-top: 10px; border-top: 1px solid var(--line-soft); color: var(--muted); font-size: 11.5px; font-weight: 600; text-transform: uppercase; letter-spacing: .04em; }
+.object-row { flex-wrap: nowrap; cursor: grab; }
+.object-row:active { cursor: grabbing; }
+.object-row.drop { box-shadow: inset 0 2px 0 var(--accent); }
+.object-row .layer-name { gap: 6px; }
