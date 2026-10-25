@@ -8,21 +8,25 @@ use podium_core::schema::Course;
 /// Manifest filename, at the package root.
 pub const PATH: &str = "imsmanifest.xml";
 
-/// Which SCORM the package is for.
+/// Which package to make: SCORM for an LMS, or a plain website.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Version {
     /// SCORM 1.2.
     Scorm12,
     /// SCORM 2004, 4th edition.
     Scorm2004,
+    /// A website: the same files with no manifest, for any web host. The
+    /// player runs without an LMS, so nothing is tracked.
+    Web,
 }
 
 impl Version {
-    /// `scorm12` or `scorm2004`, as the API's `format` names them.
+    /// `scorm12`, `scorm2004` or `web`, as the API's `format` names them.
     pub fn parse(name: &str) -> Option<Version> {
         match name {
             "scorm12" => Some(Version::Scorm12),
             "scorm2004" => Some(Version::Scorm2004),
+            "web" => Some(Version::Web),
             _ => None,
         }
     }
@@ -31,12 +35,13 @@ impl Version {
         match self {
             Version::Scorm12 => "scorm12",
             Version::Scorm2004 => "scorm2004",
+            Version::Web => "web",
         }
     }
 }
 
 /// The manifest for a package holding `files`, whose launch file is
-/// `index.html`.
+/// `index.html`. A website has none: empty.
 pub fn build(course: &Course, version: Version, files: &[&str]) -> String {
     let language = course.metadata.language.as_str();
     let title = course.metadata.title.resolve(language, language).unwrap_or("Course");
@@ -106,6 +111,7 @@ pub fn build(course: &Course, version: Version, files: &[&str]) -> String {
 </manifest>
 "#
         ),
+        Version::Web => String::new(),
     }
 }
 

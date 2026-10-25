@@ -1,4 +1,4 @@
-//! The File backstage: course info, settings, export for an LMS, save, and
+//! The File backstage: course info, settings, export (for an LMS or the web), save, and
 //! close, in the full-window view Office opens from its File tab.
 
 use dioxus::prelude::*;
@@ -110,10 +110,12 @@ fn InfoPage() -> Element {
     }
 }
 
-/// SCORM versions an LMS may want: the API's `format`, and what to call it.
-const FORMATS: [(&str, &str, &str); 2] = [
+/// Packages to export: SCORM for an LMS, or a website. The API's `format`,
+/// and what to call it.
+const FORMATS: [(&str, &str, &str); 3] = [
     ("scorm12", "SCORM 1.2", "The most widely supported. Choose this if you are not sure."),
     ("scorm2004", "SCORM 2004 (4th edition)", "For an LMS that asks for SCORM 2004."),
+    ("web", "Website (HTML)", "Unzip onto any web host to share the course with a link. No LMS, so nothing is tracked."),
 ];
 
 #[component]
@@ -138,8 +140,8 @@ fn ExportPage() -> Element {
     rsx! {
         h1 { "Export" }
         div { class: "backstage-card",
-            h2 { "Export for LMS" }
-            p { "Make a package your LMS can play and track. It also holds this course, so Podium can import it again." }
+            h2 { "Package" }
+            p { "Make a package your LMS can play and track, or a website to put on any web host. Either holds this course, so Podium can import it again." }
             fieldset { class: "backstage-formats",
                 legend { "Format" }
                 for (value, label, hint) in FORMATS {

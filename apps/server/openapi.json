@@ -1215,7 +1215,7 @@
     },
     "/tenants/{tenant}/courses/{course}/export": {
       "get": {
-        "summary": "Export the course for an LMS as a SCORM package (zip)",
+        "summary": "Export the course as a SCORM package for an LMS, or as a website (zip)",
         "description": "Packages the course's last saved revision with the built player, its own files, and an imsmanifest.xml for SCORM 1.2 or SCORM 2004 (4th edition): one SCO, the whole course. The package also carries the course itself (podium/course.json and podium/media/*), so importing it into Podium restores the course exactly. Needs the same permission as viewing the course. The server needs PODIUM_PLAYER_DIR set to a built player.",
         "tags": [
           "courses"
@@ -1281,7 +1281,7 @@
             }
           },
           "422": {
-            "description": "format is missing or is not scorm12 or scorm2004 (invalid).",
+            "description": "format is missing or is not scorm12, scorm2004 or web (invalid).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1334,12 +1334,13 @@
             "name": "format",
             "in": "query",
             "required": true,
-            "description": "scorm12 (SCORM 1.2) or scorm2004 (SCORM 2004 4th edition)",
+            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), or web (a website for any web host: the same package without imsmanifest.xml, nothing tracked)",
             "schema": {
               "type": "string",
               "enum": [
                 "scorm12",
-                "scorm2004"
+                "scorm2004",
+                "web"
               ]
             }
           }
