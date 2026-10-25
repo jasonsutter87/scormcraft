@@ -948,3 +948,14 @@ body.studio-popout > div, .popout { height: 100%; display: flex; flex-direction:
 .studio-choices select { height: 30px; max-width: 120px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
 .studio-subhead { margin: 10px 0 4px; font-size: 12px; color: var(--muted); font-weight: 600; }
 .props-buttons { display: flex; flex-wrap: wrap; gap: 8px; }
+
+/* The phone view: the slide as a phone held upright lays it out. */
+.statusbar-device { display: flex; gap: 2px; padding: 0 6px; border-left: 1px solid var(--line); border-right: 1px solid var(--line); }
+.phone-canvas { flex: 1; min-height: 0; display: flex; gap: 32px; align-items: center; justify-content: center; overflow: auto; background: var(--bg); padding: 24px; }
+.phone-device { flex: none; padding: 14px 12px; border-radius: 44px; background: #1d2433; box-shadow: 0 12px 40px rgba(16,24,40,.18); }
+.phone-screen { position: relative; overflow-y: auto; overflow-x: hidden; border-radius: 30px; background: #fff; cursor: default; }
+.phone-screen.letterbox { display: flex; align-items: center; background: #0b0f17; }
+.phone-screen [data-id].phone-picked { outline: 2px solid var(--accent); outline-offset: -1px; }
+.phone-notes { max-width: 260px; display: flex; flex-direction: column; gap: 10px; color: var(--ink); font-size: 13px; line-height: 1.5; }
+.phone-notes h2 { font-size: 15px; margin: 0; }
+.phone-notes p { margin: 0; }

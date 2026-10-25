@@ -144,9 +144,11 @@ pub fn Canvas() -> Element {
         let flowing = doc.current_slide().is_some_and(|s| flow::has_flow(layers::edit_blocks(&s, active.as_ref())));
         let _ = ((ui.playhead)(), (ui.state_preview)());
         let width = doc.course.peek().stage_size.width as f64;
+        // The canvas may be gone by the second read (the phone view, Story
+        // View), and its signal with it.
         let mut read = move || {
             let next = if flowing { flow::measure(width) } else { Measured::new() };
-            if *measured.peek() != next {
+            if measured.try_peek().is_ok_and(|m| *m != next) {
                 measured.set(next);
             }
         };
