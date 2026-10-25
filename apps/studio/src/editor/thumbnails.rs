@@ -223,6 +223,19 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
                                 menu.set(Some((id, x, y)));
                             });
                         }
+                        // Delete or Backspace deletes the slide, as in PowerPoint.
+                        Key::Delete | Key::Backspace => {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            open_slide(doc, id);
+                            actions::delete_slide(doc);
+                        }
+                        Key::Character(c) if (e.modifiers().meta() || e.modifiers().ctrl()) && c.eq_ignore_ascii_case("d") => {
+                            e.prevent_default();
+                            e.stop_propagation();
+                            open_slide(doc, id);
+                            actions::duplicate_slide(doc);
+                        }
                         Key::F10 if e.modifiers().shift() => {
                             e.prevent_default();
                             spawn(async move {
@@ -337,20 +350,48 @@ fn RenameSlideDialog(slide: Id, on_close: EventHandler<()>) -> Element {
     }
 }
 
+/// Focus the text field `id` and select what it says.
+fn select_input(id: &str) {
+    use web_sys::wasm_bindgen::JsCast;
+    let input = web_sys::window()
+        .and_then(|w| w.document())
+        .and_then(|d| d.get_element_by_id(id))
+        .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
+    if let Some(i) = input {
+        let _ = i.focus();
+        i.select();
+    }
+}
+
 /// An inline text field: Enter or blur commits, Escape cancels.
 #[component]
 pub fn RenameField(value: String, on_done: EventHandler<Option<String>>) -> Element {
     let mut text = use_signal(|| value.clone());
+    let dom_id = use_hook(|| super::a11y::next_id("rename"));
     let commit = move || {
         let t = text().trim().to_owned();
         on_done.call(if t.is_empty() { None } else { Some(t) });
     };
     rsx! {
         input {
+            id: "{dom_id}",
             class: "studio-rename",
             r#type: "text",
             value: "{text}",
-            autofocus: true,
+            // `autofocus` only works on page load, so focus it, with the
+            // name selected, when it appears. A moment later: a menu that
+            // opened it hands focus back to where it was as it closes, and
+            // would take it straight away again.
+            onmounted: {
+                let dom_id = dom_id.clone();
+                move |_| {
+                    let dom_id = dom_id.clone();
+                    spawn(async move {
+                        gloo_timers::future::TimeoutFuture::new(30).await;
+                        select_input(&dom_id);
+                    });
+                }
+            },
             "aria-label": "Name",
             oninput: move |e| text.set(e.value()),
             onkeydown: move |e| {
