@@ -1853,3 +1853,33 @@ async fn members_are_listed_invited_by_email_and_removed() {
     // Bob, no longer a member, can't see the list.
     assert_eq!(c.get(&members, &bob).await.status, StatusCode::NOT_FOUND);
 }
+
+#[tokio::test]
+async fn assets_say_which_courses_use_them_and_a_used_one_cannot_be_deleted() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let upload = |name: &str| authed("POST", &format!("/api/v1/tenants/{t}/assets?name={name}"), &token, Some("image/png"), "png");
+    let used = c.send(upload("used.png")).await;
+    let spare = c.send(upload("spare.png")).await;
+    let (used_id, spare_id) = (used.body["id"].as_str().unwrap(), spare.body["id"].as_str().unwrap());
+
+    let mut with_picture = course();
+    with_picture["scenes"][0]["slides"][0]["blocks"] = json!([{
+        "id": id(4), "type": "image", "src": used.body["path"], "alt": { "en": "A picture" },
+        "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 100 }
+    }]);
+    let created = c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), with_picture).await;
+    assert_eq!(created.status, StatusCode::CREATED, "{:?}", created.body);
+
+    let usage = c.get(&format!("/api/v1/tenants/{t}/assets/usage"), &token).await;
+    assert_eq!(usage.status, StatusCode::OK, "{:?}", usage.body);
+    assert_eq!(usage.body, json!([{ "assetId": used_id, "courses": [{ "id": id(1), "title": "Safety 101" }] }]));
+
+    let refused = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/assets/{used_id}"), &token, None, "")).await;
+    assert_eq!(refused.status, StatusCode::CONFLICT);
+    assert_eq!(refused.body["error"], "in_use");
+    assert!(refused.body["message"].as_str().unwrap().contains("Safety 101"));
+
+    let deleted = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/assets/{spare_id}"), &token, None, "")).await;
+    assert_eq!(deleted.status, StatusCode::NO_CONTENT);
+}

@@ -26,6 +26,8 @@ pub enum ApiError {
     NotFound,
     Conflict { current: u64 },
     AlreadyExists(&'static str),
+    /// Something still uses what was to be deleted; says what.
+    InUse(String),
     /// The request parsed but breaks a rule; `issues` say where.
     Invalid(Vec<Issue>),
     /// The request could not be parsed.
@@ -96,6 +98,7 @@ impl ApiError {
                 (s, b)
             }
             ApiError::AlreadyExists(what) => plain(StatusCode::CONFLICT, code::ALREADY_EXISTS, what.into()),
+            ApiError::InUse(what) => plain(StatusCode::CONFLICT, code::IN_USE, what),
             ApiError::Invalid(issues) => {
                 let (s, mut b) = plain(StatusCode::UNPROCESSABLE_ENTITY, code::INVALID, "validation failed".into());
                 b.issues = issues;

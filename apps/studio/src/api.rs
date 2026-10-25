@@ -6,7 +6,7 @@
 
 use gloo_net::http::{Request, RequestBuilder};
 use podium_api::{
-    AddMemberRequest, AssetInfo, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
+    AddMemberRequest, AssetInfo, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
     GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
     ReviewLinkInfo, ReviewSession, SessionResponse, SetResolvedRequest, SignupRequest, ThemePackResponse, UpdateCourseRequest,
     VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE, REVIEW_PATH,
@@ -215,6 +215,16 @@ pub async fn import_theme_pack(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ThemePa
 
 pub async fn list_assets(tenant: &Id) -> ApiResult<Vec<AssetInfo>> {
     get_all(&format!("{API_PREFIX}/tenants/{tenant}/assets")).await
+}
+
+/// Which courses use each asset; assets no course uses are left out.
+pub async fn asset_usage(tenant: &Id) -> ApiResult<Vec<AssetUsage>> {
+    get(&format!("{API_PREFIX}/tenants/{tenant}/assets/usage")).await
+}
+
+/// Delete an asset. Refused (`in_use`) while a course uses it.
+pub async fn delete_asset(tenant: &Id, id: &Id) -> ApiResult<()> {
+    finish(with_csrf(Request::delete(&format!("{API_PREFIX}/tenants/{tenant}/assets/{id}"))).build().map_err(ApiError::network)?).await
 }
 
 pub async fn upload_asset(tenant: &Id, name: &str, mime: &str, bytes: Vec<u8>) -> ApiResult<AssetInfo> {

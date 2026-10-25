@@ -169,6 +169,7 @@ pub fn app(state: AppState) -> Router {
         // Uploads take the raw body, which `DefaultBodyLimit` doesn't
         // cover; the handler enforces `max_upload_bytes` as it streams.
         .route("/assets", get(assets::list).post(assets::upload))
+        .route("/assets/usage", get(assets::usage))
         .route("/assets/{asset}", get(assets::get).delete(assets::delete))
         .route("/assets/{asset}/content", get(assets::content))
         .route("/media/{file}", get(assets::media))

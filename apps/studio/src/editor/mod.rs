@@ -55,6 +55,7 @@ use podium_core::schema::{Course, Slide};
 use podium_core::{Id, Issue, Validate};
 use podium_edit::{History, Op};
 
+pub(crate) use inspector::UploadButton;
 pub(crate) use ribbon::PopoverMenu;
 
 use crate::{api, Session};
