@@ -108,6 +108,8 @@ pub struct Ui {
     pub design_gallery: Signal<bool>,
     /// The dialog that gathers quiz slides into a question pool.
     pub pool_dialog: Signal<bool>,
+    /// The canvas shows the slide as a phone held upright lays it out.
+    pub phone_view: Signal<bool>,
 }
 
 /// Grid spacings offered in the More menu, in stage pixels.
@@ -148,6 +150,7 @@ impl Ui {
             review_pane: Signal::new(false),
             design_gallery: Signal::new(false),
             pool_dialog: Signal::new(false),
+            phone_view: Signal::new(false),
         }
     }
 

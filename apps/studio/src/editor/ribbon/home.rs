@@ -4,6 +4,7 @@
 use dioxus::prelude::*;
 use podium_core::schema::{FontStyle, FontWeight, ShapeKind, TextAlign, TextDecoration};
 use podium_core::Color;
+use podium_render::css::THEME_FONTS;
 
 use super::{Big, ColorPick, Group, MenuItem, Popover, Small, Stack, Tool};
 use crate::editor::actions::{self, Arrange, Layout};
@@ -58,6 +59,11 @@ pub fn TextTools() -> Element {
     let set = move |field: &'static str, f: fn(&mut podium_core::schema::TextStyle)| {
         actions::patch_selected_once(doc, field, move |b| if let Some(s) = actions::text_style_mut(b) { f(s) })
     };
+    let fonts = doc.course.read().theme.fonts.clone();
+    let theme_fonts = [
+        (THEME_FONTS[0], format!("Theme heading ({})", fonts.heading)),
+        (THEME_FONTS[1], format!("Theme body ({})", fonts.body)),
+    ];
     let align = move |a: TextAlign| actions::patch_selected_once(doc, "style.textAlign", move |b| if let Some(s) = actions::text_style_mut(b) { s.text_align = a });
     rsx! {
         div { class: "tool-cluster", role: "group", "aria-label": "Text",
@@ -69,7 +75,11 @@ pub fn TextTools() -> Element {
                             let family = e.value();
                             actions::patch_selected_once(doc, "style.fontFamily", move |b| if let Some(s) = actions::text_style_mut(b) { s.font_family = family.clone() })
                         },
-                        if !FONTS.contains(&style.font_family.as_str()) {
+                        // The theme's fonts, which the text follows when the theme changes.
+                        for (var, name) in theme_fonts.iter() {
+                            option { key: "{var}", value: "{var}", selected: style.font_family == *var, "{name}" }
+                        }
+                        if !FONTS.contains(&style.font_family.as_str()) && !THEME_FONTS.contains(&style.font_family.as_str()) {
                             option { value: "{style.font_family}", selected: true, "{style.font_family}" }
                         }
                         for f in FONTS {

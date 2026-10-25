@@ -15,6 +15,7 @@ pub(crate) mod group;
 mod masters;
 pub(crate) mod components;
 mod objects;
+mod phone_view;
 pub(crate) mod popout;
 mod actions;
 mod animation_pane;
@@ -286,7 +287,11 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                     layers::LayersPane {}
                 }
                 div { class: "editor-center",
-                    canvas::Canvas {}
+                    if (ui.phone_view)() {
+                        phone_view::PhoneCanvas {}
+                    } else {
+                        canvas::Canvas {}
+                    }
                     if (ui.notes)() && !popout::is_out(ui, ui::Popout::Notes) {
                         notes::NotesPane {}
                     }

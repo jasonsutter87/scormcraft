@@ -18,6 +18,7 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
     let issues = doc.issues().len();
     let zoom = ((ui.painted_zoom)() * 100.0).round() as u32;
     let fit = (ui.zoom)() == Zoom::Fit;
+    let phone = (ui.phone_view)();
 
     rsx! {
         footer { class: "statusbar",
@@ -45,6 +46,14 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
             }
             button { r#type: "button", class: if (ui.format_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.format_pane)() { "true" } else { "false" }, onclick: move |_| ui.format_pane.toggle(),
                 Icon { name: "format-pane" } span { "Format" }
+            }
+            span { class: "statusbar-device", role: "group", "aria-label": "Show the slide on",
+                button { r#type: "button", class: if phone { "statusbar-toggle" } else { "statusbar-toggle on" }, "aria-pressed": if phone { "false" } else { "true" }, title: "Desktop", onclick: move |_| ui.phone_view.set(false),
+                    Icon { name: "desktop" } span { "Desktop" }
+                }
+                button { r#type: "button", class: if phone { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if phone { "true" } else { "false" }, title: "Phone, held upright", onclick: move |_| ui.phone_view.set(true),
+                    Icon { name: "phone" } span { "Phone" }
+                }
             }
             span { class: "statusbar-zoom",
                 button { r#type: "button", "aria-label": "Zoom out", onclick: move |_| ui.step_zoom(false), "−" }
