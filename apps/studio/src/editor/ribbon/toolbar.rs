@@ -86,7 +86,7 @@ fn MoreMenu() -> Element {
             MenuItem { icon: "select", label: "Select all", hint: "⌘A", onclick: move |_| actions::select_all(doc) }
             hr {}
             MenuItem { icon: "duplicate", label: "Duplicate slide", onclick: move |_| actions::duplicate_slide(doc) }
-            MenuItem { icon: "delete", label: "Delete slide", onclick: move |_| actions::delete_slide(doc) }
+            MenuItem { icon: "delete", label: "Delete slide", hint: "⌫ in slide list", onclick: move |_| actions::delete_slide(doc) }
             MenuItem { icon: "scene", label: "New scene", onclick: move |_| add_scene(doc) }
             MenuItem { icon: "settings", label: "Slide properties…", onclick: move |_| { let id = doc.slide.peek().clone(); ui.slide_props.set(Some(id)) } }
             MenuItem { icon: "story", label: "Story View", onclick: move |_| ui.story.set(true) }
