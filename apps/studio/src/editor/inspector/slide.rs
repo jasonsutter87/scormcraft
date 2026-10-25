@@ -2,7 +2,7 @@
 //! question if it is a quiz slide, and the course settings.
 
 use dioxus::prelude::*;
-use podium_core::schema::{AnswerChoice, Background, Localized, NavigationMode, Question, QuestionKind, Remediation, ScoringMode, Slide, SlideKind};
+use podium_core::schema::{AcceptedAnswer, AnswerChoice, Background, DragItem, DropZone, MatchPair, Localized, NavigationMode, Question, QuestionKind, Remediation, ScoringMode, Slide, SlideKind};
 use podium_core::{Color, Id};
 use podium_edit::Op;
 
@@ -132,7 +132,15 @@ fn QuestionPanel(slide: Slide, question_kind: QuestionKind, prompt: String, poin
                         on_change: question_setter(doc, &slide, "question.correctAnswer", |q, v: bool| if let QuestionKind::TrueFalse { correct_answer } = &mut q.kind { *correct_answer = v }),
                     }
                 },
-                _ => rsx! { p { class: "studio-muted", "Editing this question type is coming soon." } },
+                QuestionKind::Matching { pairs } => rsx! {
+                    PairsEditor { slide: slide.clone(), pairs, locale }
+                },
+                QuestionKind::FillInBlank { accepted_answers, case_sensitive } => rsx! {
+                    AnswersEditor { slide: slide.clone(), answers: accepted_answers, case_sensitive }
+                },
+                QuestionKind::DragDrop { items, zones } => rsx! {
+                    DragDropEditor { slide: slide.clone(), items, zones, locale }
+                },
             }
         }
     }
@@ -199,6 +207,217 @@ fn ChoicesEditor(slide: Slide, choices: Vec<AnswerChoice>, allow_multiple: bool,
                 cs.push(AnswerChoice { id: Id::new(), text: Localized::single(&loc, "New choice"), correct: false, feedback: None })
             }) },
             "+ Choice"
+        }
+    }
+}
+
+/// Question part bounds, as `podium-core` validates them.
+const MIN_PAIRS: usize = 2;
+const MAX_PAIRS: usize = 50;
+const MAX_ANSWERS: usize = 50;
+const MAX_ITEMS: usize = 50;
+const MAX_ZONES: usize = 20;
+
+fn pairs_of(q: &mut Question) -> Option<&mut Vec<MatchPair>> {
+    match &mut q.kind {
+        QuestionKind::Matching { pairs } => Some(pairs),
+        _ => None,
+    }
+}
+
+fn answers_of(q: &mut Question) -> Option<&mut Vec<AcceptedAnswer>> {
+    match &mut q.kind {
+        QuestionKind::FillInBlank { accepted_answers, .. } => Some(accepted_answers),
+        _ => None,
+    }
+}
+
+fn drag_drop_of(q: &mut Question) -> Option<(&mut Vec<DragItem>, &mut Vec<DropZone>)> {
+    match &mut q.kind {
+        QuestionKind::DragDrop { items, zones } => Some((items, zones)),
+        _ => None,
+    }
+}
+
+/// A one-line text input for a part of a question, its own undo step per
+/// field.
+#[component]
+fn PartText(label: String, value: String, on_input: EventHandler<String>) -> Element {
+    let doc = use_context::<Doc>();
+    rsx! {
+        input {
+            r#type: "text",
+            "aria-label": "{label}",
+            value: "{value}",
+            oninput: move |e: FormEvent| on_input.call(e.value()),
+            onblur: move |_| doc.seal(),
+            onkeydown: move |e| e.stop_propagation(),
+        }
+    }
+}
+
+/// A matching question's pairs: each prompt and the answer it goes with. The
+/// player shuffles the answers.
+#[component]
+fn PairsEditor(slide: Slide, pairs: Vec<MatchPair>, locale: String) -> Element {
+    let doc = use_context::<Doc>();
+    rsx! {
+        p { class: "studio-muted", "Each term on the left and the answer it goes with. Learners see the answers shuffled." }
+        ol { class: "studio-choices studio-pairs",
+            for (i, p) in pairs.iter().enumerate() {
+                li { key: "{p.id}",
+                    PartText {
+                        label: "Term {i + 1}",
+                        value: p.prompt.get(&locale).unwrap_or_default().to_owned(),
+                        on_input: { let s = slide.clone(); let loc = locale.clone(); move |v: String| patch_question(doc, &s, &format!("question.pairs.{i}.prompt"), |q| if let Some(ps) = pairs_of(q) { set_text(&mut ps[i].prompt, &loc, v) }) },
+                    }
+                    span { class: "studio-muted", "→" }
+                    PartText {
+                        label: "Match {i + 1}",
+                        value: p.matches.get(&locale).unwrap_or_default().to_owned(),
+                        on_input: { let s = slide.clone(); let loc = locale.clone(); move |v: String| patch_question(doc, &s, &format!("question.pairs.{i}.match"), |q| if let Some(ps) = pairs_of(q) { set_text(&mut ps[i].matches, &loc, v) }) },
+                    }
+                    button {
+                        r#type: "button",
+                        "aria-label": "Remove pair {i + 1}",
+                        disabled: pairs.len() <= MIN_PAIRS,
+                        onclick: question_setter(doc, &slide, "question.pairs.remove", move |q, _: MouseEvent| if let Some(ps) = pairs_of(q) { ps.remove(i); }),
+                        "✕"
+                    }
+                }
+            }
+        }
+        button {
+            r#type: "button",
+            class: "studio-button small ghost",
+            disabled: pairs.len() >= MAX_PAIRS,
+            onclick: { let loc = locale.clone(); question_setter(doc, &slide, "question.pairs.add", move |q, _: MouseEvent| if let Some(ps) = pairs_of(q) {
+                ps.push(MatchPair { id: Id::new(), prompt: Localized::single(&loc, "New term"), matches: Localized::single(&loc, "Its match"), feedback: None })
+            }) },
+            "+ Pair"
+        }
+    }
+}
+
+/// A fill-in-the-blank question's accepted answers.
+#[component]
+fn AnswersEditor(slide: Slide, answers: Vec<AcceptedAnswer>, case_sensitive: bool) -> Element {
+    let doc = use_context::<Doc>();
+    rsx! {
+        p { class: "studio-muted", "Any of these answers is right. Spaces at either end don't count." }
+        Check {
+            label: "Capitals must match",
+            value: case_sensitive,
+            on_change: question_setter(doc, &slide, "question.caseSensitive", |q, v: bool| if let QuestionKind::FillInBlank { case_sensitive, .. } = &mut q.kind { *case_sensitive = v }),
+        }
+        ol { class: "studio-choices",
+            for (i, a) in answers.iter().enumerate() {
+                li { key: "{i}",
+                    PartText {
+                        label: "Accepted answer {i + 1}",
+                        value: a.value.clone(),
+                        on_input: { let s = slide.clone(); move |v: String| patch_question(doc, &s, &format!("question.acceptedAnswers.{i}"), |q| if let Some(xs) = answers_of(q) { xs[i].value = v }) },
+                    }
+                    button {
+                        r#type: "button",
+                        "aria-label": "Remove answer {i + 1}",
+                        disabled: answers.len() <= 1,
+                        onclick: question_setter(doc, &slide, "question.acceptedAnswers.remove", move |q, _: MouseEvent| if let Some(xs) = answers_of(q) { xs.remove(i); }),
+                        "✕"
+                    }
+                }
+            }
+        }
+        button {
+            r#type: "button",
+            class: "studio-button small ghost",
+            disabled: answers.len() >= MAX_ANSWERS,
+            onclick: question_setter(doc, &slide, "question.acceptedAnswers.add", |q, _: MouseEvent| if let Some(xs) = answers_of(q) {
+                xs.push(AcceptedAnswer { value: "another answer".into(), feedback: None })
+            }),
+            "+ Answer"
+        }
+    }
+}
+
+/// A drag-and-drop question: the zones, and the items with the zone each
+/// belongs in.
+#[component]
+fn DragDropEditor(slide: Slide, items: Vec<DragItem>, zones: Vec<DropZone>, locale: String) -> Element {
+    let doc = use_context::<Doc>();
+    let zone_list: Vec<(String, String)> = zones.iter().map(|z| (z.id.clone(), z.label.get(&locale).unwrap_or(&z.id).to_owned())).collect();
+    rsx! {
+        h4 { class: "studio-subhead", "Drop zones" }
+        ol { class: "studio-choices",
+            for (i, z) in zones.iter().enumerate() {
+                li { key: "{z.id}",
+                    PartText {
+                        label: "Zone {i + 1}",
+                        value: z.label.get(&locale).unwrap_or_default().to_owned(),
+                        on_input: { let s = slide.clone(); let loc = locale.clone(); move |v: String| patch_question(doc, &s, &format!("question.zones.{i}"), |q| if let Some((_, zs)) = drag_drop_of(q) { set_text(&mut zs[i].label, &loc, v) }) },
+                    }
+                    button {
+                        r#type: "button",
+                        "aria-label": "Remove zone {i + 1}",
+                        disabled: zones.len() <= 1,
+                        // Its items move to the first zone left.
+                        onclick: question_setter(doc, &slide, "question.zones.remove", move |q, _: MouseEvent| if let Some((items, zs)) = drag_drop_of(q) {
+                            let gone = zs.remove(i).id;
+                            let first = zs[0].id.clone();
+                            for item in items.iter_mut().filter(|it| it.zone == gone) {
+                                item.zone = first.clone();
+                            }
+                        }),
+                        "✕"
+                    }
+                }
+            }
+        }
+        button {
+            r#type: "button",
+            class: "studio-button small ghost",
+            disabled: zones.len() >= MAX_ZONES,
+            onclick: { let loc = locale.clone(); question_setter(doc, &slide, "question.zones.add", move |q, _: MouseEvent| if let Some((_, zs)) = drag_drop_of(q) {
+                let id = (1..).map(|n| format!("zone-{n}")).find(|id| zs.iter().all(|z| &z.id != id)).expect("a free id");
+                zs.push(DropZone { id, label: Localized::single(&loc, "New zone"), feedback: None })
+            }) },
+            "+ Zone"
+        }
+        h4 { class: "studio-subhead", "Items and where each goes" }
+        ol { class: "studio-choices",
+            for (i, it) in items.iter().enumerate() {
+                li { key: "{it.id}",
+                    PartText {
+                        label: "Item {i + 1}",
+                        value: it.label.get(&locale).unwrap_or_default().to_owned(),
+                        on_input: { let s = slide.clone(); let loc = locale.clone(); move |v: String| patch_question(doc, &s, &format!("question.items.{i}"), |q| if let Some((its, _)) = drag_drop_of(q) { set_text(&mut its[i].label, &loc, v) }) },
+                    }
+                    select {
+                        "aria-label": "Zone for item {i + 1}",
+                        onchange: question_setter(doc, &slide, "question.items.zone", move |q, e: FormEvent| if let Some((its, _)) = drag_drop_of(q) { its[i].zone = e.value() }),
+                        for (id, name) in zone_list.clone() {
+                            option { key: "{id}", value: "{id}", selected: it.zone == id, "{name}" }
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        "aria-label": "Remove item {i + 1}",
+                        disabled: items.len() <= 1,
+                        onclick: question_setter(doc, &slide, "question.items.remove", move |q, _: MouseEvent| if let Some((its, _)) = drag_drop_of(q) { its.remove(i); }),
+                        "✕"
+                    }
+                }
+            }
+        }
+        button {
+            r#type: "button",
+            class: "studio-button small ghost",
+            disabled: items.len() >= MAX_ITEMS,
+            onclick: { let loc = locale.clone(); question_setter(doc, &slide, "question.items.add", move |q, _: MouseEvent| if let Some((its, zs)) = drag_drop_of(q) {
+                let zone = zs[0].id.clone();
+                its.push(DragItem { id: Id::new(), label: Localized::single(&loc, "New item"), zone })
+            }) },
+            "+ Item"
         }
     }
 }
