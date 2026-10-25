@@ -233,6 +233,23 @@ pub async fn anchor_of(id: &str) -> (f64, f64) {
     }
 }
 
+/// Send the pointer's events to the element until it is released, so a drag
+/// carries on outside it.
+pub fn capture_pointer(id: &str, pointer_id: i32) {
+    if let Some(el) = by_id(id) {
+        let _ = el.set_pointer_capture(pointer_id);
+    }
+}
+
+/// Whether the element runs past the right edge of the window.
+pub fn overflows_right(id: &str) -> bool {
+    let width = web_sys::window().and_then(|w| w.inner_width().ok()).and_then(|w| w.as_f64());
+    match (by_id(id), width) {
+        (Some(el), Some(w)) => el.get_bounding_client_rect().right() > w,
+        _ => false,
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

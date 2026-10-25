@@ -26,6 +26,7 @@ mod player_page;
 mod preview;
 mod ribbon;
 mod slide_props;
+mod splitter;
 mod statusbar;
 mod story;
 mod themes;

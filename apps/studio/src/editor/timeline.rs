@@ -22,9 +22,12 @@ use super::cues::{CueLabel, CueRow};
 use super::effects::{category_of, effect_name, path_name};
 use super::icons::Icon;
 use super::layers::{edit_blocks, edit_length, edit_timeline, patch_scope, scope_mut};
+use super::splitter::Splitter;
 use super::ui::Ui;
 use super::Doc;
 
+/// The timeline can't be dragged shorter than this, in px.
+const MIN_HEIGHT: f64 = 120.0;
 /// The ruler always shows at least this much time, in ms.
 const MIN_VISIBLE_MS: f64 = 5_000.0;
 /// Extra ruler past the slide's end, in ms, so bars can be dragged longer.
@@ -144,7 +147,8 @@ pub fn TimelinePane() -> Element {
     };
 
     rsx! {
-        section { class: "timeline", "aria-label": "Timeline",
+        Splitter { size: ui.timeline_height, min: MIN_HEIGHT, label: "Timeline height" }
+        section { class: "timeline", "aria-label": "Timeline", style: "height:{(ui.timeline_height)()}px;",
             onpointermove: on_move,
             onpointerup: end_drag,
             onpointerleave: end_drag,
