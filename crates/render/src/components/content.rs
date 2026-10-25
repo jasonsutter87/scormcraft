@@ -21,11 +21,17 @@ use crate::flow::FlowParent;
 use crate::html;
 
 #[component]
-pub(super) fn BlockContent(block: Block, t_ms: f64) -> Element {
+pub(super) fn BlockContent(
+    block: Block,
+    t_ms: f64,
+    /// How much of a text block is typed so far, while Typewriter plays.
+    #[props(default)]
+    typed: Option<f64>,
+) -> Element {
     let env = use_context::<Env>();
     let id = block.id().clone();
     match &block.kind {
-        BlockKind::Text { content, style } => text(&env, content, style),
+        BlockKind::Text { content, style } => text(&env, content, style, typed),
         BlockKind::Image { src, alt, fit, filter } => image(&env, src, alt, *fit, filter.as_ref()),
         BlockKind::Video { src, provider, autoplay, captions, chapters } => {
             video(env, &block, src, *provider, *autoplay, captions, chapters)
@@ -76,8 +82,12 @@ fn plain_label(env: &Env, label: Option<&BlockLocalizedString>) -> String {
     label.map(|l| html::plain(&env.text(l))).unwrap_or_default()
 }
 
-fn text(env: &Env, content: &BlockLocalizedString, style: &TextStyle) -> Element {
+fn text(env: &Env, content: &BlockLocalizedString, style: &TextStyle, typed: Option<f64>) -> Element {
     let html = html::sanitize(&env.text(content));
+    let html = match typed {
+        Some(p) => html::typed(&html, p),
+        None => html,
+    };
     rsx! { div { style: "{css::text(style)}", dangerous_inner_html: "{html}" } }
 }
 

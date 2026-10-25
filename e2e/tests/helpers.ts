@@ -35,6 +35,22 @@ export async function freshCourse(name: string): Promise<string> {
   return id;
 }
 
+/** Import `course`, a sample course changed for a test. Returns its id. */
+export async function importCourse(course: object): Promise<string> {
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-podium-csrf': '1' } });
+  const r = await api.post(`/api/v1/tenants/${f.tenant}/import`, { headers: { 'content-type': 'application/json' }, data: JSON.stringify(course) });
+  if (!r.ok()) throw new Error(`import: ${r.status()} ${await r.text()}`);
+  const id = (await r.json()).course.id;
+  await api.dispose();
+  return id;
+}
+
+/** A sample course, as JSON, to change before importing. */
+export function sample(name: string): any {
+  return JSON.parse(readFileSync(`../examples/courses/${name}.json`, 'utf8'));
+}
+
 /** Open a fresh copy of a sample course in the editor and wait for its
  * canvas. Returns the copy's id. */
 export async function openCourse(page: Page, name: string) {

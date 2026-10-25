@@ -33,6 +33,38 @@ pub struct Reflow {
     pub min_height: f64,
 }
 
+/// Where each block of the incoming slide was on the slide before, for the
+/// Morph transition: the player provides it around the incoming slide, and
+/// each block named here moves from there to its own place.
+#[derive(Debug, Clone, PartialEq, Default)]
+pub struct MorphFrom {
+    pub blocks: BTreeMap<Id, MorphDelta>,
+    pub duration_ms: f64,
+}
+
+/// How a block's box on the slide before differs from its own: the move
+/// between their centres, in stage px, and the change in size.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct MorphDelta {
+    pub dx: f64,
+    pub dy: f64,
+    pub sx: f64,
+    pub sy: f64,
+}
+
+impl MorphDelta {
+    /// CSS that starts the block on its old box and animates it home, with
+    /// the `translate` and `scale` properties so the block's own transform
+    /// (rotation, flips, effects) is left alone. `podium-morph` is in the
+    /// player's stylesheet.
+    pub fn css(&self, duration_ms: f64) -> String {
+        format!(
+            "--pd-mx:{:.1}px;--pd-my:{:.1}px;--pd-msx:{:.4};--pd-msy:{:.4};animation:podium-morph {duration_ms:.0}ms ease-in-out both;",
+            self.dx, self.dy, self.sx, self.sy
+        )
+    }
+}
+
 /// Whether the slide being drawn is reflowed.
 pub(crate) fn reflowing() -> bool {
     try_consume_context::<Reflow>().is_some()
@@ -372,11 +404,19 @@ pub fn BlockView(
     if let Some(f) = &frame.filter {
         style.push_str(&format!("filter:{f};"));
     }
-    if let Some(c) = &frame.clip {
+    // Typewriter types text out; anything else wipes on in steps.
+    let has_text = matches!(block.kind, BlockKind::Text { .. });
+    let typed = frame.typed.filter(|_| has_text);
+    if let Some(c) = frame.clip.clone().or_else(|| frame.typed_clip().filter(|_| !has_text)) {
         style.push_str(&format!("clip-path:{c};"));
     }
     if state == "disabled" {
         style.push_str("pointer-events:none;filter:grayscale(0.6);opacity:0.6;");
+    }
+    if let Some(m) = try_consume_context::<MorphFrom>() {
+        if let Some(d) = m.blocks.get(block.id()) {
+            style.push_str(&d.css(m.duration_ms));
+        }
     }
     let id = block.id().clone();
     // A block a drag-drop trigger starts from can be picked up and dropped.
@@ -475,7 +515,7 @@ pub fn BlockView(
             onmouseleave: move |_| env.emit.call(BlockEvent::Leave(leave_id.clone())),
             onmousedown: move |_| env.emit.call(BlockEvent::Down(down_id.clone())),
             onmouseup: move |_| env.emit.call(BlockEvent::Up(up_id.clone())),
-            BlockContent { block: block.clone(), t_ms }
+            BlockContent { block: block.clone(), t_ms, typed }
         }
     }
 }

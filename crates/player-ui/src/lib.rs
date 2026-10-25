@@ -12,5 +12,6 @@ mod narration;
 mod panels;
 mod quiz;
 mod shell;
+mod transition;
 
 pub use app::{Player, STYLES};
