@@ -64,6 +64,9 @@ pub async fn add(
     if current.is_some_and(|r| r < my_role) {
         return Err(ApiError::Forbidden("cannot change the role of someone above you"));
     }
+    if current.is_none() && s.mailer.sends() {
+        s.limits.mail(authed.user.id.as_str(), tenant.as_str(), &req.email)?;
+    }
     match &existing {
         Some(u) => s.db.add_member(&tenant, &u.id, req.role).await?,
         None => s.db.invite(&tenant, &req.email, req.role).await?,

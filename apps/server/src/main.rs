@@ -5,6 +5,8 @@
 //! - `PODIUM_DB_TOKEN`    auth token for a hosted libSQL database
 //! - `PODIUM_MEDIA_DIR`   where uploaded files are kept (default `media`)
 //! - `PODIUM_MAX_UPLOAD_MB` largest upload in MiB (default 100)
+//! - `PODIUM_IMPORTS_PER_MINUTE` course and theme imports one user may make
+//!   a minute (default 10)
 //! - `PODIUM_SECURE_COOKIES` mark the session cookie `Secure` (default `1`;
 //!   `0` only for plain-HTTP development)
 //! - `PODIUM_STUDIO_DIR`  built studio to serve at `/` (optional)
@@ -63,8 +65,14 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         None => MailConfig::Off,
     };
     let public_url = env("PODIUM_PUBLIC_URL", &format!("http://{addr}")).trim_end_matches('/').to_owned();
+    let mut limits = defaults.limits.clone();
+    if let Ok(n) = std::env::var("PODIUM_IMPORTS_PER_MINUTE") {
+        let n = n.parse::<u32>().map_err(|e| format!("PODIUM_IMPORTS_PER_MINUTE: {e}"))?;
+        limits.import_per_user = podium_server::Rate::new(n, std::time::Duration::from_secs(60));
+    }
     let config = Config {
         max_upload_bytes,
+        limits,
         secure_cookies: env("PODIUM_SECURE_COOKIES", "1") != "0",
         studio_dir: std::env::var("PODIUM_STUDIO_DIR").ok().map(Into::into),
         trust_proxy: env("PODIUM_TRUST_PROXY", "0") == "1",

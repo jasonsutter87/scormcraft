@@ -34,6 +34,7 @@ struct Converted {
 
 pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Bytes) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
+    let _slot = s.limits.import(authed.user.id.as_str()).await?;
     let mut out = if !body.starts_with(b"PK\x03\x04") {
         json(&body)?
     } else if podium_pptx::is_pptx(&body) {
