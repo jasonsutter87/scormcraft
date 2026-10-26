@@ -1,4 +1,4 @@
-import { test, expect, openCourse, savedCourse, waitSaved } from './helpers';
+import { test, expect, importCourse, openCourse, sample, savedCourse, waitSaved } from './helpers';
 
 test.describe('timeline', () => {
   test('opens, lists the slide objects, plays, and selects a row', async ({ page }) => {
@@ -37,5 +37,27 @@ test.describe('timeline', () => {
     await page.mouse.up();
     const canvas = (await page.getByRole('main', { name: 'Slide canvas' }).boundingBox())!;
     expect(canvas.height).toBeGreaterThan(180);
+  });
+
+  test('with many objects, names and tracks scroll together', async ({ page }) => {
+    const course = sample('workplace-safety');
+    const slide = course.scenes[0].slides[0];
+    for (let i = 0; i < 40; i++) {
+      slide.blocks.push({ id: `shape-00000000-0000-4000-8000-${String(i).padStart(12, '0')}`, type: 'shape', shape: 'rectangle',
+        position: { x: 10 + i * 4, y: 10 }, size: { width: 20, height: 20 }, fill: '#cccccc' });
+    }
+    const id = await importCourse(course);
+    await page.goto(`/courses/${id}`);
+    await page.getByRole('button', { name: 'Timeline', exact: true }).first().click();
+    const timeline = page.locator('.timeline');
+    const names = timeline.locator('.timeline-name');
+    const tracks = timeline.locator('.timeline-track');
+    expect(await tracks.count()).toBe(await names.count());
+    // The last row, scrolled to: its bar is beside its name, not clipped away.
+    await names.last().scrollIntoViewIfNeeded();
+    const n = (await names.last().boundingBox())!;
+    const t = (await tracks.last().boundingBox())!;
+    expect(Math.abs(n.y + n.height / 2 - (t.y + t.height / 2))).toBeLessThan(4);
+    await expect(tracks.last().locator('.timeline-span')).toBeInViewport();
   });
 });

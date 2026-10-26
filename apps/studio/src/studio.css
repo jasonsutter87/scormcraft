@@ -237,8 +237,11 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .timeline-bar button { border-radius: var(--r); }
 .timeline-bar input { height: 28px; border: 1px solid var(--line); border-radius: var(--r); padding: 0 8px; }
 .timeline-time { font-variant-numeric: tabular-nums; min-width: 92px; color: var(--muted); }
-.timeline-grid { flex: 1; display: flex; min-height: 0; overflow-y: auto; }
-.timeline-names { width: 190px; flex: none; border-right: 1px solid var(--line-soft); padding-bottom: 6px; }
+/* Both columns take their full height, so a slide with many objects scrolls
+   names and tracks together instead of clipping the tracks at the pane. */
+.timeline-grid { flex: 1; display: flex; align-items: flex-start; min-height: 0; overflow-y: auto; }
+/* A column of flex rows: the rows' margins don't collapse, so each is 30px like its track. */
+.timeline-names { width: 190px; flex: none; display: flex; flex-direction: column; border-right: 1px solid var(--line-soft); padding-bottom: 6px; }
 .timeline-ruler-spacer { height: 24px; border-bottom: 1px solid var(--line-soft); }
 .timeline-name { display: flex; align-items: center; height: 28px; padding-right: 4px; margin: 1px 6px; border-radius: var(--r-sm); }
 .timeline-name:hover { background: var(--hover); }
