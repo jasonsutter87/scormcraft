@@ -24,7 +24,9 @@ fn with_files(edit: impl FnOnce(&mut Vec<(String, Vec<u8>)>)) -> Result<Imported
 
 fn replace(files: &mut [(String, Vec<u8>)], path: &str, from: &str, to: &str) {
     let f = files.iter_mut().find(|(p, _)| p == path).expect("file");
-    let text = String::from_utf8(f.1.clone()).unwrap().replace(from, to);
+    let before = String::from_utf8(f.1.clone()).unwrap();
+    assert!(before.contains(from), "{path} has no {from:?}");
+    let text = before.replace(from, to);
     f.1 = text.into_bytes();
 }
 
@@ -135,6 +137,41 @@ fn buttons_have_labels_fill_line_and_states() {
     assert_eq!(hover["label"], "Start now");
     assert!(b.base.states[1].overrides.is_none(), "disabled looks like normal");
     assert_eq!((b.base.timeline_mode, b.base.start_sec), (Some(TimelineMode::UntilEnd), Some(2.0)));
+}
+
+#[test]
+fn a_button_that_says_no_fill_for_itself_takes_its_normal_states_colour() {
+    // Storyline often writes `noFill` on the object around a button; its look is the Normal state's.
+    let outer = r#"</stateLst>
+  <bG><solidFill><clr><srgbClr val="29B494"/></clr></solidFill><solidLine><clr><srgbClr val="000000"/></clr></solidLine><lineStyle w="2"/></bG>"#;
+    let got = with_files(|f| replace(f, "story/slides/slide.xml", outer, "</stateLst>\n  <bG><noFill/><noLine/></bG>")).unwrap();
+    let b = block(welcome(&got.course), "Button");
+    assert_eq!(b.base.fill.as_ref().map(|c| c.as_str()), Some("#29b494"));
+}
+
+#[test]
+fn a_slides_layout_objects_show_behind_it_locked_and_placeholders_do_not() {
+    let layout = r#"<layout g="lay-g" internalG="lay1"><bg><solidFill><clr><srgbClr val="000132"/></clr></solidFill></bg><shapeLst>
+  <rect g="lay-panel" name="Side panel"><trigLst/><stateLst/><bG><solidFill><clr><srgbClr val="44546A"/></clr></solidFill><noLine/></bG><loc l="0" t="0" r="420" b="540"/></rect>
+  <ph g="lay-ph" name="Title placeholder"><trigLst/><stateLst/><loc l="20" t="20" r="400" b="80"/></ph>
+  <rightTriangle g="lay-tri" name="Right Triangle" rot="90"><trigLst/><stateLst/><bG><solidFill><clr><srgbClr val="000033"/></clr></solidFill></bG><loc l="283.75" t="135.25" r="823.75" b="404.75"/></rightTriangle>
+</shapeLst></layout>"#;
+    let got = with_files(|f| {
+        let l = f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap();
+        l.1 = layout.as_bytes().to_vec();
+    })
+    .unwrap();
+    let w = welcome(&got.course);
+    let panel = block(w, "Side panel");
+    assert!(panel.base.locked, "the layout's objects can't be moved on the slide");
+    assert_eq!(panel.base.fill.as_ref().map(|c| c.as_str()), Some("#44546a"));
+    assert!(w.base.blocks.iter().all(|b| b.base.name.as_deref() != Some("Title placeholder")));
+    let tri = block(w, "Right Triangle");
+    assert!(matches!(tri.kind, BlockKind::Shape { shape: podium_core::schema::ShapeKind::RightTriangle, .. }));
+    assert_eq!(tri.base.rotation, 90.0);
+    // Behind everything the slide has.
+    assert!(w.base.blocks.iter().filter(|b| b.base.id != panel.base.id).all(|b| b.base.layer_order > panel.base.layer_order));
+    assert!(got.course.check().is_ok());
 }
 
 #[test]

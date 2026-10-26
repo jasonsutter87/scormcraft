@@ -311,6 +311,7 @@ const SHAPES: &Options<ShapeKind> = &[
     (ShapeKind::Rectangle, "rectangle", "rectangle"),
     (ShapeKind::Circle, "circle", "circle"),
     (ShapeKind::Triangle, "triangle", "triangle"),
+    (ShapeKind::RightTriangle, "right-triangle", "right triangle"),
     (ShapeKind::Line, "line", "line"),
     (ShapeKind::Arrow, "arrow", "arrow"),
     (ShapeKind::Star, "star", "star"),

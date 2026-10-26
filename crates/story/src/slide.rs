@@ -27,7 +27,18 @@ fn other_interaction(tag: &str) -> bool {
     tag.ends_with("Intr") && !matches!(tag, "multiChoiceIntr" | "rsltsIntr")
 }
 
-pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, number: usize) -> Option<Slide> {
+/// Objects of a slide layout that a slide shows: not its placeholders (the
+/// slide fills those itself) and not its sounds.
+fn layout_objects<'d>(layout: Node<'d, 'd>) -> Vec<Node<'d, 'd>> {
+    child(layout, "shapeLst")
+        .map(|l| l.children().filter(|c| c.is_element() && !matches!(c.tag_name().name(), "ph" | "btnPh" | "sound" | "aisound")).collect())
+        .unwrap_or_default()
+}
+
+/// `layout` is the slide layout the slide is built on, if the file has it:
+/// its objects are drawn behind the slide's own, locked, as Storyline shows
+/// them.
+pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 'd>>, number: usize) -> Option<Slide> {
     let id = sh.slides.get(attr(root, "g")?)?.clone();
     let own = attr(root, "name").map(str::to_owned).or_else(|| attr(root, "g").and_then(|g| sh.slide_names.get(g).cloned()));
     let name = own.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
@@ -66,7 +77,16 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, number: usize) -> Option
 
     let frame = Frame { origin: (0.0, 0.0), layer: None, depth: 0, len_ms: len };
     let mut entries: Vec<TimelineEntry> = Vec::new();
-    let mut blocks = shapes::convert_list(sh, &mut sc, &shapes, &frame, &mut entries);
+    let mut blocks = layout.map(|l| shapes::convert_list(sh, &mut sc, &layout_objects(l), &frame, &mut entries)).unwrap_or_default();
+    for b in &mut blocks {
+        b.base.locked = true;
+    }
+    let under = blocks.len() as u32;
+    let mut own = shapes::convert_list(sh, &mut sc, &shapes, &frame, &mut entries);
+    for b in &mut own {
+        b.base.layer_order += under;
+    }
+    blocks.extend(own);
     truncate(sh, &mut blocks, "objects on a slide");
 
     let mut layers = Vec::new();

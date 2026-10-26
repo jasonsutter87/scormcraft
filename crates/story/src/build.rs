@@ -15,6 +15,7 @@ use crate::error::ImportError;
 use crate::media::MediaFiles;
 use crate::slide;
 use crate::story::{Story, VarType};
+use crate::text::{self, Scheme};
 use crate::xml::{self, attr, child, children, descendants};
 use crate::Imported;
 
@@ -32,6 +33,22 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
     let texts: Vec<Vec<String>> =
         story.scenes.iter().map(|s| s.slides.iter().map(|p| pkg.get(p).map(xml::text).unwrap_or_default()).collect()).collect();
     let docs: Vec<Vec<Option<Document>>> = texts.iter().map(|scene| scene.iter().map(|t| Document::parse(t).ok()).collect()).collect();
+
+    // Slide layouts, whose objects show behind every slide that uses one, and
+    // the colour scheme of the master each belongs to.
+    let schemes = master_schemes(pkg);
+    let layout_texts: Vec<(&str, String)> =
+        pkg.paths_under("story/slideLayouts/").filter(|p| p.ends_with(".xml")).filter_map(|p| Some((p, xml::text(pkg.get(p)?)))).collect();
+    let layout_docs: Vec<(&str, Document)> = layout_texts.iter().filter_map(|(p, t)| Some((*p, Document::parse(t).ok()?))).collect();
+    let mut layouts = HashMap::new();
+    for (path, doc) in &layout_docs {
+        let root = doc.root_element();
+        if root.tag_name().name() == "layout" {
+            for g in ["g", "internalG"].iter().filter_map(|k| xml::guid(root, k)) {
+                layouts.insert(g.to_owned(), (root, schemes.get(*path)));
+            }
+        }
+    }
 
     let mut slide_ids: HashMap<String, Id> = HashMap::new();
     for scene in &docs {
@@ -51,7 +68,7 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         locale: locale.clone(),
         vars: story.vars.iter().map(|v| (v.guid.clone(), (Id::with_prefix("var"), v.kind))).collect(),
         slides: slide_ids,
-        backgrounds: layout_backgrounds(pkg),
+        backgrounds: layout_backgrounds(pkg, &schemes),
         pass_score: story.pass_score,
         slide_names: summary_names(pkg),
         slide_media: Vec::new(),
@@ -73,7 +90,10 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
                 continue;
             }
             sh.slide_media = slide_media(pkg, &scene.slides[li]);
-            slides.extend(slide::convert(&mut sh, doc.root_element(), number));
+            let root = doc.root_element();
+            let (layout, scheme) = attr(root, "layoutG").and_then(|g| layouts.get(g)).map_or((None, None), |(l, s)| (Some(*l), *s));
+            // Theme colours and fonts are the slide's master's.
+            slides.extend(text::with_scheme(scheme.or(schemes.values().next()), || slide::convert(&mut sh, root, layout, number)));
         }
         if slides.is_empty() {
             continue;
@@ -154,14 +174,7 @@ fn variable(sh: &Shared, v: &crate::story::StoryVar) -> Option<Variable> {
 
 /// The media files a slide lists in its relationships.
 fn slide_media(pkg: &Package, slide_path: &str) -> Vec<String> {
-    let (dir, file) = slide_path.rsplit_once('/').unwrap_or(("", slide_path));
-    let Some(bytes) = pkg.get(&format!("{dir}/_rels/{file}.rels")) else { return Vec::new() };
-    let text = xml::text(bytes);
-    let Ok(doc) = Document::parse(&text) else { return Vec::new() };
-    descendants(doc.root_element(), "Relationship")
-        .filter(|r| r.attribute("Type") == Some("media"))
-        .filter_map(|r| resolve_target(slide_path, r.attribute("Target")?))
-        .collect()
+    related(pkg, slide_path, "media")
 }
 
 /// Slide names from `docProps/summary.xml`, by slide guid.
@@ -178,11 +191,13 @@ fn general_notes(sh: &mut Shared, story: &Story, pkg: &Package, texts: &[Vec<Str
         sh.notes.add(format!("{} slides in question banks were not imported.", story.bank_slides));
     }
     if pkg.paths_under("story/slideMasters/").next().is_some() {
-        sh.notes.add("Slide masters and layouts were not imported, apart from plain background colours.");
+        sh.notes.add("Slide masters were not imported, apart from plain background colours; each slide shows its layout's objects, locked, behind its own.");
     }
     let themed = texts.iter().flatten().any(|t| t.contains("schemeClr") || t.contains("=&quot;dk") || t.contains("=&quot;lt") || t.contains("=&quot;accent"));
-    if themed {
+    if themed && master_schemes(pkg).is_empty() {
         sh.notes.add("Colours Storyline takes from the theme were replaced with approximate fixed colours.");
+    } else if themed {
+        sh.notes.add("Colours Storyline takes from the theme were set to the slide master's colours, as fixed colours.");
     }
     let generated = scenes.iter().flat_map(|s| &s.slides).any(|s| s.base.audio.as_ref().is_some_and(|a| !a.generated.is_empty()));
     if generated {
@@ -218,18 +233,50 @@ fn core_properties(pkg: &Package) -> CoreProps {
 }
 
 /// Slide background colours by layout guid.
-fn layout_backgrounds(pkg: &Package) -> HashMap<String, String> {
+fn layout_backgrounds(pkg: &Package, schemes: &HashMap<String, Scheme>) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let paths: Vec<&str> = pkg.paths_under("story/slideLayouts/").chain(pkg.paths_under("story/slideMasters/")).filter(|p| p.ends_with(".xml")).collect();
     for path in paths {
         let Some(bytes) = pkg.get(path) else { continue };
         let text = xml::text(bytes);
         let Ok(doc) = Document::parse(&text) else { continue };
-        for n in doc.descendants().filter(|n| n.is_element() && matches!(n.tag_name().name(), "layout" | "master")) {
-            out.extend(slide::layout_background(n));
-        }
+        text::with_scheme(schemes.get(path), || {
+            for n in doc.descendants().filter(|n| n.is_element() && matches!(n.tag_name().name(), "layout" | "master")) {
+                out.extend(slide::layout_background(n));
+            }
+        });
     }
     out
+}
+
+/// Each master's colour scheme, by the path of the master and of each of its
+/// layouts (from the master's relationships).
+fn master_schemes(pkg: &Package) -> HashMap<String, Scheme> {
+    let mut out = HashMap::new();
+    let masters: Vec<&str> = pkg.paths_under("story/slideMasters/").filter(|p| p.ends_with(".xml")).collect();
+    for path in masters {
+        let Some(bytes) = pkg.get(path) else { continue };
+        let text = xml::text(bytes);
+        let Ok(doc) = Document::parse(&text) else { continue };
+        let Some(scheme) = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "master").and_then(Scheme::of_master) else { continue };
+        for layout in related(pkg, path, "slideLayout") {
+            out.insert(layout, scheme.clone());
+        }
+        out.insert(path.to_owned(), scheme);
+    }
+    out
+}
+
+/// The targets of a part's relationships of one type.
+fn related(pkg: &Package, part: &str, kind: &str) -> Vec<String> {
+    let (dir, file) = part.rsplit_once('/').unwrap_or(("", part));
+    let Some(bytes) = pkg.get(&format!("{dir}/_rels/{file}.rels")) else { return Vec::new() };
+    let text = xml::text(bytes);
+    let Ok(doc) = Document::parse(&text) else { return Vec::new() };
+    descendants(doc.root_element(), "Relationship")
+        .filter(|r| r.attribute("Type") == Some(kind))
+        .filter_map(|r| resolve_target(part, r.attribute("Target")?))
+        .collect()
 }
 
 /// Player settings: which controls show, the resources list and the glossary.

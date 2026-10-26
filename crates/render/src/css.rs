@@ -5,6 +5,7 @@
 //! numbers) or is checked here (media URLs, path data, position tokens),
 //! so course data can't inject CSS.
 
+use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
@@ -249,6 +250,7 @@ pub fn shape_outline(shape: podium_core::schema::ShapeKind) -> &'static str {
         ShapeKind::Rectangle => "",
         ShapeKind::Circle => "border-radius:50%;",
         ShapeKind::Triangle => "clip-path:polygon(50% 0, 100% 100%, 0 100%);",
+        ShapeKind::RightTriangle => "clip-path:polygon(0 0, 100% 100%, 0 100%);",
         ShapeKind::Line => "clip-path:inset(calc(50% - 1px) 0);",
         ShapeKind::Arrow => "clip-path:polygon(0 35%, 65% 35%, 65% 10%, 100% 50%, 65% 90%, 65% 65%, 0 65%);",
         ShapeKind::Star => {
@@ -531,5 +533,42 @@ mod tests {
             .replace("border-radius:1px 2px 3px 4px;", "border-radius:6px;")
             .replace("transition:opacity", "transition:all");
         assert_eq!(block_box(&no_paint, &assets()), want);
+    }
+}
+
+/// The property names an inline style sets, lower case.
+pub fn property_names(style: &str) -> BTreeSet<String> {
+    style
+        .split(';')
+        .filter_map(|d| d.split_once(':'))
+        .map(|(name, _)| name.trim().to_ascii_lowercase())
+        .filter(|n| !n.is_empty() && n.bytes().all(|b| b.is_ascii_lowercase() || b == b'-'))
+        .collect()
+}
+
+/// A value for `property` that undoes whatever a block set it to: what it
+/// is when no style sets it.
+pub fn neutral(property: &str) -> &'static str {
+    match property {
+        "pointer-events" | "cursor" | "touch-action" | "z-index" | "width" | "height" | "left" | "top" | "right" | "bottom" => "auto",
+        "opacity" => "1",
+        "mix-blend-mode" => "normal",
+        "visibility" => "visible",
+        "background" | "background-image" | "border" | "box-shadow" | "outline" | "filter" | "backdrop-filter" | "clip-path" | "transform"
+        | "transition" | "animation" | "text-shadow" | "mask" => "none",
+        _ => "initial",
+    }
+}
+
+#[cfg(test)]
+mod neutral_tests {
+    use super::*;
+
+    #[test]
+    fn property_names_skip_what_isnt_one() {
+        let names = property_names("pointer-events:none;filter:grayscale(0.6);background:url(data:image/png;base64,AAA=) center;Opacity:0.6;");
+        assert_eq!(names.into_iter().collect::<Vec<_>>(), ["background", "filter", "opacity", "pointer-events"]);
+        assert_eq!(neutral("pointer-events"), "auto");
+        assert_eq!(neutral("filter"), "none");
     }
 }
