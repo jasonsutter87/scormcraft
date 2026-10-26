@@ -198,7 +198,7 @@
                     "fontFamily": "var(--pd-font-body)",
                     "fontSize": 14,
                     "fontWeight": "700",
-                    "color": "var(--pd-accent)",
+                    "color": "#A5B4FC",
                     "textAlign": "center",
                     "verticalAlign": "center",
                     "lineHeight": 1.5,
