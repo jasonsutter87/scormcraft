@@ -36,7 +36,7 @@ fn applied(course: &Course, pack: &ThemePack) -> Course {
 /// shapes, and the numbers and ticks it puts on items.
 fn drawn(b: &Block) -> bool {
     matches!(b.kind, BlockKind::Container { .. } | BlockKind::Group { .. } | BlockKind::Shape { .. })
-        || b.base.name.as_deref().is_some_and(|n| n.ends_with(" number") || n.ends_with(" check"))
+        || b.base.name.as_deref().is_some_and(|n| n.ends_with(" number") || n.ends_with(" check") || n == "Label")
 }
 
 /// The course's own texts on a slide, by id.
@@ -215,4 +215,31 @@ fn a_panel_for_items_goes_when_there_are_none() {
     let out = relayout(&s, layout, StageSize::default()).unwrap();
     let v = serde_json::to_string(&out).unwrap();
     assert!(!v.contains("\"grid\""), "the tinted item panel is still there");
+}
+
+#[test]
+fn labels_are_the_layouts_words_and_never_the_courses() {
+    let label = |text: &str| json!({ "id": podium_core::Id::with_prefix("text").to_string(), "type": "text", "name": "Label",
+        "position": {"x": 40, "y": 8}, "size": {"width": 200, "height": 20}, "content": {"en": format!("<p>{text}</p>")} });
+    let mut v = serde_json::to_value(pack("trail-guide").layout(TemplateCategory::Steps).unwrap()).unwrap();
+    let blocks = v["blocks"].as_array_mut().unwrap();
+    let root = blocks.iter().position(|b| b["name"] == "Layout: steps").unwrap();
+    blocks[root]["children"].as_array_mut().unwrap().push(label("1 : 24 000"));
+    blocks.insert(0, label("37°44′30″N"));
+    let layout: Slide = serde_json::from_value(v).unwrap();
+
+    let s = steps_slide(&[("", "Plan", "Pick a trail."), ("", "Tell", "Someone.")]);
+    let once = relayout(&s, &layout, StageSize::default()).unwrap();
+    let mut labels = Vec::new();
+    find(&once.base.blocks, "Label", &mut labels);
+    assert_eq!(labels.iter().map(|b| text_of(b)).collect::<Vec<_>>(), ["<p>37°44′30″N</p>", "<p>1 : 24 000</p>"]);
+    // Laid out again, the labels are not taken for content: still two, and no extras.
+    let twice = relayout(&once, &layout, StageSize::default()).unwrap();
+    let mut again = Vec::new();
+    find(&twice.base.blocks, "Label", &mut again);
+    assert_eq!(again.len(), 2);
+    let mut extra = Vec::new();
+    find(&twice.base.blocks, "Extra", &mut extra);
+    assert!(extra.is_empty(), "a label came back as content");
+    assert_eq!(words(&twice), words(&s));
 }

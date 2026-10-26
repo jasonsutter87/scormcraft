@@ -553,6 +553,7 @@ course, not just its colours.
 | `Item 1 check` | A tick or symbol drawn on every item (`✓`). |
 | `Button` | The slide's buttons, in order. Name a `button` block `Button`. |
 | `Media` | The slide's pictures and video, in order (an `image` block named `Media`). |
+| `Label` | Words that belong to the look, not the course: a map's grid coordinates, a legend's "Contour · 40 m". Drawn on every slide exactly as written, and never read as the course's content. |
 
 Everything else in a layout is decoration: panels, cards, rules, circles,
 stripes. It is copied onto every slide that uses the layout. Use theme colours

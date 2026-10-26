@@ -11,7 +11,8 @@
 //!
 //! Nothing is lost. Content the layout has no slot for goes after the
 //! nearest slot of a like kind (an item part after the title, a picture
-//! after the title), drawn like the lead.
+//! after the title), drawn like the lead. A layout's labels are its own
+//! words, drawn as written; they are never read back as content.
 
 use podium_core::schema::{Slide, StageSize, Theme};
 use podium_core::Id;
@@ -213,8 +214,9 @@ impl Fill {
                 // A part outside its item: the layout check refuses these.
                 None => Vec::new(),
             },
-            // Item containers are handled by their parent's list.
-            Some(Slot::Item(_)) | None => {
+            // Item containers are handled by their parent's list; labels
+            // are the layout's own, like its shapes.
+            Some(Slot::Item(_) | Slot::Label) | None => {
                 let mut d = fresh(b);
                 if let Some(Value::Array(ch)) = d.get_mut("children") {
                     let old = std::mem::take(ch);
