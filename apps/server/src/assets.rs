@@ -7,7 +7,7 @@
 
 use axum::body::Body;
 use axum::extract::State;
-use axum::http::header::{CACHE_CONTROL, CONTENT_LENGTH, CONTENT_TYPE, ETAG, IF_NONE_MATCH};
+use axum::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE};
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
@@ -17,6 +17,7 @@ use podium_auth::Permission;
 use podium_core::{Id, MimeType};
 use podium_store::{AssetStore, BlobReader, CourseStore, NewAsset, ThemePackStore};
 use serde::Deserialize;
+use tokio::io::AsyncReadExt;
 use tokio_util::io::{ReaderStream, StreamReader};
 
 use crate::auth::Authed;
@@ -89,7 +90,7 @@ pub async fn content(
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     let (asset, bytes, len) = s.assets.open_asset(&tenant, &id).await?;
-    serve(&asset, bytes, len, &headers, "private, max-age=31536000, immutable")
+    serve(&asset, bytes, len, &headers, "private, max-age=31536000, immutable").await
 }
 
 /// A file by its bundle path, `media/<file>`: the same relative paths a
@@ -114,7 +115,7 @@ pub(crate) async fn media_file(s: &AppState, tenant: &Id, file: &str, headers: &
         return Err(ApiError::NotFound);
     }
     let (asset, bytes, len) = s.assets.open_asset_by_path(tenant, &path).await?;
-    serve(&asset, bytes, len, headers, "private, no-cache")
+    serve(&asset, bytes, len, headers, "private, no-cache").await
 }
 
 /// The asset id is the validator: every upload gets a new id, and an
@@ -128,15 +129,60 @@ fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
     sent.split(',').map(str::trim).any(|t| t == "*" || t == etag || t.strip_prefix("W/") == Some(etag))
 }
 
-fn serve(asset: &AssetInfo, bytes: BlobReader, len: u64, req: &HeaderMap, cache: &'static str) -> ApiResult<Response> {
+/// The bytes a `Range` header asks for, as an inclusive `(first, last)`:
+/// `None` without one (or with one Podium doesn't answer, such as several
+/// ranges), `Some(Err(()))` when it lies past the end.
+fn byte_range(req: &HeaderMap, len: u64) -> Option<Result<(u64, u64), ()>> {
+    let spec = req.get(RANGE)?.to_str().ok()?.trim().strip_prefix("bytes=")?;
+    if spec.contains(',') {
+        return None;
+    }
+    let (a, b) = spec.split_once('-')?;
+    let (a, b) = (a.trim(), b.trim());
+    let range = if a.is_empty() {
+        // The last `b` bytes.
+        let n: u64 = b.parse().ok()?;
+        (n > 0 && len > 0).then(|| (len.saturating_sub(n), len - 1))
+    } else {
+        let first: u64 = a.parse().ok()?;
+        let last = if b.is_empty() { len.saturating_sub(1) } else { b.parse::<u64>().ok()?.min(len.saturating_sub(1)) };
+        (first < len && first <= last).then_some((first, last))
+    };
+    Some(range.ok_or(()))
+}
+
+/// An asset's bytes, or the range of them asked for (which media players
+/// need to seek: WebKit won't seek audio or video without it).
+async fn serve(asset: &AssetInfo, bytes: BlobReader, len: u64, req: &HeaderMap, cache: &'static str) -> ApiResult<Response> {
     let tag = etag(asset);
     let mut res = if not_modified(req, &tag) {
         StatusCode::NOT_MODIFIED.into_response()
+    } else if let Some(Err(())) = byte_range(req, len) {
+        let mut res = (StatusCode::RANGE_NOT_SATISFIABLE, "range not satisfiable").into_response();
+        res.headers_mut().insert(CONTENT_RANGE, HeaderValue::from_str(&format!("bytes */{len}")).map_err(|e| ApiError::Internal(e.to_string()))?);
+        res
     } else {
-        let mut res = Body::from_stream(ReaderStream::new(bytes)).into_response();
+        let range = byte_range(req, len).and_then(Result::ok);
+        let mut res = match range {
+            Some((first, last)) => {
+                // The store's reader only reads forward: skip to the range.
+                let mut bytes = bytes;
+                tokio::io::copy(&mut (&mut bytes).take(first), &mut tokio::io::sink())
+                    .await
+                    .map_err(|e| ApiError::Internal(e.to_string()))?;
+                let mut res = Body::from_stream(ReaderStream::new(bytes.take(last - first + 1))).into_response();
+                *res.status_mut() = StatusCode::PARTIAL_CONTENT;
+                res.headers_mut().insert(
+                    CONTENT_RANGE,
+                    HeaderValue::from_str(&format!("bytes {first}-{last}/{len}")).map_err(|e| ApiError::Internal(e.to_string()))?,
+                );
+                res
+            }
+            None => Body::from_stream(ReaderStream::new(bytes)).into_response(),
+        };
         let h = res.headers_mut();
         h.insert(CONTENT_TYPE, HeaderValue::from_str(asset.mime_type.as_str()).map_err(|e| ApiError::Internal(e.to_string()))?);
-        h.insert(CONTENT_LENGTH, HeaderValue::from(len));
+        h.insert(CONTENT_LENGTH, HeaderValue::from(range.map_or(len, |(first, last)| last - first + 1)));
         h.insert("x-content-type-options", HeaderValue::from_static("nosniff"));
         h.insert("content-security-policy", HeaderValue::from_static("sandbox; default-src 'none'; style-src 'unsafe-inline'"));
         res
@@ -144,6 +190,7 @@ fn serve(asset: &AssetInfo, bytes: BlobReader, len: u64, req: &HeaderMap, cache:
     let h = res.headers_mut();
     h.insert(ETAG, HeaderValue::from_str(&tag).map_err(|e| ApiError::Internal(e.to_string()))?);
     h.insert(CACHE_CONTROL, HeaderValue::from_static(cache));
+    h.insert(ACCEPT_RANGES, HeaderValue::from_static("bytes"));
     Ok(res)
 }
 

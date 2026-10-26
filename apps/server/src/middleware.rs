@@ -68,7 +68,7 @@ pub async fn json_errors(req: Request, next: Next) -> Response {
     if let Some(allow) = parts.headers.get(ALLOW) {
         res.headers_mut().insert(ALLOW, allow.clone());
     }
-    for name in [axum::http::header::WWW_AUTHENTICATE, axum::http::header::RETRY_AFTER] {
+    for name in [axum::http::header::WWW_AUTHENTICATE, axum::http::header::RETRY_AFTER, axum::http::header::CONTENT_RANGE] {
         if let Some(v) = parts.headers.get(&name) {
             res.headers_mut().insert(name, v.clone());
         }

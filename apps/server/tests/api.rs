@@ -324,6 +324,49 @@ async fn asset_upload_and_safe_download() {
 }
 
 #[tokio::test]
+async fn media_answers_byte_ranges_so_players_can_seek() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let audio: Vec<u8> = (0..=255u8).cycle().take(1000).collect();
+    let req = Request::post(format!("/api/v1/tenants/{t}/assets?name=voice.mp3"))
+        .header("authorization", format!("Bearer {token}"))
+        .header("content-type", "audio/mpeg")
+        .body(Body::from(audio.clone()))
+        .unwrap();
+    let up = c.send(req).await;
+    assert_eq!(up.status, StatusCode::CREATED, "{:?}", up.body);
+    let uri = format!("/api/v1/tenants/{t}/{}", up.body["path"].as_str().unwrap());
+    let ranged = |range: &'static str| {
+        let req = Request::get(&uri).header("authorization", format!("Bearer {token}")).header("range", range);
+        c.send(req.body(Body::empty()).unwrap())
+    };
+
+    let whole = c.get(&uri, &token).await;
+    assert_eq!((whole.status, whole.bytes.len()), (StatusCode::OK, 1000));
+    assert_eq!(whole.headers["accept-ranges"], "bytes");
+
+    let r = ranged("bytes=100-199").await;
+    assert_eq!(r.status, StatusCode::PARTIAL_CONTENT);
+    assert_eq!(r.bytes, &audio[100..200]);
+    assert_eq!(r.headers["content-range"], "bytes 100-199/1000");
+    assert_eq!(r.headers["content-length"], "100");
+    let r = ranged("bytes=990-").await;
+    assert_eq!((r.status, &r.bytes[..]), (StatusCode::PARTIAL_CONTENT, &audio[990..]));
+    let r = ranged("bytes=-5").await;
+    assert_eq!((r.status, &r.bytes[..]), (StatusCode::PARTIAL_CONTENT, &audio[995..]));
+    assert_eq!(r.headers["content-range"], "bytes 995-999/1000");
+    // An end past the file is cut to it; a start past it can't be served.
+    let r = ranged("bytes=900-5000").await;
+    assert_eq!((r.status, &r.bytes[..]), (StatusCode::PARTIAL_CONTENT, &audio[900..]));
+    let r = ranged("bytes=1000-").await;
+    assert_eq!(r.status, StatusCode::RANGE_NOT_SATISFIABLE);
+    assert_eq!(r.headers["content-range"], "bytes */1000");
+    // Several ranges at once get the whole file.
+    let r = ranged("bytes=0-1, 5-6").await;
+    assert_eq!((r.status, r.bytes.len()), (StatusCode::OK, 1000));
+}
+
+#[tokio::test]
 async fn validate_reports_issues_without_saving() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;

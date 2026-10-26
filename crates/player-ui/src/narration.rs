@@ -21,7 +21,13 @@ fn new_audio(url: &str) -> Option<AudioEl> {
 }
 
 /// How far the audio may stray from the slide clock before it is moved.
+/// In the Mac app the window's audio starts about 0.3 s late and stalls
+/// for about 0.1 s after each seek, so a tighter bound there makes every
+/// seek cause the next one: a stutter several times a second.
+#[cfg(target_arch = "wasm32")]
 const DRIFT_S: f64 = 0.3;
+#[cfg(not(target_arch = "wasm32"))]
+const DRIFT_S: f64 = 0.75;
 
 /// What the engine wants from the voiceover right now.
 pub struct Want {
