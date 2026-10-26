@@ -106,7 +106,7 @@ apps/studio/macos/bundle.sh [--with-voice] [--dmg] [--install]   # target/mac/Po
 
 The bundle carries the player its exports ship; `--with-voice` adds the
 speech model (and voiceover generation needs `brew install espeak-ng`);
-`--install` copies it to `~/Applications`, where Spotlight finds it. It is
+`--install` copies it to `/Applications`. It is
 signed ad hoc, for this Mac. How the two builds share their code is in
 [decision 0006](docs/decisions/0006-mac-app.md). The app is tested end to end
 by `e2e/desktop` (`python3 e2e/desktop/test_app.py`, after a debug build), which
