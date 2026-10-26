@@ -52,6 +52,9 @@ pub enum StoreError {
     Corrupt(String),
     #[error("blob storage error: {0}")]
     Io(#[from] std::io::Error),
+    /// Something this build was compiled without.
+    #[error("{0}")]
+    Unsupported(&'static str),
 }
 
 pub type Result<T> = std::result::Result<T, StoreError>;

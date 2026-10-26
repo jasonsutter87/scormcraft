@@ -9,9 +9,10 @@ publish.workspace = true
 [dependencies]
 async-trait = "0.1.92"
 chrono = { version = "0.4.45", features = ["serde"] }
-# Local files and hosted libSQL over HTTPS. Not replication or sync, which
-# Podium doesn't use and which bring an old gRPC and HTTP/2 stack.
-libsql = { version = "0.10.0", default-features = false, features = ["core", "remote", "tls"] }
+# Local files. Hosted libSQL (Turso) is the `remote` feature: its client
+# brings an older HTTP and TLS stack with open advisories, so only builds
+# that use a hosted database carry it. Never replication or sync.
+libsql = { version = "0.10.0", default-features = false, features = ["core"] }
 podium-auth = { version = "0.1.0", path = "../auth" }
 podium-core = { version = "0.1.0", path = "../core" }
 podium-theme-packs = { version = "0.1.0", path = "../theme-packs", default-features = false }
@@ -19,6 +20,10 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt", "macros", "fs", "io-util"] }
+
+[features]
+# A hosted libSQL database (`libsql://` or `https://` in PODIUM_DB).
+remote = ["libsql/remote", "libsql/tls"]
 
 [dev-dependencies]
 tempfile = "3.27.0"

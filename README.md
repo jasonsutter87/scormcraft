@@ -42,7 +42,7 @@ cargo run -p podium-server          # serves on 127.0.0.1:8080
 | Variable | Default | Meaning |
 |---|---|---|
 | `PODIUM_ADDR` | `127.0.0.1:8080` | listen address |
-| `PODIUM_DB` | `podium.db` | SQLite file path, or a `libsql://` URL for a hosted database such as Turso |
+| `PODIUM_DB` | `podium.db` | SQLite file path, or a `libsql://` URL for a hosted database such as Turso (build with `cargo build --release -p podium-server --features remote`) |
 | `PODIUM_DB_TOKEN` | none | auth token for a hosted database |
 | `PODIUM_MEDIA_DIR` | `media` | where uploaded files are stored |
 | `PODIUM_MAX_UPLOAD_MB` | `100` | largest upload, in MiB; uploads stream to disk, so this bounds disk per file, not memory |
