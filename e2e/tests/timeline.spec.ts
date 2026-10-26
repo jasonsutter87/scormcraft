@@ -60,4 +60,21 @@ test.describe('timeline', () => {
     expect(Math.abs(n.y + n.height / 2 - (t.y + t.height / 2))).toBeLessThan(4);
     await expect(tracks.last().locator('.timeline-span')).toBeInViewport();
   });
+
+  test('what a theme drew folds into one row, which opens', async ({ page }) => {
+    const id = await importCourse(sample('hiking-safety'));
+    await page.goto(`/courses/${id}`);
+    await page.getByRole('button', { name: 'Timeline', exact: true }).first().click();
+    const timeline = page.locator('.timeline');
+    const fold = timeline.getByRole('button', { name: /Theme decoration \(\d+\)$/ });
+    await expect(fold).toHaveAttribute('aria-expanded', 'false');
+    const folded = await timeline.locator('.timeline-name').count();
+    await fold.click();
+    await expect(fold).toHaveAttribute('aria-expanded', 'true');
+    const n = Number((await fold.textContent())!.match(/\((\d+)\)/)![1]);
+    expect(n).toBeGreaterThan(0);
+    await expect(timeline.locator('.timeline-name')).toHaveCount(folded + n);
+    // Names and tracks still pair up.
+    expect(await timeline.locator('.timeline-track').count()).toBe(folded + n);
+  });
 });

@@ -256,6 +256,9 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .timeline-mark { position: absolute; top: 5px; font-size: 10.5px; color: var(--faint); padding-left: 5px; border-left: 1px solid var(--line); height: 14px; line-height: 12px; font-variant-numeric: tabular-nums; }
 .timeline-ruler-end, .timeline-end { position: absolute; top: 0; width: 0; border-left: 1px dashed #c4c8d4; height: 100%; pointer-events: none; }
 .timeline-track { position: relative; height: 30px; }
+.timeline-fold .timeline-name-label { color: var(--muted); font-size: 12.5px; text-transform: none; }
+.timeline-fold-mark { width: 16px; display: inline-block; text-align: center; }
+.timeline-track.timeline-fold { background: repeating-linear-gradient(90deg, transparent 0 6px, var(--line-soft) 6px 7px); opacity: .5; }
 .timeline-track.selected { background: #faf8ff; }
 .timeline-span { position: absolute; top: 6px; height: 18px; background: #ece8ff; border: 1px solid #d2c7ff; border-radius: 6px; cursor: grab; }
 .timeline-span:hover { border-color: #a996ff; }

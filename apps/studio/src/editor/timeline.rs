@@ -128,6 +128,15 @@ pub fn TimelinePane() -> Element {
     let playing = (ui.playing)();
     let authored = timeline.as_ref().map(|t| t.duration).unwrap_or(0.0);
     let selection = doc.selection.read().clone();
+    // What a theme drew (contour rings, rules, ticks) folds into one row, so
+    // the slide's own objects aren't lost among dozens of shapes. It opens
+    // by itself when one of them is selected.
+    let mut theme_open = use_signal(|| false);
+    let marked = blocks.iter().any(|b| b.id().as_str().starts_with("theme-"));
+    let laid_out = blocks.iter().any(is_layout_root);
+    let (decoration, own): (Vec<Block>, Vec<Block>) = blocks.into_iter().partition(|b| drawn_by_theme(b, marked, laid_out));
+    let open = theme_open() || decoration.iter().any(|b| selection.contains(b.id()));
+    let shown_decoration: Vec<Block> = if open { decoration.clone() } else { Vec::new() };
 
     let on_move = move |e: PointerEvent| {
         let Some(d) = drag.peek().clone() else { return };
@@ -198,7 +207,19 @@ pub fn TimelinePane() -> Element {
                 div { class: "timeline-names",
                     div { class: "timeline-ruler-spacer" }
                     CueLabel { count: timeline.as_ref().map(|t| t.cue_points.len()).unwrap_or(0), visible_ms }
-                    for block in blocks.iter().rev() {
+                    for block in own.iter().rev() {
+                        NameCell { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()) }
+                    }
+                    if !decoration.is_empty() {
+                        div { class: "timeline-name timeline-fold",
+                            button { r#type: "button", class: "timeline-name-label", "aria-expanded": "{open}",
+                                onclick: move |_| theme_open.set(!open),
+                                span { class: "timeline-fold-mark", if open { "▾" } else { "▸" } }
+                                span { "Theme decoration ({decoration.len()})" }
+                            }
+                        }
+                    }
+                    for block in shown_decoration.iter().rev() {
                         NameCell { key: "{block.id()}", block: block.clone(), selected: selection.contains(block.id()) }
                     }
                 }
@@ -206,7 +227,13 @@ pub fn TimelinePane() -> Element {
                     div { class: "timeline-inner", style: "width:{width}px;",
                         Ruler { visible_ms, pps, length }
                         CueRow { cues: timeline.as_ref().map(|t| t.cue_points.clone()).unwrap_or_default(), pps, visible_ms }
-                        for block in blocks.iter().rev() {
+                        for block in own.iter().rev() {
+                            Track { key: "{block.id()}", block: block.clone(), timeline: timeline.clone(), length, visible_ms, pps, selected: selection.contains(block.id()), drag }
+                        }
+                        if !decoration.is_empty() {
+                            div { class: "timeline-track timeline-fold" }
+                        }
+                        for block in shown_decoration.iter().rev() {
                             Track { key: "{block.id()}", block: block.clone(), timeline: timeline.clone(), length, visible_ms, pps, selected: selection.contains(block.id()), drag }
                         }
                         if let Some(p) = playhead {
@@ -218,6 +245,26 @@ pub fn TimelinePane() -> Element {
             }
         }
     }
+}
+
+fn is_layout_root(b: &Block) -> bool {
+    b.base.name.as_deref().is_some_and(|n| n.starts_with(podium_theme_packs::layout::LAYOUT_PREFIX))
+}
+
+/// A block a theme's layout drew on the slide: decoration, not the slide's
+/// content (see `podium_designs::layout`). What a layout draws has ids that
+/// start `theme-` (`marked`); on a slide laid out before that, the shapes and
+/// labels beside the layout's container are its decoration. The container
+/// holds the content, so it stays a row of its own.
+fn drawn_by_theme(b: &Block, marked: bool, laid_out: bool) -> bool {
+    if is_layout_root(b) {
+        return false;
+    }
+    if marked {
+        return b.id().as_str().starts_with("theme-");
+    }
+    laid_out
+        && (matches!(b.kind, podium_core::schema::BlockKind::Shape { .. }) || b.base.name.as_deref() == Some(podium_theme_packs::layout::Slot::Label.name().as_str()))
 }
 
 fn seconds(ms: f64) -> String {
