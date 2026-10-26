@@ -540,7 +540,8 @@ pub enum TextTransform {
 }
 
 /// How a text box handles overflowing content. Absent = clip. The expand
-/// modes grow the box at author time; the player only mirrors `nowrap`.
+/// modes grow the box at author time; rendered, `expandX` doesn't wrap and
+/// the modes that grow downward show words past the box's bottom.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
