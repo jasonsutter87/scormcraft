@@ -351,8 +351,8 @@ The blocks worth using in templates:
 
 - **`text`**: `content` is `{ "en": "<p>HTML</p>" }` and `style` is the text
   style (below).
-- **`shape`**: `shape` is `rectangle`, `circle`, `triangle`, `line`, `arrow` or
-  `star`. Colour it with `fill` (or `background`); give a rectangle rounded
+- **`shape`**: `shape` is `rectangle`, `circle`, `triangle`, `rightTriangle`
+  (the right angle at the bottom left), `line`, `arrow` or `star`. Colour it with `fill` (or `background`); give a rectangle rounded
   corners with `border.radius` (set `border.width: 0` for no outline). A bare
   shape with no `fill` is light grey.
 - **`image`**: `src` is `media/<file>` from the pack (or an `https://` URL),

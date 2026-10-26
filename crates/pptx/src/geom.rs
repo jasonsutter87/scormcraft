@@ -124,7 +124,7 @@ pub fn plan(prst: &str, adj: Option<f64>, w: f64, h: f64) -> Plan {
         "roundRect" => Plan { radius: (adj.unwrap_or(16_667.0) / 100_000.0).clamp(0.0, 0.5) * w.min(h), ..p(ShapeKind::Rectangle) },
         "ellipse" | "flowChartConnector" => p(ShapeKind::Circle),
         "triangle" | "flowChartExtract" => p(ShapeKind::Triangle),
-        "rtTriangle" => Plan { approximated: true, ..p(ShapeKind::Triangle) },
+        "rtTriangle" => p(ShapeKind::RightTriangle),
         "rightArrow" => p(ShapeKind::Arrow),
         "leftArrow" => Plan { mirror: true, ..p(ShapeKind::Arrow) },
         "upArrow" => Plan { turn: 270.0, ..p(ShapeKind::Arrow) },

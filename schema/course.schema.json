@@ -4951,7 +4951,8 @@
         "triangle",
         "line",
         "arrow",
-        "star"
+        "star",
+        "rightTriangle"
       ],
       "type": "string"
     },

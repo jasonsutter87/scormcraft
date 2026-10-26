@@ -669,6 +669,9 @@ pub enum ShapeKind {
     Line,
     Arrow,
     Star,
+    // The right angle at the bottom left.
+    #[serde(rename = "rightTriangle")]
+    RightTriangle,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]

@@ -710,6 +710,7 @@ fn approximation(plan: &Plan) -> &'static str {
     match plan.kind {
         ShapeKind::Rectangle => "a rectangle",
         ShapeKind::Triangle => "a triangle",
+        ShapeKind::RightTriangle => "a right triangle",
         ShapeKind::Arrow => "an arrow",
         ShapeKind::Star => "a five-point star",
         ShapeKind::Circle => "an ellipse",

@@ -151,10 +151,11 @@ fn grow(size: f64, up: bool) -> f64 {
 }
 
 /// Shapes offered by Insert.
-pub const SHAPES: [(ShapeKind, &str, &str); 6] = [
+pub const SHAPES: [(ShapeKind, &str, &str); 7] = [
     (ShapeKind::Rectangle, "rectangle", "Rectangle"),
     (ShapeKind::Circle, "circle", "Oval"),
     (ShapeKind::Triangle, "triangle", "Triangle"),
+    (ShapeKind::RightTriangle, "right-triangle", "Right triangle"),
     (ShapeKind::Line, "line", "Line"),
     (ShapeKind::Arrow, "arrow", "Arrow"),
     (ShapeKind::Star, "star", "Star"),

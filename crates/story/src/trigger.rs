@@ -130,24 +130,37 @@ fn state_change(sh: &mut Shared, sc: &Scope, owner: &Owner, data: Node) -> Vec<T
         return Vec::new();
     };
     let state = state_name(state);
+    // The object to change is `setStateG` ("change state of Button 2"), which
+    // need not be the trigger's owner: a slide's "when the timeline ends,
+    // set Button 2 to Normal" has no owner object at all.
+    if let Some(g) = guid(shape, "setStateG") {
+        return match sc.shapes.get(g) {
+            Some(p) => set_state(sh, sc, p.id.clone(), &state).into_iter().collect(),
+            None => {
+                sh.notes.count("state changes to an object Podium doesn't have (such as the player's Next button) were skipped");
+                Vec::new()
+            }
+        };
+    }
     let mut targets: Vec<Id> = child(shape, "stateLst")
         .map(|l| children(l, "g").filter_map(|g| g.text()).filter_map(|g| sc.shapes.get(g.trim()).map(|p| p.id.clone())).collect())
         .unwrap_or_default();
     if targets.is_empty() {
-        if let Owner::Object(o) = owner {
-            targets.push(o.id.clone());
+        match owner {
+            Owner::Object(o) => targets.push(o.id.clone()),
+            _ => sh.notes.count("state changes with no object to change were skipped"),
         }
     }
-    let mut out = Vec::new();
-    for target in targets {
-        let known = podium_core::schema::BUILTIN_STATES.contains(&state.as_str()) || sc.states.get(&target).is_some_and(|s| s.contains(&state));
-        if known {
-            out.push(TriggerAction::SetState { target_id: target, state: state.clone() });
-        } else {
-            sh.notes.count("state changes to a state the object does not have were skipped");
-        }
+    targets.into_iter().filter_map(|t| set_state(sh, sc, t, &state)).collect()
+}
+
+fn set_state(sh: &mut Shared, sc: &Scope, target: Id, state: &str) -> Option<TriggerAction> {
+    let known = podium_core::schema::BUILTIN_STATES.contains(&state) || sc.states.get(&target).is_some_and(|s| s.iter().any(|x| x == state));
+    if !known {
+        sh.notes.count("state changes to a state the object does not have were skipped");
+        return None;
     }
-    out
+    Some(TriggerAction::SetState { target_id: target, state: state.to_owned() })
 }
 
 fn set_variable(sh: &mut Shared, data: Node) -> Option<TriggerAction> {
@@ -345,6 +358,14 @@ mod tests {
         let own = "<shape setStateName=\"Down\" setstateop=\"ass\"><stateLst/></shape>";
         let (t, _) = run(&data("OnEntersSlide", "changeShapeState", "next", own), Owner::Object(o.clone()), &w);
         assert_eq!(t.unwrap().actions, [TriggerAction::SetState { target_id: o.id.clone(), state: "Down".into() }]);
+        // `setStateG` names the object, whoever owns the trigger.
+        let other = placed(0.0, 0.0, true, None);
+        let by_g = format!("<shape setStateG=\"{SHAPE_G}\" setStateName=\"Normal\" setstateop=\"ass\"><stateLst/></shape>");
+        let (t, _) = run_with(&data("OnEnd", "changeShapeState", "next", &by_g), Owner::Slide, &w, &other);
+        assert_eq!(t.unwrap().actions, [TriggerAction::SetState { target_id: other.id.clone(), state: "normal".into() }]);
+        let player = "<shape setStateG=\"not-on-the-slide\" setStateName=\"Disabled\" setstateop=\"ass\"><stateLst/></shape>";
+        let (t, notes) = run(&data("OnEnd", "changeShapeState", "next", player), Owner::Slide, &w);
+        assert!(t.is_none() && notes.len() == 1, "{notes:?}");
         let missing = "<shape setStateName=\"Glowing\" setstateop=\"ass\"><stateLst/></shape>";
         let (t, notes) = run(&data("OnClick", "changeShapeState", "next", missing), Owner::Object(o), &w);
         assert!(t.is_none() && notes.len() == 1);

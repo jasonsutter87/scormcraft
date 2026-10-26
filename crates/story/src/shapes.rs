@@ -83,7 +83,7 @@ fn convert_one<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, kids
         }
     } else {
         match tag {
-            "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "line" | "triangle" => text_or_shape(sh, node, &geo, &links),
+            "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "line" | "triangle" | "rightTriangle" => text_or_shape(sh, node, &geo, &links),
             "btn" => button(sh, node, &geo),
             "pic" | "svgimage" => image(sh, node, &geo),
             "video" => video(sh, node, &geo),
@@ -446,7 +446,7 @@ fn text_style(look: &Look, node: Node) -> TextStyle {
         Some("b") => VerticalAlign::Bottom,
         _ => VerticalAlign::Top,
     };
-    s.line_height = 1.2;
+    s.line_height = look.line.unwrap_or(1.2);
     s
 }
 
@@ -467,7 +467,7 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap) -> Opt
                 sh.notes.count("text longer than a block holds was cut");
             }
             if mentions_variable(&t.plain) {
-                sh.notes.count("text that shows a variable (%Name%) keeps the reference as typed");
+                sh.notes.count("text that shows a variable (%Name%) shows its value as the course plays; Storyline's own variables other than the quiz score stay as typed");
             }
             let kind = BlockKind::Text { content: sh.localized(t.html.clone()), style: text_style(&t.look, node) };
             new_block(geo, kind)
@@ -480,6 +480,7 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap) -> Opt
             let shape = match tag {
                 "oval" | "ellipse" => ShapeKind::Circle,
                 "triangle" => ShapeKind::Triangle,
+                "rightTriangle" => ShapeKind::RightTriangle,
                 "line" => ShapeKind::Line,
                 _ => ShapeKind::Rectangle,
             };
@@ -521,7 +522,12 @@ fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let mut block = new_block(geo, kind);
     let own = paint(node);
     let from_face = face.map(paint).unwrap_or_default();
-    let fill = own.fill.or(from_face.fill);
+    // The Normal state is what the button looks like; the object around it
+    // often says "no fill" for itself, which isn't the button's colour.
+    let fill = match (own.fill, from_face.fill) {
+        (Some(o), Some(f)) if o == "transparent" => Some(f),
+        (o, f) => o.or(f),
+    };
     let line = own.line.or(from_face.line);
     // Buttons would otherwise paint the default blue.
     block.base.fill = Some(fill.as_deref().and_then(color_of).unwrap_or_else(|| Color::hex("transparent")));

@@ -56,6 +56,8 @@ pub struct Look {
     pub bold: bool,
     pub italic: bool,
     pub align: Option<Align>,
+    /// Line height as a multiple of the font size, when a style fixes it.
+    pub line: Option<f64>,
 }
 
 #[derive(Debug, Clone)]
@@ -95,6 +97,8 @@ struct Para {
     runs: Vec<Run>,
     align: Option<Align>,
     list: Option<ListKind>,
+    /// The paragraph style's line height, as a multiple of its font size.
+    line: Option<f64>,
 }
 
 /// What an object's text elements hold.
@@ -148,6 +152,10 @@ pub fn convert(src: &Sources, default_align: Option<Align>, link: &dyn Fn(&str) 
     Some(Text { html, plain: plain.trim_end().to_owned(), look, cut })
 }
 
+fn num_of(n: Node, k: &str) -> Option<f64> {
+    n.attribute(k)?.parse().ok()
+}
+
 /// The look an object's formatted copy gives, for text that has no runs.
 pub fn base_look(fmt: &str) -> Look {
     paragraphs(fmt, &|_| None).map(|p| dominant(&p, None)).unwrap_or_default()
@@ -162,8 +170,12 @@ fn paragraphs(xml: &str, link: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Pa
     let mut out = Vec::new();
     for block in children(content, "Block") {
         let style = child(block, "Style");
+        // A paragraph style (`StyleKey="H1"`) is the master's; what a run
+        // leaves unsaid is that style's.
+        let named = style.and_then(|s| attr(s, "StyleKey")).and_then(|k| from_scheme(|sc| sc.styles.get(k).cloned()));
         let mut para = Para {
-            align: style.and_then(|s| attr(s, "Justification")).and_then(Align::parse),
+            align: style.and_then(|s| attr(s, "Justification")).and_then(Align::parse).or(named.as_ref().and_then(|n| n.align)),
+            line: named.as_ref().and_then(|n| n.line),
             list: style.and_then(|s| child(s, "ListStyle")).and_then(|l| match attr(l, "ListType")? {
                 "Bullet" => Some(ListKind::Bullet),
                 "Number" | "Numbered" => Some(ListKind::Number),
@@ -176,7 +188,21 @@ fn paragraphs(xml: &str, link: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Pa
             if text.is_empty() {
                 continue;
             }
-            para.runs.push(run(span, text, link));
+            let mut r = run(span, text, link);
+            if let Some(n) = &named {
+                r.color = r.color.or(n.color.clone());
+                r.family = r.family.or(n.family.clone());
+                r.size_px = r.size_px.or(n.size_px);
+                let says = |k: &str| child(span, "Style").and_then(|s| s.attribute(k)).is_some();
+                if !says("FontIsBold") {
+                    r.bold = n.bold;
+                }
+                if !says("FontIsItalic") {
+                    r.italic = n.italic;
+                }
+                r.styled = true;
+            }
+            para.runs.push(r);
         }
         out.push(para);
     }
@@ -204,20 +230,139 @@ fn run(span: Node, text: String, link: &dyn Fn(&str) -> Option<String>) -> Run {
     r
 }
 
-/// The font a name asks for, unless it is the theme's (`+minor`).
+/// A slide master's colour scheme and theme fonts: what `dk2`, `accent1`
+/// and `+minor` mean on the slides built on it.
+#[derive(Debug, Clone, Default)]
+pub struct Scheme {
+    /// `#rrggbb` by scheme name (`dk1`, `accent1`, ...).
+    pub colors: std::collections::HashMap<String, String>,
+    pub major: Option<String>,
+    pub minor: Option<String>,
+    /// Named text styles (`Heading 1` is also `H1`), as a paragraph's
+    /// `StyleKey` names them.
+    pub styles: std::collections::HashMap<String, Look>,
+}
+
+impl Scheme {
+    /// The `clrLst` and `fonts` of a `master` element.
+    pub fn of_master(master: Node) -> Option<Scheme> {
+        let list = child(master, "clrLst")?;
+        let colors = list
+            .children()
+            .filter(|n| n.is_element())
+            .filter_map(|n| {
+                let val = child(n, "srgbClr")?.attribute("val")?;
+                (val.len() == 6 && val.bytes().all(|b| b.is_ascii_hexdigit())).then(|| (n.tag_name().name().to_owned(), format!("#{}", val.to_ascii_lowercase())))
+            })
+            .collect();
+        let fonts = child(master, "fonts");
+        let font = |k| fonts.and_then(|f| f.attribute(k)).and_then(family);
+        let mut scheme = Scheme { colors, major: font("major"), minor: font("minor"), styles: Default::default() };
+        let styles: Vec<(String, Option<String>, Look)> = child(master, "textStyles")
+            .map(|l| children(l, "textStyle").filter_map(|s| scheme.style(s)).collect())
+            .unwrap_or_default();
+        // Names first, so a custom style never loses to a built-in's level.
+        for (name, _, look) in &styles {
+            scheme.styles.insert(name.clone(), look.clone());
+        }
+        for (_, level, look) in styles {
+            if let Some(level) = level {
+                scheme.styles.entry(level).or_insert(look);
+            }
+        }
+        Some(scheme)
+    }
+
+    /// A `textStyle`: its name, its level if it is a built-in style, and its look.
+    fn style(&self, s: Node) -> Option<(String, Option<String>, Look)> {
+        let name = attr(s, "name")?.to_owned();
+        let level = s.attribute("typ").filter(|t| t.contains("BuiltIn")).and_then(|_| attr(s, "lev")).map(str::to_owned);
+        let b = child(s, "bStyle")?;
+        let base = child(b, "baseSpStl");
+        let family = base.and_then(|n| attr(n, "fFam")).and_then(|f| match f {
+            f if f.starts_with("+mj") || f.starts_with("+major") => self.major.clone(),
+            f if f.starts_with('+') => self.minor.clone(),
+            f => family(f),
+        });
+        let color = base.and_then(|n| child(n, "foreCol")).and_then(|c| {
+            let k = c.children().find(|k| k.is_element())?;
+            let val = k.attribute("val")?;
+            match k.tag_name().name() {
+                "srgbClr" => color(&format!("#{val}")),
+                "schemeClr" => self.colors.get(val).cloned().or_else(|| color(val)),
+                _ => None,
+            }
+        });
+        let on = |k: &str| base.and_then(|n| n.attribute(k)).is_some_and(|v| v.eq_ignore_ascii_case("true"));
+        let look = Look {
+            family,
+            size_px: base.and_then(|n| attr(n, "fSize")).and_then(|v| v.parse::<f64>().ok()).filter(|p| (1.0..=500.0).contains(p)).map(|p| round1(p * PX_PER_PT)),
+            color,
+            bold: on("bold"),
+            italic: on("italic"),
+            align: attr(b, "just").and_then(Align::parse),
+            // "Exactly 38pt" on 38pt type is a line height of 1.
+            line: (b.attribute("lsRule") == Some("Exactly"))
+                .then(|| Some(num_of(b, "lineSp")? / num_of(base?, "fSize")?))
+                .flatten()
+                .filter(|l| (0.5..=4.0).contains(l)),
+        };
+        Some((name, level, look))
+    }
+}
+
+thread_local! {
+    static SCHEME: std::cell::RefCell<Option<Scheme>> = const { std::cell::RefCell::new(None) };
+}
+
+/// Run `f` with `scheme` as the one theme colours and fonts resolve against.
+pub fn with_scheme<T>(scheme: Option<&Scheme>, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Scheme>);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            SCHEME.with(|s| *s.borrow_mut() = self.0.take());
+        }
+    }
+    let _restore = Restore(SCHEME.with(|s| s.replace(scheme.cloned())));
+    f()
+}
+
+fn from_scheme<T>(f: impl FnOnce(&Scheme) -> Option<T>) -> Option<T> {
+    SCHEME.with(|s| s.borrow().as_ref().and_then(f))
+}
+
+/// The font a name asks for. A theme font (`+minor`, `+major`) is the
+/// master's, when its scheme is known.
 pub fn family(name: &str) -> Option<String> {
+    if name.starts_with("+mj") || name.starts_with("+major") {
+        return from_scheme(|s| s.major.clone());
+    }
+    if name.starts_with('+') {
+        return from_scheme(|s| s.minor.clone());
+    }
     let clean: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, ' ' | '-' | '_')).collect();
     let clean = clean.trim();
-    (!name.starts_with('+') && !clean.is_empty()).then(|| clean.to_owned())
+    (!clean.is_empty()).then(|| clean.to_owned())
 }
 
 /// A colour as `#rrggbb`. Storyline writes `#RRGGBB`, optionally with a
-/// `,nn` suffix, or the name of a theme colour (`dk1`, `accent2`), which is
-/// approximated since the theme's palette is not stored in readable form.
+/// `,nn` suffix, or the name of a theme colour (`dk1`, `accent2`): that is the
+/// slide master's (see [`with_scheme`]), or Office's default when the master
+/// is unknown.
 pub fn color(spec: &str) -> Option<String> {
     let head = spec.split(',').next()?.trim();
     if let Some(hex) = head.strip_prefix('#') {
         return (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", hex.to_ascii_lowercase()));
+    }
+    let name = match head {
+        "tx1" => "dk1",
+        "bg1" => "lt1",
+        "tx2" => "dk2",
+        "bg2" => "lt2",
+        other => other,
+    };
+    if let Some(c) = from_scheme(|s| s.colors.get(name).cloned()) {
+        return Some(c);
     }
     let hex = match head {
         "dk1" | "tx1" => "#000000",
@@ -266,6 +411,7 @@ fn dominant(paras: &[Para], default_align: Option<Align>) -> Look {
         bold: total > 0 && share(&|r| r.bold),
         italic: total > 0 && share(&|r| r.italic),
         align: top(&aligns).or(default_align),
+        line: top(&paras.iter().filter(|p| !p.runs.is_empty()).map(|p| (p.line.map(|l| (l * 100.0) as i64), 1)).collect::<Vec<_>>()).map(|l| l as f64 / 100.0),
     }
 }
 
@@ -485,6 +631,31 @@ mod tests {
         assert_eq!(color("lt1,00").as_deref(), Some("#ffffff"));
         assert_eq!(color("accent1").as_deref(), Some("#4472c4"));
         assert_eq!(color("mystery"), None);
+        let doc = Document::parse(r#"<master><clrLst><dk2><srgbClr val="000033"/></dk2><accent1><srgbClr val="29B494"/></accent1></clrLst><fonts major="Montserrat Medium" minor="Montserrat"/></master>"#).unwrap();
+        let scheme = Scheme::of_master(doc.root_element()).unwrap();
+        with_scheme(Some(&scheme), || {
+            assert_eq!(color("tx2").as_deref(), Some("#000033"));
+            assert_eq!(color("accent1").as_deref(), Some("#29b494"));
+            assert_eq!(color("accent2").as_deref(), Some("#ed7d31"), "a name the master doesn't set keeps Office's");
+            assert_eq!(family("+minor").as_deref(), Some("Montserrat"));
+            assert_eq!(family("+mj-lt").as_deref(), Some("Montserrat Medium"));
+        });
+        assert_eq!(color("accent1").as_deref(), Some("#4472c4"), "and only inside");
+
+        // A paragraph named for the master's Heading 1 takes its look.
+        let doc = Document::parse(r#"<master><clrLst><dk2><srgbClr val="000033"/></dk2></clrLst><fonts major="Montserrat Medium" minor="Montserrat"/><textStyles>
+            <textStyle name="Heading 1" lev="H1" typ="ModifiedBuiltIn"><bStyle just="Left" lsRule="Exactly" lineSp="38"><baseSpStl fFam="Montserrat" fSize="38" bold="true"><foreCol><srgbClr val="FFFFFF"/></foreCol></baseSpStl></bStyle></textStyle>
+            <textStyle name="H5" lev="P" typ="ModifiedCustom"><bStyle><baseSpStl fFam="+minor" fSize="16" bold="true"><foreCol><schemeClr val="dk2"/></foreCol></baseSpStl></bStyle></textStyle>
+        </textStyles></master>"#).unwrap();
+        let scheme = Scheme::of_master(doc.root_element()).unwrap();
+        let raw = r#"<Document><Content><Block><Style StyleKey="H1"/><Span Text="Introduction to the Jedi"/></Block></Content></Document>"#;
+        let stale = r##"<Document><Content><Block><Span Text="Old words"><Style FontFamily="Montserrat" FontSize="12" ForegroundColor="#171717"/></Span></Block></Content></Document>"##;
+        let t = with_scheme(Some(&scheme), || convert(&Sources { raw, fmt: stale, plain: "Introduction to the Jedi" }, None, &|_| None, 10_000)).unwrap();
+        assert_eq!((t.look.color.as_deref(), t.look.size_px, t.look.bold), (Some("#ffffff"), Some(50.7), true));
+        assert_eq!(t.look.line, Some(1.0), "exactly 38pt on 38pt type");
+        let raw = r#"<Document><Content><Block><Style StyleKey="H5"/><Span Text="Jedi Training"><Style ForegroundColor="lt1,00"/></Span></Block></Content></Document>"#;
+        let t = with_scheme(Some(&scheme), || convert(&Sources { raw, fmt: "", plain: "Jedi Training" }, None, &|_| None, 10_000)).unwrap();
+        assert_eq!((t.look.color.as_deref(), t.look.family.as_deref()), (Some("#ffffff"), Some("Montserrat")), "the run's own colour wins");
         assert_eq!(color("#12"), None);
     }
 

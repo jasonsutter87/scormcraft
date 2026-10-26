@@ -23,6 +23,7 @@ fn body(name: &str) -> &'static str {
         "shape" | "rectangle" => r#"<rect x="3" y="5" width="18" height="14" rx="2"/>"#,
         "circle" => r#"<circle cx="12" cy="12" r="9"/>"#,
         "triangle" => r#"<path d="M12 3.5 21.5 20h-19z"/>"#,
+        "right-triangle" => r#"<path d="M4 3.5V20h16.5z"/>"#,
         "line" => r#"<path d="M4 20 20 4"/>"#,
         "arrow" => r#"<path d="M4 12h16M14 6l6 6-6 6"/>"#,
         "star" => r#"<path d="m12 3 2.8 5.7 6.2.9-4.5 4.4 1 6.2L12 17.3 6.5 20.2l1-6.2L3 9.6l6.2-.9z"/>"#,
