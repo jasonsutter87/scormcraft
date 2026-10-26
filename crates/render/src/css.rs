@@ -409,6 +409,11 @@ pub fn text(t: &TextStyle) -> String {
     if matches!(t.overflow, Some(TextOverflow::ExpandX | TextOverflow::Expand)) {
         s.push_str("white-space:nowrap;");
     }
+    // A box that grows to its words shows them all, even before the
+    // studio has measured it (an import can't).
+    if matches!(t.overflow, Some(TextOverflow::ExpandY | TextOverflow::Expand)) {
+        s.push_str("overflow:visible;");
+    }
     if let Some(i) = &t.inset {
         let _ = write!(s, "box-sizing:border-box;padding:{}px {}px {}px {}px;", n(i.top), n(i.right), n(i.bottom), n(i.left));
     }

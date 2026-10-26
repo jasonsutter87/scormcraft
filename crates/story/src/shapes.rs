@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use podium_core::schema::{
     AnimationType, Block, BlockKind, Border, BorderStyle, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, ImageBlockFit,
-    ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
+    ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextOverflow, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
     MAX_AUDIO_MS, MAX_TIMELINE_SEC,
 };
 use podium_core::{CaptionSrc, Color, LocaleKey, MediaSrc};
@@ -509,6 +509,10 @@ pub(crate) fn text_style(look: &Look, node: Node) -> TextStyle {
     };
     s.line_height = look.line.unwrap_or(1.2);
     s.inset = inset(node);
+    // "Resize shape to fit text": the box grows downward with its words.
+    if node.attribute("autoFit") == Some("resize") && node.attribute("wrap") != Some("false") {
+        s.overflow = Some(TextOverflow::ExpandY);
+    }
     s
 }
 

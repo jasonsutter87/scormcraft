@@ -6093,7 +6093,7 @@
       "type": "string"
     },
     "TextOverflow": {
-      "description": "How a text box handles overflowing content. Absent = clip. The expand\nmodes grow the box at author time; the player only mirrors `nowrap`.",
+      "description": "How a text box handles overflowing content. Absent = clip. The expand\nmodes grow the box at author time; rendered, `expandX` doesn't wrap and\nthe modes that grow downward show words past the box's bottom.",
       "enum": [
         "expand-x",
         "expand-y",
