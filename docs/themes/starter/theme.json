@@ -1,0 +1,2152 @@
+{
+  "$schema": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
+  "podiumThemePack": 1,
+  "id": "starter",
+  "name": "Starter",
+  "version": "1.0.0",
+  "description": "A plain pack to copy and make your own: Georgia and Arial, a light and a dark colourway, and a layout for every slide type.",
+  "theme": {
+    "id": "starter",
+    "name": "Starter",
+    "colors": {
+      "primary": "#2F5BD3",
+      "secondary": "#55555C",
+      "accent": "#2F5BD3",
+      "background": "#F7F7F5",
+      "surface": "#FFFFFF",
+      "text": "#1D1D1F",
+      "textLight": "#55555C",
+      "success": "#2E8B57",
+      "error": "#C8372D",
+      "warning": "#B7791F",
+      "palette": {
+        "ground": "#F7F7F5",
+        "card": "#FFFFFF",
+        "ink": "#1D1D1F",
+        "muted": "#55555C",
+        "accent": "#2F5BD3",
+        "on-accent": "#FFFFFF",
+        "line": "#DADADF",
+        "background": "#F7F7F5",
+        "surface": "#FFFFFF",
+        "primary": "#2F5BD3",
+        "text": "#1D1D1F",
+        "text-light": "#55555C"
+      }
+    },
+    "fonts": {
+      "heading": "Georgia",
+      "body": "Arial"
+    },
+    "textStyles": [
+      {
+        "id": "8b3abf8e-90a2-54a7-8616-8926a66939dd",
+        "name": "Display",
+        "fontFamily": "Georgia",
+        "fontSize": 68,
+        "fontWeight": "700",
+        "lineHeight": 1.05,
+        "letterSpacing": -1,
+        "color": "var(--pd-ink)"
+      },
+      {
+        "id": "f46e76b6-2280-57de-b0af-3f6652cba473",
+        "name": "Heading",
+        "fontFamily": "Georgia",
+        "fontSize": 44,
+        "fontWeight": "700",
+        "lineHeight": 1.1,
+        "letterSpacing": -0.5,
+        "color": "var(--pd-ink)"
+      },
+      {
+        "id": "0880ae72-2f57-5e78-a684-fea8f57b3682",
+        "name": "Card title",
+        "fontFamily": "Georgia",
+        "fontSize": 19,
+        "fontWeight": "700",
+        "lineHeight": 1.25,
+        "letterSpacing": 0,
+        "color": "var(--pd-ink)"
+      },
+      {
+        "id": "69df7907-58a2-5d01-adb3-c89562dcda12",
+        "name": "Body",
+        "fontFamily": "Arial",
+        "fontSize": 18,
+        "fontWeight": "400",
+        "lineHeight": 1.55,
+        "letterSpacing": 0,
+        "color": "var(--pd-muted)"
+      },
+      {
+        "id": "3dfadaf2-3b60-552b-840a-107fb04e42c9",
+        "name": "Label",
+        "fontFamily": "Arial",
+        "fontSize": 14,
+        "fontWeight": "700",
+        "lineHeight": 1.3,
+        "letterSpacing": 2,
+        "color": "var(--pd-accent)"
+      }
+    ],
+    "buttonStyles": [
+      {
+        "id": "40288dbc-6e1c-5e8b-9c48-e76eede8ba19",
+        "name": "Primary",
+        "fill": "var(--pd-accent)",
+        "color": "var(--pd-on-accent)",
+        "fontFamily": "Arial",
+        "fontSize": 17,
+        "fontWeight": "700",
+        "cornerRadius": 8
+      }
+    ]
+  },
+  "colorways": [
+    {
+      "id": "light",
+      "name": "Light",
+      "palette": {
+        "ground": "#F7F7F5",
+        "card": "#FFFFFF",
+        "ink": "#1D1D1F",
+        "muted": "#55555C",
+        "accent": "#2F5BD3",
+        "on-accent": "#FFFFFF",
+        "line": "#DADADF",
+        "background": "#F7F7F5",
+        "surface": "#FFFFFF",
+        "primary": "#2F5BD3",
+        "text": "#1D1D1F",
+        "text-light": "#55555C"
+      }
+    },
+    {
+      "id": "dark",
+      "name": "Dark",
+      "palette": {
+        "ground": "#16171B",
+        "card": "#22242A",
+        "ink": "#F2F2F4",
+        "muted": "#B4B5BD",
+        "accent": "#8FB0FF",
+        "on-accent": "#101114",
+        "line": "#383A42",
+        "background": "#16171B",
+        "surface": "#22242A",
+        "primary": "#8FB0FF",
+        "text": "#F2F2F4",
+        "text-light": "#B4B5BD"
+      }
+    }
+  ],
+  "fonts": [],
+  "templates": [
+    {
+      "id": "layout-cover",
+      "name": "Cover layout",
+      "category": "cover",
+      "description": "Course title and lead, centred.",
+      "slide": {
+        "id": "11e6e8e6-340e-53d0-aa73-9bb29f9f6c57",
+        "name": "Cover",
+        "type": "content",
+        "background": {
+          "color": "var(--pd-ground)"
+        },
+        "blocks": [
+          {
+            "id": "container-81d299ad-5ad5-5ef5-853a-13851acaaa55",
+            "type": "container",
+            "layout": "column",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 1280,
+              "height": 720
+            },
+            "gap": 20,
+            "flow": {
+              "width": "fill",
+              "height": "hug"
+            },
+            "children": [
+              {
+                "id": "text-593d8944-f6ff-5e75-af99-03247e6d1441",
+                "type": "text",
+                "name": "Eyebrow",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 24
+                },
+                "content": {
+                  "en": "<p>Section label</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 14,
+                  "fontWeight": "700",
+                  "color": "var(--pd-accent)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.3,
+                  "letterSpacing": 2,
+                  "textTransform": "uppercase"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-eb8fdbd7-d89c-554d-abc6-2d21a24e66ca",
+                "type": "text",
+                "name": "Title",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 71
+                },
+                "content": {
+                  "en": "<p>Course title</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-heading)",
+                  "fontSize": 68,
+                  "fontWeight": "700",
+                  "color": "var(--pd-ink)",
+                  "textAlign": "center",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.05,
+                  "letterSpacing": -1,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-1a3ff88b-88a6-5d72-af44-4098ace9af80",
+                "type": "text",
+                "name": "Lead",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 33
+                },
+                "content": {
+                  "en": "<p>One sentence on what the learner will be able to do.</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 22,
+                  "fontWeight": "400",
+                  "color": "var(--pd-muted)",
+                  "textAlign": "center",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.5,
+                  "letterSpacing": 0,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": {
+                    "fixed": 760
+                  },
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "button-3350eaa0-1bb5-51f6-81f3-1e537a376943",
+                "type": "button",
+                "name": "Button",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 220,
+                  "height": 54
+                },
+                "label": {
+                  "en": "Continue"
+                },
+                "action": {
+                  "type": "nextSlide"
+                },
+                "fill": "var(--pd-accent)",
+                "border": {
+                  "width": 0,
+                  "style": "solid",
+                  "color": "#000000",
+                  "radius": 8
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 17,
+                  "fontWeight": "700",
+                  "color": "var(--pd-on-accent)",
+                  "textAlign": "center",
+                  "verticalAlign": "center",
+                  "lineHeight": 1.2,
+                  "letterSpacing": 0.3,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "hug",
+                  "height": {
+                    "fixed": 54
+                  },
+                  "minWidth": 200
+                }
+              }
+            ],
+            "name": "Layout: cover",
+            "paddingSides": {
+              "top": 72,
+              "right": 96,
+              "bottom": 72,
+              "left": 96
+            },
+            "align": "center",
+            "justify": "center"
+          }
+        ]
+      }
+    },
+    {
+      "id": "layout-divider",
+      "name": "Section layout",
+      "category": "divider",
+      "description": "The section title on an accent rule.",
+      "slide": {
+        "id": "5756daad-9235-5146-8a13-bbb45d3fd322",
+        "name": "Section",
+        "type": "content",
+        "background": {
+          "color": "var(--pd-ground)"
+        },
+        "blocks": [
+          {
+            "id": "container-37f76e79-1e2d-5758-bc63-0e9a3b12716a",
+            "type": "container",
+            "layout": "column",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 1280,
+              "height": 720
+            },
+            "gap": 18,
+            "flow": {
+              "width": "fill",
+              "height": "hug"
+            },
+            "children": [
+              {
+                "id": "text-13c4ef4e-2ffb-5851-b116-e7ff3344a257",
+                "type": "text",
+                "name": "Eyebrow",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 24
+                },
+                "content": {
+                  "en": "<p>Section label</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 14,
+                  "fontWeight": "700",
+                  "color": "var(--pd-accent)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.3,
+                  "letterSpacing": 2,
+                  "textTransform": "uppercase"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "shape-f8ed3073-d474-5c6c-8d48-adddb47a8895",
+                "type": "shape",
+                "shape": "rectangle",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 80,
+                  "height": 6
+                },
+                "fill": "var(--pd-accent)",
+                "border": {
+                  "width": 0,
+                  "style": "solid",
+                  "color": "#000000",
+                  "radius": 3
+                },
+                "flow": {
+                  "width": {
+                    "fixed": 80
+                  },
+                  "height": {
+                    "fixed": 6
+                  }
+                },
+                "a11y": {
+                  "decorative": true
+                }
+              },
+              {
+                "id": "text-dc9b79ab-a970-5672-8095-1f372101eac9",
+                "type": "text",
+                "name": "Title",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 60
+                },
+                "content": {
+                  "en": "<p>Section title</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-heading)",
+                  "fontSize": 56,
+                  "fontWeight": "700",
+                  "color": "var(--pd-ink)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.08,
+                  "letterSpacing": -0.5,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-41ba7e77-683c-5799-8068-e6ea9c650b59",
+                "type": "text",
+                "name": "Lead",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 32
+                },
+                "content": {
+                  "en": "<p>What this section covers.</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 21,
+                  "fontWeight": "400",
+                  "color": "var(--pd-muted)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.5,
+                  "letterSpacing": 0,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": {
+                    "fixed": 760
+                  },
+                  "height": "hug"
+                }
+              }
+            ],
+            "name": "Layout: divider",
+            "paddingSides": {
+              "top": 72,
+              "right": 96,
+              "bottom": 72,
+              "left": 96
+            },
+            "justify": "center"
+          }
+        ]
+      }
+    },
+    {
+      "id": "layout-concept",
+      "name": "Concept layout",
+      "category": "concept",
+      "description": "Heading and explanation; points as cards on the right.",
+      "slide": {
+        "id": "6a8b2896-373c-582f-808f-7acdf386df4e",
+        "name": "Concept",
+        "type": "content",
+        "background": {
+          "color": "var(--pd-ground)"
+        },
+        "blocks": [
+          {
+            "id": "container-7fef66b9-2861-5dbd-ba5e-06822247caa3",
+            "type": "container",
+            "layout": "column",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 1280,
+              "height": 720
+            },
+            "gap": 16,
+            "flow": {
+              "width": "fill",
+              "height": "hug"
+            },
+            "children": [
+              {
+                "id": "text-07798b30-6cce-5614-80a4-90079a7ce530",
+                "type": "text",
+                "name": "Eyebrow",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 24
+                },
+                "content": {
+                  "en": "<p>Section label</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 14,
+                  "fontWeight": "700",
+                  "color": "var(--pd-accent)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.3,
+                  "letterSpacing": 2,
+                  "textTransform": "uppercase"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-e78d6e9c-0e76-581c-a25c-87d493796bf8",
+                "type": "text",
+                "name": "Title",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 48
+                },
+                "content": {
+                  "en": "<p>Concept title</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-heading)",
+                  "fontSize": 44,
+                  "fontWeight": "700",
+                  "color": "var(--pd-ink)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.1,
+                  "letterSpacing": -0.5,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "container-d7672eed-9f83-5ac1-83ce-6d30dddb92db",
+                "type": "container",
+                "layout": "row",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 200
+                },
+                "gap": 48,
+                "flow": {
+                  "width": "fill",
+                  "height": "fill"
+                },
+                "children": [
+                  {
+                    "id": "container-d97f7881-6755-5094-845d-86fc704e707e",
+                    "type": "container",
+                    "layout": "column",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "size": {
+                      "width": 400,
+                      "height": 200
+                    },
+                    "gap": 14,
+                    "flow": {
+                      "width": "fill",
+                      "height": "hug"
+                    },
+                    "children": [
+                      {
+                        "id": "text-7d117e20-f92e-58e7-99f8-1fffa8c30369",
+                        "type": "text",
+                        "name": "Lead",
+                        "position": {
+                          "x": 0,
+                          "y": 0
+                        },
+                        "size": {
+                          "width": 400,
+                          "height": 31
+                        },
+                        "content": {
+                          "en": "<p>The idea in a sentence or two.</p>"
+                        },
+                        "style": {
+                          "fontFamily": "var(--pd-font-body)",
+                          "fontSize": 20,
+                          "fontWeight": "400",
+                          "color": "var(--pd-ink)",
+                          "textAlign": "left",
+                          "verticalAlign": "top",
+                          "lineHeight": 1.55,
+                          "letterSpacing": 0,
+                          "textTransform": "none"
+                        },
+                        "flow": {
+                          "width": "fill",
+                          "height": "hug"
+                        }
+                      },
+                      {
+                        "id": "text-1aae09e5-a0bd-50f3-8d26-59665ba5fbac",
+                        "type": "text",
+                        "name": "Extra",
+                        "position": {
+                          "x": 0,
+                          "y": 0
+                        },
+                        "size": {
+                          "width": 400,
+                          "height": 27
+                        },
+                        "content": {
+                          "en": "<p>More about it.</p>"
+                        },
+                        "style": {
+                          "fontFamily": "var(--pd-font-body)",
+                          "fontSize": 17,
+                          "fontWeight": "400",
+                          "color": "var(--pd-muted)",
+                          "textAlign": "left",
+                          "verticalAlign": "top",
+                          "lineHeight": 1.6,
+                          "letterSpacing": 0,
+                          "textTransform": "none"
+                        },
+                        "flow": {
+                          "width": "fill",
+                          "height": "hug"
+                        }
+                      }
+                    ]
+                  },
+                  {
+                    "id": "container-48e28dab-500e-56a4-912c-f8e4440ec588",
+                    "type": "container",
+                    "layout": "column",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "size": {
+                      "width": 400,
+                      "height": 200
+                    },
+                    "gap": 12,
+                    "flow": {
+                      "width": {
+                        "fixed": 480
+                      },
+                      "height": "hug"
+                    },
+                    "children": [
+                      {
+                        "id": "container-6eaa027a-fa06-5aa3-aaef-a2130fb0e948",
+                        "type": "container",
+                        "layout": "row",
+                        "position": {
+                          "x": 0,
+                          "y": 0
+                        },
+                        "size": {
+                          "width": 400,
+                          "height": 200
+                        },
+                        "gap": 16,
+                        "flow": {
+                          "width": "fill",
+                          "height": "hug"
+                        },
+                        "children": [
+                          {
+                            "id": "container-9b92c88a-65b4-56d4-8af3-0de5c1eb365b",
+                            "type": "container",
+                            "layout": "column",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 200
+                            },
+                            "gap": 4,
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            },
+                            "children": [
+                              {
+                                "id": "text-f2b2dbff-66c4-55a5-afe2-be6317f471ec",
+                                "type": "text",
+                                "name": "Item 1 title",
+                                "position": {
+                                  "x": 0,
+                                  "y": 0
+                                },
+                                "size": {
+                                  "width": 400,
+                                  "height": 24
+                                },
+                                "content": {
+                                  "en": "<p>Point title</p>"
+                                },
+                                "style": {
+                                  "fontFamily": "var(--pd-font-heading)",
+                                  "fontSize": 19,
+                                  "fontWeight": "700",
+                                  "color": "var(--pd-ink)",
+                                  "textAlign": "left",
+                                  "verticalAlign": "top",
+                                  "lineHeight": 1.25,
+                                  "letterSpacing": 0,
+                                  "textTransform": "none"
+                                },
+                                "flow": {
+                                  "width": "fill",
+                                  "height": "hug"
+                                }
+                              },
+                              {
+                                "id": "text-770b1d5a-9de1-54ee-bff9-f423c0ca88ac",
+                                "type": "text",
+                                "name": "Item 1 body",
+                                "position": {
+                                  "x": 0,
+                                  "y": 0
+                                },
+                                "size": {
+                                  "width": 400,
+                                  "height": 24
+                                },
+                                "content": {
+                                  "en": "<p>A sentence or two about the point.</p>"
+                                },
+                                "style": {
+                                  "fontFamily": "var(--pd-font-body)",
+                                  "fontSize": 15,
+                                  "fontWeight": "400",
+                                  "color": "var(--pd-muted)",
+                                  "textAlign": "left",
+                                  "verticalAlign": "top",
+                                  "lineHeight": 1.45,
+                                  "letterSpacing": 0,
+                                  "textTransform": "none"
+                                },
+                                "flow": {
+                                  "width": "fill",
+                                  "height": "hug"
+                                }
+                              }
+                            ]
+                          }
+                        ],
+                        "name": "Item 1",
+                        "paddingSides": {
+                          "top": 14,
+                          "right": 18,
+                          "bottom": 14,
+                          "left": 16
+                        },
+                        "align": "center",
+                        "background": {
+                          "kind": "solid",
+                          "color": "var(--pd-card)"
+                        },
+                        "border": {
+                          "width": 1,
+                          "style": "solid",
+                          "color": "var(--pd-line)",
+                          "radius": 8
+                        }
+                      }
+                    ]
+                  }
+                ],
+                "align": "start"
+              }
+            ],
+            "name": "Layout: concept",
+            "paddingSides": {
+              "top": 56,
+              "right": 72,
+              "bottom": 48,
+              "left": 72
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "layout-steps",
+      "name": "Steps layout",
+      "category": "steps",
+      "description": "Numbered steps, one under another.",
+      "slide": {
+        "id": "35b18d33-dd4c-5945-8c12-ceaa9915b1d4",
+        "name": "Steps",
+        "type": "content",
+        "background": {
+          "color": "var(--pd-ground)"
+        },
+        "blocks": [
+          {
+            "id": "container-2922d082-6a65-595a-a799-3b11f222360b",
+            "type": "container",
+            "layout": "column",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 1280,
+              "height": 720
+            },
+            "gap": 12,
+            "flow": {
+              "width": "fill",
+              "height": "hug"
+            },
+            "children": [
+              {
+                "id": "text-91b85f91-98db-5c49-8707-7cf410ea3f8e",
+                "type": "text",
+                "name": "Eyebrow",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 24
+                },
+                "content": {
+                  "en": "<p>Section label</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 14,
+                  "fontWeight": "700",
+                  "color": "var(--pd-accent)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.3,
+                  "letterSpacing": 2,
+                  "textTransform": "uppercase"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-71b5c2ba-caec-5e54-af32-57713ac4ce73",
+                "type": "text",
+                "name": "Title",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 46
+                },
+                "content": {
+                  "en": "<p>Steps title</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-heading)",
+                  "fontSize": 42,
+                  "fontWeight": "700",
+                  "color": "var(--pd-ink)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.1,
+                  "letterSpacing": -0.5,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-5e8cb440-9a20-5535-9f40-99082a8e1d03",
+                "type": "text",
+                "name": "Lead",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 27
+                },
+                "content": {
+                  "en": "<p>Why these steps matter.</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 18,
+                  "fontWeight": "400",
+                  "color": "var(--pd-muted)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.5,
+                  "letterSpacing": 0,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "container-eb1897f7-79cf-59ab-8384-6f0d094f43f2",
+                "type": "container",
+                "layout": "column",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 200
+                },
+                "gap": 12,
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                },
+                "children": [
+                  {
+                    "id": "container-ba773828-e019-5a77-965a-5b8618c32b47",
+                    "type": "container",
+                    "layout": "row",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "size": {
+                      "width": 400,
+                      "height": 200
+                    },
+                    "gap": 16,
+                    "flow": {
+                      "width": "fill",
+                      "height": "hug"
+                    },
+                    "children": [
+                      {
+                        "id": "container-7ac9a884-422e-51a5-b32f-8955656c8450",
+                        "type": "container",
+                        "layout": "row",
+                        "position": {
+                          "x": 0,
+                          "y": 0
+                        },
+                        "size": {
+                          "width": 400,
+                          "height": 200
+                        },
+                        "gap": 0,
+                        "flow": {
+                          "width": {
+                            "fixed": 40
+                          },
+                          "height": {
+                            "fixed": 40
+                          }
+                        },
+                        "children": [
+                          {
+                            "id": "text-246b3f3c-7a8d-5a8a-b6af-2883224a8260",
+                            "type": "text",
+                            "name": "Item 1 number",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 24
+                            },
+                            "content": {
+                              "en": "<p>1</p>"
+                            },
+                            "style": {
+                              "fontFamily": "var(--pd-font-body)",
+                              "fontSize": 16,
+                              "fontWeight": "700",
+                              "color": "var(--pd-on-accent)",
+                              "textAlign": "center",
+                              "verticalAlign": "top",
+                              "lineHeight": 1,
+                              "letterSpacing": 0,
+                              "textTransform": "none"
+                            },
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            }
+                          }
+                        ],
+                        "align": "center",
+                        "justify": "center",
+                        "background": {
+                          "kind": "solid",
+                          "color": "var(--pd-accent)"
+                        },
+                        "border": {
+                          "width": 0,
+                          "style": "solid",
+                          "color": "#000000",
+                          "radius": 20
+                        }
+                      },
+                      {
+                        "id": "container-e4c02c2e-5d1f-5ac1-b456-06a69a59f80e",
+                        "type": "container",
+                        "layout": "column",
+                        "position": {
+                          "x": 0,
+                          "y": 0
+                        },
+                        "size": {
+                          "width": 400,
+                          "height": 200
+                        },
+                        "gap": 4,
+                        "flow": {
+                          "width": "fill",
+                          "height": "hug"
+                        },
+                        "children": [
+                          {
+                            "id": "text-a87325e3-280f-5b3c-b0e7-fd85de6f85df",
+                            "type": "text",
+                            "name": "Item 1 title",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 24
+                            },
+                            "content": {
+                              "en": "<p>Step title</p>"
+                            },
+                            "style": {
+                              "fontFamily": "var(--pd-font-heading)",
+                              "fontSize": 19,
+                              "fontWeight": "700",
+                              "color": "var(--pd-ink)",
+                              "textAlign": "left",
+                              "verticalAlign": "top",
+                              "lineHeight": 1.25,
+                              "letterSpacing": 0,
+                              "textTransform": "none"
+                            },
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            }
+                          },
+                          {
+                            "id": "text-bef23c8f-b01f-5ee1-bcf7-0c6261c21c2b",
+                            "type": "text",
+                            "name": "Item 1 body",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 24
+                            },
+                            "content": {
+                              "en": "<p>What to do, in a sentence.</p>"
+                            },
+                            "style": {
+                              "fontFamily": "var(--pd-font-body)",
+                              "fontSize": 15,
+                              "fontWeight": "400",
+                              "color": "var(--pd-muted)",
+                              "textAlign": "left",
+                              "verticalAlign": "top",
+                              "lineHeight": 1.45,
+                              "letterSpacing": 0,
+                              "textTransform": "none"
+                            },
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "name": "Item 1",
+                    "paddingSides": {
+                      "top": 14,
+                      "right": 18,
+                      "bottom": 14,
+                      "left": 16
+                    },
+                    "align": "center",
+                    "background": {
+                      "kind": "solid",
+                      "color": "var(--pd-card)"
+                    },
+                    "border": {
+                      "width": 1,
+                      "style": "solid",
+                      "color": "var(--pd-line)",
+                      "radius": 8
+                    }
+                  }
+                ],
+                "paddingSides": {
+                  "top": 8,
+                  "right": 0,
+                  "bottom": 0,
+                  "left": 0
+                }
+              }
+            ],
+            "name": "Layout: steps",
+            "paddingSides": {
+              "top": 52,
+              "right": 72,
+              "bottom": 40,
+              "left": 72
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "layout-checklist",
+      "name": "Checklist layout",
+      "category": "checklist",
+      "description": "Ticked rows in two columns.",
+      "slide": {
+        "id": "95af1013-496a-5150-8cde-1a4a3e8c94e9",
+        "name": "Checklist",
+        "type": "content",
+        "background": {
+          "color": "var(--pd-ground)"
+        },
+        "blocks": [
+          {
+            "id": "container-8439292e-4a2c-5b40-a14b-884f9ed923c0",
+            "type": "container",
+            "layout": "column",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 1280,
+              "height": 720
+            },
+            "gap": 10,
+            "flow": {
+              "width": "fill",
+              "height": "hug"
+            },
+            "children": [
+              {
+                "id": "text-62abd8cd-f85c-5cba-851c-873ab665fc86",
+                "type": "text",
+                "name": "Eyebrow",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 24
+                },
+                "content": {
+                  "en": "<p>Section label</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 14,
+                  "fontWeight": "700",
+                  "color": "var(--pd-accent)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.3,
+                  "letterSpacing": 2,
+                  "textTransform": "uppercase"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-fd0f9b6d-a2ca-5d07-a5c0-a2eddb667638",
+                "type": "text",
+                "name": "Title",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 44
+                },
+                "content": {
+                  "en": "<p>Checklist title</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-heading)",
+                  "fontSize": 40,
+                  "fontWeight": "700",
+                  "color": "var(--pd-ink)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.1,
+                  "letterSpacing": -0.5,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-72396556-c42a-5d60-b6dc-6698bbf8afaf",
+                "type": "text",
+                "name": "Lead",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 27
+                },
+                "content": {
+                  "en": "<p>When to use this list.</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 18,
+                  "fontWeight": "400",
+                  "color": "var(--pd-muted)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.5,
+                  "letterSpacing": 0,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "container-02215273-2500-5a28-9319-2d5d5de5beac",
+                "type": "container",
+                "layout": "grid",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 200
+                },
+                "gap": 10,
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                },
+                "children": [
+                  {
+                    "id": "container-c0b26e64-59d4-5e42-81e7-faefce33f953",
+                    "type": "container",
+                    "layout": "row",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "size": {
+                      "width": 400,
+                      "height": 200
+                    },
+                    "gap": 16,
+                    "flow": {
+                      "width": "fill",
+                      "height": "hug"
+                    },
+                    "children": [
+                      {
+                        "id": "container-f1c6e313-0d87-5891-97d7-8f357e3640f9",
+                        "type": "container",
+                        "layout": "row",
+                        "position": {
+                          "x": 0,
+                          "y": 0
+                        },
+                        "size": {
+                          "width": 400,
+                          "height": 200
+                        },
+                        "gap": 0,
+                        "flow": {
+                          "width": {
+                            "fixed": 28
+                          },
+                          "height": {
+                            "fixed": 28
+                          }
+                        },
+                        "children": [
+                          {
+                            "id": "text-2a25aa67-cb07-5e87-8925-d218a22cab72",
+                            "type": "text",
+                            "name": "Item 1 check",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 24
+                            },
+                            "content": {
+                              "en": "<p>✓</p>"
+                            },
+                            "style": {
+                              "fontFamily": "var(--pd-font-body)",
+                              "fontSize": 16,
+                              "fontWeight": "700",
+                              "color": "var(--pd-accent)",
+                              "textAlign": "center",
+                              "verticalAlign": "top",
+                              "lineHeight": 1,
+                              "letterSpacing": 0,
+                              "textTransform": "none"
+                            },
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            }
+                          }
+                        ],
+                        "align": "center",
+                        "justify": "center",
+                        "border": {
+                          "width": 2,
+                          "style": "solid",
+                          "color": "var(--pd-accent)",
+                          "radius": 6
+                        }
+                      },
+                      {
+                        "id": "container-89dd8569-bd5e-5744-95f9-982daedf9751",
+                        "type": "container",
+                        "layout": "column",
+                        "position": {
+                          "x": 0,
+                          "y": 0
+                        },
+                        "size": {
+                          "width": 400,
+                          "height": 200
+                        },
+                        "gap": 4,
+                        "flow": {
+                          "width": "fill",
+                          "height": "hug"
+                        },
+                        "children": [
+                          {
+                            "id": "text-b032434f-f344-5024-80b0-38c72e769c0d",
+                            "type": "text",
+                            "name": "Item 1 title",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 24
+                            },
+                            "content": {
+                              "en": "<p>Thing to check</p>"
+                            },
+                            "style": {
+                              "fontFamily": "var(--pd-font-heading)",
+                              "fontSize": 19,
+                              "fontWeight": "700",
+                              "color": "var(--pd-ink)",
+                              "textAlign": "left",
+                              "verticalAlign": "top",
+                              "lineHeight": 1.25,
+                              "letterSpacing": 0,
+                              "textTransform": "none"
+                            },
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            }
+                          },
+                          {
+                            "id": "text-b26d6acb-d5e7-5309-827c-d4ab70be05f5",
+                            "type": "text",
+                            "name": "Item 1 body",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 24
+                            },
+                            "content": {
+                              "en": "<p>Why it matters.</p>"
+                            },
+                            "style": {
+                              "fontFamily": "var(--pd-font-body)",
+                              "fontSize": 15,
+                              "fontWeight": "400",
+                              "color": "var(--pd-muted)",
+                              "textAlign": "left",
+                              "verticalAlign": "top",
+                              "lineHeight": 1.45,
+                              "letterSpacing": 0,
+                              "textTransform": "none"
+                            },
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "name": "Item 1",
+                    "paddingSides": {
+                      "top": 14,
+                      "right": 18,
+                      "bottom": 14,
+                      "left": 16
+                    },
+                    "align": "center",
+                    "background": {
+                      "kind": "solid",
+                      "color": "var(--pd-card)"
+                    },
+                    "border": {
+                      "width": 1,
+                      "style": "solid",
+                      "color": "var(--pd-line)",
+                      "radius": 8
+                    }
+                  }
+                ],
+                "paddingSides": {
+                  "top": 8,
+                  "right": 0,
+                  "bottom": 0,
+                  "left": 0
+                },
+                "columns": [
+                  {
+                    "fr": 1
+                  },
+                  {
+                    "fr": 1
+                  }
+                ]
+              }
+            ],
+            "name": "Layout: checklist",
+            "paddingSides": {
+              "top": 44,
+              "right": 72,
+              "bottom": 36,
+              "left": 72
+            }
+          }
+        ]
+      }
+    },
+    {
+      "id": "layout-quiz",
+      "name": "Knowledge check layout",
+      "category": "quiz",
+      "description": "A card with the check's title; the question is drawn below.",
+      "slide": {
+        "id": "b405759e-01b2-5048-9206-3803fe1e3d6d",
+        "name": "Knowledge check",
+        "type": "quiz",
+        "background": {
+          "color": "var(--pd-ground)"
+        },
+        "blocks": [
+          {
+            "id": "container-43462a0f-fed0-5b80-8584-e451dbab287b",
+            "type": "container",
+            "layout": "column",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 1280,
+              "height": 720
+            },
+            "gap": 0,
+            "flow": {
+              "width": "fill",
+              "height": "hug"
+            },
+            "children": [
+              {
+                "id": "container-ebdbe216-fedd-5578-bd01-54dae9888a5e",
+                "type": "container",
+                "layout": "column",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 200
+                },
+                "gap": 8,
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                },
+                "children": [
+                  {
+                    "id": "text-84109c68-bdc7-563b-8e73-3f277d964ec9",
+                    "type": "text",
+                    "name": "Eyebrow",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "size": {
+                      "width": 400,
+                      "height": 24
+                    },
+                    "content": {
+                      "en": "<p>Section label</p>"
+                    },
+                    "style": {
+                      "fontFamily": "var(--pd-font-body)",
+                      "fontSize": 14,
+                      "fontWeight": "700",
+                      "color": "var(--pd-accent)",
+                      "textAlign": "left",
+                      "verticalAlign": "top",
+                      "lineHeight": 1.3,
+                      "letterSpacing": 2,
+                      "textTransform": "uppercase"
+                    },
+                    "flow": {
+                      "width": "fill",
+                      "height": "hug"
+                    }
+                  },
+                  {
+                    "id": "text-522588e5-e4ea-5a01-bc8c-9018b0748a08",
+                    "type": "text",
+                    "name": "Title",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "size": {
+                      "width": 400,
+                      "height": 42
+                    },
+                    "content": {
+                      "en": "<p>Knowledge check</p>"
+                    },
+                    "style": {
+                      "fontFamily": "var(--pd-font-heading)",
+                      "fontSize": 38,
+                      "fontWeight": "700",
+                      "color": "var(--pd-ink)",
+                      "textAlign": "left",
+                      "verticalAlign": "top",
+                      "lineHeight": 1.1,
+                      "letterSpacing": 0,
+                      "textTransform": "none"
+                    },
+                    "flow": {
+                      "width": "fill",
+                      "height": "hug"
+                    }
+                  },
+                  {
+                    "id": "text-c0568038-5910-5d31-9ced-acbf6b277e9a",
+                    "type": "text",
+                    "name": "Lead",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "size": {
+                      "width": 400,
+                      "height": 27
+                    },
+                    "content": {
+                      "en": "<p>Pick the best answer.</p>"
+                    },
+                    "style": {
+                      "fontFamily": "var(--pd-font-body)",
+                      "fontSize": 18,
+                      "fontWeight": "400",
+                      "color": "var(--pd-muted)",
+                      "textAlign": "left",
+                      "verticalAlign": "top",
+                      "lineHeight": 1.5,
+                      "letterSpacing": 0,
+                      "textTransform": "none"
+                    },
+                    "flow": {
+                      "width": "fill",
+                      "height": "hug"
+                    }
+                  }
+                ],
+                "paddingSides": {
+                  "top": 28,
+                  "right": 32,
+                  "bottom": 28,
+                  "left": 32
+                },
+                "background": {
+                  "kind": "solid",
+                  "color": "var(--pd-card)"
+                },
+                "border": {
+                  "width": 1,
+                  "style": "solid",
+                  "color": "var(--pd-line)",
+                  "radius": 8
+                }
+              }
+            ],
+            "name": "Layout: quiz",
+            "paddingSides": {
+              "top": 56,
+              "right": 72,
+              "bottom": 56,
+              "left": 72
+            },
+            "justify": "center"
+          }
+        ],
+        "question": {
+          "id": "c2a6bfd3-3acf-5baf-b3b2-b1f710b8cdbb",
+          "type": "multiple-choice",
+          "prompt": {
+            "en": "Which option is correct?"
+          },
+          "points": 10,
+          "allowMultiple": false,
+          "choices": [
+            {
+              "id": "7f6340dc-70e3-51cc-a58f-46b0051a4ef9",
+              "text": {
+                "en": "The first option"
+              },
+              "correct": true
+            },
+            {
+              "id": "6dd5325d-b6a5-56e3-b8e8-299fb95de1e8",
+              "text": {
+                "en": "The second option"
+              },
+              "correct": false
+            }
+          ],
+          "feedback": {
+            "correct": {
+              "en": "Right."
+            },
+            "incorrect": {
+              "en": "Not quite."
+            }
+          }
+        }
+      }
+    },
+    {
+      "id": "layout-summary",
+      "name": "Summary layout",
+      "category": "summary",
+      "description": "The headline and the takeaways.",
+      "slide": {
+        "id": "75b6e8a6-f8df-596e-8517-8805a03cee76",
+        "name": "Summary",
+        "type": "content",
+        "background": {
+          "color": "var(--pd-ground)"
+        },
+        "blocks": [
+          {
+            "id": "container-780fa84b-7966-5a62-9e21-3ac7cdd683c9",
+            "type": "container",
+            "layout": "column",
+            "position": {
+              "x": 0,
+              "y": 0
+            },
+            "size": {
+              "width": 1280,
+              "height": 720
+            },
+            "gap": 12,
+            "flow": {
+              "width": "fill",
+              "height": "hug"
+            },
+            "children": [
+              {
+                "id": "text-b6b7b8b7-e5f5-583a-9152-c0928c9872de",
+                "type": "text",
+                "name": "Eyebrow",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 24
+                },
+                "content": {
+                  "en": "<p>Section label</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 14,
+                  "fontWeight": "700",
+                  "color": "var(--pd-accent)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.3,
+                  "letterSpacing": 2,
+                  "textTransform": "uppercase"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-edcde464-67e4-5cdb-a008-11f583411289",
+                "type": "text",
+                "name": "Title",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 50
+                },
+                "content": {
+                  "en": "<p>Summary title</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-heading)",
+                  "fontSize": 46,
+                  "fontWeight": "700",
+                  "color": "var(--pd-ink)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.08,
+                  "letterSpacing": -0.5,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "text-eee4261e-257a-56fc-a929-88c979b1e33a",
+                "type": "text",
+                "name": "Lead",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 30
+                },
+                "content": {
+                  "en": "<p>The one thing to take away.</p>"
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 20,
+                  "fontWeight": "400",
+                  "color": "var(--pd-muted)",
+                  "textAlign": "left",
+                  "verticalAlign": "top",
+                  "lineHeight": 1.5,
+                  "letterSpacing": 0,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                }
+              },
+              {
+                "id": "container-e0814633-747d-553c-9426-bdc71bfe4fb7",
+                "type": "container",
+                "layout": "column",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 400,
+                  "height": 200
+                },
+                "gap": 10,
+                "flow": {
+                  "width": "fill",
+                  "height": "hug"
+                },
+                "children": [
+                  {
+                    "id": "container-d1bf6ff2-5524-5a21-8d25-19711a4df9e6",
+                    "type": "container",
+                    "layout": "row",
+                    "position": {
+                      "x": 0,
+                      "y": 0
+                    },
+                    "size": {
+                      "width": 400,
+                      "height": 200
+                    },
+                    "gap": 16,
+                    "flow": {
+                      "width": "fill",
+                      "height": "hug"
+                    },
+                    "children": [
+                      {
+                        "id": "container-a91164c7-aa11-5b5f-95c2-335260df1d01",
+                        "type": "container",
+                        "layout": "row",
+                        "position": {
+                          "x": 0,
+                          "y": 0
+                        },
+                        "size": {
+                          "width": 400,
+                          "height": 200
+                        },
+                        "gap": 0,
+                        "flow": {
+                          "width": {
+                            "fixed": 40
+                          },
+                          "height": {
+                            "fixed": 40
+                          }
+                        },
+                        "children": [
+                          {
+                            "id": "text-f9ff9d41-6cbb-5077-a069-6ab7bf305977",
+                            "type": "text",
+                            "name": "Item 1 number",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 24
+                            },
+                            "content": {
+                              "en": "<p>1</p>"
+                            },
+                            "style": {
+                              "fontFamily": "var(--pd-font-body)",
+                              "fontSize": 16,
+                              "fontWeight": "700",
+                              "color": "var(--pd-on-accent)",
+                              "textAlign": "center",
+                              "verticalAlign": "top",
+                              "lineHeight": 1,
+                              "letterSpacing": 0,
+                              "textTransform": "none"
+                            },
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            }
+                          }
+                        ],
+                        "align": "center",
+                        "justify": "center",
+                        "background": {
+                          "kind": "solid",
+                          "color": "var(--pd-accent)"
+                        },
+                        "border": {
+                          "width": 0,
+                          "style": "solid",
+                          "color": "#000000",
+                          "radius": 20
+                        }
+                      },
+                      {
+                        "id": "container-2b1e7b79-d3d0-5133-be62-26eb4c7ab49f",
+                        "type": "container",
+                        "layout": "column",
+                        "position": {
+                          "x": 0,
+                          "y": 0
+                        },
+                        "size": {
+                          "width": 400,
+                          "height": 200
+                        },
+                        "gap": 4,
+                        "flow": {
+                          "width": "fill",
+                          "height": "hug"
+                        },
+                        "children": [
+                          {
+                            "id": "text-dd42ddc1-8b09-5a9d-939f-5cdcac9f341f",
+                            "type": "text",
+                            "name": "Item 1 title",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 24
+                            },
+                            "content": {
+                              "en": "<p>Takeaway</p>"
+                            },
+                            "style": {
+                              "fontFamily": "var(--pd-font-heading)",
+                              "fontSize": 19,
+                              "fontWeight": "700",
+                              "color": "var(--pd-ink)",
+                              "textAlign": "left",
+                              "verticalAlign": "top",
+                              "lineHeight": 1.25,
+                              "letterSpacing": 0,
+                              "textTransform": "none"
+                            },
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            }
+                          },
+                          {
+                            "id": "text-c9c31867-099e-5519-912e-449be3bfec1e",
+                            "type": "text",
+                            "name": "Item 1 body",
+                            "position": {
+                              "x": 0,
+                              "y": 0
+                            },
+                            "size": {
+                              "width": 400,
+                              "height": 24
+                            },
+                            "content": {
+                              "en": "<p>What to remember.</p>"
+                            },
+                            "style": {
+                              "fontFamily": "var(--pd-font-body)",
+                              "fontSize": 15,
+                              "fontWeight": "400",
+                              "color": "var(--pd-muted)",
+                              "textAlign": "left",
+                              "verticalAlign": "top",
+                              "lineHeight": 1.45,
+                              "letterSpacing": 0,
+                              "textTransform": "none"
+                            },
+                            "flow": {
+                              "width": "fill",
+                              "height": "hug"
+                            }
+                          }
+                        ]
+                      }
+                    ],
+                    "name": "Item 1",
+                    "paddingSides": {
+                      "top": 14,
+                      "right": 18,
+                      "bottom": 14,
+                      "left": 16
+                    },
+                    "align": "center",
+                    "background": {
+                      "kind": "solid",
+                      "color": "var(--pd-card)"
+                    },
+                    "border": {
+                      "width": 1,
+                      "style": "solid",
+                      "color": "var(--pd-line)",
+                      "radius": 8
+                    }
+                  }
+                ],
+                "paddingSides": {
+                  "top": 8,
+                  "right": 0,
+                  "bottom": 0,
+                  "left": 0
+                }
+              },
+              {
+                "id": "button-ab71cbaa-9a7a-5485-8990-c3be0ec58b43",
+                "type": "button",
+                "name": "Button",
+                "position": {
+                  "x": 0,
+                  "y": 0
+                },
+                "size": {
+                  "width": 220,
+                  "height": 54
+                },
+                "label": {
+                  "en": "Continue"
+                },
+                "action": {
+                  "type": "nextSlide"
+                },
+                "fill": "var(--pd-accent)",
+                "border": {
+                  "width": 0,
+                  "style": "solid",
+                  "color": "#000000",
+                  "radius": 8
+                },
+                "style": {
+                  "fontFamily": "var(--pd-font-body)",
+                  "fontSize": 17,
+                  "fontWeight": "700",
+                  "color": "var(--pd-on-accent)",
+                  "textAlign": "center",
+                  "verticalAlign": "center",
+                  "lineHeight": 1.2,
+                  "letterSpacing": 0.3,
+                  "textTransform": "none"
+                },
+                "flow": {
+                  "width": "hug",
+                  "height": {
+                    "fixed": 54
+                  },
+                  "minWidth": 200
+                }
+              }
+            ],
+            "name": "Layout: summary",
+            "paddingSides": {
+              "top": 48,
+              "right": 72,
+              "bottom": 40,
+              "left": 72
+            }
+          }
+        ]
+      }
+    }
+  ]
+}

@@ -1,4 +1,4 @@
-# Podium theme packs
+# Podium theme packs (format 1)
 
 A **theme pack** is one file, `Something.podiumtheme`, that gives a Podium
 organisation a look and a set of ready-made slides:
@@ -14,24 +14,35 @@ organisation a look and a set of ready-made slides:
   another pack lays them all out again in that pack's layouts. The course's
   words never change. See [layouts](#layouts).
 
-A designer designs in Claude, then asks Claude to *"make a Podium theme pack"*
-from the design. This document is what Claude follows. It is exact on purpose:
-Podium checks every pack on import and refuses one that breaks a rule, with the
-path of the problem (`/templates/2/slide/blocks/0/fill: ...`).
+This document is the format. It doesn't matter what made a pack: a text
+editor, a script, a design tool's export or Claude. Podium checks every pack
+the same way on import and refuses one that breaks a rule, giving the path of
+each problem (`/templates/2/slide/blocks/0/fill: ...`). `podium theme check`
+runs the same checks on your own computer ([making and checking a
+pack](#making-and-checking-a-pack)).
 
 Contents: [how it fits together](#how-it-fits-together) ·
 [the file](#the-file) · [theme.json](#themejson) · [colours](#colours) ·
 [fonts](#fonts) · [slides and the stage](#slides-and-the-stage) ·
 [text](#text-blocks-and-the-html-they-allow) ·
 [quiz, checklist and other templates](#template-recipes) ·
-[layouts](#layouts) ·
-[limits](#limits) · [making a pack with Claude](#making-a-pack-with-claude) ·
+[layouts](#layouts) · [limits](#limits) ·
+[making and checking a pack](#making-and-checking-a-pack) ·
+[versions of the format](#versions-of-the-format) ·
 [common errors](#common-errors)
 
-The machine-readable outline of `theme.json` is
-[`theme-pack.schema.json`](theme-pack.schema.json). The sample pack Podium's
-own tests use is in `crates/theme-packs/testdata/sample/`; read it next to
-this document.
+What there is to work from:
+
+- **[`starter/`](starter/)**: a complete pack folder to copy. It has system
+  fonts, a light and a dark colourway, and a layout for every category.
+- **[`theme-pack.schema.json`](theme-pack.schema.json)**: the JSON Schema for
+  `theme.json`, published at
+  `https://podium-elearning.netlify.app/schemas/theme-pack/1.json`.
+- **`crates/theme-packs/packs/`**: the packs Podium ships (Field Manual, Soft
+  Modern, Trail Guide), made by `crates/theme-packs/tools/layouts.py`.
+- **`crates/theme-packs/testdata/sample/`**: the small pack Podium's tests use.
+- **[Making a pack with Claude](with-claude.md)**: how to ask Claude for a pack
+  from a design.
 
 ## How it fits together
 
@@ -96,14 +107,16 @@ Field Manual.podiumtheme        (a zip)
   out in full as a JSON string: `"fonts/Archivo-Variable.woff2"`,
   `"media/cover-art.png"`. Every file mentioned must exist in the zip. On
   import Podium swaps these paths for the uploaded assets' paths.
-- Make the zip with `zip -r "../Field Manual.podiumtheme" theme.json fonts
-  media` run **inside** the pack folder (leave out `fonts` or `media` if the
-  pack has none).
+- Make the zip with `podium theme pack <folder>`, which checks the pack first.
+  Any zip tool also works if `theme.json` ends up at the top: run
+  `zip -r "../Field Manual.podiumtheme" theme.json fonts media` **inside** the
+  pack folder (leave out `fonts` or `media` if the pack has none).
 
 ## theme.json
 
 ```json
 {
+  "$schema": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
   "podiumThemePack": 1,
   "id": "field-manual",
   "name": "Field Manual",
@@ -130,7 +143,8 @@ Field Manual.podiumtheme        (a zip)
 
 | Field | Rule |
 | --- | --- |
-| `podiumThemePack` | The number `1`. |
+| `$schema` | Optional. The schema's URL, so an editor checks the file as you type. Podium ignores it. |
+| `podiumThemePack` | The number `1`: the version of this format. |
 | `id` | `[a-z0-9-]`, 1 to 64 characters. Stable forever: it is how Podium knows two files are versions of the same pack. |
 | `name` | 1 to 200 characters. Shown to authors. |
 | `version` | `major.minor.patch`, numbers only (`1.0.0`). Raise it whenever you re-issue the pack; an import only replaces a pack when the version is higher. |
@@ -142,6 +156,7 @@ Field Manual.podiumtheme        (a zip)
 
 **Unknown keys at the top level, in a colourway or in a template are
 errors**, so a misspelt `"temlpates"` is caught instead of silently dropped.
+`$schema` is the only exception.
 
 ### The theme
 
@@ -661,53 +676,63 @@ applies a pack to a course file exactly as the studio does.
 - A slide: up to 500 blocks, 50 layers.
 - Colour strings are at most 42 characters.
 
-## Making a pack with Claude
+## Making and checking a pack
 
-**For the designer.** Design the theme and the slides in Claude as you
-normally would (a page, a few key slides, the fonts you want). When you like
-it, say:
+1. **Start from the starter.** Copy `docs/themes/starter/` to a folder of your
+   own. Change `id` and `name` first, so the pack doesn't replace someone
+   else's.
+2. **Edit `theme.json`.** Keep the `$schema` line. Editors that read JSON
+   Schema (VS Code, JetBrains, Zed) will then complete keys and mark mistakes
+   as you type. The schema covers the pack's own fields exactly. For the
+   slides inside templates it checks the outline and the colour rule, not
+   every block's fields.
+3. **Check it** with Podium's command-line tool:
 
-> Make a Podium theme pack from this design. Read `docs/themes/README.md` in
-> the Podium repo for the format. Name it "..." with colourways "..." and
-> **layouts** for cover, divider, concept, steps, checklist, quiz and summary.
-> I'm attaching the font files.
+   ```
+   podium theme check my-pack/            a folder
+   podium theme check My.podiumtheme      or a finished file
+   ```
 
-Then import the file at **Courses > Import theme** and try it on a course:
-apply it, flip through the colourways, insert every template.
+   This runs exactly the checks of **Import theme**, slides included. It
+   prints `ok` and what the pack holds, or `FAIL` and every problem with its
+   path, then exits 0 or 1, so it also works in a build script. It also notes
+   layouts that are missing and fonts or pictures that nothing uses.
+4. **Pack it**: `podium theme pack my-pack/ [-o My.podiumtheme]` zips
+   `theme.json`, `fonts/` and `media/` correctly, and writes nothing if the
+   pack wouldn't import. Without `-o`, the file is
+   `<id>-<version>.podiumtheme`.
+5. **Try it**: import it at **Courses > Import theme**, apply it to a course,
+   flip through the colourways and insert every template.
+   `podium theme course.json my-pack/theme.json -o out.json` applies it to a
+   course file without the studio.
 
-**For Claude.** Work in this order, and tell the designer what you chose:
+The checker is built from the Podium repo: `cargo build -p podium-cli`, then
+use `target/debug/podium`.
 
-1. **Palette.** Map the design's colours onto the ten roles and add palette
-   names for the rest. Write down the default values. Then define each
-   colourway as a palette over those names, with sufficient text contrast in
-   each.
-2. **Fonts.** Get the font files (ask the designer for them; don't fetch from
-   Google). Put them in `fonts/`, add a `fonts` entry for each with its
-   weights, and set `theme.fonts.heading`/`body`. If there are none, use
-   system fonts and say so.
-3. **Layouts.** For each category (cover, divider, concept, steps,
-   checklist, quiz, summary), build a layout as described in
-   [layouts](#layouts): a root container named `Layout: <category>` in flow,
-   every text named by role, item parts inside `Item 1`. Use `var(--pd-...)`
-   for **every** colour that should follow the colourway, and
-   `var(--pd-font-heading)` / `var(--pd-font-body)` for fonts. Use only the
-   HTML and styles above in text. Give every block a unique, well-formed id
-   (use real UUIDs). Sample slides with real words are optional extras.
-4. **Questions.** Build quiz templates as `"type": "quiz"` slides with a real
-   `question`; never a `quiz-pool`.
-5. **Images.** Put any picture in `media/` and refer to it as `"media/name.png"`.
-   Use SVG files for flat art only if the colours won't need to change.
-6. **Write** `theme.json`, put it at the top of the zip with `fonts/` and
-   `media/`, and name the file `<name>.podiumtheme`.
-7. **Check yourself before handing it over**: every path in `theme.json` is in
-   the zip; every template has the fields above; each colour is a literal or an
-   exact `var(--pd-name)` whose name exists in `theme.colors` (fixed colour or
-   `palette`) **and** in the colourways that are meant to change it; the
-   version is a new, higher `major.minor.patch` if the pack replaces an earlier
-   one.
+Only the version check is left for the import itself. A pack whose `id` is
+already installed must have a higher `version`; the checker can't know what an
+organisation has installed.
 
-When Podium refuses a pack, the error lists each problem with its JSON path.
-Fix those and re-zip.
+## Versions of the format
+
+`podiumThemePack` is the version of this format. This document describes
+format **1**.
+
+- Within format 1, changes only add things: new optional fields, new
+  template categories, new block types and styles in slides. A field's name
+  and meaning never change, and a pack that imports today keeps importing
+  into every later Podium.
+- A newer pack may use something an older Podium doesn't know yet, such as a
+  new block type in a template. The older Podium refuses it and names the
+  path, just as it would any other mistake.
+- Anything an older reader would misread (a renamed field, a changed meaning,
+  a new required field) is format **2**. Podium will say which formats it
+  reads, and keep reading format 1.
+- Unknown keys stay errors in every format. A misspelt key is caught, never
+  silently dropped. `$schema` is the one exception.
+
+The slides inside templates are Podium course JSON, which has its own version
+and the same promise (decision 0001). The rules for packs are in decision 0005.
 
 ## Common errors
 

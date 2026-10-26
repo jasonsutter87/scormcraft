@@ -1418,6 +1418,22 @@ async fn import_theme(c: &Client, token: &str, t: &str, body: impl Into<Body>) -
 }
 
 #[tokio::test]
+async fn the_starter_pack_in_the_docs_imports() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let manifest = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../docs/themes/starter/theme.json")).unwrap();
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    zip.start_file("theme.json", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut zip, &manifest).unwrap();
+    zip.finish().unwrap();
+    let r = import_theme(&c, &token, &t, out.into_inner()).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["pack"]["id"], "starter");
+    assert_eq!(r.body["pack"]["templates"].as_array().unwrap().len(), 7);
+}
+
+#[tokio::test]
 async fn imports_a_theme_pack_and_serves_its_fonts_and_pictures() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;

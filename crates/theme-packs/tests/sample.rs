@@ -196,6 +196,26 @@ fn templates_preview_and_translate() {
 }
 
 #[test]
+fn the_starter_pack_is_valid_and_lays_out_every_category() {
+    let dir = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../docs/themes/starter");
+    let mut files = BTreeMap::new();
+    read_dir(&dir, &dir, &mut files);
+    let package = Package::from_zip(&to_zip(&Package::from_files(files).expect("the starter pack is valid"))).unwrap();
+    assert!(package.pack.schema.is_some(), "the starter names the schema");
+    for category in [
+        TemplateCategory::Cover,
+        TemplateCategory::Divider,
+        TemplateCategory::Concept,
+        TemplateCategory::Steps,
+        TemplateCategory::Checklist,
+        TemplateCategory::Quiz,
+        TemplateCategory::Summary,
+    ] {
+        assert!(package.pack.layout(category).is_some(), "no layout for {category:?}");
+    }
+}
+
+#[test]
 fn builtin_packs_are_all_valid() {
     for r in podium_theme_packs::builtin::packages() {
         if let Err((id, e)) = r {
