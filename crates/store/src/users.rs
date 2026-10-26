@@ -51,6 +51,12 @@ pub trait UserStore: Send + Sync {
     /// sessions, so every device has to sign in again. `NotFound` if no
     /// account has the email.
     async fn set_password(&self, email: &str, password_hash: &str) -> Result<User>;
+    /// The account's own change of name and email (each left as it is when
+    /// `None`). `AlreadyExists` if another account has the email.
+    async fn update_user(&self, id: &Id, name: Option<&str>, email: Option<&str>) -> Result<User>;
+    /// The account's own change of password: every other session ends, the
+    /// one in `keep` (the device making the change) stays signed in.
+    async fn change_password(&self, id: &Id, password_hash: &str, keep: &str) -> Result<()>;
 
     /// Sign-up in one transaction: the user, a tenant named `organization`
     /// under the first free slug in `slugs`, and the user as its owner. On
@@ -233,6 +239,44 @@ impl UserStore for Database {
         tx.execute("DELETE FROM sessions WHERE user_id = ?1", [user.id.as_str()]).await?;
         tx.commit().await?;
         Ok(user)
+    }
+
+    async fn update_user(&self, id: &Id, name: Option<&str>, email: Option<&str>) -> Result<User> {
+        let mut user = self.get_user(id).await?;
+        let mut v = Validator::default();
+        if let Some(name) = name {
+            v.len_between("name", name.trim(), 1, podium_core::limits::MAX_NAME);
+            user.name = name.trim().into();
+        }
+        if let Some(email) = email {
+            match normalize_email(email) {
+                Some(e) => user.email = e,
+                None => v.error("email", "is not a valid email address"),
+            }
+        }
+        v.finish()?;
+        let res = self
+            .conn()
+            .await
+            .execute("UPDATE users SET name = ?1, email = ?2 WHERE id = ?3", [user.name.as_str(), user.email.as_str(), id.as_str()])
+            .await;
+        match res {
+            Ok(_) => Ok(user),
+            Err(e) if e.to_string().contains("UNIQUE") => Err(StoreError::AlreadyExists),
+            Err(e) => Err(e.into()),
+        }
+    }
+
+    async fn change_password(&self, id: &Id, password_hash: &str, keep: &str) -> Result<()> {
+        let conn = self.conn().await;
+        let tx = conn.transaction().await?;
+        let n = tx.execute("UPDATE users SET password_hash = ?1 WHERE id = ?2", [password_hash, id.as_str()]).await?;
+        if n == 0 {
+            return Err(StoreError::NotFound);
+        }
+        tx.execute("DELETE FROM sessions WHERE user_id = ?1 AND token_hash != ?2", [id.as_str(), keep]).await?;
+        tx.commit().await?;
+        Ok(())
     }
 
     async fn find_login(&self, email: &str) -> Result<(User, String)> {

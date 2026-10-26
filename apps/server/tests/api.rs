@@ -158,6 +158,49 @@ async fn signup_login_and_me() {
 }
 
 #[tokio::test]
+async fn people_change_their_own_name_email_and_password() {
+    let c = Client::new().await;
+    let (token, _) = c.signup("ada@example.com", "Acme").await;
+    c.signup("bob@example.com", "Bobco").await;
+    let login = |email: &'static str, password: &'static str| c.json("POST", "/api/v1/auth/login", None, json!({ "email": email, "password": password }));
+    let other = login("ada@example.com", "correct horse battery").await.body["token"].as_str().unwrap().to_owned();
+
+    // A name needs no password.
+    let r = c.json("PATCH", "/api/v1/me", Some(&token), json!({ "name": "Ada Lovelace" })).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.body["user"]["name"], "Ada Lovelace");
+    assert_eq!(r.body["tenants"][0]["role"], "owner");
+
+    // An email does: without it, or wrong, the field says so (not a 401).
+    let r = c.json("PATCH", "/api/v1/me", Some(&token), json!({ "email": "ada@analytical.org" })).await;
+    assert_eq!((r.status, r.body["issues"][0]["path"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("/currentPassword")));
+    let r = c.json("PATCH", "/api/v1/me", Some(&token), json!({ "email": "ada@analytical.org", "currentPassword": "wrong wrong wrong" })).await;
+    assert_eq!((r.status, r.body["issues"][0]["path"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("/currentPassword")));
+    let r = c.json("PATCH", "/api/v1/me", Some(&token), json!({ "email": "bob@example.com", "currentPassword": "correct horse battery" })).await;
+    assert_eq!(r.status, StatusCode::CONFLICT);
+    let r = c.json("PATCH", "/api/v1/me", Some(&token), json!({ "email": "Ada@Analytical.org", "currentPassword": "correct horse battery" })).await;
+    assert_eq!((r.status, r.body["user"]["email"].as_str()), (StatusCode::OK, Some("ada@analytical.org")));
+    // The same email again isn't a change, so needs nothing.
+    let r = c.json("PATCH", "/api/v1/me", Some(&token), json!({ "email": "ada@analytical.org" })).await;
+    assert_eq!(r.status, StatusCode::OK);
+    assert_eq!(login("ada@analytical.org", "correct horse battery").await.status, StatusCode::OK);
+
+    // A new password: this session stays, the others end.
+    let change = |current: &'static str, new: &'static str| {
+        c.json("POST", "/api/v1/me/password", Some(&token), json!({ "currentPassword": current, "newPassword": new }))
+    };
+    let r = change("wrong wrong wrong", "a brand new passphrase").await;
+    assert_eq!((r.status, r.body["issues"][0]["path"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("/currentPassword")));
+    let r = change("correct horse battery", "short").await;
+    assert_eq!((r.status, r.body["issues"][0]["path"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("/newPassword")));
+    assert_eq!(change("correct horse battery", "a brand new passphrase").await.status, StatusCode::NO_CONTENT);
+    assert_eq!(c.get("/api/v1/me", &token).await.status, StatusCode::OK);
+    assert_eq!(c.get("/api/v1/me", &other).await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(login("ada@analytical.org", "correct horse battery").await.status, StatusCode::UNAUTHORIZED);
+    assert_eq!(login("ada@analytical.org", "a brand new passphrase").await.status, StatusCode::OK);
+}
+
+#[tokio::test]
 async fn course_crud_revisions_and_conflicts() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;

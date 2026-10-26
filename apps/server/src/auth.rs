@@ -8,7 +8,8 @@ use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use podium_api::{
-    LoginRequest, Me, SessionResponse, SignupRequest, TenantInfo, UserInfo, CSRF_HEADER,
+    ChangePasswordRequest, LoginRequest, Me, SessionResponse, SignupRequest, TenantInfo,
+    UpdateAccountRequest, UserInfo, CSRF_HEADER,
     SESSION_COOKIE,
 };
 use podium_auth::{Permission, Role};
@@ -205,6 +206,60 @@ pub async fn logout(State(state): State<AppState>, authed: Authed) -> ApiResult<
 
 pub async fn me(State(state): State<AppState>, authed: Authed) -> ApiResult<Json<Me>> {
     Ok(Json(me_for(&state, &authed.user).await?))
+}
+
+/// Check the signed-in person's current password, before a change that
+/// needs it. Wrong guesses count against the account like failed logins, and
+/// a wrong one is a field error rather than a 401, which would sign them out.
+async fn check_current(state: &AppState, user: &User, password: Option<String>) -> ApiResult<()> {
+    let Some(password) = password.filter(|p| !p.is_empty()) else {
+        return Err(ApiError::invalid("currentPassword", "is required"));
+    };
+    let account = account_key(&user.email);
+    state.limits.login_account.take(&account)?;
+    let (_, phc) = state.db.find_login(&user.email).await?;
+    let ok = state.limits.hash(move || podium_auth::verify_password(&password, &phc)).await?;
+    if !ok {
+        return Err(ApiError::invalid("currentPassword", "is incorrect"));
+    }
+    state.limits.login_account.give_back(&account);
+    Ok(())
+}
+
+/// Change the signed-in person's name or email.
+pub async fn update_me(
+    State(state): State<AppState>,
+    authed: Authed,
+    JsonBody(req): JsonBody<UpdateAccountRequest>,
+) -> ApiResult<Json<Me>> {
+    let user = &authed.user;
+    let email = req.email.filter(|e| podium_store::normalize_email(e).as_deref() != Some(user.email.as_str()));
+    if email.is_some() {
+        check_current(&state, user, req.current_password).await?;
+    }
+    let updated = match state.db.update_user(&user.id, req.name.as_deref(), email.as_deref()).await {
+        Err(StoreError::AlreadyExists) => return Err(ApiError::AlreadyExists("that email is already registered")),
+        other => other?,
+    };
+    Ok(Json(me_for(&state, &updated).await?))
+}
+
+/// Change the signed-in person's password. Their other sessions end; this
+/// one stays.
+pub async fn change_password(
+    State(state): State<AppState>,
+    authed: Authed,
+    JsonBody(req): JsonBody<ChangePasswordRequest>,
+) -> ApiResult<StatusCode> {
+    check_current(&state, &authed.user, Some(req.current_password)).await?;
+    let password = req.new_password;
+    let hash = state
+        .limits
+        .hash(move || podium_auth::hash_password(&password))
+        .await?
+        .map_err(|e| ApiError::invalid("newPassword", e.to_string()))?;
+    state.db.change_password(&authed.user.id, &hash, &authed.token_hash).await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[cfg(test)]
