@@ -96,10 +96,13 @@ fn convert_one<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, kids
                     Children::Nested(children) => Some(new_block(&geo, BlockKind::Group { children })),
                 }
             }
-            "importedVector" => {
-                sh.notes.count("imported vector shapes (freeform drawings) were skipped");
-                None
-            }
+            "importedVector" => match freeform(node, &geo) {
+                Some(b) => Some(b),
+                None => {
+                    sh.notes.count("freeform drawings with no path, or too detailed to keep, were skipped");
+                    None
+                }
+            },
             other => {
                 sh.notes.count(format!("{other} objects are not supported and were skipped"));
                 None
@@ -304,7 +307,7 @@ fn is_builtin(name: &str) -> bool {
 
 /// Text hyperlinks: the URL each link id opens, and the triggers that only
 /// exist to make the link (they must not make the whole object clickable).
-struct LinkMap {
+pub(crate) struct LinkMap {
     urls: HashMap<String, String>,
     consumed: HashSet<String>,
 }
@@ -342,7 +345,7 @@ fn align_of(n: Node) -> Option<Align> {
 }
 
 /// The text of an object: its authored runs and formatting, else its plain text.
-fn text_of(n: Node, links: Option<&LinkMap>) -> Option<Text> {
+pub(crate) fn text_of(n: Node, links: Option<&LinkMap>) -> Option<Text> {
     let get = |name: &str| child(n, name).and_then(|t| t.text()).unwrap_or_default();
     let (raw, fmt, plain) = (get("text"), get("fmtText"), get("plain").trim());
     let lookup = |id: &str| links.and_then(|l| l.urls.get(id).cloned());
@@ -398,7 +401,11 @@ fn paint(n: Node) -> Paint {
 
 /// The colour inside a `solidFill` / `solidLine`, with its transparency.
 fn clr(n: Node) -> Option<String> {
-    let c = child(n, "clr")?;
+    color_in(child(n, "clr")?)
+}
+
+/// The colour an element such as `clr` or `foreClr` holds.
+pub(crate) fn color_in(c: Node) -> Option<String> {
     let color = c.children().find(|k| k.is_element() && matches!(k.tag_name().name(), "srgbClr" | "schemeClr"))?;
     let val = color.attribute("val")?;
     let hex = if color.tag_name().name() == "srgbClr" {
@@ -414,11 +421,62 @@ fn clr(n: Node) -> Option<String> {
     Some(format!("rgba({},{},{},{})", channel(1), channel(3), channel(5), round2(alpha)))
 }
 
+/// Most points a freeform drawing keeps.
+const MAX_PATH_POINTS: usize = 20_000;
+
+/// A freeform drawing (`importedVector`) as an SVG of its path. The path is
+/// GDI+'s: a point list in its own coordinates and a type per point (start,
+/// line or Bézier control point, with a flag closing the figure), scaled here
+/// to the object's box.
+fn freeform(node: Node, geo: &Geo) -> Option<Block> {
+    use base64::Engine;
+    let points: Vec<(f64, f64)> =
+        child(node, "points")?.children().filter(|c| c.has_tag_name("point")).filter_map(|p| Some((num(p, "x")?, num(p, "y")?))).take(MAX_PATH_POINTS).collect();
+    let types = base64::engine::general_purpose::STANDARD.decode(child(node, "types")?.text()?.trim()).ok()?;
+    if points.len() < 2 || types.len() < points.len() {
+        return None;
+    }
+    let (min_x, max_x) = points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.0), hi.max(p.0)));
+    let (min_y, max_y) = points.iter().fold((f64::MAX, f64::MIN), |(lo, hi), p| (lo.min(p.1), hi.max(p.1)));
+    let (sx, sy) = (geo.w / (max_x - min_x).max(1e-6), geo.h / (max_y - min_y).max(1e-6));
+    let at = |i: usize| format!("{:.1} {:.1}", (points[i].0 - min_x) * sx, (points[i].1 - min_y) * sy);
+    let mut d = String::new();
+    let mut i = 0;
+    while i < points.len() {
+        match types[i] & 0x07 {
+            0 => d.push_str(&format!("M{}", at(i))),
+            3 if i + 2 < points.len() => {
+                d.push_str(&format!("C{} {} {}", at(i), at(i + 1), at(i + 2)));
+                i += 2;
+            }
+            _ => d.push_str(&format!("L{}", at(i))),
+        }
+        if types[i] & 0x80 != 0 {
+            d.push('Z');
+        }
+        i += 1;
+    }
+    let p = paint(node);
+    let fill = p.fill.unwrap_or_else(|| "none".into());
+    let fill = if fill == "transparent" { "none".to_owned() } else { fill };
+    let stroke = match p.line {
+        Some((c, w)) if w > 0.0 => format!(" stroke=\"{c}\" stroke-width=\"{w}\""),
+        _ => String::new(),
+    };
+    let rule = if child(node, "fillMode").and_then(|f| f.text()) == Some("Winding") { "nonzero" } else { "evenodd" };
+    let markup = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{w}\" height=\"{h}\" overflow=\"visible\"><path d=\"{d}\" fill=\"{fill}\" fill-rule=\"{rule}\"{stroke}/></svg>",
+        w = geo.w,
+        h = geo.h
+    );
+    (markup.len() <= podium_core::limits::MAX_BLOCK_BLOB).then(|| new_block(geo, BlockKind::Svg { src: String::new(), markup: Some(markup) }))
+}
+
 fn color_of(css: &str) -> Option<Color> {
     Color::try_from(css).ok()
 }
 
-fn text_style(look: &Look, node: Node) -> TextStyle {
+pub(crate) fn text_style(look: &Look, node: Node) -> TextStyle {
     let mut s = TextStyle::default();
     if let Some(f) = &look.family {
         s.font_family = f.clone();
@@ -732,6 +790,27 @@ fn sound<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, geo: &Geo,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_freeform_is_its_path_scaled_to_its_box() {
+        // A triangle (start, line, line + close) and a curve (start, Bézier x3).
+        let types = {
+            use base64::Engine;
+            base64::engine::general_purpose::STANDARD.encode([0u8, 1, 0x81, 0, 3, 3, 3])
+        };
+        let xml = format!(
+            r#"<importedVector g="v"><bG><solidFill><clr><srgbClr val="FF0066"/></clr></solidFill></bG><loc l="10" t="20" r="30" b="40"/>
+            <points><point x="100" y="100"/><point x="200" y="100"/><point x="100" y="200"/><point x="100" y="150"/><point x="120" y="150"/><point x="140" y="150"/><point x="200" y="200"/></points>
+            <types>{types}</types><fillMode>Alternate</fillMode></importedVector>"#
+        );
+        let doc = roxmltree::Document::parse(&xml).unwrap();
+        let node = doc.root_element();
+        let b = freeform(node, &geometry(node, (0.0, 0.0)).unwrap()).unwrap();
+        let BlockKind::Svg { markup: Some(m), .. } = &b.kind else { panic!("not svg") };
+        assert!(m.contains(r#"d="M0.0 0.0L20.0 0.0L0.0 20.0ZM0.0 10.0C4.0 10.0 8.0 10.0 20.0 20.0""#), "{m}");
+        assert!(m.contains(r##"fill="#ff0066" fill-rule="evenodd""##), "{m}");
+        assert_eq!((b.base.position.x, b.base.size.width), (10.0, 20.0));
+    }
 
     #[test]
     fn effects_map_to_the_closest_podium_animation() {

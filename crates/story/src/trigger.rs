@@ -103,11 +103,8 @@ fn actions(sh: &mut Shared, sc: &Scope, owner: &Owner, data: Node) -> Vec<Trigge
         "changeShapeState" => state_change(sh, sc, owner, data),
         "adjustVar" => set_variable(sh, data).into_iter().collect(),
         "jumpToFileUrl" | "jumpToUrl" => open_url(sh, data).into_iter().collect(),
-        "SubmitQuizSL" => vec![TriggerAction::SubmitResults],
-        "submitInteraction" => {
-            sh.notes.count("Submit triggers on question slides were skipped (Podium questions submit themselves)");
-            Vec::new()
-        }
+        // Submitting on a question slide submits its answers.
+        "SubmitQuizSL" | "submitInteraction" => vec![TriggerAction::SubmitResults],
         "exitProject" => {
             sh.notes.count("Exit course triggers were skipped (Podium has no such action)");
             Vec::new()
@@ -441,7 +438,7 @@ mod tests {
     fn what_podium_cannot_do_is_counted() {
         let w = world();
         let o = placed(0.0, 0.0, true, None);
-        for action in ["exitProject", "submitInteraction", "teleport"] {
+        for action in ["exitProject", "teleport"] {
             let (t, notes) = run(&data("OnClick", action, "spec", ""), Owner::Object(o.clone()), &w);
             assert!(t.is_none() && notes.len() == 1, "{action}");
         }

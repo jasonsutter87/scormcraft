@@ -3364,6 +3364,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "podium-fonts"
+version = "0.1.0"
+
+[[package]]
 name = "podium-i18n"
 version = "0.1.0"
 
@@ -3514,8 +3518,10 @@ dependencies = [
 name = "podium-story"
 version = "0.1.0"
 dependencies = [
+ "base64 0.23.1",
  "chrono",
  "podium-core",
+ "podium-fonts",
  "podium-scorm",
  "roxmltree",
  "serde_json",

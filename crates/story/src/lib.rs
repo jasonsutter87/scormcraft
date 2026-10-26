@@ -16,6 +16,7 @@ mod archive;
 mod build;
 mod ctx;
 mod error;
+mod fonts;
 mod media;
 mod question;
 mod shapes;

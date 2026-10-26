@@ -150,6 +150,11 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         course["scoring"] = json!({ "passingScore": p });
     }
 
+    let fonts = crate::fonts::attach(&course, &mut sh.assets);
+    if !fonts.is_empty() {
+        sh.notes.add(format!("Fonts the course uses were added to it from Podium's open-licence fonts: {}.", fonts.values().filter_map(|f| f["family"].as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")));
+        course["fonts"] = serde_json::Value::Object(fonts);
+    }
     let notes = std::mem::take(&mut sh.notes);
     let assets = std::mem::take(&mut sh.assets).into_assets();
     match Course::from_value(course) {

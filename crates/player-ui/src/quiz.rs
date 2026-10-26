@@ -13,10 +13,13 @@ use crate::dialog::Dialog;
 use crate::icons::{self, Icon};
 use crate::shell::Shell;
 
+/// The slide's questions, in a panel over it. With `all` false, questions
+/// placed on the slide itself (see [`PlacedQuestions`]) are left out.
 #[component]
-pub fn QuizPanel() -> Element {
+pub fn QuizPanel(all: bool) -> Element {
     let ctl = use_context::<Ctl>();
-    let questions: Vec<Question> = ctl.engine.read().slide_questions().into_iter().cloned().collect();
+    let questions: Vec<Question> =
+        ctl.engine.read().slide_questions().into_iter().filter(|q| all || q.base.placement.is_none()).cloned().collect();
     let epoch = *ctl.retry_epoch.read();
     rsx! {
         // Keys typed here belong to the question: arrows move between choices
@@ -24,6 +27,68 @@ pub fn QuizPanel() -> Element {
         section { class: "podium-quiz", "aria-label": "Questions", onkeydown: move |e| e.stop_propagation(),
             for q in questions {
                 QuestionView { key: "{q.base.id}-{epoch}", question: q.clone() }
+            }
+        }
+    }
+}
+
+/// Questions asked on the slide itself, each choice in the box its
+/// placement gives it, over the slide at its authored size. The slide's own
+/// blocks show the prompt and the Submit button.
+#[component]
+pub fn PlacedQuestions() -> Element {
+    let ctl = use_context::<Ctl>();
+    let questions: Vec<Question> = ctl.engine.read().slide_questions().into_iter().filter(|q| q.base.placement.is_some()).cloned().collect();
+    let epoch = *ctl.retry_epoch.read();
+    rsx! {
+        for q in questions {
+            PlacedQuestion { key: "{q.base.id}-{epoch}", question: q.clone() }
+        }
+    }
+}
+
+#[component]
+fn PlacedQuestion(question: Question) -> Element {
+    let ctl = use_context::<Ctl>();
+    let mut drafts = ctl.drafts;
+    let mut picked = use_signal(Vec::<Id>::new);
+    let (QuestionKind::MultipleChoice { choices, allow_multiple }, Some(place)) = (&question.kind, &question.base.placement) else {
+        return rsx! {};
+    };
+    let qid = question.base.id.clone();
+    let reveal = ctl.last_grade.read().as_ref().is_some_and(|g| g.id == qid && !g.grade.correct && g.left == Some(0));
+    let multiple = *allow_multiple;
+    let kind = if multiple { "checkbox" } else { "radio" };
+    let font = place.style.as_ref().map(podium_render::css::font).unwrap_or_default();
+    let accent = place.accent.as_ref().map(|c| format!("--podium-accent:{c};")).unwrap_or_default();
+    let prompt = ctl.text(&question.base.prompt);
+    rsx! {
+        fieldset { class: "podium-placed-question", style: "{accent}",
+            legend { class: "podium-placed-prompt", "{prompt}" }
+            for (c, b) in choices.iter().zip(place.choices.iter()) {
+                label {
+                    key: "{c.id}",
+                    class: if reveal && c.correct { "podium-placed-choice right" } else { "podium-placed-choice" },
+                    style: "left:{b.position.x}px;top:{b.position.y}px;width:{b.size.width}px;height:{b.size.height}px;{font}",
+                    input {
+                        r#type: kind,
+                        name: "placed-{qid}",
+                        checked: picked.read().contains(&c.id),
+                        onchange: {
+                            let (id, qid) = (c.id.clone(), qid.clone());
+                            move |_| {
+                                let mut sel = picked.write();
+                                if multiple {
+                                    if let Some(i) = sel.iter().position(|x| x == &id) { sel.remove(i); } else { sel.push(id.clone()); }
+                                } else {
+                                    *sel = vec![id.clone()];
+                                }
+                                drafts.write().insert(qid.clone(), Answer::Choices(sel.clone()));
+                            }
+                        },
+                    }
+                    span { "{ctl.text(&c.text)}" }
+                }
             }
         }
     }
