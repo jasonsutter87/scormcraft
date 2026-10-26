@@ -117,6 +117,17 @@ impl Lms {
         }
     }
 
+    /// A question was answered and graded. An xAPI LRS is told; SCORM
+    /// keeps no per-question record here.
+    pub fn answered(&self, question: &podium_core::schema::Question, answer: &podium_player::Answer, grade: &podium_player::Grade, attempts: u32) {
+        if self.finished.get() {
+            return;
+        }
+        if let Backend::Xapi(link) = &self.backend {
+            link.answered(question, answer, grade, attempts);
+        }
+    }
+
     /// Report one last time and end the session. Later calls do nothing.
     pub fn finish(&self, progress: &Progress) {
         if self.finished.get() {

@@ -180,6 +180,7 @@ pub fn action_phrase(action: &TriggerAction, l: &Lookup) -> Phrase {
             }
         }
         TriggerAction::SubmitResults => vec![t("Submit results")],
+        TriggerAction::ExitCourse => vec![t("Exit the course")],
         TriggerAction::PlayMedia { object_id } => vec![t("Play "), object(l, object_id)],
         TriggerAction::PauseMedia { object_id } => vec![t("Pause "), object(l, object_id)],
         TriggerAction::PauseTimeline => vec![t("Pause the timeline")],

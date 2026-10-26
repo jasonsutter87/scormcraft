@@ -47,13 +47,14 @@ pub enum ActionKind {
     ShowFeedback,
     AddClass,
     SetState,
+    ExitCourse,
 }
 
 use ActionKind as A;
 
 /// The action picker's groups, in order.
 pub const ACTION_GROUPS: [(&str, &[ActionKind]); 7] = [
-    ("Navigation", &[A::NextSlide, A::PrevSlide, A::GoToSlide, A::GoToScene, A::LockNavigation, A::UnlockNavigation]),
+    ("Navigation", &[A::NextSlide, A::PrevSlide, A::GoToSlide, A::GoToScene, A::LockNavigation, A::UnlockNavigation, A::ExitCourse]),
     ("Layers", &[A::ShowLayer, A::HideLayer, A::ToggleLayer]),
     ("Media", &[A::PlayMedia, A::PauseMedia, A::PlayAudio]),
     ("Timeline", &[A::PauseTimeline, A::ResumeTimeline, A::RestartTimeline]),
@@ -87,6 +88,7 @@ impl ActionKind {
             A::ShowFeedback => ("show-feedback", "Show a message"),
             A::AddClass => ("add-class", "Add a style class"),
             A::SetState => ("set-state", "Change object state"),
+            A::ExitCourse => ("exit-course", "Exit course"),
         }
     }
 
@@ -117,6 +119,7 @@ impl ActionKind {
             TriggerAction::ShowFeedback { .. } => A::ShowFeedback,
             TriggerAction::AddClass { .. } => A::AddClass,
             TriggerAction::SetState { .. } => A::SetState,
+            TriggerAction::ExitCourse => A::ExitCourse,
         }
     }
 
@@ -158,6 +161,7 @@ impl ActionKind {
                 None => TriggerAction::SetVariable { variable_id: unset(), value: ScalarValue::Number(1.0), operator: SetOperator::Set },
             },
             A::SubmitResults => TriggerAction::SubmitResults,
+            A::ExitCourse => TriggerAction::ExitCourse,
             A::OpenUrl => TriggerAction::OpenUrl { url: "https://".into(), target: LinkTarget::Blank },
             A::ShowFeedback => TriggerAction::ShowFeedback {
                 message: LocalizedString::single(l.course.metadata.language.as_str(), ""),
@@ -320,7 +324,7 @@ mod tests {
     #[test]
     fn every_kind_has_a_unique_key_that_round_trips() {
         let actions: Vec<_> = ACTION_GROUPS.iter().flat_map(|(_, k)| k.iter().copied()).collect();
-        assert_eq!(actions.len(), 21);
+        assert_eq!(actions.len(), 22);
         for k in &actions {
             assert_eq!(ActionKind::from_key(k.info().0), Some(*k));
         }

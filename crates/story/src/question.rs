@@ -82,11 +82,11 @@ pub fn build<'d>(sh: &mut Shared, shapes: &[Node<'d, 'd>], intr: Node<'d, 'd>, f
             incorrect_points,
             feedback,
             remediation: None,
-            placement: boxes.iter().all(Option::is_some).then(|| QuestionPlacement {
+            placement: boxes.iter().all(Option::is_some).then(|| Box::new(QuestionPlacement {
                 choices: boxes.into_iter().flatten().collect(),
                 style: nodes.first().and_then(|n| face(*n)).and_then(|f| Some(shapes::text_style(&shapes::text_of(f, None)?.look, f))),
                 accent: nodes.first().and_then(|n| face(*n)).and_then(|f| child(child(f, "btnBg")?, "foreClr")).and_then(shapes::color_in).and_then(|c| c.as_str().try_into().ok()),
-            }),
+            })),
         },
         kind: QuestionKind::MultipleChoice { choices, allow_multiple },
     };

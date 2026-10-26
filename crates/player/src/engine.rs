@@ -151,6 +151,9 @@ pub enum Effect {
     /// A Submit on a question slide: the host submits the answers entered
     /// so far, which only it holds (as [`Input::Submit`]s).
     SubmitAnswers,
+    /// An Exit course action: the host ends the session (see
+    /// [`TriggerAction::ExitCourse`]).
+    ExitCourse,
 }
 
 // ---------------------------------------------------------------------------
@@ -934,6 +937,7 @@ impl Player {
                 self.update_slide_completion();
                 self.update_status(fx);
             }
+            TriggerAction::ExitCourse => fx.push(Effect::ExitCourse),
             TriggerAction::PlayMedia { object_id } => fx.push(Effect::PlayMedia { block_id: object_id.clone() }),
             TriggerAction::PauseMedia { object_id } => fx.push(Effect::PauseMedia { block_id: object_id.clone() }),
             TriggerAction::PauseTimeline => self.set_paused(true, fx),
