@@ -59,7 +59,7 @@ impl Version {
 
 /// The course's xAPI activity id, which its statements are about.
 pub fn activity_id(course: &Course) -> String {
-    format!("urn:podium:course:{}", course.id)
+    course.activity_id()
 }
 
 /// The manifest for a package holding `files`, whose launch file is

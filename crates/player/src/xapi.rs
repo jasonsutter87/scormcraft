@@ -10,6 +10,11 @@
 //! ready-made `Authorization` header value), `actor` (the learner, as JSON),
 //! `activity_id` and, if the LMS keeps one, `registration`.
 //!
+//! LMSes differ. Some leave out `activity_id`, meaning the one the package's
+//! `tincan.xml` declares; some send the actor in Tin Can's older form, with
+//! each field in an array (`{"name":["Ada"],"mbox":["mailto:…"]}`), which an
+//! xAPI 1.0 LRS refuses. Both are read as they were meant.
+//!
 //! # What is sent
 //!
 //! - `initialized` when the course opens, and `terminated` when it closes.
@@ -55,8 +60,9 @@ pub struct Launch {
 /// The launch parameters in `query` (a URL's `?…` part), or `None` when the
 /// page wasn't launched for xAPI. The endpoint must be `https://`, or plain
 /// `http://` on this machine for testing: credentials never go over the
-/// network in the clear.
-pub fn parse_launch(query: &str) -> Option<Launch> {
+/// network in the clear. `package_activity` is the activity id the package
+/// declares, for a launch that names none.
+pub fn parse_launch(query: &str, package_activity: Option<&str>) -> Option<Launch> {
     let mut endpoint = None;
     let mut auth = None;
     let mut actor = None;
@@ -91,9 +97,36 @@ pub fn parse_launch(query: &str) -> Option<Launch> {
         Some((scheme, token)) => format!("{scheme} {}", token.replace(' ', "+")),
         None => auth,
     };
-    let actor = actor.filter(Value::is_object)?;
-    let activity_id = activity_id.filter(|a| !a.is_empty())?;
+    let actor = actor.filter(Value::is_object).and_then(agent)?;
+    let activity_id = activity_id.filter(|a| !a.is_empty()).or_else(|| package_activity.map(str::to_owned))?;
     Some(Launch { endpoint, auth, actor, activity_id, registration })
+}
+
+/// An xAPI Agent from a launch's actor, which may be in Tin Can's older form:
+/// every field an array, and an `account` with `accountServiceHomePage` and
+/// `accountName`. `None` when it identifies no one.
+fn agent(actor: Value) -> Option<Value> {
+    let first = |v: &Value| match v {
+        Value::Array(a) => a.first().cloned(),
+        other => Some(other.clone()),
+    };
+    let field = |k: &str| actor.get(k).and_then(first).filter(|v| !v.is_null());
+    let mut out = serde_json::Map::new();
+    out.insert("objectType".into(), json!("Agent"));
+    if let Some(name) = field("name").filter(Value::is_string) {
+        out.insert("name".into(), name);
+    }
+    for k in ["mbox", "mbox_sha1sum", "openid"] {
+        if let Some(v) = field(k).filter(Value::is_string) {
+            out.insert(k.into(), v);
+            return Some(Value::Object(out));
+        }
+    }
+    let account = field("account").filter(Value::is_object)?;
+    let pick = |a: &str, b: &str| account.get(a).or_else(|| account.get(b)).and_then(first).filter(Value::is_string);
+    let (home, name) = (pick("homePage", "accountServiceHomePage")?, pick("name", "accountName")?);
+    out.insert("account".into(), json!({ "homePage": home, "name": name }));
+    Some(Value::Object(out))
 }
 
 /// Query-string decoding (`%XX`, and `+` for a space, as browsers encode
@@ -297,7 +330,7 @@ mod tests {
     const QUERY: &str = "?endpoint=https%3A%2F%2Flrs.example.com%2FxAPI&auth=Basic%20dXNlcjpwYXNz&actor=%7B%22mbox%22%3A%22mailto%3Aada%40example.com%22%2C%22name%22%3A%22Ada%22%7D&activity_id=urn%3Apodium%3Acourse%3A1&registration=760e3480-ba55-4991-94b0-01820dbd23a2&course=podium%2Fcourse.json";
 
     fn launch() -> Launch {
-        parse_launch(QUERY).expect("an xAPI launch")
+        parse_launch(QUERY, None).expect("an xAPI launch")
     }
 
     #[test]
@@ -309,21 +342,35 @@ mod tests {
         assert_eq!(l.activity_id, "urn:podium:course:1");
         assert_eq!(l.registration.as_deref(), Some("760e3480-ba55-4991-94b0-01820dbd23a2"));
         // A space may come as `+`, as browsers encode forms.
-        assert_eq!(parse_launch(&QUERY.replace("Basic%20", "Basic+")).unwrap().auth, "Basic dXNlcjpwYXNz");
-        assert_eq!(parse_launch(&QUERY.replace("%22Ada%22", "%22Ada+Lovelace%22")).unwrap().actor["name"], "Ada Lovelace");
+        assert_eq!(parse_launch(&QUERY.replace("Basic%20", "Basic+"), None).unwrap().auth, "Basic dXNlcjpwYXNz");
+        assert_eq!(parse_launch(&QUERY.replace("%22Ada%22", "%22Ada+Lovelace%22"), None).unwrap().actor["name"], "Ada Lovelace");
         // A `+` the LMS left unencoded inside the token is kept.
-        assert_eq!(parse_launch(&QUERY.replace("dXNlcjpwYXNz", "ab+c/d==")).unwrap().auth, "Basic ab+c/d==");
+        assert_eq!(parse_launch(&QUERY.replace("dXNlcjpwYXNz", "ab+c/d=="), None).unwrap().auth, "Basic ab+c/d==");
+    }
+
+    #[test]
+    fn an_older_tin_can_actor_becomes_an_xapi_agent() {
+        let with = |actor: &str| parse_launch(&format!("?endpoint=https%3A%2F%2Flrs.example.com%2F&auth=Basic%20x&activity_id=a&actor={}", encode(actor)), None);
+        let a = with(r#"{"name":["Ada"],"mbox":["mailto:ada@example.com"]}"#).unwrap().actor;
+        assert_eq!(a, json!({ "objectType": "Agent", "name": "Ada", "mbox": "mailto:ada@example.com" }));
+        let a = with(r#"{"name":["Ada"],"account":[{"accountServiceHomePage":"https://lms.example.com","accountName":"ada-7"}]}"#).unwrap().actor;
+        assert_eq!(a["account"], json!({ "homePage": "https://lms.example.com", "name": "ada-7" }));
+        let a = with(r#"{"account":{"homePage":"https://lms.example.com","name":"ada-7"}}"#).unwrap().actor;
+        assert_eq!(a["account"]["name"], "ada-7");
+        assert!(with(r#"{"name":"Nobody in particular"}"#).is_none(), "an agent needs an identifier");
     }
 
     #[test]
     fn refuses_a_launch_that_would_leak_credentials_or_is_incomplete() {
-        assert!(parse_launch("").is_none(), "no xAPI launch");
-        assert!(parse_launch(&QUERY.replace("https%3A", "http%3A")).is_none(), "credentials in the clear");
-        assert!(parse_launch(&QUERY.replace("https%3A%2F%2Flrs.example.com", "http%3A%2F%2Flocalhost%3A8080")).is_some(), "this machine is fine");
-        assert!(parse_launch(&QUERY.replace("https%3A%2F%2Flrs.example.com", "http%3A%2F%2Flocalhost.evil.com")).is_none());
-        assert!(parse_launch(&QUERY.replace("activity_id", "other")).is_none());
-        assert!(parse_launch(&QUERY.replace("%7B", "%5B")).is_none(), "the actor must be an object");
-        assert!(parse_launch("?endpoint=%ZZ").is_none(), "malformed");
+        assert!(parse_launch("", None).is_none(), "no xAPI launch");
+        assert!(parse_launch(&QUERY.replace("https%3A", "http%3A"), None).is_none(), "credentials in the clear");
+        assert!(parse_launch(&QUERY.replace("https%3A%2F%2Flrs.example.com", "http%3A%2F%2Flocalhost%3A8080"), None).is_some(), "this machine is fine");
+        assert!(parse_launch(&QUERY.replace("https%3A%2F%2Flrs.example.com", "http%3A%2F%2Flocalhost.evil.com"), None).is_none());
+        assert!(parse_launch(&QUERY.replace("activity_id", "other"), None).is_none());
+        let from_package = parse_launch(&QUERY.replace("activity_id", "other"), Some("urn:podium:course:9")).unwrap();
+        assert_eq!(from_package.activity_id, "urn:podium:course:9", "the package's own id when the LMS names none");
+        assert!(parse_launch(&QUERY.replace("%7B", "%5B"), None).is_none(), "the actor must be an object");
+        assert!(parse_launch("?endpoint=%ZZ", None).is_none(), "malformed");
     }
 
     #[test]

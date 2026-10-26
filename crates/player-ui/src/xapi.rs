@@ -24,10 +24,11 @@ pub struct XapiStart {
 }
 
 /// The launch in this page's URL and the learner's saved place, or `None`
-/// when the page wasn't launched for xAPI.
-pub async fn xapi_start() -> Option<XapiStart> {
+/// when the page wasn't launched for xAPI. `course` supplies the activity id
+/// when the launch names none.
+pub async fn xapi_start(course: &podium_core::schema::Course) -> Option<XapiStart> {
     let query = web_sys::window()?.location().search().ok()?;
-    let launch = xapi::parse_launch(&query)?;
+    let launch = xapi::parse_launch(&query, Some(&course.activity_id()))?;
     let state = fetch_text(&launch, "GET", &xapi::state_url(&launch)).await;
     Some(XapiStart { launch, state })
 }

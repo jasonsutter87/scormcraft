@@ -56,7 +56,8 @@ fn Root() -> Element {
         let url = url.clone();
         async move {
             let course = load(&url).await.map(Arc::new)?;
-            Ok::<_, String>((course, podium_player_ui::xapi_start().await))
+            let xapi = podium_player_ui::xapi_start(&course).await;
+            Ok::<_, String>((course, xapi))
         }
     });
 

@@ -26,7 +26,7 @@ async function exportXapi(id: string): Promise<string> {
 type Lrs = { statements: any[]; state: string | null; puts: number };
 
 /** Serve the package from a pretend LMS, and stand in for its LRS. */
-async function launch(page: Page, pkg: string, lrs: Lrs) {
+async function launch(page: Page, pkg: string, lrs: Lrs, params: Record<string, string | null> = {}) {
   await page.route('https://lms.test/**', (route) => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname.replace(/^\/pkg\//, ''));
     const file = join(pkg, path);
@@ -46,7 +46,8 @@ async function launch(page: Page, pkg: string, lrs: Lrs) {
     }
     if (url.pathname === '/xapi/activities/state') {
       expect(url.searchParams.get('stateId')).toBe('podium-resume');
-      expect(JSON.parse(url.searchParams.get('agent')!).mbox).toBe('mailto:tess@example.com');
+      const agent = JSON.parse(url.searchParams.get('agent')!);
+      expect(agent.mbox ?? agent.account?.name).toMatch(/^(mailto:tess@example\.com|tess-7)$/);
       if (req.method() === 'GET') {
         return lrs.state === null ? route.fulfill({ status: 404, headers }) : route.fulfill({ status: 200, headers, body: lrs.state });
       }
@@ -63,6 +64,10 @@ async function launch(page: Page, pkg: string, lrs: Lrs) {
     activity_id: 'urn:podium:course:test',
     registration: '760e3480-ba55-4991-94b0-01820dbd23a2',
   });
+  for (const [k, v] of Object.entries(params)) {
+    if (v === null) q.delete(k);
+    else q.set(k, v);
+  }
   await page.goto(`https://lms.test/pkg/index.html?${q}`);
 }
 
@@ -93,4 +98,22 @@ test('an xAPI package reports to the LRS it was launched with, and resumes from 
   const second: Lrs = { statements: [], state: lrs.state, puts: 0 };
   await launch(again, pkg, second);
   await expect(again.getByText('2 / 12')).toBeVisible();
+});
+
+test('an LMS that launches with an older Tin Can actor and no activity id still gets statements an LRS accepts', async ({ page }) => {
+  // As some LMSes do: every actor field in an array, the account in Tin Can's
+  // names, and the activity left to the package's tincan.xml.
+  const id = await importCourse(sample('customer-service'));
+  const pkg = await exportXapi(id);
+  const declared = readFileSync(join(pkg, 'tincan.xml'), 'utf8').match(/<activity id="([^"]+)"/)![1];
+  const lrs: Lrs = { statements: [], state: null, puts: 0 };
+  await launch(page, pkg, lrs, {
+    activity_id: null,
+    actor: JSON.stringify({ name: ['Tess Tester'], account: [{ accountServiceHomePage: 'https://lms.test', accountName: 'tess-7' }] }),
+  });
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  await expect.poll(() => verbs(lrs)).toEqual(expect.arrayContaining(['initialized']));
+  const first = lrs.statements[0];
+  expect(first.actor).toEqual({ objectType: 'Agent', name: 'Tess Tester', account: { homePage: 'https://lms.test', name: 'tess-7' } });
+  expect(lrs.statements.find((s) => s.verb.display['en-US'] === 'initialized').object.id).toBe(declared);
 });
