@@ -196,7 +196,8 @@ pub fn app(state: AppState) -> Router {
         .route("/auth/signup", post(auth::signup))
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
-        .route("/me", get(auth::me))
+        .route("/me", get(auth::me).patch(auth::update_me))
+        .route("/me/password", post(auth::change_password))
         // The token is in the body: the link that carries it keeps it after
         // a `#`, which never reaches a server or its logs.
         .route("/invitations/accept", post(members::accept_invitation))

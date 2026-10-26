@@ -7,7 +7,7 @@
 
 use crate::http::{Req, Resp};
 use podium_api::{
-    AddMemberRequest, AssetInfo, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
+    AddMemberRequest, AssetInfo, ChangePasswordRequest, UpdateAccountRequest, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
     GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
     ReviewLinkInfo, ReviewSession, SessionResponse, SetResolvedRequest, SignupRequest, ThemePackResponse, UpdateCourseRequest,
     VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE, REVIEW_PATH,
@@ -123,6 +123,14 @@ pub async fn signup(req: &SignupRequest) -> ApiResult<SessionResponse> {
 
 pub async fn login(req: &LoginRequest) -> ApiResult<SessionResponse> {
     send_json("POST", "/api/v1/auth/login", req).await
+}
+
+pub async fn update_me(req: &UpdateAccountRequest) -> ApiResult<Me> {
+    send_json("PATCH", "/api/v1/me", req).await
+}
+
+pub async fn change_password(req: &ChangePasswordRequest) -> ApiResult<()> {
+    send_json("POST", "/api/v1/me/password", req).await
 }
 
 pub async fn logout() -> ApiResult<()> {

@@ -6,6 +6,7 @@
 //! `desktop`). All course data lives on the server; nothing is kept in
 //! browser storage.
 
+mod account;
 mod api;
 mod assets;
 mod auth;
@@ -35,6 +36,8 @@ enum Route {
         Team {},
         #[route("/assets")]
         Assets {},
+        #[route("/account")]
+        Account {},
     #[end_layout]
     #[route("/login")]
     Login {},
@@ -158,6 +161,11 @@ fn Assets() -> Element {
 }
 
 #[component]
+fn Account() -> Element {
+    rsx! { account::AccountPage {} }
+}
+
+#[component]
 fn Editor(id: String) -> Element {
     match podium_core::Id::try_from(id) {
         Ok(id) => rsx! { editor::EditorPage { key: "{id}", course_id: id } },
@@ -217,8 +225,8 @@ fn Shell() -> Element {
     }
 }
 
-/// The signed-in person as a round badge of initials, with a menu to sign
-/// out.
+/// The signed-in person as a round badge of initials, with a menu to their
+/// account, assets and team, and to sign out.
 #[component]
 pub(crate) fn UserMenu() -> Element {
     let session = use_context::<Session>();
@@ -241,6 +249,13 @@ pub(crate) fn UserMenu() -> Element {
             if open() {
                 editor::PopoverMenu { class: "popover right", label: "Account", open,
                     div { class: "popover-title", "{me.user.name}" }
+                    button {
+                        r#type: "button",
+                        role: "menuitem",
+                        class: "popover-item",
+                        onclick: move |_| { nav.push(Route::Account {}); },
+                        span { "Account" }
+                    }
                     button {
                         r#type: "button",
                         role: "menuitem",

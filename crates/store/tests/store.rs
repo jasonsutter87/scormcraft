@@ -390,6 +390,31 @@ async fn a_new_password_replaces_the_old_and_signs_out_everywhere() {
 }
 
 #[tokio::test]
+async fn a_user_changes_their_own_name_email_and_password() {
+    let (db, _) = setup().await;
+    let u = db.create_user("ada@example.com", "Ada", "$argon2id$old").await.unwrap();
+    db.create_user("bob@example.com", "Bob", "x").await.unwrap();
+
+    let renamed = db.update_user(&u.id, Some("  Ada Lovelace "), None).await.unwrap();
+    assert_eq!((renamed.name.as_str(), renamed.email.as_str()), ("Ada Lovelace", "ada@example.com"));
+    let moved = db.update_user(&u.id, None, Some(" Ada@Analytical.org")).await.unwrap();
+    assert_eq!(moved.email, "ada@analytical.org");
+    assert_eq!(db.find_login("ada@analytical.org").await.unwrap().0.id, u.id);
+    assert!(matches!(db.update_user(&u.id, None, Some("BOB@example.com")).await, Err(StoreError::AlreadyExists)));
+    assert!(matches!(db.update_user(&u.id, Some(" "), None).await, Err(StoreError::Invalid(_))));
+    assert!(matches!(db.update_user(&u.id, None, Some("not an email")).await, Err(StoreError::Invalid(_))));
+    assert_eq!(db.get_user(&u.id).await.unwrap().name, "Ada Lovelace");
+
+    let later = podium_core::now() + chrono::Duration::hours(1);
+    db.create_session(&u.id, "phone", later).await.unwrap();
+    db.create_session(&u.id, "laptop", later).await.unwrap();
+    db.change_password(&u.id, "$argon2id$new", "laptop").await.unwrap();
+    assert_eq!(db.find_login("ada@analytical.org").await.unwrap().1, "$argon2id$new");
+    assert!(matches!(db.session_user("phone").await, Err(StoreError::NotFound)));
+    assert_eq!(db.session_user("laptop").await.unwrap().id, u.id);
+}
+
+#[tokio::test]
 async fn members_are_listed_removed_and_invitations_withdrawn() {
     use podium_auth::Role;
     let db = Database::in_memory().await.unwrap();
