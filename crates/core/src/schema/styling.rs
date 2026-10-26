@@ -3,6 +3,7 @@
 
 use serde::{Deserialize, Serialize};
 
+use super::flow::Sides;
 use super::primitives::{d, FontWeight};
 use crate::limits::*;
 use crate::types::{Color, HexColor, Id};
@@ -574,6 +575,10 @@ pub struct TextStyle {
     /// course renders the same without it. (Added in 1.3.0.)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub preset: Option<Id>,
+    /// Space between the box's edges and its words, as a text box's
+    /// margins in PowerPoint and Storyline. None when unset.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub inset: Option<Sides>,
 }
 
 impl Default for TextStyle {
@@ -593,6 +598,7 @@ impl Default for TextStyle {
             text_transform: TextTransform::None,
             overflow: None,
             preset: None,
+            inset: None,
         }
     }
 }
@@ -606,6 +612,7 @@ impl Validate for TextStyle {
         v.range("lineHeight", self.line_height, 0.0, 10.0);
         v.range("letterSpacing", self.letter_spacing, -20.0, 100.0);
         v.nested("textShadow", &self.text_shadow);
+        v.nested("inset", &self.inset);
     }
 }
 

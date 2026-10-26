@@ -866,6 +866,17 @@
         },
         {
           "properties": {
+            "color": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Color"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The dot's colour; the theme's primary colour when unset."
+            },
             "content": {
               "$ref": "#/$defs/Localized"
             },
@@ -6112,6 +6123,17 @@
         "fontWeight": {
           "$ref": "#/$defs/FontWeight",
           "default": "400"
+        },
+        "inset": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Sides"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Space between the box's edges and its words, as a text box's\nmargins in PowerPoint and Storyline. None when unset."
         },
         "letterSpacing": {
           "default": 0.0,

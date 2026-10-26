@@ -55,7 +55,7 @@ fn clean_style(style: &str) -> String {
             let (prop, value) = (prop.trim().to_ascii_lowercase(), value.trim());
             let ok = match prop.as_str() {
                 "color" | "background-color" => is_allowed_css_color(value),
-                "font-size" | "letter-spacing" | "line-height" => LENGTH.is_match(value),
+                "font-size" | "letter-spacing" | "line-height" | "margin-top" | "margin-bottom" => LENGTH.is_match(value),
                 "font-weight" => matches!(value, "normal" | "bold" | "100" | "200" | "300" | "400" | "500" | "600" | "700" | "800" | "900"),
                 "font-style" => matches!(value, "normal" | "italic"),
                 "text-decoration" | "text-decoration-line" => {

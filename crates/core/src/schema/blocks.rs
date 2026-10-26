@@ -941,6 +941,9 @@ pub enum BlockKind {
         content: BlockLocalizedString,
         #[serde(default, rename = "popupPosition")]
         popup_position: PopupPosition,
+        /// The dot's colour; the theme's primary colour when unset.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        color: Option<Color>,
     },
     ScrollPanel {
         #[serde(default, rename = "innerBlocks")]

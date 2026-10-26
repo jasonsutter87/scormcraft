@@ -11,7 +11,7 @@ use std::collections::{HashMap, HashSet};
 
 use podium_core::schema::{
     AnimationType, Block, BlockKind, Border, BorderStyle, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, ImageBlockFit,
-    ObjectState, Position, ShapeKind, Size, SlideAudio, TextAlign, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
+    ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
     MAX_AUDIO_MS, MAX_TIMELINE_SEC,
 };
 use podium_core::{CaptionSrc, Color, LocaleKey, MediaSrc};
@@ -83,7 +83,10 @@ fn convert_one<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, kids
         }
     } else {
         match tag {
-            "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "line" | "triangle" | "rightTriangle" => text_or_shape(sh, node, &geo, &links),
+            "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "line" | "triangle" | "rightTriangle" => {
+                let ph = child(node, "ph").and_then(|p| p.attribute("g")).and_then(|g| sc.placeholders.get(g)).copied();
+                text_or_shape(sh, node, &geo, &links, ph)
+            }
             "btn" => button(sh, node, &geo),
             "pic" | "svgimage" => image(sh, node, &geo),
             "video" => video(sh, node, &geo),
@@ -505,7 +508,17 @@ pub(crate) fn text_style(look: &Look, node: Node) -> TextStyle {
         _ => VerticalAlign::Top,
     };
     s.line_height = look.line.unwrap_or(1.2);
+    s.inset = inset(node);
     s
+}
+
+/// A text box's margins (`textMargin`); -1 is Storyline's default, about
+/// 10 px at the sides and 5 above and below.
+fn inset(node: Node) -> Option<Sides> {
+    let m = child(node, "textMargin")?;
+    let side = |k: &str, default: f64| num(m, k).map(|v| if v < 0.0 { default } else { v.min(500.0) }).unwrap_or(0.0);
+    let s = Sides { top: side("t", 5.0), right: side("r", 10.0), bottom: side("b", 5.0), left: side("l", 10.0) };
+    (s != Sides::default()).then_some(s)
 }
 
 fn border_of(line: &(String, f64), radius: f64) -> Option<Border> {
@@ -514,9 +527,15 @@ fn border_of(line: &(String, f64), radius: f64) -> Option<Border> {
 
 /// A text box, or a shape; a shape with text in it becomes a text block that
 /// has the shape's fill and line, as Podium has no text inside shapes.
-fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap) -> Option<Block> {
+fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Option<Node>) -> Option<Block> {
     let tag = node.tag_name().name();
-    let p = paint(node);
+    let mut p = paint(node);
+    // What the object leaves unset comes from the placeholder it fills.
+    if let Some(ph) = ph {
+        let from = paint(ph);
+        p.fill = p.fill.or(from.fill);
+        p.line = p.line.or(from.line);
+    }
     let radius = if tag == "roundRect" { round2(geo.w.min(geo.h) * ROUND_RECT) } else { 0.0 };
     let has_triggers = child(node, "trigLst").is_some_and(|l| children(l, "trig").next().is_some());
     let mut block = match text_of(node, Some(links)) {
@@ -527,7 +546,11 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap) -> Opt
             if mentions_variable(&t.plain) {
                 sh.notes.count("text that shows a variable (%Name%) shows its value as the course plays; Storyline's own variables other than the quiz score stay as typed");
             }
-            let kind = BlockKind::Text { content: sh.localized(t.html.clone()), style: text_style(&t.look, node) };
+            let mut style = text_style(&t.look, node);
+            if ph.is_some() && !matches!(node.attribute("vertAlign"), Some("t" | "m" | "b")) {
+                style.vertical_align = text_style(&t.look, ph.unwrap_or(node)).vertical_align;
+            }
+            let kind = BlockKind::Text { content: sh.localized(t.html.clone()), style };
             new_block(geo, kind)
         }
         None => {
@@ -717,6 +740,7 @@ fn marker(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
         label: sh.localized(if label.trim().is_empty() { "Marker".to_owned() } else { label.chars().take(podium_core::limits::MAX_NAME).collect() }),
         content: sh.localized(content.chars().take(MAX_HTML).collect::<String>()),
         popup_position: Default::default(),
+        color: paint(node).fill.as_deref().filter(|f| *f != "transparent").and_then(color_of),
     };
     Some(new_block(geo, kind))
 }
@@ -790,6 +814,19 @@ fn sound<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, geo: &Geo,
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn text_margins_become_an_inset_with_storylines_defaults() {
+        let of = |m: &str| {
+            let xml = format!("<textBox>{m}</textBox>");
+            let doc = roxmltree::Document::parse(&xml).unwrap();
+            inset(doc.root_element())
+        };
+        assert_eq!(of(r#"<textMargin l="30" t="20" r="20" b="20"/>"#), Some(Sides { top: 20.0, right: 20.0, bottom: 20.0, left: 30.0 }));
+        assert_eq!(of(r#"<textMargin l="-1" t="-1" r="7" b="-1"/>"#), Some(Sides { top: 5.0, right: 7.0, bottom: 5.0, left: 10.0 }));
+        assert_eq!(of(r#"<textMargin l="0" t="0" r="0" b="0"/>"#), None);
+        assert_eq!(of(""), None);
+    }
 
     #[test]
     fn a_freeform_is_its_path_scaled_to_its_box() {
