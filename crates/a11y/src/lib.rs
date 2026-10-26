@@ -79,10 +79,6 @@ pub fn check(course: &Course) -> Vec<Finding> {
 
 type Rgb = [f64; 3];
 
-fn parse(s: &str) -> Option<Rgb> {
-    parse_alpha(s).filter(|(_, a)| *a >= 1.0).map(|(c, _)| c)
-}
-
 /// A colour and its opacity (0 to 1).
 fn parse_alpha(s: &str) -> Option<(Rgb, f64)> {
     let s = s.trim();

@@ -271,6 +271,17 @@ pub struct Database {
     conn: Arc<Mutex<Connection>>,
 }
 
+#[cfg(feature = "remote")]
+async fn remote(url: &str, auth_token: Option<String>) -> Result<libsql::Database> {
+    Ok(libsql::Builder::new_remote(url.to_owned(), auth_token.unwrap_or_default()).build().await?)
+}
+
+#[cfg(not(feature = "remote"))]
+async fn remote(url: &str, _auth_token: Option<String>) -> Result<libsql::Database> {
+    let _ = url;
+    Err(StoreError::Unsupported("this build has no hosted-database support: build podium-server with `--features remote` to use a libsql:// or https:// database"))
+}
+
 impl Database {
     /// Open a database and apply pending migrations.
     ///
@@ -278,7 +289,7 @@ impl Database {
     /// for a hosted libSQL server (which also needs `auth_token`).
     pub async fn open(url: &str, auth_token: Option<String>) -> Result<Self> {
         let db = if url.starts_with("libsql://") || url.starts_with("https://") {
-            libsql::Builder::new_remote(url.to_owned(), auth_token.unwrap_or_default()).build().await?
+            remote(url, auth_token).await?
         } else {
             libsql::Builder::new_local(url).build().await?
         };
