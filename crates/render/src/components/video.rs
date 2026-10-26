@@ -72,7 +72,10 @@ pub fn VideoPlayer(
                 style: "flex:1 1 0;min-width:0;min-height:0;width:100%;background:#000;border-radius:8px;",
                 ontimeupdate: {
                     let dom = dom.clone();
-                    move |_| time.set(dom::current_time(&dom))
+                    move |_| {
+                        let dom = dom.clone();
+                        spawn(async move { time.set(dom::current_time(&dom).await) });
+                    }
                 },
                 onloadedmetadata: {
                     let dom = dom.clone();
@@ -82,7 +85,7 @@ pub fn VideoPlayer(
                             // Cues arrive a moment after the tracks are switched on.
                             dom::load_cues(&dom);
                             wait(400).await;
-                            lines.set(dom::read_cues(&dom));
+                            lines.set(dom::read_cues(&dom).await);
                         });
                     }
                 },
@@ -207,21 +210,27 @@ pub fn AudioPlayer(block: Id, src: String, autoplay: bool, tracks: Vec<(String, 
                 onkeydown: move |e| e.stop_propagation(),
                 ontimeupdate: {
                     let dom = dom.clone();
-                    move |_| time.set(dom::current_time(&dom))
+                    move |_| {
+                        let dom = dom.clone();
+                        spawn(async move { time.set(dom::current_time(&dom).await) });
+                    }
                 },
                 ondurationchange: {
                     let dom = dom.clone();
-                    move |_| length.set(dom::duration(&dom))
+                    move |_| {
+                        let dom = dom.clone();
+                        spawn(async move { length.set(dom::duration(&dom).await) });
+                    }
                 },
                 onloadedmetadata: {
                     let dom = dom.clone();
                     move |_| {
                         let dom = dom.clone();
-                        length.set(dom::duration(&dom));
                         spawn(async move {
+                            length.set(dom::duration(&dom).await);
                             dom::load_cues(&dom);
                             wait(400).await;
-                            lines.set(dom::read_cues(&dom));
+                            lines.set(dom::read_cues(&dom).await);
                         });
                     }
                 },
@@ -288,9 +297,12 @@ pub fn AudioPlayer(block: Id, src: String, autoplay: bool, tracks: Vec<(String, 
                         onclick: {
                             let dom = dom.clone();
                             move |_| {
-                                let to = (dom::current_time(&dom) - 10.0).max(0.0);
-                                dom::seek(&dom, to);
-                                time.set(to);
+                                let dom = dom.clone();
+                                spawn(async move {
+                                    let to = (dom::current_time(&dom).await - 10.0).max(0.0);
+                                    dom::seek(&dom, to);
+                                    time.set(to);
+                                });
                             }
                         },
                         "-10"
@@ -366,37 +378,21 @@ fn weight(on: bool) -> &'static str {
     if on { "700" } else { "500" }
 }
 
-/// Wait `ms`. Off the web there is no video to wait for.
+/// Wait `ms`.
 async fn wait(ms: u32) {
-    #[cfg(target_arch = "wasm32")]
     podium_platform::sleep(ms).await;
-    #[cfg(not(target_arch = "wasm32"))]
-    let _ = ms;
 }
 
-/// The browser side: reading and moving the video element. Off the web
-/// (tests, server rendering) there is no video, so each does nothing.
+/// Reading and moving the video element: through web-sys in the browser,
+/// through the window in the Mac app (`crate::native::media`). Reads are
+/// async for the app's sake.
 #[cfg(target_arch = "wasm32")]
 mod dom {
     pub use super::dom_web::*;
 }
 #[cfg(not(target_arch = "wasm32"))]
 mod dom {
-    use super::Line;
-
-    pub fn current_time(_: &str) -> f64 {
-        0.0
-    }
-    pub fn seek(_: &str, _: f64) {}
-    pub fn duration(_: &str) -> f64 {
-        0.0
-    }
-    pub fn toggle_play(_: &str) {}
-    pub fn set_rate(_: &str, _: f64) {}
-    pub fn load_cues(_: &str) {}
-    pub fn read_cues(_: &str) -> Vec<Line> {
-        Vec::new()
-    }
+    pub use crate::native::media::*;
 }
 
 #[cfg(target_arch = "wasm32")]
@@ -409,11 +405,11 @@ mod dom_web {
         web_sys::window()?.document()?.get_element_by_id(id)?.dyn_into().ok()
     }
 
-    pub fn current_time(id: &str) -> f64 {
+    pub async fn current_time(id: &str) -> f64 {
         media(id).map(|m| m.current_time()).unwrap_or(0.0)
     }
 
-    pub fn duration(id: &str) -> f64 {
+    pub async fn duration(id: &str) -> f64 {
         media(id).map(|m| m.duration()).filter(|d| d.is_finite()).unwrap_or(0.0)
     }
 
@@ -457,7 +453,7 @@ mod dom_web {
     }
 
     /// The cues of the first track that has any.
-    pub fn read_cues(id: &str) -> Vec<Line> {
+    pub async fn read_cues(id: &str) -> Vec<Line> {
         let Some(tracks) = media(id).and_then(|m| m.text_tracks()) else { return Vec::new() };
         for i in 0..tracks.length() {
             let Some(cues) = tracks.get(i).and_then(|t| t.cues()) else { continue };

@@ -17,7 +17,7 @@ use crate::{motion, states, theme};
 
 mod captions;
 mod content;
-mod video;
+pub(crate) mod video;
 
 pub use captions::Captions;
 pub use content::EMBED_CSP;
@@ -555,6 +555,20 @@ pub fn BlockView(
                     let scale = rendered_width(&id).map_or(1.0, |w| w / width.max(1.0));
                     capture_pointer(&id, e.data().pointer_id());
                     drag.set(Some(Drag { x: p.x, y: p.y, scale, dx: 0.0, dy: 0.0, moved: false }));
+                    // In the Mac app the width comes from the window, a moment later.
+                    #[cfg(not(target_arch = "wasm32"))]
+                    {
+                        let id = id.clone();
+                        spawn(async move {
+                            if let Some(w) = crate::native::blocks::rendered_width(&id).await {
+                                let now = *drag.peek();
+                                if let Some(mut d) = now {
+                                    d.scale = w / width.max(1.0);
+                                    drag.set(Some(d));
+                                }
+                            }
+                        });
+                    }
                 }
             },
             onpointermove: move |e: PointerEvent| {
@@ -571,8 +585,18 @@ pub fn BlockView(
                     let Some(d) = *drag.peek() else { return };
                     if d.moved {
                         let p = e.client_coordinates();
+                        #[cfg(target_arch = "wasm32")]
                         if let Some(target) = block_at(p.x, p.y).filter(|t| t != &id) {
                             env.emit.call(BlockEvent::Drop { source: id.clone(), target });
+                        }
+                        #[cfg(not(target_arch = "wasm32"))]
+                        {
+                            let (id, emit) = (id.clone(), env.emit);
+                            spawn(async move {
+                                if let Some(target) = crate::native::blocks::block_at(p.x, p.y).await.filter(|t| t != &id) {
+                                    emit.call(BlockEvent::Drop { source: id, target });
+                                }
+                            });
                         }
                     }
                     // Back to its place either way; a trigger moves it if it
@@ -652,16 +676,15 @@ fn block_at(x: f64, y: f64) -> Option<Id> {
     Id::try_from(block.get_attribute("data-id")?).ok()
 }
 
-// Off the web (server rendering, tests) there is no pointer to drag with.
+// Off the web the width arrives later and the drop target is found
+// asynchronously (see the pointer handlers); the capture is the window's.
 #[cfg(not(target_arch = "wasm32"))]
 fn rendered_width(_: &Id) -> Option<f64> {
     None
 }
 #[cfg(not(target_arch = "wasm32"))]
-fn capture_pointer(_: &Id, _: i32) {}
-#[cfg(not(target_arch = "wasm32"))]
-fn block_at(_: f64, _: f64) -> Option<Id> {
-    None
+fn capture_pointer(id: &Id, pointer: i32) {
+    crate::native::blocks::capture_pointer(id, pointer);
 }
 
 /// Whether an enabled trigger on the course waits for a click on `id`.

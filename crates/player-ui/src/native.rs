@@ -57,9 +57,10 @@ pub fn play_audio(url: &str) {
     run(&format!("new Audio({}).play().catch(() => {{}});", js_str(url)));
 }
 
-/// Open a link in the user's browser.
+/// Open a link in the user's browser: the app's window hands any web
+/// address it is sent to over to the browser and stays where it is.
 pub fn open_url(url: &str) {
-    run(&format!("window.open({}, '_blank', 'noopener,noreferrer');", js_str(url)));
+    run(&format!("location.href = {};", js_str(url)));
 }
 
 /// Play or pause the video or audio inside a block.
