@@ -3,7 +3,7 @@
 #
 #   apps/studio/macos/bundle.sh [--with-voice] [--dmg] [--install]
 #
-# --install copies the app to ~/Applications (replacing the one there), so
+# --install copies the app to /Applications (replacing the one there), so
 # Spotlight, Launchpad and the Finder find it.
 #
 # The app is the studio with the Podium server inside it (see
@@ -58,10 +58,9 @@ if [ "$DMG" = 1 ]; then
 fi
 
 if [ "$INSTALL" = 1 ]; then
-  mkdir -p "$HOME/Applications"
-  rm -rf "$HOME/Applications/Podium.app"
-  ditto "$APP" "$HOME/Applications/Podium.app"
+  rm -rf "/Applications/Podium.app"
+  ditto "$APP" "/Applications/Podium.app"
   # Tell Launch Services, so Spotlight and Launchpad list it now.
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "$HOME/Applications/Podium.app"
-  echo "installed $HOME/Applications/Podium.app"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/Podium.app"
+  echo "installed /Applications/Podium.app"
 fi
