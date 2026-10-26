@@ -80,26 +80,45 @@ pub fn check(course: &Course) -> Vec<Finding> {
 type Rgb = [f64; 3];
 
 fn parse(s: &str) -> Option<Rgb> {
+    parse_alpha(s).filter(|(_, a)| *a >= 1.0).map(|(c, _)| c)
+}
+
+/// A colour and its opacity (0 to 1).
+fn parse_alpha(s: &str) -> Option<(Rgb, f64)> {
     let s = s.trim();
     if let Some(hex) = s.strip_prefix('#') {
         let h = |i: usize, n: usize| u8::from_str_radix(&hex[i..i + n], 16).ok().map(f64::from);
         return match hex.len() {
-            3 => Some([h(0, 1)? * 17.0, h(1, 1)? * 17.0, h(2, 1)? * 17.0]),
-            6 => Some([h(0, 2)?, h(2, 2)?, h(4, 2)?]),
-            8 if hex[6..].eq_ignore_ascii_case("ff") => Some([h(0, 2)?, h(2, 2)?, h(4, 2)?]),
+            3 => Some(([h(0, 1)? * 17.0, h(1, 1)? * 17.0, h(2, 1)? * 17.0], 1.0)),
+            6 => Some(([h(0, 2)?, h(2, 2)?, h(4, 2)?], 1.0)),
+            8 => Some(([h(0, 2)?, h(2, 2)?, h(4, 2)?], h(6, 2)? / 255.0)),
             _ => None,
         };
     }
-    let inner = s.strip_prefix("rgb(")?.strip_suffix(')')?;
+    if s == "transparent" {
+        return Some(([0.0; 3], 0.0));
+    }
+    let inner = s.strip_prefix("rgba(").or_else(|| s.strip_prefix("rgb("))?.strip_suffix(')')?;
     let p: Vec<f64> = inner.split(',').map(|x| x.trim().parse().ok()).collect::<Option<_>>()?;
     match p[..] {
-        [r, g, b] => Some([r, g, b]),
+        [r, g, b] => Some(([r, g, b], 1.0)),
+        [r, g, b, a] => Some(([r, g, b], a.clamp(0.0, 1.0))),
         _ => None,
     }
 }
 
+/// `top`, `alpha` opaque, laid over `under`.
+fn over(top: Rgb, alpha: f64, under: Rgb) -> Rgb {
+    [0, 1, 2].map(|i| top[i] * alpha + under[i] * (1.0 - alpha))
+}
+
 /// A colour as a value, following theme references.
 fn resolve(c: &Color, theme: &Theme) -> Option<Rgb> {
+    resolve_alpha(c, theme).filter(|(_, a)| *a >= 1.0).map(|(c, _)| c)
+}
+
+/// A colour and its opacity, following theme references.
+fn resolve_alpha(c: &Color, theme: &Theme) -> Option<(Rgb, f64)> {
     let vars = theme.colors.vars();
     let mut s = c.as_str().to_owned();
     for _ in 0..4 {
@@ -108,7 +127,7 @@ fn resolve(c: &Color, theme: &Theme) -> Option<Rgb> {
             None => break,
         }
     }
-    parse(&s)
+    parse_alpha(&s)
 }
 
 fn luminance(c: Rgb) -> f64 {
@@ -126,18 +145,24 @@ pub fn contrast(a: Rgb, b: Rgb) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-/// What a block paints behind its content, when it is one known colour.
+/// What a block paints behind its content, when it is one known colour: a
+/// translucent fill is laid over `under`, what is behind the block.
 /// `Err` when it paints something that can't be worked out.
-fn paint(b: &Block, theme: &Theme) -> Option<Result<Rgb, ()>> {
+fn paint(b: &Block, theme: &Theme, under: Option<Rgb>) -> Option<Result<Rgb, ()>> {
+    let color = |c: &Color| match resolve_alpha(c, theme) {
+        Some((c, a)) if a >= 1.0 => Ok(c),
+        Some((c, a)) => under.map(|u| over(c, a, u)).ok_or(()),
+        None => Err(()),
+    };
     if let Some(bg) = &b.base.background {
         return Some(match bg {
-            Fill::Solid { color } => resolve(color, theme).ok_or(()),
+            Fill::Solid { color: c } => color(c),
             _ => Err(()),
         });
     }
     let fills = matches!(b.kind, BlockKind::Shape { .. } | BlockKind::Container { .. } | BlockKind::Button { .. });
     match (&b.base.fill, fills) {
-        (Some(c), true) => Some(resolve(c, theme).ok_or(())),
+        (Some(c), true) => Some(color(c)),
         _ => None,
     }
 }
@@ -209,7 +234,7 @@ impl Ctx<'_> {
     /// One block, with what is behind it (`None`: can't be worked out).
     fn block(&mut self, b: &Block, behind: Option<Rgb>) {
         // A block that paints its own background (a badge) is read on that.
-        let behind = match paint(b, self.theme) {
+        let behind = match paint(b, self.theme, behind) {
             Some(Ok(c)) if matches!(b.kind, BlockKind::Text { .. }) => Some(c),
             Some(Err(())) if matches!(b.kind, BlockKind::Text { .. }) => None,
             _ => behind,
@@ -259,7 +284,7 @@ impl Ctx<'_> {
             _ => {}
         }
         // Children: inside this block, over what it paints.
-        let here = match paint(b, self.theme) {
+        let here = match paint(b, self.theme, behind) {
             Some(Ok(c)) => Some(c),
             Some(Err(())) => None,
             None => behind,
@@ -278,7 +303,7 @@ impl Ctx<'_> {
             let mut under = behind;
             for prev in blocks[..i].iter().rev() {
                 if contains(prev, b) {
-                    if let Some(p) = paint(prev, self.theme) {
+                    if let Some(p) = paint(prev, self.theme, behind) {
                         under = p.ok();
                         break;
                     }

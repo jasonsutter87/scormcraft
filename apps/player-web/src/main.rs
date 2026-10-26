@@ -47,6 +47,19 @@ async fn load(url: &str) -> Result<Course, String> {
     Course::from_json(&text).map_err(|e| format!("{url} is not a valid course: {e}"))
 }
 
+/// The page takes the course's language, so a screen reader reads it in
+/// the right voice, and its title, so the learner's tab says what it is.
+fn name_page(course: &Course) {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
+    let lang = course.metadata.language.as_str();
+    if let Some(root) = doc.document_element() {
+        let _ = root.set_attribute("lang", lang);
+    }
+    if let Some(title) = course.metadata.title.resolve(lang, lang).filter(|t| !t.trim().is_empty()) {
+        doc.set_title(title);
+    }
+}
+
 #[component]
 fn Root() -> Element {
     let url = course_url();
@@ -56,6 +69,7 @@ fn Root() -> Element {
         let url = url.clone();
         async move {
             let course = load(&url).await.map(Arc::new)?;
+            name_page(&course);
             let xapi = podium_player_ui::xapi_start(&course).await;
             Ok::<_, String>((course, xapi))
         }

@@ -58,6 +58,23 @@ fn contrast_is_checked_against_what_is_behind_the_text() {
 }
 
 #[test]
+fn a_translucent_badge_is_laid_over_what_is_behind_it() {
+    // Indigo on a 12% white wash over a near-black slide is 4.2:1: the wash
+    // matters, so the text fails where it would pass on the slide itself.
+    let badge = |n, color: &str, wash: &str| {
+        block(n, 0.0, json!({ "type": "text", "content": { "en": "<p>Security awareness</p>" }, "background": { "kind": "solid", "color": wash },
+            "style": { "color": color, "fontSize": 14, "fontWeight": "700" } }))
+    };
+    let dark = json!({ "theme": { "id": "t", "name": "T", "colors": { "background": "#0F172A", "text": "#ffffff", "primary": "#1d4ed8" } } });
+    let c = course(json!([badge(1, "#818CF8", "rgba(255,255,255,0.12)")]), dark.clone());
+    assert_eq!(rules(&c), [Rule::Contrast]);
+    let c = course(json!([badge(1, "#A5B4FC", "rgba(255,255,255,0.12)")]), dark.clone());
+    assert!(rules(&c).is_empty());
+    let c = course(json!([badge(1, "#818CF8", "transparent")]), dark);
+    assert!(rules(&c).is_empty(), "nothing over the slide: 5.5:1");
+}
+
+#[test]
 fn small_text_is_flagged_when_the_course_sets_a_minimum() {
     let small = block(1, 0.0, json!({ "type": "text", "content": { "en": "<p>Fine print</p>" }, "style": { "fontSize": 11, "color": "#111111" } }));
     assert!(rules(&course(json!([small.clone()]), json!({}))).is_empty(), "no minimum set");

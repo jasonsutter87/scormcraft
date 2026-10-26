@@ -6,17 +6,17 @@
   --bg: #f1f2f6;              /* app background and canvas */
   --surface: #ffffff;
   --ink: #1d2130;
-  --muted: #6b7183;
-  --faint: #9aa0b1;
+  --muted: #5f6577;
+  --faint: #686e80;
   --line: #e4e6ec;
   --line-soft: #eef0f4;
   --hover: #f1f2f6;
   --press: #e7e9f0;
-  --accent: #6d4aff;
-  --accent-hover: #5a37ec;
+  --accent: #6342ef;
+  --accent-hover: #5230dc;
   --accent-soft: #f0ebff;
   --accent-soft-strong: #e2d9ff;
-  --accent-ring: rgba(109, 74, 255, .28);
+  --accent-ring: rgba(99, 66, 239, .28);
   --good: #16a34a;
   --bad: #dc2626;
   --warn: #b45309;
@@ -36,6 +36,8 @@
 html, body, #main { margin: 0; height: 100%; }
 body { background: var(--bg); color: var(--ink); font: 13px/1.45 var(--font); color-scheme: light; -webkit-font-smoothing: antialiased; }
 button, input, select, textarea { font: inherit; color: inherit; }
+/* A checkbox or radio is a 24px target (WCAG 2.5.8): an 18px box with room around it. */
+input[type="checkbox"], input[type="radio"] { width: 18px; height: 18px; margin: 3px; }
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 1px; border-radius: var(--r-sm); }
 .studio-icon { display: block; flex: none; }
 kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-left: 16px; }
@@ -119,9 +121,9 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .tool.active:hover { background: var(--accent-soft-strong); }
 .tool:disabled { opacity: .35; cursor: default; }
 .tool .studio-icon + .studio-icon { margin-left: -3px; opacity: .55; }
-.tool-split .tool-pop .tool { padding: 0 4px; min-width: 0; }
+.tool-split .tool-pop .tool { padding: 0 4px; min-width: 24px; }
 .tool-split .tool-pop .tool .studio-icon:first-child { display: none; }
-.tool-divider { width: 1px; height: 22px; margin: 0 6px; background: var(--line); flex: none; }
+.tool-divider { width: 1px; height: 22px; margin: 0 4px; background: var(--line); flex: none; }
 .toolbar-hint { color: var(--faint); padding: 0 8px; white-space: nowrap; }
 .tool-select { height: 32px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 0 6px; cursor: pointer; }
 .tool-select:hover:not(:disabled) { border-color: #cfd3dd; }
@@ -168,7 +170,7 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .ribbon-gallery.wide { display: flex; gap: 6px; }
 .ribbon-gallery .ribbon-small { justify-content: center; padding: 0; }
 .ribbon-select { height: 32px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 0 6px; }
-.ribbon-select.font { width: 136px; }
+.ribbon-select.font { width: 120px; }
 .ribbon-select.size { width: 58px; margin-left: 2px; }
 .ribbon-number { display: flex; align-items: center; gap: 8px; height: 32px; white-space: nowrap; }
 .ribbon-number span:first-child { min-width: 64px; color: var(--muted); }
@@ -177,7 +179,7 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .ribbon-number input:disabled { background: var(--bg); color: var(--faint); }
 .ribbon-unit { color: var(--faint); }
 .ribbon-check { display: flex; align-items: center; gap: 8px; height: 32px; cursor: pointer; }
-.ribbon-check input, .studio-check input { accent-color: var(--accent); width: 15px; height: 15px; }
+.ribbon-check input, .studio-check input { accent-color: var(--accent); width: 18px; height: 18px; margin: 3px; }
 .ribbon-color { position: relative; }
 .ribbon-color input[type=color] { position: absolute; inset: 0; opacity: 0; cursor: pointer; width: 100%; }
 .ribbon-swatch { width: 14px; height: 14px; border-radius: 50%; box-shadow: inset 0 0 0 1px rgba(16,24,40,.18); }
@@ -569,7 +571,7 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .props-number { display: flex; align-items: center; gap: 8px; }
 .props-number em { font-style: normal; color: var(--muted); min-width: 18px; }
 .props-toggle { display: flex; align-items: flex-start; gap: 10px; cursor: pointer; }
-.props-toggle input { accent-color: var(--accent); width: 15px; height: 15px; margin-top: 2px; }
+.props-toggle input { accent-color: var(--accent); width: 18px; height: 18px; margin: 3px; }
 .props-toggle small { display: block; color: var(--muted); font-size: 11.5px; }
 .props-note { margin: -4px 0 0; color: var(--muted); font-size: 11.5px; }
 .props-actions { display: flex; align-items: center; gap: 8px; padding-top: 6px; border-top: 1px solid var(--line-soft); }
