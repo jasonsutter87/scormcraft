@@ -196,6 +196,9 @@ pub async fn create_link(
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::Publish).await?;
     let expires_at = expiry(req.expires_in_days)?;
+    if s.mailer.sends() && !req.email.trim().is_empty() {
+        s.limits.mail(authed.user.id.as_str(), tenant.as_str(), &req.email)?;
+    }
     let revision = s.db.get_course(&tenant, &course).await?.revision;
     let token = podium_auth::new_session_token();
     let link = s
@@ -249,6 +252,12 @@ pub async fn renew_link(
 ) -> ApiResult<Json<ReviewLinkCreated>> {
     authed.require(&s, &tenant, Permission::Publish).await?;
     let expires_at = expiry(req.expires_in_days)?;
+    if s.mailer.sends() {
+        let to = s.db.review_link(&tenant, &course, &link).await?.reviewer_email;
+        if !to.trim().is_empty() {
+            s.limits.mail(authed.user.id.as_str(), tenant.as_str(), &to)?;
+        }
+    }
     let token = podium_auth::new_session_token();
     let link = s.db.renew_review_link(&tenant, &course, &link, &podium_auth::token_hash(&token), expires_at).await?;
     let emailed = send_link(&s, &link, &token, &authed.user.name).await?;
@@ -361,6 +370,13 @@ pub async fn media(
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let link = live(&s, &token).await?;
+    // Only the files the shared course uses: a link to one course isn't a
+    // key to the rest of the organisation's media.
+    let course = s.db.get_revision(&link.tenant_id, &link.course_id, link.revision).await?;
+    let path = format!("media/{file}");
+    if !podium_export::media_refs(&course).iter().any(|m| m.as_str() == path) {
+        return Err(ApiError::NotFound);
+    }
     crate::assets::media_file(&s, &link.tenant_id, &file, &headers).await
 }
 

@@ -755,6 +755,7 @@ fn generous() -> podium_server::Limits {
         signup_per_ip: lots,
         signup_per_email: lots,
         validate_per_user: lots,
+        import_per_user: lots,
         ..Default::default()
     }
 }
@@ -837,6 +838,18 @@ async fn validate_is_rate_limited_per_user() {
     }
     expect_rate_limited(&c.json("POST", "/api/v1/validate", Some(&ada), course()).await);
     assert_eq!(c.json("POST", "/api/v1/validate", Some(&bob), course()).await.status, StatusCode::OK);
+}
+
+#[tokio::test]
+async fn imports_are_rate_limited_per_user() {
+    let limits = podium_server::Limits { import_per_user: Rate::new(2, Duration::from_secs(60)), ..generous() };
+    let c = Client::with(Config { limits, ..Config::default() }).await;
+    let (ada, t) = c.signup("ada@example.com", "Acme").await;
+    let file = || std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/courses/phishing-awareness.json")).unwrap();
+    for _ in 0..2 {
+        assert_eq!(import(&c, &ada, &t, file()).await.status, StatusCode::CREATED);
+    }
+    expect_rate_limited(&import(&c, &ada, &t, file()).await);
 }
 
 #[tokio::test]
@@ -1699,6 +1712,32 @@ async fn a_review_link_is_emailed_and_opens_the_course_as_shared() {
     let bad = c.send(Request::get(format!("/api/v1/review/{}", "0".repeat(64))).body(Body::empty()).unwrap()).await;
     assert_eq!(bad.status, StatusCode::UNAUTHORIZED);
     assert_eq!(bad.body["error"], "unauthorized");
+}
+
+#[tokio::test]
+async fn a_review_link_serves_the_shared_courses_files_and_no_others() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let upload = |name: &'static str| {
+        let c = &c;
+        let token = token.clone();
+        let t = t.clone();
+        async move {
+            let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name={name}"), &token, Some("image/png"), "png")).await;
+            assert_eq!(up.status, StatusCode::CREATED, "{:?}", up.body);
+            up.body["path"].as_str().unwrap().to_owned()
+        }
+    };
+    let (used, other) = (upload("used.png").await, upload("secret.png").await);
+    let mut shared = course();
+    shared["scenes"][0]["slides"][0]["blocks"] = json!([{ "id": format!("image-{}", id(9)), "type": "image", "src": used,
+        "alt": { "en": "A hat" }, "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 100 } }]);
+    assert_eq!(c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), shared).await.status, StatusCode::CREATED);
+    let link = c.json("POST", &format!("/api/v1/tenants/{t}/courses/{}/review-links", id(1)), Some(&token), json!({ "name": "Grace", "email": "grace@example.com" })).await;
+    let review = link.body["token"].as_str().unwrap().to_owned();
+    let fetch = |path: &str| Request::get(format!("/api/v1/review/{review}/{path}")).body(Body::empty()).unwrap();
+    assert_eq!(c.send(fetch(&used)).await.status, StatusCode::OK);
+    assert_eq!(c.send(fetch(&other)).await.status, StatusCode::NOT_FOUND, "another file of the organisation");
 }
 
 #[tokio::test]

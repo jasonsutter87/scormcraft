@@ -55,6 +55,19 @@ pub struct Limits {
     pub export_per_user: Rate,
     /// Comments written through one review link, which needs no account.
     pub review_comment_per_link: Rate,
+    /// Emails Podium sends on one user's say (review links, invitations):
+    /// anyone can sign up, so Podium must not become a free mail relay.
+    pub mail_per_user: Rate,
+    /// The same, for everyone in one organisation together.
+    pub mail_per_tenant: Rate,
+    /// Emails to one address, whoever asks.
+    pub mail_per_recipient: Rate,
+    /// Imports (courses and theme packs) by one user. Each one unpacks up to
+    /// hundreds of megabytes.
+    pub import_per_user: Rate,
+    /// Imports unpacked at once, server-wide. More wait up to `hash_wait`,
+    /// then get `429`.
+    pub concurrent_imports: usize,
     /// Password hashes computed at once. More wait up to `hash_wait`, then
     /// get `429`.
     pub concurrent_hashes: usize,
@@ -74,6 +87,11 @@ impl Default for Limits {
             voiceover_per_user: Rate::new(10, MINUTE),
             export_per_user: Rate::new(10, MINUTE),
             review_comment_per_link: Rate::new(30, 10 * MINUTE),
+            mail_per_user: Rate::new(20, 60 * MINUTE),
+            mail_per_tenant: Rate::new(200, 24 * 60 * MINUTE),
+            mail_per_recipient: Rate::new(5, 24 * 60 * MINUTE),
+            import_per_user: Rate::new(10, MINUTE),
+            concurrent_imports: 2,
             concurrent_hashes: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4),
             hash_wait: Duration::from_secs(5),
         }
@@ -156,6 +174,11 @@ pub struct Limiters {
     pub voiceover: Limiter,
     pub export: Limiter,
     pub review_comment: Limiter,
+    mail_user: Limiter,
+    mail_tenant: Limiter,
+    mail_recipient: Limiter,
+    import_user: Limiter,
+    importing: std::sync::Arc<tokio::sync::Semaphore>,
     hashing: std::sync::Arc<tokio::sync::Semaphore>,
     hash_wait: Duration,
 }
@@ -171,9 +194,32 @@ impl Limiters {
             voiceover: Limiter::new(l.voiceover_per_user),
             export: Limiter::new(l.export_per_user),
             review_comment: Limiter::new(l.review_comment_per_link),
+            mail_user: Limiter::new(l.mail_per_user),
+            mail_tenant: Limiter::new(l.mail_per_tenant),
+            mail_recipient: Limiter::new(l.mail_per_recipient),
+            import_user: Limiter::new(l.import_per_user),
+            importing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_imports)),
             hashing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_hashes)),
             hash_wait: l.hash_wait,
         }
+    }
+
+    /// Before Podium emails `to` because `user` in `tenant` asked it to.
+    pub fn mail(&self, user: &str, tenant: &str, to: &str) -> ApiResult<()> {
+        self.mail_user.take(user)?;
+        self.mail_tenant.take(tenant)?;
+        self.mail_recipient.take(&to.trim().to_ascii_lowercase())
+    }
+
+    /// A slot to unpack an import in, for `user`: their rate first, then one
+    /// of the server's few import slots, waited for up to `hash_wait`. Held
+    /// until the import is done.
+    pub async fn import(&self, user: &str) -> ApiResult<tokio::sync::OwnedSemaphorePermit> {
+        self.import_user.take(user)?;
+        tokio::time::timeout(self.hash_wait, self.importing.clone().acquire_owned())
+            .await
+            .map_err(|_| ApiError::RateLimited { retry_after: 5 })?
+            .map_err(|e| ApiError::Internal(e.to_string()))
     }
 
     /// Run password hashing or verification on the blocking pool, at most
@@ -232,6 +278,16 @@ impl FromRequestParts<AppState> for ClientIp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn mail_is_limited_per_sender_organisation_and_recipient() {
+        let l = Limiters::new(&Limits { mail_per_recipient: Rate::new(2, MINUTE), mail_per_user: Rate::new(2, MINUTE), ..Limits::default() });
+        assert!(l.mail("u1", "t1", "a@example.com").is_ok());
+        assert!(l.mail("u2", "t2", " A@Example.com ").is_ok(), "one address, however it is written");
+        assert!(l.mail("u3", "t3", "a@example.com").is_err(), "a recipient gets only so much");
+        assert!(l.mail("u1", "t1", "b@example.com").is_ok());
+        assert!(l.mail("u1", "t1", "c@example.com").is_err(), "nor does one sender send it");
+    }
 
     #[test]
     fn buckets_allow_a_burst_then_refill_evenly() {

@@ -13,6 +13,7 @@ PODIUM_SECURE_COOKIES=0 \
 PODIUM_ADDR=127.0.0.1:8095 \
 PODIUM_DB="$DATA/podium.db" \
 PODIUM_MEDIA_DIR="$DATA/media" \
+PODIUM_IMPORTS_PER_MINUTE=1000 \
 PODIUM_KOKORO_DIR=models/kokoro \
 PODIUM_PLAYER_DIR=target/dx/podium-player-web/release/web/public \
 PODIUM_STUDIO_DIR=${E2E_STUDIO_DIR:-target/dx/podium-studio/release/web/public} \
