@@ -84,6 +84,7 @@ fn plain_label(env: &Env, label: Option<&BlockLocalizedString>) -> String {
 
 fn text(env: &Env, content: &BlockLocalizedString, style: &TextStyle, typed: Option<f64>) -> Element {
     let html = html::sanitize(&env.text(content));
+    let html = if env.editing { html } else { html::with_values(&html, &env.view.read().values) };
     let html = match typed {
         Some(p) => html::typed(&html, p),
         None => html,

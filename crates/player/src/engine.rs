@@ -1099,6 +1099,40 @@ impl Player {
         self.assessable().iter().any(|(k, _)| self.state.answers.contains_key(k))
     }
 
+    /// What text shows for `%Name%`: every variable's value by its name, and
+    /// the score under the names Storyline courses use (`Results.ScorePoints`,
+    /// `Quiz1.ScorePercent`: any prefix, as `*.ScorePoints`).
+    pub fn text_values(&self) -> BTreeMap<String, String> {
+        fn shown(n: f64) -> String {
+            if n.fract() == 0.0 && n.abs() < 1e15 { format!("{}", n as i64) } else { format!("{:.2}", n).trim_end_matches('0').trim_end_matches('.').to_owned() }
+        }
+        let mut out = BTreeMap::new();
+        for v in &self.course.variables {
+            let value = match self.state.variables.get(&v.id) {
+                Some(ScalarValue::Number(n)) => shown(*n),
+                Some(ScalarValue::String(s)) => s.clone(),
+                Some(ScalarValue::Bool(b)) => b.to_string(),
+                None => continue,
+            };
+            out.insert(v.name.clone(), value);
+        }
+        let items = self.assessable();
+        let possible: f64 = items.iter().map(|(_, p)| p).sum();
+        let earned: f64 = items.iter().filter_map(|(k, _)| self.state.answers.get(k)).map(|r| r.grade.earned).fold(0.0, |a, b| a + b);
+        let pass = self.course.scoring.passing_score;
+        let percent = if possible > 0.0 { (earned / possible * 100.0).clamp(0.0, 100.0) } else { 0.0 };
+        for (k, v) in [
+            ("ScorePoints", earned),
+            ("ScorePercent", percent.round()),
+            ("MaxPoints", possible),
+            ("PassPercent", pass),
+            ("PassPoints", (pass / 100.0 * possible).ceil()),
+        ] {
+            out.insert(format!("*.{k}"), shown(v));
+        }
+        out
+    }
+
     /// Score as a percentage, if the route assesses anything.
     pub fn score(&self) -> Option<f64> {
         let items = self.assessable();
