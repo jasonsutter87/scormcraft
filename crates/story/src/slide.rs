@@ -55,6 +55,12 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
         }
     }
 
+    if let Some(l) = layout {
+        for ph in l.descendants().filter(|n| n.has_tag_name("ph") && n.attribute("g").is_some() && child(*n, "ph").is_some()) {
+            sc.placeholders.insert(ph.attribute("g").unwrap_or_default().to_owned(), ph);
+        }
+    }
+
     let mut kind = SlideKind::Content;
     if let Some(intr) = shapes.iter().copied().find(|n| n.tag_name().name() == "multiChoiceIntr") {
         if let Some(b) = question::build(sh, &shapes, intr, &feedback, &name) {

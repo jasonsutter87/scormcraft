@@ -409,6 +409,9 @@ pub fn text(t: &TextStyle) -> String {
     if matches!(t.overflow, Some(TextOverflow::ExpandX | TextOverflow::Expand)) {
         s.push_str("white-space:nowrap;");
     }
+    if let Some(i) = &t.inset {
+        let _ = write!(s, "box-sizing:border-box;padding:{}px {}px {}px {}px;", n(i.top), n(i.right), n(i.bottom), n(i.left));
+    }
     s
 }
 

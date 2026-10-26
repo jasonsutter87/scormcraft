@@ -354,6 +354,8 @@ fn guide_style(g: &Guide, scale: f64) -> String {
 /// isn't blank while editing.
 fn question_prompt(slide: &podium_core::schema::Slide) -> Option<String> {
     match &slide.kind {
+        // A question placed on the slide shows there.
+        podium_core::schema::SlideKind::Quiz { question } if question.base.placement.is_some() => None,
         podium_core::schema::SlideKind::Quiz { question } => {
             Some(podium_render::html::plain(question.base.prompt.0.values().next().map(String::as_str).unwrap_or("")))
         }

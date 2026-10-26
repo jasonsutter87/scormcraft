@@ -149,6 +149,9 @@ pub struct Scope<'d> {
     /// The first narration on the slide itself.
     pub audio: Option<SlideAudio>,
     pub audio_start_ms: f64,
+    /// The slide layout's placeholders by guid: an object filling one
+    /// (`<ph g="…">`) takes the fill and alignment it doesn't set itself.
+    pub placeholders: HashMap<String, Node<'d, 'd>>,
 }
 
 /// Where in the slide a list of objects sits.

@@ -101,6 +101,9 @@ struct Para {
     line: Option<f64>,
     /// It names one of the master's text styles (`StyleKey`).
     named: bool,
+    /// Space before and after it, in px.
+    before: Option<f64>,
+    after: Option<f64>,
 }
 
 /// What an object's text elements hold.
@@ -182,6 +185,8 @@ fn paragraphs(xml: &str, link: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Pa
             align: style.and_then(|s| attr(s, "Justification")).and_then(Align::parse).or(named.as_ref().and_then(|n| n.align)),
             line: named.as_ref().and_then(|n| n.line),
             named: named.is_some(),
+            before: style.and_then(|s| num_of(s, "SpacingBefore")).filter(|v| *v > 0.0 && *v < 500.0).map(|v| round1(v * PX_PER_PT)),
+            after: style.and_then(|s| num_of(s, "SpacingAfter")).filter(|v| *v > 0.0 && *v < 500.0).map(|v| round1(v * PX_PER_PT)),
             list: style.and_then(|s| child(s, "ListStyle")).and_then(|l| match attr(l, "ListType")? {
                 "Bullet" => Some(ListKind::Bullet),
                 "Number" | "Numbered" => Some(ListKind::Number),
@@ -209,6 +214,13 @@ fn paragraphs(xml: &str, link: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Pa
                 r.styled = true;
             }
             para.runs.push(r);
+        }
+        // Exact line spacing set on the paragraph itself, in points.
+        if style.and_then(|s| attr(s, "LineSpacingRule")) == Some("Exactly") {
+            let size = para.runs.iter().find_map(|r| r.size_px).or_else(|| named.as_ref().and_then(|n| n.size_px));
+            if let (Some(pt), Some(size)) = (style.and_then(|s| num_of(s, "LineSpacing")), size) {
+                para.line = Some(((pt * PX_PER_PT / size) * 100.0).round() / 100.0).filter(|l| (0.5..=5.0).contains(l));
+            }
         }
         out.push(para);
     }
@@ -475,9 +487,23 @@ fn paragraph(p: &Para, look: &Look, block_align: Align) -> String {
     if p.list.is_some() {
         return format!("<li>{inner}</li>");
     }
-    match p.align.filter(|a| *a != block_align) {
-        Some(a) => format!("<p style=\"text-align:{}\">{inner}</p>", a.css()),
-        None => format!("<p>{inner}</p>"),
+    let mut style = Vec::new();
+    if let Some(a) = p.align.filter(|a| *a != block_align) {
+        style.push(format!("text-align:{}", a.css()));
+    }
+    if let Some(l) = p.line.filter(|l| Some(*l) != look.line) {
+        style.push(format!("line-height:{l}em"));
+    }
+    if let Some(b) = p.before {
+        style.push(format!("margin-top:{b}px"));
+    }
+    if let Some(a) = p.after {
+        style.push(format!("margin-bottom:{a}px"));
+    }
+    if style.is_empty() {
+        format!("<p>{inner}</p>")
+    } else {
+        format!("<p style=\"{}\">{inner}</p>", style.join(";"))
     }
 }
 
@@ -620,6 +646,17 @@ mod tests {
         let t = convert(&Sources { raw: &styled, fmt: &fmt, plain: "The real words" }, Some(Align::Right), &|_| None, 5000).unwrap();
         assert_eq!((t.look.size_px, t.look.color.as_deref(), t.look.family.as_deref()), (Some(32.0), Some("#ffffff"), Some("Montserrat")));
         assert_eq!(base_look(&fmt).size_px, Some(16.0));
+    }
+
+    #[test]
+    fn exact_line_spacing_and_space_after_a_paragraph() {
+        let t = html(
+            r##"<Block><Style LineSpacingRule="Exactly" LineSpacing="16" SpacingAfter="12"/><Span Text="One"><Style FontSize="16"/></Span></Block>
+                <Block><Style SpacingBefore="6"/><Span Text="Two"><Style FontSize="16"/></Span></Block>
+                <Block><Span Text="Three"><Style FontSize="16"/></Span></Block>"##,
+        );
+        assert_eq!(t.look.line, Some(1.0), "the block's: the only spacing set");
+        assert_eq!(t.html, "<p style=\"margin-bottom:16px\">One</p><p style=\"margin-top:8px\">Two</p><p>Three</p>");
     }
 
     #[test]

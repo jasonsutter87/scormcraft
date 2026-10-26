@@ -55,8 +55,8 @@ pub(super) fn BlockContent(
                 label: plain_label(&env, label.as_ref()), show_value: true, accent: fill_color.to_string(),
             }
         },
-        BlockKind::Marker { label, content, .. } => rsx! {
-            MarkerView { uid: id.to_string(), title: html::plain(&env.text(label)), body: html::sanitize(&env.text(content)) }
+        BlockKind::Marker { label, content, color, .. } => rsx! {
+            MarkerView { uid: id.to_string(), title: html::plain(&env.text(label)), body: html::sanitize(&env.text(content)), color: color.as_ref().map(|c| c.to_string()) }
         },
         BlockKind::ScrollPanel { inner_blocks, scroll_direction, show_scrollbar } => {
             scroll_panel(inner_blocks, *scroll_direction, *show_scrollbar, t_ms)
@@ -327,13 +327,13 @@ fn embed_url(provider: VideoProvider, src: &str) -> Option<String> {
 /// A marker dot that opens a popover. A component of its own so the open
 /// state is a hook at a fixed position, not one inside `BlockContent`'s match.
 #[component]
-fn MarkerView(uid: String, title: String, body: String) -> Element {
+fn MarkerView(uid: String, title: String, body: String, color: Option<String>) -> Element {
     let env = use_context::<Env>();
     let mut open = use_signal(|| false);
     // A marker the learner has opened shows a tick, so they can see what is left.
     let mut seen = use_signal(|| false);
     let tip = format!("tip-{uid}");
-    let accent = env.course().theme.colors.primary.to_string();
+    let accent = color.unwrap_or_else(|| env.course().theme.colors.primary.to_string());
     let (fill, ring) = if seen() && !open() {
         ("#1F7A45".to_owned(), "0 4px 12px rgba(0,0,0,.3)")
     } else if open() {
