@@ -87,7 +87,9 @@ pub fn with_values(html: &str, values: &std::collections::BTreeMap<String, Strin
         let name = &c[1];
         let found = values.get(name).or_else(|| name.rsplit_once('.').and_then(|(_, last)| values.get(&format!("*.{last}"))));
         match found {
-            Some(v) => v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"),
+            // Escaped for any place a name can sit, an attribute too (a
+            // link's address): a value never ends the attribute it is in.
+            Some(v) => v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;"),
             None => c[0].to_owned(),
         }
     })
@@ -236,5 +238,11 @@ mod tests {
     fn variables_show_in_text() {
         let values = std::collections::BTreeMap::from([("Name".to_owned(), "<Ann>".to_owned()), ("*.ScorePoints".to_owned(), "20".to_owned())]);
         assert_eq!(with_values("<p>Hi %Name%, %Quiz1.ScorePoints% / 30 · 100% %Nobody%</p>", &values), "<p>Hi &lt;Ann&gt;, 20 / 30 · 100% %Nobody%</p>");
+        // A value inside an attribute stays inside it.
+        let evil = std::collections::BTreeMap::from([("V".to_owned(), "\" onmouseover=\"alert(1)".to_owned())]);
+        let html = sanitize(r#"<p><a href="https://x.example/%V%">hi</a></p>"#);
+        let out = with_values(&html, &evil);
+        assert!(!out.contains("\" onmouseover"), "{out}");
+        assert!(out.contains("&quot; onmouseover=&quot;"), "{out}");
     }
 }
