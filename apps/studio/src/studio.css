@@ -63,8 +63,9 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .studio-header, .topbar { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 14px 0 16px; background: var(--surface); border-bottom: 1px solid var(--line); flex: none; }
 .topbar-brand { display: flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 15px; letter-spacing: -.01em; padding: 4px 8px 4px 2px; border-radius: var(--r); }
 .topbar-brand:hover { background: var(--hover); }
-.brand-mark { width: 24px; height: 24px; border-radius: 7px; background: linear-gradient(135deg, #8b5cf6 0%, #6d4aff 45%, #22c1ee 100%); box-shadow: inset 0 0 0 1px rgba(255,255,255,.25); position: relative; }
-.brand-mark::after { content: ""; position: absolute; left: 7px; top: 6px; width: 10px; height: 12px; border-radius: 2px 6px 6px 2px; background: rgba(255,255,255,.92); }
+/* The Podium mark, the same as the website's (podium-site static/favicon.svg):
+   three rising bars on a violet-to-pink square. */
+.brand-mark { display: inline-block; width: 24px; height: 24px; border-radius: 7px; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%220%22 y1=%220%22 x2=%2232%22 y2=%2232%22%3E%3Cstop stop-color=%22%237c5cff%22/%3E%3Cstop offset=%221%22 stop-color=%22%23ff5ca8%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2232%22 height=%2232%22 rx=%229%22 fill=%22url(%23g)%22/%3E%3Crect x=%227%22 y=%2215%22 width=%225%22 height=%2210%22 rx=%221.5%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3Crect x=%2213.5%22 y=%228%22 width=%225%22 height=%2217%22 rx=%221.5%22 fill=%22%23fff%22/%3E%3Crect x=%2220%22 y=%2212%22 width=%225%22 height=%2213%22 rx=%221.5%22 fill=%22%23fff%22 opacity=%22.85%22/%3E%3C/svg%3E") center / 100% no-repeat; }
 .studio-tenant { color: var(--muted); padding: 3px 10px; border-radius: 999px; background: var(--hover); font-size: 12px; }
 .topbar-menu { appearance: none; border: 0; background: none; height: 32px; padding: 0 10px; border-radius: var(--r); cursor: pointer; font-weight: 500; }
 .topbar-menu:hover { background: var(--hover); }
