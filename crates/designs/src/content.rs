@@ -21,6 +21,23 @@ use serde_json::Value;
 
 use crate::Refusal;
 
+/// Blocks a theme's layout drew have ids that start `theme-`
+/// (`crate::layout`). On a slide that has any, a shape without the mark was
+/// added by the author and is kept.
+pub const THEME_ID_PREFIX: &str = "theme";
+
+fn drawn_by_theme(id: &str) -> bool {
+    id.strip_prefix(THEME_ID_PREFIX).is_some_and(|r| r.starts_with('-'))
+}
+
+/// Whether a theme's layout marked what it drew on this slide.
+fn marked(blocks: &[Value]) -> bool {
+    blocks.iter().any(|b| {
+        s(b, "id").is_some_and(drawn_by_theme)
+            || b.get("children").and_then(Value::as_array).is_some_and(|ch| marked(ch))
+    })
+}
+
 #[derive(Debug, Clone, Default)]
 pub struct Item {
     /// A number or symbol the item had (`1`), kept as it was written.
@@ -44,7 +61,8 @@ pub struct Content {
     pub media: Vec<Value>,
     pub footer: Option<Value>,
     /// Blocks a design leaves where they are: audio, hotspots and the like,
-    /// and decoration a trigger refers to.
+    /// decoration a trigger refers to, and shapes the author added to a
+    /// slide a theme laid out.
     pub kept: Vec<Value>,
 }
 
@@ -140,7 +158,14 @@ fn reading_order(blocks: &[Value]) -> Vec<Value> {
     v
 }
 
-fn walk(blocks: &[Value], flow: bool, path: &mut Vec<String>, refs: &BTreeSet<String>, leaves: &mut Vec<Leaf>, c: &mut Content) -> Result<(), Refusal> {
+/// What `walk` keeps apart from text: the ids triggers name, and whether
+/// the slide's decoration is marked as the theme's.
+struct Seen<'a> {
+    refs: &'a BTreeSet<String>,
+    marked: bool,
+}
+
+fn walk(blocks: &[Value], flow: bool, path: &mut Vec<String>, seen: &Seen, leaves: &mut Vec<Leaf>, c: &mut Content) -> Result<(), Refusal> {
     // A flow container's children are in reading order already; anything
     // placed freely is read top to bottom, left to right.
     let ordered = if flow { blocks.to_vec() } else { reading_order(blocks) };
@@ -148,19 +173,21 @@ fn walk(blocks: &[Value], flow: bool, path: &mut Vec<String>, refs: &BTreeSet<St
         let id = s(&b, "id").unwrap_or("").to_owned();
         match s(&b, "type").unwrap_or("") {
             "container" | "group" => {
-                if refs.contains(&id) {
+                if seen.refs.contains(&id) {
                     return Err(Refusal::Interactions);
                 }
                 let children = b.get("children").and_then(Value::as_array).cloned().unwrap_or_default();
                 let flows = s(&b, "type") == Some("container") && matches!(s(&b, "layout"), Some("row" | "column" | "grid"));
                 path.push(id);
-                walk(&children, flows, path, refs, leaves, c)?;
+                walk(&children, flows, path, seen, leaves, c)?;
                 path.pop();
             }
             "text" => leaves.push(Leaf { block: b, path: path.clone() }),
             "image" | "video" | "svg" => c.media.push(b),
             "button" => c.buttons.push(b),
-            "shape" if !refs.contains(&id) => {}
+            // Decoration is drawn again by the next design, unless a trigger
+            // needs it or the author added it to a themed slide.
+            "shape" if !seen.refs.contains(&id) && !(seen.marked && !drawn_by_theme(&id)) => {}
             _ => c.kept.push(b),
         }
     }
@@ -392,7 +419,7 @@ pub fn read(slide: &Slide) -> Result<Content, Refusal> {
     let blocks = v.get("blocks").and_then(Value::as_array).cloned().unwrap_or_default();
     let mut c = Content::default();
     let mut leaves = Vec::new();
-    walk(&blocks, false, &mut Vec::new(), &refs, &mut leaves, &mut c)?;
+    walk(&blocks, false, &mut Vec::new(), &Seen { refs: &refs, marked: marked(&blocks) }, &mut leaves, &mut c)?;
     if leaves.is_empty() {
         return Err(Refusal::NoContent);
     }

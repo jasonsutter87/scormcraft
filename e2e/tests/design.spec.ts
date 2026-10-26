@@ -93,3 +93,38 @@ test('a pack with layouts lays out every slide again, keeps every word, and swit
     expect(layout(back[i]), trail[i].name).toBe(layout(trail[i]));
   }
 });
+
+test('a shape the author adds to a themed slide stays when the theme changes', async ({ page }) => {
+  const id = await importCourse(sample('hiking-safety'));
+  await page.goto(`/courses/${id}`);
+  await expect(page.getByRole('main', { name: 'Slide canvas' })).toBeVisible();
+  const first = async () => (await savedCourse(id)).course.scenes[0].slides[0];
+  const shapes = (s: any) => {
+    const out: string[] = [];
+    const walk = (bs: any[]) => bs.forEach((b) => { if (b.type === 'shape') out.push(b.id); walk(b.children ?? []); });
+    walk(s.blocks);
+    return out;
+  };
+  const apply = async (name: string) => {
+    const card = page.locator('.pack-card').filter({ hasText: name });
+    if (!(await card.isVisible())) await page.getByRole('button', { name: 'Slide size, theme and background' }).click();
+    await card.getByRole('button', { name: /Apply/ }).click();
+    await waitSaved(page);
+  };
+  // Lay the course out once, so what the theme draws is marked as its own.
+  await apply('Soft Modern');
+  const themes = shapes(await first());
+  // Slide 1 is the one being edited.
+  await page.getByRole('button', { name: 'Add a shape' }).click();
+  await page.getByRole('menuitem', { name: /Oval|Rectangle/ }).first().click();
+  await waitSaved(page);
+  const mine = shapes(await first()).filter((x) => !themes.includes(x));
+  expect(mine).toHaveLength(1);
+
+  for (const name of ['Trail Guide', 'Soft Modern']) {
+    await apply(name);
+    const now = shapes(await first());
+    expect(now.filter((x) => x === mine[0]), `${name}: the author's shape`).toHaveLength(1);
+    expect(now.filter((x) => themes.includes(x)), `${name}: Soft Modern's first drawing`).toHaveLength(0);
+  }
+});

@@ -6,8 +6,10 @@
 //! role, and each item container is repeated for every item. A content block
 //! keeps its id, words, pictures, animations and states; it takes its place,
 //! size and look from the slot. Everything else in the layout (panels,
-//! shapes, rules) is copied with new ids. The slide's background comes from
-//! the layout too: it is part of the look.
+//! shapes, rules) is copied with new ids that start `theme-`, so the next
+//! layout knows it drew them: a shape without that mark is the author's, and
+//! stays where they put it. The slide's background comes from the layout
+//! too: it is part of the look.
 //!
 //! Nothing is lost. Content the layout has no slot for goes after the
 //! nearest slot of a like kind (an item part after the title, a picture
@@ -122,11 +124,10 @@ fn slot(b: &Value) -> Option<Slot> {
     Slot::parse(name(b)?)
 }
 
-/// A copy of `b` and everything in it with new ids.
+/// A copy of `b` and everything in it with new ids, marked as the theme's.
 fn fresh(mut b: Value) -> Value {
     if let Some(o) = b.as_object_mut() {
-        let kind = o.get("type").and_then(Value::as_str).unwrap_or("block").to_owned();
-        o.insert("id".into(), json!(Id::with_prefix(&kind).to_string()));
+        o.insert("id".into(), json!(Id::with_prefix(content::THEME_ID_PREFIX).to_string()));
         if let Some(Value::Array(ch)) = o.get_mut("children") {
             let old = std::mem::take(ch);
             *ch = old.into_iter().map(fresh).collect();

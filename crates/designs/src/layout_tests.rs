@@ -243,3 +243,43 @@ fn labels_are_the_layouts_words_and_never_the_courses() {
     assert!(extra.is_empty(), "a label came back as content");
     assert_eq!(words(&twice), words(&s));
 }
+
+fn shapes(slide: &Slide) -> Vec<String> {
+    fn walk(bs: &[Block], out: &mut Vec<String>) {
+        for b in bs {
+            if matches!(b.kind, BlockKind::Shape { .. }) {
+                out.push(b.id().to_string());
+            }
+            walk(&b.kind.children().into_iter().cloned().collect::<Vec<_>>(), out);
+        }
+    }
+    let mut out = Vec::new();
+    walk(&slide.base.blocks, &mut out);
+    out
+}
+
+#[test]
+fn a_shape_the_author_adds_survives_a_change_of_theme() {
+    let (trail, soft) = (pack("trail-guide"), pack("soft-modern"));
+    let course = applied(&sample("workplace-safety"), &trail);
+    // What Trail Guide drew is marked as its own.
+    let first = course.slides().next().unwrap().clone();
+    assert!(!shapes(&first).is_empty() && shapes(&first).iter().all(|id| id.starts_with("theme-")), "{:?}", shapes(&first));
+
+    // The author draws a circle on the first slide.
+    let mut edited = course.clone();
+    let mine = json!({ "id": "shape-00000000-0000-4000-8000-00000000c1c1", "type": "shape", "shape": "circle",
+        "position": { "x": 1100, "y": 40 }, "size": { "width": 80, "height": 80 }, "fill": "#ff0000" });
+    edited.scenes[0].slides[0].base.blocks.push(serde_json::from_value(mine).unwrap());
+
+    let swapped = applied(&edited, &soft);
+    let back = applied(&swapped, &trail);
+    for (what, c) in [("Soft Modern", &swapped), ("Trail Guide again", &back)] {
+        let s = c.slides().next().unwrap();
+        let ids = shapes(s);
+        assert_eq!(ids.iter().filter(|id| id.ends_with("c1c1")).count(), 1, "{what}: the author's circle");
+        // Every other shape is the new theme's; the old theme's are gone.
+        assert!(ids.iter().filter(|id| !id.ends_with("c1c1")).all(|id| id.starts_with("theme-")), "{what}");
+        assert!(!ids.iter().any(|id| shapes(&first).contains(id)), "{what}: the old theme's decoration stayed");
+    }
+}
