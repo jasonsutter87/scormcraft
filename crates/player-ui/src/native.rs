@@ -77,7 +77,10 @@ pub fn media_levels(volume: f64, speed: f64) {
 
 /// An audio element in the window, driven from Rust. What it is doing
 /// (paused, ended, where) is mirrored here from the window a few times a
-/// second, and set straight away by what Rust asks of it.
+/// second, and set straight away by what Rust asks of it. Between readings a
+/// playing element's position runs on with the clock, so the narration's
+/// drift check sees where it is, not where it was up to 200 ms ago (which
+/// it would "correct" with a seek, again and again).
 pub struct Audio {
     key: String,
     state: Rc<RefCell<AudioState>>,
@@ -92,6 +95,30 @@ struct AudioState {
     volume: f64,
     #[serde(default)]
     gone: bool,
+    /// When `time` was true (`podium_platform::now_ms`): a playing element
+    /// has moved on since, by the time passed at its rate.
+    #[serde(skip)]
+    at: f64,
+    /// Bumped by every command, so a reading taken before one doesn't undo it.
+    #[serde(skip)]
+    commands: u64,
+}
+
+impl AudioState {
+    fn time_now(&self) -> f64 {
+        if self.paused || self.ended {
+            self.time
+        } else {
+            self.time + (podium_platform::now_ms() - self.at).max(0.0) / 1000.0 * self.rate
+        }
+    }
+
+    /// Note a command: what it set is true from now.
+    fn command(&mut self) {
+        self.time = self.time_now();
+        self.at = podium_platform::now_ms();
+        self.commands += 1;
+    }
 }
 
 impl Audio {
@@ -102,7 +129,7 @@ impl Audio {
             js_str(url),
             js_str(&key)
         ));
-        let state = Rc::new(RefCell::new(AudioState { paused: true, rate: 1.0, volume: 1.0, ..AudioState::default() }));
+        let state = Rc::new(RefCell::new(AudioState { paused: true, rate: 1.0, volume: 1.0, at: podium_platform::now_ms(), ..AudioState::default() }));
         let weak = Rc::downgrade(&state);
         let watch = key.clone();
         dioxus::core::spawn_forever(async move {
@@ -113,11 +140,18 @@ impl Audio {
             loop {
                 podium_platform::sleep(200).await;
                 let Some(state) = weak.upgrade() else { break };
-                if let Some(now) = eval::<AudioState>(&script).await {
-                    if now.gone {
-                        break;
-                    }
-                    *state.borrow_mut() = now;
+                let asked_at = podium_platform::now_ms();
+                let commands = state.borrow().commands;
+                drop(state);
+                let Some(now) = eval::<AudioState>(&script).await else { continue };
+                if now.gone {
+                    break;
+                }
+                let Some(state) = weak.upgrade() else { break };
+                let mut st = state.borrow_mut();
+                // A command sent while the window answered wins over the answer.
+                if st.commands == commands {
+                    *st = AudioState { at: asked_at, commands, ..now };
                 }
             }
         });
@@ -131,13 +165,21 @@ impl Audio {
     /// Start playing. Whether the window allows it shows in [`Audio::paused`]
     /// a moment later; the result is for the browser's signature.
     pub fn play(&self) -> Result<(), std::convert::Infallible> {
-        self.state.borrow_mut().paused = false;
+        {
+            let mut st = self.state.borrow_mut();
+            st.command();
+            st.paused = false;
+        }
         self.call("a.play().catch(() => {});");
         Ok(())
     }
 
     pub fn pause(&self) -> Result<(), std::convert::Infallible> {
-        self.state.borrow_mut().paused = true;
+        {
+            let mut st = self.state.borrow_mut();
+            st.command();
+            st.paused = true;
+        }
         self.call("a.pause();");
         Ok(())
     }
@@ -151,12 +193,13 @@ impl Audio {
     }
 
     pub fn current_time(&self) -> f64 {
-        self.state.borrow().time
+        self.state.borrow().time_now()
     }
 
     pub fn set_current_time(&self, s: f64) {
         {
             let mut st = self.state.borrow_mut();
+            st.command();
             st.time = s;
             st.ended = false;
         }
@@ -168,7 +211,11 @@ impl Audio {
     }
 
     pub fn set_playback_rate(&self, r: f64) {
-        self.state.borrow_mut().rate = r;
+        {
+            let mut st = self.state.borrow_mut();
+            st.command();
+            st.rate = r;
+        }
         self.call(&format!("a.playbackRate = {r};"));
     }
 
