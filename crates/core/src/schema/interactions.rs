@@ -132,7 +132,7 @@ pub struct QuestionBase {
     pub remediation: Option<Remediation>,
     /// Asked on the slide itself rather than in the player's quiz panel.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub placement: Option<QuestionPlacement>,
+    pub placement: Option<Box<QuestionPlacement>>,
 }
 
 /// A question laid out on its slide, the way Storyline draws one: the
@@ -736,6 +736,9 @@ pub enum TriggerAction {
         #[serde(default)]
         direction: NavDirection,
     },
+    /// End the learner's session: report to the LMS one last time and close
+    /// the course's window, where the browser allows it.
+    ExitCourse,
 }
 
 static CLASS_RX: std::sync::LazyLock<regex::Regex> =

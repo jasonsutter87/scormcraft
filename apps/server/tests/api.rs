@@ -464,7 +464,9 @@ async fn imports_a_storyline_file_and_keeps_its_media() {
     let list = c.get(&format!("/api/v1/tenants/{t}/courses"), &token).await;
     assert_eq!(list.body["items"][0]["slideCount"], 2);
     let assets = c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await;
-    assert_eq!(assets.body["items"].as_array().unwrap().len(), 2, "the picture and the narration are stored; captions travel in the course");
+    let kinds: Vec<&str> = assets.body["items"].as_array().unwrap().iter().filter_map(|a| a["type"].as_str()).collect();
+    assert_eq!(kinds.iter().filter(|k| **k != "font").count(), 2, "the picture and the narration are stored; captions travel in the course: {kinds:?}");
+    assert!(kinds.contains(&"font"), "and the font the text names, from Podium's own: {kinds:?}");
 }
 
 /// A two-slide PowerPoint deck: a title, a picture, speaker notes and a fade.

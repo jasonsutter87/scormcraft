@@ -7060,6 +7060,19 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "End the learner's session: report to the LMS one last time and close\nthe course's window, where the browser allows it.",
+          "properties": {
+            "type": {
+              "const": "exitCourse",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ]
     },

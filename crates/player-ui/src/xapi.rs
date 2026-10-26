@@ -48,9 +48,31 @@ pub(crate) struct Link {
 
 impl Link {
     pub(crate) fn open(start: XapiStart, course: Arc<Course>) -> Rc<Link> {
+        let resuming = start.saved_state().is_some();
         let link = Rc::new(Link { launch: start.launch, course, sent: RefCell::new(Sent::default()) });
-        link.send(vec![(Verb::Initialized, Object::Course { title: &link.title() }, Outcome::default())]);
+        let title = link.title();
+        let mut due = vec![(Verb::Initialized, Object::Course { title: &title }, Outcome::default())];
+        if resuming {
+            due.push((Verb::Resumed, Object::Course { title: &title }, Outcome::default()));
+        }
+        link.send(due);
         link
+    }
+
+    /// A question was answered: what was asked, what the learner said, and
+    /// how it was graded.
+    pub(crate) fn answered(&self, question: &podium_core::schema::Question, answer: &podium_player::Answer, grade: &podium_player::Grade, _attempts: u32) {
+        let lang = self.lang();
+        let text = |s: &podium_core::schema::LocalizedString| s.resolve(&lang, &lang).unwrap_or_default().to_owned();
+        let definition = xapi::interaction(question, &lang, &text);
+        let outcome = Outcome {
+            success: Some(grade.correct),
+            completion: Some(true),
+            points: Some((grade.earned, grade.possible)),
+            response: Some(xapi::response(answer)),
+            ..Outcome::default()
+        };
+        self.send(vec![(Verb::Answered, Object::Question { id: question.base.id.as_str(), definition }, outcome)]);
     }
 
     fn lang(&self) -> String {
@@ -87,8 +109,15 @@ impl Link {
     /// The session is over.
     pub(crate) fn finish(&self, progress: &podium_player::lms::Progress) {
         self.report(progress);
+        let title = self.title();
         let outcome = Outcome { session_ms: Some(progress.session_ms), ..Outcome::default() };
-        self.send(vec![(Verb::Terminated, Object::Course { title: &self.title() }, outcome)]);
+        let mut due = Vec::new();
+        // Leaving part-way: the learner can come back to where they were.
+        if !progress.completed {
+            due.push((Verb::Suspended, Object::Course { title: &title }, outcome.clone()));
+        }
+        due.push((Verb::Terminated, Object::Course { title: &title }, outcome));
+        self.send(due);
     }
 
     fn send(&self, due: Vec<(Verb, Object, Outcome)>) {

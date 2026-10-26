@@ -20,13 +20,23 @@
 //! - `initialized` when the course opens, and `terminated` when it closes.
 //! - `experienced` for each slide the learner reaches, with the course as
 //!   its parent.
+//! - `answered` for each question submitted: the question as a
+//!   `cmi.interaction` activity (its type, choices and correct response),
+//!   with the learner's response, whether it was right and the points.
 //! - `completed` once the course is complete, and `passed` or `failed` with
 //!   the score once it has a result. Each is sent once per launch.
+//! - `resumed` when a launch picks up a saved place, and `suspended` when
+//!   the learner leaves before the course is complete.
+//!
+//! Slides and questions name the course as their parent activity.
 //!
 //! Where the learner was is kept with the State API under [`STATE_ID`], in
 //! the same resume format SCORM uses (see [`crate::lms`]).
 
+use podium_core::schema::{LocalizedString, Question, QuestionKind};
 use serde_json::{json, Value};
+
+use crate::grade::Answer;
 
 /// The xAPI version spoken, for the `X-Experience-API-Version` header.
 pub const VERSION: &str = "1.0.3";
@@ -42,6 +52,7 @@ pub const STATE_LIMIT: usize = 64_000;
 /// The activity type of the whole course, and of a slide in it.
 const COURSE_TYPE: &str = "http://adlnet.gov/expapi/activities/course";
 const SLIDE_TYPE: &str = "http://adlnet.gov/expapi/activities/lesson";
+const INTERACTION_TYPE: &str = "http://adlnet.gov/expapi/activities/cmi.interaction";
 
 /// Where to report, from the launch URL.
 #[derive(Debug, Clone, PartialEq)]
@@ -183,6 +194,8 @@ pub fn statements_url(l: &Launch) -> String {
 pub enum Object<'a> {
     Course { title: &'a str },
     Slide { id: &'a str, title: &'a str },
+    /// A question, with its definition from [`interaction`].
+    Question { id: &'a str, definition: Value },
 }
 
 /// The xAPI verbs Podium uses, from the ADL vocabulary.
@@ -193,6 +206,9 @@ pub enum Verb {
     Completed,
     Passed,
     Failed,
+    Answered,
+    Resumed,
+    Suspended,
     Terminated,
 }
 
@@ -204,6 +220,9 @@ impl Verb {
             Verb::Completed => "completed",
             Verb::Passed => "passed",
             Verb::Failed => "failed",
+            Verb::Answered => "answered",
+            Verb::Resumed => "resumed",
+            Verb::Suspended => "suspended",
             Verb::Terminated => "terminated",
         }
     }
@@ -218,6 +237,10 @@ pub struct Outcome {
     pub completion: Option<bool>,
     /// How long this launch has run.
     pub session_ms: Option<f64>,
+    /// An answer's points: earned and possible.
+    pub points: Option<(f64, f64)>,
+    /// What the learner answered, in the interaction's response format.
+    pub response: Option<String>,
 }
 
 /// One statement, ready to send. `id` is a fresh UUID and `timestamp` an
@@ -228,6 +251,7 @@ pub fn statement(l: &Launch, verb: Verb, object: &Object, outcome: &Outcome, id:
         "id": l.activity_id,
         "definition": { "type": COURSE_TYPE },
     });
+    let part_of_course = !matches!(object, Object::Course { .. });
     let object = match object {
         Object::Course { title } => json!({
             "objectType": "Activity",
@@ -239,6 +263,11 @@ pub fn statement(l: &Launch, verb: Verb, object: &Object, outcome: &Outcome, id:
             "id": format!("{}/slides/{}", l.activity_id, encode(id)),
             "definition": { "type": SLIDE_TYPE, "name": { lang: title } },
         }),
+        Object::Question { id, definition } => json!({
+            "objectType": "Activity",
+            "id": format!("{}/questions/{}", l.activity_id, encode(id)),
+            "definition": definition,
+        }),
     };
     let mut s = json!({
         "id": id,
@@ -249,8 +278,11 @@ pub fn statement(l: &Launch, verb: Verb, object: &Object, outcome: &Outcome, id:
         },
         "object": object,
         "timestamp": timestamp,
-        "context": { "contextActivities": { "grouping": [course] } },
+        "context": { "language": lang },
     });
+    if part_of_course {
+        s["context"]["contextActivities"] = json!({ "parent": [course] });
+    }
     if let Some(r) = &l.registration {
         s["context"]["registration"] = r.as_str().into();
     }
@@ -258,6 +290,12 @@ pub fn statement(l: &Launch, verb: Verb, object: &Object, outcome: &Outcome, id:
     if let Some(score) = outcome.score {
         let score = score.clamp(0.0, 100.0);
         result.insert("score".into(), json!({ "scaled": score / 100.0, "raw": score, "min": 0, "max": 100 }));
+    } else if let Some((earned, possible)) = outcome.points.filter(|(_, p)| *p > 0.0) {
+        let earned = earned.clamp(0.0, possible);
+        result.insert("score".into(), json!({ "scaled": ((earned / possible) * 1000.0).round() / 1000.0, "raw": earned, "min": 0, "max": possible }));
+    }
+    if let Some(r) = &outcome.response {
+        result.insert("response".into(), r.as_str().into());
     }
     if let Some(success) = outcome.success {
         result.insert("success".into(), success.into());
@@ -275,6 +313,55 @@ pub fn statement(l: &Launch, verb: Verb, object: &Object, outcome: &Outcome, id:
 }
 
 /// An ISO 8601 duration, to the hundredth of a second: `PT75.5S`.
+/// A question as an xAPI `cmi.interaction` activity definition: its
+/// interaction type, its parts (choices; or sources and targets to match)
+/// and its correct response pattern. `text` resolves the course's
+/// localized strings.
+pub fn interaction(q: &Question, lang: &str, text: &dyn Fn(&LocalizedString) -> String) -> Value {
+    let prompt = text(&q.base.prompt);
+    let part = |id: &str, t: String| json!({ "id": id, "description": { lang: t } });
+    let mut d = json!({
+        "type": INTERACTION_TYPE,
+        "name": { lang: prompt },
+        "description": { lang: prompt },
+    });
+    let (kind, patterns) = match &q.kind {
+        QuestionKind::MultipleChoice { choices, .. } => {
+            d["choices"] = choices.iter().map(|c| part(c.id.as_str(), text(&c.text))).collect();
+            ("choice", vec![choices.iter().filter(|c| c.correct).map(|c| c.id.to_string()).collect::<Vec<_>>().join("[,]")])
+        }
+        QuestionKind::TrueFalse { correct_answer } => ("true-false", vec![correct_answer.to_string()]),
+        QuestionKind::FillInBlank { accepted_answers, case_sensitive } => {
+            let case = if *case_sensitive { "{case_matters=true}" } else { "" };
+            ("fill-in", accepted_answers.iter().map(|a| format!("{case}{}", a.value)).collect())
+        }
+        QuestionKind::Matching { pairs } => {
+            d["source"] = pairs.iter().map(|p| part(p.id.as_str(), text(&p.prompt))).collect();
+            d["target"] = pairs.iter().map(|p| part(p.id.as_str(), text(&p.matches))).collect();
+            ("matching", vec![pairs.iter().map(|p| format!("{0}[.]{0}", p.id)).collect::<Vec<_>>().join("[,]")])
+        }
+        QuestionKind::DragDrop { items, zones } => {
+            d["source"] = items.iter().map(|i| part(i.id.as_str(), text(&i.label))).collect();
+            d["target"] = zones.iter().map(|z| part(&z.id, text(&z.label))).collect();
+            ("matching", vec![items.iter().map(|i| format!("{}[.]{}", i.id, i.zone)).collect::<Vec<_>>().join("[,]")])
+        }
+    };
+    d["interactionType"] = kind.into();
+    d["correctResponsesPattern"] = patterns.into();
+    d
+}
+
+/// An answer in the response format of its question's interaction type.
+pub fn response(answer: &Answer) -> String {
+    match answer {
+        Answer::Choices(ids) => ids.iter().map(|i| i.to_string()).collect::<Vec<_>>().join("[,]"),
+        Answer::TrueFalse(b) => b.to_string(),
+        Answer::Text(t) => t.clone(),
+        Answer::Pairs(m) => m.iter().map(|(a, b)| format!("{a}[.]{b}")).collect::<Vec<_>>().join("[,]"),
+        Answer::Placement(m) => m.iter().map(|(a, b)| format!("{a}[.]{b}")).collect::<Vec<_>>().join("[,]"),
+    }
+}
+
 pub fn duration(ms: f64) -> String {
     let hundredths = (ms.max(0.0) / 10.0).round() as u64;
     let (whole, part) = (hundredths / 100, hundredths % 100);
@@ -316,7 +403,7 @@ impl Sent {
         }
         if let Some(passed) = now.passed.filter(|p| self.result != Some(*p)) {
             self.result = Some(passed);
-            let outcome = Outcome { score: now.score, success: Some(passed), completion: Some(now.completed), session_ms: Some(now.session_ms) };
+            let outcome = Outcome { score: now.score, success: Some(passed), completion: Some(now.completed), session_ms: Some(now.session_ms), ..Outcome::default() };
             out.push((if passed { Verb::Passed } else { Verb::Failed }, Object::Course { title: course_title }, outcome));
         }
         out
@@ -384,7 +471,7 @@ mod tests {
     #[test]
     fn statements_follow_the_spec() {
         let l = launch();
-        let outcome = Outcome { score: Some(66.7), success: Some(false), completion: Some(true), session_ms: Some(75_500.0) };
+        let outcome = Outcome { score: Some(66.7), success: Some(false), completion: Some(true), session_ms: Some(75_500.0), ..Outcome::default() };
         let s = statement(&l, Verb::Failed, &Object::Course { title: "Safety" }, &outcome, "id-1", "2026-10-25T08:00:00Z", "en");
         assert_eq!(s["verb"]["id"], "http://adlnet.gov/expapi/verbs/failed");
         assert_eq!(s["actor"]["name"], "Ada");
@@ -395,13 +482,54 @@ mod tests {
         assert_eq!(s["result"]["duration"], "PT75.50S");
         assert_eq!(s["context"]["registration"], "760e3480-ba55-4991-94b0-01820dbd23a2");
         let slide = statement(&l, Verb::Experienced, &Object::Slide { id: "s 1", title: "Intro" }, &Outcome::default(), "id-2", "t", "en");
+        assert!(s["context"].get("contextActivities").is_none(), "the course is no part of itself");
+        assert_eq!(s["context"]["language"], "en");
         assert_eq!(slide["object"]["id"], "urn:podium:course:1/slides/s%201");
-        assert_eq!(slide["context"]["contextActivities"]["grouping"][0]["id"], "urn:podium:course:1");
+        assert_eq!(slide["context"]["contextActivities"]["parent"][0]["id"], "urn:podium:course:1");
         assert!(slide.get("result").is_none());
+    }
+
+    fn question(kind: Value) -> Question {
+        let mut q = json!({ "id": "00000110-0000-4000-8000-000000000000", "prompt": { "en": "Pick" } });
+        q.as_object_mut().unwrap().extend(kind.as_object().unwrap().clone());
+        serde_json::from_value(q).unwrap()
+    }
+
+    fn en(s: &LocalizedString) -> String {
+        s.get("en").unwrap_or_default().to_owned()
+    }
+
+    #[test]
+    fn an_answer_is_reported_as_a_cmi_interaction() {
+        let (a, b) = ("00000111-0000-4000-8000-000000000000", "00000112-0000-4000-8000-000000000000");
+        let q = question(json!({ "type": "multiple-choice", "allowMultiple": true, "choices": [
+            { "id": a, "text": { "en": "Yes" }, "correct": true }, { "id": b, "text": { "en": "No" }, "correct": true }] }));
+        let d = interaction(&q, "en", &en);
+        assert_eq!(d["type"], "http://adlnet.gov/expapi/activities/cmi.interaction");
+        assert_eq!(d["interactionType"], "choice");
+        assert_eq!(d["choices"][1], json!({ "id": b, "description": { "en": "No" } }));
+        assert_eq!(d["correctResponsesPattern"], json!([format!("{a}[,]{b}")]));
+        let answer = Answer::Choices(vec![podium_core::Id::try_from(a).unwrap()]);
+        let outcome = Outcome { success: Some(false), points: Some((0.0, 10.0)), response: Some(response(&answer)), ..Outcome::default() };
+        let s = statement(&launch(), Verb::Answered, &Object::Question { id: q.base.id.as_str(), definition: d }, &outcome, "id", "t", "en");
+        assert_eq!(s["verb"]["id"], "http://adlnet.gov/expapi/verbs/answered");
+        assert_eq!(s["object"]["id"], "urn:podium:course:1/questions/00000110-0000-4000-8000-000000000000");
+        assert_eq!(s["result"], json!({ "success": false, "response": a, "score": { "scaled": 0.0, "raw": 0.0, "min": 0, "max": 10.0 } }));
+        assert_eq!(s["context"]["contextActivities"]["parent"][0]["id"], "urn:podium:course:1");
+
+        let tf = interaction(&question(json!({ "type": "true-false", "correctAnswer": false })), "en", &en);
+        assert_eq!((tf["interactionType"].as_str(), tf["correctResponsesPattern"][0].as_str()), (Some("true-false"), Some("false")));
+        let fill = interaction(&question(json!({ "type": "fill-in-blank", "caseSensitive": true, "acceptedAnswers": [{ "value": "Yoda" }, { "value": "yoda" }] })), "en", &en);
+        assert_eq!(fill["correctResponsesPattern"], json!(["{case_matters=true}Yoda", "{case_matters=true}yoda"]));
+        let p = "00000120-0000-4000-8000-000000000000";
+        let m = interaction(&question(json!({ "type": "matching", "pairs": [{ "id": p, "prompt": { "en": "Sith" }, "match": { "en": "Dark" } }] })), "en", &en);
+        assert_eq!((m["interactionType"].as_str(), m["target"][0]["description"]["en"].as_str()), (Some("matching"), Some("Dark")));
+        assert_eq!(m["correctResponsesPattern"][0], format!("{p}[.]{p}"));
     }
 
     #[test]
     fn each_milestone_is_sent_once() {
+        assert_eq!(Verb::Suspended.word(), "suspended");
         let mut sent = Sent::default();
         let mut now = Now { slide_id: "a", slide_title: "A", completed: false, passed: None, score: None, session_ms: 1000.0 };
         let verbs = |v: Vec<(Verb, Object, Outcome)>| v.into_iter().map(|(v, ..)| v).collect::<Vec<_>>();

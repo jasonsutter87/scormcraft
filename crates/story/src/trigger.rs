@@ -105,10 +105,7 @@ fn actions(sh: &mut Shared, sc: &Scope, owner: &Owner, data: Node) -> Vec<Trigge
         "jumpToFileUrl" | "jumpToUrl" => open_url(sh, data).into_iter().collect(),
         // Submitting on a question slide submits its answers.
         "SubmitQuizSL" | "submitInteraction" => vec![TriggerAction::SubmitResults],
-        "exitProject" => {
-            sh.notes.count("Exit course triggers were skipped (Podium has no such action)");
-            Vec::new()
-        }
+        "exitProject" => vec![TriggerAction::ExitCourse],
         other => {
             sh.notes.count(format!("triggers with the \"{other}\" action were skipped"));
             Vec::new()
@@ -438,9 +435,9 @@ mod tests {
     fn what_podium_cannot_do_is_counted() {
         let w = world();
         let o = placed(0.0, 0.0, true, None);
-        for action in ["exitProject", "teleport"] {
-            let (t, notes) = run(&data("OnClick", action, "spec", ""), Owner::Object(o.clone()), &w);
-            assert!(t.is_none() && notes.len() == 1, "{action}");
-        }
+        let (t, notes) = run(&data("OnClick", "teleport", "spec", ""), Owner::Object(o.clone()), &w);
+        assert!(t.is_none() && notes.len() == 1);
+        let (t, _) = run(&data("OnClick", "exitProject", "spec", ""), Owner::Object(o.clone()), &w);
+        assert_eq!(t.unwrap().actions, [TriggerAction::ExitCourse]);
     }
 }

@@ -96,7 +96,8 @@ fn kind_fields(action: &TriggerAction, l: &Lookup, set: Callback<TriggerAction>)
         | TriggerAction::SubmitResults
         | TriggerAction::PauseTimeline
         | TriggerAction::ResumeTimeline
-        | TriggerAction::RestartTimeline => rsx! {},
+        | TriggerAction::RestartTimeline
+        | TriggerAction::ExitCourse => rsx! {},
     }
 }
 

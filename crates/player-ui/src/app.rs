@@ -77,8 +77,25 @@ pub struct Ctl {
 
 impl Ctl {
     pub fn send(mut self, input: Input) {
+        let submitted = match &input {
+            Input::Submit { id, answer } => Some((id.clone(), answer.clone())),
+            _ => None,
+        };
         let effects = self.engine.write().handle(input);
         self.sync();
+        // A graded answer goes to the LMS as it is given.
+        if let (Some((qid, answer)), Some(lms)) = (submitted, self.lms.peek().clone()) {
+            for e in &effects {
+                if let Effect::Graded { id, grade, attempts, .. } = e {
+                    if *id == qid {
+                        let engine = self.engine.peek();
+                        if let Some(q) = engine.slide_questions().into_iter().find(|q| &q.base.id == id) {
+                            lms.answered(q, &answer, grade, *attempts);
+                        }
+                    }
+                }
+            }
+        }
         let changed = effects.iter().any(|e| matches!(e, Effect::SlideEntered { .. } | Effect::Status { .. } | Effect::Graded { .. }));
         for e in effects {
             self.apply(e);
@@ -196,6 +213,8 @@ impl Ctl {
         if let Some(w) = web_sys::window() {
             let _ = w.close();
         }
+        // Still here: the browser keeps a window it didn't open by script.
+        self.info(if self.in_lms() { "Your progress is saved. You can close this window now." } else { "You can close this window now." });
     }
 
     /// The learner chose to hear the narration.
@@ -279,6 +298,7 @@ impl Ctl {
                 tracing_status(completed, passed, score);
             }
             Effect::SubmitAnswers => self.submit_all(),
+            Effect::ExitCourse => self.leave(),
             _ => {}
         }
     }
