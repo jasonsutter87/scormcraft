@@ -117,3 +117,36 @@ test('an LMS that launches with an older Tin Can actor and no activity id still 
   expect(first.actor).toEqual({ objectType: 'Agent', name: 'Tess Tester', account: { homePage: 'https://lms.test', name: 'tess-7' } });
   expect(lrs.statements.find((s) => s.verb.display['en-US'] === 'initialized').object.id).toBe(declared);
 });
+
+test('an answered question reaches the LRS as a cmi.interaction, and a return visit is a resume', async ({ page }) => {
+  const c = sample('customer-service');
+  c.navigation.mode = 'free';
+  c.scenes[1].locked = false;
+  const pkg = await exportXapi(await importCourse(c));
+  const lrs: Lrs = { statements: [], state: null, puts: 0 };
+  await launch(page, pkg, lrs);
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  for (let i = 2; i <= 9; i++) {
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await expect(page.getByText(`${i} / 12`)).toBeVisible();
+  }
+  const quiz = page.getByRole('region', { name: 'Questions' });
+  await quiz.getByText('False', { exact: true }).click();
+  await quiz.getByRole('button', { name: 'Submit' }).click();
+  await expect.poll(() => verbs(lrs)).toContain('answered');
+  const answered = lrs.statements.find((s) => s.verb.display['en-US'] === 'answered');
+  expect(answered.verb.id).toBe('http://adlnet.gov/expapi/verbs/answered');
+  expect(answered.object.id).toBe('urn:podium:course:test/questions/3eb7ef0e-7990-5db6-8023-68141cba494e');
+  expect(answered.object.definition.type).toBe('http://adlnet.gov/expapi/activities/cmi.interaction');
+  expect(answered.object.definition.interactionType).toBe('true-false');
+  expect(answered.object.definition.correctResponsesPattern).toEqual(['false']);
+  expect(answered.result).toMatchObject({ success: true, response: 'false', score: { raw: 10, max: 10, scaled: 1 } });
+  expect(answered.context.contextActivities.parent[0].id).toBe('urn:podium:course:test');
+  await expect.poll(() => lrs.puts).toBeGreaterThan(0);
+
+  const again = await page.context().newPage();
+  const second: Lrs = { statements: [], state: lrs.state, puts: 0 };
+  await launch(again, pkg, second);
+  await expect(again.getByText('9 / 12')).toBeVisible();
+  await expect.poll(() => verbs(second)).toEqual(expect.arrayContaining(['initialized', 'resumed']));
+});

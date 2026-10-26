@@ -157,9 +157,11 @@ impl Env {
 
 /// The slide canvas at authored size: background, the slide master's
 /// blocks, the slide's blocks, then visible layers on top. The host scales
-/// it to fit.
+/// it to fit. `children` are drawn over the slide's blocks and under its
+/// layers, in its coordinates: the player's inputs for a question placed on
+/// the slide.
 #[component]
-pub fn Stage(slide_id: Id) -> Element {
+pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let env = use_context::<Env>();
     let Some(mut slide) = env.course().slides().find(|s| s.id() == &slide_id).cloned() else {
         return rsx! { div { "Slide not found" } };
@@ -179,6 +181,8 @@ pub fn Stage(slide_id: Id) -> Element {
         view.layers.iter().filter_map(|id| slide.base.layers.iter().find(|l| &l.id == id).cloned()).collect();
     drop(view);
     let hide_base = layers.iter().any(|l| l.hide_base_objects);
+    // Above every block of the slide's own.
+    let top = slide.base.blocks.iter().map(|b| b.base.layer_order).max().unwrap_or(0) + 1;
     let block_base = layers.iter().any(|l| l.prevent_base_interaction || l.is_dialog);
     // The author's focus ring, for the player's stylesheet to draw.
     let focus = env
@@ -226,8 +230,13 @@ pub fn Stage(slide_id: Id) -> Element {
                 }
                 // The player asks a placed question with its own inputs;
                 // the studio shows where they go.
-                if env.editing && reflow.is_none() {
-                    PlacedChoices { slide: slide.clone() }
+                if reflow.is_none() {
+                    div { style: "position:absolute;inset:0;pointer-events:none;z-index:{top};",
+                        if env.editing {
+                            PlacedChoices { slide: slide.clone() }
+                        }
+                        {children}
+                    }
                 }
             }
             for layer in layers {
