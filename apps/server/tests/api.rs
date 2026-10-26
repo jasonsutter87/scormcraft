@@ -86,6 +86,20 @@ fn id(n: u32) -> String {
     format!("{n:08x}-0000-4000-8000-000000000000")
 }
 
+/// The token in an invitation's link (`…/invite#<token>`).
+fn invite_token(sent: &Res) -> String {
+    sent.body["link"].as_str().expect("an invitation link").split_once('#').expect("a token after #").1.to_owned()
+}
+
+/// `who`, signed in as `email`, joins tenant `t` as `role`: invited by `by`,
+/// then opening the link.
+async fn join(c: &Client, by: &str, t: &str, email: &str, role: &str, who: &str) {
+    let sent = c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(by), json!({ "email": email, "role": role })).await;
+    assert_eq!(sent.status, StatusCode::CREATED, "{:?}", sent.body);
+    let r = c.json("POST", "/api/v1/invitations/accept", Some(who), json!({ "token": invite_token(&sent) })).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+}
+
 fn course() -> Value {
     json!({
         "id": id(1),
@@ -205,8 +219,7 @@ async fn roles_are_enforced() {
     let c = Client::new().await;
     let (owner, t) = c.signup("ada@example.com", "Acme").await;
     let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
-    let add = c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
-    assert_eq!(add.status, StatusCode::NO_CONTENT);
+    join(&c, &owner, &t, "val@example.com", "viewer", &viewer).await;
 
     c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&owner), course()).await;
     assert_eq!(c.get(&format!("/api/v1/tenants/{t}/courses"), &viewer).await.status, StatusCode::OK);
@@ -879,13 +892,26 @@ async fn adding_a_member_does_not_reveal_who_has_an_account() {
     let members = format!("/api/v1/tenants/{t}/members");
     let known = c.json("POST", &members, Some(&owner), json!({ "email": "val@example.com", "role": "author" })).await;
     let unknown = c.json("POST", &members, Some(&owner), json!({ "email": "new@example.com", "role": "author" })).await;
-    assert_eq!(known.status, StatusCode::NO_CONTENT);
-    assert_eq!((unknown.status, &unknown.bytes), (known.status, &known.bytes));
-    // The invitation turns into a membership when that email signs up.
+    // Both are invited, alike: only the token in the link differs.
+    assert_eq!(known.status, StatusCode::CREATED);
+    assert_eq!(unknown.status, known.status);
+    let shape = |r: &Res| (r.body["emailed"].clone(), r.body.as_object().unwrap().keys().cloned().collect::<Vec<_>>());
+    assert_eq!(shape(&unknown), shape(&known));
+    // Signing up with an invited address is not joining (Podium doesn't
+    // verify addresses): the link is.
     let (newbie, _) = c.signup("New@Example.com", "Newbie Org").await;
-    let me = c.get("/api/v1/me", &newbie).await;
-    let roles: Vec<_> = me.body["tenants"].as_array().unwrap().iter().map(|t| (t["id"].clone(), t["role"].clone())).collect();
-    assert!(roles.contains(&(json!(t), json!("author"))), "{roles:?}");
+    let roles = |me: Res| me.body["tenants"].as_array().unwrap().iter().map(|t| (t["id"].clone(), t["role"].clone())).collect::<Vec<_>>();
+    assert!(!roles(c.get("/api/v1/me", &newbie).await).contains(&(json!(t), json!("author"))));
+    // Someone else, with the link, can't use it.
+    let (eve, _) = c.signup("eve@example.com", "Eve's").await;
+    let taken = c.json("POST", "/api/v1/invitations/accept", Some(&eve), json!({ "token": invite_token(&unknown) })).await;
+    assert_eq!(taken.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", taken.body);
+    let accept = c.json("POST", "/api/v1/invitations/accept", Some(&newbie), json!({ "token": invite_token(&unknown) })).await;
+    assert_eq!((accept.status, accept.body["role"].clone()), (StatusCode::OK, json!("author")), "{:?}", accept.body);
+    assert!(roles(c.get("/api/v1/me", &newbie).await).contains(&(json!(t), json!("author"))));
+    // A link works once.
+    let again = c.json("POST", "/api/v1/invitations/accept", Some(&newbie), json!({ "token": invite_token(&unknown) })).await;
+    assert_eq!(again.status, StatusCode::NOT_FOUND);
     // A malformed email is still a validation error (it says nothing about accounts).
     let bad = c.json("POST", &members, Some(&owner), json!({ "email": "nope", "role": "author" })).await;
     assert_eq!(bad.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -896,15 +922,14 @@ async fn adding_a_member_does_not_reveal_who_has_an_account() {
 async fn an_organisation_keeps_its_last_owner() {
     let c = Client::new().await;
     let (owner, t) = c.signup("ada@example.com", "Acme").await;
-    c.signup("bob@example.com", "Bob's").await;
+    let (bob, _) = c.signup("bob@example.com", "Bob's").await;
     let members = format!("/api/v1/tenants/{t}/members");
     let demote = c.json("POST", &members, Some(&owner), json!({ "email": "ada@example.com", "role": "admin" })).await;
     assert_eq!(demote.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", demote.body);
     assert_eq!(demote.body["issues"][0]["path"], "/role");
     assert_eq!(c.get("/api/v1/me", &owner).await.body["tenants"][0]["role"], "owner");
     // With a second owner, stepping down works.
-    let add = c.json("POST", &members, Some(&owner), json!({ "email": "bob@example.com", "role": "owner" })).await;
-    assert_eq!(add.status, StatusCode::NO_CONTENT);
+    join(&c, &owner, &t, "bob@example.com", "owner", &bob).await;
     let demote = c.json("POST", &members, Some(&owner), json!({ "email": "ada@example.com", "role": "admin" })).await;
     assert_eq!(demote.status, StatusCode::NO_CONTENT);
 }
@@ -1123,7 +1148,7 @@ async fn a_viewer_cannot_generate_a_voiceover() {
     let c = Client::new().await;
     let (owner, t) = c.signup("ada@example.com", "Acme").await;
     let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
-    c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
+    join(&c, &owner, &t, "val@example.com", "viewer", &viewer).await;
     let r = c.json("POST", &format!("/api/v1/tenants/{t}/voiceover/generate"), Some(&viewer), json!({ "text": "Hi.", "voice": "af_heart" })).await;
     assert_eq!(r.status, StatusCode::FORBIDDEN);
     // Viewers can still see which voices exist.
@@ -1307,7 +1332,7 @@ async fn export_follows_who_may_view_the_course() {
     let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
     let (outsider, _) = c.signup("out@example.com", "Elsewhere").await;
     c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&owner), course()).await;
-    c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
+    join(&c, &owner, &t, "val@example.com", "viewer", &viewer).await;
     let uri = format!("/api/v1/tenants/{t}/courses/{}/export?format=scorm2004", id(1));
 
     assert_eq!(c.get(&uri, &viewer).await.status, StatusCode::OK);
@@ -1511,7 +1536,7 @@ async fn theme_packs_follow_roles_and_tenants() {
     let (owner, t) = c.signup("ada@example.com", "Acme").await;
     let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
     let (other, other_t) = c.signup("olu@example.com", "Other").await;
-    c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
+    join(&c, &owner, &t, "val@example.com", "viewer", &viewer).await;
     assert_eq!(import_theme(&c, &owner, &t, theme_zip("test-pack", "1.0.0")).await.status, StatusCode::CREATED);
 
     // A viewer reads but can neither import nor delete.
@@ -1610,7 +1635,7 @@ async fn built_in_packs_are_listed_even_to_a_viewer_who_may_not_import() {
     let c = client_with_builtin("1.0.0").await;
     let (owner, t) = c.signup("ada@example.com", "Acme").await;
     let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
-    c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
+    join(&c, &owner, &t, "val@example.com", "viewer", &viewer).await;
     let list = c.get(&format!("/api/v1/tenants/{t}/themes"), &viewer).await;
     assert_eq!(list.body["items"].as_array().unwrap().len(), 1);
 }
@@ -1821,8 +1846,7 @@ async fn a_withdrawn_link_stops_working_and_renewing_issues_a_new_one() {
 async fn only_roles_that_publish_can_share_and_viewers_cannot_comment() {
     let (c, _outbox, owner, t, _) = shared().await;
     let (viewer, _) = c.signup("val@example.com", "Val's").await;
-    let add = c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "val@example.com", "role": "viewer" })).await;
-    assert_eq!(add.status, StatusCode::NO_CONTENT);
+    join(&c, &owner, &t, "val@example.com", "viewer", &viewer).await;
     let links = format!("/api/v1/tenants/{t}/courses/{}/review-links", id(1));
     assert_eq!(c.get(&links, &viewer).await.status, StatusCode::FORBIDDEN);
     let share = c.json("POST", &links, Some(&viewer), json!({ "name": "X", "email": "x@example.com" })).await;
@@ -1874,16 +1898,19 @@ async fn members_are_listed_invited_by_email_and_removed() {
     outbox.take();
     let members = format!("/api/v1/tenants/{t}/members");
 
-    // Adding someone emails them: an invitation to sign up, or a note that they're in.
-    c.json("POST", &members, Some(&owner), json!({ "email": "cy@example.com", "role": "reviewer" })).await;
-    c.json("POST", &members, Some(&owner), json!({ "email": "bob@example.com", "role": "author" })).await;
+    // Inviting someone emails them their link, account or not.
+    let cy = c.json("POST", &members, Some(&owner), json!({ "email": "cy@example.com", "role": "reviewer" })).await;
+    assert_eq!((cy.status, cy.body["emailed"].clone()), (StatusCode::CREATED, json!(true)));
+    join(&c, &owner, &t, "bob@example.com", "author", &bob).await;
     let sent = outbox.take();
     assert_eq!(sent.len(), 2);
     assert_eq!(sent[0].to, "cy@example.com");
     assert!(sent[0].subject.contains("invited you to Acme"), "{}", sent[0].subject);
-    assert!(sent[0].text.contains("as a reviewer") && sent[0].text.contains("https://podium.example.com/login"), "{}", sent[0].text);
-    assert!(sent[1].subject.contains("added you to Acme"), "{}", sent[1].subject);
-    // Changing a role doesn't email again.
+    let link = cy.body["link"].as_str().unwrap();
+    assert!(link.starts_with("https://podium.example.com/invite#"), "{link}");
+    assert!(sent[0].text.contains("as a reviewer") && sent[0].text.contains(link), "{}", sent[0].text);
+    assert!(sent[1].subject.contains("invited you to Acme"), "{}", sent[1].subject);
+    // Changing a member's role doesn't email again.
     c.json("POST", &members, Some(&owner), json!({ "email": "bob@example.com", "role": "admin" })).await;
     assert!(outbox.take().is_empty());
 

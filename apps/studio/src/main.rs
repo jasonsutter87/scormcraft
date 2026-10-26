@@ -32,6 +32,9 @@ enum Route {
     #[end_layout]
     #[route("/login")]
     Login {},
+    /// An invitation's link: the token follows a `#`, so no server sees it.
+    #[route("/invite")]
+    Invite {},
     /// A reviewer's page: no account, the token is the credential.
     #[route("/review/:token")]
     Review { token: String },
@@ -53,7 +56,13 @@ impl Session {
     }
 }
 
+/// The `#…` the page was opened with, read before the router rewrites the
+/// address: an invitation's token travels there, out of the server's sight.
+pub static OPENED_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+
 fn main() {
+    let hash = web_sys::window().and_then(|w| w.location().hash().ok()).unwrap_or_default();
+    let _ = OPENED_HASH.set(hash.trim_start_matches('#').to_owned());
     dioxus::launch(App);
 }
 
@@ -72,6 +81,11 @@ fn App() -> Element {
 #[component]
 fn Login() -> Element {
     rsx! { auth::AuthPage {} }
+}
+
+#[component]
+fn Invite() -> Element {
+    rsx! { team::InvitePage {} }
 }
 
 #[component]

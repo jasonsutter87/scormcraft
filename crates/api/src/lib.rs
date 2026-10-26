@@ -91,12 +91,36 @@ pub struct SessionResponse {
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AddMemberRequest {
-    /// The person's email. If it has no account yet it is invited, and
-    /// becomes a member on signing up within 30 days; the response is the
-    /// same either way, so it doesn't reveal who has an account.
+    /// The person's email. Someone not yet in the organisation is invited:
+    /// they are emailed a link, and join by opening it signed in with this
+    /// address, within 30 days. The answer is the same whether or not the
+    /// address has an account, so it doesn't reveal who does. Someone
+    /// already in has their role changed.
     pub email: String,
     pub role: Role,
 }
+
+/// An invitation sent (or sent again, with a new link).
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct InvitationSent {
+    /// The link the invitee opens, for passing on yourself when email isn't
+    /// set up. Anyone with it can't join as anyone but the invited address.
+    pub link: String,
+    /// Whether Podium emailed it.
+    pub emailed: bool,
+}
+
+/// Take up an invitation, signed in as its address.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AcceptInvitationRequest {
+    /// The token from the invitation's link.
+    pub token: String,
+}
+
+/// The path of an invitation's link in the studio; the token follows a `#`.
+pub const INVITE_PATH: &str = "/invite";
 
 /// Someone in the organisation.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

@@ -43,6 +43,8 @@ pub fn TeamPage() -> Element {
     let mut email = use_signal(String::new);
     let mut role = use_signal(|| Role::Author);
     let mut message = use_signal(|| None::<(bool, String)>);
+    // The link of the invitation just sent, to pass on by hand.
+    let mut link = use_signal(|| None::<String>);
     // One row at a time asks to confirm a removal.
     let mut confirm = use_signal(|| None::<Id>);
 
@@ -64,8 +66,13 @@ pub fn TeamPage() -> Element {
                 return;
             }
             match api::add_member(&tid, &AddMemberRequest { email: address.clone(), role: role() }).await {
-                Ok(()) => {
-                    message.set(Some((true, format!("Done. We've emailed {address} to let them know."))));
+                Ok(sent) => {
+                    message.set(Some((true, match &sent {
+                        Some(s) if s.emailed => format!("Invited. We've emailed {address} a link to join."),
+                        Some(_) => format!("Invited. Email isn't set up here, so send {address} the link below."),
+                        None => format!("Done. {address}'s role is changed."),
+                    })));
+                    link.set(sent.map(|s| s.link));
                     email.set(String::new());
                     list.restart();
                 }
@@ -97,9 +104,15 @@ pub fn TeamPage() -> Element {
                 }
                 button { r#type: "submit", class: "studio-button", "Add to team" }
             }
-            p { class: "studio-muted team-note", "Someone without an account gets an email inviting them to sign up; they join when they do, within 30 days." }
+            p { class: "studio-muted team-note", "Everyone you add gets a link to join, by email. They open it signed in with that address (making an account first if they need one), within 30 days." }
             if let Some((ok, m)) = message() {
                 p { class: if ok { "studio-notice" } else { "studio-error" }, role: "status", "{m}" }
+            }
+            if let Some(l) = link() {
+                label { class: "studio-field team-link",
+                    span { "Invitation link" }
+                    input { r#type: "text", readonly: true, value: "{l}" }
+                }
             }
 
             match &*list.read() {
@@ -124,7 +137,7 @@ pub fn TeamPage() -> Element {
                                                 async move {
                                                     let req = AddMemberRequest { email, role: role_from(&e.value()) };
                                                     match api::add_member(&tid, &req).await {
-                                                        Ok(()) => message.set(None),
+                                                        Ok(_) => message.set(None),
                                                         Err(e) => message.set(Some((false, e.describe()))),
                                                     }
                                                     list.restart();
@@ -211,3 +224,71 @@ pub fn TeamPage() -> Element {
         }
     }
 }
+
+/// An invitation's link (`/invite#<token>`): sign in or sign up with the
+/// invited address, then join.
+#[component]
+pub fn InvitePage() -> Element {
+    let mut session = use_context::<Session>();
+    let nav = navigator();
+    let token = use_hook(|| crate::OPENED_HASH.get().cloned().unwrap_or_default());
+    let mut error = use_signal(|| None::<String>);
+    let mut busy = use_signal(|| false);
+    // Whoever is signed in already, if anyone.
+    let loaded = use_resource(move || async move {
+        if session.me.peek().is_none() {
+            if let Ok(me) = api::me().await {
+                session.set(me);
+            }
+        }
+    });
+    let me = session.me.read().clone();
+    if token.is_empty() {
+        return rsx! { div { class: "studio-empty", role: "alert", "This invitation link is incomplete. Ask for it to be sent again." } };
+    }
+    if loaded.read().is_none() {
+        return rsx! { div { class: "studio-empty", "Loading…" } };
+    }
+    let Some(me) = me else {
+        return rsx! {
+            div { class: "invite-intro",
+                p { class: "studio-notice", role: "status", "You've been invited to an organisation on Podium. Sign in, or create an account, with the email address the invitation was sent to." }
+            }
+            crate::auth::AuthPage { stay: true }
+        };
+    };
+    let me_email = move || session.me.read().as_ref().map(|m| m.user.email.clone()).unwrap_or_default();
+    let join = move |_| {
+        let token = token.clone();
+        async move {
+            busy.set(true);
+            error.set(None);
+            match api::accept_invitation(&token).await {
+                Ok(t) => {
+                    if let Ok(me) = api::me().await {
+                        session.set(me);
+                    }
+                    session.tenant.set(Some(t));
+                    nav.replace(Route::Library {});
+                }
+                Err(e) if e.status == 404 => error.set(Some("This invitation has been used, withdrawn or has expired. Ask for a new one.".into())),
+                Err(e) if e.status == 422 => error.set(Some(format!("This invitation is for another email address. You're signed in as {}.", me_email()))),
+                Err(e) => error.set(Some(e.describe())),
+            }
+            busy.set(false);
+        }
+    };
+    rsx! {
+        main { class: "studio-auth",
+            div { class: "studio-card",
+                h1 { "Join an organisation" }
+                p { "You're signed in as {me.user.email}. Join the organisation that invited you?" }
+                if let Some(e) = error() {
+                    p { class: "studio-error", role: "alert", "{e}" }
+                }
+                button { r#type: "button", class: "studio-button", disabled: busy(), onclick: join, "Join" }
+            }
+        }
+    }
+}
+

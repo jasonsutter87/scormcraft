@@ -1,12 +1,17 @@
-//! An organisation's people: list members and invitations, add or invite
-//! someone (with an email to tell them), change a role, remove a member and
-//! withdraw an invitation. All need `ManageMembers`, and nobody may act on a
-//! role above their own.
+//! An organisation's people: list members and invitations, invite someone
+//! (with an email holding the link to accept), change a role, remove a
+//! member and withdraw an invitation. All need `ManageMembers`, and nobody
+//! may act on a role above their own.
+//!
+//! Nobody joins an organisation without opening their invitation's link,
+//! signed in with the invited address: Podium doesn't verify addresses, so
+//! signing up with one proves nothing, and the link (sent to it) does.
 
 use axum::extract::State;
 use axum::http::StatusCode;
+use axum::response::{IntoResponse, Response};
 use axum::Json;
-use podium_api::{AddMemberRequest, CancelInvitationRequest, InvitationInfo, MemberInfo, MembersInfo};
+use podium_api::{AcceptInvitationRequest, AddMemberRequest, CancelInvitationRequest, InvitationInfo, InvitationSent, MemberInfo, MembersInfo, TenantInfo};
 use podium_auth::{Permission, Role};
 use podium_core::Id;
 use podium_store::{StoreError, TenantStore, UserStore, INVITATION_DAYS};
@@ -42,57 +47,57 @@ pub async fn add(
     authed: Authed,
     Path(tenant): Path<Id>,
     JsonBody(req): JsonBody<AddMemberRequest>,
-) -> ApiResult<StatusCode> {
+) -> ApiResult<Response> {
     let my_role = authed.require(&s, &tenant, Permission::ManageMembers).await?;
     // Nobody can grant a role above their own.
     if req.role < my_role {
         return Err(ApiError::Forbidden("cannot grant a role higher than your own"));
     }
-    // The answer is the same whether or not the email has an account: an
-    // unknown email is invited, and joins when it signs up. Only this
-    // tenant's own members and invitations can make it differ (`403` below).
-    let existing = match s.db.find_login(&req.email).await {
-        Ok((u, _)) => Some(u),
+    // Someone already in has their role changed. Anyone else is invited, the
+    // same way whether or not the address has an account, so the answer
+    // doesn't tell who does. Only this tenant's own members and invitations
+    // make it differ (`403` below).
+    let member = match s.db.find_login(&req.email).await {
+        Ok((u, _)) => s.db.member_role(&tenant, &u.id).await?.map(|r| (u, r)),
         Err(StoreError::NotFound) => None,
         Err(e) => return Err(e.into()),
     };
-    let current = match &existing {
-        Some(u) => s.db.member_role(&tenant, &u.id).await?,
-        None => s.db.invitation_role(&tenant, &req.email).await?,
-    };
+    let invited = s.db.invitation_role(&tenant, &req.email).await?;
     // Nor change the role of someone above them.
-    if current.is_some_and(|r| r < my_role) {
+    if member.as_ref().map(|(_, r)| *r).or(invited).is_some_and(|r| r < my_role) {
         return Err(ApiError::Forbidden("cannot change the role of someone above you"));
     }
-    if current.is_none() && s.mailer.sends() {
+    if let Some((u, _)) = member {
+        s.db.add_member(&tenant, &u.id, req.role).await?;
+        return Ok(StatusCode::NO_CONTENT.into_response());
+    }
+    if s.mailer.sends() {
         s.limits.mail(authed.user.id.as_str(), tenant.as_str(), &req.email)?;
     }
-    match &existing {
-        Some(u) => s.db.add_member(&tenant, &u.id, req.role).await?,
-        None => s.db.invite(&tenant, &req.email, req.role).await?,
-    }
-    // Tell them, unless this only changed the role of someone already in.
-    if current.is_none() {
-        let org = s.db.get_tenant(&tenant).await?.name;
-        let from = &authed.user.name;
-        let role = role_name(req.role);
-        let url = format!("{}/login", s.config.public_url);
-        let (subject, text) = match &existing {
-            Some(u) => (
-                format!("{from} added you to {org} on Podium"),
-                format!("Hi {name},\n\n{from} added you to {org} on Podium as {role}.\n\nSign in to see its courses:\n{url}\n", name = u.name),
-            ),
-            None => (
-                format!("{from} invited you to {org} on Podium"),
-                format!(
-                    "Hi,\n\n{from} invited you to join {org} on Podium as {role}.\n\n\
-                     Create your account with this email address within {INVITATION_DAYS} days, and you'll be in:\n{url}\n"
-                ),
-            ),
-        };
-        s.mailer.send(Email { to: req.email.trim().to_owned(), subject, text });
-    }
-    Ok(StatusCode::NO_CONTENT)
+    let token = podium_auth::new_session_token();
+    s.db.invite(&tenant, &req.email, req.role, &podium_auth::token_hash(&token)).await?;
+    let link = format!("{}{}#{token}", s.config.public_url, podium_api::INVITE_PATH);
+    let org = s.db.get_tenant(&tenant).await?.name;
+    let from = &authed.user.name;
+    let role = role_name(req.role);
+    s.mailer.send(Email {
+        to: req.email.trim().to_owned(),
+        subject: format!("{from} invited you to {org} on Podium"),
+        text: format!(
+            "Hi,\n\n{from} invited you to join {org} on Podium as {role}.\n\n\
+             Open this link within {INVITATION_DAYS} days, signed in with this email address. If you have no \
+             Podium account yet, you'll make one with this address first:\n{link}\n\n\
+             The link is for you alone.\n"
+        ),
+    });
+    Ok((StatusCode::CREATED, Json(InvitationSent { link, emailed: s.mailer.sends() })).into_response())
+}
+
+/// Take up an invitation: the signed-in user joins its organisation.
+pub async fn accept_invitation(State(s): State<AppState>, authed: Authed, JsonBody(req): JsonBody<AcceptInvitationRequest>) -> ApiResult<Json<TenantInfo>> {
+    let (tenant, role) = s.db.accept_invitation(&podium_auth::token_hash(req.token.trim()), &authed.user.id).await?;
+    let t = s.db.get_tenant(&tenant).await?;
+    Ok(Json(TenantInfo { id: t.id, name: t.name, slug: t.slug, role }))
 }
 
 pub async fn remove(State(s): State<AppState>, authed: Authed, Path((tenant, user)): Path<(Id, Id)>) -> ApiResult<StatusCode> {

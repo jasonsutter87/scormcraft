@@ -53,9 +53,10 @@ pub trait UserStore: Send + Sync {
     async fn set_password(&self, email: &str, password_hash: &str) -> Result<User>;
 
     /// Sign-up in one transaction: the user, a tenant named `organization`
-    /// under the first free slug in `slugs`, the user as its owner, and the
-    /// memberships of any live invitations to the email. On any failure
-    /// nothing is kept, so a failed sign-up never strands the email.
+    /// under the first free slug in `slugs`, and the user as its owner. On
+    /// any failure nothing is kept, so a failed sign-up never strands the
+    /// email. Invitations to the email are not taken up here: signing up
+    /// proves nothing about the address (see [`UserStore::accept_invitation`]).
     async fn create_account(
         &self,
         email: &str,
@@ -69,10 +70,17 @@ pub trait UserStore: Send + Sync {
     /// `role`) when it would demote the tenant's last owner: an organisation
     /// always keeps one.
     async fn add_member(&self, tenant: &Id, user: &Id, role: Role) -> Result<()>;
-    /// Invite an email with no account yet, or change the invitation's role.
-    /// It becomes a membership when that email signs up within
+    /// Invite an email, or invite it again: a new role, a new link (the old
+    /// one stops working) and a fresh [`INVITATION_DAYS`]. `token_hash` is
+    /// the hash of the token in the
+    /// invitation's link, which is how it is accepted within
     /// [`INVITATION_DAYS`].
-    async fn invite(&self, tenant: &Id, email: &str, role: Role) -> Result<()>;
+    async fn invite(&self, tenant: &Id, email: &str, role: Role, token_hash: &str) -> Result<()>;
+    /// Take up the invitation whose link holds the token with this hash: the
+    /// user joins its tenant in its role, and the invitation is spent.
+    /// `NotFound` for no such live invitation; `Invalid` (at `email`) when it
+    /// is for another address than the user's.
+    async fn accept_invitation(&self, token_hash: &str, user: &Id) -> Result<(Id, Role)>;
     async fn invitation_role(&self, tenant: &Id, email: &str) -> Result<Option<Role>>;
     async fn member_role(&self, tenant: &Id, user: &Id) -> Result<Option<Role>>;
     async fn memberships(&self, user: &Id) -> Result<Vec<Membership>>;
@@ -205,15 +213,6 @@ impl UserStore for Database {
             libsql::params![tenant.id.as_str(), user.id.as_str(), Role::Owner.as_str(), at.as_str()],
         )
         .await?;
-        let cutoff = db_time(user.created_at - chrono::Duration::days(INVITATION_DAYS));
-        tx.execute(
-            "INSERT INTO memberships (tenant_id, user_id, role, created_at)
-             SELECT tenant_id, ?1, role, ?2 FROM invitations WHERE email = ?3 AND created_at > ?4
-             ON CONFLICT (tenant_id, user_id) DO NOTHING",
-            libsql::params![user.id.as_str(), at.as_str(), user.email.as_str(), cutoff],
-        )
-        .await?;
-        tx.execute("DELETE FROM invitations WHERE email = ?1", [user.email.as_str()]).await?;
         tx.commit().await?;
         Ok((user, tenant))
     }
@@ -273,7 +272,7 @@ impl UserStore for Database {
         Ok(())
     }
 
-    async fn invite(&self, tenant: &Id, email: &str, role: Role) -> Result<()> {
+    async fn invite(&self, tenant: &Id, email: &str, role: Role, token_hash: &str) -> Result<()> {
         let mut v = Validator::default();
         let email = normalize_email(email);
         if email.is_none() {
@@ -282,12 +281,45 @@ impl UserStore for Database {
         v.finish()?;
         let conn = self.conn().await;
         conn.execute(
-            "INSERT INTO invitations (tenant_id, email, role, created_at) VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (tenant_id, email) DO UPDATE SET role = excluded.role, created_at = excluded.created_at",
-            libsql::params![tenant.as_str(), email.expect("validated"), role.as_str(), db_time(now())],
+            "INSERT INTO invitations (tenant_id, email, role, created_at, token_hash) VALUES (?1, ?2, ?3, ?4, ?5)
+             ON CONFLICT (tenant_id, email) DO UPDATE SET role = excluded.role, created_at = excluded.created_at, token_hash = excluded.token_hash",
+            libsql::params![tenant.as_str(), email.expect("validated"), role.as_str(), db_time(now()), token_hash],
         )
         .await?;
         Ok(())
+    }
+
+    async fn accept_invitation(&self, token_hash: &str, user: &Id) -> Result<(Id, Role)> {
+        let conn = self.conn().await;
+        let tx = conn.transaction().await?;
+        let cutoff = db_time(now() - chrono::Duration::days(INVITATION_DAYS));
+        let mut rows = tx
+            .query(
+                "SELECT tenant_id, email, role FROM invitations WHERE token_hash = ?1 AND created_at > ?2",
+                libsql::params![token_hash, cutoff],
+            )
+            .await?;
+        let row = rows.next().await?.ok_or(StoreError::NotFound)?;
+        let (tenant, email, role): (String, String, String) = (row.get(0)?, row.get(1)?, row.get(2)?);
+        drop(rows);
+        let role = parse_role(role)?;
+        let mut users = tx.query("SELECT email FROM users WHERE id = ?1", [user.as_str()]).await?;
+        let mine: String = users.next().await?.ok_or(StoreError::NotFound)?.get(0)?;
+        drop(users);
+        if normalize_email(&mine).as_deref() != Some(email.as_str()) {
+            let mut v = Validator::default();
+            v.error("email", "this invitation is for another email address");
+            v.finish()?;
+        }
+        tx.execute(
+            "INSERT INTO memberships (tenant_id, user_id, role, created_at) VALUES (?1, ?2, ?3, ?4)
+             ON CONFLICT (tenant_id, user_id) DO NOTHING",
+            libsql::params![tenant.as_str(), user.as_str(), role.as_str(), db_time(now())],
+        )
+        .await?;
+        tx.execute("DELETE FROM invitations WHERE token_hash = ?1", [token_hash]).await?;
+        tx.commit().await?;
+        Ok((Id::try_from(tenant).map_err(|e| StoreError::Corrupt(e.to_string()))?, role))
     }
 
     async fn invitation_role(&self, tenant: &Id, email: &str) -> Result<Option<Role>> {

@@ -297,9 +297,15 @@ pub async fn members(tenant: &Id) -> ApiResult<MembersInfo> {
     get(&format!("{API_PREFIX}/tenants/{tenant}/members")).await
 }
 
-/// Add or invite someone, or change their role. The server emails them.
-pub async fn add_member(tenant: &Id, req: &AddMemberRequest) -> ApiResult<()> {
+/// Invite someone, or change a member's role. An invitation comes back with
+/// its link; a role change with nothing.
+pub async fn add_member(tenant: &Id, req: &AddMemberRequest) -> ApiResult<Option<podium_api::InvitationSent>> {
     send_json(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/members")), req).await
+}
+
+/// Join the organisation an invitation's link is for, as the signed-in user.
+pub async fn accept_invitation(token: &str) -> ApiResult<podium_api::TenantInfo> {
+    send_json(Request::post(&format!("{API_PREFIX}/invitations/accept")), &podium_api::AcceptInvitationRequest { token: token.to_owned() }).await
 }
 
 pub async fn remove_member(tenant: &Id, user: &Id) -> ApiResult<()> {

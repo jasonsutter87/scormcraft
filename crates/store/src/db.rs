@@ -261,6 +261,15 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (tenant_id, course_id, user_id)
     );
     "#,
+    // 9: an invitation is accepted with a link, not by signing up with its
+    // email: Podium doesn't verify email addresses, so whoever registered an
+    // invited address first used to join. The link's token is kept hashed.
+    // Invitations from before have no token and can't be accepted: send
+    // them again.
+    r#"
+    ALTER TABLE invitations ADD COLUMN token_hash TEXT;
+    CREATE UNIQUE INDEX invitations_by_token ON invitations(token_hash);
+    "#,
 ];
 
 /// A libSQL database with Podium's schema applied.
