@@ -1,12 +1,18 @@
 //! Podium Studio: the course authoring app.
 //!
-//! Served by `podium-server` from the API's own origin (`PODIUM_STUDIO_DIR`),
-//! or by `dx serve` with the API proxied. All course data lives on the
-//! server; nothing is kept in browser storage.
+//! In the browser it is served by `podium-server` from the API's own origin
+//! (`PODIUM_STUDIO_DIR`), or by `dx serve` with the API proxied. Built with
+//! `--features desktop` it is the Mac app, with the server inside it (see
+//! `desktop`). All course data lives on the server; nothing is kept in
+//! browser storage.
 
 mod api;
 mod assets;
 mod auth;
+#[cfg(feature = "desktop")]
+mod desktop;
+mod http;
+mod page;
 mod editor;
 mod library;
 mod review;
@@ -61,9 +67,43 @@ impl Session {
 pub static OPENED_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new();
 
 fn main() {
-    let hash = web_sys::window().and_then(|w| w.location().hash().ok()).unwrap_or_default();
-    let _ = OPENED_HASH.set(hash.trim_start_matches('#').to_owned());
-    dioxus::launch(App);
+    #[cfg(feature = "desktop")]
+    desktop::launch(App);
+    #[cfg(not(feature = "desktop"))]
+    {
+        #[cfg(target_arch = "wasm32")]
+        {
+            let hash = web_sys::window().and_then(|w| w.location().hash().ok()).unwrap_or_default();
+            let _ = OPENED_HASH.set(hash.trim_start_matches('#').to_owned());
+        }
+        dioxus::launch(App);
+    }
+}
+
+/// In the Mac app, the window's server files come from the server inside it.
+#[component]
+fn DesktopFiles() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::ServerFiles {} };
+    #[cfg(not(feature = "desktop"))]
+    return rsx! {};
+}
+
+/// The Mac app's test bridge, in its main window only.
+#[component]
+fn DesktopDrive() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::Drive {} };
+    #[cfg(not(feature = "desktop"))]
+    return rsx! {};
+}
+
+/// How many times the studio has been started over.
+fn reloads() -> u32 {
+    #[cfg(not(target_arch = "wasm32"))]
+    return *page::RELOADS.read();
+    #[cfg(target_arch = "wasm32")]
+    return 0;
 }
 
 #[component]
@@ -74,7 +114,16 @@ fn App() -> Element {
         // light-only look win where both style the same thing.
         document::Style { {podium_player_ui::STYLES} }
         document::Style { {STYLES} }
-        Router::<Route> {}
+        if cfg!(feature = "desktop") {
+            DesktopFiles {}
+            DesktopDrive {}
+        }
+        // In the Mac app a reload starts the studio over (see `page::reload`).
+        for n in [reloads()] {
+            div { key: "{n}", style: "display:contents;",
+                Router::<Route> {}
+            }
+        }
     }
 }
 

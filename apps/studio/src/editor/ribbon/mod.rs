@@ -149,9 +149,12 @@ pub fn PopoverMenu(class: String, label: String, open: Signal<bool>, children: E
             onmounted: {
                 let dom_id = dom_id.clone();
                 move |_| {
-                    if a11y::overflows_right(&dom_id) {
-                        flip.set(true);
-                    }
+                    let id = dom_id.clone();
+                    spawn(async move {
+                        if a11y::overflows_right(&id).await {
+                            flip.set(true);
+                        }
+                    });
                     a11y::menu_keys(&dom_id, &opener)
                 }
             },

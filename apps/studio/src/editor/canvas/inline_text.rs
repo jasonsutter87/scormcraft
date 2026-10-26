@@ -35,7 +35,7 @@ fn dom_id(block: &Id) -> String {
 
 /// Read the box's HTML and save it, then close.
 async fn save(doc: Doc, block: Id, locale: String, on_done: EventHandler<()>) {
-    if let Some(html) = a11y::inner_html(&dom_id(&block)) {
+    if let Some(html) = a11y::inner_html(&dom_id(&block)).await {
         let current = find_block(&doc.course.peek(), &block).cloned();
         if let Some(next) = current.and_then(|b| with_text(&b, &locale, &html)) {
             doc.edit(Op::ReplaceBlock { block: next }, None);

@@ -97,7 +97,7 @@ pub(super) fn SaveText() -> Element {
         SaveState::Conflict { current } => rsx! {
             span { class: "statusbar-save bad", "Someone else saved revision {current}." }
             button { r#type: "button", class: "statusbar-issues", onclick: move |_| {
-                if let Some(w) = web_sys::window() { let _ = w.location().reload(); }
+                crate::page::reload();
             }, "Reload" }
         },
     }

@@ -12,7 +12,6 @@ use std::collections::BTreeMap;
 
 use podium_core::schema::{Block, BlockKind, ContainerLayout};
 use podium_core::Id;
-use web_sys::wasm_bindgen::JsCast;
 
 use super::geom::Rect;
 
@@ -30,23 +29,15 @@ pub fn to_stage(client: (f64, f64, f64, f64), origin: (f64, f64), scale: f64) ->
 }
 
 /// Read every block's box from the page. Empty when the canvas isn't there.
-pub fn measure(stage_width: f64) -> Measured {
+pub async fn measure(stage_width: f64) -> Measured {
     let mut out = Measured::new();
-    let Some(stage) = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.query_selector("main.canvas .canvas-stage").ok().flatten())
-    else {
-        return out;
-    };
-    let at = stage.get_bounding_client_rect();
+    let Some(at) = crate::page::rect("main.canvas .canvas-stage").await else { return out };
     // The zoom is what the browser actually drew, whatever the canvas thinks.
-    let scale = if stage_width > 0.0 { at.width() / stage_width } else { 1.0 };
-    let Ok(list) = stage.query_selector_all("[data-id]") else { return out };
-    for i in 0..list.length() {
-        let Some(el) = list.item(i).and_then(|n| n.dyn_into::<web_sys::Element>().ok()) else { continue };
-        let Some(id) = el.get_attribute("data-id").and_then(|s| Id::try_from(s).ok()) else { continue };
-        let r = el.get_bounding_client_rect();
-        out.insert(id, to_stage((r.left(), r.top(), r.width(), r.height()), (at.left(), at.top()), scale));
+    let scale = if stage_width > 0.0 { at.width / stage_width } else { 1.0 };
+    for f in crate::page::boxes("main.canvas .canvas-stage [data-id]", "data-id").await {
+        let Some(id) = f.value.and_then(|s| Id::try_from(s).ok()) else { continue };
+        let r = f.rect;
+        out.insert(id, to_stage((r.left, r.top, r.width, r.height), (at.left, at.top), scale));
     }
     out
 }

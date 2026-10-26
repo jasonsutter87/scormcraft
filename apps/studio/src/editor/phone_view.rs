@@ -7,7 +7,6 @@ use dioxus::prelude::*;
 use podium_core::Id;
 use podium_render::components::{Env, Reflow, Stage, View};
 use podium_render::css::BaseUrl;
-use web_sys::wasm_bindgen::JsCast;
 
 use super::ui::Ui;
 use super::Doc;
@@ -54,9 +53,9 @@ pub fn PhoneCanvas() -> Element {
     let reflows = podium_render::flow::reflows(&slide);
     let h = (room() - CHROME).clamp(MIN_SCREEN, SCREEN.1);
     let w = h * SCREEN.0 / SCREEN.1;
-    let pick = move |e: MouseEvent| {
+    let pick = move |e: MouseEvent| async move {
         let p = e.client_coordinates();
-        let id = block_at(p.x, p.y);
+        let id = block_at(p.x, p.y).await;
         doc.select(id.into_iter().collect());
     };
 
@@ -126,16 +125,12 @@ fn PhonePage(slide_id: Id, scale: f64, min_height: f64) -> Element {
 /// The innermost block on the phone's screen under a point, in client px.
 /// The editing stage is inert, so the browser's own hit test passes through
 /// it; this checks each block's box instead.
-fn block_at(x: f64, y: f64) -> Option<Id> {
-    let doc = web_sys::window()?.document()?;
-    let list = doc.query_selector_all(&format!("#{SCREEN_ID} [data-id]")).ok()?;
+async fn block_at(x: f64, y: f64) -> Option<Id> {
     let mut best: Option<(f64, String)> = None;
-    for i in 0..list.length() {
-        let Some(el) = list.item(i).and_then(|n| JsCast::dyn_into::<web_sys::Element>(n).ok()) else { continue };
-        let r = el.get_bounding_client_rect();
-        let area = r.width() * r.height();
-        if x >= r.left() && x <= r.right() && y >= r.top() && y <= r.bottom() && best.as_ref().is_none_or(|(a, _)| area <= *a) {
-            if let Some(id) = el.get_attribute("data-id") {
+    for f in crate::page::boxes(&format!("#{SCREEN_ID} [data-id]"), "data-id").await {
+        let area = f.rect.width * f.rect.height;
+        if f.rect.contains(x, y) && best.as_ref().is_none_or(|(a, _)| area <= *a) {
+            if let Some(id) = f.value {
                 best = Some((area, id));
             }
         }
@@ -145,11 +140,6 @@ fn block_at(x: f64, y: f64) -> Option<Id> {
 
 /// Mark the selected blocks on the phone's screen, and only those.
 fn mark_selected(selection: &[Id]) {
-    let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
-    let Ok(list) = doc.query_selector_all(&format!("#{SCREEN_ID} [data-id]")) else { return };
-    for i in 0..list.length() {
-        let Some(el) = list.item(i).and_then(|n| JsCast::dyn_into::<web_sys::Element>(n).ok()) else { continue };
-        let on = el.get_attribute("data-id").is_some_and(|id| selection.iter().any(|s| s.as_str() == id));
-        let _ = el.class_list().toggle_with_force("phone-picked", on);
-    }
+    let ids: Vec<String> = selection.iter().map(|s| s.to_string()).collect();
+    crate::page::mark(&format!("#{SCREEN_ID} [data-id]"), "data-id", &ids, "phone-picked");
 }

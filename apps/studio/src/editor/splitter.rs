@@ -17,7 +17,7 @@ const KEY_STEP: f64 = 16.0;
 const KEEP: f64 = 480.0;
 
 fn window_height() -> f64 {
-    web_sys::window().and_then(|w| w.inner_height().ok()).and_then(|h| h.as_f64()).unwrap_or(800.0)
+    crate::page::window_size().1
 }
 
 fn clamp(size: f64, min: f64) -> f64 {

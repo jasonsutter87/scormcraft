@@ -352,15 +352,7 @@ fn RenameSlideDialog(slide: Id, on_close: EventHandler<()>) -> Element {
 
 /// Focus the text field `id` and select what it says.
 fn select_input(id: &str) {
-    use web_sys::wasm_bindgen::JsCast;
-    let input = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.get_element_by_id(id))
-        .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
-    if let Some(i) = input {
-        let _ = i.focus();
-        i.select();
-    }
+    crate::page::select_text(&format!("#{id}"));
 }
 
 /// An inline text field: Enter or blur commits, Escape cancels.
@@ -387,7 +379,7 @@ pub fn RenameField(value: String, on_done: EventHandler<Option<String>>) -> Elem
                 move |_| {
                     let dom_id = dom_id.clone();
                     spawn(async move {
-                        gloo_timers::future::TimeoutFuture::new(30).await;
+                        podium_platform::sleep(30).await;
                         select_input(&dom_id);
                     });
                 }

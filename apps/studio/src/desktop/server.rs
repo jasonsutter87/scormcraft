@@ -1,0 +1,177 @@
+//! The Podium server, running inside the Mac app.
+//!
+//! Requests never touch the network: each goes straight to the server's
+//! router on its own runtime. The app keeps the session cookie the server
+//! hands out, in the data folder (readable by the user only), so a
+//! signed-in author stays signed in between launches.
+
+use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, OnceLock};
+
+use axum::body::Body;
+use axum::extract::ConnectInfo;
+use axum::Router;
+use http_body_util::BodyExt;
+use podium_api::SESSION_COOKIE;
+use podium_server::{app, AppState, Config, MailConfig};
+use podium_store::{Database, LocalBlobStore};
+use tower::ServiceExt;
+
+use crate::http::{Req, Resp};
+
+struct Embedded {
+    router: Router,
+    runtime: tokio::runtime::Runtime,
+    data: PathBuf,
+    session: Mutex<Option<String>>,
+    public_url: String,
+}
+
+static SERVER: OnceLock<Embedded> = OnceLock::new();
+
+/// Where the app keeps its database, media and session:
+/// `PODIUM_DATA_DIR`, else `~/Library/Application Support/Podium`.
+pub fn data_dir() -> PathBuf {
+    if let Some(d) = std::env::var_os("PODIUM_DATA_DIR").filter(|d| !d.is_empty()) {
+        return d.into();
+    }
+    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| ".".into());
+    home.join("Library/Application Support/Podium")
+}
+
+/// The first of `candidates` that exists, for the speech model and the
+/// player that exports ship: beside the app when packaged, else in the
+/// source tree when run from it.
+fn found(env: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
+    if let Some(d) = std::env::var_os(env).filter(|d| !d.is_empty()) {
+        return Some(d.into());
+    }
+    candidates.iter().find(|p| p.exists()).cloned()
+}
+
+fn resources() -> Vec<PathBuf> {
+    let mut roots = Vec::new();
+    if let Ok(exe) = std::env::current_exe() {
+        // Podium.app/Contents/MacOS/podium-studio -> Contents/Resources
+        if let Some(contents) = exe.parent().and_then(Path::parent) {
+            roots.push(contents.join("Resources"));
+        }
+    }
+    roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
+    roots
+}
+
+/// Start the server: open (or create) the database and media folder.
+pub fn start() -> Result<(), String> {
+    let data = data_dir();
+    std::fs::create_dir_all(data.join("media")).map_err(|e| format!("{}: {e}", data.display()))?;
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("podium-server").build().map_err(|e| e.to_string())?;
+    let db_url = std::env::var("PODIUM_DB").unwrap_or_else(|_| data.join("podium.db").display().to_string());
+    let db = runtime.block_on(Database::open(&db_url, None)).map_err(|e| format!("database {db_url}: {e}"))?;
+    let roots = resources();
+    let pick = |env: &str, rel: &str| found(env, &roots.iter().map(|r| r.join(rel)).collect::<Vec<_>>());
+    let public_url = std::env::var("PODIUM_PUBLIC_URL").unwrap_or_default().trim_end_matches('/').to_owned();
+    let config = Config {
+        // Nothing travels over a network, so there is no HTTPS to require.
+        secure_cookies: false,
+        kokoro_dir: pick("PODIUM_KOKORO_DIR", "models/kokoro"),
+        player_dir: pick("PODIUM_PLAYER_DIR", "player").or_else(|| pick("PODIUM_PLAYER_DIR", "target/dx/podium-player-web/release/web/public")),
+        public_url: public_url.clone(),
+        mail: MailConfig::Off,
+        ..Config::default()
+    };
+    let blobs = Arc::new(LocalBlobStore::new(data.join("media")));
+    let router = app(AppState::new(db, blobs, config));
+    let session = std::fs::read_to_string(data.join("session")).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
+    SERVER
+        .set(Embedded { router, runtime, data, session: Mutex::new(session), public_url })
+        .map_err(|_| "the server is already running".to_owned())
+}
+
+/// The address reviewers reach this Podium at, when one is set
+/// (`PODIUM_PUBLIC_URL`): a review link points to a hosted server.
+pub fn public_url() -> String {
+    SERVER.get().map(|s| s.public_url.clone()).unwrap_or_default()
+}
+
+/// Send `req` to the server and wait for its answer.
+pub async fn send(req: Req) -> Result<Resp, String> {
+    let s = SERVER.get().ok_or("the server isn't running")?;
+    let mut b = axum::http::Request::builder().method(req.method).uri(&req.path);
+    for (k, v) in &req.headers {
+        b = b.header(*k, v);
+    }
+    if let Some(token) = s.session.lock().ok().and_then(|t| t.clone()) {
+        b = b.header("cookie", format!("{SESSION_COOKIE}={token}"));
+    }
+    let mut request = b.body(Body::from(req.body.unwrap_or_default())).map_err(|e| e.to_string())?;
+    request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
+    let router = s.router.clone();
+    let answer = s
+        .runtime
+        .spawn(async move {
+            let res = router.oneshot(request).await.map_err(|e| e.to_string())?;
+            let (parts, body) = res.into_parts();
+            let bytes = body.collect().await.map_err(|e| e.to_string())?.to_bytes().to_vec();
+            Ok::<_, String>((parts, bytes))
+        })
+        .await
+        .map_err(|e| e.to_string())??;
+    let (parts, body) = answer;
+    for cookie in parts.headers.get_all("set-cookie").iter().filter_map(|v| v.to_str().ok()) {
+        keep_session(s, cookie);
+    }
+    let headers = parts.headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
+    Ok(Resp { status: parts.status.as_u16(), headers, body })
+}
+
+/// Remember (or forget, on `Max-Age=0`) the session a `Set-Cookie` gives.
+fn keep_session(s: &Embedded, cookie: &str) {
+    let Some(value) = session_value(cookie) else { return };
+    let path = s.data.join("session");
+    if let Ok(mut t) = s.session.lock() {
+        *t = value.clone();
+    }
+    match value {
+        Some(token) => write_private(&path, &token),
+        None => {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
+}
+
+/// The session token a `Set-Cookie` sets: `Some(Some(token))`, or
+/// `Some(None)` when it clears it; `None` for other cookies.
+fn session_value(cookie: &str) -> Option<Option<String>> {
+    let (pair, attrs) = cookie.split_once(';').unwrap_or((cookie, ""));
+    let value = pair.trim().strip_prefix(SESSION_COOKIE)?.strip_prefix('=')?;
+    let cleared = value.is_empty() || attrs.split(';').any(|a| a.trim().eq_ignore_ascii_case("max-age=0"));
+    Some((!cleared).then(|| value.to_owned()))
+}
+
+fn write_private(path: &Path, text: &str) {
+    use std::io::Write;
+    #[cfg(unix)]
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut o = std::fs::OpenOptions::new();
+    o.write(true).create(true).truncate(true);
+    #[cfg(unix)]
+    o.mode(0o600);
+    if let Ok(mut f) = o.open(path) {
+        let _ = f.write_all(text.as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_session_cookie_is_kept_and_cleared() {
+        assert_eq!(session_value("podium_session=abc; HttpOnly; Path=/; Max-Age=3600"), Some(Some("abc".into())));
+        assert_eq!(session_value("podium_session=; Max-Age=0"), Some(None));
+        assert_eq!(session_value("podium_session=abc; Max-Age=0"), Some(None));
+        assert_eq!(session_value("other=1"), None);
+    }
+}

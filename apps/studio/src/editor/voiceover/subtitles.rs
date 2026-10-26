@@ -17,12 +17,8 @@ use crate::editor::Doc;
 pub fn focus_text(id: &Id) {
     let el_id = format!("vo-cue-{id}");
     spawn(async move {
-        gloo_timers::future::TimeoutFuture::new(0).await;
-        let el = web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(&el_id));
-        if let Some(el) = el.and_then(|e| web_sys::wasm_bindgen::JsCast::dyn_into::<web_sys::HtmlTextAreaElement>(e).ok()) {
-            let _ = el.focus();
-            el.select();
-        }
+        podium_platform::sleep(0).await;
+        crate::page::select_text(&format!("#{el_id}"));
     });
 }
 

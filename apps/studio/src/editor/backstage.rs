@@ -2,7 +2,6 @@
 //! close, in the full-window view Office opens from its File tab.
 
 use dioxus::prelude::*;
-use web_sys::wasm_bindgen::JsCast;
 
 use super::a11y;
 use super::icons::Icon;
@@ -188,33 +187,14 @@ async fn run_export(doc: Doc, format: &str) -> (bool, String) {
     let (tenant, id) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
     match api::export_course(&tenant, &id, format).await {
         Ok((name, bytes)) => {
-            if save_bytes(&name, "application/zip", &bytes) {
-                (true, format!("Downloaded {name}."))
-            } else {
-                (false, "The browser would not start the download.".into())
+            match (crate::page::save_file(&name, "application/zip", bytes).await, cfg!(feature = "desktop")) {
+                (true, true) => (true, format!("Saved {name}.")),
+                (true, false) => (true, format!("Downloaded {name}.")),
+                (false, true) => (false, "Not saved.".into()),
+                (false, false) => (false, "The browser would not start the download.".into()),
             }
         }
         Err(e) => (false, format!("Not exported: {}", e.describe())),
     }
 }
 
-/// Offer `bytes` to the user as a file called `name`.
-fn save_bytes(name: &str, mime: &str, bytes: &[u8]) -> bool {
-    let parts = web_sys::js_sys::Array::of1(&web_sys::js_sys::Uint8Array::from(bytes));
-    let opts = web_sys::BlobPropertyBag::new();
-    opts.set_type(mime);
-    let Ok(blob) = web_sys::Blob::new_with_u8_array_sequence_and_options(&parts, &opts) else { return false };
-    let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) else { return false };
-    let link = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.create_element("a").ok())
-        .and_then(|a| a.dyn_into::<web_sys::HtmlAnchorElement>().ok());
-    let started = link.is_some_and(|a| {
-        a.set_href(&url);
-        a.set_download(name);
-        a.click();
-        true
-    });
-    let _ = web_sys::Url::revoke_object_url(&url);
-    started
-}

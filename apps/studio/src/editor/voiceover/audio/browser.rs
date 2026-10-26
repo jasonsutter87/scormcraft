@@ -1,11 +1,11 @@
-//! The browser side of the voiceover: decoding a recording into
+//! The browser's side of the voiceover: decoding a recording into
 //! [`Peaks`] with Web Audio, and playing it.
 
 use web_sys::js_sys::{Promise, Uint8Array};
 use web_sys::wasm_bindgen::JsCast;
 use web_sys::{AudioBuffer, AudioContext, HtmlAudioElement};
 
-use super::peaks::Peaks;
+use crate::editor::voiceover::peaks::Peaks;
 
 /// Decode a recording (any format the browser plays) into its levels.
 pub async fn decode(bytes: &[u8]) -> Result<Peaks, String> {
@@ -85,23 +85,4 @@ impl Narration {
     pub fn playing(&self) -> bool {
         !self.el.paused() && !self.el.ended()
     }
-}
-
-/// Offer `text` to the user as a file called `name`.
-pub fn save_text(name: &str, mime: &str, text: &str) {
-    let parts = web_sys::js_sys::Array::of1(&text.into());
-    let opts = web_sys::BlobPropertyBag::new();
-    opts.set_type(mime);
-    let Ok(blob) = web_sys::Blob::new_with_str_sequence_and_options(&parts, &opts) else { return };
-    let Ok(url) = web_sys::Url::create_object_url_with_blob(&blob) else { return };
-    let link = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.create_element("a").ok())
-        .and_then(|a| a.dyn_into::<web_sys::HtmlAnchorElement>().ok());
-    if let Some(a) = link {
-        a.set_href(&url);
-        a.set_download(name);
-        a.click();
-    }
-    let _ = web_sys::Url::revoke_object_url(&url);
 }

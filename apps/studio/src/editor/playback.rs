@@ -14,7 +14,7 @@ const PLAY_TICK_MS: u32 = 33;
 const MIN_PLAY_MS: f64 = 100.0;
 
 fn now_ms() -> f64 {
-    web_sys::window().and_then(|w| w.performance()).map(|p| p.now()).unwrap_or(0.0)
+    podium_platform::now_ms()
 }
 
 /// Run the playhead for the editor. Call once, from the workspace.
@@ -22,7 +22,7 @@ pub fn use_playback(doc: Doc, mut ui: Ui) {
     use_future(move || async move {
         let mut last = now_ms();
         loop {
-            gloo_timers::future::TimeoutFuture::new(PLAY_TICK_MS).await;
+            podium_platform::sleep(PLAY_TICK_MS).await;
             let t = now_ms();
             let step = t - last;
             last = t;
