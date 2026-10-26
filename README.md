@@ -93,6 +93,24 @@ so embedded scripts run in a published player but not in the studio; in
 every host an embed also runs under its own policy (no network connections,
 no form submission).
 
+## Mac app
+
+The same studio also builds as a native Mac app: a window of its own with the
+Podium server running inside it, in-process (no network port), its data in
+`~/Library/Application Support/Podium` (`PODIUM_DATA_DIR` to change it):
+
+```sh
+PATH=$HOME/.cargo/bin:$PATH cargo run -p podium-studio --no-default-features --features desktop
+apps/studio/macos/bundle.sh [--with-voice] [--dmg]   # target/mac/Podium.app
+```
+
+The bundle carries the player its exports ship; `--with-voice` adds the
+speech model (and voiceover generation needs `brew install espeak-ng`). It is
+signed ad hoc, for this Mac. How the two builds share their code is in
+[decision 0006](docs/decisions/0006-mac-app.md). The app is tested end to end
+by `e2e/desktop` (`python3 e2e/desktop/test_app.py`, after a debug build), which
+drives it through a script bridge that only development builds have.
+
 ## CLI
 
 ```sh
@@ -177,12 +195,13 @@ the importer changed before giving up, which usually explains the issues.
 
 ## Development
 
-The two web apps target the browser, so native tests and lints leave them
-out and a WebAssembly build covers them:
+The studio builds three ways: for the browser (WebAssembly), as the Mac app
+(`--features desktop`), and natively for its tests. Check all three:
 
 ```sh
-cargo test --workspace --exclude podium-studio --exclude podium-player-web
-cargo clippy --workspace --all-targets --exclude podium-studio --exclude podium-player-web
+cargo test --workspace
+cargo clippy --workspace --all-targets
+cargo clippy -p podium-studio --no-default-features --features desktop --all-targets
 PATH=$HOME/.cargo/bin:$PATH cargo build -p podium-studio -p podium-player-web --target wasm32-unknown-unknown
 ```
 

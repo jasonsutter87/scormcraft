@@ -4,3 +4,6 @@
 /models/
 # Local play data: the real account, courses and media for trying Podium out
 /play-data/
+
+# Python bytecode from the Mac app tests
+__pycache__/
