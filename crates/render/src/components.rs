@@ -98,6 +98,9 @@ pub struct View {
     pub states: BTreeMap<Id, String>,
     pub classes: BTreeMap<Id, BTreeSet<String>>,
     pub layers: Vec<Id>,
+    /// What `%Name%` in text stands for while the course plays (see
+    /// [`html::with_values`]); empty in the studio, which shows it as typed.
+    pub values: BTreeMap<String, String>,
     /// In editing mode, show the slide as it looks at `slide_ms` (timeline
     /// windows and animation frames) instead of every block at rest. The
     /// studio sets it while the timeline's playhead is being scrubbed.
@@ -381,6 +384,8 @@ pub fn BlockView(
     let mut drag = use_signal(|| None::<Drag>);
     // The click a browser sends after a drag isn't a click.
     let mut after_drag = use_signal(|| false);
+    // The style properties this block set the last time it was drawn.
+    let set_before = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(BTreeSet::<String>::new())));
     let view = env.view.read();
     let state = view.states.get(block.id()).cloned().unwrap_or_else(|| block.base.initial_state.clone());
     let preview = env.editing.then(try_consume_context::<StatePreview>).flatten();
@@ -447,6 +452,15 @@ pub fn BlockView(
         transform.push(format!("translate({:.1}px,{:.1}px)", d.dx, d.dy));
         style.push_str(&format!("transform:{};z-index:1000;pointer-events:none;cursor:grabbing;", transform.join(" ")));
     }
+    // Dioxus keeps an inline style property that a new style leaves out (its
+    // interpreter restores it), so one this block set last time and doesn't
+    // now is set back to neutral: a block leaving the disabled state would
+    // otherwise stay greyed and unclickable, a hover colour would stick.
+    let now = css::property_names(&style);
+    for p in set_before.borrow().difference(&now) {
+        style.push_str(&format!("{p}:{};", css::neutral(p)));
+    }
+    *set_before.borrow_mut() = now;
     let (click_id, hover_id, leave_id, down_id, up_id) = (id.clone(), id.clone(), id.clone(), id.clone(), id.clone());
     let a11y = block.base.a11y.clone().unwrap_or_default();
     let label = a11y.alt_text.as_ref().map(|t| env.text(t)).or(a11y.aria_label.clone());

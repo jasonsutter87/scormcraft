@@ -213,6 +213,7 @@ impl Ctl {
             states: e.block_states(),
             classes: s.classes.clone(),
             layers: s.layers.clone(),
+            values: e.text_values(),
             timed: false,
         };
         drop(e);

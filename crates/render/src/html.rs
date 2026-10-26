@@ -73,6 +73,27 @@ fn clean_style(style: &str) -> String {
 }
 
 /// Plain text with all markup removed, e.g. for alt text or labels.
+/// `html` with each `%Name%` replaced by `values[Name]`, escaped: a course
+/// shows a variable in its text this way, as Storyline does. A dotted name
+/// the course has no variable for falls back to `*.<last part>`, so
+/// `%Quiz1.ScorePoints%` is the score whatever the quiz is called. Anything
+/// else (`100%`, a name nobody set) stays as written.
+pub fn with_values(html: &str, values: &std::collections::BTreeMap<String, String>) -> String {
+    static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"%([A-Za-z][A-Za-z0-9_.]{0,63})%").expect("valid"));
+    if values.is_empty() || !html.contains('%') {
+        return html.to_owned();
+    }
+    NAME.replace_all(html, |c: &regex::Captures| {
+        let name = &c[1];
+        let found = values.get(name).or_else(|| name.rsplit_once('.').and_then(|(_, last)| values.get(&format!("*.{last}"))));
+        match found {
+            Some(v) => v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;"),
+            None => c[0].to_owned(),
+        }
+    })
+    .into_owned()
+}
+
 pub fn plain(html: &str) -> String {
     let mut b = Builder::empty();
     b.tags(HashSet::new());
@@ -209,5 +230,11 @@ mod tests {
             "<p>Hi <strong>ther<span style=\"opacity:0\">e</span></strong><span style=\"opacity:0\"> &amp; you</span></p>"
         );
         assert_eq!(typed(html, 0.0), "<p><span style=\"opacity:0\">Hi </span><strong><span style=\"opacity:0\">there</span></strong><span style=\"opacity:0\"> &amp; you</span></p>");
+    }
+
+    #[test]
+    fn variables_show_in_text() {
+        let values = std::collections::BTreeMap::from([("Name".to_owned(), "<Ann>".to_owned()), ("*.ScorePoints".to_owned(), "20".to_owned())]);
+        assert_eq!(with_values("<p>Hi %Name%, %Quiz1.ScorePoints% / 30 · 100% %Nobody%</p>", &values), "<p>Hi &lt;Ann&gt;, 20 / 30 · 100% %Nobody%</p>");
     }
 }
