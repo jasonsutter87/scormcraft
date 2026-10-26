@@ -224,6 +224,7 @@ fn base(s: &Stem) -> QuestionBase {
         incorrect_points: 0.0,
         feedback,
         remediation: None,
+        placement: None,
     }
 }
 

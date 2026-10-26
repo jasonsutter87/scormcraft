@@ -412,6 +412,21 @@ pub fn text(t: &TextStyle) -> String {
     s
 }
 
+/// Inline style for words set in `t` inside something else's box: its font,
+/// colour and spacing, without the layout [`text`] adds.
+pub fn font(t: &TextStyle) -> String {
+    format!(
+        "font-family:{};font-size:{}px;font-weight:{};font-style:{};color:{};line-height:{};letter-spacing:{}px;",
+        font_family(&t.font_family),
+        n(t.font_size),
+        serde_json_str(&t.font_weight),
+        if t.font_style == FontStyle::Italic { "italic" } else { "normal" },
+        t.color,
+        n(t.line_height),
+        n(t.letter_spacing),
+    )
+}
+
 fn serde_json_str<T: serde::Serialize>(v: &T) -> String {
     serde_json::to_value(v).ok().and_then(|v| v.as_str().map(String::from)).unwrap_or_default()
 }

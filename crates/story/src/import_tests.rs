@@ -251,7 +251,7 @@ fn variables_skip_the_players_own() {
 }
 
 #[test]
-fn a_question_slide_becomes_a_quiz_and_its_objects_are_replaced() {
+fn a_question_slide_becomes_a_quiz_placed_where_its_choices_were() {
     let got = imported();
     let s = slide(&got.course, "Question 1");
     let SlideKind::Quiz { question } = &s.kind else { panic!("not a quiz") };
@@ -262,7 +262,13 @@ fn a_question_slide_becomes_a_quiz_and_its_objects_are_replaced() {
     assert!(!allow_multiple);
     assert_eq!(question.base.max_attempts, Some(1));
     assert_eq!(question.base.feedback.as_ref().unwrap().correct.as_ref().unwrap().get("en-US"), Some("Hello there.\nWelcome aboard."));
-    assert!(s.base.blocks.is_empty(), "choices, title and Submit are drawn by the question");
+    let p = question.base.placement.as_ref().expect("placed");
+    let boxes: Vec<_> = p.choices.iter().map(|b| (b.position.x, b.position.y, b.size.width, b.size.height)).collect();
+    assert_eq!(boxes, [(20.0, 200.0, 880.0, 40.0), (20.0, 250.0, 880.0, 40.0)]);
+    // The title and Submit stay, and Submit submits.
+    assert_eq!(s.base.blocks.len(), 2);
+    let submit = s.base.blocks.iter().find(|b| matches!(b.kind, BlockKind::Button { .. })).expect("Submit");
+    assert!(s.base.triggers.iter().any(|t| matches!(&t.event, TriggerEvent::Click { target_id } if target_id == submit.id()) && t.actions == [TriggerAction::SubmitResults]));
     assert!(s.base.layers.is_empty(), "feedback layers became the question's feedback");
 }
 
@@ -292,7 +298,7 @@ fn player_settings_resources_and_glossary() {
 fn what_is_not_understood_is_ignored_and_noted() {
     let got = imported();
     assert!(has_note(&got, "mysteryShape objects are not supported"), "{:?}", got.notes);
-    assert!(has_note(&got, "imported vector shapes"));
+    assert!(has_note(&got, "freeform drawings with no path"));
     assert!(!got.course.slides().flat_map(|s| s.all_blocks()).any(|b| b.base.name.as_deref() == Some("Mystery")));
 }
 

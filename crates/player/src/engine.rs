@@ -148,6 +148,9 @@ pub enum Effect {
     /// Course status changed. `score` is 0..=100, if anything is assessed.
     Status { completed: bool, passed: Option<bool>, score: Option<f64> },
     Refused { reason: Refusal },
+    /// A Submit on a question slide: the host submits the answers entered
+    /// so far, which only it holds (as [`Input::Submit`]s).
+    SubmitAnswers,
 }
 
 // ---------------------------------------------------------------------------
@@ -925,6 +928,9 @@ impl Player {
                 }
             }
             TriggerAction::SubmitResults => {
+                if !self.slide_questions().is_empty() {
+                    fx.push(Effect::SubmitAnswers);
+                }
                 self.update_slide_completion();
                 self.update_status(fx);
             }

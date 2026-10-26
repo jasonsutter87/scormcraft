@@ -7,8 +7,10 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+base64 = "0.23.1"
 chrono = "0.4.45"
 podium-core = { version = "0.1.0", path = "../core" }
+podium-fonts = { version = "0.1.0", path = "../fonts" }
 podium-scorm = { version = "0.1.0", path = "../scorm" }
 roxmltree = "0.21.1"
 serde_json = "1.0.154"

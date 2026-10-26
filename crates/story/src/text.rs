@@ -99,6 +99,8 @@ struct Para {
     list: Option<ListKind>,
     /// The paragraph style's line height, as a multiple of its font size.
     line: Option<f64>,
+    /// It names one of the master's text styles (`StyleKey`).
+    named: bool,
 }
 
 /// What an object's text elements hold.
@@ -116,15 +118,18 @@ pub struct Sources<'a> {
 /// alignment, used for paragraphs that name none. `link` turns a hyperlink
 /// id into the https URL it opens.
 ///
-/// The formatted copy is used when its words are the object's current ones.
-/// Otherwise the authored runs are, with the formatted copy's style as the
-/// look for whatever they leave unsaid.
+/// The formatted copy is used when its words are the object's current ones,
+/// unless the authored runs name a text style: Storyline draws those in the
+/// style, whatever the formatted copy says. Otherwise the authored runs are
+/// used, with the formatted copy's style as the look for whatever they leave
+/// unsaid.
 pub fn convert(src: &Sources, default_align: Option<Align>, link: &dyn Fn(&str) -> Option<String>, max_html: usize) -> Option<Text> {
     let has_runs = |p: &Option<Vec<Para>>| p.as_ref().is_some_and(|p| p.iter().any(|p| !p.runs.is_empty()));
     let words = |p: &[Para]| p.iter().map(|p| p.runs.iter().map(|r| r.text.as_str()).collect::<String>()).collect::<Vec<_>>().join(" ");
     let same = |a: &str, b: &str| a.split_whitespace().eq(b.split_whitespace());
     let (raw, fmt) = (paragraphs(src.raw, link), paragraphs(src.fmt, link));
-    let fmt_current = has_runs(&fmt) && (src.plain.trim().is_empty() || fmt.as_deref().is_some_and(|p| same(&words(p), src.plain)));
+    let named = raw.as_deref().is_some_and(|p| p.iter().any(|p| p.named && !p.runs.is_empty()));
+    let fmt_current = !named && has_runs(&fmt) && (src.plain.trim().is_empty() || fmt.as_deref().is_some_and(|p| same(&words(p), src.plain)));
     let (paras, base) = if fmt_current {
         (fmt?, None)
     } else if has_runs(&raw) {
@@ -176,6 +181,7 @@ fn paragraphs(xml: &str, link: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Pa
         let mut para = Para {
             align: style.and_then(|s| attr(s, "Justification")).and_then(Align::parse).or(named.as_ref().and_then(|n| n.align)),
             line: named.as_ref().and_then(|n| n.line),
+            named: named.is_some(),
             list: style.and_then(|s| child(s, "ListStyle")).and_then(|l| match attr(l, "ListType")? {
                 "Bullet" => Some(ListKind::Bullet),
                 "Number" | "Numbered" => Some(ListKind::Number),
@@ -657,6 +663,12 @@ mod tests {
         let t = with_scheme(Some(&scheme), || convert(&Sources { raw, fmt: "", plain: "Jedi Training" }, None, &|_| None, 10_000)).unwrap();
         assert_eq!((t.look.color.as_deref(), t.look.family.as_deref()), (Some("#ffffff"), Some("Montserrat")), "the run's own colour wins");
         assert_eq!(color("#12"), None);
+
+        // A named style beats a formatted copy that has the same words.
+        let raw = r#"<Document><Content><Block><Style StyleKey="H1"/><Span Text="Instructions Layout"/></Block></Content></Document>"#;
+        let fmt = r##"<Document><Content><Block><Style StyleKey="H1"/><Span Text="Instructions Layout"><Style FontFamily="Open Sans" FontSize="12" FontIsBold="False" ForegroundColor="#000033"/></Span></Block></Content></Document>"##;
+        let t = with_scheme(Some(&scheme), || convert(&Sources { raw, fmt, plain: "Instructions Layout" }, None, &|_| None, 10_000)).unwrap();
+        assert_eq!((t.look.family.as_deref(), t.look.size_px, t.look.bold), (Some("Montserrat"), Some(50.7), true));
     }
 
     #[test]

@@ -278,6 +278,7 @@ impl Ctl {
             Effect::Status { completed, passed, score } => {
                 tracing_status(completed, passed, score);
             }
+            Effect::SubmitAnswers => self.submit_all(),
             _ => {}
         }
     }
@@ -827,6 +828,8 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
     let slide = engine.course().slides().find(|s| s.id() == &slide_id);
     let results = slide.is_some_and(|s| matches!(s.kind, podium_core::schema::SlideKind::Results { .. }));
     let reflows = slide.is_some_and(podium_render::flow::reflows);
+    // Questions placed on the slide are asked there, not in the panel.
+    let panel = has_quiz && engine.slide_questions().iter().any(|q| q.base.placement.is_none());
     drop(engine);
     let mut scale = use_signal(|| 1.0f64);
     // Where a pointer went down, for telling a swipe: client px and ms.
@@ -870,7 +873,7 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
                     PhonePage { key: "{key}", slide_id: slide_id.clone(), transition: transition.clone(), scale, min_height }
                 }
                 if has_quiz {
-                    QuizPanel { key: "{slide_id}" }
+                    QuizPanel { key: "{slide_id}", all: true }
                 }
                 ResultsPanel {}
             }
@@ -913,8 +916,8 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
                 }
             }
         }
-        if has_quiz {
-            QuizPanel { key: "{slide_id}" }
+        if panel {
+            QuizPanel { key: "{slide_id}", all: false }
         }
         ResultsPanel {}
     }
@@ -995,6 +998,10 @@ fn ResultsPanel() -> Element {
     let passed = engine.state().passed;
     let retries_left = max_retries.saturating_sub(engine.state().retries);
     drop(engine);
+    // A results slide that draws its own score has nothing to add.
+    if !show_score && !show_pass_fail && !(retry_allowed && retries_left > 0 && passed != Some(true)) {
+        return rsx! {};
+    }
     rsx! {
         div { class: "podium-results", role: "region", "aria-label": "Results", onkeydown: activation_stays_here,
             if show_score {

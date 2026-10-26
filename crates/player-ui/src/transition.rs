@@ -97,6 +97,7 @@ pub fn Incoming(slide_id: Id, class: &'static str, duration_ms: f64, morph: Opti
             class: "{class}",
             style: "position:relative;z-index:1;animation-duration:{duration_ms}ms;",
             Stage { slide_id }
+            crate::quiz::PlacedQuestions {}
         }
     }
 }

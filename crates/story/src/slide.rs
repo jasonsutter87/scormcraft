@@ -63,11 +63,14 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
         }
     } else if let Some(r) = shapes.iter().find(|n| n.tag_name().name() == "rsltsIntr") {
         sc.exclude.extend(r.attribute("g").map(str::to_owned));
+        // A Storyline results slide shows the score in its own text
+        // (`%Results.ScorePercent%`) and retries with its own buttons, so the
+        // player adds nothing to it.
         kind = SlideKind::Results {
-            show_score: true,
-            show_pass_fail: true,
+            show_score: false,
+            show_pass_fail: false,
             passing_score: sh.pass_score.unwrap_or(80.0),
-            retry_allowed: true,
+            retry_allowed: false,
             max_retries: 3,
         };
     }

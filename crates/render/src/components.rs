@@ -7,7 +7,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use podium_core::schema::{
-    BackgroundLayer, Block, BlockKind, Course, Localized, ScalarValue, Slide, SlideLayer, TriggerEvent,
+    BackgroundLayer, Block, BlockKind, Course, Localized, QuestionKind, ScalarValue, Slide, SlideKind, SlideLayer, TriggerEvent,
 };
 use podium_core::{Id, MediaSrc};
 
@@ -224,9 +224,37 @@ pub fn Stage(slide_id: Id) -> Element {
                         BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: slide.base.timeline.clone() }
                     }
                 }
+                // The player asks a placed question with its own inputs;
+                // the studio shows where they go.
+                if env.editing && reflow.is_none() {
+                    PlacedChoices { slide: slide.clone() }
+                }
             }
             for layer in layers {
                 LayerView { key: "{layer.id}", layer: layer.clone() }
+            }
+        }
+    }
+}
+
+/// A question placed on its slide, drawn as it looks before an answer: a
+/// mark and the words of each choice, in its box.
+#[component]
+fn PlacedChoices(slide: Slide) -> Element {
+    let env = use_context::<Env>();
+    let SlideKind::Quiz { question } = &slide.kind else { return rsx! {} };
+    let (QuestionKind::MultipleChoice { choices, allow_multiple }, Some(place)) = (&question.kind, &question.base.placement) else {
+        return rsx! {};
+    };
+    let font = place.style.as_ref().map(css::font).unwrap_or_default();
+    let radius = if *allow_multiple { "3px" } else { "50%" };
+    rsx! {
+        for (c, b) in choices.iter().zip(place.choices.iter()) {
+            div {
+                key: "{c.id}",
+                style: "position:absolute;left:{b.position.x}px;top:{b.position.y}px;width:{b.size.width}px;height:{b.size.height}px;box-sizing:border-box;display:flex;align-items:center;gap:12px;padding:0 8px;{font}",
+                span { style: "flex:none;width:18px;height:18px;box-sizing:border-box;border:1px solid rgba(0,0,0,.25);border-radius:{radius};background:#f0f0f0;" }
+                span { "{env.text(&c.text)}" }
             }
         }
     }

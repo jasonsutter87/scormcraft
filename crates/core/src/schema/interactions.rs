@@ -8,8 +8,9 @@ use serde::{Deserialize, Serialize};
 
 use super::blocks::is_safe_action_target;
 use super::primitives::{d, ComparisonOperator, Easing, LocalizedString, Position, ScalarValue, Size};
+use super::styling::TextStyle;
 use crate::limits::*;
-use crate::types::{CaptionSrc, Id, LocaleKey, MediaSrc};
+use crate::types::{CaptionSrc, Color, Id, LocaleKey, MediaSrc};
 use crate::validate::{Validate, Validator};
 
 // ---------------------------------------------------------------------------
@@ -129,6 +130,41 @@ pub struct QuestionBase {
     pub feedback: Option<QuestionFeedback>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remediation: Option<Remediation>,
+    /// Asked on the slide itself rather than in the player's quiz panel.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub placement: Option<QuestionPlacement>,
+}
+
+/// A question laid out on its slide, the way Storyline draws one: the
+/// slide's own blocks show the prompt and the Submit button (a button whose
+/// action is `submit`), and each choice sits in a box of its own. Only
+/// multiple-choice questions can be placed.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct QuestionPlacement {
+    /// One box per choice, in the order of the choices.
+    pub choices: Vec<PlacedBox>,
+    /// How the choices' words look; the theme's body text when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub style: Option<TextStyle>,
+    /// The colour of a picked choice's mark; the theme's accent when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub accent: Option<Color>,
+}
+
+/// A box on the slide, in stage pixels.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct PlacedBox {
+    pub position: Position,
+    pub size: Size,
+}
+
+impl Validate for PlacedBox {
+    fn validate(&self, v: &mut Validator) {
+        v.nested("size", &self.size);
+    }
 }
 
 impl Validate for QuestionBase {
@@ -142,6 +178,14 @@ impl Validate for QuestionBase {
         if let Some(f) = &self.feedback {
             v.nested("feedback/correct", &f.correct);
             v.nested("feedback/incorrect", &f.incorrect);
+        }
+        if let Some(p) = &self.placement {
+            v.at("placement", |v| {
+                v.each("choices", &p.choices, 50);
+                if let Some(s) = &p.style {
+                    v.nested("style", s);
+                }
+            });
         }
     }
 }
@@ -193,6 +237,9 @@ impl Validate for Question {
                 if !choices.iter().any(|c| c.correct) {
                     v.error("choices", "at least one choice must be correct");
                 }
+                if self.base.placement.as_ref().is_some_and(|p| p.choices.len() != choices.len()) {
+                    v.error("placement/choices", "must have one box per choice");
+                }
             }
             QuestionKind::TrueFalse { .. } => {}
             QuestionKind::Matching { pairs } => {
@@ -204,6 +251,9 @@ impl Validate for Question {
                 v.each("acceptedAnswers", accepted_answers, 50);
             }
             QuestionKind::DragDrop { items, zones } => validate_drag_drop(v, items, zones),
+        }
+        if self.base.placement.is_some() && !matches!(self.kind, QuestionKind::MultipleChoice { .. }) {
+            v.error("placement", "only multiple-choice questions can be placed on the slide");
         }
     }
 }

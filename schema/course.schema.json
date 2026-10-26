@@ -3802,6 +3802,22 @@
         }
       ]
     },
+    "PlacedBox": {
+      "description": "A box on the slide, in stage pixels.",
+      "properties": {
+        "position": {
+          "$ref": "#/$defs/Position"
+        },
+        "size": {
+          "$ref": "#/$defs/Size"
+        }
+      },
+      "required": [
+        "position",
+        "size"
+      ],
+      "type": "object"
+    },
     "Placeholder": {
       "properties": {
         "id": {
@@ -4363,6 +4379,17 @@
             "null"
           ]
         },
+        "placement": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/QuestionPlacement"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Asked on the slide itself rather than in the player's quiz panel."
+        },
         "points": {
           "default": 10.0,
           "description": "At most 10,000 so SCORM 1.2 scores don't overflow.",
@@ -4507,6 +4534,44 @@
           ]
         }
       },
+      "type": "object"
+    },
+    "QuestionPlacement": {
+      "description": "A question laid out on its slide, the way Storyline draws one: the\nslide's own blocks show the prompt and the Submit button (a button whose\naction is `submit`), and each choice sits in a box of its own. Only\nmultiple-choice questions can be placed.",
+      "properties": {
+        "accent": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The colour of a picked choice's mark; the theme's accent when unset."
+        },
+        "choices": {
+          "description": "One box per choice, in the order of the choices.",
+          "items": {
+            "$ref": "#/$defs/PlacedBox"
+          },
+          "type": "array"
+        },
+        "style": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/TextStyle"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How the choices' words look; the theme's body text when unset."
+        }
+      },
+      "required": [
+        "choices"
+      ],
       "type": "object"
     },
     "QuestionPool": {

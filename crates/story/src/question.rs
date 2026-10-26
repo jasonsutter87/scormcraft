@@ -2,16 +2,18 @@
 //!
 //! A Storyline question slide holds a `multiChoiceIntr` object (the
 //! interaction's settings), one `radio` (or checkbox) object per choice, a
-//! title text box and a Submit button, plus feedback layers. Podium draws the
-//! question itself from a [`Question`], so those objects are replaced by it.
+//! title text box and a Submit button, plus feedback layers. The choices
+//! become a [`Question`] placed where they were drawn, in their look; the
+//! title and the Submit button stay on the slide as they are.
 
 use std::collections::HashSet;
 
-use podium_core::schema::{AnswerChoice, Question, QuestionBase, QuestionFeedback, QuestionKind};
+use podium_core::schema::{AnswerChoice, PlacedBox, Position, Question, QuestionBase, QuestionFeedback, QuestionKind, QuestionPlacement, Size};
 use podium_core::Id;
 use roxmltree::Node;
 
 use crate::ctx::Shared;
+use crate::shapes;
 use crate::text;
 use crate::xml::{attr, child, children, descendants, guid, num};
 
@@ -28,6 +30,7 @@ pub fn build<'d>(sh: &mut Shared, shapes: &[Node<'d, 'd>], intr: Node<'d, 'd>, f
     let mut nodes: Vec<Node> = shapes.iter().copied().filter(|n| CHOICE_TAGS.contains(&n.tag_name().name())).collect();
     nodes.sort_by(|a, b| top(a).total_cmp(&top(b)));
     let mut choices = Vec::new();
+    let mut boxes = Vec::new();
     for n in &nodes {
         let label = text::plain_children(*n).lines().next().unwrap_or_default().trim().to_owned();
         if label.is_empty() {
@@ -35,6 +38,7 @@ pub fn build<'d>(sh: &mut Shared, shapes: &[Node<'d, 'd>], intr: Node<'d, 'd>, f
         }
         let correct = child(*n, "scoreData").and_then(|s| s.attribute("correct")) == Some("true");
         choices.push(AnswerChoice { id: Id::with_prefix("choice"), text: sh.localized(label), correct, feedback: None });
+        boxes.push(box_of(*n));
     }
     if choices.len() < 2 || choices.len() > 50 || !choices.iter().any(|c| c.correct) {
         sh.notes.count("question slides without 2 to 50 choices and a correct one stayed ordinary slides");
@@ -70,24 +74,60 @@ pub fn build<'d>(sh: &mut Shared, shapes: &[Node<'d, 'd>], intr: Node<'d, 'd>, f
 
     let allow_multiple = nodes.iter().any(|n| n.tag_name().name() != "radio");
     let question = Question {
-        base: QuestionBase { id: Id::with_prefix("question"), prompt: sh.localized(prompt), points, max_attempts, incorrect_points, feedback, remediation: None },
+        base: QuestionBase {
+            id: Id::with_prefix("question"),
+            prompt: sh.localized(prompt),
+            points,
+            max_attempts,
+            incorrect_points,
+            feedback,
+            remediation: None,
+            placement: boxes.iter().all(Option::is_some).then(|| QuestionPlacement {
+                choices: boxes.into_iter().flatten().collect(),
+                style: nodes.first().and_then(|n| face(*n)).and_then(|f| Some(shapes::text_style(&shapes::text_of(f, None)?.look, f))),
+                accent: nodes.first().and_then(|n| face(*n)).and_then(|f| child(child(f, "btnBg")?, "foreClr")).and_then(shapes::color_in).and_then(|c| c.as_str().try_into().ok()),
+            }),
+        },
         kind: QuestionKind::MultipleChoice { choices, allow_multiple },
     };
 
+    // The choices are the question's now; the title and Submit stay. The
+    // question draws them where they were only when every one had a box.
+    let placed = question.base.placement.is_some();
     let mut exclude: HashSet<String> = HashSet::new();
     let owned = |n: &Node| n.attribute("g").map(str::to_owned);
     exclude.extend(owned(&intr));
     exclude.extend(nodes.iter().filter_map(owned));
-    exclude.extend(prompt_node.iter().filter_map(owned));
-    // The Submit button: a button that submits the interaction.
-    for b in shapes.iter().filter(|n| n.tag_name().name() == "btn") {
-        let submits = child(*b, "trigLst")
-            .is_some_and(|l| children(l, "trig").any(|t| child(t, "data").is_some_and(|d| d.attribute("action") == Some("submitInteraction"))));
-        if submits {
-            exclude.extend(owned(b));
+    if !placed {
+        exclude.extend(prompt_node.iter().filter_map(owned));
+        for b in shapes.iter().filter(|n| n.tag_name().name() == "btn") {
+            let submits = child(*b, "trigLst")
+                .is_some_and(|l| children(l, "trig").any(|t| child(t, "data").is_some_and(|d| d.attribute("action") == Some("submitInteraction"))));
+            if submits {
+                exclude.extend(owned(b));
+            }
         }
     }
     Some(Built { question, exclude })
+}
+
+/// Where a choice is drawn on the slide.
+fn box_of(n: Node) -> Option<PlacedBox> {
+    let loc = child(n, "loc")?;
+    let (l, t, r, b) = (num(loc, "l")?, num(loc, "t")?, num(loc, "r")?, num(loc, "b")?);
+    let (w, h) = ((r - l).abs(), (b - t).abs());
+    (w > 0.0 && h > 0.0 && [l, t, w, h].iter().all(|v| v.is_finite() && v.abs() < 100_000.0))
+        .then(|| PlacedBox { position: Position { x: l.min(r), y: t.min(b) }, size: Size { width: w, height: h } })
+}
+
+/// A choice's look at rest: its Normal state's drawing.
+fn face<'d>(n: Node<'d, 'd>) -> Option<Node<'d, 'd>> {
+    child(n, "stateLst")?
+        .children()
+        .filter(|s| s.is_element())
+        .find(|s| s.attribute("name").is_some_and(|name| name.eq_ignore_ascii_case("normal")))
+        .and_then(|s| child(s, "shapeLst"))
+        .and_then(|l| l.children().find(|c| c.is_element()))
 }
 
 fn text_plain(n: Node) -> Option<String> {
@@ -110,7 +150,7 @@ mod tests {
     use std::collections::HashMap;
 
     fn radio(g: &str, top: u32, label: &str, correct: bool) -> String {
-        format!("<radio g=\"{g}\"><loc l=\"0\" t=\"{top}\" r=\"9\" b=\"9\"/><stateLst><state name=\"Normal\"><shapeLst><radio><plain>{label}</plain></radio></shapeLst></state></stateLst><scoreData correct=\"{correct}\"/></radio>")
+        format!("<radio g=\"{g}\"><loc l=\"0\" t=\"{top}\" r=\"9\" b=\"{}\"/><stateLst><state name=\"Normal\"><shapeLst><radio><plain>{label}</plain></radio></shapeLst></state></stateLst><scoreData correct=\"{correct}\"/></radio>", top + 20)
     }
 
     fn slide_xml(choices: &str) -> String {
@@ -185,7 +225,9 @@ mod tests {
         assert!(!allow_multiple);
         let mut gone: Vec<_> = b.exclude.iter().map(String::as_str).collect();
         gone.sort_unstable();
-        assert_eq!(gone, ["intr", "r1", "r2", "r3", "submit", "title"], "the heading and the other button stay");
+        assert_eq!(gone, ["intr", "r1", "r2", "r3"], "the title and the buttons stay");
+        let p = q.base.placement.as_ref().unwrap();
+        assert_eq!(p.choices.iter().map(|b| b.position.y).collect::<Vec<_>>(), [40.0, 80.0, 120.0]);
         assert!(q.check().is_ok());
     }
 

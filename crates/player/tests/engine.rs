@@ -168,6 +168,22 @@ fn quiz_attempts_score_and_pass() {
 }
 
 #[test]
+fn a_submit_button_on_a_question_slide_asks_the_host_for_the_answers() {
+    let placed = json!({ "id": id(10), "name": "Q", "type": "quiz", "blocks": [button_doing(20, json!({ "type": "submit" }))],
+        "question": { "id": id(110), "type": "multiple-choice", "prompt": { "en": "?" },
+            "choices": [{ "id": id(111), "text": { "en": "a" }, "correct": true }, { "id": id(112), "text": { "en": "b" } }],
+            "placement": { "choices": [
+                { "position": { "x": 10, "y": 100 }, "size": { "width": 300, "height": 30 } },
+                { "position": { "x": 10, "y": 140 }, "size": { "width": 300, "height": 30 } }] } } });
+    let c = course(vec![placed, slide(11, json!({ "blocks": [button_doing(21, json!({ "type": "submit" }))] }))], json!({ "navigation": { "mode": "free" } }));
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    assert!(p.handle(Input::Click { block_id: iid(20) }).contains(&Effect::SubmitAnswers));
+    p.handle(Input::Next);
+    assert!(!p.handle(Input::Click { block_id: iid(21) }).contains(&Effect::SubmitAnswers), "no questions here");
+}
+
+#[test]
 fn a_wrong_answer_can_go_to_its_remediation_slide_even_when_navigation_is_locked() {
     let c = course(
         vec![

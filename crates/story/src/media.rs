@@ -120,6 +120,23 @@ impl AssetSink {
         Some(placeholder)
     }
 
+    /// Register a file that isn't in the package, under `key`; its placeholder.
+    pub fn intern_bytes(&mut self, key: &str, name: &str, bytes: &[u8]) -> String {
+        if let Some(&i) = self.by_path.get(key) {
+            return self.assets[i].placeholder.clone();
+        }
+        let placeholder = format!("{PLACEHOLDER_PREFIX}{}/{}", self.assets.len() + 1, sanitize(name));
+        self.by_path.insert(key.to_owned(), self.assets.len());
+        self.assets.push(ImportAsset {
+            mime_type: mime_for(name).to_owned(),
+            source_path: key.to_owned(),
+            placeholder: placeholder.clone(),
+            name: name.to_owned(),
+            bytes: bytes.to_vec(),
+        });
+        placeholder
+    }
+
     pub fn into_assets(self) -> Vec<ImportAsset> {
         self.assets
     }
