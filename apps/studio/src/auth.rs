@@ -37,8 +37,10 @@ fn auth_error(e: &api::ApiError) -> String {
     if e.is_unauthorized() { "That email and password don't match.".into() } else { e.describe() }
 }
 
+/// Sign in or sign up. `stay` keeps the visitor on the page they are on
+/// (an invitation's) instead of going to the courses.
 #[component]
-pub fn AuthPage() -> Element {
+pub fn AuthPage(#[props(default)] stay: bool) -> Element {
     let session = use_context::<Session>();
     let nav = navigator();
     let mut signing_up = use_signal(|| false);
@@ -63,7 +65,9 @@ pub fn AuthPage() -> Element {
         match result {
             Ok(s) => {
                 session.set(s.me);
-                nav.replace(Route::Library {});
+                if !stay {
+                    nav.replace(Route::Library {});
+                }
             }
             Err(e) => error.set(Some(auth_error(&e))),
         }

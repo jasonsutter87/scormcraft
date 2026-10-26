@@ -307,7 +307,7 @@ async fn the_last_owner_cannot_be_demoted() {
 }
 
 #[tokio::test]
-async fn invitations_become_memberships_at_signup() {
+async fn an_invitation_is_taken_up_with_its_link_by_its_address_only() {
     use podium_auth::Role;
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("podium.db");
@@ -315,11 +315,26 @@ async fn invitations_become_memberships_at_signup() {
     let db = Database::open(path, None).await.unwrap();
     let acme = db.create_tenant("Acme", "acme").await.unwrap();
     let globex = db.create_tenant("Globex", "globex").await.unwrap();
-    db.invite(&acme.id, " Bob@Example.com", Role::Viewer).await.unwrap();
-    db.invite(&acme.id, "bob@example.com", Role::Author).await.unwrap();
-    db.invite(&globex.id, "bob@example.com", Role::Admin).await.unwrap();
+    db.invite(&acme.id, " Bob@Example.com", Role::Viewer, "hash-a1").await.unwrap();
+    // Inviting again: a new role and a new link; the old link is dead.
+    db.invite(&acme.id, "bob@example.com", Role::Author, "hash-a2").await.unwrap();
+    db.invite(&globex.id, "bob@example.com", Role::Admin, "hash-g").await.unwrap();
     assert_eq!(db.invitation_role(&acme.id, "BOB@example.com").await.unwrap(), Some(Role::Author));
-    assert!(matches!(db.invite(&acme.id, "nope", Role::Viewer).await, Err(StoreError::Invalid(_))));
+    assert!(matches!(db.invite(&acme.id, "nope", Role::Viewer, "hash-x").await, Err(StoreError::Invalid(_))));
+
+    // Signing up with the address joins nothing: anyone could have.
+    let (bob, own) = db.create_account("bob@example.com", "Bob", "x", "Bob's", &["bobs".into()]).await.unwrap();
+    assert_eq!(db.member_role(&own.id, &bob.id).await.unwrap(), Some(Role::Owner));
+    assert_eq!(db.member_role(&acme.id, &bob.id).await.unwrap(), None);
+
+    // Another account can't use Bob's link.
+    let (eve, _) = db.create_account("eve@example.com", "Eve", "x", "Eve's", &["eves".into()]).await.unwrap();
+    assert!(matches!(db.accept_invitation("hash-a2", &eve.id).await, Err(StoreError::Invalid(_))));
+    assert!(matches!(db.accept_invitation("hash-a1", &bob.id).await, Err(StoreError::NotFound)), "replaced");
+    assert_eq!(db.accept_invitation("hash-a2", &bob.id).await.unwrap(), (acme.id.clone(), Role::Author));
+    assert_eq!(db.member_role(&acme.id, &bob.id).await.unwrap(), Some(Role::Author));
+    assert!(matches!(db.accept_invitation("hash-a2", &bob.id).await, Err(StoreError::NotFound)), "used up");
+    assert_eq!(db.invitation_role(&acme.id, "bob@example.com").await.unwrap(), None);
 
     // An invitation older than INVITATION_DAYS is not honoured.
     let raw = libsql::Builder::new_local(path).build().await.unwrap();
@@ -329,14 +344,7 @@ async fn invitations_become_memberships_at_signup() {
         .execute("UPDATE invitations SET created_at = ?1 WHERE tenant_id = ?2", [old.as_str(), globex.id.as_str()])
         .await
         .unwrap();
-
-    let (bob, own) = db.create_account("bob@example.com", "Bob", "x", "Bob's", &["bobs".into()]).await.unwrap();
-    assert_eq!(db.member_role(&own.id, &bob.id).await.unwrap(), Some(Role::Owner));
-    assert_eq!(db.member_role(&acme.id, &bob.id).await.unwrap(), Some(Role::Author));
-    assert_eq!(db.member_role(&globex.id, &bob.id).await.unwrap(), None);
-    // Used up.
-    assert_eq!(db.invitation_role(&acme.id, "bob@example.com").await.unwrap(), None);
-    assert_eq!(db.invitation_role(&globex.id, "bob@example.com").await.unwrap(), None);
+    assert!(matches!(db.accept_invitation("hash-g", &bob.id).await, Err(StoreError::NotFound)));
 }
 
 #[tokio::test]
@@ -388,7 +396,7 @@ async fn members_are_listed_removed_and_invitations_withdrawn() {
     let (ada, t) = db.create_account("ada@example.com", "Ada", "x", "Acme", &["acme".into()]).await.unwrap();
     let bob = db.create_user("bob@example.com", "Bob", "x").await.unwrap();
     db.add_member(&t.id, &bob.id, Role::Author).await.unwrap();
-    db.invite(&t.id, "Cy@Example.com", Role::Reviewer).await.unwrap();
+    db.invite(&t.id, "Cy@Example.com", Role::Reviewer, "hash-cy").await.unwrap();
 
     let members = db.members(&t.id).await.unwrap();
     let names: Vec<_> = members.iter().map(|m| (m.user.name.as_str(), m.role)).collect();

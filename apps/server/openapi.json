@@ -269,6 +269,76 @@
         }
       }
     },
+    "/invitations/accept": {
+      "post": {
+        "summary": "Join the organisation an invitation is for, signed in with the invited address. The token is from the invitation's link (after its #), so it never appears in a URL the server sees.",
+        "tags": [
+          "members"
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AcceptInvitationRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "Joined: the organisation and the role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "A cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "No live invitation has that token: spent, withdrawn, expired or never sent.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The invitation is for another email address (invalid, at /email).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
     "/openapi.json": {
       "get": {
         "summary": "This document",
@@ -2965,13 +3035,23 @@
         ]
       },
       "post": {
-        "summary": "Add a person to the tenant by email, or change their role. An email without an account is invited and joins on signing up within 30 days; the response is the same either way. Nobody can grant or change a role above their own, and the last owner can't be demoted. Emails the person to tell them (a no-op when email isn't set up).",
+        "summary": "Invite a person to the tenant by email, or change a member's role. Anyone not yet a member is invited: emailed a link (when email is set up) that they open signed in with that address to join, within 30 days; the answer is the same whether or not the address has an account. Inviting again sends a new link. Nobody can grant or change a role above their own, and the last owner can't be demoted.",
         "tags": [
           "members"
         ],
         "responses": {
+          "201": {
+            "description": "Invited: the link to pass on, and whether it was emailed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/InvitationSent"
+                }
+              }
+            }
+          },
           "204": {
-            "description": "Done"
+            "description": "A member's role changed"
           },
           "401": {
             "description": "No or an expired session (unauthorized).",
@@ -5324,6 +5404,36 @@
           "nextCursor"
         ],
         "description": "Counts per course. Not paginated: nextCursor is always null."
+      },
+      "InvitationSent": {
+        "type": "object",
+        "description": "An invitation sent (or sent again, with a new link).",
+        "required": [
+          "link",
+          "emailed"
+        ],
+        "properties": {
+          "link": {
+            "type": "string",
+            "description": "The link the invitee opens, to pass on yourself when email is not set up. Only the invited address can join with it."
+          },
+          "emailed": {
+            "type": "boolean",
+            "description": "Whether Podium emailed it."
+          }
+        }
+      },
+      "AcceptInvitationRequest": {
+        "type": "object",
+        "required": [
+          "token"
+        ],
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "The token from the invitation's link."
+          }
+        }
       }
     }
   }

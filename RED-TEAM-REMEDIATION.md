@@ -370,3 +370,34 @@ crate. `crates/player-ui` gained web-sys features and dropped the now-unused
 
 ## Final Status
 COMPLETE. Black Team re-verification requested.
+
+## Follow-up, 2026-10-26: MBK-011 and a second review
+
+**MBK-011 (invitation claimed by whoever signs up with the address): fixed.**
+Signing up no longer takes up invitations. Every invitation (an address with
+an account or without) carries a single-use 256-bit token, kept hashed
+(migration 9), and is emailed as a link, `/invite#<token>`. The token sits
+after the `#`, so it never reaches a server, its logs or a `Referer`. The
+invitee joins by opening the link signed in with the invited address
+(`POST /api/v1/invitations/accept`, the token in the body); another account
+gets `422`, a spent, withdrawn, replaced or expired link `404`. Inviting
+again sends a new link and kills the old one. Because everyone is invited
+the same way, the answer is identical whether or not the address has an
+account, which also closes the MBK-004 residual for member-add. Changing a
+current member's role stays immediate. Store, API and e2e tests cover it.
+Invitations made before migration 9 have no token and must be sent again.
+
+A second read-only review (same day) found, and these are now fixed:
+- `%Name%` text substitution escaped `< > &` but not quotes, so a variable
+  inside a link's address could end the attribute (script in exported
+  packages, which have no CSP). Values are now escaped for attributes.
+- Open sign-up made Podium a mail relay: review links and invitations are
+  now limited to 20 emails an hour per user, 200 a day per organisation and
+  5 a day per recipient.
+- Imports (courses, theme packs) buffered up to hundreds of MB with no rate
+  or concurrency limit: now 10 a minute per user
+  (`PODIUM_IMPORTS_PER_MINUTE`) and two unpacking at once.
+- A review link could fetch any media file of its organisation: now only
+  the files its course uses.
+- The reviewer's page URL (`/review/<token>`) was logged with its token:
+  now redacted like the API's.

@@ -143,16 +143,17 @@ fn tenant_path(tenant: &podium_core::Id, rest: &str) -> String {
     format!("{}/tenants/{tenant}/{rest}", podium_api::API_PREFIX)
 }
 
-/// A request path as logged: a review token is a credential, so it is cut out.
+/// A request path as logged: a review token is a credential, so it is cut
+/// out, from the API's paths and from the studio's reviewer page alike.
 fn logged_path(path: &str) -> std::borrow::Cow<'_, str> {
-    let review = format!("{}{}", podium_api::API_PREFIX, podium_api::REVIEW_PATH);
-    match path.strip_prefix(review.as_str()) {
-        Some(rest) => {
+    let api = format!("{}{}", podium_api::API_PREFIX, podium_api::REVIEW_PATH);
+    for review in [api.as_str(), podium_api::REVIEW_PATH] {
+        if let Some(rest) = path.strip_prefix(review) {
             let after = rest.find('/').map_or("", |i| &rest[i..]);
-            format!("{review}…{after}").into()
+            return format!("{review}…{after}").into();
         }
-        None => path.into(),
     }
+    path.into()
 }
 
 pub fn app(state: AppState) -> Router {
@@ -196,6 +197,9 @@ pub fn app(state: AppState) -> Router {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/me", get(auth::me))
+        // The token is in the body: the link that carries it keeps it after
+        // a `#`, which never reaches a server or its logs.
+        .route("/invitations/accept", post(members::accept_invitation))
         .route("/validate", post(courses::validate))
         // A reviewer's link: the token in the path is the credential.
         .route("/review/{token}", get(review::session))
@@ -248,5 +252,6 @@ mod tests {
         assert_eq!(logged_path("/api/v1/review/abc123"), "/api/v1/review/…");
         assert_eq!(logged_path("/api/v1/review/abc123/media/x.png"), "/api/v1/review/…/media/x.png");
         assert_eq!(logged_path("/api/v1/me"), "/api/v1/me");
+        assert_eq!(logged_path("/review/abc123"), "/review/…", "the reviewer's page");
     }
 }
