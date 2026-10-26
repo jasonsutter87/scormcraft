@@ -13,6 +13,7 @@
 //! | `Item 1 number` | Drawn with the item's number (`1`, or `01` if the layout writes `01`). |
 //! | `Item 1 check` | A tick or symbol the layout draws on every item. |
 //! | `Button`, `Media` | The slide's buttons, pictures and video, in order. |
+//! | `Label` | Words that belong to the look, not the course (a map's grid coordinates): drawn on every slide as written, and never read as content. |
 //!
 //! Everything else in a layout is decoration: shapes, panels, rules. When a
 //! pack is applied, every slide is rebuilt in the pack's layout for its
@@ -39,6 +40,8 @@ pub enum Slot {
     Footer,
     Button,
     Media,
+    /// Words the layout draws as written, on every slide.
+    Label,
     /// An item's container: `Item <n>`.
     Item(usize),
     /// An item's part: `Item <n> mark|title|body|number|check`.
@@ -78,6 +81,7 @@ impl Slot {
             "Footer" => Slot::Footer,
             "Button" => Slot::Button,
             "Media" => Slot::Media,
+            "Label" => Slot::Label,
             _ => {
                 let rest = name.strip_prefix("Item ")?;
                 let (n, part) = match rest.split_once(' ') {
@@ -108,6 +112,7 @@ impl Slot {
             Slot::Footer => "Footer".into(),
             Slot::Button => "Button".into(),
             Slot::Media => "Media".into(),
+            Slot::Label => "Label".into(),
             Slot::Item(n) => format!("Item {n}"),
             Slot::Part(n, p) => format!("Item {n} {}", p.name()),
         }
@@ -139,7 +144,7 @@ pub(crate) fn check(slide: &Slide, category: TemplateCategory, v: &mut Validator
             match (&b.kind, slot) {
                 (BlockKind::Text { .. }, Some(Slot::Item(_) | Slot::Button | Slot::Media)) | (BlockKind::Text { .. }, None) => v.error(
                     &format!("{here}/name"),
-                    "a layout's texts hold the course's words, so each is named by role: Eyebrow, Title, Lead, Extra, Footer, or Item 1 mark/title/body/number/check",
+                    "a layout's texts hold the course's words, so each is named by role: Eyebrow, Title, Lead, Extra, Footer, or Item 1 mark/title/body/number/check; words of the look itself are named Label",
                 ),
                 (BlockKind::Button { .. }, s) if s != Some(Slot::Button) => v.error(&format!("{here}/name"), "a layout's button is a slot: name it Button"),
                 (_, Some(Slot::Part(n, _))) if item != Some(n) => {
@@ -167,7 +172,7 @@ mod tests {
 
     #[test]
     fn slot_names_read_back() {
-        for s in [Slot::Title, Slot::Extra, Slot::Item(3), Slot::Part(2, Part::Body), Slot::Part(1, Part::Number), Slot::Media] {
+        for s in [Slot::Title, Slot::Extra, Slot::Label, Slot::Item(3), Slot::Part(2, Part::Body), Slot::Part(1, Part::Number), Slot::Media] {
             assert_eq!(Slot::parse(&s.name()), Some(s));
         }
         assert_eq!(Slot::parse("Item 0"), None);

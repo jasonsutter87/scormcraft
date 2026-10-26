@@ -175,7 +175,7 @@ enum Named {
     Extra,
     Footer,
     Item(usize, &'static str),
-    /// A number or check a design added; it is drawn again as needed.
+    /// A number, check or label a design added; it is drawn again as needed.
     Added,
 }
 
@@ -187,6 +187,7 @@ fn named(t: &Value) -> Option<Named> {
         "Lead" => Named::Lead,
         "Extra" => Named::Extra,
         "Footer" => Named::Footer,
+        "Label" => Named::Added,
         _ => {
             let rest = name.strip_prefix("Item ")?;
             let (n, part) = rest.split_once(' ')?;
