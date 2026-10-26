@@ -43,7 +43,7 @@ fn check_accepts_the_starter_and_built_in_packs() {
     let out = podium(&["theme", "check", &repo("docs/themes/starter"), &repo("crates/theme-packs/packs/field-manual")]);
     assert!(out.status.success(), "{}", stdout(&out));
     let text = stdout(&out);
-    assert!(text.contains("ok    ") && text.contains("Starter 1.0.0") && text.contains("7 layout(s)"), "{text}");
+    assert!(text.contains("ok    ") && text.contains("Starter 1.0.1") && text.contains("7 layout(s)"), "{text}");
     assert!(!text.contains("OFL-"), "licence files aren't flagged: {text}");
 }
 

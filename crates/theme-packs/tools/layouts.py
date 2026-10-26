@@ -488,8 +488,8 @@ def st_roles(p):
     return out
 
 
-def st_eyebrow():
-    return T("Eyebrow", "Section label", 14, "700", ST["accent"], BODY, 1.3, 2, upper=True)
+def st_eyebrow(align="left"):
+    return T("Eyebrow", "Section label", 14, "700", ST["accent"], BODY, 1.3, 2, upper=True, align=align)
 
 
 def st_item(title, body, number=None, check=False):
@@ -515,7 +515,7 @@ def st_layouts():
     out = []
     out.append(template("cover", "Cover layout", "Course title and lead, centred.", slide("Cover", c["ground"], [
         root("cover", [
-            st_eyebrow(),
+            st_eyebrow("center"),
             T("Title", "Course title", 68, "700", c["ink"], HEADING, 1.05, -1, align="center"),
             T("Lead", "One sentence on what the learner will be able to do.", 22, "400", c["muted"], BODY, 1.5,
               align="center", w=760),
@@ -602,7 +602,7 @@ def starter():
     }
     return {
         "$schema": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
-        "podiumThemePack": 1, "id": "starter", "name": "Starter", "version": "1.0.0",
+        "podiumThemePack": 1, "id": "starter", "name": "Starter", "version": "1.0.1",
         "description": "A plain pack to copy and make your own: Georgia and Arial, a light and a dark colourway, "
                        "and a layout for every slide type.",
         "theme": theme,
