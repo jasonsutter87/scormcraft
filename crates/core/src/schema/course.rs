@@ -617,6 +617,13 @@ pub struct Course {
 }
 
 impl Course {
+    /// The course's xAPI activity id: what an xAPI package's `tincan.xml`
+    /// declares, and what the player reports against when the LMS's launch
+    /// doesn't name one.
+    pub fn activity_id(&self) -> String {
+        format!("urn:podium:course:{}", self.id)
+    }
+
     /// Parse JSON and run every structural and integrity check.
     pub fn from_json(json: &str) -> Result<Self, CourseError> {
         let de = &mut serde_json::Deserializer::from_str(json);
