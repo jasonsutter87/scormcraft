@@ -1,6 +1,7 @@
 //! `podium` command-line tool.
 
 mod narrate;
+mod pack;
 mod theme;
 
 use std::process::ExitCode;
@@ -12,7 +13,9 @@ const USAGE: &str = "usage:
   podium validate <course.json>...
   podium import <lectern.json> [-o <out.json>]
   podium narrate <course.json> <narration.json> -o <course.zip>
-  podium theme <course.json> <pack/theme.json> [--colorway <id>] -o <out.json>";
+  podium theme <course.json> <pack/theme.json> [--colorway <id>] -o <out.json>
+  podium theme check <pack.podiumtheme | pack-folder>...
+  podium theme pack <pack-folder> [-o <out.podiumtheme>]";
 
 fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
@@ -33,6 +36,24 @@ fn main() -> ExitCode {
             },
             _ => usage(),
         },
+        Some((cmd, rest)) if cmd == "theme" && rest.first().is_some_and(|s| s == "check") => match &rest[1..] {
+            [] => usage(),
+            paths => pack::check(paths),
+        },
+        Some((cmd, rest)) if cmd == "theme" && rest.first().is_some_and(|s| s == "pack") => {
+            let result = match &rest[1..] {
+                [dir] => pack::pack(dir, None),
+                [dir, flag, out] if flag == "-o" => pack::pack(dir, Some(out)),
+                _ => return usage(),
+            };
+            match result {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            }
+        }
         Some((cmd, rest)) if cmd == "theme" => {
             let (course, pack, colorway, out) = match rest {
                 [c, p, f, o] if f == "-o" => (c, p, None, o),

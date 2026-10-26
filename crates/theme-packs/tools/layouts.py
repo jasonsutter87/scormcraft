@@ -8,7 +8,8 @@ and whose texts are named by role. Each pack's layouts are its own structure,
 not a recolouring: Soft Modern centres rounded cards, Trail Guide sets type on
 a dark ground with a vertical trail of steps. Trail Guide's theme.json is
 written whole; Soft Modern keeps its own theme and sample templates, and gets
-its layouts (templates whose id starts `layout-`) replaced.
+its layouts (templates whose id starts `layout-`) replaced. The starter pack
+in `docs/themes/starter/` is written whole too.
 """
 
 import json
@@ -463,6 +464,154 @@ def sm_layouts():
     return clean(out)
 
 
+# ---------------------------------------------------------------------------
+# Starter: the pack in docs/themes/starter, to copy and make your own. Plain on
+# purpose: system fonts, two colourways, one layout per category.
+# ---------------------------------------------------------------------------
+
+ST = {"ground": "var(--pd-ground)", "card": "var(--pd-card)", "ink": "var(--pd-ink)", "muted": "var(--pd-muted)",
+      "accent": "var(--pd-accent)", "on-accent": "var(--pd-on-accent)", "line": "var(--pd-line)"}
+
+ST_COLORWAYS = {
+    "light": ("Light", {"ground": "#F7F7F5", "card": "#FFFFFF", "ink": "#1D1D1F", "muted": "#55555C",
+                        "accent": "#2F5BD3", "on-accent": "#FFFFFF", "line": "#DADADF"}),
+    "dark": ("Dark", {"ground": "#16171B", "card": "#22242A", "ink": "#F2F2F4", "muted": "#B4B5BD",
+                      "accent": "#8FB0FF", "on-accent": "#101114", "line": "#383A42"}),
+}
+
+
+def st_roles(p):
+    """A colourway's palette, plus the fixed colours it moves."""
+    out = dict(p)
+    out.update({"background": p["ground"], "surface": p["card"], "accent": p["accent"], "primary": p["accent"],
+                "text": p["ink"], "text-light": p["muted"]})
+    return out
+
+
+def st_eyebrow():
+    return T("Eyebrow", "Section label", 14, "700", ST["accent"], BODY, 1.3, 2, upper=True)
+
+
+def st_item(title, body, number=None, check=False):
+    """`Item 1`: the part a layout repeats for each point, step or takeaway."""
+    c = ST
+    lead = []
+    if number:
+        lead = [C("row", [T("Item 1 number", number, 16, "700", c["on-accent"], BODY, 1, 0, align="center", w="fill")],
+                  w=40, h=40, align="center", justify="center", bg=c["accent"], radius=20)]
+    if check:
+        lead = [C("row", [T("Item 1 check", "✓", 16, "700", c["accent"], BODY, 1, 0, align="center", w="fill")],
+                  w=28, h=28, align="center", justify="center", radius=6, border=(2, c["accent"]))]
+    return C("row", lead + [
+        C("column", [
+            T("Item 1 title", title, 19, "700", c["ink"], HEADING, 1.25),
+            T("Item 1 body", body, 15, "400", c["muted"], BODY, 1.45),
+        ], gap=4, w="fill", h="hug"),
+    ], name="Item 1", gap=16, align="center", pad=(14, 18, 14, 16), bg=c["card"], radius=8, border=(1, c["line"]))
+
+
+def st_layouts():
+    c = ST
+    out = []
+    out.append(template("cover", "Cover layout", "Course title and lead, centred.", slide("Cover", c["ground"], [
+        root("cover", [
+            st_eyebrow(),
+            T("Title", "Course title", 68, "700", c["ink"], HEADING, 1.05, -1, align="center"),
+            T("Lead", "One sentence on what the learner will be able to do.", 22, "400", c["muted"], BODY, 1.5,
+              align="center", w=760),
+            button(c["accent"], c["on-accent"], 8, BODY),
+        ], pad=(72, 96, 72, 96), gap=20, align="center", justify="center"),
+    ])))
+    out.append(template("divider", "Section layout", "The section title on an accent rule.", slide("Section", c["ground"], [
+        root("divider", [
+            st_eyebrow(),
+            S(80, 6, c["accent"], radius=3),
+            T("Title", "Section title", 56, "700", c["ink"], HEADING, 1.08, -0.5),
+            T("Lead", "What this section covers.", 21, "400", c["muted"], BODY, 1.5, w=760),
+        ], pad=(72, 96, 72, 96), gap=18, justify="center"),
+    ])))
+    out.append(template("concept", "Concept layout", "Heading and explanation; points as cards on the right.", slide("Concept", c["ground"], [
+        root("concept", [
+            st_eyebrow(),
+            T("Title", "Concept title", 44, "700", c["ink"], HEADING, 1.1, -0.5),
+            C("row", [
+                C("column", [
+                    T("Lead", "The idea in a sentence or two.", 20, "400", c["ink"], BODY, 1.55),
+                    T("Extra", "More about it.", 17, "400", c["muted"], BODY, 1.6),
+                ], gap=14, w="fill", h="hug"),
+                C("column", [st_item("Point title", "A sentence or two about the point.")], gap=12, w=480, h="hug"),
+            ], gap=48, align="start", h="fill"),
+        ], pad=(56, 72, 48, 72), gap=16),
+    ])))
+    out.append(template("steps", "Steps layout", "Numbered steps, one under another.", slide("Steps", c["ground"], [
+        root("steps", [
+            st_eyebrow(),
+            T("Title", "Steps title", 42, "700", c["ink"], HEADING, 1.1, -0.5),
+            T("Lead", "Why these steps matter.", 18, "400", c["muted"], BODY, 1.5),
+            C("column", [st_item("Step title", "What to do, in a sentence.", number="1")], gap=12, pad=(8, 0, 0, 0)),
+        ], pad=(52, 72, 40, 72), gap=12),
+    ])))
+    out.append(template("checklist", "Checklist layout", "Ticked rows in two columns.", slide("Checklist", c["ground"], [
+        root("checklist", [
+            st_eyebrow(),
+            T("Title", "Checklist title", 40, "700", c["ink"], HEADING, 1.1, -0.5),
+            T("Lead", "When to use this list.", 18, "400", c["muted"], BODY, 1.5),
+            C("grid", [st_item("Thing to check", "Why it matters.", check=True)], gap=10, columns=2, pad=(8, 0, 0, 0)),
+        ], pad=(44, 72, 36, 72), gap=10),
+    ])))
+    out.append(template("quiz", "Knowledge check layout", "A card with the check's title; the question is drawn below.", slide("Knowledge check", c["ground"], [
+        root("quiz", [
+            C("column", [
+                st_eyebrow(),
+                T("Title", "Knowledge check", 38, "700", c["ink"], HEADING, 1.1),
+                T("Lead", "Pick the best answer.", 18, "400", c["muted"], BODY, 1.5),
+            ], gap=8, pad=(28, 32, 28, 32), bg=c["card"], radius=8, border=(1, c["line"])),
+        ], pad=(56, 72, 56, 72), justify="center"),
+    ], kind="quiz", question=quiz_question())))
+    out.append(template("summary", "Summary layout", "The headline and the takeaways.", slide("Summary", c["ground"], [
+        root("summary", [
+            st_eyebrow(),
+            T("Title", "Summary title", 46, "700", c["ink"], HEADING, 1.08, -0.5),
+            T("Lead", "The one thing to take away.", 20, "400", c["muted"], BODY, 1.5),
+            C("column", [st_item("Takeaway", "What to remember.", number="1")], gap=10, pad=(8, 0, 0, 0)),
+            button(c["accent"], c["on-accent"], 8, BODY),
+        ], pad=(48, 72, 40, 72), gap=12),
+    ])))
+    return clean(out)
+
+
+def starter():
+    light = ST_COLORWAYS["light"][1]
+    theme = {
+        "id": "starter", "name": "Starter",
+        "colors": {"primary": light["accent"], "secondary": light["muted"], "accent": light["accent"],
+                   "background": light["ground"], "surface": light["card"], "text": light["ink"],
+                   "textLight": light["muted"], "success": "#2E8B57", "error": "#C8372D", "warning": "#B7791F",
+                   "palette": st_roles(light)},
+        "fonts": {"heading": "Georgia", "body": "Arial"},
+        "textStyles": [
+            {"id": u(), "name": "Display", "fontFamily": "Georgia", "fontSize": 68, "fontWeight": "700", "lineHeight": 1.05, "letterSpacing": -1, "color": "var(--pd-ink)"},
+            {"id": u(), "name": "Heading", "fontFamily": "Georgia", "fontSize": 44, "fontWeight": "700", "lineHeight": 1.1, "letterSpacing": -0.5, "color": "var(--pd-ink)"},
+            {"id": u(), "name": "Card title", "fontFamily": "Georgia", "fontSize": 19, "fontWeight": "700", "lineHeight": 1.25, "letterSpacing": 0, "color": "var(--pd-ink)"},
+            {"id": u(), "name": "Body", "fontFamily": "Arial", "fontSize": 18, "fontWeight": "400", "lineHeight": 1.55, "letterSpacing": 0, "color": "var(--pd-muted)"},
+            {"id": u(), "name": "Label", "fontFamily": "Arial", "fontSize": 14, "fontWeight": "700", "lineHeight": 1.3, "letterSpacing": 2, "color": "var(--pd-accent)"},
+        ],
+        "buttonStyles": [
+            {"id": u(), "name": "Primary", "fill": "var(--pd-accent)", "color": "var(--pd-on-accent)", "fontFamily": "Arial", "fontSize": 17, "fontWeight": "700", "cornerRadius": 8},
+        ],
+    }
+    return {
+        "$schema": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
+        "podiumThemePack": 1, "id": "starter", "name": "Starter", "version": "1.0.0",
+        "description": "A plain pack to copy and make your own: Georgia and Arial, a light and a dark colourway, "
+                       "and a layout for every slide type.",
+        "theme": theme,
+        "colorways": [{"id": k, "name": n, "palette": st_roles(p)} for k, (n, p) in ST_COLORWAYS.items()],
+        "fonts": [],
+        "templates": st_layouts(),
+    }
+
+
 def clean(v):
     """Drops helper keys left as None."""
     if isinstance(v, dict):
@@ -488,6 +637,11 @@ def main():
     sm["templates"] = [t for t in sm["templates"] if not t["id"].startswith("layout-")] + sm_layouts()
     sm["version"] = "1.2.0"
     write(sm_path, sm)
+
+    _n = 20_000
+    starter_dir = Path(__file__).resolve().parents[3] / "docs" / "themes" / "starter"
+    starter_dir.mkdir(exist_ok=True)
+    write(starter_dir / "theme.json", starter())
 
 
 if __name__ == "__main__":

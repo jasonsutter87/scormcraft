@@ -1,12 +1,13 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://podium.local/schemas/theme-pack.schema.json",
+  "$id": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
   "title": "Podium theme pack (theme.json)",
   "description": "The manifest of a .podiumtheme file. It covers the pack's own fields exactly; the theme and each template slide are Podium course JSON, which Podium checks in full on import (this schema describes their outline and the colour rule).",
   "type": "object",
   "additionalProperties": false,
   "required": ["podiumThemePack", "id", "name", "version", "theme"],
   "properties": {
+    "$schema": { "type": "string", "maxLength": 2048, "description": "This schema's URL, so an editor checks the file as it is written. Podium ignores it." },
     "podiumThemePack": { "const": 1, "description": "The format version." },
     "id": { "$ref": "#/$defs/packId", "description": "Importing the same id again replaces the pack when the version is newer." },
     "name": { "type": "string", "minLength": 1, "maxLength": 200 },

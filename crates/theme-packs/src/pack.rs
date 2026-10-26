@@ -22,6 +22,8 @@ pub const FORMAT_VERSION: u32 = 1;
 pub const MAX_COLORWAYS: usize = 24;
 pub const MAX_FONTS: usize = 16;
 pub const MAX_TEMPLATES: usize = 100;
+/// Longest `$schema` URL.
+pub const MAX_SCHEMA_URL: usize = 2048;
 /// Most colours in a colourway; the same bound as a theme palette.
 pub const MAX_PALETTE: usize = podium_core::schema::MAX_PALETTE;
 
@@ -112,6 +114,10 @@ pub struct PackTemplate {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThemePack {
+    /// The URL of the JSON Schema, for editors that check `theme.json` as it
+    /// is written. Podium doesn't read it.
+    #[serde(rename = "$schema", default, skip_serializing_if = "Option::is_none")]
+    pub schema: Option<String>,
     /// The format version: always `1`.
     pub podium_theme_pack: u32,
     /// `[a-z0-9-]{1,64}`. Importing the same id again replaces the pack when
@@ -383,6 +389,9 @@ impl ThemePack {
             v.error("version", "must be major.minor.patch, e.g. 1.0.0");
         }
         v.max_len("description", &self.description, MAX_TEXT);
+        if let Some(s) = &self.schema {
+            v.max_len("$schema", s, MAX_SCHEMA_URL);
+        }
         v.nested("theme", &self.theme);
         if self.theme.pack.is_some() {
             v.error("theme/pack", "leave out: the studio sets it when the pack is applied");

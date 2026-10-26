@@ -5013,7 +5013,7 @@
         "properties": {
           "pack": {
             "type": "object",
-            "description": "The theme pack document: podiumThemePack, id, name, version, description, theme, colorways, fonts, templates."
+            "description": "The theme pack document: podiumThemePack, id, name, version, description, theme, colorways, fonts, templates, and $schema if the file named one. See docs/themes/README.md."
           },
           "builtin": {
             "type": "boolean",

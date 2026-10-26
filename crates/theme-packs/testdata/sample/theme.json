@@ -1,4 +1,5 @@
 {
+  "$schema": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
   "podiumThemePack": 1,
   "id": "sample-pack",
   "name": "Sample Pack",
