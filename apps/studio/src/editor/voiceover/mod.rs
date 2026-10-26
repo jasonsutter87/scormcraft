@@ -209,7 +209,7 @@ fn VoiceoverWindow() -> Element {
     use_future(move || async move {
         let mut vo = vo;
         loop {
-            gloo_timers::future::TimeoutFuture::new(TICK_MS).await;
+            podium_platform::sleep(TICK_MS).await;
             if !*vo.playing.peek() {
                 continue;
             }

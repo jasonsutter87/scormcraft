@@ -38,7 +38,7 @@ enum Backend {
 }
 
 fn now_ms() -> f64 {
-    web_sys::window().and_then(|w| w.performance()).map(|p| p.now()).unwrap_or(0.0)
+    podium_platform::now_ms()
 }
 
 /// Where the learner was, from an earlier launch.

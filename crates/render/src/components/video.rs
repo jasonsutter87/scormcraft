@@ -369,7 +369,7 @@ fn weight(on: bool) -> &'static str {
 /// Wait `ms`. Off the web there is no video to wait for.
 async fn wait(ms: u32) {
     #[cfg(target_arch = "wasm32")]
-    gloo_timers::future::TimeoutFuture::new(ms).await;
+    podium_platform::sleep(ms).await;
     #[cfg(not(target_arch = "wasm32"))]
     let _ = ms;
 }

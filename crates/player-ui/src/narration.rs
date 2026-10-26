@@ -5,7 +5,20 @@
 
 use dioxus::prelude::*;
 use podium_core::Id;
-use web_sys::HtmlAudioElement;
+
+/// The audio element: the page's own in the browser, one the Mac app's
+/// window keeps (`crate::native::Audio`).
+#[cfg(target_arch = "wasm32")]
+type AudioEl = web_sys::HtmlAudioElement;
+#[cfg(not(target_arch = "wasm32"))]
+type AudioEl = crate::native::Audio;
+
+fn new_audio(url: &str) -> Option<AudioEl> {
+    #[cfg(target_arch = "wasm32")]
+    return web_sys::HtmlAudioElement::new_with_src(url).ok();
+    #[cfg(not(target_arch = "wasm32"))]
+    return crate::native::Audio::new(url);
+}
 
 /// How far the audio may stray from the slide clock before it is moved.
 const DRIFT_S: f64 = 0.3;
@@ -27,7 +40,7 @@ pub struct Want {
 struct Track {
     slide: Id,
     url: String,
-    el: HtmlAudioElement,
+    el: AudioEl,
     /// Whether the voiceover should play: autoplay is on, or the learner asked.
     wanted: bool,
     /// `play()` was called and has not been seen to take.
@@ -58,7 +71,7 @@ impl Narration {
         if self.track.peek().is_none() {
             let Some(url) = want.url else { return };
             // A failure to build the element leaves the slide silent.
-            let Ok(el) = HtmlAudioElement::new_with_src(&url) else { return };
+            let Some(el) = new_audio(&url) else { return };
             self.track.set(Some(Track { slide: want.slide, url, el, wanted: want.autoplay, asked: false, blocked: false }));
         }
         let mut guard = self.track.write();

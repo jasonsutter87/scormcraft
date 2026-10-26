@@ -9,6 +9,8 @@ mod icons;
 mod lms;
 mod look;
 mod narration;
+#[cfg(not(target_arch = "wasm32"))]
+mod native;
 mod panels;
 mod quiz;
 mod shell;
@@ -16,4 +18,7 @@ mod transition;
 mod xapi;
 
 pub use app::{Player, STYLES};
+/// An audio element in the Mac app's window, driven from Rust.
+#[cfg(not(target_arch = "wasm32"))]
+pub use native::Audio as NativeAudio;
 pub use xapi::{xapi_start, XapiStart};

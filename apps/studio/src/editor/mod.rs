@@ -260,7 +260,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     use_future(move || async move {
         let mut seen = doc.history.peek().version();
         loop {
-            gloo_timers::future::TimeoutFuture::new(AUTOSAVE_MS).await;
+            podium_platform::sleep(AUTOSAVE_MS).await;
             let now = doc.history.peek().version();
             let quiet = now == seen;
             seen = now;

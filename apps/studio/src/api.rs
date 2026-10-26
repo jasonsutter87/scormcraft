@@ -1,10 +1,11 @@
 //! Typed client for Podium's HTTP API.
 //!
-//! The studio is served from the API's origin, so the HttpOnly session
-//! cookie rides along automatically. Every request carries the CSRF header
-//! the server requires on cookie-authenticated writes.
+//! In the browser the studio is served from the API's origin, so the
+//! HttpOnly session cookie rides along automatically; in the Mac app the
+//! server inside the app keeps it (see `crate::http`). Every request carries
+//! the CSRF header the server requires on cookie-authenticated writes.
 
-use gloo_net::http::{Request, RequestBuilder};
+use crate::http::{Req, Resp};
 use podium_api::{
     AddMemberRequest, AssetInfo, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
     GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
@@ -55,27 +56,33 @@ impl std::fmt::Display for ApiError {
 
 pub type ApiResult<T> = Result<T, ApiError>;
 
-fn with_csrf(b: RequestBuilder) -> RequestBuilder {
-    b.header(CSRF_HEADER, "1")
+/// A request with the CSRF header.
+fn req(method: &'static str, path: impl Into<String>) -> Req {
+    Req::new(method, path).header(CSRF_HEADER, "1")
 }
 
-async fn finish<T: DeserializeOwned>(req: Request) -> ApiResult<T> {
-    let res = req.send().await.map_err(ApiError::network)?;
-    let status = res.status();
-    if (200..300).contains(&status) {
-        if status == 204 {
-            return serde_json::from_str("null").map_err(ApiError::network);
-        }
-        return res.json::<T>().await.map_err(ApiError::network);
-    }
-    let body = res.json::<ErrorBody>().await.unwrap_or_else(|_| ErrorBody {
+/// The error a failed response describes.
+fn failure(res: &Resp) -> ApiError {
+    let status = res.status;
+    let body = serde_json::from_slice::<ErrorBody>(&res.body).unwrap_or_else(|_| ErrorBody {
         error: "http".into(),
         message: format!("HTTP {status}"),
         issues: vec![],
         current_revision: None,
         notes: vec![],
     });
-    Err(ApiError { status, body })
+    ApiError { status, body }
+}
+
+async fn finish<T: DeserializeOwned>(req: Req) -> ApiResult<T> {
+    let res = crate::http::send(req).await.map_err(ApiError::network)?;
+    if (200..300).contains(&res.status) {
+        if res.status == 204 || res.body.is_empty() {
+            return serde_json::from_str("null").map_err(ApiError::network);
+        }
+        return serde_json::from_slice::<T>(&res.body).map_err(ApiError::network);
+    }
+    Err(failure(&res))
 }
 
 /// Every page of a list endpoint, concatenated.
@@ -98,11 +105,12 @@ async fn get_all<T: DeserializeOwned>(path: &str) -> ApiResult<Vec<T>> {
 }
 
 async fn get<T: DeserializeOwned>(path: &str) -> ApiResult<T> {
-    finish(with_csrf(Request::get(path)).build().map_err(ApiError::network)?).await
+    finish(req("GET", path)).await
 }
 
-async fn send_json<T: DeserializeOwned, B: serde::Serialize>(b: RequestBuilder, body: &B) -> ApiResult<T> {
-    finish(with_csrf(b).json(body).map_err(ApiError::network)?).await
+async fn send_json<T: DeserializeOwned, B: serde::Serialize>(method: &'static str, path: impl Into<String>, body: &B) -> ApiResult<T> {
+    let json = serde_json::to_vec(body).map_err(ApiError::network)?;
+    finish(req(method, path).header("content-type", "application/json").body(json)).await
 }
 
 pub async fn me() -> ApiResult<Me> {
@@ -110,15 +118,15 @@ pub async fn me() -> ApiResult<Me> {
 }
 
 pub async fn signup(req: &SignupRequest) -> ApiResult<SessionResponse> {
-    send_json(Request::post("/api/v1/auth/signup"), req).await
+    send_json("POST", "/api/v1/auth/signup", req).await
 }
 
 pub async fn login(req: &LoginRequest) -> ApiResult<SessionResponse> {
-    send_json(Request::post("/api/v1/auth/login"), req).await
+    send_json("POST", "/api/v1/auth/login", req).await
 }
 
 pub async fn logout() -> ApiResult<()> {
-    finish(with_csrf(Request::post("/api/v1/auth/logout")).build().map_err(ApiError::network)?).await
+    finish(req("POST", "/api/v1/auth/logout")).await
 }
 
 fn courses(tenant: &Id) -> String {
@@ -130,7 +138,7 @@ pub async fn list_courses(tenant: &Id) -> ApiResult<Vec<CourseSummary>> {
 }
 
 pub async fn create_course(tenant: &Id, course: &Course) -> ApiResult<CourseResponse> {
-    send_json(Request::post(&courses(tenant)), course).await
+    send_json("POST", courses(tenant), course).await
 }
 
 pub async fn get_course(tenant: &Id, id: &Id) -> ApiResult<CourseResponse> {
@@ -139,7 +147,7 @@ pub async fn get_course(tenant: &Id, id: &Id) -> ApiResult<CourseResponse> {
 
 pub async fn save_course(tenant: &Id, id: &Id, revision: u64, course: &Course) -> ApiResult<CourseResponse> {
     let body = UpdateCourseRequest { revision, course: course.clone() };
-    send_json(Request::put(&format!("{}/{id}", courses(tenant))), &body).await
+    send_json("PUT", format!("{}/{id}", courses(tenant)), &body).await
 }
 
 /// Every saved version of a course, newest first.
@@ -153,38 +161,23 @@ pub async fn revision(tenant: &Id, id: &Id, revision: u64) -> ApiResult<Course> 
 }
 
 pub async fn delete_course(tenant: &Id, id: &Id) -> ApiResult<()> {
-    finish(with_csrf(Request::delete(&format!("{}/{id}", courses(tenant)))).build().map_err(ApiError::network)?).await
+    finish(req("DELETE", format!("{}/{id}", courses(tenant)))).await
 }
 
 /// Import a course file: a SCORM zip, a Podium course or a Lectern course.
 pub async fn import_course(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ImportResponse> {
-    let req = with_csrf(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/import")))
-        .header("content-type", "application/octet-stream")
-        .body(js_bytes(&bytes))
-        .map_err(ApiError::network)?;
-    finish(req).await
+    finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/import")).header("content-type", "application/octet-stream").body(bytes)).await
 }
 
 /// The course's last saved revision as an LMS package: its file name and
 /// bytes. `format` is `scorm12` or `scorm2004`.
 pub async fn export_course(tenant: &Id, id: &Id, format: &str) -> ApiResult<(String, Vec<u8>)> {
-    let res = with_csrf(Request::get(&format!("{}/{id}/export?format={format}", courses(tenant))))
-        .send()
-        .await
-        .map_err(ApiError::network)?;
-    let status = res.status();
-    if !(200..300).contains(&status) {
-        let body = res.json::<ErrorBody>().await.unwrap_or_else(|_| ErrorBody {
-            error: "http".into(),
-            message: format!("HTTP {status}"),
-            issues: vec![],
-            current_revision: None,
-            notes: vec![],
-        });
-        return Err(ApiError { status, body });
+    let res = crate::http::send(req("GET", format!("{}/{id}/export?format={format}", courses(tenant)))).await.map_err(ApiError::network)?;
+    if !(200..300).contains(&res.status) {
+        return Err(failure(&res));
     }
-    let name = res.headers().get("content-disposition").and_then(|d| attachment_name(&d)).unwrap_or_else(|| format!("course-{format}.zip"));
-    Ok((name, res.binary().await.map_err(ApiError::network)?))
+    let name = res.header("content-disposition").and_then(attachment_name).unwrap_or_else(|| format!("course-{format}.zip"));
+    Ok((name, res.body))
 }
 
 /// The `filename="..."` of a `Content-Disposition` header.
@@ -201,16 +194,12 @@ pub async fn list_theme_packs(tenant: &Id) -> ApiResult<Vec<ThemePackResponse>> 
 
 /// Delete a theme pack. A built-in one stays deleted for the organisation.
 pub async fn delete_theme_pack(tenant: &Id, id: &str) -> ApiResult<()> {
-    finish(with_csrf(Request::delete(&format!("{API_PREFIX}/tenants/{tenant}/themes/{id}"))).build().map_err(ApiError::network)?).await
+    finish(req("DELETE", format!("{API_PREFIX}/tenants/{tenant}/themes/{id}"))).await
 }
 
 /// Import a `.podiumtheme` file.
 pub async fn import_theme_pack(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ThemePackResponse> {
-    let req = with_csrf(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/themes")))
-        .header("content-type", "application/zip")
-        .body(js_bytes(&bytes))
-        .map_err(ApiError::network)?;
-    finish(req).await
+    finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/themes")).header("content-type", "application/zip").body(bytes)).await
 }
 
 pub async fn list_assets(tenant: &Id) -> ApiResult<Vec<AssetInfo>> {
@@ -224,16 +213,12 @@ pub async fn asset_usage(tenant: &Id) -> ApiResult<Vec<AssetUsage>> {
 
 /// Delete an asset. Refused (`in_use`) while a course uses it.
 pub async fn delete_asset(tenant: &Id, id: &Id) -> ApiResult<()> {
-    finish(with_csrf(Request::delete(&format!("{API_PREFIX}/tenants/{tenant}/assets/{id}"))).build().map_err(ApiError::network)?).await
+    finish(req("DELETE", format!("{API_PREFIX}/tenants/{tenant}/assets/{id}"))).await
 }
 
 pub async fn upload_asset(tenant: &Id, name: &str, mime: &str, bytes: Vec<u8>) -> ApiResult<AssetInfo> {
     let query: String = name.chars().filter(|c| c.is_alphanumeric() || matches!(c, '.' | '-' | '_')).collect();
-    let req = with_csrf(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/assets?name={query}")))
-        .header("content-type", mime)
-        .body(js_bytes(&bytes))
-        .map_err(ApiError::network)?;
-    finish(req).await
+    finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/assets?name={query}")).header("content-type", mime).body(bytes)).await
 }
 
 pub async fn voices(tenant: &Id) -> ApiResult<VoicesResponse> {
@@ -243,7 +228,7 @@ pub async fn voices(tenant: &Id) -> ApiResult<VoicesResponse> {
 /// Read `text` aloud with the server's speech engine, keeping the recording
 /// as an asset.
 pub async fn generate_voiceover(tenant: &Id, req: &GenerateVoiceoverRequest) -> ApiResult<VoiceoverResponse> {
-    send_json(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/voiceover/generate")), req).await
+    send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/voiceover/generate"), req).await
 }
 
 // Review, for members.
@@ -254,18 +239,18 @@ pub async fn review_links(tenant: &Id, course: &Id) -> ApiResult<Vec<ReviewLinkI
 
 /// Share the course with one reviewer; the server emails them if it can.
 pub async fn create_review_link(tenant: &Id, course: &Id, req: &CreateReviewLinkRequest) -> ApiResult<ReviewLinkCreated> {
-    send_json(Request::post(&format!("{}/{course}/review-links", courses(tenant))), req).await
+    send_json("POST", format!("{}/{course}/review-links", courses(tenant)), req).await
 }
 
 /// A new link for the same reviewer; the old one stops working.
 pub async fn renew_review_link(tenant: &Id, course: &Id, link: &Id) -> ApiResult<ReviewLinkCreated> {
-    send_json(Request::post(&format!("{}/{course}/review-links/{link}/renew", courses(tenant))), &RenewReviewLinkRequest::default())
+    send_json("POST", format!("{}/{course}/review-links/{link}/renew", courses(tenant)), &RenewReviewLinkRequest::default())
         .await
 }
 
 pub async fn revoke_review_link(tenant: &Id, course: &Id, link: &Id) -> ApiResult<()> {
     let url = format!("{}/{course}/review-links/{link}", courses(tenant));
-    finish(with_csrf(Request::delete(&url)).build().map_err(ApiError::network)?).await
+    finish(req("DELETE", url)).await
 }
 
 pub async fn comments(tenant: &Id, course: &Id) -> ApiResult<Vec<CommentInfo>> {
@@ -273,17 +258,17 @@ pub async fn comments(tenant: &Id, course: &Id) -> ApiResult<Vec<CommentInfo>> {
 }
 
 pub async fn add_comment(tenant: &Id, course: &Id, req: &NewCommentRequest) -> ApiResult<CommentInfo> {
-    send_json(Request::post(&format!("{}/{course}/comments", courses(tenant))), req).await
+    send_json("POST", format!("{}/{course}/comments", courses(tenant)), req).await
 }
 
 pub async fn set_resolved(tenant: &Id, course: &Id, comment: &Id, resolved: bool) -> ApiResult<CommentInfo> {
     let url = format!("{}/{course}/comments/{comment}/resolved", courses(tenant));
-    send_json(Request::put(&url), &SetResolvedRequest { resolved }).await
+    send_json("PUT", url, &SetResolvedRequest { resolved }).await
 }
 
 pub async fn mark_comments_seen(tenant: &Id, course: &Id) -> ApiResult<()> {
     let url = format!("{}/{course}/comments/seen", courses(tenant));
-    finish(with_csrf(Request::post(&url)).build().map_err(ApiError::network)?).await
+    finish(req("POST", url)).await
 }
 
 /// Open and unseen comment counts, per course.
@@ -300,22 +285,22 @@ pub async fn members(tenant: &Id) -> ApiResult<MembersInfo> {
 /// Invite someone, or change a member's role. An invitation comes back with
 /// its link; a role change with nothing.
 pub async fn add_member(tenant: &Id, req: &AddMemberRequest) -> ApiResult<Option<podium_api::InvitationSent>> {
-    send_json(Request::post(&format!("{API_PREFIX}/tenants/{tenant}/members")), req).await
+    send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/members"), req).await
 }
 
 /// Join the organisation an invitation's link is for, as the signed-in user.
 pub async fn accept_invitation(token: &str) -> ApiResult<podium_api::TenantInfo> {
-    send_json(Request::post(&format!("{API_PREFIX}/invitations/accept")), &podium_api::AcceptInvitationRequest { token: token.to_owned() }).await
+    send_json("POST", format!("{API_PREFIX}/invitations/accept"), &podium_api::AcceptInvitationRequest { token: token.to_owned() }).await
 }
 
 pub async fn remove_member(tenant: &Id, user: &Id) -> ApiResult<()> {
     let url = format!("{API_PREFIX}/tenants/{tenant}/members/{user}");
-    finish(with_csrf(Request::delete(&url)).build().map_err(ApiError::network)?).await
+    finish(req("DELETE", url)).await
 }
 
 pub async fn cancel_invitation(tenant: &Id, email: &str) -> ApiResult<()> {
     let url = format!("{API_PREFIX}/tenants/{tenant}/invitations/cancel");
-    send_json(Request::post(&url), &CancelInvitationRequest { email: email.to_owned() }).await
+    send_json("POST", url, &CancelInvitationRequest { email: email.to_owned() }).await
 }
 
 // Review, for a reviewer: the token is the credential.
@@ -333,7 +318,7 @@ pub async fn my_comments(token: &str) -> ApiResult<Vec<CommentInfo>> {
 }
 
 pub async fn send_review_comment(token: &str, req: &NewCommentRequest) -> ApiResult<CommentInfo> {
-    send_json(Request::post(&format!("{}/comments", review(token))), req).await
+    send_json("POST", format!("{}/comments", review(token)), req).await
 }
 
 /// Base URL for the shared course's `media/...` paths.
@@ -343,12 +328,13 @@ pub fn review_media_base(token: &str) -> String {
 
 /// The reviewer's page for a link, on this server.
 pub fn review_url(path: &str) -> String {
+    #[cfg(feature = "desktop")]
+    let origin = crate::desktop::server::public_url();
+    #[cfg(all(not(feature = "desktop"), target_arch = "wasm32"))]
     let origin = web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default();
+    #[cfg(all(not(feature = "desktop"), not(target_arch = "wasm32")))]
+    let origin = String::new();
     format!("{origin}{path}")
-}
-
-fn js_bytes(bytes: &[u8]) -> web_sys::js_sys::Uint8Array {
-    web_sys::js_sys::Uint8Array::from(bytes)
 }
 
 /// Base URL that course-relative media paths (`media/x.png`) resolve to.

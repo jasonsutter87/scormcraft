@@ -181,6 +181,8 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
         view.layers.iter().filter_map(|id| slide.base.layers.iter().find(|l| &l.id == id).cloned()).collect();
     drop(view);
     let hide_base = layers.iter().any(|l| l.hide_base_objects);
+    // A question placed on the slide is drawn over its blocks.
+    let placed = matches!(&slide.kind, SlideKind::Quiz { question } if question.base.placement.is_some());
     // Above every block of the slide's own.
     let top = slide.base.blocks.iter().map(|b| b.base.layer_order).max().unwrap_or(0) + 1;
     let block_base = layers.iter().any(|l| l.prevent_base_interaction || l.is_dialog);
@@ -230,7 +232,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
                 }
                 // The player asks a placed question with its own inputs;
                 // the studio shows where they go.
-                if reflow.is_none() {
+                if reflow.is_none() && placed {
                     div { style: "position:absolute;inset:0;pointer-events:none;z-index:{top};",
                         if env.editing {
                             PlacedChoices { slide: slide.clone() }

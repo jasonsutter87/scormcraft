@@ -2,7 +2,6 @@
 //! closes it and focus goes back to where it was.
 
 use dioxus::prelude::*;
-use web_sys::HtmlElement;
 
 use crate::focus;
 
@@ -13,7 +12,7 @@ fn next_id() -> String {
 }
 
 /// What had focus when the dialog opened, to give it back on close.
-struct Return(Option<HtmlElement>);
+struct Return(Option<focus::Focusable>);
 
 impl Drop for Return {
     fn drop(&mut self) {

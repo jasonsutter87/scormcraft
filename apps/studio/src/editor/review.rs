@@ -77,7 +77,7 @@ pub fn use_review(doc: Doc, ui: Ui) -> Review {
             if *ui.review_pane.peek() {
                 review.seen(tenant, course).await;
             }
-            gloo_timers::future::TimeoutFuture::new(REFRESH_MS).await;
+            podium_platform::sleep(REFRESH_MS).await;
         }
     });
     review
@@ -544,10 +544,8 @@ fn NewLink(created: ReviewLinkCreated, on_close: EventHandler<()>) -> Element {
     let copy = {
         let url = url.clone();
         move |_| {
-            if let Some(w) = web_sys::window() {
-                let _ = w.navigator().clipboard().write_text(&url);
-                copied.set(true);
-            }
+            crate::page::copy_text(&url);
+            copied.set(true);
         }
     };
     rsx! {
@@ -568,14 +566,7 @@ fn NewLink(created: ReviewLinkCreated, on_close: EventHandler<()>) -> Element {
 }
 
 fn select_review_url() {
-    use web_sys::wasm_bindgen::JsCast;
-    let input = web_sys::window()
-        .and_then(|w| w.document())
-        .and_then(|d| d.query_selector(".review-url input").ok().flatten())
-        .and_then(|e| e.dyn_into::<web_sys::HtmlInputElement>().ok());
-    if let Some(i) = input {
-        i.select();
-    }
+    crate::page::select_text(".review-url input");
 }
 
 #[component]

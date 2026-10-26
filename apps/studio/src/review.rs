@@ -53,18 +53,12 @@ fn reviewable(course: &Course) -> Arc<Course> {
 }
 
 fn window_width() -> f64 {
-    web_sys::window().and_then(|w| w.inner_width().ok()).and_then(|v| v.as_f64()).unwrap_or(1024.0)
-}
-
-/// The rectangle of the first element matching `selector`.
-fn rect(selector: &str) -> Option<web_sys::DomRect> {
-    let el = web_sys::window()?.document()?.query_selector(selector).ok()??;
-    Some(el.get_bounding_client_rect())
+    crate::page::window_size().0
 }
 
 /// The slide on screen is laid out for a phone, so it has no fixed spots.
-fn reflowed() -> bool {
-    rect(".review-stage .podium-viewport.reflow").is_some()
+async fn reflowed() -> bool {
+    crate::page::rect(".review-stage .podium-viewport.reflow").await.is_some()
 }
 
 /// A spot picked on the slide: as fractions of the slide, and where to
@@ -89,7 +83,7 @@ pub(crate) fn threads(comments: &[CommentInfo]) -> Vec<(CommentInfo, Vec<Comment
 
 /// When something was written, as a reader would say it.
 pub(crate) fn when(at: &podium_core::Timestamp) -> String {
-    let now = web_sys::js_sys::Date::now() / 1000.0;
+    let now = podium_platform::epoch_ms() / 1000.0;
     let secs = (now - at.timestamp() as f64).max(0.0);
     match secs {
         s if s < 60.0 => "just now".into(),
@@ -121,7 +115,7 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
                 if let Ok(c) = api::my_comments(&tk).await {
                     mine.set(c);
                 }
-                gloo_timers::future::TimeoutFuture::new(REFRESH_MS).await;
+                podium_platform::sleep(REFRESH_MS).await;
             }
         }
     });
@@ -166,15 +160,17 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
                             class: "review-pick",
                             role: "button",
                             "aria-label": "Click the spot on the slide you mean",
-                            onclick: move |e: MouseEvent| {
+                            onclick: move |e: MouseEvent| async move {
                                 let p = e.client_coordinates();
-                                let (Some(stage), Some(page)) = (rect(".review-stage .podium-stage"), rect(".review-stage")) else { return };
-                                let fx = (p.x - stage.left()) / stage.width();
-                                let fy = (p.y - stage.top()) / stage.height();
+                                let stage = crate::page::rect(".review-stage .podium-stage").await;
+                                let page = crate::page::rect(".review-stage").await;
+                                let (Some(stage), Some(page)) = (stage, page) else { return };
+                                let fx = (p.x - stage.left) / stage.width;
+                                let fy = (p.y - stage.top) / stage.height;
                                 if !(0.0..=1.0).contains(&fx) || !(0.0..=1.0).contains(&fy) {
                                     return;
                                 }
-                                pin.set(Some(Pin { at: (fx, fy), drawn: (p.x - page.left(), p.y - page.top()) }));
+                                pin.set(Some(Pin { at: (fx, fy), drawn: (p.x - page.left, p.y - page.top) }));
                                 picking.set(false);
                                 open.set(true);
                             },
@@ -215,7 +211,12 @@ fn Composer(
     let mut status = use_signal(|| None::<Result<(), String>>);
     let slide = showing();
     let on = slide_name(&course, slide.as_ref());
-    let can_point = slide.is_some() && !reflowed();
+    // Read again whenever the slide changes.
+    let flat = use_resource(move || async move {
+        let _ = showing();
+        reflowed().await
+    });
+    let can_point = slide.is_some() && !flat().unwrap_or(false);
     let empty = draft.read().trim().is_empty();
 
     let send = move |e: FormEvent| {

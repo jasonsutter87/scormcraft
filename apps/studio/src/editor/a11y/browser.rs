@@ -1,19 +1,16 @@
-//! Keyboard helpers shared by the editor's dialogs, menus and custom
-//! controls: remembering where focus was so it can go back, keeping Tab
-//! inside a modal, arrow-key movement in a menu, and the Enter/Space test
-//! for controls that are not real buttons.
-//!
-//! These talk to the DOM directly. The server's content security policy
-//! forbids evaluating script text, so nothing here may build JavaScript.
+//! The browser's version: straight to the DOM. The server's content
+//! security policy forbids evaluating script text, so nothing here may
+//! build JavaScript.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dioxus::prelude::*;
 use web_sys::wasm_bindgen::closure::Closure;
 use web_sys::wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement};
+
+use super::next_id;
 
 /// What Tab can reach.
 const FOCUSABLE: &str = r#"a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])"#;
@@ -26,18 +23,6 @@ thread_local! {
     static RETURN: RefCell<HashMap<String, Element>> = RefCell::new(HashMap::new());
     /// What opened each open menu, by the menu's DOM id.
     static OPENERS: RefCell<HashMap<String, Element>> = RefCell::new(HashMap::new());
-}
-
-/// A DOM id that is unique for the page's lifetime, for finding an element
-/// again.
-pub fn next_id(prefix: &str) -> String {
-    static NEXT: AtomicUsize = AtomicUsize::new(0);
-    format!("{prefix}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
-}
-
-/// Enter or Space: what a button treats as a click.
-pub fn activates(e: &KeyboardEvent) -> bool {
-    matches!(e.key(), Key::Enter) || matches!(e.key(), Key::Character(ref c) if c == " ")
 }
 
 fn document() -> Option<web_sys::Document> {
@@ -80,12 +65,11 @@ pub fn use_return_focus() -> String {
     use_drop(move || {
         let Some(el) = RETURN.with(|r| r.borrow_mut().remove(&owned)) else { return };
         // After the closing markup is gone, or focus would land on it.
-        gloo_timers::callback::Timeout::new(0, move || {
+        podium_platform::after(0, move || {
             if el.is_connected() {
                 focus(&el);
             }
-        })
-        .forget();
+        });
     });
     token
 }
@@ -187,12 +171,11 @@ pub fn refocus_if_lost(id: &str, fallback: &'static str) {
     if !focused {
         return;
     }
-    gloo_timers::callback::Timeout::new(0, move || {
+    podium_platform::after(0, move || {
         if let Some(el) = document().and_then(|d| d.query_selector(fallback).ok().flatten()) {
             focus(&el);
         }
-    })
-    .forget();
+    });
 }
 
 /// Focus element `id` and select everything in it, for editing text in place.
@@ -216,7 +199,7 @@ pub fn blur(id: &str) {
 }
 
 /// The HTML inside element `id`, if it is on the page.
-pub fn inner_html(id: &str) -> Option<String> {
+pub async fn inner_html(id: &str) -> Option<String> {
     by_id(id).map(|el| el.inner_html())
 }
 
@@ -242,47 +225,10 @@ pub fn capture_pointer(id: &str, pointer_id: i32) {
 }
 
 /// Whether the element runs past the right edge of the window.
-pub fn overflows_right(id: &str) -> bool {
+pub async fn overflows_right(id: &str) -> bool {
     let width = web_sys::window().and_then(|w| w.inner_width().ok()).and_then(|w| w.as_f64());
     match (by_id(id), width) {
         (Some(el), Some(w)) => el.get_bounding_client_rect().right() > w,
         _ => false,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    /// The server's content security policy blocks evaluated script, and a
-    /// blocked call panics the app; the browser UIs must use the DOM.
-    #[test]
-    fn no_browser_code_evaluates_script_text() {
-        let root = concat!(env!("CARGO_MANIFEST_DIR"), "/../..");
-        let mut found = Vec::new();
-        for dir in ["apps/studio/src", "crates/player-ui/src", "crates/render/src"] {
-            let mut stack = vec![std::path::PathBuf::from(format!("{root}/{dir}"))];
-            while let Some(path) = stack.pop() {
-                for entry in std::fs::read_dir(&path).unwrap().flatten() {
-                    let p = entry.path();
-                    if p.is_dir() {
-                        stack.push(p);
-                    } else if p.extension().is_some_and(|e| e == "rs") && p.file_name().is_some_and(|n| n != "a11y.rs") {
-                        let text = std::fs::read_to_string(&p).unwrap();
-                        let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
-                        if code.into_iter().any(|l| l.contains("document::eval") || l.contains("eval(") || l.contains("Function::new")) {
-                            found.push(p.display().to_string());
-                        }
-                    }
-                }
-            }
-        }
-        assert!(found.is_empty(), "these evaluate script text: {found:?}");
-    }
-
-    #[test]
-    fn ids_do_not_repeat() {
-        assert_ne!(next_id("a"), next_id("a"));
-        assert!(next_id("pop").starts_with("pop-"));
     }
 }

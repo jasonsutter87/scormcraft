@@ -70,7 +70,7 @@ pub struct Ctl {
     /// The slide's voiceover audio.
     pub narration: Narration,
     /// Where focus was when each open layer appeared.
-    layer_focus: Signal<Vec<Option<web_sys::HtmlElement>>>,
+    layer_focus: Signal<Vec<Option<crate::focus::Focusable>>>,
     /// The LMS the course runs in, if any.
     lms: Signal<Option<Lms>>,
 }
@@ -210,6 +210,7 @@ impl Ctl {
     pub fn leave(self) {
         self.track(true);
         self.narration.stop();
+        #[cfg(target_arch = "wasm32")]
         if let Some(w) = web_sys::window() {
             let _ = w.close();
         }
@@ -257,7 +258,7 @@ impl Ctl {
                 // The new slide's media start at the learner's speed and volume.
                 let (volume, speed) = (if *self.muted.peek() { 0.0 } else { *self.volume.peek() }, *self.speed.peek());
                 spawn(async move {
-                    gloo_timers::future::TimeoutFuture::new(100).await;
+                    podium_platform::sleep(100).await;
                     media_levels(volume, speed);
                 });
             }
@@ -268,7 +269,7 @@ impl Ctl {
                 self.layer_focus.write().push(before);
                 let sel = format!("[data-layer=\"{layer_id}\"]");
                 spawn(async move {
-                    gloo_timers::future::TimeoutFuture::new(0).await;
+                    podium_platform::sleep(0).await;
                     focus::focus_selector(&sel);
                 });
             }
@@ -331,6 +332,9 @@ fn refusal_text(reason: Refusal) -> Option<&'static str> {
 
 fn play_audio(base: &str, src: &podium_core::MediaSrc) {
     let url = BaseUrl(base.to_owned()).url(src);
+    #[cfg(not(target_arch = "wasm32"))]
+    crate::native::play_audio(&url);
+    #[cfg(target_arch = "wasm32")]
     if let Ok(audio) = web_sys::HtmlAudioElement::new_with_src(&url) {
         // A refusal (autoplay policy) rejects the promise; nothing to do.
         let _ = audio.play();
@@ -340,6 +344,12 @@ fn play_audio(base: &str, src: &podium_core::MediaSrc) {
 /// Opened without an opener or referrer, so the page can't reach back into
 /// the player.
 fn open_url(url: &str, new_tab: bool) {
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = new_tab;
+        crate::native::open_url(url);
+    }
+    #[cfg(target_arch = "wasm32")]
     if let Some(w) = web_sys::window() {
         let target = if new_tab { "_blank" } else { "_self" };
         let _ = w.open_with_url_and_target_and_features(url, target, "noopener,noreferrer");
@@ -348,6 +358,14 @@ fn open_url(url: &str, new_tab: bool) {
 
 /// Play or pause the media element inside a block. Ids are validated
 /// UUIDs, so they are safe in a selector.
+#[cfg(not(target_arch = "wasm32"))]
+fn media(block: &Id, play: bool) {
+    crate::native::media(block.as_str(), play);
+}
+
+/// Play or pause the media element inside a block. Ids are validated
+/// UUIDs, so they are safe in a selector.
+#[cfg(target_arch = "wasm32")]
 fn media(block: &Id, play: bool) {
     use web_sys::wasm_bindgen::JsCast;
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
@@ -362,6 +380,13 @@ fn media(block: &Id, play: bool) {
 }
 
 /// Set the volume and speed of the video and audio blocks on the slide.
+#[cfg(not(target_arch = "wasm32"))]
+fn media_levels(volume: f64, speed: f64) {
+    crate::native::media_levels(volume, speed);
+}
+
+/// Set the volume and speed of the video and audio blocks on the slide.
+#[cfg(target_arch = "wasm32")]
 fn media_levels(volume: f64, speed: f64) {
     use web_sys::wasm_bindgen::JsCast;
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
@@ -375,11 +400,14 @@ fn media_levels(volume: f64, speed: f64) {
 }
 
 fn tracing_status(completed: bool, passed: Option<bool>, score: Option<f64>) {
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("podium: completed={completed} passed={passed:?} score={score:?}");
+    #[cfg(target_arch = "wasm32")]
     web_sys::console::log_1(&format!("podium: completed={completed} passed={passed:?} score={score:?}").into());
 }
 
 fn now_ms() -> f64 {
-    web_sys::window().and_then(|w| w.performance()).map(|p| p.now()).unwrap_or(0.0)
+    podium_platform::now_ms()
 }
 
 /// The engine input for something the learner did to a block.
@@ -426,7 +454,7 @@ fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
     use_future(move || async move {
         let mut last = now_ms();
         loop {
-            gloo_timers::future::TimeoutFuture::new(TICK_MS).await;
+            podium_platform::sleep(TICK_MS).await;
             let t = now_ms();
             ctl.send(Input::Tick { ms: (t - last).min(MAX_TICK_MS) * *ctl.speed.peek() });
             last = t;
@@ -470,6 +498,9 @@ mod swipe_tests {
 
 /// Whether the learner's system asks for reduced motion.
 fn prefers_reduced_motion() -> bool {
+    #[cfg(not(target_arch = "wasm32"))]
+    return false;
+    #[cfg(target_arch = "wasm32")]
     web_sys::window()
         .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten())
         .is_some_and(|m| m.matches())
@@ -505,7 +536,7 @@ pub fn Player(
         None => course,
     });
     let contrast = if course.a11y.as_ref().is_some_and(|a| a.high_contrast) { "more" } else { "normal" };
-    let seed = (js_sys::Math::random() * u32::MAX as f64) as u64;
+    let seed = (podium_platform::random() * u32::MAX as f64) as u64;
     // An xAPI launch read its saved place before the player started; a
     // SCORM LMS is asked now.
     let (session, resume) = use_hook(|| match xapi {
@@ -794,7 +825,7 @@ fn use_leaving(slide_id: &Id, transition: Option<&SlideTransition>) -> Option<Le
         });
         if let Some(l) = &leaving {
             let (shown, id) = (shown.clone(), l.slide_id.clone());
-            gloo_timers::callback::Timeout::new(l.duration_ms as u32 + 50, move || {
+            podium_platform::after(l.duration_ms as u32 + 50, move || {
                 let mut s = shown.borrow_mut();
                 if s.1.as_ref().is_some_and(|l| l.slide_id == id) {
                     s.1 = None;
@@ -804,8 +835,7 @@ fn use_leaving(slide_id: &Id, transition: Option<&SlideTransition>) -> Option<Le
                         *n += 1;
                     }
                 }
-            })
-            .forget();
+            });
         }
         *now = (slide_id.clone(), leaving);
     }
@@ -856,14 +886,14 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
     let mut swipe_from = use_signal(|| None::<(f64, f64, f64)>);
     let swipe_down = move |e: PointerEvent| {
         let p = e.client_coordinates();
-        swipe_from.set(Some((p.x, p.y, js_sys::Date::now())));
+        swipe_from.set(Some((p.x, p.y, podium_platform::epoch_ms())));
     };
     // A page that scrolls takes vertical drags for itself.
     let vertical = !(phone && reflows);
     let swipe_up = move |e: PointerEvent| {
         let Some((x, y, t)) = swipe_from.take() else { return };
         let p = e.client_coordinates();
-        if let Some(direction) = swipe(p.x - x, p.y - y, js_sys::Date::now() - t, vertical) {
+        if let Some(direction) = swipe(p.x - x, p.y - y, podium_platform::epoch_ms() - t, vertical) {
             ctl.send(Input::Swipe { direction });
         }
     };
