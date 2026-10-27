@@ -53,13 +53,10 @@ jobs:
           tool: cargo-binstall
       - run: cargo binstall -y --force dioxus-cli@${{ env.DX_VERSION }}
 
-      # The player that exported courses ship, bundled as a resource.
+      # The player that exported courses ship; build.rs puts it in the program.
       - name: Player
         shell: bash
-        run: |
-          (cd apps/player-web && dx build --platform web --profile player)
-          rm -rf apps/studio/player
-          cp -R target/dx/podium-player-web/release/web/public apps/studio/player
+        run: (cd apps/player-web && dx build --platform web --profile player)
 
       - name: Package
         shell: bash

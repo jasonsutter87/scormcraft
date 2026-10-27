@@ -14,11 +14,10 @@ backend = "http://127.0.0.1:8080/api/"
 watch_path = ["src"]
 
 # The Windows and Linux packages (`dx bundle --desktop`); the Mac app is made
-# by macos/bundle.sh. `player` is the built web player, copied in first.
+# by macos/bundle.sh. The web player is built into the program (build.rs).
 [bundle]
 identifier = "app.podium.studio"
 publisher = "Podium"
 icon = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"]
-resources = ["player/**/*"]
 short_description = "Course authoring, built like a design tool."
 category = "Education"
