@@ -27,9 +27,9 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            types: msi
+            types: --package-types msi
           - os: ubuntu-24.04
-            types: deb,appimage
+            types: --package-types deb --package-types appimage
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
@@ -64,7 +64,7 @@ jobs:
       - name: Package
         shell: bash
         working-directory: apps/studio
-        run: dx bundle --desktop --release --no-default-features --features desktop --package-types ${{ matrix.types }} --out-dir ../../dist
+        run: dx bundle --desktop --release --no-default-features --features desktop ${{ matrix.types }} --out-dir ../../dist
 
       # Fixed names, so the site's "latest" download links never change.
       - name: Name the packages
