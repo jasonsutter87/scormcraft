@@ -381,6 +381,10 @@ async fn stripe(config: &BillingConfig, req: reqwest::RequestBuilder) -> ApiResu
     let body: Value = res.json().await.map_err(|e| unreachable(&e))?;
     if !status.is_success() {
         let msg = body["error"]["message"].as_str().unwrap_or("no message").to_owned();
+        if matches!(status, reqwest::StatusCode::UNAUTHORIZED | reqwest::StatusCode::FORBIDDEN) {
+            tracing::warn!(error = %format!("{status}: {msg}"), "Stripe refused the secret key");
+            return Err(ApiError::Unavailable("payments aren't set up correctly on this server (Stripe refused its key); tell whoever runs it".into()));
+        }
         return Err(unreachable(&format!("{status}: {msg}")));
     }
     Ok(body)

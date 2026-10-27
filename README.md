@@ -71,8 +71,9 @@ and `podium_team_seat_monthly`, and point a webhook at
 `customer.subscription.created`, `customer.subscription.updated`,
 `customer.subscription.deleted`, `checkout.session.completed`,
 `invoice.paid` and `invoice.payment_failed`. Locally, `stripe listen
+--api-key "$STRIPE_SECRET_KEY" --events <those events, comma-separated>
 --forward-to 127.0.0.1:8080/api/v1/billing/webhook` prints a webhook secret to
-use. `./play.sh` reads the keys from `play-data/billing.env` if it exists.
+use (`--api-key` makes it listen to the same account the key charges). `./play.sh` reads the keys from `play-data/billing.env` if it exists.
 
 ## Browser player
 
