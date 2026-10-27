@@ -94,6 +94,13 @@ pub async fn save_file(name: &str, mime: &str, bytes: Vec<u8>) -> bool {
 /// Bumped to start the studio over: the app keys its whole tree on it.
 pub static RELOADS: dioxus::prelude::GlobalSignal<u32> = dioxus::prelude::Signal::global(|| 0);
 
+/// Open `url`, such as Stripe's checkout page, in the user's browser.
+pub fn go_to(url: &str) {
+    if url.starts_with("https://") {
+        let _ = std::process::Command::new("open").arg(url).spawn();
+    }
+}
+
 /// Show the latest of everything: the studio starts over, as a page does
 /// when it loads again (a web view reload keeps the app's state).
 pub fn reload() {

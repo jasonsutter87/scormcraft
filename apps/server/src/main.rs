@@ -28,13 +28,21 @@
 //! - `PODIUM_MAIL_FROM`   the `From` of that email, such as
 //!   `Podium <podium@example.com>` (required with `PODIUM_SMTP_URL`)
 //!
+//! - `STRIPE_SECRET_KEY` Stripe secret key (`sk_test_…` or `sk_live_…`);
+//!   with it organisations get a free trial and then pay for a plan, and
+//!   without it nothing is charged
+//! - `STRIPE_WEBHOOK_SECRET` the signing secret (`whsec_…`) of the Stripe
+//!   webhook that calls `/api/v1/billing/webhook`
+//! - `PODIUM_TRIAL_DAYS`  how long a new organisation's free trial lasts
+//!   (default 7)
+//!
 //! A forgotten password is reset with `podium-reset-password <email>`, run
 //! with the same `PODIUM_DB`.
 
 use std::net::SocketAddr;
 use std::sync::Arc;
 
-use podium_server::{app, AppState, Config, MailConfig};
+use podium_server::{app, AppState, BillingConfig, Config, MailConfig};
 use podium_store::{Database, LocalBlobStore};
 
 fn env(key: &str, default: &str) -> String {
@@ -70,7 +78,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let n = n.parse::<u32>().map_err(|e| format!("PODIUM_IMPORTS_PER_MINUTE: {e}"))?;
         limits.import_per_user = podium_server::Rate::new(n, std::time::Duration::from_secs(60));
     }
+    let billing = match std::env::var("STRIPE_SECRET_KEY").ok().filter(|k| !k.is_empty()) {
+        Some(key) => {
+            let mut b = BillingConfig::new(key, std::env::var("STRIPE_WEBHOOK_SECRET").ok().filter(|k| !k.is_empty()));
+            if let Ok(days) = std::env::var("PODIUM_TRIAL_DAYS") {
+                b.trial_days = days.parse().map_err(|e| format!("PODIUM_TRIAL_DAYS: {e}"))?;
+            }
+            Some(b)
+        }
+        None => None,
+    };
     let config = Config {
+        billing,
         max_upload_bytes,
         limits,
         secure_cookies: env("PODIUM_SECURE_COOKIES", "1") != "0",
@@ -91,6 +110,16 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     match &config.mail {
         MailConfig::Off => tracing::info!("no PODIUM_SMTP_URL: email (review links, comment news) is logged, not sent"),
         MailConfig::Smtp { from, .. } => tracing::info!(%from, public_url = %config.public_url, "sending email"),
+    }
+    match &config.billing {
+        None => tracing::info!("no STRIPE_SECRET_KEY: nothing is charged"),
+        Some(b) => {
+            let mode = if b.secret_key.starts_with("sk_live_") { "live" } else { "test" };
+            tracing::info!(mode, trial_days = b.trial_days, "billing through Stripe");
+            if b.webhook_secret.is_none() {
+                tracing::warn!("no STRIPE_WEBHOOK_SECRET: Stripe's events are refused, so plans never take effect");
+            }
+        }
     }
     // Peer addresses feed the per-client rate limits.
     let service = app(AppState::new(db, blobs, config)).into_make_service_with_connect_info::<SocketAddr>();

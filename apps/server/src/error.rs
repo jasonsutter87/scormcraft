@@ -39,6 +39,9 @@ pub enum ApiError {
     Internal(String),
     /// An optional part of the server, such as speech, isn't set up.
     Unavailable(String),
+    /// The organisation's trial or plan has lapsed, or its plan doesn't
+    /// allow this; says what to do.
+    PaymentRequired(&'static str),
     /// Another error, plus importer notes that explain it.
     Noted(Box<ApiError>, Vec<String>),
 }
@@ -119,6 +122,7 @@ impl ApiError {
                 plain(StatusCode::INTERNAL_SERVER_ERROR, code::INTERNAL, "internal error".into())
             }
             ApiError::Unavailable(msg) => plain(StatusCode::SERVICE_UNAVAILABLE, code::UNAVAILABLE, msg),
+            ApiError::PaymentRequired(why) => plain(StatusCode::PAYMENT_REQUIRED, code::PAYMENT_REQUIRED, why.into()),
             ApiError::Noted(inner, notes) => {
                 let (s, mut b) = inner.into_parts();
                 b.notes = notes;

@@ -49,6 +49,30 @@ cargo run -p podium-server          # serves on 127.0.0.1:8080
 | `PODIUM_SECURE_COOKIES` | `1` | the session cookie is `Secure`; set `0` only to serve plain HTTP in development to a browser that refuses `Secure` cookies on `http://localhost` (Safari). The server warns if it is off on a non-loopback address |
 | `PODIUM_STUDIO_DIR` | none | built studio files to serve at `/` (see below) |
 | `PODIUM_TRUST_PROXY` | `0` | set to `1` only behind a reverse proxy that sets `X-Forwarded-For`; rate limits then key on its last entry instead of the socket address |
+| `STRIPE_SECRET_KEY` | none | charge through Stripe (see Billing below); without it nothing is charged |
+| `STRIPE_WEBHOOK_SECRET` | none | the signing secret of the Stripe webhook that calls `/api/v1/billing/webhook` |
+| `PODIUM_TRIAL_DAYS` | `7` | a new organisation's free trial |
+
+## Billing
+
+With `STRIPE_SECRET_KEY` set, every organisation gets a free trial
+(`PODIUM_TRIAL_DAYS`), then an owner chooses a plan on Stripe's checkout page
+from the studio's **Billing** page: Solo, for one person, or Team, per seat.
+A seat is an owner, admin or contributor with access; reviewers and viewers
+are free, and the Team plan's seat count follows the Team page. Stripe reports
+the subscription to `POST /api/v1/billing/webhook`, signed with
+`STRIPE_WEBHOOK_SECRET`. An organisation whose trial ended without a plan, or
+whose plan stopped, is read-only: changing courses, assets, themes or review
+links answers `402`, while viewing, exporting and commenting still work.
+
+In Stripe, give the two monthly prices the lookup keys `podium_solo_monthly`
+and `podium_team_seat_monthly`, and point a webhook at
+`https://<your server>/api/v1/billing/webhook` with the events
+`customer.subscription.created`, `customer.subscription.updated`,
+`customer.subscription.deleted`, `checkout.session.completed`,
+`invoice.paid` and `invoice.payment_failed`. Locally, `stripe listen
+--forward-to 127.0.0.1:8080/api/v1/billing/webhook` prints a webhook secret to
+use. `./play.sh` reads the keys from `play-data/billing.env` if it exists.
 
 ## Browser player
 
@@ -155,6 +179,8 @@ Paths below are relative to `/api/v1`; `{t}` is a tenant id.
 | GET, DELETE | `/tenants/{t}/assets/{a}` | metadata, delete |
 | GET | `/tenants/{t}/assets/{a}/content` | the file (cached as immutable: an id names one upload) |
 | GET | `/tenants/{t}/media/{file}` | the same file by its course-relative path `media/{file}` (`no-cache`, revalidated by `ETag`) |
+| GET | `/tenants/{t}/billing` | the plan and where it stands (`off`, `trial`, `active`, `pastDue`, `lapsed`) |
+| POST | `/tenants/{t}/billing/checkout`, `/tenants/{t}/billing/portal` | a Stripe page to send the owner to |
 | POST | `/tenants/{t}/members` | add someone by email with a role, or change their role; an email with no account yet is invited and joins when it signs up (within 30 days), and the answer doesn't say which happened; the last owner can't be demoted |
 | GET | `/openapi.json` | this API, as OpenAPI 3.1 |
 
@@ -179,6 +205,7 @@ parameter, a wrong method, an oversized body):
 | 405 | `method_not_allowed` | the path exists, the method doesn't (`Allow` lists the right ones) |
 | 409 | `conflict` | a save over a stale revision; `currentRevision` is the latest |
 | 409 | `already_exists` | an email that is taken, or a course id this tenant already has (ids are unique per tenant) |
+| 402 | `payment_required` | the organisation's trial or plan has ended, so it is read-only; or the Solo plan is full |
 | 413 | `payload_too_large` | body over the limit |
 | 415 | `unsupported_media_type` | a JSON route called without `Content-Type: application/json` |
 | 422 | `invalid` | parsed but wrong; `issues[].path` is a JSON pointer (`""` for the whole body) |
