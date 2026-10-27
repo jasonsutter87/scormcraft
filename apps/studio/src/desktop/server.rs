@@ -30,14 +30,23 @@ struct Embedded {
 
 static SERVER: OnceLock<Embedded> = OnceLock::new();
 
-/// Where the app keeps its database, media and session:
-/// `PODIUM_DATA_DIR`, else `~/Library/Application Support/Podium`.
+/// Where the app keeps its database, media and session: `PODIUM_DATA_DIR`,
+/// else the system's place for app data: `~/Library/Application Support/Podium`
+/// on a Mac, `%APPDATA%\Podium` on Windows, `$XDG_DATA_HOME/podium` (or
+/// `~/.local/share/podium`) on Linux.
 pub fn data_dir() -> PathBuf {
-    if let Some(d) = std::env::var_os("PODIUM_DATA_DIR").filter(|d| !d.is_empty()) {
-        return d.into();
+    let var = |k: &str| std::env::var_os(k).filter(|d| !d.is_empty()).map(PathBuf::from);
+    if let Some(d) = var("PODIUM_DATA_DIR") {
+        return d;
     }
-    let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_else(|| ".".into());
-    home.join("Library/Application Support/Podium")
+    let home = || var("HOME").unwrap_or_else(|| ".".into());
+    if cfg!(target_os = "windows") {
+        var("APPDATA").unwrap_or_else(home).join("Podium")
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Application Support/Podium")
+    } else {
+        var("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share")).join("podium")
+    }
 }
 
 /// The first of `candidates` that exists, for the speech model and the
@@ -52,11 +61,15 @@ fn found(env: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
 
 fn resources() -> Vec<PathBuf> {
     let mut roots = Vec::new();
-    if let Ok(exe) = std::env::current_exe() {
+    if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
         // Podium.app/Contents/MacOS/podium-studio -> Contents/Resources
-        if let Some(contents) = exe.parent().and_then(Path::parent) {
+        if let Some(contents) = dir.parent() {
             roots.push(contents.join("Resources"));
+            // A Linux package: /usr/bin/podium-studio -> /usr/lib/podium-studio
+            roots.push(contents.join("lib/podium-studio"));
         }
+        // A Windows install keeps its resources beside the program.
+        roots.push(dir.to_path_buf());
     }
     roots.push(PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../.."));
     roots

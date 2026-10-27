@@ -63,11 +63,12 @@ fn espeak_path() -> PathBuf {
     if let Some(p) = std::env::var_os("PODIUM_ESPEAK") {
         return p.into();
     }
-    let on_path = std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join("espeak-ng").is_file()));
+    let name = format!("espeak-ng{}", std::env::consts::EXE_SUFFIX);
+    let on_path = std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(&name).is_file()));
     if on_path {
-        return "espeak-ng".into();
+        return name.into();
     }
-    FALLBACK_DIRS.iter().map(|d| PathBuf::from(d).join("espeak-ng")).find(|p| p.is_file()).unwrap_or_else(|| "espeak-ng".into())
+    FALLBACK_DIRS.iter().map(|d| PathBuf::from(d).join(&name)).find(|p| p.is_file()).unwrap_or_else(|| name.into())
 }
 
 /// Clean espeak-ng's IPA up for Kokoro: drop language-switch tags, and for
