@@ -273,6 +273,52 @@ async fn roles_are_enforced() {
 }
 
 #[tokio::test]
+async fn an_admin_turns_a_contributors_access_off_and_on() {
+    let c = Client::new().await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    let (admin, _) = c.signup("al@example.com", "Al's Org").await;
+    let (bob, _) = c.signup("bob@example.com", "Bob's Org").await;
+    join(&c, &owner, &t, "al@example.com", "admin", &admin).await;
+    join(&c, &owner, &t, "bob@example.com", "author", &bob).await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&owner), course()).await;
+    let courses = format!("/api/v1/tenants/{t}/courses");
+    let members = c.get(&format!("/api/v1/tenants/{t}/members"), &admin).await.body;
+    let user = |email: &str| members["members"].as_array().unwrap().iter().find(|m| m["email"] == email).unwrap()["userId"].as_str().unwrap().to_owned();
+    let (bob_id, owner_id, admin_id) = (user("bob@example.com"), user("ada@example.com"), user("al@example.com"));
+    let access = |by: &str, who: &str, on: bool| {
+        let (by, uri) = (by.to_owned(), format!("/api/v1/tenants/{t}/members/{who}/access"));
+        let c = &c;
+        async move { c.json("POST", &uri, Some(&by), json!({ "on": on })).await }
+    };
+
+    assert_eq!(access(&admin, &bob_id, false).await.status, StatusCode::NO_CONTENT);
+    let off = c.get(&courses, &bob).await;
+    assert_eq!(off.status, StatusCode::FORBIDDEN);
+    assert!(off.body["message"].as_str().unwrap().contains("turned off your access"), "{:?}", off.body);
+    let me = c.get("/api/v1/me", &bob).await.body;
+    let acme = me["tenants"].as_array().unwrap().iter().find(|x| x["id"] == t.as_str()).unwrap().clone();
+    assert_eq!(acme["suspended"], true);
+    assert_eq!(acme["role"], "author", "they keep their role");
+    // They still use their own organisation.
+    let own = me["tenants"].as_array().unwrap().iter().find(|x| x["id"] != t.as_str()).unwrap()["id"].as_str().unwrap().to_owned();
+    assert_eq!(c.get(&format!("/api/v1/tenants/{own}/courses"), &bob).await.status, StatusCode::OK);
+    let listed = c.get(&format!("/api/v1/tenants/{t}/members"), &owner).await.body;
+    assert!(listed["members"].as_array().unwrap().iter().any(|m| m["userId"] == bob_id.as_str() && m["suspended"] == true));
+
+    assert_eq!(access(&admin, &bob_id, true).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(c.get(&courses, &bob).await.status, StatusCode::OK);
+
+    // Not someone above you, not yourself, and not without ManageMembers.
+    assert_eq!(access(&admin, &owner_id, false).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(access(&admin, &admin_id, false).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(access(&bob, &admin_id, false).await.status, StatusCode::FORBIDDEN);
+    // An admin whose own access is off can't manage anyone.
+    assert_eq!(access(&owner, &admin_id, false).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(access(&admin, &bob_id, false).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(access(&owner, &id(9), false).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
 async fn cookie_writes_need_the_csrf_header() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;

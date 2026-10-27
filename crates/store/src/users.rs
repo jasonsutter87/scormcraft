@@ -22,6 +22,9 @@ pub struct User {
 pub struct Membership {
     pub tenant: Tenant,
     pub role: Role,
+    /// An admin has turned this member's access off.
+    #[serde(default)]
+    pub suspended: bool,
 }
 
 /// A member of a tenant, as its members page lists them.
@@ -30,6 +33,8 @@ pub struct Member {
     pub user: User,
     pub role: Role,
     pub since: Timestamp,
+    /// Their access is turned off (see [`UserStore::set_member_access`]).
+    pub suspended: bool,
 }
 
 /// An invitation still waiting for its email to sign up.
@@ -89,6 +94,13 @@ pub trait UserStore: Send + Sync {
     async fn accept_invitation(&self, token_hash: &str, user: &Id) -> Result<(Id, Role)>;
     async fn invitation_role(&self, tenant: &Id, email: &str) -> Result<Option<Role>>;
     async fn member_role(&self, tenant: &Id, user: &Id) -> Result<Option<Role>>;
+    /// A member's role and whether their access is turned off; `None` for
+    /// someone not in the tenant.
+    async fn member_access(&self, tenant: &Id, user: &Id) -> Result<Option<(Role, bool)>>;
+    /// Turn a member's access off (`on` false) or back on. They stay in the
+    /// tenant with their role. `NotFound` if they aren't in it, and refused
+    /// with `Invalid` (at `user`) for the last owner whose access is on.
+    async fn set_member_access(&self, tenant: &Id, user: &Id, on: bool) -> Result<()>;
     async fn memberships(&self, user: &Id) -> Result<Vec<Membership>>;
     /// The tenant's members, owners first, then by name.
     async fn members(&self, tenant: &Id) -> Result<Vec<Member>>;
@@ -157,6 +169,19 @@ async fn insert_user(conn: &libsql::Connection, user: &User, password_hash: &str
         Err(e) if e.to_string().contains("UNIQUE") => Err(StoreError::AlreadyExists),
         Err(e) => Err(e.into()),
     }
+}
+
+/// The tenant's owners with access, other than `user`. An organisation always
+/// keeps one, so an owner is only demoted, removed or turned off while another
+/// remains.
+async fn other_owners(conn: &libsql::Connection, tenant: &Id, user: &Id) -> Result<u64> {
+    let mut rows = conn
+        .query(
+            "SELECT COUNT(*) FROM memberships WHERE tenant_id = ?1 AND role = ?2 AND user_id != ?3 AND suspended_at IS NULL",
+            [tenant.as_str(), Role::Owner.as_str(), user.as_str()],
+        )
+        .await?;
+    Ok(rows.next().await?.map(|r| r.get(0)).transpose()?.unwrap_or(0))
 }
 
 async fn role_of(conn: &libsql::Connection, tenant: &Id, user: &Id) -> Result<Option<Role>> {
@@ -294,17 +319,10 @@ impl UserStore for Database {
         // The owner count and the change in one transaction, so two owners
         // demoting each other at once can't both succeed.
         let tx = conn.transaction().await?;
-        if role != Role::Owner && role_of(&tx, tenant, user).await? == Some(Role::Owner) {
-            let mut rows = tx
-                .query("SELECT COUNT(*) FROM memberships WHERE tenant_id = ?1 AND role = ?2", [tenant.as_str(), Role::Owner.as_str()])
-                .await?;
-            let owners: u64 = rows.next().await?.map(|r| r.get(0)).transpose()?.unwrap_or(0);
-            drop(rows);
-            if owners <= 1 {
-                let mut v = Validator::default();
-                v.error("role", "the organisation's last owner can't be demoted; make someone else owner first");
-                v.finish()?;
-            }
+        if role != Role::Owner && role_of(&tx, tenant, user).await? == Some(Role::Owner) && other_owners(&tx, tenant, user).await? == 0 {
+            let mut v = Validator::default();
+            v.error("role", "the organisation's last owner can't be demoted; make someone else owner first");
+            v.finish()?;
         }
         tx.execute(
             "INSERT INTO memberships (tenant_id, user_id, role, created_at) VALUES (?1, ?2, ?3, ?4)
@@ -379,11 +397,46 @@ impl UserStore for Database {
         role_of(&*self.conn().await, tenant, user).await
     }
 
+    async fn member_access(&self, tenant: &Id, user: &Id) -> Result<Option<(Role, bool)>> {
+        let conn = self.conn().await;
+        let mut rows = conn
+            .query(
+                "SELECT role, suspended_at IS NOT NULL FROM memberships WHERE tenant_id = ?1 AND user_id = ?2",
+                [tenant.as_str(), user.as_str()],
+            )
+            .await?;
+        rows.next().await?.map(|r| Ok((parse_role(r.get(0)?)?, r.get::<i64>(1)? != 0))).transpose()
+    }
+
+    async fn set_member_access(&self, tenant: &Id, user: &Id, on: bool) -> Result<()> {
+        let conn = self.conn().await;
+        // Counted and changed in one transaction, like a demotion.
+        let tx = conn.transaction().await?;
+        match role_of(&tx, tenant, user).await? {
+            None => return Err(StoreError::NotFound),
+            Some(Role::Owner) if !on && other_owners(&tx, tenant, user).await? == 0 => {
+                let mut v = Validator::default();
+                v.error("user", "the organisation's last owner can't be turned off; make someone else owner first");
+                v.finish()?;
+            }
+            Some(_) => {}
+        }
+        // Turning off someone already off keeps when it first happened.
+        let sql = if on {
+            "UPDATE memberships SET suspended_at = NULL WHERE tenant_id = ?1 AND user_id = ?2"
+        } else {
+            "UPDATE memberships SET suspended_at = COALESCE(suspended_at, ?3) WHERE tenant_id = ?1 AND user_id = ?2"
+        };
+        tx.execute(sql, libsql::params![tenant.as_str(), user.as_str(), db_time(now())]).await?;
+        tx.commit().await?;
+        Ok(())
+    }
+
     async fn memberships(&self, user: &Id) -> Result<Vec<Membership>> {
         let conn = self.conn().await;
         let mut rows = conn
             .query(
-                "SELECT t.id, t.name, t.slug, t.created_at, m.role FROM memberships m
+                "SELECT t.id, t.name, t.slug, t.created_at, m.role, m.suspended_at IS NOT NULL FROM memberships m
                  JOIN tenants t ON t.id = m.tenant_id WHERE m.user_id = ?1 ORDER BY t.name",
                 [user.as_str()],
             )
@@ -398,6 +451,7 @@ impl UserStore for Database {
                     created_at: parse_time(r.get(3)?)?,
                 },
                 role: parse_role(r.get(4)?)?,
+                suspended: r.get::<i64>(5)? != 0,
             });
         }
         Ok(out)
@@ -407,14 +461,19 @@ impl UserStore for Database {
         let conn = self.conn().await;
         let mut rows = conn
             .query(
-                "SELECT u.id, u.email, u.name, u.created_at, m.role, m.created_at FROM memberships m
+                "SELECT u.id, u.email, u.name, u.created_at, m.role, m.created_at, m.suspended_at IS NOT NULL FROM memberships m
                  JOIN users u ON u.id = m.user_id WHERE m.tenant_id = ?1",
                 [tenant.as_str()],
             )
             .await?;
         let mut out = Vec::new();
         while let Some(r) = rows.next().await? {
-            out.push(Member { user: user_from(&r, 0)?, role: parse_role(r.get(4)?)?, since: parse_time(r.get(5)?)? });
+            out.push(Member {
+                user: user_from(&r, 0)?,
+                role: parse_role(r.get(4)?)?,
+                since: parse_time(r.get(5)?)?,
+                suspended: r.get::<i64>(6)? != 0,
+            });
         }
         out.sort_by(|a, b| a.role.cmp(&b.role).then_with(|| a.user.name.to_lowercase().cmp(&b.user.name.to_lowercase())));
         Ok(out)
@@ -444,12 +503,7 @@ impl UserStore for Database {
         match role_of(&tx, tenant, user).await? {
             None => return Err(StoreError::NotFound),
             Some(Role::Owner) => {
-                let mut rows = tx
-                    .query("SELECT COUNT(*) FROM memberships WHERE tenant_id = ?1 AND role = ?2", [tenant.as_str(), Role::Owner.as_str()])
-                    .await?;
-                let owners: u64 = rows.next().await?.map(|r| r.get(0)).transpose()?.unwrap_or(0);
-                drop(rows);
-                if owners <= 1 {
+                if other_owners(&tx, tenant, user).await? == 0 {
                     let mut v = Validator::default();
                     v.error("user", "the organisation's last owner can't be removed; make someone else owner first");
                     v.finish()?;

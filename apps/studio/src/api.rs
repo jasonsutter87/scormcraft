@@ -306,6 +306,12 @@ pub async fn remove_member(tenant: &Id, user: &Id) -> ApiResult<()> {
     finish(req("DELETE", url)).await
 }
 
+/// Turn a member's access off (`on` false) or back on.
+pub async fn set_member_access(tenant: &Id, user: &Id, on: bool) -> ApiResult<()> {
+    let url = format!("{API_PREFIX}/tenants/{tenant}/members/{user}/access");
+    send_json("POST", url, &podium_api::MemberAccessRequest { on }).await
+}
+
 pub async fn cancel_invitation(tenant: &Id, email: &str) -> ApiResult<()> {
     let url = format!("{API_PREFIX}/tenants/{tenant}/invitations/cancel");
     send_json("POST", url, &CancelInvitationRequest { email: email.to_owned() }).await

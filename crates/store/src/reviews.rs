@@ -517,6 +517,7 @@ impl ReviewStore for Database {
             .query(
                 "SELECT u.id, u.email, u.name, u.created_at FROM users u
                  JOIN memberships m ON m.user_id = u.id AND m.tenant_id = ?1 AND m.role IN ('owner', 'admin', 'author')
+                    AND m.suspended_at IS NULL
                  WHERE u.id IN (SELECT saved_by FROM course_revisions WHERE tenant_id = ?1 AND course_id = ?2)
                     OR u.id IN (SELECT created_by FROM review_links WHERE tenant_id = ?1 AND course_id = ?2)
                  ORDER BY u.email",
@@ -530,7 +531,8 @@ impl ReviewStore for Database {
         let rows = conn
             .query(
                 "SELECT u.id, u.email, u.name, u.created_at FROM users u
-                 JOIN memberships m ON m.user_id = u.id AND m.tenant_id = ?1 AND m.role = 'owner' ORDER BY u.email",
+                 JOIN memberships m ON m.user_id = u.id AND m.tenant_id = ?1 AND m.role = 'owner'
+                    AND m.suspended_at IS NULL ORDER BY u.email",
                 [tenant.as_str()],
             )
             .await?;

@@ -90,6 +90,10 @@ pub struct TenantInfo {
     pub name: String,
     pub slug: String,
     pub role: Role,
+    /// An admin has turned your access to this organisation off: its
+    /// routes answer `403` until they turn it back on.
+    #[serde(default)]
+    pub suspended: bool,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -152,6 +156,18 @@ pub struct MemberInfo {
     pub email: String,
     pub role: Role,
     pub since: Timestamp,
+    /// Their access is turned off: they stay in the organisation with their
+    /// role, but can't use it.
+    #[serde(default)]
+    pub suspended: bool,
+}
+
+/// Turn a member's access off, or back on.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct MemberAccessRequest {
+    /// `false` turns their access off, `true` turns it back on.
+    pub on: bool,
 }
 
 /// An invitation waiting for its email to sign up.

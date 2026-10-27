@@ -58,7 +58,10 @@ pub struct Session {
 
 impl Session {
     pub fn set(mut self, me: Me) {
-        let first = me.tenants.first().cloned();
+        // Where to start: an organisation the person can use (not one whose
+        // admin turned their access off), one they were invited into before
+        // their own, since a contributor's work is in the team's, then by name.
+        let first = me.tenants.iter().min_by_key(|t| (t.suspended, t.role == podium_core::access::Role::Owner)).cloned();
         let keep = self.tenant.peek().as_ref().and_then(|t| me.tenants.iter().find(|x| x.id == t.id).cloned());
         self.tenant.set(keep.or(first));
         self.me.set(Some(me));
@@ -147,7 +150,9 @@ fn Review(token: String) -> Element {
 
 #[component]
 fn Library() -> Element {
-    rsx! { library::LibraryPage {} }
+    // Keyed by organisation, so switching organisations starts it afresh.
+    let tenant = use_context::<Session>().tenant.read().as_ref().map(|t| t.id.to_string()).unwrap_or_default();
+    rsx! { library::LibraryPage { key: "{tenant}" } }
 }
 
 #[component]
@@ -249,6 +254,31 @@ pub(crate) fn UserMenu() -> Element {
             if open() {
                 editor::PopoverMenu { class: "popover right", label: "Account", open,
                     div { class: "popover-title", "{me.user.name}" }
+                    if me.tenants.len() > 1 {
+                        div { class: "popover-title", "Organisations" }
+                        for t in me.tenants.clone() {
+                            button {
+                                key: "{t.id}",
+                                r#type: "button",
+                                role: "menuitemradio",
+                                class: "popover-item",
+                                "aria-checked": if session.tenant.read().as_ref().is_some_and(|c| c.id == t.id) { "true" } else { "false" },
+                                onclick: {
+                                    let t = t.clone();
+                                    move |_| {
+                                        let mut s = session;
+                                        s.tenant.set(Some(t.clone()));
+                                        open.set(false);
+                                        nav.push(Route::Library {});
+                                    }
+                                },
+                                span { "{t.name}" }
+                                if t.suspended {
+                                    span { class: "popover-hint", "access off" }
+                                }
+                            }
+                        }
+                    }
                     button {
                         r#type: "button",
                         role: "menuitem",
