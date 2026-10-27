@@ -24,11 +24,12 @@ use podium_api::{BillingInfo, BillingRedirect, BillingStatus, CheckoutRequest, P
 use podium_auth::{Permission, Role};
 use podium_core::{now, Id, Timestamp};
 use podium_store::{Billing, BillingStore, Subscription, TenantStore, UserStore};
+use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
 
 use crate::auth::Authed;
-use crate::error::{ApiError, ApiPath as Path, ApiResult, JsonBody};
+use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult, JsonBody};
 use crate::AppState;
 
 /// The lookup key of the Solo plan's monthly price.
@@ -188,12 +189,48 @@ async fn try_sync_seats(s: &AppState, tenant: &Id) -> ApiResult<()> {
     Ok(())
 }
 
+/// Record the customer's latest subscription as Stripe has it. A failure is
+/// logged, not returned: the webhook still puts it right when it arrives.
+async fn catch_up(s: &AppState, tenant: &Id) {
+    if let Err(e) = try_catch_up(s, tenant).await {
+        tracing::warn!(%tenant, error = ?e, "couldn't ask Stripe for the subscription");
+    }
+}
+
+async fn try_catch_up(s: &AppState, tenant: &Id) -> ApiResult<()> {
+    let Some(config) = &s.config.billing else { return Ok(()) };
+    let Some(customer) = s.db.billing(tenant).await?.customer_id else { return Ok(()) };
+    // Newest first, whatever its status, so a cancelled plan is seen too.
+    let list = stripe_get(config, &format!("/v1/subscriptions?customer={customer}&status=all&limit=1")).await?;
+    if let Some(sub) = list["data"].get(0) {
+        s.db.set_subscription(tenant, &subscription(sub)?).await?;
+    }
+    Ok(())
+}
+
 // --- Handlers ---------------------------------------------------------------
 
+#[derive(Deserialize)]
+pub struct InfoQuery {
+    #[serde(default)]
+    sync: bool,
+}
+
 /// The organisation's plan and where it stands. Every member may see it, so
-/// the studio can say why the organisation is read-only.
-pub async fn info(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>) -> ApiResult<Json<BillingInfo>> {
+/// the studio can say why the organisation is read-only. With `?sync=true`
+/// (owners only) the server first asks Stripe for the latest subscription,
+/// for when its webhook is late or never came.
+pub async fn info(
+    State(s): State<AppState>,
+    authed: Authed,
+    Path(tenant): Path<Id>,
+    ApiQuery(q): ApiQuery<InfoQuery>,
+) -> ApiResult<Json<BillingInfo>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
+    if q.sync {
+        authed.require(&s, &tenant, Permission::ManageBilling).await?;
+        catch_up(&s, &tenant).await;
+    }
     let st = standing(&s, &tenant).await?;
     let (solo_cents, team_seat_cents) = s.config.billing.as_ref().map_or((0, 0), |c| (c.solo_cents, c.team_seat_cents));
     let sub = st.billing.subscription.as_ref().filter(|_| st.plan.is_some());
