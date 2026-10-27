@@ -76,8 +76,14 @@ pub async fn add(
     if member.as_ref().map(|(_, r)| *r).or(invited).is_some_and(|r| r < my_role) {
         return Err(ApiError::Forbidden("cannot change the role of someone above you"));
     }
+    // A seat more on the Solo plan is refused.
+    let was = member.as_ref().map(|(_, r)| *r);
+    if crate::billing::takes_seat(req.role) && !was.is_some_and(crate::billing::takes_seat) {
+        crate::billing::check_seat(&s, &tenant).await?;
+    }
     if let Some((u, _)) = member {
         s.db.add_member(&tenant, &u.id, req.role).await?;
+        crate::billing::sync_seats(&s, &tenant).await;
         return Ok(StatusCode::NO_CONTENT.into_response());
     }
     if s.mailer.sends() {
@@ -105,6 +111,7 @@ pub async fn add(
 /// Take up an invitation: the signed-in user joins its organisation.
 pub async fn accept_invitation(State(s): State<AppState>, authed: Authed, JsonBody(req): JsonBody<AcceptInvitationRequest>) -> ApiResult<Json<TenantInfo>> {
     let (tenant, role) = s.db.accept_invitation(&podium_auth::token_hash(req.token.trim()), &authed.user.id).await?;
+    crate::billing::sync_seats(&s, &tenant).await;
     let t = s.db.get_tenant(&tenant).await?;
     Ok(Json(TenantInfo { id: t.id, name: t.name, slug: t.slug, role, suspended: false }))
 }
@@ -116,6 +123,7 @@ pub async fn remove(State(s): State<AppState>, authed: Authed, Path((tenant, use
         return Err(ApiError::Forbidden("cannot remove someone above you"));
     }
     s.db.remove_member(&tenant, &user).await?;
+    crate::billing::sync_seats(&s, &tenant).await;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -135,7 +143,11 @@ pub async fn set_access(
     if user == authed.user.id {
         return Err(ApiError::Forbidden("cannot turn off your own access"));
     }
+    if req.on && crate::billing::takes_seat(theirs) {
+        crate::billing::check_seat(&s, &tenant).await?;
+    }
     s.db.set_member_access(&tenant, &user, req.on).await?;
+    crate::billing::sync_seats(&s, &tenant).await;
     Ok(StatusCode::NO_CONTENT)
 }
 

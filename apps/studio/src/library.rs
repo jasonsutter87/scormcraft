@@ -168,6 +168,7 @@ pub fn LibraryPage() -> Element {
                     "An admin of {other.name} has turned off your access to it. Ask them to turn it back on."
                 }
             }
+            crate::billing::BillingNotice {}
             div { class: "studio-library-head",
                 h1 { "Courses" }
                 form { class: "studio-inline", onsubmit: create,

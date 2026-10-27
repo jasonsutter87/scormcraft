@@ -9,6 +9,7 @@
 //! database never holds a course the player can't load.
 
 mod assets;
+mod billing;
 mod blob;
 mod courses;
 mod db;
@@ -19,6 +20,7 @@ mod themes;
 mod users;
 
 pub use assets::{AssetStore, Assets, NewAsset};
+pub use billing::{Billing, BillingStore, Subscription};
 pub use blob::{BlobReader, BlobStore, LocalBlobStore};
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;

@@ -5033,6 +5033,7 @@ dependencies = [
  "podium-story",
  "podium-theme-packs",
  "podium-tts",
+ "reqwest",
  "rpassword",
  "serde",
  "serde_json",

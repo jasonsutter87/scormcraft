@@ -1,6 +1,6 @@
 //! What the studio reads from and does to its page beyond rendering it:
 //! the window's size, where elements are drawn, selecting a field's text,
-//! the clipboard, saving a file, reloading.
+//! the clipboard, saving a file, reloading, leaving for another site.
 //!
 //! In the browser it is the DOM (`browser`); in the Mac app, the helpers
 //! the app installs in its windows and native dialogs (`native`).

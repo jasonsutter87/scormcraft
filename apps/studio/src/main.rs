@@ -7,6 +7,7 @@
 //! browser storage.
 
 mod account;
+mod billing;
 mod api;
 mod assets;
 mod auth;
@@ -38,6 +39,9 @@ enum Route {
         Assets {},
         #[route("/account")]
         Account {},
+        /// `?paid=1` when Stripe's checkout sends the owner back.
+        #[route("/billing?:paid")]
+        Billing { paid: String },
     #[end_layout]
     #[route("/login")]
     Login {},
@@ -171,6 +175,11 @@ fn Account() -> Element {
 }
 
 #[component]
+fn Billing(paid: String) -> Element {
+    rsx! { billing::BillingPage { paid } }
+}
+
+#[component]
 fn Editor(id: String) -> Element {
     match podium_core::Id::try_from(id) {
         Ok(id) => rsx! { editor::EditorPage { key: "{id}", course_id: id } },
@@ -300,6 +309,15 @@ pub(crate) fn UserMenu() -> Element {
                             class: "popover-item",
                             onclick: move |_| { nav.push(Route::Team {}); },
                             span { "Team" }
+                        }
+                    }
+                    if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(podium_core::access::Permission::ManageBilling)) {
+                        button {
+                            r#type: "button",
+                            role: "menuitem",
+                            class: "popover-item",
+                            onclick: move |_| { nav.push(Route::Billing { paid: String::new() }); },
+                            span { "Billing" }
                         }
                     }
                     button {

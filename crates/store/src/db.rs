@@ -277,6 +277,23 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE memberships ADD COLUMN suspended_at TEXT;
     "#,
+    // 11: billing, one row per organisation that has started paying: its
+    // payment provider customer and subscription, as the provider last
+    // reported them. No card details: the provider keeps those.
+    r#"
+    CREATE TABLE billing (
+        tenant_id       TEXT PRIMARY KEY REFERENCES tenants(id),
+        customer_id     TEXT UNIQUE,
+        subscription_id TEXT,
+        item_id         TEXT,
+        price_key       TEXT,
+        status          TEXT,
+        seats           INTEGER,
+        period_end      TEXT,
+        trial_end       TEXT,
+        updated_at      TEXT NOT NULL
+    );
+    "#,
 ];
 
 /// A libSQL database with Podium's schema applied.
