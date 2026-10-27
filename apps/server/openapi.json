@@ -3719,7 +3719,7 @@
     },
     "/tenants/{tenant}/billing": {
       "get": {
-        "summary": "The organisation's plan and where it stands: off (this server doesn't charge), trial, active, pastDue or lapsed (read-only). Any member may read it.",
+        "summary": "The organisation's plan and where it stands: off (this server doesn't charge), trial, active, pastDue or lapsed (read-only). Any member may read it. With sync=true (owners only), the server first asks Stripe for the latest subscription, for when the webhook is late.",
         "tags": [
           "billing"
         ],
@@ -3773,6 +3773,15 @@
             "description": "Tenant id",
             "schema": {
               "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "sync",
+            "in": "query",
+            "required": false,
+            "description": "Ask Stripe for the latest subscription first (owners only).",
+            "schema": {
+              "type": "boolean"
             }
           }
         ]

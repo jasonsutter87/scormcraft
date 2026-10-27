@@ -310,6 +310,12 @@ pub async fn billing(tenant: &Id) -> ApiResult<podium_api::BillingInfo> {
     get(&format!("{API_PREFIX}/tenants/{tenant}/billing")).await
 }
 
+/// The organisation's billing after the server has asked Stripe for the
+/// latest subscription (owners; after checkout and on Refresh).
+pub async fn billing_synced(tenant: &Id) -> ApiResult<podium_api::BillingInfo> {
+    get(&format!("{API_PREFIX}/tenants/{tenant}/billing?sync=true")).await
+}
+
 /// Stripe's checkout page for `plan`.
 pub async fn checkout(tenant: &Id, plan: podium_api::Plan) -> ApiResult<podium_api::BillingRedirect> {
     send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/billing/checkout"), &podium_api::CheckoutRequest { plan }).await

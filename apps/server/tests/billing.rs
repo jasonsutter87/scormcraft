@@ -5,7 +5,7 @@ use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
 
 use axum::body::Body;
-use axum::extract::{Path, State};
+use axum::extract::{Path, Query, State};
 use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
@@ -64,10 +64,18 @@ async fn subscription(State(f): State<Fake>, Path(id): Path<String>) -> Json<Val
     Json(f.subscriptions.lock().unwrap()[&id].clone())
 }
 
+/// Stripe's list of a customer's subscriptions, newest first.
+async fn subscriptions(State(f): State<Fake>, Query(q): Query<HashMap<String, String>>) -> Json<Value> {
+    let subs = f.subscriptions.lock().unwrap();
+    let data: Vec<Value> = subs.values().filter(|s| Some(s["customer"].as_str().unwrap()) == q.get("customer").map(String::as_str)).cloned().collect();
+    Json(json!({ "data": data }))
+}
+
 async fn fake_stripe() -> (String, Fake) {
     let fake = Fake::default();
     let router = Router::new()
         .route("/v1/prices", get(prices))
+        .route("/v1/subscriptions", get(subscriptions))
         .route("/v1/subscriptions/{id}", get(subscription))
         .route("/v1/{*rest}", post(record))
         .with_state(fake.clone());
@@ -292,4 +300,23 @@ async fn solo_is_for_one_person_and_a_trial_carries_into_checkout() {
     assert!(contributor.body["message"].as_str().unwrap().contains("Solo plan is for one person"));
     let reviewer = c.json("POST", &members, &owner, json!({ "email": "rae@example.com", "role": "reviewer" })).await;
     assert_eq!(reviewer.status, StatusCode::CREATED, "reviewers are free");
+}
+
+#[tokio::test]
+async fn an_owner_can_have_the_server_ask_stripe_when_the_webhook_never_came() {
+    let (base, fake) = fake_stripe().await;
+    let c = Client::new(Some(config(&base, 7))).await;
+    let (owner, t) = c.signup("ada@example.com").await;
+    let (rev, _) = c.signup("rae@example.com").await;
+    c.join(&owner, &t, "rae@example.com", "reviewer", &rev).await;
+    let billing = format!("/api/v1/tenants/{t}/billing");
+    let go = c.json("POST", &format!("{billing}/checkout"), &owner, json!({ "plan": "team" })).await;
+    assert_eq!(go.status, StatusCode::OK, "{:?}", go.body);
+
+    // Paid on Stripe's page, but no webhook reached the server.
+    fake.subscription("sub_1", &t, "trialing", "podium_team_seat_monthly", 1);
+    assert_eq!(c.get(&billing, &owner).await.body["status"], "trial", "a plain read doesn't call Stripe");
+    assert_eq!(c.get(&format!("{billing}?sync=true"), &rev).await.status, StatusCode::FORBIDDEN, "only owners make the server ask");
+    let info = c.get(&format!("{billing}?sync=true"), &owner).await.body;
+    assert_eq!((info["status"].as_str(), info["plan"].as_str()), (Some("active"), Some("team")));
 }

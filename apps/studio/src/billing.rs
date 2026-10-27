@@ -64,10 +64,16 @@ pub fn BillingPage(paid: String) -> Element {
     let nav = navigator();
     let tenant = session.tenant.read().clone();
     let tid = tenant.as_ref().map(|t| t.id.clone());
+    // Back from checkout, or Refresh: have the server ask Stripe, in case
+    // its webhook hasn't arrived.
+    let owner_now = tenant.as_ref().is_some_and(|t| t.role.allows(Permission::ManageBilling));
+    let mut sync = use_signal(|| owner_now && !paid.is_empty());
     let mut info = use_resource(move || {
         let tid = tid.clone();
+        let synced = sync();
         async move {
             match tid {
+                Some(t) if synced => api::billing_synced(&t).await.map_err(|e| e.describe()),
                 Some(t) => api::billing(&t).await.map_err(|e| e.describe()),
                 None => Err("You aren't a member of any organisation yet.".to_owned()),
             }
@@ -116,7 +122,7 @@ pub fn BillingPage(paid: String) -> Element {
             if !paid.is_empty() {
                 p { class: "studio-notice", role: "status",
                     "Thank you. Your plan starts as soon as Stripe confirms it, usually within a few seconds. "
-                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| info.restart(), "Refresh" }
+                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| { if owner_now { sync.set(true); } info.restart(); }, "Refresh" }
                 }
             }
             if let Some(e) = error() {
