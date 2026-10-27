@@ -102,6 +102,13 @@ pub fn LibraryPage() -> Element {
     let Some(tenant) = tenant else {
         return rsx! { div { class: "studio-empty", "You aren't a member of any organisation yet." } };
     };
+    if tenant.suspended {
+        return rsx! {
+            div { class: "studio-empty", role: "alert",
+                "An admin of {tenant.name} has turned off your access. Ask them to turn it back on."
+            }
+        };
+    }
     let tid = tenant.id.clone();
     let mut courses = use_resource(move || {
         let tid = tid.clone();
@@ -156,6 +163,11 @@ pub fn LibraryPage() -> Element {
 
     rsx! {
         main { class: "studio-library",
+            for other in session.me.read().as_ref().map(|m| m.tenants.clone()).unwrap_or_default().into_iter().filter(|t| t.suspended) {
+                p { key: "{other.id}", class: "studio-notice", role: "status",
+                    "An admin of {other.name} has turned off your access to it. Ask them to turn it back on."
+                }
+            }
             div { class: "studio-library-head",
                 h1 { "Courses" }
                 form { class: "studio-inline", onsubmit: create,

@@ -139,6 +139,8 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .popover.right { left: auto; right: 0; }
 .popover hr { border: 0; border-top: 1px solid var(--line-soft); margin: 5px 4px; }
 .popover-title { padding: 6px 10px 6px; color: var(--muted); font-size: 11.5px; font-weight: 600; }
+.popover-hint { margin-left: auto; padding-left: 12px; color: var(--muted); font-size: 11.5px; }
+.popover-item[aria-checked="true"] { font-weight: 600; background: var(--accent-soft); }
 .popover-item { appearance: none; display: flex; align-items: center; gap: 10px; height: 34px; padding: 0 10px; border: 0; border-radius: var(--r-sm); background: none; color: var(--ink); text-align: left; cursor: pointer; white-space: nowrap; }
 .popover-item:hover:not(:disabled) { background: var(--hover); }
 .popover-item:disabled { color: var(--faint); cursor: default; }
@@ -951,6 +953,7 @@ body.studio-popout > div, .popout { height: 100%; display: flex; flex-direction:
 .team-heading { margin: 24px 0 8px; font-size: 15px; }
 .team-list select { height: 30px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 0 6px; }
 .team-role { color: var(--muted); font-size: 13px; padding: 0 8px; }
+.team-off { font-size: 12px; font-weight: 600; color: var(--bad); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 
 /* File > History */
 .history-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; max-height: 60vh; overflow: auto; }

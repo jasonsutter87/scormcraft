@@ -443,3 +443,37 @@ async fn members_are_listed_removed_and_invitations_withdrawn() {
     assert!(db.invitations(&t.id).await.unwrap().is_empty());
     assert!(matches!(db.cancel_invitation(&t.id, "cy@example.com").await, Err(StoreError::NotFound)));
 }
+
+#[tokio::test]
+async fn a_members_access_turns_off_and_on_and_an_owner_always_keeps_it() {
+    use podium_auth::Role;
+    let db = Database::in_memory().await.unwrap();
+    let (ada, t) = db.create_account("ada@example.com", "Ada", "x", "Acme", &["acme".into()]).await.unwrap();
+    let bob = db.create_user("bob@example.com", "Bob", "x").await.unwrap();
+    db.add_member(&t.id, &bob.id, Role::Author).await.unwrap();
+
+    db.set_member_access(&t.id, &bob.id, false).await.unwrap();
+    assert_eq!(db.member_access(&t.id, &bob.id).await.unwrap(), Some((Role::Author, true)));
+    assert!(db.members(&t.id).await.unwrap().iter().any(|m| m.user.id == bob.id && m.suspended));
+    assert!(db.memberships(&bob.id).await.unwrap()[0].suspended);
+    // A role change keeps it off.
+    db.add_member(&t.id, &bob.id, Role::Reviewer).await.unwrap();
+    assert_eq!(db.member_access(&t.id, &bob.id).await.unwrap(), Some((Role::Reviewer, true)));
+    db.set_member_access(&t.id, &bob.id, true).await.unwrap();
+    assert_eq!(db.member_access(&t.id, &bob.id).await.unwrap(), Some((Role::Reviewer, false)));
+
+    // The only owner can't be turned off, nor demoted or removed while the
+    // other owner's access is off.
+    let only = db.set_member_access(&t.id, &ada.id, false).await.unwrap_err();
+    assert!(matches!(only, StoreError::Invalid(ref e) if e.0[0].path == "/user"), "{only:?}");
+    db.add_member(&t.id, &bob.id, Role::Owner).await.unwrap();
+    db.set_member_access(&t.id, &bob.id, false).await.unwrap();
+    assert!(matches!(db.add_member(&t.id, &ada.id, Role::Admin).await, Err(StoreError::Invalid(_))));
+    assert!(matches!(db.remove_member(&t.id, &ada.id).await, Err(StoreError::Invalid(_))));
+    // An owner whose access is off can go while another keeps it.
+    db.remove_member(&t.id, &bob.id).await.unwrap();
+
+    let stranger = db.create_user("cy@example.com", "Cy", "x").await.unwrap();
+    assert!(matches!(db.set_member_access(&t.id, &stranger.id, false).await, Err(StoreError::NotFound)));
+    assert_eq!(db.member_access(&t.id, &stranger.id).await.unwrap(), None);
+}

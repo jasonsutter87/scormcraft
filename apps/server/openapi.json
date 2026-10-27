@@ -3391,6 +3391,99 @@
         ]
       }
     },
+    "/tenants/{tenant}/members/{user}/access": {
+      "post": {
+        "summary": "Turn a member's access off, or back on. They stay in the organisation with their role; while it is off, every route of the organisation answers 403. Nobody can change the access of a role above their own, or their own, and the last owner stays on.",
+        "tags": [
+          "members"
+        ],
+        "responses": {
+          "204": {
+            "description": "Changed"
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues: turning off the last owner (/user).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "user",
+            "in": "path",
+            "required": true,
+            "description": "User id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MemberAccessRequest"
+              }
+            }
+          }
+        }
+      }
+    },
     "/tenants/{tenant}/invitations/cancel": {
       "post": {
         "summary": "Withdraw the invitation to an email. The email is in the body, not the URL.",
@@ -4545,6 +4638,10 @@
           },
           "role": {
             "$ref": "#/components/schemas/Role"
+          },
+          "suspended": {
+            "type": "boolean",
+            "description": "An admin has turned your access to this organisation off: its routes answer 403 until they turn it back on."
           }
         },
         "required": [
@@ -4626,6 +4723,10 @@
           },
           "since": {
             "$ref": "#/components/schemas/Timestamp"
+          },
+          "suspended": {
+            "type": "boolean",
+            "description": "Their access is turned off: they stay in the organisation with their role, but can't use it."
           }
         },
         "required": [
@@ -4634,6 +4735,19 @@
           "email",
           "role",
           "since"
+        ]
+      },
+      "MemberAccessRequest": {
+        "type": "object",
+        "description": "Turn a member's access off, or back on.",
+        "properties": {
+          "on": {
+            "type": "boolean",
+            "description": "false turns their access off, true turns it back on."
+          }
+        },
+        "required": [
+          "on"
         ]
       },
       "InvitationInfo": {

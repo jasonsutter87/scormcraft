@@ -1,7 +1,7 @@
 //! An organisation's people: list members and invitations, invite someone
 //! (with an email holding the link to accept), change a role, remove a
-//! member and withdraw an invitation. All need `ManageMembers`, and nobody
-//! may act on a role above their own.
+//! member, turn a member's access off and on, and withdraw an invitation.
+//! All need `ManageMembers`, and nobody may act on a role above their own.
 //!
 //! Nobody joins an organisation without opening their invitation's link,
 //! signed in with the invited address: Podium doesn't verify addresses, so
@@ -11,7 +11,9 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use podium_api::{AcceptInvitationRequest, AddMemberRequest, CancelInvitationRequest, InvitationInfo, InvitationSent, MemberInfo, MembersInfo, TenantInfo};
+use podium_api::{
+    AcceptInvitationRequest, AddMemberRequest, CancelInvitationRequest, InvitationInfo, InvitationSent, MemberAccessRequest, MemberInfo, MembersInfo, TenantInfo,
+};
 use podium_auth::{Permission, Role};
 use podium_core::Id;
 use podium_store::{StoreError, TenantStore, UserStore, INVITATION_DAYS};
@@ -28,7 +30,14 @@ pub async fn list(State(s): State<AppState>, authed: Authed, Path(tenant): Path<
     Ok(Json(MembersInfo {
         members: members
             .into_iter()
-            .map(|m| MemberInfo { user_id: m.user.id, name: m.user.name, email: m.user.email, role: m.role, since: m.since })
+            .map(|m| MemberInfo {
+                user_id: m.user.id,
+                name: m.user.name,
+                email: m.user.email,
+                role: m.role,
+                since: m.since,
+                suspended: m.suspended,
+            })
             .collect(),
         invitations: invitations
             .into_iter()
@@ -97,7 +106,7 @@ pub async fn add(
 pub async fn accept_invitation(State(s): State<AppState>, authed: Authed, JsonBody(req): JsonBody<AcceptInvitationRequest>) -> ApiResult<Json<TenantInfo>> {
     let (tenant, role) = s.db.accept_invitation(&podium_auth::token_hash(req.token.trim()), &authed.user.id).await?;
     let t = s.db.get_tenant(&tenant).await?;
-    Ok(Json(TenantInfo { id: t.id, name: t.name, slug: t.slug, role }))
+    Ok(Json(TenantInfo { id: t.id, name: t.name, slug: t.slug, role, suspended: false }))
 }
 
 pub async fn remove(State(s): State<AppState>, authed: Authed, Path((tenant, user)): Path<(Id, Id)>) -> ApiResult<StatusCode> {
@@ -107,6 +116,26 @@ pub async fn remove(State(s): State<AppState>, authed: Authed, Path((tenant, use
         return Err(ApiError::Forbidden("cannot remove someone above you"));
     }
     s.db.remove_member(&tenant, &user).await?;
+    Ok(StatusCode::NO_CONTENT)
+}
+
+/// Turn a member's access off or back on. Like removing someone, it needs
+/// `ManageMembers` and a role no higher than theirs; nobody turns off their own.
+pub async fn set_access(
+    State(s): State<AppState>,
+    authed: Authed,
+    Path((tenant, user)): Path<(Id, Id)>,
+    JsonBody(req): JsonBody<MemberAccessRequest>,
+) -> ApiResult<StatusCode> {
+    let my_role = authed.require(&s, &tenant, Permission::ManageMembers).await?;
+    let theirs = s.db.member_role(&tenant, &user).await?.ok_or(ApiError::NotFound)?;
+    if theirs < my_role {
+        return Err(ApiError::Forbidden("cannot change the access of someone above you"));
+    }
+    if user == authed.user.id {
+        return Err(ApiError::Forbidden("cannot turn off your own access"));
+    }
+    s.db.set_member_access(&tenant, &user, req.on).await?;
     Ok(StatusCode::NO_CONTENT)
 }
 
@@ -130,7 +159,7 @@ fn role_name(r: Role) -> &'static str {
     match r {
         Role::Owner => "an owner",
         Role::Admin => "an admin",
-        Role::Author => "an author",
+        Role::Author => "a contributor",
         Role::Reviewer => "a reviewer",
         Role::Viewer => "a viewer",
     }

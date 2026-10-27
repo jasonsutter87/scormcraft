@@ -181,6 +181,7 @@ pub fn app(state: AppState) -> Router {
         .route("/voiceover/generate", post(voiceover::generate))
         .route("/members", get(members::list).post(members::add))
         .route("/members/{user}", axum::routing::delete(members::remove))
+        .route("/members/{user}/access", post(members::set_access))
         .route("/invitations/cancel", post(members::cancel_invitation))
         .route("/courses/{course}/review-links", get(review::links).post(review::create_link))
         .route("/courses/{course}/review-links/{link}", get(review::link).delete(review::revoke_link))

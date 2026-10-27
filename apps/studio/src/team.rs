@@ -1,6 +1,7 @@
 //! The Team page: who is in the organisation and what each may do, open
 //! invitations, and a form to add someone. For people whose role manages
-//! members; nobody can grant or change a role above their own.
+//! members; nobody can grant or change a role above their own. A member's
+//! access can be turned off and back on without taking them out.
 
 use dioxus::prelude::*;
 use podium_api::{AddMemberRequest, MembersInfo, Role};
@@ -8,11 +9,12 @@ use podium_core::Id;
 
 use crate::{api, Route, Session};
 
-/// Every role, most to least, with what it allows.
+/// Every role, most to least, with what it allows. `Author` is called a
+/// contributor; its stored name stays `author`.
 const ROLES: [(Role, &str, &str); 5] = [
     (Role::Owner, "Owner", "Everything, billing too"),
     (Role::Admin, "Admin", "Everything but billing, and manages the team"),
-    (Role::Author, "Author", "Makes, edits and publishes courses"),
+    (Role::Author, "Contributor", "Makes, edits and publishes courses"),
     (Role::Reviewer, "Reviewer", "Views courses and comments on them"),
     (Role::Viewer, "Viewer", "Views courses"),
 ];
@@ -120,12 +122,23 @@ pub fn TeamPage() -> Element {
                 Some(Err(e)) => rsx! { p { class: "studio-error", "{e}" } },
                 Some(Ok(MembersInfo { members, invitations })) => rsx! {
                     h2 { class: "team-heading", "Members" }
+                    p { class: "studio-muted team-note",
+                        {
+                            let off = members.iter().filter(|m| m.suspended).count();
+                            let on = members.len() - off;
+                            let people = if on == 1 { "person has" } else { "people have" };
+                            if off == 0 { format!("{on} {people} access.") } else { format!("{on} {people} access; {off} turned off.") }
+                        }
+                    }
                     ul { class: "studio-course-list team-list", "aria-label": "Members",
                         for m in members.clone() {
                             li { key: "{m.user_id}",
                                 div { class: "studio-course",
                                     strong { "{m.name}" if me.as_ref() == Some(&m.user_id) { " (you)" } }
                                     span { class: "studio-muted", "{m.email}" }
+                                }
+                                if m.suspended {
+                                    span { class: "team-off", "Access off" }
                                 }
                                 if m.role >= mine && me.as_ref() != Some(&m.user_id) {
                                     select {
@@ -147,6 +160,25 @@ pub fn TeamPage() -> Element {
                                         for (r, name, _) in grantable.iter().copied() {
                                             option { key: "{r.as_str()}", value: r.as_str(), selected: m.role == *r, "{name}" }
                                         }
+                                    }
+                                    button {
+                                        r#type: "button",
+                                        class: "studio-button ghost small",
+                                        "aria-label": if m.suspended { "Turn on access for {m.name}" } else { "Turn off access for {m.name}" },
+                                        onclick: {
+                                            let (tid, user, on) = (tenant.id.clone(), m.user_id.clone(), m.suspended);
+                                            move |_| {
+                                                let (tid, user) = (tid.clone(), user.clone());
+                                                async move {
+                                                    match api::set_member_access(&tid, &user, on).await {
+                                                        Ok(()) => message.set(None),
+                                                        Err(e) => message.set(Some((false, e.describe()))),
+                                                    }
+                                                    list.restart();
+                                                }
+                                            }
+                                        },
+                                        if m.suspended { "Turn on access" } else { "Turn off access" }
                                     }
                                     if confirm() == Some(m.user_id.clone()) {
                                         button {

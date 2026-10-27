@@ -62,9 +62,13 @@ impl FromRequestParts<AppState> for Authed {
 
 impl Authed {
     /// The caller's role in `tenant`, failing unless it grants `p`.
-    /// Non-members get `NotFound` so tenant ids can't be probed.
+    /// Non-members get `NotFound` so tenant ids can't be probed; members whose
+    /// access is turned off get `Forbidden`, whatever `p` is.
     pub async fn require(&self, state: &AppState, tenant: &Id, p: Permission) -> ApiResult<Role> {
-        let role = state.db.member_role(tenant, &self.user.id).await?.ok_or(ApiError::NotFound)?;
+        let (role, suspended) = state.db.member_access(tenant, &self.user.id).await?.ok_or(ApiError::NotFound)?;
+        if suspended {
+            return Err(ApiError::Forbidden("an admin has turned off your access to this organisation"));
+        }
         if role.allows(p) { Ok(role) } else { Err(ApiError::Forbidden("your role does not allow this")) }
     }
 }
@@ -79,7 +83,7 @@ async fn me_for(state: &AppState, user: &User) -> ApiResult<Me> {
         .memberships(&user.id)
         .await?
         .into_iter()
-        .map(|m| TenantInfo { id: m.tenant.id, name: m.tenant.name, slug: m.tenant.slug, role: m.role })
+        .map(|m| TenantInfo { id: m.tenant.id, name: m.tenant.name, slug: m.tenant.slug, role: m.role, suspended: m.suspended })
         .collect();
     Ok(Me { user: user_info(user), tenants })
 }

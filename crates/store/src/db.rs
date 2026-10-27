@@ -270,6 +270,13 @@ const MIGRATIONS: &[&str] = &[
     ALTER TABLE invitations ADD COLUMN token_hash TEXT;
     CREATE UNIQUE INDEX invitations_by_token ON invitations(token_hash);
     "#,
+    // 10: a member's access can be turned off and on again without taking
+    // them out: `suspended_at` is when it was turned off, NULL while on. A
+    // member whose access is off keeps their role but can't use the
+    // organisation.
+    r#"
+    ALTER TABLE memberships ADD COLUMN suspended_at TEXT;
+    "#,
 ];
 
 /// A libSQL database with Podium's schema applied.
