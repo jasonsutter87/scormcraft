@@ -8,5 +8,3 @@
 # Python bytecode from the Mac app tests
 __pycache__/
 
-# The player copied in for dx bundle (resources of the Windows and Linux packages)
-/apps/studio/player/

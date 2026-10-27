@@ -59,6 +59,36 @@ fn found(env: &str, candidates: &[PathBuf]) -> Option<PathBuf> {
     candidates.iter().find(|p| p.exists()).cloned()
 }
 
+/// The web player built into the program (see build.rs).
+mod embedded {
+    include!(concat!(env!("OUT_DIR"), "/embedded_player.rs"));
+}
+
+/// The built-in player, unpacked into `data` once per build: for a Windows
+/// or Linux package, which carries no player files of its own.
+fn unpacked_player(data: &Path) -> Option<PathBuf> {
+    if embedded::FILES.is_empty() {
+        return None;
+    }
+    // The file names carry content hashes, so they name this build's player.
+    let stamp = embedded::FILES.iter().fold(0u64, |h, (name, bytes)| {
+        name.bytes().chain(bytes.len().to_le_bytes()).fold(h, |h, b| h.rotate_left(5) ^ u64::from(b).wrapping_mul(0x100000001b3))
+    });
+    let dir = data.join("player").join(format!("{}-{stamp:016x}", env!("CARGO_PKG_VERSION")));
+    if dir.join("index.html").is_file() {
+        return Some(dir);
+    }
+    let tmp = dir.with_extension("partial");
+    let _ = std::fs::remove_dir_all(&tmp);
+    for (name, bytes) in embedded::FILES {
+        let path = tmp.join(name);
+        std::fs::create_dir_all(path.parent()?).ok()?;
+        std::fs::write(&path, bytes).ok()?;
+    }
+    std::fs::rename(&tmp, &dir).ok()?;
+    Some(dir)
+}
+
 fn resources() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
@@ -89,7 +119,9 @@ pub fn start() -> Result<(), String> {
         // Nothing travels over a network, so there is no HTTPS to require.
         secure_cookies: false,
         kokoro_dir: pick("PODIUM_KOKORO_DIR", "models/kokoro"),
-        player_dir: pick("PODIUM_PLAYER_DIR", "player").or_else(|| pick("PODIUM_PLAYER_DIR", "target/dx/podium-player-web/release/web/public")),
+        player_dir: pick("PODIUM_PLAYER_DIR", "player")
+            .or_else(|| pick("PODIUM_PLAYER_DIR", "target/dx/podium-player-web/release/web/public"))
+            .or_else(|| unpacked_player(&data)),
         public_url: public_url.clone(),
         mail: MailConfig::Off,
         ..Config::default()
@@ -186,5 +218,18 @@ mod tests {
         assert_eq!(session_value("podium_session=; Max-Age=0"), Some(None));
         assert_eq!(session_value("podium_session=abc; Max-Age=0"), Some(None));
         assert_eq!(session_value("other=1"), None);
+    }
+
+    #[test]
+    fn the_built_in_player_unpacks_once_per_build() {
+        if embedded::FILES.is_empty() {
+            return; // built without a player to embed
+        }
+        let data = std::env::temp_dir().join(format!("podium-player-test-{}", std::process::id()));
+        let dir = unpacked_player(&data).expect("unpacked");
+        assert!(dir.join("index.html").is_file());
+        // Again: the same folder, already there.
+        assert_eq!(unpacked_player(&data), Some(dir));
+        std::fs::remove_dir_all(data).unwrap();
     }
 }
