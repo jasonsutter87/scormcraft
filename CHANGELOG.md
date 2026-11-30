@@ -15,6 +15,11 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
 ### Added
 - **No sign-in on the desktop app.** SCORMCraft opens straight to your courses: no account, password or organisation to set
   up. Existing courses are kept; accounts, teams and invitations stay in the self-hosted server.
+- **Review without accounts (desktop).** "Share for review…" saves a copy of your course, as a zip or a folder, that a
+  reviewer opens in any browser: they enter their name, comment on slides (or a spot on one), and send you back a small
+  comments file. "Import review comments…" puts those comments on the right slides in the Review pane. Nothing goes over
+  the internet, and importing the same file twice doesn't duplicate anything. The self-hosted server keeps its review
+  links.
 - **A design-tool canvas for courses.** Slides, scenes, text, shapes, images, audio and video, with an outline, an
   inspector, undo and redo, autosave and a live preview.
 - **Triggers, layers, states and variables.** Interactions are written as plain sentences ("jump to slide Results when

@@ -35,6 +35,8 @@ mod player_page;
 mod pools;
 mod preview;
 mod review;
+#[cfg(feature = "desktop")]
+mod review_file;
 mod ribbon;
 mod slide_props;
 mod splitter;

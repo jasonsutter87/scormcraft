@@ -84,6 +84,9 @@ Publishing and the `.story`/`.pptx` importers are next.
 cargo run -p scormcraft-server          # serves on 127.0.0.1:8080
 ```
 
+The server has accounts, organisations and sign-in. The [Mac app](#mac-app) (desktop) has
+none: one person, one computer. Review works differently in each (see [Review](#review)).
+
 | Variable | Default | Meaning |
 |---|---|---|
 | `SCORMCRAFT_ADDR` | `127.0.0.1:8080` | listen address |
@@ -190,6 +193,60 @@ signed ad hoc, for this Mac. How the two builds share their code is in
 [decision 0006](docs/decisions/0006-mac-app.md). The app is tested end to end
 by `e2e/desktop` (`python3 e2e/desktop/test_app.py`, after a debug build), which
 drives it through a script bridge that only development builds have.
+
+## Review
+
+Two ways to get comments from people who don't use SCORMCraft.
+
+**In the Mac app: a review file.** The app has no network port, so reviewers
+can't open a link to it. Instead, in the editor's Review pane, **Review file**
+tab:
+
+1. **Share for review…** saves a review copy of the course as a zip (or
+   **Save as folder…**). It is the HTML website export plus a small review layer,
+   and holds only the course and the player: no database, session or other
+   course. Email it or put it on a drive. Reviewers unzip it and open
+   `index.html`: no account, internet or server, and no network requests. A
+   **Leave a comment** button asks for their name once, then lets them comment
+   on any slide, optionally pinned to a spot. Comments stay in the browser
+   (localStorage, per course and version) until **Export comments** saves a
+   small JSON file, `scormcraft-review-<name>.json`, which they send back.
+2. **Import review comments…** reads that file into the course. The comments
+   appear in the same Review pane, on the right slides, marked as the reviewer's.
+   Importing the same file twice adds nothing. A file for another course is
+   refused; if the course has changed since the copy was made you get a warning
+   and the comments are still imported (a comment on a slide that was deleted
+   is skipped and counted). The file is treated as untrusted: at most 1 MiB and
+   500 comments, a strict format, control characters removed, and text is only
+   ever shown as text.
+
+The comments file (`format: "scormcraft-review"`, `version: 1`):
+
+```json
+{ "format": "scormcraft-review", "version": 1,
+  "course": { "id": "<course id>", "revision": 3, "title": "Safety 101" },
+  "reviewer": { "name": "Priya" },
+  "exportedAt": "2026-01-02T03:04:05.000Z",
+  "comments": [
+    { "id": "b87002d5", "slideId": "<slide id>", "x": 0.3, "y": 0.4,
+      "text": "Typo in the title", "createdAt": "2026-01-02T03:00:00.000Z" } ] }
+```
+
+`slideId`, `x` and `y` may be `null` (a comment on the whole course, or on a
+slide without a pin); `x` and `y` are fractions of the slide.
+
+Opening a page from `file://` is restricted by browsers: Chromium won't run
+module scripts or fetch files from there. The review copy works around it by
+loading the player as a classic script and carrying the two files the player
+fetches (the course and the player's WebAssembly) in
+`scormcraft-review/data.js`; pictures, audio and video load as ordinary files.
+It was tried from `file://` in Chromium. If another browser still refuses, serve
+the folder from any web host (or `python3 -m http.server`) and it works the same.
+
+**On a self-hosted server: review links.** `scormcraft-server` keeps its
+link-based review: an author or admin makes one link per reviewer in the
+Review pane (**Reviewers** tab), emailed if the server can send email. The
+reviewer needs no account, and comments arrive live.
 
 ## CLI
 
