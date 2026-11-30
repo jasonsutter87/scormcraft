@@ -64,6 +64,10 @@ pub struct Config {
     /// The built player (`apps/player-web`), which LMS exports ship. Without
     /// it the export endpoint answers `503`. Read on each export.
     pub player_dir: Option<std::path::PathBuf>,
+    /// True inside the desktop app, where a missing player means a broken
+    /// copy of the app (not a server to configure); picks the wording of the
+    /// export error.
+    pub desktop: bool,
     /// The address people reach the server at, without a trailing slash,
     /// for links in email (`https://scormcraft.example.com`).
     pub public_url: String,
@@ -82,6 +86,7 @@ impl Default for Config {
             trust_proxy: false,
             kokoro_dir: None,
             player_dir: None,
+            desktop: false,
             public_url: "http://127.0.0.1:8080".into(),
             mail: MailConfig::Off,
         }

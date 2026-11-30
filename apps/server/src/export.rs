@@ -29,8 +29,21 @@ const MAX_MEDIA_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PLAYER_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_PLAYER_DEPTH: usize = 8;
 
-pub(crate) const NOT_CONFIGURED: &str = "player build not configured: set SCORMCRAFT_PLAYER_DIR to the built player \
-    (apps/player-web, built with `dx build --platform web --profile player`)";
+/// What a person is told when the course player is missing. The technical
+/// detail (which setting, which folder) goes to the log, not to the screen.
+pub(crate) fn player_missing_message(desktop: bool) -> &'static str {
+    if desktop {
+        "This copy of SCORMCraft is missing its course player, so it can't export. Download SCORMCraft again from tryscormcraft.com."
+    } else {
+        "This server has no course player installed, so it can't export. Ask the person who runs this server to install it."
+    }
+}
+
+/// The error for a missing or unusable player; `detail` is logged only.
+pub(crate) fn player_unavailable(desktop: bool, detail: &str) -> ApiError {
+    tracing::warn!(detail, "export unavailable: no usable course player (set SCORMCRAFT_PLAYER_DIR to the built player: apps/player-web, `dx build --platform web --profile player`)");
+    ApiError::Unavailable(player_missing_message(desktop).into())
+}
 
 #[derive(Deserialize)]
 pub struct ExportQuery {
@@ -50,7 +63,8 @@ pub async fn export(
         .and_then(Version::parse)
         .ok_or_else(|| ApiError::invalid("format", "?format= must be scorm12, scorm2004, xapi or web"))?;
     // Checked before any work, as every request that gets here is expensive.
-    let dir = s.config.player_dir.clone().ok_or_else(|| ApiError::Unavailable(NOT_CONFIGURED.into()))?;
+    let dir = s.config.player_dir.clone().ok_or_else(|| player_unavailable(s.config.desktop, "no player directory configured"))?;
+    let desktop = s.config.desktop;
     s.limits.export.take(authed.user.id.as_str())?;
 
     let record = s.db.get_course(&tenant, &id).await?;
@@ -63,7 +77,7 @@ pub async fn export(
         course.metadata.title.resolve(language, language).unwrap_or_default().to_owned()
     };
     let zip = tokio::task::spawn_blocking(move || {
-        let player = read_player(&dir)?;
+        let player = read_player(&dir, desktop)?;
         export_scorm(&course, |src: &MediaSrc| media.get(src).cloned(), &player, version).map_err(|e| ApiError::Internal(e.to_string()))
     })
     .await
@@ -100,7 +114,7 @@ pub(crate) async fn collect_media(s: &AppState, tenant: &Id, course: &scormcraft
 
 /// The built player's files as (path from `dir`, bytes). Hidden files
 /// (`.DS_Store`, dx's `.manifest.json`) and symbolic links are left out.
-pub(crate) fn read_player(dir: &FsPath) -> ApiResult<Vec<(String, Vec<u8>)>> {
+pub(crate) fn read_player(dir: &FsPath, desktop: bool) -> ApiResult<Vec<(String, Vec<u8>)>> {
     fn walk(dir: &FsPath, prefix: &str, depth: usize, total: &mut u64, out: &mut Vec<(String, Vec<u8>)>) -> std::io::Result<()> {
         if depth > MAX_PLAYER_DEPTH {
             return Err(std::io::Error::other("the player build nests too deeply"));
@@ -128,11 +142,11 @@ pub(crate) fn read_player(dir: &FsPath) -> ApiResult<Vec<(String, Vec<u8>)>> {
     }
     let mut out = Vec::new();
     walk(dir, "", 0, &mut 0, &mut out).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => ApiError::Unavailable(format!("player build not found: SCORMCRAFT_PLAYER_DIR points at a missing folder ({e})")),
+        std::io::ErrorKind::NotFound => player_unavailable(desktop, &format!("the player folder is missing ({e})")),
         _ => ApiError::Internal(format!("reading the player build: {e}")),
     })?;
     if !out.iter().any(|(p, _)| p == "index.html") {
-        return Err(ApiError::Unavailable("player build not usable: SCORMCRAFT_PLAYER_DIR has no index.html".into()));
+        return Err(player_unavailable(desktop, "the player folder has no index.html"));
     }
     Ok(out)
 }

@@ -55,7 +55,13 @@ jobs:
       # The player that exported courses ship; build.rs puts it in the program.
       - name: Player
         shell: bash
-        run: (cd apps/player-web && dx build --platform web --profile player)
+        run: |
+          (cd apps/player-web && dx build --platform web --profile player)
+          # A package without the player cannot export: refuse to build one.
+          if [ ! -f target/dx/scormcraft-player-web/release/web/public/index.html ]; then
+            echo "::error::the course player was not built (target/dx/scormcraft-player-web/release/web/public/index.html is missing); a package without it cannot export"
+            exit 1
+          fi
 
       - name: Package
         shell: bash

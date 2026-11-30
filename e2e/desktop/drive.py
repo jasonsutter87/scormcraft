@@ -24,6 +24,33 @@ class Failed(AssertionError):
     pass
 
 
+class Skipped(Exception):
+    """A test that can't run here, with the reason."""
+
+
+def find_player():
+    """The built web player (what exports ship), or None."""
+    dirs = [os.environ.get("SCORMCRAFT_PLAYER_DIR")]
+    for target in (os.environ.get("CARGO_TARGET_DIR"), str(ROOT / "target")):
+        if target:
+            dirs.append(str(Path(target) / "dx/scormcraft-player-web/release/web/public"))
+    for d in dirs:
+        if d and (Path(d) / "index.html").is_file():
+            return d
+    return None
+
+
+def ensure_player():
+    """The player's folder, building it with `dx` if need be; None if it can't be had."""
+    found = find_player()
+    if found:
+        return found
+    if not shutil.which("dx"):
+        return None
+    r = subprocess.run(["dx", "build", "--platform", "web", "--profile", "player"], cwd=ROOT / "apps/player-web")
+    return find_player() if r.returncode == 0 else None
+
+
 class App:
     def __init__(self, data_dir=None, out_dir=None):
         self.tmp = Path(tempfile.mkdtemp(prefix="scormcraft-desktop-"))
