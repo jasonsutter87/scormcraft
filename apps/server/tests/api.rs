@@ -1427,7 +1427,7 @@ async fn export_needs_a_player_build_and_a_format() {
     assert_eq!(unconfigured.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(unconfigured.body["error"], "unavailable");
     let message = unconfigured.body["message"].as_str().unwrap();
-    assert!(message.contains("no course player") && message.contains("run this server"), "{message}");
+    assert!(message.contains("no course player") && message.contains("runs this server"), "{message}");
     assert!(!message.contains("SCORMCRAFT_PLAYER_DIR"), "no setting names on screen: {message}");
 
     let missing = tempfile::tempdir().unwrap();
