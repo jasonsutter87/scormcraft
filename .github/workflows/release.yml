@@ -1,7 +1,8 @@
 # SCORMCraft for Windows and Linux. A tag like v0.2.0 builds the packages and
 # publishes them to this repo's GitHub Release for that tag;
-# running it by hand (Actions > Release > Run workflow), or pushing the
-# release-test branch, only builds them, as downloadable artifacts. The Mac DMG is built on a Mac: scripts/release-mac.sh.
+# running it by hand (Actions > Release > Run workflow) only builds them, as
+# downloadable artifacts. Tags are made on main (see CONTRIBUTING.md). The Mac DMG
+# is built on a Mac: scripts/release-mac.sh.
 #
 # Publishing uses the workflow's own GITHUB_TOKEN (contents: write on the
 # publish job only), so no extra secret is needed.
@@ -10,8 +11,6 @@ name: Release
 on:
   push:
     tags: ["v*"]
-    # Pushing this branch builds the packages without publishing them.
-    branches: [release-test]
   workflow_dispatch:
 
 permissions:
