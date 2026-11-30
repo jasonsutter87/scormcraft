@@ -189,73 +189,6 @@ pub struct MembersInfo {
     pub invitations: Vec<InvitationInfo>,
 }
 
-/// A plan an organisation can choose.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
-pub enum Plan {
-    /// One person.
-    Solo,
-    /// Paid per seat: each owner, admin and contributor with access.
-    /// Reviewers and viewers are free.
-    Team,
-}
-
-/// Where an organisation stands with paying.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub enum BillingStatus {
-    /// This server doesn't charge: everything is open.
-    Off,
-    /// The free trial, until `trialEndsAt`.
-    Trial,
-    /// Paid up.
-    Active,
-    /// A payment failed and is being retried; still open meanwhile.
-    PastDue,
-    /// The trial ended or the plan stopped: read-only until an owner
-    /// chooses a plan.
-    Lapsed,
-}
-
-/// An organisation's plan and where it stands.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BillingInfo {
-    pub status: BillingStatus,
-    /// The plan paid for, if any.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub plan: Option<Plan>,
-    /// When the free trial ends (or ended).
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub trial_ends_at: Option<Timestamp>,
-    /// When the paid period renews or ends.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub period_end: Option<Timestamp>,
-    /// Seats a Team plan would charge for now: owners, admins and
-    /// contributors with access.
-    pub seats: u32,
-    /// Seats the subscription charges for.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub paid_seats: Option<u32>,
-    /// Price of a plan per month in cents (USD), per seat for Team.
-    pub solo_cents: u32,
-    pub team_seat_cents: u32,
-}
-
-/// Start paying for a plan.
-#[derive(Debug, Clone, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct CheckoutRequest {
-    pub plan: Plan,
-}
-
-/// A page on the payment provider's site to send the browser to.
-#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
-pub struct BillingRedirect {
-    pub url: String,
-}
-
 /// Withdraw the invitation to `email`. The email goes in the body, never
 /// the URL, so it stays out of logs.
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -609,9 +542,6 @@ pub mod error_code {
     pub const INTERNAL: &str = "internal";
     /// `503`; an optional part of the server, such as speech, isn't set up.
     pub const UNAVAILABLE: &str = "unavailable";
-    /// `402`; the organisation's trial or plan has lapsed, so it is
-    /// read-only until an owner chooses a plan.
-    pub const PAYMENT_REQUIRED: &str = "payment_required";
 
     pub const ALL: &[&str] = &[
         UNAUTHORIZED,
@@ -630,7 +560,6 @@ pub mod error_code {
         RATE_LIMITED,
         INTERNAL,
         UNAVAILABLE,
-        PAYMENT_REQUIRED,
     ];
 }
 

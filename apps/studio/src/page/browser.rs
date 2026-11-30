@@ -82,13 +82,6 @@ pub async fn save_file(name: &str, mime: &str, bytes: Vec<u8>) -> bool {
     started
 }
 
-/// Leave the studio for `url`, such as Stripe's checkout page.
-pub fn go_to(url: &str) {
-    if let Some(w) = web_sys::window() {
-        let _ = w.location().assign(url);
-    }
-}
-
 /// Load the page again, for the latest of everything.
 pub fn reload() {
     if let Some(w) = web_sys::window() {

@@ -7,7 +7,6 @@
 //! browser storage.
 
 mod account;
-mod billing;
 mod api;
 mod assets;
 mod auth;
@@ -39,9 +38,6 @@ enum Route {
         Assets {},
         #[route("/account")]
         Account {},
-        /// `?paid=1` when Stripe's checkout sends the owner back.
-        #[route("/billing?:paid")]
-        Billing { paid: String },
     #[end_layout]
     #[route("/login")]
     Login {},
@@ -163,7 +159,7 @@ fn Review(token: String) -> Element {
 }
 
 /// The Mac app has one person and no accounts, so the pages about accounts
-/// (sign in, invitations, team, account, billing) lead back to the courses.
+/// (sign in, invitations, team, account) lead back to the courses.
 #[component]
 fn ToLibrary() -> Element {
     let nav = navigator();
@@ -199,14 +195,6 @@ fn Account() -> Element {
         return rsx! { ToLibrary {} };
     }
     rsx! { account::AccountPage {} }
-}
-
-#[component]
-fn Billing(paid: String) -> Element {
-    if cfg!(feature = "desktop") {
-        return rsx! { ToLibrary {} };
-    }
-    rsx! { billing::BillingPage { paid } }
 }
 
 #[component]
@@ -257,15 +245,13 @@ fn Shell() -> Element {
                                 span { class: "brand-mark", "aria-hidden": "true" }
                                 span { "SCORMCraft" }
                             }
-                            if let Some(t) = &tenant {
-                                span { class: "studio-tenant", "{t.name}" }
+                            if !cfg!(feature = "desktop") {
+                                if let Some(t) = &tenant {
+                                    span { class: "studio-tenant", "{t.name}" }
+                                }
                             }
                             span { class: "studio-spacer" }
-                            if cfg!(feature = "desktop") {
-                                Link { class: "studio-button ghost small", to: Route::Assets {}, "Assets" }
-                            } else {
-                                UserMenu {}
-                            }
+                            HeaderActions {}
                         }
                     }
                     Outlet::<Route> {}
@@ -274,6 +260,16 @@ fn Shell() -> Element {
             _ => rsx! { div { class: "studio-empty", "Loading…" } },
         }
     }
+}
+
+/// The right of the studio's header: the desktop app (one person, no
+/// account) has a plain Assets link; the web studio has the account menu.
+#[component]
+fn HeaderActions() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { Link { class: "studio-button ghost small", to: Route::Assets {}, "Assets" } };
+    }
+    rsx! { UserMenu {} }
 }
 
 /// The signed-in person as a round badge of initials, with a menu to their
@@ -346,15 +342,6 @@ pub(crate) fn UserMenu() -> Element {
                             class: "popover-item",
                             onclick: move |_| { nav.push(Route::Team {}); },
                             span { "Team" }
-                        }
-                    }
-                    if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(scormcraft_core::access::Permission::ManageBilling)) {
-                        button {
-                            r#type: "button",
-                            role: "menuitem",
-                            class: "popover-item",
-                            onclick: move |_| { nav.push(Route::Billing { paid: String::new() }); },
-                            span { "Billing" }
                         }
                     }
                     button {
