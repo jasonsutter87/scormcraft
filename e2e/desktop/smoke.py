@@ -13,10 +13,11 @@ def main(out=None):
     app = App(out_dir=out)
     try:
         # No sign-in: the app opens straight to the library.
-        app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=60, what="the course library")
-        app.shot("02-library")
+        app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=60, what="the course library")
+        # No courses yet: the welcome screen offers three ways to start.
+        app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"]')", what="the welcome screen")
+        app.shot("02-welcome")
 
-        app.fill("New course title", "Desktop course")
         app.click("New course")
         app.wait("return !!document.querySelector('main[aria-label=\"Slide canvas\"] .scormcraft-stage')", timeout=30, what="the editor canvas")
         app.shot("03-editor")

@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "target/debug/scormcraft-studio"
+APP = Path(os.environ.get("SCORMCRAFT_APP") or ROOT / "target/debug/scormcraft-studio")
 HERE = Path(__file__).resolve().parent
 
 
@@ -69,7 +69,7 @@ class App:
 
     # -- scripts ---------------------------------------------------------
 
-    def run(self, script, timeout=30):
+    def run(self, script, timeout=30, retry=True):
         """Run `script` (an async function body) in the window; its result."""
         self.n += 1
         name = f"{self.n:05d}"
@@ -85,6 +85,9 @@ class App:
             if out.exists():
                 res = json.loads(out.read_text())
                 out.unlink()
+                if "error" in res and "eval has already ran" in res["error"] and retry:
+                    # The window's eval channel sometimes answers twice; run it again.
+                    return self.run(script, timeout=timeout, retry=False)
                 if "error" in res:
                     raise Failed(f"script failed: {res['error']}\n{script}")
                 return res["ok"]
@@ -178,6 +181,11 @@ class App:
         lines = subprocess.run([str(tool), "scormcraft-studio"], capture_output=True, text=True).stdout.splitlines()
         main = [l for l in lines if "SCORMCraft Studio" in l] or lines
         return main[-1].split()[0] if main else None
+
+    def resize(self, width, height):
+        """Resize the app window (points) with System Events; False when macOS won't allow it."""
+        script = f'tell application "System Events" to tell (first process whose unix id is {self.proc.pid}) to set size of window 1 to {{{width}, {height}}}'
+        return subprocess.run(["osascript", "-e", script], capture_output=True).returncode == 0
 
     def shot(self, name):
         """Screenshot the app's main window (only it) to `<out>/<name>.png`."""
