@@ -340,7 +340,7 @@ pub fn Canvas() -> Element {
 /// The grid painted over the stage, one line every `size` stage pixels.
 fn grid_style(size: Option<f64>, scale: f64) -> String {
     let Some(g) = size else { return String::new() };
-    let line = format!("rgba(124,92,255,.22) {}px, transparent {}px", 1.0 / scale, 1.0 / scale);
+    let line = format!("var(--accent-ring) {}px, transparent {}px", 1.0 / scale, 1.0 / scale);
     format!("background-image:linear-gradient(to right,{line}),linear-gradient(to bottom,{line});background-size:{g}px {g}px;")
 }
 

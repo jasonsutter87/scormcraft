@@ -88,3 +88,23 @@ pub fn reload() {
         let _ = w.location().reload();
     }
 }
+
+/// A value kept in the page's local storage (`None` when there is none, or
+/// storage is blocked).
+pub async fn storage_get(key: &str) -> Option<String> {
+    web_sys::window()?.local_storage().ok()??.get_item(key).ok()?
+}
+
+/// Keep `value` under `key` in the page's local storage, if it allows it.
+pub fn storage_set(key: &str, value: &str) {
+    if let Some(s) = web_sys::window().and_then(|w| w.local_storage().ok()).flatten() {
+        let _ = s.set_item(key, value);
+    }
+}
+
+/// Set an attribute on the page's root element.
+pub fn set_root_attr(name: &str, value: &str) {
+    if let Some(d) = document().and_then(|d| d.document_element()) {
+        let _ = d.set_attribute(name, value);
+    }
+}

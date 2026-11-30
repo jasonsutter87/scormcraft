@@ -17,6 +17,7 @@ mod page;
 mod editor;
 mod library;
 mod review;
+mod skin;
 mod team;
 
 use dioxus::prelude::*;
@@ -133,6 +134,8 @@ fn App() -> Element {
         // light-only look win where both style the same thing.
         document::Style { {scormcraft_player_ui::STYLES} }
         document::Style { {STYLES} }
+        SkinStyle {}
+        skin::dialog::AppearanceHost {}
         if cfg!(feature = "desktop") {
             DesktopFiles {}
             DesktopDrive {}
@@ -145,6 +148,18 @@ fn App() -> Element {
             }
         }
     }
+}
+
+/// The skin in use, after the stylesheet so its colours win, and the saved
+/// choice read in as the studio starts.
+#[component]
+fn SkinStyle() -> Element {
+    use_hook(|| {
+        scormcraft_platform::spawn(async { skin::store::load().await });
+    });
+    let css = skin::store::SKINS.read().active.css();
+    // A plain element, not `document::Style`: that one can't change its text.
+    rsx! { style { id: "skin", "{css}" } }
 }
 
 #[component]
