@@ -53,6 +53,44 @@ hotfix/<name>  ─┘
   `staging`. Rulesets on all three branches require pull requests and a green CI, and block force-pushes
   and deletion.
 
+## Signing updates
+
+The desktop app updates itself (README, "Updates"), and installs only what is signed with an Ed25519 key it carries.
+The public keys are in `crates/updater/update-keys.txt`; the private key lives encrypted on the maintainer's machine
+(`~/.scormcraft-keys/`) and in two GitHub Actions secrets, `UPDATE_SIGNING_KEY` (the encrypted PEM) and
+`UPDATE_SIGNING_KEY_PASSPHRASE`. Agents and contributors never handle either.
+
+**First time (maintainer, in your own Terminal):** `scripts/new-update-key.sh` makes the key (openssl asks for the
+passphrase), writes the public half to `update-keys.txt` and prints the two `gh secret set` commands to run. Commit
+the `update-keys.txt` change. Until then the file holds a placeholder key: the app refuses to install any update, and
+the release workflow and `scripts/release-mac.sh` refuse to publish. Back the key and passphrase up in a password
+manager: if they are lost, no update can be signed again and everyone must reinstall by hand.
+
+**What a release does:** `release.yml` signs the Windows `.msi` and the Linux AppImage (`openssl pkeyutl -sign -rawin`,
+giving `<file>.sig`, base64), joins them with the Mac files into `latest.json` (`version`, `notes` from this
+CHANGELOG, `pub_date`, `key_id`, and per platform `url`, `signature`, `size`, `sha256`) and signs that too
+(`latest.json.sig`). `scripts/release-mac.sh` builds the DMG and `SCORMCraft.app.tar.gz` on the maintainer's Mac and signs
+the latter with the key file (openssl asks for the passphrase). The Mac and CI halves can run in either order; whichever
+runs second completes `latest.json`. The app reads `latest.json` from the latest GitHub release, so publishing the
+release (taking it out of draft) is what makes an update available. `scripts/update-manifest.py` does the signing and
+manifest building.
+
+**Rotating the key** (a new key `v2`, without stranding installed copies):
+
+1. `scripts/new-update-key.sh v2` makes the key and adds `key v2 ...` to `update-keys.txt`. The `signing` line still
+   says `v1`. Do not touch the secrets yet.
+2. Ship a release (signed with `v1` as usual). Apps that update to it now accept both `v1` and `v2`.
+3. Once enough installs have updated, set the secrets to the `v2` key (the two `gh secret set` commands the script
+   printed), change the line to `signing v2`, and ship the next release. It is signed with `v2`, and its manifest says
+   `"key_id": "v2"`.
+4. Much later, remove `key v1` from the file. Apps still carrying only `v1` can't update any more and must be reinstalled.
+
+If the private key leaks, do the same, but the leaked key's installs are exposed until they update: ship the `v2` release
+at once and tell people to install it by hand.
+
+Tests for all of this run with `cargo test -p scormcraft-updater` (a throwaway key made in memory, and another made with
+`openssl` the way the release makes one).
+
 ## What CI checks on a pull request
 
 `.github/workflows/ci.yml` runs on every pull request and every push to `develop`, `staging` and `main`. A change is ready

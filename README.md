@@ -169,6 +169,27 @@ signed ad hoc, for this Mac. How the two builds share their code is in
 by `e2e/desktop` (`python3 e2e/desktop/test_app.py`, after a debug build), which
 drives it through a script bridge that only development builds have.
 
+## Updates
+
+The desktop app updates itself. A few seconds after it starts, and then once a day while it is open, it asks
+`https://github.com/jasonsutter87/scormcraft/releases/latest/download/latest.json` whether a newer version exists. If one
+does, it downloads it in the background and shows "SCORMCraft X.Y.Z is ready, Restart to update", with the release notes
+under "What's new" and a "Later" button. Nothing is installed until you press Restart.
+
+- **Safe:** every release is signed with an Ed25519 key. The app checks the size, the SHA-256 and the signature of the
+  update file, and the signature of `latest.json`, against the public key built into the app, and refuses anything that
+  doesn't match. It only downloads from this project's GitHub releases.
+- **Private:** the only requests are the GET of `latest.json` (and its signature) and of the update file. Nothing about you
+  or your courses is sent, and there is no analytics.
+- **Yours to control:** the **Updates** menu in the header has "Check for updates..." and "Check for updates
+  automatically" (on by default). Turn it off and the app never checks by itself.
+- **Per system:** the Mac app replaces itself (the old copy is kept until the new one has started); if it runs from a
+  disk image or a folder you can't write to, it offers the download instead. Windows runs the new installer when you press
+  Restart. A Linux AppImage replaces itself. A `.deb` install is left to your package manager: the app tells you a new
+  version is available and links to the download page.
+
+How releases are signed, and how to rotate the key, is in [CONTRIBUTING.md](CONTRIBUTING.md#signing-updates).
+
 ## Review
 
 Two ways to get comments from people who don't use SCORMCraft.
