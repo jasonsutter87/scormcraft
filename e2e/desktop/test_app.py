@@ -19,7 +19,7 @@ PASSPHRASE = "a long enough passphrase 42"
 
 def sign_up(app, email="desk@example.com"):
     """The app has no sign-in: it opens straight to the course library."""
-    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=60, what="the course library")
+    app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=60, what="the course library")
 
 
 def tenant(app):
@@ -60,7 +60,7 @@ def test_signed_in_after_a_restart(app):
     app.close()
     again = App(data_dir=data, out_dir=app.out)
     try:
-        again.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=60, what="the library, still signed in")
+        again.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=60, what="the library, still signed in")
         session = data / "session"
         assert session.exists() and oct(session.stat().st_mode)[-3:] == "600", "the session is kept, for the user only"
     finally:
@@ -72,7 +72,7 @@ def test_import_edit_and_present(app):
     sign_up(app)
     import_sample(app, "customer-service")
     app.run("scormcraft:reload")
-    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=30)
+    app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Customer Service Basics")
     app.shot("import-editor")
     # Pictures come from the server inside the app.
@@ -98,7 +98,7 @@ def test_pop_out_a_pane(app):
     sign_up(app)
     import_sample(app, "phishing-awareness")
     app.run("scormcraft:reload")
-    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=30)
+    app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Spotting Phishing Emails")
     app.wait("return !!document.querySelector('[aria-label=\"Slide notes\"]')", what="docked notes")
     app.click("Open Notes in a new window")
@@ -116,7 +116,7 @@ def test_export_a_package(app):
     sign_up(app)
     import_sample(app, "customer-service")
     app.run("scormcraft:reload")
-    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=30)
+    app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Customer Service Basics")
     app.click("File")
     app.click("Export")
@@ -131,7 +131,28 @@ def test_export_a_package(app):
     app.text_visible(f"Saved {files[0].name}.")
 
 
-TESTS = [test_signed_in_after_a_restart, test_import_edit_and_present, test_pop_out_a_pane, test_export_a_package]
+def test_welcome_rename_and_delete(app):
+    """An empty library welcomes; the example opens; a course renames and deletes."""
+    sign_up(app)
+    app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"]')", what="the welcome screen")
+    app.shot("welcome")
+    app.click("Open an example course")
+    app.wait("return !!document.querySelector('main[aria-label=\"Slide canvas\"] .scormcraft-stage')", timeout=60, what="the example in the editor")
+    app.click("File")
+    app.click("Close")
+    app.wait("return !!document.querySelector('ul.studio-course-grid')", what="the course cards")
+    app.shot("library-cards")
+    app.click("Rename")
+    app.fill("Course title", "Renamed example")
+    app.click("Save")
+    app.wait("return [...document.querySelectorAll('.studio-course strong')].some(e => e.textContent.trim() === 'Renamed example')", what="the new title")
+    app.click("Delete Renamed example")
+    app.wait('return document.body.textContent.includes("permanently deletes \\"Renamed example\\"")', what="the delete confirmation naming the course")
+    app.click("Yes, delete")
+    app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"]')", what="the welcome screen again")
+
+
+TESTS = [test_welcome_rename_and_delete, test_signed_in_after_a_restart, test_import_edit_and_present, test_pop_out_a_pane, test_export_a_package]
 
 
 def main(names):
