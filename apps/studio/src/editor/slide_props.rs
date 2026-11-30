@@ -7,9 +7,9 @@
 //! thumbnail menu, the More menu or Story View).
 
 use dioxus::prelude::*;
-use podium_core::schema::{AdvanceBehavior, Slide, SlideCompletionRule, SlideNavigation, SlideRevisit, SlideScroll};
-use podium_core::Id;
-use podium_edit::Op;
+use scormcraft_core::schema::{AdvanceBehavior, Slide, SlideCompletionRule, SlideNavigation, SlideRevisit, SlideScroll};
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
 
 use super::dialog::{Choice, Dialog, Number, Section, Text, Toggle};
 use super::ui::Ui;
@@ -399,7 +399,7 @@ mod tests {
         assert_eq!(parse_completion("default", &rule), None);
         let other = Some(SlideCompletionRule::VariableEquals {
             variable_id: Id::try_from("00000002-0000-4000-8000-000000000000").unwrap(),
-            value: podium_core::schema::ScalarValue::Bool(true),
+            value: scormcraft_core::schema::ScalarValue::Bool(true),
         });
         assert_eq!(completion_value(&other), "other");
         assert_eq!(parse_completion("other", &other), other, "choosing the shown rule changes nothing");

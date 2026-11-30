@@ -1,4 +1,4 @@
-//! PowerPoint importer: turns a `.pptx` deck into a Podium course.
+//! PowerPoint importer: turns a `.pptx` deck into a SCORMCraft course.
 //!
 //! [`import`] reads the zip, resolves each slide through its layout and
 //! master, and converts what it can into native blocks. Pictures, audio and
@@ -45,13 +45,13 @@ mod xml;
 
 use std::io::Cursor;
 
-use podium_core::limits::MAX_ITEMS;
-use podium_core::schema::Course;
-use podium_core::Id;
+use scormcraft_core::limits::MAX_ITEMS;
+use scormcraft_core::schema::Course;
+use scormcraft_core::Id;
 use serde_json::{json, Value};
 
 pub use error::ImportError;
-pub use podium_scorm::{resolve, ImportAsset, PLACEHOLDER_PREFIX};
+pub use scormcraft_scorm::{resolve, ImportAsset, PLACEHOLDER_PREFIX};
 
 use archive::Package;
 use deck::Deck;
@@ -174,7 +174,7 @@ fn clip(s: &str, max: usize) -> String {
 /// A valid locale key for `raw` (`en_US` becomes `en-US`), or `en`.
 fn locale_or_en(raw: &str) -> String {
     let fixed = raw.trim().replace('_', "-");
-    podium_core::LocaleKey::try_from(fixed.as_str()).map(|_| fixed).unwrap_or_else(|_| "en".into())
+    scormcraft_core::LocaleKey::try_from(fixed.as_str()).map(|_| fixed).unwrap_or_else(|_| "en".into())
 }
 
 /// The language of the first run that declares one.

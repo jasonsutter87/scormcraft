@@ -3,7 +3,7 @@
 
 /// The video and audio elements of media blocks, by DOM id.
 pub mod media {
-    use podium_platform::{eval, js_str, run};
+    use scormcraft_platform::{eval, js_str, run};
 
     use crate::components::video::Line;
 
@@ -54,8 +54,8 @@ pub mod media {
 
 /// Blocks on the stage, for dragging one onto another.
 pub mod blocks {
-    use podium_core::Id;
-    use podium_platform::{eval, js_str, run};
+    use scormcraft_core::Id;
+    use scormcraft_platform::{eval, js_str, run};
 
     /// A block's width on screen, in client px.
     pub async fn rendered_width(id: &Id) -> Option<f64> {

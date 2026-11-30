@@ -11,14 +11,14 @@
 //!   hash (read when the router is built; restart after rebuilding the
 //!   studio). Not `'unsafe-eval'`: nothing in the studio calls
 //!   `document::eval`, and nothing should.
-//! - inline styles, which podium-render emits for every block;
+//! - inline styles, which scormcraft-render emits for every block;
 //! - images, audio, video and fonts from its own origin (the API's media
 //!   routes) and from https, since a course may point at https media;
-//! - frames for the two video providers podium-render embeds.
+//! - frames for the two video providers scormcraft-render embeds.
 //!
 //! An `Embed` block's `srcdoc` frame inherits this policy, so embedded
 //! scripts don't run in the studio; they run in a published player under
-//! `podium_render::components::EMBED_CSP`.
+//! `scormcraft_render::components::EMBED_CSP`.
 
 use axum::extract::Request;
 use axum::http::header::{

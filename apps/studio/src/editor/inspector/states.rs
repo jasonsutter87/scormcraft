@@ -4,9 +4,9 @@
 //! a block into a state with "Change object state".
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, ObjectState};
-use podium_core::Color;
-use podium_edit::Op;
+use scormcraft_core::schema::{Block, ObjectState};
+use scormcraft_core::Color;
+use scormcraft_edit::Op;
 use serde_json::{json, Value};
 
 use super::super::triggers::{Opt, Select};
@@ -21,7 +21,7 @@ use super::states_model::{
 /// Replace the block with `f` applied to its current version; edits to one
 /// `field` of one block merge into one undo step.
 fn patch(doc: Doc, block: &Block, field: &str, f: impl FnOnce(&mut Block)) {
-    let Some(current) = podium_edit::find_block(&doc.course.peek(), block.id()).cloned() else { return };
+    let Some(current) = scormcraft_edit::find_block(&doc.course.peek(), block.id()).cloned() else { return };
     let mut b = current.clone();
     f(&mut b);
     if b != current {
@@ -34,7 +34,7 @@ fn patch(doc: Doc, block: &Block, field: &str, f: impl FnOnce(&mut Block)) {
 /// (`None` drops them); with no `old`, no trigger changes.
 fn restructure(doc: Doc, block: &Block, old: Option<&str>, new: Option<&str>, f: impl FnOnce(&mut Block)) {
     let course = doc.course.peek().clone();
-    let Some(current) = podium_edit::find_block(&course, block.id()).cloned() else { return };
+    let Some(current) = scormcraft_edit::find_block(&course, block.id()).cloned() else { return };
     let mut b = current.clone();
     f(&mut b);
     let mut ops = Vec::new();
@@ -51,7 +51,7 @@ fn restructure(doc: Doc, block: &Block, old: Option<&str>, new: Option<&str>, f:
 }
 
 /// The slide that contains `block`, wherever it is nested.
-fn slide_of(doc: Doc, block: &Block) -> Option<podium_core::schema::Slide> {
+fn slide_of(doc: Doc, block: &Block) -> Option<scormcraft_core::schema::Slide> {
     let course = doc.course.peek();
     let found = course.slides().find(|s| s.all_blocks().iter().any(|b| b.id() == block.id())).cloned();
     found
@@ -69,7 +69,7 @@ pub(super) fn StatesSection(block: Block) -> Element {
         let block = block.clone();
         move |raw: String| {
             let name = normalise_name(&raw);
-            let current = podium_edit::find_block(&doc.course.peek(), block.id()).cloned().unwrap_or_else(|| block.clone());
+            let current = scormcraft_edit::find_block(&doc.course.peek(), block.id()).cloned().unwrap_or_else(|| block.clone());
             match check_new_name(&current, &name) {
                 Ok(()) => {
                     problem.set(None);
@@ -187,7 +187,7 @@ fn StateItem(block: Block, state: ObjectState, index: usize) -> Element {
                 renaming.set(name.clone());
                 return;
             }
-            let current = podium_edit::find_block(&doc.course.peek(), block.id()).cloned().unwrap_or_else(|| block.clone());
+            let current = scormcraft_edit::find_block(&doc.course.peek(), block.id()).cloned().unwrap_or_else(|| block.clone());
             match check_new_name(&current, &wanted) {
                 Ok(()) => {
                     rename_problem.set(None);

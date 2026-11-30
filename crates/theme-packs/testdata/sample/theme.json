@@ -1,10 +1,10 @@
 {
-  "$schema": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
-  "podiumThemePack": 1,
+  "$schema": "https://tryscormcraft.com/schemas/theme-pack/1.json",
+  "scormcraftThemePack": 1,
   "id": "sample-pack",
   "name": "Sample Pack",
   "version": "1.0.0",
-  "description": "A tiny pack used by Podium's tests.",
+  "description": "A tiny pack used by SCORMCraft's tests.",
   "theme": {
     "id": "sample-pack",
     "name": "Sample Pack",

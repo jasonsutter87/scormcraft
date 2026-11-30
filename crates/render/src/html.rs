@@ -10,7 +10,7 @@ use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
 use ammonia::Builder;
-use podium_core::is_allowed_css_color;
+use scormcraft_core::is_allowed_css_color;
 use regex::Regex;
 
 const TAGS: &[&str] = &[

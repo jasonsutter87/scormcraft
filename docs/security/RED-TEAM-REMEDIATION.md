@@ -47,12 +47,12 @@ as the owner decided (see the finding).
     `available_parallelism` running at once. A request that can't get a slot
     within 5 s gets `429` instead of queueing without bound.
   - The client address comes from the socket peer (`main.rs` now serves with
-    connect info). IPv6 addresses are grouped by /64. `PODIUM_TRUST_PROXY=1`
+    connect info). IPv6 addresses are grouped by /64. `SCORMCRAFT_TRUST_PROXY=1`
     uses the last `X-Forwarded-For` entry, for deployments behind a proxy.
   - New error `ApiError::RateLimited` returns `429` with `Retry-After` and the
     new code `rate_limited` (`crates/api` `error_code::RATE_LIMITED`, the
     OpenAPI `ErrorCode` enum, the safety net in `middleware.rs`).
-  - All limits are in `Config.limits` (`podium_server::Limits`, `Rate`).
+  - All limits are in `Config.limits` (`scormcraft_server::Limits`, `Rate`).
 - **Tests:** `apps/server/tests/api.rs`: `logins_are_rate_limited_per_address`,
   `failed_logins_are_rate_limited_per_account`, `signups_are_rate_limited`,
   `password_hashing_is_bounded`, `forwarded_addresses_count_only_behind_a_trusted_proxy`.
@@ -66,7 +66,7 @@ as the owner decided (see the finding).
   `429` from the 21st request (the per-address budget includes earlier
   attempts).
 - **Status:** Fixed. Residual: the limits are per process, so N instances
-  allow N times the rate. Use a shared store if Podium is ever scaled out.
+  allow N times the rate. Use a shared store if SCORMCraft is ever scaled out.
 
 ### MBK-002 (Medium): No security headers on API or studio responses
 - **Approach:** ConfigFixer (header layer), plus Refactor so the studio can
@@ -83,7 +83,7 @@ as the owner decided (see the finding).
     `default-src 'self'; script-src 'self' 'wasm-unsafe-eval' 'sha256-<each inline script>'; style-src 'self' 'unsafe-inline'; img-src/media-src 'self' data: blob: https:; font-src 'self' data: https:; connect-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'`.
     The built `index.html` has one inline script (dx's toast helper), and it
     is allowed by hash, computed at startup so it follows the dx version.
-    Inline styles are needed because podium-render emits a `style` on every
+    Inline styles are needed because scormcraft-render emits a `style` on every
     block. https media is allowed because course `MediaSrc` may be an https
     URL.
   - No `'unsafe-eval'`. Dioxus' `document::eval` compiles code with
@@ -113,7 +113,7 @@ as the owner decided (see the finding).
     computed at startup.
   - Debug dx builds also try a `/_dioxus` hot-reload websocket. That is
     harmless and unrelated to the CSP.
-  - `apps/player-web` is not served by `podium-server`, so its host must set
+  - `apps/player-web` is not served by `scormcraft-server`, so its host must set
     headers. It no longer needs `'unsafe-eval'`.
 
 ### MBK-003 (Medium): Uploads buffered whole in memory, 512 MiB default
@@ -131,7 +131,7 @@ as the owner decided (see the finding).
     refuses a declared `Content-Length` over the limit before reading.
   - Downloads (`/assets/{id}/content`, `/media/{file}`) stream through
     `ReaderStream` with `Content-Length`.
-  - The default limit drops from 512 MiB to 100 MiB (`PODIUM_MAX_UPLOAD_MB`
+  - The default limit drops from 512 MiB to 100 MiB (`SCORMCRAFT_MAX_UPLOAD_MB`
     to change it).
 - **Tests:** `crates/store/tests/store.rs`
   `uploads_are_bounded_and_leave_nothing_when_refused` (over the limit, empty,
@@ -175,7 +175,7 @@ as the owner decided (see the finding).
 - **Verification (live):** member-add for `bob@example.com` (registered) and
   `nobody@example.com` (not) returned identical `204` responses.
 - **Status:** Fixed for member-add. Sign-up is accepted residual risk.
-  Note: Podium has no email verification, so a membership granted by email
+  Note: SCORMCraft has no email verification, so a membership granted by email
   trusts whoever signs up with that email. That was already true before; an
   invitation makes it automatic.
 
@@ -215,7 +215,7 @@ as the owner decided (see the finding).
 - **Approach:** AuthFixer and Hotfix.
 - **Fix:**
   - `Config::default().secure_cookies` is now `true`, and
-    `PODIUM_SECURE_COOKIES` defaults to `1`. Only `0` turns it off, and the
+    `SCORMCRAFT_SECURE_COOKIES` defaults to `1`. Only `0` turns it off, and the
     server logs a warning if it is off on a non-loopback address.
   - The logout clear-cookie carries the same attributes, from one builder.
   - Browsers accept `Secure` cookies from `http://localhost` and
@@ -322,21 +322,21 @@ as the owner decided (see the finding).
 | Member-add accepts unregistered emails (invitation, joins on sign-up within 30 days); same `204` either way | `AddMemberRequest` docs, `openapi.json`, README |
 | Demoting the last owner is `422 invalid` at `/role` | `openapi.json`, README |
 | Course ids are unique per tenant; `409 already_exists` only for the caller's own tenant | `openapi.json`, README |
-| Upload limit 100 MiB by default (`PODIUM_MAX_UPLOAD_MB`); empty upload is `422` at `/body` | `openapi.json`, README |
+| Upload limit 100 MiB by default (`SCORMCRAFT_MAX_UPLOAD_MB`); empty upload is `422` at `/body` | `openapi.json`, README |
 | `/media/{file}` is `no-cache` with `ETag`/`304`; downloads carry `ETag` | `openapi.json`, README |
-| Session cookie `Secure` by default (`PODIUM_SECURE_COOKIES=0` to opt out) | README |
+| Session cookie `Secure` by default (`SCORMCRAFT_SECURE_COOKIES=0` to opt out) | README |
 | Security headers and CSP on every response | README |
 | Embed scripts run only in published players, not in the studio; embeds can't connect or submit forms | README, `EMBED_CSP` docs |
-| `PODIUM_TRUST_PROXY` for rate limiting behind a proxy | README |
+| `SCORMCRAFT_TRUST_PROXY` for rate limiting behind a proxy | README |
 
 Library-level changes:
-- `podium_store`: `BlobStore::put`/`open` (streaming, replacing
+- `scormcraft_store`: `BlobStore::put`/`open` (streaming, replacing
   `put(&[u8])`/`get`), `AssetStore::create_asset(.., data, max_bytes, ..)`,
   `open_asset`/`open_asset_by_path` (replacing `read_asset*`),
   `NewAsset.bytes` removed, `UserStore::create_account`/`invite`/`invitation_role`,
   `StoreError::TooLarge`/`NoFreeSlug`.
-- `podium_server`: `Config.limits`/`trust_proxy`, `Limits` and `Rate`.
-- `podium_render`: `components::EMBED_CSP`.
+- `scormcraft_server`: `Config.limits`/`trust_proxy`, `Limits` and `Rate`.
+- `scormcraft_render`: `components::EMBED_CSP`.
 
 The studio client needed no code change. It shows `message`, which carries
 the wait for `429`.
@@ -347,7 +347,7 @@ already in the build graph:
 - `tokio-util` (`io`) and `http-body-util`, through axum/hyper, for
   `StreamReader`/`ReaderStream`. `http-body-util` moved from dev to normal
   dependencies.
-- `sha2`, through `podium-auth`, for CSP script hashes.
+- `sha2`, through `scormcraft-auth`, for CSP script hashes.
 
 Base64 for the hashes is a short function with tests rather than another
 crate. `crates/player-ui` gained web-sys features and dropped the now-unused
@@ -355,7 +355,7 @@ crate. `crates/player-ui` gained web-sys features and dropped the now-unused
 
 ## Verification
 - [x] All fixes applied (10/10; the MBK-004 sign-up half is accepted residual by owner decision)
-- [x] No regressions: `cargo test --workspace --exclude podium-studio --exclude podium-player-web` passes 161 tests (was 135); `cargo clippy --workspace --all-targets ... -D warnings` is clean; `cargo build` and `cargo clippy -D warnings` of `podium-studio` and `podium-player-web` for `wasm32-unknown-unknown` are clean; `dx build --platform web` of the studio succeeds and runs under the new CSP
+- [x] No regressions: `cargo test --workspace --exclude scormcraft-studio --exclude scormcraft-player-web` passes 161 tests (was 135); `cargo clippy --workspace --all-targets ... -D warnings` is clean; `cargo build` and `cargo clippy -D warnings` of `scormcraft-studio` and `scormcraft-player-web` for `wasm32-unknown-unknown` are clean; `dx build --platform web` of the studio succeeds and runs under the new CSP
 - [ ] Black Team re-verified (requested)
 - [x] Score: 10/10 findings remediated (100%)
 
@@ -366,7 +366,7 @@ crate. `crates/player-ui` gained web-sys features and dropped the now-unused
   product decision. Memory exhaustion, the finding itself, is closed.
 - **MBK-005, UI warning:** there is no embed editor to put it in yet.
 - **MBK-001:** limits are per process.
-- **player-web:** not served by podium-server, so its host sets headers.
+- **player-web:** not served by scormcraft-server, so its host sets headers.
 
 ## Final Status
 COMPLETE. Black Team re-verification requested.
@@ -391,12 +391,12 @@ A second read-only review (same day) found, and these are now fixed:
 - `%Name%` text substitution escaped `< > &` but not quotes, so a variable
   inside a link's address could end the attribute (script in exported
   packages, which have no CSP). Values are now escaped for attributes.
-- Open sign-up made Podium a mail relay: review links and invitations are
+- Open sign-up made SCORMCraft a mail relay: review links and invitations are
   now limited to 20 emails an hour per user, 200 a day per organisation and
   5 a day per recipient.
 - Imports (courses, theme packs) buffered up to hundreds of MB with no rate
   or concurrency limit: now 10 a minute per user
-  (`PODIUM_IMPORTS_PER_MINUTE`) and two unpacking at once.
+  (`SCORMCRAFT_IMPORTS_PER_MINUTE`) and two unpacking at once.
 - A review link could fetch any media file of its organisation: now only
   the files its course uses.
 - The reviewer's page URL (`/review/<token>`) was logged with its token:

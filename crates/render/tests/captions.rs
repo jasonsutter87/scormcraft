@@ -1,8 +1,8 @@
 //! The subtitle overlay: placement, escaping and the live region.
 
 use dioxus::prelude::*;
-use podium_core::schema::{CaptionPosition, CaptionStyle};
-use podium_render::components::Captions;
+use scormcraft_core::schema::{CaptionPosition, CaptionStyle};
+use scormcraft_render::components::Captions;
 
 #[component]
 fn Harness(text: Option<String>, style: CaptionStyle) -> Element {
@@ -20,7 +20,7 @@ fn shows_the_cue_in_a_polite_live_region() {
     let html = render(Some("Hello there"), CaptionStyle::default());
     assert!(html.contains(r#"aria-live="polite""#), "{html}");
     assert!(html.contains("Hello there"), "{html}");
-    assert!(html.contains("podium-captions-bottom") && html.contains("bottom:4%"), "{html}");
+    assert!(html.contains("scormcraft-captions-bottom") && html.contains("bottom:4%"), "{html}");
 }
 
 #[test]
@@ -28,7 +28,7 @@ fn keeps_the_live_region_between_cues() {
     for text in [None, Some("")] {
         let html = render(text, CaptionStyle::default());
         assert!(html.contains(r#"aria-live="polite""#), "{html}");
-        assert!(!html.contains("podium-caption\""), "{html}");
+        assert!(!html.contains("scormcraft-caption\""), "{html}");
     }
 }
 
@@ -42,7 +42,7 @@ fn follows_the_caption_style() {
         ..CaptionStyle::default()
     };
     let html = render(Some("Hi"), style);
-    assert!(html.contains("podium-captions-top") && html.contains("top:4%"), "{html}");
+    assert!(html.contains("scormcraft-captions-top") && html.contains("top:4%"), "{html}");
     assert!(!html.contains("bottom:4%"), "{html}");
     assert!(html.contains("font-size:28px"), "{html}");
     assert!(html.contains("font-family:Georgia, serif"), "{html}");

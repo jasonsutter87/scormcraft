@@ -8,8 +8,8 @@
 
 use std::collections::HashSet;
 
-use podium_core::schema::{AnswerChoice, PlacedBox, Position, Question, QuestionBase, QuestionFeedback, QuestionKind, QuestionPlacement, Size};
-use podium_core::Id;
+use scormcraft_core::schema::{AnswerChoice, PlacedBox, Position, Question, QuestionBase, QuestionFeedback, QuestionKind, QuestionPlacement, Size};
+use scormcraft_core::Id;
 use roxmltree::Node;
 
 use crate::ctx::Shared;
@@ -145,7 +145,7 @@ mod tests {
     use crate::ctx::Notes;
     use crate::media::{AssetSink, MediaFiles};
     use crate::story::{MediaItem, MediaKind, Tts};
-    use podium_core::Validate;
+    use scormcraft_core::Validate;
     use roxmltree::Document;
     use std::collections::HashMap;
 
@@ -193,7 +193,7 @@ mod tests {
             media: items.iter().map(|(g, m)| (*g, m)).collect::<HashMap<_, _>>(),
             assets: AssetSink::default(),
             notes: Notes::default(),
-            locale: podium_core::LocaleKey::try_from("en").unwrap(),
+            locale: scormcraft_core::LocaleKey::try_from("en").unwrap(),
             vars: HashMap::new(),
             slides: HashMap::new(),
             backgrounds: HashMap::new(),

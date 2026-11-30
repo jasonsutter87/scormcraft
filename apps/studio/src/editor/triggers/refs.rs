@@ -3,11 +3,11 @@
 //! variable by id, so renaming is free; deleting needs the references
 //! cleaned up or the course would no longer validate.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockKind, Course, Slide, SlideCompletionRule, Trigger, TriggerAction, TriggerEvent, Variable, VariableType,
 };
-use podium_core::Id;
-use podium_edit::Op;
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
 
 /// The longest variable name the editor accepts.
 pub const MAX_VARIABLE_NAME: usize = 64;
@@ -55,8 +55,8 @@ pub fn new_variable(variables: &[Variable], kind: VariableType) -> Variable {
     }
 }
 
-pub fn default_for(kind: VariableType) -> podium_core::schema::ScalarValue {
-    use podium_core::schema::ScalarValue;
+pub fn default_for(kind: VariableType) -> scormcraft_core::schema::ScalarValue {
+    use scormcraft_core::schema::ScalarValue;
     match kind {
         VariableType::Number => ScalarValue::Number(0.0),
         VariableType::Boolean => ScalarValue::Bool(false),
@@ -196,9 +196,9 @@ pub fn delete_ops(course: &Course, var: &Id) -> Vec<Op> {
 mod tests {
     use super::*;
     use crate::editor::triggers::lookup::fixture::{course, id};
-    use podium_core::schema::{ComparisonOperator, Condition, ScalarValue, SetOperator};
-    use podium_core::Validate;
-    use podium_edit::History;
+    use scormcraft_core::schema::{ComparisonOperator, Condition, ScalarValue, SetOperator};
+    use scormcraft_core::Validate;
+    use scormcraft_edit::History;
 
     fn with_logic() -> Course {
         let mut c = course();

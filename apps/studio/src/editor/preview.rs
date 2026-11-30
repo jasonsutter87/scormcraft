@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::NavigationMode;
+use scormcraft_core::schema::NavigationMode;
 
 use super::ui::Ui;
 use super::Doc;
@@ -33,7 +33,7 @@ pub fn Preview() -> Element {
                 button { r#type: "button", class: "studio-button small", onclick: move |_| doc.previewing.set(false), "End Show" }
             }
             div { class: "slideshow-body",
-                podium_player_ui::Player { course: Arc::new(course), base, start_at }
+                scormcraft_player_ui::Player { course: Arc::new(course), base, start_at }
             }
         }
     }

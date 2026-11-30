@@ -3,7 +3,7 @@
 //! for a kind of block only appear while such a block is selected.
 
 use dioxus::prelude::*;
-use podium_core::schema::BlockKind;
+use scormcraft_core::schema::BlockKind;
 
 use super::format::replace_picture;
 use super::home::{ArrangeMenu, NewSlideButton, ShapeTools, TextTools};

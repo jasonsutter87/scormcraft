@@ -1,23 +1,23 @@
-//! Podium's browser player: loads a course and plays it.
+//! SCORMCraft's browser player: loads a course and plays it.
 //!
 //! The course is `course.json` next to the page, or a same-origin relative
-//! path given as `?course=` or by the page's `podium-course` meta tag (how
+//! path given as `?course=` or by the page's `scormcraft-course` meta tag (how
 //! exports ship it). Relative media paths resolve against the course file's
-//! directory, or the `podium-base` meta tag's folder when the page has one. Inside an LMS it reports to
+//! directory, or the `scormcraft-base` meta tag's folder when the page has one. Inside an LMS it reports to
 //! the LMS and resumes the learner: through the LMS's SCORM API, or the
 //! xAPI Learning Record Store named in the launch URL.
 
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::Course;
+use scormcraft_core::schema::Course;
 
 fn main() {
     dioxus::launch(Root);
 }
 
 fn is_relative(p: &str) -> bool {
-    podium_core::is_safe_asset_path(p) && !p.contains(':')
+    scormcraft_core::is_safe_asset_path(p) && !p.contains(':')
 }
 
 /// What the page's `<meta name="...">` says, if it is a safe relative path.
@@ -28,13 +28,13 @@ fn meta(name: &str) -> Option<String> {
 }
 
 /// Where to load the course from: `?course=` if it is a safe relative
-/// path, else the page's `podium-course`, else `course.json`.
+/// path, else the page's `scormcraft-course`, else `course.json`.
 fn course_url() -> String {
     let query = web_sys::window().and_then(|w| w.location().search().ok()).unwrap_or_default();
     let param = web_sys::UrlSearchParams::new_with_str(&query).ok().and_then(|p| p.get("course"));
     match param {
         Some(p) if is_relative(&p) => p,
-        _ => meta("podium-course").unwrap_or_else(|| "course.json".into()),
+        _ => meta("scormcraft-course").unwrap_or_else(|| "course.json".into()),
     }
 }
 
@@ -63,24 +63,24 @@ fn name_page(course: &Course) {
 #[component]
 fn Root() -> Element {
     let url = course_url();
-    let base = meta("podium-base").or_else(|| url.rsplit_once('/').map(|(dir, _)| dir.to_owned())).unwrap_or_else(|| ".".into());
+    let base = meta("scormcraft-base").or_else(|| url.rsplit_once('/').map(|(dir, _)| dir.to_owned())).unwrap_or_else(|| ".".into());
     // The course, and an xAPI launch with the learner's saved place.
     let course = use_resource(move || {
         let url = url.clone();
         async move {
             let course = load(&url).await.map(Arc::new)?;
             name_page(&course);
-            let xapi = podium_player_ui::xapi_start(&course).await;
+            let xapi = scormcraft_player_ui::xapi_start(&course).await;
             Ok::<_, String>((course, xapi))
         }
     });
 
     rsx! {
-        document::Style { {podium_player_ui::STYLES} }
+        document::Style { {scormcraft_player_ui::STYLES} }
         match &*course.read_unchecked() {
-            None => rsx! { div { class: "podium-message", "Loading course…" } },
-            Some(Err(e)) => rsx! { div { class: "podium-message podium-error", role: "alert", "{e}" } },
-            Some(Ok((c, xapi))) => rsx! { podium_player_ui::Player { course: c.clone(), base: base.clone(), lms: true, xapi: xapi.clone() } },
+            None => rsx! { div { class: "scormcraft-message", "Loading course…" } },
+            Some(Err(e)) => rsx! { div { class: "scormcraft-message scormcraft-error", role: "alert", "{e}" } },
+            Some(Ok((c, xapi))) => rsx! { scormcraft_player_ui::Player { course: c.clone(), base: base.clone(), lms: true, xapi: xapi.clone() } },
         }
     }
 }

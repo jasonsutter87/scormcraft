@@ -1,6 +1,6 @@
 //! Files taken from the package that the course refers to.
 //!
-//! Assets are server records in Podium, so the importer cannot give a block
+//! Assets are server records in SCORMCraft, so the importer cannot give a block
 //! its final `src`. It writes a *placeholder* path instead (always a valid,
 //! relative `MediaSrc`), returns the file bytes alongside, and the caller
 //! uploads each file and then calls [`resolve`] with the real locations.
@@ -9,7 +9,7 @@
 
 use std::collections::{BTreeMap, HashMap};
 
-use podium_core::schema::{Course, CourseError};
+use scormcraft_core::schema::{Course, CourseError};
 use serde_json::Value;
 
 use crate::archive::Package;
@@ -168,7 +168,7 @@ mod tests {
         let p1 = sink.intern(&pkg, "img/a b%2f.png").unwrap();
         assert_eq!(sink.intern(&pkg, "IMG/A B%2F.PNG").as_deref(), Some(p1.as_str()));
         assert!(sink.intern(&pkg, "missing.png").is_none());
-        assert!(podium_core::MediaSrc::try_from(p1.as_str()).is_ok(), "{p1}");
+        assert!(scormcraft_core::MediaSrc::try_from(p1.as_str()).is_ok(), "{p1}");
         let a = sink.into_assets();
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].mime_type, "image/png");

@@ -8,23 +8,23 @@
 //! templates.
 //!
 //! Applying a pack also restyles the slides
-//! (`podium_theme_packs::restyle_slide`): fixed colours and fonts become the
+//! (`scormcraft_theme_packs::restyle_slide`): fixed colours and fonts become the
 //! theme's, and text and buttons take the pack's text and button styles, so
 //! a course built before themes changes too. A pack with layouts also lays
-//! every slide out again in its layout (`podium_designs::layout`), keeping
+//! every slide out again in its layout (`scormcraft_designs::layout`), keeping
 //! every word. A colourway switch changes only colours; slides already refer
 //! to them by name.
 
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_api::ThemePackResponse;
-use podium_core::schema::{Course, FontRegistry, Slide, StageSize, Theme};
-use podium_core::Id;
-use podium_edit::Op;
-use podium_render::components::{Env, Stage, View};
-use podium_render::css::BaseUrl;
-use podium_theme_packs::{font_registry, preview_course, Colorway, PackTemplate, TemplateCategory, ThemePack};
+use scormcraft_api::ThemePackResponse;
+use scormcraft_core::schema::{Course, FontRegistry, Slide, StageSize, Theme};
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
+use scormcraft_render::components::{Env, Stage, View};
+use scormcraft_render::css::BaseUrl;
+use scormcraft_theme_packs::{font_registry, preview_course, Colorway, PackTemplate, TemplateCategory, ThemePack};
 
 use super::actions;
 use super::Doc;
@@ -34,11 +34,11 @@ use crate::api;
 // What the course takes from a pack
 // ---------------------------------------------------------------------------
 
-/// Apply `pack` to `course` (`podium_designs::layout::apply_pack`): its
+/// Apply `pack` to `course` (`scormcraft_designs::layout::apply_pack`): its
 /// theme replaces the course's, its fonts join the course's, and every slide
 /// is restyled, and laid out again if the pack has layouts. One undo step.
 pub fn apply_pack_op(course: &Course, pack: &ThemePack, colorway: Option<&str>) -> Op {
-    let applied = podium_designs::layout::apply_pack(course, pack, colorway);
+    let applied = scormcraft_designs::layout::apply_pack(course, pack, colorway);
     let mut ops: Vec<Op> = applied.slides.into_iter().map(|slide| Op::ReplaceSlide { slide }).collect();
     ops.push(Op::SetTheme { theme: applied.theme });
     ops.push(Op::SetFonts { fonts: applied.fonts });
@@ -276,7 +276,7 @@ pub fn ThemeLibrary() -> Element {
             }
         },
         PackState::Ready(list) if list.is_empty() => rsx! {
-            div { class: "ribbon-hint", "No themes yet. Use Import theme in the course library to add a .podiumtheme file." }
+            div { class: "ribbon-hint", "No themes yet. Use Import theme in the course library to add a .scormcrafttheme file." }
         },
         PackState::Ready(list) => rsx! {
             ul { class: "pack-list", "aria-label": "Themes",
@@ -448,7 +448,7 @@ mod tests {
 
     fn pack() -> ThemePack {
         serde_json::from_value(json!({
-            "podiumThemePack": 1, "id": "field-manual", "name": "Field Manual", "version": "1.0.0",
+            "scormcraftThemePack": 1, "id": "field-manual", "name": "Field Manual", "version": "1.0.0",
             "theme": { "id": "fm", "name": "Field Manual",
                        "colors": { "accent": "#111111", "primary": "#222222", "palette": { "tint": "#333333" } },
                        "fonts": { "heading": "Archivo", "body": "Archivo" } },
@@ -471,7 +471,7 @@ mod tests {
     fn applying_a_pack_copies_theme_and_fonts_and_records_the_pack_in_one_step() {
         let mut c = course();
         let before = c.clone();
-        let undo = podium_edit::apply(&mut c, apply_pack_op(&before, &pack(), Some("housing"))).unwrap();
+        let undo = scormcraft_edit::apply(&mut c, apply_pack_op(&before, &pack(), Some("housing"))).unwrap();
         assert_eq!(c.theme.colors.accent.as_str(), "#f4a259", "the colourway's accent");
         assert_eq!(c.theme.colors.primary.as_str(), "#222222");
         assert_eq!(c.theme.colors.palette["tint"].as_str(), "#fff1e6");
@@ -479,9 +479,9 @@ mod tests {
         let r = c.theme.pack.clone().unwrap();
         assert_eq!((r.id.as_str(), r.version.as_str(), r.colorway.as_deref()), ("field-manual", "1.0.0", Some("housing")));
         assert_eq!(c.fonts.len(), 1);
-        assert!(podium_core::Validate::check(&c).is_ok());
+        assert!(scormcraft_core::Validate::check(&c).is_ok());
         // One undo restores both the theme and the fonts.
-        podium_edit::apply(&mut c, undo).unwrap();
+        scormcraft_edit::apply(&mut c, undo).unwrap();
         assert_eq!(c, before);
     }
 
@@ -490,19 +490,19 @@ mod tests {
         let mut c = course();
         c.theme.player = Some(serde_json::from_value(json!({ "preset": "minimal" })).unwrap());
         let slide = c.scenes[0].slides[0].id().clone();
-        let block: podium_core::schema::Block = serde_json::from_value(json!({
+        let block: scormcraft_core::schema::Block = serde_json::from_value(json!({
             "id": "0000000b-0000-4000-8000-000000000000", "type": "shape", "shape": "rectangle",
             "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 }, "fill": c.theme.colors.primary.as_str()
         }))
         .unwrap();
         c.scenes[0].slides[0].base.blocks.push(block);
         let before = c.clone();
-        let undo = podium_edit::apply(&mut c, apply_pack_op(&before, &pack(), None)).unwrap();
+        let undo = scormcraft_edit::apply(&mut c, apply_pack_op(&before, &pack(), None)).unwrap();
         let fill = c.find_slide(&slide).unwrap().base.blocks.last().unwrap().base.fill.clone().unwrap();
         assert_eq!(fill.as_str(), "var(--pd-primary)", "the theme's own colour, so it follows the new theme");
         assert_eq!(c.theme.player, before.theme.player, "a pack without a layout keeps the course's");
-        assert!(podium_core::Validate::check(&c).is_ok());
-        podium_edit::apply(&mut c, undo).unwrap();
+        assert!(scormcraft_core::Validate::check(&c).is_ok());
+        scormcraft_edit::apply(&mut c, undo).unwrap();
         assert_eq!(c, before);
     }
 
@@ -511,7 +511,7 @@ mod tests {
         let mut c = course();
         c.fonts = serde_json::from_value(json!({ "mine": { "id": "0000000a-0000-4000-8000-000000000000", "family": "Lora", "source": "system" } })).unwrap();
         let op = apply_pack_op(&c.clone(), &pack(), None);
-        podium_edit::apply(&mut c, op).unwrap();
+        scormcraft_edit::apply(&mut c, op).unwrap();
         assert_eq!(c.fonts.len(), 2);
         assert_eq!(c.theme.pack.unwrap().colorway.as_deref(), Some("housing"), "no colourway named: the first");
     }
@@ -520,11 +520,11 @@ mod tests {
     fn switching_colourway_is_one_undoable_edit_that_keeps_the_rest_of_the_theme() {
         let mut c = course();
         let op = apply_pack_op(&c.clone(), &pack(), Some("housing"));
-        podium_edit::apply(&mut c, op).unwrap();
+        scormcraft_edit::apply(&mut c, op).unwrap();
         c.theme.text_styles.clear();
         let applied = c.clone();
         let op = colorway_op(&c, &pack(), "work").expect("the pack has it");
-        let undo = podium_edit::apply(&mut c, op).unwrap();
+        let undo = scormcraft_edit::apply(&mut c, op).unwrap();
         // The pack's own colours with the new palette: the old accent is gone.
         assert_eq!(c.theme.colors.accent.as_str(), "#111111");
         assert_eq!(c.theme.colors.palette["tint"].as_str(), "#e0f4f1");
@@ -532,7 +532,7 @@ mod tests {
         assert_eq!(c.theme.pack.as_ref().unwrap().colorway.as_deref(), Some("work"));
         assert_eq!(c.fonts, applied.fonts);
         assert_eq!(c.theme.fonts, applied.theme.fonts);
-        podium_edit::apply(&mut c, undo).unwrap();
+        scormcraft_edit::apply(&mut c, undo).unwrap();
         assert_eq!(c, applied);
         assert!(colorway_op(&c, &pack(), "nope").is_none());
     }
@@ -545,17 +545,17 @@ mod tests {
         for t in &pack.templates {
             let mut c = course();
             let scene = c.scenes[0].id.clone();
-            let copy = podium_edit::slide_with_fresh_ids(&podium_theme_packs::in_locale(&t.slide, "en"));
+            let copy = scormcraft_edit::slide_with_fresh_ids(&scormcraft_theme_packs::in_locale(&t.slide, "en"));
             let old: std::collections::HashSet<String> =
                 t.slide.all_blocks().into_iter().map(|b| b.id().to_string()).chain([t.slide.id().to_string()]).collect();
-            podium_edit::apply(&mut c, Op::InsertSlide { scene, index: 1, slide: copy.clone() }).unwrap();
+            scormcraft_edit::apply(&mut c, Op::InsertSlide { scene, index: 1, slide: copy.clone() }).unwrap();
             let new: Vec<String> = copy.all_blocks().into_iter().map(|b| b.id().to_string()).chain([copy.id().to_string()]).collect();
             assert!(new.iter().all(|id| !old.contains(id)), "{}: ids were copied", t.id);
-            assert!(podium_core::Validate::check(&c).is_ok(), "{}: the course is still valid", t.id);
+            assert!(scormcraft_core::Validate::check(&c).is_ok(), "{}: the course is still valid", t.id);
             // Inserting twice is fine: each copy has its own ids.
-            let again = podium_edit::slide_with_fresh_ids(&t.slide);
+            let again = scormcraft_edit::slide_with_fresh_ids(&t.slide);
             let scene = c.scenes[0].id.clone();
-            podium_edit::apply(&mut c, Op::InsertSlide { scene, index: 1, slide: again }).unwrap();
+            scormcraft_edit::apply(&mut c, Op::InsertSlide { scene, index: 1, slide: again }).unwrap();
         }
     }
 }

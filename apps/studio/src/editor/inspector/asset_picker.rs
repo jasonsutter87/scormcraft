@@ -2,8 +2,8 @@
 //! upload a new one, which is then picked.
 
 use dioxus::prelude::*;
-use podium_api::AssetInfo;
-use podium_core::{Id, MediaSrc};
+use scormcraft_api::AssetInfo;
+use scormcraft_core::{Id, MediaSrc};
 
 use super::super::Doc;
 use crate::api;

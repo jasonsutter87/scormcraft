@@ -21,7 +21,7 @@ Nothing in the course format changes. This is how the player draws a slide.
 
 1. **Which slides reflow.** A slide reflows when it has a *flow root*: a flow
    container (`row`, `column` or `grid`) at the stage's top-left corner
-   (`podium_render::flow::reflows`). Other slides keep the stage's shape.
+   (`scormcraft_render::flow::reflows`). Other slides keep the stage's shape.
 2. **When.** In the player's phone layout (below `theme.player.phone.breakpoint`)
    with the slide area taller than it is wide.
 3. **How it is laid out.** The page is laid out 480 stage pixels wide and

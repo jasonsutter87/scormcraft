@@ -4,19 +4,19 @@
 //! All need `ManageMembers`, and nobody may act on a role above their own.
 //!
 //! Nobody joins an organisation without opening their invitation's link,
-//! signed in with the invited address: Podium doesn't verify addresses, so
+//! signed in with the invited address: SCORMCraft doesn't verify addresses, so
 //! signing up with one proves nothing, and the link (sent to it) does.
 
 use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use podium_api::{
+use scormcraft_api::{
     AcceptInvitationRequest, AddMemberRequest, CancelInvitationRequest, InvitationInfo, InvitationSent, MemberAccessRequest, MemberInfo, MembersInfo, TenantInfo,
 };
-use podium_auth::{Permission, Role};
-use podium_core::Id;
-use podium_store::{StoreError, TenantStore, UserStore, INVITATION_DAYS};
+use scormcraft_auth::{Permission, Role};
+use scormcraft_core::Id;
+use scormcraft_store::{StoreError, TenantStore, UserStore, INVITATION_DAYS};
 
 use crate::auth::Authed;
 use crate::error::{ApiError, ApiPath as Path, ApiResult, JsonBody};
@@ -89,19 +89,19 @@ pub async fn add(
     if s.mailer.sends() {
         s.limits.mail(authed.user.id.as_str(), tenant.as_str(), &req.email)?;
     }
-    let token = podium_auth::new_session_token();
-    s.db.invite(&tenant, &req.email, req.role, &podium_auth::token_hash(&token)).await?;
-    let link = format!("{}{}#{token}", s.config.public_url, podium_api::INVITE_PATH);
+    let token = scormcraft_auth::new_session_token();
+    s.db.invite(&tenant, &req.email, req.role, &scormcraft_auth::token_hash(&token)).await?;
+    let link = format!("{}{}#{token}", s.config.public_url, scormcraft_api::INVITE_PATH);
     let org = s.db.get_tenant(&tenant).await?.name;
     let from = &authed.user.name;
     let role = role_name(req.role);
     s.mailer.send(Email {
         to: req.email.trim().to_owned(),
-        subject: format!("{from} invited you to {org} on Podium"),
+        subject: format!("{from} invited you to {org} on SCORMCraft"),
         text: format!(
-            "Hi,\n\n{from} invited you to join {org} on Podium as {role}.\n\n\
+            "Hi,\n\n{from} invited you to join {org} on SCORMCraft as {role}.\n\n\
              Open this link within {INVITATION_DAYS} days, signed in with this email address. If you have no \
-             Podium account yet, you'll make one with this address first:\n{link}\n\n\
+             SCORMCraft account yet, you'll make one with this address first:\n{link}\n\n\
              The link is for you alone.\n"
         ),
     });
@@ -110,7 +110,7 @@ pub async fn add(
 
 /// Take up an invitation: the signed-in user joins its organisation.
 pub async fn accept_invitation(State(s): State<AppState>, authed: Authed, JsonBody(req): JsonBody<AcceptInvitationRequest>) -> ApiResult<Json<TenantInfo>> {
-    let (tenant, role) = s.db.accept_invitation(&podium_auth::token_hash(req.token.trim()), &authed.user.id).await?;
+    let (tenant, role) = s.db.accept_invitation(&scormcraft_auth::token_hash(req.token.trim()), &authed.user.id).await?;
     crate::billing::sync_seats(&s, &tenant).await;
     let t = s.db.get_tenant(&tenant).await?;
     Ok(Json(TenantInfo { id: t.id, name: t.name, slug: t.slug, role, suspended: false }))

@@ -2,12 +2,12 @@
 //! one undoable `Op` (several changes travel as a `Batch`).
 
 use dioxus::prelude::*;
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockKind, ButtonAction, ButtonActionType, ContainerLayout, Easing, Localized, Position, ShapeKind, Size,
     Slide, SlideTransition, TextStyle, TransitionType,
 };
-use podium_core::{Id, MediaSrc};
-use podium_edit::{find_block, locate, slide_with_fresh_ids, with_fresh_ids, Op, Parent};
+use scormcraft_core::{Id, MediaSrc};
+use scormcraft_edit::{find_block, locate, slide_with_fresh_ids, with_fresh_ids, Op, Parent};
 
 use super::flow;
 use super::layers;
@@ -216,7 +216,7 @@ pub fn delete_selected(doc: Doc) {
     if ids.is_empty() {
         return;
     }
-    let op = podium_edit::remove_blocks(&doc.course.peek(), &ids);
+    let op = scormcraft_edit::remove_blocks(&doc.course.peek(), &ids);
     if doc.edit(op, None) {
         doc.select(vec![]);
     }
@@ -405,12 +405,12 @@ fn placeholder(locale: &str, html: &str, font: f64, w: f64, y: f64, h: f64) -> B
     let margin = 80.0;
     let mut b = Block::new(Position { x: margin, y }, Size { width: w - 2.0 * margin, height: h }, new_text(locale, html, font));
     if let BlockKind::Text { style, .. } = &mut b.kind {
-        style.font_weight = if font >= 36.0 { podium_core::schema::FontWeight::W700 } else { Default::default() };
+        style.font_weight = if font >= 36.0 { scormcraft_core::schema::FontWeight::W700 } else { Default::default() };
     }
     b
 }
 
-pub fn layout_slide(layout: Layout, locale: &str, stage: podium_core::schema::StageSize) -> Slide {
+pub fn layout_slide(layout: Layout, locale: &str, stage: scormcraft_core::schema::StageSize) -> Slide {
     let (w, h) = (stage.width as f64, stage.height as f64);
     let question = |kind: serde_json::Value| -> Slide {
         let mut q = serde_json::json!({ "id": Id::new().to_string(), "prompt": { (locale): "New question" } });
@@ -453,7 +453,7 @@ pub fn layout_slide(layout: Layout, locale: &str, stage: podium_core::schema::St
             };
             if let Some(first) = s.base.blocks.first_mut() {
                 if let BlockKind::Text { style, .. } = &mut first.kind {
-                    style.text_align = if layout == Layout::TitleAndContent { Default::default() } else { podium_core::schema::TextAlign::Center };
+                    style.text_align = if layout == Layout::TitleAndContent { Default::default() } else { scormcraft_core::schema::TextAlign::Center };
                 }
             }
             s
@@ -490,7 +490,7 @@ pub fn new_slide(mut doc: Doc, layout: Layout) {
 pub fn insert_template(mut doc: Doc, template: &Slide) {
     let Some((scene, index)) = after_current(doc) else { return };
     let locale = doc.course.peek().metadata.language.to_string();
-    let copy = slide_with_fresh_ids(&podium_theme_packs::in_locale(template, &locale));
+    let copy = slide_with_fresh_ids(&scormcraft_theme_packs::in_locale(template, &locale));
     let id = copy.id().clone();
     if doc.edit(Op::InsertSlide { scene, index, slide: copy }, None) {
         doc.slide.set(id);
@@ -521,7 +521,7 @@ pub fn delete_slide(doc: Doc) {
     }
     // Built before the edit: reading the course inside `doc.edit(..)` would
     // still hold it while the edit writes it, and the studio would crash.
-    let op = podium_edit::remove_slide(&doc.course.peek(), &id);
+    let op = scormcraft_edit::remove_slide(&doc.course.peek(), &id);
     if doc.edit(op, None) {
         doc.fix_selection();
     }
@@ -580,8 +580,8 @@ pub const ANIMATION_MS: f64 = 500.0;
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::Block;
-    use podium_core::Validate;
+    use scormcraft_core::schema::Block;
+    use scormcraft_core::Validate;
 
     #[test]
     fn the_more_blocks_make_a_valid_course() {

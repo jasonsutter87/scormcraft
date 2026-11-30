@@ -50,9 +50,9 @@ test('the player passes WCAG 2.2 AA, chrome and slides', async ({ page }) => {
   await openCourse(page, 'phishing-awareness');
   await page.getByRole('button', { name: 'Present' }).click();
   const show = page.getByRole('dialog', { name: 'Slide show' });
-  await expect(show.locator('.podium-player')).toBeVisible();
+  await expect(show.locator('.scormcraft-player')).toBeVisible();
   await page.waitForTimeout(2500);
-  await expectNoViolations(page, '.podium-player');
+  await expectNoViolations(page, '.scormcraft-player');
 });
 
 test('the review panel and a reviewer\'s page pass WCAG 2.2 AA', async ({ page, browser }) => {

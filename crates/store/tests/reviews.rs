@@ -1,7 +1,7 @@
-use podium_auth::Role;
-use podium_core::schema::Course;
-use podium_core::{now, Id};
-use podium_store::*;
+use scormcraft_auth::Role;
+use scormcraft_core::schema::Course;
+use scormcraft_core::{now, Id};
+use scormcraft_store::*;
 
 fn course() -> Course {
     let id = |n: u32| format!("{n:08x}-0000-4000-8000-000000000000");

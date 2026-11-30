@@ -1,4 +1,4 @@
-# Podium for Windows and Linux. A tag like v0.2.0 builds the packages and
+# SCORMCraft for Windows and Linux. A tag like v0.2.0 builds the packages and
 # publishes them to this repo's GitHub Release for that tag;
 # running it by hand (Actions > Release > Run workflow), or pushing the
 # release-test branch, only builds them, as downloadable artifacts. The Mac DMG is built on a Mac: scripts/release-mac.sh.

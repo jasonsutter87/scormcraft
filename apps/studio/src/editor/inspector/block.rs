@@ -2,12 +2,12 @@
 //! section for its kind.
 
 use dioxus::prelude::*;
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockKind, BlockLocalizedString, ButtonAction, ButtonActionType, FontWeight, ShapeKind, TextAlign,
     TextStyle,
 };
-use podium_core::{Color, Id, MediaSrc};
-use podium_edit::{find_block, locate, Op};
+use scormcraft_core::{Color, Id, MediaSrc};
+use scormcraft_edit::{find_block, locate, Op};
 
 use super::super::Doc;
 use super::asset_picker::AssetPicker;
@@ -94,7 +94,7 @@ fn ArrangeSection(block: Block) -> Element {
     }
 }
 
-/// Border width and radius bounds, as `podium-core` validates them.
+/// Border width and radius bounds, as `scormcraft-core` validates them.
 const MAX_BORDER_WIDTH: f64 = 100.0;
 const MAX_BORDER_RADIUS: f64 = 1000.0;
 
@@ -174,7 +174,7 @@ fn text_style(x: &mut Block) -> Option<&mut TextStyle> {
     }
 }
 
-/// Font size bounds; `podium-core` allows any positive size up to 1000.
+/// Font size bounds; `scormcraft-core` allows any positive size up to 1000.
 const MIN_FONT_SIZE: f64 = 1.0;
 const MAX_FONT_SIZE: f64 = 1000.0;
 
@@ -215,7 +215,7 @@ fn text_section(doc: Doc, block: &Block, locale: &str, content: &BlockLocalizedS
     let pick = setter(doc, block, "style.preset", move |x, id: Option<Id>| {
         let Some(s) = text_style(x) else { return };
         match id.and_then(|id| presets.iter().find(|p| p.id == id)) {
-            Some(p) => podium_theme_packs::pick_text_style(s, p),
+            Some(p) => scormcraft_theme_packs::pick_text_style(s, p),
             None => s.preset = None,
         }
     });
@@ -397,7 +397,7 @@ fn range_section(doc: Doc, block: &Block, min: f64, max: f64, step: f64, variabl
         .read()
         .variables
         .iter()
-        .filter(|v| matches!(v.default_value, podium_core::schema::ScalarValue::Number(_)))
+        .filter(|v| matches!(v.default_value, scormcraft_core::schema::ScalarValue::Number(_)))
         .map(|v| (v.id.clone(), v.name.clone()))
         .collect();
     fn range(x: &mut Block) -> Option<(&mut f64, &mut f64, &mut f64, &mut Option<Id>)> {
@@ -441,7 +441,7 @@ fn button_section(doc: Doc, block: &Block, locale: &str, label: &BlockLocalizedS
         _ => None,
     };
     let pick = setter(doc, block, "style.preset", move |x, id: Option<Id>| match id.and_then(|id| presets.iter().find(|p| p.id == id)) {
-        Some(p) => podium_theme_packs::pick_button_style(x, p),
+        Some(p) => scormcraft_theme_packs::pick_button_style(x, p),
         None => {
             if let BlockKind::Button { style: Some(s), .. } = &mut x.kind {
                 s.preset = None;

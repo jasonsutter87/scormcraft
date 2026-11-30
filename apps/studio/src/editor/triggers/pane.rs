@@ -3,9 +3,9 @@
 //! off, edit, duplicate, delete, and change the order they run in.
 
 use dioxus::prelude::*;
-use podium_core::schema::{Slide, Trigger};
-use podium_core::Id;
-use podium_edit::Op;
+use scormcraft_core::schema::{Slide, Trigger};
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
 
 use super::lookup::Lookup;
 use super::model::{

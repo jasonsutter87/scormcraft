@@ -125,7 +125,7 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX invitations_by_email ON invitations(email);
     "#,
-    // 5: course ids are unique per tenant, not across Podium. A course id
+    // 5: course ids are unique per tenant, not across SCORMCraft. A course id
     // comes from the document (an import keeps its file's id), so two
     // tenants can hold the same one, and a create can no longer tell a
     // caller that some other tenant has it. The three course tables are
@@ -262,7 +262,7 @@ const MIGRATIONS: &[&str] = &[
     );
     "#,
     // 9: an invitation is accepted with a link, not by signing up with its
-    // email: Podium doesn't verify email addresses, so whoever registered an
+    // email: SCORMCraft doesn't verify email addresses, so whoever registered an
     // invited address first used to join. The link's token is kept hashed.
     // Invitations from before have no token and can't be accepted: send
     // them again.
@@ -296,7 +296,7 @@ const MIGRATIONS: &[&str] = &[
     "#,
 ];
 
-/// A libSQL database with Podium's schema applied.
+/// A libSQL database with SCORMCraft's schema applied.
 #[derive(Clone)]
 pub struct Database {
     // One connection, serialised: SQLite allows one writer, and this keeps
@@ -312,7 +312,7 @@ async fn remote(url: &str, auth_token: Option<String>) -> Result<libsql::Databas
 #[cfg(not(feature = "remote"))]
 async fn remote(url: &str, _auth_token: Option<String>) -> Result<libsql::Database> {
     let _ = url;
-    Err(StoreError::Unsupported("this build has no hosted-database support: build podium-server with `--features remote` to use a libsql:// or https:// database"))
+    Err(StoreError::Unsupported("this build has no hosted-database support: build scormcraft-server with `--features remote` to use a libsql:// or https:// database"))
 }
 
 impl Database {
@@ -356,7 +356,7 @@ impl Database {
         drop(rows);
         if applied > MIGRATIONS.len() {
             return Err(StoreError::Corrupt(format!(
-                "database schema version {applied} is newer than this build's {}; run a newer Podium",
+                "database schema version {applied} is newer than this build's {}; run a newer SCORMCraft",
                 MIGRATIONS.len()
             )));
         }
@@ -421,8 +421,8 @@ mod tests {
             .unwrap();
         }
         let db = Database::open(path, None).await.unwrap();
-        let tenant = podium_core::Id::try_from(t.to_owned()).unwrap();
-        let course = podium_core::Id::try_from(c.to_owned()).unwrap();
+        let tenant = scormcraft_core::Id::try_from(t.to_owned()).unwrap();
+        let course = scormcraft_core::Id::try_from(c.to_owned()).unwrap();
         let rec = db.get_course(&tenant, &course).await.unwrap();
         assert_eq!((rec.revision, rec.course.metadata.title.get("en")), (2, Some("Old")));
         assert_eq!(db.list_revisions(&tenant, &course).await.unwrap().len(), 2);

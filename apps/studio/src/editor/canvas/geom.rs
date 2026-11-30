@@ -3,8 +3,8 @@
 //! distribute, and flips. Nothing here touches the UI, so it is unit tested
 //! natively. All lengths are stage pixels.
 
-use podium_core::schema::{Block, Position, Size};
-use podium_core::Id;
+use scormcraft_core::schema::{Block, Position, Size};
+use scormcraft_core::Id;
 
 /// How close (in screen pixels) an edge must come to a guide to snap to it.
 pub const SNAP_PX: f64 = 6.0;
@@ -526,7 +526,7 @@ mod tests {
 
     #[test]
     fn flipping_toggles_and_mirrors_in_a_group() {
-        let mut b = Block::new(Position { x: 10.0, y: 10.0 }, Size { width: 20.0, height: 20.0 }, crate::editor::actions::new_shape(podium_core::schema::ShapeKind::Rectangle));
+        let mut b = Block::new(Position { x: 10.0, y: 10.0 }, Size { width: 20.0, height: 20.0 }, crate::editor::actions::new_shape(scormcraft_core::schema::ShapeKind::Rectangle));
         b.base.rotation = 30.0;
         let f = flipped(&b, true, None);
         assert!(f.base.flip_h && !f.base.flip_v);

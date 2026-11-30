@@ -1,5 +1,5 @@
 //! Checks the theme packs under `packs/`: the files parse, every template slide
-//! is a real Podium slide, every `var(--pd-key)` colour is defined, every font
+//! is a real SCORMCraft slide, every `var(--pd-key)` colour is defined, every font
 //! and media file exists, and each template validates as part of a course.
 //!
 
@@ -7,7 +7,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use podium_core::schema::{Course, Slide};
+use scormcraft_core::schema::{Course, Slide};
 use regex::Regex;
 use serde_json::{json, Value};
 
@@ -60,7 +60,7 @@ fn theme_json_parses_and_describes_the_pack() {
     let semver = Regex::new(r"^\d+\.\d+\.\d+$").unwrap();
     for id in PACKS {
         let pack = load(id);
-        assert_eq!(pack["podiumThemePack"], 1, "{id}");
+        assert_eq!(pack["scormcraftThemePack"], 1, "{id}");
         assert_eq!(pack["id"], id);
         assert!(semver.is_match(pack["version"].as_str().unwrap()), "{id} version");
         assert!(!pack["name"].as_str().unwrap().is_empty() && !pack["description"].as_str().unwrap().is_empty());
@@ -89,7 +89,7 @@ fn theme_json_parses_and_describes_the_pack() {
 }
 
 #[test]
-fn every_template_slide_is_a_podium_slide() {
+fn every_template_slide_is_a_scormcraft_slide() {
     for id in PACKS {
         let pack = load(id);
         let mut seen = BTreeSet::new();
@@ -273,4 +273,12 @@ fn templates_validate_as_a_course_in_every_colourway() {
             assert_eq!(course.slides().count(), count);
         }
     }
+}
+
+/// Packs written before the rename say `podiumThemePack`; they still read.
+#[test]
+fn the_old_format_key_is_still_read() {
+    let json = include_str!("../testdata/sample/theme.json").replace("scormcraftThemePack", "podiumThemePack");
+    let pack = scormcraft_theme_packs::ThemePack::from_json(&json).expect("reads");
+    assert_eq!(pack.scormcraft_theme_pack, 1);
 }

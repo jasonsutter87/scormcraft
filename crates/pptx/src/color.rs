@@ -29,7 +29,7 @@ impl Rgba {
         Some(Rgba { r: (v >> 16) as u8, g: (v >> 8) as u8, b: v as u8, a: 1.0 })
     }
 
-    /// A CSS colour `podium_core::Color` accepts: `#rrggbb`, or `rgba()`
+    /// A CSS colour `scormcraft_core::Color` accepts: `#rrggbb`, or `rgba()`
     /// when translucent.
     pub fn css(self) -> String {
         if self.a >= 0.999 {
@@ -313,9 +313,9 @@ mod tests {
     }
 
     #[test]
-    fn every_css_form_validates_as_a_podium_colour() {
+    fn every_css_form_validates_as_a_scormcraft_colour() {
         for c in [Rgba::BLACK, Rgba { r: 1, g: 2, b: 3, a: 0.25 }] {
-            assert!(podium_core::Color::try_from(c.css()).is_ok(), "{}", c.css());
+            assert!(scormcraft_core::Color::try_from(c.css()).is_ok(), "{}", c.css());
         }
     }
 

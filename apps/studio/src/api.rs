@@ -1,4 +1,4 @@
-//! Typed client for Podium's HTTP API.
+//! Typed client for SCORMCraft's HTTP API.
 //!
 //! In the browser the studio is served from the API's origin, so the
 //! HttpOnly session cookie rides along automatically; in the Mac app the
@@ -6,14 +6,14 @@
 //! the CSRF header the server requires on cookie-authenticated writes.
 
 use crate::http::{Req, Resp};
-use podium_api::{
+use scormcraft_api::{
     AddMemberRequest, AssetInfo, ChangePasswordRequest, UpdateAccountRequest, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
     GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
     ReviewLinkInfo, ReviewSession, SessionResponse, SetResolvedRequest, SignupRequest, ThemePackResponse, UpdateCourseRequest,
     VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE, REVIEW_PATH,
 };
-use podium_core::schema::Course;
-use podium_core::Id;
+use scormcraft_core::schema::Course;
+use scormcraft_core::Id;
 use serde::de::DeserializeOwned;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -172,7 +172,7 @@ pub async fn delete_course(tenant: &Id, id: &Id) -> ApiResult<()> {
     finish(req("DELETE", format!("{}/{id}", courses(tenant)))).await
 }
 
-/// Import a course file: a SCORM zip, a Podium course or a Lectern course.
+/// Import a course file: a SCORM zip, a SCORMCraft course or a Lectern course.
 pub async fn import_course(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ImportResponse> {
     finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/import")).header("content-type", "application/octet-stream").body(bytes)).await
 }
@@ -195,7 +195,7 @@ fn attachment_name(header: &str) -> Option<String> {
     (!name.is_empty() && !name.contains(['/', '\\'])).then(|| name.to_owned())
 }
 
-/// The organisation's theme packs: its own and the ones built into Podium.
+/// The organisation's theme packs: its own and the ones built into SCORMCraft.
 pub async fn list_theme_packs(tenant: &Id) -> ApiResult<Vec<ThemePackResponse>> {
     get_all(&format!("{API_PREFIX}/tenants/{tenant}/themes")).await
 }
@@ -205,7 +205,7 @@ pub async fn delete_theme_pack(tenant: &Id, id: &str) -> ApiResult<()> {
     finish(req("DELETE", format!("{API_PREFIX}/tenants/{tenant}/themes/{id}"))).await
 }
 
-/// Import a `.podiumtheme` file.
+/// Import a `.scormcrafttheme` file.
 pub async fn import_theme_pack(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ThemePackResponse> {
     finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/themes")).header("content-type", "application/zip").body(bytes)).await
 }
@@ -292,13 +292,13 @@ pub async fn members(tenant: &Id) -> ApiResult<MembersInfo> {
 
 /// Invite someone, or change a member's role. An invitation comes back with
 /// its link; a role change with nothing.
-pub async fn add_member(tenant: &Id, req: &AddMemberRequest) -> ApiResult<Option<podium_api::InvitationSent>> {
+pub async fn add_member(tenant: &Id, req: &AddMemberRequest) -> ApiResult<Option<scormcraft_api::InvitationSent>> {
     send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/members"), req).await
 }
 
 /// Join the organisation an invitation's link is for, as the signed-in user.
-pub async fn accept_invitation(token: &str) -> ApiResult<podium_api::TenantInfo> {
-    send_json("POST", format!("{API_PREFIX}/invitations/accept"), &podium_api::AcceptInvitationRequest { token: token.to_owned() }).await
+pub async fn accept_invitation(token: &str) -> ApiResult<scormcraft_api::TenantInfo> {
+    send_json("POST", format!("{API_PREFIX}/invitations/accept"), &scormcraft_api::AcceptInvitationRequest { token: token.to_owned() }).await
 }
 
 pub async fn remove_member(tenant: &Id, user: &Id) -> ApiResult<()> {
@@ -306,30 +306,30 @@ pub async fn remove_member(tenant: &Id, user: &Id) -> ApiResult<()> {
     finish(req("DELETE", url)).await
 }
 
-pub async fn billing(tenant: &Id) -> ApiResult<podium_api::BillingInfo> {
+pub async fn billing(tenant: &Id) -> ApiResult<scormcraft_api::BillingInfo> {
     get(&format!("{API_PREFIX}/tenants/{tenant}/billing")).await
 }
 
 /// The organisation's billing after the server has asked Stripe for the
 /// latest subscription (owners; after checkout and on Refresh).
-pub async fn billing_synced(tenant: &Id) -> ApiResult<podium_api::BillingInfo> {
+pub async fn billing_synced(tenant: &Id) -> ApiResult<scormcraft_api::BillingInfo> {
     get(&format!("{API_PREFIX}/tenants/{tenant}/billing?sync=true")).await
 }
 
 /// Stripe's checkout page for `plan`.
-pub async fn checkout(tenant: &Id, plan: podium_api::Plan) -> ApiResult<podium_api::BillingRedirect> {
-    send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/billing/checkout"), &podium_api::CheckoutRequest { plan }).await
+pub async fn checkout(tenant: &Id, plan: scormcraft_api::Plan) -> ApiResult<scormcraft_api::BillingRedirect> {
+    send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/billing/checkout"), &scormcraft_api::CheckoutRequest { plan }).await
 }
 
 /// Stripe's billing page for the organisation.
-pub async fn billing_portal(tenant: &Id) -> ApiResult<podium_api::BillingRedirect> {
+pub async fn billing_portal(tenant: &Id) -> ApiResult<scormcraft_api::BillingRedirect> {
     send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/billing/portal"), &serde_json::json!({})).await
 }
 
 /// Turn a member's access off (`on` false) or back on.
 pub async fn set_member_access(tenant: &Id, user: &Id, on: bool) -> ApiResult<()> {
     let url = format!("{API_PREFIX}/tenants/{tenant}/members/{user}/access");
-    send_json("POST", url, &podium_api::MemberAccessRequest { on }).await
+    send_json("POST", url, &scormcraft_api::MemberAccessRequest { on }).await
 }
 
 pub async fn cancel_invitation(tenant: &Id, email: &str) -> ApiResult<()> {

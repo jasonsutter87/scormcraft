@@ -11,10 +11,10 @@ use axum::extract::State;
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
 use axum::http::HeaderValue;
 use axum::response::{IntoResponse, Response};
-use podium_auth::Permission;
-use podium_core::{Id, MediaSrc};
-use podium_export::{export_scorm, media_refs, Version};
-use podium_store::{AssetStore, CourseStore};
+use scormcraft_auth::Permission;
+use scormcraft_core::{Id, MediaSrc};
+use scormcraft_export::{export_scorm, media_refs, Version};
+use scormcraft_store::{AssetStore, CourseStore};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 
@@ -29,7 +29,7 @@ const MAX_MEDIA_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PLAYER_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_PLAYER_DEPTH: usize = 8;
 
-const NOT_CONFIGURED: &str = "player build not configured: set PODIUM_PLAYER_DIR to the built player \
+const NOT_CONFIGURED: &str = "player build not configured: set SCORMCRAFT_PLAYER_DIR to the built player \
     (apps/player-web, built with `dx build --platform web --profile player`)";
 
 #[derive(Deserialize)]
@@ -122,11 +122,11 @@ fn read_player(dir: &FsPath) -> ApiResult<Vec<(String, Vec<u8>)>> {
     }
     let mut out = Vec::new();
     walk(dir, "", 0, &mut 0, &mut out).map_err(|e| match e.kind() {
-        std::io::ErrorKind::NotFound => ApiError::Unavailable(format!("player build not found: PODIUM_PLAYER_DIR points at a missing folder ({e})")),
+        std::io::ErrorKind::NotFound => ApiError::Unavailable(format!("player build not found: SCORMCRAFT_PLAYER_DIR points at a missing folder ({e})")),
         _ => ApiError::Internal(format!("reading the player build: {e}")),
     })?;
     if !out.iter().any(|(p, _)| p == "index.html") {
-        return Err(ApiError::Unavailable("player build not usable: PODIUM_PLAYER_DIR has no index.html".into()));
+        return Err(ApiError::Unavailable("player build not usable: SCORMCRAFT_PLAYER_DIR has no index.html".into()));
     }
     Ok(out)
 }

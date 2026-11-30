@@ -37,7 +37,7 @@ pub fn focus_later(el: Option<Focusable>) {
     let Some(el) = el else { return };
     #[cfg(target_arch = "wasm32")]
     spawn(async move {
-        podium_platform::sleep(0).await;
+        scormcraft_platform::sleep(0).await;
         let _ = el.focus();
     });
     #[cfg(not(target_arch = "wasm32"))]

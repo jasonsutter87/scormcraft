@@ -8,6 +8,6 @@ test('an owner finds Billing in the avatar menu; a server without Stripe charges
   await page.getByRole('button', { name: 'Account' }).click();
   await page.getByRole('menuitem', { name: 'Billing' }).click();
   await expect(page.getByRole('heading', { name: 'Billing' })).toBeVisible();
-  await expect(page.getByText("This copy of Podium doesn't charge.")).toBeVisible();
+  await expect(page.getByText("This copy of SCORMCraft doesn't charge.")).toBeVisible();
   await expect(page.getByRole('button', { name: /Choose/ })).toHaveCount(0);
 });

@@ -1,10 +1,10 @@
 //! Storyline importer: turns an Articulate Storyline 360 `.story` file into a
-//! Podium course.
+//! SCORMCraft course.
 //!
 //! A `.story` file is a zip of OOXML-style XML: `story/story.xml` (scenes,
 //! variables, the media library), one `story/slides/slide*.xml` per slide
 //! (objects with positions, timing, states and triggers) and the media under
-//! `story/media/`. [`import`] converts what has a Podium equivalent, hands
+//! `story/media/`. [`import`] converts what has a SCORMCraft equivalent, hands
 //! back the media files the course refers to, and lists in `notes` what it
 //! changed or could not carry over.
 //!
@@ -32,9 +32,9 @@ mod xml;
 pub use archive::looks_like_story;
 pub use error::ImportError;
 pub use media::PLACEHOLDER_PREFIX;
-pub use podium_scorm::{resolve, ImportAsset};
+pub use scormcraft_scorm::{resolve, ImportAsset};
 
-use podium_core::schema::Course;
+use scormcraft_core::schema::Course;
 
 /// Upper bound on the file's own size; larger uploads are refused unread.
 pub const MAX_INPUT_BYTES: usize = 100 * 1024 * 1024;

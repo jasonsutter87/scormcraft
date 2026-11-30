@@ -2,8 +2,8 @@
 
 use std::collections::HashMap;
 
-use podium_core::schema::{BranchingPath, Course};
-use podium_core::Id;
+use scormcraft_core::schema::{BranchingPath, Course};
+use scormcraft_core::Id;
 
 use crate::vars::Variables;
 
@@ -99,7 +99,7 @@ pub fn next_position(route: &[usize], outline: &Outline, current: usize) -> Opti
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::ScalarValue;
+    use scormcraft_core::schema::ScalarValue;
     use serde_json::json;
 
     fn id(n: u32) -> String {

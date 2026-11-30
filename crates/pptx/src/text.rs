@@ -1,5 +1,5 @@
 //! Text bodies: the style a run ends up with after inheritance, and the
-//! sanitised HTML Podium text blocks take.
+//! sanitised HTML SCORMCraft text blocks take.
 //!
 //! A run's look comes from, lowest first: the presentation's default text
 //! style, the master's title/body/other style, the shape's own style
@@ -7,14 +7,14 @@
 //! the shape's, then the paragraph and the run itself. Callers build that
 //! list of [`LstStyle`]s; [`convert`] folds it per paragraph level.
 //!
-//! The HTML uses only what Podium's sanitiser keeps: `p`, `ul`/`ol`/`li`,
+//! The HTML uses only what SCORMCraft's sanitiser keeps: `p`, `ul`/`ol`/`li`,
 //! `br`, `strong`, `em`, `u`, `s`, `sub`, `sup`, `span` with a handful of
 //! typography declarations, and `a` with an https or mailto link. What
 //! every run shares with the first one is set once on the block's
 //! `TextStyle`, so a plain text box stays plain markup.
 
-use podium_core::schema::{FontWeight, TextStyle, TextTransform, VerticalAlign};
-use podium_core::Color;
+use scormcraft_core::schema::{FontWeight, TextStyle, TextTransform, VerticalAlign};
+use scormcraft_core::Color;
 use roxmltree::Node;
 
 use crate::color::{Palette, Rgba};
@@ -329,13 +329,13 @@ pub fn convert(txbody: Node, stack: &[LstStyle], body: &BodyProps, env: &TextEnv
         font_family: base_run.font.clone().map(|f| clean_family(&f)).unwrap_or_else(|| TextStyle::default().font_family),
         font_size: base_px.clamp(1.0, 1000.0),
         font_weight: if base_run.bold == Some(true) { FontWeight::W700 } else { FontWeight::W400 },
-        font_style: if base_run.italic == Some(true) { podium_core::schema::FontStyle::Italic } else { Default::default() },
+        font_style: if base_run.italic == Some(true) { scormcraft_core::schema::FontStyle::Italic } else { Default::default() },
         color: Color::try_from(base_run.color.unwrap_or(Rgba::BLACK).css()).unwrap_or_else(|_| Color::hex("#000000")),
         text_align: match base_para.align.unwrap_or(Algn::Left) {
-            Algn::Left => podium_core::schema::TextAlign::Left,
-            Algn::Center => podium_core::schema::TextAlign::Center,
-            Algn::Right => podium_core::schema::TextAlign::Right,
-            Algn::Justify => podium_core::schema::TextAlign::Justify,
+            Algn::Left => scormcraft_core::schema::TextAlign::Left,
+            Algn::Center => scormcraft_core::schema::TextAlign::Center,
+            Algn::Right => scormcraft_core::schema::TextAlign::Right,
+            Algn::Justify => scormcraft_core::schema::TextAlign::Justify,
         },
         vertical_align: body.anchor,
         line_height: line_height(&base_para, base_px, env.px_per_pt),
@@ -345,7 +345,7 @@ pub fn convert(txbody: Node, stack: &[LstStyle], body: &BodyProps, env: &TextEnv
     };
     style.font_size = (style.font_size * 100.0).round() / 100.0;
     if body.no_wrap {
-        style.overflow = Some(podium_core::schema::TextOverflow::ExpandX);
+        style.overflow = Some(scormcraft_core::schema::TextOverflow::ExpandX);
     }
 
     let mixed_fonts = paras.iter().flat_map(|p| &p.spans).any(|s| !s.text.trim().is_empty() && s.props.font != base_run.font && s.props.font.is_some());
@@ -552,9 +552,9 @@ mod tests {
         assert_eq!(t.style.font_family, "Impact");
         assert_eq!(t.style.font_size, 58.67);
         assert_eq!(t.style.font_weight, FontWeight::W700);
-        assert_eq!(t.style.font_style, podium_core::schema::FontStyle::Italic);
+        assert_eq!(t.style.font_style, scormcraft_core::schema::FontStyle::Italic);
         assert_eq!(t.style.color.as_str(), "#b30000");
-        assert_eq!(t.style.text_align, podium_core::schema::TextAlign::Center);
+        assert_eq!(t.style.text_align, scormcraft_core::schema::TextAlign::Center);
         assert_eq!(t.style.letter_spacing, 4.0);
     }
 
@@ -668,7 +668,7 @@ mod tests {
     }
 
     #[test]
-    fn the_html_survives_podiums_text_limits() {
+    fn the_html_survives_scormcrafts_text_limits() {
         let (t, _) = run("<a:p><a:r><a:t>x</a:t></a:r></a:p>", "");
         assert!(t.style.font_family.len() < 255);
         assert!(Color::try_from(t.style.color.as_str().to_owned()).is_ok());

@@ -1,4 +1,4 @@
-//! `podium` command-line tool.
+//! `scormcraft` command-line tool.
 
 mod narrate;
 mod pack;
@@ -6,18 +6,19 @@ mod theme;
 
 use std::process::ExitCode;
 
-use podium_core::schema::{Course, CourseError};
-use podium_lectern_import::{import, ImportError};
+use scormcraft_core::schema::{Course, CourseError};
+use scormcraft_lectern_import::{import, ImportError};
 
 const USAGE: &str = "usage:
-  podium validate <course.json>...
-  podium import <lectern.json> [-o <out.json>]
-  podium narrate <course.json> <narration.json> -o <course.zip>
-  podium theme <course.json> <pack/theme.json> [--colorway <id>] -o <out.json>
-  podium theme check <pack.podiumtheme | pack-folder>...
-  podium theme pack <pack-folder> [-o <out.podiumtheme>]";
+  scormcraft validate <course.json>...
+  scormcraft import <lectern.json> [-o <out.json>]
+  scormcraft narrate <course.json> <narration.json> -o <course.zip>
+  scormcraft theme <course.json> <pack/theme.json> [--colorway <id>] -o <out.json>
+  scormcraft theme check <pack.scormcrafttheme | pack-folder>...
+  scormcraft theme pack <pack-folder> [-o <out.scormcrafttheme>]";
 
 fn main() -> ExitCode {
+    scormcraft_core::compat::adopt_legacy_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.split_first() {
         Some((cmd, files)) if cmd == "validate" && !files.is_empty() => validate(files),

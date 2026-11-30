@@ -16,11 +16,11 @@ mod ops;
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Course, Scene, Slide, SlideKind};
-use podium_core::Id;
-use podium_edit::Op;
-use podium_render::components::{Env, Stage, View};
-use podium_render::css::BaseUrl;
+use scormcraft_core::schema::{Course, Scene, Slide, SlideKind};
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
+use scormcraft_render::components::{Env, Stage, View};
+use scormcraft_render::css::BaseUrl;
 
 use self::graph::{analyze, Edge, EdgeKind};
 use self::layout::{connect, fit, zoom_at, Layout, Metrics, Rect};

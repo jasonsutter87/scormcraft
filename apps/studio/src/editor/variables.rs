@@ -4,9 +4,9 @@
 //! use first says what will be cleaned up, then does it as one undo step.
 
 use dioxus::prelude::*;
-use podium_core::schema::{ScalarValue, Variable, VariableScope, VariableType};
-use podium_core::Id;
-use podium_edit::Op;
+use scormcraft_core::schema::{ScalarValue, Variable, VariableScope, VariableType};
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
 
 use super::triggers::{
     check_name, default_for, delete_ops, new_variable, places_of, type_name, usage_of, Opt, Select, Usage, ValueField,

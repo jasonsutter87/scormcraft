@@ -1,9 +1,9 @@
-//! The course library: list, create, import (SCORM, Storyline, Podium or
+//! The course library: list, create, import (SCORM, Storyline, SCORMCraft or
 //! Lectern files) and delete courses.
 
 use dioxus::prelude::*;
-use podium_core::schema::Course;
-use podium_core::Id;
+use scormcraft_core::schema::Course;
+use scormcraft_core::Id;
 
 use crate::{api, Route, Session};
 
@@ -22,7 +22,7 @@ pub fn blank_course(title: &str, locale: &str) -> Course {
     course
 }
 
-fn updated(c: &podium_api::CourseSummary) -> String {
+fn updated(c: &scormcraft_api::CourseSummary) -> String {
     c.updated_at.format("%Y-%m-%d %H:%M").to_string()
 }
 
@@ -61,7 +61,7 @@ async fn import_theme(tenant: &Id, file: dioxus::html::FileData) -> String {
 }
 
 /// What a theme import did, for the notice under the library heading.
-fn theme_summary(r: &podium_api::ThemePackResponse) -> String {
+fn theme_summary(r: &scormcraft_api::ThemePackResponse) -> String {
     let p = &r.pack;
     let templates = match p.templates.len() {
         0 => String::new(),
@@ -72,9 +72,9 @@ fn theme_summary(r: &podium_api::ThemePackResponse) -> String {
 }
 
 /// What an import did, for the notice under the library heading.
-fn import_summary(name: &str, r: &podium_api::ImportResponse) -> String {
+fn import_summary(name: &str, r: &scormcraft_api::ImportResponse) -> String {
     let kind = match r.format.as_str() {
-        "podium" => "Podium course".to_owned(),
+        "scormcraft" => "SCORMCraft course".to_owned(),
         "lectern" => "Lectern course".to_owned(),
         "storyline" => "Storyline course".to_owned(),
         "pptx" => "PowerPoint deck".to_owned(),
@@ -177,11 +177,11 @@ pub fn LibraryPage() -> Element {
                 }
                 label { class: "studio-button ghost studio-file",
                     "Import course"
-                    input { r#type: "file", accept: ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json", title: "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a Podium or Lectern course (.json)", onchange: import }
+                    input { r#type: "file", accept: ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json", title: "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft or Lectern course (.json)", onchange: import }
                 }
                 label { class: "studio-button ghost studio-file",
                     "Import theme"
-                    input { r#type: "file", accept: ".podiumtheme,.zip,application/zip", title: "A Podium theme pack (.podiumtheme): colours, fonts and slide templates for your courses", onchange: import_theme_file }
+                    input { r#type: "file", accept: ".scormcrafttheme,.podiumtheme,.zip,application/zip", title: "A SCORMCraft theme pack (.scormcrafttheme): colours, fonts and slide templates for your courses", onchange: import_theme_file }
                 }
             }
             if let Some(m) = message() {
@@ -218,8 +218,8 @@ fn plural(n: u64) -> &'static str {
 /// One course: a link into the editor, and a delete button that asks first.
 #[component]
 fn CourseRow(
-    course: podium_api::CourseSummary,
-    comments: Option<podium_api::CommentCountsInfo>,
+    course: scormcraft_api::CourseSummary,
+    comments: Option<scormcraft_api::CommentCountsInfo>,
     tenant: Id,
     confirm_delete: Signal<Option<Id>>,
     on_error: EventHandler<String>,
@@ -272,10 +272,10 @@ fn CourseRow(
 mod tests {
     use super::*;
 
-    fn response(format: &str, notes: &[&str]) -> podium_api::ImportResponse {
-        let now = podium_core::now();
-        podium_api::ImportResponse {
-            course: podium_api::CourseResponse { id: Id::new(), revision: 1, course: blank_course("Imported", "en"), created_at: now, updated_at: now },
+    fn response(format: &str, notes: &[&str]) -> scormcraft_api::ImportResponse {
+        let now = scormcraft_core::now();
+        scormcraft_api::ImportResponse {
+            course: scormcraft_api::CourseResponse { id: Id::new(), revision: 1, course: blank_course("Imported", "en"), created_at: now, updated_at: now },
             notes: notes.iter().map(|n| (*n).to_owned()).collect(),
             pending_assets: 0,
             format: format.to_owned(),
@@ -284,15 +284,15 @@ mod tests {
 
     #[test]
     fn the_theme_notice_names_the_pack_and_what_it_holds() {
-        let now = podium_core::now();
+        let now = scormcraft_core::now();
         let pack = serde_json::from_value(serde_json::json!({
-            "podiumThemePack": 1, "id": "field-manual", "name": "Field Manual", "version": "1.2.0",
+            "scormcraftThemePack": 1, "id": "field-manual", "name": "Field Manual", "version": "1.2.0",
             "theme": { "id": "fm", "name": "Field Manual" },
             "colorways": [{ "id": "a", "name": "A", "palette": { "accent": "#fff" } }],
             "templates": []
         }))
         .unwrap();
-        let r = podium_api::ThemePackResponse { pack, builtin: false, created_at: now, updated_at: now };
+        let r = scormcraft_api::ThemePackResponse { pack, builtin: false, created_at: now, updated_at: now };
         let msg = theme_summary(&r);
         assert!(msg.starts_with("Imported the theme Field Manual v1.2.0 (1 colourway(s))."), "{msg}");
     }

@@ -1,14 +1,14 @@
 {
   "$schema": "https://json-schema.org/draft/2020-12/schema",
-  "$id": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
-  "title": "Podium theme pack (theme.json)",
-  "description": "The manifest of a .podiumtheme file. It covers the pack's own fields exactly; the theme and each template slide are Podium course JSON, which Podium checks in full on import (this schema describes their outline and the colour rule).",
+  "$id": "https://tryscormcraft.com/schemas/theme-pack/1.json",
+  "title": "SCORMCraft theme pack (theme.json)",
+  "description": "The manifest of a .scormcrafttheme file. It covers the pack's own fields exactly; the theme and each template slide are SCORMCraft course JSON, which SCORMCraft checks in full on import (this schema describes their outline and the colour rule).",
   "type": "object",
   "additionalProperties": false,
-  "required": ["podiumThemePack", "id", "name", "version", "theme"],
+  "required": ["scormcraftThemePack", "id", "name", "version", "theme"],
   "properties": {
-    "$schema": { "type": "string", "maxLength": 2048, "description": "This schema's URL, so an editor checks the file as it is written. Podium ignores it." },
-    "podiumThemePack": { "const": 1, "description": "The format version." },
+    "$schema": { "type": "string", "maxLength": 2048, "description": "This schema's URL, so an editor checks the file as it is written. SCORMCraft ignores it." },
+    "scormcraftThemePack": { "const": 1, "description": "The format version." },
     "id": { "$ref": "#/$defs/packId", "description": "Importing the same id again replaces the pack when the version is newer." },
     "name": { "type": "string", "minLength": 1, "maxLength": 200 },
     "version": { "type": "string", "pattern": "^[0-9]{1,9}\\.[0-9]{1,9}\\.[0-9]{1,9}$", "examples": ["1.0.0"] },
@@ -51,7 +51,7 @@
       }
     },
     "theme": {
-      "description": "Podium's Theme (crates/core/src/schema/course.rs). Leave out theme.pack: the studio sets it.",
+      "description": "SCORMCraft's Theme (crates/core/src/schema/course.rs). Leave out theme.pack: the studio sets it.",
       "type": "object",
       "required": ["id", "name"],
       "properties": {
@@ -92,7 +92,7 @@
       }
     },
     "font": {
-      "description": "Podium's FontEntry (crates/core/src/schema/media.rs). The file is in the zip.",
+      "description": "SCORMCraft's FontEntry (crates/core/src/schema/media.rs). The file is in the zip.",
       "type": "object",
       "required": ["id", "family", "source", "url"],
       "properties": {
@@ -121,7 +121,7 @@
         "category": { "enum": ["series", "cover", "divider", "concept", "steps", "checklist", "quiz", "summary", "other"] },
         "description": { "type": "string" },
         "slide": {
-          "description": "A Podium Slide: type content, quiz or results (not quiz-pool). Every id is a UUID, optionally prefixed (text-<uuid>). Positions are absolute stage pixels, 1280x720 by default.",
+          "description": "A SCORMCraft Slide: type content, quiz or results (not quiz-pool). Every id is a UUID, optionally prefixed (text-<uuid>). Positions are absolute stage pixels, 1280x720 by default.",
           "type": "object",
           "required": ["id", "name", "type"],
           "properties": {

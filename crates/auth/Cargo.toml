@@ -1,5 +1,5 @@
 [package]
-name = "podium-auth"
+name = "scormcraft-auth"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -9,7 +9,7 @@ publish.workspace = true
 [dependencies]
 argon2 = "0.5"
 hex = "0.4.3"
-podium-core = { version = "0.1.0", path = "../core" }
+scormcraft-core = { version = "0.1.0", path = "../core" }
 rand = "0.10.3"
 sha2 = "0.11.1"
 thiserror = "2.0.21"

@@ -90,7 +90,7 @@ and `src/page.rs`.
 | 13 | Unauthenticated request with a bad parameter -> parameter error | `401` first |
 
 Library-level: `ErrorBody` gained a field (struct literals need `notes`),
-`podium_api::Page`, `API_PREFIX`, `REQUEST_ID_HEADER`, `error_code` are new.
+`scormcraft_api::Page`, `API_PREFIX`, `REQUEST_ID_HEADER`, `error_code` are new.
 
 ## Decisions and the things deliberately left alone
 
@@ -181,9 +181,9 @@ Noted, not changed:
 
 ## Verification
 
-- `cargo test --workspace --exclude podium-studio --exclude podium-player-web`:
+- `cargo test --workspace --exclude scormcraft-studio --exclude scormcraft-player-web`:
   135 tests pass (was 122): 5 more end-to-end API tests, 5 OpenAPI contract
   tests, 3 pagination unit tests.
 - `cargo clippy --workspace --all-targets ... -- -D warnings`: clean.
-- `cargo build` and `cargo clippy` of `podium-studio` and `podium-player-web`
+- `cargo build` and `cargo clippy` of `scormcraft-studio` and `scormcraft-player-web`
   for `wasm32-unknown-unknown`: clean.

@@ -7,8 +7,8 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::middleware::Next;
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use podium_api::{error_code as code, ErrorBody, REQUEST_ID_HEADER};
-use podium_core::Id;
+use scormcraft_api::{error_code as code, ErrorBody, REQUEST_ID_HEADER};
+use scormcraft_core::Id;
 
 /// Give the request an id (keeping a sane one the caller sent) and echo it on
 /// the response, so a client report can be matched to a log line.

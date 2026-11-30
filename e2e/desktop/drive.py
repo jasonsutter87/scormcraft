@@ -1,7 +1,7 @@
-"""Drive the Podium Mac app the way Playwright drives the browser.
+"""Drive the SCORMCraft Mac app the way Playwright drives the browser.
 
 The app (a development build, `--features desktop`) runs each script written
-to its PODIUM_DRIVE_DIR as the body of an async function in its window and
+to its SCORMCRAFT_DRIVE_DIR as the body of an async function in its window and
 writes what it returns beside it (see `apps/studio/src/desktop`). This module
 launches the app with fresh data, sends scripts, waits for conditions and
 screenshots the app's own window (never the screen).
@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "target/debug/podium-studio"
+APP = ROOT / "target/debug/scormcraft-studio"
 HERE = Path(__file__).resolve().parent
 
 
@@ -26,7 +26,7 @@ class Failed(AssertionError):
 
 class App:
     def __init__(self, data_dir=None, out_dir=None):
-        self.tmp = Path(tempfile.mkdtemp(prefix="podium-desktop-"))
+        self.tmp = Path(tempfile.mkdtemp(prefix="scormcraft-desktop-"))
         self.data = Path(data_dir) if data_dir else self.tmp / "data"
         self.drive = self.tmp / "drive"
         self.saved = self.tmp / "saved"
@@ -35,7 +35,7 @@ class App:
         self.out.mkdir(parents=True, exist_ok=True)
         self.log_path = self.tmp / "app.log"
         self.n = 0
-        env = dict(os.environ, PODIUM_DATA_DIR=str(self.data), PODIUM_DRIVE_DIR=str(self.drive), PODIUM_SAVE_DIR=str(self.saved), RUST_BACKTRACE="1", RUST_LOG="warn")
+        env = dict(os.environ, SCORMCRAFT_DATA_DIR=str(self.data), SCORMCRAFT_DRIVE_DIR=str(self.drive), SCORMCRAFT_SAVE_DIR=str(self.saved), RUST_BACKTRACE="1", RUST_LOG="warn")
         self.log = open(self.log_path, "w")
         self.proc = subprocess.Popen([str(APP)], cwd=ROOT, env=env, stdout=self.log, stderr=subprocess.STDOUT)
         self.wait("return document.readyState === 'complete' && !!document.querySelector('body *')", timeout=60)
@@ -126,7 +126,7 @@ class App:
     def api(self, method, path, body=None):
         """Call the app's own server from its window, as the signed-in author."""
         js = f"""
-            const r = await fetch({json.dumps(path)}, {{ method: {json.dumps(method)}, headers: {{ 'x-podium-csrf': '1', 'content-type': 'application/json' }}, body: {json.dumps(json.dumps(body)) if body is not None else 'undefined'} }});
+            const r = await fetch({json.dumps(path)}, {{ method: {json.dumps(method)}, headers: {{ 'x-scormcraft-csrf': '1', 'content-type': 'application/json' }}, body: {json.dumps(json.dumps(body)) if body is not None else 'undefined'} }});
             const text = await r.text();
             let data = null; try {{ data = JSON.parse(text); }} catch (_) {{}}
             return {{ status: r.status, data }};"""
@@ -141,15 +141,15 @@ class App:
         """The app's windows, by title."""
         self.window_id()
         tool = self.tmp / "winid"
-        lines = subprocess.run([str(tool), "podium-studio"], capture_output=True, text=True).stdout.splitlines()
+        lines = subprocess.run([str(tool), "scormcraft-studio"], capture_output=True, text=True).stdout.splitlines()
         return [" ".join(l.split()[1:-2]) for l in lines if len(l.split()) > 3 and int(float(l.split()[-1])) > 100]
 
     def window_id(self):
         tool = self.tmp / "winid"
         if not tool.exists():
             subprocess.run(["swiftc", "-O", "-o", str(tool), str(HERE / "winid.swift")], check=True, capture_output=True)
-        lines = subprocess.run([str(tool), "podium-studio"], capture_output=True, text=True).stdout.splitlines()
-        main = [l for l in lines if "Podium Studio" in l] or lines
+        lines = subprocess.run([str(tool), "scormcraft-studio"], capture_output=True, text=True).stdout.splitlines()
+        main = [l for l in lines if "SCORMCraft Studio" in l] or lines
         return main[-1].split()[0] if main else None
 
     def shot(self, name):

@@ -14,8 +14,8 @@
 //! `rows::db_time`.
 
 use async_trait::async_trait;
-use podium_core::schema::{Course, SlideKind};
-use podium_core::{now, Id, Timestamp, Validate};
+use scormcraft_core::schema::{Course, SlideKind};
+use scormcraft_core::{now, Id, Timestamp, Validate};
 use serde::{Deserialize, Serialize};
 
 use crate::rows::{db_time, parse_id, parse_time};
@@ -236,7 +236,7 @@ impl CourseStore for Database {
         actor: Option<&Id>,
     ) -> Result<CourseRecord> {
         if &course.id != id {
-            let mut v = podium_core::Validator::default();
+            let mut v = scormcraft_core::Validator::default();
             v.error("id", "does not match the course being updated");
             v.finish()?;
         }

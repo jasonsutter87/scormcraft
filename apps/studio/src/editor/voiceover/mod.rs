@@ -14,8 +14,8 @@ mod subtitles;
 mod waveform;
 
 use dioxus::prelude::*;
-use podium_core::schema::{CaptionCue, SlideAudio};
-use podium_core::{Id, LocaleKey, MediaSrc};
+use scormcraft_core::schema::{CaptionCue, SlideAudio};
+use scormcraft_core::{Id, LocaleKey, MediaSrc};
 
 use self::audio::Narration;
 use self::peaks::Peaks;
@@ -209,7 +209,7 @@ fn VoiceoverWindow() -> Element {
     use_future(move || async move {
         let mut vo = vo;
         loop {
-            podium_platform::sleep(TICK_MS).await;
+            scormcraft_platform::sleep(TICK_MS).await;
             if !*vo.playing.peek() {
                 continue;
             }

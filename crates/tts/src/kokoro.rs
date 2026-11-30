@@ -244,7 +244,7 @@ fn list_voices(dir: &Path) -> Result<BTreeMap<String, VoiceInfo>, TtsError> {
 /// ONNX Runtime allows one environment per process, so loads share it.
 fn environment() -> Result<&'static Environment, TtsError> {
     static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
-    ENV.get_or_init(|| ort::environment::init().with_name("podium-tts").build().map_err(|e| e.to_string()))
+    ENV.get_or_init(|| ort::environment::init().with_name("scormcraft-tts").build().map_err(|e| e.to_string()))
         .as_ref()
         .map_err(|e| TtsError::Engine(e.clone()))
 }
@@ -289,7 +289,7 @@ mod tests {
     }
 
     fn tempdir() -> PathBuf {
-        let dir = std::env::temp_dir().join(format!("podium-tts-{}-{:?}", std::process::id(), std::thread::current().id()));
+        let dir = std::env::temp_dir().join(format!("scormcraft-tts-{}-{:?}", std::process::id(), std::thread::current().id()));
         std::fs::create_dir_all(&dir).unwrap();
         dir
     }

@@ -1,13 +1,13 @@
-//! Convert Lectern course JSON into a Podium [`Course`].
+//! Convert Lectern course JSON into a SCORMCraft [`Course`].
 //!
-//! Lectern's schema accepted shapes Podium's core rejects. This crate
+//! Lectern's schema accepted shapes SCORMCraft's core rejects. This crate
 //! rewrites them on the raw JSON first, then parses and validates with
-//! `podium-core`:
+//! `scormcraft-core`:
 //!
 //! - invalid or duplicate ids get fresh UUIDs, and references to them are
 //!   rewritten where the old id was unambiguous
 //! - the `assets` library is lifted out of the document (assets are server
-//!   records in Podium) and returned for upload
+//!   records in SCORMCraft) and returned for upload
 //! - bare-string `altText` becomes a localized string
 //! - bare-string fill-in-blank answers become `{ value }` entries
 //! - `theme.questionChrome` is reshaped to typed fills
@@ -15,16 +15,16 @@
 //!
 //! Every change is recorded in [`Import::notes`].
 //!
-//! Lectern was Podium's TypeScript proof of concept; its schema (Zod, in its
+//! Lectern was SCORMCraft's TypeScript proof of concept; its schema (Zod, in its
 //! `packages/core`) is not part of this repository. The files in
 //! `tests/fixtures` are the record of what Lectern wrote, so keep them when
-//! the Lectern sources are gone. `podium-player`'s `real_courses` test plays
+//! the Lectern sources are gone. `scormcraft-player`'s `real_courses` test plays
 //! them through this importer too.
 
 use std::collections::{HashMap, HashSet};
 
-use podium_core::schema::{Block, Course, CourseError};
-use podium_core::{Color, Id};
+use scormcraft_core::schema::{Block, Course, CourseError};
+use scormcraft_core::{Color, Id};
 use serde_json::{json, Map, Value};
 
 /// Upper bound on input size; larger files are malformed or hostile.
@@ -48,7 +48,7 @@ pub enum ImportError {
     NotJson(serde_json::Error),
     #[error("not a Lectern course: {0}")]
     NotACourse(&'static str),
-    /// Converted, but the result still fails Podium validation.
+    /// Converted, but the result still fails SCORMCraft validation.
     #[error("{error}")]
     Invalid { error: CourseError, notes: Vec<String> },
 }
@@ -87,7 +87,7 @@ pub fn import(json: &str) -> Result<Import, ImportError> {
     drop_orphan_timeline_entries(&mut course, &mut notes);
     drop_broken_triggers(&mut course, &mut notes);
     drop_broken_block_actions(&mut course, &mut notes);
-    match podium_core::Validate::check(&course) {
+    match scormcraft_core::Validate::check(&course) {
         Ok(()) => Ok(Import { course, assets, notes }),
         Err(e) => Err(ImportError::Invalid { error: CourseError::Invalid(e), notes }),
     }
@@ -113,11 +113,11 @@ fn drop_orphan_timeline_entries(course: &mut Course, notes: &mut Vec<String>) {
 /// don't exist. Lectern files exported from Storyline lose some targets,
 /// and a trigger with no target can't fire meaningfully.
 ///
-/// Relies on the wording of `podium-core`'s integrity messages ("refers to
+/// Relies on the wording of `scormcraft-core`'s integrity messages ("refers to
 /// unknown ...", "has no state ...") and on their paths; a reworded message
 /// quietly stops the repair, and the import then fails validation.
 fn drop_broken_triggers(course: &mut Course, notes: &mut Vec<String>) {
-    let Err(errs) = podium_core::Validate::check(course) else { return };
+    let Err(errs) = scormcraft_core::Validate::check(course) else { return };
     // Paths look like /scenes/{s}/slides/{l}/triggers/{t}.
     let mut broken: Vec<(usize, usize, usize)> = errs
         .0
@@ -145,7 +145,7 @@ fn drop_broken_triggers(course: &mut Course, notes: &mut Vec<String>) {
 /// the file. Their targets are plain strings, so unlike trigger actions the
 /// id re-minting above doesn't follow them.
 fn drop_broken_block_actions(course: &mut Course, notes: &mut Vec<String>) {
-    use podium_core::schema::{BlockKind, ButtonActionType, HotspotActionType};
+    use scormcraft_core::schema::{BlockKind, ButtonActionType, HotspotActionType};
 
     fn walk(blocks: &mut [Block], f: &mut impl FnMut(&mut Block)) {
         for b in blocks {
@@ -416,7 +416,7 @@ fn reshape_trigger_action(a: &mut Map<String, Value>, n: &mut Counts) {
             }
         }
     }
-    // Podium only opens https links; upgrade plain http ones.
+    // SCORMCraft only opens https links; upgrade plain http ones.
     if kind == "openUrl" {
         if let Some(Value::String(url)) = a.get_mut("url") {
             if let Some(rest) = url.strip_prefix("http://") {
@@ -470,7 +470,7 @@ fn walk_legacy(m: &mut Map<String, Value>, lang: &str, n: &mut Counts) {
         }
     }
     // Lectern's editor wrote timeline entries with `blockId`; its schema
-    // (and Podium's) calls it `objectId`.
+    // (and SCORMCraft's) calls it `objectId`.
     if m.contains_key("startTime") && !m.contains_key("objectId") {
         if let Some(b) = m.remove("blockId") {
             m.insert("objectId".into(), b);
@@ -489,7 +489,7 @@ fn walk_legacy(m: &mut Map<String, Value>, lang: &str, n: &mut Counts) {
     }
 }
 
-/// Lectern stored question chrome paints as free CSS strings. Podium uses a
+/// Lectern stored question chrome paints as free CSS strings. SCORMCraft uses a
 /// typed `Fill`; plain colours carry over and anything else is dropped.
 fn reshape_question_chrome(v: &mut Value, notes: &mut Vec<String>) {
     let Some(theme) = v.get_mut("theme").and_then(Value::as_object_mut) else { return };
@@ -529,7 +529,7 @@ fn reshape_question_chrome(v: &mut Value, notes: &mut Vec<String>) {
     }
     if let Some(d) = old.get("decoration") {
         let src = d.get("src").and_then(Value::as_str).unwrap_or("");
-        if podium_core::MediaSrc::try_from(src).is_ok() {
+        if scormcraft_core::MediaSrc::try_from(src).is_ok() {
             new.insert("decoration".into(), d.clone());
         } else {
             dropped.push("decoration (src must be https:// or a relative path)".into());
@@ -538,7 +538,7 @@ fn reshape_question_chrome(v: &mut Value, notes: &mut Vec<String>) {
     theme.insert("questionChrome".into(), Value::Object(new));
     notes.push("reshaped theme.questionChrome".into());
     if !dropped.is_empty() {
-        notes.push(format!("dropped question chrome values Podium can't represent: {}", dropped.join(", ")));
+        notes.push(format!("dropped question chrome values SCORMCraft can't represent: {}", dropped.join(", ")));
     }
 }
 
@@ -577,7 +577,7 @@ mod tests {
         assert_ne!(slides[0].id(), slides[1].id());
         // The trigger's reference to the re-minted block id was rewritten.
         let block = slides[0].base.blocks[0].id().clone();
-        let podium_core::schema::TriggerEvent::Click { target_id } = &slides[0].base.triggers[0].event else { panic!() };
+        let scormcraft_core::schema::TriggerEvent::Click { target_id } = &slides[0].base.triggers[0].event else { panic!() };
         assert_eq!(target_id, &block);
         assert_eq!(out.assets.len(), 1);
         assert_eq!(out.course.theme.id, "imported");
@@ -651,8 +651,8 @@ mod tests {
         });
         let out = import(&raw.to_string()).unwrap();
         let kept: Vec<bool> = out.course.slides().next().unwrap().base.blocks.iter().map(|b| match &b.kind {
-            podium_core::schema::BlockKind::Button { action, .. } => action.is_some(),
-            podium_core::schema::BlockKind::Hotspot { action, .. } => action.is_some(),
+            scormcraft_core::schema::BlockKind::Button { action, .. } => action.is_some(),
+            scormcraft_core::schema::BlockKind::Hotspot { action, .. } => action.is_some(),
             _ => unreachable!(),
         }).collect();
         assert_eq!(kept, [true, false, false]);

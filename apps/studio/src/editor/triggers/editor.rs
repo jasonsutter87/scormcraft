@@ -3,9 +3,9 @@
 //! Cancel leaves the course alone and OK is one undo step.
 
 use dioxus::prelude::*;
-use podium_core::schema::Trigger;
-use podium_core::Id;
-use podium_edit::Op;
+use scormcraft_core::schema::Trigger;
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
 
 use super::action_fields::ActionFields;
 use super::condition_fields::ConditionRow;

@@ -8,7 +8,7 @@
 
 use std::fmt::Write;
 
-use podium_core::schema::{Course, FontEntry, FontSource};
+use scormcraft_core::schema::{Course, FontEntry, FontSource};
 
 use crate::css::{css_url, font_family, Assets};
 

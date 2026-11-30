@@ -1,7 +1,7 @@
 //! Transitions: how the current slide enters, its timing, and advancing.
 
 use dioxus::prelude::*;
-use podium_core::schema::{AdvanceBehavior, TransitionType};
+use scormcraft_core::schema::{AdvanceBehavior, TransitionType};
 
 use super::{Big, Group, NumberBox, Small, Stack};
 use crate::editor::actions;

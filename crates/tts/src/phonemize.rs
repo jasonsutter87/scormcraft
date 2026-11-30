@@ -57,10 +57,10 @@ fn ipa(text: &str, language: &str) -> Result<String, TtsError> {
     Ok(String::from_utf8_lossy(&output.stdout).split_whitespace().collect::<Vec<_>>().join(" "))
 }
 
-/// `PODIUM_ESPEAK` if set, else `espeak-ng` from `PATH`, else the usual
+/// `SCORMCRAFT_ESPEAK` if set, else `espeak-ng` from `PATH`, else the usual
 /// install directories.
 fn espeak_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("PODIUM_ESPEAK") {
+    if let Some(p) = std::env::var_os("SCORMCRAFT_ESPEAK") {
         return p.into();
     }
     let name = format!("espeak-ng{}", std::env::consts::EXE_SUFFIX);

@@ -1,4 +1,4 @@
-//! The packs that ship with Podium, from `packs/<id>/` in this crate.
+//! The packs that ship with SCORMCraft, from `packs/<id>/` in this crate.
 
 use std::collections::BTreeMap;
 

@@ -4,7 +4,7 @@
 //! the "change state" triggers that point at it, because the course
 //! doesn't validate with a trigger naming a state its block lacks.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockKind, ObjectState, Slide, TriggerAction, BUILTIN_STATES,
 };
 use serde_json::{json, Value};
@@ -217,18 +217,18 @@ pub fn set_animation(block: &mut Block, state: &str, entering: bool, name: Optio
 }
 
 /// How many triggers on `slide` change `block` to `state`.
-pub fn trigger_uses(slide: &Slide, block: &podium_core::Id, state: &str) -> usize {
+pub fn trigger_uses(slide: &Slide, block: &scormcraft_core::Id, state: &str) -> usize {
     slide.base.triggers.iter().filter(|t| t.actions.iter().any(|a| targets(a, block, state))).count()
 }
 
-fn targets(a: &TriggerAction, block: &podium_core::Id, state: &str) -> bool {
+fn targets(a: &TriggerAction, block: &scormcraft_core::Id, state: &str) -> bool {
     matches!(a, TriggerAction::SetState { target_id, state: s } if target_id == block && s == state)
 }
 
 /// The slide with its "change state" actions for `block`'s `old` state
 /// pointed at `new`, or dropped when `new` is `None`; a trigger left with
 /// no action goes too. `None` when nothing referred to it.
-pub fn retarget_triggers(slide: &Slide, block: &podium_core::Id, old: &str, new: Option<&str>) -> Option<Slide> {
+pub fn retarget_triggers(slide: &Slide, block: &scormcraft_core::Id, old: &str, new: Option<&str>) -> Option<Slide> {
     if trigger_uses(slide, block, old) == 0 {
         return None;
     }
@@ -255,8 +255,8 @@ pub fn retarget_triggers(slide: &Slide, block: &podium_core::Id, old: &str, new:
 mod tests {
     use super::*;
     use crate::editor::triggers::fixture::{course, id};
-    use podium_core::schema::{Trigger, TriggerEvent};
-    use podium_core::Validate;
+    use scormcraft_core::schema::{Trigger, TriggerEvent};
+    use scormcraft_core::Validate;
 
     fn button() -> Block {
         course().find_slide(&id(3)).unwrap().base.blocks[0].clone()
@@ -293,7 +293,7 @@ mod tests {
     #[test]
     fn animations_are_names_the_schema_knows() {
         for (key, _) in ANIMATIONS {
-            let parsed: Result<podium_core::schema::AnimationType, _> = serde_json::from_value(json!(key));
+            let parsed: Result<scormcraft_core::schema::AnimationType, _> = serde_json::from_value(json!(key));
             assert!(parsed.is_ok(), "{key}");
         }
     }

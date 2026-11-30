@@ -4,11 +4,11 @@
 //! means giving it a fixed size. These are plain functions over the course,
 //! so the canvas, the keyboard, the Format pane and the menus share them.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockKind, ContainerLayout, Course, FlowAlign, FlowItem, Position, Size, Sizing, Track, MAX_FLOW_PX,
 };
-use podium_core::Id;
-use podium_edit::{find_block, locate, Op, Parent};
+use scormcraft_core::Id;
+use scormcraft_edit::{find_block, locate, Op, Parent};
 
 /// Smallest fixed size a resize can set, in stage pixels.
 pub const MIN_FIXED: f64 = 4.0;
@@ -280,13 +280,13 @@ pub fn parse_tracks(text: &str) -> Option<Vec<Track>> {
             Some(if px { Track::Px(n) } else { Track::Fr(n) })
         })
         .collect::<Option<_>>()?;
-    (!tracks.is_empty() && tracks.len() <= podium_core::schema::MAX_TRACKS).then_some(tracks)
+    (!tracks.is_empty() && tracks.len() <= scormcraft_core::schema::MAX_TRACKS).then_some(tracks)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::Validate;
+    use scormcraft_core::Validate;
     use serde_json::json;
 
     fn id(n: u32) -> Id {
@@ -317,7 +317,7 @@ mod tests {
     /// Apply the op `f` makes from the course, and check the result is valid.
     fn run(c: &mut Course, f: impl FnOnce(&Course) -> Option<Op>) {
         let op = f(c).expect("an op");
-        podium_edit::apply(c, op).unwrap();
+        scormcraft_edit::apply(c, op).unwrap();
         c.check().unwrap();
     }
 
@@ -344,9 +344,9 @@ mod tests {
     fn arrows_move_a_child_earlier_or_later_and_stop_at_the_ends() {
         let mut c = flow_course();
         let op = reorder_op(&c, &id(12), Shift::Earlier).unwrap();
-        let undo = podium_edit::apply(&mut c, op).unwrap();
+        let undo = scormcraft_edit::apply(&mut c, op).unwrap();
         assert_eq!(order(&c, 10), [id(12), id(11), id(13)]);
-        podium_edit::apply(&mut c, undo).unwrap();
+        scormcraft_edit::apply(&mut c, undo).unwrap();
         assert_eq!(order(&c, 10), [id(11), id(12), id(13)]);
         assert!(reorder_op(&c, &id(11), Shift::Earlier).is_none());
         assert!(reorder_op(&c, &id(13), Shift::Later).is_none());
@@ -428,7 +428,7 @@ mod tests {
         let mut c = course(json!([shape(101, 300, 20, 100, 50), shape(102, 0, 20, 100, 50), shape(103, 150, 20, 100, 50), shape(104, 0, 400, 5, 5)]));
         let ids = [id(101), id(102), id(103)];
         let op = wrap_op(&c, &ids, ContainerLayout::Row).unwrap();
-        podium_edit::apply(&mut c, op).unwrap();
+        scormcraft_edit::apply(&mut c, op).unwrap();
         c.check().unwrap();
         let slide = c.slides().next().unwrap();
         assert_eq!(slide.base.blocks.len(), 2, "three became one row; the fourth stays");
@@ -443,8 +443,8 @@ mod tests {
         let mut c2 = course(json!([shape(101, 300, 20, 100, 50), shape(102, 0, 20, 100, 50), shape(103, 150, 20, 100, 50), shape(104, 0, 400, 5, 5)]));
         let before = c2.clone();
         let op = wrap_op(&c2, &ids, ContainerLayout::Row).unwrap();
-        let undo = podium_edit::apply(&mut c2, op).unwrap();
-        podium_edit::apply(&mut c2, undo).unwrap();
+        let undo = scormcraft_edit::apply(&mut c2, op).unwrap();
+        scormcraft_edit::apply(&mut c2, undo).unwrap();
         assert_eq!(c2, before);
     }
 

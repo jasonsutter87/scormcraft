@@ -9,12 +9,12 @@ works in.
 normally would (a page, a few key slides, the fonts you want). When you like
 it, say:
 
-> Make a Podium theme pack from this design. Read `docs/themes/README.md` in
-> the Podium repo for the format, and start from `docs/themes/starter/`. Name it "..." with colourways "..." and
+> Make a SCORMCraft theme pack from this design. Read `docs/themes/README.md` in
+> the SCORMCraft repo for the format, and start from `docs/themes/starter/`. Name it "..." with colourways "..." and
 > **layouts** for cover, divider, concept, steps, checklist, quiz and summary.
 > I'm attaching the font files.
 
-Check what you get with `podium theme check`, the same as any other pack (see
+Check what you get with `scormcraft theme check`, the same as any other pack (see
 [making and checking a pack](README.md#making-and-checking-a-pack)). Then
 import the file at **Courses > Import theme** and try it on a course:
 apply it, flip through the colourways, insert every template.
@@ -43,9 +43,9 @@ apply it, flip through the colourways, insert every template.
    Use SVG files for flat art only if the colours won't need to change.
 6. **Write** `theme.json` with the `$schema` line first, as the starter has it,
    put it at the top of the zip with `fonts/` and
-   `media/`, and name the file `<name>.podiumtheme`.
+   `media/`, and name the file `<name>.scormcrafttheme`.
 7. **Check before handing it over.** If you can run commands, run
-   `podium theme check` on the folder and `podium theme pack` to zip it, and
+   `scormcraft theme check` on the folder and `scormcraft theme pack` to zip it, and
    fix everything it reports. Otherwise check by hand: every path in `theme.json` is in
    the zip; every template has the fields above; each colour is a literal or an
    exact `var(--pd-name)` whose name exists in `theme.colors` (fixed colour or
@@ -53,5 +53,5 @@ apply it, flip through the colourways, insert every template.
    version is a new, higher `major.minor.patch` if the pack replaces an earlier
    one.
 
-When Podium refuses a pack, the error lists each problem with its JSON path.
+When SCORMCraft refuses a pack, the error lists each problem with its JSON path.
 Fix those and re-zip.

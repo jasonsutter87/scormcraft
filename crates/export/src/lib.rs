@@ -1,22 +1,22 @@
 //! Export: packages a course as a zip any SCORM 1.2 or SCORM 2004 (4th
 //! edition) LMS can launch and track, as an xAPI package ([`Version::Xapi`],
 //! with `tincan.xml`), or as a website for any web host ([`Version::Web`]:
-//! the same files, no manifest). `podium-scorm` imports
+//! the same files, no manifest). `scormcraft-scorm` imports
 //! either again without loss.
 //!
 //! The package is the built player (the files the caller passes in), the
-//! course as `podium/course.json` and its files under `podium/media/`
-//! (the layout `podium_scorm` reads back), an `index.html` that launches the
+//! course as `scormcraft/course.json` and its files under `scormcraft/media/`
+//! (the layout `scormcraft_scorm` reads back), an `index.html` that launches the
 //! player on that course, and the `imsmanifest.xml` describing one SCO: the
 //! whole course. The player reports to the LMS itself (see
-//! `podium_player::lms`).
+//! `scormcraft_player::lms`).
 
 mod manifest;
 
 use std::io::{Cursor, Write};
 
-use podium_core::schema::Course;
-use podium_core::MediaSrc;
+use scormcraft_core::schema::Course;
+use scormcraft_core::MediaSrc;
 use serde_json::Value;
 use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
@@ -24,10 +24,10 @@ use zip::ZipWriter;
 pub use manifest::Version;
 
 /// The course inside the package.
-pub const COURSE_PATH: &str = "podium/course.json";
+pub const COURSE_PATH: &str = "scormcraft/course.json";
 
 /// The course's files inside the package.
-pub const MEDIA_DIR: &str = "podium/media/";
+pub const MEDIA_DIR: &str = "scormcraft/media/";
 
 /// Folder a course's own media paths start with, e.g. `media/vo-1.wav`.
 const SOURCE_MEDIA_DIR: &str = "media/";
@@ -128,7 +128,7 @@ pub fn media_refs(course: &Course) -> Vec<MediaSrc> {
     out
 }
 
-/// Point every reference to a course file at `podium/media/`, and collect
+/// Point every reference to a course file at `scormcraft/media/`, and collect
 /// the files. A reference no file answers is left alone.
 fn rewrite_media(v: &mut Value, media: &impl Fn(&MediaSrc) -> Option<Vec<u8>>, out: &mut Vec<(String, Vec<u8>)>) {
     match v {
@@ -164,7 +164,7 @@ fn launch_page(built: &[u8]) -> Vec<u8> {
     let mut html = String::from_utf8_lossy(built).replace("=\"/./", "=\"./").replace("=\"/", "=\"./");
     // The replacement above turned `//host/x` into `.//host/x`; undo it.
     html = html.replace("=\".//", "=\"//");
-    let tags = format!("<meta name=\"podium-course\" content=\"{COURSE_PATH}\"><meta name=\"podium-base\" content=\".\">");
+    let tags = format!("<meta name=\"scormcraft-course\" content=\"{COURSE_PATH}\"><meta name=\"scormcraft-base\" content=\".\">");
     match html.find("</head>") {
         Some(at) => html.insert_str(at, &tags),
         None => html.insert_str(0, &tags),
@@ -177,16 +177,16 @@ mod tests {
     use std::collections::BTreeMap;
     use std::io::Read;
 
-    use podium_core::schema::SlideAudio;
-    use podium_core::LocaleKey;
-    use podium_scorm::ImportKind;
+    use scormcraft_core::schema::SlideAudio;
+    use scormcraft_core::LocaleKey;
+    use scormcraft_scorm::ImportKind;
 
     use super::*;
 
     const PLAYER_PAGE: &str = r#"<!DOCTYPE html>
 <html>
     <head>
-        <title>Podium</title>
+        <title>SCORMCraft</title>
     <link rel="preload" as="script" href="/./assets/player-dx1.js" crossorigin></head>
     <body>
         <div id="main"></div>
@@ -261,7 +261,7 @@ mod tests {
         let doc = roxmltree::Document::parse(xml).unwrap();
         let root = doc.root_element();
         assert!(root.has_tag_name((ims, "manifest")));
-        assert!(root.attribute("identifier").unwrap().starts_with("podium-"));
+        assert!(root.attribute("identifier").unwrap().starts_with("scormcraft-"));
         let orgs = ns(root, ims, "organizations")[0];
         let org = ns(orgs, ims, "organization");
         assert_eq!(org.len(), 1);
@@ -332,11 +332,11 @@ mod tests {
     #[test]
     fn package_layout() {
         let files = export(Version::Scorm12);
-        for path in ["imsmanifest.xml", "index.html", "assets/player-dx1.js", "assets/player_bg-dx2.wasm", COURSE_PATH, "podium/media/vo one.wav", "podium/media/vo-2.wav", "podium/media/thumb.png"] {
+        for path in ["imsmanifest.xml", "index.html", "assets/player-dx1.js", "assets/player_bg-dx2.wasm", COURSE_PATH, "scormcraft/media/vo one.wav", "scormcraft/media/vo-2.wav", "scormcraft/media/thumb.png"] {
             assert!(files.contains_key(path), "{path}");
         }
-        assert!(!files.contains_key("podium/media/gone.wav"));
-        assert_eq!(files["podium/media/vo-2.wav"], b"RIFF-two");
+        assert!(!files.contains_key("scormcraft/media/gone.wav"));
+        assert_eq!(files["scormcraft/media/vo-2.wav"], b"RIFF-two");
         // The script finds its WebAssembly relative to the page.
         assert_eq!(files["assets/player-dx1.js"], br#"init({module_or_path:"./assets/player_bg-dx2.wasm"})"#);
         // The manifest is the first entry.
@@ -350,8 +350,8 @@ mod tests {
         let page = std::str::from_utf8(&files["index.html"]).unwrap();
         assert!(!page.contains("=\"/"), "{page}");
         assert!(page.contains("src=\"./assets/player-dx1.js\"") && page.contains("href=\"./assets/player-dx1.js\""));
-        assert!(page.contains("<meta name=\"podium-course\" content=\"podium/course.json\">"));
-        assert!(page.contains("<meta name=\"podium-base\" content=\".\">"));
+        assert!(page.contains("<meta name=\"scormcraft-course\" content=\"scormcraft/course.json\">"));
+        assert!(page.contains("<meta name=\"scormcraft-base\" content=\".\">"));
         // The link the page makes is a file in the package.
         assert!(files.contains_key("assets/player-dx1.js"));
     }
@@ -361,9 +361,9 @@ mod tests {
         let files = export(Version::Scorm12);
         let json = std::str::from_utf8(&files[COURSE_PATH]).unwrap();
         let packaged = Course::from_json(json).unwrap();
-        assert_eq!(packaged.metadata.thumbnail.as_ref().unwrap().as_str(), "podium/media/thumb.png");
+        assert_eq!(packaged.metadata.thumbnail.as_ref().unwrap().as_str(), "scormcraft/media/thumb.png");
         let audio: Vec<String> = packaged.slides().filter_map(|s| s.base.audio.as_ref()).flat_map(|a| a.src.values().map(|v| v.to_string())).collect();
-        assert_eq!(audio, ["podium/media/vo one.wav", "podium/media/vo one.wav", "podium/media/vo-2.wav", "media/gone.wav"]);
+        assert_eq!(audio, ["scormcraft/media/vo one.wav", "scormcraft/media/vo one.wav", "scormcraft/media/vo-2.wav", "media/gone.wav"]);
     }
 
     /// Export then import gives the same course: same slides, same
@@ -376,9 +376,9 @@ mod tests {
         assert!(files.contains_key("index.html") && files.contains_key(COURSE_PATH));
         assert!(files.keys().any(|p| p.starts_with(MEDIA_DIR)), "the course's files come along");
         let page = std::str::from_utf8(&files["index.html"]).unwrap();
-        assert!(page.contains("podium/course.json"), "the page opens the course: {page}");
-        // And it comes back into Podium whole, like a SCORM package.
-        let back = podium_scorm::import(&export_scorm(&course_with_media(), media, &player(), Version::Web).unwrap()).unwrap();
+        assert!(page.contains("scormcraft/course.json"), "the page opens the course: {page}");
+        // And it comes back into SCORMCraft whole, like a SCORM package.
+        let back = scormcraft_scorm::import(&export_scorm(&course_with_media(), media, &player(), Version::Web).unwrap()).unwrap();
         assert_eq!((back.kind, back.scorm_version), (ImportKind::Lossless, None));
     }
 
@@ -389,13 +389,13 @@ mod tests {
         let doc = std::str::from_utf8(&files["tincan.xml"]).unwrap();
         let xml = roxmltree::Document::parse(doc).unwrap();
         let activity = xml.descendants().find(|n| n.has_tag_name("activity")).unwrap();
-        assert_eq!(activity.attribute("id"), Some(format!("urn:podium:course:{}", course_with_media().id).as_str()));
+        assert_eq!(activity.attribute("id"), Some(format!("urn:scormcraft:course:{}", course_with_media().id).as_str()));
         assert_eq!(activity.attribute("type"), Some("http://adlnet.gov/expapi/activities/course"));
         let launch = activity.children().find(|n| n.has_tag_name("launch")).unwrap();
         assert_eq!(launch.text(), Some("index.html"));
         assert!(files.contains_key("index.html") && files.contains_key(COURSE_PATH));
-        // It comes back into Podium whole too.
-        let back = podium_scorm::import(&export_scorm(&course_with_media(), media, &player(), Version::Xapi).unwrap()).unwrap();
+        // It comes back into SCORMCraft whole too.
+        let back = scormcraft_scorm::import(&export_scorm(&course_with_media(), media, &player(), Version::Xapi).unwrap()).unwrap();
         assert_eq!(back.kind, ImportKind::Lossless);
     }
 
@@ -404,13 +404,13 @@ mod tests {
         for version in [Version::Scorm12, Version::Scorm2004] {
             let original = course_with_media();
             let zip = export_scorm(&original, media, &player(), version).unwrap();
-            let got = podium_scorm::import(&zip).unwrap();
+            let got = scormcraft_scorm::import(&zip).unwrap();
             assert_eq!(got.kind, ImportKind::Lossless);
             assert_eq!(
                 got.scorm_version,
                 Some(match version {
-                    Version::Scorm12 => podium_scorm::ScormVersion::V12,
-                    Version::Scorm2004 => podium_scorm::ScormVersion::V2004,
+                    Version::Scorm12 => scormcraft_scorm::ScormVersion::V12,
+                    Version::Scorm2004 => scormcraft_scorm::ScormVersion::V2004,
                     Version::Xapi | Version::Web => unreachable!("only SCORM here"),
                 })
             );
@@ -425,7 +425,7 @@ mod tests {
             assets.sort();
             assert_eq!(
                 assets,
-                [("podium/media/thumb.png", &b"\x89PNG"[..]), ("podium/media/vo one.wav", b"RIFF-one"), ("podium/media/vo-2.wav", b"RIFF-two")]
+                [("scormcraft/media/thumb.png", &b"\x89PNG"[..]), ("scormcraft/media/vo one.wav", b"RIFF-one"), ("scormcraft/media/vo-2.wav", b"RIFF-two")]
             );
             // The course refers to those placeholders, and to the missing file as before.
             let placeholders: Vec<&str> = got.assets.iter().map(|a| a.placeholder.as_str()).collect();
@@ -444,7 +444,7 @@ mod tests {
         for file in ["phishing-awareness.json", "customer-service.json"] {
             let original = course(file);
             let zip = export_scorm(&original, |_| None, &player(), Version::Scorm2004).unwrap();
-            let got = podium_scorm::import(&zip).unwrap();
+            let got = scormcraft_scorm::import(&zip).unwrap();
             assert_eq!(serde_json::to_value(&got.course).unwrap(), serde_json::to_value(&original).unwrap(), "{file}");
             assert!(got.assets.is_empty());
         }

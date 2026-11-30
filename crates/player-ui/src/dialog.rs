@@ -8,7 +8,7 @@ use crate::focus;
 fn next_id() -> String {
     use std::sync::atomic::{AtomicU32, Ordering};
     static NEXT: AtomicU32 = AtomicU32::new(1);
-    format!("podium-dialog-{}", NEXT.fetch_add(1, Ordering::Relaxed))
+    format!("scormcraft-dialog-{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
 /// What had focus when the dialog opened, to give it back on close.

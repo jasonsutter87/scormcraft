@@ -4,8 +4,8 @@
 //!
 //! Cues on one slide never overlap and are kept in time order.
 
-use podium_core::schema::CaptionCue;
-use podium_core::Id;
+use scormcraft_core::schema::CaptionCue;
+use scormcraft_core::Id;
 
 use super::peaks::Peaks;
 

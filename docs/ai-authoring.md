@@ -1,18 +1,18 @@
-# Building Podium slides as an AI
+# Building SCORMCraft slides as an AI
 
-Podium slides are JSON. This guide is for a model that writes that JSON. Follow
+SCORMCraft slides are JSON. This guide is for a model that writes that JSON. Follow
 it and the slides validate, render the same in the studio, the player and an
 LMS export, and a person can still open them in the studio and edit them.
 
 The whole course format is also a JSON Schema,
-[`schema/course.schema.json`](../schema/course.schema.json), made from Podium's
+[`schema/course.schema.json`](../schema/course.schema.json), made from SCORMCraft's
 own types. Check a course against it before importing: it catches wrong field
-names, types and values. Podium's import still checks what a schema can't, such
+names, types and values. SCORMCraft's import still checks what a schema can't, such
 as ids that must point at something.
 
 ## The rule: lay out with flow, not coordinates
 
-Podium has two ways to place a block:
+SCORMCraft has two ways to place a block:
 
 - **Flow.** A `container` block with `layout` of `row`, `column` or `grid`
   arranges its children, the way CSS flexbox and grid do. You say how big each

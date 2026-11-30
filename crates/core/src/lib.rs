@@ -1,7 +1,8 @@
-//! Podium's domain model: course data types, their format rules and their
+//! SCORMCraft's domain model: course data types, their format rules and their
 //! structural validation. Shared by the server, studio, player and CLI.
 
 pub mod access;
+pub mod compat;
 pub mod limits;
 pub mod schema;
 pub mod types;

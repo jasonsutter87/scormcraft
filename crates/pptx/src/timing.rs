@@ -1,14 +1,14 @@
 //! Slide transitions (`p:transition`) and entrance animations
-//! (`p:timing`), mapped to what Podium can play.
+//! (`p:timing`), mapped to what SCORMCraft can play.
 //!
-//! PowerPoint animations run on clicks; Podium timelines run on time. The
+//! PowerPoint animations run on clicks; SCORMCraft timelines run on time. The
 //! click groups of the main sequence are played one after another, each
 //! starting when the previous one ends, with `withEffect` and `afterEffect`
 //! delays kept inside a group. That keeps the order and the stagger, and
 //! drops the clicks.
 
-use podium_core::schema::{AnimationType, SlideTransition, TransitionType};
-use podium_core::schema::Easing;
+use scormcraft_core::schema::{AnimationType, SlideTransition, TransitionType};
+use scormcraft_core::schema::Easing;
 use roxmltree::Node;
 
 use crate::xml;

@@ -1,7 +1,7 @@
 //! Tenants: the organisations that own courses and assets.
 
 use async_trait::async_trait;
-use podium_core::{now, Id, Timestamp};
+use scormcraft_core::{now, Id, Timestamp};
 use serde::{Deserialize, Serialize};
 
 use crate::rows::{db_time, parse_id, parse_time};
@@ -12,7 +12,7 @@ use crate::{Database, Result, StoreError};
 pub struct Tenant {
     pub id: Id,
     pub name: String,
-    /// URL-safe handle, unique across Podium.
+    /// URL-safe handle, unique across SCORMCraft.
     pub slug: String,
     pub created_at: Timestamp,
 }
@@ -33,8 +33,8 @@ pub(crate) fn valid_slug(s: &str) -> bool {
 #[async_trait]
 impl TenantStore for Database {
     async fn create_tenant(&self, name: &str, slug: &str) -> Result<Tenant> {
-        let mut issues = podium_core::Validator::default();
-        issues.len_between("name", name, 1, podium_core::limits::MAX_NAME);
+        let mut issues = scormcraft_core::Validator::default();
+        issues.len_between("name", name, 1, scormcraft_core::limits::MAX_NAME);
         if !valid_slug(slug) {
             issues.error("slug", "must be 1-63 lowercase letters, digits or hyphens");
         }

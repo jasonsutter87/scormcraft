@@ -4,8 +4,8 @@
 use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
-use podium_core::schema::Block;
-use podium_core::Id;
+use scormcraft_core::schema::Block;
+use scormcraft_core::Id;
 
 use super::triggers::TriggerDraft;
 

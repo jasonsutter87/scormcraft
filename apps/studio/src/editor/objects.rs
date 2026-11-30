@@ -5,9 +5,9 @@
 //! lock it.
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, BlockKind};
-use podium_core::Id;
-use podium_edit::{Op, Parent};
+use scormcraft_core::schema::{Block, BlockKind};
+use scormcraft_core::Id;
+use scormcraft_edit::{Op, Parent};
 
 use super::effects::{block_icon, block_label};
 use super::icons::Icon;
@@ -52,7 +52,7 @@ fn restack(doc: Doc, id: Id, parent: Parent, index: usize) {
 
 /// Change one of `id`'s own fields, as one undo step.
 fn patch(doc: Doc, id: &Id, f: impl FnOnce(&mut Block)) {
-    let Some(mut b) = podium_edit::find_block(&doc.course.peek(), id).cloned() else { return };
+    let Some(mut b) = scormcraft_edit::find_block(&doc.course.peek(), id).cloned() else { return };
     f(&mut b);
     doc.edit(Op::ReplaceBlock { block: b }, None);
     doc.seal();

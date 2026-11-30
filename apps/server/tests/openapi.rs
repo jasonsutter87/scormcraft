@@ -6,8 +6,8 @@ use std::sync::Arc;
 use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use http_body_util::BodyExt;
-use podium_server::{app, AppState, Config};
-use podium_store::{Database, LocalBlobStore};
+use scormcraft_server::{app, AppState, Config};
+use scormcraft_store::{Database, LocalBlobStore};
 use serde_json::Value;
 use tower::ServiceExt;
 
@@ -55,7 +55,7 @@ fn error_codes_match_the_server() {
     let spec = spec();
     let documented: BTreeSet<&str> =
         spec["components"]["schemas"]["ErrorCode"]["enum"].as_array().unwrap().iter().map(|c| c.as_str().unwrap()).collect();
-    let emitted: BTreeSet<&str> = podium_api::error_code::ALL.iter().copied().collect();
+    let emitted: BTreeSet<&str> = scormcraft_api::error_code::ALL.iter().copied().collect();
     assert_eq!(documented, emitted);
 }
 

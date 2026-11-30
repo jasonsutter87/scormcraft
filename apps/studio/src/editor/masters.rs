@@ -3,9 +3,9 @@
 //! a slide, and picked per slide in Slide properties.
 
 use dioxus::prelude::*;
-use podium_core::schema::SlideMaster;
-use podium_core::Id;
-use podium_edit::{with_fresh_ids, Op};
+use scormcraft_core::schema::SlideMaster;
+use scormcraft_core::Id;
+use scormcraft_edit::{with_fresh_ids, Op};
 
 use super::Doc;
 

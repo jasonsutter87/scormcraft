@@ -1,7 +1,7 @@
 //! Sign in and sign up.
 
 use dioxus::prelude::*;
-use podium_api::{LoginRequest, SignupRequest};
+use scormcraft_api::{LoginRequest, SignupRequest};
 
 use crate::{api, Route, Session};
 
@@ -10,7 +10,7 @@ struct Mode {
     subtitle: &'static str,
     submit: &'static str,
     switch_to_other: &'static str,
-    /// A new password needs `podium_auth::MIN_PASSWORD_LEN` (10) characters;
+    /// A new password needs `scormcraft_auth::MIN_PASSWORD_LEN` (10) characters;
     /// an existing one is sent as typed.
     password_min: &'static str,
     password_autocomplete: &'static str,
@@ -76,7 +76,7 @@ pub fn AuthPage(#[props(default)] stay: bool) -> Element {
     rsx! {
         main { class: "studio-auth",
             form { class: "studio-card", onsubmit: submit,
-                h1 { "Podium Studio" }
+                h1 { "SCORMCraft Studio" }
                 p { class: "studio-muted", "{mode.subtitle}" }
                 if signing_up() {
                     label { "Your name" input { r#type: "text", required: true, autocomplete: "name", value: "{name}", oninput: move |e| name.set(e.value()) } }

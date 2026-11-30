@@ -1,5 +1,5 @@
 //! Laying a slide out in a theme pack's layout (see
-//! `podium_theme_packs::layout` for what a layout is).
+//! `scormcraft_theme_packs::layout` for what a layout is).
 //!
 //! The slide's content is read by role ([`crate::Content`]), then poured
 //! into a copy of the layout: each slot takes the content block for its
@@ -16,10 +16,10 @@
 //! after the title), drawn like the lead. A layout's labels are its own
 //! words, drawn as written; they are never read back as content.
 
-use podium_core::schema::{Slide, StageSize, Theme};
-use podium_core::Id;
-use podium_theme_packs::layout::{Part, Slot, LAYOUT_PREFIX};
-use podium_theme_packs::TemplateCategory;
+use scormcraft_core::schema::{Slide, StageSize, Theme};
+use scormcraft_core::Id;
+use scormcraft_theme_packs::layout::{Part, Slot, LAYOUT_PREFIX};
+use scormcraft_theme_packs::TemplateCategory;
 use serde_json::{json, Value};
 
 use crate::content::{self, Content, Item};
@@ -73,10 +73,10 @@ pub fn relayout(slide: &Slide, layout: &Slide, stage: StageSize) -> Result<Slide
 /// The category a slide is laid out as: the layout it was given, or a
 /// guess from its content.
 pub fn category_of(slide: &Slide, first: bool) -> TemplateCategory {
-    if let Some(c) = podium_theme_packs::layout::layout_category(slide) {
+    if let Some(c) = scormcraft_theme_packs::layout::layout_category(slide) {
         return c;
     }
-    use podium_core::schema::SlideKind;
+    use scormcraft_core::schema::SlideKind;
     match &slide.kind {
         SlideKind::Quiz { .. } | SlideKind::QuizPool { .. } => return TemplateCategory::Quiz,
         SlideKind::Results { .. } => return TemplateCategory::Summary,
@@ -369,7 +369,7 @@ fn shift(shell: &mut Value, shells: &[Value], i: usize) {
 #[derive(Debug, Clone)]
 pub struct Applied {
     pub theme: Theme,
-    pub fonts: podium_core::schema::FontRegistry,
+    pub fonts: scormcraft_core::schema::FontRegistry,
     pub slides: Vec<Slide>,
     /// Slides that kept their layout: no text to lay out, or a trigger that
     /// points at the old layout's decoration. They are still restyled.
@@ -381,9 +381,9 @@ pub struct Applied {
 /// fonts join the course's, and every slide is restyled. When the pack has
 /// layouts, every slide is also rebuilt in the layout for its category, so
 /// the whole course takes the pack's layout and keeps every word.
-pub fn apply_pack(course: &podium_core::schema::Course, pack: &podium_theme_packs::ThemePack, colorway: Option<&str>) -> Applied {
+pub fn apply_pack(course: &scormcraft_core::schema::Course, pack: &scormcraft_theme_packs::ThemePack, colorway: Option<&str>) -> Applied {
     let mut fonts = course.fonts.clone();
-    fonts.extend(podium_theme_packs::font_registry(&pack.fonts));
+    fonts.extend(scormcraft_theme_packs::font_registry(&pack.fonts));
     let mut theme = pack.themed(colorway);
     if theme.player.is_none() {
         theme.player = course.theme.player.clone();
@@ -396,7 +396,7 @@ pub fn apply_pack(course: &podium_core::schema::Course, pack: &podium_theme_pack
         .slides()
         .enumerate()
         .filter_map(|(i, s)| {
-            let restyled = podium_theme_packs::restyle_slide(s, &course.theme, &theme);
+            let restyled = scormcraft_theme_packs::restyle_slide(s, &course.theme, &theme);
             let category = category_of(s, i == 0);
             let layout = fallbacks(category).iter().find_map(|c| pack.layout(*c));
             let out = match layout.map(|l| relayout(&restyled, l, course.stage_size)) {

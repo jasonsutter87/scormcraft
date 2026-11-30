@@ -9,7 +9,7 @@
 //! still builds in order, emphasis effects don't play, and a block on a
 //! motion path sits at the path's end.
 
-use podium_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Position, Timeline, TimelineEntry, TimelineMode};
+use scormcraft_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Position, Timeline, TimelineEntry, TimelineMode};
 
 /// Is the block on screen at `t_ms` on the slide timeline?
 pub fn block_visible(block: &Block, state: &str, t_ms: f64) -> bool {

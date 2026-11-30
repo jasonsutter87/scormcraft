@@ -1,6 +1,6 @@
 {
-  "$schema": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
-  "podiumThemePack": 1,
+  "$schema": "https://tryscormcraft.com/schemas/theme-pack/1.json",
+  "scormcraftThemePack": 1,
   "id": "starter",
   "name": "Starter",
   "version": "1.0.1",

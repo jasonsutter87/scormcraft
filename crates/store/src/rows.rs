@@ -5,7 +5,7 @@
 //! `list_assets` sort by that text, so every writer goes through
 //! [`db_time`]: mixing `Z` and `+00:00`, or local offsets, breaks the order.
 
-use podium_core::{Id, Timestamp};
+use scormcraft_core::{Id, Timestamp};
 
 use crate::{Result, StoreError};
 

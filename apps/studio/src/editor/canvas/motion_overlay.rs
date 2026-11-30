@@ -7,10 +7,10 @@
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, MotionPath, MotionPathType, Position};
-use podium_core::Id;
-use podium_edit::{find_block, Op};
-use podium_render::motion::path_point;
+use scormcraft_core::schema::{Block, MotionPath, MotionPathType, Position};
+use scormcraft_core::Id;
+use scormcraft_edit::{find_block, Op};
+use scormcraft_render::motion::path_point;
 
 use super::geom::block_rect;
 use super::{Drag, DragKind};
@@ -285,7 +285,7 @@ fn PathView(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::{ShapeKind, Size};
+    use scormcraft_core::schema::{ShapeKind, Size};
 
     fn block() -> Block {
         Block::new(Position { x: 100.0, y: 50.0 }, Size { width: 40.0, height: 20.0 }, crate::editor::actions::new_shape(ShapeKind::Rectangle))

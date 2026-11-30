@@ -3,11 +3,11 @@
 //! list of segments so the pane can emphasise names and flag references
 //! that no longer resolve.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     ComparisonOperator, Condition, FeedbackStyle, LinkTarget, LogicOperator, NavDirection, SetOperator, SwipeDirection,
     Trigger, TriggerAction, TriggerEvent, BUILTIN_STATES,
 };
-use podium_core::Id;
+use scormcraft_core::Id;
 
 use super::lookup::{number, seconds, value_text, Lookup};
 
@@ -272,7 +272,7 @@ pub fn time_hint(ms: f64) -> String {
 mod tests {
     use super::*;
     use crate::editor::triggers::lookup::fixture::{course, id};
-    use podium_core::schema::ScalarValue;
+    use scormcraft_core::schema::ScalarValue;
 
     fn trigger(event: TriggerEvent, actions: Vec<TriggerAction>) -> Trigger {
         Trigger { id: id(100), name: None, event, conditions: vec![], actions, once: false, enabled: true }

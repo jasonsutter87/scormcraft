@@ -10,7 +10,7 @@
 //! - Anything else (Flash, PDFs, custom formats) cannot be shown; the file is
 //!   still carried over as an asset, with a slide that says so.
 
-use podium_core::limits::MAX_BLOCK_BLOB;
+use scormcraft_core::limits::MAX_BLOCK_BLOB;
 use regex::{Captures, Regex};
 use serde_json::Value;
 

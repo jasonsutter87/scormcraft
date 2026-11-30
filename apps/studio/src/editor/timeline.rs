@@ -14,9 +14,9 @@
 //! when it ends and with Alt when it starts (Ctrl or ⌘ for whole seconds).
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, Slide, Timeline, TimelineMode};
-use podium_core::Id;
-use podium_edit::Op;
+use scormcraft_core::schema::{Block, Slide, Timeline, TimelineMode};
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
 
 use super::cues::{CueLabel, CueRow};
 use super::effects::{category_of, effect_name, path_name};
@@ -248,11 +248,11 @@ pub fn TimelinePane() -> Element {
 }
 
 fn is_layout_root(b: &Block) -> bool {
-    b.base.name.as_deref().is_some_and(|n| n.starts_with(podium_theme_packs::layout::LAYOUT_PREFIX))
+    b.base.name.as_deref().is_some_and(|n| n.starts_with(scormcraft_theme_packs::layout::LAYOUT_PREFIX))
 }
 
 /// A block a theme's layout drew on the slide: decoration, not the slide's
-/// content (see `podium_designs::layout`). What a layout draws has ids that
+/// content (see `scormcraft_designs::layout`). What a layout draws has ids that
 /// start `theme-` (`marked`); on a slide laid out before that, the shapes and
 /// labels beside the layout's container are its decoration. The container
 /// holds the content, so it stays a row of its own.
@@ -264,7 +264,7 @@ fn drawn_by_theme(b: &Block, marked: bool, laid_out: bool) -> bool {
         return b.id().as_str().starts_with("theme-");
     }
     laid_out
-        && (matches!(b.kind, podium_core::schema::BlockKind::Shape { .. }) || b.base.name.as_deref() == Some(podium_theme_packs::layout::Slot::Label.name().as_str()))
+        && (matches!(b.kind, scormcraft_core::schema::BlockKind::Shape { .. }) || b.base.name.as_deref() == Some(scormcraft_theme_packs::layout::Slot::Label.name().as_str()))
 }
 
 fn seconds(ms: f64) -> String {

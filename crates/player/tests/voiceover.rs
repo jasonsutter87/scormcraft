@@ -3,9 +3,9 @@
 
 use std::sync::Arc;
 
-use podium_core::schema::Course;
-use podium_core::LocaleKey;
-use podium_player::{Effect, Input, Player};
+use scormcraft_core::schema::Course;
+use scormcraft_core::LocaleKey;
+use scormcraft_player::{Effect, Input, Player};
 use serde_json::{json, Value};
 
 fn id(n: u32) -> String {
@@ -42,7 +42,7 @@ fn course(audio: Value, extra: Value) -> Arc<Course> {
     });
     c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     let c: Course = serde_json::from_value(c).unwrap();
-    podium_core::Validate::check(&c).unwrap();
+    scormcraft_core::Validate::check(&c).unwrap();
     Arc::new(c)
 }
 
@@ -161,7 +161,7 @@ fn subtitles_follow_the_course_until_the_learner_chooses() {
 
 #[test]
 fn old_saved_state_decodes() {
-    let s: podium_player::PlayerState = serde_json::from_value(json!({ "started": true })).unwrap();
+    let s: scormcraft_player::PlayerState = serde_json::from_value(json!({ "started": true })).unwrap();
     assert_eq!(s.captions, None);
 }
 

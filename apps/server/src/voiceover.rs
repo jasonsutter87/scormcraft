@@ -8,11 +8,11 @@ use std::sync::Arc;
 
 use axum::extract::State;
 use axum::response::Response;
-use podium_api::{GenerateVoiceoverRequest, VoiceInfo, VoiceoverResponse, VoiceoverSentence, VoicesResponse};
-use podium_auth::Permission;
-use podium_core::{Id, MimeType};
-use podium_store::{AssetStore, NewAsset};
-use podium_tts::{Kokoro, TtsError};
+use scormcraft_api::{GenerateVoiceoverRequest, VoiceInfo, VoiceoverResponse, VoiceoverSentence, VoicesResponse};
+use scormcraft_auth::Permission;
+use scormcraft_core::{Id, MimeType};
+use scormcraft_store::{AssetStore, NewAsset};
+use scormcraft_tts::{Kokoro, TtsError};
 use tokio::sync::OnceCell;
 
 use crate::auth::Authed;
@@ -56,7 +56,7 @@ pub async fn voices(State(s): State<AppState>, authed: Authed, Path(tenant): Pat
     };
     // Only reads the directory; the model itself waits for the first
     // generate.
-    let listed = tokio::task::spawn_blocking(move || podium_tts::installed_voices(&dir)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    let listed = tokio::task::spawn_blocking(move || scormcraft_tts::installed_voices(&dir)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
     let body = match listed {
         Ok(found) => VoicesResponse { available: true, voices: found.into_iter().map(voice_info).collect() },
         Err(e) => {
@@ -100,7 +100,7 @@ pub async fn generate(
     created(tenant_path(&tenant, &format!("assets/{}", body.asset.id)), body)
 }
 
-fn voice_info(v: podium_tts::VoiceInfo) -> VoiceInfo {
+fn voice_info(v: scormcraft_tts::VoiceInfo) -> VoiceInfo {
     VoiceInfo { id: v.id, name: v.name, language: v.language, locale: v.locale, gender: v.gender }
 }
 

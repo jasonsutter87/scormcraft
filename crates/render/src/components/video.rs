@@ -7,10 +7,10 @@
 //! tracks, so it needs no extra file.
 
 use dioxus::prelude::*;
-use podium_core::schema::VideoChapter;
+use scormcraft_core::schema::VideoChapter;
 
 use super::{BlockEvent, Env};
-use podium_core::Id;
+use scormcraft_core::Id;
 
 /// The chapter showing at `time`: the last one that has started. Chapters
 /// are in the order authored, which need not be time order.
@@ -48,7 +48,7 @@ pub fn VideoPlayer(
     wide: bool,
 ) -> Element {
     let env = use_context::<Env>();
-    let dom = format!("podium-video-{block}");
+    let dom = format!("scormcraft-video-{block}");
     let mut time = use_signal(|| 0.0f64);
     let mut lines = use_signal(Vec::<Line>::new);
     let mut tab = use_signal(|| if chapters.is_empty() { Tab::Transcript } else { Tab::Chapters });
@@ -188,7 +188,7 @@ pub fn bar_heights() -> Vec<u32> {
 #[component]
 pub fn AudioPlayer(block: Id, src: String, autoplay: bool, tracks: Vec<(String, String)>, wide: bool) -> Element {
     let env = use_context::<Env>();
-    let dom = format!("podium-audio-{block}");
+    let dom = format!("scormcraft-audio-{block}");
     let mut time = use_signal(|| 0.0f64);
     let mut length = use_signal(|| 0.0f64);
     let mut playing = use_signal(|| false);
@@ -380,7 +380,7 @@ fn weight(on: bool) -> &'static str {
 
 /// Wait `ms`.
 async fn wait(ms: u32) {
-    podium_platform::sleep(ms).await;
+    scormcraft_platform::sleep(ms).await;
 }
 
 /// Reading and moving the video element: through web-sys in the browser,

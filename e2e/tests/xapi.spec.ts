@@ -16,7 +16,7 @@ async function exportXapi(id: string): Promise<string> {
   const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
   const r = await api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=xapi`);
   expect(r.ok(), await r.text()).toBeTruthy();
-  const dir = mkdtempSync(join(tmpdir(), 'podium-xapi-'));
+  const dir = mkdtempSync(join(tmpdir(), 'scormcraft-xapi-'));
   writeFileSync(join(dir, 'pkg.zip'), await r.body());
   execFileSync('unzip', ['-q', join(dir, 'pkg.zip'), '-d', join(dir, 'pkg')]);
   await api.dispose();
@@ -45,7 +45,7 @@ async function launch(page: Page, pkg: string, lrs: Lrs, params: Record<string, 
       return route.fulfill({ status: 200, headers, contentType: 'application/json', body: '[]' });
     }
     if (url.pathname === '/xapi/activities/state') {
-      expect(url.searchParams.get('stateId')).toBe('podium-resume');
+      expect(url.searchParams.get('stateId')).toBe('scormcraft-resume');
       const agent = JSON.parse(url.searchParams.get('agent')!);
       expect(agent.mbox ?? agent.account?.name).toMatch(/^(mailto:tess@example\.com|tess-7)$/);
       if (req.method() === 'GET') {
@@ -61,7 +61,7 @@ async function launch(page: Page, pkg: string, lrs: Lrs, params: Record<string, 
     endpoint: 'https://lrs.test/xapi/',
     auth: 'Basic dGVzdDp0ZXN0',
     actor: JSON.stringify({ mbox: 'mailto:tess@example.com', name: 'Tess Tester' }),
-    activity_id: 'urn:podium:course:test',
+    activity_id: 'urn:scormcraft:course:test',
     registration: '760e3480-ba55-4991-94b0-01820dbd23a2',
   });
   for (const [k, v] of Object.entries(params)) {
@@ -85,7 +85,7 @@ test('an xAPI package reports to the LRS it was launched with, and resumes from 
   await expect.poll(() => verbs(lrs)).toEqual(expect.arrayContaining(['initialized', 'experienced']));
   const first = lrs.statements.find((s) => s.verb.display['en-US'] === 'experienced');
   expect(first.actor.name).toBe('Tess Tester');
-  expect(first.object.id).toMatch(/^urn:podium:course:test\/slides\//);
+  expect(first.object.id).toMatch(/^urn:scormcraft:course:test\/slides\//);
   expect(first.context.registration).toBe('760e3480-ba55-4991-94b0-01820dbd23a2');
 
   await page.getByRole('button', { name: /^Next/ }).click();
@@ -136,12 +136,12 @@ test('an answered question reaches the LRS as a cmi.interaction, and a return vi
   await expect.poll(() => verbs(lrs)).toContain('answered');
   const answered = lrs.statements.find((s) => s.verb.display['en-US'] === 'answered');
   expect(answered.verb.id).toBe('http://adlnet.gov/expapi/verbs/answered');
-  expect(answered.object.id).toBe('urn:podium:course:test/questions/3eb7ef0e-7990-5db6-8023-68141cba494e');
+  expect(answered.object.id).toBe('urn:scormcraft:course:test/questions/3eb7ef0e-7990-5db6-8023-68141cba494e');
   expect(answered.object.definition.type).toBe('http://adlnet.gov/expapi/activities/cmi.interaction');
   expect(answered.object.definition.interactionType).toBe('true-false');
   expect(answered.object.definition.correctResponsesPattern).toEqual(['false']);
   expect(answered.result).toMatchObject({ success: true, response: 'false', score: { raw: 10, max: 10, scaled: 1 } });
-  expect(answered.context.contextActivities.parent[0].id).toBe('urn:podium:course:test');
+  expect(answered.context.contextActivities.parent[0].id).toBe('urn:scormcraft:course:test');
   await expect.poll(() => lrs.puts).toBeGreaterThan(0);
 
   const again = await page.context().newPage();

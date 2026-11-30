@@ -10,8 +10,8 @@
 
 use std::collections::BTreeMap;
 
-use podium_core::schema::{Block, BlockKind, ContainerLayout};
-use podium_core::Id;
+use scormcraft_core::schema::{Block, BlockKind, ContainerLayout};
+use scormcraft_core::Id;
 
 use super::geom::Rect;
 
@@ -138,7 +138,7 @@ pub fn bar_thickness(scale: f64) -> f64 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::{Position, Size};
+    use scormcraft_core::schema::{Position, Size};
 
     fn id(n: u32) -> Id {
         Id::try_from(format!("{n:08x}-0000-4000-8000-000000000000")).unwrap()
@@ -221,7 +221,7 @@ mod tests {
     }
 
     fn leaf(n: u32) -> Block {
-        Block::new(Position::default(), Size { width: 1.0, height: 1.0 }, crate::editor::actions::new_shape(podium_core::schema::ShapeKind::Circle))
+        Block::new(Position::default(), Size { width: 1.0, height: 1.0 }, crate::editor::actions::new_shape(scormcraft_core::schema::ShapeKind::Circle))
             .with_id(id(n))
     }
 

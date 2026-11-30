@@ -11,11 +11,11 @@
 
 use std::collections::HashSet;
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockKind, ButtonAction, ButtonActionType, Course, FreeformInteraction, HotspotAction, Scene, Slide, SlideCompletionRule, SlideKind,
     SlideLayer, TriggerAction, TriggerEvent,
 };
-use podium_core::Id;
+use scormcraft_core::Id;
 
 use crate::ops::{apply, children_mut, find_block, Op};
 
@@ -114,7 +114,7 @@ pub fn prune_slide(slide: &mut Slide, removed: &Removed) {
     }
 }
 
-fn clear_remediation(question: &mut podium_core::schema::QuestionBase, removed: &Removed) {
+fn clear_remediation(question: &mut scormcraft_core::schema::QuestionBase, removed: &Removed) {
     if question.remediation.as_ref().is_some_and(|r| removed.slides.contains(&r.slide_id)) {
         question.remediation = None;
     }

@@ -3940,7 +3940,7 @@
         },
         "modernPlayer": {
           "default": true,
-          "description": "Mirrors Storyline's \"modern\" versus \"classic\" player style. Lectern\nhad the toggle but nothing read it, and Podium has one player style,\nso it means nothing yet; kept only so imports round-trip.",
+          "description": "Mirrors Storyline's \"modern\" versus \"classic\" player style. Lectern\nhad the toggle but nothing read it, and SCORMCraft has one player style,\nso it means nothing yet; kept only so imports round-trip.",
           "type": "boolean"
         },
         "playerBackground": {
@@ -7799,7 +7799,7 @@
       ]
     }
   },
-  "$id": "urn:podium:course:1.3.0",
+  "$id": "urn:scormcraft:course:1.3.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "a11y": {
@@ -7959,6 +7959,6 @@
     "metadata",
     "scenes"
   ],
-  "title": "Podium course, format 1.3.0",
+  "title": "SCORMCraft course, format 1.3.0",
   "type": "object"
 }

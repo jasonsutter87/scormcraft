@@ -6,10 +6,10 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{
+use scormcraft_core::schema::{
     BackgroundLayer, Block, BlockKind, Course, Localized, QuestionKind, ScalarValue, Slide, SlideKind, SlideLayer, TriggerEvent,
 };
-use podium_core::{Id, MediaSrc};
+use scormcraft_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
 use crate::flow::FlowParent;
@@ -55,11 +55,11 @@ pub struct MorphDelta {
 impl MorphDelta {
     /// CSS that starts the block on its old box and animates it home, with
     /// the `translate` and `scale` properties so the block's own transform
-    /// (rotation, flips, effects) is left alone. `podium-morph` is in the
+    /// (rotation, flips, effects) is left alone. `scormcraft-morph` is in the
     /// player's stylesheet.
     pub fn css(&self, duration_ms: f64) -> String {
         format!(
-            "--pd-mx:{:.1}px;--pd-my:{:.1}px;--pd-msx:{:.4};--pd-msy:{:.4};animation:podium-morph {duration_ms:.0}ms ease-in-out both;",
+            "--pd-mx:{:.1}px;--pd-my:{:.1}px;--pd-msx:{:.4};--pd-msy:{:.4};animation:scormcraft-morph {duration_ms:.0}ms ease-in-out both;",
             self.dx, self.dy, self.sx, self.sy
         )
     }
@@ -191,7 +191,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
         .course()
         .a11y
         .as_ref()
-        .map(|a| format!("--podium-focus-color:{};--podium-focus-width:{}px;", a.focus_indicator_color, a.focus_indicator_width))
+        .map(|a| format!("--scormcraft-focus-color:{};--scormcraft-focus-width:{}px;", a.focus_indicator_color, a.focus_indicator_width))
         .unwrap_or_default();
 
     let vars = theme::theme_vars(&env.course());
@@ -205,7 +205,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
 
     rsx! {
         div {
-            class: "podium-stage",
+            class: "scormcraft-stage",
             // The studio paints the stage as a picture to select blocks on: none of
             // its buttons and inputs are for the keyboard.
             "inert": env.editing.then_some("true"),
@@ -217,7 +217,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
             Background { slide: slide.clone() }
             // Not reflowed: a phone's column has no room for a frame.
             if let (Some(m), None, false) = (&master, reflow, hide_base) {
-                div { class: "podium-master", style: "position:absolute;inset:0;pointer-events:none;",
+                div { class: "scormcraft-master", style: "position:absolute;inset:0;pointer-events:none;",
                     for block in m.blocks.iter() {
                         BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: None }
                     }
@@ -275,8 +275,8 @@ fn PlacedChoices(slide: Slide) -> Element {
 /// A text's paragraphs keep the space between them, but not the browser's
 /// 1em above the first and below the last: a text box sized to its words
 /// (flow `hug`) would otherwise be two lines taller than they are.
-pub const STAGE_CSS: &str = ".podium-block-text :is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre):first-child{margin-top:0}\
-.podium-block-text :is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre):last-child{margin-bottom:0}";
+pub const STAGE_CSS: &str = ".scormcraft-block-text :is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre):first-child{margin-top:0}\
+.scormcraft-block-text :is(p,ul,ol,h1,h2,h3,h4,h5,h6,blockquote,pre):last-child{margin-bottom:0}";
 
 #[component]
 fn Background(slide: Slide) -> Element {
@@ -286,7 +286,7 @@ fn Background(slide: Slide) -> Element {
     // A slide stack replaces the theme's unless it says to layer over it.
     let mut layers: Vec<BackgroundLayer> = Vec::new();
     match &own {
-        Some(s) if s.mode == podium_core::schema::StackMode::Over => {
+        Some(s) if s.mode == scormcraft_core::schema::StackMode::Over => {
             layers.extend(theme_stack.iter().flat_map(|t| t.layers.clone()));
             layers.extend(s.layers.clone());
         }
@@ -300,9 +300,9 @@ fn Background(slide: Slide) -> Element {
                     layers.push(BackgroundLayer::Image {
                         src: img.clone(),
                         fit: match bg.fit {
-                            podium_core::schema::BackgroundFit::Cover => podium_core::schema::ImageFit::Cover,
-                            podium_core::schema::BackgroundFit::Contain => podium_core::schema::ImageFit::Contain,
-                            podium_core::schema::BackgroundFit::Fill => podium_core::schema::ImageFit::Fill,
+                            scormcraft_core::schema::BackgroundFit::Cover => scormcraft_core::schema::ImageFit::Cover,
+                            scormcraft_core::schema::BackgroundFit::Contain => scormcraft_core::schema::ImageFit::Contain,
+                            scormcraft_core::schema::BackgroundFit::Fill => scormcraft_core::schema::ImageFit::Fill,
                         },
                         position: "center".into(),
                         scale: 1.0,
@@ -328,7 +328,7 @@ fn background_layer_css(layer: &BackgroundLayer, assets: &BaseUrl) -> Option<Str
         BackgroundLayer::Color { value, common } => (value.to_string(), common),
         BackgroundLayer::Gradient { fill, common } => (css::fill(fill, assets)?, common),
         BackgroundLayer::Image { src, fit, position, scale, common } => {
-            let fill = podium_core::schema::Fill::Image { src: src.clone(), fit: *fit, position: position.clone() };
+            let fill = scormcraft_core::schema::Fill::Image { src: src.clone(), fit: *fit, position: position.clone() };
             let paint = css::fill(&fill, assets)?;
             let zoom = if (*scale - 1.0).abs() > f64::EPSILON { format!("transform:scale({scale});") } else { String::new() };
             return common.visible.then(|| {
@@ -351,10 +351,10 @@ fn LayerView(layer: SlideLayer) -> Element {
     let w = layer.width_pct.unwrap_or(100.0);
     let h = layer.height_pct.unwrap_or(100.0);
     let (left, top) = match layer.anchor {
-        Some(podium_core::schema::Anchor::TopRight) => (100.0 - w, 0.0),
-        Some(podium_core::schema::Anchor::BottomLeft) => (0.0, 100.0 - h),
-        Some(podium_core::schema::Anchor::BottomRight) => (100.0 - w, 100.0 - h),
-        Some(podium_core::schema::Anchor::Center) => ((100.0 - w) / 2.0, (100.0 - h) / 2.0),
+        Some(scormcraft_core::schema::Anchor::TopRight) => (100.0 - w, 0.0),
+        Some(scormcraft_core::schema::Anchor::BottomLeft) => (0.0, 100.0 - h),
+        Some(scormcraft_core::schema::Anchor::BottomRight) => (100.0 - w, 100.0 - h),
+        Some(scormcraft_core::schema::Anchor::Center) => ((100.0 - w) / 2.0, (100.0 - h) / 2.0),
         _ => (0.0, 0.0),
     };
     // A dialog gets a close button, unless the course already closes it.
@@ -363,10 +363,10 @@ fn LayerView(layer: SlideLayer) -> Element {
     let dialog_look = if layer.is_dialog { "border-radius:8px;box-shadow:0 24px 64px rgba(15,20,30,0.35);" } else { "" };
     rsx! {
         if layer.is_dialog {
-            div { class: "podium-layer-scrim", style: "position:absolute;inset:0;background:rgba(15,20,30,0.5);" }
+            div { class: "scormcraft-layer-scrim", style: "position:absolute;inset:0;background:rgba(15,20,30,0.5);" }
         }
         div {
-            class: "podium-layer",
+            class: "scormcraft-layer",
             "data-layer": "{layer.id}",
             role: if layer.is_dialog { "dialog" } else { "group" },
             "aria-modal": if layer.is_dialog { Some("true") } else { None },
@@ -383,7 +383,7 @@ fn LayerView(layer: SlideLayer) -> Element {
             if closable {
                 button {
                     r#type: "button",
-                    class: "podium-layer-close",
+                    class: "scormcraft-layer-close",
                     "aria-label": "Close",
                     style: "position:absolute;top:12px;right:12px;width:44px;height:44px;border:1px solid #D5DBE4;border-radius:6px;background:#fff;color:#152033;display:flex;align-items:center;justify-content:center;cursor:pointer;",
                     onclick: move |e| {
@@ -402,7 +402,7 @@ fn LayerView(layer: SlideLayer) -> Element {
 /// Whether a trigger anywhere hides or toggles `layer`, so the author has
 /// made a way to close it.
 fn closes_layer(course: &Course, layer: &Id) -> bool {
-    use podium_core::schema::TriggerAction;
+    use scormcraft_core::schema::TriggerAction;
     course.slides().flat_map(|s| s.base.triggers.iter()).any(|t| {
         t.enabled && t.actions.iter().any(|a| matches!(a, TriggerAction::HideLayer { layer_id } | TriggerAction::ToggleLayer { layer_id } if layer_id == layer))
     })
@@ -413,7 +413,7 @@ fn closes_layer(course: &Course, layer: &Id) -> bool {
 pub fn BlockView(
     block: Block,
     t_ms: f64,
-    timeline: Option<podium_core::schema::Timeline>,
+    timeline: Option<scormcraft_core::schema::Timeline>,
     /// The flow container this block sits in, if any.
     flow_parent: Option<FlowParent>,
 ) -> Element {
@@ -515,7 +515,7 @@ pub fn BlockView(
 
     rsx! {
         div {
-            class: "podium-block podium-block-{block.kind.type_name()} state-{state} {classes}",
+            class: "scormcraft-block scormcraft-block-{block.kind.type_name()} state-{state} {classes}",
             "data-id": "{id}",
             style: "{style}",
             "aria-hidden": if a11y.decorative { "true" } else { "false" },

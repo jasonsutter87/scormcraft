@@ -7,7 +7,7 @@ test('the Account page changes your name, email and password', async ({ browser 
   // An account of its own: a new password signs out its other sessions,
   // which mustn't be the shared fixture's.
   const tag = randomBytes(4).toString('hex');
-  const email = `acct-${tag}@podium.test`;
+  const email = `acct-${tag}@scormcraft.test`;
   const password = randomBytes(12).toString('hex');
   const api = await request.newContext({ baseURL: BASE });
   expect((await api.post('/api/v1/auth/signup', {
@@ -38,7 +38,7 @@ test('the Account page changes your name, email and password', async ({ browser 
   await expect(page.getByRole('button', { name: 'Account' })).toHaveAttribute('title', `Renamed ${tag}`);
 
   // A new email asks for the current password, and a wrong one says so.
-  const moved = `moved-${tag}@podium.test`;
+  const moved = `moved-${tag}@scormcraft.test`;
   await details.getByLabel('Email').fill(moved);
   await details.getByLabel('Current password').fill('not the password');
   await details.getByRole('button', { name: 'Save details' }).click();

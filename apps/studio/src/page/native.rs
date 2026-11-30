@@ -1,7 +1,7 @@
 //! The Mac app's version: the helpers it installs in its windows
 //! (`desktop/dom.js`) and macOS's own dialogs.
 
-use podium_platform::{eval, js_str, run};
+use scormcraft_platform::{eval, js_str, run};
 
 use super::{Found, Rect};
 
@@ -21,7 +21,7 @@ pub fn window_size() -> (f64, f64) {
 
 /// The box of the first element matching `selector`.
 pub async fn rect(selector: &str) -> Option<Rect> {
-    eval::<Option<Rect>>(&format!("return podium.rect({});", js_str(selector))).await.flatten()
+    eval::<Option<Rect>>(&format!("return scormcraft.rect({});", js_str(selector))).await.flatten()
 }
 
 /// Every element matching `selector`, with its `attr` and box.
@@ -34,7 +34,7 @@ pub async fn boxes(selector: &str, attr: &str) -> Vec<Found> {
         width: f64,
         height: f64,
     }
-    let raw: Vec<Raw> = eval(&format!("return podium.boxes({}, [{}]);", js_str(selector), js_str(attr))).await.unwrap_or_default();
+    let raw: Vec<Raw> = eval(&format!("return scormcraft.boxes({}, [{}]);", js_str(selector), js_str(attr))).await.unwrap_or_default();
     raw.into_iter()
         .map(|r| Found { value: r.attrs.get(attr).cloned().flatten(), rect: Rect { left: r.left, top: r.top, width: r.width, height: r.height } })
         .collect()
@@ -70,7 +70,7 @@ pub async fn save_file(name: &str, mime: &str, bytes: Vec<u8>) -> bool {
     {
         // Development builds under test save without asking.
         #[cfg(debug_assertions)]
-        if let Some(dir) = std::env::var_os("PODIUM_SAVE_DIR") {
+        if let Some(dir) = std::env::var_os("SCORMCRAFT_SAVE_DIR") {
             let safe: String = name.chars().filter(|c| !matches!(c, '/' | '\\')).collect();
             return std::fs::write(std::path::Path::new(&dir).join(safe), &bytes).is_ok();
         }

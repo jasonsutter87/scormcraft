@@ -2,8 +2,8 @@
 //! so each one must decode and validate. Fenced blocks tagged `json slide`
 //! are whole slides; `json block` are single blocks.
 
-use podium_core::schema::{Block, Slide};
-use podium_core::Validate;
+use scormcraft_core::schema::{Block, Slide};
+use scormcraft_core::Validate;
 
 const GUIDE: &str = include_str!("../../../docs/ai-authoring.md");
 

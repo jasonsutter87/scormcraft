@@ -24,7 +24,7 @@ export function fixture(): Fixture {
  * test's edits. Returns its id. */
 export async function freshCourse(name: string): Promise<string> {
   const f = fixture();
-  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-podium-csrf': '1' } });
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-scormcraft-csrf': '1' } });
   const r = await api.post(`/api/v1/tenants/${f.tenant}/import`, {
     headers: { 'content-type': 'application/json' },
     data: readFileSync(`../examples/courses/${name}.json`),
@@ -38,7 +38,7 @@ export async function freshCourse(name: string): Promise<string> {
 /** Import `course`, a sample course changed for a test. Returns its id. */
 export async function importCourse(course: object): Promise<string> {
   const f = fixture();
-  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-podium-csrf': '1' } });
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-scormcraft-csrf': '1' } });
   const r = await api.post(`/api/v1/tenants/${f.tenant}/import`, { headers: { 'content-type': 'application/json' }, data: JSON.stringify(course) });
   if (!r.ok()) throw new Error(`import: ${r.status()} ${await r.text()}`);
   const id = (await r.json()).course.id;
@@ -49,7 +49,7 @@ export async function importCourse(course: object): Promise<string> {
 /** Upload `bytes` as an asset named `name`. Returns the asset. */
 export async function uploadAsset(name: string, mime: string, bytes: Buffer): Promise<any> {
   const f = fixture();
-  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-podium-csrf': '1' } });
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-scormcraft-csrf': '1' } });
   const r = await api.post(`/api/v1/tenants/${f.tenant}/assets?name=${name}`, { headers: { 'content-type': mime }, data: bytes });
   if (!r.ok()) throw new Error(`upload ${name}: ${r.status()} ${await r.text()}`);
   const asset = await r.json();

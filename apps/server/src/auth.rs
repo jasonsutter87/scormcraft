@@ -7,14 +7,14 @@ use axum::http::request::Parts;
 use axum::http::{HeaderMap, HeaderValue, Method, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use podium_api::{
+use scormcraft_api::{
     ChangePasswordRequest, LoginRequest, Me, SessionResponse, SignupRequest, TenantInfo,
     UpdateAccountRequest, UserInfo, CSRF_HEADER,
     SESSION_COOKIE,
 };
-use podium_auth::{Permission, Role};
-use podium_core::{now, Id};
-use podium_store::{StoreError, User, UserStore};
+use scormcraft_auth::{Permission, Role};
+use scormcraft_core::{now, Id};
+use scormcraft_store::{StoreError, User, UserStore};
 
 use crate::error::{ApiError, ApiResult, JsonBody};
 use crate::limit::ClientIp;
@@ -51,7 +51,7 @@ impl FromRequestParts<AppState> for Authed {
         if via_cookie && !reads_only && !parts.headers.contains_key(CSRF_HEADER) {
             return Err(ApiError::CsrfRequired);
         }
-        let token_hash = podium_auth::token_hash(token);
+        let token_hash = scormcraft_auth::token_hash(token);
         match state.db.session_user(&token_hash).await {
             Ok(user) => Ok(Authed { user, token_hash }),
             Err(StoreError::NotFound) => Err(ApiError::Unauthorized),
@@ -101,9 +101,9 @@ fn session_cookie(state: &AppState, token: &str, max_age: i64) -> String {
 
 /// Start a session: return the token in the body and as an HttpOnly cookie.
 async fn start_session(state: &AppState, user: &User, status: StatusCode) -> ApiResult<Response> {
-    let token = podium_auth::new_session_token();
+    let token = scormcraft_auth::new_session_token();
     let expires_at = now() + state.config.session_ttl;
-    state.db.create_session(&user.id, &podium_auth::token_hash(&token), expires_at).await?;
+    state.db.create_session(&user.id, &scormcraft_auth::token_hash(&token), expires_at).await?;
     let cookie = session_cookie(state, &token, state.config.session_ttl.num_seconds());
     let body = SessionResponse { token, expires_at, me: me_for(state, user).await? };
     let mut res = (status, Json(body)).into_response();
@@ -129,7 +129,7 @@ fn slugify(name: &str) -> String {
 /// Rate-limit key for an email: normalised when it is one, so `Ada@X.com`
 /// and `ada@x.com` share a bucket.
 fn account_key(email: &str) -> String {
-    podium_store::normalize_email(email).unwrap_or_else(|| email.trim().to_lowercase())
+    scormcraft_store::normalize_email(email).unwrap_or_else(|| email.trim().to_lowercase())
 }
 
 pub async fn signup(
@@ -139,10 +139,10 @@ pub async fn signup(
 ) -> ApiResult<Response> {
     // Checked before the expensive hash; the store checks it again.
     let organization = req.organization.trim();
-    if !(1..=podium_core::limits::MAX_NAME).contains(&organization.chars().count()) {
+    if !(1..=scormcraft_core::limits::MAX_NAME).contains(&organization.chars().count()) {
         return Err(ApiError::invalid(
             "organization",
-            format!("must be 1..={} characters", podium_core::limits::MAX_NAME),
+            format!("must be 1..={} characters", scormcraft_core::limits::MAX_NAME),
         ));
     }
     state.limits.signup_ip.take(&ip)?;
@@ -150,7 +150,7 @@ pub async fn signup(
     let password = req.password.clone();
     let hash = state
         .limits
-        .hash(move || podium_auth::hash_password(&password))
+        .hash(move || scormcraft_auth::hash_password(&password))
         .await?
         .map_err(|e| ApiError::invalid("password", e.to_string()))?;
     // One transaction: user, tenant and membership exist together or not
@@ -192,8 +192,8 @@ pub async fn login(
     let ok = state
         .limits
         .hash(move || {
-            let phc = phc.as_deref().unwrap_or_else(|| podium_auth::dummy_hash());
-            podium_auth::verify_password(&password, phc)
+            let phc = phc.as_deref().unwrap_or_else(|| scormcraft_auth::dummy_hash());
+            scormcraft_auth::verify_password(&password, phc)
         })
         .await?;
     match found {
@@ -227,7 +227,7 @@ async fn check_current(state: &AppState, user: &User, password: Option<String>) 
     let account = account_key(&user.email);
     state.limits.login_account.take(&account)?;
     let (_, phc) = state.db.find_login(&user.email).await?;
-    let ok = state.limits.hash(move || podium_auth::verify_password(&password, &phc)).await?;
+    let ok = state.limits.hash(move || scormcraft_auth::verify_password(&password, &phc)).await?;
     if !ok {
         return Err(ApiError::invalid("currentPassword", "is incorrect"));
     }
@@ -242,7 +242,7 @@ pub async fn update_me(
     JsonBody(req): JsonBody<UpdateAccountRequest>,
 ) -> ApiResult<Json<Me>> {
     let user = &authed.user;
-    let email = req.email.filter(|e| podium_store::normalize_email(e).as_deref() != Some(user.email.as_str()));
+    let email = req.email.filter(|e| scormcraft_store::normalize_email(e).as_deref() != Some(user.email.as_str()));
     if email.is_some() {
         check_current(&state, user, req.current_password).await?;
     }
@@ -264,7 +264,7 @@ pub async fn change_password(
     let password = req.new_password;
     let hash = state
         .limits
-        .hash(move || podium_auth::hash_password(&password))
+        .hash(move || scormcraft_auth::hash_password(&password))
         .await?
         .map_err(|e| ApiError::invalid("newPassword", e.to_string()))?;
     state.db.change_password(&authed.user.id, &hash, &authed.token_hash).await?;

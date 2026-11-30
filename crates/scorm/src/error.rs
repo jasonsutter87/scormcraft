@@ -1,6 +1,6 @@
 //! What can go wrong importing a package.
 
-use podium_core::schema::CourseError;
+use scormcraft_core::schema::CourseError;
 
 use crate::MAX_INPUT_BYTES;
 
@@ -23,7 +23,7 @@ pub enum ImportError {
     /// The package parsed but holds nothing that can become a slide.
     #[error("package has no importable content")]
     Empty,
-    /// Converted, but the result still fails Podium validation.
+    /// Converted, but the result still fails SCORMCraft validation.
     #[error("{error}")]
     Invalid { error: CourseError, notes: Vec<String> },
 }

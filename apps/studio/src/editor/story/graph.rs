@@ -11,10 +11,10 @@
 
 use std::collections::{HashMap, HashSet, VecDeque};
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     BlockKind, ButtonActionType, Course, HotspotActionType, NavigationMode, Slide, SlideKind, TriggerAction, TriggerEvent,
 };
-use podium_core::Id;
+use scormcraft_core::Id;
 
 /// Where an edge comes from, which decides how it is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -168,7 +168,7 @@ fn reachable(edges: &[Edge], seeds: &[Id]) -> HashSet<Id> {
 /// Each branching path as (name, is default, slides in play order). A step
 /// without a slide is every slide of its scene.
 fn path_routes(course: &Course) -> Vec<(String, bool, Vec<Id>)> {
-    let scenes: HashMap<&Id, &podium_core::schema::Scene> = course.scenes.iter().map(|s| (&s.id, s)).collect();
+    let scenes: HashMap<&Id, &scormcraft_core::schema::Scene> = course.scenes.iter().map(|s| (&s.id, s)).collect();
     course
         .branching_paths
         .iter()

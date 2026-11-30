@@ -2,10 +2,10 @@
 //! region they are tabs; opened from a button elsewhere they are a dialog.
 
 use dioxus::prelude::*;
-use podium_core::schema::{NavigationMode, RegionName, ResourceType, Widget};
-use podium_core::Id;
-use podium_player::Input;
-use podium_render::css::{Assets, BaseUrl};
+use scormcraft_core::schema::{NavigationMode, RegionName, ResourceType, Widget};
+use scormcraft_core::Id;
+use scormcraft_player::Input;
+use scormcraft_render::css::{Assets, BaseUrl};
 
 use crate::app::Ctl;
 use crate::chrome::{activation_stays_here, format_clock, WidgetView};
@@ -53,27 +53,27 @@ pub fn SideContent(region: RegionName, phone: bool) -> Element {
     let others: Vec<Widget> = widgets.into_iter().filter(|w| Panel::of(w).is_none()).collect();
     rsx! {
         if phone {
-            div { class: "podium-side-head",
+            div { class: "scormcraft-side-head",
                 strong { "{title}" }
-                button { r#type: "button", class: "podium-icon", "aria-label": "Close panel", onclick: move |_| shell.set_open(region, false),
+                button { r#type: "button", class: "scormcraft-icon", "aria-label": "Close panel", onclick: move |_| shell.set_open(region, false),
                     Icon { path: icons::CLOSE }
                 }
             }
         }
         if !others.is_empty() {
-            div { class: "podium-side-widgets",
+            div { class: "scormcraft-side-widgets",
                 for (i , w) in others.into_iter().enumerate() {
                     WidgetView { key: "{i}", widget: w, region }
                 }
             }
         }
         if panels.len() > 1 {
-            div { class: "podium-tabs", style: "grid-template-columns:repeat({panels.len()}, minmax(0, 1fr));",
+            div { class: "scormcraft-tabs", style: "grid-template-columns:repeat({panels.len()}, minmax(0, 1fr));",
                 for p in panels.iter().copied() {
                     button {
                         key: "{p.slug()}",
                         r#type: "button",
-                        class: "podium-tab",
+                        class: "scormcraft-tab",
                         "aria-pressed": "{p == current}",
                         onclick: move |_| shell.set_tab(region, p),
                         Icon { path: p.icon(), size: 18 }
@@ -82,7 +82,7 @@ pub fn SideContent(region: RegionName, phone: bool) -> Element {
                 }
             }
         }
-        div { class: "podium-side-body",
+        div { class: "scormcraft-side-body",
             PanelBody { panel: current }
         }
     }
@@ -107,10 +107,10 @@ pub fn SidePanel(region: RegionName) -> Element {
     let label = panels.iter().map(|p| p.label()).collect::<Vec<_>>().join(", ");
     rsx! {
         aside {
-            id: "podium-side-{side}",
-            class: "podium-side podium-side-{side}",
+            id: "scormcraft-side-{side}",
+            class: "scormcraft-side scormcraft-side-{side}",
             "aria-label": "{label}",
-            style: "--podium-side-w:{r.width}px;",
+            style: "--scormcraft-side-w:{r.width}px;",
             onkeydown: move |e| {
                 activation_stays_here(e.clone());
                 // Escape puts the panel away and focus back on its button.
@@ -130,15 +130,15 @@ pub fn SidePanel(region: RegionName) -> Element {
 pub fn Popup(panel: Panel) -> Element {
     let mut shell = use_context::<Shell>();
     rsx! {
-        div { class: "podium-scrim", onclick: move |_| shell.popup.set(None) }
-        Dialog { label: panel.label(), class: "podium-popup", on_close: move |_| shell.popup.set(None),
-            div { class: "podium-side-head",
+        div { class: "scormcraft-scrim", onclick: move |_| shell.popup.set(None) }
+        Dialog { label: panel.label(), class: "scormcraft-popup", on_close: move |_| shell.popup.set(None),
+            div { class: "scormcraft-side-head",
                 strong { "{panel.label()}" }
-                button { r#type: "button", class: "podium-icon", "aria-label": "Close {panel.label()}", onclick: move |_| shell.popup.set(None),
+                button { r#type: "button", class: "scormcraft-icon", "aria-label": "Close {panel.label()}", onclick: move |_| shell.popup.set(None),
                     Icon { path: icons::CLOSE }
                 }
             }
-            div { class: "podium-side-body",
+            div { class: "scormcraft-side-body",
                 PanelBody { panel }
             }
         }
@@ -210,20 +210,20 @@ fn MenuBody() -> Element {
     let phone = *shell.phone.read();
 
     rsx! {
-        nav { class: "podium-outline", "aria-label": "Course outline",
+        nav { class: "scormcraft-outline", "aria-label": "Course outline",
             for (scene , slides) in scenes {
                 if !slides.is_empty() {
-                    div { class: "podium-outline-scene",
+                    div { class: "scormcraft-outline-scene",
                         h2 { "{scene}" }
                         for (id , name , st) in slides {
                             button {
                                 key: "{id}",
                                 r#type: "button",
                                 class: match st {
-                                    Status::Current => "podium-outline-item current",
-                                    Status::Done => "podium-outline-item done",
-                                    Status::Todo => "podium-outline-item",
-                                    Status::Locked => "podium-outline-item locked",
+                                    Status::Current => "scormcraft-outline-item current",
+                                    Status::Done => "scormcraft-outline-item done",
+                                    Status::Todo => "scormcraft-outline-item",
+                                    Status::Locked => "scormcraft-outline-item locked",
                                 },
                                 "aria-current": if st == Status::Current { "page" } else { "false" },
                                 "aria-disabled": if st == Status::Locked { "true" } else { "false" },
@@ -248,7 +248,7 @@ fn MenuBody() -> Element {
                                         }
                                     }
                                 },
-                                span { class: "podium-outline-icon", "aria-hidden": "true",
+                                span { class: "scormcraft-outline-icon", "aria-hidden": "true",
                                     match st {
                                         Status::Done => rsx! {
                                             svg { width: "20", height: "20", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2.4", stroke_linecap: "round", stroke_linejoin: "round",
@@ -275,10 +275,10 @@ fn MenuBody() -> Element {
                                         },
                                     }
                                 }
-                                span { class: "podium-outline-name", "{name}" }
+                                span { class: "scormcraft-outline-name", "{name}" }
                                 match st {
-                                    Status::Current => rsx! { span { class: "podium-outline-note", "Now" } },
-                                    Status::Locked => rsx! { span { class: "podium-outline-note", "Locked" } },
+                                    Status::Current => rsx! { span { class: "scormcraft-outline-note", "Now" } },
+                                    Status::Locked => rsx! { span { class: "scormcraft-outline-note", "Locked" } },
                                     _ => rsx! {},
                                 }
                             }
@@ -298,7 +298,7 @@ fn ResourcesBody() -> Element {
     drop(engine);
     let base = BaseUrl(ctl.base.read().clone());
     rsx! {
-        ul { class: "podium-resources",
+        ul { class: "scormcraft-resources",
             for r in items {
                 li { key: "{r.id}",
                     {
@@ -310,14 +310,14 @@ fn ResourcesBody() -> Element {
                         };
                         let icon = if r.kind == ResourceType::Link { icons::LINK } else { icons::DOWNLOAD };
                         rsx! {
-                            a { class: "podium-resource", href, target: "_blank", rel: "noopener noreferrer",
-                                span { class: "podium-resource-icon", "aria-hidden": "true", Icon { path: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5", size: 18 } }
-                                span { class: "podium-resource-text",
+                            a { class: "scormcraft-resource", href, target: "_blank", rel: "noopener noreferrer",
+                                span { class: "scormcraft-resource-icon", "aria-hidden": "true", Icon { path: "M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8zM14 3v5h5", size: 18 } }
+                                span { class: "scormcraft-resource-text",
                                     strong { "{r.title}" }
                                     small { "{kind}" }
                                 }
                                 Icon { path: icon, size: 18 }
-                                span { class: "podium-sr", " (opens in a new tab)" }
+                                span { class: "scormcraft-sr", " (opens in a new tab)" }
                             }
                         }
                     }
@@ -334,7 +334,7 @@ fn GlossaryBody() -> Element {
     let items: Vec<_> = engine.course().player.as_ref().map(|p| p.glossary.clone()).unwrap_or_default();
     drop(engine);
     rsx! {
-        dl { class: "podium-glossary",
+        dl { class: "scormcraft-glossary",
             for (i , g) in items.into_iter().enumerate() {
                 div { key: "{i}",
                     dt { "{g.term}" }
@@ -350,7 +350,7 @@ fn NotesBody() -> Element {
     let ctl = use_context::<Ctl>();
     let notes = ctl.engine.read().current_slide().base.notes.clone().unwrap_or_default();
     rsx! {
-        div { class: "podium-notes", "{notes}" }
+        div { class: "scormcraft-notes", "{notes}" }
     }
 }
 
@@ -361,7 +361,7 @@ pub fn current_line(starts: &[f64], ms: f64) -> Option<usize> {
 }
 
 /// The id of the line that is current, which the panel scrolls to.
-const CURRENT_LINE: &str = "podium-line-current";
+const CURRENT_LINE: &str = "scormcraft-line-current";
 
 #[component]
 fn TranscriptBody() -> Element {
@@ -380,14 +380,14 @@ fn TranscriptBody() -> Element {
         }
     }));
     rsx! {
-        div { class: "podium-transcript",
-            span { class: "podium-heading-small", "This slide" }
+        div { class: "scormcraft-transcript",
+            span { class: "scormcraft-heading-small", "This slide" }
             for (i , (id , start , text)) in cues.into_iter().enumerate() {
                 button {
                     key: "{id}",
                     r#type: "button",
                     id: if current == Some(i) { CURRENT_LINE } else { "" },
-                    class: if current == Some(i) { "podium-line current" } else { "podium-line" },
+                    class: if current == Some(i) { "scormcraft-line current" } else { "scormcraft-line" },
                     "aria-current": if current == Some(i) { "true" } else { "false" },
                     onclick: move |_| {
                         ctl.send(Input::Seek { ms: start });
@@ -395,8 +395,8 @@ fn TranscriptBody() -> Element {
                             ctl.send(Input::Resume);
                         }
                     },
-                    span { class: "podium-line-time", "{format_clock(start)}" }
-                    span { class: "podium-line-text", "{text}" }
+                    span { class: "scormcraft-line-time", "{format_clock(start)}" }
+                    span { class: "scormcraft-line-text", "{text}" }
                 }
             }
         }

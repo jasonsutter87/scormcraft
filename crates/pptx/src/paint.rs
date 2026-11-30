@@ -1,8 +1,8 @@
 //! Fills, outlines and effects: `a:solidFill`, `a:gradFill`, `a:ln`,
 //! `a:effectLst`, and the defaults a shape's `p:style` implies.
 
-use podium_core::schema::{Border, BorderStyle, Fill, GradientStop, RadialShape, Shadow};
-use podium_core::Color;
+use scormcraft_core::schema::{Border, BorderStyle, Fill, GradientStop, RadialShape, Shadow};
+use scormcraft_core::Color;
 use roxmltree::Node;
 
 use crate::color::{Palette, Rgba};
@@ -136,7 +136,7 @@ pub fn read_shadow(effects: Node, pal: &Palette, k: f64) -> Option<Shadow> {
     })
 }
 
-/// A Podium fill for a gradient paint; `None` for other paints.
+/// A SCORMCraft fill for a gradient paint; `None` for other paints.
 pub fn gradient_fill(p: &Paint) -> Option<Fill> {
     let Paint::Gradient { css_angle, radial, stops } = p else { return None };
     let stops: Vec<GradientStop> = stops

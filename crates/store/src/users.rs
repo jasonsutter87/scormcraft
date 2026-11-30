@@ -1,8 +1,8 @@
 //! Users, tenant memberships and login sessions.
 
 use async_trait::async_trait;
-use podium_auth::Role;
-use podium_core::{now, Id, Timestamp, Validator};
+use scormcraft_auth::Role;
+use scormcraft_core::{now, Id, Timestamp, Validator};
 use serde::{Deserialize, Serialize};
 
 use crate::rows::{db_time, parse_id, parse_time};
@@ -47,7 +47,7 @@ pub struct Invitation {
 
 #[async_trait]
 pub trait UserStore: Send + Sync {
-    /// `password_hash` is a PHC string from `podium_auth::hash_password`.
+    /// `password_hash` is a PHC string from `scormcraft_auth::hash_password`.
     async fn create_user(&self, email: &str, name: &str, password_hash: &str) -> Result<User>;
     async fn get_user(&self, id: &Id) -> Result<User>;
     /// The user and their password hash, for login.
@@ -153,7 +153,7 @@ fn new_user(email: &str, name: &str, v: &mut Validator) -> Option<User> {
     if email.is_none() {
         v.error("email", "is not a valid email address");
     }
-    v.len_between("name", name.trim(), 1, podium_core::limits::MAX_NAME);
+    v.len_between("name", name.trim(), 1, scormcraft_core::limits::MAX_NAME);
     Some(User { id: Id::new(), email: email?, name: name.trim().into(), created_at: now() })
 }
 
@@ -212,7 +212,7 @@ impl UserStore for Database {
     ) -> Result<(User, Tenant)> {
         let mut v = Validator::default();
         let user = new_user(email, name, &mut v);
-        v.len_between("organization", organization, 1, podium_core::limits::MAX_NAME);
+        v.len_between("organization", organization, 1, scormcraft_core::limits::MAX_NAME);
         if slugs.is_empty() || !slugs.iter().all(|s| crate::tenants::valid_slug(s)) {
             v.error("slug", "must be 1-63 lowercase letters, digits or hyphens");
         }
@@ -270,7 +270,7 @@ impl UserStore for Database {
         let mut user = self.get_user(id).await?;
         let mut v = Validator::default();
         if let Some(name) = name {
-            v.len_between("name", name.trim(), 1, podium_core::limits::MAX_NAME);
+            v.len_between("name", name.trim(), 1, scormcraft_core::limits::MAX_NAME);
             user.name = name.trim().into();
         }
         if let Some(email) = email {

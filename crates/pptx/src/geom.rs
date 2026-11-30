@@ -1,13 +1,13 @@
 //! Positions and preset geometry.
 //!
 //! PowerPoint places shapes in EMU (914400 to the inch, 9525 to a CSS
-//! pixel at 96 dpi). Podium places blocks in stage pixels. The importer
+//! pixel at 96 dpi). SCORMCraft places blocks in stage pixels. The importer
 //! fixes the stage width at [`STAGE_WIDTH`] and scales every length by the
 //! same factor, so a 13.33in slide lands 1:1 on a 1280px stage, a 10in
 //! slide is enlarged by 1.33, and the slide's own aspect ratio is kept
 //! (a 4:3 deck becomes a 1280x960 stage rather than being letterboxed).
 
-use podium_core::schema::ShapeKind;
+use scormcraft_core::schema::ShapeKind;
 use roxmltree::Node;
 
 use crate::xml;
@@ -102,7 +102,7 @@ impl Space {
     }
 }
 
-/// How a preset geometry maps onto Podium's shape kinds.
+/// How a preset geometry maps onto SCORMCraft's shape kinds.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Plan {
     pub kind: ShapeKind,

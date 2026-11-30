@@ -13,7 +13,7 @@ mod states;
 mod states_model;
 
 use dioxus::prelude::*;
-use podium_edit::find_block;
+use scormcraft_edit::find_block;
 
 use super::Doc;
 use block::BlockPanel;

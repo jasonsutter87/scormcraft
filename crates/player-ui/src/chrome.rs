@@ -1,10 +1,10 @@
 //! Player chrome: the regions and the widgets a layout puts in them.
 
 use dioxus::prelude::*;
-use podium_core::schema::{LocalizedString, ProgressStyle, RegionName, Widget};
-use podium_core::MediaSrc;
-use podium_player::Input;
-use podium_render::css::{Assets, BaseUrl};
+use scormcraft_core::schema::{LocalizedString, ProgressStyle, RegionName, Widget};
+use scormcraft_core::MediaSrc;
+use scormcraft_player::Input;
+use scormcraft_render::css::{Assets, BaseUrl};
 
 use crate::app::Ctl;
 use crate::icons::{self, Icon, PauseIcon, PlayIcon};
@@ -49,9 +49,9 @@ pub fn Bar(region: RegionName, widgets: Vec<Widget>) -> Element {
         return rsx! {};
     }
     let name = format!("{region:?}").to_lowercase();
-    let class = format!("podium-bar podium-{name}");
+    let class = format!("scormcraft-bar scormcraft-{name}");
     let inner = rsx! {
-        div { class: "podium-row",
+        div { class: "scormcraft-row",
             for (i , w) in row.into_iter().enumerate() {
                 WidgetView { key: "{i}", widget: w, region }
             }
@@ -93,7 +93,7 @@ pub fn WidgetView(widget: Widget, region: RegionName) -> Element {
         Widget::Cc => rsx! { CaptionsButton {} },
         Widget::Seekbar => rsx! { Seekbar {} },
         Widget::NarrationPrompt => rsx! { NarrationPrompt {} },
-        Widget::Spacer => rsx! { div { class: "podium-spacer" } },
+        Widget::Spacer => rsx! { div { class: "scormcraft-spacer" } },
         panel => match Panel::of(&panel) {
             // In a side region a panel is a tab; anywhere else, a button.
             Some(p) if !matches!(region, RegionName::Left | RegionName::Right) => rsx! { PanelButton { panel: p } },
@@ -114,10 +114,10 @@ fn TitleView(subtitle: bool) -> Element {
     let title = ctl.text(&ctl.engine.read().course().metadata.title);
     let slide = ctl.engine.read().current_slide().base.name.clone();
     rsx! {
-        div { class: "podium-title",
+        div { class: "scormcraft-title",
             strong { "{title}" }
             if subtitle {
-                span { class: "podium-subtitle", "{slide}" }
+                span { class: "scormcraft-subtitle", "{slide}" }
             }
         }
     }
@@ -129,7 +129,7 @@ fn LogoView() -> Element {
     let src: Option<MediaSrc> = ctl.engine.read().course().theme.logo.clone();
     let Some(src) = src else { return rsx! {} };
     let url = BaseUrl(ctl.base.read().clone()).url(&src);
-    rsx! { img { class: "podium-logo", src: "{url}", alt: "" } }
+    rsx! { img { class: "scormcraft-logo", src: "{url}", alt: "" } }
 }
 
 #[component]
@@ -138,7 +138,7 @@ fn BadgeView() -> Element {
     if !ctl.engine.read().state().completed {
         return rsx! {};
     }
-    rsx! { span { class: "podium-badge", "Complete" } }
+    rsx! { span { class: "scormcraft-badge", "Complete" } }
 }
 
 /// Slides visited, slides in all, and the share visited as a percentage.
@@ -162,25 +162,25 @@ fn ProgressView(style: ProgressStyle, label: bool) -> Element {
     let style = if matches!(style, ProgressStyle::Bar) && *shell.phone.read() { ProgressStyle::Strip } else { style };
     match style {
         ProgressStyle::Strip => rsx! {
-            div { class: "podium-progress strip", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
+            div { class: "scormcraft-progress strip", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
                 div { style: "width:{pct}%;" }
             }
         },
-        ProgressStyle::Text => rsx! { span { class: "podium-progress-text", "{now}% complete" } },
+        ProgressStyle::Text => rsx! { span { class: "scormcraft-progress-text", "{now}% complete" } },
         ProgressStyle::Steps if total <= MAX_STEPS => rsx! {
-            div { class: "podium-progress steps", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
+            div { class: "scormcraft-progress steps", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
                 for i in 0..total {
                     span { key: "{i}", class: if i < visited { "done" } else { "" } }
                 }
             }
         },
         _ => rsx! {
-            div { class: "podium-progress-group",
-                div { class: "podium-progress", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
+            div { class: "scormcraft-progress-group",
+                div { class: "scormcraft-progress", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
                     div { style: "width:{pct}%;" }
                 }
                 if label {
-                    span { class: "podium-progress-label", "{now}% complete" }
+                    span { class: "scormcraft-progress-label", "{now}% complete" }
                 }
             }
         },
@@ -194,7 +194,7 @@ fn CounterView() -> Element {
     let total = engine.course().slides().count().max(1);
     let at = (engine.state().position + 1).min(total);
     drop(engine);
-    rsx! { span { class: "podium-counter", "aria-label": "Slide {at} of {total}", "{at} / {total}" } }
+    rsx! { span { class: "scormcraft-counter", "aria-label": "Slide {at} of {total}", "{at} / {total}" } }
 }
 
 #[component]
@@ -213,10 +213,10 @@ fn ToggleView(target: RegionName) -> Element {
         button {
             r#type: "button",
             id: Shell::toggle_id(target),
-            class: "podium-icon",
+            class: "scormcraft-icon",
             "aria-label": if panels.len() == 1 { panels[0].label() } else { "Course menu and panels" },
             "aria-expanded": "{open}",
-            "aria-controls": "podium-side-{side}",
+            "aria-controls": "scormcraft-side-{side}",
             onclick: move |_| shell.toggle(target),
             Icon { path: icons::MENU }
         }
@@ -233,11 +233,11 @@ fn PanelButton(panel: Panel) -> Element {
     rsx! {
         button {
             r#type: "button",
-            class: "podium-button secondary podium-panel-button",
+            class: "scormcraft-button secondary scormcraft-panel-button",
             "aria-haspopup": "dialog",
             onclick: move |_| shell.popup.set(Some(panel)),
             Icon { path: panel.icon(), size: 18 }
-            span { class: "podium-label", "{panel.label()}" }
+            span { class: "scormcraft-label", "{panel.label()}" }
         }
     }
 }
@@ -248,18 +248,18 @@ fn NavButton(next: bool, label: Option<LocalizedString>) -> Element {
     let text = label_of(&ctl, &label, if next { "Next" } else { "Back" });
     if next {
         rsx! {
-            button { r#type: "button", class: "podium-button podium-next", "aria-label": if label.is_some() { None } else { Some("Next slide") },
+            button { r#type: "button", class: "scormcraft-button scormcraft-next", "aria-label": if label.is_some() { None } else { Some("Next slide") },
                 onclick: move |_| ctl.send(Input::Next),
-                span { class: "podium-label", "{text}" }
+                span { class: "scormcraft-label", "{text}" }
                 Icon { path: icons::NEXT, size: 18, stroke: 2.2 }
             }
         }
     } else {
         rsx! {
-            button { r#type: "button", class: "podium-button secondary podium-back", "aria-label": if label.is_some() { None } else { Some("Previous slide") },
+            button { r#type: "button", class: "scormcraft-button secondary scormcraft-back", "aria-label": if label.is_some() { None } else { Some("Previous slide") },
                 onclick: move |_| ctl.send(Input::Prev),
                 Icon { path: icons::PREV, size: 18, stroke: 2.2 }
-                span { class: "podium-label", "{text}" }
+                span { class: "scormcraft-label", "{text}" }
             }
         }
     }
@@ -276,7 +276,7 @@ fn SubmitButton(label: Option<LocalizedString>) -> Element {
     let fallback = crate::quiz::theme_submit_label(&ctl).unwrap_or_else(|| "Submit".into());
     let text = label_of(&ctl, &label, &fallback);
     rsx! {
-        button { r#type: "button", class: "podium-button podium-submit", onclick: move |_| ctl.submit_all(), "{text}" }
+        button { r#type: "button", class: "scormcraft-button scormcraft-submit", onclick: move |_| ctl.submit_all(), "{text}" }
     }
 }
 
@@ -286,9 +286,9 @@ fn ExitButton(label: Option<LocalizedString>) -> Element {
     let mut shell = use_context::<Shell>();
     let text = label_of(&ctl, &label, "Exit");
     rsx! {
-        button { r#type: "button", class: "podium-button secondary podium-exit", "aria-label": "Exit course", onclick: move |_| shell.exit.set(Exit::Asking),
+        button { r#type: "button", class: "scormcraft-button secondary scormcraft-exit", "aria-label": "Exit course", onclick: move |_| shell.exit.set(Exit::Asking),
             Icon { path: icons::EXIT, size: 18 }
-            span { class: "podium-label", "{text}" }
+            span { class: "scormcraft-label", "{text}" }
         }
     }
 }
@@ -305,7 +305,7 @@ fn PlayPauseButton() -> Element {
     rsx! {
         button {
             r#type: "button",
-            class: "podium-round podium-play",
+            class: "scormcraft-round scormcraft-play",
             "aria-label": "{label}",
             onclick: move |_| {
                 if ended {
@@ -327,7 +327,7 @@ fn PlayPauseButton() -> Element {
 fn ReplayButton() -> Element {
     let ctl = use_context::<Ctl>();
     rsx! {
-        button { r#type: "button", class: "podium-round plain", "aria-label": "Replay slide", onclick: move |_| ctl.send(Input::Replay),
+        button { r#type: "button", class: "scormcraft-round plain", "aria-label": "Replay slide", onclick: move |_| ctl.send(Input::Replay),
             Icon { path: icons::REPLAY }
         }
     }
@@ -340,10 +340,10 @@ fn VolumeControl() -> Element {
     let volume = *ctl.volume.read();
     let shown = if muted { 0.0 } else { volume };
     rsx! {
-        div { class: "podium-volume",
+        div { class: "scormcraft-volume",
             button {
                 r#type: "button",
-                class: "podium-round plain",
+                class: "scormcraft-round plain",
                 "aria-label": "Volume",
                 "aria-pressed": "{muted}",
                 title: if muted { "Unmute" } else { "Mute" },
@@ -352,7 +352,7 @@ fn VolumeControl() -> Element {
             }
             input {
                 r#type: "range",
-                class: "podium-range",
+                class: "scormcraft-range",
                 min: "0",
                 max: "100",
                 step: "5",
@@ -377,7 +377,7 @@ fn SpeedButton() -> Element {
     rsx! {
         button {
             r#type: "button",
-            class: "podium-pill-button",
+            class: "scormcraft-pill-button",
             "aria-label": "Playback speed {label}",
             onclick: move |_| ctl.set_speed(next_speed(speed)),
             "{label}"
@@ -397,7 +397,7 @@ fn CaptionsButton() -> Element {
     rsx! {
         button {
             r#type: "button",
-            class: "podium-pill-button podium-cc",
+            class: "scormcraft-pill-button scormcraft-cc",
             "aria-label": "Subtitles",
             "aria-pressed": "{on}",
             onclick: move |_| ctl.send(Input::SetCaptions { on: !on }),
@@ -417,8 +417,8 @@ fn Seekbar() -> Element {
     rsx! {
         input {
             r#type: "range",
-            class: "podium-range podium-seekbar",
-            style: "--podium-fill:{pct}%;",
+            class: "scormcraft-range scormcraft-seekbar",
+            style: "--scormcraft-fill:{pct}%;",
             min: "0",
             max: "{length.round()}",
             step: "100",
@@ -449,7 +449,7 @@ fn NarrationPrompt() -> Element {
         return rsx! {};
     }
     rsx! {
-        button { r#type: "button", class: "podium-button secondary", onclick: move |_| ctl.play_narration(), "Play narration" }
+        button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| ctl.play_narration(), "Play narration" }
     }
 }
 

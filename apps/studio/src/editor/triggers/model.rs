@@ -2,10 +2,10 @@
 //! it (add, replace, duplicate, delete, reorder), checking a trigger before
 //! it is saved, and the quick-add presets. Pure functions on plain data.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     ComparisonOperator, Condition, ScalarValue, Slide, Trigger, TriggerAction, TriggerEvent, VariableType,
 };
-use podium_core::{Id, Validate, Validator};
+use scormcraft_core::{Id, Validate, Validator};
 
 use super::kinds::{operators_for, ActionKind, EventKind, NO_AUDIO};
 use super::lookup::Lookup;
@@ -223,8 +223,8 @@ fn check_action(a: &TriggerAction, l: &Lookup) -> Vec<String> {
 }
 
 /// Whether the player would apply `op` with `value` to a variable of `kind`.
-fn check_set(kind: VariableType, op: podium_core::schema::SetOperator, value: &ScalarValue) -> Vec<String> {
-    use podium_core::schema::SetOperator::Toggle;
+fn check_set(kind: VariableType, op: scormcraft_core::schema::SetOperator, value: &ScalarValue) -> Vec<String> {
+    use scormcraft_core::schema::SetOperator::Toggle;
     if !operators_for(kind).contains(&op) {
         return vec![format!("{} can't be used on a {} variable.", op_name(op), type_name(kind))];
     }
@@ -234,8 +234,8 @@ fn check_set(kind: VariableType, op: podium_core::schema::SetOperator, value: &S
     vec![]
 }
 
-fn op_name(op: podium_core::schema::SetOperator) -> &'static str {
-    use podium_core::schema::SetOperator::*;
+fn op_name(op: scormcraft_core::schema::SetOperator) -> &'static str {
+    use scormcraft_core::schema::SetOperator::*;
     match op {
         Set => "Set",
         Add => "Add",
@@ -354,9 +354,9 @@ pub fn blank_trigger(l: &Lookup, selected: Option<&Id>) -> Trigger {
 mod tests {
     use super::*;
     use crate::editor::triggers::lookup::fixture::{course, id};
-    use podium_core::schema::{LinkTarget, SetOperator};
+    use scormcraft_core::schema::{LinkTarget, SetOperator};
 
-    fn slide_with(triggers: Vec<Trigger>) -> (podium_core::schema::Course, Slide) {
+    fn slide_with(triggers: Vec<Trigger>) -> (scormcraft_core::schema::Course, Slide) {
         let c = course();
         let mut s = c.find_slide(&id(3)).unwrap().clone();
         s.base.triggers = triggers;

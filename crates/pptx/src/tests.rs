@@ -2,10 +2,10 @@
 
 use std::collections::BTreeMap;
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     AnimationType, Block, BlockKind, ClipPath, Course, Fill, ShapeKind, SlideKind, TransitionType, TriggerAction, TriggerEvent, VideoProvider,
 };
-use podium_core::Validate;
+use scormcraft_core::Validate;
 
 use crate::testing::*;
 use crate::{import, is_pptx, ImportError, Imported};
@@ -30,7 +30,7 @@ fn html(b: &Block) -> String {
     }
 }
 
-fn style(b: &Block) -> &podium_core::schema::TextStyle {
+fn style(b: &Block) -> &scormcraft_core::schema::TextStyle {
     match &b.kind {
         BlockKind::Text { style, .. } => style,
         other => panic!("not a text block: {}", other.type_name()),
@@ -126,8 +126,8 @@ fn text_boxes_keep_geometry_rotation_and_formatting() {
     close(b.base.size.height, 96.0);
     assert_eq!(b.base.name.as_deref(), Some("T"));
     let s = style(b);
-    assert_eq!((s.font_weight, s.color.as_str()), (podium_core::schema::FontWeight::W700, "#ff0000"));
-    assert_eq!(s.text_align, podium_core::schema::TextAlign::Center);
+    assert_eq!((s.font_weight, s.color.as_str()), (scormcraft_core::schema::FontWeight::W700, "#ff0000"));
+    assert_eq!(s.text_align, scormcraft_core::schema::TextAlign::Center);
     // The second run is not bold and falls back to the theme's text colour.
     assert_eq!(html(b), "<p>Bold <span style=\"color:#101010;font-weight:normal\"><em><u>and</u></em></span></p>");
 }
@@ -151,8 +151,8 @@ fn placeholders_inherit_position_size_and_style_from_layout_and_master() {
     let ts = style(t);
     close(ts.font_size, 44.0 * 4.0 / 3.0);
     assert_eq!((ts.color.as_str(), ts.font_family.as_str()), ("#44546a", "Georgia"));
-    assert_eq!(ts.text_align, podium_core::schema::TextAlign::Center);
-    assert_eq!(ts.vertical_align, podium_core::schema::VerticalAlign::Center, "anchor from the master's bodyPr");
+    assert_eq!(ts.text_align, scormcraft_core::schema::TextAlign::Center);
+    assert_eq!(ts.vertical_align, scormcraft_core::schema::VerticalAlign::Center, "anchor from the master's bodyPr");
     assert_eq!(html(t), "<p>Hello</p>");
 
     // Body: the layout's frame and 24pt, bullets from the master.
@@ -217,7 +217,7 @@ fn preset_shapes_keep_fill_line_and_theme_colours() {
     assert!(fill.starts_with('#') && fill != "#4472c4", "{fill}: accent1 darkened");
     let b = e.base.border.as_ref().unwrap();
     close(b.width, 4.0);
-    assert_eq!((b.color.as_str(), b.style), ("#00ff00", podium_core::schema::BorderStyle::Dashed));
+    assert_eq!((b.color.as_str(), b.style), ("#00ff00", scormcraft_core::schema::BorderStyle::Dashed));
     let sh = e.base.shadow.as_ref().unwrap();
     close(sh.offset_x, 10.0);
     assert!(matches!(bl[1].kind, BlockKind::Shape { shape: ShapeKind::Triangle, .. }));
@@ -485,7 +485,7 @@ fn transitions_map_and_unknown_ones_are_noted() {
     let t = s[0].base.transition.as_ref().unwrap();
     assert_eq!((t.kind, t.duration), (TransitionType::SlideUp, 750.0));
     assert_eq!(s[0].base.advance_delay_ms, 4000);
-    assert_eq!(s[0].base.advance_behavior, podium_core::schema::AdvanceBehavior::Auto);
+    assert_eq!(s[0].base.advance_behavior, scormcraft_core::schema::AdvanceBehavior::Auto);
     assert!(s[1].base.transition.is_none());
     assert!(notes_have(&got, "\"checker\" transition is not supported"));
 }
@@ -547,7 +547,7 @@ fn links_become_click_triggers() {
     assert_eq!(t.len(), 4);
     let block = |name: &str| slides[0].base.blocks.iter().find(|b| b.base.name.as_deref() == Some(name)).unwrap().base.id.clone();
     let action = |i: usize| (&t[i].event, &t[i].actions[0]);
-    assert_eq!(action(0), (&TriggerEvent::Click { target_id: block("web") }, &TriggerAction::OpenUrl { url: "https://example.com/page".into(), target: podium_core::schema::LinkTarget::Blank }));
+    assert_eq!(action(0), (&TriggerEvent::Click { target_id: block("web") }, &TriggerAction::OpenUrl { url: "https://example.com/page".into(), target: scormcraft_core::schema::LinkTarget::Blank }));
     assert_eq!(action(1), (&TriggerEvent::Click { target_id: block("jump") }, &TriggerAction::GoToSlide { slide_id: slides[1].base.id.clone() }));
     assert_eq!(action(2).1, &TriggerAction::NextSlide);
     assert_eq!(action(3).1, &TriggerAction::GoToSlide { slide_id: slides[1].base.id.clone() });

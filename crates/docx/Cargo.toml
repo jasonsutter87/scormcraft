@@ -1,5 +1,5 @@
 [package]
-name = "podium-docx"
+name = "scormcraft-docx"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

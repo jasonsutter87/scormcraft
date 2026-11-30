@@ -1,4 +1,4 @@
-//! Turns a parsed manifest and its package into a Podium course.
+//! Turns a parsed manifest and its package into a SCORMCraft course.
 //!
 //! The organization tree becomes scenes: every top-level item that has
 //! children is a scene of its own (its descendants flattened in course
@@ -6,7 +6,7 @@
 //! named after the course. Each launchable resource then becomes one or more
 //! slides, depending on what it holds.
 
-use podium_core::limits::MAX_ITEMS;
+use scormcraft_core::limits::MAX_ITEMS;
 use serde_json::Value;
 
 use crate::archive::Package;
@@ -264,7 +264,7 @@ pub(crate) mod tests {
           <itemBody><choiceInteraction responseIdentifier="R"><prompt>Pick</prompt><simpleChoice identifier="A">x</simpleChoice><simpleChoice identifier="B">y</simpleChoice></choiceInteraction></itemBody></assessmentItem>"#;
         let z = zip_of(&[("imsmanifest.xml", manifest.as_bytes()), ("a.html", b"<p>a</p>"), ("b.xml", q.as_bytes())]);
         let got = crate::import(&z).unwrap();
-        let quiz = got.course.scenes[1].slides.iter().filter(|s| matches!(s.kind, podium_core::schema::SlideKind::Quiz { .. })).count();
+        let quiz = got.course.scenes[1].slides.iter().filter(|s| matches!(s.kind, scormcraft_core::schema::SlideKind::Quiz { .. })).count();
         assert_eq!(quiz, 2);
     }
 

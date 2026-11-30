@@ -18,7 +18,7 @@
 //!   back exactly, so switching between designs, and back, is lossless.
 //! - **Theme terms only.** Colours are `var(--pd-…)` and fonts are the
 //!   theme's, and the theme's text styles are then applied by role
-//!   (`podium_theme_packs::restyle_slide`). A design looks native in any
+//!   (`scormcraft_theme_packs::restyle_slide`). A design looks native in any
 //!   theme, and flow layout makes it reflow on phones.
 //!
 //! Designs come in two families, like werbos' hero and features sections:
@@ -29,7 +29,7 @@ mod build;
 mod content;
 pub mod layout;
 
-use podium_core::schema::{Slide, StageSize, Theme};
+use scormcraft_core::schema::{Slide, StageSize, Theme};
 
 pub use content::{Content, Item};
 
@@ -122,7 +122,7 @@ pub fn redesign(slide: &Slide, theme: &Theme, stage: StageSize, design: &str) ->
     let design = DESIGNS.iter().find(|d| d.id == design).ok_or(Refusal::UnknownDesign)?;
     let content = content::read(slide)?;
     let built = build::build(slide, &content, design, stage)?;
-    Ok(podium_theme_packs::restyle_slide(&built, theme, theme))
+    Ok(scormcraft_theme_packs::restyle_slide(&built, theme, theme))
 }
 
 #[cfg(test)]

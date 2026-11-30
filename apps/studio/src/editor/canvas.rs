@@ -14,11 +14,11 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, BlockKind, ContainerLayout, StageSize};
-use podium_core::Id;
-use podium_edit::{find_block, Op};
-use podium_render::components::{Env, Stage, View};
-use podium_render::css::BaseUrl;
+use scormcraft_core::schema::{Block, BlockKind, ContainerLayout, StageSize};
+use scormcraft_core::Id;
+use scormcraft_edit::{find_block, Op};
+use scormcraft_render::components::{Env, Stage, View};
+use scormcraft_render::css::BaseUrl;
 
 use self::drag::{Drag, DragKind, Landing, Pointer, Scene};
 use self::flow::{FlowHit, Measured};
@@ -156,7 +156,7 @@ pub fn Canvas() -> Element {
         spawn(async move {
             read().await;
             if flowing {
-                podium_platform::sleep(LAYOUT_SETTLE_MS).await;
+                scormcraft_platform::sleep(LAYOUT_SETTLE_MS).await;
                 read().await;
             }
         });
@@ -356,14 +356,14 @@ fn guide_style(g: &Guide, scale: f64) -> String {
 
 /// The prompt of a question slide, shown on the canvas so the slide
 /// isn't blank while editing.
-fn question_prompt(slide: &podium_core::schema::Slide) -> Option<String> {
+fn question_prompt(slide: &scormcraft_core::schema::Slide) -> Option<String> {
     match &slide.kind {
         // A question placed on the slide shows there.
-        podium_core::schema::SlideKind::Quiz { question } if question.base.placement.is_some() => None,
-        podium_core::schema::SlideKind::Quiz { question } => {
-            Some(podium_render::html::plain(question.base.prompt.0.values().next().map(String::as_str).unwrap_or("")))
+        scormcraft_core::schema::SlideKind::Quiz { question } if question.base.placement.is_some() => None,
+        scormcraft_core::schema::SlideKind::Quiz { question } => {
+            Some(scormcraft_render::html::plain(question.base.prompt.0.values().next().map(String::as_str).unwrap_or("")))
         }
-        podium_core::schema::SlideKind::QuizPool { .. } => Some("Drawn from a question pool".into()),
+        scormcraft_core::schema::SlideKind::QuizPool { .. } => Some("Drawn from a question pool".into()),
         _ => None,
     }
 }

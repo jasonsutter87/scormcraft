@@ -8,8 +8,8 @@
     "description": {
       "en": "Spot hazards, lift safely, use a fire extinguisher, evacuate correctly and report incidents. Pass the 3-question exam with 80% or better."
     },
-    "author": "Podium Sample Library",
-    "organization": "Podium",
+    "author": "SCORMCraft Sample Library",
+    "organization": "SCORMCraft",
     "version": "1.0.0",
     "language": "en",
     "supportedLocales": [
@@ -24,8 +24,8 @@
     "updatedAt": "2026-10-23T00:00:00.000Z"
   },
   "theme": {
-    "id": "podium-amber-2026",
-    "name": "Podium Modern: Amber",
+    "id": "scormcraft-amber-2026",
+    "name": "SCORMCraft Modern: Amber",
     "colors": {
       "primary": "#B45309",
       "secondary": "#475569",

@@ -2,11 +2,11 @@
 
 use std::collections::BTreeMap;
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     AnimationType, BlockKind, ComparisonOperator, Course, Easing, LinkTarget, QuestionKind, ScalarValue, Slide, SlideKind, SlideRevisit, TimelineMode,
     TriggerAction, TriggerEvent, VariableType,
 };
-use podium_core::{Id, Validate};
+use scormcraft_core::{Id, Validate};
 
 use crate::archive::testing::zip_of;
 use crate::testing::{self, AUDIO, PIC, VTT};
@@ -38,7 +38,7 @@ fn welcome(c: &Course) -> &Slide {
     slide(c, "Welcome")
 }
 
-fn block<'a>(s: &'a Slide, name: &str) -> &'a podium_core::schema::Block {
+fn block<'a>(s: &'a Slide, name: &str) -> &'a scormcraft_core::schema::Block {
     s.all_blocks().into_iter().find(|b| b.base.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no block {name}"))
 }
 
@@ -79,9 +79,9 @@ fn a_text_box_keeps_its_words_look_position_and_timing() {
     assert_eq!(style.font_family, "Montserrat");
     assert_eq!(style.font_size, 32.0);
     assert_eq!(style.color.as_str(), "#112233");
-    assert_eq!(style.font_weight, podium_core::schema::FontWeight::W700);
-    assert_eq!(style.text_align, podium_core::schema::TextAlign::Center);
-    assert_eq!(style.vertical_align, podium_core::schema::VerticalAlign::Center);
+    assert_eq!(style.font_weight, scormcraft_core::schema::FontWeight::W700);
+    assert_eq!(style.text_align, scormcraft_core::schema::TextAlign::Center);
+    assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Center);
     assert_eq!((b.base.position.x, b.base.position.y, b.base.size.width, b.base.size.height), (100.0, 50.0, 400.0, 60.0));
     assert_eq!((b.base.timeline_mode, b.base.start_sec), (Some(TimelineMode::UntilEnd), Some(0.5)));
     let fade = welcome(&got.course).base.timeline.as_ref().unwrap().entries.iter().find(|e| e.object_id == b.base.id).unwrap();
@@ -106,7 +106,7 @@ fn narration_becomes_slide_audio_with_captions_and_its_script() {
     let got = imported();
     let w = welcome(&got.course);
     let a = w.base.audio.as_ref().expect("slide audio");
-    let en = podium_core::LocaleKey::try_from("en-US").unwrap();
+    let en = scormcraft_core::LocaleKey::try_from("en-US").unwrap();
     assert_eq!(a.duration_ms, Some(3000.0));
     assert!(a.autoplay);
     let cues: Vec<_> = a.captions[&en].iter().map(|c| (c.start, c.end, c.text.as_str())).collect();
@@ -167,7 +167,7 @@ fn a_slides_layout_objects_show_behind_it_locked_and_placeholders_do_not() {
     assert_eq!(panel.base.fill.as_ref().map(|c| c.as_str()), Some("#44546a"));
     assert!(w.base.blocks.iter().all(|b| b.base.name.as_deref() != Some("Title placeholder")));
     let tri = block(w, "Right Triangle");
-    assert!(matches!(tri.kind, BlockKind::Shape { shape: podium_core::schema::ShapeKind::RightTriangle, .. }));
+    assert!(matches!(tri.kind, BlockKind::Shape { shape: scormcraft_core::schema::ShapeKind::RightTriangle, .. }));
     assert_eq!(tri.base.rotation, 90.0);
     // Behind everything the slide has.
     assert!(w.base.blocks.iter().filter(|b| b.base.id != panel.base.id).all(|b| b.base.layer_order > panel.base.layer_order));
@@ -179,7 +179,7 @@ fn shapes_keep_fill_transparency_radius_and_effects() {
     let got = imported();
     let w = welcome(&got.course);
     let b = block(w, "Panel");
-    assert!(matches!(b.kind, BlockKind::Shape { shape: podium_core::schema::ShapeKind::Rectangle, .. }));
+    assert!(matches!(b.kind, BlockKind::Shape { shape: scormcraft_core::schema::ShapeKind::Rectangle, .. }));
     assert_eq!(b.base.fill.as_ref().map(|c| c.as_str()), Some("rgba(68,114,196,0.5)"));
     assert!(b.base.border.as_ref().is_some_and(|x| (x.radius - 8.33).abs() < 0.01));
     assert_eq!((b.base.timeline_mode, b.base.duration_sec), (Some(TimelineMode::Windowed), Some(2.5)));
@@ -205,7 +205,7 @@ fn layers_keep_their_settings_and_a_close_button_hides_its_own_layer() {
     let l = &w.base.layers[0];
     assert_eq!(l.name, "Popup");
     assert!(l.is_dialog && l.prevent_base_interaction && l.pause_base_timeline && !l.visible);
-    assert_eq!(l.revisit_behavior, podium_core::schema::LayerRevisit::Resume);
+    assert_eq!(l.revisit_behavior, scormcraft_core::schema::LayerRevisit::Resume);
     assert_eq!(l.blocks.len(), 2);
     let close = l.blocks.iter().find(|b| b.base.name.as_deref() == Some("Close group")).unwrap();
     let hide = w.base.triggers.iter().find(|t| matches!(&t.event, TriggerEvent::Click { target_id } if target_id == &close.base.id)).unwrap();
@@ -213,7 +213,7 @@ fn layers_keep_their_settings_and_a_close_button_hides_its_own_layer() {
 }
 
 #[test]
-fn triggers_become_podium_triggers_and_the_rest_are_noted() {
+fn triggers_become_scormcraft_triggers_and_the_rest_are_noted() {
     let got = imported();
     let w = welcome(&got.course);
     let button = block(w, "Button").base.id.clone();
@@ -330,7 +330,7 @@ fn a_cropped_picture_finds_its_edited_copy_among_the_slides_files() {
     .unwrap();
     let b = block(slide(&got.course, "Second"), "Cropped");
     let BlockKind::Image { src, fit, .. } = &b.kind else { panic!("not an image") };
-    assert_eq!(*fit, podium_core::schema::ImageBlockFit::Cover);
+    assert_eq!(*fit, scormcraft_core::schema::ImageBlockFit::Cover);
     assert_eq!(got.assets.iter().find(|a| a.placeholder == src.as_str()).unwrap().bytes, b"edited-copy");
     assert!(has_note(&got, "edited (cropped or resized) copy"));
 }

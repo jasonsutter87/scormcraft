@@ -5,13 +5,13 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
-use podium_api::{
+use scormcraft_api::{
     CourseResponse, CourseSummary, Page, RevisionInfo, SlideEntry, UpdateCourseRequest, ValidationReport,
 };
-use podium_auth::Permission;
-use podium_core::schema::Course;
-use podium_core::{Id, Issue, Validate};
-use podium_store::{CourseRecord, CourseStore, UserStore};
+use scormcraft_auth::Permission;
+use scormcraft_core::schema::Course;
+use scormcraft_core::{Id, Issue, Validate};
+use scormcraft_store::{CourseRecord, CourseStore, UserStore};
 
 use crate::auth::Authed;
 use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult, JsonBody};
@@ -51,7 +51,7 @@ pub async fn create(
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
     let rec = s.db.create_course(&tenant, course, Some(&authed.user.id)).await.map_err(|e| match e {
-        podium_store::StoreError::AlreadyExists => ApiError::AlreadyExists("this organisation already has a course with that id"),
+        scormcraft_store::StoreError::AlreadyExists => ApiError::AlreadyExists("this organisation already has a course with that id"),
         other => other.into(),
     })?;
     created(tenant_path(&tenant, &format!("courses/{}", rec.id)), response(rec))
@@ -156,11 +156,11 @@ pub async fn import_lectern(
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
     let json = std::str::from_utf8(&body).map_err(|_| ApiError::Malformed("body is not UTF-8".into()))?;
-    let out = podium_lectern_import::import(json).map_err(crate::import::lectern_error)?;
+    let out = scormcraft_lectern_import::import(json).map_err(crate::import::lectern_error)?;
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await.map_err(|e| match e {
-        podium_store::StoreError::AlreadyExists => ApiError::AlreadyExists("this organisation already has a course with that id"),
+        scormcraft_store::StoreError::AlreadyExists => ApiError::AlreadyExists("this organisation already has a course with that id"),
         other => other.into(),
     })?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
-    created(location, podium_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.assets.len(), format: "lectern".into() })
+    created(location, scormcraft_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.assets.len(), format: "lectern".into() })
 }

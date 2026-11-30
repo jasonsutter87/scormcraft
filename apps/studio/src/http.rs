@@ -1,4 +1,4 @@
-//! One HTTP request to the Podium server, wherever the studio runs: in the
+//! One HTTP request to the SCORMCraft server, wherever the studio runs: in the
 //! browser it is a `fetch` from the server's own origin; in the Mac app it
 //! goes to the server running inside the app (see `crate::desktop`).
 
@@ -57,7 +57,7 @@ pub async fn send(req: Req) -> Result<Resp, String> {
     #[cfg(all(not(feature = "desktop"), not(target_arch = "wasm32")))]
     {
         let _ = req;
-        Err("no Podium server to reach".into())
+        Err("no SCORMCraft server to reach".into())
     }
 }
 

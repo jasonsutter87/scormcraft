@@ -11,8 +11,8 @@
 //! summaries; when that stops being true the key becomes a `WHERE key < ?`
 //! and nothing a client sees changes.
 
-use podium_api::{Page, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE};
-use podium_core::{Id, Timestamp};
+use scormcraft_api::{Page, DEFAULT_PAGE_SIZE, MAX_PAGE_SIZE};
+use scormcraft_core::{Id, Timestamp};
 use serde::Deserialize;
 
 use crate::error::{ApiError, ApiResult};

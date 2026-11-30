@@ -1,5 +1,5 @@
 [package]
-name = "podium-xapi"
+name = "scormcraft-xapi"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

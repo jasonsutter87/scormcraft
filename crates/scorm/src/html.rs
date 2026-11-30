@@ -408,7 +408,7 @@ mod tests {
     use super::*;
     use crate::archive::testing::zip_of;
     use crate::manifest::Manifest;
-    use podium_core::schema::{BlockKind, SlideKind};
+    use scormcraft_core::schema::{BlockKind, SlideKind};
 
     fn run(files: &[(&str, &str)], page: &str, title: &str) -> (Outcome, Ctx<'static>) {
         let mut owned: Vec<(&str, &[u8])> = files.iter().map(|(n, c)| (*n, c.as_bytes())).collect();
@@ -459,7 +459,7 @@ mod tests {
             pass_percent: None,
             has_quiz: false,
         });
-        let c = podium_core::schema::Course::from_value(course).unwrap_or_else(|e| panic!("{e}"));
+        let c = scormcraft_core::schema::Course::from_value(course).unwrap_or_else(|e| panic!("{e}"));
         assert!(c.slides().all(|s| matches!(s.kind, SlideKind::Content)));
         assert!(c.slides().flat_map(|s| s.base.blocks.iter()).any(|b| matches!(b.kind, BlockKind::Text { .. })));
     }

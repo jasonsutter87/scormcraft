@@ -1,5 +1,5 @@
 [package]
-name = "podium-core"
+name = "scormcraft-core"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -24,4 +24,4 @@ schema = ["dep:schemars"]
 [dev-dependencies]
 jsonschema = { version = "0.60.1", default-features = false }
 # Its own tests build with the schema.
-podium-core = { path = ".", features = ["schema"] }
+scormcraft-core = { path = ".", features = ["schema"] }

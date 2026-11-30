@@ -2,8 +2,8 @@
 //! it (and / or), the variable, the comparison and the value.
 
 use dioxus::prelude::*;
-use podium_core::schema::{ComparisonOperator, Condition, LogicOperator, ScalarValue, Trigger, VariableType};
-use podium_core::Id;
+use scormcraft_core::schema::{ComparisonOperator, Condition, LogicOperator, ScalarValue, Trigger, VariableType};
+use scormcraft_core::Id;
 
 use super::lookup::Lookup;
 use super::model::comparisons_for;

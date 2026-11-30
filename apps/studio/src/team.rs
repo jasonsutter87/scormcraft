@@ -4,8 +4,8 @@
 //! access can be turned off and back on without taking them out.
 
 use dioxus::prelude::*;
-use podium_api::{AddMemberRequest, MembersInfo, Role};
-use podium_core::Id;
+use scormcraft_api::{AddMemberRequest, MembersInfo, Role};
+use scormcraft_core::Id;
 
 use crate::{api, Route, Session};
 
@@ -284,7 +284,7 @@ pub fn InvitePage() -> Element {
     let Some(me) = me else {
         return rsx! {
             div { class: "invite-intro",
-                p { class: "studio-notice", role: "status", "You've been invited to an organisation on Podium. Sign in, or create an account, with the email address the invitation was sent to." }
+                p { class: "studio-notice", role: "status", "You've been invited to an organisation on SCORMCraft. Sign in, or create an account, with the email address the invitation was sent to." }
             }
             crate::auth::AuthPage { stay: true }
         };

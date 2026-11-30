@@ -8,9 +8,9 @@
 //! back to a slide of its own to be edited. Each is one undoable edit.
 
 use dioxus::prelude::*;
-use podium_core::schema::{Course, Question, QuestionPool, Slide, SlideKind};
-use podium_core::Id;
-use podium_edit::Op;
+use scormcraft_core::schema::{Course, Question, QuestionPool, Slide, SlideKind};
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
 
 use super::dialog::Dialog;
 use super::ui::Ui;
@@ -238,7 +238,7 @@ pub fn PoolPanel(slide: Slide, pool_id: Id) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::Validate;
+    use scormcraft_core::Validate;
     use serde_json::json;
 
     fn course() -> Course {
@@ -263,7 +263,7 @@ mod tests {
         let mut c = course();
         let before = c.clone();
         let op = pool_from_slides(&c, &[iid(11), iid(10), iid(12)], 2, "Safety questions").unwrap();
-        let undo = podium_edit::apply(&mut c, op).unwrap();
+        let undo = scormcraft_edit::apply(&mut c, op).unwrap();
         assert!(c.check().is_ok(), "{:?}", c.check().err());
         assert_eq!(c.slides().count(), 2, "intro and the draw slide");
         let pool = &c.question_pools[0];
@@ -272,7 +272,7 @@ mod tests {
         assert_eq!(pool.questions[0].base.id, iid(110));
 
         let op = back_to_slide(&c, &iid(10), &iid(111)).unwrap();
-        podium_edit::apply(&mut c, op).unwrap();
+        scormcraft_edit::apply(&mut c, op).unwrap();
         assert!(c.check().is_ok());
         assert_eq!(c.slides().count(), 3);
         assert_eq!(c.question_pools[0].questions.len(), 2);
@@ -280,9 +280,9 @@ mod tests {
         // One undo puts the slides back as they were.
         let mut c2 = before.clone();
         let op = pool_from_slides(&c2, &[iid(10), iid(11)], 5, "P").unwrap();
-        let undo2 = podium_edit::apply(&mut c2, op).unwrap();
+        let undo2 = scormcraft_edit::apply(&mut c2, op).unwrap();
         assert_eq!(c2.question_pools[0].draw_count, 2, "can't draw more than there are");
-        podium_edit::apply(&mut c2, undo2).unwrap();
+        scormcraft_edit::apply(&mut c2, undo2).unwrap();
         assert_eq!(c2, before);
         let _ = undo;
     }
@@ -291,11 +291,11 @@ mod tests {
     fn the_last_question_back_turns_the_draw_slide_into_a_quiz() {
         let mut c = course();
         let op = pool_from_slides(&c, &[iid(10), iid(11)], 1, "P").unwrap();
-        podium_edit::apply(&mut c, op).unwrap();
+        scormcraft_edit::apply(&mut c, op).unwrap();
         let op = back_to_slide(&c, &iid(10), &iid(110)).unwrap();
-        podium_edit::apply(&mut c, op).unwrap();
+        scormcraft_edit::apply(&mut c, op).unwrap();
         let op = back_to_slide(&c, &iid(10), &iid(111)).unwrap();
-        podium_edit::apply(&mut c, op).unwrap();
+        scormcraft_edit::apply(&mut c, op).unwrap();
         assert!(c.question_pools.is_empty());
         assert!(c.check().is_ok(), "{:?}", c.check().err());
         assert_eq!(c.slides().filter(|s| matches!(s.kind, SlideKind::Quiz { .. })).count(), 3);

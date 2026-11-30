@@ -4,11 +4,11 @@
 //! slide's contents and a callback that stores the changed action.
 
 use dioxus::prelude::*;
-use podium_core::schema::{
+use scormcraft_core::schema::{
     FeedbackStyle, LinkTarget, LocalizedString, NavDirection, ScalarValue, SetOperator, Trigger, TriggerAction,
     BUILTIN_STATES,
 };
-use podium_core::{Id, MediaSrc};
+use scormcraft_core::{Id, MediaSrc};
 
 use super::kinds::{operators_for, ActionKind, ACTION_GROUPS};
 use super::lookup::Lookup;
@@ -150,8 +150,8 @@ fn audio_fields(src: &MediaSrc, set: Callback<TriggerAction>) -> Element {
     }
 }
 
-fn operator_label(op: SetOperator, kind: podium_core::schema::VariableType) -> &'static str {
-    use podium_core::schema::VariableType::String as Text;
+fn operator_label(op: SetOperator, kind: scormcraft_core::schema::VariableType) -> &'static str {
+    use scormcraft_core::schema::VariableType::String as Text;
     match op {
         SetOperator::Set => "Set to",
         SetOperator::Add if kind == Text => "Append",

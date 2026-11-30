@@ -8,7 +8,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use podium_scorm::{mime_for, ImportAsset};
+use scormcraft_scorm::{mime_for, ImportAsset};
 
 use crate::archive::Package;
 use crate::story::{MediaItem, Story};
@@ -202,7 +202,7 @@ mod tests {
         assert_eq!(sink.intern(&pkg, "story/media/Ra.png", "other.png").as_deref(), Some(p1.as_str()));
         assert!(sink.intern(&pkg, "story/media/missing.png", "x").is_none());
         let p2 = sink.intern(&pkg, "story/media/Rb.mp3", "A very long script that is not a file name").unwrap();
-        assert!(podium_core::MediaSrc::try_from(p1.as_str()).is_ok(), "{p1}");
+        assert!(scormcraft_core::MediaSrc::try_from(p1.as_str()).is_ok(), "{p1}");
         assert!(p1.starts_with(PLACEHOLDER_PREFIX) && p2.ends_with("Rb.mp3"), "{p1} {p2}");
         let a = sink.into_assets();
         assert_eq!(a.len(), 2);

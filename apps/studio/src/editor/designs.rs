@@ -1,11 +1,11 @@
 //! Change design: the slide on screen, laid out in every design
-//! (`podium_designs`), drawn live in the course's theme. Picking one
+//! (`scormcraft_designs`), drawn live in the course's theme. Picking one
 //! replaces the slide's layout in one undoable edit; its words, images and
 //! buttons stay, and switching back is lossless.
 
 use dioxus::prelude::*;
-use podium_designs::{Family, DESIGNS};
-use podium_edit::Op;
+use scormcraft_designs::{Family, DESIGNS};
+use scormcraft_edit::Op;
 
 use super::dialog::Dialog;
 use super::themes::TemplateThumb;
@@ -24,16 +24,16 @@ pub fn open(mut ui: Ui) {
 pub fn DesignGallery() -> Element {
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
-    let mut family = use_signal(|| doc.current_slide().map_or(Family::Title, |s| podium_designs::suggested(&s)));
+    let mut family = use_signal(|| doc.current_slide().map_or(Family::Title, |s| scormcraft_designs::suggested(&s)));
     let Some(slide) = doc.current_slide() else { return rsx! {} };
     let course = doc.course.read().clone();
-    let current = podium_designs::current(&slide);
+    let current = scormcraft_designs::current(&slide);
     let close = move |_| ui.design_gallery.set(false);
 
     let shown: Vec<_> = DESIGNS.iter().filter(|d| d.family == family()).collect();
     let built: Vec<_> = shown
         .iter()
-        .map(|d| (**d, podium_designs::redesign(&slide, &course.theme, course.stage_size, d.id)))
+        .map(|d| (**d, scormcraft_designs::redesign(&slide, &course.theme, course.stage_size, d.id)))
         .collect();
     let refusal = built.iter().find_map(|(_, r)| r.as_ref().err().cloned());
     let version = doc.history.read().version();

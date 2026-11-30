@@ -4,7 +4,7 @@
 //! never stalls the slide: a "Play narration" control appears instead.
 
 use dioxus::prelude::*;
-use podium_core::Id;
+use scormcraft_core::Id;
 
 /// The audio element: the page's own in the browser, one the Mac app's
 /// window keeps (`crate::native::Audio`).

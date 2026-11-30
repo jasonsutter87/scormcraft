@@ -4,14 +4,14 @@
 //! ever grows.
 
 use dioxus::prelude::*;
-use podium_edit::Op;
+use scormcraft_edit::Op;
 
 use super::ui::Ui;
 use super::Doc;
 use crate::api;
 
 /// When a version was saved, and by whom if they are still a member.
-fn saved(r: &podium_api::RevisionInfo) -> String {
+fn saved(r: &scormcraft_api::RevisionInfo) -> String {
     let when = r.saved_at.format("%-d %b %Y, %H:%M UTC");
     match &r.saved_by_name {
         Some(name) => format!("{when} · {name}"),
@@ -58,7 +58,7 @@ pub fn HistoryPage() -> Element {
     rsx! {
         h1 { "History" }
         div { class: "backstage-card",
-            p { "Every time the course is saved, Podium keeps that version. Restore one to go back to it: the course changes back in the editor, and one undo (⌘Z) returns to where you were." }
+            p { "Every time the course is saved, SCORMCraft keeps that version. Restore one to go back to it: the course changes back in the editor, and one undo (⌘Z) returns to where you were." }
             if let Some((ok, m)) = message() {
                 p { class: if ok { "studio-notice" } else { "studio-error" }, role: "status", "{m}" }
             }

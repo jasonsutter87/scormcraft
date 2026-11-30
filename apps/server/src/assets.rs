@@ -12,10 +12,10 @@ use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
 use http_body_util::BodyExt;
-use podium_api::{AssetInfo, AssetUsage, AssetUser, Page};
-use podium_auth::Permission;
-use podium_core::{Id, MimeType};
-use podium_store::{AssetStore, BlobReader, CourseStore, NewAsset, ThemePackStore};
+use scormcraft_api::{AssetInfo, AssetUsage, AssetUser, Page};
+use scormcraft_auth::Permission;
+use scormcraft_core::{Id, MimeType};
+use scormcraft_store::{AssetStore, BlobReader, CourseStore, NewAsset, ThemePackStore};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use tokio_util::io::{ReaderStream, StreamReader};
@@ -51,7 +51,7 @@ pub async fn upload(
     // the store enforces the limit on the bytes themselves either way.
     let declared = headers.get(CONTENT_LENGTH).and_then(|v| v.to_str().ok()?.parse::<u64>().ok());
     if declared.is_some_and(|n| n > limit) {
-        return Err(podium_store::StoreError::TooLarge { limit }.into());
+        return Err(scormcraft_store::StoreError::TooLarge { limit }.into());
     }
     let mut data = StreamReader::new(body.map_err(std::io::Error::other).into_data_stream());
     let upload = NewAsset { name, mime_type: mime, alt: None, tags: Vec::new() };
@@ -80,7 +80,7 @@ pub async fn get(
 }
 
 /// The file itself. Served with a sandboxing CSP so an uploaded SVG or PDF
-/// can't run script in Podium's origin. An id names one upload's bytes
+/// can't run script in SCORMCraft's origin. An id names one upload's bytes
 /// forever, so browsers may cache it for good.
 pub async fn content(
     State(s): State<AppState>,
@@ -111,7 +111,7 @@ pub async fn media(
 /// a member above, or a reviewer's link.
 pub(crate) async fn media_file(s: &AppState, tenant: &Id, file: &str, headers: &HeaderMap) -> ApiResult<Response> {
     let path = format!("media/{file}");
-    if !podium_core::is_safe_asset_path(&path) {
+    if !scormcraft_core::is_safe_asset_path(&path) {
         return Err(ApiError::NotFound);
     }
     let (asset, bytes, len) = s.assets.open_asset_by_path(tenant, &path).await?;
@@ -130,7 +130,7 @@ fn not_modified(headers: &HeaderMap, etag: &str) -> bool {
 }
 
 /// The bytes a `Range` header asks for, as an inclusive `(first, last)`:
-/// `None` without one (or with one Podium doesn't answer, such as several
+/// `None` without one (or with one SCORMCraft doesn't answer, such as several
 /// ranges), `Some(Err(()))` when it lies past the end.
 fn byte_range(req: &HeaderMap, len: u64) -> Option<Result<(u64, u64), ()>> {
     let spec = req.get(RANGE)?.to_str().ok()?.trim().strip_prefix("bytes=")?;

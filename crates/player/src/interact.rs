@@ -5,10 +5,10 @@
 //! Both are pure functions of the block, so the engine only has to decide
 //! when to call them.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     is_safe_action_target, Block, BlockKind, ButtonActionType, HotspotActionType, Localized, LinkTarget, TriggerAction,
 };
-use podium_core::Id;
+use scormcraft_core::Id;
 
 use crate::engine::Refusal;
 

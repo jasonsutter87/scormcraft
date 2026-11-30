@@ -1,7 +1,7 @@
-//! Podium Studio: the course authoring app.
+//! SCORMCraft Studio: the course authoring app.
 //!
-//! In the browser it is served by `podium-server` from the API's own origin
-//! (`PODIUM_STUDIO_DIR`), or by `dx serve` with the API proxied. Built with
+//! In the browser it is served by `scormcraft-server` from the API's own origin
+//! (`SCORMCRAFT_STUDIO_DIR`), or by `dx serve` with the API proxied. Built with
 //! `--features desktop` it is the Mac app, with the server inside it (see
 //! `desktop`). All course data lives on the server; nothing is kept in
 //! browser storage.
@@ -21,7 +21,7 @@ mod review;
 mod team;
 
 use dioxus::prelude::*;
-use podium_api::{Me, TenantInfo};
+use scormcraft_api::{Me, TenantInfo};
 
 const STYLES: &str = include_str!("studio.css");
 
@@ -65,7 +65,7 @@ impl Session {
         // Where to start: an organisation the person can use (not one whose
         // admin turned their access off), one they were invited into before
         // their own, since a contributor's work is in the team's, then by name.
-        let first = me.tenants.iter().min_by_key(|t| (t.suspended, t.role == podium_core::access::Role::Owner)).cloned();
+        let first = me.tenants.iter().min_by_key(|t| (t.suspended, t.role == scormcraft_core::access::Role::Owner)).cloned();
         let keep = self.tenant.peek().as_ref().and_then(|t| me.tenants.iter().find(|x| x.id == t.id).cloned());
         self.tenant.set(keep.or(first));
         self.me.set(Some(me));
@@ -78,7 +78,11 @@ pub static OPENED_HASH: std::sync::OnceLock<String> = std::sync::OnceLock::new()
 
 fn main() {
     #[cfg(feature = "desktop")]
-    desktop::launch(App);
+    {
+        // PODIUM_* settings from before the rename still count.
+        scormcraft_core::compat::adopt_legacy_env();
+        desktop::launch(App);
+    }
     #[cfg(not(feature = "desktop"))]
     {
         #[cfg(target_arch = "wasm32")]
@@ -122,7 +126,7 @@ fn App() -> Element {
     rsx! {
         // The player's styles first, so the studio's own page, colours and
         // light-only look win where both style the same thing.
-        document::Style { {podium_player_ui::STYLES} }
+        document::Style { {scormcraft_player_ui::STYLES} }
         document::Style { {STYLES} }
         if cfg!(feature = "desktop") {
             DesktopFiles {}
@@ -181,7 +185,7 @@ fn Billing(paid: String) -> Element {
 
 #[component]
 fn Editor(id: String) -> Element {
-    match podium_core::Id::try_from(id) {
+    match scormcraft_core::Id::try_from(id) {
         Ok(id) => rsx! { editor::EditorPage { key: "{id}", course_id: id } },
         Err(_) => rsx! { div { class: "studio-empty", "That isn't a valid course link." } },
     }
@@ -222,7 +226,7 @@ fn Shell() -> Element {
                         header { class: "studio-header",
                             Link { class: "topbar-brand", to: Route::Library {},
                                 span { class: "brand-mark", "aria-hidden": "true" }
-                                span { "Podium" }
+                                span { "SCORMCraft" }
                             }
                             if let Some(t) = &tenant {
                                 span { class: "studio-tenant", "{t.name}" }
@@ -302,7 +306,7 @@ pub(crate) fn UserMenu() -> Element {
                         onclick: move |_| { nav.push(Route::Assets {}); },
                         span { "Assets" }
                     }
-                    if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(podium_core::access::Permission::ManageMembers)) {
+                    if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(scormcraft_core::access::Permission::ManageMembers)) {
                         button {
                             r#type: "button",
                             role: "menuitem",
@@ -311,7 +315,7 @@ pub(crate) fn UserMenu() -> Element {
                             span { "Team" }
                         }
                     }
-                    if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(podium_core::access::Permission::ManageBilling)) {
+                    if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(scormcraft_core::access::Permission::ManageBilling)) {
                         button {
                             r#type: "button",
                             role: "menuitem",

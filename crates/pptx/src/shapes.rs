@@ -1,10 +1,10 @@
 //! The shape tree: `p:sp`, `p:pic`, `p:cxnSp`, `p:grpSp` and
-//! `p:graphicFrame` become Podium blocks.
+//! `p:graphicFrame` become SCORMCraft blocks.
 //!
 //! Decisions worth knowing:
 //!
 //! - A shape that has both a fill or outline and text becomes two blocks,
-//!   a shape and a text block over it, since Podium shapes carry no text.
+//!   a shape and a text block over it, since SCORMCraft shapes carry no text.
 //! - Groups stay groups (children relative to the group, rotation and
 //!   flips on the group). Below the schema's nesting limit they are
 //!   flattened with their transforms applied instead.
@@ -17,10 +17,10 @@
 
 use std::collections::HashMap;
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockKind, ClipPath, ClipPreset, ClipPresetParams, Fill, ImageBlockFit, ImageFit, Localized, Position, ShapeKind, Size, VideoProvider,
 };
-use podium_core::{Color, Id, LocaleKey, MediaSrc};
+use scormcraft_core::{Color, Id, LocaleKey, MediaSrc};
 use roxmltree::Node;
 
 use crate::color::Palette;
@@ -295,7 +295,7 @@ impl<'w, 'p> Walker<'w, 'p> {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn shape_block(&mut self, xf: &Xfrm, space: &Space, plan: Plan, fill: Option<&Paint>, line: &Line, shadow: Option<podium_core::schema::Shadow>, part: &Part) -> Block {
+    fn shape_block(&mut self, xf: &Xfrm, space: &Space, plan: Plan, fill: Option<&Paint>, line: &Line, shadow: Option<scormcraft_core::schema::Shadow>, part: &Part) -> Block {
         let (x, y) = space.point(xf.x, xf.y);
         let (w, h) = space.len(xf.cx, xf.cy);
         let (pos, size) = boxed(x, y, w, h, plan.turn);
@@ -324,7 +324,7 @@ impl<'w, 'p> Walker<'w, 'p> {
         block.base.border = paint::border(line, k, plan.radius);
         block.base.shadow = shadow;
         if plan.radius > 0.0 && block.base.border.is_none() {
-            block.base.border = Some(podium_core::schema::Border { width: 0.0, radius: plan.radius, ..Default::default() });
+            block.base.border = Some(scormcraft_core::schema::Border { width: 0.0, radius: plan.radius, ..Default::default() });
         }
         block
     }
@@ -458,7 +458,7 @@ impl<'w, 'p> Walker<'w, 'p> {
         if line.arrows {
             self.note("line arrowheads were dropped.");
         }
-        if matches!(line.dash, Some(d) if d != podium_core::schema::BorderStyle::Solid) {
+        if matches!(line.dash, Some(d) if d != scormcraft_core::schema::BorderStyle::Solid) {
             self.note("dashed lines are drawn solid.");
         }
         let thin = width <= 2.0;
@@ -642,7 +642,7 @@ impl<'w, 'p> Walker<'w, 'p> {
                 return;
             }
             self.note("a table was imported as lines of text.");
-            let style = podium_core::schema::TextStyle {
+            let style = scormcraft_core::schema::TextStyle {
                 font_size: (14.0 * self.deck.px_per_pt).max(8.0),
                 color: Color::try_from(self.pal.text_color().css()).unwrap_or_else(|_| Color::hex("#000000")),
                 ..Default::default()
@@ -653,11 +653,11 @@ impl<'w, 'p> Walker<'w, 'p> {
         } else if uri.contains("chart") {
             let title = xml::child(data, "chart").and_then(|c| xml::rattr(c, "id")).and_then(|id| part.rels.path(id)).and_then(|p| self.deck.chart_title(&p));
             self.note(match &title {
-                Some(t) => format!("the chart \"{}\" was not imported; rebuild it in Podium.", t.chars().take(60).collect::<String>()),
-                None => "a chart was not imported; rebuild it in Podium.".into(),
+                Some(t) => format!("the chart \"{}\" was not imported; rebuild it in SCORMCraft.", t.chars().take(60).collect::<String>()),
+                None => "a chart was not imported; rebuild it in SCORMCraft.".into(),
             });
             let caption = text::escape(&format!("[Chart: {}]", title.as_deref().unwrap_or("not imported")));
-            let style = podium_core::schema::TextStyle { font_size: 16.0, color: Color::hex("#666666"), font_style: podium_core::schema::FontStyle::Italic, ..Default::default() };
+            let style = scormcraft_core::schema::TextStyle { font_size: 16.0, color: Color::hex("#666666"), font_style: scormcraft_core::schema::FontStyle::Italic, ..Default::default() };
             let kind = BlockKind::Text { content: loc(self.locale(), format!("<p>{caption}</p>")), style };
             let block = self.finish(Block::new(pos, size, kind), cnv, 0.0, part);
             out.push(block);

@@ -9,8 +9,8 @@
 
 use std::borrow::Cow;
 
-use podium_core::schema::{Block, BlockKind, Border, TextStyle};
-use podium_core::{Color, LocaleKey};
+use scormcraft_core::schema::{Block, BlockKind, Border, TextStyle};
+use scormcraft_core::{Color, LocaleKey};
 use serde_json::Value;
 
 /// Largest position or size an override may set, in stage pixels.

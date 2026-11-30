@@ -5,8 +5,8 @@
 //! them first); this module only stores and returns the document.
 
 use async_trait::async_trait;
-use podium_core::{now, Id, Timestamp};
-use podium_theme_packs::ThemePack;
+use scormcraft_core::{now, Id, Timestamp};
+use scormcraft_theme_packs::ThemePack;
 
 use crate::rows::{db_time, parse_time};
 use crate::{Database, Result, StoreError};
@@ -14,7 +14,7 @@ use crate::{Database, Result, StoreError};
 #[derive(Debug, Clone, PartialEq)]
 pub struct ThemePackRecord {
     pub pack: ThemePack,
-    /// Shipped with Podium and kept in step with the build, not imported.
+    /// Shipped with SCORMCraft and kept in step with the build, not imported.
     pub builtin: bool,
     pub created_at: Timestamp,
     pub updated_at: Timestamp,

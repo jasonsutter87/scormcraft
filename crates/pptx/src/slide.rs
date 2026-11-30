@@ -1,11 +1,11 @@
 //! One slide: its layout and master, shapes, background, notes,
-//! transition, animations and links, assembled into a Podium slide.
+//! transition, animations and links, assembled into a SCORMCraft slide.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     is_safe_action_target, Background, BackgroundFit, BackgroundLayer, BackgroundStack, Block, LayerCommon, LinkTarget, Timeline, TimelineEntry, Trigger,
     TriggerAction, TriggerEvent,
 };
-use podium_core::Id;
+use scormcraft_core::Id;
 use roxmltree::{Document, Node};
 use serde_json::{json, Map, Value};
 
@@ -219,7 +219,7 @@ fn notes_text(deck: &mut Deck, rels: &Rels, label: &str) -> Option<String> {
 
 type Bg = (Option<Background>, Option<BackgroundStack>);
 
-/// The first `p:bg` of a part, as a Podium background; `None` if the part
+/// The first `p:bg` of a part, as a SCORMCraft background; `None` if the part
 /// sets none.
 fn background(deck: &mut Deck, doc: &Document, rels: &Rels, pal: &Palette, label: &str) -> Option<Bg> {
     let bg = xml::child(doc.root_element(), "cSld").and_then(|c| xml::child(c, "bg"))?;
@@ -233,7 +233,7 @@ fn background(deck: &mut Deck, doc: &Document, rels: &Rels, pal: &Palette, label
             if matches!(paint, Paint::Pattern(_)) {
                 deck.notes.add(format!("{label}: a pattern background was replaced by its foreground colour."));
             }
-            (Some(Background { color: podium_core::Color::try_from(c.css()).ok(), image: None, fit: BackgroundFit::Cover }), None)
+            (Some(Background { color: scormcraft_core::Color::try_from(c.css()).ok(), image: None, fit: BackgroundFit::Cover }), None)
         }
         Paint::Nothing => (None, None),
         Paint::Gradient { .. } => match paint::gradient_fill(&paint) {

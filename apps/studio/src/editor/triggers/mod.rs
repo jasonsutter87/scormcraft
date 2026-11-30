@@ -24,8 +24,8 @@ mod sentence;
 pub(crate) use lookup::fixture;
 
 use dioxus::prelude::*;
-use podium_core::schema::Trigger;
-use podium_core::Id;
+use scormcraft_core::schema::Trigger;
+use scormcraft_core::Id;
 
 pub use pane::TriggersPane;
 pub use pick::{Opt, Select, ValueField};

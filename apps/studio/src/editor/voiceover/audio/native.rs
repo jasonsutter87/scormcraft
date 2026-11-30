@@ -61,13 +61,13 @@ pub async fn fetch_and_decode(url: &str) -> Result<Peaks, String> {
 /// Plays one recording. Times are in ms.
 #[derive(Clone)]
 pub struct Narration {
-    el: std::rc::Rc<podium_player_ui::NativeAudio>,
+    el: std::rc::Rc<scormcraft_player_ui::NativeAudio>,
     url: String,
 }
 
 impl Narration {
     pub fn new(url: &str) -> Option<Self> {
-        Some(Narration { el: std::rc::Rc::new(podium_player_ui::NativeAudio::new(url)?), url: url.to_owned() })
+        Some(Narration { el: std::rc::Rc::new(scormcraft_player_ui::NativeAudio::new(url)?), url: url.to_owned() })
     }
 
     pub fn url(&self) -> &str {

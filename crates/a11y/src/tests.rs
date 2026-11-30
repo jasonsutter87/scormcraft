@@ -1,4 +1,4 @@
-use podium_core::schema::Course;
+use scormcraft_core::schema::Course;
 use serde_json::{json, Value};
 
 use super::*;

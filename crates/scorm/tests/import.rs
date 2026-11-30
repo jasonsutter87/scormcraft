@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Write};
 
-use podium_scorm::{import, resolve, ImportError, ImportKind, ScormVersion};
+use scormcraft_scorm::{import, resolve, ImportError, ImportKind, ScormVersion};
 
 fn zip(files: &[(&str, &[u8])]) -> Vec<u8> {
     let mut w = zip::ZipWriter::new(Cursor::new(Vec::new()));

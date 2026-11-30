@@ -1,9 +1,9 @@
 //! What each organisation pays for: its payment provider customer and
-//! subscription, as the provider last reported them. Podium never stores
+//! subscription, as the provider last reported them. SCORMCraft never stores
 //! card details; the provider (Stripe) holds those.
 
 use async_trait::async_trait;
-use podium_core::{now, Id, Timestamp};
+use scormcraft_core::{now, Id, Timestamp};
 
 use crate::rows::{db_time, parse_id, parse_time};
 use crate::{Database, Result};

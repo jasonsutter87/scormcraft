@@ -7,10 +7,10 @@ use axum::http::request::Parts;
 use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use podium_api::error_code as code;
-use podium_api::ErrorBody;
-use podium_core::Issue;
-use podium_store::StoreError;
+use scormcraft_api::error_code as code;
+use scormcraft_api::ErrorBody;
+use scormcraft_core::Issue;
+use scormcraft_store::StoreError;
 
 #[derive(Debug)]
 pub enum ApiError {
@@ -88,7 +88,7 @@ impl ApiError {
             ApiError::CsrfRequired => plain(
                 StatusCode::FORBIDDEN,
                 code::CSRF_REQUIRED,
-                format!("cookie-authenticated writes need the {} header", podium_api::CSRF_HEADER),
+                format!("cookie-authenticated writes need the {} header", scormcraft_api::CSRF_HEADER),
             ),
             ApiError::NotFound => plain(StatusCode::NOT_FOUND, code::NOT_FOUND, "not found".into()),
             ApiError::Conflict { current } => {
@@ -143,7 +143,7 @@ impl IntoResponse for ApiError {
         let mut res = (status, Json(body)).into_response();
         if unauthorized {
             // RFC 9110 section 11.6.1: a 401 names the scheme it wants.
-            res.headers_mut().insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer realm=\"podium\""));
+            res.headers_mut().insert(WWW_AUTHENTICATE, HeaderValue::from_static("Bearer realm=\"scormcraft\""));
         }
         if let Some(secs) = retry_after {
             res.headers_mut().insert(RETRY_AFTER, HeaderValue::from(secs));

@@ -1,6 +1,6 @@
 //! For the desktop app: build the web player (the one exported courses ship)
 //! into the program, so a Windows or Linux package needs no files beside it.
-//! It's taken from `PODIUM_EMBED_PLAYER`, else the player's release build in
+//! It's taken from `SCORMCRAFT_EMBED_PLAYER`, else the player's release build in
 //! target/dx; with neither, nothing is embedded and the app looks for the
 //! player beside it, as the Mac app (which carries it in Resources) does.
 
@@ -8,12 +8,12 @@ use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
 
 fn main() {
-    println!("cargo:rerun-if-env-changed=PODIUM_EMBED_PLAYER");
+    println!("cargo:rerun-if-env-changed=SCORMCRAFT_EMBED_PLAYER");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("embedded_player.rs");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
-    let dir = std::env::var_os("PODIUM_EMBED_PLAYER")
+    let dir = std::env::var_os("SCORMCRAFT_EMBED_PLAYER")
         .map(PathBuf::from)
-        .unwrap_or_else(|| manifest.join("../../target/dx/podium-player-web/release/web/public"));
+        .unwrap_or_else(|| manifest.join("../../target/dx/scormcraft-player-web/release/web/public"));
     let desktop = std::env::var_os("CARGO_FEATURE_DESKTOP").is_some();
     let mut files = Vec::new();
     if desktop && dir.is_dir() {

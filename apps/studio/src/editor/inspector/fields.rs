@@ -4,8 +4,8 @@
 //! editor's shortcuts.
 
 use dioxus::prelude::*;
-use podium_core::schema::Localized;
-use podium_core::Color;
+use scormcraft_core::schema::Localized;
+use scormcraft_core::Color;
 
 #[component]
 pub(crate) fn NumberField(label: String, value: f64, on_change: EventHandler<f64>, on_done: EventHandler<()>, step: Option<f64>) -> Element {
@@ -105,7 +105,7 @@ pub(crate) fn Check(label: String, value: bool, on_change: EventHandler<bool>) -
 
 /// Set the text for `locale`, ignoring a locale code that isn't valid.
 pub(super) fn set_text<const N: usize>(s: &mut Localized<N>, locale: &str, text: String) {
-    if let Ok(k) = podium_core::LocaleKey::try_from(locale) {
+    if let Ok(k) = scormcraft_core::LocaleKey::try_from(locale) {
         s.0.insert(k, text);
     }
 }

@@ -1,4 +1,4 @@
-//! SCORM importer: turns a SCORM 1.2 / 2004 package into a Podium course.
+//! SCORM importer: turns a SCORM 1.2 / 2004 package into a SCORMCraft course.
 //!
 //! [`import`] reads the zip, converts what it can into native slides, and
 //! hands back the course together with the package files it refers to. The
@@ -21,7 +21,7 @@ pub use assets::{mime_for, resolve, ImportAsset, PLACEHOLDER_PREFIX};
 pub use error::ImportError;
 pub use manifest::ScormVersion;
 
-use podium_core::schema::Course;
+use scormcraft_core::schema::Course;
 
 /// Upper bound on the zip's own size; larger uploads are refused unread.
 pub const MAX_INPUT_BYTES: usize = 100 * 1024 * 1024;
@@ -31,7 +31,7 @@ pub const MAX_INPUT_BYTES: usize = 100 * 1024 * 1024;
 pub enum ImportKind {
     /// Converted from the package's own content.
     Converted,
-    /// Restored exactly from the course Podium embedded in its own export.
+    /// Restored exactly from the course SCORMCraft embedded in its own export.
     Lossless,
 }
 
@@ -99,27 +99,27 @@ mod tests {
     #[test]
     fn embedded_course_keeps_its_media() {
         let mut course = import(&package(&[("a.html", b"<p>a</p>")])).unwrap().course;
-        let en = podium_core::LocaleKey::try_from("en").unwrap();
-        let src = podium_core::MediaSrc::try_from("podium/media/vo-1.wav").unwrap();
-        let missing = podium_core::MediaSrc::try_from("podium/media/gone.wav").unwrap();
+        let en = scormcraft_core::LocaleKey::try_from("en").unwrap();
+        let src = scormcraft_core::MediaSrc::try_from("scormcraft/media/vo-1.wav").unwrap();
+        let missing = scormcraft_core::MediaSrc::try_from("scormcraft/media/gone.wav").unwrap();
         let mut slides = course.scenes[0].slides.iter_mut();
-        slides.next().unwrap().base.audio = Some(podium_core::schema::SlideAudio::new([(en.clone(), src)].into()));
+        slides.next().unwrap().base.audio = Some(scormcraft_core::schema::SlideAudio::new([(en.clone(), src)].into()));
         let json = serde_json::to_vec(&course).unwrap();
-        let z = zip_of(&[(lossless::COURSE_PATH, &json), ("podium/media/vo-1.wav", b"RIFF....WAVE")]);
+        let z = zip_of(&[(lossless::COURSE_PATH, &json), ("scormcraft/media/vo-1.wav", b"RIFF....WAVE")]);
         let got = import(&z).unwrap();
         assert_eq!(got.kind, ImportKind::Lossless);
         assert_eq!(got.assets.len(), 1);
         let a = &got.assets[0];
-        assert_eq!((a.source_path.as_str(), a.mime_type.as_str(), a.bytes.as_slice()), ("podium/media/vo-1.wav", "audio/wav", &b"RIFF....WAVE"[..]));
+        assert_eq!((a.source_path.as_str(), a.mime_type.as_str(), a.bytes.as_slice()), ("scormcraft/media/vo-1.wav", "audio/wav", &b"RIFF....WAVE"[..]));
         let audio = got.course.scenes[0].slides[0].base.audio.as_ref().unwrap();
         assert_eq!(audio.src[&en].as_ref(), a.placeholder);
 
         // A reference to a file that isn't there is left alone.
-        course.scenes[0].slides[0].base.audio = Some(podium_core::schema::SlideAudio::new([(en.clone(), missing)].into()));
+        course.scenes[0].slides[0].base.audio = Some(scormcraft_core::schema::SlideAudio::new([(en.clone(), missing)].into()));
         let z = zip_of(&[(lossless::COURSE_PATH, &serde_json::to_vec(&course).unwrap())]);
         let got = import(&z).unwrap();
         assert!(got.assets.is_empty());
-        assert_eq!(got.course.scenes[0].slides[0].base.audio.as_ref().unwrap().src[&en].as_ref(), "podium/media/gone.wav");
+        assert_eq!(got.course.scenes[0].slides[0].base.audio.as_ref().unwrap().src[&en].as_ref(), "scormcraft/media/gone.wav");
     }
 
     #[test]

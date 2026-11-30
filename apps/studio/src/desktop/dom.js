@@ -1,15 +1,15 @@
 // What the Mac app's Rust asks of its window: the page work the browser
-// build does through web-sys. Installed once per window as `window.podium`.
+// build does through web-sys. Installed once per window as `window.scormcraft`.
 (() => {
-  if (window.podium) return;
+  if (window.scormcraft) return;
   const FOCUSABLE = 'a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])';
   const returns = new Map();
   const openers = new Map();
   const byId = (id) => document.getElementById(id);
   const visible = (root, sel) => [...root.querySelectorAll(sel)].filter((e) => e.getClientRects().length > 0);
   const onKeys = (root, handler) => {
-    if (root.hasAttribute('data-podium-keys')) return;
-    root.setAttribute('data-podium-keys', '');
+    if (root.hasAttribute('data-scormcraft-keys')) return;
+    root.setAttribute('data-scormcraft-keys', '');
     root.addEventListener('keydown', handler);
   };
   const origin = () => {
@@ -18,7 +18,7 @@
     const menu = el.closest('[role="menu"]');
     return (menu && openers.get(menu.id)) || el;
   };
-  window.podium = {
+  window.scormcraft = {
     remember(token) {
       const el = origin();
       if (el) returns.set(token, el);

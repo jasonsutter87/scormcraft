@@ -1,7 +1,7 @@
-//! WebVTT and SRT captions into Podium subtitle cues.
+//! WebVTT and SRT captions into SCORMCraft subtitle cues.
 
-use podium_core::schema::{CaptionCue, MAX_AUDIO_MS};
-use podium_core::Id;
+use scormcraft_core::schema::{CaptionCue, MAX_AUDIO_MS};
+use scormcraft_core::Id;
 
 /// Shortest cue kept, in ms.
 const MIN_CUE_MS: f64 = 20.0;

@@ -1,8 +1,8 @@
 use std::sync::Arc;
 
-use podium_core::schema::{Course, LocalizedString};
-use podium_core::MimeType;
-use podium_store::*;
+use scormcraft_core::schema::{Course, LocalizedString};
+use scormcraft_core::MimeType;
+use scormcraft_store::*;
 
 fn course(title: &str) -> Course {
     let id = |n: u32| format!("{n:08x}-0000-4000-8000-{:012x}", rand_suffix());
@@ -119,7 +119,7 @@ async fn created_asset_record_and_cleanup_on_a_failed_insert() {
     let (db, t) = setup().await;
     let dir = tempfile::tempdir().unwrap();
     let assets = Assets::new(db, Arc::new(LocalBlobStore::new(dir.path())));
-    let actor = podium_core::Id::new();
+    let actor = scormcraft_core::Id::new();
     let up = NewAsset {
         name: "intro.mp3".into(),
         mime_type: MimeType::try_from("Audio/MPEG").unwrap(),
@@ -129,7 +129,7 @@ async fn created_asset_record_and_cleanup_on_a_failed_insert() {
     let mp3: &[u8] = &[1, 2, 3];
     let a = assets.create_asset(&t.id, up.clone(), &mut &mp3[..], 1024, Some(&actor)).await.unwrap();
     assert_eq!(a.path.as_str(), format!("media/{}.mp3", a.id));
-    assert_eq!(a.kind, podium_core::schema::AssetType::Audio);
+    assert_eq!(a.kind, scormcraft_core::schema::AssetType::Audio);
     assert_eq!((a.size, a.name.as_str(), a.tags.as_slice()), (3, "intro.mp3", ["music".to_string()].as_slice()));
     assert_eq!(a.tenant_id.as_ref(), Some(&t.id));
     assert_eq!(a.uploaded_by, Some(actor.to_string()));
@@ -142,7 +142,7 @@ async fn created_asset_record_and_cleanup_on_a_failed_insert() {
     let file_db = Database::open(&dir.path().join("fk.db").to_string_lossy(), None).await.unwrap();
     let blobs = dir.path().join("blobs");
     let assets = Assets::new(file_db, Arc::new(LocalBlobStore::new(&blobs)));
-    let missing = podium_core::Id::new();
+    let missing = scormcraft_core::Id::new();
     assert!(matches!(assets.create_asset(&missing, up, &mut &mp3[..], 1024, None).await, Err(StoreError::Db(_))));
     let left: Vec<_> = walk(&blobs);
     assert!(left.is_empty(), "blob left behind: {left:?}");
@@ -202,7 +202,7 @@ fn walk(dir: &std::path::Path) -> Vec<std::path::PathBuf> {
 #[tokio::test]
 async fn file_database_persists_across_opens() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("podium.db");
+    let path = dir.path().join("scormcraft.db");
     let path = path.to_str().unwrap();
     let tenant = {
         let db = Database::open(path, None).await.unwrap();
@@ -216,7 +216,7 @@ async fn file_database_persists_across_opens() {
 
 #[tokio::test]
 async fn users_memberships_and_sessions() {
-    use podium_auth::Role;
+    use scormcraft_auth::Role;
     let (db, t) = setup().await;
     let u = db.create_user("Ada@Example.com", "Ada", "$argon2id$fake").await.unwrap();
     assert_eq!(u.email, "ada@example.com");
@@ -230,13 +230,13 @@ async fn users_memberships_and_sessions() {
     assert_eq!(db.member_role(&t.id, &u.id).await.unwrap(), Some(Role::Admin));
     assert_eq!(db.memberships(&u.id).await.unwrap()[0].tenant.slug, "acme");
 
-    let later = podium_core::now() + chrono::Duration::hours(1);
+    let later = scormcraft_core::now() + chrono::Duration::hours(1);
     db.create_session(&u.id, "live", later).await.unwrap();
     assert_eq!(db.session_user("live").await.unwrap().id, u.id);
     db.delete_session("live").await.unwrap();
     assert!(matches!(db.session_user("live").await, Err(StoreError::NotFound)));
 
-    let earlier = podium_core::now() - chrono::Duration::seconds(1);
+    let earlier = scormcraft_core::now() - chrono::Duration::seconds(1);
     db.create_session(&u.id, "stale", earlier).await.unwrap();
     assert!(matches!(db.session_user("stale").await, Err(StoreError::NotFound)));
 }
@@ -244,7 +244,7 @@ async fn users_memberships_and_sessions() {
 #[tokio::test]
 async fn reopening_migrates_once_and_a_newer_schema_is_refused() {
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("podium.db");
+    let path = dir.path().join("scormcraft.db");
     let path = path.to_str().unwrap();
     let db = Database::open(path, None).await.unwrap();
     db.create_tenant("Acme", "acme").await.unwrap();
@@ -278,7 +278,7 @@ async fn a_failed_signup_keeps_nothing() {
         .await
         .unwrap();
     assert_eq!(t.slug, "acme-2");
-    assert_eq!(db.member_role(&t.id, &u.id).await.unwrap(), Some(podium_auth::Role::Owner));
+    assert_eq!(db.member_role(&t.id, &u.id).await.unwrap(), Some(scormcraft_auth::Role::Owner));
     // Validation happens before anything is written.
     let bad = db.create_account("not-an-email", "B", "x", "B", &["b".into()]).await;
     assert!(matches!(bad, Err(StoreError::Invalid(_))));
@@ -289,7 +289,7 @@ async fn a_failed_signup_keeps_nothing() {
 
 #[tokio::test]
 async fn the_last_owner_cannot_be_demoted() {
-    use podium_auth::Role;
+    use scormcraft_auth::Role;
     let db = Database::in_memory().await.unwrap();
     let (ada, t) = db.create_account("ada@example.com", "Ada", "x", "Acme", &["acme".into()]).await.unwrap();
     let err = db.add_member(&t.id, &ada.id, Role::Admin).await.unwrap_err();
@@ -308,9 +308,9 @@ async fn the_last_owner_cannot_be_demoted() {
 
 #[tokio::test]
 async fn an_invitation_is_taken_up_with_its_link_by_its_address_only() {
-    use podium_auth::Role;
+    use scormcraft_auth::Role;
     let dir = tempfile::tempdir().unwrap();
-    let path = dir.path().join("podium.db");
+    let path = dir.path().join("scormcraft.db");
     let path = path.to_str().unwrap();
     let db = Database::open(path, None).await.unwrap();
     let acme = db.create_tenant("Acme", "acme").await.unwrap();
@@ -338,7 +338,7 @@ async fn an_invitation_is_taken_up_with_its_link_by_its_address_only() {
 
     // An invitation older than INVITATION_DAYS is not honoured.
     let raw = libsql::Builder::new_local(path).build().await.unwrap();
-    let old = (podium_core::now() - chrono::Duration::days(INVITATION_DAYS + 1)).to_rfc3339();
+    let old = (scormcraft_core::now() - chrono::Duration::days(INVITATION_DAYS + 1)).to_rfc3339();
     raw.connect()
         .unwrap()
         .execute("UPDATE invitations SET created_at = ?1 WHERE tenant_id = ?2", [old.as_str(), globex.id.as_str()])
@@ -377,7 +377,7 @@ async fn course_ids_are_unique_per_tenant() {
 async fn a_new_password_replaces_the_old_and_signs_out_everywhere() {
     let (db, _) = setup().await;
     let u = db.create_user("ada@example.com", "Ada", "$argon2id$old").await.unwrap();
-    let later = podium_core::now() + chrono::Duration::hours(1);
+    let later = scormcraft_core::now() + chrono::Duration::hours(1);
     db.create_session(&u.id, "phone", later).await.unwrap();
     db.create_session(&u.id, "laptop", later).await.unwrap();
 
@@ -405,7 +405,7 @@ async fn a_user_changes_their_own_name_email_and_password() {
     assert!(matches!(db.update_user(&u.id, None, Some("not an email")).await, Err(StoreError::Invalid(_))));
     assert_eq!(db.get_user(&u.id).await.unwrap().name, "Ada Lovelace");
 
-    let later = podium_core::now() + chrono::Duration::hours(1);
+    let later = scormcraft_core::now() + chrono::Duration::hours(1);
     db.create_session(&u.id, "phone", later).await.unwrap();
     db.create_session(&u.id, "laptop", later).await.unwrap();
     db.change_password(&u.id, "$argon2id$new", "laptop").await.unwrap();
@@ -416,7 +416,7 @@ async fn a_user_changes_their_own_name_email_and_password() {
 
 #[tokio::test]
 async fn members_are_listed_removed_and_invitations_withdrawn() {
-    use podium_auth::Role;
+    use scormcraft_auth::Role;
     let db = Database::in_memory().await.unwrap();
     let (ada, t) = db.create_account("ada@example.com", "Ada", "x", "Acme", &["acme".into()]).await.unwrap();
     let bob = db.create_user("bob@example.com", "Bob", "x").await.unwrap();
@@ -446,7 +446,7 @@ async fn members_are_listed_removed_and_invitations_withdrawn() {
 
 #[tokio::test]
 async fn a_members_access_turns_off_and_on_and_an_owner_always_keeps_it() {
-    use podium_auth::Role;
+    use scormcraft_auth::Role;
     let db = Database::in_memory().await.unwrap();
     let (ada, t) = db.create_account("ada@example.com", "Ada", "x", "Acme", &["acme".into()]).await.unwrap();
     let bob = db.create_user("bob@example.com", "Bob", "x").await.unwrap();

@@ -1,9 +1,9 @@
 //! Design: slide size, backgrounds, theme colours and fonts.
 
 use dioxus::prelude::*;
-use podium_core::schema::{Background, BlockKind, StageSize};
-use podium_core::Color;
-use podium_edit::Op;
+use scormcraft_core::schema::{Background, BlockKind, StageSize};
+use scormcraft_core::Color;
+use scormcraft_edit::Op;
 
 use super::home::FONTS;
 use super::{Big, ColorPick, Group, Row, Small, Stack};

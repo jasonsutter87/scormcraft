@@ -1,6 +1,6 @@
 //! What can go wrong importing a Storyline file.
 
-use podium_core::schema::CourseError;
+use scormcraft_core::schema::CourseError;
 
 use crate::MAX_INPUT_BYTES;
 
@@ -23,7 +23,7 @@ pub enum ImportError {
     /// The file parsed but holds no slides.
     #[error("the Storyline file has no slides")]
     Empty,
-    /// Converted, but the result still fails Podium validation.
+    /// Converted, but the result still fails SCORMCraft validation.
     #[error("{error}")]
     Invalid { error: CourseError, notes: Vec<String> },
 }

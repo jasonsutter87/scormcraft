@@ -1,11 +1,11 @@
 [application]
-name = "podium-studio"
+name = "scormcraft-studio"
 default_platform = "web"
 
 [web.app]
-title = "Podium Studio"
+title = "SCORMCraft Studio"
 
-# In development `dx serve` forwards API calls to a local podium-server,
+# In development `dx serve` forwards API calls to a local scormcraft-server,
 # so the studio and API share an origin as they do in production.
 [[web.proxy]]
 backend = "http://127.0.0.1:8080/api/"
@@ -16,8 +16,8 @@ watch_path = ["src"]
 # The Windows and Linux packages (`dx bundle --desktop`); the Mac app is made
 # by macos/bundle.sh. The web player is built into the program (build.rs).
 [bundle]
-identifier = "app.podium.studio"
-publisher = "Podium"
+identifier = "app.scormcraft.studio"
+publisher = "SCORMCraft"
 icon = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"]
 short_description = "Course authoring, built like a design tool."
 category = "Education"

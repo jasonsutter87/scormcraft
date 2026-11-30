@@ -4,11 +4,11 @@
 
 use crate::editor::a11y;
 use dioxus::prelude::*;
-use podium_core::schema::{Block, BlockKind};
-use podium_core::{Id, LocaleKey};
-use podium_edit::{find_block, Op};
-use podium_render::css;
-use podium_render::html::sanitize;
+use scormcraft_core::schema::{Block, BlockKind};
+use scormcraft_core::{Id, LocaleKey};
+use scormcraft_edit::{find_block, Op};
+use scormcraft_render::css;
+use scormcraft_render::html::sanitize;
 
 use crate::editor::Doc;
 
@@ -91,7 +91,7 @@ pub fn InlineText(block: Block, on_done: EventHandler<()>) -> Element {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::{Position, Size};
+    use scormcraft_core::schema::{Position, Size};
 
     fn text(html: &str) -> Block {
         Block::new(Position { x: 0.0, y: 0.0 }, Size { width: 100.0, height: 40.0 }, crate::editor::actions::new_text("en", html, 20.0))
@@ -121,7 +121,7 @@ mod tests {
 
     #[test]
     fn other_blocks_are_left_alone() {
-        let shape = Block::new(Position { x: 0.0, y: 0.0 }, Size { width: 1.0, height: 1.0 }, crate::editor::actions::new_shape(podium_core::schema::ShapeKind::Circle));
+        let shape = Block::new(Position { x: 0.0, y: 0.0 }, Size { width: 1.0, height: 1.0 }, crate::editor::actions::new_shape(scormcraft_core::schema::ShapeKind::Circle));
         assert!(with_text(&shape, "en", "<p>x</p>").is_none());
     }
 }

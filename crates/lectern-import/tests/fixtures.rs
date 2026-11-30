@@ -1,8 +1,8 @@
-//! Every Lectern example course must import to a valid Podium course, and
+//! Every Lectern example course must import to a valid SCORMCraft course, and
 //! the result must survive a JSON round trip.
 
-use podium_core::schema::Course;
-use podium_lectern_import::import;
+use scormcraft_core::schema::Course;
+use scormcraft_lectern_import::import;
 
 fn check(name: &str, slides: usize) -> Vec<String> {
     let path = format!("{}/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
@@ -67,7 +67,7 @@ fn pin_fresh_ids(out: &str, input: &str) -> String {
 
 /// Pins the importer's whole output (course, assets, notes) for every
 /// fixture, with minted ids numbered. The files under `fixtures/imported`
-/// are also valid Podium courses. Regenerate with `PODIUM_BLESS=1` only for
+/// are also valid SCORMCraft courses. Regenerate with `SCORMCRAFT_BLESS=1` only for
 /// an intended change, and review the diff.
 #[test]
 fn every_fixture_imports_to_the_pinned_output() {
@@ -83,10 +83,10 @@ fn every_fixture_imports_to_the_pinned_output() {
         let doc = serde_json::json!({ "notes": out.notes, "assets": out.assets, "course": out.course });
         let got = pin_fresh_ids(&serde_json::to_string_pretty(&doc).unwrap(), &input) + "\n";
         let path = format!("{dir}/imported/{name}");
-        if std::env::var_os("PODIUM_BLESS").is_some() {
+        if std::env::var_os("SCORMCRAFT_BLESS").is_some() {
             std::fs::write(&path, &got).unwrap();
         }
-        let want = std::fs::read_to_string(&path).expect("pinned output missing; run with PODIUM_BLESS=1");
+        let want = std::fs::read_to_string(&path).expect("pinned output missing; run with SCORMCRAFT_BLESS=1");
         assert!(got == want, "{name}: import output changed; diff against {path}");
     }
 }

@@ -4,8 +4,8 @@
 //! the chosen one.
 
 use dioxus::prelude::*;
-use podium_core::schema::CaptionCue;
-use podium_core::Id;
+use scormcraft_core::schema::CaptionCue;
+use scormcraft_core::Id;
 
 use super::model::{self, clock, Edge};
 use super::peaks::Peaks;
@@ -245,7 +245,7 @@ pub fn Waveform(peaks: Peaks, cues: Vec<CaptionCue>, duration: f64) -> Element {
 }
 
 /// Add the highlight as a subtitle, choose it, and put the cursor in its text.
-fn add_from_selection(doc: Doc, mut vo: Vo, locale: &podium_core::LocaleKey, a: f64, b: f64, duration: f64) {
+fn add_from_selection(doc: Doc, mut vo: Vo, locale: &scormcraft_core::LocaleKey, a: f64, b: f64, duration: f64) {
     let mut added = None;
     edit_cues(doc, locale, "cue.add", |cues| added = model::add_cue(cues, a, b, "Subtitle", duration));
     doc.seal();

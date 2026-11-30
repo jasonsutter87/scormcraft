@@ -1,11 +1,11 @@
-//! Paying for Podium, through Stripe.
+//! Paying for SCORMCraft, through Stripe.
 //!
 //! Every organisation starts with a free trial ([`BillingConfig::trial_days`]
 //! from its creation). An owner then chooses a plan on Stripe's own checkout
 //! page: Solo, for one person, or Team, paid per seat (each owner, admin and
 //! contributor with access; reviewers and viewers are free). Stripe tells the
 //! server about the subscription through a signed webhook, and the Team plan's
-//! seat count follows the Team page. Card details never reach Podium.
+//! seat count follows the Team page. Card details never reach SCORMCraft.
 //!
 //! An organisation whose trial ended without a plan, or whose plan stopped, is
 //! read-only: anything that needs a writing [`Permission`] answers `402`. It
@@ -20,10 +20,10 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::Json;
 use chrono::TimeZone;
-use podium_api::{BillingInfo, BillingRedirect, BillingStatus, CheckoutRequest, Plan};
-use podium_auth::{Permission, Role};
-use podium_core::{now, Id, Timestamp};
-use podium_store::{Billing, BillingStore, Subscription, TenantStore, UserStore};
+use scormcraft_api::{BillingInfo, BillingRedirect, BillingStatus, CheckoutRequest, Plan};
+use scormcraft_auth::{Permission, Role};
+use scormcraft_core::{now, Id, Timestamp};
+use scormcraft_store::{Billing, BillingStore, Subscription, TenantStore, UserStore};
 use serde::Deserialize;
 use serde_json::Value;
 use sha2::{Digest, Sha256};
@@ -33,9 +33,9 @@ use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult, JsonBody};
 use crate::AppState;
 
 /// The lookup key of the Solo plan's monthly price.
-pub const SOLO_PRICE: &str = "podium_solo_monthly";
+pub const SOLO_PRICE: &str = "scormcraft_solo_monthly";
 /// The lookup key of the Team plan's monthly price, per seat.
-pub const TEAM_PRICE: &str = "podium_team_seat_monthly";
+pub const TEAM_PRICE: &str = "scormcraft_team_seat_monthly";
 
 /// How far a webhook's signed time may be from ours, in seconds.
 const SIGNATURE_TOLERANCE: i64 = 300;

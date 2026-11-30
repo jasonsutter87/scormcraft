@@ -1,15 +1,15 @@
 //! Files taken from the deck that the course refers to.
 //!
-//! Assets are server records in Podium, so the importer cannot give a block
+//! Assets are server records in SCORMCraft, so the importer cannot give a block
 //! its final `src`. It writes a *placeholder* path instead (always a valid,
 //! relative `MediaSrc`), returns the file bytes alongside, and the caller
-//! uploads each file and then calls [`podium_scorm::resolve`] with the real
+//! uploads each file and then calls [`scormcraft_scorm::resolve`] with the real
 //! locations. The types and the placeholder form are the SCORM importer's,
 //! so the server swaps them with the code it already has.
 
 use std::collections::HashMap;
 
-use podium_scorm::{mime_for, ImportAsset, PLACEHOLDER_PREFIX};
+use scormcraft_scorm::{mime_for, ImportAsset, PLACEHOLDER_PREFIX};
 
 use crate::archive::Package;
 
@@ -66,7 +66,7 @@ mod tests {
         let p1 = sink.intern(&pkg, "ppt/media/a b%2f.png").unwrap();
         assert_eq!(sink.intern(&pkg, "PPT/MEDIA/A B%2F.PNG").as_deref(), Some(p1.as_str()));
         assert!(sink.intern(&pkg, "missing.png").is_none());
-        assert!(podium_core::MediaSrc::try_from(p1.as_str()).is_ok(), "{p1}");
+        assert!(scormcraft_core::MediaSrc::try_from(p1.as_str()).is_ok(), "{p1}");
         let a = sink.into_assets();
         assert_eq!(a.len(), 1);
         assert_eq!(a[0].mime_type, "image/png");

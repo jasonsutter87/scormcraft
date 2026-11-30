@@ -4,8 +4,8 @@
 //! Every value comes from a validated type (a colour, a font stack, a
 //! number), so it is safe inside a `style` attribute.
 
-use podium_core::schema::{is_font_stack, ChromeScheme, Course, Density, Fill, ResolvedPlayer};
-use podium_core::Color;
+use scormcraft_core::schema::{is_font_stack, ChromeScheme, Course, Density, Fill, ResolvedPlayer};
+use scormcraft_core::Color;
 
 /// Default corner radius, in pixels.
 const DEFAULT_RADIUS: f64 = 8.0;
@@ -32,7 +32,7 @@ pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
         style.push_str(&format!("--pd-{k}:{v};"));
     }
     let real = |c: &Color| resolve(c, &vars);
-    let mut set = |name: &str, value: &dyn std::fmt::Display| style.push_str(&format!("--podium-{name}:{value};"));
+    let mut set = |name: &str, value: &dyn std::fmt::Display| style.push_str(&format!("--scormcraft-{name}:{value};"));
 
     let surface = l.surface.as_ref().or(chrome.and_then(|c| c.background.as_ref()));
     let text = l.text.as_ref().or(chrome.and_then(|c| c.foreground.as_ref()));
@@ -103,7 +103,7 @@ pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
     if scheme != "dark" {
         let c = &course.theme.colors;
         for (name, color) in [("good", &c.success), ("bad", &c.error), ("warn", &c.warning)] {
-            style.push_str(&format!("--podium-{name}:{color};"));
+            style.push_str(&format!("--scormcraft-{name}:{color};"));
         }
     }
 
@@ -176,7 +176,7 @@ mod tests {
     use serde_json::json;
 
     fn course(player: serde_json::Value) -> Course {
-        let mut c = podium_core::schema::Course::from_json(
+        let mut c = scormcraft_core::schema::Course::from_json(
             r#"{ "id": "00000001-0000-4000-8000-000000000000", "metadata": { "title": { "en": "T" } },
               "scenes": [{ "id": "00000002-0000-4000-8000-000000000000", "name": "S", "slides": [{ "id": "00000003-0000-4000-8000-000000000000", "name": "A", "type": "content" }] }] }"#,
         )
@@ -193,8 +193,8 @@ mod tests {
     #[test]
     fn the_brand_colour_comes_from_the_theme() {
         let l = of(serde_json::json!({}));
-        assert!(l.style.contains("--podium-accent:#0066cc;"), "{}", l.style);
-        assert!(l.style.contains("--podium-accent-text:#ffffff;"));
+        assert!(l.style.contains("--scormcraft-accent:#0066cc;"), "{}", l.style);
+        assert!(l.style.contains("--scormcraft-accent-text:#ffffff;"));
         assert_eq!((l.scheme, l.density), ("auto", "comfortable"));
     }
 
@@ -205,22 +205,22 @@ mod tests {
             "look": { "primary": "#ffe066", "surface": "#101010", "radius": 30.0, "density": "comfortable", "scheme": "dark",
                       "font": "'Plus Jakarta Sans', serif" }
         }));
-        assert!(l.style.contains("--podium-accent:#ffe066;"));
+        assert!(l.style.contains("--scormcraft-accent:#ffe066;"));
         // Light on dark brand colours, dark on light ones.
-        assert!(l.style.contains("--podium-accent-text:#000000;"));
-        assert!(l.style.contains("--podium-surface:#101010;"));
-        assert!(l.style.contains("--podium-r:30px;") && l.style.contains("--podium-pill:999px;"));
-        assert!(l.style.contains("--podium-font:'Plus Jakarta Sans', serif, system-ui"));
+        assert!(l.style.contains("--scormcraft-accent-text:#000000;"));
+        assert!(l.style.contains("--scormcraft-surface:#101010;"));
+        assert!(l.style.contains("--scormcraft-r:30px;") && l.style.contains("--scormcraft-pill:999px;"));
+        assert!(l.style.contains("--scormcraft-font:'Plus Jakarta Sans', serif, system-ui"));
         assert_eq!((l.scheme, l.density), ("dark", "comfortable"));
     }
 
     #[test]
     fn presets_set_their_own_radius_and_density() {
         let c = of(serde_json::json!({ "preset": "classic" }));
-        assert!(c.style.contains("--podium-r:6px;") && c.style.contains("--podium-control:36px;"));
+        assert!(c.style.contains("--scormcraft-r:6px;") && c.style.contains("--scormcraft-control:36px;"));
         assert_eq!(c.density, "compact");
         let p = of(serde_json::json!({}));
-        assert!(p.style.contains("--podium-r:8px;") && p.style.contains("--podium-pill:6px;"));
+        assert!(p.style.contains("--scormcraft-r:8px;") && p.style.contains("--scormcraft-pill:6px;"));
     }
 
     #[test]
@@ -229,10 +229,10 @@ mod tests {
         c.theme.colors.success = Color::try_from("#0a7d4f").unwrap();
         c.theme.colors.error = Color::try_from("#c0262d").unwrap();
         let l = look(&c, &c.theme.player.as_ref().unwrap().resolve());
-        assert!(l.style.contains("--podium-good:#0a7d4f;") && l.style.contains("--podium-bad:#c0262d;"), "{}", l.style);
+        assert!(l.style.contains("--scormcraft-good:#0a7d4f;") && l.style.contains("--scormcraft-bad:#c0262d;"), "{}", l.style);
         let dark = course(json!({ "preset": "panels", "look": { "scheme": "dark" } }));
         let l = look(&dark, &dark.theme.player.as_ref().unwrap().resolve());
-        assert!(!l.style.contains("--podium-good:"), "a dark chrome keeps its own: {}", l.style);
+        assert!(!l.style.contains("--scormcraft-good:"), "a dark chrome keeps its own: {}", l.style);
     }
 
     #[test]
@@ -244,7 +244,7 @@ mod tests {
             "headerFill": { "kind": "solid", "color": "#111111" }
         })).unwrap());
         let l = look(&c, &c.theme.player.as_ref().unwrap().resolve());
-        for want in ["--podium-option-r:0px;", "--podium-option-border:var(--pd-ink);", "--podium-option-selected:var(--pd-accent);", "--podium-quiz-header:#111111;", "--podium-quiz-header-h:6px;"] {
+        for want in ["--scormcraft-option-r:0px;", "--scormcraft-option-border:var(--pd-ink);", "--scormcraft-option-selected:var(--pd-accent);", "--scormcraft-quiz-header:#111111;", "--scormcraft-quiz-header-h:6px;"] {
             assert!(l.style.contains(want), "{want} in {}", l.style);
         }
     }
@@ -262,7 +262,7 @@ mod tests {
         let l = look(&c, &c.theme.player.as_ref().unwrap().resolve());
         assert!(l.style.contains("--pd-ground:#f7f6fb;") && l.style.contains("--pd-deep:#0f7a55;"), "{}", l.style);
         assert_eq!(l.scheme, "light", "a light surface means the light scheme, whatever the OS uses");
-        assert!(l.style.contains("--podium-accent:var(--pd-deep);") && l.style.contains("--podium-accent-text:#ffffff;"), "{}", l.style);
+        assert!(l.style.contains("--scormcraft-accent:var(--pd-deep);") && l.style.contains("--scormcraft-accent-text:#ffffff;"), "{}", l.style);
 
         c.theme.player_chrome = Some(serde_json::from_value(json!({ "foreground": "#f0f0f0" })).unwrap());
         assert_eq!(look(&c, &c.theme.player.as_ref().unwrap().resolve()).scheme, "dark", "light text means a dark chrome");

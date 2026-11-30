@@ -1,6 +1,6 @@
 # Sample courses
 
-Three complete training courses in Podium's course format. Each has a short
+Three complete training courses in SCORMCraft's course format. Each has a short
 training section you have to watch, then a 3-question exam. You pass with
 80% or better.
 
@@ -66,7 +66,7 @@ special-cased.
 Check that a file is valid with the CLI:
 
 ```sh
-cargo run -p podium-cli -- validate examples/courses/*.json
+cargo run -p scormcraft-cli -- validate examples/courses/*.json
 ```
 
 Play one in the browser player: build `apps/player-web`, put the course
@@ -77,12 +77,12 @@ The tests play all three through the real engine (watch, answer, fail, retry,
 and every skip attempt):
 
 ```sh
-cargo test -p podium-player --test sample_courses
+cargo test -p scormcraft-player --test sample_courses
 ```
 
 ### A note on importing
 
-The `podium import` command and the studio's **Import Lectern file** button
+The `scormcraft import` command and the studio's **Import Lectern file** button
 convert *Lectern* JSON. They accept these files, but they re-mint ids and
 reshape the theme's `questionChrome` for Lectern's format, which drops the
 custom question styling (header gradient, option radius and selected fill).

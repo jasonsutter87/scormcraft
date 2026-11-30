@@ -1,8 +1,8 @@
 //! Insert tools: text, shapes, pictures, media and interactive elements.
 
 use dioxus::prelude::*;
-use podium_core::schema::{ContainerLayout, Size};
-use podium_core::MediaSrc;
+use scormcraft_core::schema::{ContainerLayout, Size};
+use scormcraft_core::MediaSrc;
 
 use super::home::SHAPES;
 use super::{MenuItem, Popover, Tool, ToolUpload};
@@ -125,7 +125,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
 #[component]
 fn ComponentsMenu() -> Element {
     let doc = use_context::<Doc>();
-    let list: Vec<(podium_core::Id, String, usize)> = {
+    let list: Vec<(scormcraft_core::Id, String, usize)> = {
         let course = doc.course.read();
         course.components.iter().map(|c| (c.id.clone(), c.name.clone(), crate::editor::components::uses(&course, &c.id))).collect()
     };
