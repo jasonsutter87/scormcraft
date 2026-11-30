@@ -19,6 +19,13 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
 ### Added
 
 - A welcome screen for an empty library, with the koala and three ways to start: New course, the bundled Workplace Safety example, or Import course. Courses are cards (title, slide count, "Edited 2 days ago") with a menu to rename or delete; deleting asks in a dialog and is permanent. With two or more courses there is search and sort. Import theme moved into a header menu.
+- **Automatic updates (desktop).** SCORMCraft checks for a new version shortly after it starts and once a day while it's open,
+  downloads it in the background and offers "SCORMCraft X.Y.Z is ready - Restart to update", with what's new and Later. Every
+  update is signed (Ed25519) and checked against a key built into the app before anything is installed; anything that
+  doesn't verify is refused. The only requests are for the release's `latest.json` and the update file, both from this
+  project's GitHub releases; nothing about you is sent. Turn it off with Updates > "Check for updates automatically", or
+  check by hand with "Check for updates...". The Mac app, the Windows installer and the Linux AppImage update themselves;
+  a `.deb` install tells you a new version is available and points to the download.
 - **No sign-in on the desktop app.** SCORMCraft opens straight to your courses: no account, password or organisation to set
   up. Existing courses are kept; accounts, teams and invitations stay in the self-hosted server.
 - **Review without accounts (desktop).** "Share for review…" saves a copy of your course, as a zip or a folder, that a

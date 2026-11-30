@@ -91,15 +91,55 @@ jobs:
     runs-on: ubuntu-24.04
     permissions:
       contents: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      TAG: ${{ github.ref_name }}
+      UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+      UPDATE_SIGNING_KEY_PASSPHRASE: ${{ secrets.UPDATE_SIGNING_KEY_PASSPHRASE }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
+
+      # Nothing is published unsigned: the app only installs updates signed with this key, and a
+      # release without them would leave every installed copy unable to update.
+      - name: The update signing key is set
+        run: |
+          key_id=$(awk '$1=="signing"{print $2}' crates/updater/update-keys.txt)
+          if [ -z "$key_id" ] || [ "$key_id" = placeholder ]; then
+            echo "::error::crates/updater/update-keys.txt still has the placeholder public key. Run scripts/new-update-key.sh (see CONTRIBUTING.md, 'Signing updates')."
+            exit 1
+          fi
+          if [ -z "$UPDATE_SIGNING_KEY" ] || [ -z "$UPDATE_SIGNING_KEY_PASSPHRASE" ]; then
+            echo "::error::the UPDATE_SIGNING_KEY and UPDATE_SIGNING_KEY_PASSPHRASE secrets aren't both set (see CONTRIBUTING.md, 'Signing updates')."
+            exit 1
+          fi
+          echo "KEY_ID=$key_id" >> "$GITHUB_ENV"
+
+      - name: Sign the update files and write latest.json
+        run: |
+          umask 077
+          key="$RUNNER_TEMP/update-signing-key.pem"
+          trap 'rm -f "$key"' EXIT
+          printf '%s\n' "$UPDATE_SIGNING_KEY" > "$key"
+          export UPDATE_SIGNING_KEY_FILE="$key"
+          base="https://github.com/${{ github.repository }}/releases/download/$TAG"
+          mkdir -p frag
+          cd out
+          # Only the files the app installs by itself; a .deb is installed by the package manager.
+          python3 ../scripts/update-manifest.py sign SCORMCraft-windows-x64.msi SCORMCraft-linux-x86_64.AppImage
+          python3 ../scripts/update-manifest.py fragment --platform windows-x86_64 --url "$base/SCORMCraft-windows-x64.msi" SCORMCraft-windows-x64.msi
+          python3 ../scripts/update-manifest.py fragment --platform linux-x86_64-appimage --url "$base/SCORMCraft-linux-x86_64.AppImage" SCORMCraft-linux-x86_64.AppImage
+          # The Mac files are built and signed on the Mac (scripts/release-mac.sh); join them if they're already here.
+          gh release download "$TAG" -R "${{ github.repository }}" -p 'platform-darwin-*.json' -D . || true
+          python3 ../scripts/update-manifest.py manifest --tag "$TAG" --key-id "$KEY_ID" --out latest.json platform-*.json
+          ls -la
+
       - name: Publish to this repo's release
-        env:
-          GH_TOKEN: ${{ github.token }}
-          TAG: ${{ github.ref_name }}
         run: |
           repo=${{ github.repository }}
           gh release view "$TAG" -R "$repo" >/dev/null 2>&1 \

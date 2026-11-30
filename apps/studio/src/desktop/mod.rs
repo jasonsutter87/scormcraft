@@ -2,6 +2,7 @@
 //! inside it (see [`server`]). Built with `--features desktop`.
 
 pub mod server;
+pub mod updates;
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;
@@ -12,6 +13,7 @@ pub fn launch(app: fn() -> Element) {
         eprintln!("SCORMCraft couldn't start: {e}");
         std::process::exit(1);
     }
+    updates::start();
     let window = WindowBuilder::new().with_title("SCORMCraft Studio").with_inner_size(LogicalSize::new(1440.0, 900.0)).with_min_inner_size(LogicalSize::new(900.0, 600.0));
     let config = Config::new().with_window(window).with_data_directory(server::data_dir().join("webview")).with_disable_context_menu(false);
     dioxus::LaunchBuilder::desktop().with_cfg(config).launch(app);
