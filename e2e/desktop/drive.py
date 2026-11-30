@@ -16,7 +16,7 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "target/debug/scormcraft-studio"
+APP = Path(os.environ.get("SCORMCRAFT_APP") or ROOT / "target/debug/scormcraft-studio")
 HERE = Path(__file__).resolve().parent
 
 
