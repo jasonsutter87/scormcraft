@@ -12,8 +12,8 @@ use crate::{api, Route, Session};
 /// Every role, most to least, with what it allows. `Author` is called a
 /// contributor; its stored name stays `author`.
 const ROLES: [(Role, &str, &str); 5] = [
-    (Role::Owner, "Owner", "Everything, billing too"),
-    (Role::Admin, "Admin", "Everything but billing, and manages the team"),
+    (Role::Owner, "Owner", "Everything, and can promote other owners"),
+    (Role::Admin, "Admin", "Everything, and manages the team"),
     (Role::Author, "Contributor", "Makes, edits and publishes courses"),
     (Role::Reviewer, "Reviewer", "Views courses and comments on them"),
     (Role::Viewer, "Viewer", "Views courses"),

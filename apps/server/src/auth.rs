@@ -63,8 +63,7 @@ impl FromRequestParts<AppState> for Authed {
 impl Authed {
     /// The caller's role in `tenant`, failing unless it grants `p`.
     /// Non-members get `NotFound` so tenant ids can't be probed; members whose
-    /// access is turned off get `Forbidden`, whatever `p` is. A writing `p` in
-    /// an organisation whose trial or plan has lapsed is `PaymentRequired`.
+    /// access is turned off get `Forbidden`, whatever `p` is.
     pub async fn require(&self, state: &AppState, tenant: &Id, p: Permission) -> ApiResult<Role> {
         let (role, suspended) = state.db.member_access(tenant, &self.user.id).await?.ok_or(ApiError::NotFound)?;
         if suspended {
@@ -73,7 +72,6 @@ impl Authed {
         if !role.allows(p) {
             return Err(ApiError::Forbidden("your role does not allow this"));
         }
-        crate::billing::check(state, tenant, p).await?;
         Ok(role)
     }
 }
