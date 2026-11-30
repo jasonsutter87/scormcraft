@@ -53,7 +53,15 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
 - **Settings are `SCORMCRAFT_*` environment variables.** The old `PODIUM_*` names are still read when the new name is
   not set.
 - **`.scormcrafttheme` is the theme pack extension.** Old `.podiumtheme` files are still accepted.
+- **No avatar menu on the desktop app.** The editor and the course list no longer show a user menu or an organisation
+  name there; Assets is a plain link. The web studio keeps its Account, Team and Sign out menu.
 - **You will be signed out once.** Sessions are signed with the new name, so everyone signs in again after updating.
+
+### Removed
+- **Billing.** SCORMCraft is free, so there are no plans, trials, seats or payments anywhere: the Billing page, the
+  "choose a plan" notices, the server's `/billing` routes and Stripe webhook, and the `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET` and `SCORMCRAFT_TRIAL_DAYS` settings are gone, and no organisation is ever read-only for lack
+  of a plan. Existing databases are left as they are.
 
 ### Security
 - **Sign-in is rate limited.** Repeated wrong passwords, sign-up attempts and course checks are slowed down per account

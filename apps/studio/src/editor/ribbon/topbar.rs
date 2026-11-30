@@ -45,7 +45,11 @@ pub fn TopBar() -> Element {
                 Icon { name: "play" }
                 span { "Present" }
             }
-            UserMenu {}
+            if cfg!(feature = "desktop") {
+                Link { class: "studio-button ghost", to: Route::Assets {}, title: "Your images, audio and video", "Assets" }
+            } else {
+                UserMenu {}
+            }
         }
     }
 }

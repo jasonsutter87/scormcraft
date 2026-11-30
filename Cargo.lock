@@ -5983,7 +5983,6 @@ dependencies = [
  "chrono",
  "http-body-util",
  "lettre",
- "reqwest",
  "rpassword",
  "scormcraft-api",
  "scormcraft-auth",
