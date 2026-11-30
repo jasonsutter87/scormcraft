@@ -18,7 +18,7 @@ def main(out=None):
         app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"]')", what="the welcome screen")
         app.shot("02-welcome")
 
-        app.click("Start a blank course")
+        app.click("New course")
         app.wait("return !!document.querySelector('main[aria-label=\"Slide canvas\"] .scormcraft-stage')", timeout=30, what="the editor canvas")
         app.shot("03-editor")
 

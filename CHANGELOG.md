@@ -14,7 +14,7 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
 
 ### Added
 
-- A welcome screen for an empty library with three ways to start: a blank course, the bundled Workplace Safety example, or an import. Courses now show as cards with a thumbnail, and can be renamed in place; deleting names the course and is permanent.
+- A welcome screen for an empty library, with the koala and three ways to start: New course, the bundled Workplace Safety example, or Import course. Courses are cards (title, slide count, "Edited 2 days ago") with a menu to rename or delete; deleting asks in a dialog and is permanent. With two or more courses there is search and sort. Import theme moved into a header menu.
 - **No sign-in on the desktop app.** SCORMCraft opens straight to your courses: no account, password or organisation to set
   up. Existing courses are kept; accounts, teams and invitations stay in the self-hosted server.
 - **Review without accounts (desktop).** "Share for review…" saves a copy of your course, as a zip or a folder, that a
