@@ -1,7 +1,7 @@
-/* Podium Studio, in a calm, modern style (think Canva or Figma): a white
+/* SCORMCraft Studio, in a calm, modern style (think Canva or Figma): a white
    top bar, one slim floating toolbar, rounded white panels floating on a
    cool grey canvas, line icons, and a single violet accent. Light only.
-   Slide content itself is styled inline by podium-render. */
+   Slide content itself is styled inline by scormcraft-render. */
 :root {
   --bg: #f1f2f6;              /* app background and canvas */
   --surface: #ffffff;
@@ -63,9 +63,9 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .studio-header, .topbar { display: flex; align-items: center; gap: 10px; height: 56px; padding: 0 14px 0 16px; background: var(--surface); border-bottom: 1px solid var(--line); flex: none; }
 .topbar-brand { display: flex; align-items: center; gap: 9px; color: var(--ink); text-decoration: none; font-weight: 700; font-size: 15px; letter-spacing: -.01em; padding: 4px 8px 4px 2px; border-radius: var(--r); }
 .topbar-brand:hover { background: var(--hover); }
-/* The Podium mark, the same as the website's (podium-site static/favicon.svg):
+/* The SCORMCraft mark, the same as the website's (scormcraft-site static/favicon.svg):
    three rising bars on a violet-to-pink square. */
-.brand-mark { display: inline-block; width: 24px; height: 24px; border-radius: 7px; background: url("data:image/svg+xml,%3Csvg xmlns=%22http://www.w3.org/2000/svg%22 viewBox=%220 0 32 32%22%3E%3Cdefs%3E%3ClinearGradient id=%22g%22 x1=%220%22 y1=%220%22 x2=%2232%22 y2=%2232%22%3E%3Cstop stop-color=%22%237c5cff%22/%3E%3Cstop offset=%221%22 stop-color=%22%23ff5ca8%22/%3E%3C/linearGradient%3E%3C/defs%3E%3Crect width=%2232%22 height=%2232%22 rx=%229%22 fill=%22url(%23g)%22/%3E%3Crect x=%227%22 y=%2215%22 width=%225%22 height=%2210%22 rx=%221.5%22 fill=%22%23fff%22 opacity=%22.7%22/%3E%3Crect x=%2213.5%22 y=%228%22 width=%225%22 height=%2217%22 rx=%221.5%22 fill=%22%23fff%22/%3E%3Crect x=%2220%22 y=%2212%22 width=%225%22 height=%2213%22 rx=%221.5%22 fill=%22%23fff%22 opacity=%22.85%22/%3E%3C/svg%3E") center / 100% no-repeat; }
+.brand-mark { display: inline-block; width: 24px; height: 24px; border-radius: 7px; background: url("data:image/svg+xml,%3Csvg%20xmlns=%22http://www.w3.org/2000/svg%22%20viewBox=%220%200%2032%2032%22%20width=%2232%22%20height=%2232%22%3E%3Cdefs%3E%3C/defs%3E%3Crect%20width=%2232%22%20height=%2232%22%20rx=%227%22%20fill=%22%231f6b5c%22/%3E%3Cpath%20d=%22M2.6%2025.4H29.4V32H2.6Z%22%20fill=%22%23fffdf7%22/%3E%3Cpath%20d=%22M2.6%2025.4H29.4V28.2H2.6Z%22%20fill=%22%2314493f%22/%3E%3Crect%20x=%229%22%20y=%2229.7%22%20width=%2214%22%20height=%221.6%22%20rx=%22.8%22%20fill=%22%23f2c230%22/%3E%3Ccircle%20cx=%226.2%22%20cy=%227.6%22%20r=%225.4%22%20fill=%22%23f8f3e6%22/%3E%3Ccircle%20cx=%2225.8%22%20cy=%227.6%22%20r=%225.4%22%20fill=%22%23f8f3e6%22/%3E%3Ccircle%20cx=%226.5%22%20cy=%227.9%22%20r=%222.9%22%20fill=%22%239fd8c6%22/%3E%3Ccircle%20cx=%2225.5%22%20cy=%227.9%22%20r=%222.9%22%20fill=%22%239fd8c6%22/%3E%3Cellipse%20cx=%2216%22%20cy=%2215.4%22%20rx=%2211.6%22%20ry=%229%22%20fill=%22%23f8f3e6%22/%3E%3Ccircle%20cx=%229.6%22%20cy=%2212.4%22%20r=%221.5%22%20fill=%22%2315131c%22/%3E%3Ccircle%20cx=%2222.4%22%20cy=%2212.4%22%20r=%221.5%22%20fill=%22%2315131c%22/%3E%3Cpath%20d=%22M11.6%2016.4C11.6%2014%2013.6%2013.4%2016%2013.4S20.4%2014%2020.4%2016.4C20.4%2019.8%2018.4%2022.8%2016%2022.8S11.6%2019.8%2011.6%2016.4Z%22%20fill=%22%2315131c%22/%3E%3Cpath%20d=%22M13.4%2015.6C13.9%2015.1%2014.7%2014.9%2015.3%2015%22%20stroke=%22%23f8f3e6%22%20stroke-width=%22.9%22%20fill=%22none%22%20stroke-linecap=%22round%22/%3E%3Cellipse%20cx=%226.6%22%20cy=%2225.2%22%20rx=%223.9%22%20ry=%223%22%20fill=%22%23f8f3e6%22%20stroke=%22%2315131c%22%20stroke-width=%22.8%22/%3E%3Cellipse%20cx=%2225.4%22%20cy=%2225.2%22%20rx=%223.9%22%20ry=%223%22%20fill=%22%23f8f3e6%22%20stroke=%22%2315131c%22%20stroke-width=%22.8%22/%3E%3C/svg%3E") center / 100% no-repeat; }
 .studio-tenant { color: var(--muted); padding: 3px 10px; border-radius: 999px; background: var(--hover); font-size: 12px; }
 .topbar-menu { appearance: none; border: 0; background: none; height: 32px; padding: 0 10px; border-radius: var(--r); cursor: pointer; font-weight: 500; }
 .topbar-menu:hover { background: var(--hover); }
@@ -555,8 +555,8 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .layers-hint { margin: 12px 8px 0; color: var(--muted); font-size: 12px; }
 
 /* Canvas while editing a layer: the base layer recedes */
-/* The stage paints its base blocks in the one full-size wrapper that is neither a layer nor a background paint; podium-render has no class for it (its HTML is pinned by a snapshot test). */
-.canvas-stage.editing-layer .podium-stage > div:not(.podium-layer):not([style*="background"])[style*="inset:0"] { opacity: .35; filter: saturate(.5); }
+/* The stage paints its base blocks in the one full-size wrapper that is neither a layer nor a background paint; scormcraft-render has no class for it (its HTML is pinned by a snapshot test). */
+.canvas-stage.editing-layer .scormcraft-stage > div:not(.scormcraft-layer):not([style*="background"])[style*="inset:0"] { opacity: .35; filter: saturate(.5); }
 .canvas-layer-bar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 5; display: flex; align-items: center; gap: 8px; padding: 5px 6px 5px 12px; border-radius: 999px; background: var(--ink); color: #fff; box-shadow: var(--shadow); white-space: nowrap; }
 .canvas-layer-bar button { appearance: none; border: 0; border-radius: 999px; height: 24px; padding: 0 12px; background: rgba(255,255,255,.16); color: #fff; cursor: pointer; }
 .canvas-layer-bar button:hover { background: rgba(255,255,255,.28); }
