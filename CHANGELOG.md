@@ -13,6 +13,8 @@ formerly called Podium. Build interactive courses on a design-tool canvas, bring
 content, and publish to any LMS. Courses are stored in an open format, so they stay yours.
 
 ### Added
+- **No sign-in on the desktop app.** SCORMCraft opens straight to your courses: no account, password or organisation to set
+  up. Existing courses are kept; accounts, teams and invitations stay in the self-hosted server.
 - **A design-tool canvas for courses.** Slides, scenes, text, shapes, images, audio and video, with an outline, an
   inspector, undo and redo, autosave and a live preview.
 - **Triggers, layers, states and variables.** Interactions are written as plain sentences ("jump to slide Results when

@@ -18,14 +18,8 @@ PASSPHRASE = "a long enough passphrase 42"
 
 
 def sign_up(app, email="desk@example.com"):
-    app.text_visible("Sign in to continue", timeout=60)
-    app.click("Create an account")
-    app.fill("Your name", "Desk Top")
-    app.fill("Organisation", "Mac Co")
-    app.fill("Email", email)
-    app.fill("Password", PASSPHRASE)
-    app.click("Create account")
-    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", what="the course library")
+    """The app has no sign-in: it opens straight to the course library."""
+    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=60, what="the course library")
 
 
 def tenant(app):
