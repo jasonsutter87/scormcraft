@@ -116,7 +116,7 @@ pub fn ReviewButton() -> Element {
             onclick: move |_| {
                 let now = !*ui.review_pane.peek();
                 ui.review_pane.set(now);
-                if now {
+                if now && crate::skin::store::layout() != crate::skin::Layout::Ribbon {
                     // The Review pane takes the right side.
                     ui.format_pane.set(false);
                     ui.animation_pane.set(false);

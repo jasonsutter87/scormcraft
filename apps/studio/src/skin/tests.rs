@@ -291,3 +291,36 @@ fn mixing_and_editing() {
 fn print_classic_css() {
     println!("{}", classic().css());
 }
+
+#[test]
+fn only_the_ribbon_skins_get_the_office_layout() {
+    let ribbon: Vec<String> = builtins().iter().filter(|s| s.layout == Layout::Ribbon).map(|s| s.id.clone()).collect();
+    assert_eq!(ribbon, ["classic", "high-contrast"]);
+    for s in builtins().iter().filter(|s| s.layout == Layout::Floating) {
+        assert_eq!(s.layout.as_str(), "floating", "{}", s.id);
+    }
+}
+
+/// The Office-style rules must not leak into the floating skins' editor:
+/// each selector in that block starts from `.office` or a class only that
+/// layout uses.
+#[test]
+fn the_office_stylesheet_is_scoped_to_the_office_layout() {
+    let css = include_str!("../studio.css");
+    let start = css.find("/* Classic ribbon layout").expect("the Office block");
+    let own = [".office", ".editor.office", ".titlebar", ".qat", ".doctab", ".dock", ".backstage-recent"];
+    let mut checked = 0;
+    for line in css[start..].lines() {
+        let t = line.trim();
+        if t.is_empty() || t.starts_with("/*") || t.starts_with("*") || t.starts_with('@') || t == "}" || !t.contains('{') {
+            continue;
+        }
+        let selectors = &t[..t.find('{').unwrap()];
+        for sel in selectors.split(',') {
+            let sel = sel.trim();
+            assert!(own.iter().any(|p| sel.starts_with(p)) , "unscoped selector in the Office block: {sel}");
+            checked += 1;
+        }
+    }
+    assert!(checked > 100, "only {checked} selectors checked");
+}
