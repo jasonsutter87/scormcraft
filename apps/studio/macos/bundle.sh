@@ -1,14 +1,14 @@
 #!/bin/sh
-# Build the Podium Mac app: target/mac/Podium.app (and Podium.dmg with --dmg).
+# Build the SCORMCraft Mac app: target/mac/SCORMCraft.app (and SCORMCraft.dmg with --dmg).
 #
 #   apps/studio/macos/bundle.sh [--with-voice] [--dmg] [--install]
 #
 # --install copies the app to /Applications (replacing the one there), so
 # Spotlight, Launchpad and the Finder find it.
 #
-# The app is the studio with the Podium server inside it (see
+# The app is the studio with the SCORMCraft server inside it (see
 # apps/studio/src/desktop). It keeps its data in
-# ~/Library/Application Support/Podium. --with-voice puts the Kokoro speech
+# ~/Library/Application Support/SCORMCraft. --with-voice puts the Kokoro speech
 # model (models/kokoro, ~340 MB) inside it for voiceover generation, which
 # also needs espeak-ng (brew install espeak-ng). The app is signed ad hoc,
 # for this Mac; sharing it needs a Developer ID signature and notarization.
@@ -27,40 +27,45 @@ for a in "$@"; do
 done
 export PATH="$HOME/.cargo/bin:$PATH"
 
-cargo build --release -p podium-studio --no-default-features --features desktop
+cargo build --release -p scormcraft-studio --no-default-features --features desktop
 # The player that exported packages ship.
 (cd apps/player-web && dx build --platform web --profile player)
 
 OUT=target/mac
-APP=$OUT/Podium.app
+APP=$OUT/SCORMCraft.app
 VERSION=$(sed -n 's/^version = "\(.*\)"/\1/p' Cargo.toml | head -1)
 rm -rf "$APP"
 mkdir -p "$APP/Contents/MacOS" "$APP/Contents/Resources"
-cp target/release/podium-studio "$APP/Contents/MacOS/Podium"
+cp target/release/scormcraft-studio "$APP/Contents/MacOS/SCORMCraft"
 sed "s/VERSION/$VERSION/g" apps/studio/macos/Info.plist > "$APP/Contents/Info.plist"
-cp -R target/dx/podium-player-web/release/web/public "$APP/Contents/Resources/player"
+cp -R target/dx/scormcraft-player-web/release/web/public "$APP/Contents/Resources/player"
 if [ "$VOICE" = 1 ]; then
   mkdir -p "$APP/Contents/Resources/models"
   cp -R models/kokoro "$APP/Contents/Resources/models/kokoro"
 fi
 
-ICONSET=$(mktemp -d)/Podium.iconset
-swift apps/studio/macos/icon.swift apps/studio/macos/icon.svg "$ICONSET"
-iconutil -c icns -o "$APP/Contents/Resources/Podium.icns" "$ICONSET"
+# The koala icon (icon-1024.png, from the brand art), at each size macOS wants.
+ICONSET=$(mktemp -d)/SCORMCraft.iconset
+mkdir -p "$ICONSET"
+for base in 16 32 128 256 512; do
+  sips -z $base $base apps/studio/macos/icon-1024.png --out "$ICONSET/icon_${base}x${base}.png" >/dev/null
+  sips -z $((base * 2)) $((base * 2)) apps/studio/macos/icon-1024.png --out "$ICONSET/icon_${base}x${base}@2x.png" >/dev/null
+done
+iconutil -c icns -o "$APP/Contents/Resources/SCORMCraft.icns" "$ICONSET"
 
 codesign --force --deep --sign - "$APP"
 echo "built $APP"
 
 if [ "$DMG" = 1 ]; then
-  rm -f "$OUT/Podium.dmg"
-  hdiutil create -volname Podium -srcfolder "$APP" -ov -format UDZO "$OUT/Podium.dmg" >/dev/null
-  echo "built $OUT/Podium.dmg"
+  rm -f "$OUT/SCORMCraft.dmg"
+  hdiutil create -volname SCORMCraft -srcfolder "$APP" -ov -format UDZO "$OUT/SCORMCraft.dmg" >/dev/null
+  echo "built $OUT/SCORMCraft.dmg"
 fi
 
 if [ "$INSTALL" = 1 ]; then
-  rm -rf "/Applications/Podium.app"
-  ditto "$APP" "/Applications/Podium.app"
+  rm -rf "/Applications/SCORMCraft.app"
+  ditto "$APP" "/Applications/SCORMCraft.app"
   # Tell Launch Services, so Spotlight and Launchpad list it now.
-  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/Podium.app"
-  echo "installed /Applications/Podium.app"
+  /System/Library/Frameworks/CoreServices.framework/Frameworks/LaunchServices.framework/Support/lsregister -f "/Applications/SCORMCraft.app"
+  echo "installed /Applications/SCORMCraft.app"
 fi
