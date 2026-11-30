@@ -1,10 +1,10 @@
 # Podium for Windows and Linux. A tag like v0.2.0 builds the packages and
-# publishes them to github.com/jasonsutter87/podium-releases under that tag;
+# publishes them to github.com/jasonsutter87/scormcraft-releases under that tag;
 # running it by hand (Actions > Release > Run workflow), or pushing the
 # release-test branch, only builds them, as downloadable artifacts. The Mac DMG is built on a Mac: scripts/release-mac.sh.
 #
-# Publishing needs the PODIUM_RELEASES_TOKEN secret: a fine-grained token with
-# Contents read and write on podium-releases only.
+# Publishing needs the SCORMCRAFT_RELEASES_TOKEN secret: a fine-grained token with
+# Contents read and write on scormcraft-releases only.
 name: Release
 
 on:
@@ -69,15 +69,15 @@ jobs:
         run: |
           mkdir -p out
           shopt -s nullglob globstar
-          for f in dist/**/*.msi; do cp "$f" out/Podium-windows-x64.msi; done
-          for f in dist/**/*.deb; do cp "$f" out/Podium-linux-amd64.deb; done
-          for f in dist/**/*.AppImage; do cp "$f" out/Podium-linux-x86_64.AppImage; done
+          for f in dist/**/*.msi; do cp "$f" out/SCORMCraft-windows-x64.msi; done
+          for f in dist/**/*.deb; do cp "$f" out/SCORMCraft-linux-amd64.deb; done
+          for f in dist/**/*.AppImage; do cp "$f" out/SCORMCraft-linux-x86_64.AppImage; done
           ls -la out
           [ -n "$(ls out)" ] || { echo "dx bundle made no package"; ls -R dist; exit 1; }
 
       - uses: actions/upload-artifact@v4
         with:
-          name: podium-${{ runner.os }}
+          name: scormcraft-${{ runner.os }}
           path: out/*
 
   publish:
@@ -89,12 +89,12 @@ jobs:
         with:
           path: out
           merge-multiple: true
-      - name: Publish to podium-releases
+      - name: Publish to scormcraft-releases
         env:
-          GH_TOKEN: ${{ secrets.PODIUM_RELEASES_TOKEN }}
+          GH_TOKEN: ${{ secrets.SCORMCRAFT_RELEASES_TOKEN }}
           TAG: ${{ github.ref_name }}
         run: |
-          repo=jasonsutter87/podium-releases
+          repo=jasonsutter87/scormcraft-releases
           gh release view "$TAG" -R "$repo" >/dev/null 2>&1 \
-            || gh release create "$TAG" -R "$repo" --title "Podium ${TAG#v}" --notes "Podium ${TAG#v} for Mac, Windows and Linux."
+            || gh release create "$TAG" -R "$repo" --title "SCORMCraft ${TAG#v}" --notes "SCORMCraft ${TAG#v} for Mac, Windows and Linux."
           gh release upload "$TAG" -R "$repo" --clobber out/*
