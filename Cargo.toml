@@ -6,7 +6,7 @@ members = ["crates/*", "apps/*"]
 version = "0.1.0"
 edition = "2021"
 authors = ["Jason Sutter"]
-license = "UNLICENSED"
+license = "MIT"
 publish = false
 
 # Development builds keep line numbers for panics and backtraces but not
