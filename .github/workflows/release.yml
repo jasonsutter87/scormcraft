@@ -1,10 +1,10 @@
 # Podium for Windows and Linux. A tag like v0.2.0 builds the packages and
-# publishes them to github.com/jasonsutter87/scormcraft-releases under that tag;
+# publishes them to this repo's GitHub Release for that tag;
 # running it by hand (Actions > Release > Run workflow), or pushing the
 # release-test branch, only builds them, as downloadable artifacts. The Mac DMG is built on a Mac: scripts/release-mac.sh.
 #
-# Publishing needs the SCORMCRAFT_RELEASES_TOKEN secret: a fine-grained token with
-# Contents read and write on scormcraft-releases only.
+# Publishing uses the workflow's own GITHUB_TOKEN (contents: write on the
+# publish job only), so no extra secret is needed.
 name: Release
 
 on:
@@ -84,17 +84,19 @@ jobs:
     if: startsWith(github.ref, 'refs/tags/v')
     needs: package
     runs-on: ubuntu-24.04
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v4
         with:
           path: out
           merge-multiple: true
-      - name: Publish to scormcraft-releases
+      - name: Publish to this repo's release
         env:
-          GH_TOKEN: ${{ secrets.SCORMCRAFT_RELEASES_TOKEN }}
+          GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          repo=jasonsutter87/scormcraft-releases
+          repo=${{ github.repository }}
           gh release view "$TAG" -R "$repo" >/dev/null 2>&1 \
             || gh release create "$TAG" -R "$repo" --title "SCORMCraft ${TAG#v}" --notes "SCORMCraft ${TAG#v} for Mac, Windows and Linux."
           gh release upload "$TAG" -R "$repo" --clobber out/*
