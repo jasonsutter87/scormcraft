@@ -1,0 +1,33 @@
+SCORMCraft
+Copyright (c) 2026 Jason Sutter and SCORMCraft contributors
+Licensed under the MIT License (see LICENSE).
+
+Third-party fonts
+-----------------
+SCORMCraft bundles the following fonts, each licensed under the SIL Open Font
+License, Version 1.1. The full license text and copyright notice for each is in
+the file listed. The fonts are redistributed unmodified apart from conversion
+to WOFF2.
+
+Bundled with the app (crates/fonts/files/):
+  Inter           Copyright 2020 The Inter Project Authors             OFL-inter.txt
+  Lato            Copyright 2010-2014 tyPoland Lukasz Dziedzic         OFL-lato.txt
+  Merriweather    Copyright 2020 The Merriweather Project Authors      OFL-merriweather.txt
+  Montserrat      Copyright 2024 The Montserrat.Git Project Authors    OFL-montserrat.txt
+  Nunito          Copyright 2014 The Nunito Project Authors            OFL-nunito.txt
+  Open Sans       Copyright 2020 The Open Sans Project Authors         OFL-opensans.txt
+  Poppins         Copyright 2020 The Poppins Project Authors           OFL-poppins.txt
+  Raleway         Copyright 2010 The Raleway Project Authors           OFL-raleway.txt
+  Roboto          Copyright 2011 The Roboto Project Authors            OFL-roboto.txt
+  Source Sans 3   Copyright 2010-2020 Adobe                            OFL-sourcesans3.txt
+
+Bundled theme packs (crates/theme-packs/packs/):
+  Archivo         Copyright 2020 The Archivo Project Authors           field-manual/fonts/OFL-Archivo.txt
+  Space Mono      Copyright 2016 The Space Mono Project Authors        field-manual/fonts/OFL-SpaceMono.txt
+  Plus Jakarta Sans  Copyright 2020 The Plus Jakarta Sans Project Authors  soft-modern/fonts/OFL-PlusJakartaSans.txt
+
+Test fixture
+------------
+crates/theme-packs/testdata/sample/fonts/SampleSans.woff2 is not a real font.
+It is a 64-byte placeholder (the "wOF2" file signature followed by zeros)
+created for this project's tests, so it carries no third-party license.
