@@ -25,7 +25,6 @@ struct Embedded {
     runtime: tokio::runtime::Runtime,
     data: PathBuf,
     session: Mutex<Option<String>>,
-    public_url: String,
     /// The embedded server's state, for what the app does in-process rather
     /// than over a request (the local profile, review files).
     state: AppState,
@@ -226,7 +225,7 @@ pub fn start() -> Result<(), String> {
     let state = AppState::new(db, blobs, config);
     let router = app(state.clone());
     let session = std::fs::read_to_string(data.join("session")).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    let embedded = Embedded { router, runtime, data, session: Mutex::new(session), public_url, state };
+    let embedded = Embedded { router, runtime, data, session: Mutex::new(session), state };
     // No sign-in on the desktop: the one local profile is signed in here,
     // in-process, before the window opens.
     sign_in_locally(&embedded)?;
@@ -257,12 +256,6 @@ fn sign_in_locally(s: &Embedded) -> Result<(), String> {
         write_private(&s.data.join("session"), &token);
     }
     Ok(())
-}
-
-/// The address reviewers reach this SCORMCraft at, when one is set
-/// (`SCORMCRAFT_PUBLIC_URL`): a review link points to a hosted server.
-pub fn public_url() -> String {
-    SERVER.get().map(|s| s.public_url.clone()).unwrap_or_default()
 }
 
 /// Send `req` to the server and wait for its answer. If the session was
@@ -307,6 +300,51 @@ async fn dispatch(s: &Embedded, req: Req) -> Result<Resp, String> {
     }
     let headers = parts.headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
     Ok(Resp { status: parts.status.as_u16(), headers, body })
+}
+
+/// A review copy of the course as saved, made in-process.
+pub async fn review_copy(tenant: scormcraft_core::Id, course: scormcraft_core::Id) -> Result<scormcraft_server::ReviewCopyFiles, String> {
+    let s = SERVER.get().ok_or("the server isn't running")?;
+    let state = s.state.clone();
+    s.runtime.spawn(async move { scormcraft_server::review_copy(&state, &tenant, &course).await }).await.map_err(|e| e.to_string())?
+}
+
+/// Import a reviewer's comments file into the course, in-process.
+pub async fn import_review(tenant: scormcraft_core::Id, course: scormcraft_core::Id, bytes: Vec<u8>) -> Result<scormcraft_server::ImportReport, String> {
+    use scormcraft_store::UserStore;
+    let s = SERVER.get().ok_or("the server isn't running")?;
+    let state = s.state.clone();
+    let token = s.session.lock().ok().and_then(|t| t.clone()).ok_or("no local profile")?;
+    s.runtime
+        .spawn(async move {
+            let actor = state.db.session_user(&scormcraft_auth::token_hash(&token)).await.map_err(|e| e.to_string())?;
+            scormcraft_server::import_review_file(&state, &tenant, &course, &actor, &bytes).await
+        })
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Write a review copy's files into a new folder `name` inside `parent`
+/// (`name-2`, `name-3`… if it exists); the folder made.
+pub fn write_folder(parent: &Path, name: &str, files: &[(String, Vec<u8>)]) -> Result<PathBuf, String> {
+    let mut dir = parent.join(name);
+    let mut n = 2;
+    while dir.exists() {
+        dir = parent.join(format!("{name}-{n}"));
+        n += 1;
+    }
+    for (path, bytes) in files {
+        let rel = Path::new(path);
+        if rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            return Err(format!("unsafe path in the review copy: {path}"));
+        }
+        let target = dir.join(rel);
+        if let Some(d) = target.parent() {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    Ok(dir)
 }
 
 /// Remember (or forget, on `Max-Age=0`) the session a `Set-Cookie` gives.

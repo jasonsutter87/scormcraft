@@ -300,7 +300,7 @@ pub async fn add_comment(
         }
     };
     check_slide(&against, &req)?;
-    let new = NewComment { revision, slide_id: req.slide_id, x: req.x, y: req.y, parent_id: req.parent_id, body: req.body };
+    let new = NewComment { revision, slide_id: req.slide_id, x: req.x, y: req.y, parent_id: req.parent_id, body: req.body, created_at: None };
     let c = s.db.add_comment(&tenant, &course, Author::Member(&authed.user), new).await?;
     if let Some(t) = &thread {
         tell_reviewer(&s, &tenant, &course, t, &c).await?;
@@ -398,7 +398,7 @@ pub async fn reviewer_comment(
     let course = s.db.get_revision(&link.tenant_id, &link.course_id, link.revision).await?;
     check_slide(&course, &req)?;
     let new =
-        NewComment { revision: link.revision, slide_id: req.slide_id, x: req.x, y: req.y, parent_id: req.parent_id, body: req.body };
+        NewComment { revision: link.revision, slide_id: req.slide_id, x: req.x, y: req.y, parent_id: req.parent_id, body: req.body, created_at: None };
     let c = s.db.add_comment(&link.tenant_id, &link.course_id, Author::Reviewer(&link), new).await?;
     tell_builders(&s, &link, &course, &c).await?;
     created(format!("{}{REVIEW_PATH}{token}/comments", scormcraft_api::API_PREFIX), comment_info(c, false))

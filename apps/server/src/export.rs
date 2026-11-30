@@ -29,7 +29,7 @@ const MAX_MEDIA_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_PLAYER_BYTES: u64 = 64 * 1024 * 1024;
 const MAX_PLAYER_DEPTH: usize = 8;
 
-const NOT_CONFIGURED: &str = "player build not configured: set SCORMCRAFT_PLAYER_DIR to the built player \
+pub(crate) const NOT_CONFIGURED: &str = "player build not configured: set SCORMCRAFT_PLAYER_DIR to the built player \
     (apps/player-web, built with `dx build --platform web --profile player`)";
 
 #[derive(Deserialize)]
@@ -56,19 +56,7 @@ pub async fn export(
     let record = s.db.get_course(&tenant, &id).await?;
     let course = record.course;
 
-    let mut media = HashMap::new();
-    let mut total = 0u64;
-    for src in media_refs(&course) {
-        // A reference to a file the tenant doesn't have is left in the course as it is.
-        let Ok((_, mut reader, len)) = s.assets.open_asset_by_path(&tenant, src.as_str()).await else { continue };
-        total += len;
-        if total > MAX_MEDIA_BYTES {
-            return Err(ApiError::PayloadTooLarge(format!("the course's files are over the {} MiB export limit", MAX_MEDIA_BYTES >> 20)));
-        }
-        let mut bytes = Vec::with_capacity(len as usize);
-        reader.read_to_end(&mut bytes).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-        media.insert(src, bytes);
-    }
+    let media = collect_media(&s, &tenant, &course).await?;
 
     let title = {
         let language = course.metadata.language.as_str();
@@ -92,9 +80,27 @@ pub async fn export(
     Ok(res)
 }
 
+/// The files `course` refers to, read from the tenant's asset store. A
+/// reference to a file the tenant doesn't have is left out.
+pub(crate) async fn collect_media(s: &AppState, tenant: &Id, course: &scormcraft_core::schema::Course) -> ApiResult<HashMap<MediaSrc, Vec<u8>>> {
+    let mut media = HashMap::new();
+    let mut total = 0u64;
+    for src in media_refs(course) {
+        let Ok((_, mut reader, len)) = s.assets.open_asset_by_path(tenant, src.as_str()).await else { continue };
+        total += len;
+        if total > MAX_MEDIA_BYTES {
+            return Err(ApiError::PayloadTooLarge(format!("the course's files are over the {} MiB export limit", MAX_MEDIA_BYTES >> 20)));
+        }
+        let mut bytes = Vec::with_capacity(len as usize);
+        reader.read_to_end(&mut bytes).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+        media.insert(src, bytes);
+    }
+    Ok(media)
+}
+
 /// The built player's files as (path from `dir`, bytes). Hidden files
 /// (`.DS_Store`, dx's `.manifest.json`) and symbolic links are left out.
-fn read_player(dir: &FsPath) -> ApiResult<Vec<(String, Vec<u8>)>> {
+pub(crate) fn read_player(dir: &FsPath) -> ApiResult<Vec<(String, Vec<u8>)>> {
     fn walk(dir: &FsPath, prefix: &str, depth: usize, total: &mut u64, out: &mut Vec<(String, Vec<u8>)>) -> std::io::Result<()> {
         if depth > MAX_PLAYER_DEPTH {
             return Err(std::io::Error::other("the player build nests too deeply"));
@@ -133,7 +139,7 @@ fn read_player(dir: &FsPath) -> ApiResult<Vec<(String, Vec<u8>)>> {
 
 /// A file name for a course title: letters and digits, with runs of
 /// anything else as one hyphen. Header-safe by construction.
-fn file_stem(title: &str) -> String {
+pub(crate) fn file_stem(title: &str) -> String {
     let mut out = String::new();
     for c in title.chars() {
         if c.is_ascii_alphanumeric() {
