@@ -1,8 +1,9 @@
 name: CI
 
 on:
+  # Branch flow (CONTRIBUTING.md): feature/* and hotfix/* -> develop -> staging -> main, then a v* tag on main.
   push:
-    branches: [main]
+    branches: [develop, staging, main]
   pull_request:
   workflow_dispatch:
 
@@ -65,3 +66,34 @@ jobs:
           if grep -n '^source = ' Cargo.lock | grep -v 'registry+https://github.com/rust-lang/crates.io-index'; then
             echo "::error::a crate comes from somewhere other than crates.io"; exit 1
           fi
+
+  # Changes move one way: feature/* or hotfix/* -> develop -> staging -> main. A PR into develop must come
+  # from a feature/ or hotfix/ branch, a PR into staging from develop, and a PR into main from staging,
+  # both in this repository. (Rulesets require this check on all three branches.)
+  flow:
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-24.04
+    permissions: {}
+    steps:
+      - name: The PR comes from the branch before this one
+        env:
+          BASE: ${{ github.base_ref }}
+          HEAD: ${{ github.head_ref }}
+          HEAD_REPO: ${{ github.event.pull_request.head.repo.full_name }}
+        run: |
+          case "$BASE" in
+            develop)
+              case "$HEAD" in
+                feature/*|hotfix/*) echo "ok: $HEAD -> develop"; exit 0 ;;
+              esac
+              echo "::error::A PR into develop has to come from a feature/<name> or hotfix/<name> branch (this one is $HEAD)."
+              exit 1 ;;
+            staging) want=develop ;;
+            main) want=staging ;;
+            *) echo "ok: PR into $BASE"; exit 0 ;;
+          esac
+          if [ "$HEAD" != "$want" ] || [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
+            echo "::error::A PR into $BASE has to come from $want in this repository (this one is from $HEAD_REPO:$HEAD). Open feature and hotfix PRs against develop."
+            exit 1
+          fi
+          echo "ok: $HEAD -> $BASE"

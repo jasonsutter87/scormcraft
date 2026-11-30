@@ -34,15 +34,35 @@ The end-to-end suite in `e2e/` drives the release builds of the server, studio a
 Playwright; see the scripts there. Run it when you change how the app, the server or an exported
 course behaves.
 
+## How changes flow
+
+```
+feature/<name> ─┐
+                ├─PR─>  develop  ─PR─>  staging  ─PR─>  main  ─tag v*─>  release
+hotfix/<name>  ─┘
+```
+
+- **Open your pull request against `develop`** (the default branch), from a short-lived branch named
+  `feature/<name>` (for example `feature/hotspot-quiz`) or `hotfix/<name>` (for example
+  `hotfix/scorm-resume`). It's squash-merged when CI is green, and the branch is deleted.
+- **`staging`** is the release candidate: `develop` is merged into it when a release is close.
+- **`main`** holds released code only. It takes pull requests from `staging`, and releases are tagged
+  from it (`v0.1.0`, …), which builds the Mac, Windows and Linux packages onto GitHub Releases.
+- The `flow` check refuses a pull request into `develop` that doesn't come from a `feature/` or `hotfix/`
+  branch, one into `staging` that doesn't come from `develop`, and one into `main` that doesn't come from
+  `staging`. Rulesets on all three branches require pull requests and a green CI, and block force-pushes
+  and deletion.
+
 ## What CI checks on a pull request
 
-`.github/workflows/ci.yml` runs on every pull request and every push to `main`. A change is ready
+`.github/workflows/ci.yml` runs on every pull request and every push to `develop`, `staging` and `main`. A change is ready
 when all of it is green:
 
 | Job | What it runs |
 | --- | ------------ |
 | `test` | `cargo build --workspace` and `cargo test --workspace` on Linux |
 | `audit` | `Cargo.lock` names only crates.io; no commit in the pull request has an AI co-author line |
+| `flow` | pull requests into `develop` come from `feature/` or `hotfix/` branches, into `staging` from `develop`, into `main` from `staging` |
 
 CI has read-only access to the repository and no secrets.
 
