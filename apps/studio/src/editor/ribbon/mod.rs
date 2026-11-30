@@ -1,14 +1,19 @@
-//! The editor's top: a top bar for the course (title, saving, undo, play),
+//! The editor's top in the floating layouts: a top bar for the course (title, saving, undo, play),
 //! one slim toolbar (insert tools, then controls for whatever is selected,
 //! then panel buttons), and the floating panel those buttons open.
 
+mod commands;
 mod design;
 mod format;
 pub(super) mod home;
 mod insert;
+mod office;
 mod toolbar;
 mod topbar;
 mod transitions;
+
+pub(super) use commands::TabId;
+pub(super) use office::{is_office, Dock, DocTabs, OfficeTop};
 
 use dioxus::prelude::*;
 
@@ -27,51 +32,13 @@ pub fn Ribbon() -> Element {
         Some(Panel::Format) if !has_selection => None,
         p => p,
     };
-    // In the ribbon layout the toolbar is docked and tabbed: Home is the
-    // toolbar, Design and Transitions are tabs that replace it with their
-    // groups, in the flow under the tabs instead of floating over the canvas.
-    let docked = crate::skin::store::layout() == crate::skin::Layout::Ribbon;
-    let tab = match panel {
-        Some(p @ (Panel::Design | Panel::Transitions)) if docked => Some(p),
-        _ => None,
-    };
     rsx! {
-        div { class: if docked { "ribbon docked" } else { "ribbon" },
+        div { class: "ribbon",
             topbar::TopBar {}
-            if docked {
-                RibbonTabs { tab }
-            }
             div { class: "toolbar-wrap",
-                match (tab, panel) {
-                    (Some(p), _) => rsx! { PanelCard { panel: p } },
-                    (None, p) => rsx! {
-                        toolbar::Toolbar { docked }
-                        if let Some(p) = p {
-                            PanelCard { panel: p }
-                        }
-                    },
-                }
-            }
-        }
-    }
-}
-
-/// The tab strip of the docked ribbon: Home (the toolbar), Design, Transitions.
-#[component]
-fn RibbonTabs(tab: Option<Panel>) -> Element {
-    let mut ui = use_context::<Ui>();
-    let tabs: [(&str, Option<Panel>); 3] = [("Home", None), ("Design", Some(Panel::Design)), ("Transitions", Some(Panel::Transitions))];
-    rsx! {
-        div { class: "ribbon-tabs", role: "tablist", "aria-label": "Ribbon",
-            for (label, p) in tabs {
-                button {
-                    key: "{label}",
-                    r#type: "button",
-                    role: "tab",
-                    class: if tab == p { "ribbon-tab on" } else { "ribbon-tab" },
-                    "aria-selected": if tab == p { "true" } else { "false" },
-                    onclick: move |_| ui.panel.set(p),
-                    "{label}"
+                toolbar::Toolbar {}
+                if let Some(p) = panel {
+                    PanelCard { panel: p }
                 }
             }
         }
@@ -293,12 +260,13 @@ pub fn Small(icon: String, label: Option<String>, onclick: EventHandler<()>, dis
 
 /// A large button that opens a file picker and hands over the chosen file.
 #[component]
-pub fn BigUpload(icon: String, label: String, accept: String, on_pick: EventHandler<FormEvent>) -> Element {
+pub fn BigUpload(icon: String, label: String, accept: String, on_pick: EventHandler<FormEvent>, tip: Option<String>) -> Element {
+    let tip = tip.unwrap_or_else(|| label.clone());
     rsx! {
-        label { class: "ribbon-big studio-file", title: "{label}",
+        label { class: "ribbon-big studio-file", title: "{tip}",
             Icon { name: icon, size: 22 }
             span { "{label}" }
-            input { r#type: "file", accept: "{accept}", onchange: move |e| on_pick.call(e) }
+            input { r#type: "file", "aria-label": "{tip}", accept: "{accept}", onchange: move |e| on_pick.call(e) }
         }
     }
 }

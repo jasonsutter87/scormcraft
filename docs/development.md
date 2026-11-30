@@ -134,8 +134,7 @@ contrast), `store.rs` (the active skin and your own, kept in local storage),
 
 A skin is 12 colours (`bg`, `surface`, `ink`, `muted`, `faint`, `line`,
 `hover`, `accent`, `accent-ink`, `good`, `bad`, `warn`), a corner `radius`, a
-`font` and a `layout`: `ribbon` (docked, with Home, Design and Transitions
-tabs) or `floating`. Everything else the stylesheet uses (hover and pressed
+`font` and a `layout`: `ribbon` (the Office-style layout below) or `floating`. Everything else the stylesheet uses (hover and pressed
 greys, tints, rings, shadows, a text-safe accent, text on success and error
 colours) is derived from them in `Skin::css`, so any set of tokens makes a
 complete interface. Style new UI with the custom properties in `studio.css`,
@@ -148,6 +147,36 @@ cached in local storage (`scormcraft.skin.css`) and painted by the script in
 `index.html` (`store::PRELOAD_JS`, which a test keeps identical) before the
 studio loads, so there is no flash. The web studio's CSP forbids `eval`, so
 storage goes through `page::storage_get` and `storage_set`.
+
+### The ribbon layout
+
+Skins with `layout: ribbon` (Classic and High Contrast) get an Office-style
+editor; `floating` skins keep the toolbar and panels that float over the canvas.
+The editor's root gets the class `office`, and every rule for the new layout in
+`studio.css` (the block after "Classic ribbon layout") is scoped to it or to a
+class only it uses; a test (`skin::tests`) fails if one isn't. Code is in
+`apps/studio/src/editor/ribbon/`:
+
+- `commands.rs` is the ribbon as data: `Cmd` (every command), `TABS` (Home,
+  Insert, Slides, Format, Design, Transitions, Animations, View, Help), each tab's
+  groups and the large/small buttons and menus in them. Format only shows while
+  something is selected. Design, Transitions and Format reuse the existing
+  groups of controls. Tests keep it honest: every command has a button, every
+  button names a listed command, and `tab_after` is the arrow-key logic.
+- `office.rs` draws it and runs it: the title bar with the quick-access bar, the
+  File button (opens the backstage), the tab strip (a `tablist`; arrows, Home and
+  End move between tabs), the ribbon body, the strip of open views (Story View,
+  the slide, and the device toggles) and the docked side panel (`Dock`). `run`
+  has one arm per `Cmd` and no catch-all, so a new command needs a behaviour.
+- To add a ribbon button: add a `Cmd`, its arm in `run`, a `Btn` in a group in
+  `commands.rs` (and the command to `Cmd::every`); the tests then check it.
+- The dock holds the same components as the floating layouts (Triggers, the
+  Format pane as Properties, Animations, Review) in a different container; in this
+  layout `ui.triggers_pane` and `ui.format_pane` mean "this section is open" and
+  start open. Narrow windows (under about 1280 px) drop group captions and
+  then button labels; there is no JavaScript for it.
+- Buttons are named with a tip that contains the visible label, so the accessible
+  name matches what is seen.
 
 A `.scormskin` file is JSON, at most 16 KB:
 
