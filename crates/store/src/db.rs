@@ -277,7 +277,7 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE memberships ADD COLUMN suspended_at TEXT;
     "#,
-    // 11: billing, one row per organisation that has started paying: its
+    // 11: billing (no longer used: kept so existing databases keep their data), one row per organisation that has started paying: its
     // payment provider customer and subscription, as the provider last
     // reported them. No card details: the provider keeps those.
     r#"

@@ -3,7 +3,6 @@
 
 mod assets;
 mod auth;
-mod billing;
 mod courses;
 mod error;
 mod export;
@@ -32,7 +31,6 @@ use axum::{Json, Router};
 use scormcraft_store::{Assets, BlobStore, Database};
 use tower_http::trace::TraceLayer;
 
-pub use billing::BillingConfig;
 pub use error::ApiError;
 pub use limit::{Limits, Rate};
 pub use review_file::{import_review_file, review_copy, ImportReport, ReviewCopyFiles, IMPORTED_EMAIL};
@@ -70,8 +68,6 @@ pub struct Config {
     /// for links in email (`https://scormcraft.example.com`).
     pub public_url: String,
     pub mail: MailConfig,
-    /// Charging through Stripe; `None` charges nothing.
-    pub billing: Option<BillingConfig>,
 }
 
 impl Default for Config {
@@ -88,7 +84,6 @@ impl Default for Config {
             player_dir: None,
             public_url: "http://127.0.0.1:8080".into(),
             mail: MailConfig::Off,
-            billing: None,
         }
     }
 }
@@ -192,9 +187,6 @@ pub fn app(state: AppState) -> Router {
         .route("/members/{user}", axum::routing::delete(members::remove))
         .route("/members/{user}/access", post(members::set_access))
         .route("/invitations/cancel", post(members::cancel_invitation))
-        .route("/billing", get(billing::info))
-        .route("/billing/checkout", post(billing::checkout))
-        .route("/billing/portal", post(billing::portal))
         .route("/courses/{course}/review-links", get(review::links).post(review::create_link))
         .route("/courses/{course}/review-links/{link}", get(review::link).delete(review::revoke_link))
         .route("/courses/{course}/review-links/{link}/renew", post(review::renew_link))
@@ -210,7 +202,6 @@ pub fn app(state: AppState) -> Router {
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/me", get(auth::me).patch(auth::update_me))
-        .route("/billing/webhook", post(billing::webhook))
         .route("/me/password", post(auth::change_password))
         // The token is in the body: the link that carries it keeps it after
         // a `#`, which never reaches a server or its logs.

@@ -310,26 +310,6 @@ pub async fn remove_member(tenant: &Id, user: &Id) -> ApiResult<()> {
     finish(req("DELETE", url)).await
 }
 
-pub async fn billing(tenant: &Id) -> ApiResult<scormcraft_api::BillingInfo> {
-    get(&format!("{API_PREFIX}/tenants/{tenant}/billing")).await
-}
-
-/// The organisation's billing after the server has asked Stripe for the
-/// latest subscription (owners; after checkout and on Refresh).
-pub async fn billing_synced(tenant: &Id) -> ApiResult<scormcraft_api::BillingInfo> {
-    get(&format!("{API_PREFIX}/tenants/{tenant}/billing?sync=true")).await
-}
-
-/// Stripe's checkout page for `plan`.
-pub async fn checkout(tenant: &Id, plan: scormcraft_api::Plan) -> ApiResult<scormcraft_api::BillingRedirect> {
-    send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/billing/checkout"), &scormcraft_api::CheckoutRequest { plan }).await
-}
-
-/// Stripe's billing page for the organisation.
-pub async fn billing_portal(tenant: &Id) -> ApiResult<scormcraft_api::BillingRedirect> {
-    send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/billing/portal"), &serde_json::json!({})).await
-}
-
 /// Turn a member's access off (`on` false) or back on.
 pub async fn set_member_access(tenant: &Id, user: &Id, on: bool) -> ApiResult<()> {
     let url = format!("{API_PREFIX}/tenants/{tenant}/members/{user}/access");
