@@ -103,6 +103,19 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .studio-course-list li { display: flex; gap: 8px; align-items: center; padding: 12px 14px; border-radius: var(--r); transition: background .12s; }
 .studio-course-list li:hover { background: var(--hover); }
 .studio-course { flex: 1; display: flex; flex-direction: column; gap: 2px; color: inherit; text-decoration: none; min-width: 0; }
+.studio-course-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(220px, 1fr)); gap: 12px; background: none; box-shadow: none; padding: 0; }
+.studio-course-grid li { flex-direction: column; align-items: stretch; background: var(--surface); box-shadow: var(--shadow-sm); padding: 10px; }
+.studio-course-grid .studio-course { gap: 6px; }
+.studio-thumb { height: 96px; max-height: 96px; border-radius: var(--r); display: grid; place-items: center; color: #fff; font-size: 34px; font-weight: 700; overflow: hidden; }
+.studio-course-grid strong { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; }
+.studio-course-actions { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+.studio-course-actions p { flex-basis: 100%; margin: 0; font-size: 12px; }
+.studio-rename input { width: 100%; }
+.studio-welcome { background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); padding: 32px; }
+.studio-welcome h2 { margin: 0 0 6px; font-size: 22px; }
+.studio-welcome-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 12px; margin-top: 20px; }
+.studio-welcome-card { display: flex; flex-direction: column; gap: 6px; text-align: left; padding: 18px; border: 0; border-radius: var(--r-lg); background: var(--bg, var(--hover)); box-shadow: inset 0 0 0 1px var(--line); cursor: pointer; font: inherit; color: inherit; }
+.studio-welcome-card:hover { box-shadow: inset 0 0 0 2px var(--accent); }
 .studio-course strong { font-size: 14px; font-weight: 600; }
 
 /* Editor frame */

@@ -33,6 +33,47 @@ async fn create_blank(tenant: &Id, title: &str) -> Result<Id, String> {
     api::create_course(tenant, &course).await.map(|c| c.id).map_err(|e| e.describe())
 }
 
+/// The one course bundled with the app, for the welcome screen's example.
+const EXAMPLE_COURSE: &[u8] = include_bytes!("../../../examples/courses/workplace-safety.json");
+
+/// Longest course title shown on a card; the full title is in the tooltip.
+const CARD_TITLE_CHARS: usize = 80;
+
+/// The first letter of a title, for the card thumbnail.
+fn initial(title: &str) -> String {
+    title.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "C".into())
+}
+
+/// A stable hue (0-359) for a course, so each card keeps its colour.
+fn hue(id: &Id) -> u32 {
+    id.to_string().bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b))) % 360
+}
+
+/// A title cut to `CARD_TITLE_CHARS` characters.
+fn clip(title: &str) -> String {
+    if title.chars().count() <= CARD_TITLE_CHARS {
+        return title.to_owned();
+    }
+    let mut t: String = title.chars().take(CARD_TITLE_CHARS - 1).collect();
+    t.push('…');
+    t
+}
+
+/// `course` with its title (in the course's own language) set to `title`.
+pub fn retitled(course: &Course, title: &str) -> Result<Course, String> {
+    let mut v = serde_json::to_value(course).map_err(|e| e.to_string())?;
+    let lang = v["metadata"]["language"].as_str().unwrap_or("en").to_owned();
+    v["metadata"]["title"][lang.as_str()] = serde_json::Value::String(title.to_owned());
+    serde_json::from_value(v).map_err(|e| e.to_string())
+}
+
+/// Rename a course: fetch its latest revision, change the title, save.
+async fn rename_course(tenant: &Id, id: &Id, title: &str) -> Result<(), String> {
+    let current = api::get_course(tenant, id).await.map_err(|e| e.describe())?;
+    let course = retitled(&current.course, title)?;
+    api::save_course(tenant, id, current.revision, &course).await.map(|_| ()).map_err(|e| e.describe())
+}
+
 /// Most importer notes shown after an import; the rest are counted.
 const SHOWN_NOTES: usize = 6;
 
@@ -120,21 +161,32 @@ pub fn LibraryPage() -> Element {
         let tid = tid.clone();
         async move { api::comment_counts(&tid).await.unwrap_or_default() }
     });
-    let mut title = use_signal(String::new);
     let mut message = use_signal(|| None::<String>);
     // One row at a time asks to confirm a delete.
     let confirm_delete = use_signal(|| None::<Id>);
 
     let tid = tenant.id.clone();
-    let create = move |e: FormEvent| {
+    let create = move |_| {
         let tid = tid.clone();
         async move {
-            e.prevent_default();
-            match create_blank(&tid, title().trim()).await {
+            match create_blank(&tid, "").await {
                 Ok(id) => {
                     nav.push(Route::Editor { id: id.to_string() });
                 }
                 Err(e) => message.set(Some(e)),
+            }
+        }
+    };
+
+    let tid = tenant.id.clone();
+    let open_example = move |_| {
+        let tid = tid.clone();
+        async move {
+            match api::import_course(&tid, EXAMPLE_COURSE.to_vec()).await {
+                Ok(r) => {
+                    nav.push(Route::Editor { id: r.course.id.to_string() });
+                }
+                Err(e) => message.set(Some(format!("Couldn't open the example: {}", e.describe()))),
             }
         }
     };
@@ -162,7 +214,7 @@ pub fn LibraryPage() -> Element {
     };
 
     rsx! {
-        main { class: "studio-library",
+        main { class: "studio-library", "aria-label": "Course library",
             for other in session.me.read().as_ref().map(|m| m.tenants.clone()).unwrap_or_default().into_iter().filter(|t| t.suspended) {
                 p { key: "{other.id}", class: "studio-notice", role: "status",
                     "An admin of {other.name} has turned off your access to it. Ask them to turn it back on."
@@ -170,13 +222,10 @@ pub fn LibraryPage() -> Element {
             }
             div { class: "studio-library-head",
                 h1 { "Courses" }
-                form { class: "studio-inline", onsubmit: create,
-                    input { r#type: "text", placeholder: "New course title", "aria-label": "New course title", value: "{title}", oninput: move |e| title.set(e.value()) }
-                    button { r#type: "submit", class: "studio-button", "New course" }
-                }
+                button { r#type: "button", class: "studio-button", onclick: create.clone(), "New course" }
                 label { class: "studio-button ghost studio-file",
                     "Import course"
-                    input { r#type: "file", accept: ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json", title: "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft or Lectern course (.json)", onchange: import }
+                    input { r#type: "file", accept: ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json", title: "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft or Lectern course (.json)", onchange: import.clone() }
                 }
                 label { class: "studio-button ghost studio-file",
                     "Import theme"
@@ -189,9 +238,29 @@ pub fn LibraryPage() -> Element {
             match &*courses.read_unchecked() {
                 None => rsx! { p { class: "studio-muted", "Loading…" } },
                 Some(Err(e)) => rsx! { p { class: "studio-error", "{e.describe()}" } },
-                Some(Ok(list)) if list.is_empty() => rsx! { p { class: "studio-muted", "No courses yet. Create one above." } },
+                Some(Ok(list)) if list.is_empty() => rsx! {
+                    section { class: "studio-welcome", "aria-label": "Welcome",
+                        h2 { "Welcome to SCORMCraft" }
+                        p { class: "studio-muted", "Build interactive courses and export them to any LMS. Pick a place to start." }
+                        div { class: "studio-welcome-cards",
+                            button { r#type: "button", class: "studio-welcome-card", onclick: create.clone(),
+                                strong { "Start a blank course" }
+                                span { class: "studio-muted", "One empty slide, ready to fill." }
+                            }
+                            button { r#type: "button", class: "studio-welcome-card", onclick: open_example,
+                                strong { "Open an example course" }
+                                span { class: "studio-muted", "Workplace safety, with quizzes and scenarios. Edit it freely." }
+                            }
+                            label { class: "studio-welcome-card studio-file",
+                                strong { "Import a file" }
+                                span { class: "studio-muted", "PowerPoint, Storyline, SCORM or a SCORMCraft course." }
+                                input { r#type: "file", accept: ".pptx,.story,.zip,.json", onchange: import.clone() }
+                            }
+                        }
+                    }
+                },
                 Some(Ok(list)) => rsx! {
-                    ul { class: "studio-course-list",
+                    ul { class: "studio-course-list studio-course-grid",
                         for c in list.clone() {
                             CourseRow {
                                 key: "{c.id}",
@@ -226,10 +295,39 @@ fn CourseRow(
 ) -> Element {
     let c = course;
     let id = c.id.clone();
+    let mut renaming = use_signal(|| None::<String>);
+    let shown = clip(&c.title);
+    let letter = initial(&c.title);
+    let h = hue(&c.id);
+    let (rt, rid) = (tenant.clone(), c.id.clone());
+    let rename_confirm = move |e: FormEvent| {
+        let (tenant, id) = (rt.clone(), rid.clone());
+        async move {
+            e.prevent_default();
+            let Some(new) = renaming() else { return };
+            let new = new.trim().to_owned();
+            if new.is_empty() {
+                return;
+            }
+            if let Err(e) = rename_course(&tenant, &id, &new).await {
+                on_error.call(e);
+            }
+            renaming.set(None);
+            on_deleted.call(());
+        }
+    };
     rsx! {
         li {
-            Link { class: "studio-course", to: Route::Editor { id: c.id.to_string() },
-                strong { "{c.title}" }
+            if renaming().is_some() {
+                form { class: "studio-inline studio-rename", onsubmit: rename_confirm,
+                    input { r#type: "text", "aria-label": "Course title", value: "{renaming().unwrap_or_default()}", oninput: move |e| renaming.set(Some(e.value())) }
+                    button { r#type: "submit", class: "studio-button small", "Save" }
+                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| renaming.set(None), "Cancel" }
+                }
+            } else {
+            Link { class: "studio-course", "aria-label": "{c.title}", to: Route::Editor { id: c.id.to_string() },
+                div { class: "studio-thumb", style: "background: linear-gradient(135deg, hsl({h} 45% 42%), hsl({(h + 40) % 360} 50% 30%))", "aria-hidden": "true", "{letter}" }
+                strong { title: "{c.title}", "{shown}" }
                 span { class: "studio-muted", "{c.slide_count} slides · revision {c.revision} · {updated(&c)}" }
                 match comments {
                     Some(n) if n.unseen > 0 => rsx! { span { class: "review-badge new", "{n.unseen} new comment{plural(n.unseen)}" } },
@@ -237,7 +335,10 @@ fn CourseRow(
                     _ => rsx! {},
                 }
             }
-            if confirm_delete() == Some(c.id.clone()) {
+            }
+            div { class: "studio-course-actions",
+            if renaming().is_some() {
+            } else if confirm_delete() == Some(c.id.clone()) {
                 button {
                     r#type: "button",
                     class: "studio-button danger",
@@ -253,8 +354,16 @@ fn CourseRow(
                     },
                     "Yes, delete"
                 }
+                p { class: "studio-muted", "This permanently deletes \"{shown}\" and can't be undone." }
                 button { r#type: "button", class: "studio-button ghost", onclick: move |_| confirm_delete.set(None), "Keep" }
             } else {
+                button {
+                    r#type: "button",
+                    class: "studio-button ghost",
+                    "aria-label": "Rename {c.title}",
+                    onclick: { let t = c.title.clone(); move |_| renaming.set(Some(t.clone())) },
+                    "Rename"
+                }
                 button {
                     r#type: "button",
                     class: "studio-button ghost",
@@ -262,6 +371,7 @@ fn CourseRow(
                     onclick: move |_| confirm_delete.set(Some(id.clone())),
                     "Delete"
                 }
+            }
             }
         }
     }
@@ -279,6 +389,28 @@ mod tests {
             pending_assets: 0,
             format: format.to_owned(),
         }
+    }
+
+    #[test]
+    fn the_bundled_example_is_a_valid_course() {
+        let course: Course = serde_json::from_slice(EXAMPLE_COURSE).expect("example parses");
+        assert!(!course.scenes.is_empty());
+    }
+
+    #[test]
+    fn renaming_changes_only_the_title() {
+        let c = blank_course("Old", "en");
+        let r = retitled(&c, "New name").unwrap();
+        assert_eq!(serde_json::to_value(&r).unwrap()["metadata"]["title"]["en"], "New name");
+        assert_eq!(r.scenes.len(), c.scenes.len());
+    }
+
+    #[test]
+    fn card_titles_are_capped_and_initials_found() {
+        assert_eq!(clip("Short"), "Short");
+        assert_eq!(clip(&"x".repeat(200)).chars().count(), CARD_TITLE_CHARS);
+        assert_eq!(initial("  \"hello"), "H");
+        assert_eq!(initial("!!!"), "C");
     }
 
     #[test]
