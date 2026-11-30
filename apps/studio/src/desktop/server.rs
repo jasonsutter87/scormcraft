@@ -79,13 +79,63 @@ fn migrate_legacy_data(data: &Path) {
             }
         }
     }
-    for suffix in ["", "-wal", "-shm", "-journal"] {
+    rename_legacy_db(data);
+}
+
+/// Rename `podium.db` and its SQLite side files to `scormcraft.db…`. The
+/// decision is made once, before anything moves, so the side files travel
+/// with the database: `-wal` can hold committed changes not yet written back
+/// into the main file, and leaving it behind would hide them. The database
+/// itself moves last.
+fn rename_legacy_db(data: &Path) {
+    if !data.join("podium.db").is_file() || data.join("scormcraft.db").exists() {
+        return;
+    }
+    for suffix in ["-wal", "-shm", "-journal", ""] {
         let (old, new) = (data.join(format!("podium.db{suffix}")), data.join(format!("scormcraft.db{suffix}")));
-        if old.is_file() && !data.join("scormcraft.db").exists() && !new.exists() {
+        if old.is_file() && !new.exists() {
             if let Err(e) = std::fs::rename(&old, &new) {
                 eprintln!("could not rename {} to {}: {e}", old.display(), new.display());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod legacy_db_tests {
+    use super::rename_legacy_db;
+
+    fn temp(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("scormcraft-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).unwrap();
+        dir
+    }
+
+    #[test]
+    fn side_files_move_with_the_database() {
+        let dir = temp("migrate");
+        for f in ["podium.db", "podium.db-wal", "podium.db-shm"] {
+            std::fs::write(dir.join(f), f).unwrap();
+        }
+        rename_legacy_db(&dir);
+        for (f, body) in [("scormcraft.db", "podium.db"), ("scormcraft.db-wal", "podium.db-wal"), ("scormcraft.db-shm", "podium.db-shm")] {
+            assert_eq!(std::fs::read_to_string(dir.join(f)).unwrap(), body, "{f}");
+        }
+        assert!(!dir.join("podium.db-wal").exists(), "the WAL must not be left behind");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn nothing_moves_when_the_new_database_exists() {
+        let dir = temp("migrate-keep");
+        for f in ["podium.db", "podium.db-wal", "scormcraft.db"] {
+            std::fs::write(dir.join(f), f).unwrap();
+        }
+        rename_legacy_db(&dir);
+        assert!(dir.join("podium.db-wal").exists());
+        assert_eq!(std::fs::read_to_string(dir.join("scormcraft.db")).unwrap(), "scormcraft.db");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 }
 
