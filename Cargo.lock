@@ -6066,6 +6066,7 @@ dependencies = [
  "scormcraft-server",
  "scormcraft-store",
  "scormcraft-theme-packs",
+ "scormcraft-updater",
  "serde",
  "serde_json",
  "symphonia",
@@ -6100,6 +6101,16 @@ dependencies = [
  "ort",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "scormcraft-updater"
+version = "0.1.0"
+dependencies = [
+ "ring",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -7522,10 +7533,12 @@ dependencies = [
  "log",
  "native-tls",
  "percent-encoding",
+ "rustls 0.23.46",
  "rustls-pki-types",
  "ureq-proto",
  "utf8-zero",
  "webpki-root-certs",
+ "webpki-roots 1.0.11",
 ]
 
 [[package]]

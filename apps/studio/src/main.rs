@@ -99,6 +99,15 @@ fn DesktopFiles() -> Element {
     return rsx! {};
 }
 
+/// The "update ready" notice, in the desktop app only.
+#[component]
+fn DesktopUpdates() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::updates::UpdateToast {} };
+    #[cfg(not(feature = "desktop"))]
+    rsx! {}
+}
+
 /// The Mac app's test bridge, in its main window only.
 #[component]
 fn DesktopDrive() -> Element {
@@ -127,6 +136,7 @@ fn App() -> Element {
         if cfg!(feature = "desktop") {
             DesktopFiles {}
             DesktopDrive {}
+            DesktopUpdates {}
         }
         // In the Mac app a reload starts the studio over (see `page::reload`).
         for n in [reloads()] {
@@ -262,12 +272,23 @@ fn Shell() -> Element {
     }
 }
 
+#[component]
+fn DesktopUpdatesMenu() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::updates::UpdatesMenu {} };
+    #[cfg(not(feature = "desktop"))]
+    rsx! {}
+}
+
 /// The right of the studio's header: the desktop app (one person, no
 /// account) has a plain Assets link; the web studio has the account menu.
 #[component]
 fn HeaderActions() -> Element {
     if cfg!(feature = "desktop") {
-        return rsx! { Link { class: "studio-button ghost small", to: Route::Assets {}, "Assets" } };
+        return rsx! {
+            Link { class: "studio-button ghost small", to: Route::Assets {}, "Assets" }
+            DesktopUpdatesMenu {}
+        };
     }
     rsx! { UserMenu {} }
 }
