@@ -7,6 +7,7 @@ app with fresh data.
 """
 
 import json
+import os
 import sys
 import time
 import traceback
@@ -131,32 +132,84 @@ def test_export_a_package(app):
     app.text_visible(f"Saved {files[0].name}.")
 
 
+def focused_label(app):
+    return app.run("return document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent.trim())")
+
+
 def test_welcome_rename_and_delete(app):
     """An empty library welcomes; the example opens; a course renames and deletes."""
     sign_up(app)
     app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"]')", what="the welcome screen")
+    app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"] .brand-mark')", what="the koala")
     app.shot("welcome")
     app.click("Open an example course")
     app.wait("return !!document.querySelector('main[aria-label=\"Slide canvas\"] .scormcraft-stage')", timeout=60, what="the example in the editor")
     app.click("File")
     app.click("Close")
     app.wait("return !!document.querySelector('ul.studio-course-grid')", what="the course cards")
+    # One course: no search or sort yet. Cards say how many slides and how long ago.
+    if app.count("[role=search]"):
+        raise Failed("search shown for a single course")
+    app.wait("return document.body.textContent.includes('12 slides') && document.body.textContent.includes('Edited just now')", what="the card details")
     app.shot("library-cards")
+    app.click("Actions for Workplace Safety Essentials")
     app.click("Rename")
     app.fill("Course title", "Renamed example")
     app.click("Save")
     app.wait("return [...document.querySelectorAll('.studio-course strong')].some(e => e.textContent.trim() === 'Renamed example')", what="the new title")
-    app.click("Delete Renamed example")
-    app.wait('return document.body.textContent.includes("permanently deletes \\"Renamed example\\"")', what="the delete confirmation naming the course")
-    app.click("Yes, delete")
+    app.click("Actions for Renamed example")
+    app.click("Delete")
+    app.wait("return !!document.querySelector('[role=dialog][aria-label=\"Delete \u201cRenamed example\u201d?\"]')", what="the delete dialog")
+    app.text_visible("This permanently deletes the course and can't be undone.")
+    app.shot("delete-dialog")
+    # Escape closes it and focus goes back to the card's menu button.
+    app.run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return true;")
+    app.wait("return !document.querySelector('[role=dialog]')", what="the dialog to close")
+    app.wait("return !!document.activeElement && document.activeElement.getAttribute('aria-label') === 'Actions for Renamed example'", what="focus back on the menu button")
+    app.click("Actions for Renamed example")
+    app.click("Delete")
+    app.click("Delete course")
     app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"]')", what="the welcome screen again")
 
 
-TESTS = [test_welcome_rename_and_delete, test_signed_in_after_a_restart, test_import_edit_and_present, test_pop_out_a_pane, test_export_a_package]
+def test_search_and_sort(app):
+    """With several courses the library offers search and sort."""
+    sign_up(app)
+    import_sample(app, "customer-service")
+    import_sample(app, "phishing-awareness")
+    import_sample(app, "hiking-safety")
+    import_sample(app, "workplace-safety")
+    app.run("scormcraft:reload")
+    app.wait("return document.querySelectorAll('ul.studio-course-grid > li').length === 4", timeout=30, what="four cards")
+    app.shot("library-populated")
+    for w in (1280, 760):
+        if app.resize(w, 800):
+            time.sleep(1)
+            app.shot(f"library-populated-{w}")
+            cols = app.run("return new Set([...document.querySelectorAll('ul.studio-course-grid > li')].map(e => Math.round(e.getBoundingClientRect().left))).size")
+            over = app.run("return document.documentElement.scrollWidth > window.innerWidth")
+            if over:
+                raise Failed(f"horizontal overflow at {w}px wide")
+            print(f"        {w}px wide: {cols} column(s)")
+    app.run("""
+        const i = document.querySelector('input[type=search]');
+        i.focus(); i.value = 'phish'; i.dispatchEvent(new Event('input', {bubbles: true})); return true;""")
+    app.wait("return document.querySelectorAll('ul.studio-course-grid > li').length === 1", what="the search to narrow the cards")
+    app.shot("library-search")
+    app.run("""
+        const i = document.querySelector('input[type=search]');
+        i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true}));
+        const s = document.querySelector('select[aria-label="Sort courses"]');
+        s.value = 'title'; s.dispatchEvent(new Event('change', {bubbles: true})); return true;""")
+    app.wait("const t = [...document.querySelectorAll('.studio-course strong')].map(e => e.textContent.trim()); return t.length === 4 && t.every((x, i) => i === 0 || t[i - 1].toLowerCase() <= x.toLowerCase());", what="titles in order")
+    app.shot("library-sorted")
+
+
+TESTS = [test_welcome_rename_and_delete, test_search_and_sort, test_signed_in_after_a_restart, test_import_edit_and_present, test_pop_out_a_pane, test_export_a_package]
 
 
 def main(names):
-    out = Path("/tmp") if False else None
+    out = os.environ.get("SCORMCRAFT_SHOTS")
     failed = 0
     for t in TESTS:
         if names and t.__name__ not in names:

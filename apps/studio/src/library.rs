@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::Course;
 use scormcraft_core::Id;
 
+use crate::editor::{Dialog, Icon, MenuItem, PopoverMenu};
 use crate::{api, Route, Session};
 
 /// A new course with one scene and one empty slide.
@@ -22,8 +23,71 @@ pub fn blank_course(title: &str, locale: &str) -> Course {
     course
 }
 
+/// The full date and time, for a tooltip.
 fn updated(c: &scormcraft_api::CourseSummary) -> String {
-    c.updated_at.format("%Y-%m-%d %H:%M").to_string()
+    c.updated_at.format("%Y-%m-%d %H:%M UTC").to_string()
+}
+
+/// Milliseconds since the Unix epoch, in the browser and natively.
+fn now_ms() -> i64 {
+    #[cfg(target_arch = "wasm32")]
+    {
+        web_sys::window().and_then(|w| w.performance()).map(|p| (p.time_origin() + p.now()) as i64).unwrap_or(0)
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        scormcraft_core::now().timestamp_millis()
+    }
+}
+
+/// "just now", "5 minutes ago", "2 days ago", from an age in seconds.
+pub fn ago(secs: i64) -> String {
+    let n = |v: i64, unit: &str| format!("{v} {unit}{} ago", if v == 1 { "" } else { "s" });
+    match secs {
+        s if s < 60 => "just now".to_owned(),
+        s if s < 3_600 => n(s / 60, "minute"),
+        s if s < 86_400 => n(s / 3_600, "hour"),
+        s if s < 30 * 86_400 => n(s / 86_400, "day"),
+        s if s < 365 * 86_400 => n(s / (30 * 86_400), "month"),
+        s => n(s / (365 * 86_400), "year"),
+    }
+}
+
+/// "Edited 2 days ago".
+fn edited(c: &scormcraft_api::CourseSummary) -> String {
+    let secs = (now_ms() - c.updated_at.timestamp_millis()).max(0) / 1000;
+    match ago(secs) {
+        a if a == "just now" => "Edited just now".to_owned(),
+        a => format!("Edited {a}"),
+    }
+}
+
+/// A course waiting on a delete confirmation, and the menu button that
+/// asked, which gets focus back when the dialog closes.
+#[derive(Clone)]
+struct Pending {
+    id: Id,
+    name: String,
+    opener: Option<std::rc::Rc<MountedData>>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+enum Sort {
+    Recent,
+    Title,
+    Oldest,
+}
+
+/// `list` narrowed to titles containing `query` and put in `sort` order.
+fn arranged(list: &[scormcraft_api::CourseSummary], query: &str, sort: Sort) -> Vec<scormcraft_api::CourseSummary> {
+    let q = query.trim().to_lowercase();
+    let mut out: Vec<_> = list.iter().filter(|c| q.is_empty() || c.title.to_lowercase().contains(&q)).cloned().collect();
+    match sort {
+        Sort::Recent => out.sort_by_key(|c| std::cmp::Reverse(c.updated_at)),
+        Sort::Oldest => out.sort_by_key(|c| c.updated_at),
+        Sort::Title => out.sort_by_key(|c| c.title.to_lowercase()),
+    }
+    out
 }
 
 /// Create a blank course titled `title` (or "Untitled course") and return
@@ -42,11 +106,6 @@ const CARD_TITLE_CHARS: usize = 80;
 /// The first letter of a title, for the card thumbnail.
 fn initial(title: &str) -> String {
     title.chars().find(|c| c.is_alphanumeric()).map(|c| c.to_uppercase().to_string()).unwrap_or_else(|| "C".into())
-}
-
-/// A stable hue (0-359) for a course, so each card keeps its colour.
-fn hue(id: &Id) -> u32 {
-    id.to_string().bytes().fold(7u32, |h, b| h.wrapping_mul(31).wrapping_add(u32::from(b))) % 360
 }
 
 /// A title cut to `CARD_TITLE_CHARS` characters.
@@ -162,8 +221,11 @@ pub fn LibraryPage() -> Element {
         async move { api::comment_counts(&tid).await.unwrap_or_default() }
     });
     let mut message = use_signal(|| None::<String>);
-    // One row at a time asks to confirm a delete.
-    let confirm_delete = use_signal(|| None::<Id>);
+    // One course at a time asks to confirm a delete.
+    let confirm_delete = use_signal(|| None::<Pending>);
+    let mut query = use_signal(String::new);
+    let mut sort = use_signal(|| Sort::Recent);
+    let mut more_open = use_signal(|| false);
 
     let tid = tenant.id.clone();
     let create = move |_| {
@@ -209,9 +271,13 @@ pub fn LibraryPage() -> Element {
         let tid = tid.clone();
         async move {
             let Some(file) = e.files().into_iter().next() else { return };
+            more_open.set(false);
             message.set(Some(import_theme(&tid, file).await));
         }
     };
+
+    let import_title = "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft or Lectern course (.json)";
+    let accept = ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json";
 
     rsx! {
         main { class: "studio-library", "aria-label": "Course library",
@@ -225,11 +291,31 @@ pub fn LibraryPage() -> Element {
                 button { r#type: "button", class: "studio-button", onclick: create.clone(), "New course" }
                 label { class: "studio-button ghost studio-file",
                     "Import course"
-                    input { r#type: "file", accept: ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json", title: "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft or Lectern course (.json)", onchange: import.clone() }
+                    input { r#type: "file", accept: "{accept}", title: "{import_title}", onchange: import.clone() }
                 }
-                label { class: "studio-button ghost studio-file",
-                    "Import theme"
-                    input { r#type: "file", accept: ".scormcrafttheme,.podiumtheme,.zip,application/zip", title: "A SCORMCraft theme pack (.scormcrafttheme): colours, fonts and slide templates for your courses", onchange: import_theme_file }
+                div { class: "tool-pop",
+                    button {
+                        r#type: "button",
+                        class: "studio-button ghost studio-more",
+                        "aria-label": "More",
+                        "aria-haspopup": "true",
+                        "aria-expanded": if more_open() { "true" } else { "false" },
+                        onclick: move |_| more_open.toggle(),
+                        Icon { name: "more".to_owned(), size: 18 }
+                    }
+                    if more_open() {
+                        div { class: "popover-backdrop", "aria-hidden": "true", onclick: move |_| more_open.set(false) }
+                        div {
+                            class: "popover right",
+                            role: "group",
+                            "aria-label": "More",
+                            onkeydown: move |e| if e.key() == Key::Escape { more_open.set(false) },
+                            label { class: "popover-item studio-file", title: "A SCORMCraft theme pack (.scormcrafttheme): colours, fonts and slide templates for your courses",
+                                "Import theme"
+                                input { r#type: "file", accept: ".scormcrafttheme,.podiumtheme,.zip,application/zip", onchange: import_theme_file }
+                            }
+                        }
+                    }
                 }
             }
             if let Some(m) = message() {
@@ -240,11 +326,12 @@ pub fn LibraryPage() -> Element {
                 Some(Err(e)) => rsx! { p { class: "studio-error", "{e.describe()}" } },
                 Some(Ok(list)) if list.is_empty() => rsx! {
                     section { class: "studio-welcome", "aria-label": "Welcome",
+                        span { class: "brand-mark studio-welcome-koala", role: "img", "aria-label": "SCORMCraft koala" }
                         h2 { "Welcome to SCORMCraft" }
                         p { class: "studio-muted", "Build interactive courses and export them to any LMS. Pick a place to start." }
                         div { class: "studio-welcome-cards",
                             button { r#type: "button", class: "studio-welcome-card", onclick: create.clone(),
-                                strong { "Start a blank course" }
+                                strong { "New course" }
                                 span { class: "studio-muted", "One empty slide, ready to fill." }
                             }
                             button { r#type: "button", class: "studio-welcome-card", onclick: open_example,
@@ -252,28 +339,66 @@ pub fn LibraryPage() -> Element {
                                 span { class: "studio-muted", "Workplace safety, with quizzes and scenarios. Edit it freely." }
                             }
                             label { class: "studio-welcome-card studio-file",
-                                strong { "Import a file" }
+                                strong { "Import course" }
                                 span { class: "studio-muted", "PowerPoint, Storyline, SCORM or a SCORMCraft course." }
-                                input { r#type: "file", accept: ".pptx,.story,.zip,.json", onchange: import.clone() }
+                                input { r#type: "file", accept: "{accept}", title: "{import_title}", onchange: import.clone() }
                             }
                         }
                     }
                 },
-                Some(Ok(list)) => rsx! {
-                    ul { class: "studio-course-list studio-course-grid",
-                        for c in list.clone() {
-                            CourseRow {
-                                key: "{c.id}",
-                                comments: counts.read().as_ref().and_then(|all| all.iter().find(|n| n.course_id == c.id).cloned()),
-                                course: c,
+                Some(Ok(list)) => {
+                    let shown = arranged(list, &query(), sort());
+                    rsx! {
+                        if list.len() >= 2 {
+                            div { class: "studio-library-tools", role: "search",
+                                input {
+                                    r#type: "search",
+                                    class: "studio-search",
+                                    placeholder: "Search courses",
+                                    "aria-label": "Search courses",
+                                    value: "{query}",
+                                    oninput: move |e| query.set(e.value()),
+                                }
+                                label { class: "studio-sort",
+                                    span { "Sort by" }
+                                    select {
+                                        "aria-label": "Sort courses",
+                                        onchange: move |e| sort.set(match e.value().as_str() { "title" => Sort::Title, "oldest" => Sort::Oldest, _ => Sort::Recent }),
+                                        option { value: "recent", selected: sort() == Sort::Recent, "Recently edited" }
+                                        option { value: "title", selected: sort() == Sort::Title, "Title (A to Z)" }
+                                        option { value: "oldest", selected: sort() == Sort::Oldest, "Least recently edited" }
+                                    }
+                                }
+                            }
+                        }
+                        if shown.is_empty() {
+                            p { class: "studio-muted", "No course matches \u{201c}{query}\u{201d}." }
+                        }
+                        ul { class: "studio-course-list studio-course-grid",
+                            for c in shown {
+                                CourseRow {
+                                    key: "{c.id}",
+                                    comments: counts.read().as_ref().and_then(|all| all.iter().find(|n| n.course_id == c.id).cloned()),
+                                    course: c,
+                                    tenant: tenant.id.clone(),
+                                    confirm_delete,
+                                    on_error: move |e: String| message.set(Some(e)),
+                                    on_changed: move |_| courses.restart(),
+                                }
+                            }
+                        }
+                        if let Some(Pending { id, name, .. }) = confirm_delete() {
+                            DeleteDialog {
                                 tenant: tenant.id.clone(),
+                                id,
+                                name,
                                 confirm_delete,
                                 on_error: move |e: String| message.set(Some(e)),
-                                on_deleted: move |_| courses.restart(),
+                                on_changed: move |_| courses.restart(),
                             }
                         }
                     }
-                },
+                }
             }
         }
     }
@@ -283,22 +408,72 @@ fn plural(n: u64) -> &'static str {
     if n == 1 { "" } else { "s" }
 }
 
-/// One course: a link into the editor, and a delete button that asks first.
+/// Close the delete dialog and put focus back on the card's menu button.
+fn close_dialog(mut confirm_delete: Signal<Option<Pending>>) {
+    let opener = confirm_delete.peek().as_ref().and_then(|p| p.opener.clone());
+    confirm_delete.set(None);
+    if let Some(m) = opener {
+        // Not `spawn`: this must outlive the dialog that starts it.
+        dioxus::core::spawn_forever(async move {
+            let _ = m.set_focus(true).await;
+        });
+    }
+}
+
+/// The modal that asks before a course is deleted for good.
+#[component]
+fn DeleteDialog(
+    tenant: Id,
+    id: Id,
+    name: String,
+    confirm_delete: Signal<Option<Pending>>,
+    on_error: EventHandler<String>,
+    on_changed: EventHandler<()>,
+) -> Element {
+    let title = format!("Delete \u{201c}{}\u{201d}?", clip(&name));
+    rsx! {
+        Dialog { title, on_close: move |_| close_dialog(confirm_delete),
+            p { class: "studio-delete-body", "This permanently deletes the course and can't be undone." }
+            div { class: "dialog-actions",
+                button { r#type: "button", class: "studio-button ghost", onclick: move |_| close_dialog(confirm_delete), "Cancel" }
+                button {
+                    r#type: "button",
+                    class: "studio-button danger",
+                    onclick: move |_| {
+                        let (tenant, id) = (tenant.clone(), id.clone());
+                        async move {
+                            if let Err(e) = api::delete_course(&tenant, &id).await {
+                                on_error.call(e.describe());
+                            }
+                            close_dialog(confirm_delete);
+                            on_changed.call(());
+                        }
+                    },
+                    "Delete course"
+                }
+            }
+        }
+    }
+}
+
+/// One course card: a link into the editor and a menu to rename or delete.
 #[component]
 fn CourseRow(
     course: scormcraft_api::CourseSummary,
     comments: Option<scormcraft_api::CommentCountsInfo>,
     tenant: Id,
-    confirm_delete: Signal<Option<Id>>,
+    confirm_delete: Signal<Option<Pending>>,
     on_error: EventHandler<String>,
-    on_deleted: EventHandler<()>,
+    on_changed: EventHandler<()>,
 ) -> Element {
     let c = course;
-    let id = c.id.clone();
     let mut renaming = use_signal(|| None::<String>);
+    let mut menu = use_signal(|| false);
+    let mut opener = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let shown = clip(&c.title);
     let letter = initial(&c.title);
-    let h = hue(&c.id);
+    let meta = format!("{} slide{} \u{b7} {}", c.slide_count, plural(c.slide_count), edited(&c));
+    let full_date = updated(&c);
     let (rt, rid) = (tenant.clone(), c.id.clone());
     let rename_confirm = move |e: FormEvent| {
         let (tenant, id) = (rt.clone(), rid.clone());
@@ -313,11 +488,12 @@ fn CourseRow(
                 on_error.call(e);
             }
             renaming.set(None);
-            on_deleted.call(());
+            on_changed.call(());
         }
     };
+    let (title_for_rename, title_for_delete, id_for_delete) = (c.title.clone(), c.title.clone(), c.id.clone());
     rsx! {
-        li {
+        li { class: "studio-card-item",
             if renaming().is_some() {
                 form { class: "studio-inline studio-rename", onsubmit: rename_confirm,
                     input { r#type: "text", "aria-label": "Course title", value: "{renaming().unwrap_or_default()}", oninput: move |e| renaming.set(Some(e.value())) }
@@ -325,53 +501,39 @@ fn CourseRow(
                     button { r#type: "button", class: "studio-button ghost small", onclick: move |_| renaming.set(None), "Cancel" }
                 }
             } else {
-            Link { class: "studio-course", "aria-label": "{c.title}", to: Route::Editor { id: c.id.to_string() },
-                div { class: "studio-thumb", style: "background: linear-gradient(135deg, hsl({h} 45% 42%), hsl({(h + 40) % 360} 50% 30%))", "aria-hidden": "true", "{letter}" }
-                strong { title: "{c.title}", "{shown}" }
-                span { class: "studio-muted", "{c.slide_count} slides · revision {c.revision} · {updated(&c)}" }
-                match comments {
-                    Some(n) if n.unseen > 0 => rsx! { span { class: "review-badge new", "{n.unseen} new comment{plural(n.unseen)}" } },
-                    Some(n) if n.open > 0 => rsx! { span { class: "review-badge", "{n.open} open comment{plural(n.open)}" } },
-                    _ => rsx! {},
+                Link { class: "studio-course", "aria-label": "{c.title}", to: Route::Editor { id: c.id.to_string() },
+                    div { class: "studio-thumb", "aria-hidden": "true", "{letter}" }
+                    strong { title: "{c.title}", "{shown}" }
+                    span { class: "studio-muted", title: "{full_date}", "{meta}" }
+                    match comments {
+                        Some(n) if n.unseen > 0 => rsx! { span { class: "review-badge new", "{n.unseen} new comment{plural(n.unseen)}" } },
+                        Some(n) if n.open > 0 => rsx! { span { class: "review-badge", "{n.open} open comment{plural(n.open)}" } },
+                        _ => rsx! {},
+                    }
                 }
-            }
-            }
-            div { class: "studio-course-actions",
-            if renaming().is_some() {
-            } else if confirm_delete() == Some(c.id.clone()) {
-                button {
-                    r#type: "button",
-                    class: "studio-button danger",
-                    onclick: move |_| {
-                        let (tenant, id) = (tenant.clone(), id.clone());
-                        async move {
-                            if let Err(e) = api::delete_course(&tenant, &id).await {
-                                on_error.call(e.describe());
+                div { class: "tool-pop studio-card-menu",
+                    button {
+                        r#type: "button",
+                        class: "tool",
+                        title: "Actions",
+                        "aria-label": "Actions for {c.title}",
+                        "aria-haspopup": "menu",
+                        onmounted: move |e| opener.set(Some(e.data())),
+                        "aria-expanded": if menu() { "true" } else { "false" },
+                        onclick: move |_| menu.toggle(),
+                        Icon { name: "more".to_owned(), size: 18 }
+                    }
+                    if menu() {
+                        PopoverMenu { class: "popover right", label: "Course actions", open: menu,
+                            MenuItem { icon: "edit".to_owned(), label: "Rename".to_owned(), onclick: move |_| renaming.set(Some(title_for_rename.clone())) }
+                            MenuItem {
+                                icon: "delete".to_owned(),
+                                label: "Delete\u{2026}".to_owned(),
+                                onclick: move |_| confirm_delete.set(Some(Pending { id: id_for_delete.clone(), name: title_for_delete.clone(), opener: opener() })),
                             }
-                            confirm_delete.set(None);
-                            on_deleted.call(());
                         }
-                    },
-                    "Yes, delete"
+                    }
                 }
-                p { class: "studio-muted", "This permanently deletes \"{shown}\" and can't be undone." }
-                button { r#type: "button", class: "studio-button ghost", onclick: move |_| confirm_delete.set(None), "Keep" }
-            } else {
-                button {
-                    r#type: "button",
-                    class: "studio-button ghost",
-                    "aria-label": "Rename {c.title}",
-                    onclick: { let t = c.title.clone(); move |_| renaming.set(Some(t.clone())) },
-                    "Rename"
-                }
-                button {
-                    r#type: "button",
-                    class: "studio-button ghost",
-                    "aria-label": "Delete {c.title}",
-                    onclick: move |_| confirm_delete.set(Some(id.clone())),
-                    "Delete"
-                }
-            }
             }
         }
     }
@@ -403,6 +565,30 @@ mod tests {
         let r = retitled(&c, "New name").unwrap();
         assert_eq!(serde_json::to_value(&r).unwrap()["metadata"]["title"]["en"], "New name");
         assert_eq!(r.scenes.len(), c.scenes.len());
+    }
+
+    #[test]
+    fn ages_read_as_relative_time() {
+        assert_eq!(ago(5), "just now");
+        assert_eq!(ago(60), "1 minute ago");
+        assert_eq!(ago(3 * 3600), "3 hours ago");
+        assert_eq!(ago(2 * 86_400), "2 days ago");
+        assert_eq!(ago(65 * 86_400), "2 months ago");
+        assert_eq!(ago(400 * 86_400), "1 year ago");
+    }
+
+    fn summary(title: &str, secs_ago: i64) -> scormcraft_api::CourseSummary {
+        scormcraft_api::CourseSummary { id: Id::new(), title: title.into(), revision: 1, slide_count: 3, updated_at: scormcraft_core::Timestamp::from_timestamp(scormcraft_core::now().timestamp() - secs_ago, 0).unwrap() }
+    }
+
+    #[test]
+    fn search_and_sort_arrange_the_cards() {
+        let l = vec![summary("Beta", 100), summary("alpha", 300), summary("Gamma", 10)];
+        let t = |v: Vec<scormcraft_api::CourseSummary>| v.into_iter().map(|c| c.title).collect::<Vec<_>>();
+        assert_eq!(t(arranged(&l, "", Sort::Recent)), ["Gamma", "Beta", "alpha"]);
+        assert_eq!(t(arranged(&l, "", Sort::Oldest)), ["alpha", "Beta", "Gamma"]);
+        assert_eq!(t(arranged(&l, "", Sort::Title)), ["alpha", "Beta", "Gamma"]);
+        assert_eq!(t(arranged(&l, " ET", Sort::Recent)), ["Beta"]);
     }
 
     #[test]
