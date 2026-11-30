@@ -56,7 +56,7 @@ pub fn TopBar() -> Element {
 
 /// The course title, edited in place. Typing merges into one undo step.
 #[component]
-fn TitleField() -> Element {
+pub(super) fn TitleField() -> Element {
     let doc = use_context::<Doc>();
     let meta = doc.course.read().metadata.clone();
     let locale = meta.language.to_string();

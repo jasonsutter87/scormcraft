@@ -17,7 +17,7 @@ use crate::editor::ui::{Panel, Ui};
 use crate::editor::Doc;
 
 #[component]
-pub fn Toolbar(#[props(default)] docked: bool) -> Element {
+pub fn Toolbar() -> Element {
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let blocks = actions::selected_blocks(doc);
@@ -52,13 +52,10 @@ pub fn Toolbar(#[props(default)] docked: bool) -> Element {
                 span { class: "toolbar-hint", "Select something on the slide to format it" }
             }
             span { class: "studio-spacer" }
-            // The docked ribbon has these as tabs.
-            if !docked {
-                Tool { icon: "design", label: "Design", title: "Slide size, theme and background",
-                    active: panel == Some(Panel::Design), onclick: move |_| ui.toggle_panel(Panel::Design) }
-                Tool { icon: "transition", label: "Transitions", title: "How this slide comes in",
-                    active: panel == Some(Panel::Transitions), onclick: move |_| ui.toggle_panel(Panel::Transitions) }
-            }
+            Tool { icon: "design", label: "Design", title: "Slide size, theme and background",
+                active: panel == Some(Panel::Design), onclick: move |_| ui.toggle_panel(Panel::Design) }
+            Tool { icon: "transition", label: "Transitions", title: "How this slide comes in",
+                active: panel == Some(Panel::Transitions), onclick: move |_| ui.toggle_panel(Panel::Transitions) }
             Tool { icon: "animation", label: "Animate", title: "Effects, timing and motion paths",
                 active: (ui.animation_pane)(), onclick: move |_| ui.animation_pane.toggle() }
             Tool { icon: "mic", label: "Voiceover", title: "Narration and subtitles for this slide",

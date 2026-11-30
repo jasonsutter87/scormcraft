@@ -12,6 +12,8 @@ const opener = async (page: import('@playwright/test').Page) => {
 const accent = (page: import('@playwright/test').Page) => page.evaluate(() => getComputedStyle(document.documentElement).getPropertyValue('--accent').trim());
 const layout = (page: import('@playwright/test').Page) => page.evaluate(() => document.documentElement.getAttribute('data-layout'));
 
+test.use({ skin: 'classic' });
+
 test.beforeEach(async ({ page }) => {
   // Start clean once per test, not on every reload.
   await page.addInitScript(() => { try { if (!sessionStorage.getItem('fresh')) { localStorage.clear(); sessionStorage.setItem('fresh', '1'); } } catch { /* blocked */ } });
@@ -24,7 +26,7 @@ test('new and existing users start on Classic, with the ribbon', async ({ page }
   expect(await layout(page)).toBe('ribbon');
   await opener(page);
   await expect(page.getByRole('radio', { name: /^Classic/ })).toHaveAttribute('aria-checked', 'true');
-  await expect(page.getByText('at home if you know Storyline')).toBeVisible();
+  await expect(page.getByText('a white ribbon with tabs and a blue accent')).toBeVisible();
 });
 
 test('a picked skin is kept, and the editor follows its layout', async ({ page }) => {
@@ -47,7 +49,7 @@ test('a picked skin is kept, and the editor follows its layout', async ({ page }
   await page.getByRole('link', { name: /Workplace Safety Essentials/ }).first().click();
   await expect(page.getByRole('tab', { name: 'Design' })).toBeVisible();
   await page.getByRole('tab', { name: 'Design' }).click();
-  await expect(page.getByRole('dialog', { name: 'Design' })).toBeVisible();
+  await expect(page.getByRole('tabpanel')).toContainText('Slide Size');
 });
 
 test('edit a colour, undo it, and save your own skin', async ({ page }) => {

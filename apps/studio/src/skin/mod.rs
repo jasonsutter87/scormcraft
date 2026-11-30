@@ -106,11 +106,11 @@ pub fn builtins() -> Vec<Skin> {
         make(
             "classic",
             "Classic",
-            "Neutral greys, a blue accent and a docked ribbon: at home if you know Storyline.",
+            "Light grey chrome, a white ribbon with tabs and a blue accent, as in Office apps.",
             Ribbon,
             3,
             SYSTEM_FONT,
-            ["#e3e5e8", "#f6f6f7", "#1b1c1e", "#464a51", "#585d66", "#c2c6cc", "#e7e9ec", "#1a68d3", "#ffffff", "#157a3a", "#b42318", "#9a5200"],
+            ["#e6e7e9", "#ffffff", "#1b1c1e", "#464a51", "#585d66", "#c2c6cc", "#e7e9ec", "#1a68d3", "#ffffff", "#157a3a", "#b42318", "#9a5200"],
         ),
         make(
             "workshop",

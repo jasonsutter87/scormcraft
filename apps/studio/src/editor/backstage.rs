@@ -18,6 +18,17 @@ enum Page {
     Player,
     History,
     Export,
+    Recent,
+}
+
+impl Page {
+    fn from_key(k: &str) -> Page {
+        match k {
+            "export" => Page::Export,
+            "settings" => Page::Settings,
+            _ => Page::Info,
+        }
+    }
 }
 
 #[component]
@@ -25,7 +36,8 @@ pub fn Backstage() -> Element {
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let nav = navigator();
-    let mut page = use_signal(|| Page::Info);
+    let mut page = use_signal(|| Page::from_key(*ui.backstage_page.peek()));
+    let office = super::ribbon::is_office();
     let mut close = move || ui.backstage.set(false);
     let dom_id = use_hook(|| a11y::next_id("backstage"));
     a11y::use_return_focus();
@@ -43,10 +55,18 @@ pub fn Backstage() -> Element {
             nav { class: "backstage-menu",
                 button { r#type: "button", class: "backstage-back", "aria-label": "Back to the course", onclick: move |_| close(), "←" }
                 button { r#type: "button", class: if page() == Page::Info { "active" } else { "" }, "aria-current": if page() == Page::Info { "page" } else { "false" }, onclick: move |_| page.set(Page::Info), "Info" }
+                if office {
+                    // Starting or finding another course happens in the library.
+                    button { r#type: "button", onclick: move |_| { nav.push(Route::Library {}); }, "New" }
+                    button { r#type: "button", onclick: move |_| { nav.push(Route::Library {}); }, "Open" }
+                    button { r#type: "button", onclick: move |_| { nav.push(Route::Library {}); }, "Import" }
+                    button { r#type: "button", class: if page() == Page::Recent { "active" } else { "" }, "aria-current": if page() == Page::Recent { "page" } else { "false" }, onclick: move |_| page.set(Page::Recent), "Recent" }
+                    hr {}
+                }
                 button { r#type: "button", class: if page() == Page::Settings { "active" } else { "" }, "aria-current": if page() == Page::Settings { "page" } else { "false" }, onclick: move |_| page.set(Page::Settings), "Settings" }
                 button { r#type: "button", class: if page() == Page::Player { "active" } else { "" }, "aria-current": if page() == Page::Player { "page" } else { "false" }, onclick: move |_| page.set(Page::Player), "Player" }
                 button { r#type: "button", class: if page() == Page::History { "active" } else { "" }, "aria-current": if page() == Page::History { "page" } else { "false" }, onclick: move |_| page.set(Page::History), "History" }
-                button { r#type: "button", class: if page() == Page::Export { "active" } else { "" }, "aria-current": if page() == Page::Export { "page" } else { "false" }, onclick: move |_| page.set(Page::Export), "Export" }
+                button { r#type: "button", class: if page() == Page::Export { "active" } else { "" }, "aria-current": if page() == Page::Export { "page" } else { "false" }, onclick: move |_| page.set(Page::Export), if office { "Export / Publish" } else { "Export" } }
                 button { r#type: "button", onclick: move |_| { spawn(doc.save_now()); }, "Save" }
                 hr {}
                 button { r#type: "button", onclick: move |_| { nav.push(Route::Library {}); }, "Close" }
@@ -67,6 +87,41 @@ pub fn Backstage() -> Element {
                     Page::Player => rsx! { PlayerPage {} },
                     Page::History => rsx! { super::history::HistoryPage {} },
                     Page::Export => rsx! { ExportPage {} },
+                    Page::Recent => rsx! { RecentPage {} },
+                }
+            }
+        }
+    }
+}
+
+/// The courses opened most recently, newest first.
+#[component]
+fn RecentPage() -> Element {
+    let doc = use_context::<Doc>();
+    let tenant = doc.tenant.peek().clone();
+    let list = use_resource(move || {
+        let tenant = tenant.clone();
+        async move { api::list_courses(&tenant).await }
+    });
+    rsx! {
+        h1 { "Recent" }
+        div { class: "backstage-card",
+            match &*list.read_unchecked() {
+                None => rsx! { p { "Loading…" } },
+                Some(Err(e)) => rsx! { p { class: "backstage-result bad", role: "alert", "Couldn't list your courses: {e.describe()}" } },
+                Some(Ok(courses)) => {
+                    let mut courses = courses.clone();
+                    courses.sort_by_key(|c| std::cmp::Reverse(c.updated_at));
+                    rsx! {
+                        ul { class: "backstage-recent",
+                            for c in courses.into_iter().take(10) {
+                                li { key: "{c.id}",
+                                    Link { to: Route::Editor { id: c.id.to_string() }, "{c.title}" }
+                                    span { class: "studio-muted", " · {c.slide_count} slides" }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
