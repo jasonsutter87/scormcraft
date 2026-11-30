@@ -1,5 +1,5 @@
 #!/bin/sh
-# Build the Mac DMG on this Mac and add it to a release on scormcraft-releases.
+# Build the Mac DMG on this Mac and add it to this repo's release for the tag.
 #
 #   scripts/release-mac.sh v0.2.0
 #
@@ -7,7 +7,7 @@
 # tag is pushed; both land on the same release.
 set -e
 TAG=${1:?usage: scripts/release-mac.sh v0.2.0}
-REPO=jasonsutter87/scormcraft-releases
+REPO=jasonsutter87/scormcraft
 cd "$(dirname "$0")/.."
 sh apps/studio/macos/bundle.sh --dmg
 gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 \
