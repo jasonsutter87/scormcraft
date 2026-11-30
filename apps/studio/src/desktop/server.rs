@@ -26,6 +26,9 @@ struct Embedded {
     data: PathBuf,
     session: Mutex<Option<String>>,
     public_url: String,
+    /// The embedded server's state, for what the app does in-process rather
+    /// than over a request (the local profile, review files).
+    state: AppState,
 }
 
 static SERVER: OnceLock<Embedded> = OnceLock::new();
@@ -215,14 +218,45 @@ pub fn start() -> Result<(), String> {
             .or_else(|| unpacked_player(&data)),
         public_url: public_url.clone(),
         mail: MailConfig::Off,
+        // One person, one computer: the session doesn't lapse.
+        session_ttl: scormcraft_server::local_session_ttl(),
         ..Config::default()
     };
     let blobs = Arc::new(LocalBlobStore::new(data.join("media")));
-    let router = app(AppState::new(db, blobs, config));
+    let state = AppState::new(db, blobs, config);
+    let router = app(state.clone());
     let session = std::fs::read_to_string(data.join("session")).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    SERVER
-        .set(Embedded { router, runtime, data, session: Mutex::new(session), public_url })
-        .map_err(|_| "the server is already running".to_owned())
+    let embedded = Embedded { router, runtime, data, session: Mutex::new(session), public_url, state };
+    // No sign-in on the desktop: the one local profile is signed in here,
+    // in-process, before the window opens.
+    sign_in_locally(&embedded)?;
+    SERVER.set(embedded).map_err(|_| "the server is already running".to_owned())
+}
+
+/// Find or make the local profile and keep a session for it (see
+/// `scormcraft_server::ensure_profile`).
+fn sign_in_locally(s: &Embedded) -> Result<(), String> {
+    let existing = s.session.lock().ok().and_then(|t| t.clone());
+    let profile = s
+        .runtime
+        .block_on(scormcraft_server::ensure_profile(&s.state.db, scormcraft_server::local_session_ttl(), existing.as_deref()))
+        .map_err(|e| e.to_string())?;
+    if profile.created {
+        eprintln!("SCORMCraft: made the local profile on this computer.");
+    }
+    if profile.picked_among > 1 {
+        eprintln!(
+            "SCORMCraft: this database has {} users; using {} (the most recently active owner). The others are untouched.",
+            profile.picked_among, profile.user.email
+        );
+    }
+    if let Some(token) = profile.new_token {
+        if let Ok(mut t) = s.session.lock() {
+            *t = Some(token.clone());
+        }
+        write_private(&s.data.join("session"), &token);
+    }
+    Ok(())
 }
 
 /// The address reviewers reach this SCORMCraft at, when one is set
@@ -231,9 +265,22 @@ pub fn public_url() -> String {
     SERVER.get().map(|s| s.public_url.clone()).unwrap_or_default()
 }
 
-/// Send `req` to the server and wait for its answer.
+/// Send `req` to the server and wait for its answer. If the session was
+/// lost (the session file deleted, the database edited) the local profile is
+/// signed in again and the request retried once.
 pub async fn send(req: Req) -> Result<Resp, String> {
     let s = SERVER.get().ok_or("the server isn't running")?;
+    let first = dispatch(s, req.clone()).await?;
+    if first.status != 401 || req.path.starts_with("/api/v1/review/") {
+        return Ok(first);
+    }
+    if sign_in_locally(s).is_err() {
+        return Ok(first);
+    }
+    dispatch(s, req).await
+}
+
+async fn dispatch(s: &Embedded, req: Req) -> Result<Resp, String> {
     let mut b = axum::http::Request::builder().method(req.method).uri(&req.path);
     for (k, v) in &req.headers {
         b = b.header(*k, v);

@@ -174,6 +174,15 @@ PATH=$HOME/.cargo/bin:$PATH cargo run -p scormcraft-studio --no-default-features
 apps/studio/macos/bundle.sh [--with-voice] [--dmg] [--install]   # target/mac/SCORMCraft.app
 ```
 
+There is no sign-in in the Mac app: one person on one computer, so it opens
+straight to your courses. On first start it makes a local profile ("My courses");
+if the database already holds one user (say, migrated data) it uses that user, and
+if it holds several it uses the one with the most courses, never preferring an
+account whose email ends in `.local` or `.invalid` over a real one (nothing is
+deleted or changed). Accounts, organisations, teams, invitations and billing
+belong to the self-hosted server (`scormcraft-server`), which still requires
+sign-in, and the web studio it serves.
+
 The bundle carries the player its exports ship; `--with-voice` adds the
 speech model (and voiceover generation needs `brew install espeak-ng`);
 `--install` copies it to `/Applications`. It is

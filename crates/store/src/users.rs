@@ -112,6 +112,12 @@ pub trait UserStore: Send + Sync {
     /// Withdraw an invitation. `NotFound` if there is none for the email.
     async fn cancel_invitation(&self, tenant: &Id, email: &str) -> Result<()>;
 
+    /// Every user, best candidate first, for the desktop app (one person, no
+    /// sign-in) to find who that is: accounts with a real email before ones
+    /// ending `.local` or `.invalid` (made by tools), then the most courses in
+    /// the organisations they belong to, then the earliest account.
+    async fn local_candidates(&self) -> Result<Vec<User>>;
+
     async fn create_session(&self, user: &Id, token_hash: &str, expires_at: Timestamp) -> Result<()>;
     /// The user behind an unexpired session.
     async fn session_user(&self, token_hash: &str) -> Result<User>;
@@ -524,6 +530,25 @@ impl UserStore for Database {
             return Err(StoreError::NotFound);
         }
         Ok(())
+    }
+
+    async fn local_candidates(&self) -> Result<Vec<User>> {
+        let conn = self.conn().await;
+        let mut rows = conn
+            .query(
+                "SELECT u.id, u.email, u.name, u.created_at FROM users u
+                 ORDER BY (u.email LIKE '%.local' OR u.email LIKE '%.invalid'),
+                    (SELECT COUNT(*) FROM courses c JOIN memberships m ON m.tenant_id = c.tenant_id
+                     WHERE m.user_id = u.id AND c.deleted_at IS NULL) DESC,
+                    u.created_at, u.id",
+                (),
+            )
+            .await?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next().await? {
+            out.push(user_from(&r, 0)?);
+        }
+        Ok(out)
     }
 
     async fn create_session(&self, user: &Id, token_hash: &str, expires_at: Timestamp) -> Result<()> {
