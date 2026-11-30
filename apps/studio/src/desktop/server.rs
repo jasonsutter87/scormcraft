@@ -1,4 +1,4 @@
-//! The Podium server, running inside the Mac app.
+//! The SCORMCraft server, running inside the Mac app.
 //!
 //! Requests never touch the network: each goes straight to the server's
 //! router on its own runtime. The app keeps the session cookie the server
@@ -13,9 +13,9 @@ use axum::body::Body;
 use axum::extract::ConnectInfo;
 use axum::Router;
 use http_body_util::BodyExt;
-use podium_api::SESSION_COOKIE;
-use podium_server::{app, AppState, Config, MailConfig};
-use podium_store::{Database, LocalBlobStore};
+use scormcraft_api::SESSION_COOKIE;
+use scormcraft_server::{app, AppState, Config, MailConfig};
+use scormcraft_store::{Database, LocalBlobStore};
 use tower::ServiceExt;
 
 use crate::http::{Req, Resp};
@@ -30,22 +30,62 @@ struct Embedded {
 
 static SERVER: OnceLock<Embedded> = OnceLock::new();
 
-/// Where the app keeps its database, media and session: `PODIUM_DATA_DIR`,
-/// else the system's place for app data: `~/Library/Application Support/Podium`
-/// on a Mac, `%APPDATA%\Podium` on Windows, `$XDG_DATA_HOME/podium` (or
-/// `~/.local/share/podium`) on Linux.
+/// Where the app keeps its database, media and session: `SCORMCRAFT_DATA_DIR`,
+/// else the system's place for app data: `~/Library/Application Support/SCORMCraft`
+/// on a Mac, `%APPDATA%\SCORMCraft` on Windows, `$XDG_DATA_HOME/scormcraft` (or
+/// `~/.local/share/scormcraft`) on Linux.
 pub fn data_dir() -> PathBuf {
     let var = |k: &str| std::env::var_os(k).filter(|d| !d.is_empty()).map(PathBuf::from);
-    if let Some(d) = var("PODIUM_DATA_DIR") {
+    if let Some(d) = var("SCORMCRAFT_DATA_DIR") {
         return d;
     }
     let home = || var("HOME").unwrap_or_else(|| ".".into());
     if cfg!(target_os = "windows") {
+        var("APPDATA").unwrap_or_else(home).join("SCORMCraft")
+    } else if cfg!(target_os = "macos") {
+        home().join("Library/Application Support/SCORMCraft")
+    } else {
+        var("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share")).join("scormcraft")
+    }
+}
+
+/// The data folder the app used under its old name, Podium: the same place
+/// as [`data_dir`], with the old folder name. `None` when `SCORMCRAFT_DATA_DIR`
+/// is set, because that folder is the user's own choice.
+fn legacy_data_dir() -> Option<PathBuf> {
+    let var = |k: &str| std::env::var_os(k).filter(|d| !d.is_empty()).map(PathBuf::from);
+    if var("SCORMCRAFT_DATA_DIR").is_some() {
+        return None;
+    }
+    let home = || var("HOME").unwrap_or_else(|| ".".into());
+    Some(if cfg!(target_os = "windows") {
         var("APPDATA").unwrap_or_else(home).join("Podium")
     } else if cfg!(target_os = "macos") {
         home().join("Library/Application Support/Podium")
     } else {
         var("XDG_DATA_HOME").unwrap_or_else(|| home().join(".local/share")).join("podium")
+    })
+}
+
+/// On the first launch after the rename, move the Podium data folder to the
+/// new name and its `podium.db` to `scormcraft.db` (with the SQLite
+/// side files). Nothing is touched when the new folder or database already
+/// exists, and a failed move leaves the old data where it was.
+fn migrate_legacy_data(data: &Path) {
+    if let Some(old) = legacy_data_dir() {
+        if old.is_dir() && !data.exists() {
+            if let Err(e) = std::fs::rename(&old, data) {
+                eprintln!("could not move {} to {}: {e}", old.display(), data.display());
+            }
+        }
+    }
+    for suffix in ["", "-wal", "-shm", "-journal"] {
+        let (old, new) = (data.join(format!("podium.db{suffix}")), data.join(format!("scormcraft.db{suffix}")));
+        if old.is_file() && !data.join("scormcraft.db").exists() && !new.exists() {
+            if let Err(e) = std::fs::rename(&old, &new) {
+                eprintln!("could not rename {} to {}: {e}", old.display(), new.display());
+            }
+        }
     }
 }
 
@@ -92,11 +132,11 @@ fn unpacked_player(data: &Path) -> Option<PathBuf> {
 fn resources() -> Vec<PathBuf> {
     let mut roots = Vec::new();
     if let Some(dir) = std::env::current_exe().ok().as_deref().and_then(Path::parent) {
-        // Podium.app/Contents/MacOS/podium-studio -> Contents/Resources
+        // SCORMCraft.app/Contents/MacOS/scormcraft-studio -> Contents/Resources
         if let Some(contents) = dir.parent() {
             roots.push(contents.join("Resources"));
-            // A Linux package: /usr/bin/podium-studio -> /usr/lib/podium-studio
-            roots.push(contents.join("lib/podium-studio"));
+            // A Linux package: /usr/bin/scormcraft-studio -> /usr/lib/scormcraft-studio
+            roots.push(contents.join("lib/scormcraft-studio"));
         }
         // A Windows install keeps its resources beside the program.
         roots.push(dir.to_path_buf());
@@ -108,19 +148,20 @@ fn resources() -> Vec<PathBuf> {
 /// Start the server: open (or create) the database and media folder.
 pub fn start() -> Result<(), String> {
     let data = data_dir();
+    migrate_legacy_data(&data);
     std::fs::create_dir_all(data.join("media")).map_err(|e| format!("{}: {e}", data.display()))?;
-    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("podium-server").build().map_err(|e| e.to_string())?;
-    let db_url = std::env::var("PODIUM_DB").unwrap_or_else(|_| data.join("podium.db").display().to_string());
+    let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("scormcraft-server").build().map_err(|e| e.to_string())?;
+    let db_url = std::env::var("SCORMCRAFT_DB").unwrap_or_else(|_| data.join("scormcraft.db").display().to_string());
     let db = runtime.block_on(Database::open(&db_url, None)).map_err(|e| format!("database {db_url}: {e}"))?;
     let roots = resources();
     let pick = |env: &str, rel: &str| found(env, &roots.iter().map(|r| r.join(rel)).collect::<Vec<_>>());
-    let public_url = std::env::var("PODIUM_PUBLIC_URL").unwrap_or_default().trim_end_matches('/').to_owned();
+    let public_url = std::env::var("SCORMCRAFT_PUBLIC_URL").unwrap_or_default().trim_end_matches('/').to_owned();
     let config = Config {
         // Nothing travels over a network, so there is no HTTPS to require.
         secure_cookies: false,
-        kokoro_dir: pick("PODIUM_KOKORO_DIR", "models/kokoro"),
-        player_dir: pick("PODIUM_PLAYER_DIR", "player")
-            .or_else(|| pick("PODIUM_PLAYER_DIR", "target/dx/podium-player-web/release/web/public"))
+        kokoro_dir: pick("SCORMCRAFT_KOKORO_DIR", "models/kokoro"),
+        player_dir: pick("SCORMCRAFT_PLAYER_DIR", "player")
+            .or_else(|| pick("SCORMCRAFT_PLAYER_DIR", "target/dx/scormcraft-player-web/release/web/public"))
             .or_else(|| unpacked_player(&data)),
         public_url: public_url.clone(),
         mail: MailConfig::Off,
@@ -134,8 +175,8 @@ pub fn start() -> Result<(), String> {
         .map_err(|_| "the server is already running".to_owned())
 }
 
-/// The address reviewers reach this Podium at, when one is set
-/// (`PODIUM_PUBLIC_URL`): a review link points to a hosted server.
+/// The address reviewers reach this SCORMCraft at, when one is set
+/// (`SCORMCRAFT_PUBLIC_URL`): a review link points to a hosted server.
 pub fn public_url() -> String {
     SERVER.get().map(|s| s.public_url.clone()).unwrap_or_default()
 }
@@ -214,9 +255,9 @@ mod tests {
 
     #[test]
     fn the_session_cookie_is_kept_and_cleared() {
-        assert_eq!(session_value("podium_session=abc; HttpOnly; Path=/; Max-Age=3600"), Some(Some("abc".into())));
-        assert_eq!(session_value("podium_session=; Max-Age=0"), Some(None));
-        assert_eq!(session_value("podium_session=abc; Max-Age=0"), Some(None));
+        assert_eq!(session_value("scormcraft_session=abc; HttpOnly; Path=/; Max-Age=3600"), Some(Some("abc".into())));
+        assert_eq!(session_value("scormcraft_session=; Max-Age=0"), Some(None));
+        assert_eq!(session_value("scormcraft_session=abc; Max-Age=0"), Some(None));
         assert_eq!(session_value("other=1"), None);
     }
 
@@ -225,7 +266,7 @@ mod tests {
         if embedded::FILES.is_empty() {
             return; // built without a player to embed
         }
-        let data = std::env::temp_dir().join(format!("podium-player-test-{}", std::process::id()));
+        let data = std::env::temp_dir().join(format!("scormcraft-player-test-{}", std::process::id()));
         let dir = unpacked_player(&data).expect("unpacked");
         assert!(dir.join("index.html").is_file());
         // Again: the same folder, already there.

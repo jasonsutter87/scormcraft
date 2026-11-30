@@ -1,14 +1,14 @@
-//! Storyline triggers into Podium triggers.
+//! Storyline triggers into SCORMCraft triggers.
 //!
 //! A Storyline trigger is `<trig>` holding a `<data>` element: an event
 //! (`OnClick`, `OnStart` ...), an action (`jumpToSlide`, `adjustVar` ...)
 //! with its arguments spread over child elements, and a list of conditions.
-//! Those that Podium cannot express are dropped and counted in the notes.
+//! Those that SCORMCraft cannot express are dropped and counted in the notes.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     ComparisonOperator, Condition, LinkTarget, LogicOperator, ScalarValue, SetOperator, Trigger, TriggerAction, TriggerEvent,
 };
-use podium_core::Id;
+use scormcraft_core::Id;
 use roxmltree::Node;
 
 use crate::ctx::{Owner, Pending, Scope, Shared};
@@ -29,7 +29,7 @@ pub fn convert(sh: &mut Shared, sc: &Scope, p: &Pending) -> Option<Trigger> {
     }
     Some(Trigger {
         id: Id::with_prefix("trigger"),
-        name: attr(p.trig, "name").map(|n| n.chars().take(podium_core::limits::MAX_NAME).collect()),
+        name: attr(p.trig, "name").map(|n| n.chars().take(scormcraft_core::limits::MAX_NAME).collect()),
         event,
         conditions,
         actions,
@@ -131,7 +131,7 @@ fn state_change(sh: &mut Shared, sc: &Scope, owner: &Owner, data: Node) -> Vec<T
         return match sc.shapes.get(g) {
             Some(p) => set_state(sh, sc, p.id.clone(), &state).into_iter().collect(),
             None => {
-                sh.notes.count("state changes to an object Podium doesn't have (such as the player's Next button) were skipped");
+                sh.notes.count("state changes to an object SCORMCraft doesn't have (such as the player's Next button) were skipped");
                 Vec::new()
             }
         };
@@ -149,7 +149,7 @@ fn state_change(sh: &mut Shared, sc: &Scope, owner: &Owner, data: Node) -> Vec<T
 }
 
 fn set_state(sh: &mut Shared, sc: &Scope, target: Id, state: &str) -> Option<TriggerAction> {
-    let known = podium_core::schema::BUILTIN_STATES.contains(&state) || sc.states.get(&target).is_some_and(|s| s.iter().any(|x| x == state));
+    let known = scormcraft_core::schema::BUILTIN_STATES.contains(&state) || sc.states.get(&target).is_some_and(|s| s.iter().any(|x| x == state));
     if !known {
         sh.notes.count("state changes to a state the object does not have were skipped");
         return None;
@@ -188,9 +188,9 @@ fn set_variable(sh: &mut Shared, data: Node) -> Option<TriggerAction> {
 
 fn open_url(sh: &mut Shared, data: Node) -> Option<TriggerAction> {
     let url = child(data, "other").and_then(|o| attr(o, "open"))?;
-    if !url.starts_with("https://") || url.contains(char::is_whitespace) || url.len() > podium_core::limits::MAX_URL {
+    if !url.starts_with("https://") || url.contains(char::is_whitespace) || url.len() > scormcraft_core::limits::MAX_URL {
         let shown: String = url.chars().take(URL_IN_NOTE).collect();
-        sh.notes.count(format!("a link to {shown} was skipped (Podium opens https:// addresses only)"));
+        sh.notes.count(format!("a link to {shown} was skipped (SCORMCraft opens https:// addresses only)"));
         return None;
     }
     Some(TriggerAction::OpenUrl { url: url.to_owned(), target: LinkTarget::Blank })
@@ -263,7 +263,7 @@ mod tests {
             media: HashMap::new(),
             assets: AssetSink::default(),
             notes: Notes::default(),
-            locale: podium_core::LocaleKey::try_from("en").unwrap(),
+            locale: scormcraft_core::LocaleKey::try_from("en").unwrap(),
             vars: HashMap::from([(VAR_G.to_owned(), (Id::with_prefix("var"), VarType::Number))]),
             slides: HashMap::from([(SLIDE_G.to_owned(), Id::with_prefix("slide"))]),
             backgrounds: HashMap::new(),
@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn what_podium_cannot_do_is_counted() {
+    fn what_scormcraft_cannot_do_is_counted() {
         let w = world();
         let o = placed(0.0, 0.0, true, None);
         let (t, notes) = run(&data("OnClick", "teleport", "spec", ""), Owner::Object(o.clone()), &w);

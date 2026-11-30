@@ -3,9 +3,9 @@
 
 use std::collections::HashMap;
 
-use podium_core::schema::{Course, GlossaryEntry, PlayerConfig, Resource, ResourceType, Scene, Slide, Variable, VariableScope, VariableType};
-use podium_core::schema::ScalarValue;
-use podium_core::{Id, LocaleKey, MediaSrc};
+use scormcraft_core::schema::{Course, GlossaryEntry, PlayerConfig, Resource, ResourceType, Scene, Slide, Variable, VariableScope, VariableType};
+use scormcraft_core::schema::ScalarValue;
+use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use roxmltree::Document;
 use serde_json::json;
 
@@ -101,7 +101,7 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         let name = if scene.name.trim().is_empty() { format!("Scene {}", scenes.len() + 1) } else { scene.name.trim().to_owned() };
         scenes.push(Scene {
             id: Id::with_prefix("scene"),
-            name: name.chars().take(podium_core::limits::MAX_NAME).collect(),
+            name: name.chars().take(scormcraft_core::limits::MAX_NAME).collect(),
             description: None,
             slides,
             transition: None,
@@ -131,7 +131,7 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         "supportedLocales": [locale],
     });
     if let Some(author) = props.author.as_deref().map(str::trim).filter(|a| !a.is_empty()) {
-        metadata["author"] = json!(author.chars().take(podium_core::limits::MAX_NAME).collect::<String>());
+        metadata["author"] = json!(author.chars().take(scormcraft_core::limits::MAX_NAME).collect::<String>());
     }
     for (key, value) in [("createdAt", &props.created), ("updatedAt", &props.modified)] {
         if let Some(v) = value.as_ref().filter(|v| chrono::DateTime::parse_from_rfc3339(v).is_ok()) {
@@ -152,7 +152,7 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
 
     let fonts = crate::fonts::attach(&course, &mut sh.assets);
     if !fonts.is_empty() {
-        sh.notes.add(format!("Fonts the course uses were added to it from Podium's open-licence fonts: {}.", fonts.values().filter_map(|f| f["family"].as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")));
+        sh.notes.add(format!("Fonts the course uses were added to it from SCORMCraft's open-licence fonts: {}.", fonts.values().filter_map(|f| f["family"].as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")));
         course["fonts"] = serde_json::Value::Object(fonts);
     }
     let notes = std::mem::take(&mut sh.notes);
@@ -171,10 +171,10 @@ fn variable(sh: &Shared, v: &crate::story::StoryVar) -> Option<Variable> {
     let (id, _) = sh.vars.get(&v.guid)?.clone();
     let (kind, default_value) = match v.kind {
         VarType::Number => (VariableType::Number, ScalarValue::Number(v.value.trim().parse().ok().filter(|n: &f64| n.is_finite()).unwrap_or(0.0))),
-        VarType::Text => (VariableType::String, ScalarValue::String(v.value.chars().take(podium_core::limits::MAX_TEXT).collect())),
+        VarType::Text => (VariableType::String, ScalarValue::String(v.value.chars().take(scormcraft_core::limits::MAX_TEXT).collect())),
         VarType::Bool => (VariableType::Boolean, ScalarValue::Bool(v.value.trim().eq_ignore_ascii_case("true"))),
     };
-    Some(Variable { id, name: v.name.chars().take(podium_core::limits::MAX_NAME).collect(), kind, default_value, scope: VariableScope::Course, system: false })
+    Some(Variable { id, name: v.name.chars().take(scormcraft_core::limits::MAX_NAME).collect(), kind, default_value, scope: VariableScope::Course, system: false })
 }
 
 /// The media files a slide lists in its relationships.
@@ -316,7 +316,7 @@ fn player_config(sh: &mut Shared, pkg: &Package) -> PlayerConfig {
             match (url.and_then(|u| MediaSrc::try_from(u).ok()), title.is_empty()) {
                 (Some(url), false) if cfg.resources.len() < MAX_RESOURCES => cfg.resources.push(Resource {
                     id: Id::with_prefix("resource"),
-                    title: title.chars().take(podium_core::limits::MAX_NAME).collect(),
+                    title: title.chars().take(scormcraft_core::limits::MAX_NAME).collect(),
                     url: Some(url),
                     asset_id: None,
                     kind: ResourceType::Link,
@@ -328,10 +328,10 @@ fn player_config(sh: &mut Shared, pkg: &Package) -> PlayerConfig {
     if let Some(terms) = child(root, "glossary").and_then(|g| child(g, "terms")) {
         for term in children(terms, "term") {
             let (Some(name), Some(def)) = (attr(term, "name"), attr(term, "definition")) else { continue };
-            if cfg.glossary.len() < podium_core::limits::MAX_ITEMS {
+            if cfg.glossary.len() < scormcraft_core::limits::MAX_ITEMS {
                 cfg.glossary.push(GlossaryEntry {
-                    term: name.chars().take(podium_core::limits::MAX_NAME).collect(),
-                    definition: def.chars().take(podium_core::limits::MAX_TEXT).collect(),
+                    term: name.chars().take(scormcraft_core::limits::MAX_NAME).collect(),
+                    definition: def.chars().take(scormcraft_core::limits::MAX_TEXT).collect(),
                 });
             }
         }

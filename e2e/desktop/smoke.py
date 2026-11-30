@@ -1,6 +1,6 @@
 """The Mac app opens, signs up, makes a course, edits it and presents it.
 
-Run after `cargo build -p podium-studio --no-default-features --features desktop`:
+Run after `cargo build -p scormcraft-studio --no-default-features --features desktop`:
     python3 e2e/desktop/smoke.py [screenshot dir]
 """
 
@@ -25,11 +25,11 @@ def main(out=None):
 
         app.fill("New course title", "Desktop course")
         app.click("New course")
-        app.wait("return !!document.querySelector('main[aria-label=\"Slide canvas\"] .podium-stage')", timeout=30, what="the editor canvas")
+        app.wait("return !!document.querySelector('main[aria-label=\"Slide canvas\"] .scormcraft-stage')", timeout=30, what="the editor canvas")
         app.shot("03-editor")
 
         app.click("Present")
-        app.wait("return !!document.querySelector('[role=dialog][aria-label=\"Slide show\"] .podium-player')", what="the slide show")
+        app.wait("return !!document.querySelector('[role=dialog][aria-label=\"Slide show\"] .scormcraft-player')", what="the slide show")
         app.shot("04-present")
         app.click("End Show")
 

@@ -3,9 +3,9 @@
 //! functions over the blocks as they were when the drag began.
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, ContainerLayout, Position, Size};
-use podium_core::Id;
-use podium_edit::{find_block, Op};
+use scormcraft_core::schema::{Block, ContainerLayout, Position, Size};
+use scormcraft_core::Id;
+use scormcraft_edit::{find_block, Op};
 
 use super::flow;
 use super::frame::Handle;
@@ -275,7 +275,7 @@ pub fn apply(doc: Doc, d: &Drag, p: &Pointer, scene: &Scene) -> Outcome {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::ShapeKind;
+    use scormcraft_core::schema::ShapeKind;
 
     fn block(x: f64, y: f64, w: f64, h: f64) -> Block {
         Block::new(Position { x, y }, Size { width: w, height: h }, actions::new_shape(ShapeKind::Rectangle))

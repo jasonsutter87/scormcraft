@@ -1,4 +1,4 @@
-//! The Mac app: the studio in a native window, with the Podium server
+//! The Mac app: the studio in a native window, with the SCORMCraft server
 //! inside it (see [`server`]). Built with `--features desktop`.
 
 pub mod server;
@@ -9,25 +9,25 @@ use dioxus::prelude::*;
 /// Start the server, then open the studio's window.
 pub fn launch(app: fn() -> Element) {
     if let Err(e) = server::start() {
-        eprintln!("Podium couldn't start: {e}");
+        eprintln!("SCORMCraft couldn't start: {e}");
         std::process::exit(1);
     }
-    let window = WindowBuilder::new().with_title("Podium Studio").with_inner_size(LogicalSize::new(1440.0, 900.0)).with_min_inner_size(LogicalSize::new(900.0, 600.0));
+    let window = WindowBuilder::new().with_title("SCORMCraft Studio").with_inner_size(LogicalSize::new(1440.0, 900.0)).with_min_inner_size(LogicalSize::new(900.0, 600.0));
     let config = Config::new().with_window(window).with_data_directory(server::data_dir().join("webview")).with_disable_context_menu(false);
     dioxus::LaunchBuilder::desktop().with_cfg(config).launch(app);
 }
 
-/// The page helpers the app's Rust calls in its windows (`window.podium`).
+/// The page helpers the app's Rust calls in its windows (`window.scormcraft`).
 const DOM_JS: &str = include_str!("dom.js");
 
 /// Install the page helpers in this window.
 pub fn install_dom() {
-    podium_platform::run(DOM_JS);
+    scormcraft_platform::run(DOM_JS);
 }
 
 /// Give this window's body `class`, as the browser does a pop-out window's.
 pub fn set_body_class(class: &str) {
-    podium_platform::run(&format!("document.body.className = {};", podium_platform::js_str(class)));
+    scormcraft_platform::run(&format!("document.body.className = {};", scormcraft_platform::js_str(class)));
 }
 
 /// The window's requests for server files (`/api/...`: pictures, media,
@@ -54,7 +54,7 @@ pub fn ServerFiles() -> Element {
             _ => "GET",
         };
         let mut req = crate::http::Req::new(method, path);
-        for name in ["range", "content-type", podium_api::CSRF_HEADER] {
+        for name in ["range", "content-type", scormcraft_api::CSRF_HEADER] {
             if let Some(v) = request.headers().get(name).and_then(|v| v.to_str().ok()) {
                 req = req.header(name, v.to_owned());
             }
@@ -81,7 +81,7 @@ pub fn ServerFiles() -> Element {
     rsx! {}
 }
 
-/// Testing the Mac app (development builds only): with `PODIUM_DRIVE_DIR`
+/// Testing the Mac app (development builds only): with `SCORMCRAFT_DRIVE_DIR`
 /// set, each `<name>.js` dropped in that folder is run in the window as the
 /// body of an async function, and what it returns is written to
 /// `<name>.out` as JSON (`{"ok": …}` or `{"error": …}`). The end-to-end
@@ -90,11 +90,11 @@ pub fn ServerFiles() -> Element {
 pub fn Drive() -> Element {
     #[cfg(debug_assertions)]
     use_hook(|| {
-        let Some(dir) = std::env::var_os("PODIUM_DRIVE_DIR").map(std::path::PathBuf::from) else { return };
+        let Some(dir) = std::env::var_os("SCORMCRAFT_DRIVE_DIR").map(std::path::PathBuf::from) else { return };
         let _ = std::fs::create_dir_all(&dir);
         spawn(async move {
             loop {
-                podium_platform::sleep(100).await;
+                scormcraft_platform::sleep(100).await;
                 let Ok(entries) = std::fs::read_dir(&dir) else { continue };
                 let mut scripts: Vec<_> = entries.flatten().map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "js")).collect();
                 scripts.sort();
@@ -102,7 +102,7 @@ pub fn Drive() -> Element {
                     let Ok(body) = std::fs::read_to_string(&path) else { continue };
                     let _ = std::fs::remove_file(&path);
                     // Start the studio over, as its Reload does.
-                    if body.trim() == "podium:reload" {
+                    if body.trim() == "scormcraft:reload" {
                         crate::page::reload();
                         let _ = std::fs::write(path.with_extension("out"), r#"{"ok":true}"#);
                         continue;

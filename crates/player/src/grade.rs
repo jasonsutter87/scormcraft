@@ -7,11 +7,11 @@
 
 use std::collections::{BTreeMap, HashSet};
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     AcceptedAnswer, AnswerChoice, DragItem, DropZone, FreeformInteraction, LocalizedString, MatchPair, Question,
     QuestionFeedback, QuestionKind,
 };
-use podium_core::Id;
+use scormcraft_core::Id;
 use serde::{Deserialize, Serialize};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

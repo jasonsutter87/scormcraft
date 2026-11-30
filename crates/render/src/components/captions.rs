@@ -1,7 +1,7 @@
 //! The subtitle overlay for a slide's voiceover.
 
 use dioxus::prelude::*;
-use podium_core::schema::{is_font_stack, CaptionPosition, CaptionStyle};
+use scormcraft_core::schema::{is_font_stack, CaptionPosition, CaptionStyle};
 
 /// The subtitle showing now, over the bottom or top of the stage as
 /// `style` says. The live region is always in the page, empty between
@@ -22,12 +22,12 @@ pub fn Captions(text: Option<String>, style: CaptionStyle) -> Element {
     );
     rsx! {
         div {
-            class: "podium-captions podium-captions-{pos}",
+            class: "scormcraft-captions scormcraft-captions-{pos}",
             style: "position:absolute;left:5%;right:5%;{edge}text-align:center;pointer-events:none;z-index:10;",
             "aria-live": "polite",
             "aria-atomic": "true",
             if let Some(text) = text.filter(|t| !t.is_empty()) {
-                span { class: "podium-caption", style: "{cue_style}", "{text}" }
+                span { class: "scormcraft-caption", style: "{cue_style}", "{text}" }
             }
         }
     }

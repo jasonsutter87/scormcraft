@@ -8,8 +8,8 @@
     "description": {
       "en": "Learn the red flags of phishing, how to check links and files, and what to do if you clicked. Pass the 3-question exam with 80% or better."
     },
-    "author": "Podium Sample Library",
-    "organization": "Podium",
+    "author": "SCORMCraft Sample Library",
+    "organization": "SCORMCraft",
     "version": "1.0.0",
     "language": "en",
     "supportedLocales": [
@@ -24,8 +24,8 @@
     "updatedAt": "2026-10-23T00:00:00.000Z"
   },
   "theme": {
-    "id": "podium-indigo-2026",
-    "name": "Podium Modern: Indigo",
+    "id": "scormcraft-indigo-2026",
+    "name": "SCORMCraft Modern: Indigo",
     "colors": {
       "primary": "#4338CA",
       "secondary": "#475569",

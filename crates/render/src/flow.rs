@@ -21,7 +21,7 @@
 
 use std::fmt::Write;
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockBase, BlockKind, ContainerLayout, FlowAlign, FlowJustify, Sides, Sizing, Slide, Track,
 };
 

@@ -621,7 +621,7 @@ impl Course {
     /// declares, and what the player reports against when the LMS's launch
     /// doesn't name one.
     pub fn activity_id(&self) -> String {
-        format!("urn:podium:course:{}", self.id)
+        format!("urn:scormcraft:course:{}", self.id)
     }
 
     /// Parse JSON and run every structural and integrity check.

@@ -4,7 +4,7 @@ Status: accepted. Recorded 2026-10-24.
 
 ## Context
 
-A designer makes a look in Claude and wants Podium to keep it: colours, fonts
+A designer makes a look in Claude and wants SCORMCraft to keep it: colours, fonts
 and ready-made slides, shared by every course in an organisation, with the
 colours switchable per course. The format of the file is in
 `docs/themes/README.md`. This records the choices in the course format and the
@@ -24,7 +24,7 @@ server, which have to stay stable (see decision 0001).
    `--pd-text-light`, `--pd-success`, `--pd-error`, `--pd-warning`, one per
    `theme.colors.palette` key (a palette key named like a fixed colour wins),
    and `--pd-font-heading` / `--pd-font-body`. They are set on the
-   `.podium-stage` root, so they are not defined in the player chrome outside
+   `.scormcraft-stage` root, so they are not defined in the player chrome outside
    it. Every colour in the renderer is written to CSS as a string (no SVG
    presentation attributes, where `var()` would not resolve), so a reference
    works wherever a colour does.

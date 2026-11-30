@@ -12,9 +12,9 @@
 //! button counts the ones not yet seen.
 
 use dioxus::prelude::*;
-use podium_api::{CommentInfo, CreateReviewLinkRequest, NewCommentRequest, ReviewLinkCreated, ReviewLinkInfo};
-use podium_core::access::Permission;
-use podium_core::Id;
+use scormcraft_api::{CommentInfo, CreateReviewLinkRequest, NewCommentRequest, ReviewLinkCreated, ReviewLinkInfo};
+use scormcraft_core::access::Permission;
+use scormcraft_core::Id;
 
 use super::icons::Icon;
 use super::ui::Ui;
@@ -77,7 +77,7 @@ pub fn use_review(doc: Doc, ui: Ui) -> Review {
             if *ui.review_pane.peek() {
                 review.seen(tenant, course).await;
             }
-            podium_platform::sleep(REFRESH_MS).await;
+            scormcraft_platform::sleep(REFRESH_MS).await;
         }
     });
     review

@@ -2,7 +2,7 @@
 .DS_Store
 .env
 /models/
-# Local play data: the real account, courses and media for trying Podium out
+# Local play data: the real account, courses and media for trying SCORMCraft out
 /play-data/
 
 # Python bytecode from the Mac app tests

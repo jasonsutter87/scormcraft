@@ -7,8 +7,8 @@
 //! opens it and the left and right arrows move it.
 
 use dioxus::prelude::*;
-use podium_core::schema::{CuePoint, Timeline};
-use podium_core::Id;
+use scormcraft_core::schema::{CuePoint, Timeline};
+use scormcraft_core::Id;
 
 use super::layers::patch_scope;
 use super::ui::Ui;

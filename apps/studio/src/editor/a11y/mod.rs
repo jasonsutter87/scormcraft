@@ -57,7 +57,7 @@ mod tests {
                     } else if p.extension().is_some_and(|e| e == "rs") && !native_only(&p) {
                         let text = std::fs::read_to_string(&p).unwrap();
                         let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
-                        if code.into_iter().any(|l| l.contains("document::eval") || l.contains("eval(") || l.contains("Function::new") || l.contains("podium_platform::run(")) {
+                        if code.into_iter().any(|l| l.contains("document::eval") || l.contains("eval(") || l.contains("Function::new") || l.contains("scormcraft_platform::run(")) {
                             found.push(p.display().to_string());
                         }
                     }

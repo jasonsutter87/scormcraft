@@ -1,4 +1,4 @@
-//! The theme pack document: `theme.json` inside a `.podiumtheme` file.
+//! The theme pack document: `theme.json` inside a `.scormcrafttheme` file.
 //!
 //! A pack carries a course theme (colours, fonts, chrome), colourways (named
 //! palettes that recolour everything built on `var(--pd-<name>)`), the fonts
@@ -10,13 +10,13 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use podium_core::limits::{MAX_NAME, MAX_TEXT};
-use podium_core::schema::{is_pack_id, Course, FontEntry, FontRegistry, FontSource, Slide, SlideKind, StageSize, Theme};
-use podium_core::{is_safe_asset_path, is_theme_color_key, Color, Id, SafeKey, Validate, Validator};
+use scormcraft_core::limits::{MAX_NAME, MAX_TEXT};
+use scormcraft_core::schema::{is_pack_id, Course, FontEntry, FontRegistry, FontSource, Slide, SlideKind, StageSize, Theme};
+use scormcraft_core::{is_safe_asset_path, is_theme_color_key, Color, Id, SafeKey, Validate, Validator};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
-/// The value of `podiumThemePack` this build reads and writes.
+/// The value of `scormcraftThemePack` this build reads and writes.
 pub const FORMAT_VERSION: u32 = 1;
 
 pub const MAX_COLORWAYS: usize = 24;
@@ -25,7 +25,7 @@ pub const MAX_TEMPLATES: usize = 100;
 /// Longest `$schema` URL.
 pub const MAX_SCHEMA_URL: usize = 2048;
 /// Most colours in a colourway; the same bound as a theme palette.
-pub const MAX_PALETTE: usize = podium_core::schema::MAX_PALETTE;
+pub const MAX_PALETTE: usize = scormcraft_core::schema::MAX_PALETTE;
 
 /// What kind of slide a template is, for grouping on New slide.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash, Serialize, Deserialize)]
@@ -115,11 +115,13 @@ pub struct PackTemplate {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct ThemePack {
     /// The URL of the JSON Schema, for editors that check `theme.json` as it
-    /// is written. Podium doesn't read it.
+    /// is written. SCORMCraft doesn't read it.
     #[serde(rename = "$schema", default, skip_serializing_if = "Option::is_none")]
     pub schema: Option<String>,
     /// The format version: always `1`.
-    pub podium_theme_pack: u32,
+    /// Files written before the rename say `podiumThemePack`; that is read too.
+    #[serde(alias = "podiumThemePack")]
+    pub scormcraft_theme_pack: u32,
     /// `[a-z0-9-]{1,64}`. Importing the same id again replaces the pack when
     /// the version is newer.
     pub id: String,
@@ -179,7 +181,7 @@ impl ThemePack {
         if let Some(way) = way {
             theme.colors.apply_palette(&way.palette);
         }
-        theme.pack = Some(podium_core::schema::ThemePackRef {
+        theme.pack = Some(scormcraft_core::schema::ThemePackRef {
             id: self.id.clone(),
             version: self.version.clone(),
             colorway: way.map(|w| w.id.clone()),
@@ -349,7 +351,7 @@ impl Validate for PackTemplate {
         crate::layout::check(&self.slide, self.category, v);
         if let Err(e) = Course::from_value(course) {
             match e {
-                podium_core::schema::CourseError::Invalid(errs) => {
+                scormcraft_core::schema::CourseError::Invalid(errs) => {
                     for issue in errs.0 {
                         // `/scenes/0/slides/0/…` becomes `/slide/…`.
                         let rest = issue.path.strip_prefix("/scenes/0/slides/0").unwrap_or(&issue.path);
@@ -371,15 +373,15 @@ impl Validate for ThemePack {
 impl ThemePack {
     /// Check a pack as the server stores it: the same rules, with font and
     /// media paths already pointing at uploaded assets.
-    pub fn check_stored(&self) -> Result<(), podium_core::ValidationErrors> {
+    pub fn check_stored(&self) -> Result<(), scormcraft_core::ValidationErrors> {
         let mut v = Validator::default();
         self.validate_as(&mut v, true);
         v.finish()
     }
 
     fn validate_as(&self, v: &mut Validator, stored: bool) {
-        if self.podium_theme_pack != FORMAT_VERSION {
-            v.error("podiumThemePack", format!("this build reads format {FORMAT_VERSION}, the file says {}", self.podium_theme_pack));
+        if self.scormcraft_theme_pack != FORMAT_VERSION {
+            v.error("scormcraftThemePack", format!("this build reads format {FORMAT_VERSION}, the file says {}", self.scormcraft_theme_pack));
         }
         if !is_pack_id(&self.id) {
             v.error("id", "must be 1-64 lowercase letters, digits or hyphens");

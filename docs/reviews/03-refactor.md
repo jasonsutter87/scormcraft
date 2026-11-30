@@ -25,10 +25,10 @@ Two kinds of pinning were used where unit tests would be too thin:
   four Lectern fixtures and compares course, assets and notes with
   `tests/fixtures/imported/*.json`. Ids the importer mints are numbered by
   first appearance, so the files are stable. The `course` member of each
-  file is a valid Podium course, which covers review 02's #21 (player
+  file is a valid SCORMCraft course, which covers review 02's #21 (player
   fixtures that don't need the importer).
 
-Both regenerate with `PODIUM_BLESS=1`, which should be used only for an
+Both regenerate with `SCORMCRAFT_BLESS=1`, which should be used only for an
 intended change, with the diff reviewed.
 
 ## Targets
@@ -66,7 +66,7 @@ Lengths are lines, measured before (`647fd25`) and after.
 ## Left as is, and why
 
 - **`reshape_question_chrome`** (lectern-import, 50 lines). It is a
-  field-by-field mapping from Lectern's chrome to Podium's, and it reads top
+  field-by-field mapping from Lectern's chrome to SCORMCraft's, and it reads top
   to bottom like the mapping table it is. Splitting it would scatter that
   table.
 - **The remaining one-arm-per-kind matches**: `Block::validate`,
@@ -82,7 +82,7 @@ Lengths are lines, measured before (`647fd25`) and after.
   #24). They are now named constants next to their use, with the core rule
   they mirror in the comment (`MAX_BORDER_WIDTH`, `MAX_FONT_SIZE`,
   `MAX_POINTS`, `MAX_PASSING_SCORE`). Exporting the bounds from
-  `podium_core::limits` would remove the copy, but it means touching the
+  `scormcraft_core::limits` would remove the copy, but it means touching the
   validators in four schema files. It is better done together with the
   issue-code work (review 02's #10).
 

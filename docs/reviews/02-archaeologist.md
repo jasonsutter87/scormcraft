@@ -66,15 +66,15 @@ are settled.
 | 18 | `crates/core/src/schema/course.rs` `default_version` | Low | The author's course version and the schema version shared the literal `"1.0.0"` and a vague name. | **Fixed**: renamed to `default_course_version`, with a note distinguishing the two. |
 | 19 | `crates/store/src/tenants.rs:62`, `users.rs:94` | Low | Unique violations are detected with `e.to_string().contains("UNIQUE")`, which depends on libSQL's message wording. | Recommended: check the error code, or pre-query as `create_course` does. |
 | 20 | `crates/store/src/db.rs` | Low | Migration state lives in SQLite's `user_version`, and `foreign_keys`/WAL are set only for local files. On a hosted libSQL server, foreign keys may not be enforced. | Documented at the pragma. Recommended: verify against Turso before going hosted, or use a `schema_migrations` table. |
-| 21 | `crates/player/Cargo.toml:15` | Low | The player's end-to-end test (`real_courses`) can only load courses through `lectern-import`. Retiring the importer removes the player's best test. | Recommended: commit the imported Podium JSON as player fixtures. |
+| 21 | `crates/player/Cargo.toml:15` | Low | The player's end-to-end test (`real_courses`) can only load courses through `lectern-import`. Retiring the importer removes the player's best test. | Recommended: commit the imported SCORMCraft JSON as player fixtures. |
 | 22 | `crates/player/src/engine.rs` `next_random` | Low | The draw algorithm is part of the reproducibility contract and was only named in a comment. | **Documented** (xorshift64*, changing it changes draws). |
 | 23 | `crates/edit/src/ops.rs` | Low | The module claims ops "stay meaningful when sent", but they carry indexes that only hold against one revision, and nothing sends them yet. | **Documented**: not a wire contract yet. |
-| 24 | `apps/studio/src/editor/inspector.rs` | Low | Clamps (`0..100` border, `1..1000` font size, ...) duplicate core's validation ranges by hand and will drift. Undo-coalescing keys are cryptic two-letter strings (`"bw"`, `"fs"`, `"rot"`). | Recommended: expose ranges from `podium-core` and use field names as keys (step 3). |
-| 25 | `README.md` | Low | The documented check commands (`cargo test --workspace`) weren't the ones actually used, and `PODIUM_STUDIO_DIR` was missing from the env table. | **Fixed**. |
+| 24 | `apps/studio/src/editor/inspector.rs` | Low | Clamps (`0..100` border, `1..1000` font size, ...) duplicate core's validation ranges by hand and will drift. Undo-coalescing keys are cryptic two-letter strings (`"bw"`, `"fs"`, `"rot"`). | Recommended: expose ranges from `scormcraft-core` and use field names as keys (step 3). |
+| 25 | `README.md` | Low | The documented check commands (`cargo test --workspace`) weren't the ones actually used, and `SCORMCRAFT_STUDIO_DIR` was missing from the env table. | **Fixed**. |
 
 ## Format-stability notes
 
-**Course JSON** (`podium_core::schema`). This is the permanent format: every
+**Course JSON** (`scormcraft_core::schema`). This is the permanent format: every
 revision in `course_revisions`, and soon every export. The rules are now in
 the schema module docs and `docs/decisions/0001-course-format-stability.md`:
 
@@ -98,7 +98,7 @@ the schema module docs and `docs/decisions/0001-course-format-stability.md`:
 
 **SQL schema** (`crates/store/src/db.rs`). Migrations are append-only and
 counted by `user_version`. A newer database is now refused. Courses are
-plain JSON TEXT, so they can be read without Podium. The misleading column
+plain JSON TEXT, so they can be read without SCORMCraft. The misleading column
 names are documented above `MIGRATIONS`.
 
 **Asset paths.** Courses store `media/<asset-id>.<ext>` verbatim, the
@@ -110,7 +110,7 @@ change. Settle the four issues in finding #2 before it is. Once an LMS
 holds it, changing it means supporting every old shape for the lifetime
 of every enrolment.
 
-**Edit ops** (`podium_edit::Op`). Not a contract yet; see #23.
+**Edit ops** (`scormcraft_edit::Op`). Not a contract yet; see #23.
 
 ## Extra god-function and bad-code candidates for step 3
 

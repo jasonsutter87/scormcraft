@@ -5,9 +5,9 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use podium_core::schema::{GeneratedVoice, SlideAudio};
-use podium_api::GenerateVoiceoverRequest;
-use podium_core::MediaSrc;
+use scormcraft_core::schema::{GeneratedVoice, SlideAudio};
+use scormcraft_api::GenerateVoiceoverRequest;
+use scormcraft_core::MediaSrc;
 
 use super::model::{self, clock};
 use super::{audio, edit_audio, fit_pps, media_url, Vo};
@@ -96,7 +96,7 @@ fn Upload(has_audio: bool) -> Element {
         let Some(file) = e.files().into_iter().next() else { return };
         let mime = file.content_type().unwrap_or_else(|| "audio/mpeg".into());
         if !mime.starts_with("audio/") {
-            return vo.fail("That isn't an audio file. Podium takes MP3, WAV, M4A and other recordings.");
+            return vo.fail("That isn't an audio file. SCORMCraft takes MP3, WAV, M4A and other recordings.");
         }
         vo.busy.set(Some("Reading the recording…"));
         vo.error.set(None);
@@ -117,7 +117,7 @@ fn Upload(has_audio: bool) -> Element {
         vo.busy.set(None);
         let src = match uploaded.map(|a| MediaSrc::try_from(a.path.to_string())) {
             Ok(Ok(src)) => src,
-            Ok(Err(_)) => return vo.fail("The server gave the recording a path Podium can't use."),
+            Ok(Err(_)) => return vo.fail("The server gave the recording a path SCORMCraft can't use."),
             Err(e) => return vo.fail(format!("Upload failed: {}", e.describe())),
         };
         let duration = peaks.duration_ms();
@@ -181,7 +181,7 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
             Err(e) => return vo.fail(e.describe()),
         };
         let Ok(src) = MediaSrc::try_from(made.src.clone()) else {
-            return vo.fail("The server gave the recording a path Podium can't use.");
+            return vo.fail("The server gave the recording a path SCORMCraft can't use.");
         };
         let locale = vo.locale.peek().clone();
         let cues = model::cues_from_timed(made.sentences.iter().map(|s| (s.text.as_str(), s.start_ms as f64, s.end_ms as f64)));
@@ -207,7 +207,7 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
     let mut languages: Vec<String> = options.iter().map(|v| v.language.clone()).collect();
     languages.dedup();
     let unavailable = match &list {
-        Some(Ok(v)) if !v.available => Some("Kokoro isn't installed on this server. Set PODIUM_KOKORO_DIR to the folder with the Kokoro model and restart it.".to_owned()),
+        Some(Ok(v)) if !v.available => Some("Kokoro isn't installed on this server. Set SCORMCRAFT_KOKORO_DIR to the folder with the Kokoro model and restart it.".to_owned()),
         Some(Err(e)) => Some(e.describe()),
         _ => None,
     };

@@ -1,5 +1,5 @@
 [package]
-name = "podium-i18n"
+name = "scormcraft-i18n"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

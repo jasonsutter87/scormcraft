@@ -2,8 +2,8 @@
 //! (edited in place), save state, undo and redo, and playing the course.
 
 use dioxus::prelude::*;
-use podium_core::LocaleKey;
-use podium_edit::Op;
+use scormcraft_core::LocaleKey;
+use scormcraft_edit::Op;
 
 use super::Tool;
 use crate::editor::icons::Icon;
@@ -28,7 +28,7 @@ pub fn TopBar() -> Element {
         header { class: "topbar",
             Link { class: "topbar-brand", to: Route::Library {}, title: "All courses",
                 span { class: "brand-mark", "aria-hidden": "true" }
-                span { "Podium" }
+                span { "SCORMCraft" }
             }
             button { r#type: "button", class: "topbar-menu", onclick: move |_| ui.backstage.set(true), "File" }
             TitleField {}

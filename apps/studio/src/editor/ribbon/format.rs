@@ -2,8 +2,8 @@
 //! the selected blocks, plus the full Format pane.
 
 use dioxus::prelude::*;
-use podium_core::schema::BlockKind;
-use podium_core::{Color, MediaSrc};
+use scormcraft_core::schema::BlockKind;
+use scormcraft_core::{Color, MediaSrc};
 
 use super::home::ArrangeGroup;
 use super::{Big, BigUpload, ColorPick, Group, NumberBox, Stack};
@@ -11,7 +11,7 @@ use crate::editor::actions;
 use crate::editor::ui::Ui;
 use crate::editor::Doc;
 
-/// Border width and radius bounds, as `podium-core` validates them.
+/// Border width and radius bounds, as `scormcraft-core` validates them.
 const MAX_BORDER_WIDTH: f64 = 100.0;
 const MAX_BORDER_RADIUS: f64 = 1000.0;
 

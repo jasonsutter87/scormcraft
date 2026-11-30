@@ -1,10 +1,10 @@
-use podium_store::*;
-use podium_theme_packs::ThemePack;
+use scormcraft_store::*;
+use scormcraft_theme_packs::ThemePack;
 use serde_json::json;
 
 fn pack(id: &str, version: &str) -> ThemePack {
     serde_json::from_value(json!({
-        "podiumThemePack": 1, "id": id, "name": "Field Manual", "version": version,
+        "scormcraftThemePack": 1, "id": id, "name": "Field Manual", "version": version,
         "theme": { "id": id, "name": "Field Manual", "colors": { "palette": { "tint": "#fff1e6" } } },
         "colorways": [{ "id": "housing", "name": "Housing", "palette": { "accent": "#f4a259" } }],
         "fonts": [{ "id": "00000009-0000-4000-8000-000000000000", "family": "Archivo", "source": "uploaded",

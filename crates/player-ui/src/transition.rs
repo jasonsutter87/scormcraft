@@ -10,9 +10,9 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, BlockKind, Slide, TransitionType};
-use podium_core::Id;
-use podium_render::components::{Env, MorphDelta, MorphFrom, Stage, View};
+use scormcraft_core::schema::{Block, BlockKind, Slide, TransitionType};
+use scormcraft_core::Id;
+use scormcraft_render::components::{Env, MorphDelta, MorphFrom, Stage, View};
 
 /// How a transition moves the two slides: the incoming slide's class, the
 /// leaving slide's, and whether the leaving slide is drawn over the new one.
@@ -29,30 +29,30 @@ pub fn moves(kind: TransitionType) -> Moves {
     let (enter, leave, leave_on_top) = match kind {
         None => ("", "", false),
         // The new slide fades in over the old one.
-        Fade => ("podium-enter-fade", "podium-leave-hold", false),
+        Fade => ("scormcraft-enter-fade", "scormcraft-leave-hold", false),
         // A grainy fade, in steps.
-        Dissolve => ("podium-enter-dissolve", "podium-leave-hold", false),
+        Dissolve => ("scormcraft-enter-dissolve", "scormcraft-leave-hold", false),
         // The new slide slides in as the old one fades.
-        SlideLeft => ("podium-enter-left", "podium-leave-fade", false),
-        SlideRight => ("podium-enter-right", "podium-leave-fade", false),
-        SlideUp => ("podium-enter-up", "podium-leave-fade", false),
-        SlideDown => ("podium-enter-down", "podium-leave-fade", false),
+        SlideLeft => ("scormcraft-enter-left", "scormcraft-leave-fade", false),
+        SlideRight => ("scormcraft-enter-right", "scormcraft-leave-fade", false),
+        SlideUp => ("scormcraft-enter-up", "scormcraft-leave-fade", false),
+        SlideDown => ("scormcraft-enter-down", "scormcraft-leave-fade", false),
         // The new slide pushes the old one out.
-        Push => ("podium-enter-left", "podium-leave-left", false),
+        Push => ("scormcraft-enter-left", "scormcraft-leave-left", false),
         // The new slide slides over the old one, which stays put.
-        Cover => ("podium-enter-cover", "podium-leave-hold", false),
+        Cover => ("scormcraft-enter-cover", "scormcraft-leave-hold", false),
         // The old slide slides away, showing the new one under it.
-        Uncover => ("", "podium-leave-uncover", true),
-        Zoom => ("podium-enter-zoom", "podium-leave-fade", false),
-        ZoomOut => ("podium-enter-zoom-out", "podium-leave-grow", false),
+        Uncover => ("", "scormcraft-leave-uncover", true),
+        Zoom => ("scormcraft-enter-zoom", "scormcraft-leave-fade", false),
+        ZoomOut => ("scormcraft-enter-zoom-out", "scormcraft-leave-grow", false),
         // The old slide turns away, then the new one turns in.
-        Flip => ("podium-enter-flip", "podium-leave-flip", true),
+        Flip => ("scormcraft-enter-flip", "scormcraft-leave-flip", true),
         // The new slide spins in from small.
-        Rotate => ("podium-enter-rotate", "podium-leave-fade", false),
+        Rotate => ("scormcraft-enter-rotate", "scormcraft-leave-fade", false),
         // Two faces of a cube turning to the left.
-        Cube => ("podium-enter-cube", "podium-leave-cube", false),
+        Cube => ("scormcraft-enter-cube", "scormcraft-leave-cube", false),
         // Shared blocks move (see `morph`); the old slide fades over the new.
-        Morph => ("", "podium-leave-fade", true),
+        Morph => ("", "scormcraft-leave-fade", true),
     };
     Moves { enter, leave, leave_on_top }
 }
@@ -77,7 +77,7 @@ pub fn Outgoing(leaving: Leaving) -> Element {
     let z = if m.leave_on_top { 2 } else { 0 };
     rsx! {
         div {
-            class: "podium-leaving {m.leave}",
+            class: "scormcraft-leaving {m.leave}",
             "aria-hidden": "true",
             "inert": "true",
             style: "position:absolute;inset:0;z-index:{z};pointer-events:none;animation-duration:{leaving.duration_ms}ms;",
@@ -139,7 +139,7 @@ fn text_of(b: &Block) -> Option<String> {
 
 fn delta(old: &Block, new: &Block) -> MorphDelta {
     let (o, n) = (&old.base, &new.base);
-    let centre = |p: &podium_core::schema::Position, s: &podium_core::schema::Size| (p.x + s.width / 2.0, p.y + s.height / 2.0);
+    let centre = |p: &scormcraft_core::schema::Position, s: &scormcraft_core::schema::Size| (p.x + s.width / 2.0, p.y + s.height / 2.0);
     let (oc, nc) = (centre(&o.position, &o.size), centre(&n.position, &n.size));
     let ratio = |a: f64, b: f64| if b > 0.0 { a / b } else { 1.0 };
     MorphDelta { dx: oc.0 - nc.0, dy: oc.1 - nc.1, sx: ratio(o.size.width, n.size.width), sy: ratio(o.size.height, n.size.height) }

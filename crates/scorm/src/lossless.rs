@@ -1,12 +1,12 @@
-//! Packages that Podium exported carry the original course next to the SCORM
-//! content, in `podium/course.json`. Importing one of those restores the
+//! Packages that SCORMCraft exported carry the original course next to the SCORM
+//! content, in `scormcraft/course.json`. Importing one of those restores the
 //! course exactly, instead of converting the lossy SCORM rendition of it.
 //!
 //! The course's own files (pictures, recordings) travel under
-//! `podium/media/`, and the course refers to them by those paths. Importing
+//! `scormcraft/media/`, and the course refers to them by those paths. Importing
 //! keeps each one the course refers to, like any other package file.
 
-use podium_core::schema::Course;
+use scormcraft_core::schema::Course;
 use serde_json::Value;
 
 use crate::archive::Package;
@@ -14,10 +14,14 @@ use crate::assets::{AssetSink, ImportAsset};
 use crate::xml;
 
 /// Where an exported package keeps its source course.
-pub const COURSE_PATH: &str = "podium/course.json";
+pub const COURSE_PATH: &str = "scormcraft/course.json";
 
 /// Where an exported package keeps the course's files.
-pub const MEDIA_DIR: &str = "podium/media/";
+pub const MEDIA_DIR: &str = "scormcraft/media/";
+
+/// Where packages exported before the rename (as Podium) keep them; still read.
+const LEGACY_COURSE_PATH: &str = "podium/course.json";
+const LEGACY_MEDIA_DIR: &str = "podium/media/";
 
 /// What looking for the embedded course found.
 pub enum Embedded {
@@ -30,7 +34,7 @@ pub enum Embedded {
 }
 
 pub fn find(pkg: &Package) -> Embedded {
-    let Some(bytes) = pkg.get(COURSE_PATH) else {
+    let Some(bytes) = pkg.get(COURSE_PATH).or_else(|| pkg.get(LEGACY_COURSE_PATH)) else {
         return Embedded::Absent;
     };
     match Course::from_json(&xml::decode(bytes)) {
@@ -42,9 +46,9 @@ pub fn find(pkg: &Package) -> Embedded {
 /// Point every reference to a file under [`MEDIA_DIR`] at an import
 /// placeholder, and return those files to be uploaded. A reference to a
 /// file the package doesn't have is left as it is.
-pub fn take_files(pkg: &Package, course: Course) -> Result<(Course, Vec<ImportAsset>), podium_core::schema::CourseError> {
+pub fn take_files(pkg: &Package, course: Course) -> Result<(Course, Vec<ImportAsset>), scormcraft_core::schema::CourseError> {
     let mut sink = AssetSink::default();
-    let mut value = serde_json::to_value(&course).map_err(|source| podium_core::schema::CourseError::Json { path: String::new(), source })?;
+    let mut value = serde_json::to_value(&course).map_err(|source| scormcraft_core::schema::CourseError::Json { path: String::new(), source })?;
     swap(&mut value, pkg, &mut sink);
     let assets = sink.into_assets();
     if assets.is_empty() {
@@ -55,7 +59,7 @@ pub fn take_files(pkg: &Package, course: Course) -> Result<(Course, Vec<ImportAs
 
 fn swap(v: &mut Value, pkg: &Package, sink: &mut AssetSink) {
     match v {
-        Value::String(s) if s.starts_with(MEDIA_DIR) => {
+        Value::String(s) if s.starts_with(MEDIA_DIR) || s.starts_with(LEGACY_MEDIA_DIR) => {
             if let Some(placeholder) = sink.intern(pkg, s) {
                 *s = placeholder;
             }
@@ -77,5 +81,11 @@ mod tests {
         assert!(matches!(find(&none), Embedded::Absent));
         let bad = Package::read(&zip_of(&[(COURSE_PATH, b"{\"nope\":1}")])).unwrap();
         assert!(matches!(find(&bad), Embedded::Unusable(_)));
+    }
+
+    #[test]
+    fn packages_exported_as_podium_still_restore() {
+        let bad = Package::read(&zip_of(&[(LEGACY_COURSE_PATH, b"{\"nope\":1}")])).unwrap();
+        assert!(matches!(find(&bad), Embedded::Unusable(_)), "the old path is looked at");
     }
 }

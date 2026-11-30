@@ -5,11 +5,11 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{
+use scormcraft_core::schema::{
     ChromeScheme, Density, PhonePanels, PlayerLayout, PlayerPreset, RegionName, Widget, MAX_WIDGETS,
 };
-use podium_core::{Color, Validate};
-use podium_edit::Op;
+use scormcraft_core::{Color, Validate};
+use scormcraft_edit::Op;
 
 use super::ribbon::home::FONTS;
 use super::Doc;
@@ -93,7 +93,7 @@ fn update(doc: Doc, mut message: Signal<Option<String>>, change: impl FnOnce(&mu
     doc.edit(Op::SetTheme { theme }, Some("theme.player"));
 }
 
-fn color_field(layout: &PlayerLayout, pick: impl Fn(&podium_core::schema::PlayerLook) -> &Option<Color>) -> String {
+fn color_field(layout: &PlayerLayout, pick: impl Fn(&scormcraft_core::schema::PlayerLook) -> &Option<Color>) -> String {
     pick(&layout.look).as_ref().map(|c| c.to_string()).unwrap_or_default()
 }
 
@@ -307,11 +307,11 @@ fn Preview(phone: bool) -> Element {
     let base = crate::api::media_base(&doc.tenant.read());
     let mut shown = (*course).clone();
     // Any slide can be shown, whatever the course's navigation rules say.
-    shown.navigation.mode = podium_core::schema::NavigationMode::Free;
+    shown.navigation.mode = scormcraft_core::schema::NavigationMode::Free;
     let class = if phone { "player-preview phone" } else { "player-preview" };
     rsx! {
         div { class: "{class}", "aria-label": "Player preview",
-            podium_player_ui::Player { key: "{key}-{phone}", course: Arc::new(shown), base, start_at: Some(start_at) }
+            scormcraft_player_ui::Player { key: "{key}-{phone}", course: Arc::new(shown), base, start_at: Some(start_at) }
         }
     }
 }
@@ -430,7 +430,7 @@ fn RegionEditor(name: RegionName, title: &'static str, layout: PlayerLayout, mes
     }
 }
 
-fn region_mut(l: &mut PlayerLayout, name: RegionName) -> &mut podium_core::schema::Region {
+fn region_mut(l: &mut PlayerLayout, name: RegionName) -> &mut scormcraft_core::schema::Region {
     l.regions.get_mut(name).get_or_insert_with(Default::default)
 }
 

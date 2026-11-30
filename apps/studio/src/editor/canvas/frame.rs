@@ -3,7 +3,7 @@
 //! blocks share an upright frame around all of them.
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, ContainerLayout};
+use scormcraft_core::schema::{Block, ContainerLayout};
 
 use super::drag::{Drag, DragKind};
 use super::geom::{rotate_vec, Edges, Rect};

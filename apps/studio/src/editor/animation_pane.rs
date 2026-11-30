@@ -3,8 +3,8 @@
 //! repeats, origin, motion path shape).
 
 use dioxus::prelude::*;
-use podium_core::schema::{Block, Easing, MotionPath, MotionPathType, Origin, Position, TimelineEntry, MAX_REPEAT};
-use podium_core::Id;
+use scormcraft_core::schema::{Block, Easing, MotionPath, MotionPathType, Origin, Position, TimelineEntry, MAX_REPEAT};
+use scormcraft_core::Id;
 
 use super::effects::{self, Category, Item, EASINGS, EFFECTS, PATHS};
 use super::icons::Icon;

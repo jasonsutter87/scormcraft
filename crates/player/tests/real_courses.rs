@@ -3,11 +3,11 @@
 
 use std::sync::Arc;
 
-use podium_player::{Effect, Input, Player, Refusal};
+use scormcraft_player::{Effect, Input, Player, Refusal};
 
 fn play(name: &str) -> (usize, bool) {
     let path = format!("{}/../lectern-import/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
-    let course = Arc::new(podium_lectern_import::import(&std::fs::read_to_string(path).unwrap()).unwrap().course);
+    let course = Arc::new(scormcraft_lectern_import::import(&std::fs::read_to_string(path).unwrap()).unwrap().course);
     let mut p = Player::new(course, 1);
     p.handle(Input::Start);
     let mut entered = 1;

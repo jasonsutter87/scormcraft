@@ -1,5 +1,5 @@
 [package]
-name = "podium-tts"
+name = "scormcraft-tts"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

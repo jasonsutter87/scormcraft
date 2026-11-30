@@ -4,7 +4,7 @@
 //! Every field is a typed control; nothing is a free CSS string.
 
 use dioxus::prelude::*;
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockKind, ContainerLayout, FlowAlign, FlowItem, FlowJustify, Sides, Sizing, Track, MAX_FLOW_PX,
 };
 
@@ -354,10 +354,10 @@ fn parent_name(layout: ContainerLayout) -> &'static str {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::{Position, Size};
+    use scormcraft_core::schema::{Position, Size};
 
     fn block() -> Block {
-        Block::new(Position::default(), Size { width: 50.0, height: 20.0 }, crate::editor::actions::new_shape(podium_core::schema::ShapeKind::Circle))
+        Block::new(Position::default(), Size { width: 50.0, height: 20.0 }, crate::editor::actions::new_shape(scormcraft_core::schema::ShapeKind::Circle))
     }
 
     #[test]

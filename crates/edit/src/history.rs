@@ -6,7 +6,7 @@
 //! of one edit, usually a single block or slide, and runs of typing or
 //! dragging merge into one step, so even a long session stays small.
 
-use podium_core::schema::Course;
+use scormcraft_core::schema::Course;
 
 use crate::ops::{apply, Op, Result};
 

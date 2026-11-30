@@ -4,15 +4,15 @@
 //! trial runs or after it ends.
 
 use dioxus::prelude::*;
-use podium_api::{BillingInfo, BillingStatus, Plan};
-use podium_core::access::Permission;
-use podium_core::Timestamp;
+use scormcraft_api::{BillingInfo, BillingStatus, Plan};
+use scormcraft_core::access::Permission;
+use scormcraft_core::Timestamp;
 
 use crate::{api, page, Route, Session};
 
 /// Whole days until `t`, rounded up.
 fn days_until(t: Timestamp) -> i64 {
-    let hours = (t - podium_core::now()).num_hours();
+    let hours = (t - scormcraft_core::now()).num_hours();
     (hours + 23).div_euclid(24).max(0)
 }
 
@@ -35,7 +35,7 @@ fn plan_name(p: Option<Plan>) -> &'static str {
 /// One line on where the organisation stands.
 fn summary(b: &BillingInfo, org: &str) -> String {
     match b.status {
-        BillingStatus::Off => "This copy of Podium doesn't charge.".into(),
+        BillingStatus::Off => "This copy of SCORMCraft doesn't charge.".into(),
         BillingStatus::Trial => {
             let ends = b.trial_ends_at.map(|t| (days_until(t), date(t)));
             match ends {

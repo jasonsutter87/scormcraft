@@ -25,8 +25,8 @@
 //! Colours with transparency, and the hex-only duotone colours of an image
 //! filter, are left as they are.
 
-use podium_core::schema::{Block, BlockKind, Border, ButtonStylePreset, Slide, TextStyle, TextStylePreset, Theme};
-use podium_core::Color;
+use scormcraft_core::schema::{Block, BlockKind, Border, ButtonStylePreset, Slide, TextStyle, TextStylePreset, Theme};
+use scormcraft_core::Color;
 use serde_json::{json, Map, Value};
 
 /// `slide`, restyled from the theme `from` (the course's now) to `to`.
@@ -424,7 +424,7 @@ pub fn pick_button_style(block: &mut Block, preset: &ButtonStylePreset) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::Course;
+    use scormcraft_core::schema::Course;
 
     fn theme(extra: Value) -> Theme {
         let mut t = json!({
@@ -460,7 +460,7 @@ mod tests {
         b
     }
 
-    fn text(s: &Slide, i: usize) -> &podium_core::schema::TextStyle {
+    fn text(s: &Slide, i: usize) -> &scormcraft_core::schema::TextStyle {
         match &s.base.blocks[i].kind {
             BlockKind::Text { style, .. } => style,
             other => panic!("not text: {other:?}"),

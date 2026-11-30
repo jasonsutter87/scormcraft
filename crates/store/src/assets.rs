@@ -3,8 +3,8 @@
 use std::sync::Arc;
 
 use async_trait::async_trait;
-use podium_core::schema::{Asset, AssetType, LocalizedString};
-use podium_core::{now, AssetPath, Id, MimeType, Validate};
+use scormcraft_core::schema::{Asset, AssetType, LocalizedString};
+use scormcraft_core::{now, AssetPath, Id, MimeType, Validate};
 
 use tokio::io::{AsyncRead, AsyncReadExt};
 
@@ -43,7 +43,7 @@ pub trait AssetStore: Send + Sync {
     async fn delete_asset(&self, tenant: &Id, id: &Id) -> Result<()>;
 }
 
-/// Media types Podium accepts, and the asset kind and file extension each maps to.
+/// Media types SCORMCraft accepts, and the asset kind and file extension each maps to.
 const ALLOWED: &[(&str, AssetType, &str)] = &[
     ("image/png", AssetType::Image, "png"),
     ("image/jpeg", AssetType::Image, "jpg"),
@@ -93,7 +93,7 @@ fn from_row(row: &libsql::Row) -> Result<Asset> {
 
 /// The Validation error for a media type outside [`ALLOWED`].
 fn unsupported_type(mime: &MimeType) -> StoreError {
-    let mut v = podium_core::Validator::default();
+    let mut v = scormcraft_core::Validator::default();
     v.error("mimeType", format!("unsupported media type {mime}"));
     v.finish().unwrap_err().into()
 }
@@ -175,7 +175,7 @@ impl AssetStore for Assets {
                 return Err(StoreError::TooLarge { limit: max_bytes });
             }
             if size == 0 {
-                let mut v = podium_core::Validator::default();
+                let mut v = scormcraft_core::Validator::default();
                 v.error("body", "file is empty");
                 v.finish()?;
             }

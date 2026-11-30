@@ -3,8 +3,8 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use podium_theme_packs::archive::to_zip;
-use podium_theme_packs::{Package, PackError, TemplateCategory};
+use scormcraft_theme_packs::archive::to_zip;
+use scormcraft_theme_packs::{Package, PackError, TemplateCategory};
 
 fn read_dir(dir: &Path, base: &Path, out: &mut BTreeMap<String, Vec<u8>>) {
     for e in std::fs::read_dir(dir).unwrap() {
@@ -76,7 +76,7 @@ fn bad_packs_are_refused_with_where_and_why() {
     assert!(text.contains("/id"), "{text}");
     let text = issues(with_manifest(|v| v["version"] = "1.0".into()));
     assert!(text.contains("/version"), "{text}");
-    let text = issues(with_manifest(|v| v["podiumThemePack"] = 2.into()));
+    let text = issues(with_manifest(|v| v["scormcraftThemePack"] = 2.into()));
     assert!(text.contains("format 1"), "{text}");
     let text = issues(with_manifest(|v| v["templates"][0]["category"] = "hero".into()));
     assert!(text.contains("/templates/0/category"), "{text}");
@@ -171,18 +171,18 @@ fn paths_can_be_replaced_throughout() {
 
 #[test]
 fn templates_preview_and_translate() {
-    use podium_core::schema::{BlockKind, StageSize};
+    use scormcraft_core::schema::{BlockKind, StageSize};
     let pack = Package::from_files(sample_files()).unwrap().pack;
     let theme = pack.themed(Some("lagoon"));
-    let fonts = podium_theme_packs::font_registry(&pack.fonts);
+    let fonts = scormcraft_theme_packs::font_registry(&pack.fonts);
     assert_eq!(fonts.len(), 1);
-    let course = podium_theme_packs::preview_course(&pack.templates[0].slide, &theme, &fonts, StageSize::default());
+    let course = scormcraft_theme_packs::preview_course(&pack.templates[0].slide, &theme, &fonts, StageSize::default());
     assert_eq!(course.slides().count(), 1);
     assert_eq!(course.theme.colors.accent.as_str(), "#2a9d8f");
     assert!(course.fonts.len() == 1 && course.stage_size == StageSize::default());
 
     // English text is filed under the course's language; nothing else changes.
-    let es = podium_theme_packs::in_locale(&pack.templates[0].slide, "es");
+    let es = scormcraft_theme_packs::in_locale(&pack.templates[0].slide, "es");
     let texts: Vec<_> = es
         .all_blocks()
         .into_iter()
@@ -192,7 +192,7 @@ fn templates_preview_and_translate() {
         })
         .collect();
     assert!(!texts.is_empty() && texts.iter().all(|x| *x), "{texts:?}");
-    assert_eq!(podium_theme_packs::in_locale(&pack.templates[0].slide, "en"), pack.templates[0].slide);
+    assert_eq!(scormcraft_theme_packs::in_locale(&pack.templates[0].slide, "en"), pack.templates[0].slide);
 }
 
 #[test]
@@ -217,7 +217,7 @@ fn the_starter_pack_is_valid_and_lays_out_every_category() {
 
 #[test]
 fn builtin_packs_are_all_valid() {
-    for r in podium_theme_packs::builtin::packages() {
+    for r in scormcraft_theme_packs::builtin::packages() {
         if let Err((id, e)) = r {
             panic!("built-in pack {id} is invalid: {e}\n{:?}", e.issues());
         }

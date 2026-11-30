@@ -1,17 +1,17 @@
-//! Builders for the Podium course pieces the converters produce.
+//! Builders for the SCORMCraft course pieces the converters produce.
 //!
-//! Courses are assembled as JSON and decoded by `podium-core`, so every
+//! Courses are assembled as JSON and decoded by `scormcraft-core`, so every
 //! import goes through the same parsing and validation as a hand-edited
 //! file. Blocks and questions are built as typed values first, which keeps
 //! their shapes checked by the compiler.
 
 use std::collections::BTreeMap;
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     AcceptedAnswer, AnswerChoice, Block, BlockKind, ImageBlockFit, Localized, MatchPair, Position, Question, QuestionBase,
     QuestionFeedback, QuestionKind, Size, TextAlign,
 };
-use podium_core::{Id, LocaleKey, MediaSrc};
+use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use serde_json::{json, Value};
 
 pub const STAGE_W: f64 = 1280.0;
@@ -63,9 +63,9 @@ fn text_block(locale: &str, html: &str, font: f64, bold: bool, (pos, size): (Pos
     let mut b = Block::new(pos, size, kind);
     if let BlockKind::Text { style, .. } = &mut b.kind {
         style.font_size = font;
-        style.color = podium_core::Color::hex("#333333");
+        style.color = scormcraft_core::Color::hex("#333333");
         if bold {
-            style.font_weight = podium_core::schema::FontWeight::W700;
+            style.font_weight = scormcraft_core::schema::FontWeight::W700;
         }
     }
     b
@@ -273,7 +273,7 @@ pub fn matching(s: &Stem, pairs: &[(String, String)]) -> Question {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::Course;
+    use scormcraft_core::schema::Course;
 
     fn stem() -> Stem<'static> {
         Stem { locale: "en", prompt: "Pick one", correct_feedback: Some("Yes".into()), incorrect_feedback: None }

@@ -1,5 +1,5 @@
 [package]
-name = "podium-studio"
+name = "scormcraft-studio"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,28 +11,28 @@ dioxus = { version = "=0.7.10", features = ["router"] }
 gloo-net = { version = "0.7.0", default-features = false, features = ["http", "json"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 gloo-timers = { version = "0.4.0", features = ["futures"] }
-podium-a11y = { version = "0.1.0", path = "../../crates/a11y" }
-podium-api = { version = "0.1.0", path = "../../crates/api" }
-podium-core = { version = "0.1.0", path = "../../crates/core" }
-podium-designs = { version = "0.1.0", path = "../../crates/designs" }
-podium-edit = { version = "0.1.0", path = "../../crates/edit" }
-podium-player = { version = "0.1.0", path = "../../crates/player" }
-podium-platform = { version = "0.1.0", path = "../../crates/platform" }
-podium-player-ui = { version = "0.1.0", path = "../../crates/player-ui" }
-podium-render = { version = "0.1.0", path = "../../crates/render" }
-podium-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs", default-features = false }
+scormcraft-a11y = { version = "0.1.0", path = "../../crates/a11y" }
+scormcraft-api = { version = "0.1.0", path = "../../crates/api" }
+scormcraft-core = { version = "0.1.0", path = "../../crates/core" }
+scormcraft-designs = { version = "0.1.0", path = "../../crates/designs" }
+scormcraft-edit = { version = "0.1.0", path = "../../crates/edit" }
+scormcraft-player = { version = "0.1.0", path = "../../crates/player" }
+scormcraft-platform = { version = "0.1.0", path = "../../crates/platform" }
+scormcraft-player-ui = { version = "0.1.0", path = "../../crates/player-ui" }
+scormcraft-render = { version = "0.1.0", path = "../../crates/render" }
+scormcraft-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 uuid = { version = "1.29.0", features = ["js"] }
 wasm-bindgen-futures = "0.4.79"
 web-sys = { version = "0.3.106", features = ["Window", "Location", "console", "Performance", "AudioContext", "BaseAudioContext", "AudioBuffer", "HtmlAudioElement", "HtmlMediaElement", "Blob", "BlobPropertyBag", "Url", "Document", "Element", "HtmlElement", "HtmlAnchorElement", "KeyboardEvent", "EventTarget", "NodeList", "Node", "DomRect", "DomRectList", "HtmlTextAreaElement", "Range", "Selection", "Navigator", "Clipboard", "HtmlInputElement", "HtmlHeadElement", "DomTokenList"] }
 
-# The Mac app: the same studio in a native window, with the Podium server
+# The Mac app: the same studio in a native window, with the SCORMCraft server
 # running inside it. Desktop-only dependencies are optional.
 axum = { version = "0.8.9", optional = true }
 http-body-util = { version = "0.1.5", optional = true }
-podium-server = { version = "0.1.0", path = "../server", optional = true }
-podium-store = { version = "0.1.0", path = "../../crates/store", optional = true }
+scormcraft-server = { version = "0.1.0", path = "../server", optional = true }
+scormcraft-store = { version = "0.1.0", path = "../../crates/store", optional = true }
 rfd = { version = "0.17.2", default-features = false, optional = true }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time"], optional = true }
 tower = { version = "0.5.3", features = ["util"], optional = true }
@@ -44,4 +44,4 @@ symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "w
 [features]
 default = ["web"]
 web = ["dioxus/web"]
-desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:podium-server", "dep:podium-store", "dep:rfd", "dep:tokio", "dep:tower"]
+desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-store", "dep:rfd", "dep:tokio", "dep:tower"]

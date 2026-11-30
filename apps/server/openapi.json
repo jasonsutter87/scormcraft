@@ -1,9 +1,9 @@
 {
   "openapi": "3.1.0",
   "info": {
-    "title": "Podium API",
+    "title": "SCORMCraft API",
     "version": "1.0.0",
-    "description": "HTTP API of the Podium courseware authoring platform. Version 1 is stable within /api/v1; breaking changes ship as /api/v2.\n\nAuth: `Authorization: Bearer <token>`, or the HttpOnly podium_session cookie plus an x-podium-csrf header on writes. Tenant-scoped routes answer 404 to non-members. Every response carries x-request-id. Every error body is an ErrorBody. Ids are UUIDs; timestamps are RFC 3339 UTC; JSON property names are camelCase. On a server that charges, an organisation whose free trial ended without a plan, or whose plan stopped, is read-only: routes that change its courses, assets, themes or review links answer 402 (payment_required) until an owner chooses a plan."
+    "description": "HTTP API of the SCORMCraft courseware authoring platform. Version 1 is stable within /api/v1; breaking changes ship as /api/v2.\n\nAuth: `Authorization: Bearer <token>`, or the HttpOnly scormcraft_session cookie plus an x-scormcraft-csrf header on writes. Tenant-scoped routes answer 404 to non-members. Every response carries x-request-id. Every error body is an ErrorBody. Ids are UUIDs; timestamps are RFC 3339 UTC; JSON property names are camelCase. On a server that charges, an organisation whose free trial ended without a plan, or whose plan stopped, is read-only: routes that change its courses, assets, themes or review links answer 402 (payment_required) until an owner chooses a plan."
   },
   "servers": [
     {
@@ -1660,7 +1660,7 @@
     "/tenants/{tenant}/courses/{course}/export": {
       "get": {
         "summary": "Export the course as a SCORM package for an LMS, or as a website (zip)",
-        "description": "Packages the course's last saved revision with the built player, its own files, and an imsmanifest.xml for SCORM 1.2 or SCORM 2004 (4th edition): one SCO, the whole course. The package also carries the course itself (podium/course.json and podium/media/*), so importing it into Podium restores the course exactly. Needs the same permission as viewing the course. The server needs PODIUM_PLAYER_DIR set to a built player.",
+        "description": "Packages the course's last saved revision with the built player, its own files, and an imsmanifest.xml for SCORM 1.2 or SCORM 2004 (4th edition): one SCO, the whole course. The package also carries the course itself (scormcraft/course.json and scormcraft/media/*), so importing it into SCORMCraft restores the course exactly. Needs the same permission as viewing the course. The server needs SCORMCRAFT_PLAYER_DIR set to a built player.",
         "tags": [
           "courses"
         ],
@@ -1745,7 +1745,7 @@
             }
           },
           "503": {
-            "description": "The server has no player build (unavailable): PODIUM_PLAYER_DIR is not set, or does not hold a built player.",
+            "description": "The server has no player build (unavailable): SCORMCRAFT_PLAYER_DIR is not set, or does not hold a built player.",
             "content": {
               "application/json": {
                 "schema": {
@@ -2955,7 +2955,7 @@
     },
     "/tenants/{tenant}/import": {
       "post": {
-        "summary": "Import a course file as a new course: a SCORM 1.2 or 2004 package (zip, uploaded files become assets), a Podium course (JSON), or a Lectern course (JSON). Each import gets a new course id. A failed conversion returns the importer's notes in the error body.",
+        "summary": "Import a course file as a new course: a SCORM 1.2 or 2004 package (zip, uploaded files become assets), a SCORMCraft course (JSON), or a Lectern course (JSON). Each import gets a new course id. A failed conversion returns the importer's notes in the error body.",
         "tags": [
           "courses"
         ],
@@ -3961,7 +3961,7 @@
     },
     "/tenants/{tenant}/themes": {
       "get": {
-        "summary": "List the organisation's theme packs, newest first: the ones it imported and the ones built into Podium. The built-in packs are installed for the organisation the first time this is called.",
+        "summary": "List the organisation's theme packs, newest first: the ones it imported and the ones built into SCORMCraft. The built-in packs are installed for the organisation the first time this is called.",
         "tags": [
           "themes"
         ],
@@ -4048,7 +4048,7 @@
         ]
       },
       "post": {
-        "summary": "Import a theme pack: the raw bytes of a .podiumtheme file (a zip holding theme.json, fonts/ and media/) as the body. Its fonts and images become assets tagged theme:<id>. Importing an id again replaces the pack when the version is newer. The format is described in docs/themes/README.md.",
+        "summary": "Import a theme pack: the raw bytes of a .scormcrafttheme file (a zip holding theme.json, fonts/ and media/) as the body. Its fonts and images become assets tagged theme:<id>. Importing an id again replaces the pack when the version is newer. The format is described in docs/themes/README.md.",
         "tags": [
           "themes"
         ],
@@ -4894,12 +4894,12 @@
       "cookie": {
         "type": "apiKey",
         "in": "cookie",
-        "name": "podium_session"
+        "name": "scormcraft_session"
       },
       "csrf": {
         "type": "apiKey",
         "in": "header",
-        "name": "x-podium-csrf",
+        "name": "x-scormcraft-csrf",
         "description": "Any value; required on cookie-authenticated writes."
       }
     },
@@ -5106,7 +5106,7 @@
         "properties": {
           "token": {
             "type": "string",
-            "description": "Bearer token; browsers also get it as the HttpOnly podium_session cookie."
+            "description": "Bearer token; browsers also get it as the HttpOnly scormcraft_session cookie."
           },
           "expiresAt": {
             "$ref": "#/components/schemas/Timestamp"
@@ -5241,7 +5241,7 @@
       },
       "Course": {
         "type": "object",
-        "description": "A Podium course document. Its shape is the long-lived course format (docs/decisions/0001-course-format-stability.md, crates/core), not described here.",
+        "description": "A SCORMCraft course document. Its shape is the long-lived course format (docs/decisions/0001-course-format-stability.md, crates/core), not described here.",
         "required": [
           "id",
           "metadata",
@@ -5507,7 +5507,7 @@
           },
           "format": {
             "type": "string",
-            "description": "What the file was: podium, lectern, or scorm with its version."
+            "description": "What the file was: scormcraft, lectern, or scorm with its version."
           }
         },
         "required": [
@@ -5740,11 +5740,11 @@
         "properties": {
           "pack": {
             "type": "object",
-            "description": "The theme pack document: podiumThemePack, id, name, version, description, theme, colorways, fonts, templates, and $schema if the file named one. See docs/themes/README.md."
+            "description": "The theme pack document: scormcraftThemePack, id, name, version, description, theme, colorways, fonts, templates, and $schema if the file named one. See docs/themes/README.md."
           },
           "builtin": {
             "type": "boolean",
-            "description": "Shipped with Podium."
+            "description": "Shipped with SCORMCraft."
           },
           "createdAt": {
             "$ref": "#/components/schemas/Timestamp"
@@ -6146,7 +6146,7 @@
           },
           "emailed": {
             "type": "boolean",
-            "description": "Whether Podium emailed it."
+            "description": "Whether SCORMCraft emailed it."
           }
         }
       },

@@ -4,9 +4,9 @@
 //! instance turns it back into an ordinary group of copies to edit on its
 //! own. Each change is one undo step.
 
-use podium_core::schema::{Block, BlockKind, Component, Course, Position, Size};
-use podium_core::Id;
-use podium_edit::{apply, find_block, locate, remove_blocks, with_fresh_ids, Op};
+use scormcraft_core::schema::{Block, BlockKind, Component, Course, Position, Size};
+use scormcraft_core::Id;
+use scormcraft_edit::{apply, find_block, locate, remove_blocks, with_fresh_ids, Op};
 
 use super::flow::flow_slot;
 
@@ -31,7 +31,7 @@ pub fn make_op(course: &Course, ids: &[Id]) -> Option<(Op, Id)> {
     let mut placed: Vec<(usize, Block)> = Vec::new();
     let mut parent = None;
     for id in ids {
-        if flow_slot(course, id).is_some() || podium_render::flow::is_reflow_root(find_block(course, id)?) {
+        if flow_slot(course, id).is_some() || scormcraft_render::flow::is_reflow_root(find_block(course, id)?) {
             return None;
         }
         let (p, index) = locate(course, id)?;
@@ -135,8 +135,8 @@ pub fn uses(course: &Course, id: &Id) -> usize {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::ShapeKind;
-    use podium_core::Validate;
+    use scormcraft_core::schema::ShapeKind;
+    use scormcraft_core::Validate;
 
     fn shape(x: f64, y: f64) -> Block {
         Block::new(Position { x, y }, Size { width: 100.0, height: 50.0 }, crate::editor::actions::new_shape(ShapeKind::Rectangle))

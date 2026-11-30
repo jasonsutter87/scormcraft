@@ -3,8 +3,8 @@
 //! value box, and the lists of things a trigger can point at.
 
 use dioxus::prelude::*;
-use podium_core::schema::{ScalarValue, VariableType};
-use podium_core::Id;
+use scormcraft_core::schema::{ScalarValue, VariableType};
+use scormcraft_core::Id;
 
 use super::lookup::Lookup;
 use super::refs::default_for;

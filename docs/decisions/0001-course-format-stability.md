@@ -4,15 +4,15 @@ Status: accepted for the rules, proposed for the upgrade step. Recorded 2026-10-
 
 ## Context
 
-The course document (`podium_core::schema::Course`, serialised with serde)
-is Podium's long-lived format. The server keeps every saved revision in
+The course document (`scormcraft_core::schema::Course`, serialised with serde)
+is SCORMCraft's long-lived format. The server keeps every saved revision in
 `course_revisions`, the studio edits it, and SCORM, xAPI and HTML exports
 will ship it inside packages that LMSs keep for years. Any course saved
 today has to load in every later build.
 
 The types were designed as a clean break from Lectern's schema (see
 ARCHITECTURE.md, "Domain model decisions"), and `lectern-import` converts
-older Lectern files before they reach `podium-core`. Inside Podium, every
+older Lectern files before they reach `scormcraft-core`. Inside SCORMCraft, every
 document so far is `schemaVersion` `1.0.0`, and nothing reads that field
 except to check that it is semver.
 
@@ -31,7 +31,7 @@ except to check that it is semver.
    below, which has to exist before the first such change ships.
 
 The conventions behind rule 1 (casing per enum, units, the dropping of
-unknown fields) are listed in the `podium_core::schema` module docs.
+unknown fields) are listed in the `scormcraft_core::schema` module docs.
 
 ## Proposed upgrade step
 

@@ -1,8 +1,8 @@
 use std::collections::BTreeMap;
 
-use podium_core::schema::{Block, BlockKind, Course};
-use podium_core::Validate;
-use podium_theme_packs::ThemePack;
+use scormcraft_core::schema::{Block, BlockKind, Course};
+use scormcraft_core::Validate;
+use scormcraft_theme_packs::ThemePack;
 use serde_json::{json, Value};
 
 use super::*;
@@ -117,7 +117,7 @@ fn changing_pack_changes_every_layout_and_never_a_word() {
                 continue;
             }
             // Each pack's own layout, named for the slide's category.
-            let cat = |s: &Slide| podium_theme_packs::layout::layout_category(s);
+            let cat = |s: &Slide| scormcraft_theme_packs::layout::layout_category(s);
             assert!(cat(s1).is_some(), "{what}: not laid out");
             assert_eq!(cat(s1), cat(s2), "{what}: the category changed");
             assert_ne!(shape_of(s1), shape_of(s2), "{what}: Soft Modern looks like Trail Guide");
@@ -219,7 +219,7 @@ fn a_panel_for_items_goes_when_there_are_none() {
 
 #[test]
 fn labels_are_the_layouts_words_and_never_the_courses() {
-    let label = |text: &str| json!({ "id": podium_core::Id::with_prefix("text").to_string(), "type": "text", "name": "Label",
+    let label = |text: &str| json!({ "id": scormcraft_core::Id::with_prefix("text").to_string(), "type": "text", "name": "Label",
         "position": {"x": 40, "y": 8}, "size": {"width": 200, "height": 20}, "content": {"en": format!("<p>{text}</p>")} });
     let mut v = serde_json::to_value(pack("trail-guide").layout(TemplateCategory::Steps).unwrap()).unwrap();
     let blocks = v["blocks"].as_array_mut().unwrap();

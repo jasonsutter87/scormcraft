@@ -43,7 +43,7 @@ test('on a long phone page, a full-height edge bar runs the length of the page',
   await openCourse(page, 'phishing-awareness');
   await page.getByRole('button', { name: /^Slide 2:/ }).click();
   await page.getByRole('group', { name: 'Show the slide on' }).getByRole('button', { name: 'Phone' }).click();
-  const stage = page.locator('#phone-screen .podium-stage');
+  const stage = page.locator('#phone-screen .scormcraft-stage');
   await expect(stage).toBeVisible();
   const [pageHeight, tallest] = await stage.evaluate((s) => {
     const blocks = [...s.querySelectorAll('[data-id]')].filter((b) => getComputedStyle(b).position === 'absolute');

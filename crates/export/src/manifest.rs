@@ -3,7 +3,7 @@
 //! that the content reports its own completion and result, so a 2004 LMS
 //! doesn't track them itself.
 
-use podium_core::schema::Course;
+use scormcraft_core::schema::Course;
 
 /// A SCORM package's manifest, at the package root.
 pub const PATH: &str = "imsmanifest.xml";
@@ -19,7 +19,7 @@ pub enum Version {
     /// SCORM 2004, 4th edition.
     Scorm2004,
     /// xAPI ("Tin Can"): the LMS launches the player with a Learning
-    /// Record Store to report to (see `podium_player::xapi`).
+    /// Record Store to report to (see `scormcraft_player::xapi`).
     Xapi,
     /// A website: the same files with no manifest, for any web host. The
     /// player runs without an LMS, so nothing is tracked.
@@ -69,7 +69,7 @@ pub fn build(course: &Course, version: Version, files: &[&str]) -> String {
     let language = course.metadata.language.as_str();
     let title = course.metadata.title.resolve(language, language).unwrap_or("Course");
     let title = escape(if title.trim().is_empty() { "Course" } else { title });
-    let id = escape(&format!("podium-{}", course.id));
+    let id = escape(&format!("scormcraft-{}", course.id));
     let mut file_tags = String::new();
     for f in files {
         file_tags.push_str(&format!("      <file href=\"{}\"/>\n", escape(&href(f))));

@@ -1,10 +1,10 @@
-//! One Storyline slide into a Podium slide.
+//! One Storyline slide into a SCORMCraft slide.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     AdvanceBehavior, Background, Easing, LayerRevisit, LayoutMode, Slide, SlideBase, SlideKind, SlideLayer, SlideNavigation, SlideRevisit,
     SlideTransition, Timeline, TimelineEntry, TransitionType, MAX_TIMELINE_SEC,
 };
-use podium_core::{Color, Id};
+use scormcraft_core::{Color, Id};
 use roxmltree::Node;
 
 use crate::ctx::{Frame, Owner, Pending, Scope, Shared};
@@ -14,11 +14,11 @@ use crate::text;
 use crate::trigger;
 use crate::xml::{attr, child, children, duration_ms, flag, guid, num};
 
-/// Most triggers Podium keeps on one slide.
+/// Most triggers SCORMCraft keeps on one slide.
 const MAX_TRIGGERS: usize = 200;
-/// Most layers Podium keeps on one slide.
+/// Most layers SCORMCraft keeps on one slide.
 const MAX_LAYERS: usize = 50;
-/// Longest slide Podium keeps, in ms.
+/// Longest slide SCORMCraft keeps, in ms.
 const MAX_SLIDE_MS: f64 = 3_600_000.0;
 
 /// Interaction objects other than the multiple-choice question and the
@@ -42,7 +42,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
     let id = sh.slides.get(attr(root, "g")?)?.clone();
     let own = attr(root, "name").map(str::to_owned).or_else(|| attr(root, "g").and_then(|g| sh.slide_names.get(g).cloned()));
     let name = own.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
-    let name: String = name.unwrap_or_else(|| format!("Slide {number}")).chars().take(podium_core::limits::MAX_NAME).collect();
+    let name: String = name.unwrap_or_else(|| format!("Slide {number}")).chars().take(scormcraft_core::limits::MAX_NAME).collect();
     let len = child(root, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
     let shapes: Vec<Node> = child(root, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
     let layer_nodes: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "sldLayer").collect()).unwrap_or_default();
@@ -133,7 +133,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
     if base.audio.is_some() && sc.audio_start_ms > 0.0 {
         sh.notes.count("narration that starts partway into a slide plays from the start of the slide");
     }
-    base.notes = child(root, "note").and_then(|n| n.text()).and_then(text::plain_of).map(|t| t.chars().take(podium_core::limits::MAX_TEXT).collect());
+    base.notes = child(root, "note").and_then(|n| n.text()).and_then(text::plain_of).map(|t| t.chars().take(scormcraft_core::limits::MAX_TEXT).collect());
     base.background = attr(root, "layoutG").and_then(|g| sh.backgrounds.get(g)).and_then(|c| Color::try_from(c.as_str()).ok()).map(|color| Background { color: Some(color), ..Background::default() });
     base.transition = child(root, "trans").and_then(transition);
     base.advance_behavior = if root.attribute("advMode") == Some("auto") { AdvanceBehavior::Auto } else { AdvanceBehavior::User };
@@ -148,15 +148,15 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
 }
 
 fn truncate<T>(sh: &mut Shared, list: &mut Vec<T>, what: &str) {
-    if list.len() > podium_core::limits::MAX_ITEMS {
-        sh.notes.count(format!("{what} beyond {} were skipped", podium_core::limits::MAX_ITEMS));
-        list.truncate(podium_core::limits::MAX_ITEMS);
+    if list.len() > scormcraft_core::limits::MAX_ITEMS {
+        sh.notes.count(format!("{what} beyond {} were skipped", scormcraft_core::limits::MAX_ITEMS));
+        list.truncate(scormcraft_core::limits::MAX_ITEMS);
     }
 }
 
 fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, number: usize) -> SlideLayer {
     let name = attr(node, "name").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
-    let name: String = name.unwrap_or_else(|| format!("Layer {number}")).chars().take(podium_core::limits::MAX_NAME).collect();
+    let name: String = name.unwrap_or_else(|| format!("Layer {number}")).chars().take(scormcraft_core::limits::MAX_NAME).collect();
     let len = child(node, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
     let shapes: Vec<Node> = child(node, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
     let frame = Frame { origin: (0.0, 0.0), layer: Some(id.clone()), depth: 0, len_ms: len };

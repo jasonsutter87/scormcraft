@@ -1,11 +1,11 @@
 //! Package a course file for an LMS, to try an export without a server:
-//! `cargo run -p podium-export --example export_course -- course.json player-dir out.zip [scorm12|scorm2004]`.
+//! `cargo run -p scormcraft-export --example export_course -- course.json player-dir out.zip [scorm12|scorm2004]`.
 //! Media the course refers to is looked for in `media/` next to the course.
 
 use std::path::{Path, PathBuf};
 
-use podium_core::schema::Course;
-use podium_export::{export_scorm, Version};
+use scormcraft_core::schema::Course;
+use scormcraft_export::{export_scorm, Version};
 
 fn files(dir: &Path, prefix: &str, out: &mut Vec<(String, Vec<u8>)>) {
     for entry in std::fs::read_dir(dir).expect("player dir") {

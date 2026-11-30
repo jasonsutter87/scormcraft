@@ -2,9 +2,9 @@
 //! fill and outline, and arrange; plus the shape list Insert shares.
 
 use dioxus::prelude::*;
-use podium_core::schema::{FontStyle, FontWeight, ShapeKind, TextAlign, TextDecoration};
-use podium_core::Color;
-use podium_render::css::THEME_FONTS;
+use scormcraft_core::schema::{FontStyle, FontWeight, ShapeKind, TextAlign, TextDecoration};
+use scormcraft_core::Color;
+use scormcraft_render::css::THEME_FONTS;
 
 use super::{Big, ColorPick, Group, MenuItem, Popover, Small, Stack, Tool};
 use crate::editor::actions::{self, Arrange, Layout};
@@ -56,7 +56,7 @@ pub fn TextTools() -> Element {
     let italic = style.font_style == FontStyle::Italic;
     let underline = style.text_decoration == TextDecoration::Underline;
     let size = style.font_size.round() as u32;
-    let set = move |field: &'static str, f: fn(&mut podium_core::schema::TextStyle)| {
+    let set = move |field: &'static str, f: fn(&mut scormcraft_core::schema::TextStyle)| {
         actions::patch_selected_once(doc, field, move |b| if let Some(s) = actions::text_style_mut(b) { f(s) })
     };
     let fonts = doc.course.read().theme.fonts.clone();

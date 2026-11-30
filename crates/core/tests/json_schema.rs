@@ -1,17 +1,17 @@
 //! `schema/course.schema.json`: the course format as a JSON Schema, made
-//! from the types themselves so it can't drift from what Podium reads.
+//! from the types themselves so it can't drift from what SCORMCraft reads.
 //! Editors and AI tools can check a course against it before importing.
 //!
-//! The schema checks shape: field names, types, enums. Podium's own
+//! The schema checks shape: field names, types, enums. SCORMCraft's own
 //! validation (`Validate`) also checks what JSON Schema can't, such as ids
 //! that must point at something and text length caps per field.
 //!
 //! After changing the format, regenerate it:
-//! `PODIUM_UPDATE_SCHEMA=1 cargo test -p podium-core --test json_schema`
+//! `SCORMCRAFT_UPDATE_SCHEMA=1 cargo test -p scormcraft-core --test json_schema`
 
 use std::path::{Path, PathBuf};
 
-use podium_core::schema::{Course, SCHEMA_VERSION};
+use scormcraft_core::schema::{Course, SCHEMA_VERSION};
 use serde_json::Value;
 
 fn root() -> PathBuf {
@@ -21,8 +21,8 @@ fn root() -> PathBuf {
 fn schema() -> Value {
     let mut s = serde_json::to_value(schemars::schema_for!(Course)).unwrap();
     let o = s.as_object_mut().unwrap();
-    o.insert("$id".into(), format!("urn:podium:course:{SCHEMA_VERSION}").into());
-    o.insert("title".into(), format!("Podium course, format {SCHEMA_VERSION}").into());
+    o.insert("$id".into(), format!("urn:scormcraft:course:{SCHEMA_VERSION}").into());
+    o.insert("title".into(), format!("SCORMCraft course, format {SCHEMA_VERSION}").into());
     sorted(s)
 }
 
@@ -48,13 +48,13 @@ fn sorted(v: Value) -> Value {
 fn the_committed_schema_is_current() {
     let path = root().join("schema/course.schema.json");
     let made = serde_json::to_string_pretty(&schema()).unwrap() + "\n";
-    if std::env::var_os("PODIUM_UPDATE_SCHEMA").is_some() {
+    if std::env::var_os("SCORMCRAFT_UPDATE_SCHEMA").is_some() {
         std::fs::write(&path, &made).unwrap();
     }
     let committed = std::fs::read_to_string(&path).unwrap_or_default();
     assert!(
         committed == made,
-        "schema/course.schema.json is out of date; run PODIUM_UPDATE_SCHEMA=1 cargo test -p podium-core --test json_schema"
+        "schema/course.schema.json is out of date; run SCORMCRAFT_UPDATE_SCHEMA=1 cargo test -p scormcraft-core --test json_schema"
     );
 }
 

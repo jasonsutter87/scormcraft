@@ -3,7 +3,7 @@
 //! out every other device.
 
 use dioxus::prelude::*;
-use podium_api::{ChangePasswordRequest, UpdateAccountRequest};
+use scormcraft_api::{ChangePasswordRequest, UpdateAccountRequest};
 
 use crate::{api, Route, Session};
 

@@ -232,7 +232,7 @@ pub fn session_time(api: Api, ms: f64) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::Id;
+    use scormcraft_core::Id;
 
     fn id(n: u128) -> Id {
         Id::try_from(uuid_str(n)).unwrap()

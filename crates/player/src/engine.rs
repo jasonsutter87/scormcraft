@@ -33,13 +33,13 @@
 use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
     CaptionCue, NavDirection, NavigationMode, Question, RuleCombinator, ScalarValue, ScoringMode, Slide,
     LayerRevisit, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
     VariableScope,
 };
-use podium_core::{Id, LocaleKey, MediaSrc};
+use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use serde::{Deserialize, Serialize};
 
 use crate::grade::{grade_freeform, grade_question, Answer, Grade, GradeError};
@@ -709,7 +709,7 @@ impl Player {
     /// advance delay has passed, if the slide advances by itself. Triggers
     /// queued this tick run first, and win if they navigate.
     fn auto_advance(&mut self, slide: &Slide, fx: &mut Vec<Effect>, queue: &mut Queue) {
-        let auto = slide.base.advance_behavior == podium_core::schema::AdvanceBehavior::Auto
+        let auto = slide.base.advance_behavior == scormcraft_core::schema::AdvanceBehavior::Auto
             || slide.base.timeline.as_ref().is_some_and(|t| t.auto_advance);
         if !(auto && self.state.ended && self.state.since_end_ms >= slide.base.advance_delay_ms as f64) {
             return;

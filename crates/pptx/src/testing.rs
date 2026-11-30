@@ -1,4 +1,4 @@
-//! Builds small synthetic decks for tests, the way `podium-scorm` builds
+//! Builds small synthetic decks for tests, the way `scormcraft-scorm` builds
 //! test packages.
 
 use crate::archive::testing::zip_of;

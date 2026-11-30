@@ -1,4 +1,4 @@
-//! Theme packs: importing a `.podiumtheme` file, and listing, reading and
+//! Theme packs: importing a `.scormcrafttheme` file, and listing, reading and
 //! deleting an organisation's packs.
 //!
 //! Importing uploads the pack's fonts and images as the organisation's
@@ -21,11 +21,11 @@ use axum::extract::State;
 use axum::http::StatusCode;
 use axum::response::Response;
 use axum::Json;
-use podium_api::{Page, ThemePackResponse};
-use podium_auth::Permission;
-use podium_core::{Id, MimeType};
-use podium_store::{AssetStore, NewAsset, StoreError, ThemePackRecord, ThemePackStore};
-use podium_theme_packs::{is_newer, PackError, Package};
+use scormcraft_api::{Page, ThemePackResponse};
+use scormcraft_auth::Permission;
+use scormcraft_core::{Id, MimeType};
+use scormcraft_store::{AssetStore, NewAsset, StoreError, ThemePackRecord, ThemePackStore};
+use scormcraft_theme_packs::{is_newer, PackError, Package};
 
 use crate::auth::Authed;
 use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult};
@@ -39,7 +39,7 @@ fn response(r: ThemePackRecord) -> ThemePackResponse {
 /// The packs in the binary that are valid. An invalid one is logged and left
 /// out; a test fails on it, so it doesn't ship.
 pub fn shipped() -> Vec<Package> {
-    podium_theme_packs::builtin::packages()
+    scormcraft_theme_packs::builtin::packages()
         .into_iter()
         .filter_map(|r| match r {
             Ok(p) => Some(p),
@@ -82,7 +82,7 @@ async fn install(s: &AppState, tenant: &Id, actor: Option<&Id>, package: Package
         let Some(bytes) = package.files.get(&file) else { continue };
         let mime = Package::mime_of(&file).and_then(|m| MimeType::try_from(m).ok());
         let Some(mime) = mime else {
-            failure = Some(ApiError::invalid("files", format!("{file} is not a file type Podium keeps")));
+            failure = Some(ApiError::invalid("files", format!("{file} is not a file type SCORMCraft keeps")));
             break;
         };
         let name = file.rsplit('/').next().unwrap_or(&file).to_owned();

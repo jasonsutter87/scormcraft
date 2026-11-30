@@ -1,12 +1,12 @@
-//! `podium theme check` and `podium theme pack`, run as a pack author would.
+//! `scormcraft theme check` and `scormcraft theme pack`, run as a pack author would.
 
 use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 
-use podium_theme_packs::Package;
+use scormcraft_theme_packs::Package;
 
-fn podium(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_podium")).args(args).output().expect("podium runs")
+fn scormcraft(args: &[&str]) -> Output {
+    Command::new(env!("CARGO_BIN_EXE_scormcraft")).args(args).output().expect("scormcraft runs")
 }
 
 fn stdout(o: &Output) -> String {
@@ -19,7 +19,7 @@ fn repo(path: &str) -> String {
 
 /// A fresh empty folder for one test.
 fn scratch(name: &str) -> PathBuf {
-    let dir = std::env::temp_dir().join(format!("podium-cli-theme-{name}-{}", std::process::id()));
+    let dir = std::env::temp_dir().join(format!("scormcraft-cli-theme-{name}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(&dir).unwrap();
     dir
@@ -40,7 +40,7 @@ fn copy_dir(from: &Path, to: &Path) {
 
 #[test]
 fn check_accepts_the_starter_and_built_in_packs() {
-    let out = podium(&["theme", "check", &repo("docs/themes/starter"), &repo("crates/theme-packs/packs/field-manual")]);
+    let out = scormcraft(&["theme", "check", &repo("docs/themes/starter"), &repo("crates/theme-packs/packs/field-manual")]);
     assert!(out.status.success(), "{}", stdout(&out));
     let text = stdout(&out);
     assert!(text.contains("ok    ") && text.contains("Starter 1.0.1") && text.contains("7 layout(s)"), "{text}");
@@ -48,14 +48,14 @@ fn check_accepts_the_starter_and_built_in_packs() {
 }
 
 #[test]
-fn pack_writes_a_file_podium_imports() {
+fn pack_writes_a_file_scormcraft_imports() {
     let dir = scratch("pack");
-    let file = dir.join("starter.podiumtheme");
-    let out = podium(&["theme", "pack", &repo("docs/themes/starter"), "-o", file.to_str().unwrap()]);
+    let file = dir.join("starter.scormcrafttheme");
+    let out = scormcraft(&["theme", "pack", &repo("docs/themes/starter"), "-o", file.to_str().unwrap()]);
     assert!(out.status.success(), "{}", stdout(&out));
     let package = Package::from_zip(&std::fs::read(&file).unwrap()).expect("the packed file imports");
     assert_eq!(package.pack.id, "starter");
-    let again = podium(&["theme", "check", file.to_str().unwrap()]);
+    let again = scormcraft(&["theme", "check", file.to_str().unwrap()]);
     assert!(again.status.success(), "{}", stdout(&again));
 }
 
@@ -69,8 +69,8 @@ fn a_broken_pack_is_explained_and_not_written() {
     std::fs::write(&manifest, json).unwrap();
     std::fs::remove_file(pack.join("media/dot.png")).unwrap();
 
-    let file = dir.join("out.podiumtheme");
-    let out = podium(&["theme", "pack", pack.to_str().unwrap(), "-o", file.to_str().unwrap()]);
+    let file = dir.join("out.scormcrafttheme");
+    let out = scormcraft(&["theme", "pack", pack.to_str().unwrap(), "-o", file.to_str().unwrap()]);
     assert!(!out.status.success());
     let text = stdout(&out);
     assert!(text.contains("FAIL") && text.contains("/id: must be 1-64 lowercase"), "{text}");
@@ -81,9 +81,9 @@ fn a_broken_pack_is_explained_and_not_written() {
 #[test]
 fn check_fails_a_file_that_isnt_a_pack() {
     let dir = scratch("notazip");
-    let file = dir.join("x.podiumtheme");
+    let file = dir.join("x.scormcrafttheme");
     std::fs::write(&file, b"not a zip").unwrap();
-    let out = podium(&["theme", "check", file.to_str().unwrap()]);
+    let out = scormcraft(&["theme", "check", file.to_str().unwrap()]);
     assert!(!out.status.success());
     assert!(stdout(&out).contains("not a zip file"), "{}", stdout(&out));
 }

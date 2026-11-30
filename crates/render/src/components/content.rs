@@ -8,11 +8,11 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Block, BlockKind, BlockLocalizedString, Component, HotspotShape, ImageBlockFit, ImageFilter,
     ScalarValue, ScrollDirection, ShapeKind, SlotFill, TextStyle, VideoChapter, VideoProvider,
 };
-use podium_core::{CaptionSrc, Id, LocaleKey, MediaSrc, SafeKey};
+use scormcraft_core::{CaptionSrc, Id, LocaleKey, MediaSrc, SafeKey};
 
 use super::video::{AudioPlayer, VideoPlayer};
 use super::{BlockEvent, BlockView, Env};

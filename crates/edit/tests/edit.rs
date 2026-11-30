@@ -1,6 +1,6 @@
-use podium_core::schema::{Block, BlockKind, Course, Position, ShapeKind, Size};
-use podium_core::{Id, Validate};
-use podium_edit::{apply, locate, slide_with_fresh_ids, with_fresh_ids, EditError, History, Op, Parent};
+use scormcraft_core::schema::{Block, BlockKind, Course, Position, ShapeKind, Size};
+use scormcraft_core::{Id, Validate};
+use scormcraft_edit::{apply, locate, slide_with_fresh_ids, with_fresh_ids, EditError, History, Op, Parent};
 use serde_json::json;
 
 fn id(n: u32) -> String {
@@ -79,18 +79,18 @@ fn every_op_inverts_exactly() {
 #[test]
 fn insert_replace_and_setting_ops_invert_exactly() {
     let original = course();
-    let scene: podium_core::schema::Scene = serde_json::from_value(json!({ "id": id(50), "name": "New",
+    let scene: scormcraft_core::schema::Scene = serde_json::from_value(json!({ "id": id(50), "name": "New",
         "slides": [{ "id": id(51), "name": "S", "type": "content" }] })).unwrap();
-    let slide: podium_core::schema::Slide =
+    let slide: scormcraft_core::schema::Slide =
         serde_json::from_value(json!({ "id": id(52), "name": "Inserted", "type": "content" })).unwrap();
-    let replacement: podium_core::schema::Slide =
+    let replacement: scormcraft_core::schema::Slide =
         serde_json::from_value(json!({ "id": id(4), "name": "Two, replaced", "type": "content", "blocks": [
             { "id": id(53), "type": "shape", "shape": "circle", "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } }
         ] })).unwrap();
     let mut metadata = original.metadata.clone();
-    metadata.title.0.insert(podium_core::LocaleKey::try_from("en").unwrap(), "Retitled".into());
+    metadata.title.0.insert(scormcraft_core::LocaleKey::try_from("en").unwrap(), "Retitled".into());
     let mut theme = original.theme.clone();
-    theme.colors.primary = podium_core::Color::hex("#123456");
+    theme.colors.primary = scormcraft_core::Color::hex("#123456");
     let mut navigation = original.navigation.clone();
     navigation.allow_skip = true;
     let mut scoring = original.scoring.clone();
@@ -103,7 +103,7 @@ fn insert_replace_and_setting_ops_invert_exactly() {
         Op::SetMetadata { metadata },
         Op::SetTheme { theme },
         Op::SetFonts { fonts: serde_json::from_value(json!({ "a": { "id": id(55), "family": "Archivo", "source": "uploaded", "url": "media/a.woff2" } })).unwrap() },
-        Op::SetStageSize { size: podium_core::schema::StageSize { width: 800, height: 600 } },
+        Op::SetStageSize { size: scormcraft_core::schema::StageSize { width: 800, height: 600 } },
         Op::SetNavigation { navigation },
         Op::SetScoring { scoring },
         Op::SetVariables { variables },
@@ -126,8 +126,8 @@ fn insert_replace_and_setting_ops_invert_exactly() {
 fn every_op_rejects_bad_targets_and_indexes() {
     let original = course();
     let mut c = original.clone();
-    let scene = |n: u32| serde_json::from_value::<podium_core::schema::Scene>(json!({ "id": id(n), "name": "N", "slides": [] })).unwrap();
-    let slide = |n: u32| serde_json::from_value::<podium_core::schema::Slide>(json!({ "id": id(n), "name": "N", "type": "content" })).unwrap();
+    let scene = |n: u32| serde_json::from_value::<scormcraft_core::schema::Scene>(json!({ "id": id(n), "name": "N", "slides": [] })).unwrap();
+    let slide = |n: u32| serde_json::from_value::<scormcraft_core::schema::Slide>(json!({ "id": id(n), "name": "N", "type": "content" })).unwrap();
     let cases: Vec<(Op, EditError)> = vec![
         (Op::InsertScene { index: 3, scene: scene(60) }, EditError::BadIndex(3)),
         (Op::InsertScene { index: 0, scene: scene(3) }, EditError::DuplicateId(iid(3))),
@@ -197,12 +197,12 @@ fn history_coalesces_drags() {
     h.seal();
     h.apply(&mut c, Op::RenameScene { id: iid(2), name: "Z".into() }, None).unwrap();
     assert!(h.undo(&mut c).unwrap());
-    assert_eq!(podium_edit::find_block(&c, &iid(10)).unwrap().base.position.x, 30.0);
+    assert_eq!(scormcraft_edit::find_block(&c, &iid(10)).unwrap().base.position.x, 30.0);
     assert!(h.undo(&mut c).unwrap());
     assert_eq!(c, start, "one undo reverts the whole drag");
     assert!(!h.undo(&mut c).unwrap());
     assert!(h.redo(&mut c).unwrap());
-    assert_eq!(podium_edit::find_block(&c, &iid(10)).unwrap().base.position.x, 30.0);
+    assert_eq!(scormcraft_edit::find_block(&c, &iid(10)).unwrap().base.position.x, 30.0);
 }
 
 #[test]

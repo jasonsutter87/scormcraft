@@ -5,13 +5,13 @@ use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Course, FeedbackStyle, LocalizedString, PhonePanels, RegionName, SlideTransition, StageSize, SwipeDirection, TransitionType,
 };
-use podium_core::{Id, LocaleKey};
-use podium_player::{Answer, Effect, Input, Player as Engine, Refusal};
-use podium_render::components::{BlockEvent, Captions, Env, MorphFrom, ReducedMotion, Reflow, Stage, View};
-use podium_render::css::{Assets, BaseUrl};
+use scormcraft_core::{Id, LocaleKey};
+use scormcraft_player::{Answer, Effect, Input, Player as Engine, Refusal};
+use scormcraft_render::components::{BlockEvent, Captions, Env, MorphFrom, ReducedMotion, Reflow, Stage, View};
+use scormcraft_render::css::{Assets, BaseUrl};
 
 use crate::chrome::{activation_stays_here, Bar};
 use crate::dialog::Dialog;
@@ -40,7 +40,7 @@ pub struct Toast {
 #[derive(Debug, Clone, PartialEq)]
 pub struct Graded {
     pub id: Id,
-    pub grade: podium_player::Grade,
+    pub grade: scormcraft_player::Grade,
     pub attempts: u32,
     /// Tries still allowed, when the question has a limit.
     pub left: Option<u32>,
@@ -112,9 +112,9 @@ impl Ctl {
         let Some(lms) = self.lms.peek().clone() else { return };
         let Ok(engine) = self.engine.try_read() else { return };
         let state = engine.state();
-        let suspend = podium_player::lms::encode_state(state, lms.suspend_limit());
+        let suspend = scormcraft_player::lms::encode_state(state, lms.suspend_limit());
         let location = engine.current_slide().id().to_string();
-        let progress = podium_player::lms::Progress {
+        let progress = scormcraft_player::lms::Progress {
             completed: state.completed,
             passed: state.passed,
             // Before any answer the score would read 0, which an LMS shows as a fail.
@@ -258,7 +258,7 @@ impl Ctl {
                 // The new slide's media start at the learner's speed and volume.
                 let (volume, speed) = (if *self.muted.peek() { 0.0 } else { *self.volume.peek() }, *self.speed.peek());
                 spawn(async move {
-                    podium_platform::sleep(100).await;
+                    scormcraft_platform::sleep(100).await;
                     media_levels(volume, speed);
                 });
             }
@@ -269,7 +269,7 @@ impl Ctl {
                 self.layer_focus.write().push(before);
                 let sel = format!("[data-layer=\"{layer_id}\"]");
                 spawn(async move {
-                    podium_platform::sleep(0).await;
+                    scormcraft_platform::sleep(0).await;
                     focus::focus_selector(&sel);
                 });
             }
@@ -330,7 +330,7 @@ fn refusal_text(reason: Refusal) -> Option<&'static str> {
 // `'unsafe-eval'` in a page's Content-Security-Policy, and the studio's
 // policy doesn't allow it.
 
-fn play_audio(base: &str, src: &podium_core::MediaSrc) {
+fn play_audio(base: &str, src: &scormcraft_core::MediaSrc) {
     let url = BaseUrl(base.to_owned()).url(src);
     #[cfg(not(target_arch = "wasm32"))]
     crate::native::play_audio(&url);
@@ -390,7 +390,7 @@ fn media_levels(volume: f64, speed: f64) {
 fn media_levels(volume: f64, speed: f64) {
     use web_sys::wasm_bindgen::JsCast;
     let Some(doc) = web_sys::window().and_then(|w| w.document()) else { return };
-    let Ok(list) = doc.query_selector_all(".podium-stage video, .podium-stage audio") else { return };
+    let Ok(list) = doc.query_selector_all(".scormcraft-stage video, .scormcraft-stage audio") else { return };
     for i in 0..list.length() {
         if let Some(m) = list.item(i).and_then(|n| n.dyn_into::<web_sys::HtmlMediaElement>().ok()) {
             m.set_volume(volume);
@@ -401,13 +401,13 @@ fn media_levels(volume: f64, speed: f64) {
 
 fn tracing_status(completed: bool, passed: Option<bool>, score: Option<f64>) {
     #[cfg(not(target_arch = "wasm32"))]
-    eprintln!("podium: completed={completed} passed={passed:?} score={score:?}");
+    eprintln!("scormcraft: completed={completed} passed={passed:?} score={score:?}");
     #[cfg(target_arch = "wasm32")]
-    web_sys::console::log_1(&format!("podium: completed={completed} passed={passed:?} score={score:?}").into());
+    web_sys::console::log_1(&format!("scormcraft: completed={completed} passed={passed:?} score={score:?}").into());
 }
 
 fn now_ms() -> f64 {
-    podium_platform::now_ms()
+    scormcraft_platform::now_ms()
 }
 
 /// The engine input for something the learner did to a block.
@@ -454,7 +454,7 @@ fn use_engine_clock(ctl: Ctl, start_at: Option<Id>) {
     use_future(move || async move {
         let mut last = now_ms();
         loop {
-            podium_platform::sleep(TICK_MS).await;
+            scormcraft_platform::sleep(TICK_MS).await;
             let t = now_ms();
             ctl.send(Input::Tick { ms: (t - last).min(MAX_TICK_MS) * *ctl.speed.peek() });
             last = t;
@@ -530,13 +530,13 @@ pub fn Player(
     let course = use_hook(move || match course.a11y {
         Some(_) => {
             let mut c = (*course).clone();
-            podium_a11y::enforce_minimum_text(&mut c);
+            scormcraft_a11y::enforce_minimum_text(&mut c);
             Arc::new(c)
         }
         None => course,
     });
     let contrast = if course.a11y.as_ref().is_some_and(|a| a.high_contrast) { "more" } else { "normal" };
-    let seed = (podium_platform::random() * u32::MAX as f64) as u64;
+    let seed = (scormcraft_platform::random() * u32::MAX as f64) as u64;
     // An xAPI launch read its saved place before the player started; a
     // SCORM LMS is asked now.
     let (session, resume) = use_hook(|| match xapi {
@@ -633,7 +633,7 @@ pub fn Player(
 
     if exit == Exit::Left {
         return rsx! {
-            div { class: "podium-player", style: "{look.style}", "data-scheme": look.scheme, "data-density": look.density,
+            div { class: "scormcraft-player", style: "{look.style}", "data-scheme": look.scheme, "data-density": look.density,
                 ExitedView {}
             }
         };
@@ -641,7 +641,7 @@ pub fn Player(
 
     rsx! {
         div {
-            class: "podium-player",
+            class: "scormcraft-player",
             style: "{look.style}",
             "data-scheme": look.scheme,
             "data-density": look.density,
@@ -675,14 +675,14 @@ pub fn Player(
                 }
             },
             // Behind a dialog nothing can be reached.
-            div { class: "podium-chrome", "inert": modal.then_some("true"),
+            div { class: "scormcraft-chrome", "inert": modal.then_some("true"),
                 Bar { region: RegionName::Top, widgets: top }
-                div { class: "podium-body",
+                div { class: "scormcraft-body",
                     if !phone {
                         SidePanel { region: RegionName::Left }
                     }
-                    main { class: "podium-main",
-                        div { class: "podium-stagearea",
+                    main { class: "scormcraft-main",
+                        div { class: "scormcraft-stagearea",
                             Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
                         }
                         if phone {
@@ -725,9 +725,9 @@ fn DrawerView(region: RegionName, sheet: bool) -> Element {
     if available(&ctl, &layout.region(region).widgets).is_empty() {
         return rsx! {};
     }
-    let class = if sheet { "podium-drawer sheet" } else { "podium-drawer" };
+    let class = if sheet { "scormcraft-drawer sheet" } else { "scormcraft-drawer" };
     rsx! {
-        div { class: "podium-scrim", onclick: move |_| shell.drawer.set(None) }
+        div { class: "scormcraft-scrim", onclick: move |_| shell.drawer.set(None) }
         Dialog { label: "Course panels", class, on_close: move |_| shell.drawer.set(None),
             SideContent { region, phone: true }
         }
@@ -740,15 +740,15 @@ fn ExitDialog() -> Element {
     let ctl = use_context::<Ctl>();
     let mut shell = use_context::<Shell>();
     rsx! {
-        div { class: "podium-scrim", onclick: move |_| shell.exit.set(Exit::Closed) }
-        Dialog { label: "Leave the course?", class: "podium-modal", on_close: move |_| shell.exit.set(Exit::Closed),
+        div { class: "scormcraft-scrim", onclick: move |_| shell.exit.set(Exit::Closed) }
+        Dialog { label: "Leave the course?", class: "scormcraft-modal", on_close: move |_| shell.exit.set(Exit::Closed),
             h2 { "Leave the course?" }
             p { "Your progress is saved. Next time you'll pick up right where you left off." }
-            div { class: "podium-modal-actions",
-                button { r#type: "button", class: "podium-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), "Stay" }
+            div { class: "scormcraft-modal-actions",
+                button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), "Stay" }
                 button {
                     r#type: "button",
-                    class: "podium-button",
+                    class: "scormcraft-button",
                     onclick: move |_| {
                         ctl.leave();
                         shell.exit.set(Exit::Left);
@@ -766,13 +766,13 @@ fn ExitedView() -> Element {
     let ctl = use_context::<Ctl>();
     let mut shell = use_context::<Shell>();
     rsx! {
-        div { class: "podium-message", role: "status",
-            div { class: "podium-exited",
+        div { class: "scormcraft-message", role: "status",
+            div { class: "scormcraft-exited",
                 h1 { "You have left the course" }
                 p { "Your progress is saved. You can close this window." }
                 // An LMS session ends for good; a course on its own can go on.
                 if !ctl.in_lms() {
-                    button { r#type: "button", class: "podium-button", onclick: move |_| shell.exit.set(Exit::Closed), "Return to the course" }
+                    button { r#type: "button", class: "scormcraft-button", onclick: move |_| shell.exit.set(Exit::Closed), "Return to the course" }
                 }
             }
         }
@@ -789,7 +789,7 @@ fn CaptionsBelow() -> Element {
         return rsx! {};
     }
     let text = e.caption_now(&locale).map(|c| c.text.clone()).unwrap_or_default();
-    rsx! { div { class: "podium-captions-below", "aria-live": "polite", "aria-atomic": "true", "{text}" } }
+    rsx! { div { class: "scormcraft-captions-below", "aria-live": "polite", "aria-atomic": "true", "{text}" } }
 }
 
 /// A slide's transition, or its scene's when it has none.
@@ -825,7 +825,7 @@ fn use_leaving(slide_id: &Id, transition: Option<&SlideTransition>) -> Option<Le
         });
         if let Some(l) = &leaving {
             let (shown, id) = (shown.clone(), l.slide_id.clone());
-            podium_platform::after(l.duration_ms as u32 + 50, move || {
+            scormcraft_platform::after(l.duration_ms as u32 + 50, move || {
                 let mut s = shown.borrow_mut();
                 if s.1.as_ref().is_some_and(|l| l.slide_id == id) {
                     s.1 = None;
@@ -876,8 +876,8 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
     // engine would re-render this on every clock tick.
     let engine = ctl.engine.peek();
     let slide = engine.course().slides().find(|s| s.id() == &slide_id);
-    let results = slide.is_some_and(|s| matches!(s.kind, podium_core::schema::SlideKind::Results { .. }));
-    let reflows = slide.is_some_and(podium_render::flow::reflows);
+    let results = slide.is_some_and(|s| matches!(s.kind, scormcraft_core::schema::SlideKind::Results { .. }));
+    let reflows = slide.is_some_and(scormcraft_render::flow::reflows);
     // Questions placed on the slide are asked there, not in the panel.
     let panel = has_quiz && engine.slide_questions().iter().any(|q| q.base.placement.is_none());
     drop(engine);
@@ -886,14 +886,14 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
     let mut swipe_from = use_signal(|| None::<(f64, f64, f64)>);
     let swipe_down = move |e: PointerEvent| {
         let p = e.client_coordinates();
-        swipe_from.set(Some((p.x, p.y, podium_platform::epoch_ms())));
+        swipe_from.set(Some((p.x, p.y, scormcraft_platform::epoch_ms())));
     };
     // A page that scrolls takes vertical drags for itself.
     let vertical = !(phone && reflows);
     let swipe_up = move |e: PointerEvent| {
         let Some((x, y, t)) = swipe_from.take() else { return };
         let p = e.client_coordinates();
-        if let Some(direction) = swipe(p.x - x, p.y - y, podium_platform::epoch_ms() - t, vertical) {
+        if let Some(direction) = swipe(p.x - x, p.y - y, scormcraft_platform::epoch_ms() - t, vertical) {
             ctl.send(Input::Swipe { direction });
         }
     };
@@ -909,7 +909,7 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
         let min_height = if has_quiz || results { 0.0 } else { h / scale };
         return rsx! {
             div {
-                class: "podium-viewport reflow",
+                class: "scormcraft-viewport reflow",
                 onpointerdown: swipe_down,
                 onpointerup: swipe_up,
                 onresize: move |e| {
@@ -931,7 +931,7 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
     }
     rsx! {
         div {
-            class: "podium-viewport",
+            class: "scormcraft-viewport",
             onpointerdown: swipe_down,
             onpointerup: swipe_up,
             onresize: move |e| {
@@ -942,7 +942,7 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
                 }
             },
             div {
-                class: "podium-scaler",
+                class: "scormcraft-scaler",
                 style: "width:{stage.width as f64 * scale()}px;height:{stage.height as f64 * scale()}px;",
                 div {
                     style: "position:relative;transform:scale({scale()});transform-origin:0 0;width:{stage.width}px;height:{stage.height}px;overflow:hidden;",
@@ -983,7 +983,7 @@ fn PhonePage(slide_id: Id, transition: Option<SlideTransition>, scale: f64, min_
     let mut page = use_signal(|| min_height);
     rsx! {
         div {
-            class: "podium-scaler",
+            class: "scormcraft-scaler",
             style: "width:{PHONE_WIDTH * scale}px;height:{page() * scale}px;",
             div {
                 style: "position:relative;transform:scale({scale});transform-origin:0 0;width:{PHONE_WIDTH}px;",
@@ -1028,7 +1028,7 @@ fn ToastView() -> Element {
         FeedbackStyle::Info => "info",
     };
     rsx! {
-        div { class: "podium-toast podium-toast-{kind}", role: "status", onkeydown: activation_stays_here,
+        div { class: "scormcraft-toast scormcraft-toast-{kind}", role: "status", onkeydown: activation_stays_here,
             span { "{t.text}" }
             button { r#type: "button", "aria-label": "Dismiss", onclick: move |_| ctl.toast.set(None), "×" }
         }
@@ -1039,7 +1039,7 @@ fn ToastView() -> Element {
 fn ResultsPanel() -> Element {
     let ctl = use_context::<Ctl>();
     let engine = ctl.engine.read();
-    let podium_core::schema::SlideKind::Results { show_score, show_pass_fail, retry_allowed, max_retries, .. } =
+    let scormcraft_core::schema::SlideKind::Results { show_score, show_pass_fail, retry_allowed, max_retries, .. } =
         engine.current_slide().kind.clone()
     else {
         return rsx! {};
@@ -1053,23 +1053,23 @@ fn ResultsPanel() -> Element {
         return rsx! {};
     }
     rsx! {
-        div { class: "podium-results", role: "region", "aria-label": "Results", onkeydown: activation_stays_here,
+        div { class: "scormcraft-results", role: "region", "aria-label": "Results", onkeydown: activation_stays_here,
             if show_score {
                 if let Some(s) = score {
-                    div { class: "podium-score", "{s.round()}%" }
+                    div { class: "scormcraft-score", "{s.round()}%" }
                 } else {
-                    div { class: "podium-score", "No scored questions" }
+                    div { class: "scormcraft-score", "No scored questions" }
                 }
             }
             if show_pass_fail {
                 match passed {
-                    Some(true) => rsx! { div { class: "podium-pass", "Passed" } },
-                    Some(false) => rsx! { div { class: "podium-fail", "Not passed" } },
+                    Some(true) => rsx! { div { class: "scormcraft-pass", "Passed" } },
+                    Some(false) => rsx! { div { class: "scormcraft-fail", "Not passed" } },
                     None => rsx! {},
                 }
             }
             if retry_allowed && retries_left > 0 && passed != Some(true) {
-                button { r#type: "button", class: "podium-button", onclick: move |_| ctl.send(Input::Retry),
+                button { r#type: "button", class: "scormcraft-button", onclick: move |_| ctl.send(Input::Retry),
                     "Retry ({retries_left} left)"
                 }
             }

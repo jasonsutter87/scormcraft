@@ -1,5 +1,5 @@
 [package]
-name = "podium-templates"
+name = "scormcraft-templates"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

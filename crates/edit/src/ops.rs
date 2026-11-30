@@ -9,11 +9,11 @@
 
 use std::collections::HashSet;
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     A11yConfig, Block, Component, BlockKind, BranchingPath, Course, CourseMetadata, NavigationConfig, PlayerConfig, QuestionPool, Scene,
     FontRegistry, ScoringConfig, Slide, SlideKind, SlideMaster, StageSize, Theme, Variable,
 };
-use podium_core::Id;
+use scormcraft_core::Id;
 use serde::{Deserialize, Serialize};
 
 /// Where a block lives.
@@ -54,7 +54,7 @@ pub enum Op {
     /// Swap the question pools whole (used to repair them after a removal).
     SetQuestionPools { pools: Vec<QuestionPool> },
     SetPlayer { player: Option<PlayerConfig> },
-    /// The course's accessibility settings (`None`: Podium's defaults).
+    /// The course's accessibility settings (`None`: SCORMCraft's defaults).
     SetA11y { a11y: Option<A11yConfig> },
     /// Everything at once, as when an earlier version is restored. The
     /// course keeps its id whatever `course` says.

@@ -7,9 +7,9 @@
 //! `BlockKind::Group`), so grouping moves their positions into the group's
 //! frame and ungrouping moves them back.
 
-use podium_core::schema::{Block, BlockKind, Course, Position, Size};
-use podium_core::Id;
-use podium_edit::{apply, find_block, locate, remove_blocks, Op, Parent};
+use scormcraft_core::schema::{Block, BlockKind, Course, Position, Size};
+use scormcraft_core::Id;
+use scormcraft_edit::{apply, find_block, locate, remove_blocks, Op, Parent};
 
 use super::flow::flow_slot;
 
@@ -45,7 +45,7 @@ pub fn group_op(course: &Course, ids: &[Id]) -> Option<(Op, Id)> {
         }
         let (p, index) = locate(course, id)?;
         // A flow slide's root container must stay on the slide to reflow.
-        if podium_render::flow::is_reflow_root(find_block(course, id)?) {
+        if scormcraft_render::flow::is_reflow_root(find_block(course, id)?) {
             return None;
         }
         if parent.get_or_insert_with(|| p.clone()) != &p {
@@ -108,8 +108,8 @@ pub fn selected_group(course: &Course, selection: &[Id]) -> Option<Id> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use podium_core::schema::ShapeKind;
-    use podium_core::Validate;
+    use scormcraft_core::schema::ShapeKind;
+    use scormcraft_core::Validate;
 
     fn shape(x: f64, y: f64) -> Block {
         Block::new(Position { x, y }, Size { width: 100.0, height: 50.0 }, crate::editor::actions::new_shape(ShapeKind::Rectangle))

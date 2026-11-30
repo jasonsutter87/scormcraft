@@ -4,9 +4,9 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use podium_core::schema::{AnswerChoice, DragItem, DropZone, MatchPair, Question, QuestionKind, Widget};
-use podium_core::Id;
-use podium_player::{Answer, Input};
+use scormcraft_core::schema::{AnswerChoice, DragItem, DropZone, MatchPair, Question, QuestionKind, Widget};
+use scormcraft_core::Id;
+use scormcraft_player::{Answer, Input};
 
 use crate::app::Ctl;
 use crate::dialog::Dialog;
@@ -24,7 +24,7 @@ pub fn QuizPanel(all: bool) -> Element {
     rsx! {
         // Keys typed here belong to the question: arrows move between choices
         // and text is an answer, not a key press or a slide change.
-        section { class: "podium-quiz", "aria-label": "Questions", onkeydown: move |e| e.stop_propagation(),
+        section { class: "scormcraft-quiz", "aria-label": "Questions", onkeydown: move |e| e.stop_propagation(),
             for q in questions {
                 QuestionView { key: "{q.base.id}-{epoch}", question: q.clone() }
             }
@@ -59,16 +59,16 @@ fn PlacedQuestion(question: Question) -> Element {
     let reveal = ctl.last_grade.read().as_ref().is_some_and(|g| g.id == qid && !g.grade.correct && g.left == Some(0));
     let multiple = *allow_multiple;
     let kind = if multiple { "checkbox" } else { "radio" };
-    let font = place.style.as_ref().map(podium_render::css::font).unwrap_or_default();
-    let accent = place.accent.as_ref().map(|c| format!("--podium-accent:{c};")).unwrap_or_default();
+    let font = place.style.as_ref().map(scormcraft_render::css::font).unwrap_or_default();
+    let accent = place.accent.as_ref().map(|c| format!("--scormcraft-accent:{c};")).unwrap_or_default();
     let prompt = ctl.text(&question.base.prompt);
     rsx! {
-        fieldset { class: "podium-placed-question", style: "{accent}",
-            legend { class: "podium-placed-prompt", "{prompt}" }
+        fieldset { class: "scormcraft-placed-question", style: "{accent}",
+            legend { class: "scormcraft-placed-prompt", "{prompt}" }
             for (c, b) in choices.iter().zip(place.choices.iter()) {
                 label {
                     key: "{c.id}",
-                    class: if reveal && c.correct { "podium-placed-choice right" } else { "podium-placed-choice" },
+                    class: if reveal && c.correct { "scormcraft-placed-choice right" } else { "scormcraft-placed-choice" },
                     style: "left:{b.position.x}px;top:{b.position.y}px;width:{b.size.width}px;height:{b.size.height}px;{font}",
                     input {
                         r#type: kind,
@@ -155,21 +155,21 @@ fn QuestionView(question: Question) -> Element {
             let mut toast = ctl.toast;
             toast.set(Some(crate::app::Toast {
                 text: "Please answer before submitting.".into(),
-                style: podium_core::schema::FeedbackStyle::Info,
+                style: scormcraft_core::schema::FeedbackStyle::Info,
             }));
         }
     };
 
     rsx! {
-        fieldset { class: "podium-question",
+        fieldset { class: "scormcraft-question",
             legend { "{prompt}" }
             {body}
-            div { class: "podium-question-footer",
+            div { class: "scormcraft-question-footer",
                 if !outside {
-                    button { r#type: "button", class: "podium-button", onclick: submit, "{submit_label}" }
+                    button { r#type: "button", class: "scormcraft-button", onclick: submit, "{submit_label}" }
                 }
                 if let Some(r) = record {
-                    span { class: "podium-attempts", "Attempt {r.attempts}" }
+                    span { class: "scormcraft-attempts", "Attempt {r.attempts}" }
                 }
             }
         }
@@ -184,7 +184,7 @@ fn ChoiceInputs(name: String, choices: Vec<AnswerChoice>, multiple: bool, reveal
     let kind = if multiple { "checkbox" } else { "radio" };
     rsx! {
         for c in choices.iter() {
-            label { key: "{c.id}", class: if reveal && c.correct { "podium-choice right" } else { "podium-choice" },
+            label { key: "{c.id}", class: if reveal && c.correct { "scormcraft-choice right" } else { "scormcraft-choice" },
                 input {
                     r#type: kind,
                     name: "{name}",
@@ -213,7 +213,7 @@ fn TrueFalseInputs(name: String, reveal: Option<bool>, on_answer: EventHandler<A
     let mut picked = use_signal(|| None::<bool>);
     rsx! {
         for (label, value) in [("True", true), ("False", false)] {
-            label { key: "{label}", class: if reveal == Some(value) { "podium-choice right" } else { "podium-choice" },
+            label { key: "{label}", class: if reveal == Some(value) { "scormcraft-choice right" } else { "scormcraft-choice" },
                 input {
                     r#type: "radio",
                     name: "{name}",
@@ -234,7 +234,7 @@ fn TextInput(on_answer: EventHandler<Answer>) -> Element {
     let mut text = use_signal(String::new);
     rsx! {
         input {
-            class: "podium-text",
+            class: "scormcraft-text",
             r#type: "text",
             "aria-label": "Your answer",
             value: "{text}",
@@ -256,7 +256,7 @@ fn MatchingInputs(pairs: Vec<MatchPair>, on_answer: EventHandler<Answer>) -> Ele
     options.reverse();
     rsx! {
         for p in pairs.iter() {
-            label { key: "{p.id}", class: "podium-match",
+            label { key: "{p.id}", class: "scormcraft-match",
                 span { "{ctl.text(&p.prompt)}" }
                 select {
                     onchange: {
@@ -288,7 +288,7 @@ fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, on_answer: EventH
     let mut placed = use_signal(BTreeMap::<Id, String>::new);
     rsx! {
         for item in items.iter() {
-            label { key: "{item.id}", class: "podium-match",
+            label { key: "{item.id}", class: "scormcraft-match",
                 span { "{ctl.text(&item.label)}" }
                 select {
                     onchange: {
@@ -335,29 +335,29 @@ pub fn FeedbackDialog() -> Element {
         open.set(false);
     };
     rsx! {
-        div { class: "podium-scrim" }
+        div { class: "scormcraft-scrim" }
         Dialog {
             label: title,
-            class: if correct { "podium-feedback-dialog correct" } else { "podium-feedback-dialog incorrect" },
+            class: if correct { "scormcraft-feedback-dialog correct" } else { "scormcraft-feedback-dialog incorrect" },
             role: "alertdialog",
             on_close: move |_| close(),
-            div { class: "podium-feedback-bar" }
-            div { class: "podium-feedback-body",
-                div { class: "podium-feedback-title",
-                    span { class: "podium-badge-icon", "aria-hidden": "true",
+            div { class: "scormcraft-feedback-bar" }
+            div { class: "scormcraft-feedback-body",
+                div { class: "scormcraft-feedback-title",
+                    span { class: "scormcraft-badge-icon", "aria-hidden": "true",
                         Icon { path: if correct { icons::CHECK } else { icons::ALERT }, size: 24, stroke: 2.6 }
                     }
                     h2 { "{title}" }
                 }
-                p { class: "podium-feedback-text", "{body}" }
+                p { class: "scormcraft-feedback-text", "{body}" }
                 if let Some(t) = tries.filter(|_| retry) {
-                    p { class: "podium-attempts", "{t}" }
+                    p { class: "scormcraft-attempts", "{t}" }
                 }
-                div { class: "podium-modal-actions",
+                div { class: "scormcraft-modal-actions",
                     if review.is_some() {
                         button {
                             r#type: "button",
-                            class: "podium-button secondary",
+                            class: "scormcraft-button secondary",
                             onclick: {
                                 let id = g.id.clone();
                                 move |_| {
@@ -371,7 +371,7 @@ pub fn FeedbackDialog() -> Element {
                     if retry {
                         button {
                             r#type: "button",
-                            class: "podium-button",
+                            class: "scormcraft-button",
                             onclick: {
                                 let id = g.id.clone();
                                 move |_| {
@@ -386,7 +386,7 @@ pub fn FeedbackDialog() -> Element {
                     } else {
                         button {
                             r#type: "button",
-                            class: "podium-button",
+                            class: "scormcraft-button",
                             onclick: move |_| {
                                 close();
                                 // On to the next slide, when this one's work is done.

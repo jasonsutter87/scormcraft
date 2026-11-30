@@ -3,9 +3,9 @@
 //! whole scene.
 
 use dioxus::prelude::*;
-use podium_core::schema::{Course, Scene};
-use podium_core::Id;
-use podium_edit::{slide_with_fresh_ids, Op};
+use scormcraft_core::schema::{Course, Scene};
+use scormcraft_core::Id;
+use scormcraft_edit::{slide_with_fresh_ids, Op};
 
 use crate::editor::Doc;
 
@@ -70,7 +70,7 @@ pub fn duplicate_scene(mut doc: Doc, scene: &Id) {
 pub fn delete_scene(doc: Doc, scene: &Id) {
     // The op is built first, so the course isn't still being read when the
     // edit writes it.
-    let op = (doc.course.peek().scenes.len() > 1).then(|| podium_edit::remove_scene(&doc.course.peek(), scene));
+    let op = (doc.course.peek().scenes.len() > 1).then(|| scormcraft_edit::remove_scene(&doc.course.peek(), scene));
     if op.is_some_and(|op| doc.edit(op, None)) {
         doc.fix_selection();
     }
@@ -144,19 +144,19 @@ mod tests {
 
     #[test]
     fn every_move_it_proposes_applies_and_keeps_the_course_valid() {
-        use podium_core::Validate;
+        use scormcraft_core::Validate;
         let c = course();
         for (slide, scene, index) in [(11, 20, 0), (13, 10, 0), (12, 20, 1), (11, 10, 99)] {
             let Ok(Some(op)) = move_op(&c, &pid(slide), &pid(scene), index) else { panic!("{slide} {scene} {index}") };
             let mut next = c.clone();
-            podium_edit::apply(&mut next, op).unwrap();
+            scormcraft_edit::apply(&mut next, op).unwrap();
             assert!(next.check().is_ok());
         }
     }
 
     #[test]
     fn a_copied_scene_shares_no_ids_and_still_validates() {
-        use podium_core::Validate;
+        use scormcraft_core::Validate;
         let mut c = course();
         let copy = copy_of(&c.scenes[0]);
         assert_eq!(copy.name, "a copy");
@@ -164,6 +164,6 @@ mod tests {
         c.scenes.insert(1, copy);
         assert!(c.check().is_ok(), "{:?}", c.check().err());
         // 3 scenes, 7 slides and 7 blocks; a repeated id would shrink the set.
-        assert_eq!(podium_edit::ops::all_ids(&c).len(), 3 + 7 + 7);
+        assert_eq!(scormcraft_edit::ops::all_ids(&c).len(), 3 + 7 + 7);
     }
 }

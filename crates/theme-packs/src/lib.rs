@@ -1,5 +1,5 @@
 //! Theme packs: a course theme, colourways, fonts and slide templates in one
-//! `.podiumtheme` file. See `docs/themes/README.md` for the format.
+//! `.scormcrafttheme` file. See `docs/themes/README.md` for the format.
 //!
 //! The types and their checks (`pack`) build for WebAssembly, so the studio
 //! uses them without the zip reader (`archive`) or the packs shipped in the

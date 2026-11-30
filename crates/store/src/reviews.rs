@@ -11,7 +11,7 @@
 //! its first comment.
 
 use async_trait::async_trait;
-use podium_core::{now, Id, Timestamp, Validator};
+use scormcraft_core::{now, Id, Timestamp, Validator};
 use serde::{Deserialize, Serialize};
 
 use crate::rows::{db_time, parse_id, parse_time};
@@ -42,7 +42,7 @@ impl ReviewLink {
     }
 }
 
-/// A link about to be stored. `token_hash` is `podium_auth::token_hash` of
+/// A link about to be stored. `token_hash` is `scormcraft_auth::token_hash` of
 /// the token handed to the reviewer.
 #[derive(Debug, Clone)]
 pub struct NewReviewLink<'a> {
@@ -240,7 +240,7 @@ impl ReviewStore for Database {
     async fn create_review_link(&self, tenant: &Id, link: NewReviewLink<'_>) -> Result<ReviewLink> {
         let mut v = Validator::default();
         let name = link.reviewer_name.trim();
-        v.len_between("name", name, 1, podium_core::limits::MAX_NAME);
+        v.len_between("name", name, 1, scormcraft_core::limits::MAX_NAME);
         let email = normalize_email(link.reviewer_email);
         if email.is_none() {
             v.error("email", "is not a valid email address");
@@ -341,7 +341,7 @@ impl ReviewStore for Database {
     async fn add_comment(&self, tenant: &Id, course: &Id, author: Author<'_>, c: NewComment) -> Result<Comment> {
         let mut v = Validator::default();
         let body = c.body.trim();
-        v.len_between("body", body, 1, podium_core::limits::MAX_TEXT);
+        v.len_between("body", body, 1, scormcraft_core::limits::MAX_TEXT);
         check_fraction(&mut v, "x", c.x);
         check_fraction(&mut v, "y", c.y);
         if c.x.is_some() != c.y.is_some() {

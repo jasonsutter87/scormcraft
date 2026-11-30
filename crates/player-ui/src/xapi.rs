@@ -1,5 +1,5 @@
 //! The player's connection to an xAPI Learning Record Store, when an LMS
-//! launched it that way (see [`podium_player::xapi`] for what is sent).
+//! launched it that way (see [`scormcraft_player::xapi`] for what is sent).
 //!
 //! Requests go out with `fetch` and nothing waits on them, except reading
 //! the learner's saved place before the course starts. They are sent with
@@ -9,8 +9,8 @@ use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::Arc;
 
-use podium_core::schema::Course;
-use podium_player::xapi::{self, Launch, Now, Object, Outcome, Sent, Verb};
+use scormcraft_core::schema::Course;
+use scormcraft_player::xapi::{self, Launch, Now, Object, Outcome, Sent, Verb};
 use web_sys::wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Headers, RequestInit, Response};
 
@@ -26,7 +26,7 @@ pub struct XapiStart {
 /// The launch in this page's URL and the learner's saved place, or `None`
 /// when the page wasn't launched for xAPI. `course` supplies the activity id
 /// when the launch names none.
-pub async fn xapi_start(course: &podium_core::schema::Course) -> Option<XapiStart> {
+pub async fn xapi_start(course: &scormcraft_core::schema::Course) -> Option<XapiStart> {
     let query = web_sys::window()?.location().search().ok()?;
     let launch = xapi::parse_launch(&query, Some(&course.activity_id()))?;
     let state = fetch_text(&launch, "GET", &xapi::state_url(&launch)).await;
@@ -61,9 +61,9 @@ impl Link {
 
     /// A question was answered: what was asked, what the learner said, and
     /// how it was graded.
-    pub(crate) fn answered(&self, question: &podium_core::schema::Question, answer: &podium_player::Answer, grade: &podium_player::Grade, _attempts: u32) {
+    pub(crate) fn answered(&self, question: &scormcraft_core::schema::Question, answer: &scormcraft_player::Answer, grade: &scormcraft_player::Grade, _attempts: u32) {
         let lang = self.lang();
-        let text = |s: &podium_core::schema::LocalizedString| s.resolve(&lang, &lang).unwrap_or_default().to_owned();
+        let text = |s: &scormcraft_core::schema::LocalizedString| s.resolve(&lang, &lang).unwrap_or_default().to_owned();
         let definition = xapi::interaction(question, &lang, &text);
         let outcome = Outcome {
             success: Some(grade.correct),
@@ -85,7 +85,7 @@ impl Link {
     }
 
     /// Send what has changed since the last report, and save the place.
-    pub(crate) fn report(&self, progress: &podium_player::lms::Progress) {
+    pub(crate) fn report(&self, progress: &scormcraft_player::lms::Progress) {
         let title = self.title();
         let slide_title = self.course.slides().find(|s| s.id().as_str() == progress.location).map(|s| s.base.name.clone()).unwrap_or_default();
         let now = Now {
@@ -107,7 +107,7 @@ impl Link {
     }
 
     /// The session is over.
-    pub(crate) fn finish(&self, progress: &podium_player::lms::Progress) {
+    pub(crate) fn finish(&self, progress: &scormcraft_player::lms::Progress) {
         self.report(progress);
         let title = self.title();
         let outcome = Outcome { session_ms: Some(progress.session_ms), ..Outcome::default() };
@@ -174,12 +174,12 @@ async fn fetch(launch: &Launch, method: &str, url: &str, body: Option<(&str, &st
         Some(r) => {
             // A missing state document is how a first launch looks.
             if r.status() != 404 {
-                web_sys::console::warn_1(&format!("podium: the LRS answered {} to {method}", r.status()).into());
+                web_sys::console::warn_1(&format!("scormcraft: the LRS answered {} to {method}", r.status()).into());
             }
             None
         }
         None => {
-            web_sys::console::warn_1(&"podium: could not reach the LRS".into());
+            web_sys::console::warn_1(&"scormcraft: could not reach the LRS".into());
             None
         }
     }

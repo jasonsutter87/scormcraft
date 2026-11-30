@@ -146,7 +146,7 @@ fn ExportPage() -> Element {
         h1 { "Export" }
         div { class: "backstage-card",
             h2 { "Package" }
-            p { "Make a package your LMS can play and track, or a website to put on any web host. Either holds this course, so Podium can import it again." }
+            p { "Make a package your LMS can play and track, or a website to put on any web host. Either holds this course, so SCORMCraft can import it again." }
             fieldset { class: "backstage-formats",
                 legend { "Format" }
                 for (value, label, hint) in FORMATS {

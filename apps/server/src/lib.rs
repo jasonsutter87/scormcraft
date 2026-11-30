@@ -1,4 +1,4 @@
-//! Podium's HTTP API. [`app`] builds the router so tests can drive it
+//! SCORMCraft's HTTP API. [`app`] builds the router so tests can drive it
 //! without a socket; `main.rs` adds configuration and serves it.
 
 mod assets;
@@ -27,7 +27,7 @@ use axum::http::{HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::routing::{get, post};
 use axum::{Json, Router};
-use podium_store::{Assets, BlobStore, Database};
+use scormcraft_store::{Assets, BlobStore, Database};
 use tower_http::trace::TraceLayer;
 
 pub use billing::BillingConfig;
@@ -63,7 +63,7 @@ pub struct Config {
     /// it the export endpoint answers `503`. Read on each export.
     pub player_dir: Option<std::path::PathBuf>,
     /// The address people reach the server at, without a trailing slash,
-    /// for links in email (`https://podium.example.com`).
+    /// for links in email (`https://scormcraft.example.com`).
     pub public_url: String,
     pub mail: MailConfig,
     /// Charging through Stripe; `None` charges nothing.
@@ -100,7 +100,7 @@ pub struct AppState {
     /// Held while a tenant's built-in theme packs are installed.
     theme_seeding: Arc<tokio::sync::Mutex<()>>,
     /// The theme packs every organisation is given: those built into the binary.
-    builtin_packs: Arc<Vec<podium_theme_packs::Package>>,
+    builtin_packs: Arc<Vec<scormcraft_theme_packs::Package>>,
 }
 
 impl AppState {
@@ -124,7 +124,7 @@ impl AppState {
 impl AppState {
     /// Give every organisation these theme packs instead of the ones built
     /// into the binary. For tests.
-    pub fn with_builtin_packs(mut self, packs: Vec<podium_theme_packs::Package>) -> Self {
+    pub fn with_builtin_packs(mut self, packs: Vec<scormcraft_theme_packs::Package>) -> Self {
         self.builtin_packs = Arc::new(packs);
         self
     }
@@ -144,15 +144,15 @@ fn created<T: serde::Serialize>(location: String, body: T) -> error::ApiResult<R
 }
 
 /// URL of a tenant-scoped resource, e.g. `tenant_path(&t, "courses/{id}")`.
-fn tenant_path(tenant: &podium_core::Id, rest: &str) -> String {
-    format!("{}/tenants/{tenant}/{rest}", podium_api::API_PREFIX)
+fn tenant_path(tenant: &scormcraft_core::Id, rest: &str) -> String {
+    format!("{}/tenants/{tenant}/{rest}", scormcraft_api::API_PREFIX)
 }
 
 /// A request path as logged: a review token is a credential, so it is cut
 /// out, from the API's paths and from the studio's reviewer page alike.
 fn logged_path(path: &str) -> std::borrow::Cow<'_, str> {
-    let api = format!("{}{}", podium_api::API_PREFIX, podium_api::REVIEW_PATH);
-    for review in [api.as_str(), podium_api::REVIEW_PATH] {
+    let api = format!("{}{}", scormcraft_api::API_PREFIX, scormcraft_api::REVIEW_PATH);
+    for review in [api.as_str(), scormcraft_api::REVIEW_PATH] {
         if let Some(rest) = path.strip_prefix(review) {
             let after = rest.find('/').map_or("", |i| &rest[i..]);
             return format!("{review}…{after}").into();
@@ -179,7 +179,7 @@ pub fn app(state: AppState) -> Router {
         .route("/assets/{asset}", get(assets::get).delete(assets::delete))
         .route("/assets/{asset}/content", get(assets::content))
         .route("/media/{file}", get(assets::media))
-        // A `.podiumtheme` zip, like an import, so it may be as large as an upload.
+        // A `.scormcrafttheme` zip, like an import, so it may be as large as an upload.
         .route("/themes", get(themes::list).post(themes::import).layer(DefaultBodyLimit::max(state.config.max_upload_bytes)))
         .route("/themes/{theme}", get(themes::get).delete(themes::delete))
         .route("/voiceover/voices", get(voiceover::voices))
@@ -219,7 +219,7 @@ pub fn app(state: AppState) -> Router {
         .nest("/tenants/{tenant}", tenant);
     let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
-        .nest(podium_api::API_PREFIX, v1)
+        .nest(scormcraft_api::API_PREFIX, v1)
         // Unknown API paths (including an unversioned `/api/me`) are JSON
         // 404s, never the studio page.
         .route("/api/{*rest}", axum::routing::any(|| async { ApiError::NotFound }));
@@ -244,7 +244,7 @@ pub fn app(state: AppState) -> Router {
         .layer(DefaultBodyLimit::max(state.config.max_json_bytes))
         .layer(axum::middleware::from_fn(middleware::json_errors))
         .layer(TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<_>| {
-            let id = req.headers().get(podium_api::REQUEST_ID_HEADER).and_then(|v| v.to_str().ok()).unwrap_or("");
+            let id = req.headers().get(scormcraft_api::REQUEST_ID_HEADER).and_then(|v| v.to_str().ok()).unwrap_or("");
             tracing::info_span!("request", request_id = %id, method = %req.method(), uri = %logged_path(req.uri().path()))
         }))
         // Outermost, so the trace span can see the id.

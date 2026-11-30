@@ -4,9 +4,9 @@
 //! desktop view, which is where a flow slide's layout is set.
 
 use dioxus::prelude::*;
-use podium_core::Id;
-use podium_render::components::{Env, Reflow, Stage, View};
-use podium_render::css::BaseUrl;
+use scormcraft_core::Id;
+use scormcraft_render::components::{Env, Reflow, Stage, View};
+use scormcraft_render::css::BaseUrl;
 
 use super::ui::Ui;
 use super::Doc;
@@ -50,7 +50,7 @@ pub fn PhoneCanvas() -> Element {
         return rsx! { main { class: "phone-canvas", "No slide selected." } };
     };
     let stage = doc.course.read().stage_size;
-    let reflows = podium_render::flow::reflows(&slide);
+    let reflows = scormcraft_render::flow::reflows(&slide);
     let h = (room() - CHROME).clamp(MIN_SCREEN, SCREEN.1);
     let w = h * SCREEN.0 / SCREEN.1;
     let pick = move |e: MouseEvent| async move {

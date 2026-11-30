@@ -16,7 +16,7 @@ use super::next_id;
 const FOCUSABLE: &str = r#"a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])"#;
 
 /// Marks an element whose keyboard handling is already attached.
-const HANDLED: &str = "data-podium-keys";
+const HANDLED: &str = "data-scormcraft-keys";
 
 thread_local! {
     /// Where focus goes back to, by the token [`use_return_focus`] gave.
@@ -65,7 +65,7 @@ pub fn use_return_focus() -> String {
     use_drop(move || {
         let Some(el) = RETURN.with(|r| r.borrow_mut().remove(&owned)) else { return };
         // After the closing markup is gone, or focus would land on it.
-        podium_platform::after(0, move || {
+        scormcraft_platform::after(0, move || {
             if el.is_connected() {
                 focus(&el);
             }
@@ -171,7 +171,7 @@ pub fn refocus_if_lost(id: &str, fallback: &'static str) {
     if !focused {
         return;
     }
-    podium_platform::after(0, move || {
+    scormcraft_platform::after(0, move || {
         if let Some(el) = document().and_then(|d| d.query_selector(fallback).ok().flatten()) {
             focus(&el);
         }

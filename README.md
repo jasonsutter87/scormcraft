@@ -1,9 +1,54 @@
-# Podium
+<p align="center">
+  <img src="docs/brand/banner.png" alt="SCORMCraft: Leave Articulate. Keep every course." width="900">
+</p>
 
-White-label courseware authoring: interactive eLearning courses with
-quizzes, branching and animation, published to SCORM, xAPI and HTML.
-Podium is the Rust successor to the Lectern proof of concept. See
-[ARCHITECTURE.md](ARCHITECTURE.md) for the design and the roadmap.
+# SCORMCraft
+
+[![License: MIT](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
+
+**Leave Articulate. Keep every course.** SCORMCraft is a free, open-source
+eLearning authoring tool, an alternative to Storyline and Articulate 360. Build
+interactive courses with slides, quizzes, branching, layers and animation in a
+design-tool-style studio, import your existing Storyline, PowerPoint and SCORM
+content, and publish to SCORM 1.2, SCORM 2004, xAPI and plain HTML. Your
+courses stay yours: open formats, no subscription, no lock-in.
+
+Website: <https://tryscormcraft.com>
+
+## Download
+
+Get the latest Mac (`SCORMCraft.dmg`), Windows (`.msi`) and Linux (`.deb`,
+`.AppImage`) builds from the
+[Releases page](https://github.com/jasonsutter87/scormcraft/releases).
+
+## Build from source
+
+You need a recent stable Rust toolchain. The desktop app and the web player use
+the [Dioxus CLI](https://dioxuslabs.com) (`dx`, version 0.7.10) and the
+`wasm32-unknown-unknown` target.
+
+```sh
+cargo build --workspace
+cargo test --workspace
+
+# The player that exported courses ship (needed to export or run the app):
+(cd apps/player-web && dx build --platform web --profile player)
+
+# The Mac app: target/mac/SCORMCraft.app (add --dmg for SCORMCraft.dmg)
+sh apps/studio/macos/bundle.sh
+
+# Windows and Linux packages
+(cd apps/studio && dx bundle --desktop --release --no-default-features --features desktop)
+```
+
+Settings are `SCORMCRAFT_*` environment variables (listed below). The old
+`PODIUM_*` names, from before the project was renamed, are still read when the
+new name is not set. An existing Podium data folder and `podium.db` are moved
+to the SCORMCraft names the first time the new app starts.
+
+Design notes and the roadmap are in [ARCHITECTURE.md](ARCHITECTURE.md). To
+report a security problem, see [SECURITY.md](SECURITY.md). SCORMCraft is
+[MIT licensed](LICENSE); bundled fonts are listed in [NOTICE](NOTICE).
 
 ## Status
 
@@ -36,27 +81,27 @@ Publishing and the `.story`/`.pptx` importers are next.
 ## Running
 
 ```sh
-cargo run -p podium-server          # serves on 127.0.0.1:8080
+cargo run -p scormcraft-server          # serves on 127.0.0.1:8080
 ```
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `PODIUM_ADDR` | `127.0.0.1:8080` | listen address |
-| `PODIUM_DB` | `podium.db` | SQLite file path, or a `libsql://` URL for a hosted database such as Turso (build with `cargo build --release -p podium-server --features remote`) |
-| `PODIUM_DB_TOKEN` | none | auth token for a hosted database |
-| `PODIUM_MEDIA_DIR` | `media` | where uploaded files are stored |
-| `PODIUM_MAX_UPLOAD_MB` | `100` | largest upload, in MiB; uploads stream to disk, so this bounds disk per file, not memory |
-| `PODIUM_SECURE_COOKIES` | `1` | the session cookie is `Secure`; set `0` only to serve plain HTTP in development to a browser that refuses `Secure` cookies on `http://localhost` (Safari). The server warns if it is off on a non-loopback address |
-| `PODIUM_STUDIO_DIR` | none | built studio files to serve at `/` (see below) |
-| `PODIUM_TRUST_PROXY` | `0` | set to `1` only behind a reverse proxy that sets `X-Forwarded-For`; rate limits then key on its last entry instead of the socket address |
+| `SCORMCRAFT_ADDR` | `127.0.0.1:8080` | listen address |
+| `SCORMCRAFT_DB` | `scormcraft.db` | SQLite file path, or a `libsql://` URL for a hosted database such as Turso (build with `cargo build --release -p scormcraft-server --features remote`) |
+| `SCORMCRAFT_DB_TOKEN` | none | auth token for a hosted database |
+| `SCORMCRAFT_MEDIA_DIR` | `media` | where uploaded files are stored |
+| `SCORMCRAFT_MAX_UPLOAD_MB` | `100` | largest upload, in MiB; uploads stream to disk, so this bounds disk per file, not memory |
+| `SCORMCRAFT_SECURE_COOKIES` | `1` | the session cookie is `Secure`; set `0` only to serve plain HTTP in development to a browser that refuses `Secure` cookies on `http://localhost` (Safari). The server warns if it is off on a non-loopback address |
+| `SCORMCRAFT_STUDIO_DIR` | none | built studio files to serve at `/` (see below) |
+| `SCORMCRAFT_TRUST_PROXY` | `0` | set to `1` only behind a reverse proxy that sets `X-Forwarded-For`; rate limits then key on its last entry instead of the socket address |
 | `STRIPE_SECRET_KEY` | none | charge through Stripe (see Billing below); without it nothing is charged |
 | `STRIPE_WEBHOOK_SECRET` | none | the signing secret of the Stripe webhook that calls `/api/v1/billing/webhook` |
-| `PODIUM_TRIAL_DAYS` | `7` | a new organisation's free trial |
+| `SCORMCRAFT_TRIAL_DAYS` | `7` | a new organisation's free trial |
 
 ## Billing
 
 With `STRIPE_SECRET_KEY` set, every organisation gets a free trial
-(`PODIUM_TRIAL_DAYS`), then an owner chooses a plan on Stripe's checkout page
+(`SCORMCRAFT_TRIAL_DAYS`), then an owner chooses a plan on Stripe's checkout page
 from the studio's **Billing** page: Solo, for one person, or Team, per seat.
 A seat is an owner, admin or contributor with access; reviewers and viewers
 are free, and the Team plan's seat count follows the Team page. Stripe reports
@@ -65,8 +110,8 @@ the subscription to `POST /api/v1/billing/webhook`, signed with
 whose plan stopped, is read-only: changing courses, assets, themes or review
 links answers `402`, while viewing, exporting and commenting still work.
 
-In Stripe, give the two monthly prices the lookup keys `podium_solo_monthly`
-and `podium_team_seat_monthly`, and point a webhook at
+In Stripe, give the two monthly prices the lookup keys `scormcraft_solo_monthly`
+and `scormcraft_team_seat_monthly`, and point a webhook at
 `https://<your server>/api/v1/billing/webhook` with the events
 `customer.subscription.created`, `customer.subscription.updated`,
 `customer.subscription.deleted`, `checkout.session.completed`,
@@ -95,16 +140,16 @@ course file's directory.
 
 ## Studio
 
-The studio is served by `podium-server` from the API's own origin, so the
+The studio is served by `scormcraft-server` from the API's own origin, so the
 session cookie and CSRF protection work without cross-origin setup:
 
 ```sh
 cd apps/studio && PATH=$HOME/.cargo/bin:$PATH dx build --platform web && cd ../..
-PODIUM_STUDIO_DIR=target/dx/podium-studio/debug/web/public cargo run -p podium-server
+SCORMCRAFT_STUDIO_DIR=target/dx/scormcraft-studio/debug/web/public cargo run -p scormcraft-server
 # open http://127.0.0.1:8080
 ```
 
-For live reload, run `podium-server` on :8080 and `dx serve` in `apps/studio`;
+For live reload, run `scormcraft-server` on :8080 and `dx serve` in `apps/studio`;
 `Dioxus.toml` proxies `/api` to the server.
 
 Every response carries `X-Content-Type-Options: nosniff`, `X-Frame-Options:
@@ -121,12 +166,12 @@ no form submission).
 ## Mac app
 
 The same studio also builds as a native Mac app: a window of its own with the
-Podium server running inside it, in-process (no network port), its data in
-`~/Library/Application Support/Podium` (`PODIUM_DATA_DIR` to change it):
+SCORMCraft server running inside it, in-process (no network port), its data in
+`~/Library/Application Support/SCORMCraft` (`SCORMCRAFT_DATA_DIR` to change it):
 
 ```sh
-PATH=$HOME/.cargo/bin:$PATH cargo run -p podium-studio --no-default-features --features desktop
-apps/studio/macos/bundle.sh [--with-voice] [--dmg] [--install]   # target/mac/Podium.app
+PATH=$HOME/.cargo/bin:$PATH cargo run -p scormcraft-studio --no-default-features --features desktop
+apps/studio/macos/bundle.sh [--with-voice] [--dmg] [--install]   # target/mac/SCORMCraft.app
 ```
 
 The bundle carries the player its exports ship; `--with-voice` adds the
@@ -140,12 +185,12 @@ drives it through a script bridge that only development builds have.
 ## CLI
 
 ```sh
-cargo run -p podium-cli -- validate course.json
-cargo run -p podium-cli -- import lectern-course.json -o podium-course.json
+cargo run -p scormcraft-cli -- validate course.json
+cargo run -p scormcraft-cli -- import lectern-course.json -o scormcraft-course.json
 ```
 
 `import` prints a note for every change it made to turn a Lectern file into a
-valid Podium course.
+valid SCORMCraft course.
 
 ## API
 
@@ -156,9 +201,9 @@ served at `GET /api/v1/openapi.json`; a test fails if it and the router
 disagree.
 
 All routes are JSON except file uploads and downloads. Authenticate with
-`Authorization: Bearer <token>`. Browsers can use the `podium_session` cookie
+`Authorization: Bearer <token>`. Browsers can use the `scormcraft_session` cookie
 instead; with the cookie, requests that change data must also send an
-`x-podium-csrf` header. Property names are camelCase, ids are UUIDs and
+`x-scormcraft-csrf` header. Property names are camelCase, ids are UUIDs and
 timestamps are RFC 3339 in UTC. Every response carries an `x-request-id`
 (send your own to correlate; it appears in the server log).
 
@@ -201,7 +246,7 @@ parameter, a wrong method, an oversized body):
 | 401 | `unauthorized` | no session, or it expired (`WWW-Authenticate: Bearer`) |
 | 401 | `invalid_credentials` | login with a wrong email or password |
 | 403 | `forbidden` | your role doesn't allow it |
-| 403 | `csrf_required` | a cookie-authenticated write without `x-podium-csrf` |
+| 403 | `csrf_required` | a cookie-authenticated write without `x-scormcraft-csrf` |
 | 404 | `not_found` | no such resource, route, or a tenant you aren't a member of |
 | 405 | `method_not_allowed` | the path exists, the method doesn't (`Allow` lists the right ones) |
 | 409 | `conflict` | a save over a stale revision; `currentRevision` is the latest |
@@ -230,8 +275,8 @@ The studio builds three ways: for the browser (WebAssembly), as the Mac app
 ```sh
 cargo test --workspace
 cargo clippy --workspace --all-targets
-cargo clippy -p podium-studio --no-default-features --features desktop --all-targets
-PATH=$HOME/.cargo/bin:$PATH cargo build -p podium-studio -p podium-player-web --target wasm32-unknown-unknown
+cargo clippy -p scormcraft-studio --no-default-features --features desktop --all-targets
+PATH=$HOME/.cargo/bin:$PATH cargo build -p scormcraft-studio -p scormcraft-player-web --target wasm32-unknown-unknown
 ```
 
 Before changing the course JSON, the SQL schema or the player's resume

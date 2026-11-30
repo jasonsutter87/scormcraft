@@ -1,10 +1,10 @@
-//! The fonts a course names that Podium ships (see `podium_fonts`), given to
+//! The fonts a course names that SCORMCraft ships (see `scormcraft_fonts`), given to
 //! the course as its own font files: a `.story` names its fonts but doesn't
 //! carry them.
 
 use std::collections::BTreeSet;
 
-use podium_core::types::Id;
+use scormcraft_core::types::Id;
 use serde_json::{json, Map, Value};
 
 use crate::media::AssetSink;
@@ -16,14 +16,14 @@ pub fn attach(course: &Value, sink: &mut AssetSink) -> Map<String, Value> {
     families(course, &mut names);
     let mut out = Map::new();
     for name in names {
-        let Some(found) = podium_fonts::find(&name) else { continue };
+        let Some(found) = scormcraft_fonts::find(&name) else { continue };
         for face in found.faces {
             let weights: Vec<String> = match found.weight {
                 Some(w) => vec![w.to_string()],
                 None if face.weights.0 == face.weights.1 => vec![face.weights.0.to_string()],
                 None => vec![face.weights.0.to_string(), face.weights.1.to_string()],
             };
-            let url = sink.intern_bytes(&format!("podium-fonts/{}", face.file), face.file, face.bytes);
+            let url = sink.intern_bytes(&format!("scormcraft-fonts/{}", face.file), face.file, face.bytes);
             let key: String = format!("{}-{}{}", name, weights.join("-"), if face.italic { "-italic" } else { "" })
                 .chars()
                 .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
@@ -97,7 +97,7 @@ mod tests {
         assert_eq!(assets.len(), 4);
         assert!(assets.iter().all(|a| a.mime_type == "font/woff2"));
         // The entries are valid registry entries.
-        let reg: podium_core::schema::FontRegistry = serde_json::from_value(Value::Object(fonts)).unwrap();
+        let reg: scormcraft_core::schema::FontRegistry = serde_json::from_value(Value::Object(fonts)).unwrap();
         assert_eq!(reg.len(), 6);
     }
 }

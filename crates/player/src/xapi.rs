@@ -33,7 +33,7 @@
 //! Where the learner was is kept with the State API under [`STATE_ID`], in
 //! the same resume format SCORM uses (see [`crate::lms`]).
 
-use podium_core::schema::{LocalizedString, Question, QuestionKind};
+use scormcraft_core::schema::{LocalizedString, Question, QuestionKind};
 use serde_json::{json, Value};
 
 use crate::grade::Answer;
@@ -42,7 +42,7 @@ use crate::grade::Answer;
 pub const VERSION: &str = "1.0.3";
 
 /// The state document that holds where the learner was.
-pub const STATE_ID: &str = "podium-resume";
+pub const STATE_ID: &str = "scormcraft-resume";
 
 /// How large a resume state may be, in characters. The State API has no
 /// limit of its own, so this is SCORM 2004's, which the state is already
@@ -198,7 +198,7 @@ pub enum Object<'a> {
     Question { id: &'a str, definition: Value },
 }
 
-/// The xAPI verbs Podium uses, from the ADL vocabulary.
+/// The xAPI verbs SCORMCraft uses, from the ADL vocabulary.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Verb {
     Initialized,
@@ -414,7 +414,7 @@ impl Sent {
 mod tests {
     use super::*;
 
-    const QUERY: &str = "?endpoint=https%3A%2F%2Flrs.example.com%2FxAPI&auth=Basic%20dXNlcjpwYXNz&actor=%7B%22mbox%22%3A%22mailto%3Aada%40example.com%22%2C%22name%22%3A%22Ada%22%7D&activity_id=urn%3Apodium%3Acourse%3A1&registration=760e3480-ba55-4991-94b0-01820dbd23a2&course=podium%2Fcourse.json";
+    const QUERY: &str = "?endpoint=https%3A%2F%2Flrs.example.com%2FxAPI&auth=Basic%20dXNlcjpwYXNz&actor=%7B%22mbox%22%3A%22mailto%3Aada%40example.com%22%2C%22name%22%3A%22Ada%22%7D&activity_id=urn%3Ascormcraft%3Acourse%3A1&registration=760e3480-ba55-4991-94b0-01820dbd23a2&course=scormcraft%2Fcourse.json";
 
     fn launch() -> Launch {
         parse_launch(QUERY, None).expect("an xAPI launch")
@@ -426,7 +426,7 @@ mod tests {
         assert_eq!(l.endpoint, "https://lrs.example.com/xAPI/");
         assert_eq!(l.auth, "Basic dXNlcjpwYXNz");
         assert_eq!(l.actor["mbox"], "mailto:ada@example.com");
-        assert_eq!(l.activity_id, "urn:podium:course:1");
+        assert_eq!(l.activity_id, "urn:scormcraft:course:1");
         assert_eq!(l.registration.as_deref(), Some("760e3480-ba55-4991-94b0-01820dbd23a2"));
         // A space may come as `+`, as browsers encode forms.
         assert_eq!(parse_launch(&QUERY.replace("Basic%20", "Basic+"), None).unwrap().auth, "Basic dXNlcjpwYXNz");
@@ -454,8 +454,8 @@ mod tests {
         assert!(parse_launch(&QUERY.replace("https%3A%2F%2Flrs.example.com", "http%3A%2F%2Flocalhost%3A8080"), None).is_some(), "this machine is fine");
         assert!(parse_launch(&QUERY.replace("https%3A%2F%2Flrs.example.com", "http%3A%2F%2Flocalhost.evil.com"), None).is_none());
         assert!(parse_launch(&QUERY.replace("activity_id", "other"), None).is_none());
-        let from_package = parse_launch(&QUERY.replace("activity_id", "other"), Some("urn:podium:course:9")).unwrap();
-        assert_eq!(from_package.activity_id, "urn:podium:course:9", "the package's own id when the LMS names none");
+        let from_package = parse_launch(&QUERY.replace("activity_id", "other"), Some("urn:scormcraft:course:9")).unwrap();
+        assert_eq!(from_package.activity_id, "urn:scormcraft:course:9", "the package's own id when the LMS names none");
         assert!(parse_launch(&QUERY.replace("%7B", "%5B"), None).is_none(), "the actor must be an object");
         assert!(parse_launch("?endpoint=%ZZ", None).is_none(), "malformed");
     }
@@ -463,7 +463,7 @@ mod tests {
     #[test]
     fn the_state_url_names_the_learner_and_activity() {
         let url = state_url(&launch());
-        assert!(url.starts_with("https://lrs.example.com/xAPI/activities/state?stateId=podium-resume&activityId=urn%3Apodium%3Acourse%3A1&agent=%7B"));
+        assert!(url.starts_with("https://lrs.example.com/xAPI/activities/state?stateId=scormcraft-resume&activityId=urn%3Ascormcraft%3Acourse%3A1&agent=%7B"));
         assert!(url.ends_with("&registration=760e3480-ba55-4991-94b0-01820dbd23a2"));
         assert_eq!(statements_url(&launch()), "https://lrs.example.com/xAPI/statements");
     }
@@ -475,7 +475,7 @@ mod tests {
         let s = statement(&l, Verb::Failed, &Object::Course { title: "Safety" }, &outcome, "id-1", "2026-10-25T08:00:00Z", "en");
         assert_eq!(s["verb"]["id"], "http://adlnet.gov/expapi/verbs/failed");
         assert_eq!(s["actor"]["name"], "Ada");
-        assert_eq!(s["object"]["id"], "urn:podium:course:1");
+        assert_eq!(s["object"]["id"], "urn:scormcraft:course:1");
         assert_eq!(s["object"]["definition"]["name"]["en"], "Safety");
         assert_eq!(s["result"]["score"]["scaled"], 0.667);
         assert_eq!(s["result"]["success"], false);
@@ -484,8 +484,8 @@ mod tests {
         let slide = statement(&l, Verb::Experienced, &Object::Slide { id: "s 1", title: "Intro" }, &Outcome::default(), "id-2", "t", "en");
         assert!(s["context"].get("contextActivities").is_none(), "the course is no part of itself");
         assert_eq!(s["context"]["language"], "en");
-        assert_eq!(slide["object"]["id"], "urn:podium:course:1/slides/s%201");
-        assert_eq!(slide["context"]["contextActivities"]["parent"][0]["id"], "urn:podium:course:1");
+        assert_eq!(slide["object"]["id"], "urn:scormcraft:course:1/slides/s%201");
+        assert_eq!(slide["context"]["contextActivities"]["parent"][0]["id"], "urn:scormcraft:course:1");
         assert!(slide.get("result").is_none());
     }
 
@@ -509,13 +509,13 @@ mod tests {
         assert_eq!(d["interactionType"], "choice");
         assert_eq!(d["choices"][1], json!({ "id": b, "description": { "en": "No" } }));
         assert_eq!(d["correctResponsesPattern"], json!([format!("{a}[,]{b}")]));
-        let answer = Answer::Choices(vec![podium_core::Id::try_from(a).unwrap()]);
+        let answer = Answer::Choices(vec![scormcraft_core::Id::try_from(a).unwrap()]);
         let outcome = Outcome { success: Some(false), points: Some((0.0, 10.0)), response: Some(response(&answer)), ..Outcome::default() };
         let s = statement(&launch(), Verb::Answered, &Object::Question { id: q.base.id.as_str(), definition: d }, &outcome, "id", "t", "en");
         assert_eq!(s["verb"]["id"], "http://adlnet.gov/expapi/verbs/answered");
-        assert_eq!(s["object"]["id"], "urn:podium:course:1/questions/00000110-0000-4000-8000-000000000000");
+        assert_eq!(s["object"]["id"], "urn:scormcraft:course:1/questions/00000110-0000-4000-8000-000000000000");
         assert_eq!(s["result"], json!({ "success": false, "response": a, "score": { "scaled": 0.0, "raw": 0.0, "min": 0, "max": 10.0 } }));
-        assert_eq!(s["context"]["contextActivities"]["parent"][0]["id"], "urn:podium:course:1");
+        assert_eq!(s["context"]["contextActivities"]["parent"][0]["id"], "urn:scormcraft:course:1");
 
         let tf = interaction(&question(json!({ "type": "true-false", "correctAnswer": false })), "en", &en);
         assert_eq!((tf["interactionType"].as_str(), tf["correctResponsesPattern"][0].as_str()), (Some("true-false"), Some("false")));

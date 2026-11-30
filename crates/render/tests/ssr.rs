@@ -3,10 +3,10 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::Course;
-use podium_core::Id;
-use podium_render::components::{Env, Reflow, Stage, View};
-use podium_render::css::BaseUrl;
+use scormcraft_core::schema::Course;
+use scormcraft_core::Id;
+use scormcraft_render::components::{Env, Reflow, Stage, View};
+use scormcraft_render::css::BaseUrl;
 use serde_json::json;
 
 fn id(n: u32) -> String {
@@ -70,11 +70,11 @@ fn renders_safely() {
     let srcdoc = iframe.split("srcdoc=\"").nth(1).expect("srcdoc").split('"').next().unwrap();
     assert!(srcdoc.starts_with("&#60;meta http-equiv=&#34;Content-Security-Policy&#34;"), "{srcdoc}");
     for rule in ["connect-src 'none'", "form-action 'none'", "base-uri 'none'", "default-src 'none'"] {
-        assert!(podium_render::components::EMBED_CSP.contains(rule), "{rule}");
+        assert!(scormcraft_render::components::EMBED_CSP.contains(rule), "{rule}");
     }
     assert!(srcdoc.ends_with("&#60;script&#62;parent.steal()&#60;/script&#62;"), "{srcdoc}");
-    assert!(!html.contains("podium-block-shape"), "hidden block rendered: {html}");
-    assert!(html.contains("podium-block-text"), "{html}");
+    assert!(!html.contains("scormcraft-block-shape"), "hidden block rendered: {html}");
+    assert!(html.contains("scormcraft-block-text"), "{html}");
 }
 
 /// One block of every kind (and the variants `BlockContent` branches on:
@@ -128,7 +128,7 @@ fn every_kind_course() -> Course {
 }
 
 /// Pins the markup of every block kind. Regenerate the fixture with
-/// `PODIUM_BLESS=1` only for an intended rendering change, and review the diff.
+/// `SCORMCRAFT_BLESS=1` only for an intended rendering change, and review the diff.
 #[test]
 fn every_block_kind_renders_as_pinned() {
     let mut dom = VirtualDom::new_with_props(
@@ -138,10 +138,10 @@ fn every_block_kind_renders_as_pinned() {
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom).replace("><", ">\n<");
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/every_block_kind.html");
-    if std::env::var_os("PODIUM_BLESS").is_some() {
+    if std::env::var_os("SCORMCRAFT_BLESS").is_some() {
         std::fs::write(path, &html).unwrap();
     }
-    let want = std::fs::read_to_string(path).expect("fixture missing; run with PODIUM_BLESS=1");
+    let want = std::fs::read_to_string(path).expect("fixture missing; run with SCORMCRAFT_BLESS=1");
     assert!(html == want, "rendering changed; diff against {path}:\n{html}");
 }
 
@@ -179,9 +179,9 @@ fn editing_shows_every_block_unless_timed() {
         dom.rebuild_in_place();
         dioxus_ssr::render(&dom)
     };
-    assert!(render(false, 0.0).contains("podium-block-shape"), "at rest, a later block still shows");
-    assert!(!render(true, 0.0).contains("podium-block-shape"), "timed at 0 s, it hasn't appeared yet");
-    assert!(render(true, 6000.0).contains("podium-block-shape"), "timed at 6 s, it has");
+    assert!(render(false, 0.0).contains("scormcraft-block-shape"), "at rest, a later block still shows");
+    assert!(!render(true, 0.0).contains("scormcraft-block-shape"), "timed at 0 s, it hasn't appeared yet");
+    assert!(render(true, 6000.0).contains("scormcraft-block-shape"), "timed at 6 s, it has");
 }
 
 /// A shape with a hover state that recolours and moves it.
@@ -205,7 +205,7 @@ fn StateHarness(state: Option<String>, preview: Option<String>, editing: bool) -
     let view = use_signal(|| View { states, ..View::default() });
     let course = use_signal(|| Arc::new(stateful_course()));
     let shown = use_signal(|| preview.map(|p| (Id::try_from(id(10)).unwrap(), p)));
-    use_context_provider(|| podium_render::components::StatePreview(shown));
+    use_context_provider(|| scormcraft_render::components::StatePreview(shown));
     use_context_provider(|| Env {
         course,
         assets: BaseUrl("https://cdn.example.com/c1".into()),
@@ -337,7 +337,7 @@ fn the_studio_canvas_is_not_in_the_tab_order() {
     let mut dom = VirtualDom::new_with_props(EditingHarness, props);
     dom.rebuild_in_place();
     let html = dioxus_ssr::render(&dom);
-    assert!(html.contains("class=\"podium-stage\"") && html.contains("inert=\"true\""), "{html}");
+    assert!(html.contains("class=\"scormcraft-stage\"") && html.contains("inert=\"true\""), "{html}");
     // The stage is inert as a whole, so no block grows a tab stop of its own.
     assert!(!html.contains("tabindex"), "{html}");
 }
@@ -423,7 +423,7 @@ fn a_bad_theme_reference_is_rejected_before_it_can_render() {
     for bad in ["var(--pd-accent, red)", "var(--x)", "var(--pd-accent);color:red"] {
         let doc = json!({ "id": id(10), "type": "shape", "shape": "star", "fill": bad,
             "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
-        assert!(serde_json::from_value::<podium_core::schema::Block>(doc).is_err(), "{bad}");
+        assert!(serde_json::from_value::<scormcraft_core::schema::Block>(doc).is_err(), "{bad}");
     }
 }
 
@@ -544,16 +544,16 @@ fn flow_children_still_follow_the_timeline() {
     assert!(tag.contains("position:relative;") && !tag.contains("position:absolute"), "{tag}");
 }
 
-/// Pins the markup of the flow slide. Regenerate with `PODIUM_BLESS=1` only
+/// Pins the markup of the flow slide. Regenerate with `SCORMCRAFT_BLESS=1` only
 /// for an intended rendering change, and review the diff.
 #[test]
 fn flow_slide_renders_as_pinned() {
     let html = render_flow(false, 0.0).replace("><", ">\n<");
     let path = concat!(env!("CARGO_MANIFEST_DIR"), "/tests/fixtures/flow_slide.html");
-    if std::env::var_os("PODIUM_BLESS").is_some() {
+    if std::env::var_os("SCORMCRAFT_BLESS").is_some() {
         std::fs::write(path, &html).unwrap();
     }
-    let want = std::fs::read_to_string(path).expect("fixture missing; run with PODIUM_BLESS=1");
+    let want = std::fs::read_to_string(path).expect("fixture missing; run with SCORMCRAFT_BLESS=1");
     assert!(html == want, "rendering changed; diff against {path}:\n{html}");
 }
 
@@ -633,9 +633,9 @@ fn a_dialog_layer_gets_a_close_button_unless_the_course_closes_it() {
         dioxus_ssr::render(&dom)
     };
     let open = html(c(json!([])));
-    assert!(open.contains(r#"role="dialog""#) && open.contains(r#"aria-modal="true""#) && open.contains("podium-layer-close"), "{open}");
+    assert!(open.contains(r#"role="dialog""#) && open.contains(r#"aria-modal="true""#) && open.contains("scormcraft-layer-close"), "{open}");
     let own = html(c(json!([{ "id": id(6), "event": { "type": "slideStart" }, "actions": [{ "type": "hideLayer", "layerId": id(5) }] }])));
-    assert!(own.contains(r#"role="dialog""#) && !own.contains("podium-layer-close"), "{own}");
+    assert!(own.contains(r#"role="dialog""#) && !own.contains("scormcraft-layer-close"), "{own}");
 }
 
 #[component]
@@ -664,12 +664,12 @@ fn render_phone(course: Course) -> String {
 #[test]
 fn a_reflowed_flow_slide_is_a_phone_wide_page() {
     let html = render_phone(flow_course());
-    let stage = html[html.find("podium-stage").unwrap()..].split('>').next().unwrap().to_owned();
+    let stage = html[html.find("scormcraft-stage").unwrap()..].split('>').next().unwrap().to_owned();
     assert!(stage.contains("width:480px;min-height:800px;") && !stage.contains("height:720px"), "{stage}");
 
     // The root fills the width and grows; its padding is capped for the phone.
     let root = open_tag(&html, 10);
-    for part in [podium_render::flow::REFLOW_ROOT_CSS, "flex-direction:column;", "gap:24px;", "padding:24px 24px 24px 24px;"] {
+    for part in [scormcraft_render::flow::REFLOW_ROOT_CSS, "flex-direction:column;", "gap:24px;", "padding:24px 24px 24px 24px;"] {
         assert!(root.contains(part), "{part} missing from {root}");
     }
     assert!(!root.contains("position:absolute"), "{root}");
@@ -711,7 +711,7 @@ fn a_reflowed_row_that_does_not_wrap_stacks() {
     }))
     .unwrap();
     let slide = course.slides().next().unwrap().clone();
-    assert!(podium_render::flow::reflows(&slide));
+    assert!(scormcraft_render::flow::reflows(&slide));
 
     let html = render_phone(course);
     let row = open_tag(&html, 11);
@@ -741,14 +741,14 @@ fn only_a_slide_with_a_flow_root_reflows() {
         ] }] }]
     }))
     .unwrap();
-    assert!(!podium_render::flow::reflows(free.slides().next().unwrap()));
-    assert!(podium_render::flow::reflows(flow_course().slides().next().unwrap()));
+    assert!(!scormcraft_render::flow::reflows(free.slides().next().unwrap()));
+    assert!(scormcraft_render::flow::reflows(flow_course().slides().next().unwrap()));
 }
 
 #[test]
 fn reduced_motion_fades_instead_of_moving() {
-    use podium_core::schema::{Block, Timeline};
-    use podium_render::motion::{frame, frame_with};
+    use scormcraft_core::schema::{Block, Timeline};
+    use scormcraft_render::motion::{frame, frame_with};
     let block: Block = serde_json::from_value(serde_json::json!({
         "id": "00000001-0000-4000-8000-000000000000", "type": "shape", "shape": "rectangle",
         "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 }

@@ -5,16 +5,16 @@
 //! 2004) on a window above the player's, or on the window that opened it.
 //! It is reached through reflection (`Reflect::get`, `Function::call`):
 //! script text is never evaluated, which the security policy forbids. What
-//! is reported, and the resume format, are in [`podium_player::lms`].
+//! is reported, and the resume format, are in [`scormcraft_player::lms`].
 
 use std::cell::Cell;
 use std::rc::Rc;
 use std::sync::Arc;
 
 use js_sys::{Function, Reflect};
-use podium_player::lms::{self, Api, Progress};
-use podium_core::schema::Course;
-use podium_player::PlayerState;
+use scormcraft_player::lms::{self, Api, Progress};
+use scormcraft_core::schema::Course;
+use scormcraft_player::PlayerState;
 use web_sys::wasm_bindgen::closure::Closure;
 use web_sys::wasm_bindgen::{JsCast, JsValue};
 
@@ -38,7 +38,7 @@ enum Backend {
 }
 
 fn now_ms() -> f64 {
-    podium_platform::now_ms()
+    scormcraft_platform::now_ms()
 }
 
 /// Where the learner was, from an earlier launch.
@@ -61,7 +61,7 @@ impl Lms {
         let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::new(Cell::new(false)) };
         let [init, ..] = lms::api_calls(api);
         if lms.call(init, &[""]).as_deref() != Some("true") {
-            web_sys::console::warn_1(&"podium: the LMS refused to start the session".into());
+            web_sys::console::warn_1(&"scormcraft: the LMS refused to start the session".into());
             return None;
         }
         Some(lms)
@@ -79,7 +79,7 @@ impl Lms {
     pub fn suspend_limit(&self) -> usize {
         match &self.backend {
             Backend::Scorm { api, .. } => api.suspend_limit(),
-            Backend::Xapi(_) => podium_player::xapi::STATE_LIMIT,
+            Backend::Xapi(_) => scormcraft_player::xapi::STATE_LIMIT,
         }
     }
 
@@ -108,7 +108,7 @@ impl Lms {
                 let [_, _, _, set, commit] = lms::api_calls(*api);
                 for (element, value) in lms::cmi_values(*api, progress) {
                     if self.call(set, &[element, &value]).as_deref() != Some("true") {
-                        web_sys::console::warn_1(&format!("podium: the LMS did not accept {element}").into());
+                        web_sys::console::warn_1(&format!("scormcraft: the LMS did not accept {element}").into());
                     }
                 }
                 self.call(commit, &[""]);
@@ -119,7 +119,7 @@ impl Lms {
 
     /// A question was answered and graded. An xAPI LRS is told; SCORM
     /// keeps no per-question record here.
-    pub fn answered(&self, question: &podium_core::schema::Question, answer: &podium_player::Answer, grade: &podium_player::Grade, attempts: u32) {
+    pub fn answered(&self, question: &scormcraft_core::schema::Question, answer: &scormcraft_player::Answer, grade: &scormcraft_player::Grade, attempts: u32) {
         if self.finished.get() {
             return;
         }

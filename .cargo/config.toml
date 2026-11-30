@@ -1,4 +1,4 @@
-# ONNX Runtime's prebuilt macOS library (used by podium-tts) was built
+# ONNX Runtime's prebuilt macOS library (used by scormcraft-tts) was built
 # against a newer SDK than some Command Line Tools ship, and refers to two
 # Core ML classes (macOS 14.4+) the older SDK doesn't list. Let those two
 # resolve when the program starts instead of when it links, and keep the

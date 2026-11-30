@@ -1,5 +1,5 @@
 [package]
-name = "podium-api"
+name = "scormcraft-api"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -8,6 +8,6 @@ publish.workspace = true
 
 [dependencies]
 chrono = { version = "0.4.45", features = ["serde"] }
-podium-core = { version = "0.1.0", path = "../core" }
-podium-theme-packs = { version = "0.1.0", path = "../theme-packs", default-features = false }
+scormcraft-core = { version = "0.1.0", path = "../core" }
+scormcraft-theme-packs = { version = "0.1.0", path = "../theme-packs", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }

@@ -1,6 +1,6 @@
 //! Import of a real deck, when one is available.
 //!
-//! The deck is read from `PODIUM_PPTX_SAMPLE` (default
+//! The deck is read from `SCORMCRAFT_PPTX_SAMPLE` (default
 //! `~/Desktop/sith_training.pptx`) and never copied or modified; without it
 //! the test prints a note and passes. What it expects is worked out from the
 //! deck's own XML, so it holds for any deck, not one particular file.
@@ -9,18 +9,18 @@ use std::collections::BTreeSet;
 use std::io::{Cursor, Read};
 use std::path::PathBuf;
 
-use podium_core::schema::{BlockKind, Course};
-use podium_core::Validate;
+use scormcraft_core::schema::{BlockKind, Course};
+use scormcraft_core::Validate;
 
 fn sample() -> Option<Vec<u8>> {
-    let path = std::env::var_os("PODIUM_PPTX_SAMPLE").map(PathBuf::from).unwrap_or_else(|| {
+    let path = std::env::var_os("SCORMCRAFT_PPTX_SAMPLE").map(PathBuf::from).unwrap_or_else(|| {
         let home = std::env::var_os("HOME").map(PathBuf::from).unwrap_or_default();
         home.join("Desktop/sith_training.pptx")
     });
     match std::fs::read(&path) {
         Ok(b) => Some(b),
         Err(e) => {
-            println!("skipping: no sample deck at {} ({e}); set PODIUM_PPTX_SAMPLE to run this test", path.display());
+            println!("skipping: no sample deck at {} ({e}); set SCORMCRAFT_PPTX_SAMPLE to run this test", path.display());
             None
         }
     }
@@ -57,9 +57,9 @@ fn expected_notes(zip: &mut zip::ZipArchive<Cursor<&[u8]>>, n: usize) -> Option<
 #[test]
 fn imports_the_sample_deck() {
     let Some(bytes) = sample() else { return };
-    assert!(podium_pptx::is_pptx(&bytes));
+    assert!(scormcraft_pptx::is_pptx(&bytes));
     let mut zip = zip::ZipArchive::new(Cursor::new(bytes.as_slice())).expect("a zip");
-    let got = podium_pptx::import(&bytes).expect("the deck imports");
+    let got = scormcraft_pptx::import(&bytes).expect("the deck imports");
     let c: &Course = &got.course;
 
     // Slide count: as many as the deck lists.

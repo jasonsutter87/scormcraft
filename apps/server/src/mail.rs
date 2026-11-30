@@ -1,7 +1,7 @@
 //! Outgoing email: review links for reviewers, and news of comments for the
 //! people building a course.
 //!
-//! With an SMTP server configured (`PODIUM_SMTP_URL`) mail is sent in the
+//! With an SMTP server configured (`SCORMCRAFT_SMTP_URL`) mail is sent in the
 //! background, so a slow mail server never holds up a request; a failure is
 //! logged. Without one nothing is sent: each email is logged by recipient
 //! and subject only, since bodies carry review links, and the studio shows
@@ -44,8 +44,8 @@ impl std::fmt::Debug for MailConfig {
 impl MailConfig {
     /// Check an SMTP URL and `From` address before the server starts.
     pub fn smtp(url: &str, from: &str) -> Result<Self, String> {
-        AsyncSmtpTransport::<Tokio1Executor>::from_url(url).map_err(|e| format!("PODIUM_SMTP_URL: {e}"))?;
-        let from = from.parse::<Mailbox>().map_err(|e| format!("PODIUM_MAIL_FROM: {e}"))?;
+        AsyncSmtpTransport::<Tokio1Executor>::from_url(url).map_err(|e| format!("SCORMCRAFT_SMTP_URL: {e}"))?;
+        let from = from.parse::<Mailbox>().map_err(|e| format!("SCORMCRAFT_MAIL_FROM: {e}"))?;
         Ok(MailConfig::Smtp { url: url.to_owned(), from })
     }
 }

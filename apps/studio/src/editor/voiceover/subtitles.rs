@@ -3,8 +3,8 @@
 //! subtitle file, clear).
 
 use dioxus::prelude::*;
-use podium_core::schema::CaptionCue;
-use podium_core::Id;
+use scormcraft_core::schema::CaptionCue;
+use scormcraft_core::Id;
 
 use super::model::{self, clock, Edge};
 use super::peaks::Peaks;
@@ -17,7 +17,7 @@ use crate::editor::Doc;
 pub fn focus_text(id: &Id) {
     let el_id = format!("vo-cue-{id}");
     spawn(async move {
-        podium_platform::sleep(0).await;
+        scormcraft_platform::sleep(0).await;
         crate::page::select_text(&format!("#{el_id}"));
     });
 }
@@ -48,7 +48,7 @@ pub fn Subtitles(cues: Vec<CaptionCue>, duration: f64, peaks: Peaks) -> Element 
             let Ok(text) = file.read_string().await else { return vo.fail("That file couldn't be read.") };
             let read = model::parse_subtitles(&text, duration);
             if read.is_empty() {
-                return vo.fail("No subtitles found in that file. Podium reads .srt and .vtt files.");
+                return vo.fail("No subtitles found in that file. SCORMCraft reads .srt and .vtt files.");
             }
             edit_cues(doc, &loc, "cue.import", |cues| *cues = read);
             doc.seal();
@@ -102,7 +102,7 @@ fn SubtitleRow(n: usize, cue: CaptionCue, duration: f64) -> Element {
     };
     let (start, end) = (cue.start, cue.end);
     let (l1, l2, l3, l4) = (locale.clone(), locale.clone(), locale.clone(), locale);
-    let set_time = move |edge: Edge, loc: podium_core::LocaleKey| {
+    let set_time = move |edge: Edge, loc: scormcraft_core::LocaleKey| {
         move |e: FormEvent| {
             let Ok(secs) = e.value().parse::<f64>() else { return };
             let id = ids.cloned();

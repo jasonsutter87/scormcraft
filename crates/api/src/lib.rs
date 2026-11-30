@@ -1,18 +1,18 @@
-//! Request and response bodies for Podium's HTTP API, shared by the server
-//! and its clients (studio, CLI). Depends only on `podium-core`, so it builds
+//! Request and response bodies for SCORMCraft's HTTP API, shared by the server
+//! and its clients (studio, CLI). Depends only on `scormcraft-core`, so it builds
 //! for WebAssembly.
 
-use podium_core::schema::{Asset, Course};
-use podium_core::{Id, Issue, Timestamp};
+use scormcraft_core::schema::{Asset, Course};
+use scormcraft_core::{Id, Issue, Timestamp};
 use serde::{Deserialize, Serialize};
 
-pub use podium_core::access::Role;
+pub use scormcraft_core::access::Role;
 
 /// Header the server requires on cookie-authenticated writes, as CSRF
 /// protection. Browsers won't add it cross-site without a CORS preflight.
-pub const CSRF_HEADER: &str = "x-podium-csrf";
+pub const CSRF_HEADER: &str = "x-scormcraft-csrf";
 /// Name of the HttpOnly session cookie set for browser clients.
-pub const SESSION_COOKIE: &str = "podium_session";
+pub const SESSION_COOKIE: &str = "scormcraft_session";
 /// Version prefix of every route. A breaking change ships as `/api/v2`
 /// alongside it; see `docs/reviews/04-api-architect.md`.
 pub const API_PREFIX: &str = "/api/v1";
@@ -132,7 +132,7 @@ pub struct InvitationSent {
     /// The link the invitee opens, for passing on yourself when email isn't
     /// set up. Anyone with it can't join as anyone but the invited address.
     pub link: String,
-    /// Whether Podium emailed it.
+    /// Whether SCORMCraft emailed it.
     pub emailed: bool,
 }
 
@@ -355,9 +355,9 @@ pub struct ImportResponse {
     /// What the importer changed or could not keep, for the person importing.
     pub notes: Vec<String>,
     /// Files the course refers to that were not stored (a Lectern asset
-    /// library, or package files of a type Podium doesn't keep).
+    /// library, or package files of a type SCORMCraft doesn't keep).
     pub pending_assets: usize,
-    /// What the file was: `podium`, `lectern`, `storyline`, or `scorm …` with its version.
+    /// What the file was: `scormcraft`, `lectern`, `storyline`, or `scorm …` with its version.
     #[serde(default)]
     pub format: String,
 }
@@ -372,8 +372,8 @@ pub struct ImportResponse {
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ThemePackResponse {
-    pub pack: podium_theme_packs::ThemePack,
-    /// Shipped with Podium. An organisation may delete a built-in pack, or replace
+    pub pack: scormcraft_theme_packs::ThemePack,
+    /// Shipped with SCORMCraft. An organisation may delete a built-in pack, or replace
     /// it by importing a pack with its id.
     pub builtin: bool,
     pub created_at: Timestamp,

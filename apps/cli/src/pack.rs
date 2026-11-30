@@ -1,5 +1,5 @@
-//! `podium theme check` and `podium theme pack`: check a theme pack, or zip a
-//! pack folder, with the same rules Podium applies on **Import theme**, so a
+//! `scormcraft theme check` and `scormcraft theme pack`: check a theme pack, or zip a
+//! pack folder, with the same rules SCORMCraft applies on **Import theme**, so a
 //! pack made by hand or by any tool can be tried before it is imported.
 //!
 //! A pack folder holds `theme.json` with `fonts/` and `media/` beside it;
@@ -10,8 +10,8 @@ use std::io::Write;
 use std::path::Path;
 use std::process::ExitCode;
 
-use podium_theme_packs::layout::layout_category;
-use podium_theme_packs::{Package, PackError, TemplateCategory};
+use scormcraft_theme_packs::layout::layout_category;
+use scormcraft_theme_packs::{Package, PackError, TemplateCategory};
 
 /// The categories applying a pack lays out; a pack with layouts should have
 /// one for each.
@@ -25,7 +25,7 @@ const LAID_OUT: [TemplateCategory; 7] = [
     TemplateCategory::Summary,
 ];
 
-/// Check each `.podiumtheme` file or pack folder; print what each holds or
+/// Check each `.scormcrafttheme` file or pack folder; print what each holds or
 /// what is wrong with it.
 pub fn check(paths: &[String]) -> ExitCode {
     let mut failed = false;
@@ -51,7 +51,7 @@ pub fn check(paths: &[String]) -> ExitCode {
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
 }
 
-/// Zip the pack folder `dir` into `out` (by default `<id>-<version>.podiumtheme`
+/// Zip the pack folder `dir` into `out` (by default `<id>-<version>.scormcrafttheme`
 /// in the current folder), after checking it. Nothing is written for a pack
 /// that wouldn't import.
 pub fn pack(dir: &str, out: Option<&str>) -> Result<(), String> {
@@ -64,7 +64,7 @@ pub fn pack(dir: &str, out: Option<&str>) -> Result<(), String> {
             return Err("not written: fix the problems above and pack again".into());
         }
     };
-    let out = out.map(str::to_owned).unwrap_or_else(|| format!("{}-{}.podiumtheme", package.pack.id, package.pack.version));
+    let out = out.map(str::to_owned).unwrap_or_else(|| format!("{}-{}.scormcrafttheme", package.pack.id, package.pack.version));
     std::fs::write(&out, zip).map_err(|e| format!("{out}: {e}"))?;
     print_ok(&out, &package);
     Ok(())
@@ -136,7 +136,7 @@ fn print_ok(path: &str, package: &Package) {
     // expected to ride along unused.
     let used = p.referenced_files();
     for file in package.files.keys().filter(|f| !used.contains(*f) && Package::mime_of(f).is_some()) {
-        println!("note  {file} is in the pack but nothing uses it; Podium leaves it out");
+        println!("note  {file} is in the pack but nothing uses it; SCORMCraft leaves it out");
     }
 }
 

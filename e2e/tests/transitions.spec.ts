@@ -20,18 +20,18 @@ async function presentWith(page: any, kind: string) {
   await page.goto(`/courses/${id}`);
   await page.getByRole('button', { name: 'Present' }).click();
   const show = page.getByRole('dialog', { name: 'Slide show' });
-  await expect(show.locator('.podium-player')).toBeVisible();
+  await expect(show.locator('.scormcraft-player')).toBeVisible();
   return show;
 }
 
 test('Push moves the old slide out as the new one comes in, then the old one goes', async ({ page }) => {
   const show = await presentWith(page, 'push');
   await show.getByRole('button', { name: /^Next/ }).click();
-  const leaving = show.locator('.podium-leaving.podium-leave-left');
+  const leaving = show.locator('.scormcraft-leaving.scormcraft-leave-left');
   await expect(leaving).toHaveCount(1);
   // On its way out, it can't be clicked or read.
   await expect(leaving).toHaveAttribute('aria-hidden', 'true');
-  await expect(show.locator('.podium-enter-left')).toHaveCount(1);
+  await expect(show.locator('.scormcraft-enter-left')).toHaveCount(1);
   await expect(leaving).toHaveCount(0, { timeout: 4000 });
 });
 
@@ -39,5 +39,5 @@ test('with no transition nothing is left behind', async ({ page }) => {
   const show = await presentWith(page, 'none');
   await show.getByRole('button', { name: /^Next/ }).click();
   await expect(show.getByText('2 / 12')).toBeVisible();
-  await expect(show.locator('.podium-leaving')).toHaveCount(0);
+  await expect(show.locator('.scormcraft-leaving')).toHaveCount(0);
 });

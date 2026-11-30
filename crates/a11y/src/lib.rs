@@ -21,10 +21,10 @@
 //! It never changes the course; the studio shows the findings with a link
 //! to each slide.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     A11yConfig, Block, BlockKind, Course, Fill, FontWeight, Slide, Theme, WcagLevel,
 };
-use podium_core::{Color, Id};
+use scormcraft_core::{Color, Id};
 
 /// The kind of problem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

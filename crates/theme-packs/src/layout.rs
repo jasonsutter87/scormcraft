@@ -17,13 +17,13 @@
 //!
 //! Everything else in a layout is decoration: shapes, panels, rules. When a
 //! pack is applied, every slide is rebuilt in the pack's layout for its
-//! category (`podium_designs::layout`), so changing the theme changes the
+//! category (`scormcraft_designs::layout`), so changing the theme changes the
 //! layout of every slide and never a word of its content. Slots the slide has
 //! no content for are left out; content the layout has no slot for goes
 //! after the nearest slot, so nothing is lost.
 
-use podium_core::schema::{Block, BlockKind, Slide};
-use podium_core::Validator;
+use scormcraft_core::schema::{Block, BlockKind, Slide};
+use scormcraft_core::Validator;
 
 use crate::TemplateCategory;
 

@@ -2,9 +2,9 @@
 
 use std::sync::Arc;
 
-use podium_core::schema::{Course, ScalarValue};
-use podium_core::Id;
-use podium_player::{Answer, Effect, Input, Player, PlayerState, Refusal};
+use scormcraft_core::schema::{Course, ScalarValue};
+use scormcraft_core::Id;
+use scormcraft_player::{Answer, Effect, Input, Player, PlayerState, Refusal};
 use serde_json::{json, Value};
 
 fn id(n: u32) -> String {
@@ -34,7 +34,7 @@ fn course(slides: Vec<Value>, extra: Value) -> Arc<Course> {
     });
     c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
     let c: Course = serde_json::from_value(c).unwrap();
-    podium_core::Validate::check(&c).unwrap();
+    scormcraft_core::Validate::check(&c).unwrap();
     Arc::new(c)
 }
 
@@ -138,7 +138,7 @@ fn navigation_loops_between_slides_terminate() {
     let c = course(vec![slide(10, jump(11)), slide(11, jump(10))], json!({ "navigation": { "mode": "free" } }));
     let mut p = Player::new(c, 1);
     let fx = p.handle(Input::Start);
-    assert!(entered(&fx).len() <= podium_player::engine::MAX_CASCADE + 1);
+    assert!(entered(&fx).len() <= scormcraft_player::engine::MAX_CASCADE + 1);
 }
 
 #[test]
@@ -592,7 +592,7 @@ fn playing_unvalidated(blocks: Vec<Value>, extra: Value) -> Player {
     let raw = json!({ "id": id(1), "metadata": { "title": { "en": "T" } },
                       "scenes": [{ "id": id(2), "name": "S", "slides": slides }] });
     let course = Course::decode(raw).unwrap();
-    assert!(podium_core::Validate::check(&course).is_err(), "this course is meant to be invalid");
+    assert!(scormcraft_core::Validate::check(&course).is_err(), "this course is meant to be invalid");
     let mut p = Player::new(Arc::new(course), 1);
     p.handle(Input::Start);
     p
@@ -905,9 +905,9 @@ fn the_slide_subtitles_are_listed_in_the_learners_language() {
     let mut p = Player::new(c, 1);
     p.handle(Input::Start);
     let (en, fr, de) = (
-        podium_core::LocaleKey::try_from("en").unwrap(),
-        podium_core::LocaleKey::try_from("fr").unwrap(),
-        podium_core::LocaleKey::try_from("de").unwrap(),
+        scormcraft_core::LocaleKey::try_from("en").unwrap(),
+        scormcraft_core::LocaleKey::try_from("fr").unwrap(),
+        scormcraft_core::LocaleKey::try_from("de").unwrap(),
     );
     assert_eq!(p.captions(&en).len(), 2);
     assert_eq!(p.captions(&fr).len(), 1);

@@ -1,6 +1,6 @@
-# Podium theme packs (format 1)
+# SCORMCraft theme packs (format 1)
 
-A **theme pack** is one file, `Something.podiumtheme`, that gives a Podium
+A **theme pack** is one file, `Something.scormcrafttheme`, that gives a SCORMCraft
 organisation a look and a set of ready-made slides:
 
 - a **theme**: colours, fonts and the default background of every slide;
@@ -15,9 +15,9 @@ organisation a look and a set of ready-made slides:
   words never change. See [layouts](#layouts).
 
 This document is the format. It doesn't matter what made a pack: a text
-editor, a script, a design tool's export or Claude. Podium checks every pack
+editor, a script, a design tool's export or Claude. SCORMCraft checks every pack
 the same way on import and refuses one that breaks a rule, giving the path of
-each problem (`/templates/2/slide/blocks/0/fill: ...`). `podium theme check`
+each problem (`/templates/2/slide/blocks/0/fill: ...`). `scormcraft theme check`
 runs the same checks on your own computer ([making and checking a
 pack](#making-and-checking-a-pack)).
 
@@ -37,17 +37,17 @@ What there is to work from:
   fonts, a light and a dark colourway, and a layout for every category.
 - **[`theme-pack.schema.json`](theme-pack.schema.json)**: the JSON Schema for
   `theme.json`, published at
-  `https://podium-elearning.netlify.app/schemas/theme-pack/1.json`.
-- **`crates/theme-packs/packs/`**: the packs Podium ships (Field Manual, Soft
+  `https://tryscormcraft.com/schemas/theme-pack/1.json`.
+- **`crates/theme-packs/packs/`**: the packs SCORMCraft ships (Field Manual, Soft
   Modern, Trail Guide), made by `crates/theme-packs/tools/layouts.py`.
-- **`crates/theme-packs/testdata/sample/`**: the small pack Podium's tests use.
+- **`crates/theme-packs/testdata/sample/`**: the small pack SCORMCraft's tests use.
 - **[Making a pack with Claude](with-claude.md)**: how to ask Claude for a pack
   from a design.
 
 ## How it fits together
 
-1. Someone imports the `.podiumtheme` file (**Courses > Import theme**, or
-   `POST /api/v1/tenants/{tenant}/themes`). Podium checks it, stores the fonts
+1. Someone imports the `.scormcrafttheme` file (**Courses > Import theme**, or
+   `POST /api/v1/tenants/{tenant}/themes`). SCORMCraft checks it, stores the fonts
    and images as the organisation's assets (tagged `theme:<id>`), and stores
    the pack for the **whole organisation**.
 2. In a course, **Design > Theme Library** shows the pack. **Apply to this
@@ -81,7 +81,7 @@ What there is to work from:
    Courses already using it keep their copy until the author applies the
    update.
 
-Podium also ships built-in packs; every organisation gets them. An
+SCORMCraft also ships built-in packs; every organisation gets them. An
 organisation can delete one, and it stays deleted, or replace one by importing
 a pack with the same `id` (any `version`), which is then its own.
 
@@ -91,7 +91,7 @@ A zip with this layout. `theme.json` must be at the **top level** of the zip,
 not inside a folder.
 
 ```
-Field Manual.podiumtheme        (a zip)
+Field Manual.scormcrafttheme        (a zip)
   theme.json                    required
   fonts/Archivo-Variable.woff2  every font file theme.json names
   media/cover-art.png           every image theme.json names
@@ -99,30 +99,30 @@ Field Manual.podiumtheme        (a zip)
 
 - Only `theme.json`, `fonts/` and `media/` are read. Other files (and
   `__MACOSX/`, `.DS_Store`) are ignored.
-- Fonts: `.woff2` (preferred), `.woff`, `.ttf`, `.otf`. Podium checks the
+- Fonts: `.woff2` (preferred), `.woff`, `.ttf`, `.otf`. SCORMCraft checks the
   file's first bytes, so a renamed HTML page or a font saved as the wrong type
   is refused.
 - Images: `.png`, `.jpg`/`.jpeg`, `.gif`, `.webp`, `.avif`, `.svg`.
 - Inside `theme.json`, a file is referred to by its path in the zip, written
   out in full as a JSON string: `"fonts/Archivo-Variable.woff2"`,
   `"media/cover-art.png"`. Every file mentioned must exist in the zip. On
-  import Podium swaps these paths for the uploaded assets' paths.
-- Make the zip with `podium theme pack <folder>`, which checks the pack first.
+  import SCORMCraft swaps these paths for the uploaded assets' paths.
+- Make the zip with `scormcraft theme pack <folder>`, which checks the pack first.
   Any zip tool also works if `theme.json` ends up at the top: run
-  `zip -r "../Field Manual.podiumtheme" theme.json fonts media` **inside** the
+  `zip -r "../Field Manual.scormcrafttheme" theme.json fonts media` **inside** the
   pack folder (leave out `fonts` or `media` if the pack has none).
 
 ## theme.json
 
 ```json
 {
-  "$schema": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
-  "podiumThemePack": 1,
+  "$schema": "https://tryscormcraft.com/schemas/theme-pack/1.json",
+  "scormcraftThemePack": 1,
   "id": "field-manual",
   "name": "Field Manual",
   "version": "1.0.0",
   "description": "Bold, condensed type on warm paper.",
-  "theme": { "...": "a Podium Theme, see below" },
+  "theme": { "...": "a SCORMCraft Theme, see below" },
   "colorways": [
     { "id": "housing", "name": "Finding Housing",
       "palette": { "accent": "#F4A259", "tint": "#FFF1E6" } }
@@ -136,20 +136,20 @@ Field Manual.podiumtheme        (a zip)
   "templates": [
     { "id": "cover", "name": "Course cover", "category": "cover",
       "description": "Title, subtitle and a colour band.",
-      "slide": { "...": "a Podium Slide, see below" } }
+      "slide": { "...": "a SCORMCraft Slide, see below" } }
   ]
 }
 ```
 
 | Field | Rule |
 | --- | --- |
-| `$schema` | Optional. The schema's URL, so an editor checks the file as you type. Podium ignores it. |
-| `podiumThemePack` | The number `1`: the version of this format. |
-| `id` | `[a-z0-9-]`, 1 to 64 characters. Stable forever: it is how Podium knows two files are versions of the same pack. |
+| `$schema` | Optional. The schema's URL, so an editor checks the file as you type. SCORMCraft ignores it. |
+| `scormcraftThemePack` | The number `1`: the version of this format. |
+| `id` | `[a-z0-9-]`, 1 to 64 characters. Stable forever: it is how SCORMCraft knows two files are versions of the same pack. |
 | `name` | 1 to 200 characters. Shown to authors. |
 | `version` | `major.minor.patch`, numbers only (`1.0.0`). Raise it whenever you re-issue the pack; an import only replaces a pack when the version is higher. |
 | `description` | Optional text. |
-| `theme` | A Podium theme, below. Leave out `theme.pack`: Podium sets it. |
+| `theme` | A SCORMCraft theme, below. Leave out `theme.pack`: SCORMCraft sets it. |
 | `colorways` | Optional. Up to 24. Each has a unique `id` (`[a-z0-9-]`), a `name`, and a `palette`. |
 | `fonts` | Optional. Up to 16 font entries. |
 | `templates` | Optional. Up to 100. Each has a unique `id` (`[a-z0-9-]`), a `name`, a `category`, an optional `description`, and a `slide`. |
@@ -160,7 +160,7 @@ errors**, so a misspelt `"temlpates"` is caught instead of silently dropped.
 
 ### The theme
 
-`theme` is Podium's own `Theme`:
+`theme` is SCORMCraft's own `Theme`:
 
 ```json
 {
@@ -179,7 +179,7 @@ errors**, so a misspelt `"temlpates"` is caught instead of silently dropped.
 ```
 
 - `colors` holds the ten fixed colours plus an optional `palette` of your own
-  named colours. Every key is optional and defaults to Podium's default theme;
+  named colours. Every key is optional and defaults to SCORMCraft's default theme;
   **set all ten**, so the pack looks the same wherever it is used.
 - `fonts.heading` and `fonts.body` are font family names: use the `family` of
   one of the pack's `fonts`.
@@ -256,7 +256,7 @@ and put every name a template uses in `theme.colors` (as a fixed colour or in
 
 ## Fonts
 
-Podium never loads fonts from Google or any other site (the server's content
+SCORMCraft never loads fonts from Google or any other site (the server's content
 security policy forbids it). A pack that needs a typeface **brings the font
 file**:
 
@@ -288,7 +288,7 @@ To use the fonts in slides, write the text blocks' `fontFamily` as one of:
 - `"var(--pd-font-heading)"` or `"var(--pd-font-body)"`. These follow the
   theme's `fonts.heading` / `fonts.body`, with the fallback above. **Prefer
   these**, so changing the theme's fonts changes every slide.
-- a family name such as `"Archivo"` (Podium adds `sans-serif` as fallback).
+- a family name such as `"Archivo"` (SCORMCraft adds `sans-serif` as fallback).
 
 If you don't have the font files, use a font that is on every computer
 (`Arial`, `Georgia`, `Verdana`, `Trebuchet MS`, `Courier New`...), leave
@@ -296,10 +296,10 @@ If you don't have the font files, use a font that is on every computer
 
 ## Slides and the stage
 
-A template's `slide` is a Podium `Slide`.
+A template's `slide` is a SCORMCraft `Slide`.
 
 - **The stage is 1280 x 720 pixels** (16:9) unless the course changes its
-  size; the other sizes Podium offers are 1024 x 768 (4:3) and 1280 x 800
+  size; the other sizes SCORMCraft offers are 1024 x 768 (4:3) and 1280 x 800
   (16:10). Design templates for 1280 x 720. The player scales the whole stage
   to fit the window; a template is not re-laid-out for other sizes.
 - **Positions are absolute.** A block's `position` is its top-left corner in
@@ -314,7 +314,7 @@ A template's `slide` is a Podium `Slide`.
   that overlaps.
 - **Ids**: the slide, each block, trigger and layer needs an `id`: a UUID
   (`8-4-4-4-12` hex digits), optionally with a lowercase prefix and a hyphen
-  in front (`text-5f0c...`). Make them unique within the slide. Podium
+  in front (`text-5f0c...`). Make them unique within the slide. SCORMCraft
   replaces all of them when an author inserts the template, so the values don't
   matter, but they must be well-formed.
 
@@ -407,7 +407,7 @@ longest text an author is likely to type, and size fonts with that in mind.
 
 A text block's `content` is HTML per language: `{ "en": "<p>Title</p>" }`. Write
 English under `"en"`; the studio files it under the course's language when a
-template is inserted into a course in another language. Podium cleans the HTML
+template is inserted into a course in another language. SCORMCraft cleans the HTML
 every time it draws it:
 
 - **Tags**: `p br span div strong b em i u s sub sup small mark a ul ol li h1
@@ -533,7 +533,7 @@ colourway recolours them.
 ## Layouts
 
 A **layout** is a template that says *where things go* but holds no words of
-its own. When a pack with layouts is applied, Podium reads each slide's content
+its own. When a pack with layouts is applied, SCORMCraft reads each slide's content
 by role (its title, its lead paragraph, its items...) and pours it into the
 pack's layout for that kind of slide. Apply another pack and the same content
 is poured into that pack's layouts; apply the first again and you get exactly
@@ -548,7 +548,7 @@ course, not just its colours.
    (a big shape, a stripe) goes in the slide's `blocks` *before* it.
 2. **Every `text` block in it is a slot, named by role.** A layout has no words
    of its own: the text you type in a slot is only a placeholder the author
-   sees when inserting it, and is never shown in a course. Podium refuses a
+   sees when inserting it, and is never shown in a course. SCORMCraft refuses a
    layout with an unnamed text.
 3. Item parts sit **inside a container or group named `Item 1`**.
 
@@ -665,7 +665,7 @@ positions, colours or fonts that matter. Apply a pack and it is drawn. A slide
 not written that way is read by look (its largest text is the title, bold
 texts start items), so older courses take layouts too.
 
-From the command line, `podium theme course.json pack/theme.json -o out.json`
+From the command line, `scormcraft theme course.json pack/theme.json -o out.json`
 applies a pack to a course file exactly as the studio does.
 
 ## Limits
@@ -686,28 +686,28 @@ applies a pack to a course file exactly as the studio does.
    as you type. The schema covers the pack's own fields exactly. For the
    slides inside templates it checks the outline and the colour rule, not
    every block's fields.
-3. **Check it** with Podium's command-line tool:
+3. **Check it** with SCORMCraft's command-line tool:
 
    ```
-   podium theme check my-pack/            a folder
-   podium theme check My.podiumtheme      or a finished file
+   scormcraft theme check my-pack/            a folder
+   scormcraft theme check My.scormcrafttheme      or a finished file
    ```
 
    This runs exactly the checks of **Import theme**, slides included. It
    prints `ok` and what the pack holds, or `FAIL` and every problem with its
    path, then exits 0 or 1, so it also works in a build script. It also notes
    layouts that are missing and fonts or pictures that nothing uses.
-4. **Pack it**: `podium theme pack my-pack/ [-o My.podiumtheme]` zips
+4. **Pack it**: `scormcraft theme pack my-pack/ [-o My.scormcrafttheme]` zips
    `theme.json`, `fonts/` and `media/` correctly, and writes nothing if the
    pack wouldn't import. Without `-o`, the file is
-   `<id>-<version>.podiumtheme`.
+   `<id>-<version>.scormcrafttheme`.
 5. **Try it**: import it at **Courses > Import theme**, apply it to a course,
    flip through the colourways and insert every template.
-   `podium theme course.json my-pack/theme.json -o out.json` applies it to a
+   `scormcraft theme course.json my-pack/theme.json -o out.json` applies it to a
    course file without the studio.
 
-The checker is built from the Podium repo: `cargo build -p podium-cli`, then
-use `target/debug/podium`.
+The checker is built from the SCORMCraft repo: `cargo build -p scormcraft-cli`, then
+use `target/debug/scormcraft`.
 
 Only the version check is left for the import itself. A pack whose `id` is
 already installed must have a higher `version`; the checker can't know what an
@@ -715,23 +715,23 @@ organisation has installed.
 
 ## Versions of the format
 
-`podiumThemePack` is the version of this format. This document describes
+`scormcraftThemePack` is the version of this format. This document describes
 format **1**.
 
 - Within format 1, changes only add things: new optional fields, new
   template categories, new block types and styles in slides. A field's name
   and meaning never change, and a pack that imports today keeps importing
-  into every later Podium.
-- A newer pack may use something an older Podium doesn't know yet, such as a
-  new block type in a template. The older Podium refuses it and names the
+  into every later SCORMCraft.
+- A newer pack may use something an older SCORMCraft doesn't know yet, such as a
+  new block type in a template. The older SCORMCraft refuses it and names the
   path, just as it would any other mistake.
 - Anything an older reader would misread (a renamed field, a changed meaning,
-  a new required field) is format **2**. Podium will say which formats it
+  a new required field) is format **2**. SCORMCraft will say which formats it
   reads, and keep reading format 1.
 - Unknown keys stay errors in every format. A misspelt key is caught, never
   silently dropped. `$schema` is the one exception.
 
-The slides inside templates are Podium course JSON, which has its own version
+The slides inside templates are SCORMCraft course JSON, which has its own version
 and the same promise (decision 0001). The rules for packs are in decision 0005.
 
 ## Common errors

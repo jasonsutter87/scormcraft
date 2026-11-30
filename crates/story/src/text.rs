@@ -1,4 +1,4 @@
-//! Storyline text into the HTML a Podium text block takes.
+//! Storyline text into the HTML a SCORMCraft text block takes.
 //!
 //! An object's text is an embedded XML document: `Block`s (paragraphs)
 //! holding `Span`s (runs) with a `Style` each. `fmtText` is the resolved

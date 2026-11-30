@@ -16,15 +16,15 @@ use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::Json;
-use podium_api::{
+use scormcraft_api::{
     CommentCountsInfo, CommentInfo, CreateReviewLinkRequest, NewCommentRequest, Page, RenewReviewLinkRequest,
     ReviewLinkCreated, ReviewLinkInfo, ReviewSession, SetResolvedRequest, MAX_REVIEW_LINK_DAYS, REVIEW_LINK_DAYS,
     REVIEW_PATH,
 };
-use podium_auth::Permission;
-use podium_core::schema::Course;
-use podium_core::{now, Id, Timestamp};
-use podium_store::{
+use scormcraft_auth::Permission;
+use scormcraft_core::schema::Course;
+use scormcraft_core::{now, Id, Timestamp};
+use scormcraft_store::{
     Author, Comment, CourseStore, NewComment, NewReviewLink, ReviewLink, ReviewStore, StoreError, TenantStore, UserStore,
 };
 
@@ -98,7 +98,7 @@ fn indent(text: &str) -> String {
 /// The live link behind a token. Anything else is `401`, the same as a bad
 /// session: the token is the reviewer's credential.
 async fn live(s: &AppState, token: &str) -> ApiResult<ReviewLink> {
-    match s.db.live_review_link(&podium_auth::token_hash(token)).await {
+    match s.db.live_review_link(&scormcraft_auth::token_hash(token)).await {
         Ok(l) => Ok(l),
         Err(StoreError::NotFound) => Err(ApiError::ReviewLinkInvalid),
         Err(e) => Err(e.into()),
@@ -140,7 +140,7 @@ async fn tell_builders(s: &AppState, link: &ReviewLink, course: &Course, c: &Com
             to: builder.email,
             subject: format!("{} {verb} on “{title}”", c.author_name),
             text: format!(
-                "{who} {verb} on “{title}”{on}:\n\n{body}\n\nSee the {what} and answer it in Podium (Review, in the top bar):\n{url}\n",
+                "{who} {verb} on “{title}”{on}:\n\n{body}\n\nSee the {what} and answer it in SCORMCraft (Review, in the top bar):\n{url}\n",
                 who = c.author_name,
                 body = indent(&c.body),
             ),
@@ -200,7 +200,7 @@ pub async fn create_link(
         s.limits.mail(authed.user.id.as_str(), tenant.as_str(), &req.email)?;
     }
     let revision = s.db.get_course(&tenant, &course).await?.revision;
-    let token = podium_auth::new_session_token();
+    let token = scormcraft_auth::new_session_token();
     let link = s
         .db
         .create_review_link(
@@ -211,7 +211,7 @@ pub async fn create_link(
                 reviewer_name: &req.name,
                 reviewer_email: &req.email,
                 created_by: &authed.user.id,
-                token_hash: &podium_auth::token_hash(&token),
+                token_hash: &scormcraft_auth::token_hash(&token),
                 expires_at,
             },
         )
@@ -258,8 +258,8 @@ pub async fn renew_link(
             s.limits.mail(authed.user.id.as_str(), tenant.as_str(), &to)?;
         }
     }
-    let token = podium_auth::new_session_token();
-    let link = s.db.renew_review_link(&tenant, &course, &link, &podium_auth::token_hash(&token), expires_at).await?;
+    let token = scormcraft_auth::new_session_token();
+    let link = s.db.renew_review_link(&tenant, &course, &link, &scormcraft_auth::token_hash(&token), expires_at).await?;
     let emailed = send_link(&s, &link, &token, &authed.user.name).await?;
     Ok(Json(ReviewLinkCreated { link: link_info(&link), path: format!("{REVIEW_PATH}{token}"), token, emailed }))
 }
@@ -374,7 +374,7 @@ pub async fn media(
     // key to the rest of the organisation's media.
     let course = s.db.get_revision(&link.tenant_id, &link.course_id, link.revision).await?;
     let path = format!("media/{file}");
-    if !podium_export::media_refs(&course).iter().any(|m| m.as_str() == path) {
+    if !scormcraft_export::media_refs(&course).iter().any(|m| m.as_str() == path) {
         return Err(ApiError::NotFound);
     }
     crate::assets::media_file(&s, &link.tenant_id, &file, &headers).await
@@ -401,5 +401,5 @@ pub async fn reviewer_comment(
         NewComment { revision: link.revision, slide_id: req.slide_id, x: req.x, y: req.y, parent_id: req.parent_id, body: req.body };
     let c = s.db.add_comment(&link.tenant_id, &link.course_id, Author::Reviewer(&link), new).await?;
     tell_builders(&s, &link, &course, &c).await?;
-    created(format!("{}{REVIEW_PATH}{token}/comments", podium_api::API_PREFIX), comment_info(c, false))
+    created(format!("{}{REVIEW_PATH}{token}/comments", scormcraft_api::API_PREFIX), comment_info(c, false))
 }

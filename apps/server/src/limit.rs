@@ -55,8 +55,8 @@ pub struct Limits {
     pub export_per_user: Rate,
     /// Comments written through one review link, which needs no account.
     pub review_comment_per_link: Rate,
-    /// Emails Podium sends on one user's say (review links, invitations):
-    /// anyone can sign up, so Podium must not become a free mail relay.
+    /// Emails SCORMCraft sends on one user's say (review links, invitations):
+    /// anyone can sign up, so SCORMCraft must not become a free mail relay.
     pub mail_per_user: Rate,
     /// The same, for everyone in one organisation together.
     pub mail_per_tenant: Rate,
@@ -204,7 +204,7 @@ impl Limiters {
         }
     }
 
-    /// Before Podium emails `to` because `user` in `tenant` asked it to.
+    /// Before SCORMCraft emails `to` because `user` in `tenant` asked it to.
     pub fn mail(&self, user: &str, tenant: &str, to: &str) -> ApiResult<()> {
         self.mail_user.take(user)?;
         self.mail_tenant.take(tenant)?;

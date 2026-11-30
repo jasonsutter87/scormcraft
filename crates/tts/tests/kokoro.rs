@@ -1,18 +1,18 @@
-//! Real inference. Runs when `PODIUM_KOKORO_DIR` names the model directory
+//! Real inference. Runs when `SCORMCRAFT_KOKORO_DIR` names the model directory
 //! or the default models directory exists; otherwise it says so and skips.
 
 use std::path::PathBuf;
 
-use podium_tts::{Kokoro, TtsError, SAMPLE_RATE};
+use scormcraft_tts::{Kokoro, TtsError, SAMPLE_RATE};
 
-const DEFAULT_DIR: &str = "/Users/jasonsutter/Documents/Projects/Podium/models/kokoro";
+const DEFAULT_DIR: &str = "/Users/jasonsutter/Documents/Projects/SCORMCraft/models/kokoro";
 
 fn model_dir() -> Option<PathBuf> {
-    let dir = std::env::var_os("PODIUM_KOKORO_DIR").map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from);
+    let dir = std::env::var_os("SCORMCRAFT_KOKORO_DIR").map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from);
     if dir.join("model.onnx").is_file() {
         Some(dir)
     } else {
-        eprintln!("skipping: no Kokoro model in {} (set PODIUM_KOKORO_DIR)", dir.display());
+        eprintln!("skipping: no Kokoro model in {} (set SCORMCRAFT_KOKORO_DIR)", dir.display());
         None
     }
 }
@@ -22,7 +22,7 @@ fn speaks_a_paragraph_with_increasing_sentence_timings() {
     let Some(dir) = model_dir() else { return };
     let kokoro = Kokoro::load(&dir).unwrap();
     assert!(kokoro.voices().iter().any(|v| v.id == "af_heart"));
-    assert_eq!(podium_tts::installed_voices(&dir).unwrap(), kokoro.voices());
+    assert_eq!(scormcraft_tts::installed_voices(&dir).unwrap(), kokoro.voices());
 
     let started = std::time::Instant::now();
     let speech = kokoro

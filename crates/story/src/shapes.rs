@@ -1,4 +1,4 @@
-//! Storyline objects into Podium blocks.
+//! Storyline objects into SCORMCraft blocks.
 //!
 //! An object (`textBox`, `pic`, `btn`, `group` ...) has a `loc` rectangle in
 //! slide pixels, a timeline context (when it shows), an entrance and exit
@@ -9,12 +9,12 @@
 
 use std::collections::{HashMap, HashSet};
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     AnimationType, Block, BlockKind, Border, BorderStyle, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, ImageBlockFit,
     ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextOverflow, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
     MAX_AUDIO_MS, MAX_TIMELINE_SEC,
 };
-use podium_core::{CaptionSrc, Color, LocaleKey, MediaSrc};
+use scormcraft_core::{CaptionSrc, Color, LocaleKey, MediaSrc};
 use roxmltree::Node;
 use serde_json::{json, Value};
 
@@ -25,9 +25,9 @@ use crate::vtt;
 use crate::xml::{attr, child, children, duration_ms, flag, guid, num};
 
 /// Per-locale text a block may hold, in characters.
-const MAX_HTML: usize = podium_core::limits::MAX_BLOCK_CONTENT;
-/// Groups nest at most this deep in Podium.
-const MAX_DEPTH: usize = podium_core::limits::MAX_GROUP_DEPTH - 1;
+const MAX_HTML: usize = scormcraft_core::limits::MAX_BLOCK_CONTENT;
+/// Groups nest at most this deep in SCORMCraft.
+const MAX_DEPTH: usize = scormcraft_core::limits::MAX_GROUP_DEPTH - 1;
 /// A line with no thickness still needs a box to draw in.
 const MIN_EXTENT: f64 = 1.0;
 /// Stage extents beyond this are certainly mistakes.
@@ -57,7 +57,7 @@ pub fn convert_list<'d>(sh: &mut Shared, sc: &mut Scope<'d>, shapes: &[Node<'d, 
 fn convert_nodes<'d>(sh: &mut Shared, sc: &mut Scope<'d>, nodes: &[Node<'d, 'd>], kids: &Kids<'d>, frame: &Frame, tl: &mut Vec<TimelineEntry>) -> Vec<Block> {
     let mut out: Vec<Block> = nodes.iter().flat_map(|n| convert_one(sh, sc, *n, kids, frame, tl)).collect();
     for (i, b) in out.iter_mut().enumerate() {
-        b.base.layer_order = i.min(podium_core::limits::MAX_ITEMS) as u32;
+        b.base.layer_order = i.min(scormcraft_core::limits::MAX_ITEMS) as u32;
     }
     out
 }
@@ -191,7 +191,7 @@ fn apply_timing(b: &mut Block, t: Timing) {
 }
 
 /// Entrance and exit effects as timeline entries.
-fn animations(sh: &mut Shared, n: Node, id: &podium_core::Id, t: Option<Timing>, len_ms: f64, tl: &mut Vec<TimelineEntry>) {
+fn animations(sh: &mut Shared, n: Node, id: &scormcraft_core::Id, t: Option<Timing>, len_ms: f64, tl: &mut Vec<TimelineEntry>) {
     let Some(effects) = child(n, "animEffect") else { return };
     let t = t.unwrap_or(Timing { start_ms: 0.0, dur_ms: 0.0, until_end: true });
     for phase in effects.children().filter(|c| c.is_element()) {
@@ -199,7 +199,7 @@ fn animations(sh: &mut Shared, n: Node, id: &podium_core::Id, t: Option<Timing>,
         for effect in phase.children().filter(|c| c.is_element()) {
             let name = effect.tag_name().name();
             let Some(kind) = effect_kind(exit, name, effect.attribute("dir").unwrap_or_default()) else {
-                sh.notes.count(format!("{} effect \"{name}\" has no match in Podium and was dropped", if exit { "exit" } else { "entrance" }));
+                sh.notes.count(format!("{} effect \"{name}\" has no match in SCORMCraft and was dropped", if exit { "exit" } else { "entrance" }));
                 continue;
             };
             let dur = attr(effect, "dur").and_then(duration_ms).unwrap_or(DEFAULT_EFFECT_MS).clamp(0.0, 60_000.0);
@@ -263,7 +263,7 @@ fn decorate<'d>(
     tl: &mut Vec<TimelineEntry>,
 ) {
     if let Some(name) = attr(node, "name").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty()) {
-        block.base.name = Some(name.chars().take(podium_core::limits::MAX_NAME).collect());
+        block.base.name = Some(name.chars().take(scormcraft_core::limits::MAX_NAME).collect());
     }
     let (states, initial) = states_of(sh, node, &block.kind);
     if !states.is_empty() {
@@ -301,7 +301,7 @@ fn decorate<'d>(
 }
 
 fn is_builtin(name: &str) -> bool {
-    podium_core::schema::BUILTIN_STATES.contains(&name)
+    scormcraft_core::schema::BUILTIN_STATES.contains(&name)
 }
 
 // ---------------------------------------------------------------------------
@@ -472,7 +472,7 @@ fn freeform(node: Node, geo: &Geo) -> Option<Block> {
         w = geo.w,
         h = geo.h
     );
-    (markup.len() <= podium_core::limits::MAX_BLOCK_BLOB).then(|| new_block(geo, BlockKind::Svg { src: String::new(), markup: Some(markup) }))
+    (markup.len() <= scormcraft_core::limits::MAX_BLOCK_BLOB).then(|| new_block(geo, BlockKind::Svg { src: String::new(), markup: Some(markup) }))
 }
 
 fn color_of(css: &str) -> Option<Color> {
@@ -530,7 +530,7 @@ fn border_of(line: &(String, f64), radius: f64) -> Option<Border> {
 }
 
 /// A text box, or a shape; a shape with text in it becomes a text block that
-/// has the shape's fill and line, as Podium has no text inside shapes.
+/// has the shape's fill and line, as SCORMCraft has no text inside shapes.
 fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Option<Node>) -> Option<Block> {
     let tag = node.tag_name().name();
     let mut p = paint(node);
@@ -603,7 +603,7 @@ fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
         None => (String::new(), Look::default()),
     };
     let style = text_style(&Look { align: look.align.or(Some(Align::Center)), ..look }, node);
-    let kind = BlockKind::Button { label: sh.localized(label.chars().take(podium_core::limits::MAX_NAME).collect::<String>()), style: Some(style), action: None };
+    let kind = BlockKind::Button { label: sh.localized(label.chars().take(scormcraft_core::limits::MAX_NAME).collect::<String>()), style: Some(style), action: None };
     let mut block = new_block(geo, kind);
     let own = paint(node);
     let from_face = face.map(paint).unwrap_or_default();
@@ -639,11 +639,11 @@ fn state_faces<'d>(node: Node<'d, 'd>) -> Vec<(String, Node<'d, 'd>)> {
 // Object states
 // ---------------------------------------------------------------------------
 
-/// Podium's name for a Storyline state.
+/// SCORMCraft's name for a Storyline state.
 pub fn state_name(raw: &str) -> String {
     let trimmed = raw.trim();
     let lower = trimmed.to_ascii_lowercase();
-    if is_builtin(&lower) { lower } else { trimmed.chars().take(podium_core::limits::MAX_NAME).collect() }
+    if is_builtin(&lower) { lower } else { trimmed.chars().take(scormcraft_core::limits::MAX_NAME).collect() }
 }
 
 /// The states other than Normal, with how each differs from Normal, and the
@@ -741,7 +741,7 @@ fn marker(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let kind = BlockKind::Marker {
         icon: Default::default(),
         custom_icon: None,
-        label: sh.localized(if label.trim().is_empty() { "Marker".to_owned() } else { label.chars().take(podium_core::limits::MAX_NAME).collect() }),
+        label: sh.localized(if label.trim().is_empty() { "Marker".to_owned() } else { label.chars().take(scormcraft_core::limits::MAX_NAME).collect() }),
         content: sh.localized(content.chars().take(MAX_HTML).collect::<String>()),
         popup_position: Default::default(),
         color: paint(node).fill.as_deref().filter(|f| *f != "transparent").and_then(color_of),
@@ -854,7 +854,7 @@ mod tests {
     }
 
     #[test]
-    fn effects_map_to_the_closest_podium_animation() {
+    fn effects_map_to_the_closest_scormcraft_animation() {
         use AnimationType as A;
         assert_eq!(effect_kind(false, "fade", "none"), Some(A::FadeIn));
         assert_eq!(effect_kind(false, "fly", "b"), Some(A::SlideUp));

@@ -1,4 +1,4 @@
-//! The course runtime: a deterministic engine that plays a Podium course.
+//! The course runtime: a deterministic engine that plays a SCORMCraft course.
 //!
 //! The engine has no I/O. Callers feed it [`Input`]s (navigation, clicks,
 //! answers, elapsed time) and carry out the [`Effect`]s it returns (show a

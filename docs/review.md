@@ -49,9 +49,9 @@ send by hand. To send email, start the server with:
 
 | Variable | Example |
 | --- | --- |
-| `PODIUM_SMTP_URL` | `smtps://user:password@smtp.example.com:465`, or `smtp://user:password@smtp.example.com:587?tls=required` |
-| `PODIUM_MAIL_FROM` | `Podium <podium@example.com>` |
-| `PODIUM_PUBLIC_URL` | `https://podium.example.com`, the address people reach the server at, for links in email |
+| `SCORMCRAFT_SMTP_URL` | `smtps://user:password@smtp.example.com:465`, or `smtp://user:password@smtp.example.com:587?tls=required` |
+| `SCORMCRAFT_MAIL_FROM` | `SCORMCraft <scormcraft@example.com>` |
+| `SCORMCRAFT_PUBLIC_URL` | `https://scormcraft.example.com`, the address people reach the server at, for links in email |
 
 Who is emailed:
 

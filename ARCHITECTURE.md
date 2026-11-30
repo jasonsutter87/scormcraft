@@ -1,8 +1,8 @@
-# Podium Architecture
+# SCORMCraft Architecture
 
-Podium is the production successor to Lectern, a TypeScript proof of
+SCORMCraft is the production successor to Lectern, a TypeScript proof of
 concept kept outside this repository (it sat next to it, at `../Lectern`).
-Podium is written entirely in Rust, UI included. Lectern is
+SCORMCraft is written entirely in Rust, UI included. Lectern is
 **reference material, not a spec**: we keep what it proved, such as the course
 model, the player semantics, and the SCORM/xAPI output, and drop what it got
 wrong.
@@ -13,11 +13,11 @@ wrong.
    IndexedDB or sql.js blob acting as the source of truth. Clients
    are views over the API.
 2. **The schema is the product.** Block types, triggers, themes and templates are
-   described as data in `podium-core`. The editor and player are generic
+   described as data in `scormcraft-core`. The editor and player are generic
    interpreters of that data, not hand-wired per feature.
-3. **One domain model, many surfaces.** The same `podium-core` types compile
+3. **One domain model, many surfaces.** The same `scormcraft-core` types compile
    into the server, the WASM player, the studio UI and the CLI.
-4. **Storage behind a trait.** `podium-store` defines repository traits. The
+4. **Storage behind a trait.** `scormcraft-store` defines repository traits. The
    backend is libSQL: a local SQLite file today, and a hosted libSQL server
    such as Turso later by changing only the connection URL. Media bytes sit
    behind `BlobStore`, which writes to the local filesystem for now and can
@@ -48,12 +48,12 @@ crates/
                    captions, timeline, states, layers, triggers, quizzes)
   i18n/            localisation
   templates/  theme-packs/   data-defined templates and themes
-  lectern-import/  converts Lectern `.lectern` / course JSON into Podium
+  lectern-import/  converts Lectern `.lectern` / course JSON into SCORMCraft
 ```
 
-## Lectern → Podium mapping
+## Lectern → SCORMCraft mapping
 
-| Lectern | Podium |
+| Lectern | SCORMCraft |
 |---|---|
 | `packages/core` (Zod) | `crates/core` (serde + validation) |
 | `apps/web` (React, sql.js + IndexedDB) | `apps/studio` (Dioxus) + `apps/server` |
@@ -79,7 +79,7 @@ Status as of October 2026.
    autosave with conflict detection, assets, and preview. Still to do:
    triggers, timeline, layers, rich-text editing, and every question type.
 4. **Import**: Storyline `.story` and PowerPoint `.pptx` straight into
-   Podium. Moved ahead of publishing because customers' existing content
+   SCORMCraft. Moved ahead of publishing because customers' existing content
    lives in those formats. Lectern import stays as is.
 5. **Publish**: SCORM 1.2/2004, xAPI and HTML export.
 6. **Polish**: DOCX import, white-label, review workflow, collaboration.
@@ -121,7 +121,7 @@ These are deliberate breaks from Lectern's schema (`crates/core`):
 
 The course JSON is stored forever, one document per saved revision, and
 will ship inside exported packages. Its rules (names and defaults frozen,
-casing per enum, units, `schemaVersion`) are in the `podium_core::schema`
+casing per enum, units, `schemaVersion`) are in the `scormcraft_core::schema`
 module docs and [decision 0001](docs/decisions/0001-course-format-stability.md).
 The SQL schema changes only by appending to `MIGRATIONS` in
 `crates/store/src/db.rs`. The player's resume state (`PlayerState`) is not

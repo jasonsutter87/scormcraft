@@ -2,11 +2,11 @@
 //! pickers list them, and a sensible starting value for each. Every kind
 //! the player runs is here, so the editor offers exactly what plays.
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     FeedbackStyle, LinkTarget, LocalizedString, NavDirection, ScalarValue, SetOperator, SwipeDirection, TriggerAction,
     TriggerEvent, VariableType,
 };
-use podium_core::{Id, MediaSrc};
+use scormcraft_core::{Id, MediaSrc};
 
 use super::lookup::Lookup;
 

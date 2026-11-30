@@ -3,8 +3,8 @@
 
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use podium_core::schema::{Localized, SlideAudio};
-use podium_core::{Id, LocaleKey};
+use scormcraft_core::schema::{Localized, SlideAudio};
+use scormcraft_core::{Id, LocaleKey};
 use roxmltree::Node;
 
 use crate::archive::Package;
@@ -48,7 +48,7 @@ pub struct Shared<'p> {
     pub locale: LocaleKey,
     /// Author variables by Storyline guid.
     pub vars: HashMap<String, (Id, VarType)>,
-    /// Podium slide ids by Storyline slide guid.
+    /// SCORMCraft slide ids by Storyline slide guid.
     pub slides: HashMap<String, Id>,
     /// Slide background colours by layout guid.
     pub backgrounds: HashMap<String, String>,

@@ -1,4 +1,4 @@
-//! Reading a `.podiumtheme` zip: bounded, with every path checked, and the
+//! Reading a `.scormcrafttheme` zip: bounded, with every path checked, and the
 //! files it refers to present and plausible.
 //!
 //! The zip holds `theme.json`, `fonts/*` and `media/*`. Directory entries,
@@ -7,7 +7,7 @@
 use std::collections::BTreeMap;
 use std::io::{Cursor, Read};
 
-use podium_core::{is_safe_asset_path, Issue, Validate};
+use scormcraft_core::{is_safe_asset_path, Issue, Validate};
 
 use crate::pack::{PackFormatError, ThemePack};
 
@@ -158,7 +158,7 @@ fn file_problem(path: &str, bytes: &[u8]) -> Option<&'static str> {
         return Some("is empty");
     }
     let Some(mime) = mime_of(path) else {
-        return Some("is not a font or image type Podium keeps (woff2, woff, ttf, otf, png, jpg, gif, webp, avif, svg)");
+        return Some("is not a font or image type SCORMCraft keeps (woff2, woff, ttf, otf, png, jpg, gif, webp, avif, svg)");
     };
     if path.starts_with("fonts/") && !mime.starts_with("font/") {
         return Some("is in fonts/ but is not a font");

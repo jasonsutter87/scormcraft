@@ -1,4 +1,4 @@
-//! Fonts and assets. In Podium these are records owned by the server; a
+//! Fonts and assets. In SCORMCraft these are records owned by the server; a
 //! course references them by id, and the export pipeline bundles the files.
 
 use std::collections::BTreeMap;

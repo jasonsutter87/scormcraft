@@ -7,8 +7,8 @@
 //! active layer's: see [`layers::scope_mut`]); motion paths live on
 //! the block and are addressed by id.
 
-use podium_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Position, Slide, Timeline, TimelineEntry};
-use podium_core::Id;
+use scormcraft_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Position, Slide, Timeline, TimelineEntry};
+use scormcraft_core::Id;
 
 use super::actions::{selected_blocks, ANIMATION_MS};
 use super::layers::{self, edit_blocks, patch_scope};
@@ -113,11 +113,11 @@ const LABEL_CHARS: usize = 32;
 /// A block's name for lists: its own name, else what it says (a text's
 /// first words, a button's label, a picture's alt text), else its kind.
 pub fn block_label(b: &Block) -> String {
-    use podium_core::schema::BlockKind;
+    use scormcraft_core::schema::BlockKind;
     if let Some(n) = b.base.name.clone().filter(|n| !n.trim().is_empty()) {
         return n;
     }
-    let first = |m: &podium_core::schema::BlockLocalizedString| m.0.values().next().map(|s| plain_text(s));
+    let first = |m: &scormcraft_core::schema::BlockLocalizedString| m.0.values().next().map(|s| plain_text(s));
     let said = match &b.kind {
         BlockKind::Text { content, .. } => first(content),
         BlockKind::Button { label, .. } => first(label),
@@ -339,7 +339,7 @@ pub fn remove_path(doc: Doc, block: &Id, path: &Id) {
 #[cfg(test)]
 mod tests {
     use super::block_label;
-    use podium_core::schema::Block;
+    use scormcraft_core::schema::Block;
 
     fn block(v: serde_json::Value) -> Block {
         let mut b = serde_json::json!({ "id": "00000001-0000-4000-8000-000000000000", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });

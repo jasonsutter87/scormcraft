@@ -7,8 +7,8 @@ use axum::body::Body;
 use axum::http::{Request, StatusCode};
 use axum::Router;
 use http_body_util::BodyExt;
-use podium_server::{app, AppState, Config, Outbox, Rate};
-use podium_store::{Database, LocalBlobStore};
+use scormcraft_server::{app, AppState, Config, Outbox, Rate};
+use scormcraft_store::{Database, LocalBlobStore};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
@@ -140,7 +140,7 @@ async fn signup_login_and_me() {
     let ok = c.json("POST", "/api/v1/auth/login", None, json!({ "email": "ADA@example.com", "password": "correct horse battery" })).await;
     assert_eq!(ok.status, StatusCode::OK);
     let cookie = ok.headers["set-cookie"].to_str().unwrap();
-    assert!(cookie.starts_with("podium_session=") && cookie.contains("HttpOnly"));
+    assert!(cookie.starts_with("scormcraft_session=") && cookie.contains("HttpOnly"));
 
     let dup = c
         .json("POST", "/api/v1/auth/signup", None, json!({ "email": "ada@example.com", "password": "correct horse battery", "name": "A", "organization": "X" }))
@@ -324,15 +324,15 @@ async fn cookie_writes_need_the_csrf_header() {
     let (token, t) = c.signup("ada@example.com", "Acme").await;
     let uri = format!("/api/v1/tenants/{t}/courses");
     let with_cookie = |csrf: bool| {
-        let mut b = Request::post(&uri).header("content-type", "application/json").header("cookie", format!("podium_session={token}"));
+        let mut b = Request::post(&uri).header("content-type", "application/json").header("cookie", format!("scormcraft_session={token}"));
         if csrf {
-            b = b.header("x-podium-csrf", "1");
+            b = b.header("x-scormcraft-csrf", "1");
         }
         b.body(Body::from(course().to_string())).unwrap()
     };
     assert_eq!(c.send(with_cookie(false)).await.status, StatusCode::FORBIDDEN);
     assert_eq!(c.send(with_cookie(true)).await.status, StatusCode::CREATED);
-    let read = Request::get(&uri).header("cookie", format!("podium_session={token}")).body(Body::empty()).unwrap();
+    let read = Request::get(&uri).header("cookie", format!("scormcraft_session={token}")).body(Body::empty()).unwrap();
     assert_eq!(c.send(read).await.status, StatusCode::OK);
 }
 
@@ -458,13 +458,13 @@ async fn import(c: &Client, token: &str, t: &str, body: impl Into<Body>) -> Res 
 }
 
 #[tokio::test]
-async fn imports_a_podium_course_file_as_a_new_course_each_time() {
+async fn imports_a_scormcraft_course_file_as_a_new_course_each_time() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
     let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/courses/phishing-awareness.json")).unwrap();
     let first = import(&c, &token, &t, file.clone()).await;
     assert_eq!(first.status, StatusCode::CREATED, "{:?}", first.body);
-    assert_eq!(first.body["format"], "podium");
+    assert_eq!(first.body["format"], "scormcraft");
     let second = import(&c, &token, &t, file).await;
     assert_eq!(second.status, StatusCode::CREATED, "{:?}", second.body);
     assert_ne!(first.body["course"]["id"], second.body["course"]["id"]);
@@ -598,7 +598,7 @@ async fn imports_a_storyline_file_and_keeps_its_media() {
     let assets = c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await;
     let kinds: Vec<&str> = assets.body["items"].as_array().unwrap().iter().filter_map(|a| a["type"].as_str()).collect();
     assert_eq!(kinds.iter().filter(|k| **k != "font").count(), 2, "the picture and the narration are stored; captions travel in the course: {kinds:?}");
-    assert!(kinds.contains(&"font"), "and the font the text names, from Podium's own: {kinds:?}");
+    assert!(kinds.contains(&"font"), "and the font the text names, from SCORMCraft's own: {kinds:?}");
 }
 
 /// A two-slide PowerPoint deck: a title, a picture, speaker notes and a fade.
@@ -775,7 +775,7 @@ async fn every_error_is_an_error_body_with_a_code() {
     assert!(r.headers["www-authenticate"].to_str().unwrap().starts_with("Bearer"));
     let r = c.json("POST", "/api/v1/auth/login", None, json!({ "email": "ada@example.com", "password": "wrong wrong wrong" })).await;
     expect(&r, StatusCode::UNAUTHORIZED, "invalid_credentials");
-    let cookie = Request::post(format!("{base}/courses")).header("cookie", format!("podium_session={token}")).body(Body::empty()).unwrap();
+    let cookie = Request::post(format!("{base}/courses")).header("cookie", format!("scormcraft_session={token}")).body(Body::empty()).unwrap();
     expect(&c.send(cookie).await, StatusCode::FORBIDDEN, "csrf_required");
 }
 
@@ -894,9 +894,9 @@ fn expect_rate_limited(r: &Res) {
     assert!(secs >= 1);
 }
 
-fn generous() -> podium_server::Limits {
+fn generous() -> scormcraft_server::Limits {
     let lots = Rate::new(1000, Duration::from_secs(60));
-    podium_server::Limits {
+    scormcraft_server::Limits {
         login_per_ip: lots,
         login_per_account: lots,
         signup_per_ip: lots,
@@ -909,7 +909,7 @@ fn generous() -> podium_server::Limits {
 
 #[tokio::test]
 async fn logins_are_rate_limited_per_address() {
-    let limits = podium_server::Limits { login_per_ip: Rate::new(3, Duration::from_secs(60)), ..generous() };
+    let limits = scormcraft_server::Limits { login_per_ip: Rate::new(3, Duration::from_secs(60)), ..generous() };
     let c = Client::with(Config { limits, ..Config::default() }).await;
     c.signup("ada@example.com", "Acme").await;
     for _ in 0..3 {
@@ -923,7 +923,7 @@ async fn logins_are_rate_limited_per_address() {
 
 #[tokio::test]
 async fn failed_logins_are_rate_limited_per_account() {
-    let limits = podium_server::Limits { login_per_account: Rate::new(2, Duration::from_secs(600)), ..generous() };
+    let limits = scormcraft_server::Limits { login_per_account: Rate::new(2, Duration::from_secs(600)), ..generous() };
     let c = Client::with(Config { limits, ..Config::default() }).await;
     c.signup("ada@example.com", "Acme").await;
     c.signup("bob@example.com", "Globex").await;
@@ -948,14 +948,14 @@ async fn failed_logins_are_rate_limited_per_account() {
 
 #[tokio::test]
 async fn signups_are_rate_limited() {
-    let limits = podium_server::Limits { signup_per_ip: Rate::new(2, Duration::from_secs(3600)), ..generous() };
+    let limits = scormcraft_server::Limits { signup_per_ip: Rate::new(2, Duration::from_secs(3600)), ..generous() };
     let c = Client::with(Config { limits, ..Config::default() }).await;
     c.signup("a@example.com", "A").await;
     c.signup("b@example.com", "B").await;
     let body = json!({ "email": "c@example.com", "password": "correct horse battery", "name": "C", "organization": "C" });
     expect_rate_limited(&c.json("POST", "/api/v1/auth/signup", None, body).await);
 
-    let limits = podium_server::Limits { signup_per_email: Rate::new(1, Duration::from_secs(3600)), ..generous() };
+    let limits = scormcraft_server::Limits { signup_per_email: Rate::new(1, Duration::from_secs(3600)), ..generous() };
     let c = Client::with(Config { limits, ..Config::default() }).await;
     c.signup("a@example.com", "A").await;
     // Probing whether an email is registered is throttled per email.
@@ -966,7 +966,7 @@ async fn signups_are_rate_limited() {
 #[tokio::test]
 async fn password_hashing_is_bounded() {
     // No hashing slots and a short wait: a login can't queue forever.
-    let limits = podium_server::Limits { concurrent_hashes: 0, hash_wait: Duration::from_millis(20), ..generous() };
+    let limits = scormcraft_server::Limits { concurrent_hashes: 0, hash_wait: Duration::from_millis(20), ..generous() };
     let c = Client::with(Config { limits, ..Config::default() }).await;
     let r = c.json("POST", "/api/v1/auth/login", None, json!({ "email": "a@example.com", "password": "whatever123" })).await;
     expect_rate_limited(&r);
@@ -976,7 +976,7 @@ async fn password_hashing_is_bounded() {
 
 #[tokio::test]
 async fn validate_is_rate_limited_per_user() {
-    let limits = podium_server::Limits { validate_per_user: Rate::new(2, Duration::from_secs(60)), ..generous() };
+    let limits = scormcraft_server::Limits { validate_per_user: Rate::new(2, Duration::from_secs(60)), ..generous() };
     let c = Client::with(Config { limits, ..Config::default() }).await;
     let (ada, _) = c.signup("ada@example.com", "Acme").await;
     let (bob, _) = c.signup("bob@example.com", "Globex").await;
@@ -989,7 +989,7 @@ async fn validate_is_rate_limited_per_user() {
 
 #[tokio::test]
 async fn imports_are_rate_limited_per_user() {
-    let limits = podium_server::Limits { import_per_user: Rate::new(2, Duration::from_secs(60)), ..generous() };
+    let limits = scormcraft_server::Limits { import_per_user: Rate::new(2, Duration::from_secs(60)), ..generous() };
     let c = Client::with(Config { limits, ..Config::default() }).await;
     let (ada, t) = c.signup("ada@example.com", "Acme").await;
     let file = || std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/courses/phishing-awareness.json")).unwrap();
@@ -1001,7 +1001,7 @@ async fn imports_are_rate_limited_per_user() {
 
 #[tokio::test]
 async fn forwarded_addresses_count_only_behind_a_trusted_proxy() {
-    let limits = podium_server::Limits { login_per_ip: Rate::new(1, Duration::from_secs(60)), ..generous() };
+    let limits = scormcraft_server::Limits { login_per_ip: Rate::new(1, Duration::from_secs(60)), ..generous() };
     let from = |xff: &str| {
         let mut r = login_from("10.0.0.1", "a@example.com", "wrong wrong wrong");
         r.headers_mut().insert("x-forwarded-for", xff.parse().unwrap());
@@ -1031,7 +1031,7 @@ async fn adding_a_member_does_not_reveal_who_has_an_account() {
     assert_eq!(unknown.status, known.status);
     let shape = |r: &Res| (r.body["emailed"].clone(), r.body.as_object().unwrap().keys().cloned().collect::<Vec<_>>());
     assert_eq!(shape(&unknown), shape(&known));
-    // Signing up with an invited address is not joining (Podium doesn't
+    // Signing up with an invited address is not joining (SCORMCraft doesn't
     // verify addresses): the link is.
     let (newbie, _) = c.signup("New@Example.com", "Newbie Org").await;
     let roles = |me: Res| me.body["tenants"].as_array().unwrap().iter().map(|t| (t["id"].clone(), t["role"].clone())).collect::<Vec<_>>();
@@ -1222,7 +1222,7 @@ async fn every_response_carries_security_headers() {
 
 #[tokio::test]
 async fn behind_https_browsers_are_told_to_insist_on_it() {
-    let c = Client::with(Config { public_url: "https://podium.example.com".into(), ..Config::default() }).await;
+    let c = Client::with(Config { public_url: "https://scormcraft.example.com".into(), ..Config::default() }).await;
     for path in ["/healthz", "/api/v1/me", "/api/nope"] {
         let r = c.send(Request::get(path).body(Body::empty()).unwrap()).await;
         assert_eq!(r.headers["strict-transport-security"], "max-age=63072000; includeSubDomains", "{path}");
@@ -1231,16 +1231,16 @@ async fn behind_https_browsers_are_told_to_insist_on_it() {
 
 // --- Voiceover -------------------------------------------------------------
 
-const KOKORO_DIR: &str = "/Users/jasonsutter/Documents/Projects/Podium/models/kokoro";
+const KOKORO_DIR: &str = "/Users/jasonsutter/Documents/Projects/SCORMCraft/models/kokoro";
 
-/// The Kokoro model directory, if this machine has one (`PODIUM_KOKORO_DIR`
+/// The Kokoro model directory, if this machine has one (`SCORMCRAFT_KOKORO_DIR`
 /// or the default models folder).
 fn kokoro_dir() -> Option<std::path::PathBuf> {
-    let dir = std::env::var_os("PODIUM_KOKORO_DIR").map_or_else(|| std::path::PathBuf::from(KOKORO_DIR), Into::into);
+    let dir = std::env::var_os("SCORMCRAFT_KOKORO_DIR").map_or_else(|| std::path::PathBuf::from(KOKORO_DIR), Into::into);
     if dir.join("model.onnx").is_file() {
         Some(dir)
     } else {
-        eprintln!("skipping: no Kokoro model in {} (set PODIUM_KOKORO_DIR)", dir.display());
+        eprintln!("skipping: no Kokoro model in {} (set SCORMCRAFT_KOKORO_DIR)", dir.display());
         None
     }
 }
@@ -1391,7 +1391,7 @@ async fn exports_a_course_as_a_scorm_package_that_imports_back() {
     body["scenes"][0]["slides"][0]["name"] = json!("Welcome");
     assert_eq!(c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), body).await.status, StatusCode::CREATED);
 
-    for (format, version) in [("scorm12", podium_scorm::ScormVersion::V12), ("scorm2004", podium_scorm::ScormVersion::V2004)] {
+    for (format, version) in [("scorm12", scormcraft_scorm::ScormVersion::V12), ("scorm2004", scormcraft_scorm::ScormVersion::V2004)] {
         let r = c.get(&format!("/api/v1/tenants/{t}/courses/{}/export?format={format}", id(1)), &token).await;
         assert_eq!(r.status, StatusCode::OK, "{format}");
         assert_eq!(r.headers["content-type"], "application/zip");
@@ -1400,15 +1400,15 @@ async fn exports_a_course_as_a_scorm_package_that_imports_back() {
 
         let files = unzip(&r.bytes);
         let name = media.strip_prefix("media/").unwrap();
-        for f in ["imsmanifest.xml", "index.html", "assets/p.js", "podium/course.json", &format!("podium/media/{name}")] {
+        for f in ["imsmanifest.xml", "index.html", "assets/p.js", "scormcraft/course.json", &format!("scormcraft/media/{name}")] {
             assert!(files.contains_key(f), "{f} in {:?}", files.keys());
         }
         assert!(!files.contains_key(".DS_Store"));
-        assert_eq!(files[&format!("podium/media/{name}")], b"RIFF....WAVE");
+        assert_eq!(files[&format!("scormcraft/media/{name}")], b"RIFF....WAVE");
         assert!(String::from_utf8_lossy(&files["index.html"]).contains("src=\"./assets/p.js\""));
 
-        let imported = podium_scorm::import(&r.bytes).unwrap();
-        assert_eq!(imported.kind, podium_scorm::ImportKind::Lossless);
+        let imported = scormcraft_scorm::import(&r.bytes).unwrap();
+        assert_eq!(imported.kind, scormcraft_scorm::ImportKind::Lossless);
         assert_eq!(imported.scorm_version, Some(version));
         assert_eq!(imported.course.slides().count(), 1);
         assert_eq!(imported.assets.len(), 1);
@@ -1426,7 +1426,7 @@ async fn export_needs_a_player_build_and_a_format() {
     let unconfigured = c.get(&format!("{uri}?format=scorm12"), &token).await;
     assert_eq!(unconfigured.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(unconfigured.body["error"], "unavailable");
-    assert!(unconfigured.body["message"].as_str().unwrap().contains("PODIUM_PLAYER_DIR"));
+    assert!(unconfigured.body["message"].as_str().unwrap().contains("SCORMCRAFT_PLAYER_DIR"));
 
     let missing = tempfile::tempdir().unwrap();
     let c = Client::with(Config { player_dir: Some(missing.path().join("nope")), ..Config::default() }).await;
@@ -1485,7 +1485,7 @@ async fn a_course_exports_as_a_website() {
     assert_eq!(r.status, StatusCode::OK);
     assert!(r.headers["content-disposition"].to_str().unwrap().contains("-web.zip"));
     let files = unzip(&r.bytes);
-    assert!(files.contains_key("index.html") && files.contains_key("podium/course.json"), "{:?}", files.keys());
+    assert!(files.contains_key("index.html") && files.contains_key("scormcraft/course.json"), "{:?}", files.keys());
     assert!(!files.contains_key("imsmanifest.xml"));
 }
 
@@ -1504,7 +1504,7 @@ fn theme_zip(id: &str, version: &str) -> Vec<u8> {
         b
     };
     let pack = json!({
-        "podiumThemePack": 1, "id": id, "name": "Test Pack", "version": version, "description": "For tests.",
+        "scormcraftThemePack": 1, "id": id, "name": "Test Pack", "version": version, "description": "For tests.",
         "theme": { "id": id, "name": "Test Pack", "colors": { "accent": "#f4a259", "palette": { "tint": "#fff1e6" } },
                    "fonts": { "heading": "Test Sans", "body": "Test Sans" } },
         "colorways": [{ "id": "housing", "name": "Housing", "palette": { "accent": "#2a9d8f", "tint": "#e0f4f1" } }],
@@ -1601,8 +1601,8 @@ async fn imports_a_theme_pack_and_serves_its_fonts_and_pictures() {
     assert_eq!(list.status, StatusCode::OK);
     assert!(list.body["items"].as_array().unwrap().iter().any(|p| p["pack"]["id"] == "test-pack"));
     // The stored template slide still passes the course's own checks.
-    let slide: podium_core::schema::Slide = serde_json::from_value(pack["templates"][0]["slide"].clone()).unwrap();
-    assert!(podium_core::Validate::check(&slide).is_ok());
+    let slide: scormcraft_core::schema::Slide = serde_json::from_value(pack["templates"][0]["slide"].clone()).unwrap();
+    assert!(scormcraft_core::Validate::check(&slide).is_ok());
 }
 
 #[tokio::test]
@@ -1637,7 +1637,7 @@ fn zip_of(files: &[(&str, Vec<u8>)]) -> Vec<u8> {
 
 /// The test pack's zip with its manifest edited by `edit`.
 fn theme_zip_edited(edit: impl FnOnce(&mut Value)) -> Vec<u8> {
-    let full = podium_theme_packs::Package::from_zip(&theme_zip("test-pack", "1.0.0")).unwrap();
+    let full = scormcraft_theme_packs::Package::from_zip(&theme_zip("test-pack", "1.0.0")).unwrap();
     let mut manifest = serde_json::to_value(&full.pack).unwrap();
     edit(&mut manifest);
     zip_of(&[
@@ -1665,7 +1665,7 @@ async fn a_bad_theme_pack_is_refused_with_issues_and_nothing_is_kept() {
     assert!(r.body["issues"].to_string().contains("/templates/0/slide/triggers"), "{:?}", r.body["issues"]);
 
     // A picture the pack uses but doesn't hold.
-    let full = podium_theme_packs::Package::from_zip(&theme_zip("test-pack", "1.0.0")).unwrap();
+    let full = scormcraft_theme_packs::Package::from_zip(&theme_zip("test-pack", "1.0.0")).unwrap();
     let missing = zip_of(&[("theme.json", full.pack.to_json().into_bytes()), ("fonts/TestSans.woff2", full.files["fonts/TestSans.woff2"].clone())]);
     let r = import_theme(&c, &token, &t, missing).await;
     assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY);
@@ -1711,7 +1711,7 @@ async fn theme_packs_follow_roles_and_tenants() {
 
 /// A client whose built-in packs are the one at `version`, and what it holds.
 async fn client_with_builtin(version: &str) -> Client {
-    let built_in = podium_theme_packs::Package::from_zip(&theme_zip("shipped", version)).unwrap();
+    let built_in = scormcraft_theme_packs::Package::from_zip(&theme_zip("shipped", version)).unwrap();
     let db = Database::in_memory().await.unwrap();
     let media = tempfile::tempdir().unwrap();
     let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), Config::default()).with_builtin_packs(vec![built_in]);
@@ -1745,7 +1745,7 @@ async fn built_in_packs_are_installed_per_organisation() {
 async fn a_deleted_built_in_pack_stays_deleted() {
     let db = Database::in_memory().await.unwrap();
     let media = tempfile::tempdir().unwrap();
-    let blobs: Arc<dyn podium_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
+    let blobs: Arc<dyn scormcraft_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
     let c = build(&db, &blobs, shipped("1.0.0"));
     let (token, t) = c.signup("ada@example.com", "Acme").await;
     let (other, other_t) = c.signup("olu@example.com", "Other").await;
@@ -1767,7 +1767,7 @@ async fn a_deleted_built_in_pack_stays_deleted() {
 async fn an_import_replaces_a_built_in_pack_whatever_its_version() {
     let db = Database::in_memory().await.unwrap();
     let media = tempfile::tempdir().unwrap();
-    let blobs: Arc<dyn podium_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
+    let blobs: Arc<dyn scormcraft_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
     let c = build(&db, &blobs, shipped("2.0.0"));
     let (token, t) = c.signup("ada@example.com", "Acme").await;
     c.get(&format!("/api/v1/tenants/{t}/themes"), &token).await;
@@ -1791,20 +1791,20 @@ async fn built_in_packs_are_listed_even_to_a_viewer_who_may_not_import() {
 }
 
 /// A client on `db` and `blobs` whose built-in packs are `built_in`: one build of the server.
-fn build(db: &Database, blobs: &Arc<dyn podium_store::BlobStore>, built_in: Vec<podium_theme_packs::Package>) -> Client {
+fn build(db: &Database, blobs: &Arc<dyn scormcraft_store::BlobStore>, built_in: Vec<scormcraft_theme_packs::Package>) -> Client {
     let state = AppState::new(db.clone(), blobs.clone(), Config::default()).with_builtin_packs(built_in);
     Client { app: app(state), _media: tempfile::tempdir().unwrap() }
 }
 
-fn shipped(version: &str) -> Vec<podium_theme_packs::Package> {
-    vec![podium_theme_packs::Package::from_zip(&theme_zip("shipped", version)).unwrap()]
+fn shipped(version: &str) -> Vec<scormcraft_theme_packs::Package> {
+    vec![scormcraft_theme_packs::Package::from_zip(&theme_zip("shipped", version)).unwrap()]
 }
 
 #[tokio::test]
 async fn a_newer_build_refreshes_the_built_in_packs() {
     let db = Database::in_memory().await.unwrap();
     let media = tempfile::tempdir().unwrap();
-    let blobs: Arc<dyn podium_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
+    let blobs: Arc<dyn scormcraft_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
     let old = build(&db, &blobs, shipped("1.0.0"));
     let (token, t) = old.signup("ada@example.com", "Acme").await;
     let uri = format!("/api/v1/tenants/{t}/themes/shipped");
@@ -1823,7 +1823,7 @@ async fn a_newer_build_refreshes_the_built_in_packs() {
 async fn an_organisations_own_pack_with_a_built_in_id_is_left_alone() {
     let db = Database::in_memory().await.unwrap();
     let media = tempfile::tempdir().unwrap();
-    let blobs: Arc<dyn podium_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
+    let blobs: Arc<dyn scormcraft_store::BlobStore> = Arc::new(LocalBlobStore::new(media.path()));
     // Imported while the build shipped no pack of that id...
     let before = build(&db, &blobs, vec![]);
     let (token, t) = before.signup("ada@example.com", "Acme").await;
@@ -1841,7 +1841,7 @@ async fn an_organisations_own_pack_with_a_built_in_id_is_left_alone() {
 
 /// A course shared with Grace: (client, outbox, owner token, tenant, link response).
 async fn shared() -> (Client, Outbox, String, String, Value) {
-    let config = Config { public_url: "https://podium.example.com".into(), ..Config::default() };
+    let config = Config { public_url: "https://scormcraft.example.com".into(), ..Config::default() };
     let (c, outbox) = Client::with_mail(config).await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
     assert_eq!(c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await.status, StatusCode::CREATED);
@@ -1868,7 +1868,7 @@ async fn a_review_link_is_emailed_and_opens_the_course_as_shared() {
     assert_eq!(sent.len(), 1);
     assert_eq!(sent[0].to, "grace@example.com");
     assert!(sent[0].subject.contains("Safety 101"), "{}", sent[0].subject);
-    assert!(sent[0].text.contains(&format!("https://podium.example.com/review/{review}")), "{}", sent[0].text);
+    assert!(sent[0].text.contains(&format!("https://scormcraft.example.com/review/{review}")), "{}", sent[0].text);
 
     // Edits after sharing don't reach the reviewer.
     let mut edited = course();
@@ -1931,7 +1931,7 @@ async fn a_reviewer_comment_reaches_the_builders_and_their_reply_reaches_the_rev
     let sent = outbox.take();
     assert_eq!(sent.iter().map(|e| e.to.as_str()).collect::<Vec<_>>(), ["ada@example.com"]);
     assert!(sent[0].text.contains("The logo is cut off") && sent[0].text.contains("“Welcome”"), "{}", sent[0].text);
-    assert!(sent[0].text.contains(&format!("https://podium.example.com/courses/{}", id(1))), "{}", sent[0].text);
+    assert!(sent[0].text.contains(&format!("https://scormcraft.example.com/courses/{}", id(1))), "{}", sent[0].text);
 
     // A slide that isn't in the shared course is refused.
     let stray = c.json("POST", &comments, None, json!({ "body": "Hm", "slideId": id(99) })).await;
@@ -2024,7 +2024,7 @@ async fn without_email_the_link_is_made_but_not_sent() {
 
 #[tokio::test]
 async fn review_comments_are_rate_limited_per_link() {
-    let limits = podium_server::Limits { review_comment_per_link: Rate::new(2, Duration::from_secs(3600)), ..Default::default() };
+    let limits = scormcraft_server::Limits { review_comment_per_link: Rate::new(2, Duration::from_secs(3600)), ..Default::default() };
     let (c, _outbox) = Client::with_mail(Config { limits, ..Config::default() }).await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
     c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
@@ -2041,7 +2041,7 @@ async fn review_comments_are_rate_limited_per_link() {
 
 #[tokio::test]
 async fn members_are_listed_invited_by_email_and_removed() {
-    let config = Config { public_url: "https://podium.example.com".into(), ..Config::default() };
+    let config = Config { public_url: "https://scormcraft.example.com".into(), ..Config::default() };
     let (c, outbox) = Client::with_mail(config).await;
     let (owner, t) = c.signup("ada@example.com", "Acme").await;
     let (bob, _) = c.signup("bob@example.com", "Bob's").await;
@@ -2057,7 +2057,7 @@ async fn members_are_listed_invited_by_email_and_removed() {
     assert_eq!(sent[0].to, "cy@example.com");
     assert!(sent[0].subject.contains("invited you to Acme"), "{}", sent[0].subject);
     let link = cy.body["link"].as_str().unwrap();
-    assert!(link.starts_with("https://podium.example.com/invite#"), "{link}");
+    assert!(link.starts_with("https://scormcraft.example.com/invite#"), "{link}");
     assert!(sent[0].text.contains("as a reviewer") && sent[0].text.contains(link), "{}", sent[0].text);
     assert!(sent[1].subject.contains("invited you to Acme"), "{}", sent[1].subject);
     // Changing a member's role doesn't email again.

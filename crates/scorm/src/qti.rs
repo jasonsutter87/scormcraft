@@ -6,7 +6,7 @@
 //! guessed at. An item without a recoverable correct answer is skipped too,
 //! since a quiz question that cannot be graded would be worse than none.
 
-use podium_core::schema::Question;
+use scormcraft_core::schema::Question;
 use roxmltree::Node;
 
 use crate::archive::Package;
@@ -342,7 +342,7 @@ fn item_12(item: Node, locale: &str, out: &mut Parsed) {
 mod tests {
     use super::*;
     use crate::archive::testing::zip_of;
-    use podium_core::schema::QuestionKind;
+    use scormcraft_core::schema::QuestionKind;
 
     fn parse(files: &[(&str, &str)], href: &str) -> Parsed {
         let owned: Vec<(&str, &[u8])> = files.iter().map(|(n, c)| (*n, c.as_bytes())).collect();

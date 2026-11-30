@@ -3,7 +3,7 @@
 //! optional Format pane on the right, and the status bar along the bottom.
 //! All of it works on one shared document.
 //!
-//! Every change goes through [`Doc::edit`] as a `podium_edit::Op`, so undo,
+//! Every change goes through [`Doc::edit`] as a `scormcraft_edit::Op`, so undo,
 //! redo and saving see every edit. The course autosaves shortly after edits
 //! stop, if it passes validation (otherwise the top bar says it can't); a save over someone else's newer revision
 //! is refused and reported rather than overwriting their work.
@@ -51,9 +51,9 @@ mod voiceover;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{Course, Slide};
-use podium_core::{Id, Issue, Validate};
-use podium_edit::{History, Op};
+use scormcraft_core::schema::{Course, Slide};
+use scormcraft_core::{Id, Issue, Validate};
+use scormcraft_edit::{History, Op};
 
 pub(crate) use inspector::UploadButton;
 pub(crate) use ribbon::PopoverMenu;
@@ -135,7 +135,7 @@ impl Doc {
         self.after_history(r);
     }
 
-    fn after_history(mut self, r: podium_edit::ops::Result<bool>) {
+    fn after_history(mut self, r: scormcraft_edit::ops::Result<bool>) {
         match r {
             Ok(true) => {
                 self.mark_dirty();
@@ -165,7 +165,7 @@ impl Doc {
             }
         }
         let keep: Vec<Id> =
-            self.selection.peek().iter().filter(|id| podium_edit::find_block(&course, id).is_some()).cloned().collect();
+            self.selection.peek().iter().filter(|id| scormcraft_edit::find_block(&course, id).is_some()).cloned().collect();
         if keep != *self.selection.peek() {
             self.selection.set(keep);
         }
@@ -260,7 +260,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     use_future(move || async move {
         let mut seen = doc.history.peek().version();
         loop {
-            podium_platform::sleep(AUTOSAVE_MS).await;
+            scormcraft_platform::sleep(AUTOSAVE_MS).await;
             let now = doc.history.peek().version();
             let quiet = now == seen;
             seen = now;
@@ -271,7 +271,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     });
 
     let ui = use_context_provider(ui::Ui::new);
-    use_context_provider(|| podium_render::components::StatePreview(ui.state_preview));
+    use_context_provider(|| scormcraft_render::components::StatePreview(ui.state_preview));
     review::use_review(doc, ui);
     playback::use_playback(doc, ui);
     // Pop-out windows go with the editor.

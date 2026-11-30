@@ -144,7 +144,7 @@ impl Validate for GlossaryEntry {
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerConfig {
     /// Mirrors Storyline's "modern" versus "classic" player style. Lectern
-    /// had the toggle but nothing read it, and Podium has one player style,
+    /// had the toggle but nothing read it, and SCORMCraft has one player style,
     /// so it means nothing yet; kept only so imports round-trip.
     pub modern_player: bool,
     #[serde(skip_serializing_if = "Option::is_none")]

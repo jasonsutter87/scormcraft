@@ -3,9 +3,9 @@
 //! and a block's own screen-reader text (the Format pane).
 
 use dioxus::prelude::*;
-use podium_core::schema::{A11yConfig, Block, BlockA11y, WcagLevel};
-use podium_core::{Id, LocaleKey};
-use podium_edit::Op;
+use scormcraft_core::schema::{A11yConfig, Block, BlockA11y, WcagLevel};
+use scormcraft_core::{Id, LocaleKey};
+use scormcraft_edit::Op;
 
 use super::inspector::fields::{Check, NumberField, TextField};
 use super::ui::Ui;
@@ -76,7 +76,7 @@ pub fn AccessibilityCard() -> Element {
     let mut ui = use_context::<Ui>();
     let course = doc.course.read().clone();
     let level = course.a11y.as_ref().map_or(WcagLevel::AA, |a| a.wcag_level);
-    let findings = podium_a11y::check(&course);
+    let findings = scormcraft_a11y::check(&course);
     rsx! {
         div { class: "backstage-card",
             h2 { "Accessibility · WCAG {level_name(level)}" }
@@ -127,7 +127,7 @@ pub fn BlockA11ySection(block: Block) -> Element {
     let text = spoken(&block, &locale);
     let id: Id = block.id().clone();
     let patch = move |key: &str, f: Box<dyn FnOnce(&mut BlockA11y)>| {
-        let Some(current) = podium_edit::find_block(&doc.course.peek(), &id).cloned() else { return };
+        let Some(current) = scormcraft_edit::find_block(&doc.course.peek(), &id).cloned() else { return };
         let mut b = current.clone();
         f(b.base.a11y.get_or_insert_with(BlockA11y::default));
         if b != current {

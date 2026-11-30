@@ -14,12 +14,12 @@
 use std::collections::{BTreeSet, HashSet};
 
 use dioxus::prelude::*;
-use podium_core::schema::{
+use scormcraft_core::schema::{
     Anchor, Block, Course, LayerRevisit, Slide, SlideLayer, Timeline,
 };
-use podium_core::Id;
-use podium_edit::{slide_with_fresh_ids, Parent};
-use podium_player::Player;
+use scormcraft_core::Id;
+use scormcraft_edit::{slide_with_fresh_ids, Parent};
+use scormcraft_player::Player;
 
 use super::actions;
 use super::dialog::{Choice, Dialog, Number, Section, Text, Toggle};
@@ -210,7 +210,7 @@ fn duplicate_layer(doc: Doc, id: &Id) {
 /// Delete a layer together with everything that points into it (triggers,
 /// timeline entries, hotspot actions), as one undo step.
 fn delete_layer(doc: Doc, mut ui: Ui, id: &Id) {
-    let op = podium_edit::remove_layer(&doc.course.peek(), &doc.slide.peek(), id);
+    let op = scormcraft_edit::remove_layer(&doc.course.peek(), &doc.slide.peek(), id);
     doc.edit(op, None);
     doc.seal();
     ui.layer_eyes.write().remove(id);

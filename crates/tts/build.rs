@@ -1,6 +1,6 @@
 //! ONNX Runtime's prebuilt macOS library carries a Core ML provider that
 //! refers to Core ML classes, so the final link must name the framework even
-//! though Podium only runs on the CPU. It also checks the macOS version with
+//! though SCORMCraft only runs on the CPU. It also checks the macOS version with
 //! `__isPlatformVersionAtLeast`, which lives in clang's runtime library; an
 //! optimised (LTO) link doesn't pull that in by itself, so it is named too.
 

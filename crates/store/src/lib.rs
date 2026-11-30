@@ -1,11 +1,11 @@
-//! Persistence for Podium.
+//! Persistence for SCORMCraft.
 //!
 //! The server talks to storage only through the traits here. The first
 //! backend is libSQL ([`Database`]), which runs on a local SQLite file today
 //! and on a hosted libSQL server such as Turso by changing only the URL.
 //! Media bytes go through [`BlobStore`]; [`LocalBlobStore`] keeps them on disk.
 //!
-//! Every write is validated with `podium-core` before it is stored, so the
+//! Every write is validated with `scormcraft-core` before it is stored, so the
 //! database never holds a course the player can't load.
 
 mod assets;
@@ -29,7 +29,7 @@ pub use tenants::{Tenant, TenantStore};
 pub use themes::{ThemePackRecord, ThemePackStore};
 pub use users::{normalize_email, Invitation, Member, Membership, User, UserStore, INVITATION_DAYS};
 
-use podium_core::ValidationErrors;
+use scormcraft_core::ValidationErrors;
 
 #[derive(Debug, thiserror::Error)]
 pub enum StoreError {

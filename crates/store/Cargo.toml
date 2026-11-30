@@ -1,5 +1,5 @@
 [package]
-name = "podium-store"
+name = "scormcraft-store"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -13,16 +13,16 @@ chrono = { version = "0.4.45", features = ["serde"] }
 # brings an older HTTP and TLS stack with open advisories, so only builds
 # that use a hosted database carry it. Never replication or sync.
 libsql = { version = "0.10.0", default-features = false, features = ["core"] }
-podium-auth = { version = "0.1.0", path = "../auth" }
-podium-core = { version = "0.1.0", path = "../core" }
-podium-theme-packs = { version = "0.1.0", path = "../theme-packs", default-features = false }
+scormcraft-auth = { version = "0.1.0", path = "../auth" }
+scormcraft-core = { version = "0.1.0", path = "../core" }
+scormcraft-theme-packs = { version = "0.1.0", path = "../theme-packs", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
 tokio = { version = "1.54.1", features = ["rt", "macros", "fs", "io-util", "sync"] }
 
 [features]
-# A hosted libSQL database (`libsql://` or `https://` in PODIUM_DB).
+# A hosted libSQL database (`libsql://` or `https://` in SCORMCRAFT_DB).
 remote = ["libsql/remote", "libsql/tls"]
 
 [dev-dependencies]

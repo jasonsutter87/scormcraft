@@ -3,11 +3,11 @@
 //! slide commands; double-click a section name to rename it.
 
 use dioxus::prelude::*;
-use podium_core::schema::{Scene, Slide, SlideKind};
-use podium_core::Id;
-use podium_edit::Op;
-use podium_render::components::{Env, Stage, View};
-use podium_render::css::BaseUrl;
+use scormcraft_core::schema::{Scene, Slide, SlideKind};
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
+use scormcraft_render::components::{Env, Stage, View};
+use scormcraft_render::css::BaseUrl;
 
 use super::a11y;
 use super::actions::{self, Layout};
@@ -379,7 +379,7 @@ pub fn RenameField(value: String, on_done: EventHandler<Option<String>>) -> Elem
                 move |_| {
                     let dom_id = dom_id.clone();
                     spawn(async move {
-                        podium_platform::sleep(30).await;
+                        scormcraft_platform::sleep(30).await;
                         select_input(&dom_id);
                     });
                 }

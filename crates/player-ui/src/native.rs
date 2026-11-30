@@ -1,12 +1,12 @@
 //! The Mac app's side of what the player asks of its page: focus, media,
 //! links. The browser build does these through web-sys (see `focus`,
 //! `narration`, `app`); here they go to the helpers the app installs in its
-//! windows (`window.podium`, from the studio's `desktop/dom.js`).
+//! windows (`window.scormcraft`, from the studio's `desktop/dom.js`).
 
 use std::cell::RefCell;
 use std::rc::Rc;
 
-use podium_platform::{eval, js_str, run};
+use scormcraft_platform::{eval, js_str, run};
 
 /// Where focus was, kept by the window until it goes back.
 #[derive(Debug, Clone, PartialEq)]
@@ -21,13 +21,13 @@ fn next(prefix: &str) -> String {
 /// Remember the element in focus now.
 pub fn active() -> Option<FocusToken> {
     let token = next("player-focus");
-    run(&format!("podium.remember({})", js_str(&token)));
+    run(&format!("scormcraft.remember({})", js_str(&token)));
     Some(FocusToken(token))
 }
 
 /// Focus what `token` remembered, after the render under way.
 pub fn focus_later(token: FocusToken) {
-    run(&format!("setTimeout(() => podium.restore({}), 0)", js_str(&token.0)));
+    run(&format!("setTimeout(() => scormcraft.restore({}), 0)", js_str(&token.0)));
 }
 
 /// Focus the element `id` after the render under way.
@@ -38,7 +38,7 @@ pub fn focus_id_later(id: &str) {
 /// Focus the first control inside `id` (or `id`), and keep Tab inside it.
 pub fn focus_first(id: &str, focusable: &str) {
     run(&format!(
-        "const r = document.getElementById({0}); if (r) {{ (r.querySelector({1}) || r).focus(); podium.trap({0}); }}",
+        "const r = document.getElementById({0}); if (r) {{ (r.querySelector({1}) || r).focus(); scormcraft.trap({0}); }}",
         js_str(id),
         js_str(focusable)
     ));
@@ -49,7 +49,7 @@ pub fn scroll_into_view(id: &str) {
 }
 
 pub fn focus_selector(selector: &str) {
-    run(&format!("podium.focusSelector({})", js_str(selector)));
+    run(&format!("scormcraft.focusSelector({})", js_str(selector)));
 }
 
 /// Play a sound once.
@@ -72,7 +72,7 @@ pub fn media(block: &str, play: bool) {
 
 /// Set the volume and speed of the slide's video and audio.
 pub fn media_levels(volume: f64, speed: f64) {
-    run(&format!("for (const m of document.querySelectorAll('.podium-stage video, .podium-stage audio')) {{ m.volume = {volume}; m.playbackRate = {speed}; }}"));
+    run(&format!("for (const m of document.querySelectorAll('.scormcraft-stage video, .scormcraft-stage audio')) {{ m.volume = {volume}; m.playbackRate = {speed}; }}"));
 }
 
 /// An audio element in the window, driven from Rust. What it is doing
@@ -95,7 +95,7 @@ struct AudioState {
     volume: f64,
     #[serde(default)]
     gone: bool,
-    /// When `time` was true (`podium_platform::now_ms`): a playing element
+    /// When `time` was true (`scormcraft_platform::now_ms`): a playing element
     /// has moved on since, by the time passed at its rate.
     #[serde(skip)]
     at: f64,
@@ -109,14 +109,14 @@ impl AudioState {
         if self.paused || self.ended {
             self.time
         } else {
-            self.time + (podium_platform::now_ms() - self.at).max(0.0) / 1000.0 * self.rate
+            self.time + (scormcraft_platform::now_ms() - self.at).max(0.0) / 1000.0 * self.rate
         }
     }
 
     /// Note a command: what it set is true from now.
     fn command(&mut self) {
         self.time = self.time_now();
-        self.at = podium_platform::now_ms();
+        self.at = scormcraft_platform::now_ms();
         self.commands += 1;
     }
 }
@@ -125,22 +125,22 @@ impl Audio {
     pub fn new(url: &str) -> Option<Audio> {
         let key = next("audio");
         run(&format!(
-            "window.__podiumAudio = window.__podiumAudio || {{}}; const a = new Audio({}); a.preload = 'auto'; window.__podiumAudio[{}] = a;",
+            "window.__scormcraftAudio = window.__scormcraftAudio || {{}}; const a = new Audio({}); a.preload = 'auto'; window.__scormcraftAudio[{}] = a;",
             js_str(url),
             js_str(&key)
         ));
-        let state = Rc::new(RefCell::new(AudioState { paused: true, rate: 1.0, volume: 1.0, at: podium_platform::now_ms(), ..AudioState::default() }));
+        let state = Rc::new(RefCell::new(AudioState { paused: true, rate: 1.0, volume: 1.0, at: scormcraft_platform::now_ms(), ..AudioState::default() }));
         let weak = Rc::downgrade(&state);
         let watch = key.clone();
         dioxus::core::spawn_forever(async move {
             let script = format!(
-                "const a = (window.__podiumAudio || {{}})[{}]; return a ? {{ paused: a.paused, ended: a.ended, time: a.currentTime, rate: a.playbackRate, volume: a.volume }} : {{ paused: true, ended: false, time: 0, rate: 1, volume: 1, gone: true }};",
+                "const a = (window.__scormcraftAudio || {{}})[{}]; return a ? {{ paused: a.paused, ended: a.ended, time: a.currentTime, rate: a.playbackRate, volume: a.volume }} : {{ paused: true, ended: false, time: 0, rate: 1, volume: 1, gone: true }};",
                 js_str(&watch)
             );
             loop {
-                podium_platform::sleep(200).await;
+                scormcraft_platform::sleep(200).await;
                 let Some(state) = weak.upgrade() else { break };
-                let asked_at = podium_platform::now_ms();
+                let asked_at = scormcraft_platform::now_ms();
                 let commands = state.borrow().commands;
                 drop(state);
                 let Some(now) = eval::<AudioState>(&script).await else { continue };
@@ -159,7 +159,7 @@ impl Audio {
     }
 
     fn call(&self, js: &str) {
-        run(&format!("const a = (window.__podiumAudio || {{}})[{}]; if (a) {{ {js} }}", js_str(&self.key)));
+        run(&format!("const a = (window.__scormcraftAudio || {{}})[{}]; if (a) {{ {js} }}", js_str(&self.key)));
     }
 
     /// Start playing. Whether the window allows it shows in [`Audio::paused`]
@@ -232,7 +232,7 @@ impl Audio {
 impl Drop for Audio {
     fn drop(&mut self) {
         run(&format!(
-            "const w = window.__podiumAudio || {{}}; const a = w[{0}]; if (a) {{ a.pause(); a.removeAttribute('src'); delete w[{0}]; }}",
+            "const w = window.__scormcraftAudio || {{}}; const a = w[{0}]; if (a) {{ a.pause(); a.removeAttribute('src'); delete w[{0}]; }}",
             js_str(&self.key)
         ));
     }

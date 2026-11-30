@@ -3,8 +3,8 @@
 use std::cmp::Ordering;
 use std::collections::BTreeMap;
 
-use podium_core::schema::{ComparisonOperator, Condition, LogicOperator, ScalarValue, SetOperator, Variable, VariableType};
-use podium_core::Id;
+use scormcraft_core::schema::{ComparisonOperator, Condition, LogicOperator, ScalarValue, SetOperator, Variable, VariableType};
+use scormcraft_core::Id;
 use serde::{Deserialize, Serialize};
 
 /// Numbers are clamped so repeated multiplication can't reach infinity and
@@ -67,7 +67,7 @@ impl Variables {
             (SetOperator::Subtract, ScalarValue::Number(a), ScalarValue::Number(b)) => ScalarValue::Number(clamp(a - b)),
             (SetOperator::Multiply, ScalarValue::Number(a), ScalarValue::Number(b)) => ScalarValue::Number(clamp(a * b)),
             (SetOperator::Add, ScalarValue::String(a), ScalarValue::String(b)) => {
-                ScalarValue::String(format!("{a}{b}").chars().take(podium_core::limits::MAX_TEXT).collect())
+                ScalarValue::String(format!("{a}{b}").chars().take(scormcraft_core::limits::MAX_TEXT).collect())
             }
             (SetOperator::Toggle, ScalarValue::Bool(b), _) => ScalarValue::Bool(!b),
             _ => return false,

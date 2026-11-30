@@ -7,7 +7,7 @@ use std::path::PathBuf;
 use std::pin::Pin;
 
 use async_trait::async_trait;
-use podium_core::is_safe_asset_path;
+use scormcraft_core::is_safe_asset_path;
 use tokio::io::{AsyncRead, AsyncWriteExt};
 
 use crate::{Result, StoreError};

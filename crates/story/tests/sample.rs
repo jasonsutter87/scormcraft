@@ -1,22 +1,22 @@
 //! The importer on a real Storyline file.
 //!
 //! The file is the author's own, so it is not in the repository: point
-//! `PODIUM_STORY_SAMPLE` at a `.story` file (it defaults to the one the
+//! `SCORMCRAFT_STORY_SAMPLE` at a `.story` file (it defaults to the one the
 //! feature was built against). The test skips when there is none.
 
 use std::path::PathBuf;
 
-use podium_core::schema::{BlockKind, SlideKind};
-use podium_core::Validate;
+use scormcraft_core::schema::{BlockKind, SlideKind};
+use scormcraft_core::Validate;
 
 const DEFAULT_SAMPLE: &str = "/Users/jasonsutter/Downloads/Simple_JediCourse_100825.story";
 
 fn sample() -> Option<Vec<u8>> {
-    let path = std::env::var_os("PODIUM_STORY_SAMPLE").map_or_else(|| PathBuf::from(DEFAULT_SAMPLE), PathBuf::from);
+    let path = std::env::var_os("SCORMCRAFT_STORY_SAMPLE").map_or_else(|| PathBuf::from(DEFAULT_SAMPLE), PathBuf::from);
     match std::fs::read(&path) {
         Ok(bytes) => Some(bytes),
         Err(e) => {
-            eprintln!("skipping: no Storyline sample at {} ({e}); set PODIUM_STORY_SAMPLE", path.display());
+            eprintln!("skipping: no Storyline sample at {} ({e}); set SCORMCRAFT_STORY_SAMPLE", path.display());
             None
         }
     }
@@ -25,7 +25,7 @@ fn sample() -> Option<Vec<u8>> {
 #[test]
 fn imports_the_real_sample() {
     let Some(bytes) = sample() else { return };
-    let got = podium_story::import(&bytes).expect("the sample imports");
+    let got = scormcraft_story::import(&bytes).expect("the sample imports");
     let course = &got.course;
     assert!(course.check().is_ok(), "the course validates");
 

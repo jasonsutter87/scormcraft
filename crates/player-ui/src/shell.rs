@@ -5,7 +5,7 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_core::schema::{RegionName, ResolvedPlayer, Widget};
+use scormcraft_core::schema::{RegionName, ResolvedPlayer, Widget};
 
 /// A panel the learner can open: a tab in a side region, or a dialog from a
 /// button elsewhere.
@@ -145,7 +145,7 @@ impl Shell {
 
     /// The id of the button that opens `region`.
     pub fn toggle_id(region: RegionName) -> String {
-        format!("podium-toggle-{region:?}").to_lowercase()
+        format!("scormcraft-toggle-{region:?}").to_lowercase()
     }
 
     /// The tab showing in a side region: the learner's pick if it is still

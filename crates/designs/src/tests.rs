@@ -1,7 +1,7 @@
 use std::collections::BTreeMap;
 
-use podium_core::schema::{Block, BlockKind, Course, Slide};
-use podium_core::Validate;
+use scormcraft_core::schema::{Block, BlockKind, Course, Slide};
+use scormcraft_core::Validate;
 use serde_json::json;
 
 use super::*;

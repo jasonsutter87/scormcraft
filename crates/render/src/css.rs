@@ -9,12 +9,12 @@ use std::collections::BTreeSet;
 use std::fmt::Write;
 use std::sync::LazyLock;
 
-use podium_core::schema::{
+use scormcraft_core::schema::{
     BackdropFilter, BlendMode, Block, BlockBase, Border, BorderStyle, ClipPath, ClipPreset, Cursor, Direction, Easing, Fill,
     FontStyle, GradientStop, ImageFilter, ImageFit, Outline, OutlineStyle, RadialShape, Shadow, TextAlign,
     TextDecoration, TextOverflow, TextStyle, TextTransform, Transition, VerticalAlign,
 };
-use podium_core::MediaSrc;
+use scormcraft_core::MediaSrc;
 use regex::Regex;
 
 use crate::flow::{self, FlowParent};
@@ -244,8 +244,8 @@ pub fn base_transform(b: &BlockBase) -> Vec<String> {
 
 /// The outline of a shape kind, applied to the block's own box. An explicit
 /// mask (`clip`) on the block takes its place.
-pub fn shape_outline(shape: podium_core::schema::ShapeKind) -> &'static str {
-    use podium_core::schema::ShapeKind;
+pub fn shape_outline(shape: scormcraft_core::schema::ShapeKind) -> &'static str {
+    use scormcraft_core::schema::ShapeKind;
     match shape {
         ShapeKind::Rectangle => "",
         ShapeKind::Circle => "border-radius:50%;",
@@ -288,7 +288,7 @@ pub fn block_box_in(block: &Block, assets: &dyn Assets, parent: Option<FlowParen
     }
     if let Some(c) = b.clip.as_ref().and_then(clip) {
         let _ = write!(s, "clip-path:{c};");
-    } else if let podium_core::schema::BlockKind::Shape { shape, .. } = &block.kind {
+    } else if let scormcraft_core::schema::BlockKind::Shape { shape, .. } = &block.kind {
         // The box carries the shape's fill, so the box takes its outline.
         s.push_str(shape_outline(*shape));
     }

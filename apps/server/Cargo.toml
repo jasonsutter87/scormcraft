@@ -1,5 +1,5 @@
 [package]
-name = "podium-server"
+name = "scormcraft-server"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true
@@ -11,17 +11,17 @@ axum = "0.8.9"
 chrono = "0.4.45"
 http-body-util = "0.1.5"
 lettre = { version = "0.11.23", default-features = false, features = ["smtp-transport", "pool", "hostname", "builder", "tokio1", "tokio1-rustls-tls"] }
-podium-api = { version = "0.1.0", path = "../../crates/api" }
-podium-auth = { version = "0.1.0", path = "../../crates/auth" }
-podium-core = { version = "0.1.0", path = "../../crates/core" }
-podium-export = { version = "0.1.0", path = "../../crates/export" }
-podium-lectern-import = { version = "0.1.0", path = "../../crates/lectern-import" }
-podium-pptx = { version = "0.1.0", path = "../../crates/pptx" }
-podium-scorm = { version = "0.1.0", path = "../../crates/scorm" }
-podium-store = { version = "0.1.0", path = "../../crates/store" }
-podium-story = { version = "0.1.0", path = "../../crates/story" }
-podium-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs" }
-podium-tts = { version = "0.1.0", path = "../../crates/tts" }
+scormcraft-api = { version = "0.1.0", path = "../../crates/api" }
+scormcraft-auth = { version = "0.1.0", path = "../../crates/auth" }
+scormcraft-core = { version = "0.1.0", path = "../../crates/core" }
+scormcraft-export = { version = "0.1.0", path = "../../crates/export" }
+scormcraft-lectern-import = { version = "0.1.0", path = "../../crates/lectern-import" }
+scormcraft-pptx = { version = "0.1.0", path = "../../crates/pptx" }
+scormcraft-scorm = { version = "0.1.0", path = "../../crates/scorm" }
+scormcraft-store = { version = "0.1.0", path = "../../crates/store" }
+scormcraft-story = { version = "0.1.0", path = "../../crates/story" }
+scormcraft-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs" }
+scormcraft-tts = { version = "0.1.0", path = "../../crates/tts" }
 # Stripe's API, for billing.
 reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
 rpassword = "7.5.4"
@@ -35,8 +35,8 @@ tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [features]
-# A hosted libSQL database (Turso): PODIUM_DB as a libsql:// or https:// URL.
-remote = ["podium-store/remote"]
+# A hosted libSQL database (Turso): SCORMCRAFT_DB as a libsql:// or https:// URL.
+remote = ["scormcraft-store/remote"]
 
 [dev-dependencies]
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }

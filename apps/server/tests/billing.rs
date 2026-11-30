@@ -1,5 +1,5 @@
 //! Billing against a fake Stripe: a local server that answers the API calls
-//! Podium makes and records them, so the real HTTP code runs.
+//! SCORMCraft makes and records them, so the real HTTP code runs.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex};
@@ -10,8 +10,8 @@ use axum::http::{HeaderMap, Request, StatusCode};
 use axum::routing::{get, post};
 use axum::{Json, Router};
 use http_body_util::BodyExt;
-use podium_server::{app, AppState, BillingConfig, Config};
-use podium_store::{Database, LocalBlobStore};
+use scormcraft_server::{app, AppState, BillingConfig, Config};
+use scormcraft_store::{Database, LocalBlobStore};
 use serde_json::{json, Value};
 use sha2::{Digest, Sha256};
 use tower::ServiceExt;
@@ -55,8 +55,8 @@ async fn record(State(f): State<Fake>, headers: HeaderMap, Path(rest): Path<Stri
 
 async fn prices() -> Json<Value> {
     Json(json!({ "data": [
-        { "id": "price_solo", "lookup_key": "podium_solo_monthly" },
-        { "id": "price_team", "lookup_key": "podium_team_seat_monthly" }
+        { "id": "price_solo", "lookup_key": "scormcraft_solo_monthly" },
+        { "id": "price_team", "lookup_key": "scormcraft_team_seat_monthly" }
     ]}))
 }
 
@@ -247,7 +247,7 @@ async fn a_lapsed_organisation_is_read_only_until_it_pays_for_team_whose_seats_f
     assert!(!session.contains("trial_end"), "the trial is over, so none carries over");
 
     // Stripe's events take effect only when signed by the webhook secret.
-    fake.subscription("sub_1", &t, "active", "podium_team_seat_monthly", 3);
+    fake.subscription("sub_1", &t, "active", "scormcraft_team_seat_monthly", 3);
     let event = json!({ "type": "customer.subscription.created", "data": { "object": { "id": "sub_1" } } });
     assert_eq!(c.webhook(event.clone(), "whsec_wrong").await.status, StatusCode::FORBIDDEN);
     assert_eq!(c.get(&format!("/api/v1/tenants/{t}/billing"), &owner).await.body["status"], "lapsed");
@@ -272,7 +272,7 @@ async fn a_lapsed_organisation_is_read_only_until_it_pays_for_team_whose_seats_f
     assert_eq!(fake.calls_to("/v1/subscription_items/si_1").len(), 1);
 
     // Cancelled: read-only again.
-    fake.subscription("sub_1", &t, "canceled", "podium_team_seat_monthly", 2);
+    fake.subscription("sub_1", &t, "canceled", "scormcraft_team_seat_monthly", 2);
     let gone = json!({ "type": "customer.subscription.deleted", "data": { "object": { "id": "sub_1" } } });
     assert_eq!(c.webhook(gone, WEBHOOK_SECRET).await.status, StatusCode::NO_CONTENT);
     assert_eq!(c.json("POST", &courses, &owner, course(5)).await.status, StatusCode::PAYMENT_REQUIRED);
@@ -289,7 +289,7 @@ async fn solo_is_for_one_person_and_a_trial_carries_into_checkout() {
     assert!(session.contains("line_items%5B0%5D%5Bprice%5D=price_solo"), "{session}");
     assert!(session.contains("subscription_data%5Btrial_end%5D="), "what's left of the trial carries over: {session}");
 
-    fake.subscription("sub_2", &t, "trialing", "podium_solo_monthly", 1);
+    fake.subscription("sub_2", &t, "trialing", "scormcraft_solo_monthly", 1);
     let event = json!({ "type": "checkout.session.completed", "data": { "object": { "subscription": "sub_2" } } });
     assert_eq!(c.webhook(event, WEBHOOK_SECRET).await.status, StatusCode::NO_CONTENT);
     assert_eq!(c.get(&format!("/api/v1/tenants/{t}/billing"), &owner).await.body["plan"], "solo");
@@ -314,7 +314,7 @@ async fn an_owner_can_have_the_server_ask_stripe_when_the_webhook_never_came() {
     assert_eq!(go.status, StatusCode::OK, "{:?}", go.body);
 
     // Paid on Stripe's page, but no webhook reached the server.
-    fake.subscription("sub_1", &t, "trialing", "podium_team_seat_monthly", 1);
+    fake.subscription("sub_1", &t, "trialing", "scormcraft_team_seat_monthly", 1);
     assert_eq!(c.get(&billing, &owner).await.body["status"], "trial", "a plain read doesn't call Stripe");
     assert_eq!(c.get(&format!("{billing}?sync=true"), &rev).await.status, StatusCode::FORBIDDEN, "only owners make the server ask");
     let info = c.get(&format!("{billing}?sync=true"), &owner).await.body;

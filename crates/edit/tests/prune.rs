@@ -1,9 +1,9 @@
 //! Removing blocks, layers, slides and scenes leaves a course that still
 //! validates, and one undo restores it exactly.
 
-use podium_core::schema::Course;
-use podium_core::{Id, Validate};
-use podium_edit::{apply, remove_blocks, remove_layer, remove_scene, remove_slide, History, Op};
+use scormcraft_core::schema::Course;
+use scormcraft_core::{Id, Validate};
+use scormcraft_edit::{apply, remove_blocks, remove_layer, remove_scene, remove_slide, History, Op};
 use serde_json::{json, Value};
 
 fn id(n: u32) -> String {
@@ -159,7 +159,7 @@ fn deleting_a_layer_clears_its_references() {
     assert_eq!(ids, vec![iid(40), iid(41), iid(42), iid(44)]);
     // The hotspot that showed the layer no longer has an action.
     let hotspot = slide.base.blocks.iter().find(|b| b.id() == &iid(14)).unwrap();
-    assert!(matches!(&hotspot.kind, podium_core::schema::BlockKind::Hotspot { action: None, .. }));
+    assert!(matches!(&hotspot.kind, scormcraft_core::schema::BlockKind::Hotspot { action: None, .. }));
 }
 
 #[test]
@@ -177,7 +177,7 @@ fn deleting_a_slide_repairs_triggers_buttons_branches_and_remediation() {
     assert_eq!(c.branching_paths[0].steps.len(), 1);
     assert_eq!(c.branching_paths.len(), 2);
     // The quiz's remediation slide is gone.
-    let podium_core::schema::SlideKind::Quiz { question } = &c.find_slide(&iid(7)).unwrap().kind else { panic!() };
+    let scormcraft_core::schema::SlideKind::Quiz { question } = &c.find_slide(&iid(7)).unwrap().kind else { panic!() };
     assert!(question.base.remediation.is_none());
 }
 
@@ -187,7 +187,7 @@ fn deleting_a_slide_clears_buttons_that_went_to_it() {
     let c = after(&c, remove_slide(&c, &iid(4)));
     let slide = c.find_slide(&iid(3)).unwrap();
     let button = slide.base.blocks.iter().find(|b| b.id() == &iid(13)).unwrap();
-    assert!(matches!(&button.kind, podium_core::schema::BlockKind::Button { action: None, .. }));
+    assert!(matches!(&button.kind, scormcraft_core::schema::BlockKind::Button { action: None, .. }));
     // Slide 6's trigger had one action, aimed at slide 4: the trigger goes.
     assert!(c.find_slide(&iid(6)).unwrap().base.triggers.is_empty());
 }

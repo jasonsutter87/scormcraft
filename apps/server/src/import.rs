@@ -1,5 +1,5 @@
 //! Importing a course file as a new course: a PowerPoint deck, a SCORM
-//! package or a Storyline `.story` file (all zips), a Podium course (JSON
+//! package or a Storyline `.story` file (all zips), a SCORMCraft course (JSON
 //! with a `schemaVersion`), or a Lectern course (other JSON).
 //!
 //! Each import becomes a new course with a fresh id, so the same file can
@@ -12,10 +12,10 @@ use std::collections::BTreeMap;
 use axum::body::Bytes;
 use axum::extract::State;
 use axum::response::Response;
-use podium_auth::Permission;
-use podium_core::schema::{Course, CourseError};
-use podium_core::{Id, Issue, MimeType};
-use podium_store::{AssetStore, CourseStore};
+use scormcraft_auth::Permission;
+use scormcraft_core::schema::{Course, CourseError};
+use scormcraft_core::{Id, Issue, MimeType};
+use scormcraft_store::{AssetStore, CourseStore};
 use serde_json::Value;
 
 use crate::auth::Authed;
@@ -37,9 +37,9 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     let _slot = s.limits.import(authed.user.id.as_str()).await?;
     let mut out = if !body.starts_with(b"PK\x03\x04") {
         json(&body)?
-    } else if podium_pptx::is_pptx(&body) {
+    } else if scormcraft_pptx::is_pptx(&body) {
         pptx(&s, &tenant, &authed, &body).await?
-    } else if podium_story::looks_like_story(&body) {
+    } else if scormcraft_story::looks_like_story(&body) {
         storyline(&s, &tenant, &authed, &body).await?
     } else {
         scorm(&s, &tenant, &authed, &body).await?
@@ -47,25 +47,25 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     out.course.id = Id::new();
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
-    created(location, podium_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.pending, format: out.format })
+    created(location, scormcraft_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.pending, format: out.format })
 }
 
-/// A Podium course is taken as it is; anything else is tried as Lectern.
+/// A SCORMCraft course is taken as it is; anything else is tried as Lectern.
 fn json(body: &[u8]) -> ApiResult<Converted> {
     let text = std::str::from_utf8(body).map_err(|_| ApiError::Malformed("the file is neither a zip nor UTF-8 JSON".into()))?;
     let value: Value = serde_json::from_str(text).map_err(|e| ApiError::Malformed(format!("not JSON: {e}")))?;
     if value.get("schemaVersion").is_some() {
         let course = Course::from_value(value).map_err(|e| course_error(e, Vec::new()))?;
-        return Ok(Converted { course, notes: Vec::new(), pending: 0, format: "podium".into() });
+        return Ok(Converted { course, notes: Vec::new(), pending: 0, format: "scormcraft".into() });
     }
-    let out = podium_lectern_import::import(text).map_err(lectern_error)?;
+    let out = scormcraft_lectern_import::import(text).map_err(lectern_error)?;
     Ok(Converted { course: out.course, notes: out.notes, pending: out.assets.len(), format: "lectern".into() })
 }
 
 /// Convert a SCORM package, upload its files, and point the course at them.
 async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
-    let imported = podium_scorm::import(body).map_err(scorm_error)?;
+    let imported = scormcraft_scorm::import(body).map_err(scorm_error)?;
     let format = match imported.scorm_version {
         Some(v) => format!("scorm {}", v.label().trim_start_matches("SCORM ")),
         None => "scorm".into(),
@@ -76,7 +76,7 @@ async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiRe
 /// Convert a Storyline file, upload its media, and point the course at them.
 async fn storyline(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
-    let imported = podium_story::import(body).map_err(story_error)?;
+    let imported = scormcraft_story::import(body).map_err(story_error)?;
     keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "storyline-import", "storyline".into()).await
 }
 
@@ -90,7 +90,7 @@ async fn keep_files(
     authed: &Authed,
     mut course: Course,
     mut notes: Vec<String>,
-    assets: Vec<podium_scorm::ImportAsset>,
+    assets: Vec<scormcraft_scorm::ImportAsset>,
     tag: &str,
     format: String,
 ) -> ApiResult<Converted> {
@@ -109,7 +109,7 @@ async fn keep_files(
     }
     // Uploaded media is served to signed-in viewers only, so there are no
     // public https URLs to give embedded pages; they get the media paths.
-    podium_scorm::resolve(&mut course, &media, &BTreeMap::new()).map_err(|e| course_error(e, notes.clone()))?;
+    scormcraft_scorm::resolve(&mut course, &media, &BTreeMap::new()).map_err(|e| course_error(e, notes.clone()))?;
     Ok(Converted { course, notes, pending, format })
 }
 
@@ -117,14 +117,14 @@ async fn keep_files(
 /// course at them.
 async fn pptx(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
-    let imported = podium_pptx::import(body).map_err(pptx_error)?;
+    let imported = scormcraft_pptx::import(body).map_err(pptx_error)?;
     keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "pptx-import", "pptx".into()).await
 }
 
 /// Store one imported file as an asset, returning its media path.
-async fn upload(s: &AppState, tenant: &Id, authed: &Authed, a: &podium_scorm::ImportAsset, tag: &str) -> Result<String, String> {
+async fn upload(s: &AppState, tenant: &Id, authed: &Authed, a: &scormcraft_scorm::ImportAsset, tag: &str) -> Result<String, String> {
     let mime = MimeType::try_from(a.mime_type.clone()).map_err(|_| format!("{} is not a supported file type", a.mime_type))?;
-    let new = podium_store::NewAsset { name: a.name.clone(), mime_type: mime, alt: None, tags: vec![tag.into()] };
+    let new = scormcraft_store::NewAsset { name: a.name.clone(), mime_type: mime, alt: None, tags: vec![tag.into()] };
     let mut bytes: &[u8] = &a.bytes;
     let limit = s.config.max_upload_bytes as u64;
     let asset = s.assets.create_asset(tenant, new, &mut bytes, limit, Some(&authed.user.id)).await.map_err(|e| e.to_string())?;
@@ -140,8 +140,8 @@ fn course_error(e: CourseError, notes: Vec<String>) -> ApiError {
 
 /// How a failed Lectern conversion is reported. The importer's notes ride
 /// along, since they say why.
-pub fn lectern_error(e: podium_lectern_import::ImportError) -> ApiError {
-    use podium_lectern_import::ImportError;
+pub fn lectern_error(e: scormcraft_lectern_import::ImportError) -> ApiError {
+    use scormcraft_lectern_import::ImportError;
     let msg = e.to_string();
     match e {
         ImportError::Invalid { error, notes } => course_error(error, notes),
@@ -151,8 +151,8 @@ pub fn lectern_error(e: podium_lectern_import::ImportError) -> ApiError {
     }
 }
 
-fn scorm_error(e: podium_scorm::ImportError) -> ApiError {
-    use podium_scorm::ImportError;
+fn scorm_error(e: scormcraft_scorm::ImportError) -> ApiError {
+    use scormcraft_scorm::ImportError;
     let msg = e.to_string();
     match e {
         ImportError::Invalid { error, notes } => course_error(error, notes),
@@ -162,8 +162,8 @@ fn scorm_error(e: podium_scorm::ImportError) -> ApiError {
     }
 }
 
-fn story_error(e: podium_story::ImportError) -> ApiError {
-    use podium_story::ImportError;
+fn story_error(e: scormcraft_story::ImportError) -> ApiError {
+    use scormcraft_story::ImportError;
     let msg = e.to_string();
     match e {
         ImportError::Invalid { error, notes } => course_error(error, notes),
@@ -173,8 +173,8 @@ fn story_error(e: podium_story::ImportError) -> ApiError {
     }
 }
 
-fn pptx_error(e: podium_pptx::ImportError) -> ApiError {
-    use podium_pptx::ImportError;
+fn pptx_error(e: scormcraft_pptx::ImportError) -> ApiError {
+    use scormcraft_pptx::ImportError;
     let msg = e.to_string();
     match e {
         ImportError::Invalid { error, notes } => course_error(error, notes),

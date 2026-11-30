@@ -98,15 +98,15 @@ mod browser {
         }
         let Some(main) = web_sys::window() else { return };
         let (w, h) = which.size();
-        let opened = main.open_with_url_and_target_and_features("", &format!("podium-{}", which.key()), &format!("popup,width={w},height={h}"));
+        let opened = main.open_with_url_and_target_and_features("", &format!("scormcraft-{}", which.key()), &format!("popup,width={w},height={h}"));
         let Ok(Some(win)) = opened else {
             let mut last_error = doc.last_error;
-            last_error.set(Some("The browser blocked the new window. Allow pop-ups for Podium and try again.".into()));
+            last_error.set(Some("The browser blocked the new window. Allow pop-ups for SCORMCraft and try again.".into()));
             return;
         };
         let (Some(pdoc), Some(src)) = (win.document(), main.document()) else { return };
         let (Some(head), Some(body)) = (pdoc.head(), pdoc.body()) else { return };
-        pdoc.set_title(&format!("{} · Podium", which.title()));
+        pdoc.set_title(&format!("{} · SCORMCraft", which.title()));
         head.set_inner_html("");
         body.set_inner_html("");
         // The studio's styles, copied so the pane looks the same.
@@ -134,7 +134,7 @@ mod browser {
             let _ = run.await;
         });
         wasm_bindgen_futures::spawn_local(async move {
-            podium_platform::sleep(0).await;
+            scormcraft_platform::sleep(0).await;
             let _ = body.append_child(&root);
         });
         OPEN.with(|o| o.borrow_mut().insert(which, (win.clone(), handle)));
@@ -144,7 +144,7 @@ mod browser {
         // root: the button that opened the window goes with the docked pane.
         dioxus::core::spawn_forever(async move {
             loop {
-                podium_platform::sleep(400).await;
+                scormcraft_platform::sleep(400).await;
                 if win.closed().unwrap_or(true) {
                     break;
                 }
@@ -219,7 +219,7 @@ mod native {
             return;
         }
         let (w, h) = which.size();
-        let window = WindowBuilder::new().with_title(format!("{} · Podium", which.title())).with_inner_size(LogicalSize::new(w as f64, h as f64));
+        let window = WindowBuilder::new().with_title(format!("{} · SCORMCraft", which.title())).with_inner_size(LogicalSize::new(w as f64, h as f64));
         let vdom = VirtualDom::new_with_props(popout_root, Root { doc, ui, which });
         let pending = dioxus::desktop::window().new_window(vdom, Config::new().with_window(window));
         ui.popped.write().insert(which);
@@ -233,7 +233,7 @@ mod native {
             drop(ctx);
             OPEN.with(|o| o.borrow_mut().insert(which, weak.clone()));
             loop {
-                podium_platform::sleep(400).await;
+                scormcraft_platform::sleep(400).await;
                 if weak.upgrade().is_none() {
                     break;
                 }
@@ -272,7 +272,7 @@ fn popout_root(Root { doc, ui, which }: Root) -> Element {
     use_context_provider(|| doc);
     use_context_provider(|| ui);
     use_context_provider(|| InPopout);
-    use_context_provider(|| podium_render::components::StatePreview(ui.state_preview));
+    use_context_provider(|| scormcraft_render::components::StatePreview(ui.state_preview));
     // The pane's close button (or its toggle in the editor) closes the window.
     let wanted = which.wanted(ui);
     use_effect(use_reactive!(|wanted| if !wanted {
@@ -287,7 +287,7 @@ fn popout_root(Root { doc, ui, which }: Root) -> Element {
     }
     rsx! {
         if cfg!(feature = "desktop") {
-            document::Style { {podium_player_ui::STYLES} }
+            document::Style { {scormcraft_player_ui::STYLES} }
             document::Style { {crate::STYLES} }
             crate::DesktopFiles {}
         }

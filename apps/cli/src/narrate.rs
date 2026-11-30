@@ -1,4 +1,4 @@
-//! `podium narrate`: give a course a spoken voiceover with subtitles. Kokoro
+//! `scormcraft narrate`: give a course a spoken voiceover with subtitles. Kokoro
 //! reads a script for each slide; each sentence becomes a subtitle, timed to
 //! the recording. The course and its recordings are written as one package
 //! that the studio's Import course takes in whole.
@@ -10,16 +10,16 @@ use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
 
-use podium_core::schema::{CaptionCue, Course, GeneratedVoice, Slide, SlideAudio, SlideCompletionRule};
-use podium_core::{Id, LocaleKey, MediaSrc, Validate};
+use scormcraft_core::schema::{CaptionCue, Course, GeneratedVoice, Slide, SlideAudio, SlideCompletionRule};
+use scormcraft_core::{Id, LocaleKey, MediaSrc, Validate};
 use serde::Deserialize;
 
-/// Where the package keeps the course and its files (as `podium-scorm`
+/// Where the package keeps the course and its files (as `scormcraft-scorm`
 /// expects them).
-const COURSE_PATH: &str = "podium/course.json";
-const MEDIA_DIR: &str = "podium/media/";
+const COURSE_PATH: &str = "scormcraft/course.json";
+const MEDIA_DIR: &str = "scormcraft/media/";
 
-/// Where Kokoro is looked for when `PODIUM_KOKORO_DIR` isn't set.
+/// Where Kokoro is looked for when `SCORMCRAFT_KOKORO_DIR` isn't set.
 const DEFAULT_KOKORO_DIR: &str = "models/kokoro";
 
 fn default_voice() -> String {
@@ -95,8 +95,8 @@ pub fn run(course_path: &str, script_path: &str, out: &str) -> Result<(), String
             return Err(format!("{script_path}: the course has no slide {id}"));
         }
     }
-    let dir = std::env::var("PODIUM_KOKORO_DIR").unwrap_or_else(|_| DEFAULT_KOKORO_DIR.into());
-    let kokoro = podium_tts::Kokoro::load(Path::new(&dir)).map_err(|e| format!("Kokoro ({dir}): {e}"))?;
+    let dir = std::env::var("SCORMCRAFT_KOKORO_DIR").unwrap_or_else(|_| DEFAULT_KOKORO_DIR.into());
+    let kokoro = scormcraft_tts::Kokoro::load(Path::new(&dir)).map_err(|e| format!("Kokoro ({dir}): {e}"))?;
     let locale = course.metadata.language.clone();
 
     let mut files = Vec::new();
@@ -141,7 +141,7 @@ mod tests {
             _ => panic!("the first slide must be watched"),
         };
         let spoken = Spoken { duration_ms: before + 3000, sentences: vec![("One.".into(), 0, 900), ("Two.".into(), 1150, 2000), (" ".into(), 2000, 2100)] };
-        let src = MediaSrc::try_from("podium/media/vo-01.wav").unwrap();
+        let src = MediaSrc::try_from("scormcraft/media/vo-01.wav").unwrap();
         apply(slide, &locale, src, &spoken, "af_heart", 1.0, "One. Two.");
         let audio = slide.base.audio.as_ref().unwrap();
         assert_eq!(audio.duration_ms, Some((before + 3000) as f64));
@@ -156,9 +156,9 @@ mod tests {
         let mut c = course();
         let locale = c.metadata.language.clone();
         let spoken = Spoken { duration_ms: 1000, sentences: vec![("Hi.".into(), 0, 1000)] };
-        apply(&mut c.scenes[0].slides[0], &locale, MediaSrc::try_from("podium/media/vo-01.wav").unwrap(), &spoken, "af_heart", 1.0, "Hi.");
-        let zip = package(&c, &[("podium/media/vo-01.wav".into(), b"RIFFxxxxWAVE".to_vec())]).unwrap();
-        let got = podium_scorm::import(&zip).unwrap();
+        apply(&mut c.scenes[0].slides[0], &locale, MediaSrc::try_from("scormcraft/media/vo-01.wav").unwrap(), &spoken, "af_heart", 1.0, "Hi.");
+        let zip = package(&c, &[("scormcraft/media/vo-01.wav".into(), b"RIFFxxxxWAVE".to_vec())]).unwrap();
+        let got = scormcraft_scorm::import(&zip).unwrap();
         assert_eq!(got.assets.len(), 1);
         let audio = got.course.scenes[0].slides[0].base.audio.as_ref().unwrap();
         assert_eq!(audio.src[&locale].as_ref(), got.assets[0].placeholder);

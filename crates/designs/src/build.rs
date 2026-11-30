@@ -4,8 +4,8 @@
 //! top-left (so the slide reflows on phones), drawn with theme colours and
 //! fonts. Sizes are for a 1280 x 720 stage and scale with the real one.
 
-use podium_core::schema::{Slide, StageSize};
-use podium_core::Id;
+use scormcraft_core::schema::{Slide, StageSize};
+use scormcraft_core::Id;
 use serde_json::{json, Map, Value};
 
 use crate::content::{plain, Content, Item};

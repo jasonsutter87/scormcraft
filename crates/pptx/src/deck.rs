@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use podium_core::Id;
+use scormcraft_core::Id;
 
 use crate::archive::Package;
 use crate::assets::AssetSink;
@@ -19,7 +19,7 @@ pub struct Deck<'p> {
     pub assets: AssetSink,
     pub notes: Notes,
     pub locale: String,
-    /// Slide part path to the slide's Podium id.
+    /// Slide part path to the slide's SCORMCraft id.
     pub slide_ids: HashMap<String, Id>,
     /// The slides' ids in deck order.
     pub slide_order: Vec<Id>,

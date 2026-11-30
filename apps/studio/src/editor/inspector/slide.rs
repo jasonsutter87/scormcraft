@@ -2,9 +2,9 @@
 //! question if it is a quiz slide, and the course settings.
 
 use dioxus::prelude::*;
-use podium_core::schema::{AcceptedAnswer, AnswerChoice, Background, DragItem, DropZone, MatchPair, Localized, NavigationMode, Question, QuestionKind, Remediation, ScoringMode, Slide, SlideKind};
-use podium_core::{Color, Id};
-use podium_edit::Op;
+use scormcraft_core::schema::{AcceptedAnswer, AnswerChoice, Background, DragItem, DropZone, MatchPair, Localized, NavigationMode, Question, QuestionKind, Remediation, ScoringMode, Slide, SlideKind};
+use scormcraft_core::{Color, Id};
+use scormcraft_edit::Op;
 
 use super::super::Doc;
 use super::fields::{set_text, Check, ColorField, NumberField, TextField};
@@ -78,7 +78,7 @@ pub(super) fn SlidePanel(slide: Slide) -> Element {
     }
 }
 
-/// Question points bound, as `podium-core` validates it.
+/// Question points bound, as `scormcraft-core` validates it.
 const MAX_POINTS: f64 = 10_000.0;
 
 #[component]
@@ -153,7 +153,7 @@ fn choices_of(q: &mut Question) -> Option<&mut Vec<AnswerChoice>> {
     }
 }
 
-/// Multiple-choice answers bounds, as `podium-core` validates them.
+/// Multiple-choice answers bounds, as `scormcraft-core` validates them.
 const MIN_CHOICES: usize = 2;
 const MAX_CHOICES: usize = 50;
 
@@ -211,7 +211,7 @@ fn ChoicesEditor(slide: Slide, choices: Vec<AnswerChoice>, allow_multiple: bool,
     }
 }
 
-/// Question part bounds, as `podium-core` validates them.
+/// Question part bounds, as `scormcraft-core` validates them.
 const MIN_PAIRS: usize = 2;
 const MAX_PAIRS: usize = 50;
 const MAX_ANSWERS: usize = 50;
@@ -428,7 +428,7 @@ const NAVIGATION_MODES: [(NavigationMode, &str, &str); 3] = [
     (NavigationMode::Locked, "locked", "Locked: revisit only"),
 ];
 
-/// Passing score bound, as `podium-core` validates it.
+/// Passing score bound, as `scormcraft-core` validates it.
 const MAX_PASSING_SCORE: f64 = 100.0;
 
 /// Course settings, collapsed under the slide's properties.

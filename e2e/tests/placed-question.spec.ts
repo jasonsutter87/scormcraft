@@ -23,14 +23,14 @@ test('a placed question is answered on the slide and its own Submit button grade
   await page.goto(`/courses/${id}`);
   await page.getByRole('button', { name: 'Present' }).click();
   const show = page.getByRole('dialog', { name: 'Slide show' });
-  await expect(show.locator('.podium-player')).toBeVisible();
+  await expect(show.locator('.scormcraft-player')).toBeVisible();
   await show.getByRole('button', { name: /Exam question 2/ }).click();
   await expect(show.getByText('10 / 12')).toBeVisible();
 
   // No floating question panel: the choices are on the stage.
   await expect(show.getByRole('region', { name: 'Questions' })).toHaveCount(0);
   const right = q.choices.find((ch: any) => ch.correct).text.en;
-  const choice = show.locator('.podium-placed-choice', { hasText: right });
+  const choice = show.locator('.scormcraft-placed-choice', { hasText: right });
   await expect(choice).toBeVisible();
   if (process.env.PLACED_SHOT) await page.screenshot({ path: process.env.PLACED_SHOT.replace('.png', '-before.png') });
   await choice.click();

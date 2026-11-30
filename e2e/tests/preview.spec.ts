@@ -5,7 +5,7 @@ test('Present plays the course in the real player, Next moves on, Escape ends it
   await page.getByRole('button', { name: 'Present' }).click();
   const show = page.getByRole('dialog', { name: 'Slide show' });
   await expect(show).toBeVisible();
-  await expect(show.locator('.podium-player')).toBeVisible();
+  await expect(show.locator('.scormcraft-player')).toBeVisible();
   // The course is linear: Next waits for the slide to finish.
   await show.getByRole('button', { name: /^Next/ }).click();
   await expect(show.getByText('Finish this slide to continue.')).toBeVisible();
@@ -27,7 +27,7 @@ test('in a linear course the menu shows slides ahead as locked, and says why', a
   await expect(next).toHaveCSS('cursor', 'not-allowed');
   await next.click({ force: true }); // aria-disabled, but a click still explains
   // Still on the first slides: the click was refused, with the reason.
-  await expect(show.locator('.podium-toast, [role=status]').filter({ hasText: /./ }).first()).toBeVisible();
+  await expect(show.locator('.scormcraft-toast, [role=status]').filter({ hasText: /./ }).first()).toBeVisible();
   await expect(show.getByText(/^(1|2) \/ 12$/)).toBeVisible();
 });
 

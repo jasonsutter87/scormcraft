@@ -10,9 +10,9 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use podium_api::{CommentInfo, NewCommentRequest, ReviewSession};
-use podium_core::schema::{Course, NavigationMode};
-use podium_core::Id;
+use scormcraft_api::{CommentInfo, NewCommentRequest, ReviewSession};
+use scormcraft_core::schema::{Course, NavigationMode};
+use scormcraft_core::Id;
 
 use crate::api;
 
@@ -58,7 +58,7 @@ fn window_width() -> f64 {
 
 /// The slide on screen is laid out for a phone, so it has no fixed spots.
 async fn reflowed() -> bool {
-    crate::page::rect(".review-stage .podium-viewport.reflow").await.is_some()
+    crate::page::rect(".review-stage .scormcraft-viewport.reflow").await.is_some()
 }
 
 /// A spot picked on the slide: as fractions of the slide, and where to
@@ -82,8 +82,8 @@ pub(crate) fn threads(comments: &[CommentInfo]) -> Vec<(CommentInfo, Vec<Comment
 }
 
 /// When something was written, as a reader would say it.
-pub(crate) fn when(at: &podium_core::Timestamp) -> String {
-    let now = podium_platform::epoch_ms() / 1000.0;
+pub(crate) fn when(at: &scormcraft_core::Timestamp) -> String {
+    let now = scormcraft_platform::epoch_ms() / 1000.0;
     let secs = (now - at.timestamp() as f64).max(0.0);
     match secs {
         s if s < 60.0 => "just now".into(),
@@ -115,7 +115,7 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
                 if let Ok(c) = api::my_comments(&tk).await {
                     mine.set(c);
                 }
-                podium_platform::sleep(REFRESH_MS).await;
+                scormcraft_platform::sleep(REFRESH_MS).await;
             }
         }
     });
@@ -154,7 +154,7 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
             }
             div { class: "review-body",
                 div { class: "review-stage",
-                    podium_player_ui::Player { course: course.clone(), base, start_at: None, showing: Some(showing) }
+                    scormcraft_player_ui::Player { course: course.clone(), base, start_at: None, showing: Some(showing) }
                     if picking() {
                         div {
                             class: "review-pick",
@@ -162,7 +162,7 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
                             "aria-label": "Click the spot on the slide you mean",
                             onclick: move |e: MouseEvent| async move {
                                 let p = e.client_coordinates();
-                                let stage = crate::page::rect(".review-stage .podium-stage").await;
+                                let stage = crate::page::rect(".review-stage .scormcraft-stage").await;
                                 let page = crate::page::rect(".review-stage").await;
                                 let (Some(stage), Some(page)) = (stage, page) else { return };
                                 let fx = (p.x - stage.left) / stage.width;

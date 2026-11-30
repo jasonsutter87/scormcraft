@@ -1,5 +1,5 @@
 [package]
-name = "podium-fonts"
+name = "scormcraft-fonts"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

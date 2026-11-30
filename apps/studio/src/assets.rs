@@ -6,10 +6,10 @@
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use podium_api::{AssetInfo, AssetUsage};
-use podium_core::access::Permission;
-use podium_core::schema::AssetType;
-use podium_core::Id;
+use scormcraft_api::{AssetInfo, AssetUsage};
+use scormcraft_core::access::Permission;
+use scormcraft_core::schema::AssetType;
+use scormcraft_core::Id;
 
 use crate::{api, Route, Session};
 

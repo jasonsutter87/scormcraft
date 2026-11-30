@@ -2,8 +2,8 @@
 //! editor shows what they currently resolve to on the open slide, so a
 //! reference to something deleted can be told apart from one that is fine.
 
-use podium_core::schema::{Block, Course, ScalarValue, Slide, SlideKind, Variable};
-use podium_core::Id;
+use scormcraft_core::schema::{Block, Course, ScalarValue, Slide, SlideKind, Variable};
+use scormcraft_core::Id;
 
 /// The course and slide a trigger is read against.
 #[derive(Clone, Copy)]
@@ -114,9 +114,9 @@ pub fn value_text(v: &ScalarValue) -> String {
 /// variables and three blocks on the first slide.
 #[cfg(test)]
 pub(crate) mod fixture {
-    use podium_core::schema::Course;
-    use podium_core::Validate;
-    use podium_core::Id;
+    use scormcraft_core::schema::Course;
+    use scormcraft_core::Validate;
+    use scormcraft_core::Id;
     use serde_json::json;
 
     pub fn id(n: u32) -> Id {

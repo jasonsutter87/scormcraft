@@ -1,12 +1,12 @@
 //! Authentication primitives: password hashing and session tokens. Roles
-//! live in `podium_core::access` and are re-exported here. Storage lives in
-//! `podium-store`; HTTP wiring lives in the server.
+//! live in `scormcraft_core::access` and are re-exported here. Storage lives in
+//! `scormcraft-store`; HTTP wiring lives in the server.
 
 use argon2::password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString};
 use argon2::Argon2;
 use sha2::{Digest, Sha256};
 
-pub use podium_core::access::{Permission, Role};
+pub use scormcraft_core::access::{Permission, Role};
 
 // ---------------------------------------------------------------------------
 // Passwords

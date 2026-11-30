@@ -1,8 +1,8 @@
-"""End-to-end tests of the Podium Mac app: the same studio as the web
+"""End-to-end tests of the SCORMCraft Mac app: the same studio as the web
 build, in its own window with the server inside it. Each test starts the
 app with fresh data.
 
-    cargo build -p podium-studio --no-default-features --features desktop
+    cargo build -p scormcraft-studio --no-default-features --features desktop
     python3 e2e/desktop/test_app.py [name ...]
 """
 
@@ -49,7 +49,7 @@ def import_sample(app, name):
 def open_course(app, title):
     app.run("location.hash = '';")
     app.click(title, role="a, button, [role=link]")
-    app.wait("return !!document.querySelector('main[aria-label=\"Slide canvas\"] .podium-stage')", timeout=30, what="the editor canvas")
+    app.wait("return !!document.querySelector('main[aria-label=\"Slide canvas\"] .scormcraft-stage')", timeout=30, what="the editor canvas")
 
 
 def wait_saved(app):
@@ -77,7 +77,7 @@ def test_import_edit_and_present(app):
     """A sample course imports, opens with its pictures, takes an edit and plays."""
     sign_up(app)
     import_sample(app, "customer-service")
-    app.run("podium:reload")
+    app.run("scormcraft:reload")
     app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=30)
     open_course(app, "Customer Service Basics")
     app.shot("import-editor")
@@ -85,13 +85,13 @@ def test_import_edit_and_present(app):
     app.wait("return [...document.querySelectorAll('.slide-thumb img, main img')].some(i => i.complete && i.naturalWidth > 0) || document.querySelectorAll('main img').length === 0", timeout=30, what="pictures to load")
 
     app.click("Slide 2:", role="button")
-    before = app.count("main[aria-label=\"Slide canvas\"] .podium-stage [data-id]")
+    before = app.count("main[aria-label=\"Slide canvas\"] .scormcraft-stage [data-id]")
     app.click("Add a text box")
-    app.wait(f"return document.querySelectorAll('main[aria-label=\"Slide canvas\"] .podium-stage [data-id]').length > {before}", what="the new text box")
+    app.wait(f"return document.querySelectorAll('main[aria-label=\"Slide canvas\"] .scormcraft-stage [data-id]').length > {before}", what="the new text box")
     wait_saved(app)
 
     app.click("Present")
-    app.wait("return !!document.querySelector('[role=dialog][aria-label=\"Slide show\"] .podium-player')", what="the slide show")
+    app.wait("return !!document.querySelector('[role=dialog][aria-label=\"Slide show\"] .scormcraft-player')", what="the slide show")
     app.text_visible("1 / 12")
     app.click("Next")
     app.text_visible("2 / 12")
@@ -103,7 +103,7 @@ def test_pop_out_a_pane(app):
     """Notes opens in a native window of its own and docks again when it closes."""
     sign_up(app)
     import_sample(app, "phishing-awareness")
-    app.run("podium:reload")
+    app.run("scormcraft:reload")
     app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=30)
     open_course(app, "Spotting Phishing Emails")
     app.wait("return !!document.querySelector('[aria-label=\"Slide notes\"]')", what="docked notes")
@@ -121,7 +121,7 @@ def test_export_a_package(app):
     """File > Export saves the package where the user says."""
     sign_up(app)
     import_sample(app, "customer-service")
-    app.run("podium:reload")
+    app.run("scormcraft:reload")
     app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=30)
     open_course(app, "Customer Service Basics")
     app.click("File")

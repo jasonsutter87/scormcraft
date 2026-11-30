@@ -3,9 +3,9 @@
 //! functions over the selection, so the keyboard shares them.
 
 use dioxus::prelude::*;
-use podium_core::schema::Block;
-use podium_core::Id;
-use podium_edit::Op;
+use scormcraft_core::schema::Block;
+use scormcraft_core::Id;
+use scormcraft_edit::Op;
 
 use super::geom::{self, Align, Move, Rect};
 use crate::editor::actions;

@@ -27,7 +27,7 @@ _n = 0
 def u(prefix=None):
     global _n
     _n += 1
-    v = str(uuid.uuid5(uuid.NAMESPACE_URL, f"podium-layouts/{_n}"))
+    v = str(uuid.uuid5(uuid.NAMESPACE_URL, f"scormcraft-layouts/{_n}"))
     return f"{prefix}-{v}" if prefix else v
 
 
@@ -334,7 +334,7 @@ def trail_guide():
         },
     }
     return {
-        "podiumThemePack": 1, "id": "trail-guide", "name": "Trail Guide", "version": "1.0.0",
+        "scormcraftThemePack": 1, "id": "trail-guide", "name": "Trail Guide", "version": "1.0.0",
         "description": "Night-trail ground, Georgia headlines and a blaze-orange trail. Every slide type has a layout, "
                        "so applying it lays out the whole course. Fonts are Georgia and Trebuchet MS, on every computer.",
         "theme": theme,
@@ -601,8 +601,8 @@ def starter():
         ],
     }
     return {
-        "$schema": "https://podium-elearning.netlify.app/schemas/theme-pack/1.json",
-        "podiumThemePack": 1, "id": "starter", "name": "Starter", "version": "1.0.1",
+        "$schema": "https://tryscormcraft.com/schemas/theme-pack/1.json",
+        "scormcraftThemePack": 1, "id": "starter", "name": "Starter", "version": "1.0.1",
         "description": "A plain pack to copy and make your own: Georgia and Arial, a light and a dark colourway, "
                        "and a layout for every slide type.",
         "theme": theme,

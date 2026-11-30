@@ -12,7 +12,5 @@ cd "$(dirname "$0")/.."
 sh apps/studio/macos/bundle.sh --dmg
 gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 \
   || gh release create "$TAG" -R "$REPO" --title "SCORMCraft ${TAG#v}" --notes "SCORMCraft ${TAG#v} for Mac, Windows and Linux."
-# The site's "latest" download link expects this exact name.
-cp target/mac/Podium.dmg target/mac/SCORMCraft.dmg
 gh release upload "$TAG" -R "$REPO" --clobber target/mac/SCORMCraft.dmg
 echo "uploaded target/mac/SCORMCraft.dmg to $REPO $TAG"

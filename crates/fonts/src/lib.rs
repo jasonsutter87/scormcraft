@@ -1,4 +1,4 @@
-//! Open-licence fonts Podium ships for imports. Storyline and PowerPoint
+//! Open-licence fonts SCORMCraft ships for imports. Storyline and PowerPoint
 //! files name their fonts but don't carry them, so an imported course gets
 //! the ones it names from here, as its own font files.
 //!
@@ -82,7 +82,7 @@ pub struct Found {
 }
 
 /// The shipped faces for `name`, ignoring case and spaces; `None` when
-/// Podium has none.
+/// SCORMCraft has none.
 pub fn find(name: &str) -> Option<Found> {
     let key = |s: &str| s.chars().filter(|c| !c.is_whitespace() && *c != '-').flat_map(char::to_lowercase).collect::<String>();
     let wanted = key(name);

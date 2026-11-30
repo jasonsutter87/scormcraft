@@ -3,8 +3,8 @@
 //! cue point or a time, a variable to watch, …).
 
 use dioxus::prelude::*;
-use podium_core::schema::{SwipeDirection, Trigger, TriggerEvent};
-use podium_core::Id;
+use scormcraft_core::schema::{SwipeDirection, Trigger, TriggerEvent};
+use scormcraft_core::Id;
 
 use super::kinds::{cue_points, EventKind, EVENT_GROUPS};
 use super::lookup::{number, Lookup};

@@ -4,8 +4,8 @@
 
 use std::sync::Arc;
 
-use podium_core::schema::{Course, QuestionKind, SlideCompletionRule, SlideKind};
-use podium_player::{Answer, Effect, Input, Player, Refusal};
+use scormcraft_core::schema::{Course, QuestionKind, SlideCompletionRule, SlideKind};
+use scormcraft_player::{Answer, Effect, Input, Player, Refusal};
 
 const COURSES: [&str; 3] = ["workplace-safety", "phishing-awareness", "customer-service"];
 const TICK_MS: f64 = 100.0;

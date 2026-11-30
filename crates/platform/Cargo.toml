@@ -1,5 +1,5 @@
 [package]
-name = "podium-platform"
+name = "scormcraft-platform"
 version.workspace = true
 edition.workspace = true
 authors.workspace = true

@@ -16,7 +16,7 @@ test('the Team page invites, re-roles, turns off and removes people', async ({ p
   const tag = randomBytes(4).toString('hex');
   // Someone with an account of their own, on this throwaway server.
   const api = await request.newContext({ baseURL: BASE });
-  const mate = `mate-${tag}@podium.test`;
+  const mate = `mate-${tag}@scormcraft.test`;
   const password = randomBytes(12).toString('hex');
   const r = await api.post('/api/v1/auth/signup', {
     data: { email: mate, password, name: `Mate ${tag}`, organization: `Mate ${tag}` },
@@ -32,7 +32,7 @@ test('the Team page invites, re-roles, turns off and removes people', async ({ p
   await expect(list).toContainText('Tess Tester (you)');
 
   // An email without an account is invited, and can be withdrawn.
-  const invitee = `invitee-${tag}@podium.test`;
+  const invitee = `invitee-${tag}@scormcraft.test`;
   await page.getByRole('textbox', { name: 'Email' }).fill(invitee);
   await page.getByRole('combobox', { name: 'Role' }).selectOption('reviewer');
   await page.getByRole('button', { name: 'Add to team' }).click();
