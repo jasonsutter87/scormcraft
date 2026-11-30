@@ -215,12 +215,16 @@ pub fn start() -> Result<(), String> {
         player_dir: pick("SCORMCRAFT_PLAYER_DIR", "player")
             .or_else(|| pick("SCORMCRAFT_PLAYER_DIR", "target/dx/scormcraft-player-web/release/web/public"))
             .or_else(|| unpacked_player(&data)),
+        desktop: true,
         public_url: public_url.clone(),
         mail: MailConfig::Off,
         // One person, one computer: the session doesn't lapse.
         session_ttl: scormcraft_server::local_session_ttl(),
         ..Config::default()
     };
+    if config.player_dir.is_none() {
+        eprintln!("scormcraft: no course player found (set SCORMCRAFT_PLAYER_DIR, or build it: cd apps/player-web && dx build --platform web --profile player); export is unavailable");
+    }
     let blobs = Arc::new(LocalBlobStore::new(data.join("media")));
     let state = AppState::new(db, blobs, config);
     let router = app(state.clone());

@@ -12,7 +12,9 @@ import time
 import traceback
 from pathlib import Path
 
-from drive import App, Failed, ROOT
+import os
+
+from drive import App, Failed, Skipped, ROOT, ensure_player
 
 PASSPHRASE = "a long enough passphrase 42"
 
@@ -112,7 +114,7 @@ def test_pop_out_a_pane(app):
 
 
 def test_export_a_package(app):
-    """File > Export saves the package where the user says."""
+    """File > Export saves the package where the user says. Needs the built player (see before_export)."""
     sign_up(app)
     import_sample(app, "customer-service")
     app.run("scormcraft:reload")
@@ -134,11 +136,28 @@ def test_export_a_package(app):
 TESTS = [test_signed_in_after_a_restart, test_import_edit_and_present, test_pop_out_a_pane, test_export_a_package]
 
 
+def before_export():
+    """Export needs the course player: use the built one, build it with dx, or skip with the reason."""
+    player = ensure_player()
+    if not player:
+        raise Skipped("the course player isn't built and `dx` isn't installed (or its build failed); build it: cd apps/player-web && dx build --platform web --profile player")
+    os.environ["SCORMCRAFT_PLAYER_DIR"] = player
+
+
+BEFORE = {"test_export_a_package": before_export}
+
+
 def main(names):
     out = Path("/tmp") if False else None
     failed = 0
     for t in TESTS:
         if names and t.__name__ not in names:
+            continue
+        try:
+            if t.__name__ in BEFORE:
+                BEFORE[t.__name__]()
+        except Skipped as why:
+            print(f"  skip  {t.__name__}: {why}")
             continue
         app = App(out_dir=out)
         started = time.time()

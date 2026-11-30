@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- A copy of SCORMCraft without its course player now says so plainly ("This copy of SCORMCraft is missing its course player, so it can't export. Download SCORMCraft again from tryscormcraft.com.") instead of naming a setting. Mac, Windows and Linux builds are refused if the player didn't build.
+
 ## [0.1.0] - 2026-12-01
 
 The first public release of SCORMCraft, the free, open-source eLearning authoring tool that grew out of the project

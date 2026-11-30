@@ -20,6 +20,13 @@ fn main() {
         println!("cargo:rerun-if-changed={}", dir.display());
         walk(&dir, &dir, &mut files);
     }
+    if desktop && files.is_empty() {
+        // Only a warning: plain `cargo test` must keep working. Release scripts check for the player themselves.
+        println!(
+            "cargo:warning=no web player is embedded ({} has none), so this desktop build cannot export unless it finds a player at run time. Build it first: cd apps/player-web && dx build --platform web --profile player",
+            dir.display()
+        );
+    }
     let mut code = String::from("/// The web player's files: path within the player, contents.\npub static FILES: &[(&str, &[u8])] = &[\n");
     for (rel, abs) in &files {
         let _ = writeln!(code, "    ({rel:?}, include_bytes!({:?})),", abs.display().to_string());
