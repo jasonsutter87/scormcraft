@@ -29,6 +29,8 @@ No subscription, no account, no lock-in.
 - **Publish anywhere.** SCORM 1.2, SCORM 2004, xAPI, or a plain website.
 - **Get feedback.** Share a review copy; reviewers comment in their browser,
   with no account needed.
+- **Make it yours.** Pick a skin for the app itself; the default, Classic, will
+  feel familiar if you come from Storyline.
 - **Keep it yours.** Courses live on your computer in an open format, and the
   app keeps itself up to date.
 

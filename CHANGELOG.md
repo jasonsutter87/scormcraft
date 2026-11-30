@@ -18,6 +18,7 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
 
 ### Added
 
+- **App skins.** Appearance (in the library's more (…) menu, the editor's More menu and File > Settings) changes how SCORMCraft itself looks, with live previews: Classic (the default: neutral greys, a blue accent and a docked ribbon with Home, Design and Transitions tabs, at home if you know Storyline), Workshop (the SCORMCraft look), Night Gum (dark), Studio and High Contrast (black and white, AAA, heavy focus ring). Choose the layout (ribbon or floating toolbar), edit colours, corner radius and font, undo your changes, save your own skin, and import or export `.scormskin` files (kept in Documents/SCORMCraft/Skins on the desktop app). Skin files are checked value by value: only plain colours, pixel sizes and font names are accepted, so a skin can't load or run anything. Slide content and course themes are not affected.
 - A welcome screen for an empty library, with the koala and three ways to start: New course, the bundled Workplace Safety example, or Import course. Courses are cards (title, slide count, "Edited 2 days ago") with a menu to rename or delete; deleting asks in a dialog and is permanent. With two or more courses there is search and sort. Import theme moved into a header menu.
 - **Automatic updates (desktop).** SCORMCraft checks for a new version shortly after it starts and once a day while it's open,
   downloads it in the background and offers "SCORMCraft X.Y.Z is ready - Restart to update", with what's new and Later. Every

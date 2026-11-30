@@ -124,6 +124,54 @@ so embedded scripts run in a published player but not in the studio; in
 every host an embed also runs under its own policy (no network connections,
 no form submission).
 
+## Skins
+
+A skin changes how the studio itself looks (not course slides, which have their
+own themes). The code is `apps/studio/src/skin`: `mod.rs` (the model, the five
+built-ins, CSS generation, reading files), `color.rs` (colour maths and
+contrast), `store.rs` (the active skin and your own, kept in local storage),
+`files.rs` (the desktop skins folder) and `dialog.rs` (Appearance).
+
+A skin is 12 colours (`bg`, `surface`, `ink`, `muted`, `faint`, `line`,
+`hover`, `accent`, `accent-ink`, `good`, `bad`, `warn`), a corner `radius`, a
+`font` and a `layout`: `ribbon` (docked, with Home, Design and Transitions
+tabs) or `floating`. Everything else the stylesheet uses (hover and pressed
+greys, tints, rings, shadows, a text-safe accent, text on success and error
+colours) is derived from them in `Skin::css`, so any set of tokens makes a
+complete interface. Style new UI with the custom properties in `studio.css`,
+never a literal colour; slide content is the exception. Classic is the default,
+for new and existing users. The `:root` block at the top of `studio.css` is
+Classic's, so the first paint is right; `cargo test -p scormcraft-studio
+print_classic_css -- --ignored --nocapture` prints it again if a token changes
+(a test fails until they match). The applied stylesheet and layout are also
+cached in local storage (`scormcraft.skin.css`) and painted by the script in
+`index.html` (`store::PRELOAD_JS`, which a test keeps identical) before the
+studio loads, so there is no flash. The web studio's CSP forbids `eval`, so
+storage goes through `page::storage_get` and `storage_set`.
+
+A `.scormskin` file is JSON, at most 16 KB:
+
+```json
+{
+  "format": "scormskin", "version": 1,
+  "name": "Brick", "blurb": "Warm and red.",
+  "layout": "ribbon",
+  "tokens": { "bg": "#e3e5e8", "accent": "#c0392b", "accent-ink": "#ffffff",
+              "radius": "4px", "font": "Inter, system-ui, sans-serif" }
+}
+```
+
+`parse` checks every value and falls back to Classic's for any that fails,
+saying so: colours are `#rgb`, `#rrggbb`, `rgb()` or `rgba()` (alpha is
+dropped); `radius` is a whole number of px from 0 to 24; `font` is at most
+eight comma-separated families, each a generic keyword or a name of letters,
+digits, spaces, hyphens and underscores (quoted or not), with nothing else, so no
+`url()`, `@import`, `;`, `{`, `\` or expressions can reach the stylesheet.
+Names are cut at 40 characters, blurbs at 160, unknown keys are ignored, and
+`dark` is worked out from the background rather than believed. Text contrast
+of the tokens is checked and the dialog warns below 4.5:1 (the built-ins all
+pass, High Contrast at 7:1).
+
 ## Mac app
 
 The same studio also builds as a native Mac app: a window of its own with the
