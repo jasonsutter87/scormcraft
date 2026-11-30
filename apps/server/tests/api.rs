@@ -1426,7 +1426,9 @@ async fn export_needs_a_player_build_and_a_format() {
     let unconfigured = c.get(&format!("{uri}?format=scorm12"), &token).await;
     assert_eq!(unconfigured.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(unconfigured.body["error"], "unavailable");
-    assert!(unconfigured.body["message"].as_str().unwrap().contains("SCORMCRAFT_PLAYER_DIR"));
+    let message = unconfigured.body["message"].as_str().unwrap();
+    assert!(message.contains("no course player") && message.contains("runs this server"), "{message}");
+    assert!(!message.contains("SCORMCRAFT_PLAYER_DIR"), "no setting names on screen: {message}");
 
     let missing = tempfile::tempdir().unwrap();
     let c = Client::with(Config { player_dir: Some(missing.path().join("nope")), ..Config::default() }).await;
@@ -1435,6 +1437,17 @@ async fn export_needs_a_player_build_and_a_format() {
     let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
     assert_eq!(c.get(&format!("{uri}?format=scorm12"), &token).await.status, StatusCode::SERVICE_UNAVAILABLE);
 
+    // The desktop app words it for the person using it, with nothing to configure.
+    let c = Client::with(Config { desktop: true, ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
+    let r = c.get(&format!("/api/v1/tenants/{t}/courses/{}/export?format=scorm12", id(1)), &token).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        r.body["message"],
+        "This copy of SCORMCraft is missing its course player, so it can't export. Download SCORMCraft again from tryscormcraft.com."
+    );
+
     let empty = tempfile::tempdir().unwrap();
     let c = Client::with(Config { player_dir: Some(empty.path().into()), ..Config::default() }).await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
@@ -1442,7 +1455,8 @@ async fn export_needs_a_player_build_and_a_format() {
     let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
     let r = c.get(&format!("{uri}?format=scorm12"), &token).await;
     assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert!(r.body["message"].as_str().unwrap().contains("index.html"));
+    let m = r.body["message"].as_str().unwrap();
+    assert!(m.contains("no course player") && !m.contains("index.html") && !m.contains("SCORMCRAFT_PLAYER_DIR"), "{m}");
 
     let player = fake_player();
     let c = Client::with(Config { player_dir: Some(player.path().into()), ..Config::default() }).await;
