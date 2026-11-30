@@ -310,6 +310,7 @@ pub fn LibraryPage() -> Element {
                             role: "group",
                             "aria-label": "More",
                             onkeydown: move |e| if e.key() == Key::Escape { more_open.set(false) },
+                            button { r#type: "button", class: "popover-item", onclick: move |_| { more_open.set(false); crate::skin::store::open_appearance(); }, "Appearance\u{2026}" }
                             label { class: "popover-item studio-file", title: "A SCORMCraft theme pack (.scormcrafttheme): colours, fonts and slide templates for your courses",
                                 "Import theme"
                                 input { r#type: "file", accept: ".scormcrafttheme,.podiumtheme,.zip,application/zip", onchange: import_theme_file }

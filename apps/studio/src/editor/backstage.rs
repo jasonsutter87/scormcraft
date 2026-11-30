@@ -58,6 +58,11 @@ pub fn Backstage() -> Element {
                         h1 { "Settings" }
                         div { class: "backstage-card", CourseSettings {} }
                         div { class: "backstage-card", super::accessibility::AccessibilitySettings {} }
+                        div { class: "backstage-card",
+                            h2 { "Appearance" }
+                            p { class: "studio-muted", "Skins change how SCORMCraft looks: colours, corners, font and where the toolbar lives." }
+                            button { r#type: "button", class: "studio-button ghost", onclick: move |_| crate::skin::store::open_appearance(), "Appearance\u{2026}" }
+                        }
                     },
                     Page::Player => rsx! { PlayerPage {} },
                     Page::History => rsx! { super::history::HistoryPage {} },

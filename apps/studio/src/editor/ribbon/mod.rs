@@ -27,13 +27,51 @@ pub fn Ribbon() -> Element {
         Some(Panel::Format) if !has_selection => None,
         p => p,
     };
+    // In the ribbon layout the toolbar is docked and tabbed: Home is the
+    // toolbar, Design and Transitions are tabs that replace it with their
+    // groups, in the flow under the tabs instead of floating over the canvas.
+    let docked = crate::skin::store::layout() == crate::skin::Layout::Ribbon;
+    let tab = match panel {
+        Some(p @ (Panel::Design | Panel::Transitions)) if docked => Some(p),
+        _ => None,
+    };
     rsx! {
-        div { class: "ribbon",
+        div { class: if docked { "ribbon docked" } else { "ribbon" },
             topbar::TopBar {}
+            if docked {
+                RibbonTabs { tab }
+            }
             div { class: "toolbar-wrap",
-                toolbar::Toolbar {}
-                if let Some(p) = panel {
-                    PanelCard { panel: p }
+                match (tab, panel) {
+                    (Some(p), _) => rsx! { PanelCard { panel: p } },
+                    (None, p) => rsx! {
+                        toolbar::Toolbar { docked }
+                        if let Some(p) = p {
+                            PanelCard { panel: p }
+                        }
+                    },
+                }
+            }
+        }
+    }
+}
+
+/// The tab strip of the docked ribbon: Home (the toolbar), Design, Transitions.
+#[component]
+fn RibbonTabs(tab: Option<Panel>) -> Element {
+    let mut ui = use_context::<Ui>();
+    let tabs: [(&str, Option<Panel>); 3] = [("Home", None), ("Design", Some(Panel::Design)), ("Transitions", Some(Panel::Transitions))];
+    rsx! {
+        div { class: "ribbon-tabs", role: "tablist", "aria-label": "Ribbon",
+            for (label, p) in tabs {
+                button {
+                    key: "{label}",
+                    r#type: "button",
+                    role: "tab",
+                    class: if tab == p { "ribbon-tab on" } else { "ribbon-tab" },
+                    "aria-selected": if tab == p { "true" } else { "false" },
+                    onclick: move |_| ui.panel.set(p),
+                    "{label}"
                 }
             }
         }

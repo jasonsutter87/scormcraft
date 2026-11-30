@@ -100,3 +100,19 @@ pub static RELOADS: dioxus::prelude::GlobalSignal<u32> = dioxus::prelude::Signal
 pub fn reload() {
     *RELOADS.write() += 1;
 }
+
+/// A value kept in the web view's local storage (`None` when there is none,
+/// or storage is blocked).
+pub async fn storage_get(key: &str) -> Option<String> {
+    eval::<Option<String>>(&format!("try {{ return localStorage.getItem({}); }} catch (e) {{ return null; }}", js_str(key))).await.flatten()
+}
+
+/// Keep `value` under `key` in the web view's local storage, if it allows it.
+pub fn storage_set(key: &str, value: &str) {
+    run(&format!("try {{ localStorage.setItem({}, {}); }} catch (e) {{}}", js_str(key), js_str(value)));
+}
+
+/// Set an attribute on the page's root element.
+pub fn set_root_attr(name: &str, value: &str) {
+    run(&format!("document.documentElement.setAttribute({}, {});", js_str(name), js_str(value)));
+}
