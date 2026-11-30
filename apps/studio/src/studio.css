@@ -1,22 +1,24 @@
-/* SCORMCraft Studio, in a calm, modern style (think Canva or Figma): a white
-   top bar, one slim floating toolbar, rounded white panels floating on a
-   cool grey canvas, line icons, and a single violet accent. Light only.
+/* SCORMCraft Studio, in a calm, modern style (think Canva or Figma): a top
+   bar, one slim floating toolbar, rounded panels floating on the canvas, line
+   icons, and one accent. The colours are the SCORMCraft Workshop palette (the
+   koala's eucalyptus tile on drafting paper, shared with tryscormcraft.com and
+   brand/README.md). Light only.
    Slide content itself is styled inline by scormcraft-render. */
 :root {
-  --bg: #f1f2f6;              /* app background and canvas */
-  --surface: #ffffff;
-  --ink: #1d2130;
-  --muted: #5f6577;
-  --faint: #686e80;
-  --line: #e4e6ec;
-  --line-soft: #eef0f4;
-  --hover: #f1f2f6;
-  --press: #e7e9f0;
-  --accent: #6342ef;
-  --accent-hover: #5230dc;
-  --accent-soft: #f0ebff;
-  --accent-soft-strong: #e2d9ff;
-  --accent-ring: rgba(99, 66, 239, .28);
+  --bg: #f6f1e4;              /* app background and canvas: drafting paper */
+  --surface: #fffdf7;         /* card */
+  --ink: #15131c;
+  --muted: #4b4658;           /* graphite, 8.6:1 on the surface */
+  --faint: #5f5a6b;           /* 6.4:1 on the surface */
+  --line: #d8cfb8;            /* rule */
+  --line-soft: #e9e2d0;
+  --hover: #efe9da;
+  --press: #e6dfcd;
+  --accent: #1f6b5c;          /* eucalyptus: white text on it is 6.3:1 */
+  --accent-hover: #14584b;
+  --accent-soft: #e1efe9;
+  --accent-soft-strong: #c9e4d9;
+  --accent-ring: rgba(31, 107, 92, .28);
   --good: #16a34a;
   --bad: #dc2626;
   --warn: #b45309;
@@ -48,7 +50,7 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .studio-error { color: var(--bad); white-space: pre-wrap; }
 .studio-notice { padding: 10px 14px; border-radius: var(--r); background: #fff8e6; color: #7a4d00; white-space: pre-wrap; }
 .studio-spacer { flex: 1; }
-.studio-button { appearance: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; border: 0; background: var(--accent); color: #fff; padding: 0 14px; border-radius: var(--r); cursor: pointer; white-space: nowrap; font-weight: 600; box-shadow: 0 1px 2px rgba(109,74,255,.3); transition: background .12s; }
+.studio-button { appearance: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; border: 0; background: var(--accent); color: #fff; padding: 0 14px; border-radius: var(--r); cursor: pointer; white-space: nowrap; font-weight: 600; box-shadow: 0 1px 2px rgba(31,107,92,.3); transition: background .12s; }
 .studio-button:hover:not(:disabled) { background: var(--accent-hover); }
 .studio-button.ghost { background: var(--surface); color: var(--ink); font-weight: 500; box-shadow: inset 0 0 0 1px var(--line); }
 .studio-button.ghost:hover:not(:disabled) { background: var(--hover); }
@@ -78,10 +80,10 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 /* "Can't save: N problems" is a link to the problem list. */
 .topbar button.statusbar-save { appearance: none; border: 0; background: none; padding: 0; cursor: pointer; text-decoration: underline; }
 .topbar .studio-button { margin-left: 2px; }
-.avatar { appearance: none; width: 32px; height: 32px; margin-left: 6px; border: 0; border-radius: 50%; background: linear-gradient(135deg, #22c1ee, #6d4aff); color: #fff; font-weight: 700; font-size: 12px; cursor: pointer; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--line); }
+.avatar { appearance: none; width: 32px; height: 32px; margin-left: 6px; border: 0; border-radius: 50%; background: var(--accent); color: #fff; font-weight: 700; font-size: 12px; cursor: pointer; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--line); }
 
 /* Sign in */
-.studio-auth { display: grid; place-items: center; min-height: 100%; padding: 16px; background: radial-gradient(1200px 600px at 20% -10%, #ece6ff, transparent), radial-gradient(900px 500px at 110% 110%, #dff6fd, transparent), var(--bg); }
+.studio-auth { display: grid; place-items: center; min-height: 100%; padding: 16px; background: radial-gradient(1200px 600px at 20% -10%, #e1efe9, transparent), radial-gradient(900px 500px at 110% 110%, #efe9da, transparent), var(--bg); }
 .studio-card { display: flex; flex-direction: column; gap: 14px; width: min(400px, 100%); padding: 36px; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); }
 .studio-card h1 { margin: 0; font-size: 24px; font-weight: 700; letter-spacing: -.02em; }
 .studio-card p { margin: 0; color: var(--muted); }
@@ -670,13 +672,13 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .canvas-rot-stem { position: absolute; left: 50%; bottom: 100%; background: var(--accent); pointer-events: none; }
 .canvas-rotate { position: absolute; border: 0 solid var(--accent); background: #fff; border-radius: 50%; cursor: grab; z-index: 3; box-shadow: 0 1px 2px rgba(16,24,40,.2); }
 .canvas-rotate:active { cursor: grabbing; }
-.canvas-marquee { position: absolute; border: 0 solid var(--accent); background: rgba(109, 74, 255, .08); pointer-events: none; z-index: 2; }
+.canvas-marquee { position: absolute; border: 0 solid var(--accent); background: rgba(31, 107, 92, .08); pointer-events: none; z-index: 2; }
 .canvas-guide { position: absolute; background: #f0386b; pointer-events: none; z-index: 4; }
 .motion-svg { position: absolute; left: 0; top: 0; overflow: visible; pointer-events: none; z-index: 3; }
 .motion-line { fill: none; stroke: var(--accent); stroke-linecap: round; pointer-events: none; }
 .motion-hit { fill: none; stroke: transparent; pointer-events: stroke; cursor: copy; }
 .motion-start { fill: var(--accent); }
-.motion-ghost { position: absolute; border: 0 dashed var(--accent); background: rgba(109, 74, 255, .10); pointer-events: none; z-index: 3; }
+.motion-ghost { position: absolute; border: 0 dashed var(--accent); background: rgba(31, 107, 92, .10); pointer-events: none; z-index: 3; }
 .motion-handle { position: absolute; border: 0 solid var(--accent); background: #fff; border-radius: 50%; cursor: grab; pointer-events: auto; z-index: 4; box-shadow: 0 1px 2px rgba(16,24,40,.2); }
 .motion-handle.end { background: var(--accent); }
 .motion-handle.bend { border-radius: 3px; }
@@ -724,7 +726,7 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .vo-empty small { max-width: 440px; }
 
 .vo-transport { display: flex; align-items: center; gap: 10px; min-height: 34px; flex-wrap: wrap; }
-.vo-play { appearance: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--accent); color: #fff; cursor: pointer; box-shadow: 0 1px 2px rgba(109,74,255,.3); }
+.vo-play { appearance: none; display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 50%; background: var(--accent); color: #fff; cursor: pointer; box-shadow: 0 1px 2px rgba(31,107,92,.3); }
 .vo-play:hover { background: var(--accent-hover); }
 .vo-time { font-variant-numeric: tabular-nums; font-size: 13px; color: var(--ink); min-width: 110px; }
 .vo-hint { font-size: 12px; color: var(--faint); }
@@ -885,7 +887,7 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .studio-button.ghost .review-count { background: var(--press); }
 .review-body { flex: 1; min-height: 0; display: flex; }
 .review-stage { flex: 1; min-width: 0; position: relative; }
-.review-pick { position: absolute; inset: 0; z-index: 20; cursor: crosshair; background: rgba(109, 74, 255, .06); }
+.review-pick { position: absolute; inset: 0; z-index: 20; cursor: crosshair; background: rgba(31, 107, 92, .06); }
 .review-pick-hint { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 6px 12px; border-radius: 16px; background: var(--ink); color: #fff; font-size: 12px; font-weight: 600; pointer-events: none; white-space: nowrap; }
 .review-pin { position: absolute; z-index: 21; width: 18px; height: 18px; margin: -9px 0 0 -9px; border: 3px solid #fff; border-radius: 50%; background: var(--accent); box-shadow: 0 0 0 4px var(--accent-ring), var(--shadow); pointer-events: none; }
 .review-drawer { width: 360px; flex: none; display: flex; flex-direction: column; gap: 14px; padding: 0 16px 16px; overflow: auto; background: var(--surface); box-shadow: -1px 0 0 var(--line); }
