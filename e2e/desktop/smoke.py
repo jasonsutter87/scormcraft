@@ -1,4 +1,4 @@
-"""The Mac app opens, signs up, makes a course, edits it and presents it.
+"""The Mac app opens (no sign-in), makes a course, edits it and presents it.
 
 Run after `cargo build -p scormcraft-studio --no-default-features --features desktop`:
     python3 e2e/desktop/smoke.py [screenshot dir]
@@ -12,15 +12,8 @@ from drive import App, Failed
 def main(out=None):
     app = App(out_dir=out)
     try:
-        app.text_visible("Sign in to continue", timeout=60)
-        app.shot("01-sign-in")
-        app.click("Create an account")
-        app.fill("Your name", "Desk Top")
-        app.fill("Organisation", "Mac Co")
-        app.fill("Email", "desk@example.com")
-        app.fill("Password", "a long enough passphrase 42")
-        app.click("Create account")
-        app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", what="the course library")
+        # No sign-in: the app opens straight to the library.
+        app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=60, what="the course library")
         app.shot("02-library")
 
         app.fill("New course title", "Desktop course")
@@ -36,7 +29,7 @@ def main(out=None):
         bad = app.panics()
         if bad:
             raise Failed("panics:\n" + "\n".join(bad))
-        print("ok: signed up, made a course, opened the editor, presented")
+        print("ok: opened, made a course, opened the editor, presented")
     except Failed as e:
         app.shot("failed")
         print("FAILED:", e)

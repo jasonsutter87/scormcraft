@@ -143,17 +143,34 @@ fn App() -> Element {
 
 #[component]
 fn Login() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { ToLibrary {} };
+    }
     rsx! { auth::AuthPage {} }
 }
 
 #[component]
 fn Invite() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { ToLibrary {} };
+    }
     rsx! { team::InvitePage {} }
 }
 
 #[component]
 fn Review(token: String) -> Element {
     rsx! { review::ReviewPage { token } }
+}
+
+/// The Mac app has one person and no accounts, so the pages about accounts
+/// (sign in, invitations, team, account, billing) lead back to the courses.
+#[component]
+fn ToLibrary() -> Element {
+    let nav = navigator();
+    use_effect(move || {
+        nav.replace(Route::Library {});
+    });
+    rsx! {}
 }
 
 #[component]
@@ -165,6 +182,9 @@ fn Library() -> Element {
 
 #[component]
 fn Team() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { ToLibrary {} };
+    }
     rsx! { team::TeamPage {} }
 }
 
@@ -175,11 +195,17 @@ fn Assets() -> Element {
 
 #[component]
 fn Account() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { ToLibrary {} };
+    }
     rsx! { account::AccountPage {} }
 }
 
 #[component]
 fn Billing(paid: String) -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { ToLibrary {} };
+    }
     rsx! { billing::BillingPage { paid } }
 }
 
@@ -205,6 +231,9 @@ fn Shell() -> Element {
                 session.set(me);
                 Ok(())
             }
+            // The Mac app signs its one local profile in itself; there is no
+            // sign-in page to send anyone to.
+            Err(e) if e.is_unauthorized() && cfg!(feature = "desktop") => Err(e.describe()),
             Err(e) if e.is_unauthorized() => {
                 nav.replace(Route::Login {});
                 Ok(())
@@ -232,7 +261,11 @@ fn Shell() -> Element {
                                 span { class: "studio-tenant", "{t.name}" }
                             }
                             span { class: "studio-spacer" }
-                            UserMenu {}
+                            if cfg!(feature = "desktop") {
+                                Link { class: "studio-button ghost small", to: Route::Assets {}, "Assets" }
+                            } else {
+                                UserMenu {}
+                            }
                         }
                     }
                     Outlet::<Route> {}
