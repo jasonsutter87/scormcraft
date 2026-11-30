@@ -5853,6 +5853,7 @@ dependencies = [
  "roxmltree",
  "scormcraft-core",
  "scormcraft-scorm",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "zip",
@@ -6047,6 +6048,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "dioxus",
+ "dioxus-ssr",
  "futures-util",
  "gloo-net 0.7.0",
  "gloo-timers 0.4.0",
@@ -6054,6 +6056,7 @@ dependencies = [
  "rfd",
  "scormcraft-a11y",
  "scormcraft-api",
+ "scormcraft-auth",
  "scormcraft-core",
  "scormcraft-designs",
  "scormcraft-edit",

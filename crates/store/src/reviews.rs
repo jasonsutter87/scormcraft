@@ -98,6 +98,9 @@ pub struct NewComment {
     pub y: Option<f64>,
     pub parent_id: Option<Id>,
     pub body: String,
+    /// When it was written, if not now: a comment imported from a review
+    /// file keeps the time its reviewer wrote it.
+    pub created_at: Option<Timestamp>,
 }
 
 /// A course's comment counts for one member.
@@ -400,7 +403,7 @@ impl ReviewStore for Database {
                 Author::Member(u) => u.name.clone(),
             },
             body: body.to_owned(),
-            created_at: now(),
+            created_at: c.created_at.map_or_else(now, |t| t.min(now())),
             resolved_at: None,
         };
         let id_text = |id: &Option<Id>| id.as_ref().map(|i| i.to_string());

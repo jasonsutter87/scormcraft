@@ -12,6 +12,7 @@
 //! `scormcraft_player::lms`).
 
 mod manifest;
+mod review;
 
 use std::io::{Cursor, Write};
 
@@ -22,6 +23,10 @@ use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 pub use manifest::Version;
+pub use review::{
+    clean_text, parse_review_file, review_copy, zip_files, ReviewComment, ReviewCopy, ReviewFile, ReviewFileError, FILE_FORMAT, FILE_VERSION,
+    MAX_COMMENTS, MAX_FILE_BYTES,
+};
 
 /// The course inside the package.
 pub const COURSE_PATH: &str = "scormcraft/course.json";
@@ -43,6 +48,9 @@ pub enum ExportError {
     Io(#[from] std::io::Error),
     #[error("could not write the course: {0}")]
     Json(#[from] serde_json::Error),
+    /// The built player isn't one a review copy knows how to make work from a folder.
+    #[error("the player build isn't in the form a review copy needs; rebuild it with `dx build --platform web --profile player`")]
+    PlayerNotRecognised,
 }
 
 /// A package's files, in the order they are written.

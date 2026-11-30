@@ -167,22 +167,32 @@ fn ExportPage() -> Element {
     }
 }
 
-/// Save if needed, fetch the package and hand it to the browser. The
-/// message says what happened, and whether that went well.
-async fn run_export(doc: Doc, format: &str) -> (bool, String) {
+/// Save the course if it needs it, so what is shared or packaged is the
+/// course as shown. `what` names the thing made, for the message when it
+/// can't be.
+pub(super) async fn save_first(doc: Doc, what: &str) -> Result<(), String> {
     let state = doc.save.peek().clone();
     match state {
-        SaveState::Saving => return (false, "The course is still saving. Try again in a moment.".into()),
+        SaveState::Saving => return Err("The course is still saving. Try again in a moment.".into()),
         SaveState::Conflict { current } => {
-            return (false, format!("Not exported: someone else saved revision {current}. Reload to continue."));
+            return Err(format!("Not exported: someone else saved revision {current}. Reload to continue."));
         }
         SaveState::Saved => {}
         SaveState::Unsaved | SaveState::Blocked | SaveState::Failed(_) => {
             doc.save_now().await;
             if !matches!(*doc.save.peek(), SaveState::Saved) {
-                return (false, "Not exported: the course could not be saved, and the package is made from the saved course. Fix what the Info page lists, then try again.".into());
+                return Err(format!("Not exported: the course could not be saved, and {what} is made from the saved course. Fix what the Info page lists, then try again."));
             }
         }
+    }
+    Ok(())
+}
+
+/// Save if needed, fetch the package and hand it to the browser. The
+/// message says what happened, and whether that went well.
+async fn run_export(doc: Doc, format: &str) -> (bool, String) {
+    if let Err(e) = save_first(doc, "the package").await {
+        return (false, e);
     }
     let (tenant, id) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
     match api::export_course(&tenant, &id, format).await {
