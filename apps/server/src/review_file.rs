@@ -14,7 +14,7 @@ use scormcraft_store::{
 };
 
 use crate::error::ApiError;
-use crate::export::{collect_media, file_stem, read_player, NOT_CONFIGURED};
+use crate::export::{collect_media, file_stem, player_missing_message, read_player};
 use crate::AppState;
 
 /// The reviewer address on links made for imported comments. Not a real
@@ -44,7 +44,8 @@ fn message(e: ApiError) -> String {
 
 /// Make the review copy of the course as last saved.
 pub async fn review_copy(s: &AppState, tenant: &Id, course: &Id) -> Result<ReviewCopyFiles, String> {
-    let dir = s.config.player_dir.clone().ok_or_else(|| NOT_CONFIGURED.to_owned())?;
+    let dir = s.config.player_dir.clone().ok_or_else(|| player_missing_message(s.config.desktop).to_owned())?;
+    let desktop = s.config.desktop;
     let record = s.db.get_course(tenant, course).await.map_err(|e| e.to_string())?;
     let (revision, course) = (record.revision, record.course);
     let media = collect_media(s, tenant, &course).await.map_err(message)?;
@@ -53,7 +54,7 @@ pub async fn review_copy(s: &AppState, tenant: &Id, course: &Id) -> Result<Revie
         course.metadata.title.resolve(language, language).unwrap_or_default().to_owned()
     };
     let files = tokio::task::spawn_blocking(move || {
-        let player = read_player(&dir).map_err(message)?;
+        let player = read_player(&dir, desktop).map_err(message)?;
         build_review_copy(&course, revision, |src| media.get(src).cloned(), &player).map(|c| c.files).map_err(|e| e.to_string())
     })
     .await

@@ -27,9 +27,16 @@ for a in "$@"; do
 done
 export PATH="$HOME/.cargo/bin:$PATH"
 
-cargo build --release -p scormcraft-studio --no-default-features --features desktop
-# The player that exported packages ship.
+# The player that exported packages ship. Built first, so the program embeds it
+# (build.rs), and a build without it is refused: it could not export.
+PLAYER=target/dx/scormcraft-player-web/release/web/public
 (cd apps/player-web && dx build --platform web --profile player)
+if [ ! -f "$PLAYER/index.html" ]; then
+  echo "error: the course player was not built ($PLAYER/index.html is missing)." >&2
+  echo "A SCORMCraft without its player cannot export. Fix the player build (cd apps/player-web && dx build --platform web --profile player) and run this again." >&2
+  exit 1
+fi
+cargo build --release -p scormcraft-studio --no-default-features --features desktop
 
 OUT=target/mac
 APP=$OUT/SCORMCraft.app
