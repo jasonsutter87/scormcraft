@@ -12,6 +12,8 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 out="${1:-$root/target/try-site/try}"
 target="${CARGO_TARGET_DIR:-$root/target}"
 
+# dx leaves earlier builds' files in its output; start each from empty.
+rm -rf "$target/dx/scormcraft-player-web/release/web/public" "$target/dx/scormcraft-studio/release/web/public"
 (cd "$root/apps/player-web" && dx build --platform web --profile player)
 (cd "$root/apps/studio" && dx build --platform web --profile player --features try --base-path try)
 
@@ -24,6 +26,8 @@ import re, sys
 p = sys.argv[1]
 s = open(p).read()
 s = re.sub(r"<title>.*?</title>", "<title>Try SCORMCraft in your browser</title>\n        <meta name=\"description\" content=\"SCORMCraft, the free eLearning authoring tool, running in your browser: no install, no account. Your work stays in this browser.\">", s, count=1, flags=re.S)
+# A line to read while the studio downloads (a few MB); it hides once the studio is on the page.
+s = s.replace('<div id="main"></div>', '<p class="try-loading" style="font:16px system-ui,sans-serif;color:#555;text-align:center;margin-top:30vh">Loading SCORMCraft…</p>\n        <style>body:has(#main:not(:empty)) .try-loading{display:none}</style>\n        <div id="main"></div>', 1)
 open(p, "w").write(s)
 PY
 cp -R "$target/dx/scormcraft-player-web/release/web/public/." "$out/player/"
