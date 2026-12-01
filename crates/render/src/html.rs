@@ -39,6 +39,10 @@ static SANITIZER: LazyLock<Builder<'static>> = LazyLock::new(|| {
 
 /// Clean rich text for insertion as HTML.
 pub fn sanitize(html: &str) -> String {
+    // Absurdly nested markup is shown as plain text, never parsed.
+    if scormcraft_core::html_nests_too_deeply(html) {
+        return ammonia::clean_text(html);
+    }
     SANITIZER.clean(html).to_string()
 }
 

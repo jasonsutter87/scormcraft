@@ -493,3 +493,26 @@ async fn an_owner_only_blob_store_makes_private_folders_and_files() {
     assert_eq!(mode(&root.join("a/b/clip.mp3")), 0o600);
     assert_eq!(read_all(store.open("a/b/clip.mp3").await.unwrap().0).await, vec![1, 2, 3]);
 }
+
+#[tokio::test]
+async fn concurrent_uploads_cannot_overshoot_the_quota() {
+    let (db, t) = setup().await;
+    db.set_storage_quota(3_000);
+    let dir = tempfile::tempdir().unwrap();
+    let assets = Arc::new(Assets::new(db.clone(), Arc::new(LocalBlobStore::new(dir.path()))));
+    let mut tasks = Vec::new();
+    for _ in 0..12 {
+        let (assets, tenant) = (assets.clone(), t.id.clone());
+        tasks.push(tokio::spawn(async move {
+            let up = NewAsset { name: "a.png".into(), mime_type: MimeType::try_from("image/png").unwrap(), alt: None, tags: vec![] };
+            let data = vec![9u8; 1_000];
+            assets.create_asset(&tenant, up, &mut &data[..], 1_000, None).await.is_ok()
+        }));
+    }
+    let mut ok = 0;
+    for t in tasks {
+        ok += usize::from(t.await.unwrap());
+    }
+    assert!(ok <= 3, "{ok} uploads accepted under a quota of 3 files");
+    assert!(db.storage_used(&t.id).await.unwrap() <= 3_000);
+}

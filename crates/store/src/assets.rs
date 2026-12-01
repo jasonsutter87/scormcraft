@@ -169,14 +169,8 @@ impl AssetStore for Assets {
         // The organisation's room left, if it has a quota: a file that
         // doesn't fit is cut off the same way one over the size limit is.
         let quota = self.db.storage_quota();
-        let mut allowed = max_bytes;
-        if quota > 0 {
-            let used = self.db.storage_used(tenant).await?;
-            if used >= quota {
-                return Err(StoreError::StorageFull { quota });
-            }
-            allowed = allowed.min(quota - used);
-        }
+        let reservation = self.db.reserve_storage(tenant, max_bytes).await?;
+        let allowed = reservation.allowed;
         // One byte over the limit is enough to know it is too large.
         let mut limited = data.take(allowed.saturating_add(1));
         let size = self.blobs.put(&key, &mut limited).await?;

@@ -114,6 +114,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let serve_config = ServeConfig {
         header_timeout: std::time::Duration::from_secs(number("SCORMCRAFT_HEADER_TIMEOUT_SECS", 15u64)?.max(1)),
         max_connections: number("SCORMCRAFT_MAX_CONNECTIONS", 512usize)?.max(1),
+        write_timeout: std::time::Duration::from_secs(number("SCORMCRAFT_WRITE_TIMEOUT_SECS", 30u64)?.max(1)),
+        min_body_rate: number("SCORMCRAFT_MIN_BODY_RATE", 1024u64)?,
+        // Behind a proxy every client shares its address, so no per-address cap.
+        max_connections_per_ip: number("SCORMCRAFT_MAX_CONNECTIONS_PER_IP", if env("SCORMCRAFT_TRUST_PROXY", "0") == "1" { 0 } else { 64usize })?,
+        ..ServeConfig::default()
     };
     let config = Config {
         signup: signup()?,

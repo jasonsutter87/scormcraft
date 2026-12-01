@@ -189,6 +189,16 @@ mod tests {
     }
 
     #[test]
+    fn stray_end_tags_do_not_hide_deep_nesting() {
+        let page = format!("<html><body>{}</body></html>", "<div></zz>".repeat(40_000));
+        let z = crate::build::tests::package(&[("a.html", page.as_bytes()), ("b.html", b"<p>b</p>")]);
+        let started = std::time::Instant::now();
+        let got = on_worker_stack(move || import(&z).map(|i| i.notes));
+        assert!(started.elapsed().as_secs() < 5, "took {:?}", started.elapsed());
+        assert!(got.is_ok(), "{got:?}");
+    }
+
+    #[test]
     fn highly_compressible_packages_are_refused_by_ratio() {
         let zeros = vec![0u8; 40 * 1024 * 1024];
         let z = zip_of(&[("imsmanifest.xml", MANIFEST_MIN.as_bytes()), ("zeros.bin", &zeros)]);
