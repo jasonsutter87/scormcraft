@@ -33,6 +33,7 @@ axum = { version = "0.8.9", optional = true }
 http-body-util = { version = "0.1.5", optional = true }
 scormcraft-auth = { version = "0.1.0", path = "../../crates/auth", optional = true }
 scormcraft-server = { version = "0.1.0", path = "../server", optional = true }
+scormcraft-cli = { version = "0.1.0", path = "../cli", optional = true }
 scormcraft-store = { version = "0.1.0", path = "../../crates/store", optional = true }
 scormcraft-updater = { version = "0.1.0", path = "../../crates/updater", optional = true }
 rfd = { version = "0.17.2", default-features = false, optional = true }
@@ -51,6 +52,7 @@ scormcraft-story = { version = "0.1.0", path = "../../crates/story", optional = 
 symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "wav", "pcm", "ogg", "vorbis", "flac", "isomp4", "aac"] }
 
 [dev-dependencies]
+ureq = { version = "3.5.0", default-features = false }
 dioxus-ssr = "=0.7.10"
 
 [features]
@@ -58,4 +60,4 @@ default = ["web"]
 web = ["dioxus/web"]
 # The studio with no server: courses are kept in the visitor's browser (`crate::try_mode`).
 try = ["web", "dep:scormcraft-export", "dep:scormcraft-pptx", "dep:scormcraft-scorm", "dep:scormcraft-story", "scormcraft-theme-packs/builtin"]
-desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-auth", "dep:scormcraft-store", "dep:scormcraft-updater", "dep:rfd", "dep:tokio", "dep:tower"]
+desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-cli", "dep:scormcraft-auth", "dep:scormcraft-store", "dep:scormcraft-updater", "dep:rfd", "dep:tokio", "dep:tower"]

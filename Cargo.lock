@@ -5798,6 +5798,8 @@ version = "0.1.0"
 dependencies = [
  "roxmltree",
  "scormcraft-a11y",
+ "scormcraft-api",
+ "scormcraft-auth",
  "scormcraft-core",
  "scormcraft-designs",
  "scormcraft-edit",
@@ -5809,6 +5811,7 @@ dependencies = [
  "scormcraft-tts",
  "serde",
  "serde_json",
+ "ureq",
  "zip",
 ]
 
@@ -6052,6 +6055,7 @@ dependencies = [
  "scormcraft-a11y",
  "scormcraft-api",
  "scormcraft-auth",
+ "scormcraft-cli",
  "scormcraft-core",
  "scormcraft-designs",
  "scormcraft-edit",
@@ -6072,6 +6076,7 @@ dependencies = [
  "symphonia",
  "tokio",
  "tower 0.5.3",
+ "ureq",
  "uuid",
  "wasm-bindgen-futures",
  "web-sys",

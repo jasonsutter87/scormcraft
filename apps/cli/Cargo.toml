@@ -8,6 +8,8 @@ publish.workspace = true
 
 [dependencies]
 scormcraft-a11y = { version = "0.1.0", path = "../../crates/a11y" }
+scormcraft-api = { version = "0.1.0", path = "../../crates/api" }
+scormcraft-auth = { version = "0.1.0", path = "../../crates/auth" }
 scormcraft-core = { version = "0.1.0", path = "../../crates/core" }
 scormcraft-designs = { version = "0.1.0", path = "../../crates/designs" }
 scormcraft-edit = { version = "0.1.0", path = "../../crates/edit" }
@@ -18,9 +20,14 @@ scormcraft-story = { version = "0.1.0", path = "../../crates/story" }
 scormcraft-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs", default-features = false, features = ["archive", "builtin"] }
 scormcraft-tts = { version = "0.1.0", path = "../../crates/tts" }
 roxmltree = "0.21.1"
+ureq = { version = "3.5.0", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
+
+[lib]
+name = "scormcraft_cli"
+path = "src/lib.rs"
 
 [[bin]]
 name = "scormcraft"
