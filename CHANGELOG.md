@@ -83,9 +83,6 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
   `STRIPE_WEBHOOK_SECRET` and `SCORMCRAFT_TRIAL_DAYS` settings are gone, and no organisation is ever read-only for lack
   of a plan. Existing databases are left as they are.
 
-- **Lectern import.** Lectern was the proof of concept SCORMCraft grew out of; its importer, the `/import/lectern` route
-  and the command-line `import` command are gone. Import SCORMCraft course JSON, Storyline, PowerPoint or SCORM instead.
-
 ### Security
 - **Sign-in is rate limited.** Repeated wrong passwords, sign-up attempts and course checks are slowed down per account
   and per address, so passwords cannot be guessed in bulk and the server cannot be used to burn CPU.

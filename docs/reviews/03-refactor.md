@@ -21,8 +21,8 @@ Two kinds of pinning were used where unit tests would be too thin:
 - **Rendered markup.** `crates/render/tests/ssr.rs` renders one block of
   every kind (plus provider video and grid/stacked containers) and compares
   the HTML with `tests/fixtures/every_block_kind.html`.
-- **Import output.** `crates/lectern-import/tests/fixtures.rs` imports all
-  four Lectern fixtures and compares course, assets and notes with
+- **Import output.** The prototype importer's fixture test imports all
+  four prototype fixtures and compares course, assets and notes with
   `tests/fixtures/imported/*.json`. Ids the importer mints are numbered by
   first appearance, so the files are stable. The `course` member of each
   file is a valid SCORMCraft course, which covers review 02's #21 (player
@@ -46,8 +46,8 @@ Lengths are lines, measured before (`647fd25`) and after.
 | `player` `Player::act` | 100, with a `nav` closure | `act` (33) for the four navigating actions, `go_or_refuse`, and `act_in_place` (53, one short arm per action); `set_paused`, `restart_timeline` |
 | `player` `Player::tick` | 61 | 16; `advance_timeline`, `cross_cue_points`, `auto_advance` |
 | `player` `grade_question` | 71, two closures shared by five arms | 15; `Marks` (`overall`, `all_or_nothing`, `proportional`) and one function per question type |
-| `lectern-import` `remint_ids` | 93: a nested `walk` threading five parameters and a nested `fix_refs` holding a closure | 18-line driver over `Reminter` (pass 1) and `RefRewrite` (pass 2), each with `walk` |
-| `lectern-import` `walk_reshape` | 73 | 20; `reshape_trigger_action`, `replace_empty_media`, `wrap_bare_event` |
+| Prototype importer `remint_ids` | 93: a nested `walk` threading five parameters and a nested `fix_refs` holding a closure | 18-line driver over `Reminter` (pass 1) and `RefRewrite` (pass 2), each with `walk` |
+| Prototype importer `walk_reshape` | 73 | 20; `reshape_trigger_action`, `replace_empty_media`, `wrap_bare_event` |
 | `store` `create_asset` | 61 | 15; `unsupported_type`, `new_record`, `insert_row` |
 | `store` `parse_id`/`parse_time` | in `tenants.rs`, imported by `courses.rs` and `users.rs` | `rows.rs`, with `db_time()`, which every timestamp writer now uses (review 02's #8). The ordering rule is documented there |
 | studio `inspector.rs` | 640 lines: `KindPanel` 155, `QuestionPanel` 79, `BlockPanel` 64 with a `num!` macro, `AssetPicker` 58 | `inspector.rs` 40 lines plus `inspector/{fields,asset_picker,block,slide}.rs`. Longest: `text_section` 53, `button_section` 50, `CoursePanel` 50, `ChoicesEditor` 46 |
@@ -65,8 +65,8 @@ Lengths are lines, measured before (`647fd25`) and after.
 
 ## Left as is, and why
 
-- **`reshape_question_chrome`** (lectern-import, 50 lines). It is a
-  field-by-field mapping from Lectern's chrome to SCORMCraft's, and it reads top
+- **`reshape_question_chrome`** (prototype importer, 50 lines). It is a
+  field-by-field mapping from the prototype's chrome to SCORMCraft's, and it reads top
   to bottom like the mapping table it is. Splitting it would scatter that
   table.
 - **The remaining one-arm-per-kind matches**: `Block::validate`,
@@ -116,7 +116,7 @@ can be observed:
 guards:
 
 - core: `every_dangling_reference_kind_is_reported_with_its_path` (exact
-  path and message of every integrity error, which `lectern-import` relies
+  path and message of every integrity error, which the prototype importer relied
   on), `per_kind_validation_issues` (blocks), `per_kind_question_issues`
 - render: `every_block_kind_renders_as_pinned` (SSR fixture),
   `block_box_with_every_property`
@@ -128,7 +128,7 @@ guards:
   `true_false_and_overall_feedback`,
   `fill_in_blank_case_and_answer_feedback`,
   `drag_drop_gives_partial_credit_and_zone_feedback`
-- lectern-import: `every_fixture_imports_to_the_pinned_output`,
+- prototype importer: `every_fixture_imports_to_the_pinned_output`,
   `references_to_an_invalid_id_shared_by_several_entities_are_reported`
 - store: `created_asset_record_and_cleanup_on_a_failed_insert`
 
@@ -141,7 +141,7 @@ paste, and the library.
 
 | Step | Where | Note |
 |---|---|---|
-| 4 | `crates/lectern-import` `RefRewrite` | A reference to an invalid id that several entities shared can't be rewritten, so it keeps the invalid id. The course then fails to decode (`Invalid { Json at scenes[0].slides[0] }`), and `drop_broken_triggers` never gets to drop the trigger. `POST /import/lectern` answers 400 `malformed` (only `CourseError::Invalid` becomes 422), drops the notes that explain why, and turns away a file that could be repaired. Pinned as is by `references_to_an_invalid_id_shared_by_several_entities_are_reported`. |
+| 4 | The prototype importer's `RefRewrite` | A reference to an invalid id that several entities shared can't be rewritten, so it keeps the invalid id. The course then fails to decode (`Invalid { Json at scenes[0].slides[0] }`), and `drop_broken_triggers` never gets to drop the trigger. The prototype import route answers 400 `malformed` (only `CourseError::Invalid` becomes 422), drops the notes that explain why, and turns away a file that could be repaired. Pinned as is by `references_to_an_invalid_id_shared_by_several_entities_are_reported`. |
 | 4 | `crates/player` `tick` | Confirmed by the new tick test: wrapping a looping timeline fires neither `timelineEnd` nor the cues crossed in the wrap tick (review 01's deferred item). The test pins today's behaviour, so a fix must update it. |
 | 4 | `crates/core` `NavDirection` | `lockNavigation`/`unlockNavigation` without a `direction` mean `next` only. An author who writes `unlockNavigation` after `lockNavigation { direction: "prev" }` unlocks nothing. This is documented by the action test, but the studio should state the default when it exposes these actions. |
 | 5-6 | `crates/player-ui` `media`, `play_audio` | Both build JavaScript strings for `document::eval`. `media` interpolates block ids into a selector and relies on `Id` validation. `play_audio` JSON-quotes the URL. Both are worth a look in the security pass. |

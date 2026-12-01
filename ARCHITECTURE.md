@@ -1,7 +1,6 @@
 # SCORMCraft Architecture
 
-SCORMCraft is written entirely in Rust, UI included. It grew out of Lectern, a
-TypeScript proof of concept.
+SCORMCraft is written entirely in Rust, UI included.
 
 ## Principles
 
