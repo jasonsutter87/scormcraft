@@ -189,7 +189,7 @@ pub fn import(source: &str, folder: &Folder, overwrite: bool) -> Result<Imported
     let mut map = BTreeMap::new();
     let mut used = HashSet::new();
     for (n, a) in assets.iter().enumerate() {
-        let name = file_name(&a.name, n, &mut used);
+        let name = unique_name(&a.name, n, &mut used);
         let path = media_dir.join(&name);
         if let Err(e) = std::fs::write(&path, &a.bytes) {
             notes.push(format!("Couldn't write {} ({e}); the course still refers to it", a.source_path));
@@ -205,7 +205,7 @@ pub fn import(source: &str, folder: &Folder, overwrite: bool) -> Result<Imported
 
 /// A safe, unique file name for an imported file: letters, digits, `-`,
 /// `_` and one `.` before the extension.
-fn file_name(name: &str, n: usize, used: &mut HashSet<String>) -> String {
+pub fn unique_name(name: &str, n: usize, used: &mut HashSet<String>) -> String {
     let base = name.rsplit(['/', '\\']).next().unwrap_or(name);
     let (stem, ext) = match base.rsplit_once('.') {
         Some((s, e)) if !s.is_empty() && !e.is_empty() && e.len() <= 8 && e.chars().all(|c| c.is_ascii_alphanumeric()) => (s, Some(e.to_ascii_lowercase())),
@@ -378,9 +378,9 @@ mod tests {
     #[test]
     fn imported_names_are_safe_and_unique() {
         let mut used = HashSet::new();
-        assert_eq!(file_name("../../a b.PNG", 0, &mut used), "a-b.png");
-        assert_eq!(file_name("a b.png", 1, &mut used), "a-b-2.png");
-        assert_eq!(file_name("...", 2, &mut used), "file-3");
+        assert_eq!(unique_name("../../a b.PNG", 0, &mut used), "a-b.png");
+        assert_eq!(unique_name("a b.png", 1, &mut used), "a-b-2.png");
+        assert_eq!(unique_name("...", 2, &mut used), "file-3");
     }
 
     #[test]

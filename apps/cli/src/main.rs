@@ -1,5 +1,6 @@
 //! `scormcraft` command-line tool.
 
+mod authoring;
 mod folder;
 mod mcp;
 mod narrate;

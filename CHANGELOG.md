@@ -8,7 +8,11 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
-- **Build courses with an AI assistant.** `scormcraft mcp` is a Model Context Protocol server for Claude Code, Claude Desktop and other assistants. It can create, inspect, edit and validate courses, import Storyline, PowerPoint and SCORM files, export for an LMS, and package a course for File > Import course. It works on course folders on disk and saves a change only when the result validates. Setup is in [docs/mcp.md](docs/mcp.md).
+- **Build courses with an AI assistant.** `scormcraft mcp` is a Model Context Protocol server for Claude Code, Claude Desktop and other assistants. It creates courses and adds slides from their words (laid out by SCORMCraft's designs in the course theme), quizzes, pictures, theme packs and narrated voiceover; checks accessibility; imports Storyline, PowerPoint and SCORM; exports for an LMS and checks the zip is ready to upload (to SCORM Cloud or any LMS); and makes review copies and packages for File > Import course. It works on course folders on disk and saves a change only when the result validates. Setup is in [docs/mcp.md](docs/mcp.md).
+
+### Fixed
+
+- A slide design no longer shrinks a button with a short label ("Start") to a sliver: buttons keep a minimum width.
 
 ## [0.1.0] - 2026-12-01
 
