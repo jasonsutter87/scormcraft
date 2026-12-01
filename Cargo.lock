@@ -5798,7 +5798,11 @@ version = "0.1.0"
 dependencies = [
  "scormcraft-core",
  "scormcraft-designs",
+ "scormcraft-edit",
+ "scormcraft-export",
+ "scormcraft-pptx",
  "scormcraft-scorm",
+ "scormcraft-story",
  "scormcraft-theme-packs",
  "scormcraft-tts",
  "serde",

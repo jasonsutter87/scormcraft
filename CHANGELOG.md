@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Build courses with an AI assistant.** `scormcraft mcp` is a Model Context Protocol server for Claude Code, Claude Desktop and other assistants. It can create, inspect, edit and validate courses, import Storyline, PowerPoint and SCORM files, export for an LMS, and package a course for File > Import course. It works on course folders on disk and saves a change only when the result validates. Setup is in [docs/mcp.md](docs/mcp.md).
+
 ## [0.1.0] - 2026-12-01
 
 The first public release of SCORMCraft, the free, open-source eLearning authoring tool that grew out of the project
