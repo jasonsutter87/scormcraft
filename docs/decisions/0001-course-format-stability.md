@@ -5,8 +5,9 @@ Status: accepted for the rules, proposed for the upgrade step. Recorded 2026-10-
 ## Context
 
 The course document (`scormcraft_core::schema::Course`, serialised with serde)
-is SCORMCraft's long-lived format. The server keeps every saved revision in
-`course_revisions`, the studio edits it, and SCORM, xAPI and HTML exports
+is SCORMCraft's long-lived format. The server keeps saved revisions in
+`course_revisions` (the newest 100 per course, one a day for 90 days, and any
+named or reviewed one; older ones are pruned), the studio edits it, and SCORM, xAPI and HTML exports
 will ship it inside packages that LMSs keep for years. Any course saved
 today has to load in every later build.
 

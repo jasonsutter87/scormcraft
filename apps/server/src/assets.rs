@@ -39,6 +39,7 @@ pub async fn upload(
     body: Body,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
+    s.limits.upload(authed.user.id.as_str())?;
     let name = q.name.filter(|n| !n.trim().is_empty()).ok_or_else(|| ApiError::invalid("name", "?name= is required"))?;
     let mime = headers
         .get(CONTENT_TYPE)

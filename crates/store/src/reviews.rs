@@ -242,7 +242,8 @@ fn check_fraction(v: &mut Validator, field: &str, value: Option<f64>) {
 impl ReviewStore for Database {
     async fn create_review_link(&self, tenant: &Id, link: NewReviewLink<'_>) -> Result<ReviewLink> {
         let mut v = Validator::default();
-        let name = link.reviewer_name.trim();
+        let cleaned = scormcraft_core::text::clean_text(link.reviewer_name);
+        let name = cleaned.as_str();
         v.len_between("name", name, 1, scormcraft_core::limits::MAX_NAME);
         let email = normalize_email(link.reviewer_email);
         if email.is_none() {
@@ -343,7 +344,9 @@ impl ReviewStore for Database {
 
     async fn add_comment(&self, tenant: &Id, course: &Id, author: Author<'_>, c: NewComment) -> Result<Comment> {
         let mut v = Validator::default();
-        let body = c.body.trim();
+        // However a comment arrives, it is plain text: no control or bidi characters.
+        let cleaned = scormcraft_core::text::clean_text(&c.body);
+        let body = cleaned.as_str();
         v.len_between("body", body, 1, scormcraft_core::limits::MAX_TEXT);
         check_fraction(&mut v, "x", c.x);
         check_fraction(&mut v, "y", c.y);
@@ -398,10 +401,10 @@ impl ReviewStore for Database {
                 Author::Member(u) => Some(u.id.clone()),
                 Author::Reviewer(_) => None,
             },
-            author_name: match author {
-                Author::Reviewer(l) => l.reviewer_name.clone(),
-                Author::Member(u) => u.name.clone(),
-            },
+            author_name: scormcraft_core::text::clean_text(match author {
+                Author::Reviewer(l) => &l.reviewer_name,
+                Author::Member(u) => &u.name,
+            }),
             body: body.to_owned(),
             created_at: c.created_at.map_or_else(now, |t| t.min(now())),
             resolved_at: None,

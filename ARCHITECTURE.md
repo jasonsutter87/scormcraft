@@ -119,8 +119,10 @@ These are deliberate breaks from Lectern's schema (`crates/core`):
 
 ## Long-lived formats
 
-The course JSON is stored forever, one document per saved revision, and
-will ship inside exported packages. Its rules (names and defaults frozen,
+The course JSON is stored one document per saved revision (the newest 100
+saves of a course, one a day for 90 days, and any named or reviewed one are
+kept; older ones are pruned, and both numbers are settings), and will ship
+inside exported packages. Its rules (names and defaults frozen,
 casing per enum, units, `schemaVersion`) are in the `scormcraft_core::schema`
 module docs and [decision 0001](docs/decisions/0001-course-format-stability.md).
 The SQL schema changes only by appending to `MIGRATIONS` in

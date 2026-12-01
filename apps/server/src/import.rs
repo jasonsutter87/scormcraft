@@ -35,6 +35,8 @@ struct Converted {
 pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Bytes) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
     let _slot = s.limits.import(authed.user.id.as_str()).await?;
+    // Full already: say so before unpacking anything.
+    s.db.ensure_room(&tenant, body.len() as u64).await?;
     let mut out = if !body.starts_with(b"PK\x03\x04") {
         json(&body)?
     } else if scormcraft_pptx::is_pptx(&body) {
@@ -44,6 +46,8 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     } else {
         scorm(&s, &tenant, &authed, &body).await?
     };
+    // The files it unpacked may have filled the organisation's storage.
+    s.db.ensure_room(&tenant, 0).await?;
     out.course.id = Id::new();
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));

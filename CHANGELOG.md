@@ -6,7 +6,17 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Changed
+
+- Self-hosted servers: sign-up is now closed by default. The first account becomes the owner; after that, people join by invitation. Set `SCORMCRAFT_SIGNUP=open` to let anyone create an account. The studio hides "Create an account" on a closed server and explains how to join; an invited address can still make its account from the invitation's page. The desktop app is unaffected.
+- Self-hosted servers: a 10 GB storage quota per organisation (media, imports and saved revisions; `SCORMCRAFT_STORAGE_QUOTA_GB`), an upload rate limit per user, built-in header and body timeouts, and a connection cap (`SCORMCRAFT_HEADER_TIMEOUT_SECS`, `SCORMCRAFT_BODY_TIMEOUT_SECS`, `SCORMCRAFT_MAX_CONNECTIONS`). Review links are throttled too, and the database is no longer locked while a large course is read. See "Running a public server" in docs/development.md (4 GB RAM minimum; a reverse proxy is recommended).
+- Revision history is now kept as the newest 100 saves of each course, plus the last save of each day for 90 days, plus any revision that is named or that a review points at; older ones are pruned (server and desktop app). `SCORMCRAFT_REVISIONS_KEEP` and `SCORMCRAFT_REVISIONS_DAILY_DAYS` change it; `0` keeps every revision. This replaces keeping every saved document forever.
+- Dependency updates: lettre, ammonia, url, cookie and related crates.
+
 ### Fixed
+
+- Review comments and reviewer names sent through a hosted review link have control and direction-changing characters removed, the same as comments imported from a review file. A review file with impossible dates, or comments from more than 50 different reviewers for one course, is refused with a clear message.
+- The server forgets expired sign-in sessions, and its rate limiter no longer slows down when many different clients have been seen.
 
 - Classic ribbon: the Design tab's theme gallery no longer spills out of the ribbon with a scrollbar over the captions. Galleries (themes, colourways, transitions) now show a fixed window of tiles with scroll arrows and a "more" button that opens everything in a panel, with Apply inside it; when the window is too narrow, groups fold into one button (icon and name) that opens them, like Office. Captions always show, and ribbon text can no longer be selected by dragging.
 - The Desktop and Phone toggle is back in the status bar in the Classic layout (the icons in the view tabs and the View tab's buttons stay).

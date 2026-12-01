@@ -121,6 +121,17 @@ pub async fn signup(req: &SignupRequest) -> ApiResult<SessionResponse> {
     send_json("POST", "/api/v1/auth/signup", req).await
 }
 
+/// Whether this server takes sign-ups right now: open, or closed with no
+/// account yet. When closed, people join by invitation. Assumed open when the
+/// server can't say, so a sign-up is still tried and answered clearly.
+pub async fn signup_open() -> bool {
+    #[derive(serde::Deserialize)]
+    struct Status {
+        open: bool,
+    }
+    get::<Status>("/api/v1/auth/signup").await.map(|s| s.open).unwrap_or(true)
+}
+
 pub async fn login(req: &LoginRequest) -> ApiResult<SessionResponse> {
     send_json("POST", "/api/v1/auth/login", req).await
 }

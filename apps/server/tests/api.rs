@@ -30,6 +30,9 @@ impl Client {
     }
 
     async fn with(config: Config) -> Self {
+        // These tests sign up many accounts; the closed default has its own
+        // tests (tests/hardening.rs).
+        let config = Config { signup: scormcraft_server::Signup::Open, ..config };
         let db = Database::in_memory().await.unwrap();
         let media = tempfile::tempdir().unwrap();
         let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), config).with_builtin_packs(vec![]);
@@ -38,6 +41,7 @@ impl Client {
 
     /// A client whose server "sends" email into the returned outbox.
     async fn with_mail(config: Config) -> (Self, Outbox) {
+        let config = Config { signup: scormcraft_server::Signup::Open, ..config };
         let db = Database::in_memory().await.unwrap();
         let media = tempfile::tempdir().unwrap();
         let (state, outbox) =
@@ -1728,7 +1732,7 @@ async fn client_with_builtin(version: &str) -> Client {
     let built_in = scormcraft_theme_packs::Package::from_zip(&theme_zip("shipped", version)).unwrap();
     let db = Database::in_memory().await.unwrap();
     let media = tempfile::tempdir().unwrap();
-    let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), Config::default()).with_builtin_packs(vec![built_in]);
+    let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), Config { signup: scormcraft_server::Signup::Open, ..Config::default() }).with_builtin_packs(vec![built_in]);
     Client { app: app(state), _media: media }
 }
 
@@ -1806,7 +1810,7 @@ async fn built_in_packs_are_listed_even_to_a_viewer_who_may_not_import() {
 
 /// A client on `db` and `blobs` whose built-in packs are `built_in`: one build of the server.
 fn build(db: &Database, blobs: &Arc<dyn scormcraft_store::BlobStore>, built_in: Vec<scormcraft_theme_packs::Package>) -> Client {
-    let state = AppState::new(db.clone(), blobs.clone(), Config::default()).with_builtin_packs(built_in);
+    let state = AppState::new(db.clone(), blobs.clone(), Config { signup: scormcraft_server::Signup::Open, ..Config::default() }).with_builtin_packs(built_in);
     Client { app: app(state), _media: tempfile::tempdir().unwrap() }
 }
 
