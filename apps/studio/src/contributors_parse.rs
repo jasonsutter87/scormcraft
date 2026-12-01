@@ -47,6 +47,23 @@ pub fn noreply_login(email: &str) -> Option<String> {
     (!login.is_empty() && login.chars().all(|c| c.is_ascii_alphanumeric() || c == '-')).then(|| login.to_string())
 }
 
+/// Characters that change how text is shown or hide what it says: control
+/// characters, bidirectional controls (U+202A-202E, U+2066-2069, U+200E/F,
+/// U+061C), zero-width and joiner characters (U+200B-200D, U+2060-2064, U+FEFF,
+/// U+00AD), the other "Cf" format characters people use to spoof, and the
+/// tag characters (U+E0000-E007F).
+fn is_hidden_or_control(c: char) -> bool {
+    c.is_control() && !c.is_whitespace()
+        || matches!(c, '\u{00AD}' | '\u{061C}' | '\u{180E}' | '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{206F}' | '\u{FEFF}' | '\u{FFF9}'..='\u{FFFB}' | '\u{E0000}'..='\u{E007F}')
+}
+
+/// A display name made safe to show: hidden/control characters dropped, other
+/// whitespace runs (tabs, newlines, no-break spaces…) turned into one space.
+pub fn clean_name(name: &str) -> String {
+    let kept: String = name.chars().filter(|c| !is_hidden_or_control(*c)).collect();
+    kept.split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Contributors from `git log --reverse --format=%aN%x09%aE` output, oldest first.
 pub fn contributors_from_log(text: &str) -> Vec<Person> {
     use std::collections::HashMap;
@@ -54,7 +71,7 @@ pub fn contributors_from_log(text: &str) -> Vec<Person> {
     let mut by_key: HashMap<String, usize> = HashMap::new();
     for line in text.lines() {
         let Some((name, email)) = line.split_once('\t') else { continue };
-        let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
+        let name = clean_name(name);
         let email = email.trim();
         if name.is_empty() && email.is_empty() || is_bot(&name, email) {
             continue;
@@ -158,6 +175,21 @@ mod tests {
         assert_eq!(noreply_login("123+Octo-Cat@users.noreply.github.com").as_deref(), Some("Octo-Cat"));
         assert_eq!(noreply_login("octo@users.noreply.github.com").as_deref(), Some("octo"));
         assert_eq!(noreply_login("octo@example.com"), None);
+    }
+
+    #[test]
+    fn hidden_and_bidi_characters_are_stripped_from_names() {
+        // right-to-left override, isolates, zero-width, BOM, soft hyphen, tag characters, controls, NUL
+        let name = "Ada \u{202E}evol\u{202C}\u{2066}X\u{2069}\u{200B}Love\u{FEFF}lace\u{00AD}\u{E0041}\u{7}\u{0}\u{1b}[31m";
+        assert_eq!(clean_name(name), "Ada evolXLovelace[31m");
+        assert_eq!(names(&format!("{name}\ta@example.com\n")), ["Ada evolXLovelace[31m"]);
+        // plain names, accents and non-Latin scripts are untouched
+        assert_eq!(clean_name("  José   Müller "), "José Müller");
+        assert_eq!(clean_name("山田 太郎"), "山田 太郎");
+        assert_eq!(clean_name("\u{202E}\u{200B}"), "");
+        // the baked-in source holds no such character either
+        let src = to_source(&contributors_from_log(&format!("{name}\ta@example.com\n")));
+        assert!(!src.chars().any(|c| is_hidden_or_control(c) && c != '\n'), "{src:?}");
     }
 
     #[test]

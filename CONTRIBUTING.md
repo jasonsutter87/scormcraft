@@ -19,12 +19,12 @@ target. On Linux, the desktop web view also needs a few system packages (the lis
 `.github/workflows/ci.yml`).
 
 ```sh
-cargo build --workspace
-cargo test --workspace
-cargo clippy --workspace
+cargo build --locked --workspace
+cargo test --locked --workspace
+cargo clippy --locked --workspace
 
 # The player that exported courses ship (needed to export, or to run the app):
-(cd apps/player-web && dx build --platform web --profile player)
+(cd apps/player-web && dx build --platform web --profile player --locked)
 
 # The Mac app, to try a change end to end: target/mac/SCORMCraft.app
 sh apps/studio/macos/bundle.sh
@@ -59,8 +59,28 @@ hotfix/<name>  ─┘
 
 The desktop app updates itself (README, "Updates"), and installs only what is signed with an Ed25519 key it carries.
 The public keys are in `crates/updater/update-keys.txt`; the private key lives encrypted on the maintainer's machine
-(`~/.scormcraft-keys/`) and in two GitHub Actions secrets, `UPDATE_SIGNING_KEY` (the encrypted PEM) and
-`UPDATE_SIGNING_KEY_PASSPHRASE`. Agents and contributors never handle either.
+(`~/.scormcraft-keys/`) and in two secrets of the protected GitHub environment `release`, `UPDATE_SIGNING_KEY` (the
+encrypted PEM) and `UPDATE_SIGNING_KEY_PASSPHRASE`. Agents and contributors never handle either.
+
+**The `release` environment:** the signing and publishing job of `release.yml` runs in the `release` environment, which
+needs the maintainer's approval before the job starts and only accepts `v*` tags, so no other workflow, branch or pull
+request can read the key. A tag ruleset lets only repository admins create, move or delete `v*` tags. Every action in
+every workflow is pinned to a full commit SHA, `cargo` and `dx` run with `--locked`, and `dioxus-cli` is installed at an
+exact version (`DX_VERSION` in `release.yml`) from its crates.io release; the `pinned-actions` CI job fails if any of that
+slips. To update a pin on purpose: `gh api repos/<owner>/<action>/commits/<tag> --jq .sha`, then put the version in the
+trailing comment.
+
+**Moving the secrets into the environment (maintainer, once, in your own Terminal):** if the two secrets are still
+repository-level, copy them into the environment and then delete the repository-level ones:
+
+```sh
+gh secret set UPDATE_SIGNING_KEY --env release -R jasonsutter87/scormcraft < ~/.scormcraft-keys/update-signing-key.pem
+gh secret set UPDATE_SIGNING_KEY_PASSPHRASE --env release -R jasonsutter87/scormcraft      # it asks you to type the passphrase
+gh secret delete UPDATE_SIGNING_KEY -R jasonsutter87/scormcraft
+gh secret delete UPDATE_SIGNING_KEY_PASSPHRASE -R jasonsutter87/scormcraft
+```
+
+The workflow refers to the secrets by the same names, so nothing else changes.
 
 **First time (maintainer, in your own Terminal):** `scripts/new-update-key.sh` makes the key (openssl asks for the
 passphrase), writes the public half to `update-keys.txt` and prints the two `gh secret set` commands to run. Commit
@@ -100,7 +120,7 @@ when all of it is green:
 
 | Job | What it runs |
 | --- | ------------ |
-| `test` | `cargo build --workspace` and `cargo test --workspace` on Linux |
+| `test` | `cargo build --locked --workspace` and `cargo test --locked --workspace` on Linux |
 | `audit` | `Cargo.lock` names only crates.io; no commit in the pull request has an AI co-author line |
 | `flow` | pull requests into `develop` come from `feature/`, `hotfix/` or `release/` branches, into `staging` from `develop`, into `main` from `staging` |
 

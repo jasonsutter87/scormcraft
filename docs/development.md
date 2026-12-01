@@ -11,17 +11,17 @@ the [Dioxus CLI](https://dioxuslabs.com) (`dx`, version 0.7.10) and the
 `wasm32-unknown-unknown` target.
 
 ```sh
-cargo build --workspace
-cargo test --workspace
+cargo build --locked --workspace
+cargo test --locked --workspace
 
 # The player that exported courses ship (needed to export or run the app):
-(cd apps/player-web && dx build --platform web --profile player)
+(cd apps/player-web && dx build --platform web --profile player --locked)
 
 # The Mac app: target/mac/SCORMCraft.app (add --dmg for SCORMCraft.dmg)
 sh apps/studio/macos/bundle.sh
 
 # Windows and Linux packages
-(cd apps/studio && dx bundle --desktop --release --no-default-features --features desktop)
+(cd apps/studio && dx bundle --desktop --release --locked --no-default-features --features desktop)
 ```
 
 Settings are `SCORMCRAFT_*` environment variables (listed below). The old
@@ -217,7 +217,7 @@ pass, High Contrast at 7:1).
 
 The same studio also builds as a native Mac app: a window of its own with the
 SCORMCraft server running inside it, in-process (no network port), its data in
-`~/Library/Application Support/SCORMCraft` (`SCORMCRAFT_DATA_DIR` to change it):
+`~/Library/Application Support/SCORMCraft` (`SCORMCRAFT_DATA_DIR` to change it; the folder is made readable by its owner only, `0700` with files `0600`, on every start unless a folder you chose is owned by someone else):
 
 ```sh
 PATH=$HOME/.cargo/bin:$PATH cargo run -p scormcraft-studio --no-default-features --features desktop
@@ -404,8 +404,8 @@ The studio builds three ways: for the browser (WebAssembly), as the Mac app
 (`--features desktop`), and natively for its tests. Check all three:
 
 ```sh
-cargo test --workspace
-cargo clippy --workspace --all-targets
+cargo test --locked --workspace
+cargo clippy --locked --workspace --all-targets
 cargo clippy -p scormcraft-studio --no-default-features --features desktop --all-targets
 PATH=$HOME/.cargo/bin:$PATH cargo build -p scormcraft-studio -p scormcraft-player-web --target wasm32-unknown-unknown
 ```

@@ -477,3 +477,19 @@ async fn a_members_access_turns_off_and_on_and_an_owner_always_keeps_it() {
     assert!(matches!(db.set_member_access(&t.id, &stranger.id, false).await, Err(StoreError::NotFound)));
     assert_eq!(db.member_access(&t.id, &stranger.id).await.unwrap(), None);
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn an_owner_only_blob_store_makes_private_folders_and_files() {
+    use std::os::unix::fs::PermissionsExt;
+    let mode = |p: &std::path::Path| std::fs::metadata(p).unwrap().permissions().mode() & 0o777;
+    let dir = tempfile::tempdir().unwrap();
+    let root = dir.path().join("media");
+    let store = LocalBlobStore::owner_only(&root);
+    store.put("a/b/clip.mp3", &mut &[1u8, 2, 3][..]).await.unwrap();
+    assert_eq!(mode(&root), 0o700);
+    assert_eq!(mode(&root.join("a")), 0o700);
+    assert_eq!(mode(&root.join("a/b")), 0o700);
+    assert_eq!(mode(&root.join("a/b/clip.mp3")), 0o600);
+    assert_eq!(read_all(store.open("a/b/clip.mp3").await.unwrap().0).await, vec![1, 2, 3]);
+}

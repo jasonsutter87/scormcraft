@@ -171,7 +171,7 @@ impl Updater {
             Decision::Notify(m) => Ok(State::Available { version: m.version.clone(), notes: m.notes.clone(), url: crate::DOWNLOAD_PAGE.into() }),
             Decision::Update(m, asset) => {
                 self.set(State::Downloading { version: m.version.clone() });
-                let bytes = net::get(&asset.url, MAX_UPDATE_BYTES as usize, Duration::from_secs(30 * 60))?;
+                let bytes = net::get(&asset.url, asset.size.min(MAX_UPDATE_BYTES) as usize, Duration::from_secs(30 * 60))?;
                 self.accept_download(&m, &asset, &bytes)
             }
         }
