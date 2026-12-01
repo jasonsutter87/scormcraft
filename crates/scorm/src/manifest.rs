@@ -115,10 +115,10 @@ pub fn read(pkg: &Package) -> Result<Manifest, ImportError> {
     if root.tag_name().name() != "manifest" {
         return Err(ImportError::BadManifest("root element is not <manifest>".into()));
     }
-    Ok(parse(root, pkg))
+    parse(root, pkg)
 }
 
-fn parse(root: Node, pkg: &Package) -> Manifest {
+fn parse(root: Node, pkg: &Package) -> Result<Manifest, ImportError> {
     let mut notes = Vec::new();
     let schema_version = child(root, "metadata").and_then(|m| child(m, "schemaversion")).map(text);
     let version = detect_version(root, schema_version.as_deref());
@@ -127,7 +127,10 @@ fn parse(root: Node, pkg: &Package) -> Manifest {
     let orgs = child(root, "organizations");
     let org = orgs.and_then(|o| default_organization(o));
     let title = org.and_then(|o| child(o, "title")).map(text).filter(|t| !t.is_empty());
-    let items = org.map(|o| parse_items(o, &collection, version, &mut notes)).unwrap_or_default();
+    let items = match org {
+        Some(o) => parse_items(o, &collection, version, &mut notes, 0, &mut 0)?,
+        None => Vec::new(),
+    };
     let org_mastery = org.and_then(|o| mastery_of(o, &collection, version, &mut notes));
     let mastery = org_mastery.or_else(|| first_item_mastery(&items));
 
@@ -137,7 +140,7 @@ fn parse(root: Node, pkg: &Package) -> Manifest {
         notes.push("manifest has no organization title".into());
     }
     let (resources, resource_order) = parse_resources(root);
-    Manifest {
+    Ok(Manifest {
         version,
         schema_version,
         title,
@@ -148,7 +151,7 @@ fn parse(root: Node, pkg: &Package) -> Manifest {
         resource_order,
         mastery,
         notes,
-    }
+    })
 }
 
 fn detect_version(root: Node, schema_version: Option<&str>) -> ScormVersion {
@@ -180,17 +183,32 @@ fn default_organization<'a, 'b>(orgs: Node<'a, 'b>) -> Option<Node<'a, 'b>> {
         .or_else(|| child(orgs, "organization"))
 }
 
-fn parse_items(parent: Node, collection: &Sequencing, version: ScormVersion, notes: &mut Vec<String>) -> Vec<Item> {
-    children(parent, "item")
-        .map(|n| Item {
+/// Items nest at most this deep in a manifest; deeper trees are refused
+/// before they are walked, so recursion here (and later) stays shallow.
+pub const MAX_ITEM_DEPTH: usize = 32;
+/// Most items one manifest may hold, counted while parsing.
+pub const MAX_ITEMS: usize = 10_000;
+
+fn parse_items(parent: Node, collection: &Sequencing, version: ScormVersion, notes: &mut Vec<String>, depth: usize, count: &mut usize) -> Result<Vec<Item>, ImportError> {
+    let mut out = Vec::new();
+    for n in children(parent, "item") {
+        if depth >= MAX_ITEM_DEPTH {
+            return Err(ImportError::Limit("item nesting depth"));
+        }
+        *count += 1;
+        if *count > MAX_ITEMS {
+            return Err(ImportError::Limit("manifest item count"));
+        }
+        out.push(Item {
             identifier: attr(n, "identifier").unwrap_or_default().to_owned(),
             title: child(n, "title").map(text).unwrap_or_default(),
             resource_ref: attr(n, "identifierref").filter(|r| !r.is_empty()).map(str::to_owned),
             visible: attr(n, "isvisible").map(|v| !v.eq_ignore_ascii_case("false")).unwrap_or(true),
             mastery: mastery_of(n, collection, version, notes),
-            children: parse_items(n, collection, version, notes),
-        })
-        .collect()
+            children: parse_items(n, collection, version, notes, depth + 1, count)?,
+        });
+    }
+    Ok(out)
 }
 
 fn first_item_mastery(items: &[Item]) -> Option<f64> {

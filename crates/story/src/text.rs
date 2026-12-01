@@ -11,7 +11,7 @@
 //! colour and weight go to the block's own text style, so runs only carry
 //! what differs from it.
 
-use roxmltree::{Document, Node};
+use roxmltree::Node;
 
 use crate::xml::{attr, child, children, descendants};
 
@@ -173,7 +173,7 @@ fn paragraphs(xml: &str, link: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Pa
     if !xml.trim_start().starts_with('<') {
         return None;
     }
-    let doc = Document::parse(xml.trim_start_matches('\u{feff}')).ok()?;
+    let doc = crate::xml::parse(xml.trim_start_matches('\u{feff}')).ok()?;
     let content = child(doc.root_element(), "Content")?;
     let mut out = Vec::new();
     for block in children(content, "Block") {
@@ -554,6 +554,7 @@ pub fn plain_children(n: Node) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use roxmltree::Document;
 
     fn doc(body: &str) -> String {
         format!("<Document><Content>{body}</Content></Document>")

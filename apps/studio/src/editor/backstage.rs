@@ -158,6 +158,7 @@ fn InfoPage() -> Element {
             }
         }
         super::accessibility::AccessibilityCard {}
+        super::accessibility::TriggerLoopCard {}
         div { class: "backstage-card",
             h2 { "Check for problems" }
             if issues.is_empty() {

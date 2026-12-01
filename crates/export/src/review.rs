@@ -70,7 +70,7 @@ pub fn review_copy(
     }
     let course = &course;
 
-    let mut files = Files(Vec::new());
+    let mut files = Files(Vec::new(), Default::default());
     for (path, bytes) in player_files.iter().filter(|(p, _)| p != "index.html") {
         let is_entry = scripts.iter().any(|s| s == path);
         let bytes = if is_entry {

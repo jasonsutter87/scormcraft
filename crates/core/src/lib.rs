@@ -8,6 +8,7 @@ pub mod schema;
 pub mod text;
 pub mod types;
 pub mod validate;
+pub mod xml_guard;
 
 pub use types::*;
 pub use validate::{Issue, Validate, ValidationErrors, Validator};

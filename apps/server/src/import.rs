@@ -38,7 +38,13 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     // Full already: say so before unpacking anything.
     s.db.ensure_room(&tenant, body.len() as u64).await?;
     let mut out = if !body.starts_with(b"PK\x03\x04") {
-        json(&body)?
+        // A course is JSON of at most `max_json_bytes` everywhere else, so a
+        // bigger non-zip body is refused before it is parsed.
+        if body.len() > s.config.max_json_bytes {
+            return Err(ApiError::PayloadTooLarge(format!("a course file that is not a zip can be at most {} MiB", s.config.max_json_bytes >> 20)));
+        }
+        let body = body.clone();
+        blocking(move || json(&body)).await??
     } else if scormcraft_pptx::is_pptx(&body) {
         pptx(&s, &tenant, &authed, &body).await?
     } else if scormcraft_story::looks_like_story(&body) {
@@ -54,6 +60,13 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     created(location, scormcraft_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.pending, format: out.format })
 }
 
+/// Run CPU-bound conversion off the async runtime, so a slow import cannot
+/// stall other requests. The caller keeps its import slot while this runs,
+/// which bounds how many such jobs exist at once.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| ApiError::Internal(e.to_string()))
+}
+
 /// A SCORMCraft course is taken as it is; anything else is tried as Lectern.
 fn json(body: &[u8]) -> ApiResult<Converted> {
     let text = std::str::from_utf8(body).map_err(|_| ApiError::Malformed("the file is neither a zip nor UTF-8 JSON".into()))?;
@@ -67,9 +80,10 @@ fn json(body: &[u8]) -> ApiResult<Converted> {
 }
 
 /// Convert a SCORM package, upload its files, and point the course at them.
-async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
+async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
-    let imported = scormcraft_scorm::import(body).map_err(scorm_error)?;
+    let bytes = body.clone();
+    let imported = blocking(move || scormcraft_scorm::import(&bytes)).await?.map_err(scorm_error)?;
     let format = match imported.scorm_version {
         Some(v) => format!("scorm {}", v.label().trim_start_matches("SCORM ")),
         None => "scorm".into(),
@@ -78,9 +92,10 @@ async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiRe
 }
 
 /// Convert a Storyline file, upload its media, and point the course at them.
-async fn storyline(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
+async fn storyline(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
-    let imported = scormcraft_story::import(body).map_err(story_error)?;
+    let bytes = body.clone();
+    let imported = blocking(move || scormcraft_story::import(&bytes)).await?.map_err(story_error)?;
     keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "storyline-import", "storyline".into()).await
 }
 
@@ -119,9 +134,10 @@ async fn keep_files(
 
 /// Convert a PowerPoint deck, upload its pictures and media, and point the
 /// course at them.
-async fn pptx(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
+async fn pptx(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
-    let imported = scormcraft_pptx::import(body).map_err(pptx_error)?;
+    let bytes = body.clone();
+    let imported = blocking(move || scormcraft_pptx::import(&bytes)).await?.map_err(pptx_error)?;
     keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "pptx-import", "pptx".into()).await
 }
 
