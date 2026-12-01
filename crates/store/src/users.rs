@@ -118,7 +118,15 @@ pub trait UserStore: Send + Sync {
     /// the organisations they belong to, then the earliest account.
     async fn local_candidates(&self) -> Result<Vec<User>>;
 
+    /// How many accounts exist.
+    async fn user_count(&self) -> Result<u64>;
+    /// Whether `email` has an invitation that can still be taken up. The
+    /// invited person may sign up even where sign-up is closed.
+    async fn has_open_invitation(&self, email: &str) -> Result<bool>;
+
     async fn create_session(&self, user: &Id, token_hash: &str, expires_at: Timestamp) -> Result<()>;
+    /// Delete every session that has expired; how many were removed.
+    async fn purge_expired_sessions(&self) -> Result<u64>;
     /// The user behind an unexpired session.
     async fn session_user(&self, token_hash: &str) -> Result<User>;
     async fn delete_session(&self, token_hash: &str) -> Result<()>;
@@ -549,6 +557,30 @@ impl UserStore for Database {
             out.push(user_from(&r, 0)?);
         }
         Ok(out)
+    }
+
+    async fn user_count(&self) -> Result<u64> {
+        let conn = self.conn().await;
+        let mut rows = conn.query("SELECT COUNT(*) FROM users", ()).await?;
+        Ok(rows.next().await?.map(|r| r.get::<i64>(0)).transpose()?.unwrap_or(0).max(0) as u64)
+    }
+
+    async fn has_open_invitation(&self, email: &str) -> Result<bool> {
+        let Some(email) = normalize_email(email) else { return Ok(false) };
+        let cutoff = db_time(now() - chrono::Duration::days(INVITATION_DAYS));
+        let conn = self.conn().await;
+        let mut rows = conn
+            .query(
+                "SELECT 1 FROM invitations WHERE email = ?1 AND token_hash IS NOT NULL AND created_at > ?2 LIMIT 1",
+                libsql::params![email, cutoff],
+            )
+            .await?;
+        Ok(rows.next().await?.is_some())
+    }
+
+    async fn purge_expired_sessions(&self) -> Result<u64> {
+        let conn = self.conn().await;
+        Ok(conn.execute("DELETE FROM sessions WHERE expires_at < ?1", [db_time(now())]).await?)
     }
 
     async fn create_session(&self, user: &Id, token_hash: &str, expires_at: Timestamp) -> Result<()> {

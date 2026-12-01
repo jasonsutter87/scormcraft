@@ -7,6 +7,23 @@
 //! - `SCORMCRAFT_MAX_UPLOAD_MB` largest upload in MiB (default 100)
 //! - `SCORMCRAFT_IMPORTS_PER_MINUTE` course and theme imports one user may make
 //!   a minute (default 10)
+//! - `SCORMCRAFT_UPLOADS_PER_MINUTE` single-file uploads one user may make a
+//!   minute (default 60)
+//! - `SCORMCRAFT_SIGNUP`      `open` lets anyone create an account; by default
+//!   sign-up is closed: the first account becomes the owner, and after that
+//!   only invited people can join
+//! - `SCORMCRAFT_STORAGE_QUOTA_GB` storage one organisation may use for media,
+//!   imports and saved revisions together (default 10; `0` for no limit)
+//! - `SCORMCRAFT_HEADER_TIMEOUT_SECS` longest a client may take to send a
+//!   request's headers, and the longest an idle connection is kept (default 15)
+//! - `SCORMCRAFT_BODY_TIMEOUT_SECS` longest a request body may go without
+//!   sending anything (default 30)
+//! - `SCORMCRAFT_MAX_CONNECTIONS` connections open at once (default 512; keep it
+//!   under the open-file limit)
+//! - `SCORMCRAFT_REVISIONS_KEEP` saved revisions kept per course (default 100;
+//!   `0` keeps every one)
+//! - `SCORMCRAFT_REVISIONS_DAILY_DAYS` beyond those, the last save of each day
+//!   is kept for this many days (default 90); named revisions are always kept
 //! - `SCORMCRAFT_SECURE_COOKIES` mark the session cookie `Secure` (default `1`;
 //!   `0` only for plain-HTTP development)
 //! - `SCORMCRAFT_STUDIO_DIR`  built studio to serve at `/` (optional)
@@ -31,14 +48,32 @@
 //! A forgotten password is reset with `scormcraft-reset-password <email>`, run
 //! with the same `SCORMCRAFT_DB`.
 
-use std::net::SocketAddr;
 use std::sync::Arc;
 
-use scormcraft_server::{app, AppState, Config, MailConfig};
+use scormcraft_server::{app, serve, AppState, Config, MailConfig, RetentionPolicy, ServeConfig, Signup};
 use scormcraft_store::{Database, LocalBlobStore};
 
 fn env(key: &str, default: &str) -> String {
     std::env::var(key).unwrap_or_else(|_| default.to_owned())
+}
+
+/// A number from the environment, or `default` when it isn't set.
+fn number<T: std::str::FromStr>(key: &str, default: T) -> Result<T, String>
+where
+    T::Err: std::fmt::Display,
+{
+    match std::env::var(key) {
+        Ok(v) => v.trim().parse::<T>().map_err(|e| format!("{key}: {e}")),
+        Err(_) => Ok(default),
+    }
+}
+
+fn signup() -> Result<Signup, String> {
+    match env("SCORMCRAFT_SIGNUP", "closed").trim().to_ascii_lowercase().as_str() {
+        "open" => Ok(Signup::Open),
+        "closed" | "" => Ok(Signup::Closed),
+        other => Err(format!("SCORMCRAFT_SIGNUP: expected `open` or `closed`, not `{other}`")),
+    }
 }
 
 #[tokio::main]
@@ -71,7 +106,20 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         let n = n.parse::<u32>().map_err(|e| format!("SCORMCRAFT_IMPORTS_PER_MINUTE: {e}"))?;
         limits.import_per_user = scormcraft_server::Rate::new(n, std::time::Duration::from_secs(60));
     }
+    limits.upload_per_user = scormcraft_server::Rate::new(number("SCORMCRAFT_UPLOADS_PER_MINUTE", 60u32)?, std::time::Duration::from_secs(60));
+    let quota_gb = number("SCORMCRAFT_STORAGE_QUOTA_GB", 10.0f64)?;
+    if !quota_gb.is_finite() || quota_gb < 0.0 {
+        return Err("SCORMCRAFT_STORAGE_QUOTA_GB: must be 0 (no limit) or more".into());
+    }
+    let serve_config = ServeConfig {
+        header_timeout: std::time::Duration::from_secs(number("SCORMCRAFT_HEADER_TIMEOUT_SECS", 15u64)?.max(1)),
+        max_connections: number("SCORMCRAFT_MAX_CONNECTIONS", 512usize)?.max(1),
+    };
     let config = Config {
+        signup: signup()?,
+        storage_quota_bytes: (quota_gb * 1024.0 * 1024.0 * 1024.0) as u64,
+        body_idle_timeout: std::time::Duration::from_secs(number("SCORMCRAFT_BODY_TIMEOUT_SECS", 30u64)?),
+        retention: RetentionPolicy::from_env()?,
         max_upload_bytes,
         limits,
         secure_cookies: env("SCORMCRAFT_SECURE_COOKIES", "1") != "0",
@@ -89,12 +137,18 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         tracing::warn!(%addr, "SCORMCRAFT_SECURE_COOKIES=0 on a non-loopback address: session cookies can be sent over plain HTTP");
     }
     tracing::info!(%addr, db = %db_url, "scormcraft-server listening");
+    match config.signup {
+        Signup::Closed => tracing::info!("sign-up is closed: the first account becomes the owner, then people join by invitation (SCORMCRAFT_SIGNUP=open to change)"),
+        Signup::Open => tracing::warn!("sign-up is open: anyone who can reach this server can create an account"),
+    }
     match &config.mail {
         MailConfig::Off => tracing::info!("no SCORMCRAFT_SMTP_URL: email (review links, comment news) is logged, not sent"),
         MailConfig::Smtp { from, .. } => tracing::info!(%from, public_url = %config.public_url, "sending email"),
     }
-    // Peer addresses feed the per-client rate limits.
-    let service = app(AppState::new(db, blobs, config)).into_make_service_with_connect_info::<SocketAddr>();
-    axum::serve(listener, service).await?;
+    let state = AppState::new(db, blobs, config);
+    state.spawn_maintenance();
+    // Peer addresses feed the per-client rate limits; `serve` also enforces
+    // the header timeout and the connection cap.
+    serve(listener, app(state), serve_config).await?;
     Ok(())
 }

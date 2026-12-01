@@ -540,6 +540,10 @@ pub mod error_code {
     /// `429`; the `Retry-After` header says how many seconds to wait.
     pub const RATE_LIMITED: &str = "rate_limited";
     pub const INTERNAL: &str = "internal";
+    /// `403`; this server's sign-up is closed: people join by invitation.
+    pub const SIGNUP_CLOSED: &str = "signup_closed";
+    /// `507`; the organisation has used up its storage.
+    pub const STORAGE_FULL: &str = "storage_full";
     /// `503`; an optional part of the server, such as speech, isn't set up.
     pub const UNAVAILABLE: &str = "unavailable";
 
@@ -559,6 +563,8 @@ pub mod error_code {
         INVALID,
         RATE_LIMITED,
         INTERNAL,
+        SIGNUP_CLOSED,
+        STORAGE_FULL,
         UNAVAILABLE,
     ];
 }

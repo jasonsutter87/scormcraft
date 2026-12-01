@@ -18,7 +18,7 @@ use scormcraft_store::{StoreError, User, UserStore};
 
 use crate::error::{ApiError, ApiResult, JsonBody};
 use crate::limit::ClientIp;
-use crate::AppState;
+use crate::{AppState, Signup};
 
 /// An authenticated user.
 pub struct Authed {
@@ -130,6 +130,24 @@ fn account_key(email: &str) -> String {
     scormcraft_store::normalize_email(email).unwrap_or_else(|| email.trim().to_lowercase())
 }
 
+/// Whether the server takes sign-ups: open, or closed with no account yet
+/// (the first person to sign up becomes the owner). The studio uses it to
+/// show or hide its "Create an account". A closed server still lets an
+/// invited address sign up; the studio can't know that, so an invitation's
+/// page offers sign-up regardless.
+pub async fn signup_status(State(state): State<AppState>) -> ApiResult<Json<SignupStatus>> {
+    let open = match state.config.signup {
+        Signup::Open => true,
+        Signup::Closed => state.db.user_count().await? == 0,
+    };
+    Ok(Json(SignupStatus { open }))
+}
+
+#[derive(serde::Serialize)]
+pub struct SignupStatus {
+    open: bool,
+}
+
 pub async fn signup(
     State(state): State<AppState>,
     ClientIp(ip): ClientIp,
@@ -144,6 +162,18 @@ pub async fn signup(
         ));
     }
     state.limits.signup_ip.take(&ip)?;
+    // On a closed server, only the first account and invited addresses. One
+    // at a time, so two requests can't both be "the first".
+    let _gate = match state.config.signup {
+        Signup::Open => None,
+        Signup::Closed => {
+            let gate = state.signup_gate.clone().lock_owned().await;
+            if state.db.user_count().await? > 0 && !state.db.has_open_invitation(&req.email).await? {
+                return Err(ApiError::SignupClosed);
+            }
+            Some(gate)
+        }
+    };
     state.limits.signup_email.take(&account_key(&req.email))?;
     let password = req.password.clone();
     let hash = state

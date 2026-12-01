@@ -160,6 +160,32 @@
       }
     },
     "/auth/signup": {
+      "get": {
+        "summary": "Whether this server takes sign-ups: open, or closed with no account yet (the first account becomes the owner)",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "{\"open\": true|false}. When false, people join by invitation (sign-up answers 403 signup_closed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "open"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "summary": "Create a user and their organisation, and start a session",
         "tags": [
@@ -4527,6 +4553,8 @@
           "invalid",
           "rate_limited",
           "internal",
+          "signup_closed",
+          "storage_full",
           "unavailable"
         ],
         "description": "Stable; branch on this, never on message."

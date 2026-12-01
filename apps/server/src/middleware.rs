@@ -75,3 +75,15 @@ pub async fn json_errors(req: Request, next: Next) -> Response {
     }
     res
 }
+
+/// Wrap the request body so that going `idle` without receiving anything
+/// fails the read, instead of waiting for a client that has stopped sending.
+/// A large upload on a slow link is fine: the clock restarts on each chunk.
+pub async fn body_idle_timeout(idle: std::time::Duration, req: Request, next: Next) -> Response {
+    if idle.is_zero() {
+        return next.run(req).await;
+    }
+    let (parts, body) = req.into_parts();
+    let body = axum::body::Body::new(tower_http::timeout::TimeoutBody::new(idle, body));
+    next.run(Request::from_parts(parts, body)).await
+}

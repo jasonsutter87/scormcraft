@@ -10,6 +10,7 @@
 set -e
 cd "$(dirname "$0")/.."
 DATA=$(mktemp -d -t scormcraft-e2e)
+SCORMCRAFT_SIGNUP=open \
 SCORMCRAFT_SECURE_COOKIES=0 \
 SCORMCRAFT_ADDR=127.0.0.1:${E2E_PORT:-8095} \
 SCORMCRAFT_DB="$DATA/scormcraft.db" \
