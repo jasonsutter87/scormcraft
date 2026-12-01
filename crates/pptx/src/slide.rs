@@ -50,7 +50,7 @@ pub fn convert(deck: &mut Deck, index: usize, path: &str) -> Option<Value> {
         return None;
     };
     let Ok(doc) = xml::parse(&slide.text) else {
-        deck.notes.add(format!("{label}: its XML could not be read."));
+        deck.notes.add(format!("{label}: its XML could not be read (malformed, or too large or too deeply nested)."));
         return None;
     };
     let layout = slide.rels.first_of("slideLayout").and_then(|p| load(pkg, &p));

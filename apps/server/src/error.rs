@@ -39,14 +39,28 @@ pub enum ApiError {
     Internal(String),
     /// An optional part of the server, such as speech, isn't set up.
     Unavailable(String),
-    /// The organisation's trial or plan has lapsed, or its plan doesn't
-    /// allow this; says what to do.
-    PaymentRequired(&'static str),
+    /// Sign-up is closed on this server (`SCORMCRAFT_SIGNUP` is not `open`).
+    SignupClosed,
+    /// The organisation's storage is used up; `quota` is its size in bytes.
+    StorageFull { quota: u64 },
     /// Another error, plus importer notes that explain it.
     Noted(Box<ApiError>, Vec<String>),
 }
 
 pub type ApiResult<T> = Result<T, ApiError>;
+
+/// `10 GB`, `512 MB`: a size for a message people read.
+fn human_bytes(n: u64) -> String {
+    const GB: u64 = 1024 * 1024 * 1024;
+    const MB: u64 = 1024 * 1024;
+    if n >= GB && n.is_multiple_of(GB) {
+        format!("{} GB", n / GB)
+    } else if n >= GB {
+        format!("{:.1} GB", n as f64 / GB as f64)
+    } else {
+        format!("{} MB", n.div_ceil(MB))
+    }
+}
 
 impl From<StoreError> for ApiError {
     fn from(e: StoreError) -> Self {
@@ -54,6 +68,7 @@ impl From<StoreError> for ApiError {
             StoreError::NotFound => ApiError::NotFound,
             StoreError::Conflict { current, .. } => ApiError::Conflict { current },
             StoreError::AlreadyExists => ApiError::AlreadyExists("already exists"),
+            StoreError::StorageFull { quota } => ApiError::StorageFull { quota },
             StoreError::TooLarge { limit } => ApiError::PayloadTooLarge(format!("over the {limit}-byte limit")),
             StoreError::Invalid(errs) => ApiError::Invalid(errs.0),
             other => ApiError::Internal(other.to_string()),
@@ -121,8 +136,20 @@ impl ApiError {
                 tracing::error!(%detail, "internal error");
                 plain(StatusCode::INTERNAL_SERVER_ERROR, code::INTERNAL, "internal error".into())
             }
+            ApiError::SignupClosed => plain(
+                StatusCode::FORBIDDEN,
+                code::SIGNUP_CLOSED,
+                "Sign-up is closed on this server. Ask an owner of your organisation to invite you, or ask the server's administrator to open sign-up (SCORMCRAFT_SIGNUP=open).".into(),
+            ),
+            ApiError::StorageFull { quota } => plain(
+                StatusCode::INSUFFICIENT_STORAGE,
+                code::STORAGE_FULL,
+                format!(
+                    "Storage full: this organisation has used its {} of space. Delete files or courses you no longer need, or ask the server's administrator to raise SCORMCRAFT_STORAGE_QUOTA_GB.",
+                    human_bytes(quota)
+                ),
+            ),
             ApiError::Unavailable(msg) => plain(StatusCode::SERVICE_UNAVAILABLE, code::UNAVAILABLE, msg),
-            ApiError::PaymentRequired(why) => plain(StatusCode::PAYMENT_REQUIRED, code::PAYMENT_REQUIRED, why.into()),
             ApiError::Noted(inner, notes) => {
                 let (s, mut b) = inner.into_parts();
                 b.notes = notes;

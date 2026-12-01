@@ -7,11 +7,9 @@ mod theme;
 use std::process::ExitCode;
 
 use scormcraft_core::schema::{Course, CourseError};
-use scormcraft_lectern_import::{import, ImportError};
 
 const USAGE: &str = "usage:
   scormcraft validate <course.json>...
-  scormcraft import <lectern.json> [-o <out.json>]
   scormcraft narrate <course.json> <narration.json> -o <course.zip>
   scormcraft theme <course.json> <pack/theme.json> [--colorway <id>] -o <out.json>
   scormcraft theme check <pack.scormcrafttheme | pack-folder>...
@@ -22,11 +20,6 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.split_first() {
         Some((cmd, files)) if cmd == "validate" && !files.is_empty() => validate(files),
-        Some((cmd, rest)) if cmd == "import" => match rest {
-            [input] => import_file(input, None),
-            [input, flag, out] if flag == "-o" => import_file(input, Some(out)),
-            _ => usage(),
-        },
         Some((cmd, rest)) if cmd == "narrate" => match rest {
             [course, script, flag, out] if flag == "-o" => match narrate::run(course, script, out) {
                 Ok(()) => ExitCode::SUCCESS,
@@ -93,48 +86,6 @@ fn validate(files: &[String]) -> ExitCode {
         }
     }
     if failed { ExitCode::FAILURE } else { ExitCode::SUCCESS }
-}
-
-/// Convert a Lectern course, print what changed, and write the result to
-/// `out` (or stdout).
-fn import_file(input: &str, out: Option<&str>) -> ExitCode {
-    let json = match std::fs::read_to_string(input) {
-        Ok(j) => j,
-        Err(e) => {
-            eprintln!("{input}: {e}");
-            return ExitCode::FAILURE;
-        }
-    };
-    match import(&json) {
-        Ok(result) => {
-            for n in &result.notes {
-                eprintln!("note  {n}");
-            }
-            let doc = serde_json::to_string_pretty(&result.course).expect("course serializes");
-            match out {
-                Some(path) => {
-                    if let Err(e) = std::fs::write(path, doc) {
-                        eprintln!("{path}: {e}");
-                        return ExitCode::FAILURE;
-                    }
-                    eprintln!("ok    {input} -> {path} ({} slides)", result.course.slides().count());
-                }
-                None => println!("{doc}"),
-            }
-            ExitCode::SUCCESS
-        }
-        Err(ImportError::Invalid { error, notes }) => {
-            for n in &notes {
-                eprintln!("note  {n}");
-            }
-            eprintln!("FAIL  {input}: converted, but still invalid\n{}", describe(&error));
-            ExitCode::FAILURE
-        }
-        Err(e) => {
-            eprintln!("FAIL  {input}: {e}");
-            ExitCode::FAILURE
-        }
-    }
 }
 
 fn describe(e: &CourseError) -> String {

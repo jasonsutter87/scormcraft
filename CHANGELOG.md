@@ -13,6 +13,24 @@ formerly called Podium. Build interactive courses on a design-tool canvas, bring
 content, and publish to any LMS. Courses are stored in an open format, so they stay yours.
 
 ### Added
+
+- Help > About SCORMCraft: the version, the website, GitHub, license and what's new, and a "Thank you" list of everyone who has contributed. The list is read from the project's git history when the app is built (authors only, bots left out, each person once, names and GitHub logins only). Open it from the Classic ribbon's Help tab or the More menu.
+- **App skins.** Appearance (in the library's more (…) menu, the editor's More menu and File > Settings) changes how SCORMCraft itself looks, with live previews: Classic (the default: light grey chrome, a white ribbon and a blue accent, laid out like an Office app: a title bar with quick access (save, undo, redo), a blue File button that opens the File page, tabs for Home, Insert, Slides, Design, Transitions, Animations, View and Help, a Format tab that appears when something is selected, a slide rail on the left, notes and timeline under the slide, and a docked side panel with Triggers and Properties in sections that fold; narrow windows shrink the ribbon to icons), Workshop (the SCORMCraft look), Night Gum (dark), Studio and High Contrast (black and white, AAA, heavy focus ring). Choose the layout (ribbon or floating toolbar), edit colours, corner radius and font, undo your changes, save your own skin, and import or export `.scormskin` files (kept in Documents/SCORMCraft/Skins on the desktop app). Skin files are checked value by value: only plain colours, pixel sizes and font names are accepted, so a skin can't load or run anything. Slide content and course themes are not affected.
+- A welcome screen for an empty library, with the koala and three ways to start: New course, the bundled Workplace Safety example, or Import course. Courses are cards (title, slide count, "Edited 2 days ago") with a menu to rename or delete; deleting asks in a dialog and is permanent. With two or more courses there is search and sort. Import theme moved into a header menu.
+- **Automatic updates (desktop).** SCORMCraft checks for a new version shortly after it starts and once a day while it's open,
+  downloads it in the background and offers "SCORMCraft X.Y.Z is ready - Restart to update", with what's new and Later. Every
+  update is signed (Ed25519) and checked against a key built into the app before anything is installed; anything that
+  doesn't verify is refused. The only requests are for the release's `latest.json` and the update file, both from this
+  project's GitHub releases; nothing about you is sent. Turn it off with Updates > "Check for updates automatically", or
+  check by hand with "Check for updates...". The Mac app, the Windows installer and the Linux AppImage update themselves;
+  a `.deb` install tells you a new version is available and points to the download.
+- **No sign-in on the desktop app.** SCORMCraft opens straight to your courses: no account, password or organisation to set
+  up. Existing courses are kept; accounts, teams and invitations stay in the self-hosted server.
+- **Review without accounts (desktop).** "Share for review…" saves a copy of your course, as a zip or a folder, that a
+  reviewer opens in any browser: they enter their name, comment on slides (or a spot on one), and send you back a small
+  comments file. "Import review comments…" puts those comments on the right slides in the Review pane. Nothing goes over
+  the internet, and importing the same file twice doesn't duplicate anything. The self-hosted server keeps its review
+  links.
 - **A design-tool canvas for courses.** Slides, scenes, text, shapes, images, audio and video, with an outline, an
   inspector, undo and redo, autosave and a live preview.
 - **Triggers, layers, states and variables.** Interactions are written as plain sentences ("jump to slide Results when
@@ -46,7 +64,27 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
 - **Settings are `SCORMCRAFT_*` environment variables.** The old `PODIUM_*` names are still read when the new name is
   not set.
 - **`.scormcrafttheme` is the theme pack extension.** Old `.podiumtheme` files are still accepted.
+- **No avatar menu on the desktop app.** The editor and the course list no longer show a user menu or an organisation
+  name there; Assets is a plain link. The web studio keeps its Account, Team and Sign out menu.
+- **Self-hosted sign-up is invite-only by default.** The first account becomes the owner; after that, people join by
+  invitation, and only owners and admins can invite. Set `SCORMCRAFT_SIGNUP=open` to let anyone create an account. The
+  desktop app has no sign-in at all.
+- **Revision history is kept, not hoarded.** Each course keeps its newest 100 saves, the last save of each day for 90
+  days, and any revision a live review points at; older ones are pruned. `SCORMCRAFT_REVISIONS_KEEP` and
+  `SCORMCRAFT_REVISIONS_DAILY_DAYS` change it (`0` keeps everything).
+- **Self-hosted limits.** A 10 GB storage quota per organisation (`SCORMCRAFT_STORAGE_QUOTA_GB`), upload rate limits,
+  request timeouts and connection caps are built in. See "Running a public server" in docs/development.md (4 GB RAM
+  minimum; a reverse proxy is recommended).
 - **You will be signed out once.** Sessions are signed with the new name, so everyone signs in again after updating.
+
+### Removed
+- **Billing.** SCORMCraft is free, so there are no plans, trials, seats or payments anywhere: the Billing page, the
+  "choose a plan" notices, the server's `/billing` routes and Stripe webhook, and the `STRIPE_SECRET_KEY`,
+  `STRIPE_WEBHOOK_SECRET` and `SCORMCRAFT_TRIAL_DAYS` settings are gone, and no organisation is ever read-only for lack
+  of a plan. Existing databases are left as they are.
+
+- **Lectern import.** Lectern was the proof of concept SCORMCraft grew out of; its importer, the `/import/lectern` route
+  and the command-line `import` command are gone. Import SCORMCraft course JSON, Storyline, PowerPoint or SCORM instead.
 
 ### Security
 - **Sign-in is rate limited.** Repeated wrong passwords, sign-up attempts and course checks are slowed down per account
@@ -70,4 +108,22 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
 - **Review-link tokens are redacted from server logs.**
 - **Variable values are escaped in exported packages,** including inside links, so a value cannot change how a page is
   built.
+- **Imports are bounded.** Storyline, PowerPoint, SCORM, theme-pack and JSON imports limit how deeply a file nests,
+  how much it expands and how large it is, refuse XML entity declarations, and say clearly why a file was refused.
+  Conversion runs off the server's request threads.
+- **Exports and review media are fast on any course,** however many media references it has.
+- **Runaway triggers stop.** A chain of triggers that keeps feeding itself is stopped after 1,000 actions; the player
+  says so, and File > Info lists the slides affected.
+- **The server resists slow and greedy clients:** header, body and write timeouts, a minimum request rate, and
+  connection caps overall and per address.
+- **The storage quota holds under simultaneous uploads.**
+- **Review comments and names are cleaned** of control and invisible direction-changing characters, on review links
+  and on imported review files alike; review files with impossible dates or too many reviewers are refused.
+- **Expired sessions are forgotten,** and the rate limiter stays fast with many clients.
+- **The updater is strict.** It accepts only plain version numbers and this project's release addresses, verifies every
+  file's signature before installing, tidies up only files it created itself, and keeps memory use bounded.
+- **Your desktop data folder is private to you** (folder `0700`, files `0600`, existing installs included).
+- **Releases are reproducible and protected.** Builds use locked dependencies and actions pinned to exact commits, and
+  the update signing key is only usable after the maintainer approves a release.
+- **Dependency updates:** lettre, ammonia, url, cookie and related crates.
 - **Dependencies were trimmed.** The default build leaves out an older optional network stack that had open advisories.

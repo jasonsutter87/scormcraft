@@ -11,7 +11,7 @@
 //! colour and weight go to the block's own text style, so runs only carry
 //! what differs from it.
 
-use roxmltree::{Document, Node};
+use roxmltree::Node;
 
 use crate::xml::{attr, child, children, descendants};
 
@@ -173,7 +173,7 @@ fn paragraphs(xml: &str, link: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Pa
     if !xml.trim_start().starts_with('<') {
         return None;
     }
-    let doc = Document::parse(xml.trim_start_matches('\u{feff}')).ok()?;
+    let doc = crate::xml::parse(xml.trim_start_matches('\u{feff}')).ok()?;
     let content = child(doc.root_element(), "Content")?;
     let mut out = Vec::new();
     for block in children(content, "Block") {
@@ -554,6 +554,7 @@ pub fn plain_children(n: Node) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use roxmltree::Document;
 
     fn doc(body: &str) -> String {
         format!("<Document><Content>{body}</Content></Document>")
@@ -691,13 +692,13 @@ mod tests {
             <textStyle name="H5" lev="P" typ="ModifiedCustom"><bStyle><baseSpStl fFam="+minor" fSize="16" bold="true"><foreCol><schemeClr val="dk2"/></foreCol></baseSpStl></bStyle></textStyle>
         </textStyles></master>"#).unwrap();
         let scheme = Scheme::of_master(doc.root_element()).unwrap();
-        let raw = r#"<Document><Content><Block><Style StyleKey="H1"/><Span Text="Introduction to the Jedi"/></Block></Content></Document>"#;
+        let raw = r#"<Document><Content><Block><Style StyleKey="H1"/><Span Text="Introduction to Safety"/></Block></Content></Document>"#;
         let stale = r##"<Document><Content><Block><Span Text="Old words"><Style FontFamily="Montserrat" FontSize="12" ForegroundColor="#171717"/></Span></Block></Content></Document>"##;
-        let t = with_scheme(Some(&scheme), || convert(&Sources { raw, fmt: stale, plain: "Introduction to the Jedi" }, None, &|_| None, 10_000)).unwrap();
+        let t = with_scheme(Some(&scheme), || convert(&Sources { raw, fmt: stale, plain: "Introduction to Safety" }, None, &|_| None, 10_000)).unwrap();
         assert_eq!((t.look.color.as_deref(), t.look.size_px, t.look.bold), (Some("#ffffff"), Some(50.7), true));
         assert_eq!(t.look.line, Some(1.0), "exactly 38pt on 38pt type");
-        let raw = r#"<Document><Content><Block><Style StyleKey="H5"/><Span Text="Jedi Training"><Style ForegroundColor="lt1,00"/></Span></Block></Content></Document>"#;
-        let t = with_scheme(Some(&scheme), || convert(&Sources { raw, fmt: "", plain: "Jedi Training" }, None, &|_| None, 10_000)).unwrap();
+        let raw = r#"<Document><Content><Block><Style StyleKey="H5"/><Span Text="Safety Training"><Style ForegroundColor="lt1,00"/></Span></Block></Content></Document>"#;
+        let t = with_scheme(Some(&scheme), || convert(&Sources { raw, fmt: "", plain: "Safety Training" }, None, &|_| None, 10_000)).unwrap();
         assert_eq!((t.look.color.as_deref(), t.look.family.as_deref()), (Some("#ffffff"), Some("Montserrat")), "the run's own colour wins");
         assert_eq!(color("#12"), None);
 

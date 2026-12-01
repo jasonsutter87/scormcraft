@@ -17,6 +17,7 @@ pub(crate) mod components;
 mod objects;
 mod phone_view;
 pub(crate) mod popout;
+mod about;
 mod actions;
 mod animation_pane;
 mod backstage;
@@ -35,6 +36,8 @@ mod player_page;
 mod pools;
 mod preview;
 mod review;
+#[cfg(feature = "desktop")]
+mod review_file;
 mod ribbon;
 mod slide_props;
 mod splitter;
@@ -56,7 +59,9 @@ use scormcraft_core::{Id, Issue, Validate};
 use scormcraft_edit::{History, Op};
 
 pub(crate) use inspector::UploadButton;
-pub(crate) use ribbon::PopoverMenu;
+pub(crate) use ribbon::{MenuItem, PopoverMenu};
+pub(crate) use dialog::Dialog;
+pub(crate) use icons::Icon;
 
 use crate::{api, Session};
 
@@ -277,11 +282,19 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     // Pop-out windows go with the editor.
     use_drop(move || popout::dock_all(ui));
 
+    // The Classic skin lays the editor out like an Office app (ribbon, docked
+    // side panel); the others float their panels over the canvas.
+    let office = ribbon::is_office();
     rsx! {
         div {
-            class: "editor",
+            class: if office { "editor office" } else { "editor" },
             onkeydown: move |e| shortcuts(doc, ui, e),
-            ribbon::Ribbon {}
+            if office {
+                ribbon::OfficeTop {}
+                ribbon::DocTabs {}
+            } else {
+                ribbon::Ribbon {}
+            }
             div { class: "editor-main",
                 thumbnails::Thumbnails {}
                 if (ui.layers_pane)() && !popout::is_out(ui, ui::Popout::Layers) {
@@ -300,24 +313,31 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                         timeline::TimelinePane {}
                     }
                 }
-                if (ui.format_pane)() && !popout::is_out(ui, ui::Popout::Format) {
-                    inspector::Inspector {}
-                }
-                if (ui.animation_pane)() {
-                    animation_pane::AnimationPane {}
-                }
-                if (ui.triggers_pane)() {
-                    triggers::TriggersPane {}
-                }
-                if (ui.review_pane)() {
-                    review::ReviewPane {}
+                if office {
+                    ribbon::Dock {}
+                    if (ui.story)() {
+                        story::StoryView {}
+                    }
+                } else {
+                    if (ui.format_pane)() && !popout::is_out(ui, ui::Popout::Format) {
+                        inspector::Inspector {}
+                    }
+                    if (ui.animation_pane)() {
+                        animation_pane::AnimationPane {}
+                    }
+                    if (ui.triggers_pane)() {
+                        triggers::TriggersPane {}
+                    }
+                    if (ui.review_pane)() {
+                        review::ReviewPane {}
+                    }
                 }
             }
             statusbar::StatusBar { on_issues: move |_| { let mut b = ui.backstage; b.set(true); } }
             if (ui.backstage)() {
                 backstage::Backstage {}
             }
-            if (ui.story)() {
+            if !office && (ui.story)() {
                 story::StoryView {}
             }
             slide_props::SlideProps {}
@@ -333,6 +353,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                 pools::PoolDialog {}
             }
             triggers::TriggerOverlays {}
+            if (ui.about_dialog)() {
+                about::AboutDialog {}
+            }
         }
     }
 }

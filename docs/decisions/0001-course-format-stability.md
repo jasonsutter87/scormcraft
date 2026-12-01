@@ -5,14 +5,13 @@ Status: accepted for the rules, proposed for the upgrade step. Recorded 2026-10-
 ## Context
 
 The course document (`scormcraft_core::schema::Course`, serialised with serde)
-is SCORMCraft's long-lived format. The server keeps every saved revision in
-`course_revisions`, the studio edits it, and SCORM, xAPI and HTML exports
+is SCORMCraft's long-lived format. The server keeps saved revisions in
+`course_revisions` (the newest 100 per course, one a day for 90 days, and any
+named or reviewed one; older ones are pruned), the studio edits it, and SCORM, xAPI and HTML exports
 will ship it inside packages that LMSs keep for years. Any course saved
 today has to load in every later build.
 
-The types were designed as a clean break from Lectern's schema (see
-ARCHITECTURE.md, "Domain model decisions"), and `lectern-import` converts
-older Lectern files before they reach `scormcraft-core`. Inside SCORMCraft, every
+The types are described in ARCHITECTURE.md, "Domain model decisions". Every
 document so far is `schemaVersion` `1.0.0`, and nothing reads that field
 except to check that it is semver.
 
@@ -47,7 +46,6 @@ unknown fields) are listed in the `scormcraft_core::schema` module docs.
 - Run the upgrade in `Course::from_json`/`from_value` and in the store's
   `from_json`, so stored revisions keep loading without a database
   migration. Rewriting old revisions in place is optional.
-- Keep `lectern-import` separate. It converts a different format.
 
 ## Consequences
 

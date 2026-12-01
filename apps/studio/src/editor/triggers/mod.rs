@@ -66,7 +66,8 @@ pub fn TriggerOverlays() -> Element {
 pub fn toggle_pane(mut ui: Ui) {
     let open = !*ui.triggers_pane.peek();
     ui.triggers_pane.set(open);
-    if open {
+    // The Classic layout docks Triggers beside Properties, not instead of it.
+    if open && crate::skin::store::layout() != crate::skin::Layout::Ribbon {
         ui.format_pane.set(false);
     }
 }

@@ -7,9 +7,9 @@
 //! browser storage.
 
 mod account;
-mod billing;
 mod api;
 mod assets;
+mod contributors_parse;
 mod auth;
 #[cfg(feature = "desktop")]
 mod desktop;
@@ -18,6 +18,7 @@ mod page;
 mod editor;
 mod library;
 mod review;
+mod skin;
 mod team;
 
 use dioxus::prelude::*;
@@ -39,9 +40,6 @@ enum Route {
         Assets {},
         #[route("/account")]
         Account {},
-        /// `?paid=1` when Stripe's checkout sends the owner back.
-        #[route("/billing?:paid")]
-        Billing { paid: String },
     #[end_layout]
     #[route("/login")]
     Login {},
@@ -103,6 +101,15 @@ fn DesktopFiles() -> Element {
     return rsx! {};
 }
 
+/// The "update ready" notice, in the desktop app only.
+#[component]
+fn DesktopUpdates() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::updates::UpdateToast {} };
+    #[cfg(not(feature = "desktop"))]
+    rsx! {}
+}
+
 /// The Mac app's test bridge, in its main window only.
 #[component]
 fn DesktopDrive() -> Element {
@@ -128,9 +135,12 @@ fn App() -> Element {
         // light-only look win where both style the same thing.
         document::Style { {scormcraft_player_ui::STYLES} }
         document::Style { {STYLES} }
+        SkinStyle {}
+        skin::dialog::AppearanceHost {}
         if cfg!(feature = "desktop") {
             DesktopFiles {}
             DesktopDrive {}
+            DesktopUpdates {}
         }
         // In the Mac app a reload starts the studio over (see `page::reload`).
         for n in [reloads()] {
@@ -141,19 +151,48 @@ fn App() -> Element {
     }
 }
 
+/// The skin in use, after the stylesheet so its colours win, and the saved
+/// choice read in as the studio starts.
+#[component]
+fn SkinStyle() -> Element {
+    use_hook(|| {
+        scormcraft_platform::spawn(async { skin::store::load().await });
+    });
+    let css = skin::store::SKINS.read().active.css();
+    // A plain element, not `document::Style`: that one can't change its text.
+    rsx! { style { id: "skin", "{css}" } }
+}
+
 #[component]
 fn Login() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { ToLibrary {} };
+    }
     rsx! { auth::AuthPage {} }
 }
 
 #[component]
 fn Invite() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { ToLibrary {} };
+    }
     rsx! { team::InvitePage {} }
 }
 
 #[component]
 fn Review(token: String) -> Element {
     rsx! { review::ReviewPage { token } }
+}
+
+/// The Mac app has one person and no accounts, so the pages about accounts
+/// (sign in, invitations, team, account) lead back to the courses.
+#[component]
+fn ToLibrary() -> Element {
+    let nav = navigator();
+    use_effect(move || {
+        nav.replace(Route::Library {});
+    });
+    rsx! {}
 }
 
 #[component]
@@ -165,6 +204,9 @@ fn Library() -> Element {
 
 #[component]
 fn Team() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { ToLibrary {} };
+    }
     rsx! { team::TeamPage {} }
 }
 
@@ -175,12 +217,10 @@ fn Assets() -> Element {
 
 #[component]
 fn Account() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! { ToLibrary {} };
+    }
     rsx! { account::AccountPage {} }
-}
-
-#[component]
-fn Billing(paid: String) -> Element {
-    rsx! { billing::BillingPage { paid } }
 }
 
 #[component]
@@ -205,6 +245,9 @@ fn Shell() -> Element {
                 session.set(me);
                 Ok(())
             }
+            // The Mac app signs its one local profile in itself; there is no
+            // sign-in page to send anyone to.
+            Err(e) if e.is_unauthorized() && cfg!(feature = "desktop") => Err(e.describe()),
             Err(e) if e.is_unauthorized() => {
                 nav.replace(Route::Login {});
                 Ok(())
@@ -228,11 +271,13 @@ fn Shell() -> Element {
                                 span { class: "brand-mark", "aria-hidden": "true" }
                                 span { "SCORMCraft" }
                             }
-                            if let Some(t) = &tenant {
-                                span { class: "studio-tenant", "{t.name}" }
+                            if !cfg!(feature = "desktop") {
+                                if let Some(t) = &tenant {
+                                    span { class: "studio-tenant", "{t.name}" }
+                                }
                             }
                             span { class: "studio-spacer" }
-                            UserMenu {}
+                            HeaderActions {}
                         }
                     }
                     Outlet::<Route> {}
@@ -241,6 +286,27 @@ fn Shell() -> Element {
             _ => rsx! { div { class: "studio-empty", "Loading…" } },
         }
     }
+}
+
+#[component]
+fn DesktopUpdatesMenu() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::updates::UpdatesMenu {} };
+    #[cfg(not(feature = "desktop"))]
+    rsx! {}
+}
+
+/// The right of the studio's header: the desktop app (one person, no
+/// account) has a plain Assets link; the web studio has the account menu.
+#[component]
+fn HeaderActions() -> Element {
+    if cfg!(feature = "desktop") {
+        return rsx! {
+            Link { class: "studio-button ghost small", to: Route::Assets {}, "Assets" }
+            DesktopUpdatesMenu {}
+        };
+    }
+    rsx! { UserMenu {} }
 }
 
 /// The signed-in person as a round badge of initials, with a menu to their
@@ -313,15 +379,6 @@ pub(crate) fn UserMenu() -> Element {
                             class: "popover-item",
                             onclick: move |_| { nav.push(Route::Team {}); },
                             span { "Team" }
-                        }
-                    }
-                    if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(scormcraft_core::access::Permission::ManageBilling)) {
-                        button {
-                            r#type: "button",
-                            role: "menuitem",
-                            class: "popover-item",
-                            onclick: move |_| { nav.push(Route::Billing { paid: String::new() }); },
-                            span { "Billing" }
                         }
                     }
                     button {

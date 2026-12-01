@@ -58,6 +58,7 @@ pub fn select_text(selector: &str) {
 }
 
 /// Put `text` on the clipboard.
+#[cfg_attr(feature = "desktop", allow(dead_code))] // only the review link's Copy button uses it
 pub fn copy_text(text: &str) {
     run(&format!("navigator.clipboard.writeText({}).catch(() => {{}});", js_str(text)));
 }
@@ -94,23 +95,24 @@ pub async fn save_file(name: &str, mime: &str, bytes: Vec<u8>) -> bool {
 /// Bumped to start the studio over: the app keys its whole tree on it.
 pub static RELOADS: dioxus::prelude::GlobalSignal<u32> = dioxus::prelude::Signal::global(|| 0);
 
-/// Open `url`, such as Stripe's checkout page, in the user's browser.
-pub fn go_to(url: &str) {
-    if !url.starts_with("https://") {
-        return;
-    }
-    let _ = if cfg!(target_os = "windows") {
-        // `start`'s first quoted argument is a window title, hence the "".
-        std::process::Command::new("cmd").args(["/C", "start", "", url]).spawn()
-    } else if cfg!(target_os = "macos") {
-        std::process::Command::new("open").arg(url).spawn()
-    } else {
-        std::process::Command::new("xdg-open").arg(url).spawn()
-    };
-}
-
 /// Show the latest of everything: the studio starts over, as a page does
 /// when it loads again (a web view reload keeps the app's state).
 pub fn reload() {
     *RELOADS.write() += 1;
+}
+
+/// A value kept in the web view's local storage (`None` when there is none,
+/// or storage is blocked).
+pub async fn storage_get(key: &str) -> Option<String> {
+    eval::<Option<String>>(&format!("try {{ return localStorage.getItem({}); }} catch (e) {{ return null; }}", js_str(key))).await.flatten()
+}
+
+/// Keep `value` under `key` in the web view's local storage, if it allows it.
+pub fn storage_set(key: &str, value: &str) {
+    run(&format!("try {{ localStorage.setItem({}, {}); }} catch (e) {{}}", js_str(key), js_str(value)));
+}
+
+/// Set an attribute on the page's root element.
+pub fn set_root_attr(name: &str, value: &str) {
+    run(&format!("document.documentElement.setAttribute({}, {});", js_str(name), js_str(value)));
 }

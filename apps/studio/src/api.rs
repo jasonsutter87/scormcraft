@@ -121,6 +121,17 @@ pub async fn signup(req: &SignupRequest) -> ApiResult<SessionResponse> {
     send_json("POST", "/api/v1/auth/signup", req).await
 }
 
+/// Whether this server takes sign-ups right now: open, or closed with no
+/// account yet. When closed, people join by invitation. Assumed open when the
+/// server can't say, so a sign-up is still tried and answered clearly.
+pub async fn signup_open() -> bool {
+    #[derive(serde::Deserialize)]
+    struct Status {
+        open: bool,
+    }
+    get::<Status>("/api/v1/auth/signup").await.map(|s| s.open).unwrap_or(true)
+}
+
 pub async fn login(req: &LoginRequest) -> ApiResult<SessionResponse> {
     send_json("POST", "/api/v1/auth/login", req).await
 }
@@ -172,7 +183,7 @@ pub async fn delete_course(tenant: &Id, id: &Id) -> ApiResult<()> {
     finish(req("DELETE", format!("{}/{id}", courses(tenant)))).await
 }
 
-/// Import a course file: a SCORM zip, a SCORMCraft course or a Lectern course.
+/// Import a course file: a SCORM zip, or a SCORMCraft course.
 pub async fn import_course(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ImportResponse> {
     finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/import")).header("content-type", "application/octet-stream").body(bytes)).await
 }
@@ -241,21 +252,25 @@ pub async fn generate_voiceover(tenant: &Id, req: &GenerateVoiceoverRequest) -> 
 
 // Review, for members.
 
+#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub async fn review_links(tenant: &Id, course: &Id) -> ApiResult<Vec<ReviewLinkInfo>> {
     get_all(&format!("{}/{course}/review-links", courses(tenant))).await
 }
 
 /// Share the course with one reviewer; the server emails them if it can.
+#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub async fn create_review_link(tenant: &Id, course: &Id, req: &CreateReviewLinkRequest) -> ApiResult<ReviewLinkCreated> {
     send_json("POST", format!("{}/{course}/review-links", courses(tenant)), req).await
 }
 
 /// A new link for the same reviewer; the old one stops working.
+#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub async fn renew_review_link(tenant: &Id, course: &Id, link: &Id) -> ApiResult<ReviewLinkCreated> {
     send_json("POST", format!("{}/{course}/review-links/{link}/renew", courses(tenant)), &RenewReviewLinkRequest::default())
         .await
 }
 
+#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub async fn revoke_review_link(tenant: &Id, course: &Id, link: &Id) -> ApiResult<()> {
     let url = format!("{}/{course}/review-links/{link}", courses(tenant));
     finish(req("DELETE", url)).await
@@ -306,26 +321,6 @@ pub async fn remove_member(tenant: &Id, user: &Id) -> ApiResult<()> {
     finish(req("DELETE", url)).await
 }
 
-pub async fn billing(tenant: &Id) -> ApiResult<scormcraft_api::BillingInfo> {
-    get(&format!("{API_PREFIX}/tenants/{tenant}/billing")).await
-}
-
-/// The organisation's billing after the server has asked Stripe for the
-/// latest subscription (owners; after checkout and on Refresh).
-pub async fn billing_synced(tenant: &Id) -> ApiResult<scormcraft_api::BillingInfo> {
-    get(&format!("{API_PREFIX}/tenants/{tenant}/billing?sync=true")).await
-}
-
-/// Stripe's checkout page for `plan`.
-pub async fn checkout(tenant: &Id, plan: scormcraft_api::Plan) -> ApiResult<scormcraft_api::BillingRedirect> {
-    send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/billing/checkout"), &scormcraft_api::CheckoutRequest { plan }).await
-}
-
-/// Stripe's billing page for the organisation.
-pub async fn billing_portal(tenant: &Id) -> ApiResult<scormcraft_api::BillingRedirect> {
-    send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/billing/portal"), &serde_json::json!({})).await
-}
-
 /// Turn a member's access off (`on` false) or back on.
 pub async fn set_member_access(tenant: &Id, user: &Id, on: bool) -> ApiResult<()> {
     let url = format!("{API_PREFIX}/tenants/{tenant}/members/{user}/access");
@@ -361,9 +356,10 @@ pub fn review_media_base(token: &str) -> String {
 }
 
 /// The reviewer's page for a link, on this server.
+#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub fn review_url(path: &str) -> String {
     #[cfg(feature = "desktop")]
-    let origin = crate::desktop::server::public_url();
+    let origin = String::new();
     #[cfg(all(not(feature = "desktop"), target_arch = "wasm32"))]
     let origin = web_sys::window().and_then(|w| w.location().origin().ok()).unwrap_or_default();
     #[cfg(all(not(feature = "desktop"), not(target_arch = "wasm32")))]

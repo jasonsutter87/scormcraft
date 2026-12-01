@@ -79,12 +79,3 @@ and every skip attempt):
 ```sh
 cargo test -p scormcraft-player --test sample_courses
 ```
-
-### A note on importing
-
-The `scormcraft import` command and the studio's **Import Lectern file** button
-convert *Lectern* JSON. They accept these files, but they re-mint ids and
-reshape the theme's `questionChrome` for Lectern's format, which drops the
-custom question styling (header gradient, option radius and selected fill).
-Everything else survives. To keep the styling exactly as authored, load the
-JSON directly (player or API) instead of going through the Lectern importer.

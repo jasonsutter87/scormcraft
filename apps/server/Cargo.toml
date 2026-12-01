@@ -10,27 +10,28 @@ publish.workspace = true
 axum = "0.8.9"
 chrono = "0.4.45"
 http-body-util = "0.1.5"
-lettre = { version = "0.11.23", default-features = false, features = ["smtp-transport", "pool", "hostname", "builder", "tokio1", "tokio1-rustls-tls"] }
+hyper = { version = "1.12.0", default-features = false, features = ["http1", "server"] }
+hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
+lettre = { version = "0.11.24", default-features = false, features = ["smtp-transport", "pool", "hostname", "builder", "tokio1", "tokio1-rustls-tls"] }
 scormcraft-api = { version = "0.1.0", path = "../../crates/api" }
 scormcraft-auth = { version = "0.1.0", path = "../../crates/auth" }
 scormcraft-core = { version = "0.1.0", path = "../../crates/core" }
 scormcraft-export = { version = "0.1.0", path = "../../crates/export" }
-scormcraft-lectern-import = { version = "0.1.0", path = "../../crates/lectern-import" }
 scormcraft-pptx = { version = "0.1.0", path = "../../crates/pptx" }
 scormcraft-scorm = { version = "0.1.0", path = "../../crates/scorm" }
 scormcraft-store = { version = "0.1.0", path = "../../crates/store" }
 scormcraft-story = { version = "0.1.0", path = "../../crates/story" }
 scormcraft-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs" }
 scormcraft-tts = { version = "0.1.0", path = "../../crates/tts" }
-# Stripe's API, for billing.
-reqwest = { version = "0.12.28", default-features = false, features = ["rustls-tls", "json"] }
 rpassword = "7.5.4"
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 sha2 = "0.11.1"
 tokio = { version = "1.54.1", features = ["full"] }
+thiserror = "2.0.21"
 tokio-util = { version = "0.7.20", features = ["io"] }
-tower-http = { version = "0.7.1", features = ["trace", "limit", "fs", "set-header"] }
+tower = { version = "0.5.3", default-features = false, features = ["util"] }
+tower-http = { version = "0.7.1", features = ["trace", "limit", "fs", "set-header", "timeout"] }
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
@@ -41,4 +42,3 @@ remote = ["scormcraft-store/remote"]
 [dev-dependencies]
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 tempfile = "3.27.0"
-tower = { version = "0.5.3", features = ["util"] }

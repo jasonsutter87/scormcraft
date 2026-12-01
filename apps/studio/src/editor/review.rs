@@ -42,7 +42,7 @@ impl Review {
         self.comments.read().iter().filter(|c| c.parent_id.is_none() && c.resolved_at.is_none()).count()
     }
 
-    async fn reload(mut self, tenant: Id, course: Id) {
+    pub(super) async fn reload(mut self, tenant: Id, course: Id) {
         if let Ok(c) = api::comments(&tenant, &course).await {
             if *self.comments.peek() != c {
                 self.comments.set(c);
@@ -85,6 +85,10 @@ pub fn use_review(doc: Doc, ui: Ui) -> Review {
 
 /// Whether the signed-in member may share courses.
 fn can_share() -> bool {
+    // The Mac app has one person, who can do everything.
+    if cfg!(feature = "desktop") {
+        return true;
+    }
     let session = use_context::<Session>();
     let tenant = session.tenant.read();
     tenant.as_ref().is_some_and(|t| t.role.allows(Permission::Publish))
@@ -112,7 +116,7 @@ pub fn ReviewButton() -> Element {
             onclick: move |_| {
                 let now = !*ui.review_pane.peek();
                 ui.review_pane.set(now);
-                if now {
+                if now && crate::skin::store::layout() != crate::skin::Layout::Ribbon {
                     // The Review pane takes the right side.
                     ui.format_pane.set(false);
                     ui.animation_pane.set(false);
@@ -174,14 +178,13 @@ pub fn ReviewPane() -> Element {
                 }
                 button { r#type: "button", role: "tab", "aria-selected": if tab() == Tab::Reviewers { "true" } else { "false" },
                     onclick: move |_| tab.set(Tab::Reviewers),
-                    "Reviewers"
+                    if cfg!(feature = "desktop") { "Review file" } else { "Reviewers" }
                     if link_count > 0 { span { class: "review-badge", "{link_count}" } }
                 }
             }
             match tab() {
                 Tab::Comments => rsx! { Comments {} },
-                Tab::Reviewers if share => rsx! { Reviewers {} },
-                Tab::Reviewers => rsx! { p { class: "review-empty studio-muted", "Your role can't share courses for review. Ask an author or admin." } },
+                Tab::Reviewers => rsx! { ReviewersTab { share } },
             }
         }
     }
@@ -225,7 +228,11 @@ fn Comments() -> Element {
         if shown.is_empty() {
             p { class: "review-empty studio-muted",
                 if review.comments.read().is_empty() {
-                    "No comments yet. Share the course from the Reviewers tab, and what reviewers say shows up here."
+                    if cfg!(feature = "desktop") {
+                        "No comments yet. Share a review copy from the Review file tab, and import the comments file a reviewer sends back."
+                    } else {
+                        "No comments yet. Share the course from the Reviewers tab, and what reviewers say shows up here."
+                    }
                 } else {
                     "Nothing open here."
                 }
@@ -286,6 +293,44 @@ fn NoteComposer() -> Element {
             }
             if let Some(e) = error() { p { class: "studio-error", role: "alert", "{e}" } }
         }
+    }
+}
+
+/// The second tab: review links on a server, or the review file in the Mac app.
+#[component]
+fn ReviewersTab(share: bool) -> Element {
+    #[cfg(feature = "desktop")]
+    {
+        let _ = share;
+        rsx! { super::review_file::ReviewFilePane {} }
+    }
+    #[cfg(not(feature = "desktop"))]
+    if share {
+        rsx! { Reviewers {} }
+    } else {
+        rsx! { p { class: "review-empty studio-muted", "Your role can't share courses for review. Ask an author or admin." } }
+    }
+}
+
+/// A comment's words, as text. Comments come from outside (a reviewer's
+/// link or a review file), so they are never read as markup.
+#[component]
+fn CommentText(body: String) -> Element {
+    rsx! { p { class: "review-text", "{body}" } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn comment_text_is_escaped() {
+        let mut dom = VirtualDom::new_with_props(CommentText, CommentTextProps { body: "<img src=x onerror=alert(1)><script>x()</script>".into() });
+        dom.rebuild_in_place();
+        let html = dioxus_ssr::render(&dom);
+        assert!(!html.contains("<img") && !html.contains("<script"), "{html}");
+        // The angle brackets are entities, so the text can never become a tag.
+        assert!(html.contains("&#60;img src=x onerror=alert(1)&#62;"), "{html}");
     }
 }
 
@@ -377,7 +422,7 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
                 if first.x.is_some() { span { title: "Points at a spot on the slide", "📍" } }
                 if first.revision != revision { span { class: "studio-muted", "on version {first.revision}" } }
             }
-            p { class: "review-text", "{first.body}" }
+            CommentText { body: first.body.clone() }
             for r in replies {
                 div { key: "{r.id}", class: if r.from_reviewer { "review-reply" } else { "review-reply team" },
                     div { class: "review-thread-meta",
@@ -386,7 +431,7 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
                         span { class: "studio-spacer" }
                         span { class: "studio-muted", "{when(&r.created_at)}" }
                     }
-                    p { class: "review-text", "{r.body}" }
+                    CommentText { body: r.body.clone() }
                 }
             }
             if replying() {
@@ -394,7 +439,7 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
                     textarea {
                         rows: "2",
                         "aria-label": "Your reply",
-                        placeholder: if first.from_reviewer { "Reply; {first.author_name} is emailed it" } else { "Reply" },
+                        placeholder: if first.from_reviewer && !cfg!(feature = "desktop") { "Reply; {first.author_name} is emailed it" } else { "Reply" },
                         value: "{draft}",
                         oninput: move |e| draft.set(e.value()),
                         onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
@@ -565,6 +610,7 @@ fn NewLink(created: ReviewLinkCreated, on_close: EventHandler<()>) -> Element {
     }
 }
 
+#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
 fn select_review_url() {
     crate::page::select_text(".review-url input");
 }

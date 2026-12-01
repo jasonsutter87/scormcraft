@@ -7,25 +7,22 @@ app with fresh data.
 """
 
 import json
+import os
 import sys
 import time
 import traceback
 from pathlib import Path
 
-from drive import App, Failed, ROOT
+import os
+
+from drive import App, Failed, Skipped, ROOT, ensure_player
 
 PASSPHRASE = "a long enough passphrase 42"
 
 
 def sign_up(app, email="desk@example.com"):
-    app.text_visible("Sign in to continue", timeout=60)
-    app.click("Create an account")
-    app.fill("Your name", "Desk Top")
-    app.fill("Organisation", "Mac Co")
-    app.fill("Email", email)
-    app.fill("Password", PASSPHRASE)
-    app.click("Create account")
-    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", what="the course library")
+    """The app has no sign-in: it opens straight to the course library."""
+    app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=60, what="the course library")
 
 
 def tenant(app):
@@ -66,7 +63,7 @@ def test_signed_in_after_a_restart(app):
     app.close()
     again = App(data_dir=data, out_dir=app.out)
     try:
-        again.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=60, what="the library, still signed in")
+        again.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=60, what="the library, still signed in")
         session = data / "session"
         assert session.exists() and oct(session.stat().st_mode)[-3:] == "600", "the session is kept, for the user only"
     finally:
@@ -78,7 +75,7 @@ def test_import_edit_and_present(app):
     sign_up(app)
     import_sample(app, "customer-service")
     app.run("scormcraft:reload")
-    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=30)
+    app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Customer Service Basics")
     app.shot("import-editor")
     # Pictures come from the server inside the app.
@@ -86,10 +83,13 @@ def test_import_edit_and_present(app):
 
     app.click("Slide 2:", role="button")
     before = app.count("main[aria-label=\"Slide canvas\"] .scormcraft-stage [data-id]")
+    # The Classic ribbon keeps the text box on Insert and Present on Home.
+    app.click("Insert")
     app.click("Add a text box")
     app.wait(f"return document.querySelectorAll('main[aria-label=\"Slide canvas\"] .scormcraft-stage [data-id]').length > {before}", what="the new text box")
     wait_saved(app)
 
+    app.click("Home")
     app.click("Present")
     app.wait("return !!document.querySelector('[role=dialog][aria-label=\"Slide show\"] .scormcraft-player')", what="the slide show")
     app.text_visible("1 / 12")
@@ -104,7 +104,7 @@ def test_pop_out_a_pane(app):
     sign_up(app)
     import_sample(app, "phishing-awareness")
     app.run("scormcraft:reload")
-    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=30)
+    app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Spotting Phishing Emails")
     app.wait("return !!document.querySelector('[aria-label=\"Slide notes\"]')", what="docked notes")
     app.click("Open Notes in a new window")
@@ -118,14 +118,15 @@ def test_pop_out_a_pane(app):
 
 
 def test_export_a_package(app):
-    """File > Export saves the package where the user says."""
+    """File > Export saves the package where the user says. Needs the built player (see before_export)."""
     sign_up(app)
     import_sample(app, "customer-service")
     app.run("scormcraft:reload")
-    app.wait("return !!document.querySelector('[aria-label=\"New course title\"]')", timeout=30)
+    app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Customer Service Basics")
     app.click("File")
-    app.click("Export")
+    # The backstage's own item: the ribbon's Export button is behind it.
+    app.click("Export / Publish")
     app.wait("const l = [...document.querySelectorAll('body *')].find(e => e.childElementCount === 0 && e.offsetParent !== null && e.textContent.trim() === 'SCORM 1.2'); if (l) setTimeout(() => l.click(), 0); return !!l;", what="SCORM 1.2")
     app.click("Download package")
     deadline = time.time() + 60
@@ -137,14 +138,104 @@ def test_export_a_package(app):
     app.text_visible(f"Saved {files[0].name}.")
 
 
-TESTS = [test_signed_in_after_a_restart, test_import_edit_and_present, test_pop_out_a_pane, test_export_a_package]
+def focused_label(app):
+    return app.run("return document.activeElement && (document.activeElement.getAttribute('aria-label') || document.activeElement.textContent.trim())")
+
+
+def test_welcome_rename_and_delete(app):
+    """An empty library welcomes; the example opens; a course renames and deletes."""
+    sign_up(app)
+    app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"]')", what="the welcome screen")
+    app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"] .brand-mark')", what="the koala")
+    app.shot("welcome")
+    app.click("Open an example course")
+    app.wait("return !!document.querySelector('main[aria-label=\"Slide canvas\"] .scormcraft-stage')", timeout=60, what="the example in the editor")
+    app.click("File")
+    app.click("Close")
+    app.wait("return !!document.querySelector('ul.studio-course-grid')", what="the course cards")
+    # One course: no search or sort yet. Cards say how many slides and how long ago.
+    if app.count("[role=search]"):
+        raise Failed("search shown for a single course")
+    app.wait("return document.body.textContent.includes('12 slides') && document.body.textContent.includes('Edited just now')", what="the card details")
+    app.shot("library-cards")
+    app.click("Actions for Workplace Safety Essentials")
+    app.click("Rename")
+    app.fill("Course title", "Renamed example")
+    app.click("Save")
+    app.wait("return [...document.querySelectorAll('.studio-course strong')].some(e => e.textContent.trim() === 'Renamed example')", what="the new title")
+    app.click("Actions for Renamed example")
+    app.click("Delete")
+    app.wait("return !!document.querySelector('[role=dialog][aria-label=\"Delete \u201cRenamed example\u201d?\"]')", what="the delete dialog")
+    app.text_visible("This permanently deletes the course and can't be undone.")
+    app.shot("delete-dialog")
+    # Escape closes it and focus goes back to the card's menu button.
+    app.run("document.activeElement.dispatchEvent(new KeyboardEvent('keydown', {key: 'Escape', bubbles: true})); return true;")
+    app.wait("return !document.querySelector('[role=dialog]')", what="the dialog to close")
+    app.wait("return !!document.activeElement && document.activeElement.getAttribute('aria-label') === 'Actions for Renamed example'", what="focus back on the menu button")
+    app.click("Actions for Renamed example")
+    app.click("Delete")
+    app.click("Delete course")
+    app.wait("return !!document.querySelector('section[aria-label=\"Welcome\"]')", what="the welcome screen again")
+
+
+def test_search_and_sort(app):
+    """With several courses the library offers search and sort."""
+    sign_up(app)
+    import_sample(app, "customer-service")
+    import_sample(app, "phishing-awareness")
+    import_sample(app, "hiking-safety")
+    import_sample(app, "workplace-safety")
+    app.run("scormcraft:reload")
+    app.wait("return document.querySelectorAll('ul.studio-course-grid > li').length === 4", timeout=30, what="four cards")
+    app.shot("library-populated")
+    for w in (1280, 760):
+        if app.resize(w, 800):
+            time.sleep(1)
+            app.shot(f"library-populated-{w}")
+            cols = app.run("return new Set([...document.querySelectorAll('ul.studio-course-grid > li')].map(e => Math.round(e.getBoundingClientRect().left))).size")
+            over = app.run("return document.documentElement.scrollWidth > window.innerWidth")
+            if over:
+                raise Failed(f"horizontal overflow at {w}px wide")
+            print(f"        {w}px wide: {cols} column(s)")
+    app.run("""
+        const i = document.querySelector('input[type=search]');
+        i.focus(); i.value = 'phish'; i.dispatchEvent(new Event('input', {bubbles: true})); return true;""")
+    app.wait("return document.querySelectorAll('ul.studio-course-grid > li').length === 1", what="the search to narrow the cards")
+    app.shot("library-search")
+    app.run("""
+        const i = document.querySelector('input[type=search]');
+        i.value = ''; i.dispatchEvent(new Event('input', {bubbles: true}));
+        const s = document.querySelector('select[aria-label="Sort courses"]');
+        s.value = 'title'; s.dispatchEvent(new Event('change', {bubbles: true})); return true;""")
+    app.wait("const t = [...document.querySelectorAll('.studio-course strong')].map(e => e.textContent.trim()); return t.length === 4 && t.every((x, i) => i === 0 || t[i - 1].toLowerCase() <= x.toLowerCase());", what="titles in order")
+    app.shot("library-sorted")
+
+
+TESTS = [test_welcome_rename_and_delete, test_search_and_sort, test_signed_in_after_a_restart, test_import_edit_and_present, test_pop_out_a_pane, test_export_a_package]
+
+
+def before_export():
+    """Export needs the course player: use the built one, build it with dx, or skip with the reason."""
+    player = ensure_player()
+    if not player:
+        raise Skipped("the course player isn't built and `dx` isn't installed (or its build failed); build it: cd apps/player-web && dx build --platform web --profile player")
+    os.environ["SCORMCRAFT_PLAYER_DIR"] = player
+
+
+BEFORE = {"test_export_a_package": before_export}
 
 
 def main(names):
-    out = Path("/tmp") if False else None
+    out = os.environ.get("SCORMCRAFT_SHOTS")
     failed = 0
     for t in TESTS:
         if names and t.__name__ not in names:
+            continue
+        try:
+            if t.__name__ in BEFORE:
+                BEFORE[t.__name__]()
+        except Skipped as why:
+            print(f"  skip  {t.__name__}: {why}")
             continue
         app = App(out_dir=out)
         started = time.time()

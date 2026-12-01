@@ -261,3 +261,55 @@ fn replacing_the_course_restores_another_version_and_undoes() {
     apply(&mut now, undo).unwrap();
     assert_eq!(now, before);
 }
+
+/// Whole-course steps (restoring a revision) each hold a full copy of the
+/// course, so only the newest few are kept.
+#[test]
+fn undo_memory_is_bounded_for_whole_course_steps() {
+    use scormcraft_edit::history::MAX_WHOLE_COURSE_STEPS;
+    let mut c = course();
+    let mut h = History::default();
+    for i in 0..(MAX_WHOLE_COURSE_STEPS + 4) {
+        let mut next = c.clone();
+        next.metadata.title = serde_json::from_value(json!({ "en": format!("Title {i}") })).unwrap();
+        h.apply(&mut c, Op::ReplaceCourse { course: Box::new(next) }, None).unwrap();
+    }
+    let mut undone = 0;
+    while h.undo(&mut c).unwrap() {
+        undone += 1;
+    }
+    assert_eq!(undone, MAX_WHOLE_COURSE_STEPS, "only the newest whole-course steps can be undone");
+}
+
+#[test]
+fn undo_steps_are_capped() {
+    use scormcraft_edit::history::MAX_STEPS;
+    let mut c = course();
+    let mut h = History::default();
+    for i in 0..(MAX_STEPS + 50) {
+        h.apply(&mut c, Op::RenameScene { id: iid(2), name: format!("n{i}") }, None).unwrap();
+    }
+    let mut undone = 0;
+    while h.undo(&mut c).unwrap() {
+        undone += 1;
+    }
+    assert_eq!(undone, MAX_STEPS);
+}
+
+/// Checking a new id against a big course is a pass that stops at the first
+/// clash; many inserts into a big course stay quick, and a clash is found
+/// wherever it sits.
+#[test]
+fn inserting_into_a_big_course_checks_ids_without_copying_them_all() {
+    let mut c = course();
+    for n in 100..3_000u32 {
+        apply(&mut c, Op::InsertBlock { parent: Parent::Slide(iid(4)), index: 0, block: shape(n) }).unwrap();
+    }
+    let started = std::time::Instant::now();
+    for n in 3_000..3_300u32 {
+        apply(&mut c, Op::InsertBlock { parent: Parent::Slide(iid(6)), index: 0, block: shape(n) }).unwrap();
+    }
+    assert!(started.elapsed().as_secs() < 20, "300 inserts took {:?}", started.elapsed());
+    assert_eq!(apply(&mut c, Op::InsertBlock { parent: Parent::Slide(iid(6)), index: 0, block: shape(2_999) }).unwrap_err(), EditError::DuplicateId(iid(2_999)));
+    assert_eq!(apply(&mut c, Op::InsertBlock { parent: Parent::Slide(iid(6)), index: 0, block: shape(21) }).unwrap_err(), EditError::DuplicateId(iid(21)));
+}

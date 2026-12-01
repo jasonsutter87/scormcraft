@@ -166,13 +166,18 @@ impl AssetStore for Assets {
         asset.check()?;
 
         let key = blob_key(tenant, &asset.id);
+        // The organisation's room left, if it has a quota: a file that
+        // doesn't fit is cut off the same way one over the size limit is.
+        let quota = self.db.storage_quota();
+        let reservation = self.db.reserve_storage(tenant, max_bytes).await?;
+        let allowed = reservation.allowed;
         // One byte over the limit is enough to know it is too large.
-        let mut limited = data.take(max_bytes.saturating_add(1));
+        let mut limited = data.take(allowed.saturating_add(1));
         let size = self.blobs.put(&key, &mut limited).await?;
         asset.size = size;
         let stored = async {
-            if size > max_bytes {
-                return Err(StoreError::TooLarge { limit: max_bytes });
+            if size > allowed {
+                return Err(if allowed < max_bytes { StoreError::StorageFull { quota } } else { StoreError::TooLarge { limit: max_bytes } });
             }
             if size == 0 {
                 let mut v = scormcraft_core::Validator::default();

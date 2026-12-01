@@ -16,12 +16,39 @@ import time
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
-APP = ROOT / "target/debug/scormcraft-studio"
+APP = Path(os.environ.get("SCORMCRAFT_APP") or ROOT / "target/debug/scormcraft-studio")
 HERE = Path(__file__).resolve().parent
 
 
 class Failed(AssertionError):
     pass
+
+
+class Skipped(Exception):
+    """A test that can't run here, with the reason."""
+
+
+def find_player():
+    """The built web player (what exports ship), or None."""
+    dirs = [os.environ.get("SCORMCRAFT_PLAYER_DIR")]
+    for target in (os.environ.get("CARGO_TARGET_DIR"), str(ROOT / "target")):
+        if target:
+            dirs.append(str(Path(target) / "dx/scormcraft-player-web/release/web/public"))
+    for d in dirs:
+        if d and (Path(d) / "index.html").is_file():
+            return d
+    return None
+
+
+def ensure_player():
+    """The player's folder, building it with `dx` if need be; None if it can't be had."""
+    found = find_player()
+    if found:
+        return found
+    if not shutil.which("dx"):
+        return None
+    r = subprocess.run(["dx", "build", "--platform", "web", "--profile", "player"], cwd=ROOT / "apps/player-web")
+    return find_player() if r.returncode == 0 else None
 
 
 class App:
@@ -42,7 +69,7 @@ class App:
 
     # -- scripts ---------------------------------------------------------
 
-    def run(self, script, timeout=30):
+    def run(self, script, timeout=30, retry=True):
         """Run `script` (an async function body) in the window; its result."""
         self.n += 1
         name = f"{self.n:05d}"
@@ -58,6 +85,9 @@ class App:
             if out.exists():
                 res = json.loads(out.read_text())
                 out.unlink()
+                if "error" in res and "eval has already ran" in res["error"] and retry:
+                    # The window's eval channel sometimes answers twice; run it again.
+                    return self.run(script, timeout=timeout, retry=False)
                 if "error" in res:
                     raise Failed(f"script failed: {res['error']}\n{script}")
                 return res["ok"]
@@ -130,7 +160,8 @@ class App:
             const text = await r.text();
             let data = null; try {{ data = JSON.parse(text); }} catch (_) {{}}
             return {{ status: r.status, data }};"""
-        return self.run(js, timeout=60)
+        # A repeated POST would import or create a second time.
+        return self.run(js, timeout=60, retry=method == "GET")
 
     def count(self, selector):
         return self.run(f"return document.querySelectorAll({json.dumps(selector)}).length;")
@@ -151,6 +182,11 @@ class App:
         lines = subprocess.run([str(tool), "scormcraft-studio"], capture_output=True, text=True).stdout.splitlines()
         main = [l for l in lines if "SCORMCraft Studio" in l] or lines
         return main[-1].split()[0] if main else None
+
+    def resize(self, width, height):
+        """Resize the app window (points) with System Events; False when macOS won't allow it."""
+        script = f'tell application "System Events" to tell (first process whose unix id is {self.proc.pid}) to set size of window 1 to {{{width}, {height}}}'
+        return subprocess.run(["osascript", "-e", script], capture_output=True).returncode == 0
 
     def shot(self, name):
         """Screenshot the app's main window (only it) to `<out>/<name>.png`."""
