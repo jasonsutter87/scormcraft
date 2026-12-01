@@ -28,6 +28,12 @@ use crate::xml::{attr, child, children, duration_ms, flag, guid, num};
 const MAX_HTML: usize = scormcraft_core::limits::MAX_BLOCK_CONTENT;
 /// Groups nest at most this deep in SCORMCraft.
 const MAX_DEPTH: usize = scormcraft_core::limits::MAX_GROUP_DEPTH - 1;
+/// Over-deep groups are flattened into their parent, but only this many
+/// levels of them; anything deeper is skipped so the walk stays shallow.
+const MAX_FLATTEN: usize = 32;
+/// Most objects converted from one list of siblings (the schema's list limit),
+/// so a crowded slide stops early instead of after building everything.
+const MAX_SIBLINGS: usize = 500;
 /// A line with no thickness still needs a box to draw in.
 const MIN_EXTENT: f64 = 1.0;
 /// Stage extents beyond this are certainly mistakes.
@@ -55,7 +61,10 @@ pub fn convert_list<'d>(sh: &mut Shared, sc: &mut Scope<'d>, shapes: &[Node<'d, 
 }
 
 fn convert_nodes<'d>(sh: &mut Shared, sc: &mut Scope<'d>, nodes: &[Node<'d, 'd>], kids: &Kids<'d>, frame: &Frame, tl: &mut Vec<TimelineEntry>) -> Vec<Block> {
-    let mut out: Vec<Block> = nodes.iter().flat_map(|n| convert_one(sh, sc, *n, kids, frame, tl)).collect();
+    if nodes.len() > MAX_SIBLINGS {
+        sh.notes.count(format!("only the first {MAX_SIBLINGS} objects of a slide, layer or group were imported"));
+    }
+    let mut out: Vec<Block> = nodes.iter().take(MAX_SIBLINGS).flat_map(|n| convert_one(sh, sc, *n, kids, frame, tl)).collect();
     for (i, b) in out.iter_mut().enumerate() {
         b.base.layer_order = i.min(scormcraft_core::limits::MAX_ITEMS) as u32;
     }
@@ -759,8 +768,13 @@ fn group_children<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, g
     let g = node.attribute("g").unwrap_or_default();
     let nodes = kids.get(g).cloned().unwrap_or_default();
     if frame.depth >= MAX_DEPTH {
+        if frame.flattened >= MAX_FLATTEN {
+            sh.notes.count("groups nested far too deeply were skipped");
+            return Children::Flat(Vec::new());
+        }
         sh.notes.count("groups nested too deeply were flattened");
-        return Children::Flat(convert_nodes(sh, sc, &nodes, kids, frame, tl));
+        let inner = Frame { flattened: frame.flattened + 1, ..frame.clone() };
+        return Children::Flat(convert_nodes(sh, sc, &nodes, kids, &inner, tl));
     }
     let inner = Frame { origin: geo.abs, depth: frame.depth + 1, ..frame.clone() };
     Children::Nested(convert_nodes(sh, sc, &nodes, kids, &inner, tl))

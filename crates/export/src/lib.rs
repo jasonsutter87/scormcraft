@@ -14,6 +14,7 @@
 mod manifest;
 mod review;
 
+use std::collections::HashSet;
 use std::io::{Cursor, Write};
 
 use scormcraft_core::schema::Course;
@@ -54,15 +55,20 @@ pub enum ExportError {
 }
 
 /// A package's files, in the order they are written.
-struct Files(Vec<(String, Vec<u8>)>);
+struct Files(Vec<(String, Vec<u8>)>, std::collections::HashMap<String, usize>);
 
 impl Files {
     fn add(&mut self, path: impl Into<String>, bytes: Vec<u8>) {
         let path = path.into();
         // Later files win, so the course's own files can't be shadowed by
         // a player file of the same name.
-        self.0.retain(|(p, _)| *p != path);
-        self.0.push((path, bytes));
+        match self.1.get(&path) {
+            Some(&at) => self.0[at].1 = bytes,
+            None => {
+                self.1.insert(path.clone(), self.0.len());
+                self.0.push((path, bytes));
+            }
+        }
     }
 }
 
@@ -81,7 +87,7 @@ pub fn export_scorm(
 ) -> Result<Vec<u8>, ExportError> {
     let page = player_files.iter().find(|(p, _)| p == "index.html").ok_or(ExportError::NoPlayerPage)?;
 
-    let mut files = Files(Vec::new());
+    let mut files = Files(Vec::new(), Default::default());
     for (path, bytes) in player_files.iter().filter(|(p, _)| p != "index.html" && p != manifest::PATH && p != manifest::XAPI_PATH) {
         files.add(path.clone(), if path.ends_with(".js") { relative_links(bytes) } else { bytes.clone() });
     }
@@ -115,44 +121,59 @@ pub fn export_scorm(
 /// The files a course refers to (`media/<file>` paths), each once, in the
 /// order they appear. These are the ones `export_scorm` asks `media` for.
 pub fn media_refs(course: &Course) -> Vec<MediaSrc> {
-    fn walk(v: &Value, out: &mut Vec<MediaSrc>) {
+    // Iterative, and each string is checked against a set, so the scan is
+    // linear in the course however many distinct references it holds.
+    let mut out = Vec::new();
+    let Ok(value) = serde_json::to_value(course) else { return out };
+    let mut seen: HashSet<&str> = HashSet::new();
+    let mut stack = vec![&value];
+    while let Some(v) = stack.pop() {
         match v {
             Value::String(s) if s.starts_with(SOURCE_MEDIA_DIR) => {
-                if let Ok(src) = MediaSrc::try_from(s.as_str()) {
-                    if !out.contains(&src) {
+                if seen.insert(s.as_str()) {
+                    if let Ok(src) = MediaSrc::try_from(s.as_str()) {
                         out.push(src);
                     }
                 }
             }
-            Value::Array(items) => items.iter().for_each(|i| walk(i, out)),
-            Value::Object(map) => map.values().for_each(|i| walk(i, out)),
+            Value::Array(items) => stack.extend(items.iter().rev()),
+            Value::Object(map) => stack.extend(map.values().rev()),
             _ => {}
         }
-    }
-    let mut out = Vec::new();
-    if let Ok(value) = serde_json::to_value(course) {
-        walk(&value, &mut out);
     }
     out
 }
 
 /// Point every reference to a course file at `scormcraft/media/`, and collect
 /// the files. A reference no file answers is left alone.
-fn rewrite_media(v: &mut Value, media: &impl Fn(&MediaSrc) -> Option<Vec<u8>>, out: &mut Vec<(String, Vec<u8>)>) {
-    match v {
-        Value::String(s) if s.starts_with(SOURCE_MEDIA_DIR) => {
-            let Ok(src) = MediaSrc::try_from(s.as_str()) else { return };
-            let packaged = format!("{MEDIA_DIR}{}", &s[SOURCE_MEDIA_DIR.len()..]);
-            if out.iter().any(|(p, _)| *p == packaged) {
-                *s = packaged;
-            } else if let Some(bytes) = media(&src) {
-                out.push((packaged.clone(), bytes));
-                *s = packaged;
+fn rewrite_media(root: &mut Value, media: &impl Fn(&MediaSrc) -> Option<Vec<u8>>, out: &mut Vec<(String, Vec<u8>)>) {
+    // Packaged names already collected, and references no file answered, so
+    // each distinct reference costs one lookup and the pass stays linear.
+    let mut have: HashSet<String> = HashSet::new();
+    let mut missing: HashSet<String> = HashSet::new();
+    let mut stack = vec![root];
+    while let Some(v) = stack.pop() {
+        match v {
+            Value::String(s) if s.starts_with(SOURCE_MEDIA_DIR) => {
+                if missing.contains(s.as_str()) {
+                    continue;
+                }
+                let Ok(src) = MediaSrc::try_from(s.as_str()) else { continue };
+                let packaged = format!("{MEDIA_DIR}{}", &s[SOURCE_MEDIA_DIR.len()..]);
+                if have.contains(&packaged) {
+                    *s = packaged;
+                } else if let Some(bytes) = media(&src) {
+                    have.insert(packaged.clone());
+                    out.push((packaged.clone(), bytes));
+                    *s = packaged;
+                } else {
+                    missing.insert(s.clone());
+                }
             }
+            Value::Array(items) => stack.extend(items.iter_mut().rev()),
+            Value::Object(map) => stack.extend(map.values_mut().rev()),
+            _ => {}
         }
-        Value::Array(items) => items.iter_mut().for_each(|i| rewrite_media(i, media, out)),
-        Value::Object(map) => map.values_mut().for_each(|i| rewrite_media(i, media, out)),
-        _ => {}
     }
 }
 
@@ -493,5 +514,45 @@ mod tests {
         assert_eq!(Version::Xapi.manifest_path(), Some("tincan.xml"));
         assert_eq!(Version::parse("scorm"), None);
         assert_eq!(Version::Scorm2004.name(), "scorm2004");
+    }
+
+    /// A course whose slide names are `n` distinct `media/...` strings, none
+    /// of them real files (any string value counts as a reference).
+    fn course_with_many_refs(n: usize) -> Course {
+        let slides: Vec<serde_json::Value> = (0..n)
+            .map(|i| serde_json::json!({ "id": format!("{i:08x}-0000-4000-8000-000000000001"), "name": format!("media/ref-{i}.png"), "type": "content" }))
+            .collect();
+        let scenes: Vec<serde_json::Value> = slides
+            .chunks(500)
+            .enumerate()
+            .map(|(k, chunk)| serde_json::json!({ "id": format!("{k:08x}-0000-4000-8000-000000000002"), "name": "S", "slides": chunk }))
+            .collect();
+        let raw = serde_json::json!({ "id": "00000000-0000-4000-8000-0000000000ff", "metadata": { "title": { "en": "Many" } }, "scenes": scenes });
+        Course::decode(raw).unwrap()
+    }
+
+    #[test]
+    fn scanning_for_media_is_linear_in_the_number_of_references() {
+        let course = course_with_many_refs(80_000);
+        let started = std::time::Instant::now();
+        let refs = media_refs(&course);
+        assert_eq!(refs.len(), 80_000);
+        assert!(started.elapsed().as_secs() < 8, "scan took {:?}", started.elapsed());
+        // The same references, each seen twice, are still reported once, in order.
+        assert_eq!(refs[0].as_str(), "media/ref-0.png");
+        assert_eq!(refs[79_999].as_str(), "media/ref-79999.png");
+    }
+
+    #[test]
+    fn rewriting_media_is_linear_and_asks_for_each_reference_once() {
+        let course = course_with_many_refs(40_000);
+        let mut value = serde_json::to_value(&course).unwrap();
+        let asked = std::cell::Cell::new(0usize);
+        let mut out = Vec::new();
+        let started = std::time::Instant::now();
+        rewrite_media(&mut value, &|_: &MediaSrc| { asked.set(asked.get() + 1); None }, &mut out);
+        assert!(started.elapsed().as_secs() < 8, "rewrite took {:?}", started.elapsed());
+        assert_eq!(asked.get(), 40_000);
+        assert!(out.is_empty());
     }
 }

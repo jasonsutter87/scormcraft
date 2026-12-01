@@ -5,7 +5,7 @@
 //! read, not the sizes the archive claims), and any entry whose name could
 //! escape the package root is refused outright rather than skipped.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Read};
 
 use crate::error::ImportError;
@@ -14,6 +14,11 @@ use crate::error::ImportError;
 pub const MAX_ENTRIES: usize = 10_000;
 /// Most bytes all entries may expand to.
 pub const MAX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+/// Once this much has expanded, the package must not be more than
+/// `MAX_EXPANSION_RATIO` times larger than the zip itself.
+pub const RATIO_CHECK_BYTES: u64 = 32 * 1024 * 1024;
+/// Highest expanded-to-compressed ratio accepted past `RATIO_CHECK_BYTES`.
+pub const MAX_EXPANSION_RATIO: u64 = 100;
 /// Most bytes one entry may expand to.
 pub const MAX_ENTRY_BYTES: u64 = 100 * 1024 * 1024;
 
@@ -22,6 +27,9 @@ pub const MAX_ENTRY_BYTES: u64 = 100 * 1024 * 1024;
 #[derive(Debug, Default)]
 pub struct Package {
     files: BTreeMap<String, Vec<u8>>,
+    /// Lower-cased name to stored key, built once so a case-insensitive
+    /// lookup is a map hit rather than a scan of every entry.
+    lower: HashMap<String, String>,
     /// Entries skipped as OS clutter (`__MACOSX/`, `.DS_Store`, ...).
     pub skipped: usize,
 }
@@ -51,7 +59,13 @@ impl Package {
             }
             let data = read_bounded(entry, total)?;
             total += data.len() as u64;
+            if total > RATIO_CHECK_BYTES && total / (bytes.len() as u64).max(1) > MAX_EXPANSION_RATIO {
+                return Err(ImportError::Limit("expansion ratio"));
+            }
             pkg.files.insert(path, data);
+        }
+        for k in pkg.files.keys() {
+            pkg.lower.entry(k.to_ascii_lowercase()).or_insert_with(|| k.clone());
         }
         Ok(pkg)
     }
@@ -67,7 +81,7 @@ impl Package {
         if let Some((k, _)) = self.files.get_key_value(path) {
             return Some(k);
         }
-        self.files.keys().find(|k| k.eq_ignore_ascii_case(path)).map(String::as_str)
+        self.lower.get(&path.to_ascii_lowercase()).map(String::as_str)
     }
 
     #[cfg(test)]

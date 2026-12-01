@@ -155,8 +155,12 @@ pub async fn import_lectern(
     body: Bytes,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
-    let json = std::str::from_utf8(&body).map_err(|_| ApiError::Malformed("body is not UTF-8".into()))?;
-    let out = scormcraft_lectern_import::import(json).map_err(crate::import::lectern_error)?;
+    std::str::from_utf8(&body).map_err(|_| ApiError::Malformed("body is not UTF-8".into()))?;
+    let bytes = body.clone();
+    let out = tokio::task::spawn_blocking(move || scormcraft_lectern_import::import(std::str::from_utf8(&bytes).unwrap_or_default()))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(crate::import::lectern_error)?;
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await.map_err(|e| match e {
         scormcraft_store::StoreError::AlreadyExists => ApiError::AlreadyExists("this organisation already has a course with that id"),
         other => other.into(),

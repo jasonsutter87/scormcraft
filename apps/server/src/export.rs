@@ -99,7 +99,11 @@ pub async fn export(
 pub(crate) async fn collect_media(s: &AppState, tenant: &Id, course: &scormcraft_core::schema::Course) -> ApiResult<HashMap<MediaSrc, Vec<u8>>> {
     let mut media = HashMap::new();
     let mut total = 0u64;
-    for src in media_refs(course) {
+    // Collecting the references walks the whole course, so it runs off the
+    // async runtime.
+    let snapshot = course.clone();
+    let refs = tokio::task::spawn_blocking(move || media_refs(&snapshot)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    for src in refs {
         let Ok((_, mut reader, len)) = s.assets.open_asset_by_path(tenant, src.as_str()).await else { continue };
         total += len;
         if total > MAX_MEDIA_BYTES {

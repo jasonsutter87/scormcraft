@@ -2154,3 +2154,45 @@ async fn a_theme_packs_files_are_in_use_by_the_theme() {
     assert_eq!(refused.status, StatusCode::CONFLICT);
     assert!(refused.body["message"].as_str().unwrap().contains(&format!("the theme “{name}”")));
 }
+
+/// A body that is not a zip is a course file, so it is held to the course
+/// size limit before anything parses it.
+#[tokio::test]
+async fn an_oversized_non_zip_import_is_refused_before_parsing() {
+    let c = Client::with(Config { max_json_bytes: 2_048, ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let big = format!("[{}0]", "1,".repeat(4_000));
+    let r = import(&c, &token, &t, big).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{:?}", r.body);
+    assert!(r.body.to_string().contains("at most"), "{:?}", r.body);
+}
+
+/// A package that takes a long time to convert must not stop the server
+/// answering other requests, even with a single async worker thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_import_does_not_stall_other_requests() {
+    use std::io::Write;
+    let c = Arc::new(Client::new().await);
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let manifest = r#"<?xml version="1.0"?><manifest xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2" xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
+<organizations default="o"><organization identifier="o"><title>T</title><item identifier="i1" identifierref="r1"><title>x</title></item></organization></organizations>
+<resources><resource identifier="r1" type="webcontent" adlcp:scormtype="sco" href="index.html"><file href="index.html"/></resource></resources></manifest>"#;
+    let refs: String = (0..200_000).map(|i| format!("<img src=\"missing/{i}.png\">")).collect();
+    let page = format!("<html><body><p>Hello</p>{refs}</body></html>");
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    for (name, bytes) in [("imsmanifest.xml", manifest.as_bytes()), ("index.html", page.as_bytes())] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    let body = out.into_inner();
+
+    let c2 = c.clone();
+    let import_task = tokio::spawn(async move { import(&c2, &token, &t, body).await.status });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let health = tokio::time::timeout(Duration::from_secs(5), c.send(Request::get("/healthz").body(Body::empty()).unwrap())).await.expect("healthz answered while the import ran");
+    assert_eq!(health.status, StatusCode::OK);
+    assert!(!import_task.is_finished(), "the import should still have been running, so the health check was not queued behind it");
+    let _ = import_task.await;
+}

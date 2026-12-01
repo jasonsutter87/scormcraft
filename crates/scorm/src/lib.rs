@@ -135,4 +135,83 @@ mod tests {
         // Only the length is checked first, so no real archive is needed.
         assert!(matches!(import(&vec![0u8; MAX_INPUT_BYTES + 1]), Err(ImportError::TooLarge)));
     }
+
+    /// Run on a 2 MB stack (a server worker's), so recursion that followed
+    /// the file's own depth would abort the whole test run.
+    fn on_worker_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+        std::thread::Builder::new().stack_size(2048 * 1024).spawn(f).unwrap().join().unwrap()
+    }
+
+    fn manifest_with_items(items: &str) -> Vec<u8> {
+        let m = format!(
+            r#"<?xml version="1.0"?><manifest xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2" xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
+<organizations default="o"><organization identifier="o"><title>T</title>{items}</organization></organizations>
+<resources><resource identifier="r1" type="webcontent" adlcp:scormtype="sco" href="a.html"><file href="a.html"/></resource></resources></manifest>"#
+        );
+        zip_of(&[("imsmanifest.xml", m.as_bytes()), ("a.html", b"<p>a</p>")])
+    }
+
+    #[test]
+    fn very_deep_item_nesting_is_refused_without_recursion() {
+        for n in [40usize, 150, 3_000, 20_000] {
+            let items = format!("{}{}", r#"<item identifier="i" identifierref="r1"><title>x</title>"#.repeat(n), "</item>".repeat(n));
+            let z = manifest_with_items(&items);
+            let got = on_worker_stack(move || import(&z));
+            assert!(matches!(got, Err(ImportError::Limit(_) | ImportError::BadManifest(_))), "{n}: {:?}", got.map(|_| ()));
+        }
+    }
+
+    #[test]
+    fn items_at_the_depth_limit_still_import() {
+        let n = manifest::MAX_ITEM_DEPTH;
+        let items = format!("{}{}", r#"<item identifier="i" identifierref="r1"><title>x</title>"#.repeat(n), "</item>".repeat(n));
+        let z = manifest_with_items(&items);
+        assert!(on_worker_stack(move || import(&z)).is_ok());
+        let items = format!("{}{}", r#"<item identifier="i" identifierref="r1"><title>x</title>"#.repeat(n + 1), "</item>".repeat(n + 1));
+        let z = manifest_with_items(&items);
+        assert!(matches!(import(&z), Err(ImportError::Limit("item nesting depth"))));
+    }
+
+    #[test]
+    fn too_many_manifest_items_are_refused_early() {
+        let items = r#"<item identifier="i" identifierref="r1"><title>x</title></item>"#.repeat(manifest::MAX_ITEMS + 1);
+        assert!(matches!(import(&manifest_with_items(&items)), Err(ImportError::Limit("manifest item count"))));
+    }
+
+    #[test]
+    fn deeply_nested_html_is_cut_off_without_recursion() {
+        let page = format!("<html><body>{}x{}</body></html>", "<div>".repeat(50_000), "</div>".repeat(50_000));
+        let z = crate::build::tests::package(&[("a.html", page.as_bytes()), ("b.html", b"<p>b</p>")]);
+        let started = std::time::Instant::now();
+        let got = on_worker_stack(move || import(&z).map(|i| i.notes));
+        assert!(started.elapsed().as_secs() < 20, "took {:?}", started.elapsed());
+        assert!(got.is_ok(), "{got:?}");
+    }
+
+    #[test]
+    fn highly_compressible_packages_are_refused_by_ratio() {
+        let zeros = vec![0u8; 40 * 1024 * 1024];
+        let z = zip_of(&[("imsmanifest.xml", MANIFEST_MIN.as_bytes()), ("zeros.bin", &zeros)]);
+        assert!(z.len() < 1_000_000);
+        assert!(matches!(import(&z), Err(ImportError::Limit("expansion ratio"))));
+    }
+
+    /// Lookups that miss are a map hit, not a scan of every entry, so a page
+    /// full of dangling references stays fast.
+    #[test]
+    fn many_dangling_references_stay_fast() {
+        let mut files: Vec<(String, Vec<u8>)> = (0..5_000).map(|i| (format!("f/{i}.txt"), vec![b'x'; 4])).collect();
+        let refs: String = (0..100_000).map(|i| format!("<img src=\"missing/{i}.png\">")).collect();
+        files.push(("a.html".into(), format!("<p>a</p>{refs}").into_bytes()));
+        files.push(("imsmanifest.xml".into(), MANIFEST_MIN.as_bytes().to_vec()));
+        let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+        let z = zip_of(&refs);
+        let t = std::time::Instant::now();
+        let _ = import(&z);
+        assert!(t.elapsed().as_secs() < 10, "took {:?}", t.elapsed());
+    }
+
+    const MANIFEST_MIN: &str = r#"<?xml version="1.0"?><manifest xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2" xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
+<organizations default="o"><organization identifier="o"><title>T</title><item identifier="i" identifierref="r1"><title>x</title></item></organization></organizations>
+<resources><resource identifier="r1" type="webcontent" adlcp:scormtype="sco" href="a.html"><file href="a.html"/></resource></resources></manifest>"#;
 }
