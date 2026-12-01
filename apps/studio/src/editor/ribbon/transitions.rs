@@ -3,7 +3,9 @@
 use dioxus::prelude::*;
 use scormcraft_core::schema::{AdvanceBehavior, TransitionType};
 
-use super::{Big, Group, NumberBox, Small, Stack};
+use super::gallery::Gallery;
+use super::{Group, NumberBox, Small, Stack};
+use crate::editor::icons::Icon;
 use crate::editor::actions;
 use crate::editor::Doc;
 
@@ -20,6 +22,49 @@ pub const TRANSITIONS: [(TransitionType, &str); 9] = [
     (TransitionType::Flip, "Flip"),
 ];
 
+/// The transitions as a gallery: one row of tiles, scrolled with the arrows,
+/// all of them in the "more" panel.
+#[component]
+fn TransitionGallery(current: TransitionType) -> Element {
+    let open = use_signal(|| false);
+    let selected = TRANSITIONS.iter().position(|(k, _)| *k == current);
+    rsx! {
+        Gallery {
+            label: "Transitions",
+            count: TRANSITIONS.len(),
+            columns: 5,
+            rows: 1,
+            selected,
+            open,
+            tile: Callback::new(move |i: usize| {
+                let (kind, label) = TRANSITIONS[i];
+                rsx! { TransitionTile { key: "{label}", kind, label: label.to_owned(), on: current == kind } }
+            }),
+            div { class: "gallery-all",
+                for (kind, label) in TRANSITIONS {
+                    TransitionTile { key: "{label}", kind, label: label.to_owned(), on: current == kind }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn TransitionTile(kind: TransitionType, label: String, on: bool) -> Element {
+    let doc = use_context::<Doc>();
+    rsx! {
+        button {
+            r#type: "button",
+            class: if on { "gallery-tile icon on" } else { "gallery-tile icon" },
+            "aria-pressed": if on { "true" } else { "false" },
+            title: "{label}",
+            onclick: move |_| actions::set_transition(doc, kind),
+            Icon { name: if kind == TransitionType::None { "none" } else { "transition" }, size: 24 }
+            span { class: "gallery-tile-name", "{label}" }
+        }
+    }
+}
+
 #[component]
 pub fn TransitionsTab() -> Element {
     let doc = use_context::<Doc>();
@@ -30,17 +75,7 @@ pub fn TransitionsTab() -> Element {
     let delay = slide.base.advance_delay_ms as f64 / 1000.0;
     rsx! {
         Group { label: "Transition to This Slide",
-            div { class: "ribbon-gallery wide",
-                for (kind, label) in TRANSITIONS {
-                    Big {
-                        key: "{label}",
-                        icon: if kind == TransitionType::None { "none" } else { "transition" },
-                        label: label,
-                        active: current == kind,
-                        onclick: move |_| actions::set_transition(doc, kind),
-                    }
-                }
-            }
+            TransitionGallery { current }
         }
         Group { label: "Timing",
             Stack {

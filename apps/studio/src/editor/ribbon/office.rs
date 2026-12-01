@@ -12,7 +12,7 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 
 use super::commands::{self, Btn, Cmd, Content, Entry, Item, Menu, State, TabId, Widget};
-use super::{design, format, home, insert, topbar, transitions, Group};
+use super::{design, format, gallery, home, insert, topbar, transitions, Group};
 use crate::editor::icons::Icon;
 use crate::editor::statusbar::SaveText;
 use crate::editor::ui::{Ui, Zoom};
@@ -279,9 +279,31 @@ fn RibbonBody() -> Element {
     }
     let has_selection = !doc.selection.read().is_empty();
     let current = commands::effective_tab((ui.ribbon_tab)(), has_selection);
+    // Keyed by the tab, so each tab measures its own groups.
+    rsx! { RibbonPanel { key: "{current:?}", current } }
+}
+
+/// The open tab's groups. They fold into buttons, in order from the right,
+/// when the window is too narrow for all of them, so the ribbon never scrolls.
+#[component]
+fn RibbonPanel(current: TabId) -> Element {
+    let fit = gallery::use_fit();
+    use_context_provider(|| fit);
+    let mut avail = fit.avail;
     let tab = current.tab();
     rsx! {
-        div { class: if matches!(tab.content, Content::Groups(_)) { "ribbon-body" } else { "ribbon-body scrolls" }, id: "ribbon-panel", role: "tabpanel", "aria-labelledby": "ribbon-tab-{current:?}",
+        div {
+            class: "ribbon-body",
+            id: "ribbon-panel",
+            role: "tabpanel",
+            "aria-labelledby": "ribbon-tab-{current:?}",
+            onresize: move |e: ResizeEvent| {
+                if let Ok(size) = e.get_content_box_size() {
+                    if (size.width - avail()).abs() > 0.5 {
+                        avail.set(size.width);
+                    }
+                }
+            },
             match tab.content {
                 Content::Groups(groups) => rsx! {
                     for g in groups.iter() {
