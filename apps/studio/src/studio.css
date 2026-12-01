@@ -1062,6 +1062,21 @@ a.studio-button { text-decoration: none; display: inline-flex; align-items: cent
 .skin-where { margin: 8px 0 0; font-size: 12px; }
 .danger-text { color: var(--bad); }
 
+/* ---- Help > About ---- */
+.about { display: flex; flex-direction: column; align-items: center; gap: 6px; text-align: center; padding-top: 4px; }
+.about .about-mark { width: 96px; height: 96px; border-radius: 22px; margin-bottom: 6px; flex: none; }
+.about-name { margin: 0; font-size: 22px; font-weight: 700; letter-spacing: -.01em; color: var(--ink); }
+.about-version { margin: 0; color: var(--muted); font-size: 12.5px; }
+.about-tagline { margin: 8px 0 0; font-weight: 600; color: var(--ink); }
+.about-promise { margin: 0; color: var(--muted); font-size: 12.5px; max-width: 38ch; }
+.about-links { list-style: none; margin: 10px 0 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 4px 16px; }
+.about a { color: var(--accent-text); text-decoration: underline; text-underline-offset: 2px; }
+.about a:hover { text-decoration-thickness: 2px; }
+.about-thanks { align-self: stretch; margin-top: 12px; padding-top: 12px; border-top: 1px solid var(--line-soft); display: flex; flex-direction: column; align-items: center; gap: 8px; }
+.about-thanks h3 { margin: 0; font-size: 12px; font-weight: 700; color: var(--ink); }
+.about-people { list-style: none; margin: 0; padding: 0; max-height: 160px; overflow: auto; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px 14px; }
+.about-join { margin: 0; color: var(--muted); font-size: 12px; }
+
 /* Classic ribbon layout: the editor laid out like an Office app. Every rule
    below is scoped to `.office` (set on the editor only while the active skin
    uses the ribbon layout), so the floating skins keep their own look. Corners

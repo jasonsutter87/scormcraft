@@ -32,6 +32,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v4
+        with:
+          # The About dialog's thank-you list is read from the full git history at build time.
+          fetch-depth: 0
 
       - uses: dtolnay/rust-toolchain@stable
         with:
