@@ -323,28 +323,7 @@ struct RawComment {
     created_at: String,
 }
 
-/// Plain text only: control characters (except newline and tab) and
-/// characters that reorder or hide text are removed, line ends are `\n`, and
-/// the ends are trimmed. Markup is not touched: it stays text.
-pub fn clean_text(s: &str) -> String {
-    let mut out = String::with_capacity(s.len());
-    let mut chars = s.chars().peekable();
-    while let Some(c) = chars.next() {
-        match c {
-            '\r' => {
-                if chars.peek() == Some(&'\n') {
-                    chars.next();
-                }
-                out.push('\n');
-            }
-            '\n' | '\t' => out.push(c),
-            c if c.is_control() => {}
-            '\u{200B}'..='\u{200F}' | '\u{202A}'..='\u{202E}' | '\u{2060}'..='\u{2064}' | '\u{2066}'..='\u{2069}' | '\u{FEFF}' => {}
-            c => out.push(c),
-        }
-    }
-    out.trim().to_owned()
-}
+pub use scormcraft_core::text::clean_text;
 
 fn bad(msg: impl Into<String>) -> ReviewFileError {
     ReviewFileError::Invalid(msg.into())

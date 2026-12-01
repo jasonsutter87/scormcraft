@@ -17,6 +17,7 @@ mod openapi;
 mod page;
 mod review;
 mod review_file;
+mod serve;
 mod themes;
 mod voiceover;
 
@@ -33,12 +34,35 @@ use tower_http::trace::TraceLayer;
 
 pub use error::ApiError;
 pub use limit::{Limits, Rate};
-pub use review_file::{import_review_file, review_copy, ImportReport, ReviewCopyFiles, IMPORTED_EMAIL};
+pub use review_file::{import_review_file, MAX_IMPORTED_REVIEWERS, review_copy, ImportReport, ReviewCopyFiles, IMPORTED_EMAIL};
 pub use local::{ensure_profile, session_ttl as local_session_ttl, LocalError, LocalProfile, LOCAL_EMAIL, LOCAL_NAME, LOCAL_ORGANIZATION};
 pub use mail::{Email, MailConfig, Outbox};
+pub use scormcraft_store::RetentionPolicy;
+pub use serve::{serve, ServeConfig};
+
+/// Who may make an account on this server.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Signup {
+    /// The first account is made freely (it becomes the owner); after that
+    /// only people with an invitation can sign up.
+    #[default]
+    Closed,
+    /// Anyone can sign up (`SCORMCRAFT_SIGNUP=open`).
+    Open,
+}
 
 #[derive(Debug, Clone)]
 pub struct Config {
+    /// Who may sign up. Closed by default.
+    pub signup: Signup,
+    /// Bytes of storage one organisation may use: media, imports and saved
+    /// revisions together. 0 is no limit (the desktop app).
+    pub storage_quota_bytes: u64,
+    /// How long a request body may go without sending anything before the
+    /// request is cut off.
+    pub body_idle_timeout: std::time::Duration,
+    /// Which saved revisions of a course are kept.
+    pub retention: RetentionPolicy,
     pub session_ttl: chrono::Duration,
     /// Mark the session cookie `Secure`. On by default; browsers accept
     /// `Secure` cookies from `http://localhost` too, so turn it off only to
@@ -77,6 +101,10 @@ pub struct Config {
 impl Default for Config {
     fn default() -> Self {
         Self {
+            signup: Signup::Closed,
+            storage_quota_bytes: 0,
+            body_idle_timeout: std::time::Duration::from_secs(30),
+            retention: RetentionPolicy::default(),
             session_ttl: chrono::Duration::days(14),
             secure_cookies: true,
             max_json_bytes: 16 * 1024 * 1024,
@@ -101,8 +129,14 @@ pub struct AppState {
     pub limits: Arc<limit::Limiters>,
     voiceover: Arc<voiceover::Voiceover>,
     mailer: Arc<mail::Mailer>,
+    /// Held while a closed server decides whether a sign-up is the first
+    /// account or an invited one, so two at once can't both be the first.
+    signup_gate: Arc<tokio::sync::Mutex<()>>,
     /// Held while a tenant's built-in theme packs are installed.
     theme_seeding: Arc<tokio::sync::Mutex<()>>,
+    /// The media paths each reviewed revision uses (revisions never change),
+    /// so a page of images doesn't parse the course once per image.
+    review_media: Arc<review::MediaCache>,
     /// The theme packs every organisation is given: those built into the binary.
     builtin_packs: Arc<Vec<scormcraft_theme_packs::Package>>,
 }
@@ -110,6 +144,8 @@ pub struct AppState {
 impl AppState {
     pub fn new(db: Database, blobs: Arc<dyn BlobStore>, config: Config) -> Self {
         let limits = Arc::new(limit::Limiters::new(&config.limits));
+        db.set_storage_quota(config.storage_quota_bytes);
+        db.set_retention(config.retention);
         let voiceover = Arc::new(voiceover::Voiceover::new(config.kokoro_dir.clone()));
         let mailer = Arc::new(mail::Mailer::new(&config.mail));
         Self {
@@ -119,6 +155,8 @@ impl AppState {
             limits,
             voiceover,
             mailer,
+            signup_gate: Arc::default(),
+            review_media: Arc::default(),
             theme_seeding: Arc::default(),
             builtin_packs: Arc::new(themes::shipped()),
         }
@@ -126,6 +164,34 @@ impl AppState {
 }
 
 impl AppState {
+    /// Housekeeping for a long-running server: forget sessions that have
+    /// expired and prune old course revisions. Returns how many of each.
+    /// Run at start-up and then periodically (see [`AppState::spawn_maintenance`]).
+    pub async fn run_maintenance(&self) -> Result<(u64, usize), scormcraft_store::StoreError> {
+        use scormcraft_store::UserStore;
+        let sessions = self.db.purge_expired_sessions().await?;
+        let revisions = self.db.prune_all_revisions().await?;
+        Ok((sessions, revisions))
+    }
+
+    /// Run [`run_maintenance`](Self::run_maintenance) now and then every hour,
+    /// on the current runtime.
+    pub fn spawn_maintenance(&self) {
+        let state = self.clone();
+        tokio::spawn(async move {
+            loop {
+                match state.run_maintenance().await {
+                    Ok((sessions, revisions)) if sessions + revisions as u64 > 0 => {
+                        tracing::info!(sessions, revisions, "housekeeping: expired sessions and old revisions removed")
+                    }
+                    Ok(_) => {}
+                    Err(e) => tracing::warn!("housekeeping failed: {e}"),
+                }
+                tokio::time::sleep(std::time::Duration::from_secs(3600)).await;
+            }
+        });
+    }
+
     /// Give every organisation these theme packs instead of the ones built
     /// into the binary. For tests.
     pub fn with_builtin_packs(mut self, packs: Vec<scormcraft_theme_packs::Package>) -> Self {
@@ -203,7 +269,7 @@ pub fn app(state: AppState) -> Router {
     let studio = state.config.studio_dir.clone();
     let v1 = Router::new()
         .route("/openapi.json", get(openapi::document))
-        .route("/auth/signup", post(auth::signup))
+        .route("/auth/signup", get(auth::signup_status).post(auth::signup))
         .route("/auth/login", post(auth::login))
         .route("/auth/logout", post(auth::logout))
         .route("/me", get(auth::me).patch(auth::update_me))
@@ -240,8 +306,11 @@ pub fn app(state: AppState) -> Router {
             HeaderValue::from_static("no-cache"),
         ));
     }
+    let body_timeout = state.config.body_idle_timeout;
     router
         .layer(DefaultBodyLimit::max(state.config.max_json_bytes))
+        // A client that stops sending its body is cut off, not waited for.
+        .layer(axum::middleware::from_fn(move |req, next| middleware::body_idle_timeout(body_timeout, req, next)))
         .layer(axum::middleware::from_fn(middleware::json_errors))
         .layer(TraceLayer::new_for_http().make_span_with(|req: &axum::http::Request<_>| {
             let id = req.headers().get(scormcraft_api::REQUEST_ID_HEADER).and_then(|v| v.to_str().ok()).unwrap_or("");

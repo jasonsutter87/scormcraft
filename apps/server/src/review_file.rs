@@ -21,6 +21,14 @@ use crate::AppState;
 /// address; nothing is ever sent to it.
 pub const IMPORTED_EMAIL: &str = "imported@scormcraft.invalid";
 
+/// The most reviewers whose comments may be imported into one course (each
+/// one is kept as a withdrawn review link).
+pub const MAX_IMPORTED_REVIEWERS: usize = 50;
+
+/// How far outside the time a course has existed an imported comment's date
+/// may fall (clocks differ; a day is plenty).
+const DATE_SLACK_DAYS: i64 = 1;
+
 /// A review copy of a course.
 pub struct ReviewCopyFiles {
     /// A name for the copy, without an extension (`Safety-101-review`).
@@ -119,6 +127,24 @@ pub async fn import_review_file(s: &AppState, tenant: &Id, course: &Id, actor: &
     let seen = if file.revision == record.revision { None } else { s.db.get_revision(tenant, course, file.revision).await.ok() };
     let has_slide = |id: &Id| record.course.find_slide(id).is_some() || seen.as_ref().is_some_and(|c| c.find_slide(id).is_some());
 
+    // A date from long before the course, or in the future, is not a real
+    // one: refuse the file rather than let it pin comments to the top or
+    // bottom of the list.
+    let earliest = record.created_at - chrono::Duration::days(DATE_SLACK_DAYS);
+    let latest = now() + chrono::Duration::days(DATE_SLACK_DAYS);
+    for (i, c) in file.comments.iter().enumerate() {
+        if c.created_at < earliest || c.created_at > latest {
+            return Err(format!(
+                "Comment {} is dated {}, which is not a time this course has existed. The file looks altered, so nothing was imported.",
+                i + 1,
+                c.created_at.format("%-d %B %Y")
+            ));
+        }
+    }
+    if file.exported_at < earliest || file.exported_at > latest {
+        return Err("That review file's export date is not a time this course has existed. The file looks altered, so nothing was imported.".into());
+    }
+
     let link = reviewer_link(s, tenant, course, actor, &file).await?;
     let mut known: HashSet<String> = s
         .db
@@ -173,8 +199,14 @@ fn fingerprint(slide: Option<&Id>, pin: Option<(f64, f64)>, body: &str, at_ms: i
 /// it can never be used to open anything.
 async fn reviewer_link(s: &AppState, tenant: &Id, course: &Id, actor: &User, file: &ReviewFile) -> Result<scormcraft_store::ReviewLink, String> {
     let links = s.db.review_links(tenant, course).await.map_err(|e| e.to_string())?;
-    if let Some(l) = links.into_iter().find(|l| l.reviewer_email == IMPORTED_EMAIL && l.reviewer_name == file.reviewer) {
-        return Ok(l);
+    if let Some(l) = links.iter().find(|l| l.reviewer_email == IMPORTED_EMAIL && l.reviewer_name == file.reviewer) {
+        return Ok(l.clone());
+    }
+    let imported = links.iter().filter(|l| l.reviewer_email == IMPORTED_EMAIL).count();
+    if imported >= MAX_IMPORTED_REVIEWERS {
+        return Err(format!(
+            "Comments from {MAX_IMPORTED_REVIEWERS} different reviewers have already been imported into this course, which is the most it keeps."
+        ));
     }
     let token = scormcraft_auth::new_session_token();
     let link = s

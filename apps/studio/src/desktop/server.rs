@@ -225,6 +225,13 @@ pub fn start() -> Result<(), String> {
         mail: MailConfig::Off,
         // One person, one computer: the session doesn't lapse.
         session_ttl: scormcraft_server::local_session_ttl(),
+        // Old revisions are pruned here too, so a long editing session
+        // doesn't grow the database without bound. The same two settings as
+        // the server's (`SCORMCRAFT_REVISIONS_KEEP`, `SCORMCRAFT_REVISIONS_DAILY_DAYS`).
+        retention: scormcraft_server::RetentionPolicy::from_env().unwrap_or_else(|e| {
+            eprintln!("scormcraft: {e}; using the defaults");
+            scormcraft_server::RetentionPolicy::default()
+        }),
         ..Config::default()
     };
     if config.player_dir.is_none() {
@@ -237,6 +244,11 @@ pub fn start() -> Result<(), String> {
     let blobs = Arc::new(LocalBlobStore::owner_only(data.join("media")));
     let state = AppState::new(db, blobs, config);
     let router = app(state.clone());
+    {
+        // Housekeeping now and then: old revisions and expired sessions.
+        let _in_runtime = runtime.enter();
+        state.spawn_maintenance();
+    }
     let session = std::fs::read_to_string(data.join("session")).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
     let embedded = Embedded { router, runtime, data, session: Mutex::new(session), state };
     // No sign-in on the desktop: the one local profile is signed in here,

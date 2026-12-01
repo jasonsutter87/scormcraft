@@ -78,8 +78,48 @@ none: one person, one computer. Review works differently in each (see [Review](#
 | `SCORMCRAFT_MEDIA_DIR` | `media` | where uploaded files are stored |
 | `SCORMCRAFT_MAX_UPLOAD_MB` | `100` | largest upload, in MiB; uploads stream to disk, so this bounds disk per file, not memory |
 | `SCORMCRAFT_SECURE_COOKIES` | `1` | the session cookie is `Secure`; set `0` only to serve plain HTTP in development to a browser that refuses `Secure` cookies on `http://localhost` (Safari). The server warns if it is off on a non-loopback address |
+| `SCORMCRAFT_SIGNUP` | `closed` | who may create an account. Closed (the default): the first account becomes the owner, then only people with an invitation can join. `open` lets anyone who can reach the server sign up |
+| `SCORMCRAFT_STORAGE_QUOTA_GB` | `10` | storage one organisation may use for media, imports and saved revisions together; `0` for no limit. Past it, uploads, imports and saves are refused with a "storage full" error |
+| `SCORMCRAFT_UPLOADS_PER_MINUTE` | `60` | single-file uploads one user may make a minute (imports have `SCORMCRAFT_IMPORTS_PER_MINUTE`) |
+| `SCORMCRAFT_HEADER_TIMEOUT_SECS` | `15` | longest a client may take to send a request's headers; also how long an idle connection is kept between requests |
+| `SCORMCRAFT_BODY_TIMEOUT_SECS` | `30` | longest a request body may go without sending anything (a large upload on a slow link is fine: the clock restarts on each chunk); `0` turns it off |
+| `SCORMCRAFT_MAX_CONNECTIONS` | `512` | connections open at once; more wait to be accepted. Keep it below the process's open-file limit (`ulimit -n`, often 1024) |
+| `SCORMCRAFT_REVISIONS_KEEP` | `100` | saved revisions kept per course; `0` keeps every one. Applies to the desktop app too |
+| `SCORMCRAFT_REVISIONS_DAILY_DAYS` | `90` | beyond those, the last save of each day is kept for this many days. A revision that is named, or that a review link or comment points at, is always kept |
 | `SCORMCRAFT_STUDIO_DIR` | none | built studio files to serve at `/` (see below) |
 | `SCORMCRAFT_TRUST_PROXY` | `0` | set to `1` only behind a reverse proxy that sets `X-Forwarded-For`; rate limits then key on its last entry instead of the socket address |
+
+### Running a public server
+
+A server people reach over the internet needs a little more than `cargo run`:
+
+- **Memory: 4 GB RAM minimum.** Importing a PowerPoint, Storyline or SCORM file unpacks it in memory,
+  and a large one takes a good part of a gigabyte; two imports can run at once. A 2 GB host can be
+  killed by the operating system under a large import.
+- **Put a reverse proxy in front** (Caddy, nginx, or a cloud load balancer) to terminate HTTPS and
+  to add what a general-purpose proxy does better: request size limits, its own header and body
+  timeouts, access logs, and a connection limit per client address. Set `SCORMCRAFT_TRUST_PROXY=1`
+  only then, and make the proxy set `X-Forwarded-For`. The server has its own header and body
+  timeouts and a connection cap, so it is not defenceless without one, but it is not meant to face
+  the internet alone.
+- **Sign-up is closed by default.** The first person to sign up becomes the owner of the first
+  organisation; after that people join by invitation (an owner or admin invites them from the
+  members page, and the person opens the emailed link). The invited address may make its account
+  even though sign-up is closed. Set `SCORMCRAFT_SIGNUP=open` only if anyone should be able to create
+  an account.
+- **Storage** is capped per organisation (`SCORMCRAFT_STORAGE_QUOTA_GB`, 10 GB by default), counting
+  media, imports and saved revisions. Old revisions are pruned (see below), which also frees room.
+  Plan the disk for (organisations x quota), and put the database and the media folder on a disk
+  you monitor.
+- **Revisions**: the newest 100 saves of each course are kept, plus the last save of each day for
+  90 days, plus any named revision or one a review link points at. Change it with
+  `SCORMCRAFT_REVISIONS_KEEP` and `SCORMCRAFT_REVISIONS_DAILY_DAYS` (`0` keeps every revision).
+  Pruning runs at start-up and then hourly, so a database from an earlier version is trimmed on
+  its first start.
+- **Email** (`SCORMCRAFT_SMTP_URL`, `SCORMCRAFT_MAIL_FROM`) is needed for invitation and review links to
+  be sent; without it the links are shown to the person who made them.
+- Run the server as an ordinary user, with `LimitNOFILE` raised above `SCORMCRAFT_MAX_CONNECTIONS`
+  if the service manager sets a low one, and keep `SCORMCRAFT_SECURE_COOKIES` at `1`.
 
 ## Browser player
 

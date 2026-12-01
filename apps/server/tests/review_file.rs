@@ -37,17 +37,26 @@ async fn env() -> Env {
     Env { state, tenant, user: profile.user, course, _dirs: vec![media, player] }
 }
 
+/// A moment `minutes` before the first time this is asked: comments must be
+/// dated within the time the course has existed, so the tests' dates follow
+/// the clock, but stay the same for the whole test run.
+fn when(minutes: i64) -> String {
+    static ANCHOR: std::sync::OnceLock<chrono::DateTime<chrono::Utc>> = std::sync::OnceLock::new();
+    let anchor = *ANCHOR.get_or_init(|| chrono::DateTime::from_timestamp_millis(chrono::Utc::now().timestamp_millis()).unwrap());
+    (anchor - chrono::Duration::minutes(minutes)).to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
+}
+
 fn comments_file(e: &Env, revision: u64) -> Value {
     let slides: Vec<_> = e.course.slides().map(|s| s.id().as_str().to_owned()).collect();
     json!({
         "format": "scormcraft-review", "version": 1,
         "course": { "id": e.course.id.as_str(), "revision": revision, "title": "T" },
         "reviewer": { "name": "Priya" },
-        "exportedAt": "2026-01-02T03:04:05.000Z",
+        "exportedAt": when(0),
         "comments": [
-            { "id": "a1", "slideId": slides[0], "x": 0.25, "y": 0.5, "text": "Typo in the title", "createdAt": "2026-01-02T03:00:00.000Z" },
-            { "id": "b2", "slideId": slides[1], "x": null, "y": null, "text": "<b>bold</b> & <script>alert(1)</script>", "createdAt": "2026-01-02T03:01:00.000Z" },
-            { "id": "c3", "slideId": null, "x": null, "y": null, "text": "Lovely overall", "createdAt": "2026-01-02T03:02:00.000Z" }
+            { "id": "a1", "slideId": slides[0], "x": 0.25, "y": 0.5, "text": "Typo in the title", "createdAt": when(5) },
+            { "id": "b2", "slideId": slides[1], "x": null, "y": null, "text": "<b>bold</b> & <script>alert(1)</script>", "createdAt": when(4) },
+            { "id": "c3", "slideId": null, "x": null, "y": null, "text": "Lovely overall", "createdAt": when(3) }
         ]
     })
 }
@@ -93,7 +102,7 @@ async fn comments_round_trip_into_the_review_model() {
     assert!(first.link_id.is_some() && first.user_id.is_none(), "shows as a reviewer's comment");
     assert_eq!((first.x, first.y), (Some(0.25), Some(0.5)));
     assert_eq!(first.slide_id.as_ref(), e.course.slides().next().map(|s| s.id()));
-    assert_eq!(first.created_at.to_rfc3339(), "2026-01-02T03:00:00+00:00", "keeps when the reviewer wrote it");
+    assert_eq!(first.created_at.to_rfc3339_opts(chrono::SecondsFormat::Millis, true), when(5), "keeps when the reviewer wrote it");
     assert!(all.iter().any(|c| c.slide_id.is_none() && c.body == "Lovely overall"));
 }
 
@@ -110,7 +119,7 @@ async fn importing_the_same_file_twice_adds_nothing() {
     assert_eq!(e.state.db.review_links(&e.tenant, &e.course.id).await.unwrap().len(), 1);
     // A later file from the same reviewer with one new comment adds only that.
     let mut more = comments_file(&e, 1);
-    more["comments"].as_array_mut().unwrap().push(json!({ "id": "d4", "slideId": null, "x": null, "y": null, "text": "One more", "createdAt": "2026-01-03T00:00:00Z" }));
+    more["comments"].as_array_mut().unwrap().push(json!({ "id": "d4", "slideId": null, "x": null, "y": null, "text": "One more", "createdAt": when(1) }));
     let r = import(&e, &more).await.unwrap();
     assert_eq!((r.added, r.already_there), (1, 3));
     assert_eq!(e.state.db.comments(&e.tenant, &e.course.id).await.unwrap().len(), 4);
@@ -211,4 +220,38 @@ async fn imports_a_file_exported_by_a_real_browser() {
     for c in e.state.db.comments(&e.tenant, &e.course.id).await.unwrap() {
         println!("IMPORTED {} | slide {:?} | pin {:?},{:?} | {}", c.author_name, c.slide_id.map(|s| s.to_string()), c.x, c.y, c.body);
     }
+}
+
+#[tokio::test]
+async fn impossible_dates_are_refused_and_nothing_is_stored() {
+    let e = env().await;
+    for bad in ["9999-12-31T00:00:00Z", "1970-01-01T00:00:00Z", "2001-01-01T00:00:00Z"] {
+        let mut f = comments_file(&e, 1);
+        f["comments"][1]["createdAt"] = json!(bad);
+        let err = import(&e, &f).await.unwrap_err();
+        assert!(err.contains("not a time this course has existed"), "{bad}: {err}");
+    }
+    let mut f = comments_file(&e, 1);
+    f["exportedAt"] = json!("9999-12-31T00:00:00Z");
+    assert!(import(&e, &f).await.unwrap_err().contains("export date"));
+    assert!(e.state.db.comments(&e.tenant, &e.course.id).await.unwrap().is_empty());
+    assert!(e.state.db.review_links(&e.tenant, &e.course.id).await.unwrap().is_empty(), "no link made either");
+}
+
+#[tokio::test]
+async fn reviewers_imported_into_one_course_are_capped() {
+    let e = env().await;
+    for i in 0..scormcraft_server::MAX_IMPORTED_REVIEWERS {
+        let mut f = comments_file(&e, 1);
+        f["reviewer"]["name"] = json!(format!("Reviewer {i}"));
+        import(&e, &f).await.unwrap();
+    }
+    let mut f = comments_file(&e, 1);
+    f["reviewer"]["name"] = json!("One too many");
+    assert!(import(&e, &f).await.unwrap_err().contains("most it keeps"));
+    // An existing reviewer can still add comments.
+    let mut again = comments_file(&e, 1);
+    again["reviewer"]["name"] = json!("Reviewer 0");
+    assert!(import(&e, &again).await.is_ok());
+    assert_eq!(e.state.db.review_links(&e.tenant, &e.course.id).await.unwrap().len(), scormcraft_server::MAX_IMPORTED_REVIEWERS);
 }

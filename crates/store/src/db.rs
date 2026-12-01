@@ -1,11 +1,12 @@
 //! Connection handling and schema migrations.
 
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex as StdMutex};
 
 use libsql::Connection;
 use tokio::sync::Mutex;
 
-use crate::{Result, StoreError};
+use crate::{Result, RetentionPolicy, StoreError};
 
 /// Ordered schema migrations. Append only: a shipped migration never changes.
 /// The applied count is tracked in SQLite's `user_version`; a database whose
@@ -294,6 +295,19 @@ const MIGRATIONS: &[&str] = &[
         updated_at      TEXT NOT NULL
     );
     "#,
+    // 12: what an organisation's saved documents take, for its storage quota
+    // (kept as a running total: summing the documents themselves would read
+    // every one), and a label a revision can carry, which keeps it from
+    // being pruned (see `RetentionPolicy`).
+    r#"
+    ALTER TABLE course_revisions ADD COLUMN label TEXT;
+    CREATE TABLE tenant_doc_bytes (
+        tenant_id   TEXT PRIMARY KEY,
+        bytes       INTEGER NOT NULL
+    );
+    INSERT INTO tenant_doc_bytes (tenant_id, bytes)
+        SELECT tenant_id, SUM(length(CAST(document AS BLOB))) FROM course_revisions GROUP BY tenant_id;
+    "#,
 ];
 
 /// A libSQL database with SCORMCraft's schema applied.
@@ -302,6 +316,9 @@ pub struct Database {
     // One connection, serialised: SQLite allows one writer, and this keeps
     // transactions from interleaving. Revisit for a hosted backend.
     conn: Arc<Mutex<Connection>>,
+    /// Bytes an organisation may store (media, imports, revisions); 0 is no limit.
+    quota: Arc<AtomicU64>,
+    retention: Arc<StdMutex<RetentionPolicy>>,
 }
 
 #[cfg(feature = "remote")]
@@ -332,7 +349,11 @@ impl Database {
         if !url.contains("://") {
             conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;").await?;
         }
-        let this = Self { conn: Arc::new(Mutex::new(conn)) };
+        let this = Self {
+            conn: Arc::new(Mutex::new(conn)),
+            quota: Arc::default(),
+            retention: Arc::new(StdMutex::new(RetentionPolicy::default())),
+        };
         this.migrate().await?;
         Ok(this)
     }
@@ -340,6 +361,25 @@ impl Database {
     /// A fresh in-memory database, for tests.
     pub async fn in_memory() -> Result<Self> {
         Self::open(":memory:", None).await
+    }
+
+    /// Limit what one organisation may store, in bytes (0: no limit, the
+    /// default). Checked when a file is stored and when a course is saved.
+    pub fn set_storage_quota(&self, bytes: u64) {
+        self.quota.store(bytes, Ordering::Relaxed);
+    }
+
+    pub fn storage_quota(&self) -> u64 {
+        self.quota.load(Ordering::Relaxed)
+    }
+
+    /// Which saved revisions are kept (see [`RetentionPolicy`]).
+    pub fn set_retention(&self, policy: RetentionPolicy) {
+        *self.retention.lock().unwrap_or_else(|e| e.into_inner()) = policy;
+    }
+
+    pub fn retention(&self) -> RetentionPolicy {
+        *self.retention.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(crate) async fn conn(&self) -> tokio::sync::MutexGuard<'_, Connection> {

@@ -5,6 +5,7 @@ pub mod access;
 pub mod compat;
 pub mod limits;
 pub mod schema;
+pub mod text;
 pub mod types;
 pub mod validate;
 

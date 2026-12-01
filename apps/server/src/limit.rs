@@ -65,6 +65,13 @@ pub struct Limits {
     /// Imports (courses and theme packs) by one user. Each one unpacks up to
     /// hundreds of megabytes.
     pub import_per_user: Rate,
+    /// Files uploaded by one user (single files; imports have their own limit).
+    pub upload_per_user: Rate,
+    /// Requests to one review link's page, media and comments. Each one reads
+    /// and parses the shared course.
+    pub review_view_per_link: Rate,
+    /// The same, from one client address, whatever links it uses.
+    pub review_view_per_ip: Rate,
     /// Imports unpacked at once, server-wide. More wait up to `hash_wait`,
     /// then get `429`.
     pub concurrent_imports: usize,
@@ -91,6 +98,9 @@ impl Default for Limits {
             mail_per_tenant: Rate::new(200, 24 * 60 * MINUTE),
             mail_per_recipient: Rate::new(5, 24 * 60 * MINUTE),
             import_per_user: Rate::new(10, MINUTE),
+            upload_per_user: Rate::new(60, MINUTE),
+            review_view_per_link: Rate::new(120, MINUTE),
+            review_view_per_ip: Rate::new(240, MINUTE),
             concurrent_imports: 2,
             concurrent_hashes: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4),
             hash_wait: Duration::from_secs(5),
@@ -108,16 +118,28 @@ struct Bucket {
 #[derive(Debug)]
 pub struct Limiter {
     rate: Rate,
-    buckets: Mutex<HashMap<String, Bucket>>,
+    buckets: Mutex<Buckets>,
 }
 
-/// Above this many keys, buckets that have refilled completely are dropped
+#[derive(Debug)]
+struct Buckets {
+    map: HashMap<String, Bucket>,
+    /// The size at which the next sweep for full buckets runs. After a
+    /// sweep it is twice what was left (never below [`PRUNE_AT`]), so a
+    /// sweep's cost is paid for by the inserts since the last one: pruning
+    /// is linear overall, not once per insert.
+    prune_at: usize,
+    /// Sweeps made, for tests.
+    sweeps: usize,
+}
+
+/// At this many keys, buckets that have refilled completely are dropped
 /// (they are indistinguishable from a new one).
 const PRUNE_AT: usize = 10_000;
 
 impl Limiter {
     pub fn new(rate: Rate) -> Self {
-        Self { rate, buckets: Mutex::new(HashMap::new()) }
+        Self { rate, buckets: Mutex::new(Buckets { map: HashMap::new(), prune_at: PRUNE_AT, sweeps: 0 }) }
     }
 
     fn refill(&self, b: &mut Bucket, now: Instant) {
@@ -133,14 +155,17 @@ impl Limiter {
 
     /// `Err` is the whole seconds until a request would be allowed.
     fn take_at(&self, key: &str, now: Instant) -> Result<(), u64> {
-        let mut map = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        if map.len() >= PRUNE_AT {
+        let mut guard = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+        let Buckets { map, prune_at, sweeps } = &mut *guard;
+        if map.len() >= *prune_at {
             let full = f64::from(self.rate.burst);
             map.retain(|_, b| {
                 let mut b = *b;
                 self.refill(&mut b, now);
                 b.tokens < full
             });
+            *prune_at = PRUNE_AT.max(map.len().saturating_mul(2));
+            *sweeps += 1;
         }
         let b = map.entry(key.to_owned()).or_insert(Bucket { tokens: f64::from(self.rate.burst), at: now });
         self.refill(b, now);
@@ -156,8 +181,8 @@ impl Limiter {
     /// Return a request spent by [`take`](Self::take), for one that turned
     /// out not to count (a successful login).
     pub fn give_back(&self, key: &str) {
-        let mut map = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
-        if let Some(b) = map.get_mut(key) {
+        let mut guard = self.buckets.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(b) = guard.map.get_mut(key) {
             b.tokens = (b.tokens + 1.0).min(f64::from(self.rate.burst));
         }
     }
@@ -174,6 +199,9 @@ pub struct Limiters {
     pub voiceover: Limiter,
     pub export: Limiter,
     pub review_comment: Limiter,
+    review_view_link: Limiter,
+    review_view_ip: Limiter,
+    upload_user: Limiter,
     mail_user: Limiter,
     mail_tenant: Limiter,
     mail_recipient: Limiter,
@@ -194,6 +222,9 @@ impl Limiters {
             voiceover: Limiter::new(l.voiceover_per_user),
             export: Limiter::new(l.export_per_user),
             review_comment: Limiter::new(l.review_comment_per_link),
+            review_view_link: Limiter::new(l.review_view_per_link),
+            review_view_ip: Limiter::new(l.review_view_per_ip),
+            upload_user: Limiter::new(l.upload_per_user),
             mail_user: Limiter::new(l.mail_per_user),
             mail_tenant: Limiter::new(l.mail_per_tenant),
             mail_recipient: Limiter::new(l.mail_per_recipient),
@@ -202,6 +233,18 @@ impl Limiters {
             hashing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_hashes)),
             hash_wait: l.hash_wait,
         }
+    }
+
+    /// A reviewer's request for a review link's page, media or comments, from
+    /// `ip`: counted against the link and against the address.
+    pub fn review_view(&self, link: &str, ip: &str) -> ApiResult<()> {
+        self.review_view_ip.take(ip)?;
+        self.review_view_link.take(link)
+    }
+
+    /// Before `user` uploads a file.
+    pub fn upload(&self, user: &str) -> ApiResult<()> {
+        self.upload_user.take(user)
     }
 
     /// Before SCORMCraft emails `to` because `user` in `tenant` asked it to.
@@ -330,7 +373,39 @@ mod tests {
         }
         // Long after, every bucket is full again and the next insert drops them.
         l.take_at("new", t0 + Duration::from_secs(60)).unwrap();
-        assert_eq!(l.buckets.lock().unwrap().len(), 1);
+        assert_eq!(l.buckets.lock().unwrap().map.len(), 1);
+    }
+
+    #[test]
+    fn pruning_is_linear_not_once_per_insert() {
+        // Many distinct keys, none full: the old code swept the whole map on
+        // every insert past 10,000 keys.
+        let l = Limiter::new(Rate::new(2, Duration::from_secs(3600)));
+        let t0 = Instant::now();
+        let n = 200_000;
+        let start = Instant::now();
+        for i in 0..n {
+            l.take_at(&i.to_string(), t0).unwrap();
+        }
+        let sweeps = l.buckets.lock().unwrap().sweeps;
+        // Doubling thresholds from 10,000: 10k, 20k, 40k, 80k, 160k.
+        assert!(sweeps <= 6, "{sweeps} sweeps for {n} inserts");
+        // Generous, so a slow machine passes; the quadratic code took minutes.
+        assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn review_views_are_limited_per_link_and_per_address() {
+        let l = Limiters::new(&Limits {
+            review_view_per_link: Rate::new(2, MINUTE),
+            review_view_per_ip: Rate::new(3, MINUTE),
+            ..Limits::default()
+        });
+        assert!(l.review_view("link-a", "1.1.1.1").is_ok());
+        assert!(l.review_view("link-a", "1.1.1.1").is_ok());
+        assert!(l.review_view("link-a", "1.1.1.1").is_err(), "the link's share is spent");
+        assert!(l.review_view("link-b", "2.2.2.2").is_ok(), "another link and address is untouched");
+        assert!(l.review_view("link-c", "1.1.1.1").is_err(), "the address has made 3 requests");
     }
 
     #[test]
