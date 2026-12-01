@@ -85,8 +85,8 @@ pub fn use_review(doc: Doc, ui: Ui) -> Review {
 
 /// Whether the signed-in member may share courses.
 fn can_share() -> bool {
-    // The Mac app has one person, who can do everything.
-    if cfg!(feature = "desktop") {
+    // The Mac app (and /try) has one person, who can do everything.
+    if crate::LOCAL {
         return true;
     }
     let session = use_context::<Session>();
@@ -304,7 +304,12 @@ fn ReviewersTab(share: bool) -> Element {
         let _ = share;
         rsx! { super::review_file::ReviewFilePane {} }
     }
-    #[cfg(not(feature = "desktop"))]
+    #[cfg(feature = "try")]
+    {
+        let _ = share;
+        rsx! { p { class: "review-empty studio-muted", "Sharing a course for review needs the SCORMCraft app. Download it from tryscormcraft.com to send a review copy." } }
+    }
+    #[cfg(not(any(feature = "desktop", feature = "try")))]
     if share {
         rsx! { Reviewers {} }
     } else {
@@ -610,7 +615,7 @@ fn NewLink(created: ReviewLinkCreated, on_close: EventHandler<()>) -> Element {
     }
 }
 
-#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // review links are for a server; the Mac app uses a review file
 fn select_review_url() {
     crate::page::select_text(".review-url input");
 }

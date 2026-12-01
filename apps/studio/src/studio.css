@@ -21,6 +21,9 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .studio-muted { color: var(--muted); }
 .studio-error { color: var(--bad); white-space: pre-wrap; }
 .studio-notice { padding: 10px 14px; border-radius: var(--r); background: var(--warn-soft); color: var(--ink); white-space: pre-wrap; }
+/* /try: where the visitor's work is kept, above the library. */
+.try-notice { white-space: normal; display: flex; flex-wrap: wrap; gap: 8px 16px; align-items: center; justify-content: space-between; margin-bottom: 16px; }
+.try-notice p { margin: 0; }
 .studio-spacer { flex: 1; }
 .studio-button { appearance: none; display: inline-flex; align-items: center; gap: 6px; height: 32px; border: 0; background: var(--accent); color: var(--on-accent); padding: 0 14px; border-radius: var(--r); cursor: pointer; white-space: nowrap; font-weight: 600; box-shadow: 0 1px 2px var(--accent-ring); transition: background .12s; }
 .studio-button:hover:not(:disabled) { background: var(--accent-hover); }
