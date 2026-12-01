@@ -201,9 +201,14 @@ fn resources() -> Vec<PathBuf> {
 pub fn start() -> Result<(), String> {
     let data = data_dir();
     migrate_legacy_data(&data);
-    std::fs::create_dir_all(data.join("media")).map_err(|e| format!("{}: {e}", data.display()))?;
+    // Owner-only: the folder 0700, the database, session and media files 0600 (also for installs made before).
+    super::private::create_dir(&data.join("media")).map_err(|e| format!("{}: {e}", data.display()))?;
+    let ours = super::private::tighten(&data) == super::private::Outcome::Tightened;
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("scormcraft-server").build().map_err(|e| e.to_string())?;
     let db_url = std::env::var("SCORMCRAFT_DB").unwrap_or_else(|_| data.join("scormcraft.db").display().to_string());
+    if std::env::var_os("SCORMCRAFT_DB").is_none() {
+        super::private::create_file(&data.join("scormcraft.db"));
+    }
     let db = runtime.block_on(Database::open(&db_url, None)).map_err(|e| format!("database {db_url}: {e}"))?;
     let roots = resources();
     let pick = |env: &str, rel: &str| found(env, &roots.iter().map(|r| r.join(rel)).collect::<Vec<_>>());
@@ -225,7 +230,11 @@ pub fn start() -> Result<(), String> {
     if config.player_dir.is_none() {
         eprintln!("scormcraft: no course player found (set SCORMCRAFT_PLAYER_DIR, or build it: cd apps/player-web && dx build --platform web --profile player); export is unavailable");
     }
-    let blobs = Arc::new(LocalBlobStore::new(data.join("media")));
+    // SQLite's -wal and -shm files exist now; make sure they are private too.
+    if ours {
+        super::private::tighten(&data);
+    }
+    let blobs = Arc::new(LocalBlobStore::owner_only(data.join("media")));
     let state = AppState::new(db, blobs, config);
     let router = app(state.clone());
     let session = std::fs::read_to_string(data.join("session")).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());

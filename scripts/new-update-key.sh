@@ -83,8 +83,8 @@ fi
 
 echo
 echo "2. Put the private key and its passphrase in GitHub's secrets. Run these yourself:"
-echo "     gh secret set UPDATE_SIGNING_KEY -R $REPO < $KEY"
-echo "     gh secret set UPDATE_SIGNING_KEY_PASSPHRASE -R $REPO      (it asks you to type the passphrase)"
+echo "     gh secret set UPDATE_SIGNING_KEY --env release -R $REPO < $KEY"
+echo "     gh secret set UPDATE_SIGNING_KEY_PASSPHRASE --env release -R $REPO      (it asks you to type the passphrase)"
 if [ "$ID" != v1 ]; then
   echo "   (Only when you switch signing to $ID; until then the secrets hold the old key.)"
 fi

@@ -30,11 +30,35 @@ pub trait BlobStore: Send + Sync {
 #[derive(Debug, Clone)]
 pub struct LocalBlobStore {
     root: PathBuf,
+    /// Make folders `0700` and files `0600` (Unix), for a single-user desktop install.
+    owner_only: bool,
 }
 
 impl LocalBlobStore {
     pub fn new(root: impl Into<PathBuf>) -> Self {
-        Self { root: root.into() }
+        Self { root: root.into(), owner_only: false }
+    }
+
+    /// Like [`LocalBlobStore::new`], but every folder and file it creates is
+    /// readable by its owner only (folders `0700`, files `0600`; Unix).
+    pub fn owner_only(root: impl Into<PathBuf>) -> Self {
+        Self { root: root.into(), owner_only: true }
+    }
+
+    async fn make_dir(&self, dir: &std::path::Path) -> std::io::Result<()> {
+        #[cfg(unix)]
+        if self.owner_only {
+            return tokio::fs::DirBuilder::new().recursive(true).mode(0o700).create(dir).await;
+        }
+        tokio::fs::create_dir_all(dir).await
+    }
+
+    async fn create_file(&self, path: &std::path::Path) -> std::io::Result<tokio::fs::File> {
+        #[cfg(unix)]
+        if self.owner_only {
+            return tokio::fs::OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(path).await;
+        }
+        tokio::fs::File::create(path).await
     }
 
     fn path(&self, key: &str) -> Result<PathBuf> {
@@ -50,12 +74,12 @@ impl BlobStore for LocalBlobStore {
     async fn put(&self, key: &str, src: &mut (dyn AsyncRead + Send + Unpin)) -> Result<u64> {
         let path = self.path(key)?;
         if let Some(dir) = path.parent() {
-            tokio::fs::create_dir_all(dir).await?;
+            self.make_dir(dir).await?;
         }
         // Write then rename, so a reader never sees a partial file.
         let tmp = path.with_extension("partial");
         let written = async {
-            let mut file = tokio::fs::File::create(&tmp).await?;
+            let mut file = self.create_file(&tmp).await?;
             let n = tokio::io::copy(src, &mut file).await?;
             file.flush().await?;
             Ok::<_, std::io::Error>(n)

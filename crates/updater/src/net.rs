@@ -36,19 +36,34 @@ pub fn get(url: &str, limit: usize, timeout: Duration) -> Result<Vec<u8>, String
         if status != 200 {
             return Err(format!("GitHub answered {status}"));
         }
-        let mut body = Vec::new();
-        resp.body_mut().as_reader().take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| format!("the download broke off: {e}"))?;
-        if body.len() > limit {
-            return Err("the download is larger than expected".into());
-        }
-        return Ok(body);
+        return read_capped(resp.body_mut().as_reader(), limit);
     }
     Err("too many redirects".into())
+}
+
+/// Read at most `limit` bytes. The buffer is sized once for the most that can
+/// arrive (the signed manifest names the exact size), so it never doubles
+/// while it grows; more than `limit` bytes is an error.
+fn read_capped(reader: impl Read, limit: usize) -> Result<Vec<u8>, String> {
+    let mut body = Vec::new();
+    body.try_reserve_exact(limit.saturating_add(1)).map_err(|_| "not enough memory for the download".to_string())?;
+    reader.take(limit as u64 + 1).read_to_end(&mut body).map_err(|e| format!("the download broke off: {e}"))?;
+    if body.len() > limit {
+        return Err("the download is larger than expected".into());
+    }
+    Ok(body)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_read_is_capped_at_the_limit() {
+        assert_eq!(read_capped(&b"12345"[..], 5).unwrap(), b"12345");
+        assert!(read_capped(&b"123456"[..], 5).unwrap_err().contains("larger"));
+        assert_eq!(read_capped(&b""[..], 5).unwrap(), b"");
+    }
 
     #[test]
     fn nothing_outside_the_releases_is_fetched() {

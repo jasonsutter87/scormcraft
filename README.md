@@ -73,7 +73,7 @@ a report of anything that changed on the way in.
 SCORMCraft is written in Rust with [Dioxus](https://dioxuslabs.com).
 
 ```sh
-cargo build --workspace && cargo test --workspace
+cargo build --locked --workspace && cargo test --locked --workspace
 ```
 
 Building the apps, running the server, the CLI, the API and how releases are

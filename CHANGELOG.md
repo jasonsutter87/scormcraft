@@ -14,6 +14,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 - With a block selected in the Classic layout, the slide could sit too far left, cutting off its edge; the slide now stays centred and fully visible at Fit.
 - The Animations pane said "Missing object" for animations on blocks inside rows, columns and groups (such as the example courses). They are named now, and motion paths on those blocks show and edit too.
 - A copy of SCORMCraft without its course player now says so plainly ("This copy of SCORMCraft is missing its course player, so it can't export. Download SCORMCraft again from tryscormcraft.com.") instead of naming a setting. Mac, Windows and Linux builds are refused if the player didn't build.
+- Hardening for 0.1.0 (desktop app): the updater is stricter about the version and address it accepts, only tidies up files it made itself, and no longer holds a whole download in memory twice; the app's data folder is readable by you only (folder `0700`, files `0600`, also for existing installs; a folder you choose with `SCORMCRAFT_DATA_DIR` that someone else owns is left alone); the thank-you list in About drops hidden and direction-changing characters from names. Releases are built with locked dependencies and pinned actions.
 
 ## [0.1.0] - 2026-12-01
 
