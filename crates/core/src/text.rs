@@ -45,7 +45,7 @@ fn is_invisible(c: char) -> bool {
 pub fn html_nests_too_deeply(html: &str) -> bool {
     const IMPLIED_END: &[&str] = &[
         "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr", "p", "li", "dt", "dd", "tr", "td",
-        "th", "thead", "tbody", "tfoot", "option", "optgroup", "html", "head", "body", "script", "style", "!doctype",
+        "th", "thead", "tbody", "tfoot", "option", "optgroup", "html", "head", "body", "script", "style",
     ];
     let b = html.as_bytes();
     let (mut i, mut tags) = (0, 0usize);
@@ -54,10 +54,20 @@ pub fn html_nests_too_deeply(html: &str) -> bool {
         i += off + 1;
         let closing = b.get(i) == Some(&b'/');
         let start = i + usize::from(closing);
-        let end = b[start..].iter().position(|c| !(c.is_ascii_alphanumeric() || *c == b'-' || *c == b'!')).map_or(b.len(), |n| start + n);
+        // A tag name starts with an ASCII letter and runs, as in the parser, up to
+        // whitespace, `/` or `>`; anything else after `<` (`<!`, `<?`, `</3`) is not
+        // an element.
+        if !b.get(start).is_some_and(u8::is_ascii_alphabetic) {
+            i = start;
+            continue;
+        }
+        let end = b[start..]
+            .iter()
+            .position(|c| matches!(c, b'\t' | b'\n' | b'\x0c' | b'\r' | b' ' | b'/' | b'>'))
+            .map_or(b.len(), |n| start + n);
         let name = html[start..end].to_ascii_lowercase();
         i = end;
-        if name.is_empty() || IMPLIED_END.contains(&name.as_str()) {
+        if IMPLIED_END.contains(&name.as_str()) {
             continue;
         }
         tags += 1;
@@ -109,5 +119,18 @@ mod tests {
         assert!(!deep(&"<div><p>x</p></div>".repeat(50_000)));
         assert!(!deep("<div><span>a</span></div><p>b<br>c"));
         assert!(deep(&"<b></zz>".repeat(300)));
+    }
+
+    #[test]
+    fn end_tag_names_are_read_like_the_parser() {
+        use super::html_nests_too_deeply as deep;
+        // `</span_>` closes nothing for the parser, so it must not close `<span>` here.
+        assert!(deep(&"<span></span_></zz>".repeat(300)));
+        assert!(deep(&"<div></div.x>".repeat(300)));
+        assert!(deep(&"<div></div\u{e9}>".repeat(300)));
+        assert!(deep(&"<x_y>".repeat(300)));
+        // Whitespace, `/` and attributes end the name as usual.
+        assert!(!deep(&"<div class=a><span>x</span ></div\n>".repeat(5_000)));
+        assert!(!deep(&"<br/><img src=a /><!-- c --><!doctype html><?xml x?></3>".repeat(5_000)));
     }
 }
