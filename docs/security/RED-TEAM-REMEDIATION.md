@@ -282,7 +282,7 @@ as the owner decided (see the finding).
     `409`).
   - Ignoring client ids always breaks that same contract.
 
-  Course ids are also not always secret UUIDs: a Lectern import keeps its
+  Course ids are also not always secret UUIDs: a prototype import keeps its
   file's id. So with global uniqueness, the first tenant to import a shared
   file blocked every other tenant from importing it, and could squat ids
   from public files. Per-tenant keys fix the oracle and that denial of
