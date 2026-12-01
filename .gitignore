@@ -11,6 +11,8 @@ __pycache__/
 
 # Security gate working reports (never published as-is; see CONTRIBUTING.md and SECURITY.md)
 security-reports/
+# Full security reviews stay on the maintainer's computer; only the user-facing list is published.
+docs/security/
 
 # Tombstones pass output (see docs/dev/tombstones.md)
 .tombstones/
