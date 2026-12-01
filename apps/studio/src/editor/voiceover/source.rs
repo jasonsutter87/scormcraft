@@ -266,18 +266,6 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn voice_ids_read_as_names() {
-        assert_eq!(voice_label("af_heart"), "Heart");
-        assert_eq!(voice_label("bm_george"), "George");
-        assert_eq!(voice_label("plain"), "Plain");
-    }
-}
-
 /// Why voiceover can't be generated here, in the words this person needs. The
 /// app and the browser version don't include the speech model yet (a download
 /// for it is planned); on a self-hosted server it is the admin's to install.
@@ -288,5 +276,17 @@ fn unavailable_message() -> &'static str {
         "Generating voiceover isn't included in this version of SCORMCraft yet: it needs a speech model that a coming update will let you download. You can upload a recording instead, and make subtitles from it."
     } else {
         "Kokoro isn't installed on this server. Set SCORMCRAFT_KOKORO_DIR to the folder with the Kokoro model and restart it."
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn voice_ids_read_as_names() {
+        assert_eq!(voice_label("af_heart"), "Heart");
+        assert_eq!(voice_label("bm_george"), "George");
+        assert_eq!(voice_label("plain"), "Plain");
     }
 }
