@@ -5,6 +5,7 @@
 mod commands;
 mod design;
 mod format;
+pub(super) mod gallery;
 pub(super) mod home;
 mod insert;
 mod office;
@@ -199,15 +200,8 @@ pub fn Divider() -> Element {
 // ---------------------------------------------------------------------------
 
 /// A labelled group of controls, separated from its neighbours by a rule.
-#[component]
-pub fn Group(label: String, children: Element) -> Element {
-    rsx! {
-        div { class: "ribbon-group", role: "group", "aria-label": "{label}",
-            div { class: "ribbon-group-items", {children} }
-            div { class: "ribbon-group-label", "{label}" }
-        }
-    }
-}
+/// In the Classic ribbon it folds into a button when there isn't room.
+pub use gallery::FoldGroup as Group;
 
 /// A column of small controls.
 #[component]

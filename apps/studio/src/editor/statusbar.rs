@@ -47,8 +47,7 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
             button { r#type: "button", class: if (ui.format_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.format_pane)() { "true" } else { "false" }, onclick: move |_| ui.format_pane.toggle(),
                 Icon { name: "format-pane" } span { "Format" }
             }
-            // The Classic layout has these beside the view tabs.
-            if crate::skin::store::layout() != crate::skin::Layout::Ribbon {
+            // The Classic layout also has icons beside the view tabs.
             span { class: "statusbar-device", role: "group", "aria-label": "Show the slide on",
                 button { r#type: "button", class: if phone { "statusbar-toggle" } else { "statusbar-toggle on" }, "aria-pressed": if phone { "false" } else { "true" }, title: "Desktop", onclick: move |_| ui.phone_view.set(false),
                     Icon { name: "desktop" } span { "Desktop" }
@@ -56,7 +55,6 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
                 button { r#type: "button", class: if phone { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if phone { "true" } else { "false" }, title: "Phone, held upright", onclick: move |_| ui.phone_view.set(true),
                     Icon { name: "phone" } span { "Phone" }
                 }
-            }
             }
             span { class: "statusbar-zoom",
                 button { r#type: "button", "aria-label": "Zoom out", onclick: move |_| ui.step_zoom(false), "−" }
@@ -103,5 +101,18 @@ pub(super) fn SaveText() -> Element {
                 crate::page::reload();
             }, "Reload" }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// The labelled Desktop | Phone toggle is in the status bar in every
+    /// layout, Classic included (its icons in the view tabs are extra).
+    #[test]
+    fn the_device_toggle_is_not_hidden_in_the_classic_layout() {
+        let source = include_str!("statusbar.rs");
+        let code = source.split("#[cfg(test)]").next().unwrap();
+        assert!(!code.contains(&["Layout", "Ribbon"].join("::")), "the status bar must not branch on the ribbon layout");
+        assert!(code.contains("\"Show the slide on\"") && code.contains("span { \"Desktop\" }") && code.contains("span { \"Phone\" }"));
     }
 }

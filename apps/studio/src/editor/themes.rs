@@ -278,6 +278,7 @@ pub fn ThemeLibrary() -> Element {
         PackState::Ready(list) if list.is_empty() => rsx! {
             div { class: "ribbon-hint", "No themes yet. Use Import theme in the course library to add a .scormcrafttheme file." }
         },
+        PackState::Ready(list) if super::ribbon::is_office() => rsx! { PackGallery { list: list.to_vec() } },
         PackState::Ready(list) => rsx! {
             ul { class: "pack-list", "aria-label": "Themes",
                 for p in list.iter() {
@@ -285,6 +286,54 @@ pub fn ThemeLibrary() -> Element {
                 }
             }
         },
+    }
+}
+
+/// The Classic ribbon's theme gallery: a tile per pack (its name and its
+/// colourways' swatches), the one in use marked. A tile opens the full cards
+/// in a panel, where a pack is applied, so nothing sits over the tiles.
+#[component]
+fn PackGallery(list: Vec<ThemePackResponse>) -> Element {
+    let doc = use_context::<Doc>();
+    let mut open = use_signal(|| false);
+    let used = doc.course.read().theme.pack.clone().map(|p| p.id);
+    let selected = used.as_ref().and_then(|id| list.iter().position(|p| &p.pack.id == id));
+    let names: Vec<ThemePackResponse> = list.clone();
+    rsx! {
+        super::ribbon::gallery::Gallery {
+            label: "Themes",
+            count: list.len(),
+            columns: 3,
+            rows: 1,
+            selected,
+            open,
+            tile: Callback::new(move |i: usize| {
+                let p = &names[i].pack;
+                let in_use = used.as_deref() == Some(p.id.as_str());
+                rsx! {
+                    button {
+                        key: "{p.id}",
+                        r#type: "button",
+                        class: if in_use { "gallery-tile theme on" } else { "gallery-tile theme" },
+                        title: "{p.name}: choose a colourway and apply it",
+                        "aria-haspopup": "dialog",
+                        onclick: move |_| open.set(true),
+                        span { class: "gallery-tile-name", "{p.name}" }
+                        span { class: "gallery-tile-swatches", "aria-hidden": "true",
+                            if let Some(way) = p.colorways.first().cloned() {
+                                Swatch { way }
+                            }
+                        }
+                        if in_use { span { class: "gallery-tile-badge", "In use" } }
+                    }
+                }
+            }),
+            ul { class: "pack-list pack-panel", "aria-label": "Themes",
+                for p in list.iter() {
+                    PackCard { key: "{p.pack.id}", pack: p.clone() }
+                }
+            }
+        }
     }
 }
 
@@ -421,16 +470,65 @@ pub fn ColorwayPicker() -> Element {
     if p.colorways.is_empty() {
         return rsx! { div { class: "ribbon-hint", "{p.name} has a single colourway." } };
     }
+    if super::ribbon::is_office() {
+        return rsx! { ColorwayGallery { pack: p.clone(), colorway: used.colorway.clone() } };
+    }
+    rsx! { ColorwayList { pack: p.clone(), colorway: used.colorway.clone(), ways: p.colorways.clone() } }
+}
+
+/// The Classic ribbon's colourway gallery: a tile per colourway, two rows
+/// of two on show, a click applies it.
+#[component]
+fn ColorwayGallery(pack: ThemePack, colorway: Option<String>) -> Element {
+    let doc = use_context::<Doc>();
+    let open = use_signal(|| false);
+    let ways = pack.colorways.clone();
+    let selected = ways.iter().position(|w| colorway.as_deref() == Some(w.id.as_str()));
+    let shown = ways.clone();
+    let p = pack.clone();
+    rsx! {
+        super::ribbon::gallery::Gallery {
+            label: "Colourway",
+            count: ways.len(),
+            columns: 2,
+            rows: 2,
+            selected,
+            open,
+            tile: Callback::new(move |i: usize| {
+                let way = shown[i].clone();
+                let on = selected == Some(i);
+                let (p, id) = (p.clone(), way.id.clone());
+                rsx! {
+                    button {
+                        key: "{way.id}",
+                        r#type: "button",
+                        class: if on { "gallery-tile way on" } else { "gallery-tile way" },
+                        "aria-pressed": if on { "true" } else { "false" },
+                        title: "{way.name}",
+                        onclick: move |_| set_colorway(doc, &p, &id),
+                        Swatch { way: way.clone() }
+                        span { class: "gallery-tile-name", "{way.name}" }
+                    }
+                }
+            }),
+            ColorwayList { pack: pack.clone(), colorway: colorway.clone(), ways }
+        }
+    }
+}
+
+#[component]
+fn ColorwayList(pack: ThemePack, colorway: Option<String>, ways: Vec<Colorway>) -> Element {
+    let doc = use_context::<Doc>();
     rsx! {
         div { class: "way-list", role: "group", "aria-label": "Colourway",
-            for way in p.colorways.iter().cloned() {
+            for way in ways {
                 button {
                     key: "{way.id}",
                     r#type: "button",
-                    class: if used.colorway.as_deref() == Some(way.id.as_str()) { "way-btn wide active" } else { "way-btn wide" },
-                    "aria-pressed": if used.colorway.as_deref() == Some(way.id.as_str()) { "true" } else { "false" },
+                    class: if colorway.as_deref() == Some(way.id.as_str()) { "way-btn wide active" } else { "way-btn wide" },
+                    "aria-pressed": if colorway.as_deref() == Some(way.id.as_str()) { "true" } else { "false" },
                     onclick: {
-                        let (p, id) = (p.clone(), way.id.clone());
+                        let (p, id) = (pack.clone(), way.id.clone());
                         move |_| set_colorway(doc, &p, &id)
                     },
                     Swatch { way: way.clone() }

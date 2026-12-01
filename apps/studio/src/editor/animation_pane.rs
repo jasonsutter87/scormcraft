@@ -129,7 +129,7 @@ fn Row(item: Item, blocks: Vec<Block>, open: bool, chosen: Signal<Option<String>
     let doc = use_context::<Doc>();
     let ui = use_context::<Ui>();
     let object = item.object().clone();
-    let name = blocks.iter().find(|b| b.id() == &object).map(effects::block_label).unwrap_or_else(|| "Missing object".into());
+    let name = effects::object_name(&blocks, &object);
     let start = item.start(&blocks);
     let end = start + item.length();
     let (class, what) = match &item {

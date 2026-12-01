@@ -173,8 +173,20 @@ class only it uses; a test (`skin::tests`) fails if one isn't. Code is in
 - The dock holds the same components as the floating layouts (Triggers, the
   Format pane as Properties, Animations, Review) in a different container; in this
   layout `ui.triggers_pane` and `ui.format_pane` mean "this section is open" and
-  start open. Narrow windows (under about 1280 px) drop group captions and
-  then button labels; there is no JavaScript for it.
+  start open.
+- The ribbon never scrolls sideways. `gallery.rs` has the two pieces that keep
+  it so. A `Gallery` shows a fixed window (one or two rows) of its items with
+  small up and down buttons and a "more" button that opens every item in a
+  panel (Escape closes it and returns focus); the window logic (`window`,
+  `scrolled`, `reveal`) is plain functions with tests. `Group` is a `FoldGroup`:
+  each group reports its open width, and `plan` folds groups from the right,
+  Office-style, until the rest fit, so a folded group is one button (its icon,
+  from `group_icon`, and its name) that opens its controls in a panel. The
+  captions never go away. The theme library, colourway and transition galleries
+  use `Gallery`; the theme tiles open the full cards (with Apply) in the panel.
+- Theme colours are stored as `var(--pd-<name>)` (themes, theme packs and
+  exported courses use them, so the name stays), but the editor never shows
+  that: `inspector/fields.rs` shows "Theme text" and the colour it resolves to.
 - Buttons are named with a tip that contains the visible label, so the accessible
   name matches what is seen.
 
