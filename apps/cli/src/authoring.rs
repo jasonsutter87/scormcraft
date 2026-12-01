@@ -16,11 +16,14 @@ use scormcraft_edit::Op;
 use serde_json::{json, Value};
 
 use crate::folder::{self, Folder, MEDIA_DIR};
+use crate::target::Target;
 
 /// Largest file `media_add` copies in.
 const MAX_MEDIA_FILE: u64 = 512 * 1024 * 1024;
 /// Largest zip `export_check` reads.
-const MAX_CHECK_ZIP: u64 = 1024 * 1024 * 1024;
+const MAX_CHECK_ZIP: u64 = 512 * 1024 * 1024;
+/// Largest theme pack file read.
+const MAX_PACK_FILE: u64 = 64 * 1024 * 1024;
 
 fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({
@@ -65,7 +68,7 @@ pub fn tools() -> Vec<Value> {
                 "lead": { "type": "string", "description": "A sentence or two under the title." },
                 "items": { "type": "array", "maxItems": 12, "items": { "type": "object", "properties": { "title": { "type": "string" }, "body": { "type": "string" } }, "additionalProperties": false } },
                 "buttons": { "type": "array", "maxItems": 4, "items": { "type": "string" } },
-                "image": { "type": "object", "properties": { "src": { "type": "string", "description": "media/... from media_add, or an https:// URL." }, "alt": { "type": "string" } }, "required": ["src", "alt"], "additionalProperties": false },
+                "image": { "type": "object", "properties": { "src": { "type": "string", "description": "The media/... path media_add returned." }, "alt": { "type": "string" } }, "required": ["src", "alt"], "additionalProperties": false },
                 "footer": { "type": "string" },
                 "notes": { "type": "string", "description": "Speaker notes; narrate reads these." }
             })),
@@ -249,14 +252,14 @@ fn placement(c: &Course, args: &Value) -> Result<(Id, usize), String> {
 }
 
 /// Apply `op` to the course in `f`, save, and say what happened.
-fn commit(f: &Folder, mut c: Course, op: Op, said: String) -> Result<String, String> {
+fn commit(f: &Target, mut c: Course, op: Op, said: String) -> Result<String, String> {
     scormcraft_edit::apply(&mut c, op).map_err(|e| format!("not saved: {e}"))?;
     f.save(&c)?;
     Ok(said)
 }
 
 fn slide_add(args: &Value) -> Result<String, String> {
-    let f = Folder::at(s(args, "path")?);
+    let f = Target::at(s(args, "path")?)?;
     let c = f.load()?;
     let locale = c.metadata.language.as_str().to_owned();
     let title = s(args, "title")?;
@@ -313,7 +316,7 @@ fn slide_add(args: &Value) -> Result<String, String> {
 }
 
 fn slide_redesign(args: &Value) -> Result<String, String> {
-    let f = Folder::at(s(args, "path")?);
+    let f = Target::at(s(args, "path")?)?;
     let c = f.load()?;
     let id = s(args, "slide")?;
     let slide = c.slides().find(|x| x.id().as_str() == id).ok_or_else(|| format!("the course has no slide {id}"))?;
@@ -328,7 +331,7 @@ fn loc(locale: &str, text: &str) -> Value {
 }
 
 fn quiz_add(args: &Value) -> Result<String, String> {
-    let f = Folder::at(s(args, "path")?);
+    let f = Target::at(s(args, "path")?)?;
     let c = f.load()?;
     let locale = c.metadata.language.as_str().to_owned();
     let l = locale.as_str();
@@ -414,48 +417,73 @@ fn quiz_add(args: &Value) -> Result<String, String> {
 }
 
 fn media_add(args: &Value) -> Result<String, String> {
-    let f = Folder::at(s(args, "path")?);
+    let f = Target::at(s(args, "path")?)?;
     let src = PathBuf::from(s(args, "file")?);
-    let meta = std::fs::metadata(&src).map_err(|e| format!("{}: {e}", src.display()))?;
-    if !meta.is_file() {
-        return Err(format!("{} is not a file", src.display()));
-    }
-    if meta.len() > MAX_MEDIA_FILE {
-        return Err(format!("{} is too large (the limit is {} MB)", src.display(), MAX_MEDIA_FILE / 1_000_000));
-    }
     let wanted = opt(args, "name").map(str::to_owned).unwrap_or_else(|| src.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default());
     let mime = scormcraft_scorm::mime_for(&wanted);
     if !["image/", "audio/", "video/", "font/"].iter().any(|p| mime.starts_with(p)) {
         return Err(format!("{wanted} isn't a picture, sound, video or font SCORMCraft uses"));
     }
-    let dir = f.dir.join(MEDIA_DIR);
-    std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    let mut used: HashSet<String> = std::fs::read_dir(&dir).map_err(|e| e.to_string())?.filter_map(Result::ok).map(|e| e.file_name().to_string_lossy().into_owned()).collect();
-    let name = folder::unique_name(&wanted, 0, &mut used);
-    std::fs::copy(&src, dir.join(&name)).map_err(|e| format!("{}: {e}", src.display()))?;
-    Ok(format!("{MEDIA_DIR}{name}"))
+    let bytes = folder::read_capped(&src, MAX_MEDIA_FILE)?;
+    // The name is only a claim: the file itself must be that kind of file, so
+    // nothing else (a key, a document) can be slipped into a course as "a.png".
+    if !looks_like(mime, &bytes) {
+        return Err(format!("{} isn't really a {} file", src.display(), mime.split('/').next().unwrap_or("media")));
+    }
+    f.add_media(&wanted, &bytes)
+}
+
+/// Do `bytes` start the way a file of `mime`'s kind does?
+pub fn looks_like(mime: &str, b: &[u8]) -> bool {
+    let at = |o: usize, sig: &[u8]| b.len() >= o + sig.len() && &b[o..o + sig.len()] == sig;
+    let iso = at(4, b"ftyp");
+    let riff = |kind: &[u8]| at(0, b"RIFF") && at(8, kind);
+    let ebml = at(0, b"\x1a\x45\xdf\xa3");
+    match mime.split('/').next().unwrap_or_default() {
+        "image" => {
+            let text = String::from_utf8_lossy(&b[..b.len().min(1024)]).to_ascii_lowercase();
+            at(0, b"\x89PNG\r\n\x1a\n") || at(0, b"\xff\xd8\xff") || at(0, b"GIF87a") || at(0, b"GIF89a") || riff(b"WEBP")
+                || at(0, b"BM") || iso || at(0, b"\0\0\x01\0")
+                || (mime == "image/svg+xml" && text.trim_start_matches('\u{feff}').trim_start().starts_with('<') && text.contains("<svg"))
+        }
+        "audio" => at(0, b"ID3") || (b.len() > 1 && b[0] == 0xff && b[1] & 0xe0 == 0xe0) || riff(b"WAVE") || at(0, b"OggS") || at(0, b"fLaC") || iso || ebml,
+        "video" => iso || ebml || at(0, b"OggS") || riff(b"AVI "),
+        "font" => at(0, b"wOFF") || at(0, b"wOF2") || at(0, b"\0\x01\0\0") || at(0, b"OTTO") || at(0, b"true"),
+        _ => false,
+    }
 }
 
 fn media_list(args: &Value) -> Result<String, String> {
-    let f = Folder::at(s(args, "path")?);
+    let f = Target::at(s(args, "path")?)?;
     let c = f.load()?;
     let refs: HashSet<String> = scormcraft_export::media_refs(&c).iter().map(|m| m.as_ref().to_owned()).collect();
-    let dir = f.dir.join(MEDIA_DIR);
-    let mut files: Vec<_> = match std::fs::read_dir(&dir) {
-        Ok(rd) => rd.filter_map(Result::ok).filter(|e| e.path().is_file()).collect(),
-        Err(_) => vec![],
-    };
-    files.sort_by_key(|e| e.file_name());
-    let mut out: Vec<String> = files
-        .iter()
-        .map(|e| {
-            let p = format!("{MEDIA_DIR}{}", e.file_name().to_string_lossy());
-            let kb = e.metadata().map(|m| m.len() / 1024).unwrap_or(0);
-            format!("{p}  {kb} KB  {}", if refs.contains(&p) { "used" } else { "unused" })
-        })
-        .collect();
-    let have: HashSet<String> = files.iter().map(|e| format!("{MEDIA_DIR}{}", e.file_name().to_string_lossy())).collect();
-    for r in refs.iter().filter(|r| r.starts_with(MEDIA_DIR) && !have.contains(*r)) {
+    let mut out = Vec::new();
+    let mut have = HashSet::new();
+    match &f {
+        Target::Folder(folder, _) => {
+            let dir = folder.dir.join(MEDIA_DIR);
+            let mut files: Vec<_> = match std::fs::read_dir(&dir) {
+                Ok(rd) => rd.filter_map(Result::ok).filter(|e| e.path().is_file()).collect(),
+                Err(_) => vec![],
+            };
+            files.sort_by_key(|e| e.file_name());
+            for e in &files {
+                let p = format!("{MEDIA_DIR}{}", e.file_name().to_string_lossy());
+                let kb = e.metadata().map(|m| m.len() / 1024).unwrap_or(0);
+                out.push(format!("{p}  {kb} KB  {}", if refs.contains(&p) { "used" } else { "unused" }));
+                have.insert(p);
+            }
+        }
+        Target::App { app, .. } => {
+            for (path, name, size) in app.assets()? {
+                out.push(format!("{path}  \"{name}\"  {} KB  {}", size / 1024, if refs.contains(&path) { "used by this course" } else { "not in this course" }));
+                have.insert(path);
+            }
+        }
+    }
+    let mut missing: Vec<&String> = refs.iter().filter(|r| !r.starts_with("https://") && !have.contains(*r)).collect();
+    missing.sort();
+    for r in missing {
         out.push(format!("{r}  MISSING (the course refers to it)"));
     }
     Ok(if out.is_empty() { "No media.".into() } else { out.join("\n") })
@@ -471,13 +499,13 @@ fn themes_list() -> Result<String, String> {
 }
 
 fn theme_apply(args: &Value) -> Result<String, String> {
-    let f = Folder::at(s(args, "path")?);
+    let f = Target::at(s(args, "path")?)?;
     let mut c = f.load()?;
     let which = s(args, "pack")?;
     let package = match scormcraft_theme_packs::builtin::packages().into_iter().filter_map(Result::ok).find(|p| p.pack.id.as_str() == which) {
         Some(p) => p,
         None => {
-            let bytes = std::fs::read(which).map_err(|e| format!("{which} is neither a built-in pack (see themes_list) nor a file: {e}"))?;
+            let bytes = folder::read_capped(Path::new(which), MAX_PACK_FILE).map_err(|e| format!("{which} is neither a built-in pack (see themes_list) nor a theme pack file: {e}"))?;
             scormcraft_theme_packs::Package::from_zip(&bytes).map_err(|e| format!("{which}: {e}"))?
         }
     };
@@ -486,17 +514,11 @@ fn theme_apply(args: &Value) -> Result<String, String> {
         package.pack.colorway(w).ok_or_else(|| format!("{} has no colourway {w:?}", package.pack.id))?;
     }
     // The pack's own files (fonts, pictures) go into media/, and the pack is pointed at them there.
-    let sub = format!("theme-{}", package.pack.id);
-    let dir = f.dir.join(MEDIA_DIR).join(&sub);
     let mut paths = BTreeMap::new();
     for file in package.pack.referenced_files() {
         let Some(bytes) = package.files.get(&file) else { continue };
-        let name = file.rsplit('/').next().unwrap_or(&file);
-        let mut used = HashSet::new();
-        let safe = folder::unique_name(name, paths.len(), &mut used);
-        std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-        std::fs::write(dir.join(&safe), bytes).map_err(|e| e.to_string())?;
-        paths.insert(file, format!("{MEDIA_DIR}{sub}/{safe}"));
+        let name = format!("{}-{}", package.pack.id, file.rsplit('/').next().unwrap_or(&file));
+        paths.insert(file, f.add_media(&name, bytes)?);
     }
     let pack = package.pack.with_paths_replaced(&paths);
     let applied = scormcraft_designs::layout::apply_pack(&c, &pack, colorway);
@@ -515,7 +537,7 @@ fn theme_apply(args: &Value) -> Result<String, String> {
 }
 
 fn a11y_check(args: &Value) -> Result<String, String> {
-    let f = Folder::at(s(args, "path")?);
+    let f = Target::at(s(args, "path")?)?;
     let mut c = f.load()?;
     let mut said = String::new();
     if args.get("fixTextSize").and_then(Value::as_bool).unwrap_or(false) {
@@ -561,7 +583,7 @@ fn voices_list() -> Result<String, String> {
 }
 
 fn narrate(args: &Value) -> Result<String, String> {
-    let f = Folder::at(s(args, "path")?);
+    let f = Target::at(s(args, "path")?)?;
     let mut c = f.load()?;
     let voice = opt(args, "voice").unwrap_or("af_heart").to_owned();
     let speed = args.get("speed").and_then(Value::as_f64).unwrap_or(1.0).clamp(0.5, 2.0);
@@ -580,8 +602,6 @@ fn narrate(args: &Value) -> Result<String, String> {
     let dir = kokoro_dir().ok_or(NO_KOKORO)?;
     let kokoro = scormcraft_tts::Kokoro::load(&dir).map_err(|e| format!("loading the speech model: {e}"))?;
     let locale: LocaleKey = c.metadata.language.clone();
-    let media = f.dir.join(MEDIA_DIR);
-    std::fs::create_dir_all(&media).map_err(|e| format!("{}: {e}", media.display()))?;
     let mut lines = Vec::new();
     for scene in &mut c.scenes {
         for slide in &mut scene.slides {
@@ -589,8 +609,8 @@ fn narrate(args: &Value) -> Result<String, String> {
             let speech = kokoro.speak(text, &voice, speed as f32).map_err(|e| format!("{}: {e}", slide.base.name))?;
             let short: String = slide.id().as_str().chars().filter(char::is_ascii_alphanumeric).rev().take(8).collect::<String>().chars().rev().collect();
             let name = format!("vo-{short}.wav");
-            std::fs::write(media.join(&name), speech.to_wav()).map_err(|e| e.to_string())?;
-            let src = MediaSrc::try_from(format!("{MEDIA_DIR}{name}")).map_err(|e| e.to_string())?;
+            let kept = f.add_media(&name, &speech.to_wav())?;
+            let src = MediaSrc::try_from(kept).map_err(|e| e.to_string())?;
             let spoken = crate::narrate::Spoken { duration_ms: speech.duration_ms(), sentences: speech.sentences.iter().map(|s| (s.text.clone(), s.start_ms, s.end_ms)).collect() };
             crate::narrate::apply(slide, &locale, src, &spoken, &voice, speed, text);
             lines.push(format!("- \"{}\": {:.1}s, {} subtitles", slide.base.name, spoken.duration_ms as f64 / 1000.0, spoken.sentences.len()));
@@ -602,32 +622,27 @@ fn narrate(args: &Value) -> Result<String, String> {
 }
 
 fn review_copy(args: &Value) -> Result<String, String> {
-    let f = Folder::at(s(args, "path")?);
+    let f = Target::at(s(args, "path")?)?;
     let out = PathBuf::from(s(args, "output")?);
-    if out.exists() && !args.get("overwrite").and_then(Value::as_bool).unwrap_or(false) {
-        return Err(format!("{} already exists; pass overwrite: true to replace it", out.display()));
-    }
+    folder::check_output(&out, folder::Output::Zip, args.get("overwrite").and_then(Value::as_bool).unwrap_or(false))?;
     let c = f.load()?;
-    let media = f.media(&c)?;
+    let Some(folder) = f.folder() else {
+        return Err("for a course in the app, use Share for review in SCORMCraft (File > Review); or export it with course_export".into());
+    };
+    let media = folder.media(&c)?;
     let player = folder::player_dir().ok_or("no course player found: set SCORMCRAFT_PLAYER_DIR or install the SCORMCraft app")?;
     let files = folder::read_player(&player)?;
     let copy = scormcraft_export::review_copy(&c, 0, |src: &MediaSrc| media.get(src).cloned(), &files).map_err(|e| e.to_string())?;
     let zip = scormcraft_export::zip_files(&copy.files).map_err(|e| e.to_string())?;
-    if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
-        std::fs::create_dir_all(parent).map_err(|e| e.to_string())?;
-    }
-    std::fs::write(&out, &zip).map_err(|e| format!("{}: {e}", out.display()))?;
+    folder::write_new(&out, &zip)?;
     Ok(format!("Wrote {} ({:.1} MB). Send it to reviewers: they unzip it and open index.html in a browser.", out.display(), zip.len() as f64 / 1e6))
 }
 
 fn review_comments(args: &Value) -> Result<String, String> {
     let file = s(args, "file")?;
-    let len = std::fs::metadata(file).map_err(|e| format!("{file}: {e}"))?.len();
-    if len > scormcraft_export::MAX_FILE_BYTES as u64 {
-        return Err(format!("{file} is too large to be a comments file"));
-    }
-    let r = scormcraft_export::parse_review_file(&std::fs::read(file).map_err(|e| e.to_string())?).map_err(|e| format!("{file}: {e}"))?;
-    let course = opt(args, "path").map(|p| Folder::at(p).load()).transpose()?;
+    let bytes = folder::read_capped(Path::new(file), scormcraft_export::MAX_FILE_BYTES as u64)?;
+    let r = scormcraft_export::parse_review_file(&bytes).map_err(|e| format!("{file}: {e}"))?;
+    let course = opt(args, "path").map(|p| Target::at(p)?.load()).transpose()?;
     let name = |id: &Id| course.as_ref().and_then(|c| c.find_slide(id)).map(|sl| format!("\"{}\"", sl.base.name)).unwrap_or_else(|| id.to_string());
     let mut out = format!("{} comment{} from {}:\n", r.comments.len(), if r.comments.len() == 1 { "" } else { "s" }, r.reviewer);
     for cm in &r.comments {
@@ -640,11 +655,8 @@ fn review_comments(args: &Value) -> Result<String, String> {
 /// Is an exported zip ready to upload to an LMS?
 pub fn export_check(file: Result<&str, String>) -> Result<String, String> {
     let file = file?;
-    let len = std::fs::metadata(file).map_err(|e| format!("{file}: {e}"))?.len();
-    if len > MAX_CHECK_ZIP {
-        return Err(format!("{file} is larger than this check reads ({} MB)", MAX_CHECK_ZIP / 1_000_000));
-    }
-    let bytes = std::fs::read(file).map_err(|e| format!("{file}: {e}"))?;
+    let bytes = folder::read_capped(Path::new(file), MAX_CHECK_ZIP)?;
+    let len = bytes.len() as u64;
     let mut zip = zip::ZipArchive::new(std::io::Cursor::new(&bytes)).map_err(|e| format!("{file} isn't a readable zip: {e}"))?;
     let mut problems = Vec::new();
     let mut passed = Vec::new();
@@ -860,6 +872,11 @@ mod tests {
         let txt = d.join("notes.txt");
         std::fs::write(&txt, "x").unwrap();
         assert!(call("media_add", &json!({ "path": p, "file": txt })).unwrap().is_err());
+        // A file that isn't what its name says, as a prompt-injected assistant might try.
+        let secret = d.join("id_rsa");
+        std::fs::write(&secret, "-----BEGIN OPENSSH PRIVATE KEY-----").unwrap();
+        let r = call("media_add", &json!({ "path": p, "file": secret, "name": "a.png" })).unwrap();
+        assert!(r.unwrap_err().contains("isn't really"));
     }
 
     #[test]
@@ -871,6 +888,15 @@ mod tests {
         assert!(ok("theme_apply", json!({ "path": p, "pack": first })).starts_with("Applied"));
         Folder::at(&p).load().unwrap();
         assert!(call("theme_apply", &json!({ "path": p, "pack": "no-such-pack" })).unwrap().is_err());
+    }
+
+    #[test]
+    fn every_built_in_theme_applies() {
+        for p in scormcraft_theme_packs::builtin::packages().into_iter().filter_map(Result::ok) {
+            let (_d, path) = new_course(&format!("pack-{}", p.pack.id));
+            ok("slide_add", json!({ "path": path, "title": "T", "lead": "L" }));
+            ok("theme_apply", json!({ "path": path, "pack": p.pack.id.to_string() }));
+        }
     }
 
     #[test]
@@ -908,6 +934,19 @@ mod tests {
         z.finish().unwrap();
         let r = export_check(Ok(missing.to_str().unwrap())).unwrap();
         assert!(r.starts_with("NOT READY") && r.contains("index.html isn't in the zip"), "{r}");
+    }
+
+    #[test]
+    fn media_is_recognised_by_its_bytes() {
+        assert!(looks_like("image/png", b"\x89PNG\r\n\x1a\nxxxx"));
+        assert!(looks_like("image/jpeg", b"\xff\xd8\xff\xe0"));
+        assert!(looks_like("image/svg+xml", b"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>"));
+        assert!(looks_like("audio/wav", b"RIFF\0\0\0\0WAVEfmt "));
+        assert!(looks_like("video/mp4", b"\0\0\0\x20ftypisom"));
+        assert!(looks_like("font/woff2", b"wOF2...."));
+        assert!(!looks_like("image/png", b"-----BEGIN"));
+        assert!(!looks_like("audio/mpeg", b"hello"));
+        assert!(!looks_like("image/svg+xml", b"password=hunter2"));
     }
 
     #[test]

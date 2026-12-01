@@ -87,6 +87,14 @@ fn main() {
     {
         // PODIUM_* settings from before the rename still count.
         scormcraft_core::compat::adopt_legacy_env();
+        // `SCORMCraft mcp`: the server AI assistants (Claude Desktop, Claude
+        // Code) start, on stdin and stdout, instead of a window. It reaches
+        // this app's courses through the connection the app opens when the
+        // author turns AI assistants on (`desktop::bridge`).
+        if std::env::args().nth(1).as_deref() == Some("mcp") {
+            let code = scormcraft_cli::mcp::run();
+            std::process::exit(if code == std::process::ExitCode::SUCCESS { 0 } else { 1 });
+        }
         desktop::launch(App);
     }
     #[cfg(not(feature = "desktop"))]
@@ -131,6 +139,24 @@ fn DesktopUpdates() -> Element {
     rsx! {}
 }
 
+/// The AI assistants dialog (`desktop::assistants`), in the desktop app only.
+#[component]
+fn DesktopAssistants() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! {
+        document::Style { {desktop::assistants::STYLES} }
+        desktop::assistants::AssistantsHost {}
+    };
+    #[cfg(not(feature = "desktop"))]
+    rsx! {}
+}
+
+/// Open the AI assistants dialog (desktop only; elsewhere nothing).
+pub fn open_assistants() {
+    #[cfg(feature = "desktop")]
+    desktop::assistants::open();
+}
+
 /// The Mac app's test bridge, in its main window only.
 #[component]
 fn DesktopDrive() -> Element {
@@ -162,6 +188,7 @@ fn App() -> Element {
             DesktopFiles {}
             DesktopDrive {}
             DesktopUpdates {}
+            DesktopAssistants {}
         }
         // In the Mac app a reload starts the studio over (see `page::reload`).
         for n in [reloads()] {

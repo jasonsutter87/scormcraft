@@ -1,11 +1,6 @@
 //! `scormcraft` command-line tool.
 
-mod authoring;
-mod folder;
-mod mcp;
-mod narrate;
-mod pack;
-mod theme;
+use scormcraft_cli::{mcp, narrate, pack, theme};
 
 use std::process::ExitCode;
 
