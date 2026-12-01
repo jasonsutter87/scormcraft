@@ -26,9 +26,11 @@ const MAX_LINE: usize = 32 * 1024 * 1024;
 
 const INSTRUCTIONS: &str = "SCORMCraft builds eLearning courses (slides, quizzes, triggers) and exports them for an LMS. \
 A course is a folder holding course.json and its files in media/. \
-Start with course_create or course_import, look with course_inspect and course_get, change it with course_edit \
-(read the guide tool first: topic \"edits\" for the operations, \"authoring\" for how to build good slides), \
-then course_export for an LMS or course_package to open it in the SCORMCraft app (File > Import course).";
+Start with course_create or course_import. Add slides with slide_add (give the words; a design lays them out) and \
+quiz_add, pictures with media_add, a look with theme_apply, voiceover with narrate. Look with course_inspect and course_get; \
+for anything else use course_edit (read the guide tool first: topic \"edits\" for the operations, \"authoring\" for slide JSON). \
+Check with a11y_check, then course_export for an LMS and export_check to confirm the zip is ready to upload (e.g. to SCORM Cloud), \
+or course_package to open it in the SCORMCraft app (File > Import course).";
 
 const AUTHORING: &str = include_str!("../../../docs/ai-authoring.md");
 
@@ -146,11 +148,11 @@ pub fn handle(text: &str) -> Option<Value> {
             )
         }
         "ping" => ok(id, json!({})),
-        "tools/list" => ok(id, json!({ "tools": tools() })),
+        "tools/list" => ok(id, json!({ "tools": tools().into_iter().chain(crate::authoring::tools()).collect::<Vec<_>>() })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
-            match call(name, &args) {
+            match call(name, &args).or_else(|| crate::authoring::call(name, &args)) {
                 Some(Ok(text)) => ok(id, json!({ "content": [{ "type": "text", "text": text }], "isError": false })),
                 Some(Err(text)) => ok(id, json!({ "content": [{ "type": "text", "text": text }], "isError": true })),
                 None => error(id, -32602, &format!("unknown tool {name:?}")),

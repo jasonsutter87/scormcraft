@@ -5796,6 +5796,8 @@ dependencies = [
 name = "scormcraft-cli"
 version = "0.1.0"
 dependencies = [
+ "roxmltree",
+ "scormcraft-a11y",
  "scormcraft-core",
  "scormcraft-designs",
  "scormcraft-edit",
