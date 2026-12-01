@@ -18,6 +18,14 @@ target="${CARGO_TARGET_DIR:-$root/target}"
 rm -rf "$out" && mkdir -p "$out/player"
 cp -R "$target/dx/scormcraft-studio/release/web/public/." "$out/"
 cp "$root/apps/studio/try/sw.js" "$out/sw.js"
+# The page's own title and description, for tabs, bookmarks and search.
+python3 - "$out/index.html" <<'PY'
+import re, sys
+p = sys.argv[1]
+s = open(p).read()
+s = re.sub(r"<title>.*?</title>", "<title>Try SCORMCraft in your browser</title>\n        <meta name=\"description\" content=\"SCORMCraft, the free eLearning authoring tool, running in your browser: no install, no account. Your work stays in this browser.\">", s, count=1, flags=re.S)
+open(p, "w").write(s)
+PY
 cp -R "$target/dx/scormcraft-player-web/release/web/public/." "$out/player/"
 # The player's files, for the studio to fetch when it exports (dot files left out).
 (cd "$out/player" && find . -type f ! -name '.*' ! -name files.json | sed 's|^\./||' | sort | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))' > files.json)
