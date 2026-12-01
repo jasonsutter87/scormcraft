@@ -1186,12 +1186,13 @@ async fn behind_https_browsers_are_told_to_insist_on_it() {
 
 // --- Voiceover -------------------------------------------------------------
 
-const KOKORO_DIR: &str = "/Users/jasonsutter/Documents/Projects/SCORMCraft/models/kokoro";
-
-/// The Kokoro model directory, if this machine has one (`SCORMCRAFT_KOKORO_DIR`
-/// or the default models folder).
+/// The Kokoro model directory, named by `SCORMCRAFT_KOKORO_DIR`; the
+/// tests that need it skip when it is unset.
 fn kokoro_dir() -> Option<std::path::PathBuf> {
-    let dir = std::env::var_os("SCORMCRAFT_KOKORO_DIR").map_or_else(|| std::path::PathBuf::from(KOKORO_DIR), Into::into);
+    let Some(dir) = std::env::var_os("SCORMCRAFT_KOKORO_DIR").map(std::path::PathBuf::from) else {
+        eprintln!("skipping: set SCORMCRAFT_KOKORO_DIR to a Kokoro model directory");
+        return None;
+    };
     if dir.join("model.onnx").is_file() {
         Some(dir)
     } else {

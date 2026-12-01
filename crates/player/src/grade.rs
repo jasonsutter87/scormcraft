@@ -239,8 +239,8 @@ mod tests {
 
     #[test]
     fn fill_in_blank_trims_and_ignores_case() {
-        let fib = q(json!({ "type": "fill-in-blank", "acceptedAnswers": [{ "value": "Yoda" }] }));
-        assert!(grade_question(&fib, &Answer::Text("  yoda ".into())).unwrap().correct);
+        let fib = q(json!({ "type": "fill-in-blank", "acceptedAnswers": [{ "value": "Paris" }] }));
+        assert!(grade_question(&fib, &Answer::Text("  paris ".into())).unwrap().correct);
         assert!(!grade_question(&fib, &Answer::Text("Vader".into())).unwrap().correct);
         assert_eq!(grade_question(&fib, &Answer::Text("   ".into())), Err(GradeError::Incomplete));
     }
@@ -290,11 +290,11 @@ mod tests {
     #[test]
     fn fill_in_blank_case_and_answer_feedback() {
         let fib = q(json!({ "type": "fill-in-blank", "caseSensitive": true,
-            "acceptedAnswers": [{ "value": " Yoda ", "feedback": { "en": "Wise" } }] }));
-        let g = grade_question(&fib, &Answer::Text("Yoda".into())).unwrap();
+            "acceptedAnswers": [{ "value": " Paris ", "feedback": { "en": "Wise" } }] }));
+        let g = grade_question(&fib, &Answer::Text("Paris".into())).unwrap();
         assert!(g.correct);
         assert_eq!(g.feedback.unwrap().get("en"), Some("Wise"));
-        assert!(!grade_question(&fib, &Answer::Text("yoda".into())).unwrap().correct);
+        assert!(!grade_question(&fib, &Answer::Text("paris".into())).unwrap().correct);
     }
 
     #[test]
