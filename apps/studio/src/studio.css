@@ -854,7 +854,7 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .review-chip.link { appearance: none; border: 0; cursor: pointer; }
 .review-chip.link:hover { background: var(--accent-soft); color: var(--accent-text); }
 .review-actions { display: flex; gap: 14px; }
-.review-link-button { appearance: none; padding: 0; border: 0; background: none; color: var(--accent-text); font-weight: 600; font-size: 12px; cursor: pointer; align-self: flex-start; }
+.review-link-button { appearance: none; display: inline-flex; align-items: center; min-height: 24px; min-width: 24px; padding: 0; border: 0; background: none; color: var(--accent-text); font-weight: 600; font-size: 12px; cursor: pointer; align-self: flex-start; }
 .review-link-button:hover { text-decoration: underline; }
 .review-link-button.danger { color: var(--bad); }
 .review-link-email { font-size: 12px; overflow-wrap: break-word; }
