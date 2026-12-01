@@ -6,28 +6,6 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
-### Changed
-
-- Self-hosted servers: sign-up is now closed by default. The first account becomes the owner; after that, people join by invitation. Set `SCORMCRAFT_SIGNUP=open` to let anyone create an account. The studio hides "Create an account" on a closed server and explains how to join; an invited address can still make its account from the invitation's page. The desktop app is unaffected.
-- Self-hosted servers: a 10 GB storage quota per organisation (media, imports and saved revisions; `SCORMCRAFT_STORAGE_QUOTA_GB`), an upload rate limit per user, built-in header and body timeouts, and a connection cap (`SCORMCRAFT_HEADER_TIMEOUT_SECS`, `SCORMCRAFT_BODY_TIMEOUT_SECS`, `SCORMCRAFT_MAX_CONNECTIONS`). Review links are throttled too, and the database is no longer locked while a large course is read. See "Running a public server" in docs/development.md (4 GB RAM minimum; a reverse proxy is recommended).
-- Revision history is now kept as the newest 100 saves of each course, plus the last save of each day for 90 days, plus any revision that is named or that a review points at; older ones are pruned (server and desktop app). `SCORMCRAFT_REVISIONS_KEEP` and `SCORMCRAFT_REVISIONS_DAILY_DAYS` change it; `0` keeps every revision. This replaces keeping every saved document forever.
-- Hardening for 0.1.0: imports (Storyline, PowerPoint, SCORM, theme packs, JSON) bound how deeply files nest and how much they expand, and refuse oversized ones with a clear message; conversion runs off the main server threads; exporting and reviewing a course scan its media in linear time; a chain of triggers that keeps feeding itself is stopped after 1,000 actions (the player and slide show say so, and File > Info lists the slides affected); undo keeps a bounded number of steps.
-- Dependency updates: lettre, ammonia, url, cookie and related crates.
-
-### Fixed
-
-- Review comments and reviewer names sent through a hosted review link have control and direction-changing characters removed, the same as comments imported from a review file. A review file with impossible dates, or comments from more than 50 different reviewers for one course, is refused with a clear message.
-- Hardening for 0.1.0: a slow or non-reading client can no longer hold server connections (write timeout `SCORMCRAFT_WRITE_TIMEOUT_SECS`, minimum request rate `SCORMCRAFT_MIN_BODY_RATE`, and a per-address connection cap `SCORMCRAFT_MAX_CONNECTIONS_PER_IP`, off behind a trusted proxy); the storage quota holds under simultaneous uploads; only live review links keep old revisions from being pruned; more invisible and direction-changing characters are removed from comments; invitation emails match on ASCII case only; XML with entity declarations is refused on import; the CI check for pinned actions and `--locked` covers more YAML forms.
-- The server forgets expired sign-in sessions, and its rate limiter no longer slows down when many different clients have been seen.
-
-- Classic ribbon: the Design tab's theme gallery no longer spills out of the ribbon with a scrollbar over the captions. Galleries (themes, colourways, transitions) now show a fixed window of tiles with scroll arrows and a "more" button that opens everything in a panel, with Apply inside it; when the window is too narrow, groups fold into one button (icon and name) that opens them, like Office. Captions always show, and ribbon text can no longer be selected by dragging.
-- The Desktop and Phone toggle is back in the status bar in the Classic layout (the icons in the view tabs and the View tab's buttons stay).
-- The slide inspector's Background (and Fill, Border colour) showed `var(--pd-text)` for a theme colour; it now says "Theme text" and shows the colour it stands for. Course files are unchanged.
-- With a block selected in the Classic layout, the slide could sit too far left, cutting off its edge; the slide now stays centred and fully visible at Fit.
-- The Animations pane said "Missing object" for animations on blocks inside rows, columns and groups (such as the example courses). They are named now, and motion paths on those blocks show and edit too.
-- A copy of SCORMCraft without its course player now says so plainly ("This copy of SCORMCraft is missing its course player, so it can't export. Download SCORMCraft again from tryscormcraft.com.") instead of naming a setting. Mac, Windows and Linux builds are refused if the player didn't build.
-- Hardening for 0.1.0 (desktop app): the updater is stricter about the version and address it accepts, only tidies up files it made itself, and no longer holds a whole download in memory twice; the app's data folder is readable by you only (folder `0700`, files `0600`, also for existing installs; a folder you choose with `SCORMCRAFT_DATA_DIR` that someone else owns is left alone); the thank-you list in About drops hidden and direction-changing characters from names. Releases are built with locked dependencies and pinned actions.
-
 ## [0.1.0] - 2026-12-01
 
 The first public release of SCORMCraft, the free, open-source eLearning authoring tool that grew out of the project
@@ -88,6 +66,15 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
 - **`.scormcrafttheme` is the theme pack extension.** Old `.podiumtheme` files are still accepted.
 - **No avatar menu on the desktop app.** The editor and the course list no longer show a user menu or an organisation
   name there; Assets is a plain link. The web studio keeps its Account, Team and Sign out menu.
+- **Self-hosted sign-up is invite-only by default.** The first account becomes the owner; after that, people join by
+  invitation, and only owners and admins can invite. Set `SCORMCRAFT_SIGNUP=open` to let anyone create an account. The
+  desktop app has no sign-in at all.
+- **Revision history is kept, not hoarded.** Each course keeps its newest 100 saves, the last save of each day for 90
+  days, and any revision a live review points at; older ones are pruned. `SCORMCRAFT_REVISIONS_KEEP` and
+  `SCORMCRAFT_REVISIONS_DAILY_DAYS` change it (`0` keeps everything).
+- **Self-hosted limits.** A 10 GB storage quota per organisation (`SCORMCRAFT_STORAGE_QUOTA_GB`), upload rate limits,
+  request timeouts and connection caps are built in. See "Running a public server" in docs/development.md (4 GB RAM
+  minimum; a reverse proxy is recommended).
 - **You will be signed out once.** Sessions are signed with the new name, so everyone signs in again after updating.
 
 ### Removed
@@ -95,6 +82,9 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
   "choose a plan" notices, the server's `/billing` routes and Stripe webhook, and the `STRIPE_SECRET_KEY`,
   `STRIPE_WEBHOOK_SECRET` and `SCORMCRAFT_TRIAL_DAYS` settings are gone, and no organisation is ever read-only for lack
   of a plan. Existing databases are left as they are.
+
+- **Lectern import.** Lectern was the proof of concept SCORMCraft grew out of; its importer, the `/import/lectern` route
+  and the command-line `import` command are gone. Import SCORMCraft course JSON, Storyline, PowerPoint or SCORM instead.
 
 ### Security
 - **Sign-in is rate limited.** Repeated wrong passwords, sign-up attempts and course checks are slowed down per account
@@ -118,4 +108,22 @@ content, and publish to any LMS. Courses are stored in an open format, so they s
 - **Review-link tokens are redacted from server logs.**
 - **Variable values are escaped in exported packages,** including inside links, so a value cannot change how a page is
   built.
+- **Imports are bounded.** Storyline, PowerPoint, SCORM, theme-pack and JSON imports limit how deeply a file nests,
+  how much it expands and how large it is, refuse XML entity declarations, and say clearly why a file was refused.
+  Conversion runs off the server's request threads.
+- **Exports and review media are fast on any course,** however many media references it has.
+- **Runaway triggers stop.** A chain of triggers that keeps feeding itself is stopped after 1,000 actions; the player
+  says so, and File > Info lists the slides affected.
+- **The server resists slow and greedy clients:** header, body and write timeouts, a minimum request rate, and
+  connection caps overall and per address.
+- **The storage quota holds under simultaneous uploads.**
+- **Review comments and names are cleaned** of control and invisible direction-changing characters, on review links
+  and on imported review files alike; review files with impossible dates or too many reviewers are refused.
+- **Expired sessions are forgotten,** and the rate limiter stays fast with many clients.
+- **The updater is strict.** It accepts only plain version numbers and this project's release addresses, verifies every
+  file's signature before installing, tidies up only files it created itself, and keeps memory use bounded.
+- **Your desktop data folder is private to you** (folder `0700`, files `0600`, existing installs included).
+- **Releases are reproducible and protected.** Builds use locked dependencies and actions pinned to exact commits, and
+  the update signing key is only usable after the maintainer approves a release.
+- **Dependency updates:** lettre, ammonia, url, cookie and related crates.
 - **Dependencies were trimmed.** The default build leaves out an older optional network stack that had open advisories.
