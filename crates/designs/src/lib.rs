@@ -27,6 +27,7 @@
 
 mod build;
 mod content;
+mod readable;
 pub mod layout;
 
 use scormcraft_core::schema::{Slide, StageSize, Theme};
@@ -121,7 +122,7 @@ pub fn suggested(slide: &Slide) -> Family {
 pub fn redesign(slide: &Slide, theme: &Theme, stage: StageSize, design: &str) -> Result<Slide, Refusal> {
     let design = DESIGNS.iter().find(|d| d.id == design).ok_or(Refusal::UnknownDesign)?;
     let content = content::read(slide)?;
-    let built = build::build(slide, &content, design, stage)?;
+    let built = readable::accents(build::build(slide, &content, design, stage)?, theme);
     Ok(scormcraft_theme_packs::restyle_slide(&built, theme, theme))
 }
 
@@ -134,7 +135,7 @@ pub fn compose(slide: &Slide, content: &Content, theme: &Theme, stage: StageSize
     if content.title.is_none() && content.lead.is_none() && content.items.is_empty() && content.extras.is_empty() {
         return Err(Refusal::NoContent);
     }
-    let built = build::build(slide, content, design, stage)?;
+    let built = readable::accents(build::build(slide, content, design, stage)?, theme);
     Ok(scormcraft_theme_packs::restyle_slide(&built, theme, theme))
 }
 

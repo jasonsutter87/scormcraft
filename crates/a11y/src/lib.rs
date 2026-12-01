@@ -21,7 +21,7 @@
 //! It never changes the course; the studio shows the findings with a link
 //! to each slide.
 
-use scormcraft_core::schema::{
+use scormcraft_core::schema::{ContainerLayout, 
     A11yConfig, Block, BlockKind, Course, Fill, FontWeight, Slide, Theme, WcagLevel,
 };
 use scormcraft_core::{Color, Id};
@@ -286,18 +286,22 @@ impl Ctx<'_> {
             None => behind,
         };
         match &b.kind {
-            BlockKind::Container { children, .. } | BlockKind::Group { children } => self.blocks(children, here),
-            BlockKind::ScrollPanel { inner_blocks, .. } => self.blocks(inner_blocks, here),
+            // In a flow layout (row, column, grid) children are placed by the
+            // layout, not at their stored positions, so they don't overlap.
+            BlockKind::Container { children, layout, .. } => self.blocks(children, here, *layout == ContainerLayout::Free),
+            BlockKind::Group { children } => self.blocks(children, here, true),
+            BlockKind::ScrollPanel { inner_blocks, .. } => self.blocks(inner_blocks, here, true),
             _ => {}
         }
     }
 
-    /// Siblings, back to front: each sits on what is behind the group, or on
-    /// a filled sibling drawn before it and under its middle.
-    fn blocks(&mut self, blocks: &[Block], behind: Option<Rgb>) {
+    /// Siblings, back to front: each sits on what is behind the group, or,
+    /// where they are placed freely (`free`), on a filled sibling drawn
+    /// before it and under its middle.
+    fn blocks(&mut self, blocks: &[Block], behind: Option<Rgb>, free: bool) {
         for (i, b) in blocks.iter().enumerate() {
             let mut under = behind;
-            for prev in blocks[..i].iter().rev() {
+            for prev in blocks[..i].iter().rev().filter(|_| free) {
                 if contains(prev, b) {
                     if let Some(p) = paint(prev, self.theme, behind) {
                         under = p.ok();
@@ -321,9 +325,9 @@ fn check_slide(course: &Course, slide: &Slide, config: Option<&A11yConfig>, targ
     if slide.base.audio.as_ref().is_some_and(|a| !a.src.is_empty() && a.captions.values().all(|c| c.is_empty())) {
         ctx.add(Rule::Captions, WcagLevel::A, None, "The slide's narration has no subtitles.".into());
     }
-    ctx.blocks(&slide.base.blocks, page);
+    ctx.blocks(&slide.base.blocks, page, true);
     for layer in &slide.base.layers {
-        ctx.blocks(&layer.blocks, page);
+        ctx.blocks(&layer.blocks, page, true);
     }
 }
 
