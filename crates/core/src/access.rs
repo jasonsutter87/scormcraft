@@ -47,8 +47,7 @@ impl Role {
     pub fn allows(self, p: Permission) -> bool {
         use Permission::*;
         match self {
-            Role::Owner => true,
-            Role::Admin => p != ManageBilling,
+            Role::Owner | Role::Admin => true,
             Role::Author => matches!(p, ViewCourses | EditCourses | CreateCourses | UploadAssets | Publish | Comment),
             Role::Reviewer => matches!(p, ViewCourses | Comment),
             Role::Viewer => p == ViewCourses,
@@ -67,7 +66,6 @@ pub enum Permission {
     Comment,
     ManageMembers,
     ManageBranding,
-    ManageBilling,
 }
 
 #[cfg(test)]
@@ -82,8 +80,6 @@ mod tests {
 
     #[test]
     fn role_permissions() {
-        assert!(Role::Owner.allows(Permission::ManageBilling));
-        assert!(!Role::Admin.allows(Permission::ManageBilling));
         assert!(Role::Admin.allows(Permission::ManageMembers));
         assert!(Role::Author.allows(Permission::EditCourses));
         assert!(!Role::Author.allows(Permission::DeleteCourses));

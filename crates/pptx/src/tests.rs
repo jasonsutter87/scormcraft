@@ -647,3 +647,51 @@ fn broken_parts_are_skipped_not_fatal() {
     assert_eq!(got.course.slides().count(), 1);
     assert!(notes_have(&got, "Slide 2: its XML could not be read"));
 }
+
+// -- bounded nesting -------------------------------------------------------------------
+
+/// Run `f` on a thread with a 2 MB stack (what a server worker gets), so a
+/// walk that followed the file's own depth would abort the whole test run.
+fn on_small_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new().stack_size(2048 * 1024).spawn(f).unwrap().join().unwrap()
+}
+
+fn nested_groups(n: usize) -> String {
+    let mut inner = shape(9, "Leaf", "rect", 0, 0, IN, IN, &solid("00FF00"));
+    for i in 0..n {
+        inner = group(10 + i as u32, 0, 10 * IN, 0, 10 * IN, 0, &inner);
+    }
+    inner
+}
+
+#[test]
+fn groups_nested_past_the_walk_limit_are_trimmed_not_recursed_into() {
+    let zip = one(&nested_groups(80)).zip();
+    let got = on_small_stack(move || import(&zip)).expect("imports, trimmed");
+    assert!(notes_have(&got, "nested too deeply"), "{:?}", got.notes);
+}
+
+#[test]
+fn xml_nested_past_the_depth_limit_is_refused_cleanly() {
+    for n in [150, 900, 5_000] {
+        let zip = one(&nested_groups(n)).zip();
+        let got = on_small_stack(move || import(&zip));
+        assert!(matches!(got, Err(ImportError::Empty | ImportError::NotPptx(_) | ImportError::Invalid { .. })), "{n}: {got:?}");
+    }
+}
+
+#[test]
+fn deep_alternate_content_and_unscaled_groups_are_bounded_too() {
+    let zip = {
+        let mut inner = String::from("<p:sp/>");
+        for _ in 0..40 {
+            inner = format!("<p:grpSp>{inner}</p:grpSp>");
+        }
+        for _ in 0..20 {
+            inner = format!("<mc:AlternateContent><mc:Fallback>{inner}</mc:Fallback></mc:AlternateContent>");
+        }
+        one(&inner).zip()
+    };
+    let got = on_small_stack(move || import(&zip));
+    assert!(got.is_ok() || matches!(got, Err(ImportError::Empty | ImportError::Invalid { .. })), "{got:?}");
+}

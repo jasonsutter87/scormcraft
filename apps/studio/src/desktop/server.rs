@@ -25,7 +25,9 @@ struct Embedded {
     runtime: tokio::runtime::Runtime,
     data: PathBuf,
     session: Mutex<Option<String>>,
-    public_url: String,
+    /// The embedded server's state, for what the app does in-process rather
+    /// than over a request (the local profile, review files).
+    state: AppState,
 }
 
 static SERVER: OnceLock<Embedded> = OnceLock::new();
@@ -199,9 +201,14 @@ fn resources() -> Vec<PathBuf> {
 pub fn start() -> Result<(), String> {
     let data = data_dir();
     migrate_legacy_data(&data);
-    std::fs::create_dir_all(data.join("media")).map_err(|e| format!("{}: {e}", data.display()))?;
+    // Owner-only: the folder 0700, the database, session and media files 0600 (also for installs made before).
+    super::private::create_dir(&data.join("media")).map_err(|e| format!("{}: {e}", data.display()))?;
+    let ours = super::private::tighten(&data) == super::private::Outcome::Tightened;
     let runtime = tokio::runtime::Builder::new_multi_thread().enable_all().thread_name("scormcraft-server").build().map_err(|e| e.to_string())?;
     let db_url = std::env::var("SCORMCRAFT_DB").unwrap_or_else(|_| data.join("scormcraft.db").display().to_string());
+    if std::env::var_os("SCORMCRAFT_DB").is_none() {
+        super::private::create_file(&data.join("scormcraft.db"));
+    }
     let db = runtime.block_on(Database::open(&db_url, None)).map_err(|e| format!("database {db_url}: {e}"))?;
     let roots = resources();
     let pick = |env: &str, rel: &str| found(env, &roots.iter().map(|r| r.join(rel)).collect::<Vec<_>>());
@@ -213,27 +220,85 @@ pub fn start() -> Result<(), String> {
         player_dir: pick("SCORMCRAFT_PLAYER_DIR", "player")
             .or_else(|| pick("SCORMCRAFT_PLAYER_DIR", "target/dx/scormcraft-player-web/release/web/public"))
             .or_else(|| unpacked_player(&data)),
+        desktop: true,
         public_url: public_url.clone(),
         mail: MailConfig::Off,
+        // One person, one computer: the session doesn't lapse.
+        session_ttl: scormcraft_server::local_session_ttl(),
+        // Old revisions are pruned here too, so a long editing session
+        // doesn't grow the database without bound. The same two settings as
+        // the server's (`SCORMCRAFT_REVISIONS_KEEP`, `SCORMCRAFT_REVISIONS_DAILY_DAYS`).
+        retention: scormcraft_server::RetentionPolicy::from_env().unwrap_or_else(|e| {
+            eprintln!("scormcraft: {e}; using the defaults");
+            scormcraft_server::RetentionPolicy::default()
+        }),
         ..Config::default()
     };
-    let blobs = Arc::new(LocalBlobStore::new(data.join("media")));
-    let router = app(AppState::new(db, blobs, config));
+    if config.player_dir.is_none() {
+        eprintln!("scormcraft: no course player found (set SCORMCRAFT_PLAYER_DIR, or build it: cd apps/player-web && dx build --platform web --profile player); export is unavailable");
+    }
+    // SQLite's -wal and -shm files exist now; make sure they are private too.
+    if ours {
+        super::private::tighten(&data);
+    }
+    let blobs = Arc::new(LocalBlobStore::owner_only(data.join("media")));
+    let state = AppState::new(db, blobs, config);
+    let router = app(state.clone());
+    {
+        // Housekeeping now and then: old revisions and expired sessions.
+        let _in_runtime = runtime.enter();
+        state.spawn_maintenance();
+    }
     let session = std::fs::read_to_string(data.join("session")).ok().map(|s| s.trim().to_owned()).filter(|s| !s.is_empty());
-    SERVER
-        .set(Embedded { router, runtime, data, session: Mutex::new(session), public_url })
-        .map_err(|_| "the server is already running".to_owned())
+    let embedded = Embedded { router, runtime, data, session: Mutex::new(session), state };
+    // No sign-in on the desktop: the one local profile is signed in here,
+    // in-process, before the window opens.
+    sign_in_locally(&embedded)?;
+    SERVER.set(embedded).map_err(|_| "the server is already running".to_owned())
 }
 
-/// The address reviewers reach this SCORMCraft at, when one is set
-/// (`SCORMCRAFT_PUBLIC_URL`): a review link points to a hosted server.
-pub fn public_url() -> String {
-    SERVER.get().map(|s| s.public_url.clone()).unwrap_or_default()
+/// Find or make the local profile and keep a session for it (see
+/// `scormcraft_server::ensure_profile`).
+fn sign_in_locally(s: &Embedded) -> Result<(), String> {
+    let existing = s.session.lock().ok().and_then(|t| t.clone());
+    let profile = s
+        .runtime
+        .block_on(scormcraft_server::ensure_profile(&s.state.db, scormcraft_server::local_session_ttl(), existing.as_deref()))
+        .map_err(|e| e.to_string())?;
+    if profile.created {
+        eprintln!("SCORMCraft: made the local profile on this computer.");
+    }
+    if profile.picked_among > 1 {
+        eprintln!(
+            "SCORMCraft: this database has {} users; using {} (the most recently active owner). The others are untouched.",
+            profile.picked_among, profile.user.email
+        );
+    }
+    if let Some(token) = profile.new_token {
+        if let Ok(mut t) = s.session.lock() {
+            *t = Some(token.clone());
+        }
+        write_private(&s.data.join("session"), &token);
+    }
+    Ok(())
 }
 
-/// Send `req` to the server and wait for its answer.
+/// Send `req` to the server and wait for its answer. If the session was
+/// lost (the session file deleted, the database edited) the local profile is
+/// signed in again and the request retried once.
 pub async fn send(req: Req) -> Result<Resp, String> {
     let s = SERVER.get().ok_or("the server isn't running")?;
+    let first = dispatch(s, req.clone()).await?;
+    if first.status != 401 || req.path.starts_with("/api/v1/review/") {
+        return Ok(first);
+    }
+    if sign_in_locally(s).is_err() {
+        return Ok(first);
+    }
+    dispatch(s, req).await
+}
+
+async fn dispatch(s: &Embedded, req: Req) -> Result<Resp, String> {
     let mut b = axum::http::Request::builder().method(req.method).uri(&req.path);
     for (k, v) in &req.headers {
         b = b.header(*k, v);
@@ -260,6 +325,51 @@ pub async fn send(req: Req) -> Result<Resp, String> {
     }
     let headers = parts.headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
     Ok(Resp { status: parts.status.as_u16(), headers, body })
+}
+
+/// A review copy of the course as saved, made in-process.
+pub async fn review_copy(tenant: scormcraft_core::Id, course: scormcraft_core::Id) -> Result<scormcraft_server::ReviewCopyFiles, String> {
+    let s = SERVER.get().ok_or("the server isn't running")?;
+    let state = s.state.clone();
+    s.runtime.spawn(async move { scormcraft_server::review_copy(&state, &tenant, &course).await }).await.map_err(|e| e.to_string())?
+}
+
+/// Import a reviewer's comments file into the course, in-process.
+pub async fn import_review(tenant: scormcraft_core::Id, course: scormcraft_core::Id, bytes: Vec<u8>) -> Result<scormcraft_server::ImportReport, String> {
+    use scormcraft_store::UserStore;
+    let s = SERVER.get().ok_or("the server isn't running")?;
+    let state = s.state.clone();
+    let token = s.session.lock().ok().and_then(|t| t.clone()).ok_or("no local profile")?;
+    s.runtime
+        .spawn(async move {
+            let actor = state.db.session_user(&scormcraft_auth::token_hash(&token)).await.map_err(|e| e.to_string())?;
+            scormcraft_server::import_review_file(&state, &tenant, &course, &actor, &bytes).await
+        })
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// Write a review copy's files into a new folder `name` inside `parent`
+/// (`name-2`, `name-3`… if it exists); the folder made.
+pub fn write_folder(parent: &Path, name: &str, files: &[(String, Vec<u8>)]) -> Result<PathBuf, String> {
+    let mut dir = parent.join(name);
+    let mut n = 2;
+    while dir.exists() {
+        dir = parent.join(format!("{name}-{n}"));
+        n += 1;
+    }
+    for (path, bytes) in files {
+        let rel = Path::new(path);
+        if rel.is_absolute() || rel.components().any(|c| !matches!(c, std::path::Component::Normal(_))) {
+            return Err(format!("unsafe path in the review copy: {path}"));
+        }
+        let target = dir.join(rel);
+        if let Some(d) = target.parent() {
+            std::fs::create_dir_all(d).map_err(|e| format!("{}: {e}", d.display()))?;
+        }
+        std::fs::write(&target, bytes).map_err(|e| format!("{}: {e}", target.display()))?;
+    }
+    Ok(dir)
 }
 
 /// Remember (or forget, on `Max-Age=0`) the session a `Set-Cookie` gives.

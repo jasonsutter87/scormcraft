@@ -1,6 +1,9 @@
 //! Undo and redo over [`Op`]s.
 //!
-//! The history is unlimited: undo goes back to when the course was opened.
+//! Undo goes back to when the course was opened, within two bounds that keep
+//! memory in check: at most [`MAX_STEPS`] steps, and at most
+//! [`MAX_WHOLE_COURSE_STEPS`] steps that each hold a full copy of the course
+//! (restoring a revision, replacing the course). Older steps are forgotten.
 //! It lives only as long as the editor; it is not saved with the course
 //! (saved revisions are the server's history). Each step holds the inverse
 //! of one edit, usually a single block or slide, and runs of typing or
@@ -9,6 +12,11 @@
 use scormcraft_core::schema::Course;
 
 use crate::ops::{apply, Op, Result};
+
+/// Most undo steps kept.
+pub const MAX_STEPS: usize = 2_000;
+/// Most undo steps that hold a whole copy of the course.
+pub const MAX_WHOLE_COURSE_STEPS: usize = 3;
 
 struct Entry {
     undo: Op,
@@ -41,7 +49,38 @@ impl History {
             }
         }
         self.undo.push(Entry { undo, key: coalesce.map(String::from) });
+        self.trim();
         Ok(())
+    }
+
+    /// Forget the oldest steps past the bounds above.
+    fn trim(&mut self) {
+        if self.undo.len() > MAX_STEPS {
+            self.undo.drain(..self.undo.len() - MAX_STEPS);
+        }
+        let whole = |e: &Entry| matches!(e.undo, Op::ReplaceCourse { .. });
+        let heavy = self.undo.iter().filter(|e| whole(e)).count();
+        if heavy > MAX_WHOLE_COURSE_STEPS {
+            // Drop everything up to and including the oldest step that is
+            // over the bound; nothing older could be undone past it anyway.
+            let mut over = heavy - MAX_WHOLE_COURSE_STEPS;
+            let mut cut = 0;
+            for (i, e) in self.undo.iter().enumerate() {
+                if whole(e) {
+                    over -= 1;
+                    if over == 0 {
+                        cut = i + 1;
+                        break;
+                    }
+                }
+            }
+            self.undo.drain(..cut);
+        }
+        let redo_heavy = self.redo.iter().filter(|o| matches!(o, Op::ReplaceCourse { .. })).count();
+        if redo_heavy > MAX_WHOLE_COURSE_STEPS {
+            let mut over = redo_heavy - MAX_WHOLE_COURSE_STEPS;
+            self.redo.retain(|o| !(matches!(o, Op::ReplaceCourse { .. }) && over > 0 && { over -= 1; true }));
+        }
     }
 
     /// End the current coalescing run, e.g. when a drag ends.
@@ -63,6 +102,7 @@ impl History {
         let Some(op) = self.redo.pop() else { return Ok(false) };
         let undo = apply(course, op)?;
         self.undo.push(Entry { undo, key: None });
+        self.trim();
         self.version += 1;
         Ok(true)
     }

@@ -544,11 +544,11 @@ mod tests {
     #[test]
     fn plain_text_keeps_its_style_on_the_block() {
         let (t, _) = run(
-            "<a:p><a:pPr algn='ctr'/><a:r><a:rPr sz='4400' b='1' i='1' spc='300'><a:solidFill><a:srgbClr val='B30000'/></a:solidFill><a:latin typeface='Impact'/></a:rPr><a:t>SITH &amp; LORD</a:t></a:r></a:p>",
+            "<a:p><a:pPr algn='ctr'/><a:r><a:rPr sz='4400' b='1' i='1' spc='300'><a:solidFill><a:srgbClr val='B30000'/></a:solidFill><a:latin typeface='Impact'/></a:rPr><a:t>SAFETY &amp; CARE</a:t></a:r></a:p>",
             "",
         );
-        assert_eq!(t.units, ["<p>SITH &amp; LORD</p>"]);
-        assert_eq!(t.plain, "SITH & LORD");
+        assert_eq!(t.units, ["<p>SAFETY &amp; CARE</p>"]);
+        assert_eq!(t.plain, "SAFETY & CARE");
         assert_eq!(t.style.font_family, "Impact");
         assert_eq!(t.style.font_size, 58.67);
         assert_eq!(t.style.font_weight, FontWeight::W700);

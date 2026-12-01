@@ -30,6 +30,7 @@ use scormcraft_store::{
 
 use crate::auth::Authed;
 use crate::error::{ApiError, ApiPath as Path, ApiResult, JsonBody};
+use crate::limit::ClientIp;
 use crate::mail::Email;
 use crate::{created, tenant_path, AppState};
 
@@ -103,6 +104,33 @@ async fn live(s: &AppState, token: &str) -> ApiResult<ReviewLink> {
         Err(StoreError::NotFound) => Err(ApiError::ReviewLinkInvalid),
         Err(e) => Err(e.into()),
     }
+}
+
+/// The media paths of recently shown revisions. A revision never changes,
+/// so the answer can't go stale; the cache is emptied when it fills.
+#[derive(Default)]
+pub struct MediaCache(std::sync::Mutex<std::collections::HashMap<String, std::sync::Arc<std::collections::HashSet<String>>>>);
+
+const MEDIA_CACHE_ENTRIES: usize = 64;
+
+impl MediaCache {
+    fn get(&self, key: &str) -> Option<std::sync::Arc<std::collections::HashSet<String>>> {
+        self.0.lock().unwrap_or_else(|e| e.into_inner()).get(key).cloned()
+    }
+
+    fn put(&self, key: String, paths: std::sync::Arc<std::collections::HashSet<String>>) {
+        let mut map = self.0.lock().unwrap_or_else(|e| e.into_inner());
+        if map.len() >= MEDIA_CACHE_ENTRIES {
+            map.clear();
+        }
+        map.insert(key, paths);
+    }
+}
+
+/// Count a reviewer's request against its link and its address, before the
+/// shared course is read and parsed for it.
+fn throttle(s: &AppState, link: &ReviewLink, ip: &str) -> ApiResult<()> {
+    s.limits.review_view(link.id.as_str(), ip)
 }
 
 /// Email a reviewer their link. False when email isn't set up.
@@ -300,7 +328,7 @@ pub async fn add_comment(
         }
     };
     check_slide(&against, &req)?;
-    let new = NewComment { revision, slide_id: req.slide_id, x: req.x, y: req.y, parent_id: req.parent_id, body: req.body };
+    let new = NewComment { revision, slide_id: req.slide_id, x: req.x, y: req.y, parent_id: req.parent_id, body: req.body, created_at: None };
     let c = s.db.add_comment(&tenant, &course, Author::Member(&authed.user), new).await?;
     if let Some(t) = &thread {
         tell_reviewer(&s, &tenant, &course, t, &c).await?;
@@ -350,8 +378,9 @@ pub async fn counts(
 // Reviewers
 // ---------------------------------------------------------------------------
 
-pub async fn session(State(s): State<AppState>, Path(token): Path<String>) -> ApiResult<Json<ReviewSession>> {
+pub async fn session(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(token): Path<String>) -> ApiResult<Json<ReviewSession>> {
     let link = live(&s, &token).await?;
+    throttle(&s, &link, &ip)?;
     let course = s.db.get_revision(&link.tenant_id, &link.course_id, link.revision).await?;
     Ok(Json(ReviewSession {
         organization: s.db.get_tenant(&link.tenant_id).await?.name,
@@ -366,23 +395,41 @@ pub async fn session(State(s): State<AppState>, Path(token): Path<String>) -> Ap
 /// The shared course's media, as `media/<file>` resolves for members.
 pub async fn media(
     State(s): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path((token, file)): Path<(String, String)>,
     headers: HeaderMap,
 ) -> ApiResult<Response> {
     let link = live(&s, &token).await?;
+    throttle(&s, &link, &ip)?;
     // Only the files the shared course uses: a link to one course isn't a
     // key to the rest of the organisation's media.
-    let course = s.db.get_revision(&link.tenant_id, &link.course_id, link.revision).await?;
+    let key = format!("{}/{}/{}", link.tenant_id, link.course_id, link.revision);
+    let used = match s.review_media.get(&key) {
+        Some(used) => used,
+        None => {
+            let course = s.db.get_revision(&link.tenant_id, &link.course_id, link.revision).await?;
+            // Off the async threads: walking a big course takes a while.
+            let used = tokio::task::spawn_blocking(move || {
+                scormcraft_export::media_refs(&course).iter().map(|m| m.as_str().to_owned()).collect::<std::collections::HashSet<_>>()
+            })
+            .await
+            .map_err(|e| ApiError::Internal(e.to_string()))?;
+            let used = std::sync::Arc::new(used);
+            s.review_media.put(key, used.clone());
+            used
+        }
+    };
     let path = format!("media/{file}");
-    if !scormcraft_export::media_refs(&course).iter().any(|m| m.as_str() == path) {
+    if !used.contains(&path) {
         return Err(ApiError::NotFound);
     }
     crate::assets::media_file(&s, &link.tenant_id, &file, &headers).await
 }
 
 /// The reviewer's own threads, with the replies to them.
-pub async fn reviewer_comments(State(s): State<AppState>, Path(token): Path<String>) -> ApiResult<Json<Page<CommentInfo>>> {
+pub async fn reviewer_comments(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(token): Path<String>) -> ApiResult<Json<Page<CommentInfo>>> {
     let link = live(&s, &token).await?;
+    throttle(&s, &link, &ip)?;
     let items = s.db.link_threads(&link).await?.into_iter().map(|c| comment_info(c, false)).collect();
     Ok(Json(Page { items, next_cursor: None }))
 }
@@ -390,15 +437,17 @@ pub async fn reviewer_comments(State(s): State<AppState>, Path(token): Path<Stri
 /// A reviewer's comment or reply, emailed to the course's builders.
 pub async fn reviewer_comment(
     State(s): State<AppState>,
+    ClientIp(ip): ClientIp,
     Path(token): Path<String>,
     JsonBody(req): JsonBody<NewCommentRequest>,
 ) -> ApiResult<Response> {
     let link = live(&s, &token).await?;
+    throttle(&s, &link, &ip)?;
     s.limits.review_comment.take(link.id.as_str())?;
     let course = s.db.get_revision(&link.tenant_id, &link.course_id, link.revision).await?;
     check_slide(&course, &req)?;
     let new =
-        NewComment { revision: link.revision, slide_id: req.slide_id, x: req.x, y: req.y, parent_id: req.parent_id, body: req.body };
+        NewComment { revision: link.revision, slide_id: req.slide_id, x: req.x, y: req.y, parent_id: req.parent_id, body: req.body, created_at: None };
     let c = s.db.add_comment(&link.tenant_id, &link.course_id, Author::Reviewer(&link), new).await?;
     tell_builders(&s, &link, &course, &c).await?;
     created(format!("{}{REVIEW_PATH}{token}/comments", scormcraft_api::API_PREFIX), comment_info(c, false))

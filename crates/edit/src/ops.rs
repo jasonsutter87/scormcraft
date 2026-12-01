@@ -328,7 +328,14 @@ pub fn find_block<'a>(course: &'a Course, id: &Id) -> Option<&'a Block> {
     top_lists(course).find_map(|(_, list)| search(list, id))
 }
 
-fn find_in_mut<'a>(list: &'a mut [Block], id: &Id) -> Option<&'a mut Block> {
+/// The block `id` in `list` or anywhere beneath it (inside groups,
+/// containers and scroll panels).
+pub fn find_in<'a>(list: &'a [Block], id: &Id) -> Option<&'a Block> {
+    list.iter().find_map(|b| if b.id() == id { Some(b) } else { children(b).and_then(|c| find_in(c, id)) })
+}
+
+/// Like [`find_in`], to change the block.
+pub fn find_in_mut<'a>(list: &'a mut [Block], id: &Id) -> Option<&'a mut Block> {
     for b in list.iter_mut() {
         if b.id() == id {
             return Some(b);
@@ -417,15 +424,71 @@ fn check_new_ids(course: &Course, new: impl Iterator<Item = Id>) -> Result<()> {
 
 /// New ids must be unique among themselves and against the course, except
 /// ids in `replacing` (the entity being replaced).
+///
+/// This scans the course by reference, stopping at the first clash, and never
+/// builds a set of every id in it, so an edit costs one cheap pass over the
+/// course rather than a pass plus a copy of all its ids. (An id index kept
+/// beside the course would make it constant time; see the 0.1.0 notes.)
 fn check_new_ids_except(course: &Course, new: impl Iterator<Item = Id>, replacing: &HashSet<Id>) -> Result<()> {
-    let existing = all_ids(course);
-    let mut seen = HashSet::new();
+    let mut wanted: HashSet<Id> = HashSet::new();
     for id in new {
-        if (existing.contains(&id) && !replacing.contains(&id)) || !seen.insert(id.clone()) {
+        if !wanted.insert(id.clone()) {
             return Err(EditError::DuplicateId(id));
         }
     }
-    Ok(())
+    if wanted.is_empty() {
+        return Ok(());
+    }
+    let clash = |id: &Id| wanted.contains(id) && !replacing.contains(id);
+    let mut found: Option<Id> = None;
+    let mut check = |id: &Id| {
+        if found.is_none() && clash(id) {
+            found = Some(id.clone());
+        }
+        found.is_some()
+    };
+    'scan: {
+        for scene in &course.scenes {
+            if check(&scene.id) {
+                break 'scan;
+            }
+            for slide in &scene.slides {
+                if check(slide.id()) {
+                    break 'scan;
+                }
+                if let SlideKind::Quiz { question } = &slide.kind {
+                    if check(&question.base.id) {
+                        break 'scan;
+                    }
+                }
+                if slide.base.layers.iter().any(|l| check(&l.id)) {
+                    break 'scan;
+                }
+                let tops = slide.base.blocks.iter().chain(slide.base.layers.iter().flat_map(|l| &l.blocks));
+                let mut stop = false;
+                for b in tops {
+                    b.walk(&mut |x| {
+                        if !stop && check(x.id()) {
+                            stop = true;
+                        }
+                    });
+                    if stop {
+                        break 'scan;
+                    }
+                }
+            }
+        }
+        if course.variables.iter().any(|v| check(&v.id))
+            || course.question_pools.iter().any(|p| check(&p.id) || p.questions.iter().any(|q| check(&q.base.id)))
+            || course.components.iter().any(|c| check(&c.id))
+        {
+            break 'scan;
+        }
+    }
+    match found {
+        Some(id) => Err(EditError::DuplicateId(id)),
+        None => Ok(()),
+    }
 }
 
 /// A copy of `block` with fresh ids throughout, for duplicate and paste.

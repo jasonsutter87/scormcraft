@@ -84,7 +84,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
         sh.notes.count(format!("{} interactions are not supported; the slide kept its other objects", n.tag_name().name()));
     }
 
-    let frame = Frame { origin: (0.0, 0.0), layer: None, depth: 0, len_ms: len };
+    let frame = Frame { origin: (0.0, 0.0), layer: None, depth: 0, flattened: 0, len_ms: len };
     let mut entries: Vec<TimelineEntry> = Vec::new();
     let mut blocks = layout.map(|l| shapes::convert_list(sh, &mut sc, &layout_objects(l), &frame, &mut entries)).unwrap_or_default();
     for b in &mut blocks {
@@ -159,7 +159,7 @@ fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, nu
     let name: String = name.unwrap_or_else(|| format!("Layer {number}")).chars().take(scormcraft_core::limits::MAX_NAME).collect();
     let len = child(node, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
     let shapes: Vec<Node> = child(node, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
-    let frame = Frame { origin: (0.0, 0.0), layer: Some(id.clone()), depth: 0, len_ms: len };
+    let frame = Frame { origin: (0.0, 0.0), layer: Some(id.clone()), depth: 0, flattened: 0, len_ms: len };
     let mut entries: Vec<TimelineEntry> = Vec::new();
     let mut blocks = shapes::convert_list(sh, sc, &shapes, &frame, &mut entries);
     truncate(sh, &mut blocks, "objects on a layer");

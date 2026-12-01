@@ -32,14 +32,25 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
     // Every slide's text, then its parsed form, so ids can be given out before any is converted.
     let texts: Vec<Vec<String>> =
         story.scenes.iter().map(|s| s.slides.iter().map(|p| pkg.get(p).map(xml::text).unwrap_or_default()).collect()).collect();
-    let docs: Vec<Vec<Option<Document>>> = texts.iter().map(|scene| scene.iter().map(|t| Document::parse(t).ok()).collect()).collect();
+    let mut docs: Vec<Vec<Option<Document>>> = Vec::new();
+    for scene in &texts {
+        let mut parsed = Vec::new();
+        for t in scene {
+            match crate::xml::parse(t) {
+                Ok(d) => parsed.push(Some(d)),
+                Err(roxmltree::Error::NodesLimitReached) => return Err(ImportError::Limit("slide size or nesting")),
+                Err(_) => parsed.push(None),
+            }
+        }
+        docs.push(parsed);
+    }
 
     // Slide layouts, whose objects show behind every slide that uses one, and
     // the colour scheme of the master each belongs to.
     let schemes = master_schemes(pkg);
     let layout_texts: Vec<(&str, String)> =
         pkg.paths_under("story/slideLayouts/").filter(|p| p.ends_with(".xml")).filter_map(|p| Some((p, xml::text(pkg.get(p)?)))).collect();
-    let layout_docs: Vec<(&str, Document)> = layout_texts.iter().filter_map(|(p, t)| Some((*p, Document::parse(t).ok()?))).collect();
+    let layout_docs: Vec<(&str, Document)> = layout_texts.iter().filter_map(|(p, t)| Some((*p, crate::xml::parse(t).ok()?))).collect();
     let mut layouts = HashMap::new();
     for (path, doc) in &layout_docs {
         let root = doc.root_element();
@@ -186,7 +197,7 @@ fn slide_media(pkg: &Package, slide_path: &str) -> Vec<String> {
 fn summary_names(pkg: &Package) -> HashMap<String, String> {
     let Some(bytes) = pkg.get("docProps/summary.xml") else { return HashMap::new() };
     let text = xml::text(bytes);
-    let Ok(doc) = Document::parse(&text) else { return HashMap::new() };
+    let Ok(doc) = crate::xml::parse(&text) else { return HashMap::new() };
     descendants(doc.root_element(), "slide").filter_map(|s| Some((attr(s, "g")?.to_owned(), attr(s, "name")?.to_owned()))).collect()
 }
 
@@ -222,13 +233,13 @@ fn core_properties(pkg: &Package) -> CoreProps {
     let mut props = CoreProps::default();
     let Some(rels) = pkg.get("_rels/.rels") else { return props };
     let text = xml::text(rels);
-    let Ok(doc) = Document::parse(&text) else { return props };
+    let Ok(doc) = crate::xml::parse(&text) else { return props };
     let path = descendants(doc.root_element(), "Relationship")
         .find(|r| r.attribute("Type").is_some_and(|t| t.ends_with("core-properties")))
         .and_then(|r| resolve_target("_rels/.rels", r.attribute("Target")?));
     let Some(bytes) = path.and_then(|p| pkg.get(&p)) else { return props };
     let text = xml::text(bytes);
-    let Ok(doc) = Document::parse(&text) else { return props };
+    let Ok(doc) = crate::xml::parse(&text) else { return props };
     let read = |name: &str| doc.root_element().children().find(|c| c.is_element() && c.tag_name().name() == name).and_then(|c| c.text()).map(|t| t.trim().to_owned());
     props.title = read("title");
     props.author = read("creator");
@@ -244,7 +255,7 @@ fn layout_backgrounds(pkg: &Package, schemes: &HashMap<String, Scheme>) -> HashM
     for path in paths {
         let Some(bytes) = pkg.get(path) else { continue };
         let text = xml::text(bytes);
-        let Ok(doc) = Document::parse(&text) else { continue };
+        let Ok(doc) = crate::xml::parse(&text) else { continue };
         text::with_scheme(schemes.get(path), || {
             for n in doc.descendants().filter(|n| n.is_element() && matches!(n.tag_name().name(), "layout" | "master")) {
                 out.extend(slide::layout_background(n));
@@ -262,7 +273,7 @@ fn master_schemes(pkg: &Package) -> HashMap<String, Scheme> {
     for path in masters {
         let Some(bytes) = pkg.get(path) else { continue };
         let text = xml::text(bytes);
-        let Ok(doc) = Document::parse(&text) else { continue };
+        let Ok(doc) = crate::xml::parse(&text) else { continue };
         let Some(scheme) = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "master").and_then(Scheme::of_master) else { continue };
         for layout in related(pkg, path, "slideLayout") {
             out.insert(layout, scheme.clone());
@@ -277,7 +288,7 @@ fn related(pkg: &Package, part: &str, kind: &str) -> Vec<String> {
     let (dir, file) = part.rsplit_once('/').unwrap_or(("", part));
     let Some(bytes) = pkg.get(&format!("{dir}/_rels/{file}.rels")) else { return Vec::new() };
     let text = xml::text(bytes);
-    let Ok(doc) = Document::parse(&text) else { return Vec::new() };
+    let Ok(doc) = crate::xml::parse(&text) else { return Vec::new() };
     descendants(doc.root_element(), "Relationship")
         .filter(|r| r.attribute("Type") == Some(kind))
         .filter_map(|r| resolve_target(part, r.attribute("Target")?))
@@ -289,7 +300,7 @@ fn player_config(sh: &mut Shared, pkg: &Package) -> PlayerConfig {
     let mut cfg = PlayerConfig::default();
     let Some(bytes) = pkg.get("story/playerProps.xml") else { return cfg };
     let text = xml::text(bytes);
-    let Ok(doc) = Document::parse(&text) else { return cfg };
+    let Ok(doc) = crate::xml::parse(&text) else { return cfg };
     let root = doc.root_element();
     let flag = |name: &str| {
         root.descendants()

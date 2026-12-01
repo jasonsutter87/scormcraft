@@ -45,14 +45,18 @@ pub fn TopBar() -> Element {
                 Icon { name: "play" }
                 span { "Present" }
             }
-            UserMenu {}
+            if cfg!(feature = "desktop") {
+                Link { class: "studio-button ghost", to: Route::Assets {}, title: "Your images, audio and video", "Assets" }
+            } else {
+                UserMenu {}
+            }
         }
     }
 }
 
 /// The course title, edited in place. Typing merges into one undo step.
 #[component]
-fn TitleField() -> Element {
+pub(super) fn TitleField() -> Element {
     let doc = use_context::<Doc>();
     let meta = doc.course.read().metadata.clone();
     let locale = meta.language.to_string();

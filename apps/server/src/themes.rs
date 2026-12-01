@@ -54,7 +54,11 @@ pub fn shipped() -> Vec<Package> {
 pub async fn import(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Bytes) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
     let _slot = s.limits.import(authed.user.id.as_str()).await?;
-    let package = Package::from_zip(&body).map_err(pack_error)?;
+    let bytes = body.clone();
+    let package = tokio::task::spawn_blocking(move || Package::from_zip(&bytes))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(pack_error)?;
     let id = package.pack.id.clone();
     // A pack with a built-in's id replaces the built-in, whatever its version,
     // and is the organisation's own from then on.

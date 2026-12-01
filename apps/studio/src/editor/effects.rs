@@ -12,6 +12,7 @@ use scormcraft_core::Id;
 
 use super::actions::{selected_blocks, ANIMATION_MS};
 use super::layers::{self, edit_blocks, patch_scope};
+use scormcraft_edit::ops::{find_in, find_in_mut};
 use super::Doc;
 
 /// What an effect does to its block.
@@ -137,6 +138,13 @@ pub fn block_label(b: &Block) -> String {
     }
 }
 
+/// What the Animations pane calls `object`: its label, found anywhere in
+/// `blocks` (rows, columns, grids and groups hold the animated blocks of a
+/// flow layout), or "Missing object" when nothing has that id.
+pub fn object_name(blocks: &[Block], object: &Id) -> String {
+    find_in(blocks, object).map(block_label).unwrap_or_else(|| "Missing object".into())
+}
+
 /// The icon lists show for a block's kind.
 pub fn block_icon(b: &Block) -> &'static str {
     match b.kind.type_name() {
@@ -211,7 +219,7 @@ impl Item {
 
 /// When `block` appears among `blocks`, in ms.
 pub fn appears(blocks: &[Block], block: &Id) -> f64 {
-    blocks.iter().find(|b| b.id() == block).and_then(|b| b.base.start_sec).unwrap_or(0.0) * 1000.0
+    find_in(blocks, block).and_then(|b| b.base.start_sec).unwrap_or(0.0) * 1000.0
 }
 
 /// Every effect and motion path in the timeline being edited (`slide`'s, or
@@ -223,8 +231,9 @@ pub fn items(slide: &Slide, layer: Option<&Id>) -> Vec<Item> {
         .flat_map(|t| t.entries.iter().enumerate())
         .map(|(index, entry)| Item::Effect { index, entry: entry.clone() })
         .collect();
-    for b in blocks {
-        out.extend(b.base.motion_paths.iter().map(|p| Item::Path { block: b.id().clone(), path: p.clone() }));
+    // Blocks inside rows, columns, grids and groups animate like any other.
+    for top in blocks {
+        top.walk(&mut |b| out.extend(b.base.motion_paths.iter().map(|p| Item::Path { block: b.id().clone(), path: p.clone() })));
     }
     out.sort_by(|a, b| a.start(blocks).total_cmp(&b.start(blocks)));
     out
@@ -296,7 +305,8 @@ pub fn remove_effect(doc: Doc, index: usize) {
 pub fn add_path(doc: Doc, kind: MotionPathType) {
     let ids: Vec<Id> = selected_blocks(doc).iter().map(|b| b.id().clone()).collect();
     patch_scope(doc, "motion.add", |scope| {
-        for b in scope.blocks.iter_mut().filter(|b| ids.contains(b.id())) {
+        for id in &ids {
+            let Some(b) = find_in_mut(scope.blocks, id) else { continue };
             let points = (kind == MotionPathType::Custom).then(|| vec![Position { x: 100.0, y: -80.0 }]);
             b.base.motion_paths.push(MotionPath {
                 id: Id::new(),
@@ -321,7 +331,7 @@ pub fn add_path(doc: Doc, kind: MotionPathType) {
 /// Change motion path `path` of `block`; `field` names the coalescing key.
 pub fn update_path(doc: Doc, block: &Id, path: &Id, field: &str, f: impl FnOnce(&mut MotionPath)) {
     patch_scope(doc, &format!("path{path}.{field}"), |scope| {
-        if let Some(p) = scope.blocks.iter_mut().find(|b| b.id() == block).and_then(|b| b.base.motion_paths.iter_mut().find(|p| &p.id == path)) {
+        if let Some(p) = find_in_mut(scope.blocks, block).and_then(|b| b.base.motion_paths.iter_mut().find(|p| &p.id == path)) {
             f(p);
         }
     });
@@ -329,7 +339,7 @@ pub fn update_path(doc: Doc, block: &Id, path: &Id, field: &str, f: impl FnOnce(
 
 pub fn remove_path(doc: Doc, block: &Id, path: &Id) {
     patch_scope(doc, "motion.remove", |scope| {
-        if let Some(b) = scope.blocks.iter_mut().find(|b| b.id() == block) {
+        if let Some(b) = find_in_mut(scope.blocks, block) {
             b.base.motion_paths.retain(|p| &p.id != path);
         }
     });
@@ -354,5 +364,36 @@ mod tests {
         let long = block(serde_json::json!({ "type": "text", "content": { "en": "<p>Wet floors, loose cables and cluttered aisles everywhere</p>" } }));
         assert!(block_label(&long).ends_with('…') && block_label(&long).chars().count() <= 32);
         assert_eq!(block_label(&block(serde_json::json!({ "type": "shape", "shape": "rectangle" }))), "Shape");
+    }
+
+    #[test]
+    fn a_block_inside_a_flow_container_is_found_by_its_id() {
+        let inner = serde_json::json!({ "type": "text", "name": "Inside", "content": { "en": "<p>x</p>" } });
+        let mut inner = block(inner);
+        inner.base.id = scormcraft_core::Id::new();
+        let id = inner.id().clone();
+        let outer = block(serde_json::json!({ "type": "container", "layout": "column", "children": [] }));
+        let mut outer = outer;
+        if let scormcraft_core::schema::BlockKind::Container { children, .. } = &mut outer.kind {
+            children.push(inner);
+        }
+        assert_eq!(super::object_name(&[outer.clone()], &id), "Inside");
+        assert_eq!(super::object_name(&[outer], &scormcraft_core::Id::new()), "Missing object");
+    }
+
+    #[test]
+    fn every_animation_in_the_example_courses_names_its_object() {
+        for file in [include_str!("../../../../examples/courses/workplace-safety.json"), include_str!("../../../../examples/courses/phishing-awareness.json")] {
+            let course: scormcraft_core::schema::Course = serde_json::from_str(file).unwrap();
+            let mut checked = 0;
+            for slide in course.slides() {
+                for item in super::items(slide, None) {
+                    let name = super::object_name(&slide.base.blocks, item.object());
+                    assert_ne!(name, "Missing object", "slide {} object {}", slide.id(), item.object());
+                    checked += 1;
+                }
+            }
+            assert!(checked > 0);
+        }
     }
 }

@@ -26,20 +26,6 @@ pub enum TtsError {
     Engine(String),
 }
 
-impl TtsError {
-    /// True when the caller's request was at fault, not the server.
-    pub fn is_bad_request(&self) -> bool {
-        matches!(
-            self,
-            Self::EmptyText
-                | Self::TextTooLong { .. }
-                | Self::BadSpeed { .. }
-                | Self::UnknownVoice(_)
-                | Self::UnsupportedLanguage(_)
-        )
-    }
-}
-
 impl<R> From<ort::Error<R>> for TtsError {
     fn from(e: ort::Error<R>) -> Self {
         Self::Engine(e.to_string())

@@ -163,6 +163,8 @@ pub struct Frame {
     pub layer: Option<Id>,
     /// Groups around the objects.
     pub depth: usize,
+    /// Over-deep groups flattened on the way here (bounded, so the walk stays shallow).
+    pub flattened: usize,
     /// Length of the slide or layer timeline, in ms.
     pub len_ms: f64,
 }

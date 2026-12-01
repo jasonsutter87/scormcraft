@@ -300,6 +300,10 @@ impl Ctl {
             }
             Effect::SubmitAnswers => self.submit_all(),
             Effect::ExitCourse => self.leave(),
+            Effect::TriggerLimit { slide_id } => {
+                trigger_limit_log(&slide_id);
+                self.info("Something on this slide kept repeating, so it was stopped.");
+            }
             _ => {}
         }
     }
@@ -397,6 +401,13 @@ fn media_levels(volume: f64, speed: f64) {
             m.set_playback_rate(speed);
         }
     }
+}
+
+fn trigger_limit_log(slide_id: &scormcraft_core::Id) {
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("scormcraft: trigger chain stopped after {} actions on slide {slide_id}", scormcraft_player::engine::MAX_CHAIN_ACTIONS);
+    #[cfg(target_arch = "wasm32")]
+    web_sys::console::warn_1(&format!("scormcraft: trigger chain stopped after {} actions on slide {slide_id}", scormcraft_player::engine::MAX_CHAIN_ACTIONS).into());
 }
 
 fn tracing_status(completed: bool, passed: Option<bool>, score: Option<f64>) {
@@ -910,6 +921,8 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
         return rsx! {
             div {
                 class: "scormcraft-viewport reflow",
+                // Which slide is on show, for a review copy's comment layer.
+                "data-slide-id": "{slide_id}",
                 onpointerdown: swipe_down,
                 onpointerup: swipe_up,
                 onresize: move |e| {
@@ -932,6 +945,7 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
     rsx! {
         div {
             class: "scormcraft-viewport",
+            "data-slide-id": "{slide_id}",
             onpointerdown: swipe_down,
             onpointerup: swipe_up,
             onresize: move |e| {

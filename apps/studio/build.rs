@@ -6,8 +6,57 @@
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
+use std::process::Command;
+
+// The "Thank you" list in Help > About is read from git history at build time
+// (see `contributors()`); the parsing is shared with the studio so it is tested.
+#[path = "src/contributors_parse.rs"]
+mod contributors_parse;
+
+/// Run git in the repository root; `None` when git is missing or the command fails.
+fn git(root: &Path, args: &[&str]) -> Option<String> {
+    let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
+    out.status.success().then(|| String::from_utf8_lossy(&out.stdout).into_owned())
+}
+
+/// Everyone who has authored a commit, oldest first, as Rust source. Never fails
+/// the build: no git, no .git folder or a shallow clone (whose short history
+/// would list only the latest authors) give an empty list. `.mailmap` is
+/// honoured through git's `%aN` / `%aE`.
+fn contributors(manifest: &Path) -> String {
+    let root = manifest.join("../..");
+    let people = (|| {
+        if !root.join(".git").exists() {
+            return None;
+        }
+        // HEAD is per worktree; branches and tags live in the shared git dir.
+        for (flag, files) in [("--absolute-git-dir", &["HEAD", "shallow"][..]), ("--git-common-dir", &["packed-refs", "refs"][..])] {
+            if let Some(d) = git(&root, &["rev-parse", flag]) {
+                let d = PathBuf::from(d.trim());
+                let d = if d.is_absolute() { d } else { root.join(d) };
+                for f in files {
+                    // A missing path would make cargo rebuild every time.
+                    if d.join(f).exists() {
+                        println!("cargo:rerun-if-changed={}", d.join(f).display());
+                    }
+                }
+            }
+        }
+        if root.join(".mailmap").exists() {
+            println!("cargo:rerun-if-changed={}", root.join(".mailmap").display());
+        }
+        if git(&root, &["rev-parse", "--is-shallow-repository"])?.trim() != "false" {
+            return None;
+        }
+        Some(contributors_parse::contributors_from_log(&git(&root, &["log", "--reverse", "--format=%aN%x09%aE"])?))
+    })()
+    .unwrap_or_default();
+    contributors_parse::to_source(&people)
+}
 
 fn main() {
+    let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
+    std::fs::write(PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("contributors.rs"), contributors(&manifest_dir)).unwrap();
     println!("cargo:rerun-if-env-changed=SCORMCRAFT_EMBED_PLAYER");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("embedded_player.rs");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
@@ -19,6 +68,13 @@ fn main() {
     if desktop && dir.is_dir() {
         println!("cargo:rerun-if-changed={}", dir.display());
         walk(&dir, &dir, &mut files);
+    }
+    if desktop && files.is_empty() {
+        // Only a warning: plain `cargo test` must keep working. Release scripts check for the player themselves.
+        println!(
+            "cargo:warning=no web player is embedded ({} has none), so this desktop build cannot export unless it finds a player at run time. Build it first: cd apps/player-web && dx build --platform web --profile player",
+            dir.display()
+        );
     }
     let mut code = String::from("/// The web player's files: path within the player, contents.\npub static FILES: &[(&str, &[u8])] = &[\n");
     for (rel, abs) in &files {

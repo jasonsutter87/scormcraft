@@ -57,9 +57,9 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
 name = "ammonia"
-version = "4.2.4"
+version = "4.2.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1f45dfa685e1ec33b1bf1a3b93b8047cbdbef41b6040deebbe6bea7720a45574"
+checksum = "b34ca49e407c06daac53f0c4debe8ff5df9cc2a4e9369d164a5d86ef8c219319"
 dependencies = [
  "cssparser 0.38.0",
  "html5ever 0.40.1",
@@ -825,9 +825,9 @@ dependencies = [
 
 [[package]]
 name = "cookie"
-version = "0.18.2"
+version = "0.18.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "1a373e3602691c3cdea496d2f0ee5935151e6168fe87739483c463db1b2f2f87"
+checksum = "d55f2d6c30eeec7d5c6f98bd4395d4abb1895629eab97ee6522d340623615f8a"
 dependencies = [
  "percent-encoding",
  "time",
@@ -1844,9 +1844,9 @@ checksum = "0e9c71c2167ca323c882b99918929403426e2373ea17242ff5653e0d5e1058be"
 
 [[package]]
 name = "email-encoding"
-version = "0.4.2"
+version = "0.4.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "420b9da095f052ea597503e39073b5b3c522f7db933fbac202d91d24492693fd"
+checksum = "9f690ae2169f2ceb3f45b28b6fcd8fa16839f2f5c8818546774b9425f5f71004"
 dependencies = [
  "base64 0.23.1",
  "memchr",
@@ -2097,9 +2097,9 @@ checksum = "aa9a19cbb55df58761df49b23516a86d432839add4af60fc256da840f66ed35b"
 
 [[package]]
 name = "form_urlencoded"
-version = "1.2.2"
+version = "1.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "cb4cb245038516f5f85277875cdaa4f7d2c9a0fa0468de06ed190163b1581fcf"
+checksum = "afa489199eaffb1211795df1c6236ce1ad0d41a6fa45250add73e3b02420f06e"
 dependencies = [
  "percent-encoding",
 ]
@@ -3455,9 +3455,9 @@ checksum = "7a79a3332a6609480d7d0c9eab957bca6b455b91bb84e66d19f5ff66294b85b8"
 
 [[package]]
 name = "lettre"
-version = "0.11.23"
+version = "0.11.24"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "f2c646bd5cc763b1087b15493e29a64be6147ba8f19342004fa52048ee596eae"
+checksum = "f294f3d7cdb313e578acef7d7727d4e8d897e0fcd0d6d58c19959cec95073f19"
 dependencies = [
  "async-trait",
  "base64 0.23.1",
@@ -5798,7 +5798,6 @@ version = "0.1.0"
 dependencies = [
  "scormcraft-core",
  "scormcraft-designs",
- "scormcraft-lectern-import",
  "scormcraft-scorm",
  "scormcraft-theme-packs",
  "scormcraft-tts",
@@ -5853,6 +5852,7 @@ dependencies = [
  "roxmltree",
  "scormcraft-core",
  "scormcraft-scorm",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
  "zip",
@@ -5865,15 +5865,6 @@ version = "0.1.0"
 [[package]]
 name = "scormcraft-i18n"
 version = "0.1.0"
-
-[[package]]
-name = "scormcraft-lectern-import"
-version = "0.1.0"
-dependencies = [
- "scormcraft-core",
- "serde_json",
- "thiserror 2.0.21",
-]
 
 [[package]]
 name = "scormcraft-platform"
@@ -5894,7 +5885,6 @@ dependencies = [
  "base64 0.23.1",
  "flate2",
  "scormcraft-core",
- "scormcraft-lectern-import",
  "serde",
  "serde_json",
 ]
@@ -5981,14 +5971,14 @@ dependencies = [
  "axum",
  "chrono",
  "http-body-util",
+ "hyper 1.12.0",
+ "hyper-util",
  "lettre",
- "reqwest",
  "rpassword",
  "scormcraft-api",
  "scormcraft-auth",
  "scormcraft-core",
  "scormcraft-export",
- "scormcraft-lectern-import",
  "scormcraft-pptx",
  "scormcraft-scorm",
  "scormcraft-store",
@@ -5999,6 +5989,7 @@ dependencies = [
  "serde_json",
  "sha2 0.11.1",
  "tempfile",
+ "thiserror 2.0.21",
  "tokio",
  "tokio-util",
  "tower 0.5.3",
@@ -6046,6 +6037,7 @@ version = "0.1.0"
 dependencies = [
  "axum",
  "dioxus",
+ "dioxus-ssr",
  "futures-util",
  "gloo-net 0.7.0",
  "gloo-timers 0.4.0",
@@ -6053,6 +6045,7 @@ dependencies = [
  "rfd",
  "scormcraft-a11y",
  "scormcraft-api",
+ "scormcraft-auth",
  "scormcraft-core",
  "scormcraft-designs",
  "scormcraft-edit",
@@ -6063,6 +6056,7 @@ dependencies = [
  "scormcraft-server",
  "scormcraft-store",
  "scormcraft-theme-packs",
+ "scormcraft-updater",
  "serde",
  "serde_json",
  "symphonia",
@@ -6097,6 +6091,16 @@ dependencies = [
  "ort",
  "serde_json",
  "thiserror 2.0.21",
+]
+
+[[package]]
+name = "scormcraft-updater"
+version = "0.1.0"
+dependencies = [
+ "ring",
+ "serde",
+ "serde_json",
+ "ureq",
 ]
 
 [[package]]
@@ -6947,7 +6951,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.4.3",
+ "getrandom 0.3.4",
  "once_cell",
  "rustix 1.1.5",
  "windows-sys 0.61.2",
@@ -7519,10 +7523,12 @@ dependencies = [
  "log",
  "native-tls",
  "percent-encoding",
+ "rustls 0.23.46",
  "rustls-pki-types",
  "ureq-proto",
  "utf8-zero",
  "webpki-root-certs",
+ "webpki-roots 1.0.11",
 ]
 
 [[package]]
@@ -7539,9 +7545,9 @@ dependencies = [
 
 [[package]]
 name = "url"
-version = "2.5.8"
+version = "2.5.9"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "ff67a8a4397373c3ef660812acab3268222035010ab8680ec4215f38ba3d0eed"
+checksum = "f00cd2407bb42c0ef17be88d4cf020f5cceffd121665bac9b8b9493a369b3b1a"
 dependencies = [
  "form_urlencoded",
  "idna",
