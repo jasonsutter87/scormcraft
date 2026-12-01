@@ -11,3 +11,6 @@ __pycache__/
 
 # Security gate working reports (never published as-is; see CONTRIBUTING.md and SECURITY.md)
 security-reports/
+
+# Tombstones pass output (see docs/dev/tombstones.md)
+.tombstones/
