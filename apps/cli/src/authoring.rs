@@ -874,7 +874,7 @@ mod tests {
         assert!(call("media_add", &json!({ "path": p, "file": txt })).unwrap().is_err());
         // A file that isn't what its name says, as a prompt-injected assistant might try.
         let secret = d.join("id_rsa");
-        std::fs::write(&secret, "-----BEGIN OPENSSH PRIVATE KEY-----").unwrap();
+        std::fs::write(&secret, "not a picture: password=hunter2").unwrap();
         let r = call("media_add", &json!({ "path": p, "file": secret, "name": "a.png" })).unwrap();
         assert!(r.unwrap_err().contains("isn't really"));
     }
