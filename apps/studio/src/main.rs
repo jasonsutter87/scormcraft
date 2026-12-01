@@ -9,6 +9,7 @@
 mod account;
 mod api;
 mod assets;
+mod contributors_parse;
 mod auth;
 #[cfg(feature = "desktop")]
 mod desktop;
