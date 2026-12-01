@@ -121,6 +121,7 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
         Cmd::Appearance => crate::skin::store::open_appearance(),
         // A link: the button is an anchor and the browser opens it.
         Cmd::Help(_) => {}
+        Cmd::About => ui.about_dialog.set(true),
     }
 }
 

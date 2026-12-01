@@ -88,6 +88,8 @@ pub enum Cmd {
     ZoomFit,
     Appearance,
     Help(HelpPage),
+    /// Help > About SCORMCraft (a dialog, not a link).
+    About,
 }
 
 /// Quiz layouts the Question menu offers.
@@ -153,6 +155,7 @@ impl Cmd {
         all.extend(CONTAINERS.iter().map(|&c| Cmd::InsertContainer(c)));
         all.extend(WRAPS.iter().map(|&c| Cmd::WrapSelection(c)));
         all.extend(HelpPage::ALL.iter().map(|&p| Cmd::Help(p)));
+        all.push(Cmd::About);
         all
     }
 }
@@ -484,6 +487,7 @@ const HELP: &[Group] = &[
             Big(btn(Help(HelpPage::Docs), "Help Center", "Help center: guides and how-tos on the website", "info")),
             Big(btn(Help(HelpPage::WhatsNew), "What's New", "What's new: what changed in each release", "sparkle")),
             Big(btn(Help(HelpPage::ReportProblem), "Report a Problem", "Report a problem or ask for something on GitHub", "flag")),
+            Big(btn(About, "About SCORMCraft", "About SCORMCraft: version, links and the people to thank", "info")),
         ],
     },
     Group { name: "Updates", items: &[Widget(self::Widget::Updates)] },

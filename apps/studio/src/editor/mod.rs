@@ -17,6 +17,7 @@ pub(crate) mod components;
 mod objects;
 mod phone_view;
 pub(crate) mod popout;
+mod about;
 mod actions;
 mod animation_pane;
 mod backstage;
@@ -352,6 +353,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                 pools::PoolDialog {}
             }
             triggers::TriggerOverlays {}
+            if (ui.about_dialog)() {
+                about::AboutDialog {}
+            }
         }
     }
 }
