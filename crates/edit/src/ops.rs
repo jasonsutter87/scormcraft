@@ -328,7 +328,14 @@ pub fn find_block<'a>(course: &'a Course, id: &Id) -> Option<&'a Block> {
     top_lists(course).find_map(|(_, list)| search(list, id))
 }
 
-fn find_in_mut<'a>(list: &'a mut [Block], id: &Id) -> Option<&'a mut Block> {
+/// The block `id` in `list` or anywhere beneath it (inside groups,
+/// containers and scroll panels).
+pub fn find_in<'a>(list: &'a [Block], id: &Id) -> Option<&'a Block> {
+    list.iter().find_map(|b| if b.id() == id { Some(b) } else { children(b).and_then(|c| find_in(c, id)) })
+}
+
+/// Like [`find_in`], to change the block.
+pub fn find_in_mut<'a>(list: &'a mut [Block], id: &Id) -> Option<&'a mut Block> {
     for b in list.iter_mut() {
         if b.id() == id {
             return Some(b);

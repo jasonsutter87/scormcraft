@@ -8,6 +8,11 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- Classic ribbon: the Design tab's theme gallery no longer spills out of the ribbon with a scrollbar over the captions. Galleries (themes, colourways, transitions) now show a fixed window of tiles with scroll arrows and a "more" button that opens everything in a panel, with Apply inside it; when the window is too narrow, groups fold into one button (icon and name) that opens them, like Office. Captions always show, and ribbon text can no longer be selected by dragging.
+- The Desktop and Phone toggle is back in the status bar in the Classic layout (the icons in the view tabs and the View tab's buttons stay).
+- The slide inspector's Background (and Fill, Border colour) showed `var(--pd-text)` for a theme colour; it now says "Theme text" and shows the colour it stands for. Course files are unchanged.
+- With a block selected in the Classic layout, the slide could sit too far left, cutting off its edge; the slide now stays centred and fully visible at Fit.
+- The Animations pane said "Missing object" for animations on blocks inside rows, columns and groups (such as the example courses). They are named now, and motion paths on those blocks show and edit too.
 - A copy of SCORMCraft without its course player now says so plainly ("This copy of SCORMCraft is missing its course player, so it can't export. Download SCORMCraft again from tryscormcraft.com.") instead of naming a setting. Mac, Windows and Linux builds are refused if the player didn't build.
 
 ## [0.1.0] - 2026-12-01
