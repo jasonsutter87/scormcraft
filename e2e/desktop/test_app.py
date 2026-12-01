@@ -83,10 +83,13 @@ def test_import_edit_and_present(app):
 
     app.click("Slide 2:", role="button")
     before = app.count("main[aria-label=\"Slide canvas\"] .scormcraft-stage [data-id]")
+    # The Classic ribbon keeps the text box on Insert and Present on Home.
+    app.click("Insert")
     app.click("Add a text box")
     app.wait(f"return document.querySelectorAll('main[aria-label=\"Slide canvas\"] .scormcraft-stage [data-id]').length > {before}", what="the new text box")
     wait_saved(app)
 
+    app.click("Home")
     app.click("Present")
     app.wait("return !!document.querySelector('[role=dialog][aria-label=\"Slide show\"] .scormcraft-player')", what="the slide show")
     app.text_visible("1 / 12")
@@ -122,7 +125,8 @@ def test_export_a_package(app):
     app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Customer Service Basics")
     app.click("File")
-    app.click("Export")
+    # The backstage's own item: the ribbon's Export button is behind it.
+    app.click("Export / Publish")
     app.wait("const l = [...document.querySelectorAll('body *')].find(e => e.childElementCount === 0 && e.offsetParent !== null && e.textContent.trim() === 'SCORM 1.2'); if (l) setTimeout(() => l.click(), 0); return !!l;", what="SCORM 1.2")
     app.click("Download package")
     deadline = time.time() + 60

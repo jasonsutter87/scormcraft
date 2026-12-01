@@ -160,7 +160,8 @@ class App:
             const text = await r.text();
             let data = null; try {{ data = JSON.parse(text); }} catch (_) {{}}
             return {{ status: r.status, data }};"""
-        return self.run(js, timeout=60)
+        # A repeated POST would import or create a second time.
+        return self.run(js, timeout=60, retry=method == "GET")
 
     def count(self, selector):
         return self.run(f"return document.querySelectorAll({json.dumps(selector)}).length;")
