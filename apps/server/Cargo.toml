@@ -17,7 +17,6 @@ scormcraft-api = { version = "0.1.0", path = "../../crates/api" }
 scormcraft-auth = { version = "0.1.0", path = "../../crates/auth" }
 scormcraft-core = { version = "0.1.0", path = "../../crates/core" }
 scormcraft-export = { version = "0.1.0", path = "../../crates/export" }
-scormcraft-lectern-import = { version = "0.1.0", path = "../../crates/lectern-import" }
 scormcraft-pptx = { version = "0.1.0", path = "../../crates/pptx" }
 scormcraft-scorm = { version = "0.1.0", path = "../../crates/scorm" }
 scormcraft-store = { version = "0.1.0", path = "../../crates/store" }

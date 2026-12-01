@@ -136,16 +136,15 @@ impl Validate for GlossaryEntry {
 
 /// The chrome around every slide.
 ///
-/// Carried over from Lectern's schema so its courses keep these settings.
 /// As of schema 1.0.0 the player reads none of them; they are stored and
 /// edited only, and each needs its behaviour defined when it is implemented.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
 pub struct PlayerConfig {
-    /// Mirrors Storyline's "modern" versus "classic" player style. Lectern
-    /// had the toggle but nothing read it, and SCORMCraft has one player style,
-    /// so it means nothing yet; kept only so imports round-trip.
+    /// Mirrors Storyline's "modern" versus "classic" player style. The
+    /// toggle exists but nothing reads it, and SCORMCraft has one player style,
+    /// so it means nothing yet; kept so saved courses round-trip.
     pub modern_player: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub player_background: Option<Color>,

@@ -2842,7 +2842,7 @@
     },
     "/tenants/{tenant}/import": {
       "post": {
-        "summary": "Import a course file as a new course: a SCORM 1.2 or 2004 package (zip, uploaded files become assets), a SCORMCraft course (JSON), or a Lectern course (JSON). Each import gets a new course id. A failed conversion returns the importer's notes in the error body.",
+        "summary": "Import a course file as a new course: a SCORM 1.2 or 2004 package (zip, uploaded files become assets), a SCORMCraft course (JSON). Each import gets a new course id. A failed conversion returns the importer's notes in the error body.",
         "tags": [
           "courses"
         ],
@@ -2953,127 +2953,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "A Lectern course file."
-              }
-            }
-          }
-        }
-      }
-    },
-    "/tenants/{tenant}/import/lectern": {
-      "post": {
-        "summary": "Import a Lectern course file as a new course. A failed conversion returns the importer's notes in the error body.",
-        "tags": [
-          "courses"
-        ],
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImportResponse"
-                }
-              }
-            },
-            "headers": {
-              "Location": {
-                "description": "URL of the new resource.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No or an expired session (unauthorized).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found. Also returned to non-members of the tenant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "This tenant already has a course with that id, live or deleted (already_exists). Ids are unique per tenant; another tenant's courses never collide.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Too large (payload_too_large).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The request parsed but is invalid (invalid), with issues.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "tenant",
-            "in": "path",
-            "required": true,
-            "description": "Tenant id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "description": "A Lectern course file."
+                "description": "A SCORMCraft course file."
               }
             }
           }
@@ -5099,11 +4979,11 @@
           },
           "pendingAssets": {
             "type": "integer",
-            "description": "Lectern library entries whose files still need uploading."
+            "description": "Files the course refers to that were not stored."
           },
           "format": {
             "type": "string",
-            "description": "What the file was: scormcraft, lectern, or scorm with its version."
+            "description": "What the file was: scormcraft, storyline, pptx, or scorm with its version."
           }
         },
         "required": [
