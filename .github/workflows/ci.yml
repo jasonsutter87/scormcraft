@@ -67,8 +67,8 @@ jobs:
             echo "::error::a crate comes from somewhere other than crates.io"; exit 1
           fi
 
-  # Changes move one way: feature/* or hotfix/* -> develop -> staging -> main. A PR into develop must come
-  # from a feature/ or hotfix/ branch, a PR into staging from develop, and a PR into main from staging,
+  # Changes move one way: feature/*, hotfix/* or release/* -> develop -> staging -> main. A PR into develop must
+  # come from a feature/, hotfix/ or release/ branch (release/x.y.z is the freeze PR), a PR into staging from develop, and a PR into main from staging,
   # both in this repository. (Rulesets require this check on all three branches.)
   flow:
     if: github.event_name == 'pull_request'
@@ -84,9 +84,9 @@ jobs:
           case "$BASE" in
             develop)
               case "$HEAD" in
-                feature/*|hotfix/*) echo "ok: $HEAD -> develop"; exit 0 ;;
+                feature/*|hotfix/*|release/*) echo "ok: $HEAD -> develop"; exit 0 ;;
               esac
-              echo "::error::A PR into develop has to come from a feature/<name> or hotfix/<name> branch (this one is $HEAD)."
+              echo "::error::A PR into develop has to come from a feature/<name>, hotfix/<name> or release/<x.y.z> branch (this one is $HEAD)."
               exit 1 ;;
             staging) want=develop ;;
             main) want=staging ;;
