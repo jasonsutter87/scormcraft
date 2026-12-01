@@ -252,25 +252,25 @@ pub async fn generate_voiceover(tenant: &Id, req: &GenerateVoiceoverRequest) -> 
 
 // Review, for members.
 
-#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub async fn review_links(tenant: &Id, course: &Id) -> ApiResult<Vec<ReviewLinkInfo>> {
     get_all(&format!("{}/{course}/review-links", courses(tenant))).await
 }
 
 /// Share the course with one reviewer; the server emails them if it can.
-#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub async fn create_review_link(tenant: &Id, course: &Id, req: &CreateReviewLinkRequest) -> ApiResult<ReviewLinkCreated> {
     send_json("POST", format!("{}/{course}/review-links", courses(tenant)), req).await
 }
 
 /// A new link for the same reviewer; the old one stops working.
-#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub async fn renew_review_link(tenant: &Id, course: &Id, link: &Id) -> ApiResult<ReviewLinkCreated> {
     send_json("POST", format!("{}/{course}/review-links/{link}/renew", courses(tenant)), &RenewReviewLinkRequest::default())
         .await
 }
 
-#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub async fn revoke_review_link(tenant: &Id, course: &Id, link: &Id) -> ApiResult<()> {
     let url = format!("{}/{course}/review-links/{link}", courses(tenant));
     finish(req("DELETE", url)).await
@@ -356,7 +356,7 @@ pub fn review_media_base(token: &str) -> String {
 }
 
 /// The reviewer's page for a link, on this server.
-#[cfg_attr(feature = "desktop", allow(dead_code))] // review links are for a server; the Mac app uses a review file
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // review links are for a server; the Mac app uses a review file
 pub fn review_url(path: &str) -> String {
     #[cfg(feature = "desktop")]
     let origin = String::new();

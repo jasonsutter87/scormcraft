@@ -39,6 +39,13 @@ rfd = { version = "0.17.2", default-features = false, optional = true }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time"], optional = true }
 tower = { version = "0.5.3", features = ["util"], optional = true }
 
+# The in-browser studio at tryscormcraft.com/try: no server, so it imports and
+# exports courses itself, with the same libraries the server uses.
+scormcraft-export = { version = "0.1.0", path = "../../crates/export", optional = true }
+scormcraft-pptx = { version = "0.1.0", path = "../../crates/pptx", optional = true }
+scormcraft-scorm = { version = "0.1.0", path = "../../crates/scorm", optional = true }
+scormcraft-story = { version = "0.1.0", path = "../../crates/story", optional = true }
+
 # Off the web (the Mac app, native tests): recordings are decoded in Rust.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "wav", "pcm", "ogg", "vorbis", "flac", "isomp4", "aac"] }
@@ -49,4 +56,6 @@ dioxus-ssr = "=0.7.10"
 [features]
 default = ["web"]
 web = ["dioxus/web"]
+# The studio with no server: courses are kept in the visitor's browser (`crate::try_mode`).
+try = ["web", "dep:scormcraft-export", "dep:scormcraft-pptx", "dep:scormcraft-scorm", "dep:scormcraft-story", "scormcraft-theme-packs/builtin"]
 desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-auth", "dep:scormcraft-store", "dep:scormcraft-updater", "dep:rfd", "dep:tokio", "dep:tower"]

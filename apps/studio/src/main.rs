@@ -20,11 +20,19 @@ mod library;
 mod review;
 mod skin;
 mod team;
+#[cfg(feature = "try")]
+mod try_mode;
+#[cfg(all(feature = "try", feature = "desktop"))]
+compile_error!("`try` is the studio without a server and `desktop` has one inside it; build one or the other");
 
 use dioxus::prelude::*;
 use scormcraft_api::{Me, TenantInfo};
 
 const STYLES: &str = include_str!("studio.css");
+
+/// One person and no accounts: the desktop app, and the in-browser studio at
+/// tryscormcraft.com/try. There is no sign-in, team or account page.
+pub const LOCAL: bool = cfg!(any(feature = "desktop", feature = "try"));
 
 #[derive(Routable, Clone, PartialEq)]
 #[rustfmt::skip]
@@ -165,7 +173,7 @@ fn SkinStyle() -> Element {
 
 #[component]
 fn Login() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! { ToLibrary {} };
     }
     rsx! { auth::AuthPage {} }
@@ -173,7 +181,7 @@ fn Login() -> Element {
 
 #[component]
 fn Invite() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! { ToLibrary {} };
     }
     rsx! { team::InvitePage {} }
@@ -184,7 +192,7 @@ fn Review(token: String) -> Element {
     rsx! { review::ReviewPage { token } }
 }
 
-/// The Mac app has one person and no accounts, so the pages about accounts
+/// The Mac app (and /try) has one person and no accounts, so the pages about accounts
 /// (sign in, invitations, team, account) lead back to the courses.
 #[component]
 fn ToLibrary() -> Element {
@@ -204,7 +212,7 @@ fn Library() -> Element {
 
 #[component]
 fn Team() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! { ToLibrary {} };
     }
     rsx! { team::TeamPage {} }
@@ -217,7 +225,7 @@ fn Assets() -> Element {
 
 #[component]
 fn Account() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! { ToLibrary {} };
     }
     rsx! { account::AccountPage {} }
@@ -245,9 +253,9 @@ fn Shell() -> Element {
                 session.set(me);
                 Ok(())
             }
-            // The Mac app signs its one local profile in itself; there is no
+            // The Mac app (and /try) signs its one local profile in itself; there is no
             // sign-in page to send anyone to.
-            Err(e) if e.is_unauthorized() && cfg!(feature = "desktop") => Err(e.describe()),
+            Err(e) if e.is_unauthorized() && LOCAL => Err(e.describe()),
             Err(e) if e.is_unauthorized() => {
                 nav.replace(Route::Login {});
                 Ok(())
@@ -271,7 +279,7 @@ fn Shell() -> Element {
                                 span { class: "brand-mark", "aria-hidden": "true" }
                                 span { "SCORMCraft" }
                             }
-                            if !cfg!(feature = "desktop") {
+                            if !LOCAL {
                                 if let Some(t) = &tenant {
                                     span { class: "studio-tenant", "{t.name}" }
                                 }
@@ -300,7 +308,7 @@ fn DesktopUpdatesMenu() -> Element {
 /// account) has a plain Assets link; the web studio has the account menu.
 #[component]
 fn HeaderActions() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! {
             Link { class: "studio-button ghost small", to: Route::Assets {}, "Assets" }
             DesktopUpdatesMenu {}

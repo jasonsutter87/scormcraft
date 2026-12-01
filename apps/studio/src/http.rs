@@ -1,12 +1,13 @@
 //! One HTTP request to the SCORMCraft server, wherever the studio runs: in the
 //! browser it is a `fetch` from the server's own origin; in the Mac app it
-//! goes to the server running inside the app (see `crate::desktop`).
+//! goes to the server running inside the app (see `crate::desktop`); in the
+//! in-browser studio at /try it is answered inside the page (see `crate::try_mode`).
 
 /// A request: method, path from the server's root (`/api/v1/...`),
 /// headers and an optional body.
 #[derive(Debug, Clone)]
 // A native build without the desktop feature (the tests) has no sender to read them.
-#[cfg_attr(all(not(feature = "desktop"), not(target_arch = "wasm32")), allow(dead_code))]
+#[cfg_attr(all(not(feature = "desktop"), not(feature = "try"), not(target_arch = "wasm32")), allow(dead_code))]
 pub struct Req {
     pub method: &'static str,
     pub path: String,
@@ -50,18 +51,22 @@ pub async fn send(req: Req) -> Result<Resp, String> {
     {
         crate::desktop::server::send(req).await
     }
-    #[cfg(all(not(feature = "desktop"), target_arch = "wasm32"))]
+    #[cfg(all(feature = "try", not(feature = "desktop")))]
+    {
+        crate::try_mode::send(req).await
+    }
+    #[cfg(all(not(feature = "desktop"), not(feature = "try"), target_arch = "wasm32"))]
     {
         browser(req).await
     }
-    #[cfg(all(not(feature = "desktop"), not(target_arch = "wasm32")))]
+    #[cfg(all(not(feature = "desktop"), not(feature = "try"), not(target_arch = "wasm32")))]
     {
         let _ = req;
         Err("no SCORMCraft server to reach".into())
     }
 }
 
-#[cfg(all(not(feature = "desktop"), target_arch = "wasm32"))]
+#[cfg(all(not(feature = "desktop"), not(feature = "try"), target_arch = "wasm32"))]
 async fn browser(req: Req) -> Result<Resp, String> {
     use gloo_net::http::{Method, RequestBuilder};
     let method = match req.method {
