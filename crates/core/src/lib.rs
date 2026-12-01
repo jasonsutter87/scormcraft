@@ -6,6 +6,7 @@ pub mod compat;
 pub mod limits;
 pub mod schema;
 pub mod text;
+pub use text::html_nests_too_deeply;
 pub mod types;
 pub mod validate;
 pub mod xml_guard;

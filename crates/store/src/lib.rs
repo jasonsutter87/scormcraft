@@ -27,6 +27,7 @@ pub use db::Database;
 pub use retention::{RetentionPolicy, RevisionMeta};
 pub use reviews::{Author, Comment, CommentCounts, NewComment, NewReviewLink, ReviewLink, ReviewStore};
 pub use tenants::{Tenant, TenantStore};
+pub use usage::Reservation;
 pub use themes::{ThemePackRecord, ThemePackStore};
 pub use users::{normalize_email, Invitation, Member, Membership, User, UserStore, INVITATION_DAYS};
 

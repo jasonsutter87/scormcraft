@@ -5,7 +5,8 @@
 /// Elements may nest this deep in any imported XML file.
 pub const MAX_XML_DEPTH: usize = 100;
 
-/// Whether `text` nests elements no deeper than `max`. Scans once, uses no
+/// Whether `text` nests elements no deeper than `max` and declares no DTD
+/// entities (a file that does is refused, as if too deep). Scans once, uses no
 /// recursion, and skips comments, CDATA, processing instructions and
 /// declarations. Malformed text is not judged here (the parser does that);
 /// only the open-element depth reached before the problem counts.
@@ -51,6 +52,11 @@ pub fn xml_depth_within(text: &str, max: usize) -> bool {
                     }
                 }
                 j += 1;
+            }
+            // Entity declarations let a small file expand into a tree deeper
+            // than its text shows; no importer needs them.
+            if rest[..j].windows(8).any(|w| w == b"<!ENTITY") {
+                return false;
             }
             i += j + 1;
         } else {
@@ -104,8 +110,15 @@ mod tests {
 
     #[test]
     fn ignores_comments_cdata_and_quoted_brackets() {
-        let t = String::from(r#"<?xml version="1.0"?><!DOCTYPE r [<!ENTITY e "<a><a><a>">]><!-- <a><a><a> --><r k="><a><a>"><![CDATA[<a><a><a>]]></r>"#);
+        let t = String::from(r#"<?xml version="1.0"?><!-- <a><a><a> --><r k="><a><a>"><![CDATA[<a><a><a>]]></r>"#);
         assert!(xml_depth_within(&t, 1));
+        assert!(xml_depth_within(r#"<!DOCTYPE r [<!ELEMENT r ANY>]><r/>"#, 1), "a DTD without entities is fine");
+    }
+
+    #[test]
+    fn entity_declarations_are_refused() {
+        let t = r#"<?xml version="1.0"?><!DOCTYPE r [<!ENTITY e "<a><a><a>">]><r>&e;</r>"#;
+        assert!(!xml_depth_within(t, 100));
     }
 
     #[test]

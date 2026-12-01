@@ -135,9 +135,17 @@ pub trait UserStore: Send + Sync {
 /// How long an invitation waits for its email to sign up.
 pub const INVITATION_DAYS: i64 = 30;
 
-/// Lower-cased, trimmed email, or `None` if it doesn't look like one.
+/// Lower-cased (ASCII only), trimmed email, or `None` if it doesn't look like
+/// one. Case is folded for ASCII letters alone, and an address with a
+/// non-ASCII character that case-folds to an ASCII letter (the Kelvin sign
+/// for `k`, the long s for `s`, the dotless i) is refused rather than
+/// matched with the plain address.
 pub fn normalize_email(email: &str) -> Option<String> {
-    let e = email.trim().to_lowercase();
+    let trimmed = email.trim();
+    if trimmed.chars().any(|c| !c.is_ascii() && (c.to_lowercase().chain(c.to_uppercase()).any(|f| f.is_ascii()))) {
+        return None;
+    }
+    let e = trimmed.to_ascii_lowercase();
     let (local, domain) = e.split_once('@')?;
     let ok = e.len() <= 320
         && !local.is_empty()
@@ -627,6 +635,10 @@ mod tests {
         assert_eq!(normalize_email("  Ada@Example.COM "), Some("ada@example.com".into()));
         for bad in ["", "ada", "ada@", "@x.com", "ada@localhost", "a da@x.com", "ada@x."] {
             assert_eq!(normalize_email(bad), None, "{bad}");
+        }
+        // A look-alike that case-folds to ASCII is refused, never matched.
+        for lookalike in ["\u{212A}elvin@example.com", "ada@\u{17F}chool.example.com", "\u{131}da@example.com"] {
+            assert_eq!(normalize_email(lookalike), None, "{lookalike}");
         }
     }
 }
