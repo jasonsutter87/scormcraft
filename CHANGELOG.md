@@ -8,7 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
-- **Build courses with an AI assistant.** `scormcraft mcp` is a Model Context Protocol server for Claude Code, Claude Desktop and other assistants. It creates courses and adds slides from their words (laid out by SCORMCraft's designs in the course theme), quizzes, pictures, theme packs and narrated voiceover; checks accessibility; imports Storyline, PowerPoint and SCORM; exports for an LMS and checks the zip is ready to upload (to SCORM Cloud or any LMS); and makes review copies and packages for File > Import course. It works on course folders on disk and saves a change only when the result validates. Setup is in [docs/mcp.md](docs/mcp.md).
+- **Build courses with an AI assistant.** `scormcraft mcp` is a Model Context Protocol server for Claude Code, Claude Desktop and other assistants. It creates courses and adds slides from their words (laid out by SCORMCraft's designs in the course theme), quizzes, pictures, theme packs and narrated voiceover; checks accessibility; imports Storyline, PowerPoint and SCORM; exports for an LMS and checks the zip is ready to upload (to SCORM Cloud or any LMS); and makes review copies and packages for File > Import course. It works on the courses in the desktop app, through a connection you turn on in **AI assistants…** (local to your computer, protected by a key only your account can read, changes appear live in the editor), or on course folders on disk; a change is saved only when the result validates. The app program answers `SCORMCraft mcp` itself, so Claude Desktop and Claude Code need nothing else installed. Setup is in [docs/mcp.md](docs/mcp.md).
 
 ### Fixed
 

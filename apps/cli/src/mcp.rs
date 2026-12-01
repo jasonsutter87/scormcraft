@@ -19,6 +19,7 @@ use scormcraft_edit::Op;
 use serde_json::{json, Value};
 
 use crate::folder::{self, Folder};
+use crate::target::{Target, APP_PREFIX};
 
 const PROTOCOLS: &[&str] = &["2025-06-18", "2025-03-26", "2024-11-05"];
 /// Longest line read from the client.
@@ -26,6 +27,7 @@ const MAX_LINE: usize = 32 * 1024 * 1024;
 
 const INSTRUCTIONS: &str = "SCORMCraft builds eLearning courses (slides, quizzes, triggers) and exports them for an LMS. \
 A course is a folder holding course.json and its files in media/. \
+Work on a course folder, or on the courses in the SCORMCraft app on this computer: app_courses lists them, and app:<id> as a path works on one there (changes show in the app as they're made). \
 Start with course_create or course_import. Add slides with slide_add (give the words; a design lays them out) and \
 quiz_add, pictures with media_add, a look with theme_apply, voiceover with narrate. Look with course_inspect and course_get; \
 for anything else use course_edit (read the guide tool first: topic \"edits\" for the operations, \"authoring\" for slide JSON). \
@@ -171,9 +173,15 @@ fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> 
 }
 
 fn tools() -> Vec<Value> {
-    let path = json!({ "type": "string", "description": "A course folder (holding course.json and media/), or a course .json file." });
+    let path = json!({ "type": "string", "description": "A course folder (holding course.json and media/), a course .json file, or app:<course id> for a course in the SCORMCraft app (see app_courses)." });
     let overwrite = json!({ "type": "boolean", "description": "Replace what is already there. Default false." });
     vec![
+        tool(
+            "app_courses",
+            "The courses in the SCORMCraft app on this computer, with their ids: use app:<id> as a tool's path to work on one there. Changes show in the app as they are made. Needs the app open with AI assistants turned on.",
+            json!({}),
+            &[],
+        ),
         tool(
             "guide",
             "How to build SCORMCraft courses. topic \"authoring\": slide JSON, layout, text, images, buttons, triggers, quizzes. topic \"edits\": the operations course_edit takes. Read it before writing slides.",
@@ -188,7 +196,7 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "course_create",
-            "Create a new course folder with one scene and one empty slide.",
+            "Create a new course with one scene and one empty slide: in a folder, or in the SCORMCraft app with path \"app:\".",
             json!({ "path": path, "title": { "type": "string" }, "language": { "type": "string", "description": "Locale such as en or fr-CA. Default en." }, "overwrite": overwrite }),
             &["path", "title"],
         ),
@@ -214,7 +222,7 @@ fn tools() -> Vec<Value> {
         tool(
             "course_import",
             "Convert a Storyline (.story), PowerPoint (.pptx), SCORM package (.zip) or SCORMCraft .json file into a new course folder, its pictures, audio and video in media/. Lists anything that didn't carry over.",
-            json!({ "source": { "type": "string", "description": "The file to import." }, "path": { "type": "string", "description": "The course folder to create." }, "overwrite": overwrite }),
+            json!({ "source": { "type": "string", "description": "The file to import." }, "path": { "type": "string", "description": "The course folder to create, or \"app:\" to import into the SCORMCraft app." }, "overwrite": overwrite }),
             &["source", "path"],
         ),
         tool(
@@ -252,18 +260,33 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
             let n = args.get("count").and_then(Value::as_u64).unwrap_or(1).clamp(1, 200);
             Ok((0..n).map(|_| Id::new().to_string()).collect::<Vec<_>>().join("\n"))
         }
+        "app_courses" => (|| {
+            let app = crate::app::App::connect()?;
+            let list = app.courses()?;
+            if list.is_empty() {
+                return Ok("The app's library is empty. Create one with course_create, path \"app:\".".into());
+            }
+            Ok(list.iter().map(|(id, title, slides, _)| format!("{APP_PREFIX}{id}  \"{title}\"  {slides} slides")).collect::<Vec<_>>().join("\n"))
+        })(),
         "course_create" => (|| {
-            let f = Folder::at(s(args, "path")?);
+            let path = s(args, "path")?;
             let language = args.get("language").and_then(Value::as_str).unwrap_or("en");
-            let c = folder::create(&f, s(args, "title")?, language, flag(args, "overwrite"))?;
+            let title = s(args, "title")?;
+            if path.trim() == APP_PREFIX || path.trim() == "app" {
+                let app = crate::app::App::connect()?;
+                let (c, _) = app.create(&folder::blank(title, language)?)?;
+                return Ok(format!("Created {APP_PREFIX}{} in the SCORMCraft app.\n\n{}", c.id, outline(&c)));
+            }
+            let f = Folder::at(path);
+            let c = folder::create(&f, title, language, flag(args, "overwrite"))?;
             Ok(format!("Created {}\n\n{}", f.file.display(), outline(&c)))
         })(),
         "course_inspect" => (|| {
-            let f = Folder::at(s(args, "path")?);
+            let f = Target::at(s(args, "path")?)?;
             Ok(outline(&f.load()?))
         })(),
         "course_get" => (|| {
-            let c = Folder::at(s(args, "path")?).load()?;
+            let c = Target::at(s(args, "path")?)?.load()?;
             let value = match args.get("id").and_then(Value::as_str) {
                 None | Some("") => serde_json::to_value(&c),
                 Some(id) => {
@@ -282,7 +305,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
             serde_json::to_string_pretty(&value.map_err(|e| e.to_string())?).map_err(|e| e.to_string())
         })(),
         "course_edit" => (|| {
-            let f = Folder::at(s(args, "path")?);
+            let f = Target::at(s(args, "path")?)?;
             let ops: Vec<Op> = serde_json::from_value(args.get("ops").cloned().unwrap_or(Value::Null))
                 .map_err(|e| format!("ops isn't a list of edit operations: {e}\nSee the guide tool, topic \"edits\"."))?;
             if ops.is_empty() {
@@ -295,12 +318,30 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
             Ok(format!("Applied {n} edit{} and saved.\n\n{}", if n == 1 { "" } else { "s" }, outline(&c)))
         })(),
         "course_validate" => (|| {
-            let f = Folder::at(s(args, "path")?);
+            let f = Target::at(s(args, "path")?)?;
             let c = f.load()?;
-            Ok(format!("{} is valid: {} scenes, {} slides.", f.file.display(), c.scenes.len(), c.slides().count()))
+            Ok(format!("{} is valid: {} scenes, {} slides.", f.describe(), c.scenes.len(), c.slides().count()))
         })(),
         "course_import" => (|| {
-            let f = Folder::at(s(args, "path")?);
+            let path = s(args, "path")?;
+            if path.trim() == APP_PREFIX || path.trim() == "app" {
+                let source = s(args, "source")?;
+                let bytes = folder::read_capped(Path::new(source), 200 * 1024 * 1024)?;
+                // Converted here first, for the same checks a folder import gets.
+                folder::convert(&bytes, source)?;
+                let (c, notes) = crate::app::App::connect()?.import(&bytes)?;
+                let mut out = format!("Imported into the SCORMCraft app as {APP_PREFIX}{}.\n", c.id);
+                if !notes.is_empty() {
+                    out.push_str("\nWhat changed on the way in:\n");
+                    for n in &notes {
+                        out.push_str(&format!("- {n}\n"));
+                    }
+                }
+                out.push('\n');
+                out.push_str(&outline(&c));
+                return Ok(out);
+            }
+            let f = Folder::at(path);
             let i = folder::import(s(args, "source")?, &f, flag(args, "overwrite"))?;
             let mut out = format!("Imported a {} file into {} ({} files in media/).\n", i.format, f.file.display(), i.files);
             if !i.notes.is_empty() {
@@ -314,14 +355,30 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
             Ok(out)
         })(),
         "course_export" => (|| {
-            let f = Folder::at(s(args, "path")?);
+            let target = Target::at(s(args, "path")?)?;
+            if let Target::App { app, id, .. } = &target {
+                let out = s(args, "output")?;
+                folder::check_output(Path::new(out), folder::Output::Zip, flag(args, "overwrite"))?;
+                let format = s(args, "format")?;
+                if scormcraft_export::Version::parse(format).is_none() {
+                    return Err(format!("unknown format {format:?}: use scorm12, scorm2004, xapi or web"));
+                }
+                let zip = app.export(id, format)?;
+                if !zip.starts_with(b"PK\x03\x04") {
+                    return Err("the app's answer wasn't a zip".into());
+                }
+                folder::write_new(Path::new(out), &zip)?;
+                return Ok(format!("Wrote {out} ({format}, {:.1} MB), exported by the SCORMCraft app.", zip.len() as f64 / 1e6));
+            }
+            let f = target.folder().cloned().ok_or("not a course folder")?;
             let player = folder::player_dir().ok_or("no course player found: set SCORMCRAFT_PLAYER_DIR to a built player (apps/player-web, `dx build --platform web --profile player`), or install the SCORMCraft app")?;
             let out = s(args, "output")?;
             let (_, version, files, len) = folder::export(&f, s(args, "format")?, Path::new(out), &player, flag(args, "overwrite"))?;
             Ok(format!("Wrote {out} ({}, {files} media files, {:.1} MB).", version.name(), len as f64 / 1e6))
         })(),
         "course_package" => (|| {
-            let f = Folder::at(s(args, "path")?);
+            let target = Target::at(s(args, "path")?)?;
+            let f = target.folder().cloned().ok_or("this course is already in the SCORMCraft app; course_package is for course folders")?;
             let out = s(args, "output")?;
             let (files, len) = folder::package(&f, Path::new(out), flag(args, "overwrite"))?;
             Ok(format!("Wrote {out} ({files} media files, {:.1} MB). Open it in SCORMCraft with File > Import course.", len as f64 / 1e6))

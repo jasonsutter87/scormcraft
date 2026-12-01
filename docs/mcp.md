@@ -4,35 +4,48 @@
 Connect it to an assistant such as Claude Code or Claude Desktop and you can ask, in
 plain words, for a course to be written, imported, changed or exported.
 
-It works on **course folders** on your disk: a `course.json` with its pictures, audio
-and video beside it in `media/`. It doesn't start the SCORMCraft app or touch the
-courses inside it. When a course is ready, open it in the app with File > Import
-course (from `course_package`), or send the export straight to your LMS.
+It works in two places:
+
+- **The SCORMCraft app.** Turn on *AI assistants…* (in the course library's … menu, or
+  File > Settings) and the assistant can work on the courses in your library: list
+  them with `app_courses` and use `app:<course id>` as a tool's `path`. Changes appear
+  in the app as they are made, and each is saved in the course's history.
+- **Course folders** on your disk: a `course.json` with its pictures, audio and video
+  beside it in `media/`. Open one in the app with File > Import course (from
+  `course_package`), or send the export straight to your LMS.
 
 ## Set it up
 
-Build the command-line tool:
+### With the SCORMCraft app (Mac, Windows, Linux)
+
+1. In SCORMCraft, open **AI assistants…** and turn on **Let AI assistants edit my
+   courses**. The dialog shows the exact setup for your computer, with Copy buttons.
+2. **Claude Desktop:** Settings > Developer > Edit Config, and add to `mcpServers`:
+
+   ```json
+   "scormcraft": {
+     "command": "/Applications/SCORMCraft.app/Contents/MacOS/SCORMCraft",
+     "args": ["mcp"]
+   }
+   ```
+
+   Restart Claude Desktop.
+3. **Claude Code:** `claude mcp add scormcraft -- /Applications/SCORMCraft.app/Contents/MacOS/SCORMCraft mcp`
+
+The app program answers `mcp` itself, so there is nothing else to install. Keep
+SCORMCraft open while the assistant works.
+
+### From source
 
 ```sh
 cargo build --release --locked -p scormcraft-cli    # target/release/scormcraft
-```
-
-**Claude Code:**
-
-```sh
 claude mcp add scormcraft -- /path/to/scormcraft mcp
 ```
 
-**Claude Desktop** (Settings > Developer > Edit Config), in `mcpServers`:
-
-```json
-"scormcraft": { "command": "/path/to/scormcraft", "args": ["mcp"] }
-```
-
-Exporting needs the course player. With the SCORMCraft app installed on a Mac it is
-found on its own; anywhere else, set `SCORMCRAFT_PLAYER_DIR` to a built player
-(`cd apps/player-web && dx build --platform web --profile player`), for example by
-adding `"env": { "SCORMCRAFT_PLAYER_DIR": "/path/to/player" }` to the config above.
+Exporting a course folder needs the course player. With the SCORMCraft app installed
+on a Mac it is found on its own; anywhere else, set `SCORMCRAFT_PLAYER_DIR` to a built
+player (`cd apps/player-web && dx build --platform web --profile player`). Courses in
+the app are exported by the app.
 
 ## Tools
 
@@ -40,7 +53,8 @@ adding `"env": { "SCORMCRAFT_PLAYER_DIR": "/path/to/player" }` to the config abo
 
 | Tool | What it does |
 | --- | --- |
-| `course_create` | A new course folder with one scene and one slide. |
+| `app_courses` | The courses in the SCORMCraft app, as `app:<id>` paths. |
+| `course_create` | A new course with one scene and one slide, in a folder or in the app (`path: "app:"`). |
 | `course_list` | The course folders in a directory. |
 | `course_inspect` | An outline: scenes and slides with their ids, and any problems. |
 | `course_get` | The JSON of the course, or of one scene, slide or block. |
@@ -66,7 +80,7 @@ adding `"env": { "SCORMCRAFT_PLAYER_DIR": "/path/to/player" }` to the config abo
 | --- | --- |
 | `a11y_check` | The accessibility check (alt text, names, captions, contrast, text size), and a fix for text that's too small. |
 | `review_copy`, `review_comments` | A copy reviewers comment on in a browser, and reading their comments file. |
-| `course_import` | Storyline `.story`, PowerPoint `.pptx`, a SCORM zip or a SCORMCraft `.json`, into a new course folder, with a list of anything that didn't carry over. |
+| `course_import` | Storyline `.story`, PowerPoint `.pptx`, a SCORM zip or a SCORMCraft `.json`, into a new course folder or the app (`path: "app:"`), with a list of anything that didn't carry over. |
 | `course_export` | A zip for an LMS (`scorm12`, `scorm2004`, `xapi`) or a website (`web`). |
 | `export_check` | Is the zip ready to upload (to SCORM Cloud or any LMS)? Manifest at the root, identifier, schema version, launch page and every listed file present, safe paths, and it reads back. |
 | `course_package` | One zip the app opens with File > Import course. |
@@ -83,7 +97,18 @@ adding `"env": { "SCORMCRAFT_PLAYER_DIR": "/path/to/player" }` to the config abo
 
 ## Safety
 
-The server reads and writes only the paths it is given. It won't replace an existing
-file unless asked (`overwrite: true`); a course is saved in one step and only when it
-validates; media is read only from inside the course's own `media/` folder; and
-imports have the same size and depth limits as the app's.
+**The connection to the app** is off until you turn it on, and only listens on this
+computer (127.0.0.1). The app writes a fresh random key to a file only your user account
+can read; a request without it is refused, as is anything sent by a web page. An
+assistant can work on courses, their files, themes and voiceover, but can't delete
+courses, reach your account or make review links. Every save names the version it was
+based on, so nothing you saved in the meantime is overwritten; if you have unsaved edits
+when the assistant saves, the editor tells you rather than replacing either.
+
+**Course folders:** the server reads and writes only the paths it is given. It won't
+replace an existing file unless asked (`overwrite: true`); a course is saved in one step
+and only when it validates; media is read only from inside the course's own `media/`
+folder; and imports have the same size and depth limits as the app's.
+
+An assistant acts on what it reads. Point it at files you trust, and check what it
+changed (course history in the app, or `course_inspect`).
