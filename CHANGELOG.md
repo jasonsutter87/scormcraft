@@ -6,13 +6,29 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.0] - 2026-12-02
+
+Build courses by asking an AI assistant, readable text in every design and theme, and fixes from the first launch.
+
 ### Added
 
-- **Build courses with an AI assistant.** `scormcraft mcp` is a Model Context Protocol server for Claude Code, Claude Desktop and other assistants. It creates courses and adds slides from their words (laid out by SCORMCraft's designs in the course theme), quizzes, pictures, theme packs and narrated voiceover; checks accessibility; imports Storyline, PowerPoint and SCORM; exports for an LMS and checks the zip is ready to upload (to SCORM Cloud or any LMS); and makes review copies and packages for File > Import course. It works on the courses in the desktop app, through a connection you turn on in **AI assistants…** (local to your computer, protected by a key only your account can read, changes appear live in the editor), or on course folders on disk; a change is saved only when the result validates. The app program answers `SCORMCraft mcp` itself, so Claude Desktop and Claude Code need nothing else installed. Setup is in [docs/mcp.md](docs/mcp.md).
+- **Build courses with an AI assistant.** `scormcraft mcp` is a Model Context Protocol server for Claude Desktop, Claude Code and other assistants. It creates courses and adds slides from their words (laid out by SCORMCraft's designs in the course theme), quizzes, layers, triggers, variables and object states, pictures and theme packs; checks accessibility; imports Storyline, PowerPoint and SCORM; exports for an LMS and checks the zip is ready to upload (to SCORM Cloud or any LMS); and makes review copies and packages for File > Import course. A change is saved only when the course validates. Setup is in [docs/mcp.md](docs/mcp.md).
+- **AI assistants work on the courses in the app.** Turn it on in **AI assistants…** (the course library's … menu, or File > Settings); the dialog shows the setup for Claude Desktop and Claude Code, ready to copy. The app program answers `SCORMCraft mcp` itself, so nothing else needs installing. An assistant's changes appear in the open editor within a second, each one undoable with ⌘Z and kept in the course's history; if you have unsaved edits, the editor says so instead of replacing either.
 
 ### Fixed
 
-- A slide design no longer shrinks a button with a short label ("Start") to a sliver: buttons keep a minimum width.
+- Slide designs keep text readable in every theme: a pale accent label on white, or light text on a dark theme's orange badge, switches to a colour that passes WCAG AA. Across all 16 designs and the built-in themes, the accessibility check now finds no contrast problems.
+- The accessibility check no longer reports text in a row, column or grid as sitting on a neighbouring divider.
+- Menus inside panels (Triggers > Quick add) open fully on screen instead of being cut off.
+- A slide design no longer shrinks a button with a short label ("Start") to a sliver.
+- Try in your browser: phones and small touch screens get a short note instead of a studio they can't use (and don't download it), with "Try it anyway"; long videos can be seeked before they have fully loaded.
+- Voiceover: the desktop app and the browser version said to configure a server. They now say plainly that generated voices aren't included yet and that a recording can be uploaded instead.
+
+### Security
+
+- **The connection for AI assistants is off until you turn it on.** It listens on your computer only, behind a fresh key that only your user account can read, and refuses requests from web pages. Assistants can't delete courses, reach your account, manage members or make review links, and a save based on an out-of-date copy is refused.
+- **AI assistant tools are careful with your files.** They only write course files and zips, never into hidden folders or over other kinds of file; they read pictures, sound, video and fonts only when the file really is one; and they don't add web addresses that a learner's browser would load by itself, or embedded HTML.
+- **rustix upgraded to 1.1.6.**
 
 ## [0.1.0] - 2026-12-01
 
