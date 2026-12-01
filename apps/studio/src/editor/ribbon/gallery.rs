@@ -197,6 +197,8 @@ pub fn FoldGroup(label: String, children: Element) -> Element {
             onresize: {
                 let label = label.clone();
                 move |e: ResizeEvent| {
+                    // The ribbon listens for its own size; this one isn't it.
+                    e.stop_propagation();
                     // A folded group is the width of its button, not its controls.
                     if !folded {
                         if let (Some(f), Ok(size)) = (fit, e.get_border_box_size()) {

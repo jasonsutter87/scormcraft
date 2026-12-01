@@ -75,6 +75,10 @@ for (const width of [1600, 1280, 1100]) {
         return { right: box.right, scrollW: el.scrollWidth, clientW: el.clientWidth, bottom: box.bottom, groups, scrolling, page: document.documentElement.scrollWidth, win: window.innerWidth };
       });
       const where = `${name} at ${width}px`;
+      // Groups fold only when they don't fit: the Home tab fits in 1600px.
+      if (width === 1600 && name === 'Home') {
+        expect(report.groups.filter((g) => g.fold).map((g) => g.name), `${where}: groups folded with room to spare`).toEqual([]);
+      }
       expect(report.scrolling, `${where}: a scrollbar in the ribbon`).toEqual([]);
       expect(report.scrollW, `${where}: the ribbon is wider than the window`).toBeLessThanOrEqual(report.clientW + 1);
       expect(report.page, `${where}: the page scrolls sideways`).toBeLessThanOrEqual(report.win);
