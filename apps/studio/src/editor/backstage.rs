@@ -18,6 +18,17 @@ enum Page {
     Player,
     History,
     Export,
+    Recent,
+}
+
+impl Page {
+    fn from_key(k: &str) -> Page {
+        match k {
+            "export" => Page::Export,
+            "settings" => Page::Settings,
+            _ => Page::Info,
+        }
+    }
 }
 
 #[component]
@@ -25,7 +36,8 @@ pub fn Backstage() -> Element {
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let nav = navigator();
-    let mut page = use_signal(|| Page::Info);
+    let mut page = use_signal(|| Page::from_key(*ui.backstage_page.peek()));
+    let office = super::ribbon::is_office();
     let mut close = move || ui.backstage.set(false);
     let dom_id = use_hook(|| a11y::next_id("backstage"));
     a11y::use_return_focus();
@@ -43,10 +55,18 @@ pub fn Backstage() -> Element {
             nav { class: "backstage-menu",
                 button { r#type: "button", class: "backstage-back", "aria-label": "Back to the course", onclick: move |_| close(), "←" }
                 button { r#type: "button", class: if page() == Page::Info { "active" } else { "" }, "aria-current": if page() == Page::Info { "page" } else { "false" }, onclick: move |_| page.set(Page::Info), "Info" }
+                if office {
+                    // Starting or finding another course happens in the library.
+                    button { r#type: "button", onclick: move |_| { nav.push(Route::Library {}); }, "New" }
+                    button { r#type: "button", onclick: move |_| { nav.push(Route::Library {}); }, "Open" }
+                    button { r#type: "button", onclick: move |_| { nav.push(Route::Library {}); }, "Import" }
+                    button { r#type: "button", class: if page() == Page::Recent { "active" } else { "" }, "aria-current": if page() == Page::Recent { "page" } else { "false" }, onclick: move |_| page.set(Page::Recent), "Recent" }
+                    hr {}
+                }
                 button { r#type: "button", class: if page() == Page::Settings { "active" } else { "" }, "aria-current": if page() == Page::Settings { "page" } else { "false" }, onclick: move |_| page.set(Page::Settings), "Settings" }
                 button { r#type: "button", class: if page() == Page::Player { "active" } else { "" }, "aria-current": if page() == Page::Player { "page" } else { "false" }, onclick: move |_| page.set(Page::Player), "Player" }
                 button { r#type: "button", class: if page() == Page::History { "active" } else { "" }, "aria-current": if page() == Page::History { "page" } else { "false" }, onclick: move |_| page.set(Page::History), "History" }
-                button { r#type: "button", class: if page() == Page::Export { "active" } else { "" }, "aria-current": if page() == Page::Export { "page" } else { "false" }, onclick: move |_| page.set(Page::Export), "Export" }
+                button { r#type: "button", class: if page() == Page::Export { "active" } else { "" }, "aria-current": if page() == Page::Export { "page" } else { "false" }, onclick: move |_| page.set(Page::Export), if office { "Export / Publish" } else { "Export" } }
                 button { r#type: "button", onclick: move |_| { spawn(doc.save_now()); }, "Save" }
                 hr {}
                 button { r#type: "button", onclick: move |_| { nav.push(Route::Library {}); }, "Close" }
@@ -58,10 +78,50 @@ pub fn Backstage() -> Element {
                         h1 { "Settings" }
                         div { class: "backstage-card", CourseSettings {} }
                         div { class: "backstage-card", super::accessibility::AccessibilitySettings {} }
+                        div { class: "backstage-card",
+                            h2 { "Appearance" }
+                            p { class: "studio-muted", "Skins change how SCORMCraft looks: colours, corners, font and where the toolbar lives." }
+                            button { r#type: "button", class: "studio-button ghost", onclick: move |_| crate::skin::store::open_appearance(), "Appearance\u{2026}" }
+                        }
                     },
                     Page::Player => rsx! { PlayerPage {} },
                     Page::History => rsx! { super::history::HistoryPage {} },
                     Page::Export => rsx! { ExportPage {} },
+                    Page::Recent => rsx! { RecentPage {} },
+                }
+            }
+        }
+    }
+}
+
+/// The courses opened most recently, newest first.
+#[component]
+fn RecentPage() -> Element {
+    let doc = use_context::<Doc>();
+    let tenant = doc.tenant.peek().clone();
+    let list = use_resource(move || {
+        let tenant = tenant.clone();
+        async move { api::list_courses(&tenant).await }
+    });
+    rsx! {
+        h1 { "Recent" }
+        div { class: "backstage-card",
+            match &*list.read_unchecked() {
+                None => rsx! { p { "Loading…" } },
+                Some(Err(e)) => rsx! { p { class: "backstage-result bad", role: "alert", "Couldn't list your courses: {e.describe()}" } },
+                Some(Ok(courses)) => {
+                    let mut courses = courses.clone();
+                    courses.sort_by_key(|c| std::cmp::Reverse(c.updated_at));
+                    rsx! {
+                        ul { class: "backstage-recent",
+                            for c in courses.into_iter().take(10) {
+                                li { key: "{c.id}",
+                                    Link { to: Route::Editor { id: c.id.to_string() }, "{c.title}" }
+                                    span { class: "studio-muted", " · {c.slide_count} slides" }
+                                }
+                            }
+                        }
+                    }
                 }
             }
         }
@@ -98,6 +158,7 @@ fn InfoPage() -> Element {
             }
         }
         super::accessibility::AccessibilityCard {}
+        super::accessibility::TriggerLoopCard {}
         div { class: "backstage-card",
             h2 { "Check for problems" }
             if issues.is_empty() {
@@ -167,22 +228,32 @@ fn ExportPage() -> Element {
     }
 }
 
-/// Save if needed, fetch the package and hand it to the browser. The
-/// message says what happened, and whether that went well.
-async fn run_export(doc: Doc, format: &str) -> (bool, String) {
+/// Save the course if it needs it, so what is shared or packaged is the
+/// course as shown. `what` names the thing made, for the message when it
+/// can't be.
+pub(super) async fn save_first(doc: Doc, what: &str) -> Result<(), String> {
     let state = doc.save.peek().clone();
     match state {
-        SaveState::Saving => return (false, "The course is still saving. Try again in a moment.".into()),
+        SaveState::Saving => return Err("The course is still saving. Try again in a moment.".into()),
         SaveState::Conflict { current } => {
-            return (false, format!("Not exported: someone else saved revision {current}. Reload to continue."));
+            return Err(format!("Not exported: someone else saved revision {current}. Reload to continue."));
         }
         SaveState::Saved => {}
         SaveState::Unsaved | SaveState::Blocked | SaveState::Failed(_) => {
             doc.save_now().await;
             if !matches!(*doc.save.peek(), SaveState::Saved) {
-                return (false, "Not exported: the course could not be saved, and the package is made from the saved course. Fix what the Info page lists, then try again.".into());
+                return Err(format!("Not exported: the course could not be saved, and {what} is made from the saved course. Fix what the Info page lists, then try again."));
             }
         }
+    }
+    Ok(())
+}
+
+/// Save if needed, fetch the package and hand it to the browser. The
+/// message says what happened, and whether that went well.
+async fn run_export(doc: Doc, format: &str) -> (bool, String) {
+    if let Err(e) = save_first(doc, "the package").await {
+        return (false, e);
     }
     let (tenant, id) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
     match api::export_course(&tenant, &id, format).await {

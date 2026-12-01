@@ -64,14 +64,20 @@ pub(crate) fn convert(cx: &mut Ctx, title: &str, path: &str) -> Outcome {
     let Some(bytes) = cx.pkg.get(path) else {
         return Outcome::Preserve(format!("{path} is missing from the package"));
     };
-    let doc = Html::parse_document(&xml::decode(bytes));
+    let text = xml::decode(bytes);
+    // The HTML parser's cost grows faster than the page does when elements
+    // nest very deeply, so such a page is kept as it is, never parsed.
+    if scormcraft_core::html_nests_too_deeply(&text) {
+        return Outcome::Preserve(format!("{path} nests its elements too deeply to convert"));
+    }
+    let doc = Html::parse_document(&text);
     if let Some(why) = interactive(&doc) {
         return Outcome::Preserve(why);
     }
     let body = doc.root_element().children().filter_map(ElementRef::wrap).find(|e| e.value().name() == "body").unwrap_or_else(|| doc.root_element());
     let page_title = if title.trim().is_empty() { page_title(&doc, body) } else { title.trim().to_owned() };
 
-    let mut w = Walk { cx, path, title: &page_title, html: String::new(), chars: 0, blocks: 0, open: 0, pieces: Vec::new(), notes: Vec::new(), too_long: false };
+    let mut w = Walk { cx, path, title: &page_title, html: String::new(), chars: 0, blocks: 0, open: 0, nest: 0, pieces: Vec::new(), notes: Vec::new(), too_long: false };
     w.walk(body);
     w.flush();
     let Walk { pieces, notes, too_long, cx, .. } = w;
@@ -120,6 +126,9 @@ fn interactive(doc: &Html) -> Option<String> {
     None
 }
 
+/// Pages nested deeper than this are cut off.
+const MAX_HTML_NEST: usize = 64;
+
 struct Walk<'c, 'a> {
     cx: &'c mut Ctx<'a>,
     path: &'c str,
@@ -129,6 +138,8 @@ struct Walk<'c, 'a> {
     blocks: usize,
     /// Depth inside lists and tables, where a text block must not be split.
     open: usize,
+    /// Elements being walked right now; bounded so hostile nesting stays shallow.
+    nest: usize,
     pieces: Vec<Piece>,
     notes: Vec<String>,
     too_long: bool,
@@ -177,6 +188,15 @@ impl Walk<'_, '_> {
     }
 
     fn walk(&mut self, el: ElementRef) {
+        if self.nest >= MAX_HTML_NEST {
+            return;
+        }
+        self.nest += 1;
+        self.walk_level(el);
+        self.nest -= 1;
+    }
+
+    fn walk_level(&mut self, el: ElementRef) {
         for child in el.children() {
             match child.value() {
                 Node::Text(t) => self.text(t),

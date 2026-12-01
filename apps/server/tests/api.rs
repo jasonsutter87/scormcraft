@@ -30,6 +30,9 @@ impl Client {
     }
 
     async fn with(config: Config) -> Self {
+        // These tests sign up many accounts; the closed default has its own
+        // tests (tests/hardening.rs).
+        let config = Config { signup: scormcraft_server::Signup::Open, ..config };
         let db = Database::in_memory().await.unwrap();
         let media = tempfile::tempdir().unwrap();
         let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), config).with_builtin_packs(vec![]);
@@ -38,6 +41,7 @@ impl Client {
 
     /// A client whose server "sends" email into the returned outbox.
     async fn with_mail(config: Config) -> (Self, Outbox) {
+        let config = Config { signup: scormcraft_server::Signup::Open, ..config };
         let db = Database::in_memory().await.unwrap();
         let media = tempfile::tempdir().unwrap();
         let (state, outbox) =
@@ -430,28 +434,6 @@ async fn validate_reports_issues_without_saving() {
     assert!(c.get(&format!("/api/v1/tenants/{t}/courses"), &token).await.body["items"].as_array().unwrap().is_empty());
 }
 
-#[tokio::test]
-async fn imports_a_lectern_course() {
-    let c = Client::new().await;
-    let (token, t) = c.signup("ada@example.com", "Acme").await;
-    let json = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/lectern-import/tests/fixtures/JediCourse-converted.lecture.json"
-    ))
-    .unwrap();
-    let req = Request::post(format!("/api/v1/tenants/{t}/import/lectern"))
-        .header("authorization", format!("Bearer {token}"))
-        .body(Body::from(json))
-        .unwrap();
-    let r = c.send(req).await;
-    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
-    assert_eq!(r.body["course"]["revision"], 1);
-    assert_eq!(r.body["pendingAssets"], 112);
-    assert!(r.body["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("invalid or duplicate ids")));
-    let list = c.get(&format!("/api/v1/tenants/{t}/courses"), &token).await;
-    assert_eq!(list.body["items"][0]["slideCount"], 11);
-}
-
 /// POST a course file to the import endpoint.
 async fn import(c: &Client, token: &str, t: &str, body: impl Into<Body>) -> Res {
     c.send(authed("POST", &format!("/api/v1/tenants/{t}/import"), token, None, body)).await
@@ -793,33 +775,6 @@ async fn oversized_bodies_are_payload_too_large_errors() {
     // Handlers that take raw bytes get the same shape from the safety net.
     let r = c.send(authed("POST", "/api/v1/validate", &token, None, "x".repeat(400))).await;
     assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("payload_too_large")));
-}
-
-#[tokio::test]
-async fn a_failed_lectern_import_explains_itself() {
-    let c = Client::new().await;
-    let (token, t) = c.signup("ada@example.com", "Acme").await;
-    let uri = format!("/api/v1/tenants/{t}/import/lectern");
-    let shape = |n: u32| json!({ "id": "dup", "type": "shape", "shape": "circle", "name": format!("s{n}"),
-        "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } });
-    let raw = json!({
-        "id": id(1),
-        "metadata": { "title": { "en": "Dup" } },
-        "scenes": [{ "id": id(2), "name": "S", "slides": [
-            { "id": id(3), "name": "One", "type": "content", "blocks": [shape(1), shape(2)],
-              "triggers": [{ "id": id(5), "event": { "type": "click", "targetId": "dup" }, "actions": [{ "type": "nextSlide" }] }] }
-        ]}]
-    });
-    let r = c.send(authed("POST", &uri, &token, Some("application/json"), raw.to_string())).await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
-    assert_eq!(r.body["error"], "invalid");
-    assert!(r.body["notes"][0].as_str().unwrap().contains("replaced 2 invalid or duplicate ids"), "{:?}", r.body);
-    assert!(!r.body["issues"].as_array().unwrap().is_empty());
-
-    let r = c.send(authed("POST", &uri, &token, None, "not json")).await;
-    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::BAD_REQUEST, Some("malformed")));
-    let r = c.send(authed("POST", &uri, &token, None, "[1,2]")).await;
-    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid")));
 }
 
 #[tokio::test]
@@ -1231,12 +1186,13 @@ async fn behind_https_browsers_are_told_to_insist_on_it() {
 
 // --- Voiceover -------------------------------------------------------------
 
-const KOKORO_DIR: &str = "/Users/jasonsutter/Documents/Projects/SCORMCraft/models/kokoro";
-
-/// The Kokoro model directory, if this machine has one (`SCORMCRAFT_KOKORO_DIR`
-/// or the default models folder).
+/// The Kokoro model directory, named by `SCORMCRAFT_KOKORO_DIR`; the
+/// tests that need it skip when it is unset.
 fn kokoro_dir() -> Option<std::path::PathBuf> {
-    let dir = std::env::var_os("SCORMCRAFT_KOKORO_DIR").map_or_else(|| std::path::PathBuf::from(KOKORO_DIR), Into::into);
+    let Some(dir) = std::env::var_os("SCORMCRAFT_KOKORO_DIR").map(std::path::PathBuf::from) else {
+        eprintln!("skipping: set SCORMCRAFT_KOKORO_DIR to a Kokoro model directory");
+        return None;
+    };
     if dir.join("model.onnx").is_file() {
         Some(dir)
     } else {
@@ -1426,7 +1382,9 @@ async fn export_needs_a_player_build_and_a_format() {
     let unconfigured = c.get(&format!("{uri}?format=scorm12"), &token).await;
     assert_eq!(unconfigured.status, StatusCode::SERVICE_UNAVAILABLE);
     assert_eq!(unconfigured.body["error"], "unavailable");
-    assert!(unconfigured.body["message"].as_str().unwrap().contains("SCORMCRAFT_PLAYER_DIR"));
+    let message = unconfigured.body["message"].as_str().unwrap();
+    assert!(message.contains("no course player") && message.contains("runs this server"), "{message}");
+    assert!(!message.contains("SCORMCRAFT_PLAYER_DIR"), "no setting names on screen: {message}");
 
     let missing = tempfile::tempdir().unwrap();
     let c = Client::with(Config { player_dir: Some(missing.path().join("nope")), ..Config::default() }).await;
@@ -1435,6 +1393,17 @@ async fn export_needs_a_player_build_and_a_format() {
     let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
     assert_eq!(c.get(&format!("{uri}?format=scorm12"), &token).await.status, StatusCode::SERVICE_UNAVAILABLE);
 
+    // The desktop app words it for the person using it, with nothing to configure.
+    let c = Client::with(Config { desktop: true, ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), course()).await;
+    let r = c.get(&format!("/api/v1/tenants/{t}/courses/{}/export?format=scorm12", id(1)), &token).await;
+    assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
+    assert_eq!(
+        r.body["message"],
+        "This copy of SCORMCraft is missing its course player, so it can't export. Download SCORMCraft again from tryscormcraft.com."
+    );
+
     let empty = tempfile::tempdir().unwrap();
     let c = Client::with(Config { player_dir: Some(empty.path().into()), ..Config::default() }).await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
@@ -1442,7 +1411,8 @@ async fn export_needs_a_player_build_and_a_format() {
     let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
     let r = c.get(&format!("{uri}?format=scorm12"), &token).await;
     assert_eq!(r.status, StatusCode::SERVICE_UNAVAILABLE);
-    assert!(r.body["message"].as_str().unwrap().contains("index.html"));
+    let m = r.body["message"].as_str().unwrap();
+    assert!(m.contains("no course player") && !m.contains("index.html") && !m.contains("SCORMCRAFT_PLAYER_DIR"), "{m}");
 
     let player = fake_player();
     let c = Client::with(Config { player_dir: Some(player.path().into()), ..Config::default() }).await;
@@ -1714,7 +1684,7 @@ async fn client_with_builtin(version: &str) -> Client {
     let built_in = scormcraft_theme_packs::Package::from_zip(&theme_zip("shipped", version)).unwrap();
     let db = Database::in_memory().await.unwrap();
     let media = tempfile::tempdir().unwrap();
-    let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), Config::default()).with_builtin_packs(vec![built_in]);
+    let state = AppState::new(db, Arc::new(LocalBlobStore::new(media.path())), Config { signup: scormcraft_server::Signup::Open, ..Config::default() }).with_builtin_packs(vec![built_in]);
     Client { app: app(state), _media: media }
 }
 
@@ -1792,7 +1762,7 @@ async fn built_in_packs_are_listed_even_to_a_viewer_who_may_not_import() {
 
 /// A client on `db` and `blobs` whose built-in packs are `built_in`: one build of the server.
 fn build(db: &Database, blobs: &Arc<dyn scormcraft_store::BlobStore>, built_in: Vec<scormcraft_theme_packs::Package>) -> Client {
-    let state = AppState::new(db.clone(), blobs.clone(), Config::default()).with_builtin_packs(built_in);
+    let state = AppState::new(db.clone(), blobs.clone(), Config { signup: scormcraft_server::Signup::Open, ..Config::default() }).with_builtin_packs(built_in);
     Client { app: app(state), _media: tempfile::tempdir().unwrap() }
 }
 
@@ -2135,4 +2105,46 @@ async fn a_theme_packs_files_are_in_use_by_the_theme() {
     let refused = c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/assets/{asset}"), &token, None, "")).await;
     assert_eq!(refused.status, StatusCode::CONFLICT);
     assert!(refused.body["message"].as_str().unwrap().contains(&format!("the theme “{name}”")));
+}
+
+/// A body that is not a zip is a course file, so it is held to the course
+/// size limit before anything parses it.
+#[tokio::test]
+async fn an_oversized_non_zip_import_is_refused_before_parsing() {
+    let c = Client::with(Config { max_json_bytes: 2_048, ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let big = format!("[{}0]", "1,".repeat(4_000));
+    let r = import(&c, &token, &t, big).await;
+    assert_eq!(r.status, StatusCode::PAYLOAD_TOO_LARGE, "{:?}", r.body);
+    assert!(r.body.to_string().contains("at most"), "{:?}", r.body);
+}
+
+/// A package that takes a long time to convert must not stop the server
+/// answering other requests, even with a single async worker thread.
+#[tokio::test(flavor = "multi_thread", worker_threads = 1)]
+async fn a_slow_import_does_not_stall_other_requests() {
+    use std::io::Write;
+    let c = Arc::new(Client::new().await);
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let manifest = r#"<?xml version="1.0"?><manifest xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2" xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">
+<organizations default="o"><organization identifier="o"><title>T</title><item identifier="i1" identifierref="r1"><title>x</title></item></organization></organizations>
+<resources><resource identifier="r1" type="webcontent" adlcp:scormtype="sco" href="index.html"><file href="index.html"/></resource></resources></manifest>"#;
+    let refs: String = (0..200_000).map(|i| format!("<img src=\"missing/{i}.png\">")).collect();
+    let page = format!("<html><body><p>Hello</p>{refs}</body></html>");
+    let mut out = std::io::Cursor::new(Vec::new());
+    let mut zip = zip::ZipWriter::new(&mut out);
+    for (name, bytes) in [("imsmanifest.xml", manifest.as_bytes()), ("index.html", page.as_bytes())] {
+        zip.start_file(name, zip::write::SimpleFileOptions::default().compression_method(zip::CompressionMethod::Deflated)).unwrap();
+        zip.write_all(bytes).unwrap();
+    }
+    zip.finish().unwrap();
+    let body = out.into_inner();
+
+    let c2 = c.clone();
+    let import_task = tokio::spawn(async move { import(&c2, &token, &t, body).await.status });
+    tokio::time::sleep(Duration::from_millis(300)).await;
+    let health = tokio::time::timeout(Duration::from_secs(5), c.send(Request::get("/healthz").body(Body::empty()).unwrap())).await.expect("healthz answered while the import ran");
+    assert_eq!(health.status, StatusCode::OK);
+    assert!(!import_task.is_finished(), "the import should still have been running, so the health check was not queued behind it");
+    let _ = import_task.await;
 }

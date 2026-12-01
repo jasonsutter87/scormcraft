@@ -94,6 +94,8 @@ fn MoreMenu() -> Element {
             hr {}
             MenuItem { icon: "notes", label: if (ui.notes)() { "Hide notes" } else { "Show notes" }, onclick: move |_| ui.notes.toggle() }
             MenuItem { icon: "variable", label: "Variables…", onclick: move |_| ui.variables_dialog.set(true) }
+            MenuItem { icon: "settings", label: "Appearance…", onclick: move |_| crate::skin::store::open_appearance() }
+            MenuItem { icon: "info", label: "About SCORMCraft…", onclick: move |_| ui.about_dialog.set(true) }
             MenuItem { icon: "format-pane", label: if (ui.format_pane)() { "Hide format pane" } else { "Show format pane" }, onclick: move |_| ui.format_pane.toggle() }
             hr {}
             GridMenuItems {}

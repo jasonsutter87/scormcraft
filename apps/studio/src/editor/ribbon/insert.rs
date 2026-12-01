@@ -123,7 +123,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
 /// The course's components, to add one to the slide. Shown once there is
 /// one; a component nothing uses can be deleted here.
 #[component]
-fn ComponentsMenu() -> Element {
+pub(super) fn ComponentsMenu() -> Element {
     let doc = use_context::<Doc>();
     let list: Vec<(scormcraft_core::Id, String, usize)> = {
         let course = doc.course.read();

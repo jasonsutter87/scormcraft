@@ -1,14 +1,20 @@
-//! The editor's top: a top bar for the course (title, saving, undo, play),
+//! The editor's top in the floating layouts: a top bar for the course (title, saving, undo, play),
 //! one slim toolbar (insert tools, then controls for whatever is selected,
 //! then panel buttons), and the floating panel those buttons open.
 
+mod commands;
 mod design;
 mod format;
+pub(super) mod gallery;
 pub(super) mod home;
 mod insert;
+mod office;
 mod toolbar;
 mod topbar;
 mod transitions;
+
+pub(super) use commands::TabId;
+pub(super) use office::{is_office, Dock, DocTabs, OfficeTop};
 
 use dioxus::prelude::*;
 
@@ -194,15 +200,8 @@ pub fn Divider() -> Element {
 // ---------------------------------------------------------------------------
 
 /// A labelled group of controls, separated from its neighbours by a rule.
-#[component]
-pub fn Group(label: String, children: Element) -> Element {
-    rsx! {
-        div { class: "ribbon-group", role: "group", "aria-label": "{label}",
-            div { class: "ribbon-group-items", {children} }
-            div { class: "ribbon-group-label", "{label}" }
-        }
-    }
-}
+/// In the Classic ribbon it folds into a button when there isn't room.
+pub use gallery::FoldGroup as Group;
 
 /// A column of small controls.
 #[component]
@@ -255,12 +254,13 @@ pub fn Small(icon: String, label: Option<String>, onclick: EventHandler<()>, dis
 
 /// A large button that opens a file picker and hands over the chosen file.
 #[component]
-pub fn BigUpload(icon: String, label: String, accept: String, on_pick: EventHandler<FormEvent>) -> Element {
+pub fn BigUpload(icon: String, label: String, accept: String, on_pick: EventHandler<FormEvent>, tip: Option<String>) -> Element {
+    let tip = tip.unwrap_or_else(|| label.clone());
     rsx! {
-        label { class: "ribbon-big studio-file", title: "{label}",
+        label { class: "ribbon-big studio-file", title: "{tip}",
             Icon { name: icon, size: 22 }
             span { "{label}" }
-            input { r#type: "file", accept: "{accept}", onchange: move |e| on_pick.call(e) }
+            input { r#type: "file", "aria-label": "{tip}", accept: "{accept}", onchange: move |e| on_pick.call(e) }
         }
     }
 }

@@ -38,9 +38,10 @@ use super::Doc;
 /// Arrow-key nudge, and with Shift, in stage pixels.
 const NUDGE: f64 = 1.0;
 const NUDGE_FAR: f64 = 10.0;
-/// Margin kept around the stage when fitting it to the canvas, in screen
-/// pixels, and the zoom range.
-const FIT_MARGIN: f64 = 48.0;
+/// Extra margin when fitting the stage to the canvas, in screen pixels (the
+/// canvas has its own 24px padding, which `onresize` already leaves out), and
+/// the zoom range.
+const FIT_MARGIN: f64 = 0.0;
 const MIN_ZOOM: f64 = 0.1;
 const MAX_ZOOM: f64 = 4.0;
 /// How long after an edit the canvas reads flow layout a second time.
@@ -237,7 +238,7 @@ pub fn Canvas() -> Element {
 
     rsx! {
         main {
-            class: "canvas",
+            class: if (ui.zoom)() == Zoom::Fit { "canvas fit" } else { "canvas" },
             tabindex: "0",
             "aria-label": "Slide canvas",
             onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, bend, measured, e),
@@ -340,7 +341,7 @@ pub fn Canvas() -> Element {
 /// The grid painted over the stage, one line every `size` stage pixels.
 fn grid_style(size: Option<f64>, scale: f64) -> String {
     let Some(g) = size else { return String::new() };
-    let line = format!("rgba(124,92,255,.22) {}px, transparent {}px", 1.0 / scale, 1.0 / scale);
+    let line = format!("var(--accent-ring) {}px, transparent {}px", 1.0 / scale, 1.0 / scale);
     format!("background-image:linear-gradient(to right,{line}),linear-gradient(to bottom,{line});background-size:{g}px {g}px;")
 }
 
@@ -720,7 +721,7 @@ mod tests {
     #[test]
     fn the_stage_fits_the_canvas() {
         let s = StageSize { width: 1280, height: 720 };
-        assert!((fit_scale(1328.0, 768.0, s) - 1.0).abs() < 1e-9);
+        assert!((fit_scale(1280.0, 720.0, s) - 1.0).abs() < 1e-9);
         assert_eq!(fit_scale(0.0, 0.0, s), MIN_ZOOM);
     }
 

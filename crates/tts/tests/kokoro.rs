@@ -1,14 +1,15 @@
-//! Real inference. Runs when `SCORMCRAFT_KOKORO_DIR` names the model directory
-//! or the default models directory exists; otherwise it says so and skips.
+//! Real inference. Runs when `SCORMCRAFT_KOKORO_DIR` names the model directory;
+//! otherwise it says so and skips.
 
 use std::path::PathBuf;
 
 use scormcraft_tts::{Kokoro, TtsError, SAMPLE_RATE};
 
-const DEFAULT_DIR: &str = "/Users/jasonsutter/Documents/Projects/SCORMCraft/models/kokoro";
-
 fn model_dir() -> Option<PathBuf> {
-    let dir = std::env::var_os("SCORMCRAFT_KOKORO_DIR").map_or_else(|| PathBuf::from(DEFAULT_DIR), PathBuf::from);
+    let Some(dir) = std::env::var_os("SCORMCRAFT_KOKORO_DIR").map(PathBuf::from) else {
+        eprintln!("skipping: set SCORMCRAFT_KOKORO_DIR to a Kokoro model directory");
+        return None;
+    };
     if dir.join("model.onnx").is_file() {
         Some(dir)
     } else {

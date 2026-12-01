@@ -164,3 +164,41 @@ pub fn BlockA11ySection(block: Block) -> Element {
         }
     }
 }
+
+/// File > Info: slides whose triggers keep feeding each other. The player
+/// stops such a chain after a fixed number of actions; this tells the author
+/// where it happens.
+#[component]
+pub fn TriggerLoopCard() -> Element {
+    let mut doc = use_context::<Doc>();
+    let stuck = use_memo(move || scormcraft_player::runaway_slides(&doc.course.read()));
+    let course = doc.course.read().clone();
+    let named: Vec<(Id, String)> = stuck
+        .read()
+        .iter()
+        .filter_map(|id| course.slides().find(|s| s.id() == id).map(|s| (id.clone(), s.base.name.clone())))
+        .collect();
+    rsx! {
+        div { class: "backstage-card",
+            h2 { "Triggers" }
+            if named.is_empty() {
+                p { "Nothing to fix: no slide's triggers run away when it opens." }
+            } else {
+                p { "{named.len()} slide(s) have triggers that keep running each other. The player stops them after {scormcraft_player::engine::MAX_CHAIN_ACTIONS} actions, but the slide will not behave as intended:" }
+                ul { class: "a11y-findings",
+                    for (id , name) in named.into_iter().take(100) {
+                        li { key: "{id}",
+                            strong { "{name}" }
+                            button {
+                                r#type: "button",
+                                class: "review-link-button",
+                                onclick: move |_| doc.slide.set(id.clone()),
+                                "Go to it"
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}

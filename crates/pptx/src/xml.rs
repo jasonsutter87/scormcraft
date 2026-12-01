@@ -14,6 +14,9 @@ pub fn decode(bytes: &[u8]) -> String {
 
 /// Parse with a node-count cap, so entity-expansion bombs hit it.
 pub fn parse(text: &str) -> Result<Document<'_>, roxmltree::Error> {
+    if !scormcraft_core::xml_guard::xml_depth_within(text, scormcraft_core::xml_guard::MAX_XML_DEPTH) {
+        return Err(roxmltree::Error::NodesLimitReached);
+    }
     Document::parse_with_options(text, ParsingOptions { allow_dtd: true, nodes_limit: 500_000, ..ParsingOptions::default() })
 }
 

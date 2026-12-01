@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 
-use roxmltree::{Document, Node};
+use roxmltree::Node;
 
 use crate::archive::{resolve_target, Package, STORY_PATH};
 use crate::error::ImportError;
@@ -84,7 +84,7 @@ impl Story {
     pub fn read(pkg: &Package) -> Result<Story, ImportError> {
         let bytes = pkg.get(STORY_PATH).ok_or(ImportError::NotStoryline)?;
         let text = xml::text(bytes);
-        let doc = Document::parse(&text).map_err(|e| ImportError::BadStory(e.to_string()))?;
+        let doc = crate::xml::parse(&text).map_err(|e| ImportError::BadStory(e.to_string()))?;
         let root = doc.root_element();
         if root.tag_name().name() != "story" {
             return Err(ImportError::BadStory("the root element is not <story>".into()));
@@ -125,7 +125,7 @@ fn slide_targets(pkg: &Package) -> HashMap<String, String> {
     let rels_path = "story/_rels/story.xml.rels";
     let Some(bytes) = pkg.get(rels_path) else { return HashMap::new() };
     let text = xml::text(bytes);
-    let Ok(doc) = Document::parse(&text) else { return HashMap::new() };
+    let Ok(doc) = crate::xml::parse(&text) else { return HashMap::new() };
     descendants(doc.root_element(), "Relationship")
         .filter(|r| r.attribute("Type").is_some_and(|t| t.rsplit('/').next() == Some("slide")))
         .filter_map(|r| {

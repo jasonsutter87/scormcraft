@@ -519,10 +519,10 @@ mod tests {
 
         let tf = interaction(&question(json!({ "type": "true-false", "correctAnswer": false })), "en", &en);
         assert_eq!((tf["interactionType"].as_str(), tf["correctResponsesPattern"][0].as_str()), (Some("true-false"), Some("false")));
-        let fill = interaction(&question(json!({ "type": "fill-in-blank", "caseSensitive": true, "acceptedAnswers": [{ "value": "Yoda" }, { "value": "yoda" }] })), "en", &en);
-        assert_eq!(fill["correctResponsesPattern"], json!(["{case_matters=true}Yoda", "{case_matters=true}yoda"]));
+        let fill = interaction(&question(json!({ "type": "fill-in-blank", "caseSensitive": true, "acceptedAnswers": [{ "value": "Paris" }, { "value": "paris" }] })), "en", &en);
+        assert_eq!(fill["correctResponsesPattern"], json!(["{case_matters=true}Paris", "{case_matters=true}paris"]));
         let p = "00000120-0000-4000-8000-000000000000";
-        let m = interaction(&question(json!({ "type": "matching", "pairs": [{ "id": p, "prompt": { "en": "Sith" }, "match": { "en": "Dark" } }] })), "en", &en);
+        let m = interaction(&question(json!({ "type": "matching", "pairs": [{ "id": p, "prompt": { "en": "North" }, "match": { "en": "Dark" } }] })), "en", &en);
         assert_eq!((m["interactionType"].as_str(), m["target"][0]["description"]["en"].as_str()), (Some("matching"), Some("Dark")));
         assert_eq!(m["correctResponsesPattern"][0], format!("{p}[.]{p}"));
     }

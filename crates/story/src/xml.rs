@@ -3,11 +3,23 @@
 //! Storyline files carry hundreds of elements the importer has no use for,
 //! so everything here looks things up by name and ignores the rest.
 
-use roxmltree::Node;
+use roxmltree::{Document, Node, ParsingOptions};
 
 /// The text of an XML file as UTF-8, without a byte-order mark.
 pub fn text(bytes: &[u8]) -> String {
     String::from_utf8_lossy(bytes).trim_start_matches('\u{feff}').to_owned()
+}
+
+/// Most XML nodes one file may hold; a bigger one is refused rather than
+/// built (this bounds memory per file, whatever its zipped size).
+pub const MAX_XML_NODES: u32 = 200_000;
+
+/// Parse a file with the node cap applied.
+pub fn parse(text: &str) -> Result<Document<'_>, roxmltree::Error> {
+    if !scormcraft_core::xml_guard::xml_depth_within(text, scormcraft_core::xml_guard::MAX_XML_DEPTH) {
+        return Err(roxmltree::Error::NodesLimitReached);
+    }
+    Document::parse_with_options(text, ParsingOptions { nodes_limit: MAX_XML_NODES, ..ParsingOptions::default() })
 }
 
 /// First child element called `name`.

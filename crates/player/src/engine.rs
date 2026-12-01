@@ -11,7 +11,8 @@
 //! - **Trigger navigation** (goToSlide, goToScene, next/prev actions) is the
 //!   author's intent and bypasses learner gating and navigation locks.
 //! - **Cascades.** Actions can raise further events (setVariable fires
-//!   variableChange triggers). Cascades stop at [`MAX_CASCADE`] levels.
+//!   variableChange triggers). Cascades stop at [`MAX_CASCADE`] levels, and
+//!   one input runs at most [`MAX_CHAIN_ACTIONS`] actions.
 //!   After an action navigates, the rest of that event's actions are skipped.
 //! - **Button and hotspot actions.** Clicking a block runs its click
 //!   triggers first, then its own `action` as if it were one more trigger
@@ -30,7 +31,7 @@
 //! - **Score** covers every assessable item on the route, answered or not.
 //!   `course.scoring` is authoritative for pass/fail.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::{BTreeMap, BTreeSet, VecDeque};
 use std::sync::Arc;
 
 use scormcraft_core::schema::{
@@ -49,6 +50,10 @@ use crate::vars::Variables;
 
 /// Maximum depth of trigger cascades.
 pub const MAX_CASCADE: usize = 8;
+/// Most trigger actions one input may run, however many events they raise.
+/// Past it the chain is stopped and [`Effect::TriggerLimit`] is raised, so a
+/// course whose triggers feed each other cannot hang the player.
+pub const MAX_CHAIN_ACTIONS: usize = 1_000;
 
 // ---------------------------------------------------------------------------
 // Inputs and effects
@@ -154,6 +159,9 @@ pub enum Effect {
     /// An Exit course action: the host ends the session (see
     /// [`TriggerAction::ExitCourse`]).
     ExitCourse,
+    /// One input ran [`MAX_CHAIN_ACTIONS`] trigger actions and the chain was
+    /// stopped. The slide is the one whose triggers were running.
+    TriggerLimit { slide_id: Id },
 }
 
 // ---------------------------------------------------------------------------
@@ -240,10 +248,14 @@ pub struct Player {
     state: PlayerState,
     /// Blocks the pointer is on. Follows the pointer, so it isn't saved.
     pointer: BTreeMap<Id, Pointer>,
+    /// Trigger actions run since the current input began.
+    chain_actions: usize,
+    /// The chain limit was hit during the current input.
+    chain_stopped: bool,
 }
 
 /// A pending trigger event plus the cascade depth it was raised at.
-type Queue = Vec<(TriggerEvent, usize)>;
+type Queue = VecDeque<(TriggerEvent, usize)>;
 
 impl Player {
     /// A fresh player. `seed` drives quiz-pool draws, so equal seeds give
@@ -251,7 +263,7 @@ impl Player {
     pub fn new(course: Arc<Course>, seed: u64) -> Self {
         let outline = Outline::new(&course);
         let state = PlayerState { variables: Variables::new(&course.variables), rng: seed | 1, ..Default::default() };
-        let mut p = Self { course, outline, state, pointer: BTreeMap::new() };
+        let mut p = Self { course, outline, state, pointer: BTreeMap::new(), chain_actions: 0, chain_stopped: false };
         p.draw_pools();
         p
     }
@@ -337,7 +349,9 @@ impl Player {
 
     pub fn handle(&mut self, input: Input) -> Vec<Effect> {
         let mut fx = Vec::new();
-        let mut queue: Queue = Vec::new();
+        let mut queue: Queue = VecDeque::new();
+        self.chain_actions = 0;
+        self.chain_stopped = false;
         match input {
             Input::Start => {
                 if !self.state.started {
@@ -370,7 +384,7 @@ impl Player {
             Input::Click { block_id } => self.click(block_id, &mut fx, &mut queue),
             Input::Hover { block_id } => {
                 self.set_pointer(&block_id, Some(Pointer::Over), &mut fx);
-                queue.push((TriggerEvent::Hover { target_id: block_id }, 0));
+                queue.push_back((TriggerEvent::Hover { target_id: block_id }, 0));
             }
             Input::Leave { block_id } => self.set_pointer(&block_id, None, &mut fx),
             Input::PointerDown { block_id } => self.set_pointer(&block_id, Some(Pointer::Down), &mut fx),
@@ -381,17 +395,17 @@ impl Player {
             }
             Input::MediaEnded { block_id } => {
                 self.state.media_done.insert(block_id.clone());
-                queue.push((TriggerEvent::MediaComplete { object_id: block_id }, 0));
+                queue.push_back((TriggerEvent::MediaComplete { object_id: block_id }, 0));
             }
-            Input::DragDrop { source_id, target_id } => queue.push((TriggerEvent::DragDrop { source_id, target_id }, 0)),
-            Input::KeyPress { key } => queue.push((TriggerEvent::KeyPress { key }, 0)),
-            Input::Swipe { direction } => queue.push((TriggerEvent::Swipe { direction }, 0)),
+            Input::DragDrop { source_id, target_id } => queue.push_back((TriggerEvent::DragDrop { source_id, target_id }, 0)),
+            Input::KeyPress { key } => queue.push_back((TriggerEvent::KeyPress { key }, 0)),
+            Input::Swipe { direction } => queue.push_back((TriggerEvent::Swipe { direction }, 0)),
             Input::Tick { ms } => self.tick(ms.max(0.0), &mut fx, &mut queue),
             Input::Submit { id, answer } => self.submit(id, answer, &mut fx, &mut queue),
             Input::SetVariable { variable_id, value } => {
                 if self.state.variables.set(&variable_id, value.clone()) {
                     fx.push(Effect::VariableChanged { variable_id: variable_id.clone(), value });
-                    queue.push((TriggerEvent::VariableChange { variable_id }, 0));
+                    queue.push_back((TriggerEvent::VariableChange { variable_id }, 0));
                 }
             }
             Input::Retry => self.retry(&mut fx, &mut queue),
@@ -429,7 +443,7 @@ impl Player {
                 fx.push(Effect::BlockState { block_id: block_id.clone(), state: shown });
             }
         }
-        queue.push((TriggerEvent::Click { target_id: block_id }, 0));
+        queue.push_back((TriggerEvent::Click { target_id: block_id }, 0));
         let before = fx.len();
         self.run_triggers(queue, fx);
         if fx[before..].iter().any(|e| matches!(e, Effect::SlideEntered { .. })) {
@@ -544,7 +558,7 @@ impl Player {
     /// are discarded; the new slide's `SlideStart` is queued at `depth`.
     fn go(&mut self, pos: usize, push_history: bool, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
         let from = self.state.position;
-        let mut end: Queue = vec![(TriggerEvent::SlideEnd, depth)];
+        let mut end: Queue = VecDeque::from([(TriggerEvent::SlideEnd, depth)]);
         self.run_triggers(&mut end, fx);
         if self.state.position != from {
             // A slideEnd trigger navigated elsewhere; that wins.
@@ -610,7 +624,7 @@ impl Player {
             }
         }
         fx.push(Effect::SlideEntered { slide_id: slide.id().clone(), revisit });
-        queue.push((TriggerEvent::SlideStart, depth));
+        queue.push_back((TriggerEvent::SlideStart, depth));
     }
 
     // -----------------------------------------------------------------------
@@ -670,7 +684,7 @@ impl Player {
         for t in slide.base.triggers.iter() {
             if let TriggerEvent::TimelineReach { cue_point_id: None, time: Some(at) } = &t.event {
                 if *at > from && *at <= to {
-                    queue.push((t.event.clone(), 0));
+                    queue.push_back((t.event.clone(), 0));
                 }
             }
         }
@@ -683,7 +697,7 @@ impl Player {
             } else {
                 self.state.slide_ms = length;
                 self.state.ended = true;
-                queue.push((TriggerEvent::TimelineEnd, 0));
+                queue.push_back((TriggerEvent::TimelineEnd, 0));
             }
         }
     }
@@ -695,7 +709,7 @@ impl Player {
         let mut crossed: Vec<_> = cues.iter().filter(|c| c.time > from && c.time <= to).collect();
         crossed.sort_by(|a, b| a.time.total_cmp(&b.time));
         for cue in crossed {
-            queue.push((TriggerEvent::TimelineReach { cue_point_id: Some(cue.id.clone()), time: None }, 0));
+            queue.push_back((TriggerEvent::TimelineReach { cue_point_id: Some(cue.id.clone()), time: None }, 0));
             if cue.pause_timeline {
                 self.state.paused = true;
                 fx.push(Effect::TimelinePaused);
@@ -829,8 +843,11 @@ impl Player {
     // -----------------------------------------------------------------------
 
     fn run_triggers(&mut self, queue: &mut Queue, fx: &mut Vec<Effect>) {
-        while !queue.is_empty() {
-            let (event, depth) = queue.remove(0);
+        while let Some((event, depth)) = queue.pop_front() {
+            if self.chain_stopped {
+                queue.clear();
+                return;
+            }
             if depth >= MAX_CASCADE {
                 continue;
             }
@@ -846,6 +863,13 @@ impl Player {
                     self.state.fired_once.insert(trigger.id.clone());
                 }
                 for action in &trigger.actions {
+                    self.chain_actions += 1;
+                    if self.chain_actions > MAX_CHAIN_ACTIONS {
+                        self.chain_stopped = true;
+                        queue.clear();
+                        fx.push(Effect::TriggerLimit { slide_id: slide.id().clone() });
+                        return;
+                    }
                     if self.act(action, depth, fx, queue) {
                         // Navigated: the old slide's remaining work is moot,
                         // and `queue` now holds the new slide's SlideStart.
@@ -927,7 +951,7 @@ impl Player {
                 if self.state.variables.apply(variable_id, *operator, value) {
                     let v = self.state.variables.get(variable_id).cloned().expect("just set");
                     fx.push(Effect::VariableChanged { variable_id: variable_id.clone(), value: v });
-                    queue.push((TriggerEvent::VariableChange { variable_id: variable_id.clone() }, depth + 1));
+                    queue.push_back((TriggerEvent::VariableChange { variable_id: variable_id.clone() }, depth + 1));
                 }
             }
             TriggerAction::SubmitResults => {
@@ -1083,7 +1107,7 @@ impl Player {
         let correct = grade.correct;
         fx.push(Effect::Graded { id: id.clone(), grade, attempts, attempts_left });
         let question_id = question.map(|q| q.base.id);
-        queue.push((
+        queue.push_back((
             if correct { TriggerEvent::QuizPass { question_id } } else { TriggerEvent::QuizFail { question_id } },
             0,
         ));

@@ -15,6 +15,8 @@ use crate::xml;
 
 /// Test files may list item files, but never nest deeper than this.
 const MAX_DEPTH: usize = 2;
+/// Elements nested deeper than this contribute no text.
+const MAX_TEXT_DEPTH: usize = 128;
 /// Most items read from one resource.
 const MAX_ITEMS: usize = 500;
 
@@ -86,7 +88,10 @@ fn is_block(name: &str) -> bool {
 /// Text under `n`, with block elements as word breaks. `skip` can drop an
 /// element or replace it with a fixed string.
 fn flat_text(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>) -> String {
-    fn walk(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>, out: &mut String) {
+    fn walk(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>, out: &mut String, depth: usize) {
+        if depth >= MAX_TEXT_DEPTH {
+            return;
+        }
         for c in n.children() {
             if c.is_text() {
                 out.push_str(c.text().unwrap_or(""));
@@ -99,7 +104,7 @@ fn flat_text(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>) -> String {
                 if block {
                     out.push(' ');
                 }
-                walk(c, skip, out);
+                walk(c, skip, out, depth + 1);
                 if block {
                     out.push(' ');
                 }
@@ -107,7 +112,7 @@ fn flat_text(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>) -> String {
         }
     }
     let mut out = String::new();
-    walk(n, skip, &mut out);
+    walk(n, skip, &mut out, 0);
     collapse(&out)
 }
 
