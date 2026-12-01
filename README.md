@@ -34,6 +34,17 @@ No subscription, no account, no lock-in.
 - **Keep it yours.** Courses live on your computer in an open format, and the
   app keeps itself up to date.
 
+<table>
+  <tr>
+    <td width="50%"><img src="docs/images/editor-triggers.webp" alt="The SCORMCraft editor with the ribbon on top, slides on the left and the Triggers panel on the right, listing triggers as plain sentences"><br><sub><b>Triggers you can read.</b> Each one is a plain sentence, next to the slide it acts on.</sub></td>
+    <td width="50%"><img src="docs/images/timeline.webp" alt="The timeline under a slide, with a bar for each object showing when it appears"><br><sub><b>A timeline.</b> Set when things appear and how long a slide runs.</sub></td>
+  </tr>
+  <tr>
+    <td width="50%"><img src="docs/images/story-view.webp" alt="Story View showing a Training scene and an Exam scene with arrows between the slides"><br><sub><b>Story View.</b> Every scene and where each slide leads.</sub></td>
+    <td width="50%"><img src="docs/images/captions.webp" alt="The Voiceover dialog with captions timed along the audio waveform"><br><sub><b>Voiceover with captions.</b> Highlight the waveform to time each caption.</sub></td>
+  </tr>
+</table>
+
 <p align="center">
   <img src="docs/images/courses.png" alt="The SCORMCraft course library with search, sort and course cards" width="820">
 </p>
