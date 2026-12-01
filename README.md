@@ -77,7 +77,8 @@ cargo build --locked --workspace && cargo test --locked --workspace
 ```
 
 Building the apps, running the server, the CLI, the API and how releases are
-signed are all in [docs/development.md](docs/development.md).
+signed are all in [docs/development.md](docs/development.md). To build courses with
+an AI assistant (Claude Code, Claude Desktop), see [docs/mcp.md](docs/mcp.md).
 
 ## License
 
