@@ -679,7 +679,7 @@ mod tests {
                     let bs: Vec<Btn> = match i {
                         Big(b) | BigSplit(b, _) => vec![*b],
                         Stack(bs) => bs.to_vec(),
-                        BigMenu { label, tip, icon, .. } => vec![btn(Cmd::Save, *label, *tip, *icon)],
+                        BigMenu { label, tip, icon, .. } => vec![btn(Cmd::Save, label, tip, icon)],
                         Widget(_) => vec![],
                     };
                     for b in bs {
