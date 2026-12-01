@@ -5763,7 +5763,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "scormcraft-a11y"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scormcraft-core",
  "serde_json",
@@ -5771,7 +5771,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "scormcraft-core",
@@ -5781,7 +5781,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-auth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "hex",
@@ -5794,7 +5794,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "roxmltree",
  "scormcraft-a11y",
@@ -5818,7 +5818,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -5834,7 +5834,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-designs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scormcraft-core",
  "scormcraft-theme-packs",
@@ -5843,11 +5843,11 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-docx"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scormcraft-edit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scormcraft-core",
  "serde",
@@ -5857,7 +5857,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-export"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "roxmltree",
  "scormcraft-core",
@@ -5870,15 +5870,15 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-fonts"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scormcraft-i18n"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scormcraft-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dioxus",
  "gloo-timers 0.4.0",
@@ -5890,7 +5890,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-player"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -5901,7 +5901,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-player-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dioxus",
  "gloo-timers 0.4.0",
@@ -5919,7 +5919,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-player-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dioxus",
  "gloo-net 0.7.0",
@@ -5932,7 +5932,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-pptx"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "roxmltree",
  "scormcraft-core",
@@ -5944,7 +5944,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ammonia",
  "dioxus",
@@ -5962,7 +5962,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-scorm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "regex",
@@ -5976,7 +5976,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "chrono",
@@ -6011,7 +6011,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -6028,7 +6028,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-story"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -6043,7 +6043,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "dioxus",
@@ -6085,11 +6085,11 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-templates"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scormcraft-theme-packs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "scormcraft-core",
@@ -6102,7 +6102,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-tts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ort",
  "serde_json",
@@ -6111,7 +6111,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-updater"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ring",
  "serde",
@@ -6121,7 +6121,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-xapi"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scraper"

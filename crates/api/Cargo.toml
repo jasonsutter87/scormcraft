@@ -8,6 +8,6 @@ publish.workspace = true
 
 [dependencies]
 chrono = { version = "0.4.45", features = ["serde"] }
-scormcraft-core = { version = "0.1.0", path = "../core" }
-scormcraft-theme-packs = { version = "0.1.0", path = "../theme-packs", default-features = false }
+scormcraft-core = { version = "0.2.0", path = "../core" }
+scormcraft-theme-packs = { version = "0.2.0", path = "../theme-packs", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
