@@ -39,6 +39,10 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
+      # The in-browser studio at tryscormcraft.com/try (no server).
+      - name: Tests (try in the browser)
+        run: cargo test -p scormcraft-studio --features try --locked
+
   # Nothing installed, no secrets: every `uses` in .github (any YAML form) names a full 40-character commit SHA,
   # and cargo is always run with --locked (the build never changes Cargo.lock). See scripts/check-ci-pins.sh.
   pinned-actions:

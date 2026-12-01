@@ -369,6 +369,11 @@ pub fn review_url(path: &str) -> String {
 
 /// Base URL that course-relative media paths (`media/x.png`) resolve to.
 pub fn media_base(tenant: &Id) -> String {
+    // In /try the files are kept in the browser and served by its service
+    // worker, which answers only under /try.
+    #[cfg(feature = "try")]
+    return format!("{}{API_PREFIX}/tenants/{tenant}", crate::try_mode::BASE);
+    #[cfg(not(feature = "try"))]
     format!("{API_PREFIX}/tenants/{tenant}")
 }
 

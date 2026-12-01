@@ -96,6 +96,19 @@ fn main() {
             let hash = web_sys::window().and_then(|w| w.location().hash().ok()).unwrap_or_default();
             let _ = OPENED_HASH.set(hash.trim_start_matches('#').to_owned());
         }
+        // In /try the studio's files are kept in the browser: the service
+        // worker serves them, and what was kept is read before the studio starts.
+        #[cfg(all(feature = "try", target_arch = "wasm32"))]
+        {
+            if let Some(w) = web_sys::window() {
+                let _ = w.navigator().service_worker().register(&format!("{}/sw.js", try_mode::BASE));
+            }
+            wasm_bindgen_futures::spawn_local(async {
+                try_mode::load().await;
+                dioxus::launch(App);
+            });
+        }
+        #[cfg(not(all(feature = "try", target_arch = "wasm32")))]
         dioxus::launch(App);
     }
 }

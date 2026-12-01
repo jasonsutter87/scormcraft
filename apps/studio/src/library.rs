@@ -285,6 +285,9 @@ pub fn LibraryPage() -> Element {
                     "An admin of {other.name} has turned off your access to it. Ask them to turn it back on."
                 }
             }
+            if cfg!(feature = "try") {
+                TryNotice {}
+            }
             div { class: "studio-library-head",
                 h1 { "Courses" }
                 button { r#type: "button", class: "studio-button", onclick: create.clone(), "New course" }
@@ -619,5 +622,39 @@ mod tests {
         let msg = import_summary("Safety.story", &response("storyline", &["Slide masters were not imported."]));
         assert_eq!(msg, "Imported Safety.story (Storyline course).\n• Slide masters were not imported.");
         assert!(import_summary("a.zip", &response("scorm 1.2", &[])).contains("(SCORM 1.2)"));
+    }
+}
+
+/// In /try: where the visitor's work is kept, and a way to start again.
+#[component]
+fn TryNotice() -> Element {
+    let mut confirm = use_signal(|| false);
+    rsx! {
+        div { class: "studio-notice try-notice", role: "note",
+            p {
+                "You're trying SCORMCraft in your browser. Your courses and files are kept in this browser only; "
+                a { href: "https://tryscormcraft.com/download/", "download the free app" }
+                " to keep working on them for good."
+            }
+            if confirm() {
+                p {
+                    "Delete everything here and start again with the samples? "
+                    button {
+                        r#type: "button",
+                        class: "studio-button small",
+                        onclick: move |_| async move {
+                            #[cfg(feature = "try")]
+                            crate::try_mode::start_over().await;
+                            crate::page::reload();
+                        },
+                        "Delete and start over"
+                    }
+                    " "
+                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| confirm.set(false), "Cancel" }
+                }
+            } else {
+                button { r#type: "button", class: "studio-button ghost small", onclick: move |_| confirm.set(true), "Start over" }
+            }
+        }
     }
 }
