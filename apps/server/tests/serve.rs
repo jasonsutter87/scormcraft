@@ -47,7 +47,7 @@ async fn a_normal_request_is_served() {
 
 #[tokio::test]
 async fn a_client_that_never_finishes_its_headers_is_disconnected() {
-    let (addr, _m) = start(Config::default(), ServeConfig { header_timeout: Duration::from_millis(300), max_connections: 64 }).await;
+    let (addr, _m) = start(Config::default(), ServeConfig { header_timeout: Duration::from_millis(300), max_connections: 64, ..ServeConfig::default() }).await;
     let mut slow = TcpStream::connect(addr).await.unwrap();
     slow.write_all(b"GET /healthz HTTP/1.1\r\nHost: x\r\nX-a: ").await.unwrap();
     let started = tokio::time::Instant::now();
@@ -61,7 +61,7 @@ async fn a_client_that_never_finishes_its_headers_is_disconnected() {
 
 #[tokio::test]
 async fn an_idle_connection_is_closed() {
-    let (addr, _m) = start(Config::default(), ServeConfig { header_timeout: Duration::from_millis(300), max_connections: 64 }).await;
+    let (addr, _m) = start(Config::default(), ServeConfig { header_timeout: Duration::from_millis(300), max_connections: 64, ..ServeConfig::default() }).await;
     let mut s = TcpStream::connect(addr).await.unwrap();
     // Sends nothing at all.
     assert!(read_to_close(&mut s, Duration::from_secs(5)).await.is_some());
@@ -74,7 +74,7 @@ async fn an_idle_connection_is_closed() {
 
 #[tokio::test]
 async fn only_so_many_connections_are_open_at_once() {
-    let (addr, _m) = start(Config::default(), ServeConfig { header_timeout: Duration::from_secs(60), max_connections: 2 }).await;
+    let (addr, _m) = start(Config::default(), ServeConfig { header_timeout: Duration::from_secs(60), max_connections: 2, ..ServeConfig::default() }).await;
     // Two silent connections take both places.
     let first = TcpStream::connect(addr).await.unwrap();
     let second = TcpStream::connect(addr).await.unwrap();
@@ -122,4 +122,45 @@ async fn a_slow_but_steady_upload_is_not_cut_off() {
     let text = String::from_utf8_lossy(&got);
     // Wrong credentials: a real answer (401), not a timeout.
     assert!(text.starts_with("HTTP/1.1 401"), "{text}");
+}
+
+#[tokio::test]
+async fn a_request_body_trickling_in_too_slowly_is_cut_off() {
+    // The idle timeout never fires (a byte every 200 ms), the rate floor does.
+    let config = Config { signup: Signup::Open, body_idle_timeout: Duration::from_secs(30), ..Config::default() };
+    let serve_config = ServeConfig { min_body_rate: 1000, body_grace: Duration::from_millis(600), ..ServeConfig::default() };
+    let (addr, _m) = start(config, serve_config).await;
+    let mut s = TcpStream::connect(addr).await.unwrap();
+    s.write_all(b"POST /api/v1/auth/login HTTP/1.1\r\nHost: x\r\nContent-Type: application/json\r\nContent-Length: 1000\r\n\r\n").await.unwrap();
+    let started = tokio::time::Instant::now();
+    let mut closed = false;
+    for _ in 0..40 {
+        if s.write_all(b"{").await.is_err() {
+            closed = true;
+            break;
+        }
+        tokio::time::sleep(Duration::from_millis(200)).await;
+        let mut b = [0u8; 256];
+        if let Ok(Ok(0)) = tokio::time::timeout(Duration::from_millis(1), s.read(&mut b)).await {
+            closed = true;
+            break;
+        }
+    }
+    let _ = closed;
+    assert!(started.elapsed() < Duration::from_secs(6), "still held after {:?}", started.elapsed());
+    let got = read_to_close(&mut s, Duration::from_secs(3)).await;
+    assert!(got.is_some(), "the trickling request should have been dropped");
+}
+
+#[tokio::test]
+async fn one_address_cannot_take_every_connection() {
+    let serve_config = ServeConfig { header_timeout: Duration::from_secs(60), max_connections_per_ip: 2, ..ServeConfig::default() };
+    let (addr, _m) = start(Config::default(), serve_config).await;
+    let _a = TcpStream::connect(addr).await.unwrap();
+    let _b = TcpStream::connect(addr).await.unwrap();
+    tokio::time::sleep(Duration::from_millis(100)).await;
+    let mut third = TcpStream::connect(addr).await.unwrap();
+    let _ = third.write_all(HEALTH).await;
+    let got = read_to_close(&mut third, Duration::from_secs(3)).await;
+    assert!(got.is_some_and(|g| g.is_empty()), "the third connection from one address is closed unserved");
 }

@@ -319,6 +319,11 @@ pub struct Database {
     /// Bytes an organisation may store (media, imports, revisions); 0 is no limit.
     quota: Arc<AtomicU64>,
     retention: Arc<StdMutex<RetentionPolicy>>,
+    /// Bytes promised to uploads still being written, per organisation, so
+    /// that concurrent uploads cannot each take the same room.
+    pub(crate) reserved: Arc<StdMutex<std::collections::HashMap<String, u64>>>,
+    /// Serialises the check-and-reserve step.
+    pub(crate) reserve_gate: Arc<Mutex<()>>,
 }
 
 #[cfg(feature = "remote")]
@@ -353,6 +358,8 @@ impl Database {
             conn: Arc::new(Mutex::new(conn)),
             quota: Arc::default(),
             retention: Arc::new(StdMutex::new(RetentionPolicy::default())),
+            reserved: Arc::default(),
+            reserve_gate: Arc::default(),
         };
         this.migrate().await?;
         Ok(this)

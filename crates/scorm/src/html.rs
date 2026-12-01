@@ -67,7 +67,7 @@ pub(crate) fn convert(cx: &mut Ctx, title: &str, path: &str) -> Outcome {
     let text = xml::decode(bytes);
     // The HTML parser's cost grows faster than the page does when elements
     // nest very deeply, so such a page is kept as it is, never parsed.
-    if nests_too_deeply(&text) {
+    if scormcraft_core::html_nests_too_deeply(&text) {
         return Outcome::Preserve(format!("{path} nests its elements too deeply to convert"));
     }
     let doc = Html::parse_document(&text);
@@ -124,44 +124,6 @@ fn interactive(doc: &Html) -> Option<String> {
         }
     }
     None
-}
-
-/// A page whose container elements nest deeper than this is not parsed.
-const MAX_PARSE_NEST: usize = 256;
-
-/// Elements whose end tag may be left out or that have none, so they say
-/// nothing about how deep a page nests.
-const IMPLIED_END: &[&str] = &[
-    "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr", "p", "li", "dt", "dd", "tr", "td", "th",
-    "thead", "tbody", "tfoot", "option", "optgroup", "html", "head", "body", "script", "style", "!doctype",
-];
-
-/// A one-pass estimate of how deeply the page's elements nest, without
-/// building a tree: open tags minus close tags, ignoring elements that may
-/// omit their end tag. Errs towards "not too deep" for odd markup.
-fn nests_too_deeply(html: &str) -> bool {
-    let b = html.as_bytes();
-    let (mut i, mut depth) = (0, 0usize);
-    while let Some(off) = b[i..].iter().position(|&c| c == b'<') {
-        i += off + 1;
-        let closing = b.get(i) == Some(&b'/');
-        let start = i + usize::from(closing);
-        let end = b[start..].iter().position(|c| !(c.is_ascii_alphanumeric() || *c == b'-' || *c == b'!')).map_or(b.len(), |n| start + n);
-        let name = html[start..end].to_ascii_lowercase();
-        if name.is_empty() || IMPLIED_END.contains(&name.as_str()) {
-            continue;
-        }
-        if closing {
-            depth = depth.saturating_sub(1);
-        } else {
-            depth += 1;
-            if depth > MAX_PARSE_NEST {
-                return true;
-            }
-        }
-        i = end;
-    }
-    false
 }
 
 /// Pages nested deeper than this are cut off.

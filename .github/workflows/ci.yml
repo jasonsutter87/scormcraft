@@ -39,28 +39,16 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
-  # Nothing installed, no secrets: every `uses:` in every workflow names a full 40-character commit SHA, and
-  # cargo is always run with --locked (the build never changes Cargo.lock).
+  # Nothing installed, no secrets: every `uses` in .github (any YAML form) names a full 40-character commit SHA,
+  # and cargo is always run with --locked (the build never changes Cargo.lock). See scripts/check-ci-pins.sh.
   pinned-actions:
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
-      - name: Actions are pinned to commit SHAs
-        run: |
-          if grep -rnE '^[[:space:]-]*uses:' .github/workflows \
-              | grep -vE 'uses:[[:space:]]*\./|@[0-9a-f]{40}([[:space:]]|$)'; then
-            echo "::error::Pin every action above to a full 40-character commit SHA (version in a trailing comment)."
-            exit 1
-          fi
-      - name: cargo runs with --locked
-        run: |
-          if grep -rnE 'cargo[[:space:]]+(build|test|run|install|bundle|check|clippy|binstall)\b' .github/workflows scripts apps/studio/macos/bundle.sh \
-              | grep -vE -- '--locked' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#'; then
-            echo "::error::Run cargo with --locked in the lines above."
-            exit 1
-          fi
+      - name: Actions are pinned and cargo runs with --locked
+        run: bash scripts/check-ci-pins.sh
 
   # No secrets, nothing installed: the lockfile takes crates only from crates.io, and no commit in a
   # pull request names an AI assistant as a co-author (see CONTRIBUTING.md, "Pull requests").

@@ -33,7 +33,50 @@ pub(crate) async fn used(conn: &libsql::Connection, tenant: &Id) -> Result<u64> 
     Ok(asset_bytes(conn, tenant).await? + doc_bytes(conn, tenant).await?)
 }
 
+/// Room set aside for an upload that is being written; given back on drop
+/// (by then the stored row counts for itself).
+pub struct Reservation {
+    map: std::sync::Arc<std::sync::Mutex<std::collections::HashMap<String, u64>>>,
+    tenant: String,
+    /// Bytes the upload may take.
+    pub allowed: u64,
+}
+
+impl Drop for Reservation {
+    fn drop(&mut self) {
+        let mut m = self.map.lock().unwrap_or_else(|e| e.into_inner());
+        if let Some(n) = m.get_mut(&self.tenant) {
+            *n = n.saturating_sub(self.allowed);
+            if *n == 0 {
+                m.remove(&self.tenant);
+            }
+        }
+    }
+}
+
 impl Database {
+    /// Set aside room for one upload of at most `max_bytes`: what is left of
+    /// the quota after what is stored and what other uploads in flight have
+    /// reserved, capped at `max_bytes`. `StorageFull` when none is left.
+    /// Concurrent uploads therefore cannot overshoot the quota.
+    pub async fn reserve_storage(&self, tenant: &Id, max_bytes: u64) -> Result<Reservation> {
+        let quota = self.storage_quota();
+        let _gate = self.reserve_gate.lock().await;
+        // Read the reservations before the stored total: an upload that
+        // finishes in between is then counted twice (safe), never missed.
+        let held = self.reserved.lock().unwrap_or_else(|e| e.into_inner()).get(tenant.as_str()).copied().unwrap_or(0);
+        let mut allowed = max_bytes;
+        if quota > 0 {
+            let used = self.storage_used(tenant).await?.saturating_add(held);
+            if used >= quota {
+                return Err(StoreError::StorageFull { quota });
+            }
+            allowed = allowed.min(quota - used);
+        }
+        *self.reserved.lock().unwrap_or_else(|e| e.into_inner()).entry(tenant.as_str().to_owned()).or_insert(0) += allowed;
+        Ok(Reservation { map: self.reserved.clone(), tenant: tenant.as_str().to_owned(), allowed })
+    }
+
     /// Bytes the organisation has stored: media files and saved revisions.
     pub async fn storage_used(&self, tenant: &Id) -> Result<u64> {
         used(&*self.conn().await, tenant).await

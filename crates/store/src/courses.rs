@@ -406,7 +406,7 @@ impl CourseStore for Database {
 impl Database {
     /// Remove the revisions of one course that the retention policy no longer
     /// keeps; how many were removed. The current revision, labelled ones and
-    /// ones a review link or comment points at stay.
+    /// ones a live review link (not revoked or expired) or an unresolved comment points at stay.
     pub async fn prune_revisions(&self, tenant: &Id, course: &Id) -> Result<usize> {
         let policy = self.retention();
         if !policy.prunes() {
@@ -417,10 +417,11 @@ impl Database {
             .query(
                 "SELECT revision, saved_at,
                         label IS NOT NULL
-                        OR revision IN (SELECT revision FROM review_links WHERE tenant_id = ?1 AND course_id = ?2)
-                        OR revision IN (SELECT revision FROM review_comments WHERE tenant_id = ?1 AND course_id = ?2)
+                        OR revision IN (SELECT revision FROM review_links WHERE tenant_id = ?1 AND course_id = ?2
+                                        AND revoked_at IS NULL AND datetime(expires_at) > datetime(?3))
+                        OR revision IN (SELECT revision FROM review_comments WHERE tenant_id = ?1 AND course_id = ?2 AND resolved_at IS NULL)
                  FROM course_revisions WHERE tenant_id = ?1 AND course_id = ?2",
-                [tenant.as_str(), course.as_str()],
+                [tenant.as_str(), course.as_str(), db_time(now()).as_str()],
             )
             .await?;
         let mut metas = Vec::new();
@@ -594,6 +595,38 @@ mod tests {
         assert_eq!(db.prune_revisions(&tenant, &course).await.unwrap(), 0);
         assert_eq!(db.get_course(&tenant, &course).await.unwrap().revision, 130);
         assert!(db.get_revision(&tenant, &course, 3).await.is_ok(), "a named revision can still be restored");
+    }
+
+    #[tokio::test]
+    async fn only_live_review_links_pin_revisions() {
+        use crate::{ReviewStore, TenantStore, UserStore};
+        let db = Database::in_memory().await.unwrap();
+        let tenant = db.create_tenant("Acme", "acme").await.unwrap().id;
+        let user = db.create_user("ada@example.com", "Ada", "x").await.unwrap();
+        let course = db.create_course(&tenant, sample(0), None).await.unwrap().id;
+        db.set_retention(crate::RetentionPolicy { keep_last: 0, daily_days: 90 });
+        for n in 1..5u32 {
+            db.update_course(&tenant, &course, u64::from(n), sample(n), None).await.unwrap();
+        }
+        let link = |revision: u64, hash: &'static str, expires_at: Timestamp| (revision, hash, expires_at);
+        let mut ids = Vec::new();
+        for (revision, hash, expires_at) in [
+            link(1, "a", now() + chrono::Duration::days(7)),
+            link(2, "b", now() + chrono::Duration::days(7)),
+            link(3, "c", now() - chrono::Duration::days(1)),
+        ] {
+            let l = db
+                .create_review_link(&tenant, crate::NewReviewLink { course: &course, revision, reviewer_name: "G", reviewer_email: "g@example.com", created_by: &user.id, token_hash: hash, expires_at })
+                .await
+                .unwrap();
+            ids.push(l.id);
+        }
+        db.revoke_review_link(&tenant, &course, &ids[1]).await.unwrap();
+        db.set_retention(crate::RetentionPolicy { keep_last: 1, daily_days: 0 });
+        db.prune_revisions(&tenant, &course).await.unwrap();
+        let kept: Vec<u64> = db.list_revisions(&tenant, &course).await.unwrap().iter().rev().map(|r| r.revision).collect();
+        // 1: live link. 2: revoked. 3: expired. 5: newest.
+        assert_eq!(kept, vec![1, 5]);
     }
 
     #[tokio::test]

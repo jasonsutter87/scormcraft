@@ -148,6 +148,32 @@ async fn an_invited_address_can_still_sign_up_and_join() {
 }
 
 #[tokio::test]
+async fn only_owners_and_admins_invite_and_look_alike_addresses_do_not_match() {
+    let c = Client::new(Config::default()).await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    let invite = |token: String, email: &'static str| {
+        let (c, t) = (&c, t.clone());
+        async move { c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&token), json!({ "email": email, "role": "viewer" })).await }
+    };
+    // An author joins, and can't invite anyone.
+    let sent = invite(owner.clone(), "bob@example.com").await;
+    assert_eq!(sent.status, StatusCode::CREATED);
+    let sent = c.json("POST", &format!("/api/v1/tenants/{t}/members"), Some(&owner), json!({ "email": "bob@example.com", "role": "author" })).await;
+    let token = sent.body["link"].as_str().unwrap().split_once('#').unwrap().1.to_owned();
+    let (bob, _) = c.signup("bob@example.com", "Bob's").await;
+    let joined = c.json("POST", "/api/v1/invitations/accept", Some(&bob), json!({ "token": token })).await;
+    assert_eq!(joined.status, StatusCode::OK, "{:?}", joined.body);
+    assert_eq!(invite(bob.clone(), "carol@example.com").await.status, StatusCode::FORBIDDEN);
+    // The Kelvin-sign spelling of an invited address is not that address.
+    let k = invite(owner.clone(), "\u{212A}im@example.com").await;
+    assert_eq!(k.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", k.body);
+    assert_eq!(invite(owner.clone(), "kim@example.com").await.status, StatusCode::CREATED);
+    let lookalike = c.signup_as("\u{212A}im@example.com", "Kim").await;
+    assert!(!lookalike.status.is_success(), "the look-alike must not sign up as the invited address: {:?}", lookalike.body);
+    assert_eq!(c.signup_as("kim@example.com", "Kim").await.status, StatusCode::CREATED);
+}
+
+#[tokio::test]
 async fn open_sign_up_lets_anyone_in() {
     let c = Client::new(Config { signup: Signup::Open, ..Config::default() }).await;
     c.signup("ada@example.com", "Acme").await;
