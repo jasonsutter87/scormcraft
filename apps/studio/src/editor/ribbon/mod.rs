@@ -160,6 +160,8 @@ pub fn PopoverMenu(class: String, label: String, open: Signal<bool>, children: E
                         if a11y::overflows_right(&id).await {
                             flip.set(true);
                         }
+                        // Then pinned to the window, so a scrolling panel can't clip it.
+                        a11y::place_menu(&id);
                     });
                     a11y::menu_keys(&dom_id, &opener)
                 }
