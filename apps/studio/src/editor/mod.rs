@@ -306,10 +306,20 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                 if doc.dirty() || rec.revision <= *doc.revision.peek() {
                     continue;
                 }
-                doc.course.set(Arc::new(rec.course));
+                // One undoable step: ⌘Z takes the assistant's change back (and
+                // the autosave then saves that as a new revision).
+                let applied = {
+                    let mut course = doc.course.write();
+                    let r = doc.history.write().apply(Arc::make_mut(&mut course), Op::ReplaceCourse { course: Box::new(rec.course.clone()) }, None);
+                    r.is_ok()
+                };
+                if !applied {
+                    doc.course.set(Arc::new(rec.course));
+                    doc.history.set(History::default());
+                }
+                doc.seal();
                 doc.revision.set(rec.revision);
-                doc.history.set(History::default());
-                doc.saved_version.set(0);
+                doc.saved_version.set(doc.history.peek().version());
                 doc.save.set(SaveState::Saved);
                 doc.fix_selection();
             }
