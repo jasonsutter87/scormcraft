@@ -48,6 +48,13 @@ impl Version {
     }
 }
 
+/// True when `s` is safe to put in a file name or a command line: a version
+/// `Version::parse` accepts, written with only `0-9 A-Z a-z . -` (so no build
+/// metadata after `+`, no `v`, no spaces, quotes, slashes or `&`), at most 64 characters.
+pub fn is_plain_version(s: &str) -> bool {
+    s.len() <= 64 && s.starts_with(|c: char| c.is_ascii_digit()) && s.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'.' || b == b'-') && Version::parse(s).is_some()
+}
+
 impl Ord for Version {
     fn cmp(&self, o: &Self) -> Ordering {
         (self.major, self.minor, self.patch).cmp(&(o.major, o.minor, o.patch)).then_with(|| match (self.pre.is_empty(), o.pre.is_empty()) {
@@ -103,6 +110,16 @@ mod tests {
         assert!(v("1.0.0-rc.10").is_newer_than(&v("1.0.0-rc.9")));
         assert!(v("1.0.0-beta").is_newer_than(&v("1.0.0-alpha")));
         assert!(!v("1.0.0+abc").is_newer_than(&v("1.0.0+xyz")));
+    }
+
+    #[test]
+    fn only_plain_versions_may_reach_a_file_name() {
+        for ok in ["0.1.0", "1.2.3-rc.1", "10.20.30-beta-2"] {
+            assert!(is_plain_version(ok), "{ok}");
+        }
+        for bad in ["1.2.3+build", "1.2.3+..\\..\\x", "1.2.3+a&calc", "1.2.3+\"", "v1.2.3", " 1.2.3", "1.2.3 ", "1.2.3/../x", "1.2.3\\x", "1.2.3-a b", "1.2.3\0", "1.2.3-\u{202e}x", "1.2.3%2e", &format!("1.2.3-{}", "a".repeat(64))] {
+            assert!(!is_plain_version(bad), "{bad:?}");
+        }
     }
 
     #[test]

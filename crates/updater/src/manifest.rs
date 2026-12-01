@@ -45,6 +45,10 @@ impl Manifest {
 
     fn check(&self) -> Result<(), String> {
         Version::parse(&self.version).ok_or_else(|| format!("the manifest's version {:?} isn't a version", self.version))?;
+        // The string is later used in file names: only plain characters, and no build metadata.
+        if !crate::version::is_plain_version(&self.version) {
+            return Err(format!("the manifest's version {:?} has characters a version number shouldn't", self.version));
+        }
         if self.key_id.is_empty() || self.key_id.len() > 32 {
             return Err("the manifest names no signing key".into());
         }
@@ -104,6 +108,9 @@ mod tests {
     fn a_bad_manifest_is_refused() {
         let ok = |v: &str, u: &str, h: &str, s: u64, g: &str| Manifest::parse(json(v, u, h, s, g).as_bytes());
         assert!(ok("0.1.1", URL, &sha(), 1000, &sig()).is_ok());
+        for v in ["0.1.1+build", "0.1.1+../../x", "0.1.1+a&b", "v0.1.1", "0.1.1 ", "0.1.1%2e"] {
+            assert!(ok(v, URL, &sha(), 1000, &sig()).is_err(), "{v}");
+        }
         assert!(ok("latest", URL, &sha(), 1000, &sig()).is_err());
         assert!(ok("0.1.1", "https://evil.example/a.tar.gz", &sha(), 1000, &sig()).is_err());
         assert!(ok("0.1.1", "http://github.com/jasonsutter87/scormcraft/releases/download/v1/a", &sha(), 1000, &sig()).is_err());

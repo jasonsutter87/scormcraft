@@ -11,17 +11,20 @@ on:
 permissions:
   contents: read
 
+# Every action is pinned to a full commit SHA (the version is in the trailing comment): a tag can be moved,
+# a commit cannot. The `pinned-actions` job fails when one isn't. Update a pin by hand, on purpose:
+#   gh api repos/<owner>/<action>/commits/<tag> --jq .sha
 jobs:
   test:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
 
-      - uses: dtolnay/rust-toolchain@stable
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (its stable branch)
 
-      - uses: Swatinem/rust-cache@v2
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
 
       # The desktop app's web view (the same packages release.yml installs)
       - name: Linux libraries
@@ -36,12 +39,35 @@ jobs:
       - name: Tests
         run: cargo test --workspace --locked
 
+  # Nothing installed, no secrets: every `uses:` in every workflow names a full 40-character commit SHA, and
+  # cargo is always run with --locked (the build never changes Cargo.lock).
+  pinned-actions:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+      - name: Actions are pinned to commit SHAs
+        run: |
+          if grep -rnE '^[[:space:]-]*uses:' .github/workflows \
+              | grep -vE 'uses:[[:space:]]*\./|@[0-9a-f]{40}([[:space:]]|$)'; then
+            echo "::error::Pin every action above to a full 40-character commit SHA (version in a trailing comment)."
+            exit 1
+          fi
+      - name: cargo runs with --locked
+        run: |
+          if grep -rnE 'cargo[[:space:]]+(build|test|run|install|bundle|check|clippy|binstall)\b' .github/workflows scripts apps/studio/macos/bundle.sh \
+              | grep -vE -- '--locked' | grep -vE '^[^:]+:[0-9]+:[[:space:]]*#'; then
+            echo "::error::Run cargo with --locked in the lines above."
+            exit 1
+          fi
+
   # No secrets, nothing installed: the lockfile takes crates only from crates.io, and no commit in a
   # pull request names an AI assistant as a co-author (see CONTRIBUTING.md, "Pull requests").
   audit:
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           persist-credentials: false
           fetch-depth: 0

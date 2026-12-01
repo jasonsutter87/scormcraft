@@ -48,18 +48,88 @@ pub fn dir_writable(dir: &Path) -> bool {
     ok
 }
 
+/// The effective user id of this process, learned without `unsafe` or extra
+/// crates from the owner of a file we create in the temp folder. `None` when
+/// that can't be done (and on non-Unix systems).
+#[cfg(unix)]
+pub fn current_uid() -> Option<u32> {
+    use std::os::unix::fs::MetadataExt;
+    let probe = std::env::temp_dir().join(format!(".scormcraft-uid-{}", std::process::id()));
+    let _ = std::fs::remove_file(&probe);
+    let meta = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).and_then(|f| f.metadata());
+    let _ = std::fs::remove_file(&probe);
+    meta.ok().map(|m| m.uid())
+}
+
+#[cfg(not(unix))]
+pub fn current_uid() -> Option<u32> {
+    None
+}
+
+/// Is a process with this id running? (`kill -0`; if that can't be asked, no.)
+fn process_running(pid: u32) -> bool {
+    #[cfg(unix)]
+    {
+        Command::new("kill").arg("-0").arg(pid.to_string()).stdout(std::process::Stdio::null()).stderr(std::process::Stdio::null()).status().is_ok_and(|s| s.success())
+    }
+    #[cfg(not(unix))]
+    {
+        let _ = pid;
+        false
+    }
+}
+
+/// What kind of entry a name is, if it is exactly one this updater makes: a
+/// staging or old-app folder (`.SCORMCraft-update-<pid>`, `.SCORMCraft-old-<pid>`)
+/// or a staged AppImage (`.<the AppImage's own file name>.update-<pid>`), with
+/// the process id that made it. Nothing else matches, whatever it contains.
+fn leftover_kind(name: &str, own_file_name: &str) -> Option<(u32, bool)> {
+    fn pid(s: &str) -> Option<u32> {
+        (!s.is_empty() && s.len() <= 10 && s.bytes().all(|b| b.is_ascii_digit())).then(|| s.parse().ok()).flatten()
+    }
+    if let Some(rest) = name.strip_prefix(STAGING_PREFIX).or_else(|| name.strip_prefix(OLD_PREFIX)) {
+        return pid(rest).map(|p| (p, true));
+    }
+    let rest = name.strip_prefix('.')?.strip_prefix(own_file_name)?.strip_prefix(".update-")?;
+    pid(rest).map(|p| (p, false))
+}
+
 /// Remove what an earlier update left beside the app. Run once the app is up,
-/// which is what proves the new version started.
+/// which is what proves the new version started. Only the exact names this
+/// updater makes are touched, and only when the entry really is a folder (or a
+/// plain file, for a staged AppImage), is not a symbolic link, belongs to this
+/// user, and was made by a process that is no longer running.
 pub fn cleanup_leftovers(app_or_file: &Path) {
     let Some(dir) = app_or_file.parent() else { return };
+    let own = app_or_file.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let Ok(entries) = std::fs::read_dir(dir) else { return };
+    let uid = current_uid();
     for e in entries.flatten() {
         let name = e.file_name().to_string_lossy().into_owned();
-        if name.starts_with(STAGING_PREFIX) || name.starts_with(OLD_PREFIX) || (name.starts_with('.') && name.contains(".update-")) {
-            let p = e.path();
-            let _ = if p.is_dir() { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
+        let Some((pid, is_dir)) = leftover_kind(&name, &own) else { continue };
+        let p = e.path();
+        // symlink_metadata: a link is never followed (or removed: it isn't ours).
+        let Ok(meta) = std::fs::symlink_metadata(&p) else { continue };
+        let right_type = if is_dir { meta.is_dir() } else { meta.is_file() };
+        if !right_type || meta.file_type().is_symlink() || !owned_by(&meta, uid) {
+            continue;
         }
+        if pid != std::process::id() && process_running(pid) {
+            continue;
+        }
+        let _ = if is_dir { std::fs::remove_dir_all(&p) } else { std::fs::remove_file(&p) };
     }
+}
+
+#[cfg(unix)]
+fn owned_by(meta: &std::fs::Metadata, uid: Option<u32>) -> bool {
+    use std::os::unix::fs::MetadataExt;
+    uid.is_some_and(|u| meta.uid() == u)
+}
+
+#[cfg(not(unix))]
+fn owned_by(_meta: &std::fs::Metadata, _uid: Option<u32>) -> bool {
+    true
 }
 
 // ---- macOS ------------------------------------------------------------------
@@ -171,8 +241,12 @@ pub fn relaunch_program(path: &Path) -> Result<(), InstallError> {
 
 // ---- Windows ----------------------------------------------------------------
 
-/// Save the `.msi` where it can be run from.
+/// Save the `.msi` where it can be run from. The version only has to be one
+/// that is safe to put in a file name; the file itself gets a fixed name.
 pub fn save_msi(bytes: &[u8], version: &str) -> Result<PathBuf, InstallError> {
+    if !crate::version::is_plain_version(version) {
+        return fail("the update's version isn't a plain version number");
+    }
     if !bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
         return fail("the update isn't an installer");
     }
@@ -183,14 +257,22 @@ pub fn save_msi(bytes: &[u8], version: &str) -> Result<PathBuf, InstallError> {
     Ok(path)
 }
 
-/// Run the installer once this process has quit (it can't replace a running program).
+/// The arguments `msiexec` is started with: one argument each, never joined
+/// into a command line by us (Windows quotes the path when it needs to).
+pub fn msiexec_args(msi: &Path) -> Vec<std::ffi::OsString> {
+    vec!["/i".into(), msi.as_os_str().to_owned(), "/passive".into(), "/norestart".into()]
+}
+
+/// Run the installer (it carries on once this process has quit; Windows
+/// Installer closes or waits for the running program itself). No shell is
+/// involved: `msiexec` is started directly, by its full path.
 pub fn run_msi_after_exit(msi: &Path) -> Result<(), InstallError> {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         const CREATE_NO_WINDOW: u32 = 0x0800_0000;
-        let script = format!("ping -n 3 127.0.0.1 >nul & msiexec /i \"{}\" /passive /norestart", msi.display());
-        Command::new("cmd").args(["/C", &script]).creation_flags(CREATE_NO_WINDOW).spawn().map(|_| ()).map_err(|e| InstallError::Failed(format!("couldn't start the installer: {e}")))
+        let root = std::env::var_os("SystemRoot").map(PathBuf::from).unwrap_or_else(|| PathBuf::from(r"C:\Windows"));
+        Command::new(root.join(r"System32\msiexec.exe")).args(msiexec_args(msi)).creation_flags(CREATE_NO_WINDOW).spawn().map(|_| ()).map_err(|e| InstallError::Failed(format!("couldn't start the installer: {e}")))
     }
     #[cfg(not(windows))]
     {
@@ -354,6 +436,99 @@ mod tests {
         cleanup_leftovers(&target);
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
         let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn cleanup_removes_only_what_this_updater_made() {
+        use std::os::unix::fs::symlink;
+        let root = scratch("decoys");
+        let app = root.join("SCORMCraft.AppImage");
+        std::fs::write(&app, b"\x7fELF").unwrap();
+        // Decoys: other programs' hidden files and folders, and look-alikes of our names.
+        let decoy_files = [".zsh_history.update-bak", ".myapp.update-123", ".Other-Updater.update-stage", ".SCORMCraft.AppImage.update-", ".SCORMCraft.AppImage.update-12x", ".SCORMCraft.AppImage.update-12.bak", ".SCORMCraft-update-", ".SCORMCraft-update-1x", ".SCORMCraft-old-abc", "SCORMCraft-update-1", ".gitconfig", "keep.txt"];
+        for f in decoy_files {
+            std::fs::write(root.join(f), b"keep").unwrap();
+        }
+        let decoy_dir = root.join(".Other-Updater.update-stage-dir");
+        std::fs::create_dir_all(decoy_dir.join("work")).unwrap();
+        // A folder with our file-name pattern (wrong type) and a file with our folder pattern.
+        std::fs::create_dir(root.join(".SCORMCraft.AppImage.update-999999")).unwrap();
+        std::fs::write(root.join(".SCORMCraft-old-999998"), b"a file, not a folder").unwrap();
+        // A symlink with our exact name must not be followed (or removed).
+        let outside = root.join("outside");
+        std::fs::create_dir_all(&outside).unwrap();
+        std::fs::write(outside.join("precious"), b"x").unwrap();
+        symlink(&outside, root.join(".SCORMCraft-update-999997")).unwrap();
+        symlink(outside.join("precious"), root.join(".SCORMCraft.AppImage.update-999996")).unwrap();
+        // What we do make (a pid nothing is running as, and our own).
+        let ours = [".SCORMCraft-update-999995", ".SCORMCraft-old-999994"];
+        for d in ours {
+            std::fs::create_dir_all(root.join(d).join("x")).unwrap();
+            std::fs::write(root.join(d).join("x/file"), b"y").unwrap();
+        }
+        std::fs::write(root.join(".SCORMCraft.AppImage.update-999993"), b"\x7fELF").unwrap();
+        let mine = format!(".SCORMCraft.AppImage.update-{}", std::process::id());
+        std::fs::write(root.join(&mine), b"\x7fELF").unwrap();
+
+        cleanup_leftovers(&app);
+
+        for f in decoy_files {
+            assert!(root.join(f).exists(), "{f} was deleted");
+        }
+        assert!(decoy_dir.join("work").exists());
+        assert!(root.join(".SCORMCraft.AppImage.update-999999").is_dir());
+        assert!(root.join(".SCORMCraft-old-999998").is_file());
+        assert!(outside.join("precious").exists(), "a symlink was followed");
+        assert!(std::fs::symlink_metadata(root.join(".SCORMCraft-update-999997")).is_ok());
+        assert!(std::fs::symlink_metadata(root.join(".SCORMCraft.AppImage.update-999996")).is_ok());
+        for d in ours {
+            assert!(!root.join(d).exists(), "{d} should have been removed");
+        }
+        assert!(!root.join(".SCORMCraft.AppImage.update-999993").exists());
+        assert!(!root.join(&mine).exists());
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn the_leftover_of_a_running_process_is_kept() {
+        let root = scratch("running");
+        let app = root.join("SCORMCraft.AppImage");
+        std::fs::write(&app, b"\x7fELF").unwrap();
+        // A real, running process other than us: a sleeping child.
+        let mut child = Command::new("sleep").arg("30").spawn().unwrap();
+        let staged = root.join(format!(".SCORMCraft.AppImage.update-{}", child.id()));
+        std::fs::write(&staged, b"\x7fELF").unwrap();
+        cleanup_leftovers(&app);
+        assert!(staged.exists(), "another running updater's file was removed");
+        child.kill().unwrap();
+        child.wait().unwrap();
+        cleanup_leftovers(&app);
+        assert!(!staged.exists(), "its leftover should go once it has ended");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn leftover_names_are_matched_exactly() {
+        assert_eq!(leftover_kind(".SCORMCraft-update-42", "x"), Some((42, true)));
+        assert_eq!(leftover_kind(".SCORMCraft-old-42", "x"), Some((42, true)));
+        assert_eq!(leftover_kind(".App.AppImage.update-7", "App.AppImage"), Some((7, false)));
+        for bad in [".SCORMCraft-update-", ".SCORMCraft-update-4 2", ".SCORMCraft-update-4/", ".SCORMCraft-update-99999999999", ".Other.AppImage.update-7", "..App.AppImage.update-7", ".x.update-7"] {
+            assert_eq!(leftover_kind(bad, "App.AppImage"), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn the_msi_is_run_without_a_shell_and_the_version_must_be_plain() {
+        let msi = Path::new(r"C:\Users\Some One\AppData\Local\Temp\scormcraft-update-1\SCORMCraft-0.2.0.msi");
+        let args = msiexec_args(msi);
+        // One argument each: the path is a single argument (quoted by the OS when it has spaces), never pasted into a command line.
+        assert_eq!(args.len(), 4);
+        assert_eq!(args[0], "/i");
+        assert_eq!(args[1], msi.as_os_str());
+        assert!(!args.iter().any(|a| a == "/C" || a.to_string_lossy().contains('&')));
+        for bad in ["0.2.0+build", "0.2.0+..\\..\\x", "0.2.0\" & calc", "0.2.0 /x", "../0.2.0"] {
+            assert!(matches!(save_msi(&[0xD0, 0xCF, 0x11, 0xE0], bad), Err(InstallError::Failed(m)) if m.contains("plain version")), "{bad}");
+        }
     }
 
     #[test]

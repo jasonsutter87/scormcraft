@@ -1,6 +1,7 @@
 //! The Mac app: the studio in a native window, with the SCORMCraft server
 //! inside it (see [`server`]). Built with `--features desktop`.
 
+pub mod private;
 pub mod server;
 pub mod updates;
 
