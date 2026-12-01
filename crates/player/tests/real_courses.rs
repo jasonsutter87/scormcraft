@@ -1,4 +1,4 @@
-//! Play each imported Lectern example course from start to finish the way
+//! Play each bundled example course from start to finish the way
 //! a learner would: wait for the timeline, click everything, press Next.
 
 use std::sync::Arc;
@@ -6,8 +6,8 @@ use std::sync::Arc;
 use scormcraft_player::{Effect, Input, Player, Refusal};
 
 fn play(name: &str) -> (usize, bool) {
-    let path = format!("{}/../lectern-import/tests/fixtures/{name}", env!("CARGO_MANIFEST_DIR"));
-    let course = Arc::new(scormcraft_lectern_import::import(&std::fs::read_to_string(path).unwrap()).unwrap().course);
+    let path = format!("{}/../../examples/courses/{name}", env!("CARGO_MANIFEST_DIR"));
+    let course = Arc::new(scormcraft_core::schema::Course::from_json(&std::fs::read_to_string(path).unwrap()).unwrap());
     let mut p = Player::new(course, 1);
     p.handle(Input::Start);
     let mut entered = 1;
@@ -35,10 +35,10 @@ fn count(fx: &[Effect]) -> usize {
 #[test]
 fn every_example_course_plays_to_completion() {
     for (name, slides) in [
-        ("sample-course.json", 4),
-        ("Jedi-Training--Introduction-to-the-Jedi.lecture.json", 1),
-        ("JediCourse-converted.lecture.json", 11),
-        ("Simple_JediCourse.lectern.json", 11),
+        ("customer-service.json", 2),
+        ("hiking-safety.json", 2),
+        ("phishing-awareness.json", 2),
+        ("workplace-safety.json", 2),
     ] {
         let (entered, completed) = play(name);
         assert!(entered >= slides, "{name}: entered {entered} of {slides} slides");

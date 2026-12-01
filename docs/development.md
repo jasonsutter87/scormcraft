@@ -42,7 +42,7 @@ Phase 1 (foundation) is in place:
   revision history) and assets
 - `crates/auth`: roles, Argon2id passwords and session tokens
 - `apps/server`: the HTTP API
-- `crates/lectern-import` and `apps/cli`: Lectern import and validation
+- `apps/cli`: course validation
 
 Phase 2 (runtime) is in place:
 
@@ -363,11 +363,7 @@ reviewer needs no account, and comments arrive live.
 
 ```sh
 cargo run -p scormcraft-cli -- validate course.json
-cargo run -p scormcraft-cli -- import lectern-course.json -o scormcraft-course.json
 ```
-
-`import` prints a note for every change it made to turn a Lectern file into a
-valid SCORMCraft course.
 
 ## API
 
@@ -397,7 +393,6 @@ Paths below are relative to `/api/v1`; `{t}` is a tenant id.
 | GET, PUT, DELETE | `/tenants/{t}/courses/{c}` | read, save the whole document (send the `revision` you edited), delete |
 | GET | `/tenants/{t}/courses/{c}/revisions[/{n}]` | revision history (paged), one revision's document |
 | GET | `/tenants/{t}/courses/{c}/slides` | slide index |
-| POST | `/tenants/{t}/import/lectern` | import a Lectern course file |
 | GET, POST | `/tenants/{t}/assets` | list (paged), upload (raw body, `Content-Type`, `?name=`) |
 | GET, DELETE | `/tenants/{t}/assets/{a}` | metadata, delete |
 | GET | `/tenants/{t}/assets/{a}/content` | the file (cached as immutable: an id names one upload) |
@@ -438,8 +433,8 @@ address and per email; `/validate` per user. Password hashing runs on a
 bounded number of threads, and a request that can't get one within a few
 seconds is also `429`.
 
-A failed Lectern import is a `422 invalid` that also carries `notes`: what
-the importer changed before giving up, which usually explains the issues.
+A failed import is a `422 invalid` that also carries `notes`: what the importer
+changed before giving up, which usually explains the issues.
 
 ## Development
 

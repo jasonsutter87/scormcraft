@@ -1,5 +1,5 @@
-//! The course library: list, create, import (SCORM, Storyline, SCORMCraft or
-//! Lectern files) and delete courses.
+//! The course library: list, create, import (PowerPoint, SCORM, Storyline or
+//! SCORMCraft files) and delete courses.
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::Course;
@@ -175,7 +175,6 @@ fn theme_summary(r: &scormcraft_api::ThemePackResponse) -> String {
 fn import_summary(name: &str, r: &scormcraft_api::ImportResponse) -> String {
     let kind = match r.format.as_str() {
         "scormcraft" => "SCORMCraft course".to_owned(),
-        "lectern" => "Lectern course".to_owned(),
         "storyline" => "Storyline course".to_owned(),
         "pptx" => "PowerPoint deck".to_owned(),
         other if other.starts_with("scorm") => other.replacen("scorm", "SCORM", 1),
@@ -276,7 +275,7 @@ pub fn LibraryPage() -> Element {
         }
     };
 
-    let import_title = "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft or Lectern course (.json)";
+    let import_title = "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft course (.json)";
     let accept = ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json";
 
     rsx! {
@@ -620,6 +619,5 @@ mod tests {
         let msg = import_summary("Safety.story", &response("storyline", &["Slide masters were not imported."]));
         assert_eq!(msg, "Imported Safety.story (Storyline course).\n• Slide masters were not imported.");
         assert!(import_summary("a.zip", &response("scorm 1.2", &[])).contains("(SCORM 1.2)"));
-        assert!(import_summary("a.json", &response("lectern", &[])).contains("(Lectern course)"));
     }
 }
