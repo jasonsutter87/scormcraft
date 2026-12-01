@@ -9,7 +9,6 @@ publish.workspace = true
 [dependencies]
 scormcraft-core = { version = "0.1.0", path = "../../crates/core" }
 scormcraft-designs = { version = "0.1.0", path = "../../crates/designs" }
-scormcraft-lectern-import = { version = "0.1.0", path = "../../crates/lectern-import" }
 scormcraft-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs", default-features = false, features = ["archive"] }
 scormcraft-tts = { version = "0.1.0", path = "../../crates/tts" }
 serde = { version = "1.0.229", features = ["derive"] }

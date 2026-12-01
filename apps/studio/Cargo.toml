@@ -25,14 +25,16 @@ serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 uuid = { version = "1.29.0", features = ["js"] }
 wasm-bindgen-futures = "0.4.79"
-web-sys = { version = "0.3.106", features = ["Window", "Location", "console", "Performance", "AudioContext", "BaseAudioContext", "AudioBuffer", "HtmlAudioElement", "HtmlMediaElement", "Blob", "BlobPropertyBag", "Url", "Document", "Element", "HtmlElement", "HtmlAnchorElement", "KeyboardEvent", "EventTarget", "NodeList", "Node", "DomRect", "DomRectList", "HtmlTextAreaElement", "Range", "Selection", "Navigator", "Clipboard", "HtmlInputElement", "HtmlHeadElement", "DomTokenList"] }
+web-sys = { version = "0.3.106", features = ["Window", "Location", "console", "Performance", "AudioContext", "BaseAudioContext", "AudioBuffer", "HtmlAudioElement", "HtmlMediaElement", "Blob", "BlobPropertyBag", "Url", "Document", "Element", "HtmlElement", "HtmlAnchorElement", "KeyboardEvent", "EventTarget", "NodeList", "Node", "DomRect", "DomRectList", "HtmlTextAreaElement", "Range", "Selection", "Navigator", "Clipboard", "HtmlInputElement", "HtmlHeadElement", "DomTokenList", "Storage"] }
 
 # The Mac app: the same studio in a native window, with the SCORMCraft server
 # running inside it. Desktop-only dependencies are optional.
 axum = { version = "0.8.9", optional = true }
 http-body-util = { version = "0.1.5", optional = true }
+scormcraft-auth = { version = "0.1.0", path = "../../crates/auth", optional = true }
 scormcraft-server = { version = "0.1.0", path = "../server", optional = true }
 scormcraft-store = { version = "0.1.0", path = "../../crates/store", optional = true }
+scormcraft-updater = { version = "0.1.0", path = "../../crates/updater", optional = true }
 rfd = { version = "0.17.2", default-features = false, optional = true }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time"], optional = true }
 tower = { version = "0.5.3", features = ["util"], optional = true }
@@ -41,7 +43,10 @@ tower = { version = "0.5.3", features = ["util"], optional = true }
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "wav", "pcm", "ogg", "vorbis", "flac", "isomp4", "aac"] }
 
+[dev-dependencies]
+dioxus-ssr = "=0.7.10"
+
 [features]
 default = ["web"]
 web = ["dioxus/web"]
-desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-store", "dep:rfd", "dep:tokio", "dep:tower"]
+desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-auth", "dep:scormcraft-store", "dep:scormcraft-updater", "dep:rfd", "dep:tokio", "dep:tower"]

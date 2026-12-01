@@ -1,6 +1,8 @@
 import { defineConfig } from '@playwright/test';
 
-export const BASE = 'http://127.0.0.1:8095';
+// A spare port (E2E_PORT) lets the suite run beside another copy of itself.
+const PORT = process.env.E2E_PORT ?? '8095';
+export const BASE = `http://127.0.0.1:${PORT}`;
 
 export default defineConfig({
   testDir: './tests',
@@ -13,6 +15,7 @@ export default defineConfig({
   use: {
     // Never a visible window: tests run while people work.
     headless: true,
+    launchOptions: { executablePath: process.env.E2E_CHROMIUM || undefined },
     baseURL: BASE,
     storageState: '.auth.json',
     viewport: { width: 1440, height: 900 },
@@ -21,6 +24,7 @@ export default defineConfig({
   },
   webServer: {
     command: './serve.sh',
+    env: { E2E_PORT: PORT },
     url: `${BASE}/healthz`,
     reuseExistingServer: false,
     timeout: 30_000,

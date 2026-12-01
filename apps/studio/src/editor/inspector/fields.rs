@@ -50,12 +50,49 @@ pub(crate) fn TextField(label: String, value: String, on_change: EventHandler<St
     }
 }
 
+/// How a theme colour reference such as `var(--pd-text-light)` reads to a
+/// person: "Theme text light". The stored value is unchanged (course files,
+/// theme packs and exports all use the `--pd-` names); only what is shown.
+pub(crate) fn theme_color_label(value: &str) -> Option<String> {
+    let key = value.strip_prefix("var(--pd-")?.strip_suffix(')')?;
+    let role = match key {
+        "primary" => "accent".to_owned(),
+        "accent" => "highlight".to_owned(),
+        k => k.replace('-', " "),
+    };
+    Some(format!("Theme {role}"))
+}
+
+/// The colour a value stands for as `#rrggbb`, following a theme reference
+/// into `theme`; `None` when it isn't a plain hex colour in the end.
+pub(crate) fn resolved_hex(value: &str, colors: &scormcraft_core::schema::ThemeColors) -> Option<String> {
+    let mut s = value.to_owned();
+    if let Some(key) = s.strip_prefix("var(--pd-").and_then(|r| r.strip_suffix(')')).map(str::to_owned) {
+        s = colors.vars().into_iter().find(|(k, _)| *k == key)?.1.as_str().to_owned();
+    }
+    (s.len() == 7 && s.starts_with('#')).then_some(s)
+}
+
+/// What a colour field shows for `value`: the text (a theme colour by its
+/// name) and the `#rrggbb` its swatch and picker take.
+pub(crate) fn color_view(value: Option<&Color>, colors: &scormcraft_core::schema::ThemeColors) -> (String, String) {
+    let text = value.map(|c| theme_color_label(c.as_str()).unwrap_or_else(|| c.to_string())).unwrap_or_default();
+    let hex = value.and_then(|c| resolved_hex(c.as_str(), colors)).unwrap_or_else(|| "#000000".into());
+    (text, hex)
+}
+
 /// A colour as text (any allowed CSS colour) with a picker for hex values.
+/// A theme colour shows by its name ("Theme text") with the colour it
+/// currently resolves to, never as `var(...)`.
 #[component]
 pub(super) fn ColorField(label: String, value: Option<Color>, on_change: EventHandler<Option<Color>>, on_done: EventHandler<()>) -> Element {
-    let mut text = use_signal(|| value.as_ref().map(|c| c.to_string()).unwrap_or_default());
-    let valid = text().is_empty() || Color::try_from(text().as_str()).is_ok();
-    let hex = value.as_ref().map(|c| c.as_str()).filter(|s| s.len() == 7 && s.starts_with('#')).unwrap_or("#000000").to_owned();
+    let doc = use_context::<crate::editor::Doc>();
+    let theme = doc.course.read().theme.clone();
+    let theme_name = value.as_ref().and_then(|c| theme_color_label(c.as_str()));
+    let mut text = use_signal(|| color_view(value.as_ref(), &theme.colors).0);
+    let is_name = theme_name.as_deref() == Some(text().as_str());
+    let valid = text().is_empty() || is_name || Color::try_from(text().as_str()).is_ok();
+    let hex = color_view(value.as_ref(), &theme.colors).1;
     rsx! {
         label { class: "studio-field",
             span { "{label}" }
@@ -75,6 +112,7 @@ pub(super) fn ColorField(label: String, value: Option<Color>, on_change: EventHa
                     class: if valid { "" } else { "invalid" },
                     "aria-invalid": if valid { "false" } else { "true" },
                     placeholder: "none",
+                    title: if is_name { "A colour from the course theme: it changes when the theme does. Type a colour to replace it." } else { "" },
                     value: "{text}",
                     oninput: move |e| {
                         let v = e.value();
@@ -107,5 +145,42 @@ pub(crate) fn Check(label: String, value: bool, on_change: EventHandler<bool>) -
 pub(super) fn set_text<const N: usize>(s: &mut Localized<N>, locale: &str, text: String) {
     if let Ok(k) = scormcraft_core::LocaleKey::try_from(locale) {
         s.0.insert(k, text);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use scormcraft_core::schema::ThemeColors;
+
+    #[test]
+    fn theme_references_read_as_names_not_css() {
+        assert_eq!(theme_color_label("var(--pd-text)").as_deref(), Some("Theme text"));
+        assert_eq!(theme_color_label("var(--pd-text-light)").as_deref(), Some("Theme text light"));
+        assert_eq!(theme_color_label("var(--pd-primary)").as_deref(), Some("Theme accent"));
+        assert_eq!(theme_color_label("#ff0000"), None);
+        for k in ["text", "primary", "accent", "background", "surface", "tint", "text-light"] {
+            let label = theme_color_label(&format!("var(--pd-{k})")).unwrap();
+            assert!(!label.contains("var(") && !label.contains("--pd"), "{label}");
+        }
+    }
+
+    #[test]
+    fn a_theme_reference_resolves_to_the_themes_colour() {
+        let theme = ThemeColors { text: Color::hex("#123456"), ..ThemeColors::default() };
+        assert_eq!(resolved_hex("var(--pd-text)", &theme).as_deref(), Some("#123456"));
+        assert_eq!(resolved_hex("#abcdef", &theme).as_deref(), Some("#abcdef"));
+        assert_eq!(resolved_hex("transparent", &theme), None);
+    }
+
+    #[test]
+    fn the_background_field_never_shows_var() {
+        let colors = ThemeColors { text: Color::hex("#123456"), ..ThemeColors::default() };
+        let (text, hex) = color_view(Some(&Color::hex("var(--pd-text)")), &colors);
+        assert_eq!((text.as_str(), hex.as_str()), ("Theme text", "#123456"));
+        assert!(!text.contains("var("));
+        let (text, hex) = color_view(Some(&Color::hex("#abcdef")), &colors);
+        assert_eq!((text.as_str(), hex.as_str()), ("#abcdef", "#abcdef"));
+        assert_eq!(color_view(None, &colors).0, "");
     }
 }

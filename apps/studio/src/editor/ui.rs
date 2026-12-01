@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::Block;
 use scormcraft_core::Id;
 
+use super::ribbon::TabId;
 use super::triggers::TriggerDraft;
 
 /// A floating panel opened from the toolbar. `Format` needs a selection.
@@ -60,6 +61,8 @@ pub struct Ui {
     /// The trigger being edited in the dialog, if one is open.
     pub trigger_editor: Signal<Option<TriggerDraft>>,
     pub variables_dialog: Signal<bool>,
+    /// Help > About SCORMCraft is open.
+    pub about_dialog: Signal<bool>,
     pub notes: Signal<bool>,
     pub timeline: Signal<bool>,
     pub zoom: Signal<Zoom>,
@@ -110,6 +113,12 @@ pub struct Ui {
     pub pool_dialog: Signal<bool>,
     /// The canvas shows the slide as a phone held upright lays it out.
     pub phone_view: Signal<bool>,
+    /// The Classic ribbon's open tab (see `ribbon/commands.rs`).
+    pub ribbon_tab: Signal<TabId>,
+    /// The Classic ribbon is folded away, leaving only the tab names.
+    pub ribbon_collapsed: Signal<bool>,
+    /// The File page to open the backstage on: "info", "export", ...
+    pub backstage_page: Signal<&'static str>,
 }
 
 /// Grid spacings offered in the More menu, in stage pixels.
@@ -117,14 +126,18 @@ pub const GRID_SIZES: [u32; 4] = [10, 20, 40, 80];
 
 impl Ui {
     pub fn new() -> Self {
+        let docked = crate::skin::store::layout() == crate::skin::Layout::Ribbon;
         Self {
             popped: Signal::new(BTreeSet::new()),
             panel: Signal::new(None),
             backstage: Signal::new(false),
-            format_pane: Signal::new(false),
-            triggers_pane: Signal::new(false),
+            // In the Classic layout these are the docked panel's sections,
+            // open from the start.
+            format_pane: Signal::new(docked),
+            triggers_pane: Signal::new(docked),
             trigger_editor: Signal::new(None),
             variables_dialog: Signal::new(false),
+            about_dialog: Signal::new(false),
             notes: Signal::new(true),
             timeline: Signal::new(false),
             zoom: Signal::new(Zoom::Fit),
@@ -151,6 +164,9 @@ impl Ui {
             design_gallery: Signal::new(false),
             pool_dialog: Signal::new(false),
             phone_view: Signal::new(false),
+            ribbon_tab: Signal::new(TabId::Home),
+            ribbon_collapsed: Signal::new(false),
+            backstage_page: Signal::new("info"),
         }
     }
 

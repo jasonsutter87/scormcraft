@@ -1,11 +1,7 @@
 # SCORMCraft Architecture
 
-SCORMCraft is the production successor to Lectern, a TypeScript proof of
-concept kept outside this repository (it sat next to it, at `../Lectern`).
-SCORMCraft is written entirely in Rust, UI included. Lectern is
-**reference material, not a spec**: we keep what it proved, such as the course
-model, the player semantics, and the SCORM/xAPI output, and drop what it got
-wrong.
+SCORMCraft is written entirely in Rust, UI included. It grew out of Lectern, a
+TypeScript proof of concept.
 
 ## Principles
 
@@ -33,7 +29,7 @@ apps/
   cli/      validate / import / publish from the command line
 crates/
   core/            domain model: course, scenes, slides, blocks, triggers,
-                   validation and bounds (successor to Lectern packages/core)
+                   validation and bounds
   api/             request/response types shared by server and clients
   store/           repository traits, libSQL backend, blob storage
   auth/            sessions, roles, tenant permissions
@@ -48,28 +44,14 @@ crates/
                    captions, timeline, states, layers, triggers, quizzes)
   i18n/            localisation
   templates/  theme-packs/   data-defined templates and themes
-  lectern-import/  converts Lectern `.lectern` / course JSON into SCORMCraft
 ```
-
-## Lectern → SCORMCraft mapping
-
-| Lectern | SCORMCraft |
-|---|---|
-| `packages/core` (Zod) | `crates/core` (serde + validation) |
-| `apps/web` (React, sql.js + IndexedDB) | `apps/studio` (Dioxus) + `apps/server` |
-| `apps/desktop` (Tauri) | `apps/studio` desktop target |
-| `packages/player` | `crates/player` (WASM) |
-| `packages/scorm`, `xapi`, `export`, `pptx`, `docx` | same-named crates |
-| `packages/auth` (scaffold) | `crates/auth` + server |
-| `tools/cli`, `tools/migrate` | `apps/cli`, `crates/lectern-import` |
 
 ## Phases
 
 Status as of October 2026.
 
 1. **Foundation** (done): the domain model in `core`, storage in `store`,
-   auth, the server serving course create/read/update/delete, and Lectern
-   import. All four Lectern example courses import cleanly.
+   auth, and the server serving course create/read/update/delete.
 2. **Runtime** (done): the player plays a course in the browser via WASM.
    The engine lives in `crates/player`, rendering in `crates/render`, and the
    app in `apps/player-web`.
@@ -80,13 +62,13 @@ Status as of October 2026.
    triggers, timeline, layers, rich-text editing, and every question type.
 4. **Import**: Storyline `.story` and PowerPoint `.pptx` straight into
    SCORMCraft. Moved ahead of publishing because customers' existing content
-   lives in those formats. Lectern import stays as is.
+   lives in those formats.
 5. **Publish**: SCORM 1.2/2004, xAPI and HTML export.
 6. **Polish**: DOCX import, white-label, review workflow, collaboration.
 
 ## Domain model decisions
 
-These are deliberate breaks from Lectern's schema (`crates/core`):
+These are the schema's design decisions (`crates/core`):
 
 - **Validated types.** Ids, colours, locales, asset paths and media URLs are
   newtypes checked at deserialize, so a `Color` in memory is always safe
@@ -110,17 +92,13 @@ These are deliberate breaks from Lectern's schema (`crates/core`):
 - **Tighter strings.** Per-block text uses the 5k per-block cap. Gradients
   in question chrome are typed `Fill`s rather than raw CSS strings. Every
   URL slot is https or a relative path.
-- **Legacy shapes are not accepted by core.** `lectern-import` converts
-  them before parsing: bare-string `altText`, bare-string fill-in-blank
-  answers, the `assets` map, and broken ids. Lectern's Storyline converter
-  wrote `"utf-8"` as every slide id in its `examples/*Jedi*.json` (copied
-  into `crates/lectern-import/tests/fixtures`), so these files need their
-  ids re-minted.
 
 ## Long-lived formats
 
-The course JSON is stored forever, one document per saved revision, and
-will ship inside exported packages. Its rules (names and defaults frozen,
+The course JSON is stored one document per saved revision (the newest 100
+saves of a course, one a day for 90 days, and any named or reviewed one are
+kept; older ones are pruned, and both numbers are settings), and will ship
+inside exported packages. Its rules (names and defaults frozen,
 casing per enum, units, `schemaVersion`) are in the `scormcraft_core::schema`
 module docs and [decision 0001](docs/decisions/0001-course-format-stability.md).
 The SQL schema changes only by appending to `MIGRATIONS` in

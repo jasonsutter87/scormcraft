@@ -179,7 +179,7 @@ validated_string!(
     /// `currentColor` / `var(--pd-<key>)` (a theme colour), so it can be
     /// interpolated into CSS without injection.
     Color, "color",
-    |s| if is_allowed_css_color(s) { Ok(()) } else { Err("expected #hex, rgb(), hsl(), transparent, currentColor or var(--pd-name)") }
+    |s| if is_allowed_css_color(s) { Ok(()) } else { Err("expected #hex, rgb(), hsl(), transparent, currentColor or a theme colour") }
 );
 
 impl Color {

@@ -145,22 +145,3 @@ pub async fn validate(State(s): State<AppState>, authed: Authed, body: Bytes) ->
     };
     Ok(Json(ValidationReport { valid: issues.is_empty(), issues }))
 }
-
-/// Import a Lectern course JSON file as a new course. When conversion fails
-/// the importer's notes ride along in the error, since they say why.
-pub async fn import_lectern(
-    State(s): State<AppState>,
-    authed: Authed,
-    Path(tenant): Path<Id>,
-    body: Bytes,
-) -> ApiResult<Response> {
-    authed.require(&s, &tenant, Permission::CreateCourses).await?;
-    let json = std::str::from_utf8(&body).map_err(|_| ApiError::Malformed("body is not UTF-8".into()))?;
-    let out = scormcraft_lectern_import::import(json).map_err(crate::import::lectern_error)?;
-    let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await.map_err(|e| match e {
-        scormcraft_store::StoreError::AlreadyExists => ApiError::AlreadyExists("this organisation already has a course with that id"),
-        other => other.into(),
-    })?;
-    let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
-    created(location, scormcraft_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.assets.len(), format: "lectern".into() })
-}

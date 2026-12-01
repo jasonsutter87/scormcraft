@@ -2,7 +2,24 @@ import { expect, Page, request, test as base } from '@playwright/test';
 
 /** `test` that fails when the page throws: a crash in the studio (a Rust
  * panic in the WebAssembly) must never pass unnoticed. */
-export const test = base.extend<{ crashes: string[] }>({
+export const test = base.extend<{ crashes: string[]; skin: 'floating' | 'classic' }>({
+  // Most specs were written against the floating toolbar (Workshop and the
+  // other floating skins), so they run on it; specs for the Classic ribbon
+  // say `test.use({ skin: 'classic' })`.
+  skin: ['floating', { option: true }],
+  page: async ({ page, skin }, use) => {
+    if (skin === 'floating') {
+      await page.addInitScript(() => {
+        try {
+          if (!localStorage.getItem('scormcraft.skin')) {
+            const file = JSON.stringify({ format: 'scormskin', version: 1, name: 'Studio', layout: 'floating', tokens: {} });
+            localStorage.setItem('scormcraft.skin', JSON.stringify({ id: 'studio', file }));
+          }
+        } catch { /* blocked */ }
+      });
+    }
+    await use(page);
+  },
   crashes: [async ({ page }, use) => {
     const crashes: string[] = [];
     page.on('pageerror', (e) => crashes.push(e.message));

@@ -3,7 +3,7 @@
   "info": {
     "title": "SCORMCraft API",
     "version": "1.0.0",
-    "description": "HTTP API of the SCORMCraft courseware authoring platform. Version 1 is stable within /api/v1; breaking changes ship as /api/v2.\n\nAuth: `Authorization: Bearer <token>`, or the HttpOnly scormcraft_session cookie plus an x-scormcraft-csrf header on writes. Tenant-scoped routes answer 404 to non-members. Every response carries x-request-id. Every error body is an ErrorBody. Ids are UUIDs; timestamps are RFC 3339 UTC; JSON property names are camelCase. On a server that charges, an organisation whose free trial ended without a plan, or whose plan stopped, is read-only: routes that change its courses, assets, themes or review links answer 402 (payment_required) until an owner chooses a plan."
+    "description": "HTTP API of the SCORMCraft courseware authoring platform. Version 1 is stable within /api/v1; breaking changes ship as /api/v2.\n\nAuth: `Authorization: Bearer <token>`, or the HttpOnly scormcraft_session cookie plus an x-scormcraft-csrf header on writes. Tenant-scoped routes answer 404 to non-members. Every response carries x-request-id. Every error body is an ErrorBody. Ids are UUIDs; timestamps are RFC 3339 UTC; JSON property names are camelCase."
   },
   "servers": [
     {
@@ -43,10 +43,6 @@
     },
     {
       "name": "review"
-    },
-    {
-      "name": "billing",
-      "description": "Plans and payment, through Stripe. A server without a Stripe key charges nothing (status off)."
     }
   ],
   "paths": {
@@ -164,6 +160,32 @@
       }
     },
     "/auth/signup": {
+      "get": {
+        "summary": "Whether this server takes sign-ups: open, or closed with no account yet (the first account becomes the owner)",
+        "tags": [
+          "auth"
+        ],
+        "responses": {
+          "200": {
+            "description": "{\"open\": true|false}. When false, people join by invitation (sign-up answers 403 signup_closed).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "open": {
+                      "type": "boolean"
+                    }
+                  },
+                  "required": [
+                    "open"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "post": {
         "summary": "Create a user and their organisation, and start a session",
         "tags": [
@@ -365,61 +387,6 @@
                 "schema": {
                   "$ref": "#/components/schemas/ErrorBody"
                 }
-              }
-            }
-          }
-        }
-      }
-    },
-    "/billing/webhook": {
-      "post": {
-        "summary": "Stripe's events, signed with the webhook secret (Stripe-Signature). Subscription changes take effect from here. Not for other callers.",
-        "tags": [
-          "billing"
-        ],
-        "security": [],
-        "responses": {
-          "204": {
-            "description": "Received"
-          },
-          "400": {
-            "description": "The event could not be parsed (malformed).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "A missing, wrong or stale signature (forbidden).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "This server doesn't charge (no Stripe key), or Stripe couldn't be reached (unavailable).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "description": "A Stripe event."
               }
             }
           }
@@ -771,16 +738,6 @@
                 }
               }
             }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -1010,16 +967,6 @@
           },
           "409": {
             "description": "A course or theme pack still uses it (in_use); the message names them.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1353,16 +1300,6 @@
                 }
               }
             }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -1532,16 +1469,6 @@
                 }
               }
             }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -1616,16 +1543,6 @@
           },
           "400": {
             "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2192,16 +2109,6 @@
                 }
               }
             }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -2372,16 +2279,6 @@
                 }
               }
             }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -2474,16 +2371,6 @@
           },
           "400": {
             "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
             "content": {
               "application/json": {
                 "schema": {
@@ -2955,7 +2842,7 @@
     },
     "/tenants/{tenant}/import": {
       "post": {
-        "summary": "Import a course file as a new course: a SCORM 1.2 or 2004 package (zip, uploaded files become assets), a SCORMCraft course (JSON), or a Lectern course (JSON). Each import gets a new course id. A failed conversion returns the importer's notes in the error body.",
+        "summary": "Import a course file as a new course: a SCORM 1.2 or 2004 package (zip, uploaded files become assets), a SCORMCraft course (JSON). Each import gets a new course id. A failed conversion returns the importer's notes in the error body.",
         "tags": [
           "courses"
         ],
@@ -3047,16 +2934,6 @@
                 }
               }
             }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -3076,137 +2953,7 @@
             "application/json": {
               "schema": {
                 "type": "object",
-                "description": "A Lectern course file."
-              }
-            }
-          }
-        }
-      }
-    },
-    "/tenants/{tenant}/import/lectern": {
-      "post": {
-        "summary": "Import a Lectern course file as a new course. A failed conversion returns the importer's notes in the error body.",
-        "tags": [
-          "courses"
-        ],
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ImportResponse"
-                }
-              }
-            },
-            "headers": {
-              "Location": {
-                "description": "URL of the new resource.",
-                "schema": {
-                  "type": "string"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No or an expired session (unauthorized).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found. Also returned to non-members of the tenant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "This tenant already has a course with that id, live or deleted (already_exists). Ids are unique per tenant; another tenant's courses never collide.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "Too large (payload_too_large).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The request parsed but is invalid (invalid), with issues.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "tenant",
-            "in": "path",
-            "required": true,
-            "description": "Tenant id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "type": "object",
-                "description": "A Lectern course file."
+                "description": "A SCORMCraft course file."
               }
             }
           }
@@ -3717,248 +3464,6 @@
         }
       }
     },
-    "/tenants/{tenant}/billing": {
-      "get": {
-        "summary": "The organisation's plan and where it stands: off (this server doesn't charge), trial, active, pastDue or lapsed (read-only). Any member may read it. With sync=true (owners only), the server first asks Stripe for the latest subscription, for when the webhook is late.",
-        "tags": [
-          "billing"
-        ],
-        "responses": {
-          "200": {
-            "description": "Plan and status",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BillingInfo"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No or an expired session (unauthorized).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found. Also returned to non-members of the tenant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "tenant",
-            "in": "path",
-            "required": true,
-            "description": "Tenant id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          },
-          {
-            "name": "sync",
-            "in": "query",
-            "required": false,
-            "description": "Ask Stripe for the latest subscription first (owners only).",
-            "schema": {
-              "type": "boolean"
-            }
-          }
-        ]
-      }
-    },
-    "/tenants/{tenant}/billing/checkout": {
-      "post": {
-        "summary": "Start paying for a plan: a Stripe checkout page. Team is charged per seat (owners, admins and contributors with access); what's left of the free trial carries over. Owners only.",
-        "tags": [
-          "billing"
-        ],
-        "responses": {
-          "200": {
-            "description": "A Stripe page to send the browser to",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BillingRedirect"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No or an expired session (unauthorized).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found. Also returned to non-members of the tenant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The organisation already has a plan; change it in the billing portal (already_exists).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "This server doesn't charge (no Stripe key), or Stripe couldn't be reached (unavailable).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "tenant",
-            "in": "path",
-            "required": true,
-            "description": "Tenant id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/CheckoutRequest"
-              }
-            }
-          }
-        }
-      }
-    },
-    "/tenants/{tenant}/billing/portal": {
-      "post": {
-        "summary": "Stripe's billing page for the organisation: change plan or card, see invoices, cancel. Owners only.",
-        "tags": [
-          "billing"
-        ],
-        "responses": {
-          "200": {
-            "description": "A Stripe page to send the browser to",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/BillingRedirect"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "No or an expired session (unauthorized).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "Not found. Also returned to non-members of the tenant.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "422": {
-            "description": "The organisation hasn't chosen a plan yet (invalid, at /plan).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "This server doesn't charge (no Stripe key), or Stripe couldn't be reached (unavailable).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          }
-        },
-        "parameters": [
-          {
-            "name": "tenant",
-            "in": "path",
-            "required": true,
-            "description": "Tenant id",
-            "schema": {
-              "$ref": "#/components/schemas/Id"
-            }
-          }
-        ]
-      }
-    },
     "/tenants/{tenant}/themes": {
       "get": {
         "summary": "List the organisation's theme packs, newest first: the ones it imported and the ones built into SCORMCraft. The built-in packs are installed for the organisation the first time this is called.",
@@ -4140,16 +3645,6 @@
                 }
               }
             }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -4300,16 +3795,6 @@
                 }
               }
             }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
           }
         },
         "parameters": [
@@ -4432,16 +3917,6 @@
           },
           "503": {
             "description": "The server has no speech model (unavailable): Kokoro isn't installed on this server.",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "402": {
-            "description": "The organisation's trial or plan has ended, so it is read-only (payment_required).",
             "content": {
               "application/json": {
                 "schema": {
@@ -4958,8 +4433,9 @@
           "invalid",
           "rate_limited",
           "internal",
-          "unavailable",
-          "payment_required"
+          "signup_closed",
+          "storage_full",
+          "unavailable"
         ],
         "description": "Stable; branch on this, never on message."
       },
@@ -5503,11 +4979,11 @@
           },
           "pendingAssets": {
             "type": "integer",
-            "description": "Lectern library entries whose files still need uploading."
+            "description": "Files the course refers to that were not stored."
           },
           "format": {
             "type": "string",
-            "description": "What the file was: scormcraft, lectern, or scorm with its version."
+            "description": "What the file was: scormcraft, storyline, pptx, or scorm with its version."
           }
         },
         "required": [
@@ -6190,89 +5666,6 @@
         "required": [
           "currentPassword",
           "newPassword"
-        ]
-      },
-      "Plan": {
-        "type": "string",
-        "enum": [
-          "solo",
-          "team"
-        ],
-        "description": "solo is for one person; team is paid per seat (owners, admins and contributors with access; reviewers and viewers are free)."
-      },
-      "BillingStatus": {
-        "type": "string",
-        "enum": [
-          "off",
-          "trial",
-          "active",
-          "pastDue",
-          "lapsed"
-        ],
-        "description": "off: this server doesn't charge. trial: the free trial. active: paid up. pastDue: a payment failed and is being retried, still open. lapsed: read-only until an owner chooses a plan."
-      },
-      "BillingInfo": {
-        "type": "object",
-        "description": "An organisation's plan and where it stands.",
-        "properties": {
-          "status": {
-            "$ref": "#/components/schemas/BillingStatus"
-          },
-          "plan": {
-            "$ref": "#/components/schemas/Plan"
-          },
-          "trialEndsAt": {
-            "$ref": "#/components/schemas/Timestamp"
-          },
-          "periodEnd": {
-            "$ref": "#/components/schemas/Timestamp"
-          },
-          "seats": {
-            "type": "integer",
-            "minimum": 1,
-            "description": "Seats a Team plan would charge for now: owners, admins and contributors with access."
-          },
-          "paidSeats": {
-            "type": "integer",
-            "description": "Seats the subscription charges for."
-          },
-          "soloCents": {
-            "type": "integer",
-            "description": "Solo's price a month, in US cents."
-          },
-          "teamSeatCents": {
-            "type": "integer",
-            "description": "Team's price a month per seat, in US cents."
-          }
-        },
-        "required": [
-          "status",
-          "seats",
-          "soloCents",
-          "teamSeatCents"
-        ]
-      },
-      "CheckoutRequest": {
-        "type": "object",
-        "properties": {
-          "plan": {
-            "$ref": "#/components/schemas/Plan"
-          }
-        },
-        "required": [
-          "plan"
-        ]
-      },
-      "BillingRedirect": {
-        "type": "object",
-        "description": "A page on Stripe's site.",
-        "properties": {
-          "url": {
-            "type": "string"
-          }
-        },
-        "required": [
-          "url"
         ]
       }
     }

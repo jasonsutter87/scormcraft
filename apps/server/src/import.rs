@@ -1,6 +1,6 @@
 //! Importing a course file as a new course: a PowerPoint deck, a SCORM
 //! package or a Storyline `.story` file (all zips), a SCORMCraft course (JSON
-//! with a `schemaVersion`), or a Lectern course (other JSON).
+//! with a `schemaVersion`).
 //!
 //! Each import becomes a new course with a fresh id, so the same file can
 //! be imported more than once. The files inside a package or deck are
@@ -35,8 +35,16 @@ struct Converted {
 pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Bytes) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
     let _slot = s.limits.import(authed.user.id.as_str()).await?;
+    // Full already: say so before unpacking anything.
+    s.db.ensure_room(&tenant, body.len() as u64).await?;
     let mut out = if !body.starts_with(b"PK\x03\x04") {
-        json(&body)?
+        // A course is JSON of at most `max_json_bytes` everywhere else, so a
+        // bigger non-zip body is refused before it is parsed.
+        if body.len() > s.config.max_json_bytes {
+            return Err(ApiError::PayloadTooLarge(format!("a course file that is not a zip can be at most {} MiB", s.config.max_json_bytes >> 20)));
+        }
+        let body = body.clone();
+        blocking(move || json(&body)).await??
     } else if scormcraft_pptx::is_pptx(&body) {
         pptx(&s, &tenant, &authed, &body).await?
     } else if scormcraft_story::looks_like_story(&body) {
@@ -44,28 +52,34 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     } else {
         scorm(&s, &tenant, &authed, &body).await?
     };
+    // The files it unpacked may have filled the organisation's storage.
+    s.db.ensure_room(&tenant, 0).await?;
     out.course.id = Id::new();
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
     created(location, scormcraft_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.pending, format: out.format })
 }
 
-/// A SCORMCraft course is taken as it is; anything else is tried as Lectern.
+/// Run CPU-bound conversion off the async runtime, so a slow import cannot
+/// stall other requests. The caller keeps its import slot while this runs,
+/// which bounds how many such jobs exist at once.
+async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
+    tokio::task::spawn_blocking(f).await.map_err(|e| ApiError::Internal(e.to_string()))
+}
+
+/// A SCORMCraft course is taken as it is.
 fn json(body: &[u8]) -> ApiResult<Converted> {
     let text = std::str::from_utf8(body).map_err(|_| ApiError::Malformed("the file is neither a zip nor UTF-8 JSON".into()))?;
     let value: Value = serde_json::from_str(text).map_err(|e| ApiError::Malformed(format!("not JSON: {e}")))?;
-    if value.get("schemaVersion").is_some() {
-        let course = Course::from_value(value).map_err(|e| course_error(e, Vec::new()))?;
-        return Ok(Converted { course, notes: Vec::new(), pending: 0, format: "scormcraft".into() });
-    }
-    let out = scormcraft_lectern_import::import(text).map_err(lectern_error)?;
-    Ok(Converted { course: out.course, notes: out.notes, pending: out.assets.len(), format: "lectern".into() })
+    let course = Course::from_value(value).map_err(|e| course_error(e, Vec::new()))?;
+    Ok(Converted { course, notes: Vec::new(), pending: 0, format: "scormcraft".into() })
 }
 
 /// Convert a SCORM package, upload its files, and point the course at them.
-async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
+async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
-    let imported = scormcraft_scorm::import(body).map_err(scorm_error)?;
+    let bytes = body.clone();
+    let imported = blocking(move || scormcraft_scorm::import(&bytes)).await?.map_err(scorm_error)?;
     let format = match imported.scorm_version {
         Some(v) => format!("scorm {}", v.label().trim_start_matches("SCORM ")),
         None => "scorm".into(),
@@ -74,9 +88,10 @@ async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiRe
 }
 
 /// Convert a Storyline file, upload its media, and point the course at them.
-async fn storyline(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
+async fn storyline(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
-    let imported = scormcraft_story::import(body).map_err(story_error)?;
+    let bytes = body.clone();
+    let imported = blocking(move || scormcraft_story::import(&bytes)).await?.map_err(story_error)?;
     keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "storyline-import", "storyline".into()).await
 }
 
@@ -115,9 +130,10 @@ async fn keep_files(
 
 /// Convert a PowerPoint deck, upload its pictures and media, and point the
 /// course at them.
-async fn pptx(s: &AppState, tenant: &Id, authed: &Authed, body: &[u8]) -> ApiResult<Converted> {
+async fn pptx(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
-    let imported = scormcraft_pptx::import(body).map_err(pptx_error)?;
+    let bytes = body.clone();
+    let imported = blocking(move || scormcraft_pptx::import(&bytes)).await?.map_err(pptx_error)?;
     keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "pptx-import", "pptx".into()).await
 }
 
@@ -135,19 +151,6 @@ fn course_error(e: CourseError, notes: Vec<String>) -> ApiError {
     match e {
         CourseError::Invalid(errs) => ApiError::Invalid(errs.0).with_notes(notes),
         other => ApiError::Invalid(vec![Issue { path: String::new(), message: other.to_string() }]).with_notes(notes),
-    }
-}
-
-/// How a failed Lectern conversion is reported. The importer's notes ride
-/// along, since they say why.
-pub fn lectern_error(e: scormcraft_lectern_import::ImportError) -> ApiError {
-    use scormcraft_lectern_import::ImportError;
-    let msg = e.to_string();
-    match e {
-        ImportError::Invalid { error, notes } => course_error(error, notes),
-        ImportError::NotJson(_) => ApiError::Malformed(msg),
-        ImportError::NotACourse(_) => ApiError::Invalid(vec![Issue { path: String::new(), message: msg }]),
-        ImportError::TooLarge => ApiError::PayloadTooLarge(msg),
     }
 }
 

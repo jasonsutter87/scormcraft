@@ -1,0 +1,10 @@
+# SCORMCraft's accepted update-signing PUBLIC keys (never put a private key here).
+#
+#   signing <id>        which key CI signs releases with (read by the release workflow)
+#   key <id> <base64>   a public key: the 32 raw bytes of an Ed25519 public key, base64
+#
+# The key with id "placeholder" is a stand-in: while it is the only key, the app refuses
+# to install any update and CI refuses to publish a release. scripts/new-update-key.sh
+# makes the real key and writes it here. To rotate, see CONTRIBUTING.md ("Signing updates").
+signing v1
+key v1 bB7WOChj8pBRhNmoEal2mzeHEqJUh4i4fz9ghS/gsi4=

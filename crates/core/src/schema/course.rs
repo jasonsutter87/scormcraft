@@ -795,9 +795,6 @@ impl<'a> SlideIds<'a> {
     }
 }
 
-// `lectern-import` finds triggers to drop by this message prefix (and by
-// "has no state" in `check_action_refs`); keep the wording or change both
-// together.
 fn missing(v: &mut Validator, path: &str, what: &str, id: &Id) {
     v.error(path, format!("refers to unknown {what} \"{id}\""));
 }
@@ -1109,7 +1106,6 @@ mod tests {
 
     /// Pins every reference check in `check_integrity`: one broken
     /// reference of each kind, with the exact path and message reported
-    /// (`lectern-import` depends on both).
     #[test]
     fn every_dangling_reference_kind_is_reported_with_its_path() {
         let b = |n: u32, extra: serde_json::Value| {
@@ -1207,5 +1203,21 @@ mod tests {
         raw["metadata"]["language"] = json!("fr");
         let c: Course = serde_json::from_value(raw).unwrap();
         assert!(c.check().is_err());
+    }
+
+    /// Hostile nesting in course JSON is refused (by the parser's own depth
+    /// limit, then by the group-depth rule) without deep recursion.
+    #[test]
+    fn deeply_nested_blocks_are_refused_without_overflowing_a_small_stack() {
+        for groups in [10usize, 60, 500, 5_000] {
+            let open = r#"{"id":"00000000-0000-4000-8000-0000000000aa","type":"group","position":{"x":0,"y":0},"size":{"width":1,"height":1},"children":["#;
+            let leaf = r#"{"id":"00000000-0000-4000-8000-0000000000bb","type":"button","label":{"en":"x"},"position":{"x":0,"y":0},"size":{"width":1,"height":1}}"#;
+            let nested = format!("{}{leaf}{}", open.repeat(groups), "]}".repeat(groups));
+            let mut raw = minimal();
+            raw["scenes"][0]["slides"][0]["blocks"] = json!([]);
+            let text = serde_json::to_string(&raw).unwrap().replacen("\"blocks\":[]", &format!("\"blocks\":[{nested}]"), 1);
+            let got = std::thread::Builder::new().stack_size(1024 * 1024).spawn(move || Course::from_json(&text).is_ok()).unwrap().join().unwrap();
+            assert!(!got, "{groups} nested groups must not be accepted");
+        }
     }
 }

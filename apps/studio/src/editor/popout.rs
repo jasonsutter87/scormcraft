@@ -289,6 +289,7 @@ fn popout_root(Root { doc, ui, which }: Root) -> Element {
         if cfg!(feature = "desktop") {
             document::Style { {scormcraft_player_ui::STYLES} }
             document::Style { {crate::STYLES} }
+            crate::SkinStyle {}
             crate::DesktopFiles {}
         }
         div { class: "studio popout",

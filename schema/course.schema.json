@@ -3901,7 +3901,7 @@
       "type": "object"
     },
     "PlayerConfig": {
-      "description": "The chrome around every slide.\n\nCarried over from Lectern's schema so its courses keep these settings.\nAs of schema 1.0.0 the player reads none of them; they are stored and\nedited only, and each needs its behaviour defined when it is implemented.",
+      "description": "The chrome around every slide.\n\nAs of schema 1.0.0 the player reads none of them; they are stored and\nedited only, and each needs its behaviour defined when it is implemented.",
       "properties": {
         "autoplay": {
           "default": false,
@@ -3940,7 +3940,7 @@
         },
         "modernPlayer": {
           "default": true,
-          "description": "Mirrors Storyline's \"modern\" versus \"classic\" player style. Lectern\nhad the toggle but nothing read it, and SCORMCraft has one player style,\nso it means nothing yet; kept only so imports round-trip.",
+          "description": "Mirrors Storyline's \"modern\" versus \"classic\" player style. The\ntoggle exists but nothing reads it, and SCORMCraft has one player style,\nso it means nothing yet; kept so saved courses round-trip.",
           "type": "boolean"
         },
         "playerBackground": {

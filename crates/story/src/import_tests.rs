@@ -399,3 +399,56 @@ fn imported_ids_are_fresh_each_time() {
     let ids = |c: &Course| c.slides().map(|s| s.id().clone()).collect::<Vec<Id>>();
     assert_ne!(ids(&a.course), ids(&b.course));
 }
+
+// -- bounded nesting and size ---------------------------------------------------------
+
+/// Run on a 2 MB stack (a server worker's), so a walk that followed the
+/// file's own depth would abort the whole test run.
+fn on_worker_stack<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> T {
+    std::thread::Builder::new().stack_size(2048 * 1024).spawn(f).unwrap().join().unwrap()
+}
+
+fn group_chain(n: usize) -> String {
+    let mut x = String::new();
+    for i in 0..n {
+        let parent = if i == 0 { String::new() } else { format!(" parentG=\"gc{}\"", i - 1) };
+        x.push_str(&format!("<group g=\"gc{i}\"{parent}><loc l=\"1\" t=\"1\" r=\"9\" b=\"9\"/></group>"));
+    }
+    x.push_str(&format!("<textBox g=\"leaf\" parentG=\"gc{}\"><loc l=\"1\" t=\"1\" r=\"9\" b=\"9\"/><plain>deep</plain></textBox>", n - 1));
+    x
+}
+
+#[test]
+fn a_long_chain_of_groups_is_flattened_then_cut_off_without_deep_recursion() {
+    let zip = {
+        let mut files = testing::files();
+        replace(&mut files, "story/slides/slide.xml", "<shapeLst>", &format!("<shapeLst>{}", group_chain(2_000)));
+        testing::zip_of_owned(&files)
+    };
+    let got = on_worker_stack(move || import(&zip)).expect("imports, trimmed");
+    assert!(got.notes.iter().any(|n| n.contains("nested far too deeply")), "{:?}", got.notes);
+    got.course.check().expect("still valid");
+}
+
+#[test]
+fn xml_nested_past_the_depth_limit_is_refused_cleanly() {
+    let zip = {
+        let mut files = testing::files();
+        let deep = format!("{}{}", "<x>".repeat(5_000), "</x>".repeat(5_000));
+        replace(&mut files, "story/slides/slide.xml", "<shapeLst>", &format!("<shapeLst>{deep}"));
+        testing::zip_of_owned(&files)
+    };
+    let got = on_worker_stack(move || import(&zip));
+    assert!(matches!(got, Err(ImportError::Limit(_))) || got.is_ok(), "{:?}", got.err());
+}
+
+#[test]
+fn a_slide_with_a_huge_number_of_elements_is_refused_early() {
+    let zip = {
+        let mut files = testing::files();
+        let many = "<textBox g=\"t\"><loc l=\"1\" t=\"1\" r=\"9\" b=\"9\"/></textBox>".repeat(60_000);
+        replace(&mut files, "story/slides/slide.xml", "<shapeLst>", &format!("<shapeLst>{many}"));
+        testing::zip_of_owned(&files)
+    };
+    assert!(matches!(import(&zip), Err(ImportError::Limit(_))));
+}

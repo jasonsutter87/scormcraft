@@ -112,7 +112,21 @@ pub trait UserStore: Send + Sync {
     /// Withdraw an invitation. `NotFound` if there is none for the email.
     async fn cancel_invitation(&self, tenant: &Id, email: &str) -> Result<()>;
 
+    /// Every user, best candidate first, for the desktop app (one person, no
+    /// sign-in) to find who that is: accounts with a real email before ones
+    /// ending `.local` or `.invalid` (made by tools), then the most courses in
+    /// the organisations they belong to, then the earliest account.
+    async fn local_candidates(&self) -> Result<Vec<User>>;
+
+    /// How many accounts exist.
+    async fn user_count(&self) -> Result<u64>;
+    /// Whether `email` has an invitation that can still be taken up. The
+    /// invited person may sign up even where sign-up is closed.
+    async fn has_open_invitation(&self, email: &str) -> Result<bool>;
+
     async fn create_session(&self, user: &Id, token_hash: &str, expires_at: Timestamp) -> Result<()>;
+    /// Delete every session that has expired; how many were removed.
+    async fn purge_expired_sessions(&self) -> Result<u64>;
     /// The user behind an unexpired session.
     async fn session_user(&self, token_hash: &str) -> Result<User>;
     async fn delete_session(&self, token_hash: &str) -> Result<()>;
@@ -121,9 +135,17 @@ pub trait UserStore: Send + Sync {
 /// How long an invitation waits for its email to sign up.
 pub const INVITATION_DAYS: i64 = 30;
 
-/// Lower-cased, trimmed email, or `None` if it doesn't look like one.
+/// Lower-cased (ASCII only), trimmed email, or `None` if it doesn't look like
+/// one. Case is folded for ASCII letters alone, and an address with a
+/// non-ASCII character that case-folds to an ASCII letter (the Kelvin sign
+/// for `k`, the long s for `s`, the dotless i) is refused rather than
+/// matched with the plain address.
 pub fn normalize_email(email: &str) -> Option<String> {
-    let e = email.trim().to_lowercase();
+    let trimmed = email.trim();
+    if trimmed.chars().any(|c| !c.is_ascii() && (c.to_lowercase().chain(c.to_uppercase()).any(|f| f.is_ascii()))) {
+        return None;
+    }
+    let e = trimmed.to_ascii_lowercase();
     let (local, domain) = e.split_once('@')?;
     let ok = e.len() <= 320
         && !local.is_empty()
@@ -526,6 +548,49 @@ impl UserStore for Database {
         Ok(())
     }
 
+    async fn local_candidates(&self) -> Result<Vec<User>> {
+        let conn = self.conn().await;
+        let mut rows = conn
+            .query(
+                "SELECT u.id, u.email, u.name, u.created_at FROM users u
+                 ORDER BY (u.email LIKE '%.local' OR u.email LIKE '%.invalid'),
+                    (SELECT COUNT(*) FROM courses c JOIN memberships m ON m.tenant_id = c.tenant_id
+                     WHERE m.user_id = u.id AND c.deleted_at IS NULL) DESC,
+                    u.created_at, u.id",
+                (),
+            )
+            .await?;
+        let mut out = Vec::new();
+        while let Some(r) = rows.next().await? {
+            out.push(user_from(&r, 0)?);
+        }
+        Ok(out)
+    }
+
+    async fn user_count(&self) -> Result<u64> {
+        let conn = self.conn().await;
+        let mut rows = conn.query("SELECT COUNT(*) FROM users", ()).await?;
+        Ok(rows.next().await?.map(|r| r.get::<i64>(0)).transpose()?.unwrap_or(0).max(0) as u64)
+    }
+
+    async fn has_open_invitation(&self, email: &str) -> Result<bool> {
+        let Some(email) = normalize_email(email) else { return Ok(false) };
+        let cutoff = db_time(now() - chrono::Duration::days(INVITATION_DAYS));
+        let conn = self.conn().await;
+        let mut rows = conn
+            .query(
+                "SELECT 1 FROM invitations WHERE email = ?1 AND token_hash IS NOT NULL AND created_at > ?2 LIMIT 1",
+                libsql::params![email, cutoff],
+            )
+            .await?;
+        Ok(rows.next().await?.is_some())
+    }
+
+    async fn purge_expired_sessions(&self) -> Result<u64> {
+        let conn = self.conn().await;
+        Ok(conn.execute("DELETE FROM sessions WHERE expires_at < ?1", [db_time(now())]).await?)
+    }
+
     async fn create_session(&self, user: &Id, token_hash: &str, expires_at: Timestamp) -> Result<()> {
         let conn = self.conn().await;
         conn.execute(
@@ -570,6 +635,10 @@ mod tests {
         assert_eq!(normalize_email("  Ada@Example.COM "), Some("ada@example.com".into()));
         for bad in ["", "ada", "ada@", "@x.com", "ada@localhost", "a da@x.com", "ada@x."] {
             assert_eq!(normalize_email(bad), None, "{bad}");
+        }
+        // A look-alike that case-folds to ASCII is refused, never matched.
+        for lookalike in ["\u{212A}elvin@example.com", "ada@\u{17F}chool.example.com", "\u{131}da@example.com"] {
+            assert_eq!(normalize_email(lookalike), None, "{lookalike}");
         }
     }
 }
