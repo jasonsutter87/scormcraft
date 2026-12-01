@@ -35,6 +35,11 @@ It works in two places:
 The app program answers `mcp` itself, so there is nothing else to install. Keep
 SCORMCraft open while the assistant works.
 
+On **Windows** and **Linux** the program is wherever SCORMCraft is installed: the
+AI assistants dialog shows the exact path and command for your computer, ready to
+copy. For the Linux AppImage it is the `.AppImage` file itself, so keep it where it
+is (or update the config if you move it).
+
 ### From source
 
 ```sh
