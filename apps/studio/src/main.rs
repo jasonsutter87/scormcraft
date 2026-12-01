@@ -34,30 +34,39 @@ const STYLES: &str = include_str!("studio.css");
 /// tryscormcraft.com/try. There is no sign-in, team or account page.
 pub const LOCAL: bool = cfg!(any(feature = "desktop", feature = "try"));
 
-#[derive(Routable, Clone, PartialEq)]
-#[rustfmt::skip]
-enum Route {
-    #[layout(Shell)]
-        #[route("/")]
-        Library {},
-        #[route("/courses/:id")]
-        Editor { id: String },
-        #[route("/team")]
-        Team {},
-        #[route("/assets")]
-        Assets {},
-        #[route("/account")]
-        Account {},
-    #[end_layout]
-    #[route("/login")]
-    Login {},
-    /// An invitation's link: the token follows a `#`, so no server sees it.
-    #[route("/invite")]
-    Invite {},
-    /// A reviewer's page: no account, the token is the credential.
-    #[route("/review/:token")]
-    Review { token: String },
+/// The studio's pages. In a module of its own because Rust 1.100 reports
+/// "unreachable call" inside the code Dioxus's `Routable` derive generates
+/// (dioxus 0.7.10), and a lint can only be allowed for that code here.
+mod routes {
+    #![allow(unreachable_code)]
+    use super::*;
+
+    #[derive(Routable, Clone, PartialEq)]
+    #[rustfmt::skip]
+    pub enum Route {
+        #[layout(Shell)]
+            #[route("/")]
+            Library {},
+            #[route("/courses/:id")]
+            Editor { id: String },
+            #[route("/team")]
+            Team {},
+            #[route("/assets")]
+            Assets {},
+            #[route("/account")]
+            Account {},
+        #[end_layout]
+        #[route("/login")]
+        Login {},
+        /// An invitation's link: the token follows a `#`, so no server sees it.
+        #[route("/invite")]
+        Invite {},
+        /// A reviewer's page: no account, the token is the credential.
+        #[route("/review/:token")]
+        Review { token: String },
+    }
 }
+pub use routes::Route;
 
 /// Who is signed in and which organisation they are working in.
 #[derive(Clone, Copy)]

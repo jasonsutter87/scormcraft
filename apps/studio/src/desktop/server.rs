@@ -312,7 +312,10 @@ async fn dispatch(s: &Embedded, req: Req) -> Result<Resp, String> {
     let answer = s
         .runtime
         .spawn(async move {
-            let res = router.oneshot(request).await.map_err(|e| e.to_string())?;
+            let res = match router.oneshot(request).await {
+                Ok(res) => res,
+                Err(never) => match never {},
+            };
             let (parts, body) = res.into_parts();
             let bytes = body.collect().await.map_err(|e| e.to_string())?.to_bytes().to_vec();
             Ok::<_, String>((parts, bytes))
