@@ -12,8 +12,13 @@ pub fn open() {
     *OPEN.write() = true;
 }
 
-/// This program, as an assistant's config starts it.
+/// This program, as an assistant's config starts it. An AppImage runs from a
+/// temporary mount that changes every launch, so it is the .AppImage file
+/// itself (`APPIMAGE`, set by the AppImage runtime) that has to be named.
 fn program() -> String {
+    if let Some(image) = std::env::var_os("APPIMAGE").filter(|p| !p.is_empty()) {
+        return std::path::PathBuf::from(image).display().to_string();
+    }
     std::env::current_exe().map(|p| p.display().to_string()).unwrap_or_else(|_| "SCORMCraft".into())
 }
 
@@ -86,10 +91,13 @@ fn AssistantsDialog(on_close: EventHandler<()>) -> Element {
     }
 }
 
-/// `s` as one word for a POSIX shell.
+/// `s` as one word for this system's shell (cmd/PowerShell on Windows, a
+/// POSIX shell elsewhere).
 fn shell_quote(s: &str) -> String {
     if s.chars().all(|c| c.is_ascii_alphanumeric() || "/._-".contains(c)) {
         s.to_owned()
+    } else if cfg!(windows) {
+        format!("\"{s}\"")
     } else {
         format!("'{}'", s.replace('\'', "'\\''"))
     }
@@ -108,3 +116,24 @@ pub const STYLES: &str = r#"
 .assist-code { margin: 0; padding: 10px 12px; border: 1px solid var(--line); border-radius: 6px; background: var(--bg); font: 12px/1.5 ui-monospace, Menlo, monospace; white-space: pre-wrap; word-break: break-all; user-select: text; }
 @media (prefers-reduced-motion: reduce) { .assist-knob, .assist-knob::after { transition: none; } }
 "#;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_appimage_is_named_by_its_file_not_its_mount() {
+        // SAFETY: only this test reads APPIMAGE.
+        unsafe { std::env::set_var("APPIMAGE", "/home/me/Apps/SCORMCraft-linux-x86_64.AppImage") };
+        assert_eq!(program(), "/home/me/Apps/SCORMCraft-linux-x86_64.AppImage");
+        unsafe { std::env::remove_var("APPIMAGE") };
+        assert!(!program().is_empty());
+    }
+
+    #[test]
+    fn paths_with_spaces_are_quoted_for_the_shell() {
+        assert_eq!(shell_quote("/usr/bin/scormcraft"), "/usr/bin/scormcraft");
+        let q = shell_quote("/Applications/My Apps/SCORMCraft.app/Contents/MacOS/SCORMCraft");
+        assert!(q.starts_with('\'') || q.starts_with('"'), "{q}");
+    }
+}
