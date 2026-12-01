@@ -76,6 +76,9 @@ pub fn web_addresses(course: &Course) -> HashSet<String> {
         "content", "label", "text", "prompt", "notes", "feedback", "title", "description", "name", "alt", "caption", "placeholder", "value", "match",
         "transcript", "html",
     ];
+    /// Fields that are links someone clicks, never fetched by themselves
+    /// (the player's Resources menu among them).
+    const LINKS: [&str; 4] = ["href", "link", "hyperlink", "resources"];
     /// Markup or style that loads what it names.
     const LOADS: [&str; 7] = ["src", "poster", "url(", "@import", "background", "data=", "action="];
     fn scan(s: &str, out: &mut HashSet<String>) {
@@ -106,7 +109,12 @@ pub fn web_addresses(course: &Course) -> HashSet<String> {
                 }
             }
             serde_json::Value::Array(a) => a.iter().for_each(|x| walk(x, text, out)),
-            serde_json::Value::Object(o) => o.iter().for_each(|(k, x)| walk(x, text || TEXT.contains(&k.as_str()), out)),
+            // "Open this address" actions only run when someone clicks, like a link.
+            serde_json::Value::Object(o) if o.get("type").and_then(|t| t.as_str()) == Some("openUrl") => {}
+            serde_json::Value::Object(o) => o
+                .iter()
+                .filter(|(k, _)| !LINKS.contains(&k.as_str()))
+                .for_each(|(k, x)| walk(x, text || TEXT.contains(&k.as_str()), out)),
             _ => {}
         }
     }
@@ -213,6 +221,17 @@ mod tests {
         });
         text.scenes[0].slides[0].base.blocks.push(serde_json::from_value(v).unwrap());
         assert!(web_addresses(&text).is_empty(), "an address written in text is never fetched");
+        // A button that opens a web page when clicked is a link, not a fetch.
+        let mut button = folder::blank("T", "en").unwrap();
+        button.scenes[0].slides[0].base.triggers.push(serde_json::from_value(serde_json::json!({
+            "id": scormcraft_core::Id::new().to_string(), "event": { "type": "slideStart" },
+            "actions": [{ "type": "openUrl", "url": "https://example.com/more" }]
+        })).unwrap());
+        assert!(web_addresses(&button).is_empty(), "openUrl only runs on a click");
+        // Links in the player's Resources menu are opened by the learner.
+        let mut res = folder::blank("T", "en").unwrap();
+        res.player = Some(serde_json::from_value(serde_json::json!({ "resources": [{ "id": scormcraft_core::Id::new().to_string(), "type": "link", "title": "More", "url": "https://example.com/policy" }] })).unwrap());
+        assert!(web_addresses(&res).is_empty(), "player resources are links");
     }
 
     #[test]
