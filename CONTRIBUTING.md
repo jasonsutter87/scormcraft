@@ -48,8 +48,10 @@ hotfix/<name>  ─┘
 - **`staging`** is the release candidate: `develop` is merged into it when a release is close.
 - **`main`** holds released code only. It takes pull requests from `staging`, and releases are tagged
   from it (`v0.1.0`, …), which builds the Mac, Windows and Linux packages onto GitHub Releases.
-- The `flow` check refuses a pull request into `develop` that doesn't come from a `feature/` or `hotfix/`
-  branch, one into `staging` that doesn't come from `develop`, and one into `main` that doesn't come from
+- A release starts with a freeze pull request from `release/<x.y.z>` into `develop` that sets the version
+  and turns the CHANGELOG's Unreleased section into that version.
+- The `flow` check refuses a pull request into `develop` that doesn't come from a `feature/`, `hotfix/` or
+  `release/` branch, one into `staging` that doesn't come from `develop`, and one into `main` that doesn't come from
   `staging`. Rulesets on all three branches require pull requests and a green CI, and block force-pushes
   and deletion.
 
@@ -100,7 +102,7 @@ when all of it is green:
 | --- | ------------ |
 | `test` | `cargo build --workspace` and `cargo test --workspace` on Linux |
 | `audit` | `Cargo.lock` names only crates.io; no commit in the pull request has an AI co-author line |
-| `flow` | pull requests into `develop` come from `feature/` or `hotfix/` branches, into `staging` from `develop`, into `main` from `staging` |
+| `flow` | pull requests into `develop` come from `feature/`, `hotfix/` or `release/` branches, into `staging` from `develop`, into `main` from `staging` |
 
 CI has read-only access to the repository and no secrets.
 
