@@ -36,6 +36,9 @@ use crate::xml;
 pub const MAX_BLOCKS: usize = 500;
 /// Group nesting kept as groups; deeper groups are flattened.
 const MAX_GROUP_NEST: usize = 3;
+/// Shape trees nest at most this deep, whatever they hold; deeper content is
+/// skipped before it is walked, so the recursion stays shallow.
+const MAX_WALK_NEST: usize = 24;
 /// Text per block, with room for the markup the sanitiser may add.
 const MAX_TEXT_CHARS: usize = 4_800;
 /// Tallest a cropped picture's uncropped box may grow, as a multiple of the frame.
@@ -124,6 +127,8 @@ pub struct Walker<'w, 'p> {
     order: u32,
     count: usize,
     capped: bool,
+    /// Shape-tree levels being walked right now (bounded by MAX_WALK_NEST).
+    nest: usize,
     pub titles: Vec<TitleCandidate>,
     pub links: Vec<(Id, Link)>,
     pub shape_ids: HashMap<u32, Vec<Id>>,
@@ -131,7 +136,7 @@ pub struct Walker<'w, 'p> {
 
 impl<'w, 'p> Walker<'w, 'p> {
     pub fn new(deck: &'w mut Deck<'p>, pal: &'w Palette, styles: &'w Styles, label: String) -> Self {
-        Walker { deck, pal, styles, on_slide: false, label, order: 0, count: 0, capped: false, titles: Vec::new(), links: Vec::new(), shape_ids: HashMap::new() }
+        Walker { deck, pal, styles, on_slide: false, label, order: 0, count: 0, capped: false, nest: 0, titles: Vec::new(), links: Vec::new(), shape_ids: HashMap::new() }
     }
 
     fn note(&mut self, text: impl AsRef<str>) {
@@ -145,6 +150,16 @@ impl<'w, 'p> Walker<'w, 'p> {
 
     /// Walk the children of a shape tree or group.
     pub fn walk(&mut self, tree: Node, part: &Part, space: &Space, depth: usize, out: &mut Vec<Block>) {
+        if self.nest >= MAX_WALK_NEST {
+            self.note("shapes nested too deeply were skipped.");
+            return;
+        }
+        self.nest += 1;
+        self.walk_level(tree, part, space, depth, out);
+        self.nest -= 1;
+    }
+
+    fn walk_level(&mut self, tree: Node, part: &Part, space: &Space, depth: usize, out: &mut Vec<Block>) {
         for el in tree.children().filter(|c| c.is_element()) {
             if self.count >= MAX_BLOCKS {
                 if !self.capped {

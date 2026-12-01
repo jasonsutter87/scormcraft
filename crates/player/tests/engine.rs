@@ -945,3 +945,63 @@ fn the_learner_can_close_a_shown_layer() {
     // Closing one that is not shown does nothing.
     assert!(p.handle(Input::CloseLayer { layer_id: iid(5) }).is_empty());
 }
+
+fn feeding_course(fan_out: usize) -> Arc<Course> {
+    let sets: Vec<Value> = (0..fan_out).map(|_| json!({ "type": "setVariable", "variableId": id(50), "value": 1, "operator": "add" })).collect();
+    course(
+        vec![slide(
+            10,
+            json!({ "triggers": [
+                { "id": id(40), "event": { "type": "slideStart" }, "actions": sets.clone() },
+                { "id": id(41), "event": { "type": "variableChange", "variableId": id(50) }, "actions": sets }
+            ] }),
+        )],
+        json!({ "variables": [{ "id": id(50), "name": "x", "type": "number", "defaultValue": 0 }] }),
+    )
+}
+
+#[test]
+fn a_self_feeding_trigger_chain_stops_after_the_action_limit() {
+    use scormcraft_player::engine::MAX_CHAIN_ACTIONS;
+    let mut p = Player::new(feeding_course(50), 1);
+    let started = std::time::Instant::now();
+    let fx = p.handle(Input::Start);
+    assert!(started.elapsed().as_secs() < 5, "took {:?}", started.elapsed());
+    let stops: Vec<_> = fx.iter().filter(|e| matches!(e, Effect::TriggerLimit { .. })).collect();
+    assert_eq!(stops, [&Effect::TriggerLimit { slide_id: iid(10) }], "reported exactly once");
+    let changes = fx.iter().filter(|e| matches!(e, Effect::VariableChanged { .. })).count();
+    assert!(changes <= MAX_CHAIN_ACTIONS, "{changes} variable changes ran");
+    // The player is still usable, and the next input starts a fresh budget.
+    let again = p.handle(Input::Tick { ms: 10.0 });
+    assert!(!again.iter().any(|e| matches!(e, Effect::TriggerLimit { .. })));
+}
+
+#[test]
+fn a_chain_just_under_the_limit_runs_to_the_end_without_a_stop() {
+    // 1 slideStart action sets x once; B (fan-out 1) adds 1 per change but
+    // only while x < 500, so the chain is 500 actions long: well under 1,000.
+    let c = course(
+        vec![slide(
+            10,
+            json!({ "triggers": [
+                { "id": id(40), "event": { "type": "slideStart" }, "actions": [{ "type": "setVariable", "variableId": id(50), "value": 1, "operator": "add" }] },
+                { "id": id(41), "event": { "type": "variableChange", "variableId": id(50) },
+                  "conditions": [{ "variableId": id(50), "operator": "<", "value": 500 }],
+                  "actions": [{ "type": "setVariable", "variableId": id(50), "value": 1, "operator": "add" }] }
+            ] }),
+        )],
+        json!({ "variables": [{ "id": id(50), "name": "x", "type": "number", "defaultValue": 0 }] }),
+    );
+    let mut p = Player::new(c, 1);
+    let fx = p.handle(Input::Start);
+    // The existing cascade-depth rule (8) still ends it first; no stop is raised.
+    assert!(!fx.iter().any(|e| matches!(e, Effect::TriggerLimit { .. })));
+}
+
+#[test]
+fn runaway_slides_lists_the_slides_that_hit_the_limit() {
+    let bad = scormcraft_player::runaway_slides(&feeding_course(50));
+    assert_eq!(bad, [iid(10)]);
+    let fine = course(vec![slide(10, json!({}))], json!({}));
+    assert!(scormcraft_player::runaway_slides(&fine).is_empty());
+}

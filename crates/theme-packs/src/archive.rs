@@ -13,6 +13,11 @@ use crate::pack::{PackFormatError, ThemePack};
 
 /// Most entries a pack file may hold.
 pub const MAX_ENTRIES: usize = 600;
+/// Once this much has expanded, the pack must not be more than
+/// `MAX_EXPANSION_RATIO` times larger than the zip itself.
+pub const RATIO_CHECK_BYTES: u64 = 16 * 1024 * 1024;
+/// Highest expanded-to-compressed ratio accepted past `RATIO_CHECK_BYTES`.
+pub const MAX_EXPANSION_RATIO: u64 = 100;
 /// Most bytes all entries may expand to.
 pub const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 /// Most bytes one entry may expand to.
@@ -92,6 +97,9 @@ impl Package {
                 return Err(PackError::Limit(if budget == MAX_ENTRY_BYTES { "entry size" } else { "total expanded size" }));
             }
             total += data.len() as u64;
+            if total > RATIO_CHECK_BYTES && total / (bytes.len() as u64).max(1) > MAX_EXPANSION_RATIO {
+                return Err(PackError::Limit("expansion ratio"));
+            }
             files.insert(path, data);
         }
         Self::from_files(files)
