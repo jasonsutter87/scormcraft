@@ -25,7 +25,7 @@ const MAX_CHECK_ZIP: u64 = 512 * 1024 * 1024;
 /// Largest theme pack file read.
 const MAX_PACK_FILE: u64 = 64 * 1024 * 1024;
 
-fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
+pub(crate) fn tool(name: &str, description: &str, properties: Value, required: &[&str]) -> Value {
     json!({
         "name": name,
         "description": description,
@@ -158,11 +158,11 @@ pub fn tools() -> Vec<Value> {
     ]
 }
 
-fn s<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
+pub(crate) fn s<'a>(args: &'a Value, key: &str) -> Result<&'a str, String> {
     args.get(key).and_then(Value::as_str).filter(|v| !v.is_empty()).ok_or_else(|| format!("{key} is required"))
 }
 
-fn opt<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
+pub(crate) fn opt<'a>(args: &'a Value, key: &str) -> Option<&'a str> {
     args.get(key).and_then(Value::as_str).filter(|v| !v.is_empty())
 }
 
@@ -252,7 +252,7 @@ fn placement(c: &Course, args: &Value) -> Result<(Id, usize), String> {
 }
 
 /// Apply `op` to the course in `f`, save, and say what happened.
-fn commit(f: &Target, mut c: Course, op: Op, said: String) -> Result<String, String> {
+pub(crate) fn commit(f: &Target, mut c: Course, op: Op, said: String) -> Result<String, String> {
     scormcraft_edit::apply(&mut c, op).map_err(|e| format!("not saved: {e}"))?;
     f.save(&c)?;
     Ok(said)

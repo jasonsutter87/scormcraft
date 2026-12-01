@@ -5,6 +5,7 @@
 pub mod app;
 pub mod authoring;
 pub mod folder;
+pub mod interact;
 pub mod mcp;
 pub mod narrate;
 pub mod pack;
