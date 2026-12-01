@@ -124,3 +124,16 @@ fn the_player_raises_text_to_the_minimum() {
     enforce_minimum_text(&mut c);
     assert_eq!(sizes(&c), [16.0, 16.0, 20.0]);
 }
+
+#[test]
+fn in_a_flow_layout_siblings_do_not_sit_on_each_other() {
+    // A list: a dark divider, then a row of text. In a column the layout
+    // places them one after another; their stored positions (all the same
+    // here) mean nothing, so the text is on the page, not on the divider.
+    let rule = block(1, 0.0, json!({ "type": "container", "layout": "free", "fill": "#111111", "children": [] }));
+    let text = block(2, 0.0, json!({ "type": "text", "content": { "en": "<p>Two</p>" }, "style": { "color": "#111111", "fontSize": 18 } }));
+    let column = |layout: &str| block(3, 0.0, json!({ "type": "container", "layout": layout, "children": [rule.clone(), text.clone()] }));
+    assert!(rules(&course(json!([column("column")]), json!({}))).is_empty(), "dark text on the white page");
+    // Placed freely, the same blocks do overlap, and the text is on the divider.
+    assert_eq!(rules(&course(json!([column("free")]), json!({}))), [Rule::Contrast]);
+}
