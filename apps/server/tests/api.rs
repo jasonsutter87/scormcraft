@@ -434,28 +434,6 @@ async fn validate_reports_issues_without_saving() {
     assert!(c.get(&format!("/api/v1/tenants/{t}/courses"), &token).await.body["items"].as_array().unwrap().is_empty());
 }
 
-#[tokio::test]
-async fn imports_a_lectern_course() {
-    let c = Client::new().await;
-    let (token, t) = c.signup("ada@example.com", "Acme").await;
-    let json = std::fs::read_to_string(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/lectern-import/tests/fixtures/JediCourse-converted.lecture.json"
-    ))
-    .unwrap();
-    let req = Request::post(format!("/api/v1/tenants/{t}/import/lectern"))
-        .header("authorization", format!("Bearer {token}"))
-        .body(Body::from(json))
-        .unwrap();
-    let r = c.send(req).await;
-    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
-    assert_eq!(r.body["course"]["revision"], 1);
-    assert_eq!(r.body["pendingAssets"], 112);
-    assert!(r.body["notes"].as_array().unwrap().iter().any(|n| n.as_str().unwrap().contains("invalid or duplicate ids")));
-    let list = c.get(&format!("/api/v1/tenants/{t}/courses"), &token).await;
-    assert_eq!(list.body["items"][0]["slideCount"], 11);
-}
-
 /// POST a course file to the import endpoint.
 async fn import(c: &Client, token: &str, t: &str, body: impl Into<Body>) -> Res {
     c.send(authed("POST", &format!("/api/v1/tenants/{t}/import"), token, None, body)).await
@@ -797,33 +775,6 @@ async fn oversized_bodies_are_payload_too_large_errors() {
     // Handlers that take raw bytes get the same shape from the safety net.
     let r = c.send(authed("POST", "/api/v1/validate", &token, None, "x".repeat(400))).await;
     assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("payload_too_large")));
-}
-
-#[tokio::test]
-async fn a_failed_lectern_import_explains_itself() {
-    let c = Client::new().await;
-    let (token, t) = c.signup("ada@example.com", "Acme").await;
-    let uri = format!("/api/v1/tenants/{t}/import/lectern");
-    let shape = |n: u32| json!({ "id": "dup", "type": "shape", "shape": "circle", "name": format!("s{n}"),
-        "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } });
-    let raw = json!({
-        "id": id(1),
-        "metadata": { "title": { "en": "Dup" } },
-        "scenes": [{ "id": id(2), "name": "S", "slides": [
-            { "id": id(3), "name": "One", "type": "content", "blocks": [shape(1), shape(2)],
-              "triggers": [{ "id": id(5), "event": { "type": "click", "targetId": "dup" }, "actions": [{ "type": "nextSlide" }] }] }
-        ]}]
-    });
-    let r = c.send(authed("POST", &uri, &token, Some("application/json"), raw.to_string())).await;
-    assert_eq!(r.status, StatusCode::UNPROCESSABLE_ENTITY, "{:?}", r.body);
-    assert_eq!(r.body["error"], "invalid");
-    assert!(r.body["notes"][0].as_str().unwrap().contains("replaced 2 invalid or duplicate ids"), "{:?}", r.body);
-    assert!(!r.body["issues"].as_array().unwrap().is_empty());
-
-    let r = c.send(authed("POST", &uri, &token, None, "not json")).await;
-    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::BAD_REQUEST, Some("malformed")));
-    let r = c.send(authed("POST", &uri, &token, None, "[1,2]")).await;
-    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("invalid")));
 }
 
 #[tokio::test]

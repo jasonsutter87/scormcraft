@@ -795,9 +795,6 @@ impl<'a> SlideIds<'a> {
     }
 }
 
-// `lectern-import` finds triggers to drop by this message prefix (and by
-// "has no state" in `check_action_refs`); keep the wording or change both
-// together.
 fn missing(v: &mut Validator, path: &str, what: &str, id: &Id) {
     v.error(path, format!("refers to unknown {what} \"{id}\""));
 }
@@ -1109,7 +1106,6 @@ mod tests {
 
     /// Pins every reference check in `check_integrity`: one broken
     /// reference of each kind, with the exact path and message reported
-    /// (`lectern-import` depends on both).
     #[test]
     fn every_dangling_reference_kind_is_reported_with_its_path() {
         let b = |n: u32, extra: serde_json::Value| {

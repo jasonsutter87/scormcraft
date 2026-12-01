@@ -287,10 +287,9 @@ pub struct ImportResponse {
     pub course: CourseResponse,
     /// What the importer changed or could not keep, for the person importing.
     pub notes: Vec<String>,
-    /// Files the course refers to that were not stored (a Lectern asset
-    /// library, or package files of a type SCORMCraft doesn't keep).
+    /// Files the course refers to that were not stored (package files of a type SCORMCraft doesn't keep).
     pub pending_assets: usize,
-    /// What the file was: `scormcraft`, `lectern`, `storyline`, or `scorm …` with its version.
+    /// What the file was: `scormcraft`, `storyline`, `pptx`, or `scorm …` with its version.
     #[serde(default)]
     pub format: String,
 }
