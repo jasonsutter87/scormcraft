@@ -993,8 +993,8 @@ fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
             return Some(new_block(geo, BlockKind::Video { src, provider: VideoProvider::SelfHosted, autoplay: false, captions: None, chapters: Vec::new() }));
         }
     }
-    let url = child(node, "url").and_then(|u| u.text()).map(str::trim).filter(|u| u.starts_with("https://"));
-    if let Some(url) = url {
+    let url = ["url", "embed"].into_iter().find_map(|k| child(node, k).and_then(|u| u.text()).and_then(web_address));
+    if let Some(url) = url.as_deref() {
         let provider = if url.contains("youtube.com") || url.contains("youtu.be") {
             VideoProvider::Youtube
         } else if url.contains("vimeo.com") {
@@ -1003,10 +1003,28 @@ fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
             VideoProvider::SelfHosted
         };
         let src = MediaSrc::try_from(url).ok()?;
-        return Some(new_block(geo, BlockKind::Video { src, provider, autoplay: false, captions: None, chapters: Vec::new() }));
+        // "Play automatically", Storyline's default for a video.
+        let autoplay = node.attribute("play") == Some("auto");
+        return Some(new_block(geo, BlockKind::Video { src, provider, autoplay, captions: None, chapters: Vec::new() }));
     }
     sh.notes.count("videos with no file or web address were skipped");
     None
+}
+
+/// The web address a Storyline web video plays: the address itself, or the
+/// `src` of the embed code pasted in (`<iframe src="https://www.youtube.com/embed/...">`).
+fn web_address(text: &str) -> Option<String> {
+    let text = text.trim();
+    let url = if text.starts_with("https://") {
+        text.to_owned()
+    } else {
+        let at = text.find("src=")? + 4;
+        let rest = &text[at..];
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let inner = &rest[1..];
+        inner[..inner.find(quote)?].replace("&amp;", "&")
+    };
+    (url.starts_with("https://") && !url.contains(char::is_whitespace)).then_some(url)
 }
 
 /// A hotspot (`clkAreaRect`, `clkAreaOval` ...): an invisible area that
@@ -1169,6 +1187,15 @@ mod tests {
         assert!((14.0..=18.0).contains(&s), "{s}");
         assert_eq!(fitted_size(words.trim(), 16.0, 1.2, 280.0, 252.0), None, "fits already");
         assert_eq!(fitted_size("Hi", 29.0, 1.2, 280.0, 36.0), None);
+    }
+
+    #[test]
+    fn a_web_video_plays_the_address_in_its_embed_code() {
+        let code = r#"<iframe width="560" height="315" src="https://www.youtube.com/embed/abc123?si=x&amp;y=1" title="YouTube video player"></iframe>"#;
+        assert_eq!(web_address(code).as_deref(), Some("https://www.youtube.com/embed/abc123?si=x&y=1"));
+        assert_eq!(web_address(" https://vimeo.com/1 ").as_deref(), Some("https://vimeo.com/1"));
+        assert_eq!(web_address(r#"<iframe src="http://example.com/v"></iframe>"#), None, "https only");
+        assert_eq!(web_address("<iframe></iframe>"), None);
     }
 
     #[test]
