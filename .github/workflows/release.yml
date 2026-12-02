@@ -1,8 +1,9 @@
-# SCORMCraft for Windows and Linux. A tag like v0.2.0 builds the packages and
+# SCORMCraft for Mac, Windows and Linux. A tag like v0.2.0 builds the packages and
 # publishes them to this repo's GitHub Release for that tag;
 # running it by hand (Actions > Release > Run workflow) only builds them, as
-# downloadable artifacts. Tags are made on main (see CONTRIBUTING.md). The Mac DMG
-# is built on a Mac: scripts/release-mac.sh.
+# downloadable artifacts. Tags are made on main (see CONTRIBUTING.md). The Mac app
+# (Apple silicon) is built here too; scripts/release-mac.sh still builds it on a Mac
+# by hand if ever needed.
 #
 # Publishing uses the workflow's own GITHUB_TOKEN (contents: write on the
 # publish job only). The update signing key is the only other secret; it lives in the
@@ -31,6 +32,10 @@ jobs:
             types: --package-types msi
           - os: ubuntu-24.04
             types: --package-types deb --package-types appimage
+          # Apple silicon. The same build as apps/studio/macos/bundle.sh on a Mac: the app is
+          # signed ad hoc (sharing it needs a Developer ID and notarization, as before).
+          - os: macos-15
+            types: ""
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -59,6 +64,7 @@ jobs:
 
       # The player that exported courses ship; build.rs puts it in the program.
       - name: Player
+        if: runner.os != 'macOS'
         shell: bash
         run: |
           (cd apps/player-web && dx build --platform web --profile player --locked)
@@ -69,12 +75,26 @@ jobs:
           fi
 
       - name: Package
+        if: runner.os != 'macOS'
         shell: bash
         working-directory: apps/studio
         run: dx bundle --desktop --release --locked --no-default-features --features desktop ${{ matrix.types }} --out-dir ../../dist
 
       # Fixed names, so the site's "latest" download links never change.
+      # The Mac app and DMG (target/mac), and the update file the app installs: the app, packed so it
+      # unpacks as SCORMCraft.app. It is signed in the publish job, with the other update files.
+      - name: Mac app, DMG and update file
+        if: runner.os == 'macOS'
+        shell: bash
+        run: |
+          sh apps/studio/macos/bundle.sh --dmg
+          mkdir -p out
+          cp target/mac/SCORMCraft.dmg out/SCORMCraft.dmg
+          COPYFILE_DISABLE=1 tar -czf out/SCORMCraft.app.tar.gz -C target/mac SCORMCraft.app
+          ls -la out
+
       - name: Name the packages
+        if: runner.os != 'macOS'
         shell: bash
         run: |
           mkdir -p out
@@ -139,11 +159,12 @@ jobs:
           mkdir -p frag
           cd out
           # Only the files the app installs by itself; a .deb is installed by the package manager.
-          python3 ../scripts/update-manifest.py sign SCORMCraft-windows-x64.msi SCORMCraft-linux-x86_64.AppImage
+          python3 ../scripts/update-manifest.py sign SCORMCraft-windows-x64.msi SCORMCraft-linux-x86_64.AppImage SCORMCraft.app.tar.gz
           python3 ../scripts/update-manifest.py fragment --platform windows-x86_64 --url "$base/SCORMCraft-windows-x64.msi" SCORMCraft-windows-x64.msi
           python3 ../scripts/update-manifest.py fragment --platform linux-x86_64-appimage --url "$base/SCORMCraft-linux-x86_64.AppImage" SCORMCraft-linux-x86_64.AppImage
-          # The Mac files are built and signed on the Mac (scripts/release-mac.sh); join them if they're already here.
-          gh release download "$TAG" -R "${{ github.repository }}" -p 'platform-darwin-*.json' -D . || true
+          python3 ../scripts/update-manifest.py fragment --platform darwin-aarch64 --url "$base/SCORMCraft.app.tar.gz" SCORMCraft.app.tar.gz
+          # An Intel Mac build made by hand (scripts/release-mac.sh) joins in if it's on the release.
+          gh release download "$TAG" -R "${{ github.repository }}" -p 'platform-darwin-x86_64.json' -D . || true
           python3 ../scripts/update-manifest.py manifest --tag "$TAG" --key-id "$KEY_ID" --out latest.json platform-*.json
           ls -la
 

@@ -25,7 +25,10 @@ No subscription, no account, no lock-in.
   old SCORM packages, and keep editing them.
 - **Build like a designer.** Slides, layers, triggers, variables, quizzes,
   animation and a timeline, on a canvas that feels like a design tool.
-- **Add a voice.** Generate narration with captions, or record your own.
+- **Build with AI.** SCORMCraft is an MCP server: ask Claude (or any MCP
+  assistant) for a course and it builds it in the app, live.
+- **Add a voice.** Add narration and time captions on its waveform
+  (generated voices are coming as a download).
 - **Publish anywhere.** SCORM 1.2, SCORM 2004, xAPI, or a plain website.
 - **Get feedback.** Share a review copy; reviewers comment in their browser,
   with no account needed.
@@ -58,6 +61,33 @@ Open it and start building: there's nothing to sign up for.
 
 **Coming from Storyline?** Import one of your `.story` files first. You'll get
 a report of anything that changed on the way in.
+
+## Build courses with AI (MCP server)
+
+SCORMCraft includes a [Model Context Protocol](https://modelcontextprotocol.io)
+server, so Claude Desktop, Claude Code or any MCP client can build courses for
+you: designed slides from plain words, quizzes, layers, triggers and variables,
+theme packs, accessibility checks, Storyline/PowerPoint/SCORM import, and SCORM
+1.2/2004, xAPI or web export, with a check that the zip is ready for SCORM Cloud
+or any LMS.
+
+1. In SCORMCraft, open **AI assistants…** (course library › **…**) and turn it on.
+2. Copy the setup it shows into Claude Desktop (Settings › Developer › Edit Config):
+
+   ```json
+   "scormcraft": {
+     "command": "/Applications/SCORMCraft.app/Contents/MacOS/SCORMCraft",
+     "args": ["mcp"]
+   }
+   ```
+
+   or, in Claude Code: `claude mcp add scormcraft -- /Applications/SCORMCraft.app/Contents/MacOS/SCORMCraft mcp`
+3. Ask: *"Make a five-minute fire safety course with a short quiz, and export it
+   for SCORM 2004."* Changes appear in the editor as they're made.
+
+The connection is off until you turn it on, local to your computer and
+key-protected. It also works on course folders without the app
+(`cargo run -p scormcraft-cli -- mcp`). Tools and safety: [docs/mcp.md](docs/mcp.md).
 
 ## Help and community
 
