@@ -19,6 +19,7 @@ mod error;
 mod fonts;
 mod media;
 mod path;
+mod preset;
 mod question;
 mod shapes;
 mod slide;

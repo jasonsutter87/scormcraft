@@ -396,6 +396,15 @@ pub enum AnimationType {
     Grow,
     Shrink,
     Float,
+    // Exits: the block flies off the slide to the left, right, top or bottom.
+    SlideOutLeft,
+    SlideOutRight,
+    SlideOutUp,
+    SlideOutDown,
+    // Turns and grows in from nothing.
+    SpinIn,
+    // Turns and shrinks away to nothing.
+    SpinOut,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

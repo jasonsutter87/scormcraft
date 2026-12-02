@@ -10,6 +10,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 - **Motion paths from Storyline now import and play.** A "Move [object] along [path]" trigger runs the path when the learner clicks (or whatever event you chose), and "when the animation completes" triggers run when it arrives. Line and curved (custom) paths keep their duration, easing, "Run backwards", "Turn to follow the path" and Relative Start Point (each move carries on from where the object is now). A path nothing triggers plays on the slide's timeline at its own start. In the editor, a motion path has a "Wait for a trigger" option, and triggers can "Move an object along its path" and react when "An object finishes moving along its path". Course format 1.4.0; older courses open unchanged.
 
+- **Storyline hotspots now import.** Rectangular and oval hotspots come over as invisible clickable areas that keep their triggers; the editor outlines them in blue so you can find them, and learners never see them.
+- **Storyline animations carry over far more often.** Fly in and out keep their direction, and spin, grow and turn, grow and shrink, shape, grow emphasis and shake emphasis map to the closest SCORMCraft effect. New effects: "Fly out to left/right/top/bottom", "Spin in" and "Spin out". Course format 1.5.0; older courses open unchanged.
+- **More Storyline shapes import:** stars, parallelograms, trapezoids, diamonds, pentagons, hexagons, octagons, plus signs, chevrons, round-same-side-corner rectangles and callouts (with their tails). Sliders keep their variable, range and step, and characters import as pictures when their image is in the file.
+
 ### Removed
 
 - **Self-hosted server: hosted libSQL (Turso) databases.** The optional `--features remote` build is gone; `SCORMCRAFT_DB` is a SQLite file path. Its client carried an outdated TLS stack with published advisories, and no release ever included it. The desktop app is unaffected.

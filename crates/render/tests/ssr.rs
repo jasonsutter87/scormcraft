@@ -184,6 +184,28 @@ fn editing_shows_every_block_unless_timed() {
     assert!(render(true, 6000.0).contains("scormcraft-block-shape"), "timed at 6 s, it has");
 }
 
+#[test]
+fn a_hotspot_is_tinted_in_the_editor_and_invisible_to_learners() {
+    let course: Course = serde_json::from_value(json!({
+        "id": id(1),
+        "metadata": { "title": { "en": "Spots" } },
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{
+            "id": id(3), "name": "One", "type": "content",
+            "blocks": [{ "id": id(10), "type": "hotspot", "position": { "x": 0, "y": 0 }, "size": { "width": 50, "height": 50 } }]
+        }]}]
+    }))
+    .unwrap();
+    let props = EditingHarnessProps { course: Arc::new(course.clone()), slide: Id::try_from(id(3)).unwrap(), timed: false, at_ms: 0.0 };
+    let mut dom = VirtualDom::new_with_props(EditingHarness, props);
+    dom.rebuild_in_place();
+    let editing = dioxus_ssr::render(&dom);
+    assert!(editing.contains("outline:1px dashed") && editing.contains("rgba(37,99,235"), "{editing}");
+    let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { course: Arc::new(course), slide: Id::try_from(id(3)).unwrap() });
+    dom.rebuild_in_place();
+    let playing = dioxus_ssr::render(&dom);
+    assert!(playing.contains("aria-label=\"Hotspot\"") && !playing.contains("dashed"), "{playing}");
+}
+
 /// A shape with a hover state that recolours and moves it.
 fn stateful_course() -> Course {
     serde_json::from_value(json!({
@@ -306,6 +328,7 @@ fn what_a_learner_can_click_is_reachable_by_keyboard() {
     assert!(button.contains("<button") && button.contains("type=\"button\"") && button.contains(">Go<"), "{button}");
     let bare = block_html(&html, 11);
     assert!(bare.contains("<button") && bare.contains("aria-label=\"Hotspot\""), "an unnamed hotspot still has a name: {bare}");
+    assert!(!bare.contains("rgba(37,99,235"), "a learner never sees a hotspot: {bare}");
     let named = block_html(&html, 12);
     assert!(named.contains("aria-label=\"The red door\""), "the author's label wins: {named}");
     let marker = block_html(&html, 13);

@@ -90,7 +90,7 @@ impl Frame {
 /// Animations that bring a block in: it is hidden before they start.
 fn is_entrance(a: AnimationType) -> bool {
     use AnimationType::*;
-    matches!(a, FadeIn | SlideLeft | SlideRight | SlideUp | SlideDown | ZoomIn | BounceIn | Typewriter | Wipe | Blur | Grow | Flip)
+    matches!(a, FadeIn | SlideLeft | SlideRight | SlideUp | SlideDown | ZoomIn | BounceIn | Typewriter | Wipe | Blur | Grow | Flip | SpinIn)
 }
 
 /// The size Grow starts from and Shrink ends at.
@@ -101,7 +101,7 @@ fn apply(a: AnimationType, p: f64, raw: f64, reduced: bool, f: &mut Frame) {
     let inv = 1.0 - p;
     if reduced {
         match a {
-            FadeOut | ZoomOut | Shrink | BounceOut => f.opacity = Some(inv),
+            FadeOut | ZoomOut | Shrink | BounceOut | SlideOutLeft | SlideOutRight | SlideOutUp | SlideOutDown | SpinOut => f.opacity = Some(inv),
             _ if is_entrance(a) => f.opacity = Some(p),
             _ => {}
         }
@@ -115,6 +115,32 @@ fn apply(a: AnimationType, p: f64, raw: f64, reduced: bool, f: &mut Frame) {
         SlideRight => f.transform.push(format!("translateX({:.2}%)", -inv * 100.0)),
         SlideUp => f.transform.push(format!("translateY({:.2}%)", inv * 100.0)),
         SlideDown => f.transform.push(format!("translateY({:.2}%)", -inv * 100.0)),
+        // Exits carry on past the block's own edge and fade, so a block that
+        // is not at the slide's edge still ends up gone.
+        SlideOutLeft => {
+            f.opacity = Some(inv);
+            f.transform.push(format!("translateX({:.2}%)", -p * 100.0));
+        }
+        SlideOutRight => {
+            f.opacity = Some(inv);
+            f.transform.push(format!("translateX({:.2}%)", p * 100.0));
+        }
+        SlideOutUp => {
+            f.opacity = Some(inv);
+            f.transform.push(format!("translateY({:.2}%)", -p * 100.0));
+        }
+        SlideOutDown => {
+            f.opacity = Some(inv);
+            f.transform.push(format!("translateY({:.2}%)", p * 100.0));
+        }
+        SpinIn => {
+            f.opacity = Some(p);
+            f.transform.push(format!("rotate({:.2}deg) scale({p:.4})", -inv * 360.0));
+        }
+        SpinOut => {
+            f.opacity = Some(inv);
+            f.transform.push(format!("rotate({:.2}deg) scale({inv:.4})", p * 360.0));
+        }
         ZoomIn => f.transform.push(format!("scale({p:.4})")),
         ZoomOut => f.transform.push(format!("scale({inv:.4})")),
         // Grow fades in from a little smaller; Zoom comes from nothing.
@@ -315,6 +341,46 @@ mod tests {
             { "objectId": "00000001-0000-4000-8000-000000000000", "startTime": 0, "duration": 1000, "animation": animation, "easing": easing }
         ]})).unwrap();
         frame(&block(json!({})), Some(&t), 500.0)
+    }
+
+    #[test]
+    fn fly_out_leaves_in_its_direction_and_stays_gone() {
+        let t = |animation: &str| -> Timeline {
+            serde_json::from_value(json!({ "entries": [
+                { "objectId": "00000001-0000-4000-8000-000000000000", "startTime": 0, "duration": 1000, "animation": animation, "easing": "linear" }
+            ]})).unwrap()
+        };
+        let b = block(json!({}));
+        for (name, moved) in [
+            ("slideOutLeft", "translateX(-50.00%)"),
+            ("slideOutRight", "translateX(50.00%)"),
+            ("slideOutUp", "translateY(-50.00%)"),
+            ("slideOutDown", "translateY(50.00%)"),
+        ] {
+            let mid = frame(&b, Some(&t(name)), 500.0);
+            assert_eq!((mid.transform.as_slice(), mid.opacity), ([moved.to_owned()].as_slice(), Some(0.5)), "{name}");
+            let end = frame(&b, Some(&t(name)), 2000.0);
+            assert_eq!(end.opacity, Some(0.0), "{name} leaves the block gone");
+        }
+        assert_eq!(frame(&b, Some(&t("slideOutLeft")), 0.0).opacity, Some(1.0), "an exit starts with the block in place");
+    }
+
+    #[test]
+    fn spin_in_turns_up_from_nothing_and_spin_out_turns_away() {
+        let timeline = |animation: &str| -> Timeline {
+            serde_json::from_value(json!({ "entries": [
+                { "objectId": "00000001-0000-4000-8000-000000000000", "startTime": 1000, "duration": 1000, "animation": animation, "easing": "linear" }
+            ]})).unwrap()
+        };
+        let b = block(json!({}));
+        let (spin_in, spin_out) = (timeline("spinIn"), timeline("spinOut"));
+        assert_eq!(frame(&b, Some(&spin_in), 0.0).opacity, Some(0.0), "hidden until it starts");
+        let mid = frame(&b, Some(&spin_in), 1500.0);
+        assert_eq!((mid.opacity, mid.transform), (Some(0.5), vec!["rotate(-180.00deg) scale(0.5000)".to_owned()]));
+        assert_eq!(frame(&b, Some(&spin_in), 3000.0), Frame::default());
+        let out = frame(&b, Some(&spin_out), 1500.0);
+        assert_eq!((out.opacity, out.transform), (Some(0.5), vec!["rotate(180.00deg) scale(0.5000)".to_owned()]));
+        assert_eq!(frame(&b, Some(&spin_out), 3000.0).opacity, Some(0.0));
     }
 
     #[test]

@@ -217,7 +217,9 @@ fn hotspot(env: &Env, block: &Block, shape: HotspotShape, feedback: Option<&Bloc
         .filter(|l| !l.is_empty())
         .unwrap_or_else(|| plain_label(env, feedback));
     let label = if label.is_empty() { block.base.name.clone().unwrap_or_else(|| "Hotspot".into()) } else { label };
-    rsx! { button { r#type: "button", "aria-label": "{label}", style: "all:unset;position:absolute;inset:0;cursor:pointer;{radius}" } }
+    // Invisible to a learner; the editor tints it so it can be found.
+    let marked = if env.editing { "background:rgba(37,99,235,.12);outline:1px dashed rgba(37,99,235,.55);outline-offset:-1px;" } else { "" };
+    rsx! { button { r#type: "button", "aria-label": "{label}", style: "all:unset;position:absolute;inset:0;cursor:pointer;{radius}{marked}" } }
 }
 
 /// The policy every embed runs under, prepended to the author's HTML as a

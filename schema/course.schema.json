@@ -108,7 +108,13 @@
         "blur",
         "grow",
         "shrink",
-        "float"
+        "float",
+        "slideOutLeft",
+        "slideOutRight",
+        "slideOutUp",
+        "slideOutDown",
+        "spinIn",
+        "spinOut"
       ],
       "type": "string"
     },
@@ -7837,7 +7843,7 @@
       ]
     }
   },
-  "$id": "urn:scormcraft:course:1.4.0",
+  "$id": "urn:scormcraft:course:1.5.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "a11y": {
@@ -7931,7 +7937,7 @@
       "type": "array"
     },
     "schemaVersion": {
-      "default": "1.4.0",
+      "default": "1.5.0",
       "description": "Format version the document was written in. A document without one\nis read as the current version, which is only right while there has\nnever been a second version.",
       "type": "string"
     },
@@ -7997,6 +8003,6 @@
     "metadata",
     "scenes"
   ],
-  "title": "SCORMCraft course, format 1.4.0",
+  "title": "SCORMCraft course, format 1.5.0",
   "type": "object"
 }

@@ -537,3 +537,151 @@ fn paths_and_moves_that_cannot_be_kept_are_noted() {
     assert!(has_note(&got, "OnAnimationComplete"), "{:?}", got.notes);
     assert!(got.course.check().is_ok());
 }
+
+/// Slide 2 with `objects` added after its title.
+fn with_objects(objects: &str) -> Imported {
+    with_files(|f| replace(f, "story/slides/slide2.xml", "</shapeLst>", &format!("{objects}</shapeLst>"))).unwrap()
+}
+
+/// A rectangle on slide 2 that shows for the whole slide, with `effects`.
+fn rect_with(name: &str, effects: &str) -> String {
+    format!(
+        r#"<rect g="{name}" name="{name}"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/>
+<bG><solidFill><clr><srgbClr val="112233"/></clr></solidFill><noLine/></bG><loc l="10" t="10" r="110" b="60"/><animEffect>{effects}</animEffect></rect>"#
+    )
+}
+
+fn effects_of(got: &Imported, name: &str) -> Vec<AnimationType> {
+    let s = slide(&got.course, "Second");
+    let id = &block(s, name).base.id;
+    s.base.timeline.as_ref().map(|t| t.entries.iter().filter(|e| &e.object_id == id).map(|e| e.animation).collect()).unwrap_or_default()
+}
+
+#[test]
+fn fly_effects_keep_their_direction_in_and_out() {
+    let fly = |entr: &str, exit: &str| format!(r#"<entr><fly dir="{entr}" dur="PT1S"/></entr><exit><fly dir="{exit}" dur="PT1S"/></exit>"#);
+    let objects = [("Fl", fly("l", "r")), ("Fr", fly("r", "l")), ("Ft", fly("t", "b")), ("Fb", fly("b", "t"))].map(|(n, e)| rect_with(n, &e)).concat();
+    let got = with_objects(&objects);
+    use AnimationType::*;
+    assert_eq!(effects_of(&got, "Fl"), [SlideRight, SlideOutRight]);
+    assert_eq!(effects_of(&got, "Fr"), [SlideLeft, SlideOutLeft]);
+    assert_eq!(effects_of(&got, "Ft"), [SlideDown, SlideOutDown]);
+    assert_eq!(effects_of(&got, "Fb"), [SlideUp, SlideOutUp]);
+    assert!(!has_note(&got, "effect \"fly\""), "{:?}", got.notes);
+}
+
+#[test]
+fn spin_grow_and_emphasis_effects_map_to_the_closest_effect() {
+    let e = |entr: &str, exit: &str| format!(r#"<entr><{entr} dur="PT1S"/></entr><exit><{exit} dur="PT1S"/></exit>"#);
+    let objects = [
+        ("A", e("spinGrow", "spinGrow")),
+        ("B", e("growShrink", "growShrink")),
+        ("C", e("growTurn", "growTurn")),
+        ("D", e("shpMask", "shpMask")),
+        ("E", e("spin", "fade")),
+        ("F", e("growEmphasisAnimation", "shakeEmphasisAnimation")),
+    ]
+    .map(|(n, x)| rect_with(n, &x))
+    .concat();
+    let got = with_objects(&objects);
+    use AnimationType::*;
+    assert_eq!(effects_of(&got, "A"), [SpinIn, SpinOut]);
+    assert_eq!(effects_of(&got, "B"), [Grow, Shrink]);
+    assert_eq!(effects_of(&got, "C"), [SpinIn, SpinOut]);
+    assert_eq!(effects_of(&got, "D"), [ZoomIn, ZoomOut]);
+    assert_eq!(effects_of(&got, "E"), [SpinIn, FadeOut]);
+    assert_eq!(effects_of(&got, "F"), [Pulse, Shake]);
+    assert!(!has_note(&got, "has no match"), "{:?}", got.notes);
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn an_effect_with_no_match_is_still_noted() {
+    let got = with_objects(&rect_with("Odd", r#"<entr><mystery dur="PT1S"/></entr>"#));
+    assert!(has_note(&got, "entrance effect \"mystery\" has no match"), "{:?}", got.notes);
+}
+
+fn shape_xml(tag: &str, geom: &str, text: &str) -> String {
+    format!(
+        r#"<{tag} g="{tag}" name="Shape"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/>
+<bG><solidFill><clr><srgbClr val="445566"/></clr></solidFill><solidLine><clr><srgbClr val="000000"/></clr></solidLine><lineStyle w="2"/></bG>
+<loc l="100" t="200" r="300" b="300"/>{geom}<text/><plain>{text}</plain></{tag}>"#
+    )
+}
+
+#[test]
+fn preset_shapes_without_text_become_filled_and_lined_drawings() {
+    for tag in ["star", "parallelogram", "roundSameSideCorner", "hexagon", "rectCallout"] {
+        let got = with_objects(&shape_xml(tag, "", ""));
+        let b = block(slide(&got.course, "Second"), "Shape");
+        let BlockKind::Svg { markup: Some(m), .. } = &b.kind else { panic!("{tag}: {:?}", b.kind) };
+        assert!(m.contains("<path d=\"M") && m.contains("fill=\"#445566\"") && m.contains("stroke=\"#000000\""), "{tag}: {m}");
+        assert!(!has_note(&got, &format!("{tag} objects are not supported")), "{tag}: {:?}", got.notes);
+        assert!(got.course.check().is_ok(), "{tag}");
+    }
+}
+
+#[test]
+fn a_callout_with_text_keeps_its_tail_outside_the_object() {
+    let geom = r#"<prstGeom><roundRectCallout vertexSet="true" showV="true"><v x="0.5" y="1.5"/></roundRectCallout></prstGeom>"#;
+    let got = with_objects(&shape_xml("roundRectCallout", geom, "Hello"));
+    let b = block(slide(&got.course, "Second"), "Shape");
+    let BlockKind::Text { style, .. } = &b.kind else { panic!("not text") };
+    // The object is 200 by 100; the tail ends 50 below it, so the block is taller.
+    assert_eq!((b.base.position.x, b.base.position.y, b.base.size.width, b.base.size.height), (100.0, 200.0, 200.0, 150.0));
+    assert_eq!(style.inset.map(|i| i.bottom), Some(50.0), "the words stay in the body");
+    assert!(matches!(&b.base.clip, Some(scormcraft_core::schema::ClipPath::Path { d }) if d.contains("L100 150L")), "{:?}", b.base.clip);
+    assert_eq!(b.base.fill.as_ref().map(|c| c.as_str()), Some("#445566"));
+    assert!(has_note(&got, "outlines of shapes"), "{:?}", got.notes);
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn a_character_is_a_picture() {
+    let char_xml = r#"<char g="ch" name="Character" assetG="m-pic"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/><loc l="20" t="20" r="120" b="220"/></char>"#;
+    let got = with_objects(char_xml);
+    assert!(matches!(block(slide(&got.course, "Second"), "Character").kind, BlockKind::Image { .. }));
+    let lost = with_objects(&char_xml.replace("m-pic", "m-gone"));
+    assert!(has_note(&lost, "characters whose picture is not in the Storyline file were skipped"), "{:?}", lost.notes);
+}
+
+#[test]
+fn a_hotspot_is_an_invisible_clickable_block_that_keeps_its_triggers() {
+    let spot = |tag: &str, name: &str| {
+        format!(
+            r#"<{tag} g="{tag}" name="{name}"><tmCtxLst><txtTmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst>
+<trigLst><trig g="ht"><data enabled="true" event="OnClick" action="jumpToSlide" actSubType="spec"><slide jumpG="s1"/></data><condLst/></trig></trigLst>
+<stateLst/><loc l="50" t="60" r="250" b="160"/></{tag}>"#
+        )
+    };
+    let got = with_objects(&[spot("clkAreaRect", "Spot"), spot("clkAreaOval", "Round")].concat());
+    let s = slide(&got.course, "Second");
+    let b = block(s, "Spot");
+    assert!(matches!(b.kind, BlockKind::Hotspot { shape: scormcraft_core::schema::HotspotShape::Rectangle, .. }), "{:?}", b.kind);
+    assert_eq!((b.base.position.x, b.base.position.y, b.base.size.width, b.base.size.height), (50.0, 60.0, 200.0, 100.0));
+    assert!(b.base.fill.is_none() && b.base.border.is_none());
+    let click = s.base.triggers.iter().find(|t| matches!(&t.event, TriggerEvent::Click { target_id } if target_id == &b.base.id)).expect("the click trigger is kept");
+    assert!(matches!(click.actions.as_slice(), [TriggerAction::GoToSlide { .. }]), "{:?}", click.actions);
+    assert!(matches!(block(s, "Round").kind, BlockKind::Hotspot { shape: scormcraft_core::schema::HotspotShape::Circle, .. }));
+    assert!(!has_note(&got, "clkArea"), "{:?}", got.notes);
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn a_slider_keeps_its_variable_range_and_step() {
+    let slider = |var: &str| {
+        format!(
+            r#"<slider g="sl" name="Slide it" varG="{var}"><tmCtxLst><txtTmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/>
+<loc l="20" t="400" r="220" b="440"/><track start="1" end="5"><bg/></track><ticks step="2" style="none"/></slider>"#
+        )
+    };
+    let got = with_objects(&slider("v-score"));
+    let b = block(slide(&got.course, "Second"), "Slide it");
+    let BlockKind::Slider { min, max, step, variable_id, .. } = &b.kind else { panic!("not a slider") };
+    assert_eq!((*min, *max, *step), (1.0, 5.0, 2.0));
+    let score = got.course.variables.iter().find(|v| v.name == "Score").expect("the variable").id.clone();
+    assert_eq!(variable_id.as_ref(), Some(&score));
+    assert!(got.course.check().is_ok());
+    let text_var = with_objects(&slider("v-name"));
+    assert!(has_note(&text_var, "sliders that are not bound to a number variable were skipped"), "{:?}", text_var.notes);
+}

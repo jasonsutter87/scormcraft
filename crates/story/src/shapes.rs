@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use scormcraft_core::schema::{
-    AnimationType, Block, BlockKind, Border, BorderStyle, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, ImageBlockFit,
+    AnimationType, Block, BlockKind, Border, BorderStyle, ClipPath, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, HotspotShape, ImageBlockFit,
     ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextOverflow, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
     MAX_AUDIO_MS, MAX_TIMELINE_SEC,
 };
@@ -19,7 +19,7 @@ use roxmltree::Node;
 use serde_json::{json, Value};
 
 use crate::ctx::{Frame, Owner, Pending, Placed, Scope, Shared};
-use crate::story::MediaKind;
+use crate::story::{MediaKind, VarType};
 use crate::text::{self, Align, Look, Text};
 use crate::vtt;
 use crate::xml::{attr, child, children, duration_ms, flag, guid, num};
@@ -96,12 +96,15 @@ fn convert_one<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, kids
         }
     } else {
         match tag {
-            "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "line" | "triangle" | "rightTriangle" => {
+            t if matches!(t, "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "line" | "triangle" | "rightTriangle") || crate::preset::is_preset(t) => {
                 let ph = child(node, "ph").and_then(|p| p.attribute("g")).and_then(|g| sc.placeholders.get(g)).copied();
                 text_or_shape(sh, node, &geo, &links, ph)
             }
             "btn" => button(sh, node, &geo),
-            "pic" | "svgimage" => image(sh, node, &geo),
+            // A character is a picture of a person in a pose.
+            "pic" | "svgimage" | "char" => image(sh, node, &geo),
+            t if t.starts_with("clkArea") => Some(hotspot(sh, node, &geo)),
+            "slider" => slider(sh, node, &geo),
             "video" => video(sh, node, &geo),
             "marker" => marker(sh, node, &geo),
             "group" => {
@@ -229,6 +232,8 @@ fn animations(sh: &mut Shared, n: Node, id: &scormcraft_core::Id, t: Option<Timi
     }
 }
 
+/// SCORMCraft's closest effect to one of Storyline's. `dir` is the side a fly
+/// effect comes from (entrance) or goes to (exit).
 fn effect_kind(exit: bool, name: &str, dir: &str) -> Option<AnimationType> {
     use AnimationType as A;
     Some(match (exit, name) {
@@ -239,14 +244,28 @@ fn effect_kind(exit: bool, name: &str, dir: &str) -> Option<AnimationType> {
             "r" | "br" => A::SlideLeft,
             _ => A::SlideUp,
         },
+        (true, "fly") => match dir {
+            "t" | "tl" | "tr" => A::SlideOutUp,
+            "l" | "bl" => A::SlideOutLeft,
+            "r" | "br" => A::SlideOutRight,
+            _ => A::SlideOutDown,
+        },
         (false, "float") => if dir == "desc" { A::SlideDown } else { A::SlideUp },
         (false, "zoom") => A::ZoomIn,
-        (false, "grow") => A::Grow,
+        // "Shape" reveals the object from its middle outward.
+        (false, "shpMask") => A::ZoomIn,
+        (true, "shpMask") => A::ZoomOut,
+        (false, "grow" | "growShrink") => A::Grow,
+        (true, "shrink" | "growShrink") => A::Shrink,
         (false, "wipe") => A::Wipe,
         (false, "bounce") => A::BounceIn,
+        (false, "spin" | "spinGrow" | "growTurn") => A::SpinIn,
+        (true, "spin" | "spinGrow" | "growTurn") => A::SpinOut,
+        // Emphasis effects Storyline lists with the entrance.
+        (_, "growEmphasisAnimation") => A::Pulse,
+        (_, "shakeEmphasisAnimation") => A::Shake,
         (true, "fade") => A::FadeOut,
         (true, "zoom") => A::ZoomOut,
-        (true, "shrink") => A::Shrink,
         (true, "bounce") => A::BounceOut,
         _ => return None,
     })
@@ -555,6 +574,17 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
     }
     let radius = if tag == "roundRect" { round2(geo.w.min(geo.h) * ROUND_RECT) } else { 0.0 };
     let has_triggers = child(node, "trigLst").is_some_and(|l| children(l, "trig").next().is_some());
+    // Preset shapes (stars, callouts ...) draw as a path; a callout's tail can
+    // lie outside the object's rectangle, so its block grows to hold it.
+    let outline = crate::preset::outline(node, tag, geo.w, geo.h);
+    let grown;
+    let geo = match &outline {
+        Some(o) => {
+            grown = Geo { x: round2(geo.x - o.left), y: round2(geo.y - o.top), w: round2(geo.w + o.left + o.right), h: round2(geo.h + o.top + o.bottom), ..*geo };
+            &grown
+        }
+        None => geo,
+    };
     let mut block = match text_of(node, Some(links)) {
         Some(t) => {
             if t.cut {
@@ -564,6 +594,10 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
                 sh.notes.count("text that shows a variable (%Name%) shows its value as the course plays; Storyline's own variables other than the quiz score stay as typed");
             }
             let mut style = text_style(&t.look, node);
+            if let Some(o) = outline.as_ref().filter(|o| o.left + o.top + o.right + o.bottom > 0.0) {
+                let base = style.inset.unwrap_or_default();
+                style.inset = Some(Sides { top: base.top + o.top, right: base.right + o.right, bottom: base.bottom + o.bottom, left: base.left + o.left });
+            }
             if ph.is_some() && !matches!(node.attribute("vertAlign"), Some("t" | "m" | "b")) {
                 style.vertical_align = text_style(&t.look, ph.unwrap_or(node)).vertical_align;
             }
@@ -574,6 +608,9 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
             let visible = p.line.is_some() || p.fill.as_deref().is_some_and(|f| f != "transparent");
             if !visible && !has_triggers {
                 return None;
+            }
+            if let Some(o) = &outline {
+                return Some(outlined(geo, o, &p));
             }
             let shape = match tag {
                 "oval" | "ellipse" => ShapeKind::Circle,
@@ -586,6 +623,16 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
             new_block(geo, BlockKind::Shape { shape, icon_id: None, color })
         }
     };
+    if let Some(o) = &outline {
+        // The outline cuts the text block to shape, which would cut a line
+        // round it too, so the line is left off.
+        block.base.clip = Some(ClipPath::Path { d: o.d.clone() });
+        if p.line.is_some() {
+            sh.notes.count("outlines of shapes (stars, callouts ...) that hold text were left off");
+        }
+        block.base.fill = p.fill.as_deref().and_then(color_of);
+        return Some(block);
+    }
     // Shapes would otherwise paint the default grey.
     block.base.fill = p.fill.as_deref().and_then(color_of).or_else(|| matches!(block.kind, BlockKind::Shape { .. }).then(|| Color::hex("transparent")));
     if let Some(line) = &p.line {
@@ -599,6 +646,23 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
         block.base.border = Some(Border { width: 0.0, radius, ..Border::default() });
     }
     Some(block)
+}
+
+/// A shape with no text as an SVG of its outline, filled and lined as the
+/// object is.
+fn outlined(geo: &Geo, o: &crate::preset::Outline, p: &Paint) -> Block {
+    let fill = p.fill.as_deref().filter(|f| *f != "transparent").unwrap_or("none");
+    let stroke = match &p.line {
+        Some((c, w)) if *w > 0.0 => format!(" stroke=\"{c}\" stroke-width=\"{w}\" stroke-linejoin=\"round\""),
+        _ => String::new(),
+    };
+    let markup = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{w}\" height=\"{h}\" overflow=\"visible\"><path d=\"{d}\" fill=\"{fill}\"{stroke}/></svg>",
+        w = geo.w,
+        h = geo.h,
+        d = o.d
+    );
+    new_block(geo, BlockKind::Svg { src: String::new(), markup: Some(markup) })
 }
 
 /// Whether text holds a `%Variable%` reference, which Storyline fills in as it plays.
@@ -714,7 +778,11 @@ fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>
 
 fn image(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let Some(asset) = guid(node, "assetG").and_then(|g| sh.asset(g)) else {
-        sh.notes.count("pictures whose file is not in the Storyline file were skipped");
+        sh.notes.count(if node.tag_name().name() == "char" {
+            "characters whose picture is not in the Storyline file were skipped"
+        } else {
+            "pictures whose file is not in the Storyline file were skipped"
+        });
         return None;
     };
     let src = MediaSrc::try_from(asset.0).ok()?;
@@ -744,6 +812,42 @@ fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     }
     sh.notes.count("videos with no file or web address were skipped");
     None
+}
+
+/// A hotspot (`clkAreaRect`, `clkAreaOval` ...): an invisible area that
+/// takes clicks and runs the triggers on it.
+fn hotspot(sh: &mut Shared, node: Node, geo: &Geo) -> Block {
+    let tag = node.tag_name().name();
+    let shape = if tag.contains("Oval") || tag.contains("Ellipse") { HotspotShape::Circle } else { HotspotShape::Rectangle };
+    if !matches!(tag, "clkAreaRect" | "clkAreaOval" | "clkAreaEllipse") {
+        sh.notes.count(format!("{tag} hotspots became rectangular hotspots"));
+    }
+    new_block(geo, BlockKind::Hotspot { shape, points: None, feedback: None, action: None })
+}
+
+/// A slider bound to its variable. The range is the track's start and end
+/// and the step the ticks'; the slider looks like SCORMCraft's own.
+fn slider(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
+    let Some((variable, _)) = guid(node, "varG").and_then(|g| sh.vars.get(g)).filter(|(_, kind)| *kind == VarType::Number).cloned() else {
+        sh.notes.count("sliders that are not bound to a number variable were skipped");
+        return None;
+    };
+    let track = child(node, "track");
+    let min = track.and_then(|t| num(t, "start")).filter(|v| v.is_finite()).unwrap_or(0.0);
+    let max = track.and_then(|t| num(t, "end")).filter(|v| v.is_finite() && *v > min).unwrap_or(min + 100.0);
+    let step = child(node, "ticks").and_then(|t| num(t, "step")).filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0);
+    let kind = BlockKind::Slider {
+        min,
+        max,
+        step,
+        default_value: min,
+        variable_id: Some(variable),
+        label: None,
+        show_value: false,
+        track_color: Color::hex("#d1d5db"),
+        fill_color: Color::hex("#2563eb"),
+    };
+    Some(new_block(geo, kind))
 }
 
 fn marker(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
@@ -881,7 +985,9 @@ mod tests {
         assert_eq!(effect_kind(false, "fly", "t"), Some(A::SlideDown));
         assert_eq!(effect_kind(false, "float", "asc"), Some(A::SlideUp));
         assert_eq!(effect_kind(true, "fade", "none"), Some(A::FadeOut));
-        assert_eq!(effect_kind(true, "fly", "b"), None);
+        assert_eq!(effect_kind(true, "fly", "b"), Some(A::SlideOutDown));
+        assert_eq!(effect_kind(true, "fly", "l"), Some(A::SlideOutLeft));
+        assert_eq!(effect_kind(true, "mystery", ""), None);
         assert_eq!(effect_kind(false, "swivel", ""), None);
     }
 

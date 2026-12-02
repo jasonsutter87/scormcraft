@@ -48,7 +48,7 @@ impl Category {
 }
 
 /// Every effect the player can play, by category, with its name.
-pub const EFFECTS: [(AnimationType, Category, &str); 20] = [
+pub const EFFECTS: [(AnimationType, Category, &str); 26] = [
     (AnimationType::FadeIn, Category::Entrance, "Fade"),
     (AnimationType::SlideUp, Category::Entrance, "Fly in from below"),
     (AnimationType::SlideDown, Category::Entrance, "Fly in from above"),
@@ -57,6 +57,7 @@ pub const EFFECTS: [(AnimationType, Category, &str); 20] = [
     (AnimationType::ZoomIn, Category::Entrance, "Zoom"),
     (AnimationType::Grow, Category::Entrance, "Grow"),
     (AnimationType::BounceIn, Category::Entrance, "Bounce"),
+    (AnimationType::SpinIn, Category::Entrance, "Spin in"),
     (AnimationType::Flip, Category::Entrance, "Flip"),
     (AnimationType::Wipe, Category::Entrance, "Wipe"),
     (AnimationType::Typewriter, Category::Entrance, "Typewriter"),
@@ -69,6 +70,11 @@ pub const EFFECTS: [(AnimationType, Category, &str); 20] = [
     (AnimationType::ZoomOut, Category::Exit, "Zoom out"),
     (AnimationType::Shrink, Category::Exit, "Shrink"),
     (AnimationType::BounceOut, Category::Exit, "Bounce out"),
+    (AnimationType::SlideOutLeft, Category::Exit, "Fly out to left"),
+    (AnimationType::SlideOutRight, Category::Exit, "Fly out to right"),
+    (AnimationType::SlideOutUp, Category::Exit, "Fly out to top"),
+    (AnimationType::SlideOutDown, Category::Exit, "Fly out to bottom"),
+    (AnimationType::SpinOut, Category::Exit, "Spin out"),
 ];
 
 /// The easing curves, with their names.
@@ -93,7 +99,7 @@ pub const PATHS: [(MotionPathType, &str, &str); 5] = [
 /// Effects that scale or turn, for which the origin matters.
 pub fn uses_origin(a: AnimationType) -> bool {
     use AnimationType::*;
-    matches!(a, ZoomIn | ZoomOut | Grow | Shrink | BounceIn | BounceOut | Pulse | Spin | Flip)
+    matches!(a, ZoomIn | ZoomOut | Grow | Shrink | BounceIn | BounceOut | Pulse | Spin | SpinIn | SpinOut | Flip)
 }
 
 pub fn category_of(a: AnimationType) -> Category {
