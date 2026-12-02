@@ -11,42 +11,53 @@ dioxus = { version = "=0.7.10", features = ["router"] }
 gloo-net = { version = "0.7.0", default-features = false, features = ["http", "json"] }
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 gloo-timers = { version = "0.4.0", features = ["futures"] }
-scormcraft-a11y = { version = "0.1.0", path = "../../crates/a11y" }
-scormcraft-api = { version = "0.1.0", path = "../../crates/api" }
-scormcraft-core = { version = "0.1.0", path = "../../crates/core" }
-scormcraft-designs = { version = "0.1.0", path = "../../crates/designs" }
-scormcraft-edit = { version = "0.1.0", path = "../../crates/edit" }
-scormcraft-player = { version = "0.1.0", path = "../../crates/player" }
-scormcraft-platform = { version = "0.1.0", path = "../../crates/platform" }
-scormcraft-player-ui = { version = "0.1.0", path = "../../crates/player-ui" }
-scormcraft-render = { version = "0.1.0", path = "../../crates/render" }
-scormcraft-theme-packs = { version = "0.1.0", path = "../../crates/theme-packs", default-features = false }
+scormcraft-a11y = { version = "0.2.0", path = "../../crates/a11y" }
+scormcraft-api = { version = "0.2.0", path = "../../crates/api" }
+scormcraft-core = { version = "0.2.0", path = "../../crates/core" }
+scormcraft-designs = { version = "0.2.0", path = "../../crates/designs" }
+scormcraft-edit = { version = "0.2.0", path = "../../crates/edit" }
+scormcraft-player = { version = "0.2.0", path = "../../crates/player" }
+scormcraft-platform = { version = "0.2.0", path = "../../crates/platform" }
+scormcraft-player-ui = { version = "0.2.0", path = "../../crates/player-ui" }
+scormcraft-render = { version = "0.2.0", path = "../../crates/render" }
+scormcraft-theme-packs = { version = "0.2.0", path = "../../crates/theme-packs", default-features = false }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 uuid = { version = "1.29.0", features = ["js"] }
 wasm-bindgen-futures = "0.4.79"
-web-sys = { version = "0.3.106", features = ["Window", "Location", "console", "Performance", "AudioContext", "BaseAudioContext", "AudioBuffer", "HtmlAudioElement", "HtmlMediaElement", "Blob", "BlobPropertyBag", "Url", "Document", "Element", "HtmlElement", "HtmlAnchorElement", "KeyboardEvent", "EventTarget", "NodeList", "Node", "DomRect", "DomRectList", "HtmlTextAreaElement", "Range", "Selection", "Navigator", "Clipboard", "HtmlInputElement", "HtmlHeadElement", "DomTokenList", "Storage"] }
+web-sys = { version = "0.3.106", features = ["Window", "Location", "console", "Performance", "AudioContext", "BaseAudioContext", "AudioBuffer", "HtmlAudioElement", "HtmlMediaElement", "Blob", "BlobPropertyBag", "Url", "Document", "Element", "HtmlElement", "HtmlAnchorElement", "KeyboardEvent", "EventTarget", "NodeList", "Node", "DomRect", "DomRectList", "HtmlTextAreaElement", "Range", "Selection", "Navigator", "Clipboard", "HtmlInputElement", "HtmlHeadElement", "DomTokenList", "Storage", "CacheStorage", "Cache", "Response", "ResponseInit", "Headers", "ServiceWorkerContainer"] }
 
 # The Mac app: the same studio in a native window, with the SCORMCraft server
 # running inside it. Desktop-only dependencies are optional.
 axum = { version = "0.8.9", optional = true }
 http-body-util = { version = "0.1.5", optional = true }
-scormcraft-auth = { version = "0.1.0", path = "../../crates/auth", optional = true }
-scormcraft-server = { version = "0.1.0", path = "../server", optional = true }
-scormcraft-store = { version = "0.1.0", path = "../../crates/store", optional = true }
-scormcraft-updater = { version = "0.1.0", path = "../../crates/updater", optional = true }
+scormcraft-auth = { version = "0.2.0", path = "../../crates/auth", optional = true }
+scormcraft-server = { version = "0.2.0", path = "../server", optional = true }
+scormcraft-cli = { version = "0.2.0", path = "../cli", optional = true }
+scormcraft-store = { version = "0.2.0", path = "../../crates/store", optional = true }
+scormcraft-updater = { version = "0.2.0", path = "../../crates/updater", optional = true }
 rfd = { version = "0.17.2", default-features = false, optional = true }
 tokio = { version = "1.54.1", features = ["rt-multi-thread", "sync", "time"], optional = true }
 tower = { version = "0.5.3", features = ["util"], optional = true }
+
+# The in-browser studio at tryscormcraft.com/try: no server, so it imports and
+# exports courses itself, with the same libraries the server uses.
+scormcraft-export = { version = "0.2.0", path = "../../crates/export", optional = true }
+scormcraft-pptx = { version = "0.2.0", path = "../../crates/pptx", optional = true }
+scormcraft-scorm = { version = "0.2.0", path = "../../crates/scorm", optional = true }
+scormcraft-story = { version = "0.2.0", path = "../../crates/story", optional = true }
 
 # Off the web (the Mac app, native tests): recordings are decoded in Rust.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 symphonia = { version = "0.5.4", default-features = false, features = ["mp3", "wav", "pcm", "ogg", "vorbis", "flac", "isomp4", "aac"] }
 
 [dev-dependencies]
+ureq = { version = "3.5.0", default-features = false }
 dioxus-ssr = "=0.7.10"
 
 [features]
 default = ["web"]
 web = ["dioxus/web"]
-desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-auth", "dep:scormcraft-store", "dep:scormcraft-updater", "dep:rfd", "dep:tokio", "dep:tower"]
+# The studio with no server: courses are kept in the visitor's browser (`crate::try_mode`).
+try = ["web", "dep:scormcraft-export", "dep:scormcraft-pptx", "dep:scormcraft-scorm", "dep:scormcraft-story", "scormcraft-theme-packs/builtin"]
+desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-cli", "dep:scormcraft-auth", "dep:scormcraft-store", "dep:scormcraft-updater", "dep:rfd", "dep:tokio", "dep:tower"]

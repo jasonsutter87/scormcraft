@@ -313,3 +313,20 @@ fn inserting_into_a_big_course_checks_ids_without_copying_them_all() {
     assert_eq!(apply(&mut c, Op::InsertBlock { parent: Parent::Slide(iid(6)), index: 0, block: shape(2_999) }).unwrap_err(), EditError::DuplicateId(iid(2_999)));
     assert_eq!(apply(&mut c, Op::InsertBlock { parent: Parent::Slide(iid(6)), index: 0, block: shape(21) }).unwrap_err(), EditError::DuplicateId(iid(21)));
 }
+
+/// What the desktop editor does when an AI assistant saves the open course:
+/// the new course arrives as one step, and undo brings the author's back.
+#[test]
+fn a_whole_new_course_is_one_undoable_step() {
+    let mine = course();
+    let mut theirs = mine.clone();
+    theirs.scenes[0].name = "Renamed by an assistant".into();
+    let mut doc = mine.clone();
+    let mut h = History::default();
+    h.apply(&mut doc, Op::ReplaceCourse { course: Box::new(theirs.clone()) }, None).unwrap();
+    assert_eq!(doc, theirs);
+    assert!(h.undo(&mut doc).unwrap());
+    assert_eq!(doc, mine, "undo restores the author's course exactly");
+    assert!(h.redo(&mut doc).unwrap());
+    assert_eq!(doc, theirs);
+}

@@ -58,6 +58,7 @@ pub fn select_text(selector: &str) {
 }
 
 /// Put `text` on the clipboard.
+#[cfg_attr(feature = "try", allow(dead_code))] // only the review link's Copy button uses it
 pub fn copy_text(text: &str) {
     if let Some(w) = web_sys::window() {
         let _ = w.navigator().clipboard().write_text(text);

@@ -15,7 +15,7 @@ were at the edges and in the things that are expensive to change later:
 |---|---|---|
 | 1 | No version in the path. Every future breaking change would be a flag day for clients that already exist by then. | High (cheapest to fix now) |
 | 2 | Axum's own rejections (bad `Path<Id>`, bad revision, missing `?name=`, wrong content type, 405, 413, a rejected `Bytes` body) answered plain text or an empty body. Clients needed two error parsers. | High |
-| 3 | A failed Lectern import returned `400 malformed` with only the final error and dropped the importer's notes, which explain the failure. A conversion that produced an invalid course is a validation failure, not a syntax error. | Medium |
+| 3 | A failed prototype import returned `400 malformed` with only the final error and dropped the importer's notes, which explain the failure. A conversion that produced an invalid course is a validation failure, not a syntax error. | Medium |
 | 4 | Lists (courses, assets, revisions) returned bare arrays with no way to page. Adding paging later to a bare array is a breaking change; adding it to an envelope is not. | High |
 | 5 | Error codes were free strings with the status doing double duty: login failure and an expired session were both `unauthorized` ("sign in required" for a wrong password); a missing CSRF header was a generic `forbidden`; oversized and wrong-content-type bodies were `malformed`. | Medium |
 | 6 | Body-shape errors (valid JSON, wrong shape) were `400 malformed`, but `/validate` and every other "the content is wrong" case use `422` with issues. | Medium |
@@ -44,9 +44,9 @@ and `src/page.rs`.
 - **Status rule, stated once:** `400 malformed` = could not be parsed;
   `422 invalid` = parsed, breaks a rule, with `issues[].path` (JSON pointer,
   `""` for the whole body). Wrong-shape JSON is now `422` (was `400`).
-- **Lectern import** errors carry `notes` (new optional `ErrorBody.notes`).
+- **Prototype import** errors carry `notes` (new optional `ErrorBody.notes`).
   Conversion that yields an invalid course is `422 invalid` with issues and
-  notes; non-JSON is `400`; JSON that is not a Lectern course is `422`; too
+  notes; non-JSON is `400`; JSON that is not a prototype course is `422`; too
   large is `413`. The studio shows the notes under the issues.
 - **Pagination.** `GET` on courses, assets and revisions returns
   `Page<T> = { items, nextCursor }`, newest first, `?limit=` 1 to 200
@@ -85,7 +85,7 @@ and `src/page.rs`.
 | 8 | Missing/wrong `Content-Type` on a JSON route -> `400 malformed` | `415 unsupported_media_type` |
 | 9 | Bad id or number in path/query, wrong method, unknown route sometimes -> plain text/empty body | `400 malformed` / `405 method_not_allowed` / `404 not_found`, all as `ErrorBody` |
 | 10 | Upload without `?name=` -> plain-text `400` | `422 invalid`, issue path `/name` |
-| 11 | Lectern import failure -> `400 malformed`, no notes | `422 invalid` with `issues` and `notes` (`400` only for non-JSON, `413` if too large) |
+| 11 | Prototype import failure -> `400 malformed`, no notes | `422 invalid` with `issues` and `notes` (`400` only for non-JSON, `413` if too large) |
 | 12 | `ErrorBody` had no `notes` | optional `notes` array (additive for readers) |
 | 13 | Unauthenticated request with a bad parameter -> parameter error | `401` first |
 
@@ -107,7 +107,7 @@ Library-level: `ErrorBody` gained a field (struct literals need `notes`),
   written down. Not built: it needs an op wire format, which is a long-lived
   format and deserves its own decision record.
 - **No `ETag`/`If-Match`, no `Idempotency-Key`.** Creates are idempotent by
-  design (client-chosen ids: a replay is `409 already_exists`; the Lectern
+  design (client-chosen ids: a replay is `409 already_exists`; the prototype
   import takes its id from the file). A `PUT` replay after a lost response is
   a `409` with `currentRevision`; the client can `GET` and see its own save.
   The one non-idempotent write is asset upload (a retry stores a duplicate).

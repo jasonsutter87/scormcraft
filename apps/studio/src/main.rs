@@ -20,36 +20,53 @@ mod library;
 mod review;
 mod skin;
 mod team;
+#[cfg(feature = "try")]
+mod try_mode;
+#[cfg(all(feature = "try", feature = "desktop"))]
+compile_error!("`try` is the studio without a server and `desktop` has one inside it; build one or the other");
 
 use dioxus::prelude::*;
 use scormcraft_api::{Me, TenantInfo};
 
 const STYLES: &str = include_str!("studio.css");
 
-#[derive(Routable, Clone, PartialEq)]
-#[rustfmt::skip]
-enum Route {
-    #[layout(Shell)]
-        #[route("/")]
-        Library {},
-        #[route("/courses/:id")]
-        Editor { id: String },
-        #[route("/team")]
-        Team {},
-        #[route("/assets")]
-        Assets {},
-        #[route("/account")]
-        Account {},
-    #[end_layout]
-    #[route("/login")]
-    Login {},
-    /// An invitation's link: the token follows a `#`, so no server sees it.
-    #[route("/invite")]
-    Invite {},
-    /// A reviewer's page: no account, the token is the credential.
-    #[route("/review/:token")]
-    Review { token: String },
+/// One person and no accounts: the desktop app, and the in-browser studio at
+/// tryscormcraft.com/try. There is no sign-in, team or account page.
+pub const LOCAL: bool = cfg!(any(feature = "desktop", feature = "try"));
+
+/// The studio's pages. In a module of its own because Rust 1.100 reports
+/// "unreachable call" inside the code Dioxus's `Routable` derive generates
+/// (dioxus 0.7.10), and a lint can only be allowed for that code here.
+mod routes {
+    #![allow(unreachable_code)]
+    use super::*;
+
+    #[derive(Routable, Clone, PartialEq)]
+    #[rustfmt::skip]
+    pub enum Route {
+        #[layout(Shell)]
+            #[route("/")]
+            Library {},
+            #[route("/courses/:id")]
+            Editor { id: String },
+            #[route("/team")]
+            Team {},
+            #[route("/assets")]
+            Assets {},
+            #[route("/account")]
+            Account {},
+        #[end_layout]
+        #[route("/login")]
+        Login {},
+        /// An invitation's link: the token follows a `#`, so no server sees it.
+        #[route("/invite")]
+        Invite {},
+        /// A reviewer's page: no account, the token is the credential.
+        #[route("/review/:token")]
+        Review { token: String },
+    }
 }
+pub use routes::Route;
 
 /// Who is signed in and which organisation they are working in.
 #[derive(Clone, Copy)]
@@ -79,6 +96,14 @@ fn main() {
     {
         // PODIUM_* settings from before the rename still count.
         scormcraft_core::compat::adopt_legacy_env();
+        // `SCORMCraft mcp`: the server AI assistants (Claude Desktop, Claude
+        // Code) start, on stdin and stdout, instead of a window. It reaches
+        // this app's courses through the connection the app opens when the
+        // author turns AI assistants on (`desktop::bridge`).
+        if std::env::args().nth(1).as_deref() == Some("mcp") {
+            let code = scormcraft_cli::mcp::run();
+            std::process::exit(if code == std::process::ExitCode::SUCCESS { 0 } else { 1 });
+        }
         desktop::launch(App);
     }
     #[cfg(not(feature = "desktop"))]
@@ -88,6 +113,19 @@ fn main() {
             let hash = web_sys::window().and_then(|w| w.location().hash().ok()).unwrap_or_default();
             let _ = OPENED_HASH.set(hash.trim_start_matches('#').to_owned());
         }
+        // In /try the studio's files are kept in the browser: the service
+        // worker serves them, and what was kept is read before the studio starts.
+        #[cfg(all(feature = "try", target_arch = "wasm32"))]
+        {
+            if let Some(w) = web_sys::window() {
+                let _ = w.navigator().service_worker().register(&format!("{}/sw.js", try_mode::BASE));
+            }
+            wasm_bindgen_futures::spawn_local(async {
+                try_mode::load().await;
+                dioxus::launch(App);
+            });
+        }
+        #[cfg(not(all(feature = "try", target_arch = "wasm32")))]
         dioxus::launch(App);
     }
 }
@@ -108,6 +146,24 @@ fn DesktopUpdates() -> Element {
     return rsx! { desktop::updates::UpdateToast {} };
     #[cfg(not(feature = "desktop"))]
     rsx! {}
+}
+
+/// The AI assistants dialog (`desktop::assistants`), in the desktop app only.
+#[component]
+fn DesktopAssistants() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! {
+        document::Style { {desktop::assistants::STYLES} }
+        desktop::assistants::AssistantsHost {}
+    };
+    #[cfg(not(feature = "desktop"))]
+    rsx! {}
+}
+
+/// Open the AI assistants dialog (desktop only; elsewhere nothing).
+pub fn open_assistants() {
+    #[cfg(feature = "desktop")]
+    desktop::assistants::open();
 }
 
 /// The Mac app's test bridge, in its main window only.
@@ -141,6 +197,7 @@ fn App() -> Element {
             DesktopFiles {}
             DesktopDrive {}
             DesktopUpdates {}
+            DesktopAssistants {}
         }
         // In the Mac app a reload starts the studio over (see `page::reload`).
         for n in [reloads()] {
@@ -165,7 +222,7 @@ fn SkinStyle() -> Element {
 
 #[component]
 fn Login() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! { ToLibrary {} };
     }
     rsx! { auth::AuthPage {} }
@@ -173,7 +230,7 @@ fn Login() -> Element {
 
 #[component]
 fn Invite() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! { ToLibrary {} };
     }
     rsx! { team::InvitePage {} }
@@ -184,7 +241,7 @@ fn Review(token: String) -> Element {
     rsx! { review::ReviewPage { token } }
 }
 
-/// The Mac app has one person and no accounts, so the pages about accounts
+/// The Mac app (and /try) has one person and no accounts, so the pages about accounts
 /// (sign in, invitations, team, account) lead back to the courses.
 #[component]
 fn ToLibrary() -> Element {
@@ -204,7 +261,7 @@ fn Library() -> Element {
 
 #[component]
 fn Team() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! { ToLibrary {} };
     }
     rsx! { team::TeamPage {} }
@@ -217,7 +274,7 @@ fn Assets() -> Element {
 
 #[component]
 fn Account() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! { ToLibrary {} };
     }
     rsx! { account::AccountPage {} }
@@ -245,9 +302,9 @@ fn Shell() -> Element {
                 session.set(me);
                 Ok(())
             }
-            // The Mac app signs its one local profile in itself; there is no
+            // The Mac app (and /try) signs its one local profile in itself; there is no
             // sign-in page to send anyone to.
-            Err(e) if e.is_unauthorized() && cfg!(feature = "desktop") => Err(e.describe()),
+            Err(e) if e.is_unauthorized() && LOCAL => Err(e.describe()),
             Err(e) if e.is_unauthorized() => {
                 nav.replace(Route::Login {});
                 Ok(())
@@ -271,7 +328,7 @@ fn Shell() -> Element {
                                 span { class: "brand-mark", "aria-hidden": "true" }
                                 span { "SCORMCraft" }
                             }
-                            if !cfg!(feature = "desktop") {
+                            if !LOCAL {
                                 if let Some(t) = &tenant {
                                     span { class: "studio-tenant", "{t.name}" }
                                 }
@@ -300,7 +357,7 @@ fn DesktopUpdatesMenu() -> Element {
 /// account) has a plain Assets link; the web studio has the account menu.
 #[component]
 fn HeaderActions() -> Element {
-    if cfg!(feature = "desktop") {
+    if LOCAL {
         return rsx! {
             Link { class: "studio-button ghost small", to: Route::Assets {}, "Assets" }
             DesktopUpdatesMenu {}

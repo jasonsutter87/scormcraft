@@ -305,8 +305,7 @@ fn by_look(leaves: Vec<Leaf>, c: &mut Content) {
     let mut best: Option<(usize, usize, Vec<String>)> = None; // (groups, depth, keys)
     let mut seen = BTreeSet::new();
     for l in leaves.iter().filter(|_| true) {
-        for k in 0..l.path.len() {
-            let c_id = &l.path[k];
+        for (k, c_id) in l.path.iter().enumerate() {
             if !seen.insert(c_id.clone()) || title_path.get(k) == Some(c_id) && title_path.get(k + 1).is_some() && false {
                 continue;
             }

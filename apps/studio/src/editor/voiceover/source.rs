@@ -207,7 +207,7 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
     let mut languages: Vec<String> = options.iter().map(|v| v.language.clone()).collect();
     languages.dedup();
     let unavailable = match &list {
-        Some(Ok(v)) if !v.available => Some("Kokoro isn't installed on this server. Set SCORMCRAFT_KOKORO_DIR to the folder with the Kokoro model and restart it.".to_owned()),
+        Some(Ok(v)) if !v.available => Some(unavailable_message().to_owned()),
         Some(Err(e)) => Some(e.describe()),
         _ => None,
     };
@@ -263,6 +263,19 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
             if let Some(b) = busy { span { class: "vo-busy", "{b}" } }
             if let Some(msg) = unavailable { p { class: "vo-note", "{msg}" } }
         }
+    }
+}
+
+/// Why voiceover can't be generated here, in the words this person needs. The
+/// app and the browser version don't include the speech model yet (a download
+/// for it is planned); on a self-hosted server it is the admin's to install.
+fn unavailable_message() -> &'static str {
+    if cfg!(feature = "try") {
+        "Generating voiceover isn't available in the browser version. You can upload a recording instead, and make subtitles from it."
+    } else if crate::LOCAL {
+        "Generating voiceover isn't included in this version of SCORMCraft yet: it needs a speech model that a coming update will let you download. You can upload a recording instead, and make subtitles from it."
+    } else {
+        "Kokoro isn't installed on this server. Set SCORMCRAFT_KOKORO_DIR to the folder with the Kokoro model and restart it."
     }
 }
 

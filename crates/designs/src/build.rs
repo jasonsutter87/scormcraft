@@ -215,6 +215,9 @@ fn head(c: &Content, s: &Scale, hero: bool, centred: bool, on: Option<&'static s
     out
 }
 
+/// The narrowest a design makes a button.
+const MIN_BUTTON_WIDTH: f64 = 160.0;
+
 fn actions(c: &Content, centred: bool) -> Option<Value> {
     if c.buttons.is_empty() {
         return None;
@@ -226,7 +229,11 @@ fn actions(c: &Content, centred: bool) -> Option<Value> {
             let mut b = b.clone();
             if let Some(o) = b.as_object_mut() {
                 o.remove("rotation");
-                o.insert("flow".into(), flow(json!("hug"), json!({ "fixed": 48 })));
+                // Hugging its label alone, a short one ("Start") makes a sliver of a button.
+                let min = o.get("flow").and_then(|f| f.get("minWidth")).cloned().unwrap_or(json!(MIN_BUTTON_WIDTH));
+                let mut f = flow(json!("hug"), json!({ "fixed": 48 }));
+                f["minWidth"] = min;
+                o.insert("flow".into(), f);
             }
             b
         })

@@ -2332,7 +2332,7 @@ version = "1.1.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "1bd49230192a3797a9a4d6abe9b3eed6f7fa4c8a8a4947977c6f80025f92cbd8"
 dependencies = [
- "rustix 1.1.5",
+ "rustix 1.1.6",
  "windows-link 0.2.1",
 ]
 
@@ -3890,7 +3890,7 @@ version = "0.6.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "57804b2c9b69967f1536a56f86297e367a33b19e98852ed624b84551cdbc0d90"
 dependencies = [
- "rustix 1.1.5",
+ "rustix 1.1.6",
 ]
 
 [[package]]
@@ -5605,9 +5605,9 @@ dependencies = [
 
 [[package]]
 name = "rustix"
-version = "1.1.5"
+version = "1.1.6"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "891efababe418670775f199f0d233d84843c227a0949a883ce15b37c78d6629d"
+checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
 dependencies = [
  "bitflags 2.13.2",
  "errno",
@@ -5763,7 +5763,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "scormcraft-a11y"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scormcraft-core",
  "serde_json",
@@ -5771,7 +5771,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-api"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "scormcraft-core",
@@ -5781,7 +5781,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-auth"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "argon2",
  "hex",
@@ -5794,21 +5794,31 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-cli"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
+ "roxmltree",
+ "scormcraft-a11y",
+ "scormcraft-api",
+ "scormcraft-auth",
  "scormcraft-core",
  "scormcraft-designs",
+ "scormcraft-edit",
+ "scormcraft-export",
+ "scormcraft-pptx",
  "scormcraft-scorm",
+ "scormcraft-story",
  "scormcraft-theme-packs",
  "scormcraft-tts",
  "serde",
  "serde_json",
+ "serde_path_to_error",
+ "ureq",
  "zip",
 ]
 
 [[package]]
 name = "scormcraft-core"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -5824,7 +5834,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-designs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scormcraft-core",
  "scormcraft-theme-packs",
@@ -5833,11 +5843,11 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-docx"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scormcraft-edit"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "scormcraft-core",
  "serde",
@@ -5847,7 +5857,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-export"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "roxmltree",
  "scormcraft-core",
@@ -5860,15 +5870,15 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-fonts"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scormcraft-i18n"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scormcraft-platform"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dioxus",
  "gloo-timers 0.4.0",
@@ -5880,7 +5890,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-player"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -5891,7 +5901,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-player-ui"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dioxus",
  "gloo-timers 0.4.0",
@@ -5909,7 +5919,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-player-web"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "dioxus",
  "gloo-net 0.7.0",
@@ -5922,7 +5932,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-pptx"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "roxmltree",
  "scormcraft-core",
@@ -5934,7 +5944,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-render"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ammonia",
  "dioxus",
@@ -5952,7 +5962,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-scorm"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "regex",
@@ -5966,7 +5976,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-server"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "chrono",
@@ -6001,7 +6011,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-store"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "async-trait",
  "chrono",
@@ -6018,7 +6028,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-story"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -6033,7 +6043,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-studio"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "axum",
  "dioxus",
@@ -6046,15 +6056,20 @@ dependencies = [
  "scormcraft-a11y",
  "scormcraft-api",
  "scormcraft-auth",
+ "scormcraft-cli",
  "scormcraft-core",
  "scormcraft-designs",
  "scormcraft-edit",
+ "scormcraft-export",
  "scormcraft-platform",
  "scormcraft-player",
  "scormcraft-player-ui",
+ "scormcraft-pptx",
  "scormcraft-render",
+ "scormcraft-scorm",
  "scormcraft-server",
  "scormcraft-store",
+ "scormcraft-story",
  "scormcraft-theme-packs",
  "scormcraft-updater",
  "serde",
@@ -6062,6 +6077,7 @@ dependencies = [
  "symphonia",
  "tokio",
  "tower 0.5.3",
+ "ureq",
  "uuid",
  "wasm-bindgen-futures",
  "web-sys",
@@ -6069,11 +6085,11 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-templates"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scormcraft-theme-packs"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "regex",
  "scormcraft-core",
@@ -6086,7 +6102,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-tts"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ort",
  "serde_json",
@@ -6095,7 +6111,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-updater"
-version = "0.1.0"
+version = "0.2.0"
 dependencies = [
  "ring",
  "serde",
@@ -6105,7 +6121,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-xapi"
-version = "0.1.0"
+version = "0.2.0"
 
 [[package]]
 name = "scraper"
@@ -6953,7 +6969,7 @@ dependencies = [
  "fastrand",
  "getrandom 0.3.4",
  "once_cell",
- "rustix 1.1.5",
+ "rustix 1.1.6",
  "windows-sys 0.61.2",
 ]
 
@@ -8469,7 +8485,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "9993aa5be5a26815fe2c3eacfc1fde061fc1a1f094bf1ad2a18bf9c495dd7414"
 dependencies = [
  "gethostname",
- "rustix 1.1.5",
+ "rustix 1.1.6",
  "x11rb-protocol",
 ]
 
