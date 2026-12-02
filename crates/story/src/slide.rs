@@ -138,6 +138,12 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
     if let Some(list) = child(root, "trigLst") {
         sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Slide, trig }));
     }
+    // The layout's own triggers run on every slide built on it ("when the
+    // timeline starts, show Q1's dot as correct if Q1 was right"); its
+    // objects are on the slide, so what they act on is there too.
+    if let Some(list) = layout.and_then(|l| child(l.node, "trigLst")) {
+        sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Slide, trig }));
+    }
     let pending = std::mem::take(&mut sc.pending);
     let mut triggers = Vec::new();
     for p in &pending {

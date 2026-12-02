@@ -304,6 +304,20 @@ fn decorate<'d>(
     }
     block.base.initial_state = initial.filter(|i| i == "normal" || states.iter().any(|s| &s.name == i) || is_builtin(i)).unwrap_or_else(|| "normal".into());
     block.base.states = states;
+    // An object with states looks like its Normal state; the object around
+    // it may still carry the default look it was drawn with (a blue oval
+    // whose Normal state is grey). Buttons sort this out for themselves.
+    if !matches!(block.kind, BlockKind::Button { .. }) && block.base.fill.is_some() {
+        if let Some(face) = normal_face(node) {
+            let p = paint(face);
+            if let Some(c) = p.fill.as_deref().and_then(color_of) {
+                block.base.fill = Some(c);
+            }
+            if let (Some(border), Some(c)) = (block.base.border.as_mut(), p.line.as_ref().and_then(|l| color_of(&l.0))) {
+                border.color = c;
+            }
+        }
+    }
 
     // A group's children carry their own times.
     let times = timing.filter(|_| !is_group);
@@ -858,6 +872,15 @@ fn normal_face<'d>(node: Node<'d, 'd>) -> Option<Node<'d, 'd>> {
     state_faces(node).into_iter().find(|(name, _)| name.eq_ignore_ascii_case("normal")).map(|(_, face)| face)
 }
 
+/// The first solid fill of what a state draws besides the object itself.
+fn drawn_fill(face: Node) -> Option<String> {
+    face.next_siblings()
+        .filter(|n| n.is_element())
+        .flat_map(|n| n.descendants().filter(|d| d.is_element() && d.tag_name().name() == "bG"))
+        .find_map(|bg| child(bg, "solidFill").and_then(|_| paint(bg.parent()?).fill))
+        .filter(|c| c != "transparent")
+}
+
 fn state_faces<'d>(node: Node<'d, 'd>) -> Vec<(String, Node<'d, 'd>)> {
     let Some(list) = child(node, "stateLst") else { return Vec::new() };
     children(list, "state")
@@ -898,7 +921,15 @@ fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>
             sh.notes.count("objects with more than 49 states kept only the first 49");
             break;
         }
-        let f = Face::of(*face);
+        let mut f = Face::of(*face);
+        // A state that empties the object and draws a picture over it (a
+        // hollow dot with a tick or a cross on it) can't bring the picture:
+        // the object takes the picture's colour instead of vanishing.
+        if f.fill.as_deref() == Some("transparent") {
+            if let Some(c) = drawn_fill(*face) {
+                f.fill = Some(c);
+            }
+        }
         let mut o: std::collections::BTreeMap<String, Value> = Default::default();
         if f.fill != base.fill {
             if let Some(c) = f.fill.as_deref().and_then(color_of) {

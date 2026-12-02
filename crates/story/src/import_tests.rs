@@ -150,6 +150,38 @@ fn a_button_that_says_no_fill_for_itself_takes_its_normal_states_colour() {
 }
 
 #[test]
+fn a_layout_marker_looks_like_its_normal_state_and_the_layouts_triggers_run() {
+    // A results marker: drawn blue, its Normal state grey; its "correct"
+    // state empties it and draws a tick, which comes across as the tick's colour.
+    let state = |name: &str, fill: &str, extra: &str| {
+        format!(r#"<state name="{name}"><shapeLst><oval name="Dot"><bG>{fill}<noLine/></bG><loc l="0" t="0" r="21" b="21"/></oval>{extra}</shapeLst></state>"#)
+    };
+    let solid = |c: &str| format!(r#"<solidFill><clr><srgbClr val="{c}"/></clr></solidFill>"#);
+    let tick = format!(r#"<importedVector name="Tick"><bG>{}<noLine/></bG><loc l="0" t="0" r="21" b="21"/></importedVector>"#, solid("1A1AFF"));
+    let layout = format!(
+        r#"<layout g="lay-g" internalG="lay1"><shapeLst>
+  <oval g="lay-dot" name="Dot" initState="Normal"><trigLst/><stateLst>{}{}</stateLst><bG>{}<solidLine><clr><srgbClr val="385D8A"/></clr></solidLine></bG><loc l="425" t="420" r="446" b="441"/></oval>
+</shapeLst><trigLst><trig g="lay-t"><data enabled="true" event="OnStart" action="changeShapeState" actSubType="next"><shape setStateG="lay-dot" setStateName="correct" setstateop="ass"><stateLst/></shape></data><condLst/></trig></trigLst></layout>"#,
+        state("Normal", &solid("D9D9D9"), ""),
+        state("correct", "<noFill/>", &tick),
+        solid("4F81BD")
+    );
+    let got = with_files(|f| {
+        let l = f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap();
+        l.1 = layout.as_bytes().to_vec();
+    })
+    .unwrap();
+    let w = welcome(&got.course);
+    let dot = block(w, "Dot");
+    assert_eq!(dot.base.fill.as_ref().map(|c| c.as_str()), Some("#d9d9d9"), "grey like its Normal state, not the blue it was drawn with");
+    let correct = dot.base.states.iter().find(|s| s.name == "correct").expect("the correct state");
+    assert_eq!(correct.overrides.as_ref().and_then(|o| o.get("fill")).and_then(|v| v.as_str()), Some("#1a1aff"));
+    let sets = w.base.triggers.iter().any(|t| t.actions.iter().any(|a| serde_json::to_value(a).unwrap()["targetId"] == serde_json::json!(dot.base.id.as_str())));
+    assert!(sets, "the layout's trigger sets the marker's state on the slide");
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
 fn a_slides_layout_objects_show_behind_it_locked_and_placeholders_do_not() {
     let layout = r#"<layout g="lay-g" internalG="lay1"><bg><solidFill><clr><srgbClr val="000132"/></clr></solidFill></bg><shapeLst>
   <rect g="lay-panel" name="Side panel"><trigLst/><stateLst/><bG><solidFill><clr><srgbClr val="44546A"/></clr></solidFill><noLine/></bG><loc l="0" t="0" r="420" b="540"/></rect>
