@@ -75,7 +75,7 @@ fn a_text_box_keeps_its_words_look_position_and_timing() {
     let got = imported();
     let b = block(welcome(&got.course), "Text Box");
     let BlockKind::Text { content, style } = &b.kind else { panic!("not text") };
-    assert_eq!(content.get("en-US"), Some("<p>Big bold</p>"));
+    assert_eq!(content.get("en-US"), Some("<p style=\"margin-top:0px;margin-bottom:0px\">Big bold</p>"));
     assert_eq!(style.font_family, "Montserrat");
     assert_eq!(style.font_size, 32.0);
     assert_eq!(style.color.as_str(), "#112233");

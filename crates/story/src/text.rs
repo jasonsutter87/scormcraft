@@ -536,17 +536,12 @@ fn paragraph(p: &Para, look: &Look, block_align: Align) -> String {
     if let Some(l) = p.line.filter(|l| Some(*l) != look.line) {
         style.push(format!("line-height:{l}em"));
     }
-    if let Some(b) = p.before {
-        style.push(format!("margin-top:{b}px"));
-    }
-    if let Some(a) = p.after {
-        style.push(format!("margin-bottom:{a}px"));
-    }
-    if style.is_empty() {
-        format!("<p>{inner}</p>")
-    } else {
-        format!("<p style=\"{}\">{inner}</p>", style.join(";"))
-    }
+    // Storyline puts no space between paragraphs unless it says so; a
+    // browser's `<p>` has a line of it above and below, which pushed the end
+    // of imported text out of its box.
+    style.push(format!("margin-top:{}px", p.before.unwrap_or(0.0)));
+    style.push(format!("margin-bottom:{}px", p.after.unwrap_or(0.0)));
+    format!("<p style=\"{}\">{inner}</p>", style.join(";"))
 }
 
 fn run_html(r: &Run, look: &Look) -> String {
@@ -614,7 +609,7 @@ mod tests {
     fn a_plain_paragraph_keeps_its_dominant_look_off_the_runs() {
         let t = html(r##"<Block><Span Text="Hello "><Style FontFamily="Montserrat" FontSize="12" ForegroundColor="#171717" FontIsBold="False"/></Span>
             <Span Text="world"><Style FontFamily="Montserrat" FontSize="12" ForegroundColor="#171717" FontIsBold="False"/></Span></Block>"##);
-        assert_eq!(t.html, "<p>Hello world</p>");
+        assert_eq!(t.html, "<p style=\"margin-top:0px;margin-bottom:0px\">Hello world</p>");
         assert_eq!(t.plain, "Hello world");
         assert_eq!(t.look.family.as_deref(), Some("Montserrat"));
         assert_eq!(t.look.size_px, Some(16.0));
@@ -634,7 +629,7 @@ mod tests {
         assert_eq!(t.look.align, Some(Align::Center));
         assert_eq!(
             t.html,
-            "<p>Long normal text <span style=\"font-weight:bold\">bold</span><u><span style=\"color:#ff0000;font-style:italic\"> red</span></u><span style=\"font-size:32px\"> big</span></p>"
+            "<p style=\"margin-top:0px;margin-bottom:0px\">Long normal text <span style=\"font-weight:bold\">bold</span><u><span style=\"color:#ff0000;font-style:italic\"> red</span></u><span style=\"font-size:32px\"> big</span></p>"
         );
     }
 
@@ -646,7 +641,7 @@ mod tests {
         );
         assert!(t.look.bold);
         assert_eq!(t.look.align, Some(Align::Right));
-        assert_eq!(t.html, "<p>Title text</p><p style=\"text-align:left\">x</p>");
+        assert_eq!(t.html, "<p style=\"margin-top:0px;margin-bottom:0px\">Title text</p><p style=\"text-align:left;margin-top:0px;margin-bottom:0px\">x</p>");
     }
 
     #[test]
@@ -661,7 +656,7 @@ mod tests {
         assert_eq!(
             t.html,
             "<ul><li>one &amp; two</li><li>a<br>b &lt;i&gt;</li></ul><ol><li>first</li></ol>\
-             <p><a href=\"https://example.com/?a=1&amp;b=&quot;2&quot;\">see here</a></p><p>and</p>"
+             <p style=\"margin-top:0px;margin-bottom:0px\"><a href=\"https://example.com/?a=1&amp;b=&quot;2&quot;\">see here</a></p><p style=\"margin-top:0px;margin-bottom:0px\">and</p>"
         );
     }
 
@@ -699,7 +694,7 @@ mod tests {
                 <Block><Span Text="Three"><Style FontSize="16"/></Span></Block>"##,
         );
         assert_eq!(t.look.line, Some(1.0), "the block's: the only spacing set");
-        assert_eq!(t.html, "<p style=\"margin-bottom:16px\">One</p><p style=\"margin-top:8px\">Two</p><p>Three</p>");
+        assert_eq!(t.html, "<p style=\"margin-top:0px;margin-bottom:16px\">One</p><p style=\"margin-top:8px;margin-bottom:0px\">Two</p><p style=\"margin-top:0px;margin-bottom:0px\">Three</p>");
     }
 
     #[test]
@@ -707,7 +702,7 @@ mod tests {
         let para = format!("<Block><Span Text=\"{}\"/></Block>", "x".repeat(100));
         let t = convert(&only(&doc(&para.repeat(10))), None, &|_| None, 450).unwrap();
         assert!(t.cut);
-        assert_eq!(t.html.matches("<p>").count(), 4);
+        assert_eq!(t.html.matches("<p ").count(), 3, "each paragraph is about 140 bytes of the 450");
     }
 
     #[test]
