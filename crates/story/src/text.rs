@@ -241,7 +241,7 @@ fn run(span: Node, text: String, link: &dyn Fn(&str) -> Option<String>) -> Run {
         Some("Subscript") => r.sub = true,
         _ => {}
     }
-    r.color = attr(style, "ForegroundColor").and_then(color);
+    r.color = attr(style, "ForegroundColor").and_then(color_linked);
     r.size_px = attr(style, "FontSize").and_then(|s| s.parse::<f64>().ok()).filter(|p| (1.0..=500.0).contains(p)).map(|p| round1(p * PX_PER_PT));
     r.family = attr(style, "FontFamily").and_then(family);
     r.link = attr(style, "LinkId").and_then(link);
@@ -259,6 +259,11 @@ pub struct Scheme {
     /// Named text styles (`Heading 1` is also `H1`), as a paragraph's
     /// `StyleKey` names them.
     pub styles: std::collections::HashMap<String, Look>,
+    /// The master the scheme belongs to, by path in the package.
+    pub master: String,
+    /// The scheme is the course theme's: its colours are written as the
+    /// theme's (`var(--pd-accent1)`), so they follow the theme when it changes.
+    pub link: bool,
 }
 
 impl Scheme {
@@ -275,7 +280,7 @@ impl Scheme {
             .collect();
         let fonts = child(master, "fonts");
         let font = |k| fonts.and_then(|f| f.attribute(k)).and_then(family);
-        let mut scheme = Scheme { colors, major: font("major"), minor: font("minor"), styles: Default::default() };
+        let mut scheme = Scheme { colors, major: font("major"), minor: font("minor"), styles: Default::default(), master: String::new(), link: false };
         let styles: Vec<(String, Option<String>, Look)> = child(master, "textStyles")
             .map(|l| children(l, "textStyle").filter_map(|s| scheme.style(s)).collect())
             .unwrap_or_default();
@@ -372,14 +377,7 @@ pub fn color(spec: &str) -> Option<String> {
     if let Some(hex) = head.strip_prefix('#') {
         return (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", hex.to_ascii_lowercase()));
     }
-    let name = match head {
-        "tx1" => "dk1",
-        "bg1" => "lt1",
-        "tx2" => "dk2",
-        "bg2" => "lt2",
-        other => other,
-    };
-    if let Some(c) = from_scheme(|s| s.colors.get(name).cloned()) {
+    if let Some(c) = from_scheme(|s| s.colors.get(canonical(head)).cloned()) {
         return Some(c);
     }
     let hex = match head {
@@ -398,6 +396,50 @@ pub fn color(spec: &str) -> Option<String> {
         _ => return None,
     };
     Some(hex.to_owned())
+}
+
+/// A scheme colour's name as a master's colour list has it.
+fn canonical(name: &str) -> &str {
+    match name {
+        "tx1" => "dk1",
+        "bg1" => "lt1",
+        "tx2" => "dk2",
+        "bg2" => "lt2",
+        other => other,
+    }
+}
+
+/// The theme colour name a spec uses, as the course theme's palette names it
+/// (`accent1`, `dk1`; `tx1` is `dk1`).
+pub fn theme_key(spec: &str) -> Option<&'static str> {
+    Some(match spec.split(',').next()?.trim() {
+        "dk1" | "tx1" => "dk1",
+        "lt1" | "bg1" => "lt1",
+        "dk2" | "tx2" => "dk2",
+        "lt2" | "bg2" => "lt2",
+        "accent1" => "accent1",
+        "accent2" => "accent2",
+        "accent3" => "accent3",
+        "accent4" => "accent4",
+        "accent5" => "accent5",
+        "accent6" => "accent6",
+        "hlink" => "hlink",
+        "folHlink" => "folhlink",
+        _ => return None,
+    })
+}
+
+/// `var(--pd-accent1)` for a theme colour while the scheme in force is the
+/// course theme's; `None` otherwise, when the colour has to be written out.
+pub fn color_var(spec: &str) -> Option<String> {
+    let key = theme_key(spec)?;
+    let name = canonical(spec.split(',').next()?.trim());
+    from_scheme(|s| (s.link && s.colors.contains_key(name)).then(|| format!("var(--pd-{key})")))
+}
+
+/// A colour for a block or run: linked to the theme where it can be.
+pub fn color_linked(spec: &str) -> Option<String> {
+    color_var(spec).or_else(|| color(spec))
 }
 
 fn round1(v: f64) -> f64 {

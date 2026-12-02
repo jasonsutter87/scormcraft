@@ -10,7 +10,7 @@
 use std::collections::{HashMap, HashSet};
 
 use scormcraft_core::schema::{
-    AnimationType, Block, BlockKind, Border, BorderStyle, ClipPath, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, HotspotShape, ImageBlockFit,
+    AnimationType, Block, BlockKind, Border, BorderStyle, ClipPath, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, HotspotShape, ImageBlockFit, ImageCrop, MarkerIcon, PopupPosition,
     ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextOverflow, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
     MAX_AUDIO_MS, MAX_TIMELINE_SEC,
 };
@@ -18,6 +18,7 @@ use scormcraft_core::{CaptionSrc, Color, LocaleKey, MediaSrc};
 use roxmltree::Node;
 use serde_json::{json, Value};
 
+use crate::color::Transform;
 use crate::ctx::{Frame, Owner, Pending, Placed, Scope, Shared};
 use crate::story::{MediaKind, VarType};
 use crate::text::{self, Align, Look, Text};
@@ -403,6 +404,7 @@ pub(crate) fn text_of(n: Node, links: Option<&LinkMap>) -> Option<Text> {
 #[derive(Debug, Default, Clone, PartialEq)]
 struct Face {
     fill: Option<String>,
+    line: Option<String>,
     text_color: Option<String>,
     html: Option<String>,
     plain: Option<String>,
@@ -411,8 +413,10 @@ struct Face {
 impl Face {
     fn of(n: Node) -> Face {
         let t = text_of(n, None);
+        let p = paint(n);
         Face {
-            fill: paint(n).fill,
+            fill: p.fill,
+            line: p.line.map(|l| l.0),
             text_color: t.as_ref().and_then(|t| t.look.color.clone()),
             html: t.as_ref().map(|t| t.html.clone()),
             plain: t.map(|t| t.plain),
@@ -427,38 +431,63 @@ struct Paint {
     line: Option<(String, f64)>,
 }
 
-/// Fill and line from an object's `bG`.
+/// Fill and line from an object's `bG`, as theme colours where they are.
 fn paint(n: Node) -> Paint {
+    paint_with(n, true)
+}
+
+/// Fill and line from an object's `bG`; `link` keeps theme colours linked to
+/// the course theme, which an SVG's attributes cannot hold.
+fn paint_with(n: Node, link: bool) -> Paint {
     let Some(bg) = child(n, "bG") else { return Paint::default() };
+    let colour = |f: Node| color_in_with(child(f, "clr")?, link);
     let fill = match (child(bg, "solidFill"), child(bg, "noFill")) {
-        (Some(f), _) => clr(f),
+        (Some(f), _) => colour(f),
         (None, Some(_)) => Some("transparent".to_owned()),
         _ => None,
     };
-    let line = child(bg, "solidLine").and_then(clr).map(|c| (c, child(bg, "lineStyle").and_then(|l| num(l, "w")).unwrap_or(1.0).clamp(0.0, 100.0)));
+    let line = child(bg, "solidLine").and_then(colour).map(|c| (c, child(bg, "lineStyle").and_then(|l| num(l, "w")).unwrap_or(1.0).clamp(0.0, 100.0)));
     Paint { fill, line }
 }
 
-/// The colour inside a `solidFill` / `solidLine`, with its transparency.
-fn clr(n: Node) -> Option<String> {
-    color_in(child(n, "clr")?)
+/// The colour an element such as `clr` or `foreClr` holds, as a fixed colour.
+pub(crate) fn color_in(c: Node) -> Option<String> {
+    colour(c, false)
 }
 
-/// The colour an element such as `clr` or `foreClr` holds.
-pub(crate) fn color_in(c: Node) -> Option<String> {
+/// The colour an element holds; with `link`, a theme colour (`var(--pd-accent1)`)
+/// when it is one the course theme has and nothing changes it.
+pub(crate) fn color_in_with(c: Node, link: bool) -> Option<String> {
+    colour(c, link)
+}
+
+/// The colour, with the transforms Storyline writes beside it (`lumMod`,
+/// `tint`, `shade`, `satMod` ...) applied, and its transparency.
+fn colour(c: Node, link: bool) -> Option<String> {
     let color = c.children().find(|k| k.is_element() && matches!(k.tag_name().name(), "srgbClr" | "schemeClr"))?;
     let val = color.attribute("val")?;
-    let hex = if color.tag_name().name() == "srgbClr" {
-        (val.len() == 6 && val.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", val.to_ascii_lowercase()))?
-    } else {
-        text::color(val)?
-    };
+    let transforms: Vec<Transform> =
+        c.children().filter(|k| k.is_element()).filter_map(|k| Transform::parse(k.tag_name().name(), k.attribute("val")?.trim().parse().ok()?)).collect();
     let alpha = child(c, "alpha").and_then(|a| num(a, "val")).map_or(1.0, |a| (a / 100_000.0).clamp(0.0, 1.0));
+    let theme = color.tag_name().name() == "schemeClr";
+    if link && theme && transforms.is_empty() && alpha >= 0.999 {
+        if let Some(v) = text::color_var(val) {
+            return Some(v);
+        }
+    }
+    let hex = if theme {
+        text::color(val)?
+    } else {
+        (val.len() == 6 && val.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", val.to_ascii_lowercase()))?
+    };
+    let rgb = crate::color::parse_hex(&hex)?;
+    let rgb = if transforms.is_empty() { rgb } else { crate::color::apply(rgb, &transforms) };
+    let hex = if transforms.is_empty() { hex } else { crate::color::to_hex(rgb) };
     if alpha >= 0.999 {
         return Some(hex);
     }
-    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0);
-    Some(format!("rgba({},{},{},{})", channel(1), channel(3), channel(5), round2(alpha)))
+    let channel = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(format!("rgba({},{},{},{})", channel(rgb.0), channel(rgb.1), channel(rgb.2), round2(alpha)))
 }
 
 /// Most points a freeform drawing keeps.
@@ -496,7 +525,7 @@ fn freeform(node: Node, geo: &Geo) -> Option<Block> {
         }
         i += 1;
     }
-    let p = paint(node);
+    let p = paint_with(node, false);
     let fill = p.fill.unwrap_or_else(|| "none".into());
     let fill = if fill == "transparent" { "none".to_owned() } else { fill };
     let stroke = match p.line {
@@ -577,11 +606,12 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
         p.fill = p.fill.or(from.fill);
         p.line = p.line.or(from.line);
     }
-    let radius = if tag == "roundRect" { round2(geo.w.min(geo.h) * ROUND_RECT) } else { 0.0 };
+    let radius = if tag == "roundRect" { corner_radius(node, geo, ROUND_RECT) } else { 0.0 };
     let has_triggers = child(node, "trigLst").is_some_and(|l| children(l, "trig").next().is_some());
     // Preset shapes (stars, callouts ...) draw as a path; a callout's tail can
     // lie outside the object's rectangle, so its block grows to hold it.
     let outline = crate::preset::outline(node, tag, geo.w, geo.h);
+    let flat = outline.is_some().then(|| paint_with(node, false));
     let grown;
     let geo = match &outline {
         Some(o) => {
@@ -615,7 +645,7 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
                 return None;
             }
             if let Some(o) = &outline {
-                return Some(outlined(geo, o, &p));
+                return Some(outlined(geo, o, flat.as_ref().unwrap_or(&p)));
             }
             let shape = match tag {
                 "oval" | "ellipse" => ShapeKind::Circle,
@@ -651,6 +681,19 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
         block.base.border = Some(Border { width: 0.0, radius, ..Border::default() });
     }
     Some(block)
+}
+
+/// How round an object's corners are: a "pill" button style is round at both
+/// ends, and a rounded rectangle says how much of its short side it rounds
+/// (Storyline's `radius`, a sixth unless it says otherwise); `otherwise` is
+/// the fraction for an object that names no rounded geometry.
+fn corner_radius(node: Node, geo: &Geo, otherwise: f64) -> f64 {
+    let short = geo.w.min(geo.h);
+    if node.attribute("style").is_some_and(|s| s.starts_with("pill")) {
+        return round2(short / 2.0);
+    }
+    let fraction = child(node, "prstGeom").and_then(|g| child(g, "roundRect")).map(|r| num(r, "radius").filter(|v| (0.0..=0.5).contains(v)).unwrap_or(ROUND_RECT));
+    round2(short * fraction.unwrap_or(otherwise))
 }
 
 /// A shape with no text as an SVG of its outline, filled and lined as the
@@ -698,7 +741,12 @@ fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let line = own.line.or(from_face.line);
     // Buttons would otherwise paint the default blue.
     block.base.fill = Some(fill.as_deref().and_then(color_of).unwrap_or_else(|| Color::hex("transparent")));
-    block.base.border = line.as_ref().and_then(|l| border_of(l, 0.0));
+    // The face is what carries the button's style and shape, round or square.
+    let radius = corner_radius(face.unwrap_or(node), geo, 0.0);
+    block.base.border = line.as_ref().and_then(|l| border_of(l, radius));
+    if block.base.border.is_none() && radius > 0.0 {
+        block.base.border = Some(Border { width: 0.0, radius, ..Border::default() });
+    }
     Some(block)
 }
 
@@ -754,6 +802,11 @@ fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>
                 o.insert("fill".into(), json!(c.as_str()));
             }
         }
+        if f.line != base.line {
+            if let Some(c) = f.line.as_deref().and_then(color_of) {
+                o.insert("borderColor".into(), json!(c.as_str()));
+            }
+        }
         if f.text_color != base.text_color {
             if let Some(c) = f.text_color.as_deref().and_then(color_of) {
                 o.insert("textColor".into(), json!(c.as_str()));
@@ -792,8 +845,42 @@ fn image(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     };
     let src = MediaSrc::try_from(asset.0).ok()?;
     let alt = child(node, "alt").and_then(|a| a.text()).map(|t| t.trim().chars().take(1000).collect::<String>()).unwrap_or_default();
-    let fit = if child(node, "crop").is_some() { ImageBlockFit::Cover } else { ImageBlockFit::Fill };
-    Some(new_block(geo, BlockKind::Image { src, alt: sh.localized(alt), fit, filter: None }))
+    let guid = guid(node, "assetG").unwrap_or_default();
+    let (mut flip_h, mut flip_v) = (false, false);
+    // The crop is a rectangle of the original picture, in its pixels, scaled to
+    // the box: a negative scale mirrors the picture.
+    let mut crop = None;
+    let mut fit = ImageBlockFit::Fill;
+    if let Some(c) = child(node, "crop") {
+        fit = ImageBlockFit::Cover;
+        flip_h = num(c, "scaleX").is_some_and(|s| s < 0.0);
+        flip_v = num(c, "scaleY").is_some_and(|s| s < 0.0);
+        let rect = child(c, "rect").and_then(|r| Some((num(r, "l")?, num(r, "t")?, num(r, "r")?, num(r, "b")?)));
+        // Only against the original: a cropped copy of it is already the part that shows.
+        if let (Some((l, t, r, b)), Some((w, h))) = (rect, sh.image_size(guid)) {
+            let fits = l >= 0.0 && t >= 0.0 && r > l && b > t && r <= w + 1.5 && b <= h + 1.5;
+            if fits && (r - l < w - 1.0 || b - t < h - 1.0) {
+                let (x, y) = (l / w, t / h);
+                crop = Some(ImageCrop { x: round4(x), y: round4(y), width: round4(((r - l) / w).min(1.0 - x)), height: round4(((b - t) / h).min(1.0 - y)) });
+                fit = ImageBlockFit::Fill;
+            } else if fits {
+                fit = ImageBlockFit::Fill;
+            }
+        }
+    }
+    // A picture that was flipped has its box written from right to left or bottom to top.
+    if let Some(loc) = child(node, "loc") {
+        flip_h |= matches!((num(loc, "l"), num(loc, "r")), (Some(l), Some(r)) if l > r);
+        flip_v |= matches!((num(loc, "t"), num(loc, "b")), (Some(t), Some(b)) if t > b);
+    }
+    let mut block = new_block(geo, BlockKind::Image { src, alt: sh.localized(alt), fit, filter: None, crop });
+    block.base.flip_h = flip_h;
+    block.base.flip_v = flip_v;
+    Some(block)
+}
+
+fn round4(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
 }
 
 fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
@@ -861,11 +948,23 @@ fn marker(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let label = part("ttlShp");
     let content = part("descShp");
     let kind = BlockKind::Marker {
-        icon: Default::default(),
+        icon: match props.and_then(|p| p.attribute("picto")).unwrap_or_default().to_ascii_lowercase() {
+            p if p.contains("info") => MarkerIcon::Info,
+            p if p.contains("question") => MarkerIcon::Question,
+            p if p.contains("exclam") => MarkerIcon::Exclamation,
+            p if p.contains("star") => MarkerIcon::Star,
+            _ => MarkerIcon::Pin,
+        },
         custom_icon: None,
         label: sh.localized(if label.trim().is_empty() { "Marker".to_owned() } else { label.chars().take(scormcraft_core::limits::MAX_NAME).collect() }),
         content: sh.localized(content.chars().take(MAX_HTML).collect::<String>()),
-        popup_position: Default::default(),
+        popup_position: match props.and_then(|p| p.attribute("pos")).unwrap_or_default() {
+            "lc" | "l" => PopupPosition::Left,
+            "rc" | "r" => PopupPosition::Right,
+            p if p.starts_with('t') => PopupPosition::Top,
+            p if p.starts_with('b') => PopupPosition::Bottom,
+            _ => PopupPosition::Auto,
+        },
         color: paint(node).fill.as_deref().filter(|f| *f != "transparent").and_then(color_of),
     };
     Some(new_block(geo, kind))

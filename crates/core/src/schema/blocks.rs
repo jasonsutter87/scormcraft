@@ -735,6 +735,30 @@ pub enum ImageBlockFit {
     None,
 }
 
+/// The part of a picture that shows, as fractions of the whole picture
+/// (`x` and `y` from its top left corner), so it holds whatever size the
+/// picture is stored at.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ImageCrop {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Validate for ImageCrop {
+    fn validate(&self, v: &mut Validator) {
+        v.range("x", self.x, 0.0, 1.0);
+        v.range("y", self.y, 0.0, 1.0);
+        v.range("width", self.width, 0.001, 1.0);
+        v.range("height", self.height, 0.001, 1.0);
+        if self.x + self.width > 1.0 + 1e-6 || self.y + self.height > 1.0 + 1e-6 {
+            v.error("crop", "must lie inside the picture");
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
@@ -945,6 +969,9 @@ pub enum BlockKind {
         fit: ImageBlockFit,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         filter: Option<ImageFilter>,
+        /// The part of the picture that shows. Without it the whole picture does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crop: Option<ImageCrop>,
     },
     Video {
         src: MediaSrc,
@@ -1279,9 +1306,10 @@ impl Validate for Block {
                 v.nested("content", content);
                 v.nested("style", style);
             }
-            BlockKind::Image { alt, filter, .. } => {
+            BlockKind::Image { alt, filter, crop, .. } => {
                 v.nested("alt", alt);
                 v.nested("filter", filter);
+                v.nested("crop", crop);
             }
             BlockKind::Video { chapters, .. } => {
                 v.each("chapters", chapters, MAX_CHAPTERS);

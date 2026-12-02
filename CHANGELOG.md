@@ -15,6 +15,16 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **More Storyline shapes import:** stars, parallelograms, trapezoids, diamonds, pentagons, hexagons, octagons, plus signs, chevrons, round-same-side-corner rectangles and callouts (with their tails). Sliders keep their variable, range and step, and characters import as pictures when their image is in the file.
 - **More Storyline triggers now import and play.** Layer start and layer timeline triggers, "when an object changes state" (including a slide's list of watched objects), hover, slider moves and variable changes, conditions that compare two variables or check an object's state, and "minus" all come over. Triggers on the player's Next and Previous buttons carry over too, and ones that only say "go to the next/previous slide" are left to the player. "Show a slide in a lightbox" plays that slide with a Close button (Escape works too), and "Restart the course" resets variables and starts again from the first slide. The editor can show and edit all of these. Course format 1.5.0; older courses open unchanged.
 
+### Fixed
+
+- **Storyline imports look much more like the original.** The master's colours and fonts become the course theme (its colours are in the palette, and colours Storyline takes from the theme follow it), so new objects match the imported ones.
+- **Storyline colours that are a darker, lighter or tinted version of a theme colour** now come over as that colour instead of the plain theme colour.
+- **Cropped Storyline pictures show the right part of the picture,** and mirrored pictures are flipped, so highlights and hotspots drawn over them line up again. Pictures can now carry a crop (course format 1.5.0; older courses open unchanged).
+- **Storyline layers take their own layout's colours, fonts and objects** instead of the slide's, and a layout that shows its master's objects now shows them. A layout with no background colour uses its master's.
+- **Storyline fonts SCORMCraft doesn't ship are shown in the closest open font** (Century Gothic as Montserrat, Myriad Pro as Source Sans, Arial as Roboto ...), keeping their name, weight and italics; the import notes list what was replaced and what has no replacement.
+- **Storyline buttons keep their corner rounding** (pill and rounded styles) and the border colour of their hover, down, selected, visited and disabled states.
+- **Storyline markers keep where their label sits and their icon.**
+
 ### Removed
 
 - **Self-hosted server: hosted libSQL (Turso) databases.** The optional `--features remote` build is gone; `SCORMCRAFT_DB` is a SQLite file path. Its client carried an outdated TLS stack with published advisories, and no release ever included it. The desktop app is unaffected.

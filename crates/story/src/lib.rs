@@ -14,6 +14,7 @@
 
 mod archive;
 mod build;
+mod color;
 mod ctx;
 mod error;
 mod fonts;

@@ -552,7 +552,7 @@ impl<'w, 'p> Walker<'w, 'p> {
                 }
             }
         }
-        let kind = BlockKind::Image { src, alt: loc(self.locale(), alt.chars().take(1000).collect::<String>()), fit: ImageBlockFit::Fill, filter: None };
+        let kind = BlockKind::Image { src, alt: loc(self.locale(), alt.chars().take(1000).collect::<String>()), fit: ImageBlockFit::Fill, filter: None, crop: None };
         let mut block = Block::new(pos, size, kind);
         block.base.flip_h = xf.flip_h;
         block.base.flip_v = xf.flip_v;

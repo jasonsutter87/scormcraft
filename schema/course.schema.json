@@ -491,6 +491,17 @@
             "alt": {
               "$ref": "#/$defs/Localized"
             },
+            "crop": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/ImageCrop"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The part of the picture that shows. Without it the whole picture does."
+            },
             "filter": {
               "anyOf": [
                 {
@@ -3243,6 +3254,34 @@
         "none"
       ],
       "type": "string"
+    },
+    "ImageCrop": {
+      "description": "The part of a picture that shows, as fractions of the whole picture\n(`x` and `y` from its top left corner), so it holds whatever size the\npicture is stored at.",
+      "properties": {
+        "height": {
+          "format": "double",
+          "type": "number"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "type": "object"
     },
     "ImageFilter": {
       "description": "CSS filter adjustments plus optional duotone. Absent fields contribute\nnothing to the rendered filter.",

@@ -688,3 +688,247 @@ fn a_slider_keeps_its_variable_range_and_step() {
     let text_var = with_objects(&slider("v-name"));
     assert!(has_note(&text_var, "sliders that are not bound to a number variable were skipped"), "{:?}", text_var.notes);
 }
+
+// ---------------------------------------------------------------------------
+// Look: colours, theme, fonts, pictures, groups, buttons, markers
+// ---------------------------------------------------------------------------
+
+/// Set a file of the synthetic story, adding it if it isn't there.
+fn put(files: &mut Vec<(String, Vec<u8>)>, path: &str, bytes: &[u8]) {
+    match files.iter_mut().find(|(p, _)| p == path) {
+        Some(f) => f.1 = bytes.to_vec(),
+        None => files.push((path.to_owned(), bytes.to_vec())),
+    }
+}
+
+/// A shape on slide 2 filled with `clr`'s contents.
+fn filled(name: &str, clr: &str) -> String {
+    format!(
+        r#"<rect g="{name}" name="{name}"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/>
+<bG><solidFill><clr>{clr}</clr></solidFill><noLine/></bG><loc l="10" t="10" r="110" b="60"/></rect>"#
+    )
+}
+
+fn fill_of(got: &Imported, name: &str) -> String {
+    block(slide(&got.course, "Second"), name).base.fill.as_ref().map(|c| c.as_str().to_owned()).expect("a fill")
+}
+
+#[test]
+fn colour_transforms_are_applied() {
+    let got = with_objects(
+        &[
+            filled("Plain", r#"<schemeClr val="accent1"/>"#),
+            filled("Darker", r#"<schemeClr val="accent1"/><lumMod val="75000"/>"#),
+            filled("Lighter", r#"<schemeClr val="accent1"/><lumMod val="60000"/><lumOff val="40000"/>"#),
+            filled("Tinted", r#"<srgbClr val="000000"/><tint val="50000"/>"#),
+            filled("Shaded", r#"<srgbClr val="FFFFFF"/><shade val="50000"/>"#),
+            filled("Clear", r#"<srgbClr val="4472C4"/><lumMod val="75000"/><alpha val="50000"/>"#),
+        ]
+        .concat(),
+    );
+    // Office's own accent 1 (the file has no master colours) and its "darker 25%" and "lighter 40%".
+    assert_eq!(fill_of(&got, "Plain"), "#4472c4");
+    assert_eq!(fill_of(&got, "Darker"), "#2f5597");
+    assert_eq!(fill_of(&got, "Lighter"), "#8faadc");
+    assert_eq!(fill_of(&got, "Tinted"), "#bcbcbc");
+    assert_eq!(fill_of(&got, "Shaded"), "#bcbcbc");
+    assert_eq!(fill_of(&got, "Clear"), "rgba(47,85,151,0.5)");
+}
+
+const MASTER_ONE: &str = r#"<master g="m1"><clrLst><dk1><srgbClr val="171717"/></dk1><lt1><srgbClr val="FFFFFF"/></lt1><dk2><srgbClr val="000033"/></dk2><lt2><srgbClr val="F4F4F4"/></lt2>
+<accent1><srgbClr val="29B494"/></accent1><accent2><srgbClr val="000033"/></accent2><correct><srgbClr val="275114"/></correct></clrLst><fonts name="MRT" major="Montserrat Medium" minor="Montserrat"/></master>"#;
+const MASTER_TWO: &str = r#"<master g="m2"><clrLst><dk1><srgbClr val="000000"/></dk1><lt1><srgbClr val="FFFFFF"/></lt1><accent1><srgbClr val="4F81BD"/></accent1></clrLst><fonts name="Office" major="Century Gothic" minor="Century Gothic"/></master>"#;
+const LAYOUT_TWO: &str = r#"<layout g="lay2-g" internalG="lay2" showMasterSp="true"><bg><solidFill><clr><schemeClr val="lt1"/></clr></solidFill></bg><shapeLst>
+  <rect g="lay2-mark" name="Layer mark"><trigLst/><stateLst/><bG><solidFill><clr><schemeClr val="accent1"/></clr></solidFill><noLine/></bG><loc l="0" t="0" r="10" b="540"/></rect>
+</shapeLst></layout>"#;
+const RELS_ONE: &str = r#"<Relationships><Relationship Type="slideLayout" Target="/story/slideLayouts/slideLayout.xml" Id="l1"/></Relationships>"#;
+const RELS_TWO: &str = r#"<Relationships><Relationship Type="slideLayout" Target="/story/slideLayouts/slideLayout2.xml" Id="l2"/></Relationships>"#;
+
+/// The synthetic story with two masters: the slides' (green) and one a layer
+/// of slide 2 is built on (blue), with `objects` on slide 2 and `layer_objects` on that layer.
+fn with_masters(objects: &str, layer_objects: &str) -> Imported {
+    with_files(|f| {
+        put(f, "story/slideMasters/slideMaster.xml", MASTER_ONE.as_bytes());
+        put(f, "story/slideMasters/slideMaster2.xml", MASTER_TWO.as_bytes());
+        put(f, "story/slideMasters/_rels/slideMaster.xml.rels", RELS_ONE.as_bytes());
+        put(f, "story/slideMasters/_rels/slideMaster2.xml.rels", RELS_TWO.as_bytes());
+        put(f, "story/slideLayouts/slideLayout2.xml", LAYOUT_TWO.as_bytes());
+        put(f, "story/theme/theme.xml", br#"<theme g="t" name="Clean"/>"#);
+        replace(f, "story/slides/slide2.xml", "<sldLayerLst></sldLayerLst>", &format!(r#"<sldLayerLst><sldLayer g="own" name="Own" layoutG="lay2"><shapeLst>{layer_objects}</shapeLst></sldLayer></sldLayerLst>"#));
+        replace(f, "story/slides/slide2.xml", "</shapeLst>\n  <sldLayerLst>", &format!("{objects}</shapeLst>\n  <sldLayerLst>"));
+    })
+    .unwrap()
+}
+
+#[test]
+fn the_masters_colours_and_fonts_become_the_course_theme() {
+    let got = with_masters(&filled("Linked", r#"<schemeClr val="accent1"/>"#), "");
+    let t = &got.course.theme;
+    assert_eq!(t.name, "Clean");
+    assert_eq!((t.colors.primary.as_str(), t.colors.text.as_str(), t.colors.background.as_str(), t.colors.success.as_str()), ("#29b494", "#171717", "#ffffff", "#275114"));
+    assert_eq!(t.colors.palette.get("accent1").map(|c| c.as_str()), Some("#29b494"));
+    assert_eq!(t.colors.palette.get("dk2").map(|c| c.as_str()), Some("#000033"));
+    assert_eq!((t.fonts.heading.as_str(), t.fonts.body.as_str()), ("Montserrat Medium", "Montserrat"));
+    assert!(got.course.check().is_ok());
+    // Colours that come from the theme stay the theme's.
+    assert_eq!(fill_of(&got, "Linked"), "var(--pd-accent1)");
+    // The theme's fonts have their files.
+    assert!(got.course.fonts.values().any(|f| f.family == "Montserrat Medium"));
+}
+
+#[test]
+fn a_changed_theme_colour_is_a_fixed_colour() {
+    let got = with_masters(&[filled("Darker", r#"<schemeClr val="accent1"/><lumMod val="75000"/>"#), filled("Half", r#"<schemeClr val="accent1"/><alpha val="50000"/>"#)].concat(), "");
+    assert_eq!(fill_of(&got, "Darker"), "#1f876f", "the master's accent, darkened");
+    assert_eq!(fill_of(&got, "Half"), "rgba(41,180,148,0.5)");
+}
+
+#[test]
+fn a_layer_takes_the_theme_of_its_own_layout_and_shows_that_layouts_objects() {
+    let own = r#"<textBox g="lt" name="Layer text"><tmCtxLst><txtTmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/><bG><solidFill><clr><schemeClr val="accent1"/></clr></solidFill><noLine/></bG><loc l="10" t="10" r="200" b="60"/><text/><plain>Hi</plain></textBox>"#;
+    let got = with_masters("", own);
+    let layer = &slide(&got.course, "Second").base.layers[0];
+    let text = layer.blocks.iter().find(|b| b.base.name.as_deref() == Some("Layer text")).expect("the layer's text");
+    // The layer's master is blue, not the slides' green: its colour is fixed, not the theme's.
+    assert_eq!(text.base.fill.as_ref().map(|c| c.as_str()), Some("#4f81bd"));
+    let mark = layer.blocks.iter().find(|b| b.base.name.as_deref() == Some("Layer mark")).expect("the layout's object");
+    assert!(mark.base.locked);
+    assert!(mark.base.layer_order < text.base.layer_order, "behind the layer's own");
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn fonts_that_are_not_shipped_are_served_by_the_closest_open_font() {
+    let text = r##"<textBox g="cg" name="Gothic"><tmCtxLst><txtTmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/><bG><noFill/></bG><loc l="10" t="10" r="200" b="60"/><text>&lt;Document&gt;&lt;Content&gt;&lt;Block&gt;&lt;Span Text="Hi"&gt;&lt;Style FontFamily="Century Gothic" FontSize="18" FontIsBold="True" FontIsItalic="True"/&gt;&lt;/Span&gt;&lt;/Block&gt;&lt;/Content&gt;&lt;/Document&gt;</text><plain>Hi</plain></textBox>"##;
+    let got = with_objects(text);
+    let b = block(slide(&got.course, "Second"), "Gothic");
+    let BlockKind::Text { style, .. } = &b.kind else { panic!("not text") };
+    assert_eq!(style.font_family, "Century Gothic", "the course keeps the name the author chose");
+    assert_eq!((style.font_weight, style.font_style), (scormcraft_core::schema::FontWeight::W700, scormcraft_core::schema::FontStyle::Italic));
+    let entries: Vec<_> = got.course.fonts.values().filter(|f| f.family == "Century Gothic").collect();
+    assert_eq!(entries.len(), 2, "upright and italic");
+    assert!(has_note(&got, "Century Gothic with Montserrat"), "{:?}", got.notes);
+    let nowhere = with_objects(&text.replace("Century Gothic", "Zapfino Linotype"));
+    assert!(has_note(&nowhere, "no open replacement") && has_note(&nowhere, "Zapfino Linotype"), "{:?}", nowhere.notes);
+}
+
+/// A PNG's signature and header, `w` by `h`: enough to read its size.
+fn png(w: u32, h: u32) -> Vec<u8> {
+    let mut b = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+    b.extend(w.to_be_bytes());
+    b.extend(h.to_be_bytes());
+    b.extend([8, 2, 0, 0, 0, 0, 0, 0, 0]);
+    b
+}
+
+/// Slide 2 with `pics` that show a 2048 by 1366 picture.
+fn with_big_picture(pics: &str) -> Imported {
+    let file = png(2048, 1366);
+    with_files(|f| {
+        replace(f, "story/story.xml", r#"<media g="m-lost" type="Png" displayName="lost.png" bytes="99999"/>"#, &format!(r#"<media g="m-big" type="Png" displayName="big.png" bytes="{}"/>"#, file.len()));
+        f.push(("story/media/RbigBigBigBig.png".into(), file));
+        replace(f, "story/slides/slide2.xml", "</shapeLst>", &format!("{pics}</shapeLst>"));
+    })
+    .unwrap()
+}
+
+fn pic(name: &str, loc: [f64; 4], crop: &str) -> String {
+    let [l, t, r, b] = loc;
+    format!(r#"<pic g="{name}" name="{name}" assetG="m-big"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/><loc l="{l}" t="{t}" r="{r}" b="{b}"/>{crop}</pic>"#)
+}
+
+#[test]
+fn a_cropped_picture_shows_the_part_the_crop_names() {
+    // A fifth of a 2048 by 1366 picture, a twelfth down, scaled by 0.625 into a 256 by 720 box.
+    let got = with_big_picture(&pic("Panel", [0.0, 0.0, 256.0, 720.0], r#"<crop scaleX="0.625" scaleY="0.6251526"><rect l="409.6" t="106.64" r="819.2" b="1258.36"/></crop>"#));
+    let b = block(slide(&got.course, "Second"), "Panel");
+    let BlockKind::Image { crop, fit, .. } = &b.kind else { panic!("not an image") };
+    let c = crop.expect("the crop is kept");
+    assert_eq!(*fit, scormcraft_core::schema::ImageBlockFit::Fill);
+    assert!((c.x - 0.2).abs() < 1e-4 && (c.width - 0.2).abs() < 1e-4, "{c:?}");
+    assert!((c.y - 0.0781).abs() < 1e-3 && (c.height - 0.8438).abs() < 1e-3, "{c:?}");
+    assert!(!b.base.flip_h && !b.base.flip_v);
+    assert_eq!((b.base.size.width, b.base.size.height), (256.0, 720.0));
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn a_mirrored_picture_is_flipped_whether_the_crop_or_the_box_says_so() {
+    let by_scale = with_big_picture(&pic("A", [0.0, 0.0, 256.0, 720.0], r#"<crop scaleX="-0.625" scaleY="0.625"><rect l="0" t="0" r="409.6" b="1152"/></crop>"#));
+    assert!(block(slide(&by_scale.course, "Second"), "A").base.flip_h);
+    // Written from right to left: the box is still where it was.
+    let by_box = with_big_picture(&pic("B", [300.0, 100.0, 100.0, 300.0], ""));
+    let b = block(slide(&by_box.course, "Second"), "B");
+    assert!(b.base.flip_h && !b.base.flip_v);
+    assert_eq!((b.base.position.x, b.base.position.y, b.base.size.width, b.base.size.height), (100.0, 100.0, 200.0, 200.0));
+}
+
+#[test]
+fn a_crop_that_does_not_fit_the_file_is_left_to_the_edited_copy() {
+    // The rectangle runs past a 2048 by 1366 picture: the file is already the cropped copy.
+    let got = with_big_picture(&pic("Copy", [0.0, 0.0, 100.0, 100.0], r#"<crop scaleX="1" scaleY="1"><rect l="0" t="0" r="4000" b="3000"/></crop>"#));
+    let BlockKind::Image { crop, fit, .. } = &block(slide(&got.course, "Second"), "Copy").kind else { panic!("not an image") };
+    assert!(crop.is_none());
+    assert_eq!(*fit, scormcraft_core::schema::ImageBlockFit::Cover);
+}
+
+#[test]
+fn nested_groups_place_every_object_where_the_file_says() {
+    let xml = r#"<group g="ga" name="Outer"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/><loc l="100" t="100" r="400" b="300"/></group>
+<group g="gb" parentG="ga" name="Inner"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/><loc l="120.5" t="110.25" r="380" b="290"/></group>
+<rect g="gc" parentG="gb" name="Mark"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/><bG><solidFill><clr><srgbClr val="112233"/></clr></solidFill></bG><loc l="130.5" t="150.25" r="230.5" b="180.25"/></rect>"#;
+    let got = with_objects(xml);
+    let s = slide(&got.course, "Second");
+    let outer = block(s, "Outer");
+    assert_eq!((outer.base.position.x, outer.base.position.y, outer.base.size.width, outer.base.size.height), (100.0, 100.0, 300.0, 200.0));
+    let BlockKind::Group { children } = &outer.kind else { panic!("not a group") };
+    let inner = &children[0];
+    assert_eq!((inner.base.position.x, inner.base.position.y), (20.5, 10.25));
+    let BlockKind::Group { children } = &inner.kind else { panic!("not a group") };
+    let mark = &children[0];
+    assert_eq!((mark.base.position.x, mark.base.position.y, mark.base.size.width, mark.base.size.height), (10.0, 40.0, 100.0, 30.0));
+    // Added up through the groups, it is where the XML put it.
+    assert_eq!((100.0 + 20.5 + mark.base.position.x, 100.0 + 10.25 + mark.base.position.y), (130.5, 150.25));
+}
+
+#[test]
+fn buttons_keep_their_corners_and_state_colours() {
+    let btn = |style: &str, geom: &str| {
+        format!(
+            r#"<btn g="b-{style}" name="Btn {style}" initState="Normal"><tmCtxLst><txtTmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/>
+<stateLst>
+  <state name="Normal"><shapeLst><btn style="{style}"><bG><solidFill><clr><srgbClr val="29B494"/></clr></solidFill><solidLine><clr><srgbClr val="000000"/></clr></solidLine><lineStyle w="1"/></bG>{geom}<text/><plain>Go</plain></btn></shapeLst></state>
+  <state name="Hover"><shapeLst><btn style="{style}"><bG><solidFill><clr><srgbClr val="FF0000"/></clr></solidFill><solidLine><clr><srgbClr val="00FF00"/></clr></solidLine><lineStyle w="1"/></bG><text/><plain>Go</plain></btn></shapeLst></state>
+</stateLst>
+<loc l="20" t="20" r="220" b="70"/><text/><plain>Go</plain></btn>"#
+        )
+    };
+    let got = with_objects(&[btn("pill1", ""), btn("rectFlat", ""), btn("round", r#"<prstGeom><roundRect radius="0.2"/></prstGeom>"#)].concat());
+    let s = slide(&got.course, "Second");
+    let radius = |n: &str| block(s, n).base.border.as_ref().map(|b| b.radius);
+    assert_eq!(radius("Btn pill1"), Some(25.0), "round at both ends");
+    assert_eq!(radius("Btn rectFlat"), Some(0.0));
+    assert_eq!(radius("Btn round"), Some(10.0), "a fifth of the short side");
+    let hover = block(s, "Btn pill1").base.states.iter().find(|st| st.name == "hover").expect("the hover state");
+    let o = hover.overrides.as_ref().expect("what differs");
+    assert_eq!((o["fill"].as_str(), o["borderColor"].as_str()), (Some("#ff0000"), Some("#00ff00")));
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn a_marker_keeps_where_its_label_sits_and_its_icon() {
+    let marker = |pos: &str, picto: &str| {
+        format!(
+            r#"<marker g="mk" name="Marker"><tmCtxLst><txtTmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/><bG><noFill/></bG><loc l="40" t="50" r="68" b="78"/>
+<markerProps pos="{pos}" picto="{picto}"><ttlShp><plain>Title</plain></ttlShp><descShp><plain>Body</plain></descShp></markerProps></marker>"#
+        )
+    };
+    let got = with_objects(&marker("tr", "Info1"));
+    let b = block(slide(&got.course, "Second"), "Marker");
+    let BlockKind::Marker { popup_position, icon, .. } = &b.kind else { panic!("not a marker") };
+    assert_eq!((*popup_position, *icon), (scormcraft_core::schema::PopupPosition::Top, scormcraft_core::schema::MarkerIcon::Info));
+    assert_eq!((b.base.position.x, b.base.position.y, b.base.size.width, b.base.size.height), (40.0, 50.0, 28.0, 28.0));
+    let got = with_objects(&marker("bl", "ArrowDown1"));
+    let BlockKind::Marker { popup_position, icon, .. } = &block(slide(&got.course, "Second"), "Marker").kind else { panic!("not a marker") };
+    assert_eq!((*popup_position, *icon), (scormcraft_core::schema::PopupPosition::Bottom, scormcraft_core::schema::MarkerIcon::Pin));
+}

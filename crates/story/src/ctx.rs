@@ -83,6 +83,16 @@ impl<'p> Shared<'p> {
         Some((placeholder, item))
     }
 
+    /// The pixel size of a library picture's file, when it is a PNG, JPEG or GIF.
+    pub fn image_size(&mut self, guid: &str) -> Option<(f64, f64)> {
+        let item = *self.media.get(guid)?;
+        let path = match self.files.path(guid) {
+            Some(p) => p.to_owned(),
+            None => self.stand_in(guid, item)?,
+        };
+        crate::media::image_size(self.pkg.get(&path)?)
+    }
+
     /// A picture the author cropped or resized is stored as that edited copy,
     /// of a different size than the library records. It is the largest file of
     /// its kind that the slide lists and no library entry claims.
@@ -185,3 +195,16 @@ pub struct Frame {
     /// Length of the slide or layer timeline, in ms.
     pub len_ms: f64,
 }
+
+/// A slide layout: what the slides (and layers) built on it draw and take
+/// their theme from.
+pub struct Layout<'d> {
+    pub node: Node<'d, 'd>,
+    /// The colours and fonts of the layout's master.
+    pub scheme: Option<&'d crate::text::Scheme>,
+    /// The layout's master, when the layout shows the master's objects.
+    pub master: Option<Node<'d, 'd>>,
+}
+
+/// Layouts by either guid slides and layers name them by.
+pub type Layouts<'d> = HashMap<String, Layout<'d>>;
