@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **SCORM packages published from Storyline say what to do.** Their slides are drawn by Storyline's own player, which SCORMCraft doesn't run, so instead of a broken embedded page and a list of "Couldn't keep … .js" errors, the import keeps the package's pictures, video and audio and says to import the original `.story` file.
+
 ### Removed
 
 - **Self-hosted server: hosted libSQL (Turso) databases.** The optional `--features remote` build is gone; `SCORMCRAFT_DB` is a SQLite file path. Its client carried an outdated TLS stack with published advisories, and no release ever included it. The desktop app is unaffected.

@@ -84,6 +84,11 @@ impl Package {
         self.lower.get(&path.to_ascii_lowercase()).map(String::as_str)
     }
 
+    /// Stored paths, in order.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.files.len()

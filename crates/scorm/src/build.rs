@@ -134,7 +134,12 @@ pub(crate) fn classify(res: &Resource) -> Kind {
     if res.kind.to_ascii_lowercase().contains("qti") {
         return Kind::Qti;
     }
-    let ext = res.href.as_deref().map(|h| h.split(['?', '#']).next().unwrap_or(h)).and_then(|h| h.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
+    res.href.as_deref().map_or(Kind::Other, classify_path)
+}
+
+/// What a file is, by its extension.
+pub(crate) fn classify_path(href: &str) -> Kind {
+    let ext = href.split(['?', '#']).next().and_then(|h| h.rsplit_once('.')).map(|(_, e)| e.to_ascii_lowercase());
     match ext.as_deref() {
         Some("html" | "htm" | "xhtml") => Kind::Html,
         Some("png" | "jpg" | "jpeg" | "gif" | "svg" | "webp" | "avif") => Kind::Image,
@@ -196,6 +201,7 @@ impl Ctx<'_> {
                     _ => slides,
                 }
             }
+            (Kind::Html, Some(_)) if preserve::is_storyline_output(self.pkg) => preserve::storyline_output(self, title),
             (Kind::Html, Some(path)) => match html::convert(self, title, &path) {
                 Outcome::Slides(slides) => slides,
                 Outcome::Preserve(why) => {
@@ -244,6 +250,29 @@ pub(crate) mod tests {
         let mut files: Vec<(&str, &[u8])> = vec![("imsmanifest.xml", MANIFEST.as_bytes())];
         files.extend_from_slice(extra);
         zip_of(&files)
+    }
+
+    #[test]
+    fn a_storyline_published_package_keeps_its_media_and_says_to_import_the_story_file() {
+        let imported = crate::import(&package(&[
+            ("a.html", b"<html><script src=\"html5/lib/scripts/bootstrapper.min.js\"></script></html>"),
+            ("b.html", b"<html></html>"),
+            ("html5/lib/scripts/bootstrapper.min.js", b"js"),
+            ("html5/data/css/output.min.css", b"css"),
+            ("story_content/user.js", b"js"),
+            ("story_content/intro.mp4", b"video"),
+            ("story_content/logo.png", b"png"),
+            ("lms/scormdriver.js", b"js"),
+        ]))
+        .unwrap();
+        let mut kept: Vec<&str> = imported.assets.iter().map(|a| a.source_path.as_str()).collect();
+        kept.sort();
+        assert_eq!(kept, ["story_content/intro.mp4", "story_content/logo.png"], "no scripts or styles are carried over");
+        let said: Vec<&String> = imported.notes.iter().filter(|n| n.contains("published from Articulate Storyline")).collect();
+        assert_eq!(said.len(), 1, "{:?}", imported.notes);
+        assert!(said[0].contains("import the .story file") && said[0].contains("2 picture, video and audio"), "{}", said[0]);
+        let json = serde_json::to_string(&imported.course).unwrap();
+        assert!(json.contains("original .story file") && !json.contains("bootstrapper"), "{json}");
     }
 
     #[test]
