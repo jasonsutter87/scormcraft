@@ -10,8 +10,8 @@
 use std::collections::{HashMap, HashSet};
 
 use scormcraft_core::schema::{
-    AnimationType, Block, BlockKind, Border, BorderStyle, ClipPath, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, HotspotShape, ImageBlockFit, ImageCrop, MarkerIcon, PopupPosition,
-    ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextOverflow, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
+    AnimationType, Block, BlockKind, Border, BorderStyle, ClipPath, Cursor, Easing, Fill, FontStyle, FontWeight, GeneratedVoice, HotspotShape, ImageBlockFit, ImageCrop, MarkerIcon, PopupPosition,
+    GradientStop, ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextOverflow, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
     MAX_AUDIO_MS, MAX_TIMELINE_SEC,
 };
 use scormcraft_core::{CaptionSrc, Color, LocaleKey, MediaSrc};
@@ -312,6 +312,7 @@ fn decorate<'d>(
             let p = paint(face);
             if let Some(c) = p.fill.as_deref().and_then(color_of) {
                 block.base.fill = Some(c);
+                block.base.background = p.gradient.clone();
             }
             if let (Some(border), Some(c)) = (block.base.border.as_mut(), p.line.as_ref().and_then(|l| color_of(&l.0))) {
                 border.color = c;
@@ -443,6 +444,9 @@ struct Paint {
     /// A CSS colour, or `transparent` for "no fill"; `None` when the object says nothing.
     fill: Option<String>,
     line: Option<(String, f64)>,
+    /// A gradient fill; `fill` then holds its first colour, for where only
+    /// one colour fits (a state, a check of what's visible).
+    gradient: Option<Fill>,
 }
 
 /// Fill and line from an object's `bG`, as theme colours where they are.
@@ -455,13 +459,39 @@ fn paint(n: Node) -> Paint {
 fn paint_with(n: Node, link: bool) -> Paint {
     let Some(bg) = child(n, "bG") else { return Paint::default() };
     let colour = |f: Node| color_in_with(child(f, "clr")?, link);
-    let fill = match (child(bg, "solidFill"), child(bg, "noFill")) {
-        (Some(f), _) => colour(f),
-        (None, Some(_)) => Some("transparent".to_owned()),
+    let gradient = child(bg, "gradFill").and_then(gradient_of);
+    let fill = match (child(bg, "solidFill"), child(bg, "noFill"), &gradient) {
+        (Some(f), _, _) => colour(f),
+        (None, Some(_), _) => Some("transparent".to_owned()),
+        (None, None, Some(Fill::LinearGradient { stops, .. })) => stops.first().map(|s| s.color.as_str().to_owned()),
         _ => None,
     };
     let line = child(bg, "solidLine").and_then(colour).map(|c| (c, child(bg, "lineStyle").and_then(|l| num(l, "w")).unwrap_or(1.0).clamp(0.0, 100.0)));
-    Paint { fill, line }
+    Paint { fill, line, gradient }
+}
+
+/// A linear gradient (`gradFill`): its stops (`pos` 0 to 100) in order, at
+/// its angle. Storyline's angle is taken as PowerPoint's (0 runs left to
+/// right, turning clockwise), which CSS has 90 degrees on.
+fn gradient_of(g: Node) -> Option<Fill> {
+    let mut stops: Vec<GradientStop> = child(g, "stops")
+        .map(|l| {
+            children(l, "stop")
+                .filter_map(|s| {
+                    let offset = (num(s, "pos")? / 100.0).clamp(0.0, 1.0);
+                    let color = colour(child(s, "clr")?, false).and_then(|c| color_of(&c))?;
+                    Some(GradientStop { color, offset })
+                })
+                .take(32)
+                .collect()
+        })
+        .unwrap_or_default();
+    stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+    if stops.len() < 2 {
+        return None;
+    }
+    let angle = num(g, "angle").filter(|a| a.is_finite()).unwrap_or(90.0);
+    Some(Fill::LinearGradient { angle: (angle + 90.0).rem_euclid(360.0), stops })
 }
 
 /// The colour an element such as `clr` or `foreClr` holds, as a fixed colour.
@@ -707,10 +737,12 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
             sh.notes.count("outlines of shapes (stars, callouts ...) that hold text were left off");
         }
         block.base.fill = p.fill.as_deref().and_then(color_of);
+        block.base.background = p.gradient.clone();
         return Some(block);
     }
     // Shapes would otherwise paint the default grey.
     block.base.fill = p.fill.as_deref().and_then(color_of).or_else(|| matches!(block.kind, BlockKind::Shape { .. }).then(|| Color::hex("transparent")));
+    block.base.background = p.gradient.clone();
     if let Some(line) = &p.line {
         if !matches!(block.kind, BlockKind::Shape { shape: ShapeKind::Line, .. }) {
             block.base.border = border_of(line, radius);
@@ -820,6 +852,8 @@ fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let from_face = face.map(paint).unwrap_or_default();
     // The Normal state is what the button looks like; the object around it
     // often says "no fill" for itself, which isn't the button's colour.
+    let own_says_none = own.fill.as_deref().is_none_or(|f| f == "transparent");
+    block.base.background = if own_says_none && from_face.fill.is_some() { from_face.gradient } else { own.gradient };
     let fill = match (own.fill, from_face.fill) {
         (Some(o), Some(f)) if o == "transparent" => Some(f),
         (o, f) => o.or(f),
@@ -1219,6 +1253,19 @@ mod tests {
         assert_eq!(of(r#"<textMargin l="-1" t="-1" r="7" b="-1"/>"#), Some(Sides { top: 5.0, right: 7.0, bottom: 5.0, left: 10.0 }));
         assert_eq!(of(r#"<textMargin l="0" t="0" r="0" b="0"/>"#), None);
         assert_eq!(of(""), None);
+    }
+
+    #[test]
+    fn a_gradient_fill_comes_across_with_its_first_colour_as_the_fill() {
+        let xml = r#"<btn><bG><gradFill type="lin" angle="270"><stops><stop pos="100"><clr><srgbClr val="5E5A8C"/></clr></stop><stop pos="30"><clr><srgbClr val="827DAE"/></clr></stop></stops></gradFill></bG></btn>"#;
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let p = paint(doc.root_element());
+        assert_eq!(p.fill.as_deref(), Some("#827dae"), "the first stop stands in where one colour fits");
+        let Some(Fill::LinearGradient { angle, stops }) = p.gradient else { panic!("{:?}", p.gradient) };
+        assert_eq!(angle, 0.0);
+        assert_eq!(stops.iter().map(|s| (s.color.as_str().to_owned(), s.offset)).collect::<Vec<_>>(), vec![("#827dae".to_owned(), 0.3), ("#5e5a8c".to_owned(), 1.0)]);
+        let one = roxmltree::Document::parse(r#"<btn><bG><gradFill><stops><stop pos="0"><clr><srgbClr val="000000"/></clr></stop></stops></gradFill></bG></btn>"#).unwrap();
+        assert!(paint(one.root_element()).gradient.is_none(), "one stop is no gradient");
     }
 
     #[test]
