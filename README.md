@@ -93,6 +93,7 @@ key-protected. It also works on course folders without the app
 
 - **Learn:** the [help pages](https://tryscormcraft.com/docs/) and
   [blog](https://tryscormcraft.com/blog/).
+- **What's coming:** the [roadmap](ROADMAP.md).
 - **Found a bug or have an idea?** [Open an issue](https://github.com/jasonsutter87/scormcraft/issues).
 - **Want to help?** See [how to contribute](https://tryscormcraft.com/contribute/)
   and [CONTRIBUTING.md](CONTRIBUTING.md).
