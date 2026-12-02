@@ -2149,6 +2149,17 @@
     "Condition": {
       "description": "`variable <operator> value`. Conditions fold left to right: each one's\n`logicOperator` joins it to the result so far (default `and`); the first\ncondition's operator is ignored.",
       "properties": {
+        "compareVariableId": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Compare with this variable's current value instead of `value`."
+        },
         "logicOperator": {
           "anyOf": [
             {
@@ -5954,6 +5965,26 @@
       ],
       "type": "object"
     },
+    "StateCondition": {
+      "description": "\"Object is in this state\" (or, with `negate`, \"is not\"). All of a\ntrigger's state conditions must hold, as well as its variable conditions.",
+      "properties": {
+        "negate": {
+          "default": false,
+          "type": "boolean"
+        },
+        "state": {
+          "type": "string"
+        },
+        "targetId": {
+          "$ref": "#/$defs/Id"
+        }
+      },
+      "required": [
+        "targetId",
+        "state"
+      ],
+      "type": "object"
+    },
     "StoryPosition": {
       "description": "Storyboard card position in the editor.",
       "properties": {
@@ -6722,6 +6753,13 @@
           "default": false,
           "description": "Fire at most once per slide visit.",
           "type": "boolean"
+        },
+        "stateConditions": {
+          "description": "Object states that must hold too.",
+          "items": {
+            "$ref": "#/$defs/StateCondition"
+          },
+          "type": "array"
         }
       },
       "required": [
@@ -7100,6 +7138,36 @@
             "pathId"
           ],
           "type": "object"
+        },
+        {
+          "description": "Show another slide in an overlay with a close button. The learner\ncloses it and is back on the slide they were on, as they left it.",
+          "properties": {
+            "slideId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "openLightbox",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "slideId"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Start the course over: variables, object states and answers go back\nto how they began, and the first slide plays. What has been reported\nto the LMS (completion, pass or fail) stands.",
+          "properties": {
+            "type": {
+              "const": "restartCourse",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -7175,9 +7243,19 @@
           "type": "object"
         },
         {
-          "description": "Fires at a cue point or at `time` milliseconds.",
+          "description": "Fires at a cue point or at `time` milliseconds. With `layerId`, the\ntime is on that layer's own timeline, which starts when the layer is\nshown.",
           "properties": {
             "cuePointId": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Id"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "layerId": {
               "anyOf": [
                 {
                   "$ref": "#/$defs/Id"
@@ -7196,6 +7274,72 @@
             },
             "type": {
               "const": "timelineReach",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A layer has just been shown (its timeline starts).",
+          "properties": {
+            "layerId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "layerStart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "layerId"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "A block has changed to a state (to any state, when `state` is not\ngiven): by a trigger, by a click (visited, selected) or by the\npointer (hover, down).",
+          "properties": {
+            "state": {
+              "type": [
+                "string",
+                "null"
+              ]
+            },
+            "targetId": {
+              "$ref": "#/$defs/Id"
+            },
+            "type": {
+              "const": "stateChange",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "targetId"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The learner pressed the player's Next button. Triggers that navigate\ntake the place of the usual step to the next slide; any other\ntrigger runs and then the learner goes on to the next slide.",
+          "properties": {
+            "type": {
+              "const": "nextButton",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "The learner pressed the player's Previous button; see `nextButton`.",
+          "properties": {
+            "type": {
+              "const": "prevButton",
               "type": "string"
             }
           },

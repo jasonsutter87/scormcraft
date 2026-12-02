@@ -70,6 +70,17 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         }
     }
 
+    // Which slide comes before and after each, to tell a Next or Previous button trigger that only goes on from one that branches.
+    let order: Vec<String> = docs.iter().flatten().flatten().filter_map(|d| attr(d.root_element(), "g").map(str::to_owned)).collect();
+    let neighbours = order
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let id = |k: usize| order.get(k).and_then(|g| slide_ids.get(g)).cloned();
+            (g.clone(), (i.checked_sub(1).and_then(id), id(i + 1)))
+        })
+        .collect();
+
     let mut sh = Shared {
         pkg,
         files: &files,
@@ -84,6 +95,8 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         slide_names: summary_names(pkg),
         slide_media: Vec::new(),
         stand_ins: HashMap::new(),
+        neighbours,
+        lightbox_slides: Default::default(),
     };
 
     let mut scenes: Vec<Scene> = Vec::new();
@@ -127,6 +140,11 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
     if scenes.len() > MAX_SCENES {
         sh.notes.add(format!("Only the first {MAX_SCENES} scenes were imported."));
         scenes.truncate(MAX_SCENES);
+    }
+
+    // A slide that only shows in a lightbox isn't a stop in the menu.
+    for slide in scenes.iter_mut().flat_map(|s| s.slides.iter_mut()).filter(|s| sh.lightbox_slides.contains(s.id())) {
+        slide.base.show_in_menu = false;
     }
 
     general_notes(&mut sh, &story, pkg, &texts, &scenes);

@@ -7,6 +7,8 @@
 
 use std::path::PathBuf;
 
+use scormcraft_core::Validate;
+
 fn main() {
     let mut args: Vec<String> = std::env::args().skip(1).collect();
     let out = args.iter().position(|a| a == "--json").map(|i| {
@@ -42,6 +44,9 @@ fn main() {
                 );
                 for n in &i.notes {
                     println!("   - {n}");
+                }
+                if let Err(e) = i.course.check() {
+                    println!("   INVALID: {e:?}");
                 }
                 if let Some(dir) = &out {
                     let name = PathBuf::from(&path)

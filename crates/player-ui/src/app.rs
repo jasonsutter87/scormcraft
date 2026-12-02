@@ -673,8 +673,10 @@ pub fn Player(
                 }
             },
             onkeydown: move |e| {
-                // Escape closes the layer on top, if it is a dialog.
-                if e.key() == Key::Escape {
+                // Escape closes the lightbox, else the layer on top if it is a dialog.
+                if e.key() == Key::Escape && ctl.engine.read().state().lightbox.is_some() {
+                    ctl.send(Input::CloseLightbox);
+                } else if e.key() == Key::Escape {
                     let top = {
                         let eng = ctl.engine.read();
                         let slide = eng.current_slide();
@@ -696,6 +698,14 @@ pub fn Player(
                     }
                     main { class: "scormcraft-main",
                         div { class: "scormcraft-stagearea",
+                            if ctl.engine.read().state().lightbox.is_some() {
+                                button {
+                                    r#type: "button",
+                                    class: "scormcraft-button scormcraft-lightbox-close",
+                                    onclick: move |_| ctl.send(Input::CloseLightbox),
+                                    "Close"
+                                }
+                            }
                             Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
                         }
                         if phone {

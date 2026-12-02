@@ -37,7 +37,7 @@ use std::sync::Arc;
 use scormcraft_core::schema::{
     Block, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
     CaptionCue, NavDirection, NavigationMode, Question, RuleCombinator, ScalarValue, ScoringMode, Slide,
-    LayerRevisit, PathRun, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
+    LayerRevisit, PathRun, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, StateCondition, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
     VariableScope,
 };
 use scormcraft_core::{Id, LocaleKey, MediaSrc};
@@ -103,6 +103,8 @@ pub enum Input {
     Replay,
     /// The learner closed a layer with the player's own close control.
     CloseLayer { layer_id: Id },
+    /// The learner closed the lightbox.
+    CloseLightbox,
     /// The learner jumped to a time on the slide's timeline, in ms (a
     /// transcript line, the seekbar).
     Seek { ms: f64 },
@@ -240,7 +242,30 @@ pub struct PlayerState {
     pub path_ms: f64,
     /// Runs of motion paths started by a `moveAlongPath` action, by path id.
     pub path_runs: BTreeMap<Id, PathRun>,
+    /// Set while a slide shows in a lightbox: where the learner was on the
+    /// slide the lightbox opened over, to go back to when it closes.
+    pub lightbox: Option<Suspended>,
     pub rng: u64,
+}
+
+/// A slide left for a lightbox: its place and how its timeline and layers
+/// stood. Object states and variables are not here; they carry on.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default, rename_all = "camelCase")]
+pub struct Suspended {
+    pub position: usize,
+    pub layers: Vec<Id>,
+    pub layer_ms: BTreeMap<Id, f64>,
+    pub dwell_ms: f64,
+    pub slide_ms: f64,
+    pub paused: bool,
+    pub ended: bool,
+    pub since_end_ms: f64,
+    pub media_done: BTreeSet<Id>,
+    pub fired_once: BTreeSet<Id>,
+    pub path_ms: f64,
+    pub path_runs: BTreeMap<Id, PathRun>,
+    pub nav_lock: NavLock,
 }
 
 // ---------------------------------------------------------------------------
@@ -364,17 +389,29 @@ impl Player {
                     self.enter(self.state.position, 0, &mut fx, &mut queue);
                 }
             }
-            Input::Next => match self.learner_next() {
-                Ok(pos) => self.go(pos, true, 0, &mut fx, &mut queue),
-                Err(r) => fx.push(Effect::Refused { reason: r }),
-            },
-            Input::Prev => match self.learner_prev() {
-                Ok(pos) => {
-                    self.state.history.pop();
-                    self.go(pos, false, 0, &mut fx, &mut queue)
+            Input::Next => {
+                self.close_lightbox(&mut fx);
+                match self.learner_next() {
+                    Ok(pos) => {
+                        if !self.button_triggers(TriggerEvent::NextButton, &mut fx, &mut queue) {
+                            self.go(pos, true, 0, &mut fx, &mut queue)
+                        }
+                    }
+                    Err(r) => fx.push(Effect::Refused { reason: r }),
                 }
-                Err(r) => fx.push(Effect::Refused { reason: r }),
-            },
+            }
+            Input::Prev => {
+                self.close_lightbox(&mut fx);
+                match self.learner_prev() {
+                    Ok(pos) => {
+                        if !self.button_triggers(TriggerEvent::PrevButton, &mut fx, &mut queue) {
+                            self.state.history.pop();
+                            self.go(pos, false, 0, &mut fx, &mut queue)
+                        }
+                    }
+                    Err(r) => fx.push(Effect::Refused { reason: r }),
+                }
+            }
             Input::Remediate { question_id } => match self.remediation(&question_id).cloned() {
                 Some(slide_id) => {
                     let pos = self.outline.position(&slide_id);
@@ -382,20 +419,23 @@ impl Player {
                 }
                 None => fx.push(Effect::Refused { reason: Refusal::UnknownTarget }),
             },
-            Input::GoToSlide { slide_id } => match self.learner_seek(&slide_id) {
-                Ok(pos) => self.go(pos, true, 0, &mut fx, &mut queue),
-                Err(r) => fx.push(Effect::Refused { reason: r }),
-            },
+            Input::GoToSlide { slide_id } => {
+                self.close_lightbox(&mut fx);
+                match self.learner_seek(&slide_id) {
+                    Ok(pos) => self.go(pos, true, 0, &mut fx, &mut queue),
+                    Err(r) => fx.push(Effect::Refused { reason: r }),
+                }
+            }
             Input::Click { block_id } => self.click(block_id, &mut fx, &mut queue),
             Input::Hover { block_id } => {
-                self.set_pointer(&block_id, Some(Pointer::Over), &mut fx);
+                self.set_pointer(&block_id, Some(Pointer::Over), &mut fx, &mut queue);
                 queue.push_back((TriggerEvent::Hover { target_id: block_id }, 0));
             }
-            Input::Leave { block_id } => self.set_pointer(&block_id, None, &mut fx),
-            Input::PointerDown { block_id } => self.set_pointer(&block_id, Some(Pointer::Down), &mut fx),
+            Input::Leave { block_id } => self.set_pointer(&block_id, None, &mut fx, &mut queue),
+            Input::PointerDown { block_id } => self.set_pointer(&block_id, Some(Pointer::Down), &mut fx, &mut queue),
             Input::PointerUp { block_id } => {
                 if self.pointer.get(&block_id) == Some(&Pointer::Down) {
-                    self.set_pointer(&block_id, Some(Pointer::Over), &mut fx);
+                    self.set_pointer(&block_id, Some(Pointer::Over), &mut fx, &mut queue);
                 }
             }
             Input::MediaEnded { block_id } => {
@@ -420,6 +460,7 @@ impl Player {
             Input::Replay => self.restart_timeline(&mut fx),
             Input::Seek { ms } => self.seek(ms),
             Input::CloseLayer { layer_id } => self.hide_layer(&layer_id, &mut fx),
+            Input::CloseLightbox => self.close_lightbox(&mut fx),
         }
         self.run_triggers(&mut queue, &mut fx);
         self.update_slide_completion();
@@ -445,7 +486,8 @@ impl Player {
             self.state.block_states.insert(block_id.clone(), state);
             if let Some(b) = self.find_block(&block_id) {
                 let shown = self.block_state(b).to_owned();
-                fx.push(Effect::BlockState { block_id: block_id.clone(), state: shown });
+                fx.push(Effect::BlockState { block_id: block_id.clone(), state: shown.clone() });
+                queue.push_back((TriggerEvent::StateChange { target_id: block_id.clone(), state: Some(shown) }, 0));
             }
         }
         queue.push_back((TriggerEvent::Click { target_id: block_id }, 0));
@@ -465,7 +507,7 @@ impl Player {
 
     /// Record where the pointer is on a block and report its new state if
     /// that changed what the block shows. Blocks not on the slide are ignored.
-    fn set_pointer(&mut self, id: &Id, to: Option<Pointer>, fx: &mut Vec<Effect>) {
+    fn set_pointer(&mut self, id: &Id, to: Option<Pointer>, fx: &mut Vec<Effect>, queue: &mut Queue) {
         let Some(block) = self.find_block(id) else { return };
         let before = self.block_state(block).to_owned();
         match to {
@@ -475,7 +517,9 @@ impl Player {
         let Some(block) = self.find_block(id) else { return };
         let after = self.block_state(block);
         if after != before {
-            fx.push(Effect::BlockState { block_id: id.clone(), state: after.to_owned() });
+            let state = after.to_owned();
+            fx.push(Effect::BlockState { block_id: id.clone(), state: state.clone() });
+            queue.push_back((TriggerEvent::StateChange { target_id: id.clone(), state: Some(state) }, 0));
         }
     }
 
@@ -621,6 +665,7 @@ impl Player {
             }
         }
         s.visited.insert(slide.id().clone());
+        let mut started = Vec::new();
         for layer in &slide.base.layers {
             let visible = match (layer.revisit_behavior, s.layer_memory.get(&layer.id)) {
                 (LayerRevisit::Resume, Some(&was_shown)) => was_shown,
@@ -628,10 +673,12 @@ impl Player {
             };
             if visible {
                 s.layers.push(layer.id.clone());
+                started.push(layer.id.clone());
             }
         }
         fx.push(Effect::SlideEntered { slide_id: slide.id().clone(), revisit });
         queue.push_back((TriggerEvent::SlideStart, depth));
+        queue.extend(started.into_iter().map(|layer_id| (TriggerEvent::LayerStart { layer_id }, depth)));
     }
 
     // -----------------------------------------------------------------------
@@ -671,7 +718,7 @@ impl Player {
         self.state.total_ms += ms;
         self.state.dwell_ms += ms;
         let slide = self.current_slide().clone();
-        self.tick_layers(&slide, ms, fx);
+        self.tick_layers(&slide, ms, fx, queue);
         self.tick_paths(&slide, ms, queue);
 
         let base_paused = self.state.paused || self.layer_pauses_base(&slide);
@@ -737,7 +784,7 @@ impl Player {
         let from = self.state.slide_ms;
         let to = self.cross_cue_points(slide, from, from + ms, fx, queue);
         for t in slide.base.triggers.iter() {
-            if let TriggerEvent::TimelineReach { cue_point_id: None, time: Some(at) } = &t.event {
+            if let TriggerEvent::TimelineReach { cue_point_id: None, time: Some(at), layer_id: None } = &t.event {
                 if *at > from && *at <= to {
                     queue.push_back((t.event.clone(), 0));
                 }
@@ -764,7 +811,7 @@ impl Player {
         let mut crossed: Vec<_> = cues.iter().filter(|c| c.time > from && c.time <= to).collect();
         crossed.sort_by(|a, b| a.time.total_cmp(&b.time));
         for cue in crossed {
-            queue.push_back((TriggerEvent::TimelineReach { cue_point_id: Some(cue.id.clone()), time: None }, 0));
+            queue.push_back((TriggerEvent::TimelineReach { cue_point_id: Some(cue.id.clone()), time: None, layer_id: None }, 0));
             if cue.pause_timeline {
                 self.state.paused = true;
                 fx.push(Effect::TimelinePaused);
@@ -780,6 +827,9 @@ impl Player {
     fn auto_advance(&mut self, slide: &Slide, fx: &mut Vec<Effect>, queue: &mut Queue) {
         let auto = slide.base.advance_behavior == scormcraft_core::schema::AdvanceBehavior::Auto
             || slide.base.timeline.as_ref().is_some_and(|t| t.auto_advance);
+        if self.state.lightbox.is_some() {
+            return;
+        }
         if !(auto && self.state.ended && self.state.since_end_ms >= slide.base.advance_delay_ms as f64) {
             return;
         }
@@ -879,15 +929,25 @@ impl Player {
         slide.base.layers.iter().any(|l| l.pause_base_timeline && self.state.layers.contains(&l.id))
     }
 
-    fn tick_layers(&mut self, slide: &Slide, ms: f64, fx: &mut Vec<Effect>) {
+    fn tick_layers(&mut self, slide: &Slide, ms: f64, fx: &mut Vec<Effect>, queue: &mut Queue) {
         for layer in &slide.base.layers {
             if !self.state.layers.contains(&layer.id) {
                 continue;
             }
             let t = self.state.layer_ms.entry(layer.id.clone()).or_insert(0.0);
+            let from = *t;
             *t += ms;
+            let to = *t;
+            // Timed triggers on the layer's own timeline.
+            for trigger in &slide.base.triggers {
+                if let TriggerEvent::TimelineReach { cue_point_id: None, time: Some(at), layer_id: Some(on) } = &trigger.event {
+                    if on == &layer.id && *at > from && *at <= to {
+                        queue.push_back((trigger.event.clone(), 0));
+                    }
+                }
+            }
             let length = Self::layer_length(layer);
-            if layer.hide_on_timeline_end && *t >= length {
+            if layer.hide_on_timeline_end && to >= length {
                 self.hide_layer(&layer.id, fx);
             }
         }
@@ -911,7 +971,7 @@ impl Player {
                 if trigger.once && self.state.fired_once.contains(&trigger.id) {
                     continue;
                 }
-                if !self.state.variables.all_hold(&trigger.conditions) {
+                if !self.state.variables.all_hold(&trigger.conditions) || !self.states_hold(&trigger.state_conditions) {
                     continue;
                 }
                 if trigger.once {
@@ -937,7 +997,24 @@ impl Player {
 
     /// Run one action. Returns true if it navigated.
     fn act(&mut self, action: &TriggerAction, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) -> bool {
+        // Leaving for another slide from a lightbox leaves it for good: the
+        // way on starts from the slide it was opened over.
+        if matches!(
+            action,
+            TriggerAction::GoToSlide { .. }
+                | TriggerAction::GoToScene { .. }
+                | TriggerAction::NextSlide
+                | TriggerAction::PrevSlide
+                | TriggerAction::RestartCourse
+        ) {
+            self.close_lightbox(fx);
+        }
         match action {
+            TriggerAction::OpenLightbox { slide_id } => self.open_lightbox(slide_id, depth, fx, queue),
+            TriggerAction::RestartCourse => {
+                self.restart_course(depth, fx, queue);
+                true
+            }
             TriggerAction::GoToSlide { slide_id } => {
                 let pos = self.outline.position(slide_id);
                 self.go_or_refuse(pos, depth, fx, queue)
@@ -970,6 +1047,95 @@ impl Player {
         }
     }
 
+    /// Run the triggers on the player's Next or Previous button. True if one
+    /// of them navigated, which takes the place of the learner's own step.
+    fn button_triggers(&mut self, event: TriggerEvent, fx: &mut Vec<Effect>, queue: &mut Queue) -> bool {
+        let before = fx.len();
+        queue.push_back((event, 0));
+        self.run_triggers(queue, fx);
+        fx[before..].iter().any(|e| matches!(e, Effect::SlideEntered { .. }))
+    }
+
+    /// Whether every one of `conditions` holds: each object is in (or, when
+    /// negated, is not in) the state. An object not on the slide is in none.
+    fn states_hold(&self, conditions: &[StateCondition]) -> bool {
+        conditions.iter().all(|c| {
+            let is = self.find_block(&c.target_id).is_some_and(|b| self.block_state(b) == c.state);
+            is != c.negate
+        })
+    }
+
+    /// Show `slide_id` over the current slide until the learner closes it.
+    /// The slide is played as the current one, so its timeline, layers and
+    /// triggers work; the one under it is kept to come back to.
+    fn open_lightbox(&mut self, slide_id: &Id, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) -> bool {
+        let pos = self.outline.position(slide_id).filter(|p| *p != self.state.position);
+        let Some(pos) = pos.filter(|_| self.state.lightbox.is_none()) else {
+            fx.push(Effect::Refused { reason: Refusal::UnknownTarget });
+            return false;
+        };
+        let s = &self.state;
+        let away = Suspended {
+            position: s.position,
+            layers: s.layers.clone(),
+            layer_ms: s.layer_ms.clone(),
+            dwell_ms: s.dwell_ms,
+            slide_ms: s.slide_ms,
+            paused: s.paused,
+            ended: s.ended,
+            since_end_ms: s.since_end_ms,
+            media_done: s.media_done.clone(),
+            fired_once: s.fired_once.clone(),
+            path_ms: s.path_ms,
+            path_runs: s.path_runs.clone(),
+            nav_lock: s.nav_lock.clone(),
+        };
+        queue.clear();
+        fx.push(Effect::SlideExited { slide_id: self.current_slide().id().clone() });
+        self.state.lightbox = Some(away);
+        self.enter(pos, depth + 1, fx, queue);
+        true
+    }
+
+    /// Close the lightbox, if one is open, and go back to the slide under it
+    /// as the learner left it.
+    fn close_lightbox(&mut self, fx: &mut Vec<Effect>) {
+        let Some(away) = self.state.lightbox.take() else { return };
+        fx.push(Effect::SlideExited { slide_id: self.current_slide().id().clone() });
+        self.remember_layers();
+        let locked = self.state.nav_lock.clone();
+        let s = &mut self.state;
+        s.position = away.position;
+        s.layers = away.layers;
+        s.layer_ms = away.layer_ms;
+        s.dwell_ms = away.dwell_ms;
+        s.slide_ms = away.slide_ms;
+        s.paused = away.paused;
+        s.ended = away.ended;
+        s.since_end_ms = away.since_end_ms;
+        s.media_done = away.media_done;
+        s.fired_once = away.fired_once;
+        s.path_ms = away.path_ms;
+        s.path_runs = away.path_runs;
+        s.nav_lock = away.nav_lock;
+        if s.nav_lock != locked {
+            fx.push(Effect::NavLockChanged { forward: s.nav_lock.forward, back: s.nav_lock.back });
+        }
+        fx.push(Effect::SlideEntered { slide_id: self.current_slide().id().clone(), revisit: true });
+    }
+
+    /// Start over at the first slide with variables, object states and
+    /// layers as they began. Answers and what has been completed stand.
+    fn restart_course(&mut self, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        self.state.variables = Variables::new(&self.course.variables);
+        self.state.block_states.clear();
+        self.state.classes.clear();
+        self.state.layer_memory.clear();
+        self.state.history.clear();
+        let first = self.route().first().copied().unwrap_or(0);
+        self.go(first, false, depth + 1, fx, queue);
+    }
+
     /// Trigger navigation to `pos`, or an `UnknownTarget` refusal if there is
     /// none. Returns true if it navigated.
     fn go_or_refuse(&mut self, pos: Option<usize>, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) -> bool {
@@ -992,14 +1158,16 @@ impl Player {
             TriggerAction::GoToSlide { .. }
             | TriggerAction::GoToScene { .. }
             | TriggerAction::NextSlide
-            | TriggerAction::PrevSlide => unreachable!("navigating actions are handled by act"),
-            TriggerAction::ShowLayer { layer_id } => self.show_layer(layer_id, fx),
+            | TriggerAction::PrevSlide
+            | TriggerAction::OpenLightbox { .. }
+            | TriggerAction::RestartCourse => unreachable!("navigating actions are handled by act"),
+            TriggerAction::ShowLayer { layer_id } => self.show_layer(layer_id, depth, fx, queue),
             TriggerAction::HideLayer { layer_id } => self.hide_layer(layer_id, fx),
             TriggerAction::ToggleLayer { layer_id } => {
                 if self.state.layers.contains(layer_id) {
                     self.hide_layer(layer_id, fx)
                 } else {
-                    self.show_layer(layer_id, fx)
+                    self.show_layer(layer_id, depth, fx, queue)
                 }
             }
             TriggerAction::SetVariable { variable_id, value, operator } => {
@@ -1039,6 +1207,7 @@ impl Player {
                 if self.state.block_states.get(target_id) != Some(state) {
                     self.state.block_states.insert(target_id.clone(), state.clone());
                     fx.push(Effect::BlockState { block_id: target_id.clone(), state: state.clone() });
+                    queue.push_back((TriggerEvent::StateChange { target_id: target_id.clone(), state: Some(state.clone()) }, depth + 1));
                 }
             }
             TriggerAction::LockNavigation { direction } => self.set_lock(*direction, true, fx),
@@ -1090,7 +1259,7 @@ impl Player {
         self.current_slide().base.layers.iter().find(|l| &l.id == id).cloned()
     }
 
-    fn show_layer(&mut self, id: &Id, fx: &mut Vec<Effect>) {
+    fn show_layer(&mut self, id: &Id, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
         let Some(layer) = self.layer(id) else {
             fx.push(Effect::Refused { reason: Refusal::UnknownTarget });
             return;
@@ -1106,6 +1275,7 @@ impl Player {
             self.state.layers.push(id.clone());
             self.state.layer_ms.insert(id.clone(), 0.0);
             fx.push(Effect::LayerShown { layer_id: id.clone() });
+            queue.push_back((TriggerEvent::LayerStart { layer_id: id.clone() }, depth + 1));
         }
     }
 
@@ -1416,8 +1586,9 @@ fn event_matches(authored: &TriggerEvent, happened: &TriggerEvent) -> bool {
     use TriggerEvent::*;
     match (authored, happened) {
         (TimelineReach { cue_point_id: Some(a), .. }, TimelineReach { cue_point_id: Some(b), .. }) => a == b,
-        (TimelineReach { cue_point_id: None, time: Some(a) }, TimelineReach { cue_point_id: None, time: Some(b) }) => a == b,
+        (TimelineReach { cue_point_id: None, time: Some(a), layer_id: la }, TimelineReach { cue_point_id: None, time: Some(b), layer_id: lb }) => a == b && la == lb,
         (TimelineReach { .. }, _) | (_, TimelineReach { .. }) => false,
+        (StateChange { target_id: a, state: wanted }, StateChange { target_id: b, state }) => a == b && (wanted.is_none() || wanted == state),
         (KeyPress { key: a }, KeyPress { key: b }) => a.eq_ignore_ascii_case(b),
         (QuizPass { question_id: None }, QuizPass { .. }) | (QuizFail { question_id: None }, QuizFail { .. }) => true,
         (a, b) => a == b,

@@ -209,6 +209,10 @@ pub fn event_label(slide: &Slide, event: &TriggerEvent) -> String {
         TriggerEvent::VariableChange { .. } => "variable changes".into(),
         TriggerEvent::MediaComplete { object_id } => format!("{} ends", block_name(slide, object_id)),
         TriggerEvent::MotionComplete { .. } => "motion path ends".into(),
+        TriggerEvent::StateChange { target_id, .. } => format!("{} changes state", block_name(slide, target_id)),
+        TriggerEvent::LayerStart { .. } => "layer shown".into(),
+        TriggerEvent::NextButton => "Next pressed".into(),
+        TriggerEvent::PrevButton => "Previous pressed".into(),
         TriggerEvent::DragDrop { source_id, .. } => format!("drop {}", block_name(slide, source_id)),
         TriggerEvent::KeyPress { key } => format!("key {key}"),
         TriggerEvent::Swipe { .. } => "swipe".into(),
@@ -388,7 +392,7 @@ mod tests {
         let s = c.slides().next().unwrap();
         assert_eq!(event_label(s, &TriggerEvent::SlideEnd), "slide ends");
         assert_eq!(event_label(s, &TriggerEvent::QuizPass { question_id: None }), "pass");
-        assert_eq!(event_label(s, &TriggerEvent::TimelineReach { cue_point_id: None, time: Some(2500.0) }), "at 2.5s");
+        assert_eq!(event_label(s, &TriggerEvent::TimelineReach { cue_point_id: None, time: Some(2500.0), layer_id: None }), "at 2.5s");
         assert_eq!(event_label(s, &TriggerEvent::Hover { target_id: pid(50) }), "hover Next");
         assert_eq!(event_label(s, &TriggerEvent::Click { target_id: pid(99) }), "click object");
     }

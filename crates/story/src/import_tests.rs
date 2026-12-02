@@ -232,8 +232,11 @@ fn triggers_become_scormcraft_triggers_and_the_rest_are_noted() {
     assert_eq!(disabled.actions, [TriggerAction::SetState { target_id: button, state: "disabled".into() }]);
     let set_name = w.base.triggers.iter().find(|t| matches!(&t.actions[0], TriggerAction::SetVariable { value: ScalarValue::String(_), .. })).unwrap();
     assert_eq!(set_name.event, TriggerEvent::SlideStart);
-    assert_eq!(w.base.triggers.len(), 7, "the Next button trigger is not among them");
-    assert!(has_note(&got, "Next and Previous buttons"));
+    // A Next button that only goes on to the next slide is the button itself; one that jumps ahead is kept.
+    assert_eq!(w.base.triggers.len(), 8);
+    let ahead = w.base.triggers.iter().find(|t| t.event == TriggerEvent::NextButton).unwrap();
+    let TriggerAction::GoToSlide { slide_id } = &ahead.actions[0] else { panic!("{:?}", ahead.actions) };
+    assert_eq!(got.course.find_slide(slide_id).map(|s| s.base.name.as_str()), Some("Question 1"));
 }
 
 #[test]

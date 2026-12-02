@@ -147,13 +147,13 @@ pub fn without_broken(l: &Lookup) -> Slide {
 
 /// A trigger with a fresh id, enabled, with no conditions.
 pub fn new_trigger(event: TriggerEvent, actions: Vec<TriggerAction>) -> Trigger {
-    Trigger { id: Id::new(), name: None, event, conditions: vec![], actions, once: false, enabled: true }
+    Trigger { id: Id::new(), name: None, event, conditions: vec![], state_conditions: vec![], actions, once: false, enabled: true }
 }
 
 /// A condition on the first variable, ready to edit; `None` with no variables.
 pub fn starting_condition(l: &Lookup) -> Option<Condition> {
     let v = l.course.variables.first()?;
-    Some(Condition { variable_id: v.id.clone(), operator: ComparisonOperator::Eq, value: v.default_value.clone(), logic_operator: None })
+    Some(Condition { variable_id: v.id.clone(), operator: ComparisonOperator::Eq, value: v.default_value.clone(), logic_operator: None, compare_variable_id: None })
 }
 
 // ---------------------------------------------------------------------------
@@ -461,7 +461,7 @@ mod tests {
             TriggerAction::SetVariable { variable_id: id(50), value: ScalarValue::String("x".into()), operator: SetOperator::Set },
             TriggerAction::OpenUrl { url: "http://nope.example".into(), target: LinkTarget::Blank },
         ];
-        t.conditions = vec![Condition { variable_id: id(51), operator: ComparisonOperator::Gt, value: ScalarValue::Bool(true), logic_operator: None }];
+        t.conditions = vec![Condition { variable_id: id(51), operator: ComparisonOperator::Gt, value: ScalarValue::Bool(true), logic_operator: None, compare_variable_id: None }];
         let p = check_trigger(&t, &l);
         assert!(p.contains(&"Choose the object this refers to.".to_owned()), "{p:?}");
         assert!(p.iter().any(|m| m.starts_with("Action 1: Add can't be used on a true/false")), "{p:?}");

@@ -102,9 +102,13 @@ impl Usage {
     }
 }
 
+fn uses_var(c: &scormcraft_core::schema::Condition, var: &Id) -> bool {
+    &c.variable_id == var || c.compare_variable_id.as_ref() == Some(var)
+}
+
 fn trigger_uses(t: &Trigger, var: &Id) -> bool {
     matches!(&t.event, TriggerEvent::VariableChange { variable_id } if variable_id == var)
-        || t.conditions.iter().any(|c| &c.variable_id == var)
+        || t.conditions.iter().any(|c| uses_var(c, var))
         || t.actions.iter().any(|a| matches!(a, TriggerAction::SetVariable { variable_id, .. } if variable_id == var))
 }
 
@@ -136,7 +140,7 @@ pub fn places_of(course: &Course, var: &Id) -> Vec<(Id, String, Usage)> {
         for t in &slide.base.triggers {
             if trigger_uses(t, var) {
                 u.triggers += 1;
-                u.conditions += t.conditions.iter().filter(|c| &c.variable_id == var).count();
+                u.conditions += t.conditions.iter().filter(|c| uses_var(c, var)).count();
             }
         }
         u.controls += slide.all_blocks().into_iter().filter(|b| bound_to(b, var)).count();
@@ -161,7 +165,7 @@ pub fn slide_without(slide: &Slide, var: &Id) -> Option<Slide> {
         if matches!(&t.event, TriggerEvent::VariableChange { variable_id } if variable_id == var) {
             return false;
         }
-        t.conditions.retain(|c| &c.variable_id != var);
+        t.conditions.retain(|c| !uses_var(c, var));
         t.actions.retain(|a| !matches!(a, TriggerAction::SetVariable { variable_id, .. } if variable_id == var));
         !t.actions.is_empty()
     });
@@ -209,8 +213,9 @@ mod tests {
             operator: ComparisonOperator::Ge,
             value: ScalarValue::Number(1.0),
             logic_operator: None,
+            compare_variable_id: None,
         };
-        let mk = |n: u32, event, conditions, actions| Trigger { id: id(n), name: None, event, conditions, actions, once: false, enabled: true };
+        let mk = |n: u32, event, conditions, actions| Trigger { id: id(n), name: None, event, conditions, state_conditions: vec![], actions, once: false, enabled: true };
         slide.base.triggers = vec![
             // Sets and tests score.
             mk(100, TriggerEvent::Click { target_id: id(4) }, vec![cond(50)], vec![set(50), TriggerAction::NextSlide]),

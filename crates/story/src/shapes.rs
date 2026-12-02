@@ -317,6 +317,11 @@ fn decorate<'d>(
         dur_ms: timing.map_or(0.0, |t| t.dur_ms),
         until_end: timing.is_none_or(|t| t.until_end),
         layer: frame.layer.clone(),
+        len_ms: frame.len_ms,
+        variable: match &block.kind {
+            BlockKind::Slider { variable_id, .. } => variable_id.clone(),
+            _ => None,
+        },
     };
     if let Some(list) = child(node, "trigLst") {
         for trig in children(list, "trig") {

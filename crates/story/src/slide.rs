@@ -49,7 +49,8 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
     let layer_nodes: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "sldLayer").collect()).unwrap_or_default();
     let feedback: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "feedBackLayer").collect()).unwrap_or_default();
 
-    let mut sc = Scope { triggered: path::triggered(root), ..Scope::default() };
+    let (previous_slide, next_slide) = attr(root, "g").and_then(|g| sh.neighbours.get(g)).cloned().unwrap_or_default();
+    let mut sc = Scope { triggered: path::triggered(root), previous_slide, next_slide, ..Scope::default() };
     for l in &layer_nodes {
         if let Some(g) = attr(*l, "g") {
             sc.layers.insert(g.to_owned(), Id::with_prefix("layer"));
@@ -116,9 +117,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
     let pending = std::mem::take(&mut sc.pending);
     let mut triggers = Vec::new();
     for p in &pending {
-        if let Some(t) = trigger::convert(sh, &sc, p) {
-            triggers.push(t);
-        }
+        triggers.extend(trigger::convert(sh, &sc, p));
     }
     if triggers.len() > MAX_TRIGGERS {
         sh.notes.count("triggers beyond 200 on a slide were skipped");
@@ -166,7 +165,7 @@ fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, nu
     let mut blocks = shapes::convert_list(sh, sc, &shapes, &frame, &mut entries);
     truncate(sh, &mut blocks, "objects on a layer");
     if let Some(list) = child(node, "trigLst") {
-        sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Layer(id.clone()), trig }));
+        sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Layer(id.clone(), len), trig }));
     }
     let modal = flag(node, "modal") == Some(true);
     SlideLayer {

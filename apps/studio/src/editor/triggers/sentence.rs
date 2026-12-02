@@ -76,7 +76,7 @@ impl Sentence {
         Self {
             actions: trigger.actions.iter().map(|a| action_phrase(a, lookup)).collect(),
             when: event_phrase(&trigger.event, lookup),
-            conditions: conditions_phrase(&trigger.conditions, lookup),
+            conditions: all_conditions_phrase(trigger, lookup),
         }
     }
 
@@ -115,6 +115,9 @@ pub fn event_phrase(event: &TriggerEvent, l: &Lookup) -> Phrase {
         TriggerEvent::TimelineReach { cue_point_id: Some(id), .. } => {
             vec![t("when the timeline reaches "), found(l.cue_label(id), "cue point")]
         }
+        TriggerEvent::TimelineReach { time: Some(ms), layer_id: Some(layer), .. } => {
+            vec![t("when the timeline of layer "), found(l.layer_name(layer).map(str::to_owned), "layer"), t(" reaches "), name(seconds(*ms))]
+        }
         TriggerEvent::TimelineReach { time: Some(ms), .. } => vec![t("when the timeline reaches "), name(seconds(*ms))],
         TriggerEvent::TimelineReach { .. } => vec![t("when the timeline reaches "), Seg::Missing("time")],
         TriggerEvent::VariableChange { variable_id } => {
@@ -122,6 +125,13 @@ pub fn event_phrase(event: &TriggerEvent, l: &Lookup) -> Phrase {
         }
         TriggerEvent::MediaComplete { object_id } => vec![t("when "), object(l, object_id), t(" finishes playing")],
         TriggerEvent::MotionComplete { path_id } => vec![t("when "), found(l.path_label(path_id), "motion path"), t(" finishes")],
+        TriggerEvent::StateChange { target_id, state: Some(state) } => {
+            vec![t("when "), object(l, target_id), t(" changes to state "), name(state.clone())]
+        }
+        TriggerEvent::StateChange { target_id, state: None } => vec![t("when "), object(l, target_id), t(" changes state")],
+        TriggerEvent::LayerStart { layer_id } => vec![t("when layer "), found(l.layer_name(layer_id).map(str::to_owned), "layer"), t(" is shown")],
+        TriggerEvent::NextButton => vec![t("when the user presses Next")],
+        TriggerEvent::PrevButton => vec![t("when the user presses Previous")],
         TriggerEvent::DragDrop { source_id, target_id } => {
             vec![t("when "), object(l, source_id), t(" is dropped on "), object(l, target_id)]
         }
@@ -207,6 +217,10 @@ pub fn action_phrase(action: &TriggerAction, l: &Lookup) -> Phrase {
             vec![t("Change "), object(l, target_id), t(" to state "), state_seg]
         }
         TriggerAction::MoveAlongPath { path_id } => vec![t("Move along "), found(l.path_label(path_id), "motion path")],
+        TriggerAction::OpenLightbox { slide_id } => {
+            vec![t("Show slide "), found(l.slide_name(slide_id).map(str::to_owned), "slide"), t(" in a lightbox")]
+        }
+        TriggerAction::RestartCourse => vec![t("Restart the course")],
         TriggerAction::LockNavigation { direction } => vec![t(&format!("Lock {} navigation", direction_label(*direction)))],
         TriggerAction::UnlockNavigation { direction } => {
             vec![t(&format!("Unlock {} navigation", direction_label(*direction)))]
@@ -256,7 +270,23 @@ pub fn conditions_phrase(conditions: &[Condition], l: &Lookup) -> Phrase {
         }
         out.push(found(l.variable(&c.variable_id).map(|v| v.name.clone()), "variable"));
         out.push(t(&format!(" {} ", operator_symbol(c.operator))));
-        out.push(name(value_text(&c.value)));
+        match &c.compare_variable_id {
+            Some(other) => out.push(found(l.variable(other).map(|v| v.name.clone()), "variable")),
+            None => out.push(name(value_text(&c.value))),
+        }
+    }
+    out
+}
+
+/// "if score ≥ 80 and Button 1 is in state Active": the variable conditions,
+/// then the object states. Empty without either.
+pub fn all_conditions_phrase(trigger: &Trigger, l: &Lookup) -> Phrase {
+    let mut out = conditions_phrase(&trigger.conditions, l);
+    for (i, c) in trigger.state_conditions.iter().enumerate() {
+        out.push(t(if out.is_empty() && i == 0 { "if " } else { " and " }));
+        out.push(object(l, &c.target_id));
+        out.push(t(if c.negate { " is not in state " } else { " is in state " }));
+        out.push(if state_exists(l, &c.target_id, &c.state) == Some(false) { Seg::Missing("state") } else { name(c.state.clone()) });
     }
     out
 }
@@ -277,7 +307,7 @@ mod tests {
     use scormcraft_core::schema::ScalarValue;
 
     fn trigger(event: TriggerEvent, actions: Vec<TriggerAction>) -> Trigger {
-        Trigger { id: id(100), name: None, event, conditions: vec![], actions, once: false, enabled: true }
+        Trigger { id: id(100), name: None, event, conditions: vec![], state_conditions: vec![], actions, once: false, enabled: true }
     }
 
     fn sentence(t: &Trigger) -> Sentence {
@@ -294,8 +324,21 @@ mod tests {
             operator: ComparisonOperator::Ge,
             value: ScalarValue::Number(80.0),
             logic_operator: None,
+            compare_variable_id: None,
         });
         assert_eq!(sentence(&tr).to_plain(), "Jump to slide Done — when the user clicks Start — if score ≥ 80");
+    }
+
+    #[test]
+    fn storyline_style_triggers_read_naturally() {
+        let tr = trigger(TriggerEvent::NextButton, vec![TriggerAction::OpenLightbox { slide_id: id(7) }]);
+        assert_eq!(sentence(&tr).to_plain(), "Show slide Done in a lightbox — when the user presses Next");
+        let mut tr = trigger(TriggerEvent::StateChange { target_id: id(4), state: Some("Down".into()) }, vec![TriggerAction::RestartCourse]);
+        tr.state_conditions.push(scormcraft_core::schema::StateCondition { target_id: id(9), state: "hover".into(), negate: true });
+        assert_eq!(
+            sentence(&tr).to_plain(),
+            "Restart the course — when Start changes to state Down — if Button 2 is not in state hover"
+        );
     }
 
     #[test]
@@ -315,12 +358,13 @@ mod tests {
         let c = course();
         let slide = c.find_slide(&id(3)).unwrap();
         let conds = vec![
-            Condition { variable_id: id(50), operator: ComparisonOperator::Lt, value: ScalarValue::Number(3.0), logic_operator: None },
+            Condition { variable_id: id(50), operator: ComparisonOperator::Lt, value: ScalarValue::Number(3.0), logic_operator: None, compare_variable_id: None },
             Condition {
                 variable_id: id(51),
                 operator: ComparisonOperator::Eq,
                 value: ScalarValue::Bool(true),
                 logic_operator: Some(LogicOperator::Or),
+                compare_variable_id: None,
             },
         ];
         assert_eq!(plain(&conditions_phrase(&conds, &Lookup::new(&c, slide))), "if score < 3 or done = true");
@@ -347,7 +391,7 @@ mod tests {
         assert_eq!(key_label(" "), "Space");
         assert_eq!(key_label("a"), "A");
         assert_eq!(key_label("Enter"), "Enter");
-        let tr = trigger(TriggerEvent::TimelineReach { cue_point_id: None, time: Some(2500.0) }, vec![TriggerAction::NextSlide]);
+        let tr = trigger(TriggerEvent::TimelineReach { cue_point_id: None, time: Some(2500.0), layer_id: None }, vec![TriggerAction::NextSlide]);
         assert_eq!(sentence(&tr).to_plain(), "Go to the next slide — when the timeline reaches 2.5 s");
         assert_eq!(time_hint(90_000.0), "1 min 30 s");
     }

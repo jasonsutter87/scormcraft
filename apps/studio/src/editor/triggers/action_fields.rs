@@ -70,6 +70,10 @@ fn kind_fields(action: &TriggerAction, l: &Lookup, set: Callback<TriggerAction>)
             Select { label: "Slide", wide: true, value: id_value(slide_id), options: slide_options(l),
                 on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerAction::GoToSlide { slide_id: id }) } }
         },
+        TriggerAction::OpenLightbox { slide_id } => rsx! {
+            Select { label: "Slide", wide: true, value: id_value(slide_id), options: slide_options(l),
+                on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerAction::OpenLightbox { slide_id: id }) } }
+        },
         TriggerAction::GoToScene { scene_id } => rsx! {
             Select { label: "Scene", wide: true, value: id_value(scene_id), options: scene_options(l),
                 on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerAction::GoToScene { scene_id: id }) } }
@@ -98,6 +102,7 @@ fn kind_fields(action: &TriggerAction, l: &Lookup, set: Callback<TriggerAction>)
         | TriggerAction::PauseTimeline
         | TriggerAction::ResumeTimeline
         | TriggerAction::RestartTimeline
+        | TriggerAction::RestartCourse
         | TriggerAction::ExitCourse => rsx! {},
     }
 }

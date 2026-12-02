@@ -8,7 +8,8 @@ use scormcraft_core::Id;
 
 use super::kinds::{cue_points, EventKind, EVENT_GROUPS};
 use super::lookup::{number, Lookup};
-use super::pick::{block_options, id_value, media_options, parse_id, path_options, variable_options, Opt, Select};
+use super::action_fields::state_options;
+use super::pick::{block_options, id_value, layer_options, media_options, parse_id, path_options, variable_options, Opt, Select};
 use super::sentence::{key_label, time_hint};
 use crate::editor::Doc;
 
@@ -86,12 +87,41 @@ fn kind_fields(event: &TriggerEvent, l: &Lookup, set: Callback<TriggerEvent>) ->
             Select { label: "Variable", wide: true, value: id_value(variable_id), options: variable_options(l),
                 on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::VariableChange { variable_id: id }) } }
         },
-        TriggerEvent::TimelineReach { cue_point_id, time } => reach_fields(cue_point_id.is_some(), cue_point_id.clone(), *time, l, set),
+        TriggerEvent::StateChange { target_id, state } => state_change_fields(l, target_id, state.as_deref(), set),
+        TriggerEvent::LayerStart { layer_id } => {
+            let options = layer_options(l);
+            rsx! {
+                if options.is_empty() {
+                    p { class: "studio-muted", "This slide has no layers yet. Add one in the Layers pane." }
+                }
+                Select { label: "Layer", wide: true, value: id_value(layer_id), options,
+                    on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::LayerStart { layer_id: id }) } }
+            }
+        }
+        TriggerEvent::NextButton => rsx! {
+            p { class: "studio-muted", "Runs when the user presses Next. If it jumps to a slide, the learner goes there instead of to the next slide." }
+        },
+        TriggerEvent::PrevButton => rsx! {
+            p { class: "studio-muted", "Runs when the user presses Previous. If it jumps to a slide, the learner goes there instead of back." }
+        },
+        TriggerEvent::TimelineReach { cue_point_id, time, layer_id } => reach_fields(cue_point_id.clone(), *time, layer_id.clone(), l, set),
         TriggerEvent::KeyPress { key } => key_fields(key, set),
         TriggerEvent::Swipe { direction } => swipe_fields(*direction, set),
         TriggerEvent::QuizPass { question_id } => question_select(l, question_id.as_ref(), move |q| set.call(TriggerEvent::QuizPass { question_id: q })),
         TriggerEvent::QuizFail { question_id } => question_select(l, question_id.as_ref(), move |q| set.call(TriggerEvent::QuizFail { question_id: q })),
         TriggerEvent::SlideStart | TriggerEvent::SlideEnd | TriggerEvent::TimelineEnd => rsx! {},
+    }
+}
+
+/// An object, and the state it changes to (any, or one of its own).
+fn state_change_fields(l: &Lookup, target: &Id, state: Option<&str>, set: Callback<TriggerEvent>) -> Element {
+    let mut options = vec![Opt::new("", "Any state")];
+    options.extend(state_options(l, target));
+    let (state_now, target_now) = (state.map(str::to_owned), target.clone());
+    rsx! {
+        {object_select(l, "Object", target, move |id| set.call(TriggerEvent::StateChange { target_id: id, state: state_now.clone() }))}
+        Select { label: "Changes to", wide: true, value: state.unwrap_or_default().to_owned(), options,
+            on_change: move |v: String| set.call(TriggerEvent::StateChange { target_id: target_now.clone(), state: (!v.is_empty()).then_some(v) }) }
     }
 }
 
@@ -106,8 +136,12 @@ fn object_select(l: &Lookup, label: &'static str, current: &Id, on_pick: impl Fn
     }
 }
 
-/// A cue point, or a time in seconds.
-fn reach_fields(by_cue: bool, cue: Option<Id>, time: Option<f64>, l: &Lookup, set: Callback<TriggerEvent>) -> Element {
+/// A cue point, or a time in seconds, on the slide's timeline or a layer's.
+fn reach_fields(cue: Option<Id>, time: Option<f64>, layer: Option<Id>, l: &Lookup, set: Callback<TriggerEvent>) -> Element {
+    let by_cue = cue.is_some();
+    let mut timelines = vec![Opt::new("", "The slide")];
+    timelines.extend(layer_options(l).into_iter().map(|o| Opt::new(o.value, format!("Layer {}", o.label))));
+    let (layer_value, on_layer, for_time) = (layer.as_ref().map(id_value).unwrap_or_default(), layer.clone(), layer.clone());
     let cues = cue_points(l);
     let first_cue = cues.first().map(|(id, _)| id.clone());
     let seconds = time.map(|ms| ms / 1000.0).unwrap_or(0.0);
@@ -121,9 +155,9 @@ fn reach_fields(by_cue: bool, cue: Option<Id>, time: Option<f64>, l: &Lookup, se
             value: if by_cue { "cue" } else { "time" },
             options: vec![Opt::new("time", "A time"), Opt::new("cue", "A cue point")],
             on_change: move |v: String| set.call(if v == "cue" {
-                TriggerEvent::TimelineReach { cue_point_id: first_cue.clone(), time: None }
+                TriggerEvent::TimelineReach { cue_point_id: first_cue.clone(), time: None, layer_id: None }
             } else {
-                TriggerEvent::TimelineReach { cue_point_id: None, time: Some(1000.0) }
+                TriggerEvent::TimelineReach { cue_point_id: None, time: Some(1000.0), layer_id: on_layer.clone() }
             }),
         }
         if by_cue {
@@ -132,9 +166,13 @@ fn reach_fields(by_cue: bool, cue: Option<Id>, time: Option<f64>, l: &Lookup, se
             }
             Select { label: "Cue point", wide: true, value: cue_value, options,
                 on_change: move |v: String| if let Some(id) = parse_id(&v) {
-                    set.call(TriggerEvent::TimelineReach { cue_point_id: Some(id), time: None })
+                    set.call(TriggerEvent::TimelineReach { cue_point_id: Some(id), time: None, layer_id: None })
                 } }
         } else {
+            if !timelines.is_empty() && timelines.len() > 1 {
+                Select { label: "On the timeline of", wide: true, value: layer_value, options: timelines,
+                    on_change: move |v: String| set.call(TriggerEvent::TimelineReach { cue_point_id: None, time, layer_id: parse_id(&v) }) }
+            }
             label { class: "studio-field",
                 span { "Seconds from slide start" }
                 input {
@@ -144,7 +182,7 @@ fn reach_fields(by_cue: bool, cue: Option<Id>, time: Option<f64>, l: &Lookup, se
                     value: "{number(seconds)}",
                     oninput: move |e| if let Ok(s) = e.value().parse::<f64>() {
                         if s.is_finite() && s >= 0.0 {
-                            set.call(TriggerEvent::TimelineReach { cue_point_id: None, time: Some((s * 1000.0).round()) })
+                            set.call(TriggerEvent::TimelineReach { cue_point_id: None, time: Some((s * 1000.0).round()), layer_id: for_time.clone() })
                         }
                     },
                     onkeydown: move |e| e.stop_propagation(),
