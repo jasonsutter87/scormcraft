@@ -396,6 +396,9 @@ fn align_of(n: Node) -> Option<Align> {
         "l" => Some(Align::Left),
         "c" => Some(Align::Center),
         "r" => Some(Align::Right),
+        // "not" leaves it to the default: a shape centres its words, a text
+        // box starts them at the left. Paragraphs that say otherwise keep it.
+        "not" if n.tag_name().name() != "textBox" => Some(Align::Center),
         _ => None,
     }
 }
@@ -1266,6 +1269,15 @@ mod tests {
         assert_eq!(stops.iter().map(|s| (s.color.as_str().to_owned(), s.offset)).collect::<Vec<_>>(), vec![("#827dae".to_owned(), 0.3), ("#5e5a8c".to_owned(), 1.0)]);
         let one = roxmltree::Document::parse(r#"<btn><bG><gradFill><stops><stop pos="0"><clr><srgbClr val="000000"/></clr></stop></stops></gradFill></bG></btn>"#).unwrap();
         assert!(paint(one.root_element()).gradient.is_none(), "one stop is no gradient");
+    }
+
+    #[test]
+    fn unset_alignment_centres_a_shapes_words_not_a_text_boxs() {
+        let of = |xml: &str| align_of(roxmltree::Document::parse(xml).unwrap().root_element());
+        assert_eq!(of(r#"<roundRectCallout horzAlign="not" defHorzAlign="l"/>"#), Some(Align::Center));
+        assert_eq!(of(r#"<textBox horzAlign="not" defHorzAlign="l"/>"#), None);
+        assert_eq!(of(r#"<rect horzAlign="r"/>"#), Some(Align::Right));
+        assert_eq!(of(r#"<rect defHorzAlign="l"/>"#), Some(Align::Left));
     }
 
     #[test]

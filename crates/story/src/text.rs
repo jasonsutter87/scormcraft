@@ -133,13 +133,18 @@ pub fn convert(src: &Sources, default_align: Option<Align>, link: &dyn Fn(&str) 
     let (raw, fmt) = (paragraphs(src.raw, link), paragraphs(src.fmt, link));
     let named = raw.as_deref().is_some_and(|p| p.iter().any(|p| p.named && !p.runs.is_empty()));
     let fmt_current = !named && has_runs(&fmt) && (src.plain.trim().is_empty() || fmt.as_deref().is_some_and(|p| same(&words(p), src.plain)));
-    let (paras, base) = if fmt_current {
+    let (mut paras, base) = if fmt_current {
         (fmt?, None)
     } else if has_runs(&raw) {
         (raw?, fmt)
     } else {
         return None;
     };
+    // A paragraph that names no alignment has the object's: a centred
+    // heading over a left-aligned list stays centred.
+    for p in &mut paras {
+        p.align = p.align.or(default_align);
+    }
     let mut look = dominant(&paras, default_align);
     if let Some(base) = base.as_deref().map(|b| dominant(b, default_align)) {
         let styled = paras.iter().flat_map(|p| &p.runs).any(|r| r.styled);
@@ -645,6 +650,16 @@ mod tests {
         assert!(t.look.bold);
         assert_eq!(t.look.align, Some(Align::Right));
         assert_eq!(t.html, "<p style=\"margin-top:0px;margin-bottom:0px\">Title text</p><p style=\"text-align:left;margin-top:0px;margin-bottom:0px\">x</p>");
+    }
+
+    #[test]
+    fn a_paragraph_that_names_no_alignment_has_the_objects() {
+        let body = r#"<Block><Span Text="Heading"/></Block>
+            <Block><Style Justification="Left"/><Span Text="A long first step of the list"/></Block>
+            <Block><Style Justification="Left"/><Span Text="A long second step of the list"/></Block>"#;
+        let t = convert(&only(&doc(body)), Some(Align::Center), &|_| None, 5000).unwrap();
+        assert_eq!(t.look.align, Some(Align::Left), "most of the words are left-aligned");
+        assert!(t.html.starts_with("<p style=\"text-align:center;"), "{}", t.html);
     }
 
     #[test]
