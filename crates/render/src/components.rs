@@ -449,7 +449,9 @@ pub fn BlockView(
     }
     let reduced = try_consume_context::<ReducedMotion>().is_some_and(|r| r.0);
     let frame = if at_rest { motion::Frame::default() } else { motion::frame_runs(&block, timeline.as_ref(), t_ms, reduced, path_ms, &path_runs) };
-    let mut style = css::block_box_in(&block, &env.assets, flow_parent, reflowing());
+    // Theme colours as values: Dioxus drops a shorthand written with a
+    // variable when it updates the style (see `theme::resolve_colors`).
+    let mut style = theme::resolve_colors(&css::block_box_in(&block, &env.assets, flow_parent, reflowing()), &env.course());
     // Reflowed, a free block from the stage's top to its bottom (an edge
     // bar, a side panel) runs the length of the page, however long it grows.
     if reflowing() && flow_parent.is_none() && !crate::flow::is_reflow_root(&block) {

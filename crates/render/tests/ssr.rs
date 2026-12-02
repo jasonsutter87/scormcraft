@@ -409,13 +409,16 @@ fn theme_colours_reach_the_css_and_the_stage_defines_them() {
         assert!(root.contains(want), "{want} missing from {root}");
     }
     assert!(root.contains("--pd-font-heading:&#34;Archivo&#34;, sans-serif;"), "{root}");
-    // Colours stay references in the block styles, for the browser to resolve.
-    assert!(html.contains("background:var(--pd-accent);"), "shape fill: {html}");
-    assert!(html.contains("border:2px solid var(--pd-ink);"), "border: {html}");
+    // A block's own box gets the colours as values: Dioxus wipes a shorthand
+    // written with a variable when it updates the style (a themed button lost
+    // its fill as soon as the player animated it). Inside the block, and the
+    // slide background, they stay references for the browser to resolve.
+    assert!(html.contains("background:#f4a259;border:2px solid #101820;"), "shape fill and border: {html}");
+    assert!(!html.contains("background:var(--pd-accent);"), "no variable left in a block box: {html}");
     assert!(html.contains("color:var(--pd-ink);"), "text colour: {html}");
     assert!(html.contains("font-family:var(--pd-font-heading);"), "theme font: {html}");
     assert!(html.contains("background:var(--pd-tint);"), "slide background: {html}");
-    assert!(html.contains("linear-gradient(90deg, var(--pd-accent) 0%, var(--pd-tint) 100%)"), "gradient: {html}");
+    assert!(html.contains("linear-gradient(90deg, #f4a259 0%, #fff1e6 100%)"), "gradient: {html}");
     // Rich text may use them too: the sanitiser re-checks the value.
     assert!(html.contains(r#"<span style="color:var(--pd-accent)">there</span>"#), "{html}");
     // Nothing is drawn with SVG presentation attributes, where var() would not resolve.

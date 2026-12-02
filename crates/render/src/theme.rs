@@ -30,6 +30,45 @@ pub fn theme_vars(course: &Course) -> String {
     s
 }
 
+/// `style` with every `var(--pd-<colour>)` naming a theme colour replaced by
+/// that colour. A block's inline style needs this: when Dioxus updates a
+/// `style` attribute it saves each longhand property and puts back the ones
+/// the new style leaves empty, and the longhands of a shorthand written with
+/// a variable (`background:var(--pd-dk1)`, `border:1px solid var(--pd-text)`)
+/// read as empty, so putting them back wipes the shorthand: a theme-coloured
+/// button lost its fill as soon as the player animated it. The style is
+/// rebuilt from the course theme on every draw, so a theme change still
+/// recolours the slide. Fonts and names the theme doesn't have are left as
+/// they are.
+pub fn resolve_colors(style: &str, course: &Course) -> String {
+    if !style.contains("var(--pd-") {
+        return style.to_owned();
+    }
+    let vars = course.theme.colors.vars();
+    let mut out = String::with_capacity(style.len());
+    let mut rest = style;
+    while let Some(i) = rest.find("var(--pd-") {
+        out.push_str(&rest[..i]);
+        let after = &rest[i + "var(--pd-".len()..];
+        let color = after.find(')').and_then(|end| {
+            let name = &after[..end];
+            vars.iter().find(|(n, _)| n == name).map(|(_, c)| (end, c.to_string()))
+        });
+        match color {
+            Some((end, c)) => {
+                out.push_str(&c);
+                rest = &after[end + 1..];
+            }
+            None => {
+                out.push_str("var(--pd-");
+                rest = after;
+            }
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
 /// A font-family value for `family`: its name, then the fallback its
 /// registry entry asks for, else a generic one.
 pub fn font_stack(course: &Course, family: &str) -> String {
@@ -128,6 +167,20 @@ mod tests {
         assert_eq!(v.matches("--pd-accent:").count(), 1, "a palette entry replaces the role, not repeats it: {v}");
         assert!(v.contains("--pd-accent:#112233;"), "{v}");
         assert!(v.contains("--pd-font-heading:\"Archivo\", sans-serif;--pd-font-body:\"Inter\", sans-serif;"), "{v}");
+    }
+
+    #[test]
+    fn theme_colours_in_a_style_become_their_values() {
+        let c = course(json!({ "theme": { "id": "t", "name": "T",
+            "colors": { "text": "#101010", "palette": { "dk1": "#000000" } } } }));
+        assert_eq!(
+            resolve_colors("background:var(--pd-dk1);border:1px solid var(--pd-text);", &c),
+            "background:#000000;border:1px solid #101010;"
+        );
+        // Fonts, unknown names and a fallback form stay as written.
+        let keep = "font-family:var(--pd-font-body);color:var(--pd-nope);fill:var(--pd-dk1, red);";
+        assert_eq!(resolve_colors(keep, &c), keep);
+        assert_eq!(resolve_colors("opacity:1;", &c), "opacity:1;");
     }
 
     #[test]
