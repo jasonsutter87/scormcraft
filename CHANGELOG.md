@@ -27,6 +27,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **Storyline fonts SCORMCraft doesn't ship are shown in the closest open font** (Century Gothic as Montserrat, Myriad Pro as Source Sans, Arial as Roboto ...), keeping their name, weight and italics; the import notes list what was replaced and what has no replacement.
 - **Storyline buttons keep their corner rounding** (pill and rounded styles) and the border colour of their hover, down, selected, visited and disabled states.
 - **Storyline markers keep where their label sits and their icon.**
+- **Storyline imports keep more of what the course shows.** Text, buttons and shapes look as they do in Storyline: no extra space between paragraphs, words that don't set a colour take the shape's text colour, icon-only buttons show their icon, button labels keep the room left for a picture and their bold, shapes copied from others say what their own Normal state says, words left unaligned are centred in shapes, numbered lists keep their numbers, text too big for a resize-to-fit box is brought down, and gradient fills come across.
+- **More of a Storyline course works as it should.** A pasted YouTube or Vimeo video plays (it was skipped), layers hide the others unless they say not to, a layout's own triggers run (so results markers change), objects on a layout look like their Normal state, and a state that draws an icon over its object shows the icon's colour.
+- **Theme-coloured shapes keep their fill when animated.** A fill or border from the course theme vanished the first time the player animated its block.
+- **PowerPoint imports keep text and crops.** Words that don't fit their box run on past it as in PowerPoint, instead of being cut off, and rotated or flipped pictures keep their crop.
 
 ### Removed
 
