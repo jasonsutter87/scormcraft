@@ -752,7 +752,8 @@ fn convert(body: &[u8]) -> Result<Converted, Resp> {
 async fn import(req: &Req) -> Resp {
     let body = req.body.as_deref().unwrap_or_default();
     if body.len() > MAX_IMPORT_BYTES {
-        return too_large(MAX_IMPORT_BYTES);
+        let msg = format!("the browser version imports files up to {} MB; the desktop app imports up to 1 GB", MAX_IMPORT_BYTES >> 20);
+        return error(413, error_code::PAYLOAD_TOO_LARGE, msg);
     }
     let Converted { mut course, mut notes, assets, tag, format } = match convert(body) {
         Ok(c) => c,

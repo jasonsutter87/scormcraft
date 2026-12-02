@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Big Storyline files import.** The desktop app imports Storyline files, SCORM packages and PowerPoint decks up to 1 GB (it was 100 MB), so video-heavy courses come in; a file over the limit says what the limit is instead of "Failed to buffer the request body: length limit exceeded". The browser version takes up to 200 MB and says the desktop app takes more. A self-hosted server keeps its 100 MB default and can raise it with `SCORMCRAFT_MAX_IMPORT_MB`.
+
 ### Removed
 
 - **Self-hosted server: hosted libSQL (Turso) databases.** The optional `--features remote` build is gone; `SCORMCRAFT_DB` is a SQLite file path. Its client carried an outdated TLS stack with published advisories, and no release ever included it. The desktop app is unaffected.

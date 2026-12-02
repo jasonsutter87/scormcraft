@@ -221,6 +221,9 @@ pub fn start() -> Result<(), String> {
             .or_else(|| pick("SCORMCRAFT_PLAYER_DIR", "target/dx/scormcraft-player-web/release/web/public"))
             .or_else(|| unpacked_player(&data)),
         desktop: true,
+        // One person's own memory and disk: a big Storyline file (video-heavy
+        // courses run to hundreds of MB) imports up to the importers' ceiling.
+        max_import_bytes: 1024 * 1024 * 1024,
         public_url: public_url.clone(),
         mail: MailConfig::Off,
         // One person, one computer: the session doesn't lapse.

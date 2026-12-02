@@ -59,7 +59,7 @@ use notes::Notes;
 use rels::Rels;
 
 /// Upper bound on the zip's own size; larger uploads are refused unread.
-pub const MAX_INPUT_BYTES: usize = 100 * 1024 * 1024;
+pub const MAX_INPUT_BYTES: usize = 1024 * 1024 * 1024;
 
 /// The part every PowerPoint deck has, and how decks are recognised.
 const PRESENTATION: &str = "ppt/presentation.xml";
