@@ -344,9 +344,9 @@ pub fn convert(txbody: Node, stack: &[LstStyle], body: &BodyProps, env: &TextEnv
         ..TextStyle::default()
     };
     style.font_size = (style.font_size * 100.0).round() / 100.0;
-    if body.no_wrap {
-        style.overflow = Some(scormcraft_core::schema::TextOverflow::ExpandX);
-    }
+    // PowerPoint never cuts text off: words that don't fit run on past the
+    // box (a long title's last word below it), so they show here too.
+    style.overflow = Some(if body.no_wrap { scormcraft_core::schema::TextOverflow::Expand } else { scormcraft_core::schema::TextOverflow::ExpandY });
 
     let mixed_fonts = paras.iter().flat_map(|p| &p.spans).any(|s| !s.text.trim().is_empty() && s.props.font != base_run.font && s.props.font.is_some());
     if mixed_fonts {
@@ -655,6 +655,22 @@ mod tests {
         assert_eq!(t.style.font_size, 10.0);
         assert_eq!(t.style.font_family, "Arial");
         assert_eq!(notes.into_vec().len(), 1);
+    }
+
+    #[test]
+    fn words_that_dont_fit_run_on_past_the_box() {
+        use scormcraft_core::schema::TextOverflow;
+        let style = |body_pr: &str| {
+            let src = format!("<p:txBody {NS}>{body_pr}<a:p><a:r><a:t>A title too long for its box</a:t></a:r></a:p></p:txBody>");
+            let doc = xml::parse(&src).unwrap();
+            let pal = Palette::new(Theme::office(), None);
+            let rels = Rels::default();
+            let env = TextEnv { pal: &pal, rels: &rels, px_per_pt: 1.0 };
+            let bp = BodyProps::merge(&xml::child(doc.root_element(), "bodyPr").into_iter().collect::<Vec<_>>());
+            convert(doc.root_element(), &[], &bp, &env, &mut Notes::default()).style.overflow
+        };
+        assert_eq!(style("<a:bodyPr wrap='square'/>"), Some(TextOverflow::ExpandY), "PowerPoint shows them below the box");
+        assert_eq!(style("<a:bodyPr wrap='none'/>"), Some(TextOverflow::Expand), "or on one line past its side");
     }
 
     #[test]
