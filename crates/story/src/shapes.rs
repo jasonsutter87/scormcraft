@@ -728,10 +728,55 @@ fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let face = normal_face(node);
     let t = text_of(node, None).or_else(|| face.and_then(|f| text_of(f, None)));
     let (label, look) = match &t {
-        Some(t) => (t.plain.replace('\n', " ").trim().to_owned(), t.look.clone()),
+        // Leading spaces make room for a picture on the button (an icon to
+        // the left of the words): kept as no-break spaces, which a browser
+        // doesn't fold away.
+        Some(t) => {
+            let one_line = t.plain.replace('\n', " ");
+            let lead = one_line.len() - one_line.trim_start().len();
+            let words = one_line.trim();
+            let lead = if words.is_empty() { 0 } else { lead.min(20) };
+            (format!("{}{words}", "\u{a0}".repeat(lead)), t.look.clone())
+        }
         None => (String::new(), Look::default()),
     };
-    let style = text_style(&Look { align: look.align.or(Some(Align::Center)), ..look }, node);
+    let mut style = text_style(&Look { align: look.align.or(Some(Align::Center)), ..look }, node);
+    // A button copied from another keeps the other's words in its formatted
+    // copy, so its label comes from its plain runs, which say only the
+    // colour. The copy still has the button style's weight: without it one
+    // button of a set came out regular among bold ones.
+    if !look.bold {
+        let copy = |n: Node| child(n, "fmtText").and_then(|t| t.text()).map(text::base_look);
+        if copy(node).or_else(|| face.and_then(copy)).is_some_and(|c| c.bold) {
+            style.font_weight = FontWeight::W700;
+        }
+    }
+    // A button's text is centred top to bottom unless it says otherwise
+    // (`vertAlign="not"` leaves it to the button style, which centres it).
+    if !matches!(node.attribute("vertAlign"), Some("t" | "b")) {
+        style.vertical_align = VerticalAlign::Center;
+    }
+    // A button with only an icon (Storyline's "+" over a picture) shows the
+    // icon as its label, in the icon's colour, filling the button.
+    let mut label = label;
+    if label.is_empty() {
+        let pict = face.and_then(|f| child(f, "pict")).or_else(|| child(node, "pict"));
+        if let Some(name) = pict.and_then(|p| attr(p, "val")).filter(|v| !v.eq_ignore_ascii_case("default")) {
+            match icon_glyph(name) {
+                Some(glyph) => {
+                    label = glyph.to_owned();
+                    style.font_size = ((geo.h.min(geo.w) * 0.6).clamp(8.0, 200.0) * 10.0).round() / 10.0;
+                    style.font_weight = FontWeight::W700;
+                    style.text_align = TextAlign::Center;
+                    style.vertical_align = VerticalAlign::Center;
+                    if let Some(c) = pict.and_then(|p| child(p, "clr")).and_then(|c| color_in_with(c, true)).as_deref().and_then(color_of) {
+                        style.color = c;
+                    }
+                }
+                None => sh.notes.count(format!("button icon \"{name}\" has no match in SCORMCraft and was left off")),
+            }
+        }
+    }
     let kind = BlockKind::Button { label: sh.localized(label.chars().take(scormcraft_core::limits::MAX_NAME).collect::<String>()), style: Some(style), action: None };
     let mut block = new_block(geo, kind);
     let own = paint(node);
@@ -752,6 +797,26 @@ fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
         block.base.border = Some(Border { width: 0.0, radius, ..Border::default() });
     }
     Some(block)
+}
+
+/// The character that draws a Storyline button icon.
+fn icon_glyph(name: &str) -> Option<&'static str> {
+    let key: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+    Some(match key.as_str() {
+        "plus" | "add" => "+",
+        "minus" | "subtract" => "\u{2212}",
+        "check" | "checkmark" | "tick" => "\u{2713}",
+        "x" | "close" | "cross" => "\u{2715}",
+        "arrowright" | "right" | "next" => "\u{2192}",
+        "arrowleft" | "left" | "previous" | "prev" => "\u{2190}",
+        "arrowup" | "up" => "\u{2191}",
+        "arrowdown" | "down" => "\u{2193}",
+        "play" => "\u{25B6}",
+        "question" | "questionmark" => "?",
+        "info" | "information" => "i",
+        "exclamation" | "exclamationmark" => "!",
+        _ => return None,
+    })
 }
 
 /// The shape inside the object's Normal state.

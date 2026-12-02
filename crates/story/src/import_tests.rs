@@ -932,3 +932,35 @@ fn a_marker_keeps_where_its_label_sits_and_its_icon() {
     let BlockKind::Marker { popup_position, icon, .. } = &block(slide(&got.course, "Second"), "Marker").kind else { panic!("not a marker") };
     assert_eq!((*popup_position, *icon), (scormcraft_core::schema::PopupPosition::Bottom, scormcraft_core::schema::MarkerIcon::Pin));
 }
+
+#[test]
+fn a_button_with_only_an_icon_shows_the_icon() {
+    let icon = r#"<plain></plain><pict val="Plus" align="def"><clr><srgbClr val="FFFFFF"/></clr></pict>"#;
+    let got = with_files(|f| replace(f, "story/slides/slide.xml", "<plain>Start</plain>", icon)).unwrap();
+    let b = block(welcome(&got.course), "Button");
+    let BlockKind::Button { label, style: Some(style), .. } = &b.kind else { panic!("not a button") };
+    assert_eq!(label.get("en-US"), Some("+"));
+    assert_eq!((style.color.as_str(), style.font_size), ("#ffffff", 24.0), "the icon's colour, 60% of the 40px-high button");
+    assert_eq!((style.text_align, style.vertical_align), (scormcraft_core::schema::TextAlign::Center, scormcraft_core::schema::VerticalAlign::Center));
+}
+
+#[test]
+fn a_copied_button_keeps_the_bold_of_its_stale_formatted_copy() {
+    // Its formatted copy still holds the words of the button it was copied
+    // from; its own words say only their colour.
+    let raw = r##"<text>&lt;Document&gt;&lt;Content&gt;&lt;Block&gt;&lt;Span Text="Start"&gt;&lt;Style ForegroundColor="#FFFFFF"/&gt;&lt;/Span&gt;&lt;/Block&gt;&lt;/Content&gt;&lt;/Document&gt;</text><fmtText>&lt;Document&gt;&lt;Content&gt;&lt;Block&gt;&lt;Span Text="Other button"&gt;&lt;Style FontIsBold="True"/&gt;&lt;/Span&gt;&lt;/Block&gt;&lt;/Content&gt;&lt;/Document&gt;</fmtText><plain>Start</plain>"##;
+    let got = with_files(|f| replace(f, "story/slides/slide.xml", "<text/><plain>Start</plain>", raw)).unwrap();
+    let b = block(welcome(&got.course), "Button");
+    let BlockKind::Button { label, style: Some(style), .. } = &b.kind else { panic!("not a button") };
+    assert_eq!(label.get("en-US"), Some("Start"), "its own words");
+    assert_eq!(style.font_weight, scormcraft_core::schema::FontWeight::W700);
+    assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Center, "a button centres its label");
+}
+
+#[test]
+fn leading_spaces_that_make_room_for_a_buttons_picture_stay() {
+    let got = with_files(|f| replace(f, "story/slides/slide.xml", "<text/><plain>Start</plain>", r#"<text>&lt;Document&gt;&lt;Content&gt;&lt;Block&gt;&lt;Span Text="    Start"/&gt;&lt;/Block&gt;&lt;/Content&gt;&lt;/Document&gt;</text><plain>    Start</plain>"#)).unwrap();
+    let b = block(welcome(&got.course), "Button");
+    let BlockKind::Button { label, .. } = &b.kind else { panic!("not a button") };
+    assert_eq!(label.get("en-US"), Some("\u{a0}\u{a0}\u{a0}\u{a0}Start"));
+}
