@@ -77,6 +77,10 @@ fn convert_one<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, kids
     if sc.exclude.contains(&g) || matches!(tag, "radio" | "multiChoiceIntr" | "rsltsIntr") {
         return Vec::new();
     }
+    if crate::path::is_path(tag) {
+        crate::path::found(sc, node);
+        return Vec::new();
+    }
     let is_sound = child(node, "sndProps").is_some();
     let Some(geo) = geometry(node, frame.origin) else {
         sh.notes.count(format!("{tag} with no position was skipped"));

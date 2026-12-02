@@ -31,7 +31,7 @@ use crate::validate::{Validate, ValidationErrors, Validator};
 /// misread. Nothing reads it back yet: every stored document is 1.0.0, and
 /// the first major bump needs an upgrade step that runs before decoding (see
 /// `docs/decisions/0001-course-format-stability.md`).
-pub const SCHEMA_VERSION: &str = "1.3.0";
+pub const SCHEMA_VERSION: &str = "1.4.0";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -776,6 +776,7 @@ struct SlideIds<'a> {
     blocks: HashMap<&'a Id, &'a Block>,
     layers: HashSet<&'a Id>,
     cues: HashSet<&'a Id>,
+    paths: HashSet<&'a Id>,
 }
 
 impl<'a> SlideIds<'a> {
@@ -791,6 +792,7 @@ impl<'a> SlideIds<'a> {
                 .flat_map(|t| &t.cue_points)
                 .map(|c| &c.id)
                 .collect(),
+            paths: slide.all_blocks().into_iter().flat_map(|b| &b.base.motion_paths).map(|m| &m.id).collect(),
         }
     }
 }
@@ -898,6 +900,9 @@ fn check_event_refs(at: &str, event: &TriggerEvent, course: &CourseIds, local: &
             check_local_block(at, target_id, local, v)
         }
         TriggerEvent::MediaComplete { object_id } => check_local_block(at, object_id, local, v),
+        TriggerEvent::MotionComplete { path_id } if !local.paths.contains(path_id) => {
+            missing(v, at, "motion path on this slide", path_id)
+        }
         TriggerEvent::DragDrop { source_id, target_id } => {
             check_local_block(at, source_id, local, v);
             check_local_block(at, target_id, local, v);
@@ -929,6 +934,9 @@ fn check_action_refs(at: &str, action: &TriggerAction, course: &CourseIds, local
         }
         TriggerAction::SetVariable { variable_id, .. } if !course.variables.contains(variable_id) => {
             missing(v, at, "variable", variable_id)
+        }
+        TriggerAction::MoveAlongPath { path_id } if !local.paths.contains(path_id) => {
+            missing(v, at, "motion path on this slide", path_id)
         }
         TriggerAction::PlayMedia { object_id }
         | TriggerAction::PauseMedia { object_id }

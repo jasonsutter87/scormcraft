@@ -21,7 +21,7 @@ const URL_IN_NOTE: usize = 60;
 
 pub fn convert(sh: &mut Shared, sc: &Scope, p: &Pending) -> Option<Trigger> {
     let data = child(p.trig, "data")?;
-    let event = event(sh, &p.owner, data)?;
+    let event = event(sh, sc, &p.owner, data)?;
     let conditions = conditions(sh, p.trig)?;
     let actions = actions(sh, sc, &p.owner, data);
     if actions.is_empty() {
@@ -38,7 +38,7 @@ pub fn convert(sh: &mut Shared, sc: &Scope, p: &Pending) -> Option<Trigger> {
     })
 }
 
-fn event(sh: &mut Shared, owner: &Owner, data: Node) -> Option<TriggerEvent> {
+fn event(sh: &mut Shared, sc: &Scope, owner: &Owner, data: Node) -> Option<TriggerEvent> {
     let name = data.attribute("event").unwrap_or_default();
     let ev = match (owner, name) {
         (Owner::Object(o), "OnClick") => TriggerEvent::Click { target_id: o.id.clone() },
@@ -49,6 +49,8 @@ fn event(sh: &mut Shared, owner: &Owner, data: Node) -> Option<TriggerEvent> {
         (Owner::Object(o), "OnStart") => TriggerEvent::TimelineReach { cue_point_id: None, time: Some(o.start_ms) },
         (Owner::Object(o), "OnEnd") if o.until_end || o.dur_ms <= 0.0 => TriggerEvent::TimelineEnd,
         (Owner::Object(o), "OnEnd") => TriggerEvent::TimelineReach { cue_point_id: None, time: Some(o.start_ms + o.dur_ms) },
+        // "When the animation completes": a motion path is the one animation SCORMCraft knows.
+        (_, "OnAnimationComplete") if animation_path(sc, data).is_some() => TriggerEvent::MotionComplete { path_id: animation_path(sc, data)? },
         (Owner::Slide, "OnClick" | "OnNextButtonClick" | "OnPrevButtonClick" | "OnPreviousButtonClick") => {
             sh.notes.count("triggers on the player's Next and Previous buttons were skipped (the slides play in order)");
             return None;
@@ -63,6 +65,11 @@ fn event(sh: &mut Shared, owner: &Owner, data: Node) -> Option<TriggerEvent> {
         }
     };
     Some(ev)
+}
+
+/// The motion path an "animation completes" trigger waits for.
+fn animation_path(sc: &Scope, data: Node) -> Option<Id> {
+    child(data, "other").and_then(|o| guid(o, "animationG")).and_then(|g| sc.paths.get(g)).cloned()
 }
 
 fn actions(sh: &mut Shared, sc: &Scope, owner: &Owner, data: Node) -> Vec<TriggerAction> {
@@ -106,6 +113,13 @@ fn actions(sh: &mut Shared, sc: &Scope, owner: &Owner, data: Node) -> Vec<Trigge
         // Submitting on a question slide submits its answers.
         "SubmitQuizSL" | "submitInteraction" => vec![TriggerAction::SubmitResults],
         "exitProject" => vec![TriggerAction::ExitCourse],
+        "Move" => match child(data, "other").and_then(|o| guid(o, "motionPathG")).and_then(|g| sc.paths.get(g)) {
+            Some(path_id) => vec![TriggerAction::MoveAlongPath { path_id: path_id.clone() }],
+            None => {
+                sh.notes.count("moves along a path that is not on the slide were skipped");
+                Vec::new()
+            }
+        },
         other => {
             sh.notes.count(format!("triggers with the \"{other}\" action were skipped"));
             Vec::new()

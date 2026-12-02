@@ -208,6 +208,7 @@ pub fn event_label(slide: &Slide, event: &TriggerEvent) -> String {
         TriggerEvent::TimelineReach { .. } => "at cue point".into(),
         TriggerEvent::VariableChange { .. } => "variable changes".into(),
         TriggerEvent::MediaComplete { object_id } => format!("{} ends", block_name(slide, object_id)),
+        TriggerEvent::MotionComplete { .. } => "motion path ends".into(),
         TriggerEvent::DragDrop { source_id, .. } => format!("drop {}", block_name(slide, source_id)),
         TriggerEvent::KeyPress { key } => format!("key {key}"),
         TriggerEvent::Swipe { .. } => "swipe".into(),

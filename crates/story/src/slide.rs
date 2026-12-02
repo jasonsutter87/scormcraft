@@ -8,6 +8,7 @@ use scormcraft_core::{Color, Id};
 use roxmltree::Node;
 
 use crate::ctx::{Frame, Owner, Pending, Scope, Shared};
+use crate::path;
 use crate::question;
 use crate::shapes;
 use crate::text;
@@ -48,7 +49,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
     let layer_nodes: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "sldLayer").collect()).unwrap_or_default();
     let feedback: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "feedBackLayer").collect()).unwrap_or_default();
 
-    let mut sc = Scope::default();
+    let mut sc = Scope { triggered: path::triggered(root), ..Scope::default() };
     for l in &layer_nodes {
         if let Some(g) = attr(*l, "g") {
             sc.layers.insert(g.to_owned(), Id::with_prefix("layer"));
@@ -107,6 +108,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
         let Some(layer_id) = attr(*l, "g").and_then(|g| sc.layers.get(g)).cloned() else { continue };
         layers.push(layer(sh, &mut sc, *l, layer_id, i + 1));
     }
+    path::attach(sh, &mut sc, &mut blocks, &mut layers);
 
     if let Some(list) = child(root, "trigLst") {
         sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Slide, trig }));

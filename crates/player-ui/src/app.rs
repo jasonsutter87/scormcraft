@@ -235,6 +235,8 @@ impl Ctl {
             layers: s.layers.clone(),
             values: e.text_values(),
             timed: false,
+            path_ms: s.path_ms,
+            path_runs: s.path_runs.clone(),
         };
         drop(e);
         if *self.view.peek() != next {

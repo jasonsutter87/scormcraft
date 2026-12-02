@@ -452,3 +452,88 @@ fn a_slide_with_a_huge_number_of_elements_is_refused_early() {
     };
     assert!(matches!(import(&zip), Err(ImportError::Limit(_))));
 }
+
+/// Slide 2 with a button (`b2`, at 100,200), a path for it and triggers.
+fn with_paths(paths: &str, click: &str, triggers: &str) -> Imported {
+    with_files(|f| {
+        let body = format!(
+            r#"<btn g="b2" name="Mover"><tmCtxLst><txtTmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst>{click}</trigLst><stateLst/><loc l="100" t="200" r="200" b="240"/><text/><plain>Go</plain></btn>{paths}</shapeLst>"#
+        );
+        replace(f, "story/slides/slide2.xml", "</shapeLst>", &body);
+        replace(f, "story/slides/slide2.xml", "<trigLst></trigLst>", &format!("<trigLst>{triggers}</trigLst>"));
+    })
+    .unwrap()
+}
+
+const LINE: &str = r#"<linePath g="pa" name="Line Motion Path" shapeG="b2" aniDur="PT2S" reverse="false" autoReverse="false" relativeStart="true" orientShape="true" originLocked="false" easingDir="inOut" easingType="cubic" dir="d">
+  <tmCtxLst version="2"><txtTmCtx start="1500" dur="9000" untilEnd="true"/></tmCtxLst><loc l="0" t="0" r="120" b="176"/></linePath>"#;
+
+const MOVE_ON_CLICK: &str = r#"<trig g="m1"><data enabled="true" event="OnClick" action="Move" actSubType="next"><shape/><other motionPathG="pa"/></data><condLst/></trig>"#;
+
+const WHEN_DONE: &str = r#"<trig g="m2"><data enabled="true" event="OnAnimationComplete" action="jumpToSlide" actSubType="next"><slide/><other animationG="pa"/></data><condLst/></trig>"#;
+
+#[test]
+fn a_line_path_moves_its_object_when_a_move_trigger_runs_it_and_reports_when_done() {
+    let got = with_paths(LINE, MOVE_ON_CLICK, WHEN_DONE);
+    let s = slide(&got.course, "Second");
+    let b = block(s, "Mover");
+    let [m] = b.base.motion_paths.as_slice() else { panic!("{:?}", b.base.motion_paths) };
+    assert_eq!(m.kind, scormcraft_core::schema::MotionPathType::Line);
+    assert_eq!(m.object_id, b.base.id);
+    assert_eq!((m.duration, m.easing, m.relative, m.orient_to_path, m.reverse), (2000.0, Easing::EaseInOut, true, true, false));
+    assert_eq!((m.start_position.as_ref().unwrap().x, m.end_position.as_ref().unwrap().y), (0.0, 176.0));
+    assert!(m.on_trigger, "a path a Move trigger runs waits for it");
+    assert_eq!(m.start_time, None);
+    let click = s.base.triggers.iter().find(|t| matches!(t.event, TriggerEvent::Click { .. })).expect("a click trigger");
+    assert_eq!(click.actions, [TriggerAction::MoveAlongPath { path_id: m.id.clone() }]);
+    let done = s.base.triggers.iter().find(|t| matches!(t.event, TriggerEvent::MotionComplete { .. })).expect("a completion trigger");
+    assert_eq!(done.event, TriggerEvent::MotionComplete { path_id: m.id.clone() });
+    assert!(!got.notes.iter().any(|n| n.contains("linePath") || n.contains("Move") || n.contains("OnAnimationComplete")), "{:?}", got.notes);
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn a_path_nothing_triggers_plays_on_the_timeline_from_its_own_start() {
+    let got = with_paths(LINE, "", "");
+    let m = block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].clone();
+    assert!(!m.on_trigger);
+    assert_eq!(m.start_time, Some(1500.0));
+}
+
+#[test]
+fn a_path_that_does_not_start_from_the_object_is_placed_on_the_stage() {
+    let abs = LINE.replace(r#"relativeStart="true""#, r#"relativeStart="false""#).replace(r#"reverse="false""#, r#"reverse="true""#);
+    let got = with_paths(&abs, "", "");
+    let m = block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].clone();
+    assert!(!m.relative && m.reverse);
+    // From the object's own corner (100, 200) by the path's offsets.
+    assert_eq!((m.start_position.as_ref().unwrap().x, m.start_position.as_ref().unwrap().y), (100.0, 200.0));
+    assert_eq!((m.end_position.as_ref().unwrap().x, m.end_position.as_ref().unwrap().y), (220.0, 376.0));
+}
+
+#[test]
+fn a_curved_path_keeps_its_points_across_its_box() {
+    let custom = r#"<customPath g="pa" shapeG="b2" aniDur="PT1.5S" relativeStart="false" easingDir="out" pathType="curve">
+      <tmCtxLst version="2"><txtTmCtx start="0" dur="4000" untilEnd="true"/></tmCtxLst><loc l="-100" t="-50" r="100" b="50"/>
+      <pts><pt x="0.5" y="0.5"/><pt x="0" y="0"/><pt x="1" y="1"/></pts></customPath>"#;
+    let got = with_paths(custom, "", "");
+    let m = block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].clone();
+    assert_eq!(m.kind, scormcraft_core::schema::MotionPathType::Custom);
+    assert_eq!(m.easing, Easing::EaseOut);
+    assert_eq!(m.duration, 1500.0);
+    let at = |p: &scormcraft_core::schema::Position| (p.x, p.y);
+    assert_eq!(at(m.start_position.as_ref().unwrap()), (100.0, 200.0));
+    assert_eq!(at(&m.points.as_ref().unwrap()[0]), (0.0, 150.0));
+    assert_eq!(at(m.end_position.as_ref().unwrap()), (200.0, 250.0));
+    assert!(!has_note(&got, "customPath"));
+}
+
+#[test]
+fn paths_and_moves_that_cannot_be_kept_are_noted() {
+    let orphan = LINE.replace(r#"shapeG="b2""#, r#"shapeG="gone""#);
+    let got = with_paths(&orphan, MOVE_ON_CLICK, WHEN_DONE);
+    assert!(has_note(&got, "motion paths for an object SCORMCraft doesn't have were skipped"), "{:?}", got.notes);
+    assert!(has_note(&got, "moves along a path that is not on the slide were skipped"), "{:?}", got.notes);
+    assert!(has_note(&got, "OnAnimationComplete"), "{:?}", got.notes);
+    assert!(got.course.check().is_ok());
+}

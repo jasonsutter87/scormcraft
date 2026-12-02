@@ -48,6 +48,7 @@ pub enum ActionKind {
     AddClass,
     SetState,
     ExitCourse,
+    MoveAlongPath,
 }
 
 use ActionKind as A;
@@ -60,7 +61,7 @@ pub const ACTION_GROUPS: [(&str, &[ActionKind]); 7] = [
     ("Timeline", &[A::PauseTimeline, A::ResumeTimeline, A::RestartTimeline]),
     ("Variables", &[A::SetVariable]),
     ("Quiz", &[A::SubmitResults]),
-    ("Other", &[A::ShowFeedback, A::OpenUrl, A::SetState, A::AddClass]),
+    ("Other", &[A::ShowFeedback, A::OpenUrl, A::SetState, A::AddClass, A::MoveAlongPath]),
 ];
 
 impl ActionKind {
@@ -89,6 +90,7 @@ impl ActionKind {
             A::AddClass => ("add-class", "Add a style class"),
             A::SetState => ("set-state", "Change object state"),
             A::ExitCourse => ("exit-course", "Exit course"),
+            A::MoveAlongPath => ("move-along-path", "Move an object along its path"),
         }
     }
 
@@ -120,6 +122,7 @@ impl ActionKind {
             TriggerAction::AddClass { .. } => A::AddClass,
             TriggerAction::SetState { .. } => A::SetState,
             TriggerAction::ExitCourse => A::ExitCourse,
+            TriggerAction::MoveAlongPath { .. } => A::MoveAlongPath,
         }
     }
 
@@ -169,6 +172,7 @@ impl ActionKind {
             },
             A::AddClass => TriggerAction::AddClass { target_id: block_id(), class_name: "highlight".into() },
             A::SetState => TriggerAction::SetState { target_id: block_id(), state: "hover".into() },
+            A::MoveAlongPath => TriggerAction::MoveAlongPath { path_id: l.paths().first().map(|(id, _)| id.clone()).unwrap_or_else(unset) },
         }
     }
 }
@@ -214,6 +218,7 @@ pub enum EventKind {
     TimelineReach,
     VariableChange,
     MediaComplete,
+    MotionComplete,
     DragDrop,
     KeyPress,
     Swipe,
@@ -225,7 +230,7 @@ use EventKind as E;
 
 /// The "When" picker's groups, in order.
 pub const EVENT_GROUPS: [(&str, &[EventKind]); 6] = [
-    ("Objects", &[E::Click, E::Hover, E::MediaComplete, E::DragDrop]),
+    ("Objects", &[E::Click, E::Hover, E::MediaComplete, E::MotionComplete, E::DragDrop]),
     ("Slide", &[E::SlideStart, E::SlideEnd]),
     ("Timeline", &[E::TimelineEnd, E::TimelineReach]),
     ("Variables", &[E::VariableChange]),
@@ -244,6 +249,7 @@ impl EventKind {
             E::TimelineReach => ("timeline-reach", "The timeline reaches a time or cue point"),
             E::VariableChange => ("variable-change", "A variable changes"),
             E::MediaComplete => ("media-complete", "Audio or video finishes playing"),
+            E::MotionComplete => ("motion-complete", "An object finishes moving along its path"),
             E::DragDrop => ("drag-drop", "An object is dropped on another"),
             E::KeyPress => ("key-press", "The user presses a key"),
             E::Swipe => ("swipe", "The user swipes"),
@@ -266,6 +272,7 @@ impl EventKind {
             TriggerEvent::TimelineReach { .. } => E::TimelineReach,
             TriggerEvent::VariableChange { .. } => E::VariableChange,
             TriggerEvent::MediaComplete { .. } => E::MediaComplete,
+            TriggerEvent::MotionComplete { .. } => E::MotionComplete,
             TriggerEvent::DragDrop { .. } => E::DragDrop,
             TriggerEvent::KeyPress { .. } => E::KeyPress,
             TriggerEvent::Swipe { .. } => E::Swipe,
@@ -296,6 +303,7 @@ impl EventKind {
                 let media = blocks.iter().find(|b| matches!(b.kind.type_name(), "video" | "audio"));
                 TriggerEvent::MediaComplete { object_id: media.map(|b| b.id().clone()).unwrap_or_else(first) }
             }
+            E::MotionComplete => TriggerEvent::MotionComplete { path_id: l.paths().first().map(|(id, _)| id.clone()).unwrap_or_else(unset) },
             E::DragDrop => {
                 let source = first();
                 let target = blocks.iter().map(|b| b.id()).find(|id| **id != source).cloned().unwrap_or_else(unset);
@@ -324,12 +332,12 @@ mod tests {
     #[test]
     fn every_kind_has_a_unique_key_that_round_trips() {
         let actions: Vec<_> = ACTION_GROUPS.iter().flat_map(|(_, k)| k.iter().copied()).collect();
-        assert_eq!(actions.len(), 22);
+        assert_eq!(actions.len(), 23);
         for k in &actions {
             assert_eq!(ActionKind::from_key(k.info().0), Some(*k));
         }
         let events: Vec<_> = EVENT_GROUPS.iter().flat_map(|(_, k)| k.iter().copied()).collect();
-        assert_eq!(events.len(), 13);
+        assert_eq!(events.len(), 14);
         for k in &events {
             assert_eq!(EventKind::from_key(k.info().0), Some(*k));
         }

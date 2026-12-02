@@ -9,7 +9,10 @@
 //! still builds in order, emphasis effects don't play, and a block on a
 //! motion path sits at the path's end.
 
-use scormcraft_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Position, Timeline, TimelineEntry, TimelineMode};
+use std::collections::BTreeMap;
+
+use scormcraft_core::schema::{AnimationType, Block, Easing, MotionPath, PathRun, Timeline, TimelineEntry, TimelineMode};
+use scormcraft_core::Id;
 
 /// Is the block on screen at `t_ms` on the slide timeline?
 pub fn block_visible(block: &Block, state: &str, t_ms: f64) -> bool {
@@ -31,30 +34,7 @@ pub fn block_visible(block: &Block, state: &str, t_ms: f64) -> bool {
 
 /// Eased progress for a raw fraction `p` in `0..=1`.
 pub fn ease(e: Easing, p: f64) -> f64 {
-    let p = p.clamp(0.0, 1.0);
-    match e {
-        Easing::Linear => p,
-        Easing::EaseIn => p * p * p,
-        Easing::EaseOut => 1.0 - (1.0 - p).powi(3),
-        Easing::Ease | Easing::EaseInOut => {
-            if p < 0.5 { 4.0 * p * p * p } else { 1.0 - (-2.0 * p + 2.0).powi(3) / 2.0 }
-        }
-        Easing::Bounce => {
-            let (n, d) = (7.5625, 2.75);
-            if p < 1.0 / d {
-                n * p * p
-            } else if p < 2.0 / d {
-                let p = p - 1.5 / d;
-                n * p * p + 0.75
-            } else if p < 2.5 / d {
-                let p = p - 2.25 / d;
-                n * p * p + 0.9375
-            } else {
-                let p = p - 2.625 / d;
-                n * p * p + 0.984375
-            }
-        }
-    }
+    e.apply(p)
 }
 
 /// One animation frame's visual adjustments, to be composed into a style.
@@ -193,9 +173,15 @@ pub fn frame(block: &Block, timeline: Option<&Timeline>, t_ms: f64) -> Frame {
 /// [`frame`], with `reduced` motion: fades instead of movement, and motion
 /// paths at their end.
 pub fn frame_with(block: &Block, timeline: Option<&Timeline>, t_ms: f64, reduced: bool) -> Frame {
+    frame_runs(block, timeline, t_ms, reduced, 0.0, &BTreeMap::new())
+}
+
+/// [`frame_with`], with the runs of triggered motion paths: `path_ms` is the
+/// player's path clock and `runs` says when each path was started.
+pub fn frame_runs(block: &Block, timeline: Option<&Timeline>, t_ms: f64, reduced: bool, path_ms: f64, runs: &BTreeMap<Id, PathRun>) -> Frame {
     let mut f = Frame::default();
     // Far enough on that every path has finished.
-    motion_paths(block, if reduced { 1.0e12 } else { t_ms }, &mut f);
+    motion_paths(block, if reduced { 1.0e12 } else { t_ms }, &mut f, if reduced { 1.0e12 } else { path_ms }, runs);
     let Some(t) = timeline else { return f };
     let mut entries: Vec<&TimelineEntry> = t.entries.iter().filter(|e| &e.object_id == block.id()).collect();
     entries.sort_by(|a, b| a.start_time.total_cmp(&b.start_time));
@@ -225,26 +211,51 @@ pub fn frame_with(block: &Block, timeline: Option<&Timeline>, t_ms: f64, reduced
 
 /// Move the block along each of its motion paths that has started. A path
 /// starts when the block appears unless it sets its own start, and leaves
-/// the block at its end once finished, as PowerPoint does.
-fn motion_paths(block: &Block, t_ms: f64, f: &mut Frame) {
+/// the block at its end once finished, as PowerPoint does. A path that waits
+/// for a trigger moves the block only once the player has run it.
+fn motion_paths(block: &Block, t_ms: f64, f: &mut Frame, path_ms: f64, runs: &BTreeMap<Id, PathRun>) {
     let appears = block.base.start_sec.unwrap_or(0.0) * 1000.0;
+    let at = &block.base.position;
     let (mut dx, mut dy, mut turn) = (0.0, 0.0, None);
-    for m in &block.base.motion_paths {
+    let mut heading = |dir: (f64, f64)| {
+        if dir.0.abs() + dir.1.abs() > 1e-9 {
+            turn = Some(dir.1.atan2(dir.0).to_degrees());
+        }
+    };
+    for m in block.base.motion_paths.iter().filter(|m| !m.on_trigger) {
         let start = m.start_time.unwrap_or(appears);
         if t_ms < start {
             continue;
         }
         let raw = if m.duration <= 0.0 { 1.0 } else { ((t_ms - start) / m.duration).min(1.0) };
         let p = ease(m.easing, if m.reverse { 1.0 - raw } else { raw });
-        let (x, y) = path_point(m, block, p);
+        let (x, y) = m.point(at, p);
         dx += x;
         dy += y;
         if m.orient_to_path {
-            let (x2, y2) = path_point(m, block, (p + 0.01).min(1.0));
-            let (x1, y1) = path_point(m, block, (p - 0.01).max(0.0));
-            if (x2 - x1).abs() + (y2 - y1).abs() > 1e-9 {
-                turn = Some((y2 - y1).atan2(x2 - x1).to_degrees());
-            }
+            let (x2, y2) = m.point(at, (p + 0.01).min(1.0));
+            let (x1, y1) = m.point(at, (p - 0.01).max(0.0));
+            heading((x2 - x1, y2 - y1));
+        }
+    }
+    // The object sits where the latest run it has had left it.
+    let latest = block
+        .base
+        .motion_paths
+        .iter()
+        .filter(|m| m.on_trigger)
+        .filter_map(|m| runs.get(&m.id).filter(|r| path_ms >= r.start_ms).map(|r| (m, r)))
+        .max_by(|a, b| a.1.start_ms.total_cmp(&b.1.start_ms));
+    if let Some((m, run)) = latest {
+        let raw = if m.duration <= 0.0 { 1.0 } else { ((path_ms - run.start_ms) / m.duration).min(1.0) };
+        let base = (run.base_x, run.base_y);
+        let (x, y) = m.run_offset(at, base, raw);
+        dx += x;
+        dy += y;
+        if m.orient_to_path {
+            let (x2, y2) = m.run_offset(at, base, (raw + 0.01).min(1.0));
+            let (x1, y1) = m.run_offset(at, base, (raw - 0.01).max(0.0));
+            heading((x2 - x1, y2 - y1));
         }
     }
     if dx != 0.0 || dy != 0.0 {
@@ -255,72 +266,10 @@ fn motion_paths(block: &Block, t_ms: f64, f: &mut Frame) {
     }
 }
 
-/// The path's offset from the block's own position at eased progress `p`.
-///
-/// Positions are offsets from the block when the path is `relative` (the
-/// default) and stage coordinates of the block's top-left otherwise. The
-/// path runs from `start_position` (the block itself if unset) to
-/// `end_position` (100px to the right if unset):
-///
-/// - `line`: straight there.
-/// - `arc`: a half circle over the top of the line between them.
-/// - `circle`: a full turn whose diameter is that line, back to the start.
-/// - `loop`: straight there with a loop-the-loop halfway.
-/// - `custom`: through `points` in order, at even speed.
+/// The path's offset from the block's own position at eased progress `p`
+/// (see [`MotionPath::point`]).
 pub fn path_point(m: &MotionPath, block: &Block, p: f64) -> (f64, f64) {
-    let origin = if m.relative { (0.0, 0.0) } else { (block.base.position.x, block.base.position.y) };
-    let at = |q: &Position| (q.x - origin.0, q.y - origin.1);
-    let a = m.start_position.as_ref().map(at).unwrap_or((0.0, 0.0));
-    let b = m.end_position.as_ref().map(at).unwrap_or((a.0 + 100.0, a.1));
-    let lerp = |p: f64| (a.0 + (b.0 - a.0) * p, a.1 + (b.1 - a.1) * p);
-    let (cx, cy) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
-    let r = ((b.0 - a.0).hypot(b.1 - a.1)) / 2.0;
-    let from = (a.1 - cy).atan2(a.0 - cx);
-    let tau = std::f64::consts::TAU;
-    match m.kind {
-        MotionPathType::Line => lerp(p),
-        // Screen y grows downwards, so a growing angle turns clockwise on
-        // screen: from the left end that is up and over the top.
-        MotionPathType::Arc => {
-            let ang = from + std::f64::consts::PI * p;
-            (cx + r * ang.cos(), cy + r * ang.sin())
-        }
-        MotionPathType::Circle => {
-            let ang = from + tau * p;
-            (cx + r * ang.cos(), cy + r * ang.sin())
-        }
-        MotionPathType::Loop => {
-            let (x, y) = lerp(p);
-            // One turn of radius r/3 centred on the halfway point.
-            let k = ((p - 0.25) * 2.0).clamp(0.0, 1.0);
-            let l = r / 3.0;
-            (x + l * (tau * k).sin(), y - l * (1.0 - (tau * k).cos()))
-        }
-        MotionPathType::Custom => {
-            let mut pts = vec![a];
-            pts.extend(m.points.iter().flatten().map(at));
-            pts.push(b);
-            along(&pts, p)
-        }
-    }
-}
-
-/// The point a fraction `p` of the way along the polyline `pts`, by length.
-fn along(pts: &[(f64, f64)], p: f64) -> (f64, f64) {
-    let lens: Vec<f64> = pts.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).collect();
-    let total: f64 = lens.iter().sum();
-    if total <= 0.0 {
-        return pts[0];
-    }
-    let mut left = p.clamp(0.0, 1.0) * total;
-    for (w, len) in pts.windows(2).zip(&lens) {
-        if left <= *len && *len > 0.0 {
-            let k = left / len;
-            return (w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k);
-        }
-        left -= len;
-    }
-    pts[pts.len() - 1]
+    m.point(&block.base.position, p)
 }
 
 #[cfg(test)]
@@ -463,5 +412,55 @@ mod tests {
         assert!(frame(&later, None, 1000.0).transform.is_empty());
         let back = path("line", json!({ "reverse": true }));
         assert_eq!(frame(&back, None, 0.0).transform, vec!["translate(200.00px, 0.00px)".to_owned()]);
+    }
+
+    fn triggered(extra: serde_json::Value) -> Block {
+        let mut extra = extra;
+        extra.as_object_mut().unwrap().insert("onTrigger".into(), json!(true));
+        path("line", extra)
+    }
+
+    fn run(path_id: &str, start_ms: f64, base: (f64, f64)) -> BTreeMap<Id, PathRun> {
+        BTreeMap::from([(Id::try_from(path_id).unwrap(), PathRun { start_ms, base_x: base.0, base_y: base.1, done: false })])
+    }
+
+    const PATH_ID: &str = "00000002-0000-4000-8000-000000000000";
+
+    #[test]
+    fn a_path_that_waits_for_a_trigger_does_not_play_on_the_timeline() {
+        let b = triggered(json!({}));
+        assert!(frame(&b, None, 500.0).transform.is_empty());
+        assert!(frame_runs(&b, None, 500.0, false, 500.0, &BTreeMap::new()).transform.is_empty());
+    }
+
+    #[test]
+    fn a_run_moves_the_block_from_when_it_started() {
+        let b = triggered(json!({}));
+        let runs = run(PATH_ID, 1000.0, (0.0, 0.0));
+        assert!(frame_runs(&b, None, 0.0, false, 500.0, &runs).transform.is_empty());
+        assert_eq!(frame_runs(&b, None, 0.0, false, 1500.0, &runs).transform, vec!["translate(100.00px, 0.00px)".to_owned()]);
+        assert_eq!(frame_runs(&b, None, 0.0, false, 9000.0, &runs).transform, vec!["translate(200.00px, 0.00px)".to_owned()]);
+        // Reduced motion: at the end.
+        assert_eq!(frame_runs(&b, None, 0.0, true, 0.0, &runs).transform, vec!["translate(200.00px, 0.00px)".to_owned()]);
+    }
+
+    #[test]
+    fn a_relative_run_carries_on_from_where_the_block_was() {
+        let b = triggered(json!({}));
+        let runs = run(PATH_ID, 0.0, (200.0, 30.0));
+        assert_eq!(frame_runs(&b, None, 0.0, false, 0.0, &runs).transform, vec!["translate(200.00px, 30.00px)".to_owned()]);
+        assert_eq!(frame_runs(&b, None, 0.0, false, 5000.0, &runs).transform, vec!["translate(400.00px, 30.00px)".to_owned()]);
+        // An absolute path ignores where the block was.
+        let abs = triggered(json!({ "relative": false, "startPosition": { "x": 50, "y": 60 }, "endPosition": { "x": 150, "y": 60 } }));
+        assert_eq!(frame_runs(&abs, None, 0.0, false, 5000.0, &runs).transform, vec!["translate(100.00px, 0.00px)".to_owned()]);
+    }
+
+    #[test]
+    fn running_a_path_backwards_returns_along_it() {
+        let b = triggered(json!({ "reverse": true }));
+        let runs = run(PATH_ID, 0.0, (200.0, 0.0));
+        assert_eq!(frame_runs(&b, None, 0.0, false, 0.0, &runs).transform, vec!["translate(200.00px, 0.00px)".to_owned()]);
+        assert_eq!(frame_runs(&b, None, 0.0, false, 500.0, &runs).transform, vec!["translate(100.00px, 0.00px)".to_owned()]);
+        assert!(frame_runs(&b, None, 0.0, false, 5000.0, &runs).transform.is_empty());
     }
 }

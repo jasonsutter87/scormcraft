@@ -18,6 +18,7 @@ mod ctx;
 mod error;
 mod fonts;
 mod media;
+mod path;
 mod question;
 mod shapes;
 mod slide;

@@ -152,6 +152,11 @@ pub struct Scope<'d> {
     /// The slide layout's placeholders by guid: an object filling one
     /// (`<ph g="…">`) takes the fill and alignment it doesn't set itself.
     pub placeholders: HashMap<String, Node<'d, 'd>>,
+    /// Motion paths by guid, and those found so far, waiting for their blocks.
+    pub paths: HashMap<String, Id>,
+    pub path_nodes: Vec<crate::path::PendingPath<'d>>,
+    /// Guids of the motion paths that a trigger starts.
+    pub triggered: HashSet<String>,
 }
 
 /// Where in the slide a list of objects sits.

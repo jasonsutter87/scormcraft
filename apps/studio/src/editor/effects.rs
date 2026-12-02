@@ -321,6 +321,7 @@ pub fn add_path(doc: Doc, kind: MotionPathType) {
                 reverse: false,
                 relative: true,
                 orient_to_path: false,
+                on_trigger: false,
                 overrides: None,
             });
         }

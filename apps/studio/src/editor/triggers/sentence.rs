@@ -121,6 +121,7 @@ pub fn event_phrase(event: &TriggerEvent, l: &Lookup) -> Phrase {
             vec![t("when "), found(l.variable(variable_id).map(|v| v.name.clone()), "variable"), t(" changes")]
         }
         TriggerEvent::MediaComplete { object_id } => vec![t("when "), object(l, object_id), t(" finishes playing")],
+        TriggerEvent::MotionComplete { path_id } => vec![t("when "), found(l.path_label(path_id), "motion path"), t(" finishes")],
         TriggerEvent::DragDrop { source_id, target_id } => {
             vec![t("when "), object(l, source_id), t(" is dropped on "), object(l, target_id)]
         }
@@ -205,6 +206,7 @@ pub fn action_phrase(action: &TriggerAction, l: &Lookup) -> Phrase {
             let state_seg = if state_exists(l, target_id, state) == Some(false) { Seg::Missing("state") } else { name(state.clone()) };
             vec![t("Change "), object(l, target_id), t(" to state "), state_seg]
         }
+        TriggerAction::MoveAlongPath { path_id } => vec![t("Move along "), found(l.path_label(path_id), "motion path")],
         TriggerAction::LockNavigation { direction } => vec![t(&format!("Lock {} navigation", direction_label(*direction)))],
         TriggerAction::UnlockNavigation { direction } => {
             vec![t(&format!("Unlock {} navigation", direction_label(*direction)))]

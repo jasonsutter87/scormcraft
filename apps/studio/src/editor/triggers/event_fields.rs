@@ -8,7 +8,7 @@ use scormcraft_core::Id;
 
 use super::kinds::{cue_points, EventKind, EVENT_GROUPS};
 use super::lookup::{number, Lookup};
-use super::pick::{block_options, id_value, media_options, parse_id, variable_options, Opt, Select};
+use super::pick::{block_options, id_value, media_options, parse_id, path_options, variable_options, Opt, Select};
 use super::sentence::{key_label, time_hint};
 use crate::editor::Doc;
 
@@ -63,6 +63,16 @@ fn kind_fields(event: &TriggerEvent, l: &Lookup, set: Callback<TriggerEvent>) ->
                 }
                 Select { label: "Media", wide: true, value: id_value(object_id), options,
                     on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::MediaComplete { object_id: id }) } }
+            }
+        }
+        TriggerEvent::MotionComplete { path_id } => {
+            let options = path_options(l);
+            rsx! {
+                if options.is_empty() {
+                    p { class: "studio-muted", "No object on this slide has a motion path yet. Add one in the Animations pane." }
+                }
+                Select { label: "Motion path", wide: true, value: id_value(path_id), options,
+                    on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::MotionComplete { path_id: id }) } }
             }
         }
         TriggerEvent::DragDrop { source_id, target_id } => {

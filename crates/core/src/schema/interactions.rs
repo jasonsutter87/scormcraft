@@ -620,6 +620,9 @@ pub enum TriggerEvent {
     },
     VariableChange { variable_id: Id },
     MediaComplete { object_id: Id },
+    /// A motion path has finished moving its object (see
+    /// [`TriggerAction::MoveAlongPath`]).
+    MotionComplete { path_id: Id },
     DragDrop { source_id: Id, target_id: Id },
     KeyPress { key: String },
     Swipe { direction: SwipeDirection },
@@ -739,6 +742,10 @@ pub enum TriggerAction {
     /// End the learner's session: report to the LMS one last time and close
     /// the course's window, where the browser allows it.
     ExitCourse,
+    /// Move an object along one of its motion paths (`MotionPath.id`). The
+    /// path's `relative` setting decides whether it starts from where the
+    /// object is now. When it finishes, `motionComplete` fires.
+    MoveAlongPath { path_id: Id },
 }
 
 static CLASS_RX: std::sync::LazyLock<regex::Regex> =

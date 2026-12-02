@@ -37,7 +37,7 @@ use std::sync::Arc;
 use scormcraft_core::schema::{
     Block, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
     CaptionCue, NavDirection, NavigationMode, Question, RuleCombinator, ScalarValue, ScoringMode, Slide,
-    LayerRevisit, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
+    LayerRevisit, PathRun, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
     VariableScope,
 };
 use scormcraft_core::{Id, LocaleKey, MediaSrc};
@@ -235,6 +235,11 @@ pub struct PlayerState {
     pub layer_memory: BTreeMap<Id, bool>,
     pub fired_once: BTreeSet<Id>,
     pub media_done: BTreeSet<Id>,
+    /// The clock of triggered motion paths, in ms. It runs only while a path
+    /// is moving, so it is left where it was once they have all finished.
+    pub path_ms: f64,
+    /// Runs of motion paths started by a `moveAlongPath` action, by path id.
+    pub path_runs: BTreeMap<Id, PathRun>,
     pub rng: u64,
 }
 
@@ -589,6 +594,8 @@ impl Player {
         s.since_end_ms = 0.0;
         s.media_done.clear();
         s.fired_once.clear();
+        s.path_ms = 0.0;
+        s.path_runs.clear();
 
         if s.nav_lock.forward || s.nav_lock.back {
             s.nav_lock = NavLock::default();
@@ -665,6 +672,7 @@ impl Player {
         self.state.dwell_ms += ms;
         let slide = self.current_slide().clone();
         self.tick_layers(&slide, ms, fx);
+        self.tick_paths(&slide, ms, queue);
 
         let base_paused = self.state.paused || self.layer_pauses_base(&slide);
         if !base_paused && !self.state.ended {
@@ -673,6 +681,53 @@ impl Player {
             self.state.since_end_ms += ms;
         }
         self.auto_advance(&slide, fx, queue);
+    }
+
+    /// Run the clock of triggered motion paths on by `ms` while one is
+    /// moving, and queue `motionComplete` for each that has arrived.
+    fn tick_paths(&mut self, slide: &Slide, ms: f64, queue: &mut Queue) {
+        if self.state.path_runs.values().all(|r| r.done) {
+            return;
+        }
+        self.state.path_ms += ms;
+        let now = self.state.path_ms;
+        let blocks = slide.all_blocks();
+        let mut arrived = Vec::new();
+        for (id, run) in self.state.path_runs.iter_mut().filter(|(_, r)| !r.done) {
+            let duration = blocks.iter().flat_map(|b| &b.base.motion_paths).find(|m| &m.id == id).map_or(0.0, |m| m.duration);
+            if now >= run.start_ms + duration {
+                run.done = true;
+                arrived.push(id.clone());
+            }
+        }
+        queue.extend(arrived.into_iter().map(|path_id| (TriggerEvent::MotionComplete { path_id }, 0)));
+    }
+
+    /// How far a block has moved along its triggered motion paths.
+    fn path_offset(&self, block: &Block) -> (f64, f64) {
+        let latest = block
+            .base
+            .motion_paths
+            .iter()
+            .filter(|m| m.on_trigger)
+            .filter_map(|m| self.state.path_runs.get(&m.id).filter(|r| self.state.path_ms >= r.start_ms).map(|r| (m, r)))
+            .max_by(|a, b| a.1.start_ms.total_cmp(&b.1.start_ms));
+        let Some((m, run)) = latest else { return (0.0, 0.0) };
+        let raw = if m.duration <= 0.0 { 1.0 } else { (self.state.path_ms - run.start_ms) / m.duration };
+        m.run_offset(&block.base.position, (run.base_x, run.base_y), raw)
+    }
+
+    /// Start a run of a motion path, from where its object is now.
+    fn move_along(&mut self, path_id: &Id, fx: &mut Vec<Effect>) {
+        let slide = self.current_slide();
+        let found = slide.all_blocks().into_iter().find(|b| b.base.motion_paths.iter().any(|m| &m.id == path_id));
+        let Some(block) = found else {
+            fx.push(Effect::Refused { reason: Refusal::UnknownTarget });
+            return;
+        };
+        let base = self.path_offset(block);
+        let start_ms = self.state.path_ms;
+        self.state.path_runs.insert(path_id.clone(), PathRun { start_ms, base_x: base.0, base_y: base.1, done: false });
     }
 
     /// Move the slide timeline on by `ms`: queue the cue points and timed
@@ -979,6 +1034,7 @@ impl Player {
                     fx.push(Effect::AddClass { block_id: target_id.clone(), class_name: class_name.clone() });
                 }
             }
+            TriggerAction::MoveAlongPath { path_id } => self.move_along(path_id, fx),
             TriggerAction::SetState { target_id, state } => {
                 if self.state.block_states.get(target_id) != Some(state) {
                     self.state.block_states.insert(target_id.clone(), state.clone());
@@ -1011,6 +1067,8 @@ impl Player {
         self.state.ended = false;
         self.state.paused = false;
         self.state.since_end_ms = 0.0;
+        self.state.path_ms = 0.0;
+        self.state.path_runs.clear();
         fx.push(Effect::TimelineRestarted);
     }
 
@@ -1347,7 +1405,7 @@ fn content_length<'a>(timeline: Option<&Timeline>, blocks: impl Iterator<Item = 
                 _ => 0.0,
             };
             // Motion paths start when the block appears unless they say.
-            let paths = b.base.motion_paths.iter().map(|m| m.start_time.unwrap_or(appears) + m.duration).fold(0.0, f64::max);
+            let paths = b.base.motion_paths.iter().filter(|m| !m.on_trigger).map(|m| m.start_time.unwrap_or(appears) + m.duration).fold(0.0, f64::max);
             window.max(paths)
         })
         .fold(0.0, f64::max);

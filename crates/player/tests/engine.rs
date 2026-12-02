@@ -1005,3 +1005,99 @@ fn runaway_slides_lists_the_slides_that_hit_the_limit() {
     let fine = course(vec![slide(10, json!({}))], json!({}));
     assert!(scormcraft_player::runaway_slides(&fine).is_empty());
 }
+
+// ---------------------------------------------------------------------------
+// Triggered motion paths
+// ---------------------------------------------------------------------------
+
+/// Slide 10: a button (10) with a path (11) a click runs, and a second path
+/// (12) that the first one's arrival runs; a counter (variable 20) records
+/// each arrival.
+fn mover() -> Player {
+    let b = with(button(40), json!({
+        "motionPaths": [
+            { "id": id(41), "objectId": id(40), "type": "line", "onTrigger": true, "duration": 1000, "easing": "linear",
+              "endPosition": { "x": 100, "y": 0 } },
+            { "id": id(42), "objectId": id(40), "type": "line", "onTrigger": true, "duration": 1000, "easing": "linear",
+              "endPosition": { "x": 0, "y": 50 } }
+        ]
+    }));
+    let c = course(
+        vec![slide(10, json!({ "blocks": [b], "triggers": [
+            { "id": id(30), "event": { "type": "click", "targetId": id(40) }, "actions": [{ "type": "moveAlongPath", "pathId": id(41) }] },
+            { "id": id(31), "event": { "type": "motionComplete", "pathId": id(41) },
+              "actions": [{ "type": "setVariable", "variableId": id(20), "value": 1, "operator": "add" }] },
+            { "id": id(32), "event": { "type": "motionComplete", "pathId": id(42) },
+              "actions": [{ "type": "setVariable", "variableId": id(20), "value": 10, "operator": "add" }] }
+        ] }))],
+        json!({ "variables": [{ "id": id(20), "name": "n", "type": "number", "defaultValue": 0 }] }),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p
+}
+
+fn count(p: &Player) -> Option<ScalarValue> {
+    p.state().variables.get(&iid(20)).cloned()
+}
+
+#[test]
+fn a_move_trigger_runs_its_path_and_reports_its_arrival() {
+    let mut p = mover();
+    assert!(p.state().path_runs.is_empty());
+    p.handle(Input::Tick { ms: 5000.0 });
+    assert!(p.state().path_runs.is_empty(), "a path waits for its trigger");
+    p.handle(Input::Click { block_id: iid(40) });
+    let run = p.state().path_runs[&iid(41)];
+    assert!(!run.done);
+    p.handle(Input::Tick { ms: 400.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(0.0)), "not there yet");
+    let fx = p.handle(Input::Tick { ms: 700.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(1.0)));
+    assert!(fx.iter().any(|e| matches!(e, Effect::VariableChanged { .. })));
+    // Arrival is reported once, and the clock stops with nothing moving.
+    let at = p.state().path_ms;
+    p.handle(Input::Tick { ms: 5000.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(1.0)));
+    assert_eq!(p.state().path_ms, at);
+}
+
+#[test]
+fn a_second_run_starts_from_where_the_first_left_the_object() {
+    let mut p = mover();
+    p.handle(Input::Click { block_id: iid(40) });
+    p.handle(Input::Tick { ms: 1000.0 });
+    p.handle(Input::Click { block_id: iid(40) });
+    let again = p.state().path_runs[&iid(41)];
+    assert_eq!((again.base_x, again.base_y), (100.0, 0.0));
+    assert!(!again.done);
+    p.handle(Input::Tick { ms: 1000.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(2.0)));
+}
+
+#[test]
+fn leaving_a_slide_puts_its_objects_back() {
+    let mut p = mover();
+    p.handle(Input::Click { block_id: iid(40) });
+    p.handle(Input::Tick { ms: 200.0 });
+    p.handle(Input::Replay);
+    assert!(p.state().path_runs.is_empty());
+    assert_eq!(p.state().path_ms, 0.0);
+}
+
+#[test]
+fn a_course_saved_before_motion_paths_still_resumes() {
+    let old: PlayerState = serde_json::from_value(json!({ "started": true })).unwrap();
+    assert!(old.path_runs.is_empty());
+}
+
+#[test]
+fn a_course_check_refuses_a_move_to_a_path_that_is_not_on_the_slide() {
+    let p = mover();
+    let json = serde_json::to_value(p.course()).unwrap();
+    assert!(json.to_string().contains("moveAlongPath"));
+    let text = json.to_string().replace(&format!("\"pathId\":\"{}\"", id(41)), &format!("\"pathId\":\"{}\"", id(99)));
+    let c: Value = serde_json::from_str(&text).unwrap();
+    let c: Course = serde_json::from_value(c).unwrap();
+    assert!(scormcraft_core::Validate::check(&c).is_err());
+}
