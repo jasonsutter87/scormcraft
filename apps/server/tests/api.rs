@@ -1056,6 +1056,17 @@ fn the_default_upload_limit_is_100_mib() {
 }
 
 #[tokio::test]
+async fn an_import_over_the_limit_says_what_the_limit_is() {
+    let c = Client::with(Config { max_import_bytes: 2 * 1024 * 1024, ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let mut zip = b"PK\x03\x04".to_vec();
+    zip.resize(3 * 1024 * 1024, 0);
+    let r = c.send(authed("POST", &format!("/api/v1/tenants/{t}/import"), &token, None, zip)).await;
+    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("payload_too_large")), "{:?}", r.body);
+    assert_eq!(r.body["message"].as_str(), Some("the file is over 2 MB, the most SCORMCraft can import"), "{:?}", r.body);
+}
+
+#[tokio::test]
 async fn uploads_stream_to_storage_and_stop_at_the_limit() {
     let c = Client::with(Config { max_upload_bytes: 1024, ..Config::default() }).await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;

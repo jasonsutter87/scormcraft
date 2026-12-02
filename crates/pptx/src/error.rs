@@ -6,7 +6,7 @@ use crate::MAX_INPUT_BYTES;
 
 #[derive(Debug, thiserror::Error)]
 pub enum ImportError {
-    #[error("deck is larger than {MAX_INPUT_BYTES} bytes")]
+    #[error("the deck is over {} GB, the most SCORMCraft can import", MAX_INPUT_BYTES >> 30)]
     TooLarge,
     #[error("not a readable zip file: {0}")]
     NotAZip(String),

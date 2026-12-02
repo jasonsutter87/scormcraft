@@ -40,7 +40,7 @@ pub use scormcraft_scorm::{resolve, ImportAsset};
 use scormcraft_core::schema::Course;
 
 /// Upper bound on the file's own size; larger uploads are refused unread.
-pub const MAX_INPUT_BYTES: usize = 100 * 1024 * 1024;
+pub const MAX_INPUT_BYTES: usize = 1024 * 1024 * 1024;
 
 /// A finished import.
 #[derive(Debug)]

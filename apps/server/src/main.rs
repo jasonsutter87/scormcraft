@@ -91,6 +91,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         Ok(mb) => mb.parse::<usize>().map_err(|e| format!("SCORMCRAFT_MAX_UPLOAD_MB: {e}"))? * 1024 * 1024,
         Err(_) => defaults.max_upload_bytes,
     };
+    let max_import_bytes = match std::env::var("SCORMCRAFT_MAX_IMPORT_MB") {
+        Ok(mb) => mb.parse::<usize>().map_err(|e| format!("SCORMCRAFT_MAX_IMPORT_MB: {e}"))? * 1024 * 1024,
+        Err(_) => defaults.max_import_bytes,
+    };
     let addr = env("SCORMCRAFT_ADDR", "127.0.0.1:8080");
     let mail = match std::env::var("SCORMCRAFT_SMTP_URL").ok().filter(|u| !u.is_empty()) {
         Some(url) => {
@@ -125,6 +129,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         body_idle_timeout: std::time::Duration::from_secs(number("SCORMCRAFT_BODY_TIMEOUT_SECS", 30u64)?),
         retention: RetentionPolicy::from_env()?,
         max_upload_bytes,
+        max_import_bytes,
         limits,
         secure_cookies: env("SCORMCRAFT_SECURE_COOKIES", "1") != "0",
         studio_dir: std::env::var("SCORMCRAFT_STUDIO_DIR").ok().map(Into::into),

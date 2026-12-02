@@ -10,6 +10,7 @@
 use std::collections::BTreeMap;
 
 use axum::body::Bytes;
+use axum::extract::rejection::BytesRejection;
 use axum::extract::State;
 use axum::response::Response;
 use scormcraft_auth::Permission;
@@ -32,8 +33,14 @@ struct Converted {
     format: String,
 }
 
-pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Bytes) -> ApiResult<Response> {
+pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Result<Bytes, BytesRejection>) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
+    // Over `max_import_bytes`, axum's own message ("length limit exceeded")
+    // is replaced by one that says what the limit is.
+    let body = body.map_err(|e| match e.status() {
+        axum::http::StatusCode::PAYLOAD_TOO_LARGE => ApiError::PayloadTooLarge(too_big(s.config.max_import_bytes)),
+        _ => ApiError::Malformed(e.body_text()),
+    })?;
     let _slot = s.limits.import(authed.user.id.as_str()).await?;
     // Full already: say so before unpacking anything.
     s.db.ensure_room(&tenant, body.len() as u64).await?;
@@ -58,6 +65,16 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
     created(location, scormcraft_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.pending, format: out.format })
+}
+
+/// What a file over the import limit is told.
+fn too_big(limit: usize) -> String {
+    let mb = limit >> 20;
+    if mb >= 1024 && mb.is_multiple_of(1024) {
+        format!("the file is over {} GB, the most SCORMCraft can import", mb >> 10)
+    } else {
+        format!("the file is over {mb} MB, the most SCORMCraft can import")
+    }
 }
 
 /// Run CPU-bound conversion off the async runtime, so a slow import cannot
@@ -142,7 +159,9 @@ async fn upload(s: &AppState, tenant: &Id, authed: &Authed, a: &scormcraft_scorm
     let mime = MimeType::try_from(a.mime_type.clone()).map_err(|_| format!("{} is not a supported file type", a.mime_type))?;
     let new = scormcraft_store::NewAsset { name: a.name.clone(), mime_type: mime, alt: None, tags: vec![tag.into()] };
     let mut bytes: &[u8] = &a.bytes;
-    let limit = s.config.max_upload_bytes as u64;
+    // A video inside an imported course may be bigger than a single upload
+    // could be; the import's own limit bounds it.
+    let limit = s.config.max_upload_bytes.max(s.config.max_import_bytes) as u64;
     let asset = s.assets.create_asset(tenant, new, &mut bytes, limit, Some(&authed.user.id)).await.map_err(|e| e.to_string())?;
     Ok(asset.path.to_string())
 }
