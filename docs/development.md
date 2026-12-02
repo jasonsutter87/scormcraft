@@ -73,8 +73,7 @@ none: one person, one computer. Review works differently in each (see [Review](#
 | Variable | Default | Meaning |
 |---|---|---|
 | `SCORMCRAFT_ADDR` | `127.0.0.1:8080` | listen address |
-| `SCORMCRAFT_DB` | `scormcraft.db` | SQLite file path, or a `libsql://` URL for a hosted database such as Turso (build with `cargo build --release -p scormcraft-server --features remote`) |
-| `SCORMCRAFT_DB_TOKEN` | none | auth token for a hosted database |
+| `SCORMCRAFT_DB` | `scormcraft.db` | SQLite file path |
 | `SCORMCRAFT_MEDIA_DIR` | `media` | where uploaded files are stored |
 | `SCORMCRAFT_MAX_UPLOAD_MB` | `100` | largest upload, in MiB; uploads stream to disk, so this bounds disk per file, not memory |
 | `SCORMCRAFT_SECURE_COOKIES` | `1` | the session cookie is `Secure`; set `0` only to serve plain HTTP in development to a browser that refuses `Secure` cookies on `http://localhost` (Safari). The server warns if it is off on a non-loopback address |

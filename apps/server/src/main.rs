@@ -1,8 +1,7 @@
 //! `scormcraft-server`: configuration from the environment, then serve.
 //!
 //! - `SCORMCRAFT_ADDR`        listen address (default `127.0.0.1:8080`)
-//! - `SCORMCRAFT_DB`          SQLite path or `libsql://` URL (default `scormcraft.db`)
-//! - `SCORMCRAFT_DB_TOKEN`    auth token for a hosted libSQL database
+//! - `SCORMCRAFT_DB`          SQLite file path (default `scormcraft.db`)
 //! - `SCORMCRAFT_MEDIA_DIR`   where uploaded files are kept (default `media`)
 //! - `SCORMCRAFT_MAX_UPLOAD_MB` largest upload in MiB (default 100)
 //! - `SCORMCRAFT_IMPORTS_PER_MINUTE` course and theme imports one user may make

@@ -3,7 +3,7 @@
 //! typed twice without being shown, and every session the account had ends.
 //!
 //! It opens the same database as `scormcraft-server`: `SCORMCRAFT_DB` (default
-//! `scormcraft.db`) and, for a hosted database, `SCORMCRAFT_DB_TOKEN`.
+//! `scormcraft.db`).
 
 use std::process::ExitCode;
 
