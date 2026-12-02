@@ -640,6 +640,18 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
             if ph.is_some() && !matches!(node.attribute("vertAlign"), Some("t" | "m" | "b")) {
                 style.vertical_align = text_style(&t.look, ph.unwrap_or(node)).vertical_align;
             }
+            // Storyline sizes a "resize to fit" box to its text, so the box
+            // says how big the text really is. Text whose formatting came from
+            // a stale copy (a box copied from another project keeps that
+            // project's 22pt formatting) can be far too big for it: bring it
+            // down to the size that fills the box.
+            if node.attribute("autoFit") == Some("resize") {
+                let inset = style.inset.unwrap_or_default();
+                let (w, h) = (geo.w - inset.left - inset.right, geo.h - inset.top - inset.bottom);
+                if let Some(size) = fitted_size(&t.plain, style.font_size, style.line_height, w, h) {
+                    style.font_size = size;
+                }
+            }
             let kind = BlockKind::Text { content: sh.localized(t.html.clone()), style };
             new_block(geo, kind)
         }
@@ -797,6 +809,28 @@ fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
         block.base.border = Some(Border { width: 0.0, radius, ..Border::default() });
     }
     Some(block)
+}
+
+/// The font size at which `text` fills a `w` x `h` box, when at `size` it
+/// would need half as much height again as the box has; `None` when it fits
+/// near enough. Only ever smaller. Characters are taken as half an em wide.
+fn fitted_size(text: &str, size: f64, line_height: f64, w: f64, h: f64) -> Option<f64> {
+    if w <= 0.0 || h <= 0.0 || size <= 0.0 {
+        return None;
+    }
+    let height = |s: f64| {
+        let per_line = (w / (0.5 * s)).floor().max(1.0);
+        let lines: f64 = text.split('\n').map(|p| (p.chars().count() as f64 / per_line).ceil().max(1.0)).sum();
+        lines * s * line_height.max(1.0)
+    };
+    if height(size) <= h * 1.5 {
+        return None;
+    }
+    let mut s = size;
+    while s > 8.0 && height(s) > h {
+        s -= 0.5;
+    }
+    Some(s)
 }
 
 /// The character that draws a Storyline button icon.
@@ -1125,6 +1159,16 @@ mod tests {
         assert_eq!(of(r#"<textMargin l="-1" t="-1" r="7" b="-1"/>"#), Some(Sides { top: 5.0, right: 7.0, bottom: 5.0, left: 10.0 }));
         assert_eq!(of(r#"<textMargin l="0" t="0" r="0" b="0"/>"#), None);
         assert_eq!(of(""), None);
+    }
+
+    #[test]
+    fn text_too_big_for_its_resize_to_fit_box_is_brought_down() {
+        let words = "The quick brown fox jumps over the lazy dog. ".repeat(8);
+        // 360 characters at 29px in a 280 x 252 box: about 650px high.
+        let s = fitted_size(words.trim(), 29.0, 1.2, 280.0, 252.0).unwrap();
+        assert!((14.0..=18.0).contains(&s), "{s}");
+        assert_eq!(fitted_size(words.trim(), 16.0, 1.2, 280.0, 252.0), None, "fits already");
+        assert_eq!(fitted_size("Hi", 29.0, 1.2, 280.0, 36.0), None);
     }
 
     #[test]
