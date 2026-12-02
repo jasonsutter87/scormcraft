@@ -1005,3 +1005,304 @@ fn runaway_slides_lists_the_slides_that_hit_the_limit() {
     let fine = course(vec![slide(10, json!({}))], json!({}));
     assert!(scormcraft_player::runaway_slides(&fine).is_empty());
 }
+
+// ---------------------------------------------------------------------------
+// Triggered motion paths
+// ---------------------------------------------------------------------------
+
+/// Slide 10: a button (10) with a path (11) a click runs, and a second path
+/// (12) that the first one's arrival runs; a counter (variable 20) records
+/// each arrival.
+fn mover() -> Player {
+    let b = with(button(40), json!({
+        "motionPaths": [
+            { "id": id(41), "objectId": id(40), "type": "line", "onTrigger": true, "duration": 1000, "easing": "linear",
+              "endPosition": { "x": 100, "y": 0 } },
+            { "id": id(42), "objectId": id(40), "type": "line", "onTrigger": true, "duration": 1000, "easing": "linear",
+              "endPosition": { "x": 0, "y": 50 } }
+        ]
+    }));
+    let c = course(
+        vec![slide(10, json!({ "blocks": [b], "triggers": [
+            { "id": id(30), "event": { "type": "click", "targetId": id(40) }, "actions": [{ "type": "moveAlongPath", "pathId": id(41) }] },
+            { "id": id(31), "event": { "type": "motionComplete", "pathId": id(41) },
+              "actions": [{ "type": "setVariable", "variableId": id(20), "value": 1, "operator": "add" }] },
+            { "id": id(32), "event": { "type": "motionComplete", "pathId": id(42) },
+              "actions": [{ "type": "setVariable", "variableId": id(20), "value": 10, "operator": "add" }] }
+        ] }))],
+        json!({ "variables": [{ "id": id(20), "name": "n", "type": "number", "defaultValue": 0 }] }),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p
+}
+
+fn count(p: &Player) -> Option<ScalarValue> {
+    p.state().variables.get(&iid(20)).cloned()
+}
+
+#[test]
+fn a_move_trigger_runs_its_path_and_reports_its_arrival() {
+    let mut p = mover();
+    assert!(p.state().path_runs.is_empty());
+    p.handle(Input::Tick { ms: 5000.0 });
+    assert!(p.state().path_runs.is_empty(), "a path waits for its trigger");
+    p.handle(Input::Click { block_id: iid(40) });
+    let run = p.state().path_runs[&iid(41)];
+    assert!(!run.done);
+    p.handle(Input::Tick { ms: 400.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(0.0)), "not there yet");
+    let fx = p.handle(Input::Tick { ms: 700.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(1.0)));
+    assert!(fx.iter().any(|e| matches!(e, Effect::VariableChanged { .. })));
+    // Arrival is reported once, and the clock stops with nothing moving.
+    let at = p.state().path_ms;
+    p.handle(Input::Tick { ms: 5000.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(1.0)));
+    assert_eq!(p.state().path_ms, at);
+}
+
+#[test]
+fn a_second_run_starts_from_where_the_first_left_the_object() {
+    let mut p = mover();
+    p.handle(Input::Click { block_id: iid(40) });
+    p.handle(Input::Tick { ms: 1000.0 });
+    p.handle(Input::Click { block_id: iid(40) });
+    let again = p.state().path_runs[&iid(41)];
+    assert_eq!((again.base_x, again.base_y), (100.0, 0.0));
+    assert!(!again.done);
+    p.handle(Input::Tick { ms: 1000.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(2.0)));
+}
+
+#[test]
+fn leaving_a_slide_puts_its_objects_back() {
+    let mut p = mover();
+    p.handle(Input::Click { block_id: iid(40) });
+    p.handle(Input::Tick { ms: 200.0 });
+    p.handle(Input::Replay);
+    assert!(p.state().path_runs.is_empty());
+    assert_eq!(p.state().path_ms, 0.0);
+}
+
+#[test]
+fn a_course_saved_before_motion_paths_still_resumes() {
+    let old: PlayerState = serde_json::from_value(json!({ "started": true })).unwrap();
+    assert!(old.path_runs.is_empty());
+}
+
+#[test]
+fn a_course_check_refuses_a_move_to_a_path_that_is_not_on_the_slide() {
+    let p = mover();
+    let json = serde_json::to_value(p.course()).unwrap();
+    assert!(json.to_string().contains("moveAlongPath"));
+    let text = json.to_string().replace(&format!("\"pathId\":\"{}\"", id(41)), &format!("\"pathId\":\"{}\"", id(99)));
+    let c: Value = serde_json::from_str(&text).unwrap();
+    let c: Course = serde_json::from_value(c).unwrap();
+    assert!(scormcraft_core::Validate::check(&c).is_err());
+}
+
+// ---------------------------------------------------------------------------
+// Storyline-style triggers: layer starts, state changes, state conditions,
+// the Next and Previous buttons, lightboxes, restarting.
+// ---------------------------------------------------------------------------
+
+fn counter() -> Value {
+    json!({ "variables": [{ "id": id(50), "name": "n", "type": "number", "defaultValue": 0 }] })
+}
+
+fn add_one() -> Value {
+    json!({ "type": "setVariable", "variableId": id(50), "value": 1, "operator": "add" })
+}
+
+fn tally(p: &Player) -> f64 {
+    match p.state().variables.get(&iid(50)) {
+        Some(ScalarValue::Number(n)) => *n,
+        other => panic!("not a number: {other:?}"),
+    }
+}
+
+#[test]
+fn a_layer_start_trigger_runs_each_time_the_layer_is_shown() {
+    let c = course(
+        vec![slide(
+            10,
+            json!({
+                "blocks": [button(20)],
+                "layers": [{ "id": id(30), "name": "Popup" }],
+                "triggers": [
+                    { "id": id(40), "event": { "type": "click", "targetId": id(20) },
+                      "actions": [{ "type": "showLayer", "layerId": id(30) }] },
+                    { "id": id(41), "event": { "type": "layerStart", "layerId": id(30) }, "actions": [add_one()] }
+                ]
+            }),
+        )],
+        counter(),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    assert_eq!(tally(&p), 0.0);
+    p.handle(Input::Click { block_id: iid(20) });
+    assert_eq!(tally(&p), 1.0);
+    p.handle(Input::CloseLayer { layer_id: iid(30) });
+    p.handle(Input::Click { block_id: iid(20) });
+    assert_eq!(tally(&p), 2.0);
+}
+
+#[test]
+fn a_layer_timeline_trigger_fires_on_the_layers_own_clock() {
+    let c = course(
+        vec![slide(
+            10,
+            json!({
+                "layers": [{ "id": id(30), "name": "Popup", "timeline": { "duration": 5000 } }],
+                "triggers": [
+                    { "id": id(40), "event": { "type": "slideStart" }, "actions": [{ "type": "showLayer", "layerId": id(30) }] },
+                    { "id": id(41), "event": { "type": "timelineReach", "time": 2000, "layerId": id(30) }, "actions": [add_one()] }
+                ]
+            }),
+        )],
+        counter(),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Tick { ms: 1000.0 });
+    assert_eq!(tally(&p), 0.0);
+    p.handle(Input::Tick { ms: 1500.0 });
+    assert_eq!(tally(&p), 1.0);
+    p.handle(Input::Tick { ms: 1000.0 });
+    assert_eq!(tally(&p), 1.0, "only once");
+}
+
+#[test]
+fn a_state_change_trigger_and_state_conditions() {
+    let c = course(
+        vec![slide(
+            10,
+            json!({
+                "blocks": [button(20), button(21)],
+                "triggers": [
+                    { "id": id(40), "event": { "type": "click", "targetId": id(20) },
+                      "actions": [{ "type": "setState", "targetId": id(21), "state": "visited" }] },
+                    { "id": id(41), "event": { "type": "stateChange", "targetId": id(21), "state": "visited" },
+                      "actions": [add_one()] },
+                    { "id": id(42), "event": { "type": "click", "targetId": id(20) },
+                      "stateConditions": [{ "targetId": id(21), "state": "visited" }],
+                      "actions": [add_one(), add_one()] },
+                    { "id": id(43), "event": { "type": "click", "targetId": id(20) },
+                      "stateConditions": [{ "targetId": id(21), "state": "visited", "negate": true }],
+                      "actions": [add_one(), add_one(), add_one(), add_one()] }
+                ]
+            }),
+        )],
+        counter(),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Click { block_id: iid(20) });
+    let first = tally(&p);
+    p.handle(Input::Click { block_id: iid(20) });
+    let second = tally(&p) - first;
+    // Triggers run in order: the first sets the state, so the "in state"
+    // trigger runs (+2) and the "not in state" one does not; the state
+    // change itself counts once (+1). Setting it again is no change.
+    assert_eq!(first, 3.0);
+    assert_eq!(second, 2.0);
+}
+
+#[test]
+fn a_next_button_trigger_takes_over_and_a_plain_one_lets_it_through() {
+    let c = course(
+        vec![
+            slide(
+                10,
+                json!({ "triggers": [{ "id": id(40), "event": { "type": "nextButton" },
+                    "actions": [{ "type": "goToSlide", "slideId": id(12) }] }] }),
+            ),
+            slide(11, json!({})),
+            slide(12, json!({ "triggers": [{ "id": id(41), "event": { "type": "prevButton" }, "actions": [add_one()] }] })),
+        ],
+        counter(),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    assert_eq!(entered(&p.handle(Input::Next)), [iid(12)]);
+    // A Previous trigger that does not navigate lets the default back-step run.
+    let fx = p.handle(Input::Prev);
+    assert_eq!(tally(&p), 1.0);
+    assert_eq!(entered(&fx), [iid(10)]);
+}
+
+#[test]
+fn a_lightbox_plays_a_slide_over_the_current_one_and_closing_restores_it() {
+    let c = course(
+        vec![
+            slide(
+                10,
+                json!({
+                    "blocks": [button(20)],
+                    "triggers": [{ "id": id(40), "event": { "type": "click", "targetId": id(20) },
+                        "actions": [{ "type": "openLightbox", "slideId": id(11) }] }]
+                }),
+            ),
+            slide(11, json!({})),
+        ],
+        json!({}),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Click { block_id: iid(20) });
+    assert!(p.state().lightbox.is_some());
+    assert_eq!(p.current_slide().id(), &iid(11));
+    p.handle(Input::CloseLightbox);
+    assert!(p.state().lightbox.is_none());
+    assert_eq!(p.current_slide().id(), &iid(10));
+    // Closing again does nothing.
+    assert!(p.handle(Input::CloseLightbox).is_empty());
+    // Navigating while one is open closes it first.
+    p.handle(Input::Click { block_id: iid(20) });
+    p.handle(Input::Next);
+    assert!(p.state().lightbox.is_none());
+}
+
+#[test]
+fn restarting_the_course_resets_variables_and_returns_to_the_first_slide() {
+    let c = course(
+        vec![
+            slide(10, json!({})),
+            slide(11, json!({ "triggers": [{ "id": id(40), "event": { "type": "slideStart" }, "actions": [add_one()] }] })),
+            slide(
+                12,
+                json!({ "blocks": [button(20)], "triggers": [{ "id": id(41), "event": { "type": "click", "targetId": id(20) },
+                    "actions": [{ "type": "restartCourse" }] }] }),
+            ),
+        ],
+        counter(),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Next);
+    p.handle(Input::Next);
+    assert_eq!(tally(&p), 1.0);
+    let fx = p.handle(Input::Click { block_id: iid(20) });
+    assert_eq!(entered(&fx), [iid(10)]);
+    assert_eq!(tally(&p), 0.0);
+}
+
+#[test]
+fn references_in_the_new_triggers_must_exist() {
+    let bad = |event: Value, action: Value, extra: Value| {
+        let mut t = json!({ "id": id(40), "event": event, "actions": [action] });
+        t.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let c = json!({ "id": id(1), "metadata": { "title": { "en": "T" } },
+            "scenes": [{ "id": id(2), "name": "S", "slides": [slide(10, json!({ "triggers": [t] }))] }] });
+        let c: Course = serde_json::from_value(c).unwrap();
+        scormcraft_core::Validate::check(&c).is_err()
+    };
+    let next = json!({ "type": "nextSlide" });
+    assert!(bad(json!({ "type": "layerStart", "layerId": id(99) }), next.clone(), json!({})));
+    assert!(bad(json!({ "type": "stateChange", "targetId": id(99) }), next.clone(), json!({})));
+    assert!(bad(json!({ "type": "slideStart" }), json!({ "type": "openLightbox", "slideId": id(99) }), json!({})));
+    assert!(bad(json!({ "type": "slideStart" }), next.clone(), json!({ "stateConditions": [{ "targetId": id(99), "state": "x" }] })));
+    assert!(!bad(json!({ "type": "nextButton" }), json!({ "type": "restartCourse" }), json!({})));
+}

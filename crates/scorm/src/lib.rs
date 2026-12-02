@@ -24,7 +24,7 @@ pub use manifest::ScormVersion;
 use scormcraft_core::schema::Course;
 
 /// Upper bound on the zip's own size; larger uploads are refused unread.
-pub const MAX_INPUT_BYTES: usize = 100 * 1024 * 1024;
+pub const MAX_INPUT_BYTES: usize = 1024 * 1024 * 1024;
 
 /// How the course was obtained.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

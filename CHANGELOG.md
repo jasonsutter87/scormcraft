@@ -6,6 +6,32 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Motion paths from Storyline now import and play.** A "Move [object] along [path]" trigger runs the path when the learner clicks (or whatever event you chose), and "when the animation completes" triggers run when it arrives. Line and curved (custom) paths keep their duration, easing, "Run backwards", "Turn to follow the path" and Relative Start Point (each move carries on from where the object is now). A path nothing triggers plays on the slide's timeline at its own start. In the editor, a motion path has a "Wait for a trigger" option, and triggers can "Move an object along its path" and react when "An object finishes moving along its path". Course format 1.4.0; older courses open unchanged.
+
+- **Storyline hotspots now import.** Rectangular and oval hotspots come over as invisible clickable areas that keep their triggers; the editor outlines them in blue so you can find them, and learners never see them.
+- **Storyline animations carry over far more often.** Fly in and out keep their direction, and spin, grow and turn, grow and shrink, shape, grow emphasis and shake emphasis map to the closest SCORMCraft effect. New effects: "Fly out to left/right/top/bottom", "Spin in" and "Spin out". Course format 1.5.0; older courses open unchanged.
+- **More Storyline shapes import:** stars, parallelograms, trapezoids, diamonds, pentagons, hexagons, octagons, plus signs, chevrons, round-same-side-corner rectangles and callouts (with their tails). Sliders keep their variable, range and step, and characters import as pictures when their image is in the file.
+- **More Storyline triggers now import and play.** Layer start and layer timeline triggers, "when an object changes state" (including a slide's list of watched objects), hover, slider moves and variable changes, conditions that compare two variables or check an object's state, and "minus" all come over. Triggers on the player's Next and Previous buttons carry over too, and ones that only say "go to the next/previous slide" are left to the player. "Show a slide in a lightbox" plays that slide with a Close button (Escape works too), and "Restart the course" resets variables and starts again from the first slide. The editor can show and edit all of these. Course format 1.5.0; older courses open unchanged.
+
+### Fixed
+
+- **The eye buttons say what they do.** A layer's eye only shows or hides it while you edit (learners see a layer when a trigger shows it), which imported layers made look like "hidden"; an object's eye says whether it's shown when the slide plays.
+- **SCORM packages published from Storyline say what to do.** Their slides are drawn by Storyline's own player, which SCORMCraft doesn't run, so instead of a broken embedded page and a list of "Couldn't keep … .js" errors, the import keeps the package's pictures, video and audio and says to import the original `.story` file.
+- **Big Storyline files import.** The desktop app imports Storyline files, SCORM packages and PowerPoint decks up to 1 GB (it was 100 MB), so video-heavy courses come in; a file over the limit says what the limit is instead of "Failed to buffer the request body: length limit exceeded". The browser version takes up to 200 MB and says the desktop app takes more. A self-hosted server keeps its 100 MB default and can raise it with `SCORMCRAFT_MAX_IMPORT_MB`.
+- **Storyline imports look much more like the original.** The master's colours and fonts become the course theme (its colours are in the palette, and colours Storyline takes from the theme follow it), so new objects match the imported ones.
+- **Storyline colours that are a darker, lighter or tinted version of a theme colour** now come over as that colour instead of the plain theme colour.
+- **Cropped Storyline pictures show the right part of the picture,** and mirrored pictures are flipped, so highlights and hotspots drawn over them line up again. Pictures can now carry a crop (course format 1.5.0; older courses open unchanged).
+- **Storyline layers take their own layout's colours, fonts and objects** instead of the slide's, and a layout that shows its master's objects now shows them. A layout with no background colour uses its master's.
+- **Storyline fonts SCORMCraft doesn't ship are shown in the closest open font** (Century Gothic as Montserrat, Myriad Pro as Source Sans, Arial as Roboto ...), keeping their name, weight and italics; the import notes list what was replaced and what has no replacement.
+- **Storyline buttons keep their corner rounding** (pill and rounded styles) and the border colour of their hover, down, selected, visited and disabled states.
+- **Storyline markers keep where their label sits and their icon.**
+- **Storyline imports keep more of what the course shows.** Text, buttons and shapes look as they do in Storyline: no extra space between paragraphs, words that don't set a colour take the shape's text colour, icon-only buttons show their icon, button labels keep the room left for a picture and their bold, shapes copied from others say what their own Normal state says, words left unaligned are centred in shapes, numbered lists keep their numbers, text too big for a resize-to-fit box is brought down, and gradient fills come across.
+- **More of a Storyline course works as it should.** A pasted YouTube or Vimeo video plays (it was skipped), layers hide the others unless they say not to, a layout's own triggers run (so results markers change), objects on a layout look like their Normal state, and a state that draws an icon over its object shows the icon's colour.
+- **Theme-coloured shapes keep their fill when animated.** A fill or border from the course theme vanished the first time the player animated its block.
+- **PowerPoint imports keep text and crops.** Words that don't fit their box run on past it as in PowerPoint, instead of being cut off, and rotated or flipped pictures keep their crop.
+
 ### Removed
 
 - **Self-hosted server: hosted libSQL (Turso) databases.** The optional `--features remote` build is gone; `SCORMCRAFT_DB` is a SQLite file path. Its client carried an outdated TLS stack with published advisories, and no release ever included it. The desktop app is unaffected.

@@ -7,16 +7,41 @@ use std::collections::BTreeSet;
 use scormcraft_core::types::Id;
 use serde_json::{json, Map, Value};
 
+use crate::ctx::Notes;
 use crate::media::AssetSink;
 
-/// Font registry entries for the shipped families `course` uses, keyed as
-/// `Course::fonts` keys them; their files go to `sink`.
-pub fn attach(course: &Value, sink: &mut AssetSink) -> Map<String, Value> {
+/// Font registry entries for the families `course` uses (and its theme's),
+/// keyed as `Course::fonts` keys them; their files go to `sink`. A font that
+/// isn't shipped is served by the open font closest to it, under its own
+/// name, so the course keeps naming the font the author chose; `notes` say
+/// which stand in and which have nothing.
+pub fn attach(course: &Value, sink: &mut AssetSink, notes: &mut Notes) -> Map<String, Value> {
     let mut names = BTreeSet::new();
     families(course, &mut names);
+    for k in ["heading", "body"] {
+        if let Some(f) = course["theme"]["fonts"][k].as_str() {
+            names.insert(f.to_owned());
+        }
+    }
     let mut out = Map::new();
+    let mut stood_in: Vec<String> = Vec::new();
+    let mut missing: Vec<String> = Vec::new();
     for name in names {
-        let Some(found) = scormcraft_fonts::find(&name) else { continue };
+        let found = match scormcraft_fonts::find(&name) {
+            Some(f) => f,
+            None => match scormcraft_fonts::substitute(&name) {
+                Some((f, family)) => {
+                    stood_in.push(format!("{name} with {family}"));
+                    f
+                }
+                None => {
+                    if !is_generic(&name) {
+                        missing.push(name);
+                    }
+                    continue;
+                }
+            },
+        };
         for face in found.faces {
             let weights: Vec<String> = match found.weight {
                 Some(w) => vec![w.to_string()],
@@ -43,7 +68,18 @@ pub fn attach(course: &Value, sink: &mut AssetSink) -> Map<String, Value> {
             );
         }
     }
+    if !stood_in.is_empty() {
+        notes.add(format!("Fonts SCORMCraft doesn't ship were replaced by the open font closest to them: {}.", stood_in.join(", ")));
+    }
+    if !missing.is_empty() {
+        notes.add(format!("Fonts with no open replacement show in the viewer's own font unless it has them: {}.", missing.join(", ")));
+    }
     out
+}
+
+/// A generic family or a theme font reference, which needs no file.
+fn is_generic(name: &str) -> bool {
+    matches!(name.to_ascii_lowercase().as_str(), "serif" | "sans-serif" | "monospace" | "cursive" | "fantasy" | "system-ui") || name.starts_with("var(")
 }
 
 /// Every `fontFamily` the course sets, and every `font-family` inside its text.
@@ -87,7 +123,9 @@ mod tests {
             { "content": { "en": "<p><span style=\"font-family:Open Sans;font-size:20px\">x</span></p>" } },
         ] }] });
         let mut sink = AssetSink::default();
-        let fonts = attach(&course, &mut sink);
+        let mut notes = Notes::default();
+        let fonts = attach(&course, &mut sink, &mut notes);
+        assert!(notes.finish().iter().any(|n| n.contains("no open replacement") && n.contains("Comic Sans MS")));
         let mut keys: Vec<&str> = fonts.keys().map(String::as_str).collect();
         keys.sort();
         assert_eq!(keys, ["montserrat-100-900", "montserrat-100-900-italic", "montserrat-medium-500", "montserrat-medium-500-italic", "open-sans-300-800", "open-sans-300-800-italic"]);

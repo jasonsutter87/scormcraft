@@ -14,14 +14,14 @@ use crate::error::ImportError;
 /// Most entries a deck may hold.
 pub const MAX_ENTRIES: usize = 10_000;
 /// Most bytes all entries may expand to.
-pub const MAX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Once this much has expanded, the file must not be more than
 /// `MAX_EXPANSION_RATIO` times larger than the zip itself.
 pub const RATIO_CHECK_BYTES: u64 = 32 * 1024 * 1024;
 /// Highest expanded-to-compressed ratio accepted past `RATIO_CHECK_BYTES`.
 pub const MAX_EXPANSION_RATIO: u64 = 100;
 /// Most bytes one entry may expand to.
-pub const MAX_ENTRY_BYTES: u64 = 100 * 1024 * 1024;
+pub const MAX_ENTRY_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// The parts of a deck, keyed by normalised package path (forward slashes,
 /// no leading `/` or `./`).
@@ -223,7 +223,8 @@ mod tests {
 
     #[test]
     fn rejects_expansion_bombs() {
-        let big = vec![0u8; (MAX_ENTRY_BYTES + 1) as usize];
+        // Far smaller than MAX_ENTRY_BYTES: the ratio guard stops it first.
+        let big = vec![0u8; 100 * 1024 * 1024];
         let z = zip_of(&[("zeros.bin", &big)]);
         assert!(z.len() < 1_000_000, "zeros compress well");
         assert!(matches!(Package::read(&z), Err(ImportError::Limit(_))));

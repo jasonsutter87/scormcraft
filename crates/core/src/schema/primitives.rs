@@ -164,6 +164,36 @@ pub enum Easing {
     Bounce,
 }
 
+impl Easing {
+    /// Eased progress for a raw fraction `p` in `0..=1` (clamped).
+    pub fn apply(self, p: f64) -> f64 {
+        let p = p.clamp(0.0, 1.0);
+        match self {
+            Easing::Linear => p,
+            Easing::EaseIn => p * p * p,
+            Easing::EaseOut => 1.0 - (1.0 - p).powi(3),
+            Easing::Ease | Easing::EaseInOut => {
+                if p < 0.5 { 4.0 * p * p * p } else { 1.0 - (-2.0 * p + 2.0).powi(3) / 2.0 }
+            }
+            Easing::Bounce => {
+                let (n, d) = (7.5625, 2.75);
+                if p < 1.0 / d {
+                    n * p * p
+                } else if p < 2.0 / d {
+                    let p = p - 1.5 / d;
+                    n * p * p + 0.75
+                } else if p < 2.5 / d {
+                    let p = p - 2.25 / d;
+                    n * p * p + 0.9375
+                } else {
+                    let p = p - 2.625 / d;
+                    n * p * p + 0.984375
+                }
+            }
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub enum ComparisonOperator {

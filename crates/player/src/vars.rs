@@ -85,7 +85,11 @@ impl Variables {
     }
 
     pub fn holds(&self, c: &Condition) -> bool {
-        self.get(&c.variable_id).is_some_and(|v| compare(v, c.operator, &c.value))
+        let right = match &c.compare_variable_id {
+            Some(other) => self.get(other),
+            None => Some(&c.value),
+        };
+        self.get(&c.variable_id).zip(right).is_some_and(|(left, right)| compare(left, c.operator, right))
     }
 
     /// Conditions fold left to right; each one's operator joins it to the
@@ -173,6 +177,20 @@ mod tests {
         assert!(v.all_hold(&[cond(5.0, "<", None), cond(7.0, "==", Some("or"))]));
         // ((false or true) and false) = false: left fold, not precedence.
         assert!(!v.all_hold(&[cond(5.0, "<", None), cond(7.0, "==", Some("or")), cond(1.0, "<", Some("and"))]));
+    }
+
+    #[test]
+    fn a_condition_can_compare_two_variables() {
+        let mut v = vars();
+        v.set(&id(1), ScalarValue::Number(7.0));
+        let cond = |other: u32, op: &str| -> Condition {
+            serde_json::from_value(json!({ "variableId": id(1).to_string(), "operator": op, "value": 0, "compareVariableId": id(other).to_string() })).unwrap()
+        };
+        assert!(v.all_hold(&[cond(1, "==")]));
+        assert!(!v.all_hold(&[cond(1, "<")]));
+        // Another type is never equal; an unknown variable never holds.
+        assert!(!v.all_hold(&[cond(2, "==")]));
+        assert!(!v.all_hold(&[cond(9, "==")]));
     }
 
     #[test]

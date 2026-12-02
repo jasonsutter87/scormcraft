@@ -105,6 +105,10 @@ pub struct View {
     /// windows and animation frames) instead of every block at rest. The
     /// studio sets it while the timeline's playhead is being scrubbed.
     pub timed: bool,
+    /// The player's clock for triggered motion paths, in ms, and the runs
+    /// started on it.
+    pub path_ms: f64,
+    pub path_runs: BTreeMap<Id, scormcraft_core::schema::PathRun>,
 }
 
 /// A block shown in one of its states while authoring, whatever state it is
@@ -430,6 +434,11 @@ pub fn BlockView(
     let preview = env.editing.then(try_consume_context::<StatePreview>).flatten();
     let classes = view.classes.get(block.id()).map(|c| c.iter().cloned().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     let at_rest = env.editing && !view.timed;
+    let (path_ms, path_runs) = if block.base.motion_paths.iter().any(|m| m.on_trigger) {
+        (view.path_ms, view.path_runs.clone())
+    } else {
+        (0.0, BTreeMap::new())
+    };
     drop(view);
     // The studio can show a block in one of its states while it is being edited.
     let state = preview.and_then(|p| p.state_of(block.id())).unwrap_or(state);
@@ -439,8 +448,10 @@ pub fn BlockView(
         return rsx! {};
     }
     let reduced = try_consume_context::<ReducedMotion>().is_some_and(|r| r.0);
-    let frame = if at_rest { motion::Frame::default() } else { motion::frame_with(&block, timeline.as_ref(), t_ms, reduced) };
-    let mut style = css::block_box_in(&block, &env.assets, flow_parent, reflowing());
+    let frame = if at_rest { motion::Frame::default() } else { motion::frame_runs(&block, timeline.as_ref(), t_ms, reduced, path_ms, &path_runs) };
+    // Theme colours as values: Dioxus drops a shorthand written with a
+    // variable when it updates the style (see `theme::resolve_colors`).
+    let mut style = theme::resolve_colors(&css::block_box_in(&block, &env.assets, flow_parent, reflowing()), &env.course());
     // Reflowed, a free block from the stage's top to its bottom (an edge
     // bar, a side panel) runs the length of the page, however long it grows.
     if reflowing() && flow_parent.is_none() && !crate::flow::is_reflow_root(&block) {

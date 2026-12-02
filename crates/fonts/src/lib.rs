@@ -81,12 +81,70 @@ pub struct Found {
     pub weight: Option<u16>,
 }
 
+fn key(s: &str) -> String {
+    s.chars().filter(|c| !c.is_whitespace() && *c != '-').flat_map(char::to_lowercase).collect()
+}
+
+fn faces_of(family: &str) -> Vec<&'static Face> {
+    let family = key(family);
+    FACES.iter().filter(|f| key(f.family) == family).collect()
+}
+
+/// Fonts of Windows, Office and Storyline that SCORMCraft doesn't ship, and
+/// the shipped family that stands in for each, by name (lower case, no
+/// spaces). A stand-in is the open font closest in design and width, so text
+/// breaks about where it did; the metric-compatible fonts of the same names
+/// (Arimo, Carlito, Tinos) are not shipped yet.
+const SUBSTITUTES: &[(&str, &str)] = &[
+    ("centurygothic", "Montserrat"),
+    ("avantgarde", "Montserrat"),
+    ("calibri", "Source Sans 3"),
+    ("candara", "Source Sans 3"),
+    ("corbel", "Source Sans 3"),
+    ("myriadpro", "Source Sans 3"),
+    ("myriad", "Source Sans 3"),
+    ("segoeui", "Open Sans"),
+    ("tahoma", "Open Sans"),
+    ("verdana", "Open Sans"),
+    ("trebuchetms", "Open Sans"),
+    ("lucidasans", "Open Sans"),
+    ("articulate", "Open Sans"),
+    ("arial", "Roboto"),
+    ("helvetica", "Roboto"),
+    ("helveticaneue", "Roboto"),
+    ("arimo", "Roboto"),
+    ("arima", "Nunito"),
+    ("georgia", "Merriweather"),
+    ("cambria", "Merriweather"),
+    ("timesnewroman", "Merriweather"),
+    ("times", "Merriweather"),
+    ("garamond", "Merriweather"),
+    ("palatinolinotype", "Merriweather"),
+    ("bookantiqua", "Merriweather"),
+];
+
+/// A shipped font that stands in for `name`, which SCORMCraft doesn't ship:
+/// the faces to serve and the family they are of. A weight word in the name
+/// ("Articulate Light") picks the weight.
+pub fn substitute(name: &str) -> Option<(Found, &'static str)> {
+    let wanted = key(name);
+    let stand_in = |k: &str| SUBSTITUTES.iter().find(|(n, _)| *n == k).map(|(_, f)| *f);
+    if let Some(family) = stand_in(&wanted) {
+        return Some((Found { faces: faces_of(family), weight: None }, family));
+    }
+    WEIGHT_WORDS.iter().find_map(|(word, weight)| {
+        let family = stand_in(wanted.strip_suffix(word)?)?;
+        let faces = faces_of(family);
+        let fits = faces.iter().any(|f| (f.weights.0..=f.weights.1).contains(weight));
+        (fits && !faces.is_empty()).then_some((Found { faces, weight: Some(*weight) }, family))
+    })
+}
+
 /// The shipped faces for `name`, ignoring case and spaces; `None` when
 /// SCORMCraft has none.
 pub fn find(name: &str) -> Option<Found> {
-    let key = |s: &str| s.chars().filter(|c| !c.is_whitespace() && *c != '-').flat_map(char::to_lowercase).collect::<String>();
     let wanted = key(name);
-    let of = |family: &str| FACES.iter().filter(|f| key(f.family) == family).collect::<Vec<_>>();
+    let of = |family: &str| faces_of(family);
     let faces = of(&wanted);
     if !faces.is_empty() {
         return Some(Found { faces, weight: None });
@@ -109,6 +167,20 @@ mod tests {
             assert_eq!(&f.bytes[..4], b"wOF2", "{}", f.file);
             assert!(f.weights.0 <= f.weights.1 && f.weights.1 <= 900);
         }
+    }
+
+    #[test]
+    fn fonts_that_are_not_shipped_have_a_stand_in() {
+        let (f, family) = substitute("Century Gothic").unwrap();
+        assert_eq!((family, f.weight, f.faces.len()), ("Montserrat", None, 2));
+        let (f, family) = substitute("Articulate Light").unwrap();
+        assert_eq!((family, f.weight), ("Open Sans", Some(300)));
+        assert_eq!(substitute("Arima Medium").unwrap().1, "Nunito");
+        assert_eq!(substitute("Myriad Pro").unwrap().1, "Source Sans 3");
+        assert!(substitute("Comic Sans MS").is_none());
+        // Lato has no 100: a weight a stand-in lacks isn't claimed.
+        assert!(SUBSTITUTES.iter().all(|(_, f)| !faces_of(f).is_empty()), "every stand-in is shipped");
+        assert!(find("Century Gothic").is_none(), "find is only for the fonts shipped under their own names");
     }
 
     #[test]

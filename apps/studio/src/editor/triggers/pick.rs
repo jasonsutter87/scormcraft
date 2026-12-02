@@ -158,6 +158,11 @@ pub fn media_options(l: &Lookup) -> Vec<Opt> {
         .collect()
 }
 
+/// Motion paths on the slide.
+pub fn path_options(l: &Lookup) -> Vec<Opt> {
+    l.paths().into_iter().map(|(id, label)| Opt::new(&id, label)).collect()
+}
+
 pub fn layer_options(l: &Lookup) -> Vec<Opt> {
     l.slide.base.layers.iter().map(|x| Opt::new(&x.id, x.name.clone())).collect()
 }

@@ -342,7 +342,7 @@ mod tests {
         if extra {
             actions.push(TriggerAction::NextSlide);
         }
-        Trigger { id: id(n), name: None, event: TriggerEvent::SlideStart, conditions: vec![], actions, once: false, enabled: true }
+        Trigger { id: id(n), name: None, event: TriggerEvent::SlideStart, conditions: vec![], state_conditions: vec![], actions, once: false, enabled: true }
     }
 
     #[test]

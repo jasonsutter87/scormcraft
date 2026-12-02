@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
-    Block, BlockKind, BlockLocalizedString, Component, HotspotShape, ImageBlockFit, ImageFilter,
+    Block, BlockKind, BlockLocalizedString, Component, HotspotShape, ImageBlockFit, ImageCrop, ImageFilter,
     ScalarValue, ScrollDirection, ShapeKind, SlotFill, TextStyle, VideoChapter, VideoProvider,
 };
 use scormcraft_core::{CaptionSrc, Id, LocaleKey, MediaSrc, SafeKey};
@@ -32,7 +32,7 @@ pub(super) fn BlockContent(
     let id = block.id().clone();
     match &block.kind {
         BlockKind::Text { content, style } => text(&env, content, style, typed),
-        BlockKind::Image { src, alt, fit, filter } => image(&env, src, alt, *fit, filter.as_ref()),
+        BlockKind::Image { src, alt, fit, filter, crop } => image(&env, src, alt, *fit, filter.as_ref(), crop.as_ref()),
         BlockKind::Video { src, provider, autoplay, captions, chapters } => {
             video(env, &block, src, *provider, *autoplay, captions, chapters)
         }
@@ -92,7 +92,7 @@ fn text(env: &Env, content: &BlockLocalizedString, style: &TextStyle, typed: Opt
     rsx! { div { style: "{css::text(style)}", dangerous_inner_html: "{html}" } }
 }
 
-fn image(env: &Env, src: &MediaSrc, alt: &BlockLocalizedString, fit: ImageBlockFit, filter: Option<&ImageFilter>) -> Element {
+fn image(env: &Env, src: &MediaSrc, alt: &BlockLocalizedString, fit: ImageBlockFit, filter: Option<&ImageFilter>, crop: Option<&ImageCrop>) -> Element {
     let fit = match fit {
         ImageBlockFit::Cover => "cover",
         ImageBlockFit::Contain => "contain",
@@ -101,6 +101,22 @@ fn image(env: &Env, src: &MediaSrc, alt: &BlockLocalizedString, fit: ImageBlockF
     };
     let f = filter.map(css::filter).unwrap_or_default();
     let blend = filter.and_then(|f| f.blend_mode).map(css::blend).unwrap_or("normal");
+    if let Some(c) = crop {
+        // The box shows part of the picture: the picture is laid out at the size
+        // that part fills the box, and shifted so that part is in view.
+        let (w, h) = (100.0 / c.width, 100.0 / c.height);
+        let (x, y) = (-c.x / c.width * 100.0, -c.y / c.height * 100.0);
+        return rsx! {
+            div { style: "width:100%;height:100%;overflow:hidden;position:relative;filter:{f};mix-blend-mode:{blend};",
+                img {
+                    src: "{env.url(src)}",
+                    alt: "{html::plain(&env.text(alt))}",
+                    draggable: "false",
+                    style: "position:absolute;left:{x}%;top:{y}%;width:{w}%;height:{h}%;max-width:none;object-fit:fill;display:block;",
+                }
+            }
+        };
+    }
     rsx! {
         img {
             src: "{env.url(src)}",
@@ -217,7 +233,9 @@ fn hotspot(env: &Env, block: &Block, shape: HotspotShape, feedback: Option<&Bloc
         .filter(|l| !l.is_empty())
         .unwrap_or_else(|| plain_label(env, feedback));
     let label = if label.is_empty() { block.base.name.clone().unwrap_or_else(|| "Hotspot".into()) } else { label };
-    rsx! { button { r#type: "button", "aria-label": "{label}", style: "all:unset;position:absolute;inset:0;cursor:pointer;{radius}" } }
+    // Invisible to a learner; the editor tints it so it can be found.
+    let marked = if env.editing { "background:rgba(37,99,235,.12);outline:1px dashed rgba(37,99,235,.55);outline-offset:-1px;" } else { "" };
+    rsx! { button { r#type: "button", "aria-label": "{label}", style: "all:unset;position:absolute;inset:0;cursor:pointer;{radius}{marked}" } }
 }
 
 /// The policy every embed runs under, prepended to the author's HTML as a

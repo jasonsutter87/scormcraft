@@ -201,6 +201,8 @@ mod tests {
             slide_names: HashMap::new(),
             slide_media: Vec::new(),
             stand_ins: HashMap::new(),
+            neighbours: HashMap::new(),
+            lightbox_slides: Default::default(),
         };
         let built = build(&mut sh, &shapes, intr, &layers, "Question 1");
         (built, sh.notes.finish())

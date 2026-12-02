@@ -48,19 +48,22 @@ pub enum ActionKind {
     AddClass,
     SetState,
     ExitCourse,
+    MoveAlongPath,
+    OpenLightbox,
+    RestartCourse,
 }
 
 use ActionKind as A;
 
 /// The action picker's groups, in order.
 pub const ACTION_GROUPS: [(&str, &[ActionKind]); 7] = [
-    ("Navigation", &[A::NextSlide, A::PrevSlide, A::GoToSlide, A::GoToScene, A::LockNavigation, A::UnlockNavigation, A::ExitCourse]),
+    ("Navigation", &[A::NextSlide, A::PrevSlide, A::GoToSlide, A::GoToScene, A::OpenLightbox, A::LockNavigation, A::UnlockNavigation, A::RestartCourse, A::ExitCourse]),
     ("Layers", &[A::ShowLayer, A::HideLayer, A::ToggleLayer]),
     ("Media", &[A::PlayMedia, A::PauseMedia, A::PlayAudio]),
     ("Timeline", &[A::PauseTimeline, A::ResumeTimeline, A::RestartTimeline]),
     ("Variables", &[A::SetVariable]),
     ("Quiz", &[A::SubmitResults]),
-    ("Other", &[A::ShowFeedback, A::OpenUrl, A::SetState, A::AddClass]),
+    ("Other", &[A::ShowFeedback, A::OpenUrl, A::SetState, A::AddClass, A::MoveAlongPath]),
 ];
 
 impl ActionKind {
@@ -89,6 +92,9 @@ impl ActionKind {
             A::AddClass => ("add-class", "Add a style class"),
             A::SetState => ("set-state", "Change object state"),
             A::ExitCourse => ("exit-course", "Exit course"),
+            A::MoveAlongPath => ("move-along-path", "Move an object along its path"),
+            A::OpenLightbox => ("open-lightbox", "Show a slide in a lightbox"),
+            A::RestartCourse => ("restart-course", "Restart the course"),
         }
     }
 
@@ -120,6 +126,9 @@ impl ActionKind {
             TriggerAction::AddClass { .. } => A::AddClass,
             TriggerAction::SetState { .. } => A::SetState,
             TriggerAction::ExitCourse => A::ExitCourse,
+            TriggerAction::MoveAlongPath { .. } => A::MoveAlongPath,
+            TriggerAction::OpenLightbox { .. } => A::OpenLightbox,
+            TriggerAction::RestartCourse => A::RestartCourse,
         }
     }
 
@@ -169,6 +178,9 @@ impl ActionKind {
             },
             A::AddClass => TriggerAction::AddClass { target_id: block_id(), class_name: "highlight".into() },
             A::SetState => TriggerAction::SetState { target_id: block_id(), state: "hover".into() },
+            A::MoveAlongPath => TriggerAction::MoveAlongPath { path_id: l.paths().first().map(|(id, _)| id.clone()).unwrap_or_else(unset) },
+            A::OpenLightbox => TriggerAction::OpenLightbox { slide_id: slide_id() },
+            A::RestartCourse => TriggerAction::RestartCourse,
         }
     }
 }
@@ -214,6 +226,11 @@ pub enum EventKind {
     TimelineReach,
     VariableChange,
     MediaComplete,
+    MotionComplete,
+    StateChange,
+    LayerStart,
+    NextButton,
+    PrevButton,
     DragDrop,
     KeyPress,
     Swipe,
@@ -224,9 +241,10 @@ pub enum EventKind {
 use EventKind as E;
 
 /// The "When" picker's groups, in order.
-pub const EVENT_GROUPS: [(&str, &[EventKind]); 6] = [
-    ("Objects", &[E::Click, E::Hover, E::MediaComplete, E::DragDrop]),
-    ("Slide", &[E::SlideStart, E::SlideEnd]),
+pub const EVENT_GROUPS: [(&str, &[EventKind]); 7] = [
+    ("Objects", &[E::Click, E::Hover, E::StateChange, E::MediaComplete, E::MotionComplete, E::DragDrop]),
+    ("Slide", &[E::SlideStart, E::SlideEnd, E::NextButton, E::PrevButton]),
+    ("Layers", &[E::LayerStart]),
     ("Timeline", &[E::TimelineEnd, E::TimelineReach]),
     ("Variables", &[E::VariableChange]),
     ("Keyboard and touch", &[E::KeyPress, E::Swipe]),
@@ -244,6 +262,11 @@ impl EventKind {
             E::TimelineReach => ("timeline-reach", "The timeline reaches a time or cue point"),
             E::VariableChange => ("variable-change", "A variable changes"),
             E::MediaComplete => ("media-complete", "Audio or video finishes playing"),
+            E::MotionComplete => ("motion-complete", "An object finishes moving along its path"),
+            E::StateChange => ("state-change", "An object changes state"),
+            E::LayerStart => ("layer-start", "A layer is shown"),
+            E::NextButton => ("next-button", "The user presses the Next button"),
+            E::PrevButton => ("prev-button", "The user presses the Previous button"),
             E::DragDrop => ("drag-drop", "An object is dropped on another"),
             E::KeyPress => ("key-press", "The user presses a key"),
             E::Swipe => ("swipe", "The user swipes"),
@@ -266,6 +289,11 @@ impl EventKind {
             TriggerEvent::TimelineReach { .. } => E::TimelineReach,
             TriggerEvent::VariableChange { .. } => E::VariableChange,
             TriggerEvent::MediaComplete { .. } => E::MediaComplete,
+            TriggerEvent::MotionComplete { .. } => E::MotionComplete,
+            TriggerEvent::StateChange { .. } => E::StateChange,
+            TriggerEvent::LayerStart { .. } => E::LayerStart,
+            TriggerEvent::NextButton => E::NextButton,
+            TriggerEvent::PrevButton => E::PrevButton,
             TriggerEvent::DragDrop { .. } => E::DragDrop,
             TriggerEvent::KeyPress { .. } => E::KeyPress,
             TriggerEvent::Swipe { .. } => E::Swipe,
@@ -286,8 +314,8 @@ impl EventKind {
             E::SlideEnd => TriggerEvent::SlideEnd,
             E::TimelineEnd => TriggerEvent::TimelineEnd,
             E::TimelineReach => match cue_points(l).first() {
-                Some((id, _)) => TriggerEvent::TimelineReach { cue_point_id: Some(id.clone()), time: None },
-                None => TriggerEvent::TimelineReach { cue_point_id: None, time: Some(1000.0) },
+                Some((id, _)) => TriggerEvent::TimelineReach { cue_point_id: Some(id.clone()), time: None, layer_id: None },
+                None => TriggerEvent::TimelineReach { cue_point_id: None, time: Some(1000.0), layer_id: None },
             },
             E::VariableChange => {
                 TriggerEvent::VariableChange { variable_id: l.course.variables.first().map(|v| v.id.clone()).unwrap_or_else(unset) }
@@ -296,6 +324,11 @@ impl EventKind {
                 let media = blocks.iter().find(|b| matches!(b.kind.type_name(), "video" | "audio"));
                 TriggerEvent::MediaComplete { object_id: media.map(|b| b.id().clone()).unwrap_or_else(first) }
             }
+            E::MotionComplete => TriggerEvent::MotionComplete { path_id: l.paths().first().map(|(id, _)| id.clone()).unwrap_or_else(unset) },
+            E::StateChange => TriggerEvent::StateChange { target_id: first(), state: None },
+            E::LayerStart => TriggerEvent::LayerStart { layer_id: l.slide.base.layers.first().map(|x| x.id.clone()).unwrap_or_else(unset) },
+            E::NextButton => TriggerEvent::NextButton,
+            E::PrevButton => TriggerEvent::PrevButton,
             E::DragDrop => {
                 let source = first();
                 let target = blocks.iter().map(|b| b.id()).find(|id| **id != source).cloned().unwrap_or_else(unset);
@@ -324,12 +357,12 @@ mod tests {
     #[test]
     fn every_kind_has_a_unique_key_that_round_trips() {
         let actions: Vec<_> = ACTION_GROUPS.iter().flat_map(|(_, k)| k.iter().copied()).collect();
-        assert_eq!(actions.len(), 22);
+        assert_eq!(actions.len(), 25);
         for k in &actions {
             assert_eq!(ActionKind::from_key(k.info().0), Some(*k));
         }
         let events: Vec<_> = EVENT_GROUPS.iter().flat_map(|(_, k)| k.iter().copied()).collect();
-        assert_eq!(events.len(), 13);
+        assert_eq!(events.len(), 18);
         for k in &events {
             assert_eq!(EventKind::from_key(k.info().0), Some(*k));
         }
