@@ -131,7 +131,7 @@ fn ObjectRow(row: Row, selected: bool, dragging: Signal<Option<(Id, Parent)>>) -
             button {
                 r#type: "button",
                 class: if visible { "layer-eye on" } else { "layer-eye" },
-                title: if visible { "Hide" } else { "Show" },
+                title: if visible { "Shown when the slide plays. Click to hide it" } else { "Hidden when the slide plays. Click to show it" },
                 "aria-label": "Show {label}",
                 "aria-pressed": if visible { "true" } else { "false" },
                 onclick: move |_| patch(doc, &eye_id, |b| b.base.visible = !visible),

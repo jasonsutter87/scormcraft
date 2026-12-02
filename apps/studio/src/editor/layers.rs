@@ -289,8 +289,16 @@ fn LayerRow(layer: SlideLayer, active: bool, shown: bool, can_up: bool, can_down
             button {
                 r#type: "button",
                 class: if visible { "layer-eye on" } else { "layer-eye" },
-                title: if active { "The layer being edited is always shown" } else { "Show or hide this layer while editing" },
-                "aria-label": "Show {layer.name}",
+                // The eye is a view setting: say so, since an imported layer
+                // with its eye off reads as "hidden" otherwise.
+                title: if active {
+                    "The layer being edited is always shown"
+                } else if visible {
+                    "Shown while you edit. Click to hide it here; learners see it when a trigger shows it"
+                } else {
+                    "Hidden while you edit. Click to show it here; learners see it when a trigger shows it"
+                },
+                "aria-label": "Show {layer.name} while editing",
                 "aria-pressed": if visible { "true" } else { "false" },
                 disabled: active,
                 onclick: move |_| {
