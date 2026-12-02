@@ -209,7 +209,11 @@ fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, nu
         is_dialog: modal,
         prevent_base_interaction: modal,
         hide_base_objects: false,
-        hide_other_layers: false,
+        // "Hide other slide layers", on by default in Storyline: without it
+        // each button's layer piled on the last, their audio playing at once.
+        // Every layer in the sample projects says `top="true"` (and
+        // `stop="true"`); `top` is read as this option, on unless it says false.
+        hide_other_layers: flag(node, "top") != Some(false),
         hide_on_timeline_end: flag(node, "hideEnd") == Some(true),
         pause_base_timeline: flag(node, "pause") == Some(true),
         revisit_behavior: if node.attribute("resetMode") == Some("n") { LayerRevisit::Resume } else { LayerRevisit::Reset },

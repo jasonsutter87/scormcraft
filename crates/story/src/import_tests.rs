@@ -206,6 +206,7 @@ fn layers_keep_their_settings_and_a_close_button_hides_its_own_layer() {
     assert_eq!(l.name, "Popup");
     assert!(l.is_dialog && l.prevent_base_interaction && l.pause_base_timeline && !l.visible);
     assert_eq!(l.revisit_behavior, scormcraft_core::schema::LayerRevisit::Resume);
+    assert!(l.hide_other_layers, "Storyline's default: showing a layer hides the others");
     assert_eq!(l.blocks.len(), 2);
     let close = l.blocks.iter().find(|b| b.base.name.as_deref() == Some("Close group")).unwrap();
     let hide = w.base.triggers.iter().find(|t| matches!(&t.event, TriggerEvent::Click { target_id } if target_id == &close.base.id)).unwrap();
@@ -942,6 +943,12 @@ fn a_button_with_only_an_icon_shows_the_icon() {
     assert_eq!(label.get("en-US"), Some("+"));
     assert_eq!((style.color.as_str(), style.font_size), ("#ffffff", 24.0), "the icon's colour, 60% of the 40px-high button");
     assert_eq!((style.text_align, style.vertical_align), (scormcraft_core::schema::TextAlign::Center, scormcraft_core::schema::VerticalAlign::Center));
+}
+
+#[test]
+fn a_layer_that_says_top_false_leaves_the_others_showing() {
+    let got = with_files(|f| replace(f, "story/slides/slide.xml", r#"name="Popup" modal="true""#, r#"name="Popup" top="false" modal="true""#)).unwrap();
+    assert!(!welcome(&got.course).base.layers[0].hide_other_layers);
 }
 
 #[test]
