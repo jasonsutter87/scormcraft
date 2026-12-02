@@ -34,7 +34,7 @@ jobs:
             types: --package-types deb --package-types appimage
           # Apple silicon. The same build as apps/studio/macos/bundle.sh on a Mac: the app is
           # signed ad hoc (sharing it needs a Developer ID and notarization, as before).
-          - os: macos-14
+          - os: macos-15
             types: ""
     runs-on: ${{ matrix.os }}
     steps:
