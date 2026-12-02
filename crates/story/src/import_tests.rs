@@ -182,6 +182,31 @@ fn a_layout_marker_looks_like_its_normal_state_and_the_layouts_triggers_run() {
 }
 
 #[test]
+fn a_tile_says_what_its_normal_state_says_centred_when_unset() {
+    // A tile copied from another keeps the other's words for itself; its
+    // Normal state, which is what Storyline draws, has its own.
+    let layout = r#"<layout g="lay-g" internalG="lay1"><shapeLst>
+  <rect g="lay-tile" name="Tile" vertAlign="not" initState="Normal"><trigLst/><stateLst><state name="Normal"><shapeLst><rect name="Tile" vertAlign="not"><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="0" t="0" r="256" b="720"/><plain>Second tile</plain></rect></shapeLst></state></stateLst><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="256" t="0" r="512" b="720"/><plain>First tile</plain></rect>
+  <rect g="lay-panel" name="Panel" initState="Normal"><trigLst/><stateLst><state name="Normal"><shapeLst><rect name="Panel"><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="0" t="0" r="376" b="720"/></rect></shapeLst></state></stateLst><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="0" t="0" r="376" b="720"/><plain>First tile</plain></rect>
+  <textBox g="lay-note" name="Note" vertAlign="not"><trigLst/><stateLst/><bG><noFill/></bG><loc l="600" t="0" r="900" b="100"/><plain>A note</plain></textBox>
+</shapeLst></layout>"#;
+    let got = with_files(|f| {
+        let l = f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap();
+        l.1 = layout.as_bytes().to_vec();
+    })
+    .unwrap();
+    let w = welcome(&got.course);
+    let tile = block(w, "Tile");
+    let BlockKind::Text { content, style, .. } = &tile.kind else { panic!("{:?}", tile.kind) };
+    let words = content.get("en-US").unwrap();
+    assert!(words.contains("Second tile") && !words.contains("First tile"), "{words}");
+    assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Center, "a shape centres its words unless it says otherwise");
+    assert!(matches!(block(w, "Panel").kind, BlockKind::Shape { .. }), "a Normal state with no words draws none");
+    let BlockKind::Text { style, .. } = &block(w, "Note").kind else { panic!() };
+    assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Top, "a text box starts at the top");
+}
+
+#[test]
 fn a_slides_layout_objects_show_behind_it_locked_and_placeholders_do_not() {
     let layout = r#"<layout g="lay-g" internalG="lay1"><bg><solidFill><clr><srgbClr val="000132"/></clr></solidFill></bg><shapeLst>
   <rect g="lay-panel" name="Side panel"><trigLst/><stateLst/><bG><solidFill><clr><srgbClr val="44546A"/></clr></solidFill><noLine/></bG><loc l="0" t="0" r="420" b="540"/></rect>

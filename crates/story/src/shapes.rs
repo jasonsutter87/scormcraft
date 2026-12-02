@@ -589,6 +589,9 @@ pub(crate) fn text_style(look: &Look, node: Node) -> TextStyle {
     s.vertical_align = match node.attribute("vertAlign") {
         Some("m") => VerticalAlign::Center,
         Some("b") => VerticalAlign::Bottom,
+        // "not" leaves it to the default: a shape centres its words, a
+        // text box starts them at the top.
+        Some("not") if node.tag_name().name() != "textBox" => VerticalAlign::Center,
         _ => VerticalAlign::Top,
     };
     s.line_height = look.line.unwrap_or(1.2);
@@ -638,7 +641,15 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
         }
         None => geo,
     };
-    let mut block = match text_of(node, Some(links)) {
+    // The Normal state is what Storyline draws: an object copied from
+    // another can keep the other's words for itself ("Introduction" on the
+    // Lesson 1 tile, or on a panel whose Normal state has none) while its
+    // Normal state has its own.
+    let text = match normal_face(node) {
+        Some(f) => text_of(f, Some(links)),
+        None => text_of(node, Some(links)),
+    };
+    let mut block = match text {
         Some(t) => {
             if t.cut {
                 sh.notes.count("text longer than a block holds was cut");
