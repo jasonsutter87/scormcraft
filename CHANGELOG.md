@@ -6,6 +6,14 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Removed
+
+- **Self-hosted server: hosted libSQL (Turso) databases.** The optional `--features remote` build is gone; `SCORMCRAFT_DB` is a SQLite file path. Its client carried an outdated TLS stack with published advisories, and no release ever included it. The desktop app is unaffected.
+
+### Security
+
+- Dependency updates: the server no longer carries an older rustls, webpki or SQL parser.
+
 ## [0.2.0] - 2026-12-02
 
 Build courses by asking an AI assistant, readable text in every design and theme, and fixes from the first launch.
