@@ -17,6 +17,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- **SCORM packages published from Storyline say what to do.** Their slides are drawn by Storyline's own player, which SCORMCraft doesn't run, so instead of a broken embedded page and a list of "Couldn't keep … .js" errors, the import keeps the package's pictures, video and audio and says to import the original `.story` file.
 - **Big Storyline files import.** The desktop app imports Storyline files, SCORM packages and PowerPoint decks up to 1 GB (it was 100 MB), so video-heavy courses come in; a file over the limit says what the limit is instead of "Failed to buffer the request body: length limit exceeded". The browser version takes up to 200 MB and says the desktop app takes more. A self-hosted server keeps its 100 MB default and can raise it with `SCORMCRAFT_MAX_IMPORT_MB`.
 - **Storyline imports look much more like the original.** The master's colours and fonts become the course theme (its colours are in the palette, and colours Storyline takes from the theme follow it), so new objects match the imported ones.
 - **Storyline colours that are a darker, lighter or tinted version of a theme colour** now come over as that colour instead of the plain theme colour.
