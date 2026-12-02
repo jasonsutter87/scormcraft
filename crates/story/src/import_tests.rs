@@ -686,14 +686,20 @@ fn preset_shapes_without_text_become_filled_and_lined_drawings() {
 fn a_callout_with_text_keeps_its_tail_outside_the_object() {
     let geom = r#"<prstGeom><roundRectCallout vertexSet="true" showV="true"><v x="0.5" y="1.5"/></roundRectCallout></prstGeom>"#;
     let got = with_objects(&shape_xml("roundRectCallout", geom, "Hello"));
-    let b = block(slide(&got.course, "Second"), "Shape");
-    let BlockKind::Text { style, .. } = &b.kind else { panic!("not text") };
+    let g = block(slide(&got.course, "Second"), "Shape");
     // The object is 200 by 100; the tail ends 50 below it, so the block is taller.
-    assert_eq!((b.base.position.x, b.base.position.y, b.base.size.width, b.base.size.height), (100.0, 200.0, 200.0, 150.0));
+    assert_eq!((g.base.position.x, g.base.position.y, g.base.size.width, g.base.size.height), (100.0, 200.0, 200.0, 150.0));
+    // It has a line, so it's the outline drawn whole with the words over it.
+    let BlockKind::Group { children } = &g.kind else { panic!("not a group: {:?}", g.kind) };
+    let BlockKind::Svg { markup: Some(m), .. } = &children[0].kind else { panic!("{:?}", children[0].kind) };
+    assert!(m.contains("L100 150L") && m.contains("fill=\"#445566\"") && m.contains("stroke=\"#000000\""), "{m}");
+    let b = &children[1];
+    let BlockKind::Text { style, .. } = &b.kind else { panic!("not text") };
+    assert_eq!((b.base.position.x, b.base.position.y), (0.0, 0.0));
     assert_eq!(style.inset.map(|i| i.bottom), Some(50.0), "the words stay in the body");
     assert!(matches!(&b.base.clip, Some(scormcraft_core::schema::ClipPath::Path { d }) if d.contains("L100 150L")), "{:?}", b.base.clip);
-    assert_eq!(b.base.fill.as_ref().map(|c| c.as_str()), Some("#445566"));
-    assert!(has_note(&got, "outlines of shapes"), "{:?}", got.notes);
+    assert_eq!(b.base.fill.as_ref().map(|c| c.as_str()), Some("transparent"), "the outline paints the fill");
+    assert!(!has_note(&got, "outlines of shapes"), "{:?}", got.notes);
     assert!(got.course.check().is_ok());
 }
 

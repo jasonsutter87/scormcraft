@@ -734,10 +734,18 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
     };
     if let Some(o) = &outline {
         // The outline cuts the text block to shape, which would cut a line
-        // round it too, so the line is left off.
+        // round it too. A shape with a line becomes a group: the shape drawn
+        // as its outline, with the words over it.
         block.base.clip = Some(ClipPath::Path { d: o.d.clone() });
         if p.line.is_some() {
-            sh.notes.count("outlines of shapes (stars, callouts ...) that hold text were left off");
+            let inner = Geo { x: 0.0, y: 0.0, rotation: 0.0, ..*geo };
+            let mut shape = outlined(&inner, o, flat.as_ref().unwrap_or(&p));
+            shape.base.name = Some("Outline".into());
+            block.base.position = Position { x: 0.0, y: 0.0 };
+            block.base.rotation = 0.0;
+            block.base.fill = Some(Color::hex("transparent"));
+            block.base.layer_order = 1;
+            return Some(new_block(geo, BlockKind::Group { children: vec![shape, block] }));
         }
         block.base.fill = p.fill.as_deref().and_then(color_of);
         block.base.background = p.gradient.clone();
