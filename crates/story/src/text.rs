@@ -188,8 +188,11 @@ fn paragraphs(xml: &str, link: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Pa
             before: style.and_then(|s| num_of(s, "SpacingBefore")).filter(|v| *v > 0.0 && *v < 500.0).map(|v| round1(v * PX_PER_PT)),
             after: style.and_then(|s| num_of(s, "SpacingAfter")).filter(|v| *v > 0.0 && *v < 500.0).map(|v| round1(v * PX_PER_PT)),
             list: style.and_then(|s| child(s, "ListStyle")).and_then(|l| match attr(l, "ListType")? {
-                "Bullet" => Some(ListKind::Bullet),
-                "Number" | "Numbered" => Some(ListKind::Number),
+                "None" => None,
+                // "ListNumberedAsArabic", "...AsLowerRoman" ...: a numbered
+                // list, shown with plain numbers.
+                t if t.contains("Number") => Some(ListKind::Number),
+                t if t.contains("Bullet") => Some(ListKind::Bullet),
                 _ => None,
             }),
             runs: Vec::new(),
@@ -649,14 +652,16 @@ mod tests {
         let body = r#"<Block><Style><ListStyle ListType="Bullet"/></Style><Span Text="one &amp; two"/></Block>
             <Block><Style><ListStyle ListType="Bullet"/></Style><Span Text="a&#13;&#10;b &lt;i&gt;"/></Block>
             <Block><Style><ListStyle ListType="Number"/></Style><Span Text="first"/></Block>
+            <Block><Style><ListStyle ListType="ListNumberedAsArabic" ListTypeFormat="Period"/></Style><Span Text="second"/></Block>
+            <Block><Style><ListStyle ListType="None"/></Style><Span Text="plain"/></Block>
             <Block><Span Text="see here"><Style LinkId="L1"/></Span></Block>
             <Block><Span Text="and"><Style LinkId="L2"/></Span></Block>"#;
         let links = |id: &str| (id == "L1").then(|| "https://example.com/?a=1&b=\"2\"".to_owned());
         let t = convert(&only(&doc(body)), None, &links, 5000).unwrap();
         assert_eq!(
             t.html,
-            "<ul><li>one &amp; two</li><li>a<br>b &lt;i&gt;</li></ul><ol><li>first</li></ol>\
-             <p style=\"margin-top:0px;margin-bottom:0px\"><a href=\"https://example.com/?a=1&amp;b=&quot;2&quot;\">see here</a></p><p style=\"margin-top:0px;margin-bottom:0px\">and</p>"
+            "<ul><li>one &amp; two</li><li>a<br>b &lt;i&gt;</li></ul><ol><li>first</li><li>second</li></ol>\
+             <p style=\"margin-top:0px;margin-bottom:0px\">plain</p><p style=\"margin-top:0px;margin-bottom:0px\"><a href=\"https://example.com/?a=1&amp;b=&quot;2&quot;\">see here</a></p><p style=\"margin-top:0px;margin-bottom:0px\">and</p>"
         );
     }
 
