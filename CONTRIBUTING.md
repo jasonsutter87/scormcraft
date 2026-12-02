@@ -88,12 +88,14 @@ the `update-keys.txt` change. Until then the file holds a placeholder key: the a
 the release workflow and `scripts/release-mac.sh` refuse to publish. Back the key and passphrase up in a password
 manager: if they are lost, no update can be signed again and everyone must reinstall by hand.
 
-**What a release does:** `release.yml` signs the Windows `.msi` and the Linux AppImage (`openssl pkeyutl -sign -rawin`,
-giving `<file>.sig`, base64), joins them with the Mac files into `latest.json` (`version`, `notes` from this
-CHANGELOG, `pub_date`, `key_id`, and per platform `url`, `signature`, `size`, `sha256`) and signs that too
-(`latest.json.sig`). `scripts/release-mac.sh` builds the DMG and `SCORMCraft.app.tar.gz` on the maintainer's Mac and signs
-the latter with the key file (openssl asks for the passphrase). The Mac and CI halves can run in either order; whichever
-runs second completes `latest.json`. The app reads `latest.json` from the latest GitHub release, so publishing the
+**What a release does:** a `v*` tag on main runs `release.yml`. It builds the Windows `.msi`, the Linux `.deb` and
+AppImage, and the Mac (Apple silicon) DMG and `SCORMCraft.app.tar.gz`. The publish job, in the protected `release`
+environment (it waits for the required reviewer to approve), signs the `.msi`, the AppImage and the Mac update file
+(`openssl pkeyutl -sign -rawin`, giving `<file>.sig`, base64), joins them into `latest.json` (`version`, `notes` from
+this CHANGELOG, `pub_date`, `key_id`, and per platform `url`, `signature`, `size`, `sha256`), signs that too
+(`latest.json.sig`), and uploads everything to the tag's release. Nothing has to be built by hand.
+`scripts/release-mac.sh` still builds and signs the Mac files on a Mac with the key file, if CI ever can't (or for an
+Intel build); whichever of the two runs second completes `latest.json`. The app reads `latest.json` from the latest GitHub release, so publishing the
 release (taking it out of draft) is what makes an update available. `scripts/update-manifest.py` does the signing and
 manifest building.
 
