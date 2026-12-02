@@ -553,7 +553,11 @@ pub(crate) fn text_style(look: &Look, node: Node) -> TextStyle {
     if let Some(px) = look.size_px {
         s.font_size = px;
     }
-    if let Some(c) = look.color.as_deref().and_then(color_of) {
+    // Text that doesn't set its own colour takes the shape's text colour
+    // (`bG/foreClr`): white on a dark shape, where the default black would
+    // vanish.
+    let shape_text = || child(child(node, "bG")?, "foreClr").and_then(|f| color_in_with(f, true));
+    if let Some(c) = look.color.clone().or_else(shape_text).as_deref().and_then(color_of) {
         s.color = c;
     }
     if look.bold {
@@ -1056,6 +1060,17 @@ mod tests {
         assert_eq!(of(r#"<textMargin l="-1" t="-1" r="7" b="-1"/>"#), Some(Sides { top: 5.0, right: 7.0, bottom: 5.0, left: 10.0 }));
         assert_eq!(of(r#"<textMargin l="0" t="0" r="0" b="0"/>"#), None);
         assert_eq!(of(""), None);
+    }
+
+    #[test]
+    fn text_without_a_colour_takes_the_shapes_text_colour() {
+        let style = |text_color: Option<&str>| {
+            let xml = r#"<rect><bG><solidFill><clr><srgbClr val="000000"/></clr></solidFill><foreClr><srgbClr val="FFFFFF"/></foreClr></bG></rect>"#;
+            let doc = roxmltree::Document::parse(xml).unwrap();
+            text_style(&Look { color: text_color.map(str::to_owned), ..Look::default() }, doc.root_element())
+        };
+        assert_eq!(style(None).color.to_string(), "#ffffff", "white on the black panel, not the default black");
+        assert_eq!(style(Some("#ff0000")).color.to_string(), "#ff0000", "the text's own colour wins");
     }
 
     #[test]
