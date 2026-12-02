@@ -35,10 +35,6 @@ tower-http = { version = "0.7.1", features = ["trace", "limit", "fs", "set-heade
 tracing = "0.1.44"
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
-[features]
-# A hosted libSQL database (Turso): SCORMCRAFT_DB as a libsql:// or https:// URL.
-remote = ["scormcraft-store/remote"]
-
 [dev-dependencies]
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 tempfile = "3.27.0"
