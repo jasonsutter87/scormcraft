@@ -312,7 +312,10 @@ async fn dispatch(s: &Embedded, req: Req) -> Result<Resp, String> {
     let answer = s
         .runtime
         .spawn(async move {
-            let res = router.oneshot(request).await.map_err(|e| e.to_string())?;
+            let res = match router.oneshot(request).await {
+                Ok(res) => res,
+                Err(never) => match never {},
+            };
             let (parts, body) = res.into_parts();
             let bytes = body.collect().await.map_err(|e| e.to_string())?.to_bytes().to_vec();
             Ok::<_, String>((parts, bytes))
@@ -325,6 +328,42 @@ async fn dispatch(s: &Embedded, req: Req) -> Result<Resp, String> {
     }
     let headers = parts.headers.iter().filter_map(|(k, v)| Some((k.as_str().to_owned(), v.to_str().ok()?.to_owned()))).collect();
     Ok(Resp { status: parts.status.as_u16(), headers, body })
+}
+
+/// The server's runtime and data folder, for the AI-assistant connection
+/// (`super::bridge`), which listens on this runtime.
+pub(crate) fn runtime_and_data() -> Option<(tokio::runtime::Handle, PathBuf)> {
+    SERVER.get().map(|s| (s.runtime.handle().clone(), s.data.clone()))
+}
+
+/// Answer a request that came over the AI-assistant connection, already
+/// checked by `super::bridge`, as the local profile: whatever cookie or
+/// credentials it carried are replaced by the app's own session.
+pub(crate) async fn forward(mut request: axum::http::Request<Body>) -> axum::response::Response {
+    use axum::response::IntoResponse;
+    let Some(s) = SERVER.get() else {
+        return (axum::http::StatusCode::SERVICE_UNAVAILABLE, "SCORMCraft is starting").into_response();
+    };
+    let headers = request.headers_mut();
+    headers.remove(axum::http::header::COOKIE);
+    headers.remove(axum::http::header::AUTHORIZATION);
+    if let Some(token) = s.session.lock().ok().and_then(|t| t.clone()) {
+        if let Ok(v) = axum::http::HeaderValue::from_str(&format!("{SESSION_COOKIE}={token}")) {
+            headers.insert(axum::http::header::COOKIE, v);
+        }
+    }
+    // The bridge checked the token, which is what the CSRF header stands for
+    // on the studio's own requests: a web page can't have sent this one.
+    request.headers_mut().insert(scormcraft_api::CSRF_HEADER, axum::http::HeaderValue::from_static("1"));
+    request.extensions_mut().insert(ConnectInfo(SocketAddr::from(([127, 0, 0, 1], 0))));
+    match s.router.clone().oneshot(request).await {
+        Ok(mut res) => {
+            // The session is the app's; the assistant never sees it.
+            res.headers_mut().remove(axum::http::header::SET_COOKIE);
+            res
+        }
+        Err(never) => match never {},
+    }
 }
 
 /// A review copy of the course as saved, made in-process.

@@ -58,7 +58,7 @@ pub fn select_text(selector: &str) {
 }
 
 /// Put `text` on the clipboard.
-#[cfg_attr(feature = "desktop", allow(dead_code))] // only the review link's Copy button uses it
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // only the review link's Copy button uses it
 pub fn copy_text(text: &str) {
     run(&format!("navigator.clipboard.writeText({}).catch(() => {{}});", js_str(text)));
 }

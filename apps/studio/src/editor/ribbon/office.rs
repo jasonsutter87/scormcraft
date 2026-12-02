@@ -196,7 +196,7 @@ fn TitleBar() -> Element {
             }
             div { class: "titlebar-right",
                 SaveText {}
-                if cfg!(feature = "desktop") {
+                if crate::LOCAL {
                     Link { class: "titlebar-link", to: Route::Assets {}, title: "Your images, audio and video", "Assets" }
                 } else {
                     crate::UserMenu {}

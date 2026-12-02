@@ -83,6 +83,13 @@ pub fn Backstage() -> Element {
                             p { class: "studio-muted", "Skins change how SCORMCraft looks: colours, corners, font and where the toolbar lives." }
                             button { r#type: "button", class: "studio-button ghost", onclick: move |_| crate::skin::store::open_appearance(), "Appearance\u{2026}" }
                         }
+                        if cfg!(feature = "desktop") {
+                            div { class: "backstage-card",
+                                h2 { "AI assistants" }
+                                p { class: "studio-muted", "Let an assistant such as Claude build and change your courses in this app." }
+                                button { r#type: "button", class: "studio-button ghost", onclick: move |_| crate::open_assistants(), "AI assistants\u{2026}" }
+                            }
+                        }
                     },
                     Page::Player => rsx! { PlayerPage {} },
                     Page::History => rsx! { super::history::HistoryPage {} },

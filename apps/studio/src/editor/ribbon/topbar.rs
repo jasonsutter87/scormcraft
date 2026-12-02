@@ -45,7 +45,7 @@ pub fn TopBar() -> Element {
                 Icon { name: "play" }
                 span { "Present" }
             }
-            if cfg!(feature = "desktop") {
+            if crate::LOCAL {
                 Link { class: "studio-button ghost", to: Route::Assets {}, title: "Your images, audio and video", "Assets" }
             } else {
                 UserMenu {}

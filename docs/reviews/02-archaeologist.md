@@ -2,7 +2,7 @@
 
 Question asked of every file: will this still be readable, understandable
 and safe to change in 10 to 50 years, by someone with no original authors
-and no Lectern checkout? Correctness was step 1; splitting functions is
+and no prototype checkout? Correctness was step 1; splitting functions is
 step 3; API shape and security come later.
 
 Survival score: **6.5 / 10**. Verdict: **DURABLE**, with the resume format
@@ -14,17 +14,17 @@ are settled.
 - Read in full: `crates/core` (types, limits, validate, access, every
   schema module), `crates/store` (all modules and migrations),
   `crates/auth`, `crates/player/src/engine.rs` state, rng and resume,
-  `vars.rs`, `route.rs`, `crates/lectern-import` header and repair passes,
+  `vars.rs`, `route.rs`, the prototype importer's header and repair passes,
   `crates/edit` ops and history, `apps/server` (lib, main, error, assets,
   member management), the studio's `api.rs` and inspector helpers.
-- Swept every crate for references that won't age well (Lectern paths,
+- Swept every crate for references that won't age well (prototype paths,
   sprint or phase talk, people, "for now"), for magic numbers, for serde
   attributes (casing, tags, defaults, `deny_unknown_fields`, `flatten`),
   and for string matching across crate boundaries.
 - Checked readers: which stored fields any surface actually reads
   (`PlayerConfig`, results-slide fields, `schemaVersion`).
-- Compared the Lectern fixtures against `../Lectern/examples` (identical)
-  and looked up `modernPlayer` in Lectern (a toggle nothing read).
+- Compared the prototype fixtures against the prototype's own examples (identical)
+  and looked up `modernPlayer` in the prototype (a toggle nothing read).
 - Measured function lengths across the workspace for the step-3 list.
 
 ## What will survive
@@ -54,9 +54,9 @@ are settled.
 | 6 | `crates/store/src/db.rs:23` (migration 1), `assets.rs` | Medium | `assets.kind` holds the file **extension**, not the asset type. The real record is the `metadata` JSON; the columns are copies. `course_slides.kind` is the slide `type` tag. | **Documented** (migration shipped, can't rename). `kind_name` pinned to the serde tag by a test. |
 | 7 | `crates/core/src/access.rs:17`, `apps/server/src/auth.rs:191` | Medium | The server compares roles with `<`, relying on derived declaration order (smaller = more privileged). Reordering or inserting a variant silently changes who may grant what. The role strings are also stored in `memberships.role`. | **Fixed**: doc and a test pinning the order. |
 | 8 | `crates/store/src/courses.rs:205` | Medium | `list_courses` sorts RFC 3339 *text*. It works only because every writer uses `to_rfc3339()` on UTC (`+00:00`). Mixing `Z` or local offsets breaks the order. | **Documented** in the module docs. Recommended: one `fn db_time(Timestamp) -> String` helper used by every writer. |
-| 9 | `crates/core/src/schema/slides.rs:138`, `:564` | Medium | Stored fields nothing reads: all of `PlayerConfig` (including `modernPlayer`, a Storyline-style toggle Lectern never read either), and a results slide's `passingScore` (pass/fail uses `scoring.passingScore`). Three attempt limits exist (`scoring.maxAttempts`, question `maxAttempts`, results `maxRetries`). Authors and maintainers will edit the wrong one. | **Documented** on the types. Recommended: the studio should hide or label unread fields. |
-| 10 | `crates/core/src/schema/course.rs:590`, `crates/lectern-import/src/lib.rs:118` | Medium | The import repair finds broken triggers by matching validator message text. Rewording a message silently disables it. (Step 1 noted this too.) | **Documented** at both ends. Recommended: an issue `code` field on `Issue`. |
-| 11 | `ARCHITECTURE.md`, `crates/lectern-import` | Medium | Lectern was described as `../Lectern`, and its schema exists only in that sibling repo. A future reader has neither. | **Fixed**: ARCHITECTURE says what Lectern was and that the fixtures (byte-identical copies of Lectern's examples) are the surviving record. The crate docs say the same. |
+| 9 | `crates/core/src/schema/slides.rs:138`, `:564` | Medium | Stored fields nothing reads: all of `PlayerConfig` (including `modernPlayer`, a Storyline-style toggle the prototype never read either), and a results slide's `passingScore` (pass/fail uses `scoring.passingScore`). Three attempt limits exist (`scoring.maxAttempts`, question `maxAttempts`, results `maxRetries`). Authors and maintainers will edit the wrong one. | **Documented** on the types. Recommended: the studio should hide or label unread fields. |
+| 10 | `crates/core/src/schema/course.rs:590`, the prototype importer | Medium | The import repair finds broken triggers by matching validator message text. Rewording a message silently disables it. (Step 1 noted this too.) | **Documented** at both ends. Recommended: an issue `code` field on `Issue`. |
+| 11 | `ARCHITECTURE.md`, the prototype importer | Medium | The prototype was described as a sibling folder, and its schema exists only in that sibling repo. A future reader has neither. | **Fixed**: ARCHITECTURE says what the prototype was and that the fixtures (byte-identical copies of the prototype's examples) are the surviving record. The crate docs say the same. |
 | 12 | `crates/core/src/schema/media.rs:17`, `blocks.rs:603` | Medium | The format names companies: `FontSource::Google` (Google Fonts), `VideoProvider::Youtube`/`Vimeo` (rendered via `youtube-nocookie.com` and `player.vimeo.com`). A course using them breaks when those services change, and it is never self-contained. | Recommended: exports should vendor Google fonts as files, and the studio should warn that provider video won't play offline or after the provider changes. |
 | 13 | `crates/core/src/schema/blocks.rs:635`, `interactions.rs:457` | Low | `ButtonAction.target` / `HotspotAction.target` (a slide id as a plain string) and `QuizPass/QuizFail.questionId` are outside the integrity checks, so these references rot silently when slides are deleted. | ButtonAction documented. Recommended: check them in `check_integrity` (a validation tightening, so it needs the same care as step 1's #4). |
 | 14 | `crates/core/src/schema/primitives.rs:82`, `blocks.rs:879`, `media.rs:44` | Low | `Background.image`, `Svg.src` and `FontEntry.url` are bare `String`s, despite ARCHITECTURE's "every URL slot is https or a relative path". | Recommended for the security step (changing the type is a validation tightening). |
@@ -66,7 +66,7 @@ are settled.
 | 18 | `crates/core/src/schema/course.rs` `default_version` | Low | The author's course version and the schema version shared the literal `"1.0.0"` and a vague name. | **Fixed**: renamed to `default_course_version`, with a note distinguishing the two. |
 | 19 | `crates/store/src/tenants.rs:62`, `users.rs:94` | Low | Unique violations are detected with `e.to_string().contains("UNIQUE")`, which depends on libSQL's message wording. | Recommended: check the error code, or pre-query as `create_course` does. |
 | 20 | `crates/store/src/db.rs` | Low | Migration state lives in SQLite's `user_version`, and `foreign_keys`/WAL are set only for local files. On a hosted libSQL server, foreign keys may not be enforced. | Documented at the pragma. Recommended: verify against Turso before going hosted, or use a `schema_migrations` table. |
-| 21 | `crates/player/Cargo.toml:15` | Low | The player's end-to-end test (`real_courses`) can only load courses through `lectern-import`. Retiring the importer removes the player's best test. | Recommended: commit the imported SCORMCraft JSON as player fixtures. |
+| 21 | `crates/player/Cargo.toml:15` | Low | The player's end-to-end test (`real_courses`) can only load courses through the prototype importer. Retiring the importer removes the player's best test. | Recommended: commit the imported SCORMCraft JSON as player fixtures. |
 | 22 | `crates/player/src/engine.rs` `next_random` | Low | The draw algorithm is part of the reproducibility contract and was only named in a comment. | **Documented** (xorshift64*, changing it changes draws). |
 | 23 | `crates/edit/src/ops.rs` | Low | The module claims ops "stay meaningful when sent", but they carry indexes that only hold against one revision, and nothing sends them yet. | **Documented**: not a wire contract yet. |
 | 24 | `apps/studio/src/editor/inspector.rs` | Low | Clamps (`0..100` border, `1..1000` font size, ...) duplicate core's validation ranges by hand and will drift. Undo-coalescing keys are cryptic two-letter strings (`"bw"`, `"fs"`, `"rot"`). | Recommended: expose ranges from `scormcraft-core` and use field names as keys (step 3). |

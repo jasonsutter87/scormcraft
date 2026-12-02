@@ -65,6 +65,10 @@ pub(crate) use icons::Icon;
 
 use crate::{api, Session};
 
+/// Whether the author is typing somewhere: a text field or an editable box has focus.
+#[cfg(feature = "desktop")]
+const TYPING_JS: &str = "const e = document.activeElement; return !!(e && (e.isContentEditable || e.tagName === 'INPUT' || e.tagName === 'TEXTAREA' || e.tagName === 'SELECT'));";
+
 /// How long edits must pause before an autosave.
 const AUTOSAVE_MS: u32 = 1500;
 
@@ -271,6 +275,53 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             seen = now;
             if quiet && doc.dirty() && *doc.save.peek() == SaveState::Unsaved {
                 doc.save_now().await;
+            }
+        }
+    });
+
+    // Desktop: an AI assistant saved this course over its connection
+    // (`desktop::bridge`). With nothing unsaved here, show its version;
+    // with unsaved edits, say so as a conflict rather than overwrite either.
+    #[cfg(feature = "desktop")]
+    use_future(move || async move {
+        let mut doc = doc;
+        loop {
+            scormcraft_platform::sleep(1000).await;
+            let id = doc.course.peek().id.clone();
+            let Some(rev) = crate::desktop::bridge::external_revision(&id) else { continue };
+            if rev <= *doc.revision.peek() || matches!(*doc.save.peek(), SaveState::Saving | SaveState::Conflict { .. }) {
+                continue;
+            }
+            // Typing in a text box (on the slide or in a panel) isn't in the
+            // document until the box is left: wait for that, then decide.
+            if scormcraft_platform::eval::<bool>(TYPING_JS).await.unwrap_or(true) {
+                continue;
+            }
+            if doc.dirty() {
+                doc.save.set(SaveState::Conflict { current: rev });
+                continue;
+            }
+            let tenant = doc.tenant.peek().clone();
+            if let Ok(rec) = api::get_course(&tenant, &id).await {
+                if doc.dirty() || rec.revision <= *doc.revision.peek() {
+                    continue;
+                }
+                // One undoable step: ⌘Z takes the assistant's change back (and
+                // the autosave then saves that as a new revision).
+                let applied = {
+                    let mut course = doc.course.write();
+                    let r = doc.history.write().apply(Arc::make_mut(&mut course), Op::ReplaceCourse { course: Box::new(rec.course.clone()) }, None);
+                    r.is_ok()
+                };
+                if !applied {
+                    doc.course.set(Arc::new(rec.course));
+                    doc.history.set(History::default());
+                }
+                doc.seal();
+                doc.revision.set(rec.revision);
+                doc.saved_version.set(doc.history.peek().version());
+                doc.save.set(SaveState::Saved);
+                doc.fix_selection();
             }
         }
     });

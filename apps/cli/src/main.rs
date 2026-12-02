@@ -1,8 +1,6 @@
 //! `scormcraft` command-line tool.
 
-mod narrate;
-mod pack;
-mod theme;
+use scormcraft_cli::{mcp, narrate, pack, theme};
 
 use std::process::ExitCode;
 
@@ -13,13 +11,15 @@ const USAGE: &str = "usage:
   scormcraft narrate <course.json> <narration.json> -o <course.zip>
   scormcraft theme <course.json> <pack/theme.json> [--colorway <id>] -o <out.json>
   scormcraft theme check <pack.scormcrafttheme | pack-folder>...
-  scormcraft theme pack <pack-folder> [-o <out.scormcrafttheme>]";
+  scormcraft theme pack <pack-folder> [-o <out.scormcrafttheme>]
+  scormcraft mcp      (a Model Context Protocol server on stdin/stdout, for AI assistants)";
 
 fn main() -> ExitCode {
     scormcraft_core::compat::adopt_legacy_env();
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.split_first() {
         Some((cmd, files)) if cmd == "validate" && !files.is_empty() => validate(files),
+        Some((cmd, rest)) if cmd == "mcp" && rest.is_empty() => mcp::run(),
         Some((cmd, rest)) if cmd == "narrate" => match rest {
             [course, script, flag, out] if flag == "-o" => match narrate::run(course, script, out) {
                 Ok(()) => ExitCode::SUCCESS,
