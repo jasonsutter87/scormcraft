@@ -1010,16 +1010,21 @@ fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>
             break;
         }
         let mut f = Face::of(*face);
-        // A state that empties the object and draws a picture over it (a
-        // hollow dot with a tick or a cross on it) can't bring the picture:
-        // the object takes the picture's colour instead of vanishing.
-        if f.fill.as_deref() == Some("transparent") {
+        let mut o: std::collections::BTreeMap<String, Value> = Default::default();
+        // A state drawn as a picture filling the object (a menu tile that
+        // shows a photo on hover) shows the picture as the object's background.
+        let picture = state_picture(sh, node, *face);
+        if let Some(src) = &picture {
+            o.insert("background".into(), json!({ "kind": "image", "src": src, "fit": "cover", "position": "center" }));
+        } else if f.fill.as_deref() == Some("transparent") {
+            // A state that empties the object and draws a picture over it (a
+            // hollow dot with a tick or a cross on it) can't bring the picture:
+            // the object takes the picture's colour instead of vanishing.
             if let Some(c) = drawn_fill(*face) {
                 f.fill = Some(c);
             }
         }
-        let mut o: std::collections::BTreeMap<String, Value> = Default::default();
-        if f.fill != base.fill {
+        if picture.is_none() && f.fill != base.fill {
             if let Some(c) = f.fill.as_deref().and_then(color_of) {
                 o.insert("fill".into(), json!(c.as_str()));
             }
@@ -1050,6 +1055,31 @@ fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>
         out.push(ObjectState { name, overrides: (!o.is_empty()).then_some(o), enter_animation: None, exit_animation: None });
     }
     (out, initial)
+}
+
+/// The picture a state is drawn as, when it fills the object: a state face
+/// that is a picture covering the whole object (its `loc` counts from the
+/// object's corner). A picture that covers only part of the object can't
+/// be shown by the state, and is noted.
+fn state_picture(sh: &mut Shared, node: Node, face: Node) -> Option<String> {
+    if !matches!(face.tag_name().name(), "pic" | "svgimage") {
+        return None;
+    }
+    let size = |n: Node| child(n, "loc").and_then(|l| Some((num(l, "l")?, num(l, "t")?, num(l, "r")?, num(l, "b")?)));
+    let ((ol, ot, or, ob), (l, t, r, b)) = (size(node)?, size(face)?);
+    let (w, h) = ((or - ol).abs(), (ob - ot).abs());
+    // A pixel or two of slack, for pictures drawn to the object's edges.
+    let slack = |extent: f64| (extent * 0.02).max(2.0);
+    let covers = l.min(r) <= slack(w) && t.min(b) <= slack(h) && l.max(r) >= w - slack(w) && t.max(b) >= h - slack(h);
+    if !covers {
+        sh.notes.count("pictures a state draws over part of its object were skipped");
+        return None;
+    }
+    let Some((src, _)) = guid(face, "assetG").and_then(|g| sh.asset(g)) else {
+        sh.notes.count("pictures whose file is not in the Storyline file were skipped");
+        return None;
+    };
+    Some(src)
 }
 
 // ---------------------------------------------------------------------------

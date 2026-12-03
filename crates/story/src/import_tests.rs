@@ -1069,3 +1069,29 @@ fn lines_run_between_their_corners_at_their_angle() {
     assert_eq!((x, y, w, h), (-10.0, 18.0, 50.0, 4.0));
     assert!((r - 53.13).abs() < 0.01, "{r}");
 }
+
+#[test]
+fn a_state_drawn_as_a_picture_shows_it_as_the_background() {
+    // A menu tile: a coloured rectangle whose Hover state is a photo filling
+    // it, with a band drawn over the photo.
+    let tile = |name: &str, pic_loc: &str| {
+        format!(
+            r#"<rect g="{name}" name="{name}" initState="Normal"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst>
+<state name="Normal"><shapeLst><rect name="{name}"><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="0" t="0" r="256" b="720"/></rect></shapeLst></state>
+<state name="Hover"><shapeLst><pic name="Photo" assetG="m-pic"><bG><noFill/></bG><loc {pic_loc}/></pic><rect name="Band"><bG><solidFill><clr><srgbClr val="000000"/></clr></solidFill></bG><loc l="22" t="332" r="233" b="387"/></rect></shapeLst></state>
+</stateLst><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="256" t="0" r="512" b="720"/></rect>"#
+        )
+    };
+    let got = with_objects(&[tile("Full", r#"l="0" t="0" r="256" b="720""#), tile("Corner", r#"l="0" t="0" r="100" b="100""#)].concat());
+    let s = slide(&got.course, "Second");
+    let hover = |n: &str| block(s, n).base.states.iter().find(|st| st.name == "hover").cloned().expect("a hover state");
+    let full = hover("Full").overrides.expect("overrides");
+    let bg = full.get("background").expect("the photo");
+    assert_eq!((bg["kind"].as_str(), bg["fit"].as_str()), (Some("image"), Some("cover")));
+    assert!(bg["src"].as_str().is_some_and(|s| !s.is_empty()), "{bg}");
+    assert!(!full.contains_key("fill"), "the photo, not the band's colour: {full:?}");
+    // A picture over a corner can't be the state's look.
+    assert!(hover("Corner").overrides.is_none_or(|o| !o.contains_key("background")));
+    assert!(has_note(&got, "pictures a state draws over part of its object were skipped"), "{:?}", got.notes);
+    assert!(got.course.check().is_ok());
+}
