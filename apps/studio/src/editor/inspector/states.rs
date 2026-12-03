@@ -14,7 +14,7 @@ use super::super::ui::Ui;
 use super::super::Doc;
 use super::fields::{Check, ColorField, NumberField, TextField};
 use super::states_model::{
-    add_state, check_new_name, fields_for, is_builtin, normalise_name, remove_state, rename_state, retarget_triggers,
+    add_state, check_new_name, fields_for_state, is_builtin, normalise_name, remove_state, rename_state, retarget_triggers,
     seed_value, set_animation, set_override, trigger_uses, FieldKind, OverrideField, ANIMATIONS, MAX_STATES, NORMAL, PRESETS,
 };
 
@@ -255,7 +255,7 @@ fn StateItem(block: Block, state: ObjectState, index: usize) -> Element {
                         p { class: "studio-error", role: "alert", "{e}" }
                     }
                 }
-                for f in fields_for(&block) {
+                for f in fields_for_state(&block, &state) {
                     OverrideRow { key: "{f.key}", block: block.clone(), state: state.clone(), field: f, locale: locale.clone() }
                 }
                 AnimationPick { block: block.clone(), state: state.clone(), entering: true }
@@ -328,6 +328,11 @@ fn value_editor(field: OverrideField, value: Value, set: impl Fn(Option<Value>) 
             let floor = if matches!(field.key, "width" | "height") { 1.0 } else { f64::MIN };
             rsx! {
                 NumberField { label: "", value: n, on_change: move |v: f64| set(Some(json!(v.max(floor)))), on_done }
+            }
+        }
+        FieldKind::Picture => {
+            rsx! {
+                p { class: "studio-muted", "This state shows a picture from the imported course. Switch it off to use the fill instead." }
             }
         }
         FieldKind::Text => {
