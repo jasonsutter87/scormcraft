@@ -68,7 +68,10 @@ impl Client {
         (r.body["token"].as_str().unwrap().to_owned(), r.body["me"]["tenants"][0]["id"].as_str().unwrap().to_owned())
     }
 
-    async fn upload(&self, token: &str, tenant: &str, bytes: Vec<u8>) -> Res {
+    async fn upload(&self, token: &str, tenant: &str, mut bytes: Vec<u8>) -> Res {
+        // Uploads must be what they say: start it as a PNG.
+        let k = bytes.len().min(8);
+        bytes[..k].copy_from_slice(&b"\x89PNG\r\n\x1a\n"[..k]);
         let req = Request::post(format!("/api/v1/tenants/{tenant}/assets?name=a.png"))
             .header("authorization", format!("Bearer {token}"))
             .header("content-type", "image/png")

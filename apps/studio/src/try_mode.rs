@@ -683,6 +683,11 @@ async fn upload(req: &Req) -> Resp {
     if bytes.len() > MAX_UPLOAD_BYTES {
         return too_large(MAX_UPLOAD_BYTES);
     }
+    // The type is only a claim: the file must start the way that kind of file does.
+    let kind = mime.split(';').next().unwrap_or_default().trim();
+    if !bytes.is_empty() && scormcraft_core::media::recognises(kind) && !scormcraft_core::media::looks_like(kind, bytes) {
+        return invalid(vec![Issue { path: "/file".into(), message: format!("{name} is not really {kind}: its contents are something else") }], vec![]);
+    }
     let tenant = with_store(|s| s.tenant.id.clone());
     match keep_file(&tenant, &name, &mime, vec![], bytes).await {
         Ok(asset) => {
@@ -1036,6 +1041,8 @@ mod tests {
         assert_eq!(block(keep::get(&file_key(&a.tenant_id.clone().unwrap(), a.path.as_str()))), Some(png));
         let html = call("POST", &format!("/api/v1/tenants/{t}/assets?name=x.html"), Some(b"<script>".to_vec()), Some("text/html"));
         assert_eq!(html.status, 422);
+        let fake = call("POST", &format!("/api/v1/tenants/{t}/assets?name=fake.png"), Some(b"<html>not a picture".to_vec()), Some("image/png"));
+        assert_eq!(fake.status, 422, "a page sent as a picture is refused");
         assert_eq!(call_json("DELETE", &format!("/api/v1/tenants/{t}/assets/{}", a.id), None).status, 204);
     }
 

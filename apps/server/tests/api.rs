@@ -389,13 +389,20 @@ async fn asset_upload_and_safe_download() {
         .body(Body::from("MZ"))
         .unwrap();
     assert_eq!(c.send(exe).await.status, StatusCode::UNPROCESSABLE_ENTITY);
+
+    // A type is only a claim: a page, notes or a program sent as media is refused.
+    for (ct, body) in [("image/png", &b"<html><script>x</script>"[..]), ("font/woff2", b"just some notes, not a font"), ("application/pdf", b"MZ\x90\0")] {
+        let r = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=x"), &token, Some(ct), body)).await;
+        assert_eq!((r.status, r.body["issues"][0]["path"].as_str()), (StatusCode::UNPROCESSABLE_ENTITY, Some("/file")), "{ct}: {:?}", r.body);
+    }
+    assert!(c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await.body["items"].as_array().unwrap().len() == 1, "only the SVG was kept");
 }
 
 #[tokio::test]
 async fn media_answers_byte_ranges_so_players_can_seek() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
-    let audio: Vec<u8> = (0..=255u8).cycle().take(1000).collect();
+    let audio: Vec<u8> = b"ID3".iter().copied().chain((0..=255u8).cycle()).take(1000).collect();
     let req = Request::post(format!("/api/v1/tenants/{t}/assets?name=voice.mp3"))
         .header("authorization", format!("Bearer {token}"))
         .header("content-type", "audio/mpeg")
@@ -723,6 +730,17 @@ async fn serves_the_studio_with_spa_fallback_but_not_for_api_paths() {
     assert_eq!(api.body["error"], "not_found");
 }
 
+/// The start of a PNG: enough for an upload to be taken as a picture.
+const PNG: &[u8] = b"\x89PNG\r\n\x1a\n\0\0\0\rIHDR";
+
+/// `n` bytes of "PNG": its signature, then `fill`.
+fn png_of(n: usize, fill: u8) -> Vec<u8> {
+    let mut v = vec![fill; n];
+    let k = n.min(8);
+    v[..k].copy_from_slice(&PNG[..k]);
+    v
+}
+
 fn authed(method: &str, uri: &str, token: &str, content_type: Option<&str>, body: impl Into<Body>) -> Request<Body> {
     let mut b = Request::builder().method(method).uri(uri).header("authorization", format!("Bearer {token}"));
     if let Some(ct) = content_type {
@@ -842,7 +860,7 @@ async fn lists_are_paged_newest_first_and_creates_say_where() {
 async fn uploads_say_where_the_asset_is() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
-    let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=a.png"), &token, Some("image/png"), "png")).await;
+    let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=a.png"), &token, Some("image/png"), PNG)).await;
     assert_eq!(up.status, StatusCode::CREATED, "{:?}", up.body);
     let loc = up.headers["location"].to_str().unwrap().to_owned();
     assert_eq!(c.get(&loc, &token).await.body["id"], up.body["id"]);
@@ -1090,11 +1108,11 @@ async fn uploads_stream_to_storage_and_stop_at_the_limit() {
     let (token, t) = c.signup("ada@example.com", "Acme").await;
     let uri = format!("/api/v1/tenants/{t}/assets?name=a.png");
     // Declared too large: refused up front.
-    let r = c.send(authed("POST", &uri, &token, Some("image/png"), vec![1u8; 2000])).await;
+    let r = c.send(authed("POST", &uri, &token, Some("image/png"), png_of(2000, 1))).await;
     assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::PAYLOAD_TOO_LARGE, Some("payload_too_large")), "{:?}", r.body);
     // Chunked, with no length: refused once the stream passes the limit.
     let chunked = |n: usize| {
-        let stream = tokio_util::io::ReaderStream::with_capacity(std::io::Cursor::new(vec![2u8; n]), 100);
+        let stream = tokio_util::io::ReaderStream::with_capacity(std::io::Cursor::new(png_of(n, 2)), 100);
         authed("POST", &uri, &token, Some("image/png"), Body::from_stream(stream))
     };
     let r = c.send(chunked(5000)).await;
@@ -1108,14 +1126,14 @@ async fn uploads_stream_to_storage_and_stop_at_the_limit() {
     assert_eq!(r.body["size"], 1024);
     let file = c.get(&format!("/api/v1/tenants/{t}/assets/{}/content", r.body["id"].as_str().unwrap()), &token).await;
     assert_eq!(file.headers["content-length"], "1024");
-    assert_eq!(file.bytes, vec![2u8; 1024]);
+    assert_eq!(file.bytes, png_of(1024, 2));
 }
 
 #[tokio::test]
 async fn media_by_path_is_revalidated_and_content_by_id_is_immutable() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
-    let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=a.png"), &token, Some("image/png"), "png")).await;
+    let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=a.png"), &token, Some("image/png"), PNG)).await;
     let by_id = c.get(&format!("/api/v1/tenants/{t}/assets/{}/content", up.body["id"].as_str().unwrap()), &token).await;
     assert_eq!(by_id.headers["cache-control"], "private, max-age=31536000, immutable");
 
@@ -1129,7 +1147,7 @@ async fn media_by_path_is_revalidated_and_content_by_id_is_immutable() {
     assert_eq!(again.status, StatusCode::NOT_MODIFIED);
     assert!(again.bytes.is_empty());
     let stale = Request::get(&uri).header("authorization", format!("Bearer {token}")).header("if-none-match", "\"other\"");
-    assert_eq!(c.send(stale.body(Body::empty()).unwrap()).await.bytes, b"png");
+    assert_eq!(c.send(stale.body(Body::empty()).unwrap()).await.bytes, PNG);
 }
 
 #[tokio::test]
@@ -1897,7 +1915,7 @@ async fn a_review_link_serves_the_shared_courses_files_and_no_others() {
         let token = token.clone();
         let t = t.clone();
         async move {
-            let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name={name}"), &token, Some("image/png"), "png")).await;
+            let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name={name}"), &token, Some("image/png"), PNG)).await;
             assert_eq!(up.status, StatusCode::CREATED, "{:?}", up.body);
             up.body["path"].as_str().unwrap().to_owned()
         }
@@ -2093,7 +2111,7 @@ async fn members_are_listed_invited_by_email_and_removed() {
 async fn assets_say_which_courses_use_them_and_a_used_one_cannot_be_deleted() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;
-    let upload = |name: &str| authed("POST", &format!("/api/v1/tenants/{t}/assets?name={name}"), &token, Some("image/png"), "png");
+    let upload = |name: &str| authed("POST", &format!("/api/v1/tenants/{t}/assets?name={name}"), &token, Some("image/png"), PNG);
     let used = c.send(upload("used.png")).await;
     let spare = c.send(upload("spare.png")).await;
     let (used_id, spare_id) = (used.body["id"].as_str().unwrap(), spare.body["id"].as_str().unwrap());
