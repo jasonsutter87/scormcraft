@@ -114,3 +114,5 @@ an AI assistant (Claude Code, Claude Desktop), see [docs/mcp.md](docs/mcp.md).
 ## License
 
 [MIT](LICENSE). Bundled fonts keep their own licenses, listed in [NOTICE](NOTICE).
+
+[![M8ven Score](https://m8ven.ai/badge/mcp/jasonsutter87-scormcraft-9x86zz)](https://m8ven.ai/mcp/jasonsutter87-scormcraft-9x86zz?s=readme)
