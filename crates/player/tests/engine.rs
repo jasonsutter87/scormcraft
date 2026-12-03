@@ -132,6 +132,37 @@ fn click_shows_layer_and_variable_cascade_sets_state() {
 }
 
 #[test]
+fn a_click_on_something_in_a_group_clicks_the_group() {
+    // A year marker: a group of a label and a line, which shows a layer
+    // when clicked; the learner clicks its label.
+    let label = json!({ "id": id(21), "type": "text", "content": { "en": "<p>1789</p>" },
+                        "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+    let group = json!({ "id": id(20), "type": "group", "children": [label],
+                        "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+    let outer = json!({ "id": id(22), "type": "group", "children": [group],
+                        "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+    let c = course(
+        vec![slide(
+            10,
+            json!({
+                "blocks": [outer],
+                "layers": [{ "id": id(30), "name": "Step 1" }, { "id": id(31), "name": "Timeline" }],
+                "triggers": [
+                    { "id": id(40), "event": { "type": "click", "targetId": id(20) }, "actions": [{ "type": "showLayer", "layerId": id(30) }] },
+                    { "id": id(41), "event": { "type": "click", "targetId": id(22) }, "actions": [{ "type": "showLayer", "layerId": id(31) }] }
+                ]
+            }),
+        )],
+        json!({}),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    let fx = p.handle(Input::Click { block_id: iid(21) });
+    let shown: Vec<_> = fx.iter().filter_map(|e| if let Effect::LayerShown { layer_id } = e { Some(layer_id.clone()) } else { None }).collect();
+    assert_eq!(shown, [iid(30), iid(31)], "the group, then the group around it");
+}
+
+#[test]
 fn navigation_loops_between_slides_terminate() {
     let jump = |to: u32| json!({ "triggers": [{ "id": id(100 + to), "event": { "type": "slideStart" },
                                                  "actions": [{ "type": "goToSlide", "slideId": id(to) }] }] });

@@ -37,6 +37,8 @@ const MAX_FLATTEN: usize = 32;
 const MAX_SIBLINGS: usize = 500;
 /// A line with no thickness still needs a box to draw in.
 const MIN_EXTENT: f64 = 1.0;
+/// The height of a line's box: room for the line drawn across its middle.
+const LINE_BOX: f64 = 4.0;
 /// Stage extents beyond this are certainly mistakes.
 const MAX_EXTENT: f64 = 100_000.0;
 /// The effect length when an effect names none, in ms.
@@ -56,6 +58,14 @@ pub fn convert_list<'d>(sh: &mut Shared, sc: &mut Scope<'d>, shapes: &[Node<'d, 
         match n.attribute("parentG").filter(|p| groups.contains(p)) {
             Some(p) => kids.entry(p.to_owned()).or_default().push(*n),
             None => tops.push(*n),
+        }
+    }
+    // A group's children are stacked by `zOrder`, which need not be the order
+    // they are written in: a picture added to a group can come before the
+    // group's background in the file and still be drawn over it.
+    for list in kids.values_mut() {
+        if list.iter().all(|n| n.attribute("zOrder").and_then(|z| z.parse::<i64>().ok()).is_some()) {
+            list.sort_by_key(|n| n.attribute("zOrder").and_then(|z| z.parse::<i64>().ok()));
         }
     }
     convert_nodes(sh, sc, &tops, &kids, frame, tl)
@@ -97,7 +107,8 @@ fn convert_one<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, kids
         }
     } else {
         match tag {
-            t if matches!(t, "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "line" | "triangle" | "rightTriangle") || crate::preset::is_preset(t) => {
+            "line" => text_or_shape(sh, node, &line_geometry(node, &geo), &links, None),
+            t if matches!(t, "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "triangle" | "rightTriangle") || crate::preset::is_preset(t) => {
                 let ph = child(node, "ph").and_then(|p| p.attribute("g")).and_then(|g| sc.placeholders.get(g)).copied();
                 text_or_shape(sh, node, &geo, &links, ph)
             }
@@ -169,6 +180,27 @@ fn geometry(n: Node, origin: (f64, f64)) -> Option<Geo> {
         abs: (x0, y0),
         rotation,
     })
+}
+
+/// A Storyline line runs from `loc`'s left-top corner to its right-bottom one,
+/// so a vertical line has a box with no width. SCORMCraft draws a line across
+/// the middle of its box, so the box becomes the line's length, turned to its
+/// angle about the line's midpoint.
+fn line_geometry(n: Node, geo: &Geo) -> Geo {
+    let Some((dx, dy)) = child(n, "loc").and_then(|loc| Some((num(loc, "r")? - num(loc, "l")?, num(loc, "b")? - num(loc, "t")?))) else {
+        return Geo { ..*geo };
+    };
+    let len = round2(dx.hypot(dy).clamp(MIN_EXTENT, MAX_EXTENT));
+    let (cx, cy) = (geo.x + dx.abs() / 2.0, geo.y + dy.abs() / 2.0);
+    let angle = dy.atan2(dx).to_degrees();
+    Geo {
+        x: round2(cx - len / 2.0),
+        y: round2(cy - LINE_BOX / 2.0),
+        w: len,
+        h: LINE_BOX,
+        rotation: round2((geo.rotation + angle).rem_euclid(360.0)),
+        ..*geo
+    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -734,10 +766,18 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
     };
     if let Some(o) = &outline {
         // The outline cuts the text block to shape, which would cut a line
-        // round it too, so the line is left off.
+        // round it too. A shape with a line becomes a group: the shape drawn
+        // as its outline, with the words over it.
         block.base.clip = Some(ClipPath::Path { d: o.d.clone() });
         if p.line.is_some() {
-            sh.notes.count("outlines of shapes (stars, callouts ...) that hold text were left off");
+            let inner = Geo { x: 0.0, y: 0.0, rotation: 0.0, ..*geo };
+            let mut shape = outlined(&inner, o, flat.as_ref().unwrap_or(&p));
+            shape.base.name = Some("Outline".into());
+            block.base.position = Position { x: 0.0, y: 0.0 };
+            block.base.rotation = 0.0;
+            block.base.fill = Some(Color::hex("transparent"));
+            block.base.layer_order = 1;
+            return Some(new_block(geo, BlockKind::Group { children: vec![shape, block] }));
         }
         block.base.fill = p.fill.as_deref().and_then(color_of);
         block.base.background = p.gradient.clone();

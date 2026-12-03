@@ -356,6 +356,27 @@ impl Player {
         states
     }
 
+    /// The groups on the current slide that hold `id`, innermost first;
+    /// disabled ones are left out, as a disabled block can't be clicked.
+    fn groups_around(&self, id: &Id) -> Vec<Id> {
+        let mut found: Vec<(usize, Id)> = Vec::new();
+        for b in self.current_slide().all_blocks() {
+            if !matches!(b.kind, scormcraft_core::schema::BlockKind::Group { .. }) || b.id() == id || self.block_state(b) == "disabled" {
+                continue;
+            }
+            let (mut size, mut holds) = (0usize, false);
+            b.walk(&mut |x| {
+                size += 1;
+                holds |= x.id() == id;
+            });
+            if holds {
+                found.push((size, b.id().clone()));
+            }
+        }
+        found.sort_by_key(|(size, _)| *size);
+        found.into_iter().map(|(_, g)| g).collect()
+    }
+
     fn find_block(&self, id: &Id) -> Option<&Block> {
         self.current_slide().all_blocks().into_iter().find(|b| b.id() == id)
     }
@@ -490,7 +511,14 @@ impl Player {
                 queue.push_back((TriggerEvent::StateChange { target_id: block_id.clone(), state: Some(shown) }, 0));
             }
         }
+        // A click on something in a group is a click on the group too (a
+        // year marker made of a label and a line, clicked on its label),
+        // innermost group first, as in Storyline.
+        let groups = self.groups_around(&block_id);
         queue.push_back((TriggerEvent::Click { target_id: block_id }, 0));
+        for g in groups {
+            queue.push_back((TriggerEvent::Click { target_id: g }, 0));
+        }
         let before = fx.len();
         self.run_triggers(queue, fx);
         if fx[before..].iter().any(|e| matches!(e, Effect::SlideEntered { .. })) {
