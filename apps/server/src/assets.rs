@@ -55,6 +55,15 @@ pub async fn upload(
         return Err(scormcraft_store::StoreError::TooLarge { limit }.into());
     }
     let mut data = StreamReader::new(body.map_err(std::io::Error::other).into_data_stream());
+    // The type is only a claim: the file must start the way that kind of
+    // file does, so nothing else can be kept as "a picture".
+    let mut head = Vec::with_capacity(scormcraft_core::media::HEAD_BYTES);
+    (&mut data).take(scormcraft_core::media::HEAD_BYTES as u64).read_to_end(&mut head).await.map_err(|e| ApiError::invalid("file", e.to_string()))?;
+    // An empty body goes on to be refused as empty.
+    if !head.is_empty() && scormcraft_core::media::recognises(mime.as_str()) && !scormcraft_core::media::looks_like(mime.as_str(), &head) {
+        return Err(ApiError::invalid("file", format!("{name} is not really {mime}: its contents are something else")));
+    }
+    let mut data = std::io::Cursor::new(head).chain(data);
     let upload = NewAsset { name, mime_type: mime, alt: None, tags: Vec::new() };
     let asset = s.assets.create_asset(&tenant, upload, &mut data, limit, Some(&authed.user.id)).await?;
     created(tenant_path(&tenant, &format!("assets/{}", asset.id)), asset)

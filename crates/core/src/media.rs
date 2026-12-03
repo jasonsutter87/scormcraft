@@ -1,0 +1,77 @@
+//! Is a file what its type says? A name or a `Content-Type` is only a claim:
+//! the bytes must start the way that kind of file does, so nothing else (a
+//! key, a page, a script) can be slipped into a course as `a.png`.
+
+/// How many leading bytes [`looks_like`] needs to decide.
+pub const HEAD_BYTES: usize = 4096;
+
+/// Is `mime` a type [`looks_like`] knows how to check?
+pub fn recognises(mime: &str) -> bool {
+    let mime = mime.to_ascii_lowercase();
+    ["image/", "audio/", "video/", "font/"].iter().any(|p| mime.starts_with(p)) || mime == "application/pdf" || mime == "text/vtt"
+}
+
+/// Do `b` (the file's first [`HEAD_BYTES`] or more) start the way a file of
+/// `mime`'s kind does?
+pub fn looks_like(mime: &str, b: &[u8]) -> bool {
+    let mime = mime.to_ascii_lowercase();
+    let at = |o: usize, sig: &[u8]| b.len() >= o + sig.len() && &b[o..o + sig.len()] == sig;
+    let iso = at(4, b"ftyp");
+    let riff = |kind: &[u8]| at(0, b"RIFF") && at(8, kind);
+    let ebml = at(0, b"\x1a\x45\xdf\xa3");
+    let text = || String::from_utf8_lossy(&b[..b.len().min(HEAD_BYTES)]).trim_start_matches('\u{feff}').trim_start().to_ascii_lowercase();
+    match mime.as_str() {
+        "application/pdf" => return at(0, b"%PDF-"),
+        "text/vtt" => return text().starts_with("webvtt"),
+        "image/svg+xml" => {
+            let t = text();
+            return t.starts_with('<') && t.contains("<svg");
+        }
+        _ => {}
+    }
+    match mime.split('/').next().unwrap_or_default() {
+        "image" => {
+            at(0, b"\x89PNG\r\n\x1a\n") || at(0, b"\xff\xd8\xff") || at(0, b"GIF87a") || at(0, b"GIF89a") || riff(b"WEBP")
+                || at(0, b"BM") || iso || at(0, b"\0\0\x01\0") || at(0, b"II*\0") || at(0, b"MM\0*")
+        }
+        "audio" => at(0, b"ID3") || (b.len() > 1 && b[0] == 0xff && b[1] & 0xe0 == 0xe0) || riff(b"WAVE") || at(0, b"OggS") || at(0, b"fLaC") || iso || ebml,
+        "video" => iso || ebml || at(0, b"OggS") || riff(b"AVI "),
+        "font" => at(0, b"wOFF") || at(0, b"wOF2") || at(0, b"\0\x01\0\0") || at(0, b"OTTO") || at(0, b"true") || at(0, b"ttcf"),
+        _ => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn media_is_recognised_by_its_bytes() {
+        assert!(looks_like("image/png", b"\x89PNG\r\n\x1a\nxxxx"));
+        assert!(looks_like("image/jpeg", b"\xff\xd8\xff\xe0"));
+        assert!(looks_like("image/svg+xml", b"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>"));
+        assert!(looks_like("audio/wav", b"RIFF\0\0\0\0WAVEfmt "));
+        assert!(looks_like("video/mp4", b"\0\0\0\x20ftypisom"));
+        assert!(looks_like("font/woff2", b"wOF2...."));
+        assert!(looks_like("application/pdf", b"%PDF-1.7\n"));
+        assert!(looks_like("text/vtt", b"\xef\xbb\xbfWEBVTT\n\n00:00.000 --> 00:01.000\nHi"));
+        assert!(!looks_like("image/png", b"-----BEGIN"));
+        assert!(!looks_like("audio/mpeg", b"hello"));
+        assert!(!looks_like("image/svg+xml", b"just some notes"));
+        assert!(!looks_like("application/pdf", b"<html>"));
+        assert!(!looks_like("text/vtt", b"1\n00:00:00,000 --> 00:00:01,000\nan srt file"));
+    }
+
+    #[test]
+    fn an_svg_after_a_long_preamble_is_still_an_svg() {
+        let mut f = format!("<?xml version=\"1.0\"?>\n<!-- {} -->\n", "x".repeat(2000)).into_bytes();
+        f.extend_from_slice(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
+        assert!(looks_like("image/svg+xml", &f));
+    }
+
+    #[test]
+    fn only_media_types_are_checked() {
+        assert!(recognises("image/png") && recognises("Font/woff2") && recognises("application/pdf") && recognises("text/vtt"));
+        assert!(!recognises("text/html") && !recognises("application/zip"));
+    }
+}
