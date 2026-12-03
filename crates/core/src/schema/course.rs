@@ -645,6 +645,22 @@ impl Course {
         serde_path_to_error::deserialize(value).map_err(CourseError::from_path)
     }
 
+    /// The course with only its first slide, in its scene: what a course card
+    /// in the library draws. The theme, masters, stage size and the rest stay
+    /// as they are, so the slide looks as it does in the course.
+    pub fn into_cover(mut self) -> Course {
+        let first = self.scenes.iter().position(|s| !s.slides.is_empty());
+        self.scenes = match first {
+            Some(i) => {
+                let mut scene = self.scenes.swap_remove(i);
+                scene.slides.truncate(1);
+                vec![scene]
+            }
+            None => Vec::new(),
+        };
+        self
+    }
+
     pub fn slides(&self) -> impl Iterator<Item = &Slide> {
         self.scenes.iter().flat_map(|s| &s.slides)
     }
@@ -1078,6 +1094,18 @@ mod tests {
         assert_eq!(vars["ink"], "#222222");
         assert_eq!(vars["text-light"], "#666666");
         assert_eq!(vars.len(), 12, "ten roles, plus tint and ink");
+    }
+
+    #[test]
+    fn a_cover_is_the_first_slide_alone() {
+        let mut v = minimal();
+        v["scenes"].as_array_mut().unwrap().push(json!({ "id": id(90), "name": "More", "slides": [{ "id": id(91), "name": "Later", "type": "content" }] }));
+        let c = Course::from_value(v).unwrap();
+        let theme = c.theme.clone();
+        let cover = c.into_cover();
+        assert_eq!(cover.scenes.len(), 1);
+        assert_eq!(cover.slides().map(|s| s.base.name.as_str()).collect::<Vec<_>>(), ["Welcome"]);
+        assert_eq!(cover.theme, theme);
     }
 
     #[test]
