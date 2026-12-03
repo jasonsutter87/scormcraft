@@ -365,6 +365,7 @@ fn LayerView(layer: SlideLayer) -> Element {
     let closable = layer.is_dialog && !closes_layer(&env.course(), &layer.id);
     let close_id = layer.id.clone();
     let dialog_look = if layer.is_dialog { "border-radius:8px;box-shadow:0 24px 64px rgba(15,20,30,0.35);" } else { "" };
+    let (outer, inner) = layer_boxes(&layer, size.width as f64, size.height as f64, (left, top, w, h), try_consume_context::<Reflow>());
     rsx! {
         if layer.is_dialog {
             div { class: "scormcraft-layer-scrim", style: "position:absolute;inset:0;background:rgba(15,20,30,0.5);" }
@@ -376,10 +377,9 @@ fn LayerView(layer: SlideLayer) -> Element {
             "aria-modal": if layer.is_dialog { Some("true") } else { None },
             "aria-label": "{layer.name}",
             tabindex: "-1",
-            style: "position:absolute;left:{left}%;top:{top}%;width:{w}%;height:{h}%;overflow:hidden;outline:none;{dialog_look}",
-            // Layer blocks use slide coordinates; offset them back.
+            style: "{outer}outline:none;{dialog_look}",
             div {
-                style: "position:absolute;left:{-left / 100.0 * size.width as f64}px;top:{-top / 100.0 * size.height as f64}px;width:{size.width}px;height:{size.height}px;",
+                style: "{inner}",
                 for block in layer.blocks.iter() {
                     BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: layer.timeline.clone() }
                 }
@@ -400,6 +400,37 @@ fn LayerView(layer: SlideLayer) -> Element {
                 }
             }
         }
+    }
+}
+
+/// The CSS of a layer's box and of the box its blocks are laid out in.
+/// `place` is the layer's left, top, width and height, in percent of the stage.
+///
+/// On the stage, layer blocks use slide coordinates, so the inner box is the
+/// stage offset back to the layer's corner. On a page reflowed for a phone
+/// (decision 0004), a layer with a flow root reflows like the slide; any
+/// other layer is drawn at the page's width, scaled down whole, at the top of
+/// the page, so nothing on it is cut off past the phone's edge. Showing a
+/// layer focuses it, which scrolls it into view.
+fn layer_boxes(layer: &SlideLayer, stage_w: f64, stage_h: f64, place: (f64, f64, f64, f64), reflow: Option<Reflow>) -> (String, String) {
+    let (left, top, w, h) = place;
+    let (lx, ty) = (left / 100.0 * stage_w, top / 100.0 * stage_h);
+    match reflow {
+        Some(_) if layer.blocks.iter().any(crate::flow::is_reflow_root) => (
+            "position:absolute;left:0;top:0;width:100%;min-height:100%;".to_owned(),
+            "position:relative;min-height:inherit;display:flex;flex-direction:column;".to_owned(),
+        ),
+        Some(r) => {
+            let s = r.width / stage_w;
+            (
+                format!("position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;overflow:hidden;", lx * s, ty * s, w / 100.0 * stage_w * s, h / 100.0 * stage_h * s),
+                format!("position:absolute;left:{}px;top:{}px;width:{stage_w}px;height:{stage_h}px;transform:scale({s});transform-origin:0 0;", -lx * s, -ty * s),
+            )
+        }
+        None => (
+            format!("position:absolute;left:{left}%;top:{top}%;width:{w}%;height:{h}%;overflow:hidden;"),
+            format!("position:absolute;left:{}px;top:{}px;width:{stage_w}px;height:{stage_h}px;", -lx, -ty),
+        ),
     }
 }
 
@@ -710,5 +741,46 @@ fn unnamed(block: &Block) -> Option<String> {
     match block.kind {
         BlockKind::Text { .. } | BlockKind::Image { .. } => None,
         _ => Some(block.base.name.clone().unwrap_or_else(|| format!("Clickable {}", block.kind.type_name().replace('-', " ")))),
+    }
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn layer(blocks: serde_json::Value) -> SlideLayer {
+        serde_json::from_value(json!({ "id": "00000001-0000-4000-8000-000000000000", "name": "Feedback", "blocks": blocks })).unwrap()
+    }
+
+    fn text_at(x: f64) -> serde_json::Value {
+        json!({ "id": "00000002-0000-4000-8000-000000000000", "type": "text", "content": { "en": "Well done" },
+                "position": { "x": x, "y": 500 }, "size": { "width": 400, "height": 60 } })
+    }
+
+    const PHONE: Option<Reflow> = Some(Reflow { width: 480.0, min_height: 900.0 });
+
+    #[test]
+    fn on_the_stage_layer_blocks_keep_slide_coordinates() {
+        let (outer, inner) = layer_boxes(&layer(json!([text_at(700.0)])), 1280.0, 720.0, (50.0, 0.0, 50.0, 100.0), None);
+        assert!(outer.contains("left:50%;") && outer.contains("width:50%;"), "{outer}");
+        assert!(inner.contains("left:-640px;") && inner.contains("width:1280px;") && !inner.contains("scale"), "{inner}");
+    }
+
+    #[test]
+    fn on_a_phone_a_free_layer_is_scaled_to_the_page_width_so_nothing_is_cut_off() {
+        let (outer, inner) = layer_boxes(&layer(json!([text_at(700.0)])), 1280.0, 720.0, (0.0, 0.0, 100.0, 100.0), PHONE);
+        // 1280 by 720 drawn 480 wide: 0.375 of its size.
+        assert!(outer.contains("width:480px;height:270px;"), "{outer}");
+        assert!(inner.contains("width:1280px;height:720px;transform:scale(0.375)"), "{inner}");
+    }
+
+    #[test]
+    fn on_a_phone_a_layer_with_a_flow_root_reflows_like_the_slide() {
+        let root = json!({ "id": "00000003-0000-4000-8000-000000000000", "type": "container", "layout": "column",
+                           "position": { "x": 0, "y": 0 }, "size": { "width": 1280, "height": 720 }, "children": [] });
+        let (outer, inner) = layer_boxes(&layer(json!([root])), 1280.0, 720.0, (0.0, 0.0, 100.0, 100.0), PHONE);
+        assert!(outer.contains("width:100%;min-height:100%;") && !outer.contains("overflow:hidden"), "{outer}");
+        assert!(inner.contains("display:flex;flex-direction:column;"), "{inner}");
     }
 }
