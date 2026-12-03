@@ -1957,6 +1957,76 @@
         ]
       }
     },
+    "/tenants/{tenant}/courses/{course}/cover": {
+      "get": {
+        "summary": "The course with only its first slide, for a course card to draw",
+        "tags": [
+          "courses"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/Course"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
     "/tenants/{tenant}/courses/{course}/review-links": {
       "get": {
         "summary": "The course's review links, newest first, withdrawn and expired ones included. Needs a role that may publish.",

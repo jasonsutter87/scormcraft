@@ -8,6 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- **Course cards show the first slide.** In the library, each course's card shows its first slide, as the slide list draws it, instead of the title's first letter, so courses are easier to tell apart. The server has a new `GET …/courses/{course}/cover` route that returns the course with only its first slide (#49).
 - **Motion paths from Storyline now import and play.** A "Move [object] along [path]" trigger runs the path when the learner clicks (or whatever event you chose), and "when the animation completes" triggers run when it arrives. Line and curved (custom) paths keep their duration, easing, "Run backwards", "Turn to follow the path" and Relative Start Point (each move carries on from where the object is now). A path nothing triggers plays on the slide's timeline at its own start. In the editor, a motion path has a "Wait for a trigger" option, and triggers can "Move an object along its path" and react when "An object finishes moving along its path". Course format 1.4.0; older courses open unchanged.
 
 - **Storyline hotspots now import.** Rectangular and oval hotspots come over as invisible clickable areas that keep their triggers; the editor outlines them in blue so you can find them, and learners never see them.

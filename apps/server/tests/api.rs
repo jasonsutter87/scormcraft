@@ -248,13 +248,31 @@ async fn course_crud_revisions_and_conflicts() {
 }
 
 #[tokio::test]
+async fn a_course_cover_is_its_first_slide_alone() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let mut two = course();
+    two["scenes"][0]["slides"].as_array_mut().unwrap().push(json!({ "id": id(4), "name": "Second", "type": "content" }));
+    c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), two).await;
+    let cover = c.get(&format!("/api/v1/tenants/{t}/courses/{}/cover", id(1)), &token).await;
+    assert_eq!(cover.status, StatusCode::OK, "{:?}", cover.body);
+    let slides = cover.body["scenes"][0]["slides"].as_array().unwrap();
+    assert_eq!((slides.len(), slides[0]["name"].as_str()), (1, Some("Welcome")));
+    assert_eq!(cover.body["metadata"]["title"]["en"], "Safety 101");
+}
+
+#[tokio::test]
 async fn tenants_cannot_see_each_other() {
     let c = Client::new().await;
     let (ada, acme) = c.signup("ada@example.com", "Acme").await;
     let (bob, _) = c.signup("bob@example.com", "Globex").await;
     c.json("POST", &format!("/api/v1/tenants/{acme}/courses"), Some(&ada), course()).await;
 
-    for uri in [format!("/api/v1/tenants/{acme}/courses"), format!("/api/v1/tenants/{acme}/courses/{}", id(1))] {
+    for uri in [
+        format!("/api/v1/tenants/{acme}/courses"),
+        format!("/api/v1/tenants/{acme}/courses/{}", id(1)),
+        format!("/api/v1/tenants/{acme}/courses/{}/cover", id(1)),
+    ] {
         assert_eq!(c.get(&uri, &bob).await.status, StatusCode::NOT_FOUND, "{uri}");
     }
     let r = c.json("POST", &format!("/api/v1/tenants/{acme}/courses"), Some(&bob), course()).await;

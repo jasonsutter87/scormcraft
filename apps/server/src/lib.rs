@@ -245,6 +245,7 @@ pub fn app(state: AppState) -> Router {
         .route("/import", post(import::import_file).layer(DefaultBodyLimit::max(state.config.max_import_bytes)))
         .route("/courses/{course}", get(courses::get).put(courses::update).delete(courses::delete))
         .route("/courses/{course}/export", get(export::export))
+        .route("/courses/{course}/cover", get(courses::cover))
         .route("/courses/{course}/revisions", get(courses::revisions))
         .route("/courses/{course}/revisions/{revision}", get(courses::revision))
         .route("/courses/{course}/slides", get(courses::slides))

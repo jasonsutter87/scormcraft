@@ -557,6 +557,7 @@ fn tenant_route(s: &mut Store, m: &str, parts: &[&str], req: &Req) -> Resp {
 fn course_route(s: &mut Store, m: &str, id: &Id, parts: &[&str], req: &Req) -> Resp {
     match (m, parts) {
         ("GET", []) => s.courses.get(id).map_or_else(not_found, |e| json(200, &e.response())),
+        ("GET", ["cover"]) => s.courses.get(id).map_or_else(not_found, |e| json(200, &e.latest().course.clone().into_cover())),
         ("PUT", []) => {
             let body = match read_json::<UpdateCourseRequest>(req) {
                 Ok(b) => b,
