@@ -26,7 +26,8 @@ pub(crate) const MAX_COURSE_BYTES: usize = 64 * 1024 * 1024;
 /// Most resources the player lists.
 const MAX_RESOURCES: usize = 100;
 
-pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
+pub fn build(mut package: Package) -> Result<Imported, ImportError> {
+    let pkg = &package;
     let story = Story::read(pkg)?;
     let files = MediaFiles::build(&story, pkg);
     let locale = story.locale.as_deref().and_then(|l| LocaleKey::try_from(l).ok()).unwrap_or_else(|| LocaleKey::try_from("en").expect("valid"));
@@ -228,9 +229,9 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         return Err(ImportError::Limit("converted course size"));
     }
     let notes = std::mem::take(&mut sh.notes);
-    let assets = std::mem::take(&mut sh.assets).into_assets();
+    let assets = std::mem::take(&mut sh.assets);
     match Course::from_value(course) {
-        Ok(course) => Ok(Imported { course, assets, notes: notes.finish() }),
+        Ok(course) => Ok(Imported { course, assets: assets.into_assets_from(&mut package), notes: notes.finish() }),
         Err(error) => {
             let mut notes = notes.finish();
             notes.push("The converted course failed validation.".into());

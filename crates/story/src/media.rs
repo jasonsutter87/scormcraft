@@ -194,6 +194,8 @@ pub fn extensions(item: &MediaItem) -> Vec<&'static str> {
 pub struct AssetSink {
     assets: Vec<ImportAsset>,
     by_path: HashMap<String, usize>,
+    /// Assets whose bytes are still in the package; moved out of it at the end.
+    in_package: Vec<usize>,
 }
 
 impl AssetSink {
@@ -204,7 +206,7 @@ impl AssetSink {
         if let Some(&i) = self.by_path.get(path) {
             return Some(self.assets[i].placeholder.clone());
         }
-        let bytes = pkg.get(path)?.to_vec();
+        pkg.get(path)?;
         let file = path.rsplit('/').next().unwrap_or(path);
         let ext = ext_of(file).unwrap_or_default();
         let name = if ext_of(label).is_some_and(|e| e == ext) && label.chars().count() <= 120 { label } else { file };
@@ -212,12 +214,13 @@ impl AssetSink {
         let n = self.assets.len() + 1;
         let placeholder = format!("{PLACEHOLDER_PREFIX}{n}/{}", sanitize(&short));
         self.by_path.insert(path.to_owned(), self.assets.len());
+        self.in_package.push(self.assets.len());
         self.assets.push(ImportAsset {
             mime_type: mime_for(file).to_owned(),
             source_path: path.to_owned(),
             placeholder: placeholder.clone(),
             name: name.to_owned(),
-            bytes,
+            bytes: Vec::new(),
         });
         Some(placeholder)
     }
@@ -239,7 +242,17 @@ impl AssetSink {
         placeholder
     }
 
+    #[cfg(test)]
     pub fn into_assets(self) -> Vec<ImportAsset> {
+        self.assets
+    }
+
+    /// The assets, with the bytes of the ones that came from `pkg` moved out
+    /// of it (not copied), so the files are held once.
+    pub fn into_assets_from(mut self, pkg: &mut Package) -> Vec<ImportAsset> {
+        for i in std::mem::take(&mut self.in_package) {
+            self.assets[i].bytes = pkg.take(&self.assets[i].source_path).unwrap_or_default();
+        }
         self.assets
     }
 }
@@ -344,7 +357,9 @@ mod tests {
         let p2 = sink.intern(&pkg, "story/media/Rb.mp3", "A very long script that is not a file name").unwrap();
         assert!(scormcraft_core::MediaSrc::try_from(p1.as_str()).is_ok(), "{p1}");
         assert!(p1.starts_with(PLACEHOLDER_PREFIX) && p2.ends_with("Rb.mp3"), "{p1} {p2}");
-        let a = sink.into_assets();
+        let mut pkg = pkg;
+        let a = sink.into_assets_from(&mut pkg);
+        assert_eq!(pkg.len_of("story/media/Ra.png"), None, "the bytes moved out of the package");
         assert_eq!(a.len(), 2);
         assert_eq!((a[0].mime_type.as_str(), a[0].bytes.as_slice()), ("image/png", &b"x"[..]));
         assert_eq!(a[1].mime_type, "audio/mpeg");
