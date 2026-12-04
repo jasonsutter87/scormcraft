@@ -21,6 +21,16 @@ use crate::qti;
 /// The most scenes a course may hold.
 const MAX_SCENES: usize = 100;
 
+/// The most slides an import converts. Past this the remaining items are left
+/// out, so a manifest with thousands of items costs no more than one with
+/// this many.
+pub const MAX_IMPORT_SLIDES: usize = 1_000;
+
+/// The most launch-page bytes an import converts, counted once per item that
+/// points at a page, however many items share it. Items past it keep their
+/// title and lose their content. Real courses use a small fraction of it.
+pub const MAX_CONVERT_BYTES: u64 = 64 * 1024 * 1024;
+
 /// What a finished conversion produced, before validation.
 pub struct Built {
     pub course: Value,
@@ -37,12 +47,20 @@ pub(crate) struct Ctx<'a> {
     pub notes: Vec<String>,
     pub pools: Vec<Value>,
     pub has_quiz: bool,
+    /// Recently parsed launch pages, by path.
+    pub parsed: Vec<(String, std::rc::Rc<html::Parsed>)>,
+    /// Pages parsed so far.
+    pub parses: usize,
+    /// Bytes of launch pages converted so far, counted per item.
+    pub work: u64,
+    /// Set once the work budget ran out, so it is said once.
+    pub work_said: bool,
 }
 
 impl<'a> Ctx<'a> {
     #[cfg(test)]
     pub(crate) fn for_tests(pkg: &'a Package, manifest: &'a Manifest) -> Self {
-        Ctx { pkg, manifest, locale: "en".into(), assets: AssetSink::default(), notes: Vec::new(), pools: Vec::new(), has_quiz: false }
+        Ctx { pkg, manifest, locale: "en".into(), assets: AssetSink::default(), notes: Vec::new(), pools: Vec::new(), has_quiz: false, parsed: Vec::new(), parses: 0, work: 0, work_said: false }
     }
 }
 
@@ -56,13 +74,22 @@ pub fn build(pkg: &Package, manifest: &Manifest) -> Result<Built, ImportError> {
         notes: manifest.notes.clone(),
         pools: Vec::new(),
         has_quiz: false,
+        parsed: Vec::new(),
+        parses: 0,
+        work: 0,
+        work_said: false,
     };
     let course_title = manifest.title.clone().unwrap_or_default();
 
     let mut scenes: Vec<Value> = Vec::new();
     let mut loose: Vec<Value> = Vec::new();
+    let mut produced = 0usize;
     for item in &manifest.items {
-        let slides = cx.item_slides(item);
+        if produced >= MAX_IMPORT_SLIDES {
+            cx.notes.push(format!("Only the first {MAX_IMPORT_SLIDES} slides were imported."));
+            break;
+        }
+        let slides = cx.item_slides(item, &mut produced);
         if item.children.is_empty() {
             loose.extend(slides);
         } else {
@@ -151,13 +178,21 @@ pub(crate) fn classify_path(href: &str) -> Kind {
 
 impl Ctx<'_> {
     /// Slides for an item and, in order, everything beneath it.
-    fn item_slides(&mut self, item: &Item) -> Vec<Value> {
+    fn item_slides(&mut self, item: &Item, produced: &mut usize) -> Vec<Value> {
         let mut slides = Vec::new();
+        if *produced >= MAX_IMPORT_SLIDES {
+            return slides;
+        }
         if let Some(res) = item.resource_ref.as_deref().and_then(|r| self.manifest.resource(r)) {
-            slides.extend(self.resource_slides(&item.title, res));
+            let own = self.resource_slides(&item.title, res);
+            *produced += own.len();
+            slides.extend(own);
         }
         for child in &item.children {
-            slides.extend(self.item_slides(child));
+            if *produced >= MAX_IMPORT_SLIDES {
+                break;
+            }
+            slides.extend(self.item_slides(child, produced));
         }
         slides
     }
@@ -190,10 +225,25 @@ impl Ctx<'_> {
         slides
     }
 
+    /// Counts a page against the work budget; true when it is spent.
+    fn over_budget(&mut self, path: &str) -> bool {
+        self.work = self.work.saturating_add(self.pkg.get(path).map_or(0, |b| b.len() as u64));
+        if self.work <= MAX_CONVERT_BYTES {
+            return false;
+        }
+        if !self.work_said {
+            self.work_said = true;
+            self.notes.push("This package is very large, so the pages after the first few were kept as titles only.".into());
+        }
+        true
+    }
+
     /// Slides for one launchable resource.
     fn resource_slides(&mut self, title: &str, res: &Resource) -> Vec<Value> {
         let kind = classify(res);
+        let over = matches!(kind, Kind::Html | Kind::Qti) && self.launch_path(res).is_some_and(|p| self.over_budget(&p));
         let slides = match (kind, self.launch_path(res)) {
+            _ if over => Vec::new(),
             (Kind::Qti, _) => {
                 let slides = self.qti_slides(title, res);
                 match (slides.is_empty(), self.launch_path(res)) {
@@ -322,6 +372,56 @@ pub(crate) mod tests {
         let names: Vec<_> = got.assets.iter().map(|a| a.name.as_str()).collect();
         assert!(names.contains(&"i.png") && names.contains(&"b.swf"), "{names:?}");
         assert!(got.notes.len() >= 3);
+    }
+
+    fn many_items_package(items: usize, page: &str) -> Vec<u8> {
+        let mut m = String::from(r#"<?xml version="1.0"?><manifest xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2"><organizations default="o"><organization identifier="o"><title>Big</title>"#);
+        for i in 0..items {
+            m.push_str(&format!(r#"<item identifier="i{i}" identifierref="r"><title>Item {i}</title></item>"#));
+        }
+        m.push_str(r#"</organization></organizations><resources><resource identifier="r" type="webcontent" href="p.html"><file href="p.html"/></resource></resources></manifest>"#);
+        zip_of(&[("imsmanifest.xml", m.as_bytes()), ("p.html", page.as_bytes())])
+    }
+
+    #[test]
+    fn thousands_of_items_over_one_page_stop_at_the_slide_limit_in_bounded_time() {
+        let page = format!("<body>{}</body>", "<p>Some paragraph of text for the page.</p>".repeat(8_000));
+        let z = many_items_package(5_000, &page);
+        let start = std::time::Instant::now();
+        let got = crate::import(&z).unwrap();
+        let slides: usize = got.course.scenes.iter().map(|s| s.slides.len()).sum();
+        assert!(slides <= super::MAX_IMPORT_SLIDES, "{slides}");
+        assert!(got.notes.iter().any(|n| n.contains("Only the first")), "{:?}", got.notes);
+        assert!(start.elapsed().as_secs() < 30, "took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn items_that_share_a_page_parse_it_once() {
+        let page = "<body><p>Shared</p></body>";
+        let z = many_items_package(40, page);
+        let pkg = crate::archive::Package::read(&z).unwrap();
+        let manifest = crate::manifest::read(&pkg).unwrap();
+        let mut cx = super::Ctx::for_tests(&pkg, &manifest);
+        let mut produced = 0;
+        for item in &manifest.items {
+            let _ = cx.item_slides(item, &mut produced);
+        }
+        assert_eq!(cx.parses, 1);
+        assert_eq!(produced, 40);
+    }
+
+    #[test]
+    fn pages_past_the_work_budget_keep_their_titles_only() {
+        let z = many_items_package(3, "<body><p>Hello</p></body>");
+        let pkg = crate::archive::Package::read(&z).unwrap();
+        let manifest = crate::manifest::read(&pkg).unwrap();
+        let mut cx = super::Ctx::for_tests(&pkg, &manifest);
+        cx.work = super::MAX_CONVERT_BYTES;
+        let mut produced = 0;
+        let slides = cx.item_slides(&manifest.items[0], &mut produced);
+        assert_eq!(slides.len(), 1);
+        assert_eq!(cx.parses, 0);
+        assert!(cx.notes.iter().any(|n| n.contains("titles only")));
     }
 
     #[test]

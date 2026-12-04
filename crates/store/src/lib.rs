@@ -10,6 +10,7 @@
 mod assets;
 mod blob;
 mod courses;
+mod cpu;
 mod db;
 mod retention;
 mod reviews;
@@ -21,6 +22,7 @@ mod users;
 
 pub use assets::{AssetStore, Assets, NewAsset};
 pub use blob::{BlobReader, BlobStore, LocalBlobStore};
+pub use cpu::cpu;
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;
 pub use retention::{RetentionPolicy, RevisionMeta};
