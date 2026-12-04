@@ -126,6 +126,7 @@ impl MediaFiles {
         let mut used = vec![false; files.len()];
         // Only the hints some entry names need a lane of their own.
         let hints: HashSet<&str> = story.media.iter().filter_map(|m| m.file_hint.as_deref()).collect();
+        let longest_hint = hints.iter().map(|h| h.len()).max().unwrap_or(0);
         let mut all = Lanes::default();
         let mut hinted: HashMap<&str, Lanes> = HashMap::new();
         for (i, path) in files.iter().enumerate() {
@@ -135,7 +136,8 @@ impl MediaFiles {
             // `story/media/R<hint>.`: the file belongs to the hint before each dot.
             if !hints.is_empty() {
                 let name = path.strip_prefix(MEDIA_DIR).and_then(|n| n.strip_prefix('R')).unwrap_or("");
-                for (dot, _) in name.match_indices('.') {
+                // A hint is at most `longest_hint` long, so later dots cannot match.
+                for (dot, _) in name.match_indices('.').take_while(|(dot, _)| *dot <= longest_hint) {
                     if let Some(h) = hints.get(&name[..dot]) {
                         hinted.entry(h).or_default().push(i, &ext, len);
                     }
@@ -320,6 +322,17 @@ mod tests {
         let files = MediaFiles::build(&Story { media, ..Story::default() }, &pkg);
         assert!(started.elapsed().as_secs_f64() < 1.0, "took {:?}", started.elapsed());
         assert_eq!(files.path("m0"), None);
+    }
+
+    #[test]
+    fn long_dotted_names_cost_nothing_extra() {
+        let mut files: Vec<(String, Vec<u8>)> = (0..100).map(|i| (format!("story/media/Rz{}{i}.png", ".".repeat(60_000)), b"x".to_vec())).collect();
+        files.push(("story/media/Rq.a.png".into(), b"x".to_vec()));
+        let pkg = Package::from_files(files);
+        let started = std::time::Instant::now();
+        let files = MediaFiles::build(&Story { media: vec![item("m0", "Png", 1, Some("q"))], ..Story::default() }, &pkg);
+        assert!(started.elapsed().as_secs_f64() < 1.0, "took {:?}", started.elapsed());
+        assert_eq!(files.path("m0"), Some("story/media/Rq.a.png"), "the file named after the hint still wins");
     }
 
     #[test]

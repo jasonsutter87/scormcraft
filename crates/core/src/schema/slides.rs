@@ -623,6 +623,13 @@ impl Validate for SlideBase {
         v.len_between("name", &self.name, 1, MAX_NAME);
         v.opt_max_len("notes", &self.notes, MAX_TEXT);
         validate_block_list(v, "blocks", &self.blocks);
+        let mut total = 0usize;
+        for b in self.blocks.iter().chain(self.layers.iter().flat_map(|l| &l.blocks)) {
+            b.walk(&mut |_| total += 1);
+        }
+        if total > MAX_SLIDE_BLOCKS {
+            v.error("blocks", format!("a slide may hold at most {MAX_SLIDE_BLOCKS} objects, layers and groups included (got {total})"));
+        }
         v.nested("background", &self.background);
         v.nested("backgroundStack", &self.background_stack);
         v.nested("transition", &self.transition);
@@ -826,5 +833,23 @@ mod tests {
         let mut bad = a;
         bad.generated.get_mut(&en).unwrap().voice = "af\u{1}".into();
         assert!(bad.check().is_err(), "voice names are printable ASCII");
+    }
+
+    fn slide_of_blocks(groups: usize, per_group: usize) -> Slide {
+        let child = |n: usize| json!({ "id": format!("00000002-0000-4000-8000-{n:012}"), "type": "shape", "shape": "rectangle",
+            "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+        let blocks: Vec<_> = (0..groups)
+            .map(|g| json!({ "id": format!("00000003-0000-4000-8000-{g:012}"), "type": "group",
+                "children": (0..per_group).map(|n| child(g * 1000 + n)).collect::<Vec<_>>(),
+                "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }))
+            .collect();
+        serde_json::from_value(json!({ "id": ID, "name": "s", "type": "content", "blocks": blocks })).unwrap()
+    }
+
+    #[test]
+    fn a_slide_holds_a_bounded_number_of_blocks() {
+        assert!(slide_of_blocks(10, 400).check().is_ok());
+        let err = slide_of_blocks(20, 400).check().expect_err("8,020 objects is over the limit").to_string();
+        assert!(err.contains("at most 5000 objects"), "{err}");
     }
 }

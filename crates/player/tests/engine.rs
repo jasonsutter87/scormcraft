@@ -27,15 +27,20 @@ fn slide(n: u32, extra: Value) -> Value {
 }
 
 fn course(slides: Vec<Value>, extra: Value) -> Arc<Course> {
+    let c = course_unchecked(slides, extra);
+    scormcraft_core::Validate::check(&*c).unwrap();
+    c
+}
+
+/// A course the validator may refuse: the player must still cope with one.
+fn course_unchecked(slides: Vec<Value>, extra: Value) -> Arc<Course> {
     let mut c = json!({
         "id": id(1),
         "metadata": { "title": { "en": "Test" } },
         "scenes": [{ "id": id(2), "name": "Scene", "slides": slides }]
     });
     c.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
-    let c: Course = serde_json::from_value(c).unwrap();
-    scormcraft_core::Validate::check(&c).unwrap();
-    Arc::new(c)
+    Arc::new(serde_json::from_value(c).unwrap())
 }
 
 fn entered(fx: &[Effect]) -> Vec<Id> {
@@ -1404,8 +1409,14 @@ fn condition_heavy_course(blocks: u32, listeners: u32, conditions: u32) -> Arc<C
                               "stateConditions": checks, "actions": [add_one()] }));
     }
     let mut bs = vec![button(20), button(21)];
-    bs.extend((0..blocks).map(|n| button(5000 + n)));
-    course(vec![slide(10, json!({ "blocks": bs, "triggers": triggers }))], counter())
+    // Groups of 400, so the top-level list stays inside its limit.
+    for (g, chunk) in (0..blocks).collect::<Vec<_>>().chunks(400).enumerate() {
+        let kids: Vec<Value> = chunk.iter().map(|n| button(5000 + n)).collect();
+        bs.push(json!({ "id": id(900_000 + g as u32), "type": "group", "children": kids,
+                        "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }));
+    }
+    let slides = vec![slide(10, json!({ "blocks": bs, "triggers": triggers }))];
+    if blocks > 5_000 { course_unchecked(slides, counter()) } else { course(slides, counter()) }
 }
 
 #[test]
@@ -1425,4 +1436,24 @@ fn checking_too_many_state_conditions_stops_the_chain() {
     assert!(fx.iter().any(|e| matches!(e, Effect::TriggerLimit { .. })));
     let again = p.handle(Input::Tick { ms: 10.0 });
     assert!(!again.iter().any(|e| matches!(e, Effect::TriggerLimit { .. })));
+}
+
+#[test]
+fn a_big_slide_with_a_state_listener_stays_fast_per_click() {
+    let mut p = Player::new(condition_heavy_course(4_900, 1, 1), 1);
+    p.handle(Input::Start);
+    let started = std::time::Instant::now();
+    let fx = p.handle(Input::Click { block_id: iid(20) });
+    assert!(started.elapsed().as_secs_f64() < 0.1, "took {:?}", started.elapsed());
+    assert!(!fx.iter().any(|e| matches!(e, Effect::TriggerLimit { .. })));
+}
+
+#[test]
+fn an_enormous_slide_with_a_state_listener_stops_the_chain_early() {
+    let mut p = Player::new(condition_heavy_course(30_000, 1, 1), 1);
+    p.handle(Input::Start);
+    let started = std::time::Instant::now();
+    let fx = p.handle(Input::Click { block_id: iid(20) });
+    assert!(started.elapsed().as_secs_f64() < 1.0, "took {:?}", started.elapsed());
+    assert!(fx.iter().any(|e| matches!(e, Effect::TriggerLimit { .. })));
 }

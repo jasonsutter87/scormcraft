@@ -18,6 +18,8 @@ pub const MAX_URL: usize = 2_048;
 pub const MAX_COLOR: usize = 42;
 /// Items in a bounded list (slides, blocks, ...).
 pub const MAX_ITEMS: usize = 500;
+/// Blocks on one slide, counting its layers and everything inside groups.
+pub const MAX_SLIDE_BLOCKS: usize = 5_000;
 /// Entries in a bounded map.
 pub const MAX_RECORD_KEYS: usize = 1_000;
 /// Locales in a localized string.

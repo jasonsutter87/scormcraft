@@ -12,6 +12,8 @@ use crate::error::ImportError;
 
 /// Most entries a file may hold.
 pub const MAX_ENTRIES: usize = 10_000;
+/// Longest entry name, in bytes. No real package comes near it.
+pub const MAX_NAME_BYTES: usize = 1_024;
 /// Most bytes all entries may expand to.
 pub const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Once this much has expanded, the file must not be more than
@@ -50,6 +52,9 @@ impl Package {
         let mut total: u64 = 0;
         for i in 0..zip.len() {
             let entry = zip.by_index(i).map_err(|e| ImportError::NotAZip(e.to_string()))?;
+            if entry.name_raw().len() > MAX_NAME_BYTES {
+                return Err(ImportError::Limit("entry name length"));
+            }
             let raw = String::from_utf8_lossy(entry.name_raw()).into_owned();
             let is_dir = entry.is_dir();
             let path = normalize_entry(&raw)?;
@@ -69,6 +74,12 @@ impl Package {
             pkg.files.insert(path, data);
         }
         Ok(pkg)
+    }
+
+    /// A package made from files already in memory, names unchecked.
+    #[cfg(test)]
+    pub(crate) fn from_files(files: Vec<(String, Vec<u8>)>) -> Self {
+        Package { files: files.into_iter().collect() }
     }
 
     pub fn get(&self, path: &str) -> Option<&[u8]> {
@@ -217,6 +228,14 @@ mod tests {
         assert_eq!(p.get("a/b.txt"), Some(&b"hi"[..]));
         assert_eq!(p.get("c/d.txt"), Some(&b"yo"[..]));
         assert_eq!(p.paths_under("").count(), 2);
+    }
+
+    #[test]
+    fn rejects_very_long_entry_names() {
+        let ok = format!("{}.txt", "a".repeat(MAX_NAME_BYTES - 4));
+        assert!(Package::read(&zip_of(&[(ok.as_str(), b"x")])).is_ok());
+        let long = format!("{}.txt", "a".repeat(MAX_NAME_BYTES));
+        assert!(matches!(Package::read(&zip_of(&[(long.as_str(), b"x")])), Err(ImportError::Limit("entry name length"))));
     }
 
     #[test]

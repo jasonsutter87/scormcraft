@@ -80,8 +80,10 @@ pub const MAX_LAYOUT_COPIES: usize = 50_000;
 
 /// Most bytes (as JSON) of layout objects the whole import copies onto slides
 /// and layers: the objects' own size counts, so a few heavy ones (many
-/// states, long paths or text) cost what they weigh.
-pub const MAX_LAYOUT_BYTES: usize = 32 * 1024 * 1024;
+/// states, long paths or text) cost what they weigh. Kept under the 16 MiB a
+/// server accepts for a whole course, so heavy layouts stop early rather than
+/// being built and then refused.
+pub const MAX_LAYOUT_BYTES: usize = 12 * 1024 * 1024;
 
 /// Counts the bytes a value serialises to without keeping them.
 struct Counter(usize);
