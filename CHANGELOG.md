@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **The studio speaks Spanish and Brazilian Portuguese** (#156). Pick a language under File > Settings > Language, or in Appearance; the menus, ribbon, panels, dialogs and messages switch at once, without reloading. The first time it starts, the studio follows your browser's or Mac's language, and English stays the fallback. Your courses keep their own language. Translations live in `crates/i18n/catalogs`, one file per language, with a glossary of the terms they use; a test fails if any studio text is missing a translation, so new text can't ship in English only.
+
 ## [0.2.1] - 2026-12-03
 
 Storyline courses import far more faithfully (motion paths, hotspots, animations, shapes, triggers, fonts and colours), course cards show their first slide, and fixes from 0.2.0.
