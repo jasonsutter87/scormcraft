@@ -14,7 +14,8 @@ pub mod files;
 pub mod store;
 
 pub use color::{contrast, parse_color, Rgb};
-use crate::i18n::mark;
+use crate::i18n::{mark, tr};
+use crate::trf;
 use color::{hex, mix, readable, WHITE};
 
 use serde::{Deserialize, Serialize};
@@ -91,6 +92,17 @@ pub const FONTS: [(&str, &str); 4] = [
     ("Monospace", "ui-monospace, Menlo, Consolas, monospace"),
 ];
 
+/// The built-in skins' ids, names and blurbs. Names and blurbs are English,
+/// translated where shown (see [`Skin::display_name`]); a skin's stored name
+/// is never translated.
+const BUILTIN_TEXT: [(&str, &str, &str); 5] = [
+    ("classic", mark("Classic"), mark("Light grey chrome, a white ribbon with tabs and a blue accent, as in Office apps.")),
+    ("workshop", mark("Workshop"), mark("The SCORMCraft look: eucalyptus green on drafting paper, with a floating toolbar.")),
+    ("night-gum", mark("Night Gum"), mark("Dark eucalyptus with a pale gum-leaf accent, easy on the eyes after dark.")),
+    ("studio", mark("Studio"), mark("Clean cool greys with a calm slate-blue accent.")),
+    ("high-contrast", mark("High Contrast"), mark("Black on white with strong borders and a heavy focus ring (WCAG AAA).")),
+];
+
 fn make(id: &str, name: &str, blurb: &str, layout: Layout, radius: u32, font: &str, c: [&str; 12]) -> Skin {
     let colors: Vec<(String, String)> = COLORS.iter().zip(c).map(|((k, _), v)| ((*k).to_owned(), v.to_owned())).collect();
     let mut s = Skin { id: id.into(), name: name.into(), blurb: blurb.into(), dark: false, layout, colors, radius, font: font.into() };
@@ -106,45 +118,45 @@ pub fn builtins() -> Vec<Skin> {
     use Layout::*;
     vec![
         make(
-            "classic",
-            "Classic",
-            "Light grey chrome, a white ribbon with tabs and a blue accent, as in Office apps.",
+            BUILTIN_TEXT[0].0,
+            BUILTIN_TEXT[0].1,
+            BUILTIN_TEXT[0].2,
             Ribbon,
             3,
             SYSTEM_FONT,
             ["#e6e7e9", "#ffffff", "#1b1c1e", "#464a51", "#585d66", "#c2c6cc", "#e7e9ec", "#1a68d3", "#ffffff", "#157a3a", "#b42318", "#9a5200"],
         ),
         make(
-            "workshop",
-            "Workshop",
-            "The SCORMCraft look: eucalyptus green on drafting paper, with a floating toolbar.",
+            BUILTIN_TEXT[1].0,
+            BUILTIN_TEXT[1].1,
+            BUILTIN_TEXT[1].2,
             Floating,
             10,
             FONTS[1].1,
             ["#f6f1e4", "#fffdf7", "#15131c", "#4b4658", "#5f5a6b", "#d8cfb8", "#efe9da", "#1f6b5c", "#ffffff", "#15803d", "#b91c1c", "#9a4a06"],
         ),
         make(
-            "night-gum",
-            "Night Gum",
-            "Dark eucalyptus with a pale gum-leaf accent, easy on the eyes after dark.",
+            BUILTIN_TEXT[2].0,
+            BUILTIN_TEXT[2].1,
+            BUILTIN_TEXT[2].2,
             Floating,
             10,
             FONTS[1].1,
             ["#0b2a24", "#10332c", "#f6f1e4", "#c3d6cf", "#a2bdb3", "#2d5a4f", "#18453c", "#9fd8c6", "#0b2a24", "#7fd69b", "#ffa49c", "#f2c06b"],
         ),
         make(
-            "studio",
-            "Studio",
-            "Clean cool greys with a calm slate-blue accent.",
+            BUILTIN_TEXT[3].0,
+            BUILTIN_TEXT[3].1,
+            BUILTIN_TEXT[3].2,
             Floating,
             8,
             SYSTEM_FONT,
             ["#eceff3", "#ffffff", "#191c22", "#444a56", "#586070", "#d0d5dd", "#e6e9ee", "#35598a", "#ffffff", "#15803d", "#b42318", "#9a5200"],
         ),
         make(
-            "high-contrast",
-            "High Contrast",
-            "Black on white with strong borders and a heavy focus ring (WCAG AAA).",
+            BUILTIN_TEXT[4].0,
+            BUILTIN_TEXT[4].1,
+            BUILTIN_TEXT[4].2,
             Ribbon,
             2,
             SYSTEM_FONT,
@@ -266,24 +278,43 @@ impl Skin {
         serde_json::to_string_pretty(&v).unwrap_or_default()
     }
 
+    /// The name to show: a built-in skin's name in the studio's language,
+    /// anything else (including an edited built-in) as it is stored.
+    #[allow(dead_code)] // for skin/dialog.rs, which shows `s.name` today
+    pub fn display_name(&self) -> String {
+        match BUILTIN_TEXT.iter().find(|b| b.0 == self.id && b.1 == self.name) {
+            Some(b) => tr(b.1).to_owned(),
+            None => self.name.clone(),
+        }
+    }
+
+    /// The blurb to show, translated the same way as [`Skin::display_name`].
+    #[allow(dead_code)] // for skin/dialog.rs, which shows `blurb` today
+    pub fn display_blurb(&self) -> String {
+        match BUILTIN_TEXT.iter().find(|b| b.0 == self.id && b.2 == self.blurb) {
+            Some(b) => tr(b.2).to_owned(),
+            None => self.blurb.clone(),
+        }
+    }
+
     /// Contrast problems with this skin's text colours, for the dialog.
     pub fn contrast_notes(&self) -> Vec<String> {
         let mut out = Vec::new();
-        let mut check = |fg: &str, bg: &str, label: &str| {
+        let mut check = |fg: &str, bg: &str, label: &'static str| {
             let c = contrast(self.rgb(fg), self.rgb(bg));
             if c < 4.5 {
-                out.push(format!("{label} has a contrast of {c:.1}:1; 4.5:1 is needed to be readable."));
+                out.push(trf!("{label} has a contrast of {ratio}:1; 4.5:1 is needed to be readable.", label = tr(label), ratio = format!("{c:.1}")));
             }
         };
-        check("ink", "bg", "Text on the background");
-        check("ink", "surface", "Text on panels");
-        check("muted", "surface", "Secondary text on panels");
-        check("muted", "bg", "Secondary text on the background");
-        check("faint", "surface", "Hints on panels");
-        check("accent-ink", "accent", "Text on the accent");
-        check("accent", "surface", "The accent on panels");
-        for (k, label) in [("good", "Success"), ("bad", "Error"), ("warn", "Warning")] {
-            check(k, "surface", &format!("{label} text on panels"));
+        check("ink", "bg", mark("Text on the background"));
+        check("ink", "surface", mark("Text on panels"));
+        check("muted", "surface", mark("Secondary text on panels"));
+        check("muted", "bg", mark("Secondary text on the background"));
+        check("faint", "surface", mark("Hints on panels"));
+        check("accent-ink", "accent", mark("Text on the accent"));
+        check("accent", "surface", mark("The accent on panels"));
+        for (k, label) in [("good", mark("Success text on panels")), ("bad", mark("Error text on panels")), ("warn", mark("Warning text on panels"))] {
+            check(k, "surface", label);
         }
         out
     }
@@ -308,21 +339,21 @@ pub struct Parsed {
 /// error; a bad token falls back to Classic's value for it and is noted.
 pub fn parse(text: &str) -> Result<Parsed, String> {
     if text.len() > MAX_FILE {
-        return Err(format!("That file is too big for a skin (over {} KB).", MAX_FILE / 1024));
+        return Err(trf!("That file is too big for a skin (over {size} KB).", size = MAX_FILE / 1024));
     }
-    let v: Value = serde_json::from_str(text).map_err(|_| "That isn't a skin file (not valid JSON).".to_owned())?;
-    let obj = v.as_object().ok_or("That isn't a skin file.")?;
+    let v: Value = serde_json::from_str(text).map_err(|_| tr("That isn't a skin file (not valid JSON).").to_owned())?;
+    let obj = v.as_object().ok_or_else(|| tr("That isn't a skin file."))?;
     if obj.get("format").and_then(Value::as_str) != Some(FORMAT) {
-        return Err("That isn't a SCORMCraft skin file.".into());
+        return Err(tr("That isn't a SCORMCraft skin file.").into());
     }
     match obj.get("version").and_then(Value::as_u64) {
         Some(n) if n <= VERSION as u64 => {}
-        _ => return Err("That skin file is from a newer version of SCORMCraft.".into()),
+        _ => return Err(tr("That skin file is from a newer version of SCORMCraft.").into()),
     }
     let base = classic();
     let mut notes = Vec::new();
     let name = clean_text(obj.get("name"), MAX_NAME).filter(|s| !s.is_empty()).unwrap_or_else(|| {
-        notes.push("The skin had no usable name, so it is called \"Imported skin\".".into());
+        notes.push(tr("The skin had no usable name, so it is called \"Imported skin\".").into());
         "Imported skin".into()
     });
     let blurb = clean_text(obj.get("blurb"), MAX_BLURB).unwrap_or_default();
@@ -330,7 +361,7 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
         Some("ribbon") => Layout::Ribbon,
         Some("floating") => Layout::Floating,
         _ => {
-            notes.push("The layout wasn't \"ribbon\" or \"floating\"; using the ribbon.".into());
+            notes.push(tr("The layout wasn't \"ribbon\" or \"floating\"; using the ribbon.").into());
             Layout::Ribbon
         }
     };
@@ -344,12 +375,12 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
             Some(Value::String(s)) if s.len() <= MAX_TOKEN => match parse_color(s) {
                 Some(c) => hex(c),
                 None => {
-                    notes.push(format!("{label}: \"{}\" isn't a plain colour; using the default.", shorten(s)));
+                    notes.push(trf!("{label}: \"{value}\" isn't a plain colour; using the default.", label = tr(label), value = shorten(s)));
                     fallback
                 }
             },
             Some(_) => {
-                notes.push(format!("{label}: not a colour; using the default."));
+                notes.push(trf!("{label}: not a colour; using the default.", label = tr(label)));
                 fallback
             }
         };
@@ -358,22 +389,22 @@ pub fn parse(text: &str) -> Result<Parsed, String> {
     let radius = match tokens.get("radius") {
         None => base.radius,
         Some(Value::String(s)) => parse_px(s).filter(|n| *n <= MAX_RADIUS).unwrap_or_else(|| {
-            notes.push(format!("Corner radius: \"{}\" isn't a length from 0px to {MAX_RADIUS}px; using the default.", shorten(s)));
+            notes.push(trf!("Corner radius: \"{value}\" isn't a length from 0px to {max}px; using the default.", value = shorten(s), max = MAX_RADIUS));
             base.radius
         }),
         Some(_) => {
-            notes.push("Corner radius: not a length; using the default.".into());
+            notes.push(tr("Corner radius: not a length; using the default.").into());
             base.radius
         }
     };
     let font = match tokens.get("font") {
         None => base.font.clone(),
         Some(Value::String(s)) => clean_font(s).unwrap_or_else(|| {
-            notes.push(format!("Font: \"{}\" isn't a plain list of font names; using the default.", shorten(s)));
+            notes.push(trf!("Font: \"{value}\" isn't a plain list of font names; using the default.", value = shorten(s)));
             base.font.clone()
         }),
         Some(_) => {
-            notes.push("Font: not a font list; using the default.".into());
+            notes.push(tr("Font: not a font list; using the default.").into());
             base.font.clone()
         }
     };

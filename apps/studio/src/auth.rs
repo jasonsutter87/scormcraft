@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 use scormcraft_api::{LoginRequest, SignupRequest};
 
+use crate::i18n::{mark, tr};
 use crate::{api, Route, Session};
 
 /// The words and password rules that differ between the two modes.
@@ -17,27 +18,27 @@ struct Mode {
 }
 
 const SIGN_IN: Mode = Mode {
-    subtitle: "Sign in to continue",
-    submit: "Sign in",
-    switch_to_other: "Create an account",
+    subtitle: mark("Sign in to continue"),
+    submit: mark("Sign in"),
+    switch_to_other: mark("Create an account"),
     password_min: "1",
     password_autocomplete: "current-password",
 };
 
 const SIGN_UP: Mode = Mode {
-    subtitle: "Create your organisation",
-    submit: "Create account",
-    switch_to_other: "I already have an account",
+    subtitle: mark("Create your organisation"),
+    submit: mark("Create account"),
+    switch_to_other: mark("I already have an account"),
     password_min: "10",
     password_autocomplete: "new-password",
 };
 
 /// Said on the sign-in form of a server that has closed sign-up.
-const SIGNUP_CLOSED: &str = "Sign-up is closed on this server. To join, ask an owner of your organisation to invite you; their email has a link to open.";
+const SIGNUP_CLOSED: &str = mark("Sign-up is closed on this server. To join, ask an owner of your organisation to invite you; their email has a link to open.");
 
 /// Said under the sign-up form on an invitation's page, when the server has
 /// closed sign-up: the invitation is what lets this address make an account.
-const SIGNUP_BY_INVITATION: &str = "Sign-up is closed on this server, but the address your invitation was sent to may make an account here.";
+const SIGNUP_BY_INVITATION: &str = mark("Sign-up is closed on this server, but the address your invitation was sent to may make an account here.");
 
 /// Whether to offer "Create an account": the server takes sign-ups, or this
 /// is an invitation's page.
@@ -47,7 +48,7 @@ fn offer_sign_up(server_open: bool, stay: bool) -> bool {
 
 /// What the form says when signing in or up fails.
 fn auth_error(e: &api::ApiError) -> String {
-    if e.is_unauthorized() { "That email and password don't match.".into() } else { e.describe() }
+    if e.is_unauthorized() { tr("That email and password don't match.").into() } else { e.describe() }
 }
 
 /// Sign in or sign up. `stay` keeps the visitor on the page they are on
@@ -93,14 +94,14 @@ pub fn AuthPage(#[props(default)] stay: bool) -> Element {
     rsx! {
         main { class: "studio-auth",
             form { class: "studio-card", onsubmit: submit,
-                h1 { "SCORMCraft Studio" }
-                p { class: "studio-muted", "{mode.subtitle}" }
+                h1 { {tr("SCORMCraft Studio")} }
+                p { class: "studio-muted", {tr(mode.subtitle)} }
                 if signing_up() {
-                    label { "Your name" input { r#type: "text", required: true, autocomplete: "name", value: "{name}", oninput: move |e| name.set(e.value()) } }
-                    label { "Organisation" input { r#type: "text", required: true, autocomplete: "organization", value: "{org}", oninput: move |e| org.set(e.value()) } }
+                    label { {tr("Your name")} input { r#type: "text", required: true, autocomplete: "name", value: "{name}", oninput: move |e| name.set(e.value()) } }
+                    label { {tr("Organisation")} input { r#type: "text", required: true, autocomplete: "organization", value: "{org}", oninput: move |e| org.set(e.value()) } }
                 }
-                label { "Email" input { r#type: "email", required: true, autocomplete: "email", value: "{email}", oninput: move |e| email.set(e.value()) } }
-                label { "Password"
+                label { {tr("Email")} input { r#type: "email", required: true, autocomplete: "email", value: "{email}", oninput: move |e| email.set(e.value()) } }
+                label { {tr("Password")}
                     input {
                         r#type: "password",
                         required: true,
@@ -114,9 +115,9 @@ pub fn AuthPage(#[props(default)] stay: bool) -> Element {
                     p { class: "studio-error", role: "alert", "{e}" }
                 }
                 if signing_up() && !server_open {
-                    p { class: "studio-muted", role: "note", "{SIGNUP_BY_INVITATION}" }
+                    p { class: "studio-muted", role: "note", {tr(SIGNUP_BY_INVITATION)} }
                 }
-                button { r#type: "submit", class: "studio-button", disabled: busy(), "{mode.submit}" }
+                button { r#type: "submit", class: "studio-button", disabled: busy(), {tr(mode.submit)} }
                 if can_sign_up || signing_up() {
                     button {
                         r#type: "button",
@@ -125,10 +126,10 @@ pub fn AuthPage(#[props(default)] stay: bool) -> Element {
                             signing_up.toggle();
                             error.set(None);
                         },
-                        "{mode.switch_to_other}"
+                        {tr(mode.switch_to_other)}
                     }
                 } else {
-                    p { class: "studio-muted", role: "note", "{SIGNUP_CLOSED}" }
+                    p { class: "studio-muted", role: "note", {tr(SIGNUP_CLOSED)} }
                 }
             }
         }

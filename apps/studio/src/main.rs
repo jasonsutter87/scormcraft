@@ -29,6 +29,8 @@ compile_error!("`try` is the studio without a server and `desktop` has one insid
 use dioxus::prelude::*;
 use scormcraft_api::{Me, TenantInfo};
 
+use crate::i18n::tr;
+
 const STYLES: &str = include_str!("studio.css");
 
 /// One person and no accounts: the desktop app, and the in-browser studio at
@@ -286,7 +288,7 @@ fn Account() -> Element {
 fn Editor(id: String) -> Element {
     match scormcraft_core::Id::try_from(id) {
         Ok(id) => rsx! { editor::EditorPage { key: "{id}", course_id: id } },
-        Err(_) => rsx! { div { class: "studio-empty", "That isn't a valid course link." } },
+        Err(_) => rsx! { div { class: "studio-empty", {tr("That isn't a valid course link.")} } },
     }
 }
 
@@ -321,7 +323,7 @@ fn Shell() -> Element {
     let in_editor = matches!(use_route::<Route>(), Route::Editor { .. });
     rsx! {
         match (&*loaded.read_unchecked(), me) {
-            (Some(Err(e)), _) => rsx! { div { class: "studio-empty", role: "alert", "Couldn't reach the server: {e}" } },
+            (Some(Err(e)), _) => rsx! { div { class: "studio-empty", role: "alert", {trf!("Couldn't reach the server: {reason}", reason = e)} } },
             (_, Some(_)) => rsx! {
                 div { class: "studio",
                     if !in_editor {
@@ -342,7 +344,7 @@ fn Shell() -> Element {
                     Outlet::<Route> {}
                 }
             },
-            _ => rsx! { div { class: "studio-empty", "Loading…" } },
+            _ => rsx! { div { class: "studio-empty", {tr("Loading…")} } },
         }
     }
 }
@@ -361,7 +363,7 @@ fn DesktopUpdatesMenu() -> Element {
 fn HeaderActions() -> Element {
     if LOCAL {
         return rsx! {
-            Link { class: "studio-button ghost small", to: Route::Assets {}, "Assets" }
+            Link { class: "studio-button ghost small", to: Route::Assets {}, {tr("Assets")} }
             DesktopUpdatesMenu {}
         };
     }
@@ -383,17 +385,17 @@ pub(crate) fn UserMenu() -> Element {
                 r#type: "button",
                 class: "avatar",
                 title: "{me.user.name}",
-                "aria-label": "Account",
+                "aria-label": tr("Account"),
                 "aria-haspopup": "menu",
                 "aria-expanded": if open() { "true" } else { "false" },
                 onclick: move |_| open.toggle(),
                 "{initials}"
             }
             if open() {
-                editor::PopoverMenu { class: "popover right", label: "Account", open,
+                editor::PopoverMenu { class: "popover right", label: tr("Account"), open,
                     div { class: "popover-title", "{me.user.name}" }
                     if me.tenants.len() > 1 {
-                        div { class: "popover-title", "Organisations" }
+                        div { class: "popover-title", {tr("Organisations")} }
                         for t in me.tenants.clone() {
                             button {
                                 key: "{t.id}",
@@ -412,7 +414,7 @@ pub(crate) fn UserMenu() -> Element {
                                 },
                                 span { "{t.name}" }
                                 if t.suspended {
-                                    span { class: "popover-hint", "access off" }
+                                    span { class: "popover-hint", {tr("access off")} }
                                 }
                             }
                         }
@@ -422,14 +424,14 @@ pub(crate) fn UserMenu() -> Element {
                         role: "menuitem",
                         class: "popover-item",
                         onclick: move |_| { nav.push(Route::Account {}); },
-                        span { "Account" }
+                        span { {tr("Account")} }
                     }
                     button {
                         r#type: "button",
                         role: "menuitem",
                         class: "popover-item",
                         onclick: move |_| { nav.push(Route::Assets {}); },
-                        span { "Assets" }
+                        span { {tr("Assets")} }
                     }
                     if session.tenant.read().as_ref().is_some_and(|t| t.role.allows(scormcraft_core::access::Permission::ManageMembers)) {
                         button {
@@ -437,7 +439,7 @@ pub(crate) fn UserMenu() -> Element {
                             role: "menuitem",
                             class: "popover-item",
                             onclick: move |_| { nav.push(Route::Team {}); },
-                            span { "Team" }
+                            span { {tr("Team")} }
                         }
                     }
                     button {
@@ -451,7 +453,7 @@ pub(crate) fn UserMenu() -> Element {
                             s.tenant.set(None);
                             nav.replace(Route::Login {});
                         },
-                        span { "Sign out" }
+                        span { {tr("Sign out")} }
                     }
                 }
             }

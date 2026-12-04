@@ -23,6 +23,8 @@ use scormcraft_theme_packs::Package;
 use serde::{Deserialize, Serialize};
 
 use crate::http::{Req, Resp};
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 /// Where the studio is served from. Kept files live under it, so the service
 /// worker (scoped to it) can answer for them.
@@ -56,7 +58,7 @@ const MAX_EXPANDED_BYTES: u64 = 512 * 1024 * 1024;
 const MAX_MEDIA_BYTES: usize = 512 * 1024 * 1024;
 
 /// Where the browser version can't do something, it says so in these words.
-const NEEDS_APP: &str = "This needs the SCORMCraft app. The version at tryscormcraft.com/try runs in your browser without a server; download the app to do this.";
+const NEEDS_APP: &str = mark("This needs the SCORMCraft app. The version at tryscormcraft.com/try runs in your browser without a server; download the app to do this.");
 
 /// Media types kept, with the asset kind and file extension each maps to (as
 /// the server's store).
@@ -429,19 +431,19 @@ fn error(status: u16, code: &str, message: impl Into<String>) -> Resp {
 }
 
 fn invalid(issues: Vec<Issue>, notes: Vec<String>) -> Resp {
-    json(422, &ErrorBody { error: error_code::INVALID.into(), message: "validation failed".into(), issues, current_revision: None, notes })
+    json(422, &ErrorBody { error: error_code::INVALID.into(), message: tr("validation failed").into(), issues, current_revision: None, notes })
 }
 
 fn not_found() -> Resp {
-    error(404, error_code::NOT_FOUND, "not found")
+    error(404, error_code::NOT_FOUND, tr("not found"))
 }
 
 fn needs_app() -> Resp {
-    error(503, error_code::UNAVAILABLE, NEEDS_APP)
+    error(503, error_code::UNAVAILABLE, tr(NEEDS_APP))
 }
 
 fn too_large(limit: usize) -> Resp {
-    error(413, error_code::PAYLOAD_TOO_LARGE, format!("the browser version takes files up to {} MiB", limit >> 20))
+    error(413, error_code::PAYLOAD_TOO_LARGE, trf!("the browser version takes files up to {size} MiB", size = limit >> 20))
 }
 
 fn read_json<T: serde::de::DeserializeOwned>(req: &Req) -> Result<T, Resp> {
@@ -509,7 +511,7 @@ fn tenant_route(s: &mut Store, m: &str, parts: &[&str], req: &Req) -> Resp {
                 Err(r) => return r,
             };
             if s.courses.contains_key(&course.id) {
-                return error(409, error_code::ALREADY_EXISTS, "this organisation already has a course with that id");
+                return error(409, error_code::ALREADY_EXISTS, tr("this organisation already has a course with that id"));
             }
             let entry = CourseEntry::new(course.clone(), now());
             let res = entry.response();
@@ -531,7 +533,7 @@ fn tenant_route(s: &mut Store, m: &str, parts: &[&str], req: &Req) -> Resp {
         ("DELETE", ["assets", id]) => {
             let Some(i) = s.assets.iter().position(|a| a.id.as_str() == *id) else { return not_found() };
             if usage(s).iter().any(|u| u.asset_id.as_str() == *id) {
-                return error(409, error_code::IN_USE, "a course or theme pack still uses this file");
+                return error(409, error_code::IN_USE, tr("a course or theme pack still uses this file"));
             }
             let a = s.assets.remove(i);
             s.dirty.extend([Dirty::DropFile(file_key(&s.tenant.id, a.path.as_str())), Dirty::State]);
@@ -570,7 +572,7 @@ fn course_route(s: &mut Store, m: &str, id: &Id, parts: &[&str], req: &Req) -> R
             if body.revision != entry.revision() {
                 return json(409, &ErrorBody {
                     error: error_code::CONFLICT.into(),
-                    message: "the course was changed in another window; reload and reapply your edit".into(),
+                    message: tr("the course was changed in another window; reload and reapply your edit").into(),
                     issues: vec![],
                     current_revision: Some(entry.revision()),
                     notes: vec![],
@@ -648,14 +650,14 @@ fn usage(s: &Store) -> Vec<AssetUsage> {
 /// Keep a file as one of the organisation's assets; its record, or why not.
 async fn keep_file(tenant: &Id, name: &str, mime: &str, tags: Vec<String>, bytes: &[u8]) -> Result<Asset, String> {
     let mime = mime.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
-    let (_, kind, ext) = ALLOWED.iter().find(|(t, ..)| *t == mime).ok_or_else(|| format!("{mime} is not a file type SCORMCraft keeps"))?;
+    let (_, kind, ext) = ALLOWED.iter().find(|(t, ..)| *t == mime).ok_or_else(|| trf!("{mime} is not a file type SCORMCraft keeps", mime = mime))?;
     if bytes.len() > MAX_UPLOAD_BYTES {
-        return Err(format!("over the {} MiB limit", MAX_UPLOAD_BYTES >> 20));
+        return Err(trf!("over the {size} MiB limit", size = MAX_UPLOAD_BYTES >> 20));
     }
     let id = Id::new();
     let path = AssetPath::try_from(format!("media/{id}.{ext}")).map_err(|e| e.to_string())?;
     if !keep::put(&file_key(tenant, path.as_str()), bytes, &mime).await {
-        return Err("this browser would not store it (it may be full, or in a private window)".into());
+        return Err(tr("this browser would not store it (it may be full, or in a private window)").into());
     }
     let at = now();
     Ok(Asset {
@@ -689,7 +691,7 @@ async fn upload(req: &Req) -> Resp {
     // The type is only a claim: the file must start the way that kind of file does.
     let kind = mime.split(';').next().unwrap_or_default().trim();
     if !bytes.is_empty() && scormcraft_core::media::recognises(kind) && !scormcraft_core::media::looks_like(kind, bytes) {
-        return invalid(vec![Issue { path: "/file".into(), message: format!("{name} is not really {kind}: its contents are something else") }], vec![]);
+        return invalid(vec![Issue { path: "/file".into(), message: trf!("{name} is not really {kind}: its contents are something else", name = name, kind = kind) }], vec![]);
     }
     let tenant = with_store(|s| s.tenant.id.clone());
     match keep_file(&tenant, &name, &mime, vec![], bytes).await {
@@ -737,8 +739,8 @@ fn convert(body: &[u8]) -> Result<Converted, Resp> {
         if body.len() > MAX_JSON_BYTES {
             return Err(too_large(MAX_JSON_BYTES));
         }
-        let text = std::str::from_utf8(body).map_err(|_| error(400, error_code::MALFORMED, "the file is neither a zip nor UTF-8 JSON"))?;
-        let value: serde_json::Value = serde_json::from_str(text).map_err(|e| error(400, error_code::MALFORMED, format!("not JSON: {e}")))?;
+        let text = std::str::from_utf8(body).map_err(|_| error(400, error_code::MALFORMED, tr("the file is neither a zip nor UTF-8 JSON")))?;
+        let value: serde_json::Value = serde_json::from_str(text).map_err(|e| error(400, error_code::MALFORMED, trf!("not JSON: {reason}", reason = e)))?;
         let course = Course::from_value(value).map_err(|e| course_error(e, vec![]))?;
         return Ok(Converted { course, notes: vec![], assets: vec![], tag: "", format: "scormcraft".into() });
     }
@@ -762,13 +764,13 @@ fn convert(body: &[u8]) -> Result<Converted, Resp> {
 fn disguised(a: &scormcraft_scorm::ImportAsset) -> Option<String> {
     let mime = a.mime_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
     let head = &a.bytes[..a.bytes.len().min(scormcraft_core::media::HEAD_BYTES)];
-    (scormcraft_core::media::recognises(&mime) && !scormcraft_core::media::looks_like(&mime, head)).then(|| format!("{} is not a {mime} file", a.name))
+    (scormcraft_core::media::recognises(&mime) && !scormcraft_core::media::looks_like(&mime, head)).then(|| trf!("{name} is not a {mime} file", name = a.name, mime = mime))
 }
 
 async fn import(req: &Req) -> Resp {
     let body = req.body.as_deref().unwrap_or_default();
     if body.len() > MAX_IMPORT_BYTES {
-        let msg = format!("the browser version imports files up to {} MB; the desktop app imports up to 1 GB", MAX_IMPORT_BYTES >> 20);
+        let msg = trf!("the browser version imports files up to {size} MB; the desktop app imports up to 1 GB", size = MAX_IMPORT_BYTES >> 20);
         return error(413, error_code::PAYLOAD_TOO_LARGE, msg);
     }
     let Converted { mut course, mut notes, assets, tag, format } = match convert(body) {
@@ -791,7 +793,7 @@ async fn import(req: &Req) -> Resp {
             }
             Err(why) => {
                 pending += 1;
-                notes.push(format!("Couldn't keep {}: {why}", a.source_path));
+                notes.push(trf!("Couldn't keep {file}: {why}", file = a.source_path, why = why));
             }
         }
     }
@@ -823,7 +825,7 @@ async fn install(tenant: &Id, package: Package, builtin: bool) -> Result<(ThemeP
     let mut kept = Vec::new();
     for file in package.pack.referenced_files() {
         let Some(bytes) = package.files.get(&file) else { continue };
-        let mime = Package::mime_of(&file).ok_or_else(|| format!("{file} is not a file type SCORMCraft keeps"))?;
+        let mime = Package::mime_of(&file).ok_or_else(|| trf!("{file} is not a file type SCORMCraft keeps", file = file))?;
         let name = file.rsplit('/').next().unwrap_or(&file).to_owned();
         match keep_file(tenant, &name, mime, vec![tag.clone()], bytes).await {
             Ok(a) => {
@@ -880,7 +882,7 @@ async fn player() -> Result<PlayerFiles, Resp> {
     if let Some(p) = PLAYER.with(|p| p.borrow().clone()) {
         return Ok(p);
     }
-    let missing = || error(503, error_code::UNAVAILABLE, "The course player didn't load, so this can't export right now. Reload the page and try again.");
+    let missing = || error(503, error_code::UNAVAILABLE, tr("The course player didn't load, so this can't export right now. Reload the page and try again."));
     let list = keep::fetch(&format!("{BASE}/player/files.json")).await.ok_or_else(missing)?;
     let names: Vec<String> = serde_json::from_slice(&list).map_err(|_| missing())?;
     let mut files = Vec::new();
@@ -930,7 +932,7 @@ async fn export(id: &str, req: &Req) -> Resp {
         let Some(bytes) = keep::get(&file_key(&tenant, src.as_str())).await else { continue };
         total += bytes.len();
         if total > MAX_MEDIA_BYTES {
-            return error(413, error_code::PAYLOAD_TOO_LARGE, format!("the course's files are over the {} MiB export limit", MAX_MEDIA_BYTES >> 20));
+            return error(413, error_code::PAYLOAD_TOO_LARGE, trf!("the course's files are over the {size} MiB export limit", size = MAX_MEDIA_BYTES >> 20));
         }
         media.insert(src, bytes);
     }

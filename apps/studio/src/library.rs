@@ -6,6 +6,8 @@ use scormcraft_core::schema::Course;
 use scormcraft_core::Id;
 
 use crate::editor::{Dialog, Icon, MenuItem, PopoverMenu};
+use crate::i18n::tr;
+use crate::trf;
 use crate::{api, Route, Session};
 
 /// A new course with one scene and one empty slide.
@@ -42,23 +44,38 @@ fn now_ms() -> i64 {
 
 /// "just now", "5 minutes ago", "2 days ago", from an age in seconds.
 pub fn ago(secs: i64) -> String {
-    let n = |v: i64, unit: &str| format!("{v} {unit}{} ago", if v == 1 { "" } else { "s" });
     match secs {
-        s if s < 60 => "just now".to_owned(),
-        s if s < 3_600 => n(s / 60, "minute"),
-        s if s < 86_400 => n(s / 3_600, "hour"),
-        s if s < 30 * 86_400 => n(s / 86_400, "day"),
-        s if s < 365 * 86_400 => n(s / (30 * 86_400), "month"),
-        s => n(s / (365 * 86_400), "year"),
+        s if s < 60 => tr("just now").to_owned(),
+        s if s < 3_600 => match s / 60 {
+            1 => tr("1 minute ago").to_owned(),
+            count => trf!("{count} minutes ago", count = count),
+        },
+        s if s < 86_400 => match s / 3_600 {
+            1 => tr("1 hour ago").to_owned(),
+            count => trf!("{count} hours ago", count = count),
+        },
+        s if s < 30 * 86_400 => match s / 86_400 {
+            1 => tr("1 day ago").to_owned(),
+            count => trf!("{count} days ago", count = count),
+        },
+        s if s < 365 * 86_400 => match s / (30 * 86_400) {
+            1 => tr("1 month ago").to_owned(),
+            count => trf!("{count} months ago", count = count),
+        },
+        s => match s / (365 * 86_400) {
+            1 => tr("1 year ago").to_owned(),
+            count => trf!("{count} years ago", count = count),
+        },
     }
 }
 
 /// "Edited 2 days ago".
 fn edited(c: &scormcraft_api::CourseSummary) -> String {
     let secs = (now_ms() - c.updated_at.timestamp_millis()).max(0) / 1000;
-    match ago(secs) {
-        a if a == "just now" => "Edited just now".to_owned(),
-        a => format!("Edited {a}"),
+    if secs < 60 {
+        tr("Edited just now").to_owned()
+    } else {
+        trf!("Edited {when}", when = ago(secs))
     }
 }
 
@@ -140,11 +157,11 @@ const SHOWN_NOTES: usize = 6;
 async fn import_file(tenant: &Id, file: dioxus::html::FileData) -> (bool, String) {
     let bytes = match file.read_bytes().await {
         Ok(b) => b.to_vec(),
-        Err(err) => return (false, format!("Couldn't read {}: {err}", file.name())),
+        Err(err) => return (false, trf!("Couldn't read {file}: {err}", file = file.name(), err = err)),
     };
     match api::import_course(tenant, bytes).await {
         Ok(r) => (true, import_summary(&file.name(), &r)),
-        Err(e) => (false, format!("Couldn't import {}: {}", file.name(), e.describe())),
+        Err(e) => (false, trf!("Couldn't import {file}: {reason}", file = file.name(), reason = e.describe())),
     }
 }
 
@@ -152,43 +169,45 @@ async fn import_file(tenant: &Id, file: dioxus::html::FileData) -> (bool, String
 async fn import_theme(tenant: &Id, file: dioxus::html::FileData) -> String {
     let bytes = match file.read_bytes().await {
         Ok(b) => b.to_vec(),
-        Err(err) => return format!("Couldn't read {}: {err}", file.name()),
+        Err(err) => return trf!("Couldn't read {file}: {err}", file = file.name(), err = err),
     };
     match api::import_theme_pack(tenant, bytes).await {
         Ok(r) => theme_summary(&r),
-        Err(e) => format!("Couldn't import {}: {}", file.name(), e.describe()),
+        Err(e) => trf!("Couldn't import {file}: {reason}", file = file.name(), reason = e.describe()),
     }
 }
 
 /// What a theme import did, for the notice under the library heading.
 fn theme_summary(r: &scormcraft_api::ThemePackResponse) -> String {
     let p = &r.pack;
-    let templates = match p.templates.len() {
-        0 => String::new(),
-        1 => ", 1 slide template".to_owned(),
-        n => format!(", {n} slide templates"),
-    };
-    format!("Imported the theme {} v{} ({} colourway(s){templates}). Apply it from Design > Theme Library in a course.", p.name, p.version, p.colorways.len())
+    let (name, version, colorways) = (&p.name, &p.version, p.colorways.len());
+    match p.templates.len() {
+        0 => trf!("Imported the theme {name} v{version} ({colorways} colourway(s)). Apply it from Design > Theme Library in a course.", name = name, version = version, colorways = colorways),
+        1 => trf!("Imported the theme {name} v{version} ({colorways} colourway(s), 1 slide template). Apply it from Design > Theme Library in a course.", name = name, version = version, colorways = colorways),
+        templates => trf!("Imported the theme {name} v{version} ({colorways} colourway(s), {templates} slide templates). Apply it from Design > Theme Library in a course.", name = name, version = version, colorways = colorways, templates = templates),
+    }
 }
 
 /// What an import did, for the notice under the library heading.
 fn import_summary(name: &str, r: &scormcraft_api::ImportResponse) -> String {
     let kind = match r.format.as_str() {
-        "scormcraft" => "SCORMCraft course".to_owned(),
-        "storyline" => "Storyline course".to_owned(),
-        "pptx" => "PowerPoint deck".to_owned(),
+        "scormcraft" => tr("SCORMCraft course").to_owned(),
+        "storyline" => tr("Storyline course").to_owned(),
+        "pptx" => tr("PowerPoint deck").to_owned(),
         other if other.starts_with("scorm") => other.replacen("scorm", "SCORM", 1),
-        _ => "course".to_owned(),
+        _ => tr("course").to_owned(),
     };
-    let mut msg = format!("Imported {name} ({kind}).");
+    let mut msg = trf!("Imported {name} ({kind}).", name = name, kind = kind);
     if r.pending_assets > 0 {
-        msg.push_str(&format!(" {} file(s) couldn't be kept.", r.pending_assets));
+        msg.push(' ');
+        msg.push_str(&trf!("{count} file(s) couldn't be kept.", count = r.pending_assets));
     }
     for n in r.notes.iter().take(SHOWN_NOTES) {
         msg.push_str(&format!("\n• {n}"));
     }
     if r.notes.len() > SHOWN_NOTES {
-        msg.push_str(&format!("\n…and {} more notes.", r.notes.len() - SHOWN_NOTES));
+        msg.push('\n');
+        msg.push_str(&trf!("…and {count} more notes.", count = r.notes.len() - SHOWN_NOTES));
     }
     msg
 }
@@ -199,12 +218,12 @@ pub fn LibraryPage() -> Element {
     let nav = navigator();
     let tenant = session.tenant.read().clone();
     let Some(tenant) = tenant else {
-        return rsx! { div { class: "studio-empty", "You aren't a member of any organisation yet." } };
+        return rsx! { div { class: "studio-empty", {tr("You aren't a member of any organisation yet.")} } };
     };
     if tenant.suspended {
         return rsx! {
             div { class: "studio-empty", role: "alert",
-                "An admin of {tenant.name} has turned off your access. Ask them to turn it back on."
+                {trf!("An admin of {name} has turned off your access. Ask them to turn it back on.", name = tenant.name)}
             }
         };
     }
@@ -247,7 +266,7 @@ pub fn LibraryPage() -> Element {
                 Ok(r) => {
                     nav.push(Route::Editor { id: r.course.id.to_string() });
                 }
-                Err(e) => message.set(Some(format!("Couldn't open the example: {}", e.describe()))),
+                Err(e) => message.set(Some(trf!("Couldn't open the example: {reason}", reason = e.describe()))),
             }
         }
     };
@@ -275,31 +294,31 @@ pub fn LibraryPage() -> Element {
         }
     };
 
-    let import_title = "A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft course (.json)";
+    let import_title = tr("A PowerPoint deck (.pptx), a Storyline file (.story), a SCORM package (.zip) or a SCORMCraft course (.json)");
     let accept = ".pptx,.story,.zip,.json,application/vnd.openxmlformats-officedocument.presentationml.presentation,application/zip,application/json";
 
     rsx! {
-        main { class: "studio-library", "aria-label": "Course library",
+        main { class: "studio-library", "aria-label": tr("Course library"),
             for other in session.me.read().as_ref().map(|m| m.tenants.clone()).unwrap_or_default().into_iter().filter(|t| t.suspended) {
                 p { key: "{other.id}", class: "studio-notice", role: "status",
-                    "An admin of {other.name} has turned off your access to it. Ask them to turn it back on."
+                    {trf!("An admin of {name} has turned off your access to it. Ask them to turn it back on.", name = other.name)}
                 }
             }
             if cfg!(feature = "try") {
                 TryNotice {}
             }
             div { class: "studio-library-head",
-                h1 { "Courses" }
-                button { r#type: "button", class: "studio-button", onclick: create.clone(), "New course" }
+                h1 { {tr("Courses")} }
+                button { r#type: "button", class: "studio-button", onclick: create.clone(), {tr("New course")} }
                 label { class: "studio-button ghost studio-file",
-                    "Import course"
+                    {tr("Import course")}
                     input { r#type: "file", accept: "{accept}", title: "{import_title}", onchange: import.clone() }
                 }
                 div { class: "tool-pop",
                     button {
                         r#type: "button",
                         class: "studio-button ghost studio-more",
-                        "aria-label": "More",
+                        "aria-label": tr("More"),
                         "aria-haspopup": "true",
                         "aria-expanded": if more_open() { "true" } else { "false" },
                         onclick: move |_| more_open.toggle(),
@@ -310,14 +329,14 @@ pub fn LibraryPage() -> Element {
                         div {
                             class: "popover right",
                             role: "group",
-                            "aria-label": "More",
+                            "aria-label": tr("More"),
                             onkeydown: move |e| if e.key() == Key::Escape { more_open.set(false) },
-                            button { r#type: "button", class: "popover-item", onclick: move |_| { more_open.set(false); crate::skin::store::open_appearance(); }, "Appearance\u{2026}" }
+                            button { r#type: "button", class: "popover-item", onclick: move |_| { more_open.set(false); crate::skin::store::open_appearance(); }, {tr("Appearance\u{2026}")} }
                             if cfg!(feature = "desktop") {
-                                button { r#type: "button", class: "popover-item", onclick: move |_| { more_open.set(false); crate::open_assistants(); }, "AI assistants\u{2026}" }
+                                button { r#type: "button", class: "popover-item", onclick: move |_| { more_open.set(false); crate::open_assistants(); }, {tr("AI assistants\u{2026}")} }
                             }
-                            label { class: "popover-item studio-file", title: "A SCORMCraft theme pack (.scormcrafttheme): colours, fonts and slide templates for your courses",
-                                "Import theme"
+                            label { class: "popover-item studio-file", title: tr("A SCORMCraft theme pack (.scormcrafttheme): colours, fonts and slide templates for your courses"),
+                                {tr("Import theme")}
                                 input { r#type: "file", accept: ".scormcrafttheme,.podiumtheme,.zip,application/zip", onchange: import_theme_file }
                             }
                         }
@@ -328,25 +347,25 @@ pub fn LibraryPage() -> Element {
                 p { class: "studio-notice", role: "status", "{m}" }
             }
             match &*courses.read_unchecked() {
-                None => rsx! { p { class: "studio-muted", "Loading…" } },
+                None => rsx! { p { class: "studio-muted", {tr("Loading…")} } },
                 Some(Err(e)) => rsx! { p { class: "studio-error", "{e.describe()}" } },
                 Some(Ok(list)) if list.is_empty() => rsx! {
-                    section { class: "studio-welcome", "aria-label": "Welcome",
-                        span { class: "brand-mark studio-welcome-koala", role: "img", "aria-label": "SCORMCraft koala" }
-                        h2 { "Welcome to SCORMCraft" }
-                        p { class: "studio-muted", "Build interactive courses and export them to any LMS. Pick a place to start." }
+                    section { class: "studio-welcome", "aria-label": tr("Welcome"),
+                        span { class: "brand-mark studio-welcome-koala", role: "img", "aria-label": tr("SCORMCraft koala") }
+                        h2 { {tr("Welcome to SCORMCraft")} }
+                        p { class: "studio-muted", {tr("Build interactive courses and export them to any LMS. Pick a place to start.")} }
                         div { class: "studio-welcome-cards",
                             button { r#type: "button", class: "studio-welcome-card", onclick: create.clone(),
-                                strong { "New course" }
-                                span { class: "studio-muted", "One empty slide, ready to fill." }
+                                strong { {tr("New course")} }
+                                span { class: "studio-muted", {tr("One empty slide, ready to fill.")} }
                             }
                             button { r#type: "button", class: "studio-welcome-card", onclick: open_example,
-                                strong { "Open an example course" }
-                                span { class: "studio-muted", "Workplace safety, with quizzes and scenarios. Edit it freely." }
+                                strong { {tr("Open an example course")} }
+                                span { class: "studio-muted", {tr("Workplace safety, with quizzes and scenarios. Edit it freely.")} }
                             }
                             label { class: "studio-welcome-card studio-file",
-                                strong { "Import course" }
-                                span { class: "studio-muted", "PowerPoint, Storyline, SCORM or a SCORMCraft course." }
+                                strong { {tr("Import course")} }
+                                span { class: "studio-muted", {tr("PowerPoint, Storyline, SCORM or a SCORMCraft course.")} }
                                 input { r#type: "file", accept: "{accept}", title: "{import_title}", onchange: import.clone() }
                             }
                         }
@@ -360,25 +379,25 @@ pub fn LibraryPage() -> Element {
                                 input {
                                     r#type: "search",
                                     class: "studio-search",
-                                    placeholder: "Search courses",
-                                    "aria-label": "Search courses",
+                                    placeholder: tr("Search courses"),
+                                    "aria-label": tr("Search courses"),
                                     value: "{query}",
                                     oninput: move |e| query.set(e.value()),
                                 }
                                 label { class: "studio-sort",
-                                    span { "Sort by" }
+                                    span { {tr("Sort by")} }
                                     select {
-                                        "aria-label": "Sort courses",
+                                        "aria-label": tr("Sort courses"),
                                         onchange: move |e| sort.set(match e.value().as_str() { "title" => Sort::Title, "oldest" => Sort::Oldest, _ => Sort::Recent }),
-                                        option { value: "recent", selected: sort() == Sort::Recent, "Recently edited" }
-                                        option { value: "title", selected: sort() == Sort::Title, "Title (A to Z)" }
-                                        option { value: "oldest", selected: sort() == Sort::Oldest, "Least recently edited" }
+                                        option { value: "recent", selected: sort() == Sort::Recent, {tr("Recently edited")} }
+                                        option { value: "title", selected: sort() == Sort::Title, {tr("Title (A to Z)")} }
+                                        option { value: "oldest", selected: sort() == Sort::Oldest, {tr("Least recently edited")} }
                                     }
                                 }
                             }
                         }
                         if shown.is_empty() {
-                            p { class: "studio-muted", "No course matches \u{201c}{query}\u{201d}." }
+                            p { class: "studio-muted", {trf!("No course matches \u{201c}{query}\u{201d}.", query = query())} }
                         }
                         ul { class: "studio-course-list studio-course-grid",
                             for c in shown {
@@ -410,8 +429,14 @@ pub fn LibraryPage() -> Element {
     }
 }
 
-fn plural(n: u64) -> &'static str {
-    if n == 1 { "" } else { "s" }
+/// "1 new comment", "3 open comments".
+fn comment_count(n: u64, new: bool) -> String {
+    match (n, new) {
+        (1, true) => tr("1 new comment").to_owned(),
+        (_, true) => trf!("{count} new comments", count = n),
+        (1, false) => tr("1 open comment").to_owned(),
+        (_, false) => trf!("{count} open comments", count = n),
+    }
 }
 
 /// Close the delete dialog and put focus back on the card's menu button.
@@ -436,12 +461,12 @@ fn DeleteDialog(
     on_error: EventHandler<String>,
     on_changed: EventHandler<()>,
 ) -> Element {
-    let title = format!("Delete \u{201c}{}\u{201d}?", clip(&name));
+    let title = trf!("Delete \u{201c}{name}\u{201d}?", name = clip(&name));
     rsx! {
         Dialog { title, on_close: move |_| close_dialog(confirm_delete),
-            p { class: "studio-delete-body", "This permanently deletes the course and can't be undone." }
+            p { class: "studio-delete-body", {tr("This permanently deletes the course and can't be undone.")} }
             div { class: "dialog-actions",
-                button { r#type: "button", class: "studio-button ghost", onclick: move |_| close_dialog(confirm_delete), "Cancel" }
+                button { r#type: "button", class: "studio-button ghost", onclick: move |_| close_dialog(confirm_delete), {tr("Cancel")} }
                 button {
                     r#type: "button",
                     class: "studio-button danger",
@@ -455,7 +480,7 @@ fn DeleteDialog(
                             on_changed.call(());
                         }
                     },
-                    "Delete course"
+                    {tr("Delete course")}
                 }
             }
         }
@@ -531,7 +556,11 @@ fn CourseRow(
     let mut opener = use_signal(|| None::<std::rc::Rc<MountedData>>);
     let shown = clip(&c.title);
     let letter = initial(&c.title);
-    let meta = format!("{} slide{} \u{b7} {}", c.slide_count, plural(c.slide_count), edited(&c));
+    let slides = match c.slide_count {
+        1 => tr("1 slide").to_owned(),
+        count => trf!("{count} slides", count = count),
+    };
+    let meta = trf!("{slides} \u{b7} {edited}", slides = slides, edited = edited(&c));
     let full_date = updated(&c);
     let (rt, rid) = (tenant.clone(), c.id.clone());
     let rename_confirm = move |e: FormEvent| {
@@ -555,9 +584,9 @@ fn CourseRow(
         li { class: "studio-card-item",
             if renaming().is_some() {
                 form { class: "studio-inline studio-rename", onsubmit: rename_confirm,
-                    input { r#type: "text", "aria-label": "Course title", value: "{renaming().unwrap_or_default()}", oninput: move |e| renaming.set(Some(e.value())) }
-                    button { r#type: "submit", class: "studio-button small", "Save" }
-                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| renaming.set(None), "Cancel" }
+                    input { r#type: "text", "aria-label": tr("Course title"), value: "{renaming().unwrap_or_default()}", oninput: move |e| renaming.set(Some(e.value())) }
+                    button { r#type: "submit", class: "studio-button small", {tr("Save")} }
+                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| renaming.set(None), {tr("Cancel")} }
                 }
             } else {
                 Link { class: "studio-course", "aria-label": "{c.title}", to: Route::Editor { id: c.id.to_string() },
@@ -565,8 +594,8 @@ fn CourseRow(
                     strong { title: "{c.title}", "{shown}" }
                     span { class: "studio-muted", title: "{full_date}", "{meta}" }
                     match comments {
-                        Some(n) if n.unseen > 0 => rsx! { span { class: "review-badge new", "{n.unseen} new comment{plural(n.unseen)}" } },
-                        Some(n) if n.open > 0 => rsx! { span { class: "review-badge", "{n.open} open comment{plural(n.open)}" } },
+                        Some(n) if n.unseen > 0 => rsx! { span { class: "review-badge new", {comment_count(n.unseen, true)} } },
+                        Some(n) if n.open > 0 => rsx! { span { class: "review-badge", {comment_count(n.open, false)} } },
                         _ => rsx! {},
                     }
                 }
@@ -574,8 +603,8 @@ fn CourseRow(
                     button {
                         r#type: "button",
                         class: "tool",
-                        title: "Actions",
-                        "aria-label": "Actions for {c.title}",
+                        title: tr("Actions"),
+                        "aria-label": trf!("Actions for {title}", title = c.title),
                         "aria-haspopup": "menu",
                         onmounted: move |e| opener.set(Some(e.data())),
                         "aria-expanded": if menu() { "true" } else { "false" },
@@ -583,11 +612,11 @@ fn CourseRow(
                         Icon { name: "more".to_owned(), size: 18 }
                     }
                     if menu() {
-                        PopoverMenu { class: "popover right", label: "Course actions", open: menu,
-                            MenuItem { icon: "edit".to_owned(), label: "Rename".to_owned(), onclick: move |_| renaming.set(Some(title_for_rename.clone())) }
+                        PopoverMenu { class: "popover right", label: tr("Course actions"), open: menu,
+                            MenuItem { icon: "edit".to_owned(), label: tr("Rename").to_owned(), onclick: move |_| renaming.set(Some(title_for_rename.clone())) }
                             MenuItem {
                                 icon: "delete".to_owned(),
-                                label: "Delete\u{2026}".to_owned(),
+                                label: tr("Delete\u{2026}").to_owned(),
                                 onclick: move |_| confirm_delete.set(Some(Pending { id: id_for_delete.clone(), name: title_for_delete.clone(), opener: opener() })),
                             }
                         }
@@ -688,13 +717,13 @@ fn TryNotice() -> Element {
     rsx! {
         div { class: "studio-notice try-notice", role: "note",
             p {
-                "You're trying SCORMCraft in your browser. Your courses and files are kept in this browser only; "
-                a { href: "https://tryscormcraft.com/download/", "download the free app" }
-                " to keep working on them for good."
+                {tr("You're trying SCORMCraft in your browser. Your courses and files are kept in this browser only; ")}
+                a { href: "https://tryscormcraft.com/download/", {tr("download the free app")} }
+                {tr(" to keep working on them for good.")}
             }
             if confirm() {
                 p {
-                    "Delete everything here and start again with the samples? "
+                    {tr("Delete everything here and start again with the samples? ")}
                     button {
                         r#type: "button",
                         class: "studio-button small",
@@ -703,13 +732,13 @@ fn TryNotice() -> Element {
                             crate::try_mode::start_over().await;
                             crate::page::reload();
                         },
-                        "Delete and start over"
+                        {tr("Delete and start over")}
                     }
                     " "
-                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| confirm.set(false), "Cancel" }
+                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| confirm.set(false), {tr("Cancel")} }
                 }
             } else {
-                button { r#type: "button", class: "studio-button ghost small", onclick: move |_| confirm.set(true), "Start over" }
+                button { r#type: "button", class: "studio-button ghost small", onclick: move |_| confirm.set(true), {tr("Start over")} }
             }
         }
     }
