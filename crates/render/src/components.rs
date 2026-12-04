@@ -10,7 +10,7 @@ use scormcraft_core::schema::{
     BackgroundLayer, Block, BlockKind, Course, Localized, QuestionKind, ScalarValue, Slide, SlideKind, SlideLayer, TriggerEvent,
 };
 use scormcraft_core::schema::expand::{drop_instances, Expansion};
-use scormcraft_core::limits::MAX_EXPANDED_BLOCKS;
+use scormcraft_core::limits::{MAX_EXPANDED_BLOCKS, MAX_SLIDE_BLOCKS};
 use scormcraft_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
@@ -171,8 +171,17 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let env = use_context::<Env>();
     // What each component expands to, kept for the instances inside it. A
     // component that holds itself, nests too deep or is too big isn't drawn.
+    // A host that draws many stages of one course (the studio's slide list)
+    // provides the sizes once, so they aren't worked out again for each.
     let course = env.course;
-    let sizes = use_memo(move || Arc::new(Expansion::of(&course.read())));
+    let shared = try_consume_context::<Memo<Arc<Expansion>>>();
+    let own = use_memo(move || {
+        if shared.is_some() {
+            return Arc::new(Expansion::default());
+        }
+        Arc::new(Expansion::of(&course.read()))
+    });
+    let sizes = shared.unwrap_or(own);
     use_context_provider(move || sizes);
     let Some(mut slide) = env.course().slides().find(|s| s.id() == &slide_id).cloned() else {
         return rsx! { div { "Slide not found" } };
@@ -184,6 +193,12 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     // file) is drawn without its component instances.
     {
         let sizes = sizes.read();
+        // A master that is over its own cap isn't drawn at all.
+        if let Some(m) = &mut master {
+            if sizes.blocks_size(&m.blocks) > MAX_SLIDE_BLOCKS as u64 {
+                m.blocks.clear();
+            }
+        }
         let layer_blocks = slide.base.layers.iter().map(|l| sizes.blocks_size(&l.blocks)).sum::<u64>();
         let total = sizes
             .blocks_size(&slide.base.blocks)

@@ -902,8 +902,12 @@ fn check_expansion(c: &Course, v: &mut Validator) {
             None => {}
         }
     }
+    // Each master is sized once, however many slides use it. A slide names
+    // the first master with its id, like the renderer.
+    let mut master_sizes: HashMap<&Id, u64> = HashMap::with_capacity(c.slide_masters.len());
     for (i, m) in c.slide_masters.iter().enumerate() {
         let n = ex.blocks_size(&m.blocks);
+        master_sizes.entry(&m.id).or_insert(n);
         if n > MAX_SLIDE_BLOCKS as u64 {
             v.error(
                 &format!("slideMasters/{i}"),
@@ -911,6 +915,7 @@ fn check_expansion(c: &Course, v: &mut Validator) {
             );
         }
     }
+    let mut course_total = 0u64;
     for (si, scene) in c.scenes.iter().enumerate() {
         for (li, slide) in scene.slides.iter().enumerate() {
             let base = &slide.base;
@@ -918,9 +923,10 @@ fn check_expansion(c: &Course, v: &mut Validator) {
             for l in &base.layers {
                 n = n.saturating_add(ex.blocks_size(&l.blocks));
             }
-            if let Some(m) = base.slide_master_id.as_ref().and_then(|id| c.slide_masters.iter().find(|m| &m.id == id)) {
-                n = n.saturating_add(ex.blocks_size(&m.blocks));
+            if let Some(m) = base.slide_master_id.as_ref().and_then(|id| master_sizes.get(id)) {
+                n = n.saturating_add(*m);
             }
+            course_total = course_total.saturating_add(n);
             if n > MAX_EXPANDED_BLOCKS as u64 {
                 v.error(
                     &format!("scenes/{si}/slides/{li}"),
@@ -931,6 +937,12 @@ fn check_expansion(c: &Course, v: &mut Validator) {
                 );
             }
         }
+    }
+    if course_total > MAX_COURSE_BLOCKS as u64 {
+        v.error(
+            "",
+            format!("the course would draw {course_total} objects across its slides, masters and component instances included; at most {MAX_COURSE_BLOCKS} are allowed"),
+        );
     }
 }
 
@@ -1483,6 +1495,61 @@ mod tests {
         let mut v = with_instances(minimal(), 3003, 1);
         v["components"] = nested_components(&[1, 1, 1]);
         assert!(messages(v).is_empty());
+    }
+
+    fn text(n: u32) -> serde_json::Value {
+        json!({ "id": id(n), "type": "text", "content": { "en": "x" }, "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } })
+    }
+
+    #[test]
+    fn a_master_is_walked_once_however_many_slides_use_it() {
+        use super::super::expand::VISITS;
+        let mut v = minimal();
+        v["slideMasters"] = json!([{ "id": id(2000), "name": "Big", "blocks": (0..450u32).map(|k| text(10_000 + k)).collect::<Vec<_>>() }]);
+        let slides: Vec<_> = (0..200u32)
+            .map(|k| json!({ "id": id(500_000 + k), "name": "S", "type": "content", "slideMasterId": id(2000) }))
+            .collect();
+        v["scenes"][0]["slides"] = json!(slides);
+        let c = Course::decode(v).unwrap();
+        VISITS.with(|n| n.set(0));
+        c.check().unwrap();
+        let visits = VISITS.with(|n| n.get());
+        // The master once, plus a handful for everything else; 200 walks of
+        // it would be 90,000.
+        assert!(visits < 2 * 450 + 200, "{visits} blocks walked");
+    }
+
+    #[test]
+    fn issues_are_capped_and_counted() {
+        let mut v = minimal();
+        let slides: Vec<_> = (0..300u32).map(|k| json!({ "id": id(500_000 + k), "name": "", "type": "content" })).collect();
+        v["scenes"][0]["slides"] = json!(slides);
+        let e = Course::decode(v).unwrap().check().unwrap_err();
+        assert_eq!(e.0.len(), crate::validate::MAX_ISSUES + 1);
+        assert!(e.0.last().unwrap().message.contains("more issue(s)"));
+    }
+
+    #[test]
+    fn a_course_has_a_budget_of_drawn_objects() {
+        // Two instances of a 4,500-object component is a 9,002-object slide,
+        // which is fine alone; the course as a whole is not unbounded.
+        let group = |g: u32| json!({ "id": id(10_000 + g), "type": "group", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 },
+            "children": (0..499u32).map(|k| text(100_000 + g * 1000 + k)).collect::<Vec<_>>() });
+        let course = |slides: u32| {
+            let mut v = minimal();
+            v["components"] = json!([{ "id": id(3000), "name": "Big", "blocks": (0..9).map(group).collect::<Vec<_>>() }]);
+            let list: Vec<_> = (0..slides)
+                .map(|k| json!({ "id": id(500_000 + k), "name": "S", "type": "content", "blocks": [
+                    { "id": id(600_000 + 2 * k), "type": "component-instance", "componentId": id(3000), "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } },
+                    { "id": id(600_001 + 2 * k), "type": "component-instance", "componentId": id(3000), "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } },
+                ] }))
+                .collect();
+            v["scenes"][0]["slides"] = json!(list);
+            v
+        };
+        assert!(messages(course(11)).is_empty());
+        let m = messages(course(12));
+        assert!(m.iter().any(|m| m.contains("the course would draw") && m.contains("at most 100000")), "{m:?}");
     }
 
     #[test]

@@ -118,44 +118,61 @@ pub fn group_icon(label: &str) -> &'static str {
 pub struct Fit {
     /// Width the groups have, in px (0 until measured).
     pub avail: Signal<f64>,
-    /// The groups in the order they were drawn, with their open widths.
-    pub groups: Signal<Vec<(String, Option<f64>)>>,
+    /// The groups in the order they were drawn, with their open widths and
+    /// the sequence number they took when they were first drawn.
+    pub groups: Signal<Vec<(String, Option<f64>, usize)>>,
 }
 
 impl Fit {
     /// Whether the group called `label` is folded now.
     pub fn folded(self, label: &str) -> bool {
         let groups = self.groups.read();
-        let widths: Vec<Option<f64>> = groups.iter().map(|(_, w)| *w).collect();
+        let widths: Vec<Option<f64>> = groups.iter().map(|(_, w, _)| *w).collect();
         let plan = plan((self.avail)(), &widths);
-        groups.iter().position(|(l, _)| l == label).is_some_and(|i| plan[i])
+        groups.iter().position(|(l, _, _)| l == label).is_some_and(|i| plan[i])
     }
 
-    fn register(self, label: &str) {
+    /// `seq` is taken while the group is drawn (see [`next_seq`]). The write
+    /// waits until after the render, and tasks don't run in the order they
+    /// were spawned, so the groups are put in order by `seq`, not by arrival.
+    fn register(self, label: &str, seq: usize) {
         let label = label.to_owned();
         let mut groups = self.groups;
-        // After this render, so groups register in the order they are drawn.
         spawn(async move {
-            if !groups.peek().iter().any(|(l, _)| *l == label) {
-                groups.write().push((label, None));
+            if !groups.peek().iter().any(|(l, _, _)| *l == label) {
+                let mut list = groups.write();
+                let at = list.iter().position(|(_, _, s)| *s > seq).unwrap_or(list.len());
+                list.insert(at, (label, None, seq));
             }
         });
     }
 
     fn forget(self, label: &str) {
         let mut groups = self.groups;
-        groups.write().retain(|(l, _)| l != label);
+        groups.write().retain(|(l, _, _)| l != label);
     }
 
     fn measured(self, label: &str, width: f64) {
         let mut groups = self.groups;
-        let changed = groups.peek().iter().any(|(l, w)| l == label && w.is_none_or(|w| (w - width).abs() > 0.5));
+        let changed = groups.peek().iter().any(|(l, w, _)| l == label && w.is_none_or(|w| (w - width).abs() > 0.5));
         if changed {
-            if let Some(slot) = groups.write().iter_mut().find(|(l, _)| l == label) {
+            if let Some(slot) = groups.write().iter_mut().find(|(l, _, _)| l == label) {
                 slot.1 = Some(width);
             }
         }
     }
+}
+
+thread_local! {
+    static SEQ: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// A number that grows with each call, so groups drawn later get larger ones.
+fn next_seq() -> usize {
+    SEQ.with(|s| {
+        s.set(s.get() + 1);
+        s.get()
+    })
 }
 
 /// The ribbon's shared room and group widths; call once where the groups' parent is.
@@ -172,8 +189,9 @@ pub fn FoldGroup(label: String, children: Element) -> Element {
     let mut open = use_signal(|| false);
     let name = label.clone();
     use_hook(|| {
+        let seq = next_seq();
         if let Some(f) = fit {
-            f.register(&name);
+            f.register(&name, seq);
         }
     });
     let gone = label.clone();
