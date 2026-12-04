@@ -12,6 +12,7 @@ use super::a11y::A11yConfig;
 use super::blocks::{
     Block, BlockKind, ButtonActionType, Character, Component, HotspotActionType, SlideMaster, BUILTIN_STATES,
 };
+use super::expand::{drop_instances, Expansion, Problem};
 use super::interactions::{
     BranchingPath, CompletionConfig, QuestionPool, Trigger, TriggerAction, TriggerEvent, Variable,
 };
@@ -616,6 +617,11 @@ pub struct Course {
     pub characters: Vec<Character>,
 }
 
+/// Most bytes a whole course cover may be.
+pub const COVER_TOTAL_MAX_BYTES: usize = 2 * 1024 * 1024;
+/// Most bytes of variables, and of characters, a cover keeps.
+const COVER_SIDE_MAX_BYTES: usize = 64 * 1024;
+
 /// Most bytes of blocks a course cover keeps.
 pub const COVER_MAX_BYTES: usize = 1024 * 1024;
 
@@ -753,6 +759,55 @@ impl Course {
         }
         self.components = kept;
         self.characters.retain(|c| characters.contains(&c.id));
+        self.bound_cover()
+    }
+
+    /// The last step of a cover: nothing the card doesn't draw may stay, and
+    /// the whole stays under [`COVER_TOTAL_MAX_BYTES`]. A cover that still
+    /// doesn't fit has no slide, so the card shows the course's letter.
+    fn bound_cover(mut self) -> Course {
+        // A slide that expands past the budget is drawn without its instances.
+        let ex = Expansion::of(&self);
+        let master = self.scenes.first().and_then(|s| s.slides.first()).and_then(|s| s.base.slide_master_id.clone());
+        let mut size = self.scenes.iter().flat_map(|s| &s.slides).map(|s| ex.blocks_size(&s.base.blocks)).sum::<u64>();
+        size = size.saturating_add(self.slide_masters.iter().filter(|m| Some(&m.id) == master.as_ref()).map(|m| ex.blocks_size(&m.blocks)).sum::<u64>());
+        if size > MAX_EXPANDED_BLOCKS as u64 || self.components.iter().any(|c| ex.problem(&c.id).is_some()) {
+            for slide in self.scenes.iter_mut().flat_map(|s| &mut s.slides) {
+                drop_instances(&mut slide.base.blocks);
+            }
+            for m in &mut self.slide_masters {
+                drop_instances(&mut m.blocks);
+            }
+            self.components.clear();
+        }
+        // A card shows the slide: the title is for the letter, so a few
+        // locales and a few hundred characters of it are plenty.
+        let m = &mut self.metadata;
+        let one = m.title.0.remove(&m.language).map(|t| (m.language.clone(), t)).or_else(|| m.title.0.pop_first());
+        m.title.0.clear();
+        m.title.0.extend(one.map(|(k, t)| (k, t.chars().take(MAX_NAME).collect())));
+        m.description = None;
+        m.tags.clear();
+        m.supported_locales.truncate(1);
+        m.author = None;
+        m.organization = None;
+        // Variables and characters stay while they are small.
+        fn small<T: Serialize>(items: &mut Vec<T>) {
+            let mut used = 0usize;
+            items.retain(|i| {
+                used = used.saturating_add(serde_json::to_vec(i).map_or(usize::MAX, |b| b.len()));
+                used <= COVER_SIDE_MAX_BYTES
+            });
+        }
+        small(&mut self.variables);
+        small(&mut self.characters);
+        if serde_json::to_vec(&self).map_or(usize::MAX, |b| b.len()) > COVER_TOTAL_MAX_BYTES {
+            self.scenes.clear();
+            self.slide_masters.clear();
+            self.components.clear();
+            self.characters.clear();
+            self.variables.clear();
+        }
         self
     }
 
@@ -820,6 +875,63 @@ fn check_integrity(c: &Course, v: &mut Validator) {
         }
     }
     check_branching_paths(c, &course, v);
+    check_expansion(c, v);
+}
+
+/// What the components, masters and slides draw once instances are expanded.
+fn check_expansion(c: &Course, v: &mut Validator) {
+    let ex = Expansion::of(c);
+    for (i, comp) in c.components.iter().enumerate() {
+        let at = format!("components/{i}");
+        match ex.problem(&comp.id) {
+            Some(Problem::Cycle) => v.error(
+                &at,
+                format!("component \"{}\" contains itself, directly or through other components, or uses one that does", comp.name),
+            ),
+            Some(Problem::TooDeep) => {
+                v.error(&at, format!("component \"{}\": components may nest at most {MAX_COMPONENT_DEPTH} levels deep", comp.name))
+            }
+            Some(Problem::TooLarge) => v.error(
+                &at,
+                format!(
+                    "component \"{}\" may draw at most {MAX_SLIDE_BLOCKS} objects, instances of other components included (got {})",
+                    comp.name,
+                    ex.size(&comp.id).unwrap_or(0)
+                ),
+            ),
+            None => {}
+        }
+    }
+    for (i, m) in c.slide_masters.iter().enumerate() {
+        let n = ex.blocks_size(&m.blocks);
+        if n > MAX_SLIDE_BLOCKS as u64 {
+            v.error(
+                &format!("slideMasters/{i}"),
+                format!("slide master \"{}\" may draw at most {MAX_SLIDE_BLOCKS} objects, component instances included (got {n})", m.name),
+            );
+        }
+    }
+    for (si, scene) in c.scenes.iter().enumerate() {
+        for (li, slide) in scene.slides.iter().enumerate() {
+            let base = &slide.base;
+            let mut n = ex.blocks_size(&base.blocks);
+            for l in &base.layers {
+                n = n.saturating_add(ex.blocks_size(&l.blocks));
+            }
+            if let Some(m) = base.slide_master_id.as_ref().and_then(|id| c.slide_masters.iter().find(|m| &m.id == id)) {
+                n = n.saturating_add(ex.blocks_size(&m.blocks));
+            }
+            if n > MAX_EXPANDED_BLOCKS as u64 {
+                v.error(
+                    &format!("scenes/{si}/slides/{li}"),
+                    format!(
+                        "slide \"{}\" would draw {n} objects with its master and component instances expanded; at most {MAX_EXPANDED_BLOCKS} are allowed",
+                        base.name
+                    ),
+                );
+            }
+        }
+    }
 }
 
 /// Ids are unique across the whole document so any entity is addressable by
@@ -1287,6 +1399,185 @@ mod tests {
         let cover = Course::from_value(v).unwrap().into_cover();
         assert_eq!(cover.components.len(), 1, "the instance still has its component");
         assert!(serde_json::to_vec(&cover).unwrap().len() < 3 * COVER_MAX_BYTES);
+    }
+
+    // Components of `width`-wide levels: level 0 holds one text, each level
+    // above holds `widths[level]` instances of the level below. Ids are
+    // unique across all of them.
+    fn nested_components(widths: &[u32]) -> serde_json::Value {
+        let mut next = 500_000u32;
+        let mut take = || {
+            next += 1;
+            next
+        };
+        let mut comps = vec![json!({ "id": id(3000), "name": "L0", "blocks": [{ "id": id(take()), "type": "text",
+            "content": { "en": "x" }, "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }] })];
+        for (n, w) in widths.iter().enumerate() {
+            let below = id(3000 + n as u32);
+            let blocks: Vec<_> = (0..*w)
+                .map(|_| json!({ "id": id(take()), "type": "component-instance", "componentId": below,
+                    "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }))
+                .collect();
+            comps.push(json!({ "id": id(3001 + n as u32), "name": format!("L{}", n + 1), "blocks": blocks }));
+        }
+        json!(comps)
+    }
+
+    fn with_instances(mut v: serde_json::Value, of: u32, count: u32) -> serde_json::Value {
+        let blocks: Vec<_> = (0..count)
+            .map(|k| json!({ "id": id(900_000 + k), "type": "component-instance", "componentId": id(of),
+                "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }))
+            .collect();
+        v["scenes"][0]["slides"][0]["blocks"] = json!(blocks);
+        v["scenes"][0]["slides"][0]["triggers"] = json!([]);
+        v
+    }
+
+    fn messages(v: serde_json::Value) -> Vec<String> {
+        match Course::from_value(v) {
+            Ok(_) => Vec::new(),
+            Err(CourseError::Invalid(e)) => e.0.into_iter().map(|i| i.message).collect(),
+            Err(e) => panic!("{e}"),
+        }
+    }
+
+    #[test]
+    fn a_component_cannot_contain_itself() {
+        let inst = |n: u32, of: u32| json!({ "id": id(n), "type": "component-instance", "componentId": id(of),
+            "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+        let mut v = with_instances(minimal(), 3000, 1);
+        v["components"] = json!([{ "id": id(3000), "name": "Loop", "blocks": [inst(700, 3000)] }]);
+        let m = messages(v);
+        assert!(m.iter().any(|m| m.contains("contains itself")), "{m:?}");
+
+        let mut v = with_instances(minimal(), 3000, 1);
+        v["components"] = json!([
+            { "id": id(3000), "name": "A", "blocks": [inst(700, 3001)] },
+            { "id": id(3001), "name": "B", "blocks": [inst(701, 3002)] },
+            { "id": id(3002), "name": "C", "blocks": [inst(702, 3000)] },
+        ]);
+        let m = messages(v);
+        assert!(m.iter().any(|m| m.contains("contains itself")), "{m:?}");
+    }
+
+    #[test]
+    fn instances_that_fan_out_past_the_cap_are_refused() {
+        let mut v = with_instances(minimal(), 3003, 50);
+        v["components"] = nested_components(&[50, 50, 50]);
+        let m = messages(v);
+        assert!(m.iter().any(|m| m.contains("at most 5000 objects")), "{m:?}");
+
+        // Two levels is under the component cap, but the slide's 50 of them is not.
+        let mut v = with_instances(minimal(), 3002, 50);
+        v["components"] = nested_components(&[50, 50]);
+        let m = messages(v);
+        assert!(m.iter().any(|m| m.contains("would draw") && m.contains("at most 10000")), "{m:?}");
+    }
+
+    #[test]
+    fn components_nest_only_so_deep() {
+        let mut v = with_instances(minimal(), 3005, 1);
+        v["components"] = nested_components(&[1, 1, 1, 1, 1]);
+        let m = messages(v);
+        assert!(m.iter().any(|m| m.contains("levels deep")), "{m:?}");
+        let mut v = with_instances(minimal(), 3003, 1);
+        v["components"] = nested_components(&[1, 1, 1]);
+        assert!(messages(v).is_empty());
+    }
+
+    #[test]
+    fn a_master_is_held_to_the_object_cap() {
+        let blocks: Vec<_> = (0..11u32)
+            .map(|g| json!({ "id": id(10_000 + g), "type": "group", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 },
+                "children": (0..499u32).map(|k| json!({ "id": id(20_000 + g * 1000 + k), "type": "text", "content": { "en": "x" },
+                    "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } })).collect::<Vec<_>>() }))
+            .collect();
+        let mut v = minimal();
+        v["slideMasters"] = json!([{ "id": id(2000), "name": "Heavy", "blocks": blocks }]);
+        let m = messages(v);
+        assert!(m.iter().any(|m| m.contains("slide master") && m.contains("at most 5000")), "{m:?}");
+    }
+
+    #[test]
+    fn ordinary_component_use_is_unaffected() {
+        // 100 instances of a 10-object component, which another component also uses.
+        let text = |n: u32| json!({ "id": id(n), "type": "text", "content": { "en": "x" },
+            "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+        let mut v = with_instances(minimal(), 3001, 100);
+        v["components"] = json!([
+            { "id": id(3000), "name": "Ten", "blocks": (0..10).map(|k| text(800 + k)).collect::<Vec<_>>() },
+            { "id": id(3001), "name": "Card", "blocks": [text(820), { "id": id(821), "type": "component-instance", "componentId": id(3000),
+                "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }] },
+        ]);
+        Course::from_value(v).unwrap();
+    }
+
+    #[test]
+    fn the_expansion_is_counted_without_recursion() {
+        let mut v = with_instances(minimal(), 3000, 1);
+        let inst = |n: u32, of: u32| json!({ "id": id(n), "type": "component-instance", "componentId": id(of),
+            "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+        // A chain of 150 components, each using the next, and the last using the first.
+        let comps: Vec<_> = (0..150u32).map(|n| json!({ "id": id(3000 + n), "name": format!("C{n}"),
+            "blocks": [inst(700 + n, 3000 + (n + 1) % 150)] })).collect();
+        v["components"] = json!(comps);
+        let c = Course::decode(v).unwrap();
+        let ex = Expansion::of(&c);
+        assert_eq!(ex.problem(&c.components[0].id), Some(Problem::Cycle));
+        assert_eq!(ex.blocks_size(&c.slides().next().unwrap().base.blocks), 1);
+    }
+
+    #[test]
+    fn a_cover_never_draws_a_loop_or_a_fan_out() {
+        let mut v = with_instances(minimal(), 3003, 50);
+        v["components"] = nested_components(&[50, 50, 50]);
+        v["scenes"][0]["slides"][0]["triggers"] = json!([]);
+        let cover = Course::decode(v).unwrap().into_cover();
+        let ex = Expansion::of(&cover);
+        let slide = cover.slides().next().unwrap();
+        assert!(ex.blocks_size(&slide.base.blocks) <= MAX_EXPANDED_BLOCKS as u64);
+    }
+
+    #[test]
+    fn a_cover_is_bounded_as_a_whole() {
+        let mut v = minimal();
+        let big: serde_json::Map<String, serde_json::Value> =
+            (0..50u8).map(|n| (format!("{}{}", (b'a' + n / 10) as char, (b'a' + n % 10) as char), json!("t".repeat(5_000)))).collect();
+        v["metadata"]["title"] = serde_json::Value::Object(big.clone());
+        v["metadata"]["description"] = serde_json::Value::Object(big);
+        v["variables"] = json!((0..400u32).map(|n| json!({ "id": id(60_000 + n), "name": format!("v{n}"), "type": "string",
+            "defaultValue": "d".repeat(5_000) })).collect::<Vec<_>>());
+        v["scenes"][0]["slides"][0]["triggers"] = json!([]);
+        let c = Course::decode(v).unwrap();
+        assert!(serde_json::to_vec(&c).unwrap().len() > 2_000_000);
+        let cover = c.into_cover();
+        let bytes = serde_json::to_vec(&cover).unwrap().len();
+        assert!(bytes < 256 * 1024, "{bytes}");
+        assert!(cover.slides().next().is_some(), "the slide still shows");
+    }
+
+    #[test]
+    fn a_cover_that_cannot_fit_has_no_slide() {
+        let mut v = minimal();
+        let text = "x".repeat(4_900);
+        let heavy = |n: u32| {
+            (0..200)
+                .map(|k| json!({ "id": id(100_000 + n * 1000 + k), "type": "text", "content": { "en": text },
+                    "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }))
+                .collect::<Vec<_>>()
+        };
+        v["scenes"][0]["slides"][0]["blocks"] = json!(heavy(1));
+        v["scenes"][0]["slides"][0]["slideMasterId"] = json!(id(2000));
+        v["scenes"][0]["slides"][0]["triggers"] = json!([]);
+        v["slideMasters"] = json!([{ "id": id(2000), "name": "M", "blocks": heavy(2) }]);
+        v["components"] = json!([{ "id": id(3000), "name": "C", "blocks": heavy(3) }]);
+        v["scenes"][0]["slides"][0]["blocks"].as_array_mut().unwrap().insert(0, json!({ "id": id(900), "type": "component-instance",
+            "componentId": id(3000), "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }));
+        let c = Course::decode(v).unwrap();
+        let cover = c.into_cover();
+        assert!(serde_json::to_vec(&cover).unwrap().len() < COVER_TOTAL_MAX_BYTES);
+        assert!(cover.slides().next().is_none(), "falls back to the course's letter");
+        assert!(!cover.metadata.title.0.is_empty());
     }
 
     #[test]
