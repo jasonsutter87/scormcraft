@@ -14,7 +14,7 @@ use scormcraft_store::{
 };
 
 use crate::error::ApiError;
-use crate::export::{collect_media, file_stem, player_missing_message, read_player};
+use crate::export::{checked, collect_media, file_stem, player_missing_message, read_player};
 use crate::AppState;
 
 /// The reviewer address on links made for imported comments. Not a real
@@ -46,6 +46,10 @@ impl ReviewCopyFiles {
 fn message(e: ApiError) -> String {
     match e {
         ApiError::Unavailable(m) | ApiError::PayloadTooLarge(m) | ApiError::Internal(m) => m,
+        ApiError::Invalid(issues) => match issues.first() {
+            Some(first) => format!("The course doesn't pass validation, so it can't be packaged: {first}"),
+            None => "The course doesn't pass validation, so it can't be packaged.".to_owned(),
+        },
         other => format!("{other:?}"),
     }
 }
@@ -55,7 +59,8 @@ pub async fn review_copy(s: &AppState, tenant: &Id, course: &Id) -> Result<Revie
     let dir = s.config.player_dir.clone().ok_or_else(|| player_missing_message(s.config.desktop).to_owned())?;
     let desktop = s.config.desktop;
     let record = s.db.get_course(tenant, course).await.map_err(|e| e.to_string())?;
-    let (revision, course) = (record.revision, record.course);
+    let revision = record.revision;
+    let course = checked(record.course).await.map_err(message)?;
     let media = collect_media(s, tenant, &course).await.map_err(message)?;
     let title = {
         let language = course.metadata.language.as_str();
