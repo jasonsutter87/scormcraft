@@ -447,7 +447,20 @@ pub(crate) fn text_of(n: Node, links: Option<&LinkMap>) -> Option<Text> {
         return None;
     }
     let look = Look { align: align_of(n), ..text::base_look(fmt) };
-    Some(Text { html: format!("<p>{}</p>", text::escape(plain).replace('\n', "<br>")), plain: plain.to_owned(), look, cut: false })
+    // Cut the text so that it still fits once escaped and wrapped.
+    let whole = text::escape(plain).replace('\n', "<br>");
+    if whole.len() + "<p></p>".len() <= MAX_HTML {
+        return Some(Text { html: format!("<p>{whole}</p>"), plain: plain.to_owned(), look, cut: false });
+    }
+    let mut body = String::new();
+    for (i, ch) in plain.char_indices() {
+        let piece = if ch == '\n' { "<br>".to_owned() } else { text::escape(&ch.to_string()) };
+        if body.len() + piece.len() + "<p></p>".len() > MAX_HTML {
+            return Some(Text { html: format!("<p>{body}</p>"), plain: plain[..i].to_owned(), look, cut: true });
+        }
+        body.push_str(&piece);
+    }
+    Some(Text { html: format!("<p>{body}</p>"), plain: plain.to_owned(), look, cut: false })
 }
 
 /// What an object looks like in a state or at rest.

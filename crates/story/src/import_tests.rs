@@ -1166,6 +1166,14 @@ fn heavy_layout_objects_are_limited_by_their_size_not_only_their_number() {
 }
 
 #[test]
+fn plain_text_that_grows_when_escaped_is_cut_to_fit() {
+    // 4,000 ampersands escape to 20,000 characters.
+    let objects = format!(r#"<rect g="amp" name="Amps"><trigLst/><stateLst/><loc l="0" t="0" r="10" b="10"/><plain>{}</plain></rect>"#, "&amp;".repeat(4000));
+    let got = with_files(|f| replace(f, "story/slides/slide.xml", "<shapeLst>", &format!("<shapeLst>{objects}"))).unwrap();
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
 fn a_big_layout_is_searched_for_placeholders_once() {
     // 190,000 nodes outside the object list, and 4 slides with 50 layers built on the layout each.
     let filler = "<x/>".repeat(190_000);
