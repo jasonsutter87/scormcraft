@@ -20,6 +20,12 @@ pub const MAX_COLOR: usize = 42;
 pub const MAX_ITEMS: usize = 500;
 /// Blocks on one slide, counting its layers and everything inside groups.
 pub const MAX_SLIDE_BLOCKS: usize = 5_000;
+/// Blocks a slide draws once its master and every component instance are
+/// expanded. A master or a component is held to [`MAX_SLIDE_BLOCKS`] itself.
+pub const MAX_EXPANDED_BLOCKS: usize = 10_000;
+/// Levels of components inside components. A slide's own instances are the
+/// first level.
+pub const MAX_COMPONENT_DEPTH: usize = 4;
 /// Entries in a bounded map.
 pub const MAX_RECORD_KEYS: usize = 1_000;
 /// Locales in a localized string.

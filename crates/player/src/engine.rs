@@ -1346,16 +1346,18 @@ impl Player {
         }
     }
 
-    fn layer(&self, id: &Id) -> Option<SlideLayer> {
-        self.current_slide().base.layers.iter().find(|l| &l.id == id).cloned()
+    /// Whether the layer hides the others when shown, or `None` when the
+    /// slide has no such layer. Nothing of the layer is copied.
+    fn layer_hides_others(&self, id: &Id) -> Option<bool> {
+        self.current_slide().base.layers.iter().find(|l| &l.id == id).map(|l| l.hide_other_layers)
     }
 
     fn show_layer(&mut self, id: &Id, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
-        let Some(layer) = self.layer(id) else {
+        let Some(hides_others) = self.layer_hides_others(id) else {
             fx.push(Effect::Refused { reason: Refusal::UnknownTarget });
             return;
         };
-        if layer.hide_other_layers {
+        if hides_others {
             for other in self.state.layers.clone() {
                 if &other != id {
                     self.hide_layer(&other, fx);
