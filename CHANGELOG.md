@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.1] - 2026-12-03
+
+Storyline courses import far more faithfully (motion paths, hotspots, animations, shapes, triggers, fonts and colours), course cards show their first slide, and fixes from 0.2.0.
+
 ### Added
 
 - **Course cards show the first slide.** In the library, each course's card shows its first slide, as the slide list draws it, instead of the title's first letter, so courses are easier to tell apart. The server has a new `GET …/courses/{course}/cover` route that returns the course with only its first slide (#49).
