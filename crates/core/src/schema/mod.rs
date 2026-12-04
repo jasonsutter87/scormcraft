@@ -55,6 +55,7 @@ pub mod interactions;
 pub mod slides;
 pub mod player_layout;
 pub mod course;
+pub mod expand;
 
 pub use a11y::*;
 pub use blocks::*;
