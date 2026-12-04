@@ -7,6 +7,7 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::Block;
 use scormcraft_core::Id;
 
+use crate::i18n::tr;
 use super::ribbon::TabId;
 use super::triggers::TriggerDraft;
 
@@ -21,9 +22,9 @@ pub enum Panel {
 impl Panel {
     pub fn label(self) -> &'static str {
         match self {
-            Panel::Design => "Design",
-            Panel::Transitions => "Transitions",
-            Panel::Format => "Format",
+            Panel::Design => tr("Design"),
+            Panel::Transitions => tr("Transitions"),
+            Panel::Format => tr("Format"),
         }
     }
 }

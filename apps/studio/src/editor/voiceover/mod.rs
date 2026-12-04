@@ -23,6 +23,7 @@ use super::actions::patch_slide;
 use super::icons::Icon;
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
 
 /// How often the playhead follows the recording while it plays, in ms.
 const TICK_MS: u32 = 33;
@@ -255,7 +256,7 @@ fn VoiceoverWindow() -> Element {
                 class: "dialog vo-dialog",
                 role: "dialog",
                 "aria-modal": "true",
-                "aria-label": "Voiceover",
+                "aria-label": tr("Voiceover"),
                 tabindex: "-1",
                 onmounted: {
                     let dom_id = dom_id.clone();
@@ -275,10 +276,10 @@ fn VoiceoverWindow() -> Element {
                 },
                 div { class: "props-head",
                     span { class: "dialog-title",
-                        "Voiceover"
+                        {tr("Voiceover")}
                         span { class: "vo-title-slide", "{title}" }
                     }
-                    button { r#type: "button", class: "tool", title: "Close", "aria-label": "Close", onclick: close,
+                    button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: close,
                         Icon { name: "close", size: 18 }
                     }
                 }
@@ -288,18 +289,18 @@ fn VoiceoverWindow() -> Element {
                         div { class: "vo-error", role: "alert",
                             Icon { name: "warning", size: 16 }
                             span { "{msg}" }
-                            button { r#type: "button", class: "tool", "aria-label": "Dismiss", onclick: move |_| { let mut e = vo.error; e.set(None) }, Icon { name: "close", size: 14 } }
+                            button { r#type: "button", class: "tool", "aria-label": tr("Dismiss"), onclick: move |_| { let mut e = vo.error; e.set(None) }, Icon { name: "close", size: 14 } }
                         }
                     }
                     match (src.is_some(), &*vo.peaks.read()) {
                         (false, _) => rsx! {
                             div { class: "vo-empty",
                                 Icon { name: "mic", size: 28 }
-                                p { "This slide has no voiceover yet." }
-                                small { "Upload a recording, or write a script and generate one with Kokoro. Then highlight parts of the waveform to make subtitles." }
+                                p { {tr("This slide has no voiceover yet.")} }
+                                small { {tr("Upload a recording, or write a script and generate one with Kokoro. Then highlight parts of the waveform to make subtitles.")} }
                             }
                         },
-                        (true, None) => rsx! { div { class: "vo-loading", "Reading the recording…" } },
+                        (true, None) => rsx! { div { class: "vo-loading", {tr("Reading the recording…")} } },
                         (true, Some(Err(e))) => rsx! { div { class: "vo-empty", Icon { name: "warning", size: 24 } p { "{e}" } } },
                         (true, Some(Ok(peaks))) => rsx! {
                             waveform::Waveform { peaks: peaks.clone(), cues: cues.clone(), duration: duration.unwrap_or(peaks.duration_ms()) }

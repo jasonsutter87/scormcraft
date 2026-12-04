@@ -7,6 +7,7 @@
 use dioxus::prelude::*;
 
 use super::a11y;
+use crate::i18n::tr;
 
 /// How far one arrow key press moves the handle, in px.
 const KEY_STEP: f64 = 16.0;
@@ -41,7 +42,7 @@ pub fn Splitter(size: Signal<f64>, min: f64, label: String) -> Element {
             "aria-label": "{label}",
             "aria-valuenow": "{now.round()}",
             "aria-valuemin": "{min}",
-            title: "Drag to resize",
+            title: tr("Drag to resize"),
             onpointerdown: {
                 let dom_id = dom_id.clone();
                 move |e: PointerEvent| {

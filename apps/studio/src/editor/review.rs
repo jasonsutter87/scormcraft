@@ -20,6 +20,8 @@ use super::icons::Icon;
 use super::ui::Ui;
 use super::{Doc, SaveState};
 use crate::api;
+use crate::i18n::tr;
+use crate::trf;
 use crate::review::{slide_name, threads, when};
 use crate::Session;
 
@@ -103,9 +105,9 @@ pub fn ReviewButton() -> Element {
     let open = review.open();
     let active = (ui.review_pane)();
     let title = match (unseen, open) {
-        (0, 0) => "Share for review, and see comments".to_owned(),
-        (0, n) => format!("{n} open comment thread{}", if n == 1 { "" } else { "s" }),
-        (n, _) => format!("{n} new comment{}", if n == 1 { "" } else { "s" }),
+        (0, 0) => tr("Share for review, and see comments").to_owned(),
+        (0, n) => if n == 1 { tr("1 open comment thread").to_owned() } else { trf!("{count} open comment threads", count = n) },
+        (n, _) => if n == 1 { tr("1 new comment").to_owned() } else { trf!("{count} new comments", count = n) },
     };
     rsx! {
         button {
@@ -124,11 +126,11 @@ pub fn ReviewButton() -> Element {
                 }
             },
             Icon { name: "comment" }
-            span { "Review" }
+            span { {tr("Review")} }
             if unseen > 0 {
-                span { class: "review-badge new", "aria-label": "{unseen} new", "{unseen}" }
+                span { class: "review-badge new", "aria-label": trf!("{count} new", count = unseen), "{unseen}" }
             } else if open > 0 {
-                span { class: "review-badge", "aria-label": "{open} open", "{open}" }
+                span { class: "review-badge", "aria-label": trf!("{count} open", count = open), "{open}" }
             }
         }
     }
@@ -163,22 +165,22 @@ pub fn ReviewPane() -> Element {
     let open = review.open();
     let link_count = review.links.read().iter().filter(|l| l.live).count();
     rsx! {
-        aside { class: "studio-inspector review-pane", "aria-label": "Review",
+        aside { class: "studio-inspector review-pane", "aria-label": tr("Review"),
             div { class: "pane-title",
-                span { "Review" }
-                button { r#type: "button", class: "tool", title: "Close", "aria-label": "Close", onclick: move |_| ui.review_pane.set(false),
+                span { {tr("Review")} }
+                button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: move |_| ui.review_pane.set(false),
                     Icon { name: "close" }
                 }
             }
             div { class: "review-tabs", role: "tablist",
                 button { r#type: "button", role: "tab", "aria-selected": if tab() == Tab::Comments { "true" } else { "false" },
                     onclick: move |_| tab.set(Tab::Comments),
-                    "Comments"
+                    {tr("Comments")}
                     if open > 0 { span { class: "review-badge", "{open}" } }
                 }
                 button { r#type: "button", role: "tab", "aria-selected": if tab() == Tab::Reviewers { "true" } else { "false" },
                     onclick: move |_| tab.set(Tab::Reviewers),
-                    if cfg!(feature = "desktop") { "Review file" } else { "Reviewers" }
+                    if cfg!(feature = "desktop") { {tr("Review file")} } else { {tr("Reviewers")} }
                     if link_count > 0 { span { class: "review-badge", "{link_count}" } }
                 }
             }
@@ -215,12 +217,12 @@ fn Comments() -> Element {
         div { class: "review-filters",
             label { class: "review-check",
                 input { r#type: "checkbox", checked: only_slide(), onchange: move |e| only_slide.set(e.checked()) }
-                "This slide only"
+                {tr("This slide only")}
             }
             if resolved > 0 {
                 label { class: "review-check",
                     input { r#type: "checkbox", checked: show_resolved(), onchange: move |e| show_resolved.set(e.checked()) }
-                    "Resolved ({resolved})"
+                    {trf!("Resolved ({count})", count = resolved)}
                 }
             }
         }
@@ -229,12 +231,12 @@ fn Comments() -> Element {
             p { class: "review-empty studio-muted",
                 if review.comments.read().is_empty() {
                     if cfg!(feature = "desktop") {
-                        "No comments yet. Share a review copy from the Review file tab, and import the comments file a reviewer sends back."
+                        {tr("No comments yet. Share a review copy from the Review file tab, and import the comments file a reviewer sends back.")}
                     } else {
-                        "No comments yet. Share the course from the Reviewers tab, and what reviewers say shows up here."
+                        {tr("No comments yet. Share the course from the Reviewers tab, and what reviewers say shows up here.")}
                     }
                 } else {
-                    "Nothing open here."
+                    {tr("Nothing open here.")}
                 }
             }
         }
@@ -279,8 +281,8 @@ fn NoteComposer() -> Element {
         form { class: "review-compose", onsubmit: submit,
             textarea {
                 rows: "2",
-                "aria-label": "Note on this slide",
-                placeholder: "Note on this slide, for the team…",
+                "aria-label": tr("Note on this slide"),
+                placeholder: tr("Note on this slide, for the team…"),
                 value: "{draft}",
                 oninput: move |e| draft.set(e.value()),
                 onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
@@ -288,7 +290,7 @@ fn NoteComposer() -> Element {
             if !draft.read().trim().is_empty() {
                 div { class: "review-compose-row",
                     span { class: "studio-spacer" }
-                    button { r#type: "submit", class: "studio-button small", "Add note" }
+                    button { r#type: "submit", class: "studio-button small", {tr("Add note")} }
                 }
             }
             if let Some(e) = error() { p { class: "studio-error", role: "alert", "{e}" } }
@@ -307,13 +309,13 @@ fn ReviewersTab(share: bool) -> Element {
     #[cfg(feature = "try")]
     {
         let _ = share;
-        rsx! { p { class: "review-empty studio-muted", "Sharing a course for review needs the SCORMCraft app. Download it from tryscormcraft.com to send a review copy." } }
+        rsx! { p { class: "review-empty studio-muted", {tr("Sharing a course for review needs the SCORMCraft app. Download it from tryscormcraft.com to send a review copy.")} } }
     }
     #[cfg(not(any(feature = "desktop", feature = "try")))]
     if share {
         rsx! { Reviewers {} }
     } else {
-        rsx! { p { class: "review-empty studio-muted", "Your role can't share courses for review. Ask an author or admin." } }
+        rsx! { p { class: "review-empty studio-muted", {tr("Your role can't share courses for review. Ask an author or admin.")} } }
     }
 }
 
@@ -406,7 +408,7 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
             },
             div { class: "review-thread-meta",
                 strong { "{first.author_name}" }
-                if first.from_reviewer { span { class: "review-chip reviewer", "Reviewer" } }
+                if first.from_reviewer { span { class: "review-chip reviewer", {tr("Reviewer")} } }
                 span { class: "studio-spacer" }
                 span { class: "studio-muted", "{when(&first.created_at)}" }
             }
@@ -415,24 +417,24 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
                     (Some(name), Some(id)) if !gone => {
                         let id = id.clone();
                         rsx! {
-                            button { r#type: "button", class: "review-chip link", title: "Go to the slide",
+                            button { r#type: "button", class: "review-chip link", title: tr("Go to the slide"),
                                 onclick: move |_| { doc.slide.set(id.clone()); review.focus.set(Some(first.id.clone())); },
                                 "{name}"
                             }
                         }
                     }
-                    (_, Some(_)) => rsx! { span { class: "review-chip", "A slide since removed" } },
-                    _ => rsx! { span { class: "review-chip", "Whole course" } },
+                    (_, Some(_)) => rsx! { span { class: "review-chip", {tr("A slide since removed")} } },
+                    _ => rsx! { span { class: "review-chip", {tr("Whole course")} } },
                 }
-                if first.x.is_some() { span { title: "Points at a spot on the slide", "📍" } }
-                if first.revision != revision { span { class: "studio-muted", "on version {first.revision}" } }
+                if first.x.is_some() { span { title: tr("Points at a spot on the slide"), "📍" } }
+                if first.revision != revision { span { class: "studio-muted", {trf!("on version {revision}", revision = first.revision)} } }
             }
             CommentText { body: first.body.clone() }
             for r in replies {
                 div { key: "{r.id}", class: if r.from_reviewer { "review-reply" } else { "review-reply team" },
                     div { class: "review-thread-meta",
                         strong { "{r.author_name}" }
-                        if r.from_reviewer { span { class: "review-chip reviewer", "Reviewer" } }
+                        if r.from_reviewer { span { class: "review-chip reviewer", {tr("Reviewer")} } }
                         span { class: "studio-spacer" }
                         span { class: "studio-muted", "{when(&r.created_at)}" }
                     }
@@ -443,22 +445,22 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
                 form { class: "review-compose", onsubmit: reply,
                     textarea {
                         rows: "2",
-                        "aria-label": "Your reply",
-                        placeholder: if first.from_reviewer && !cfg!(feature = "desktop") { "Reply; {first.author_name} is emailed it" } else { "Reply" },
+                        "aria-label": tr("Your reply"),
+                        placeholder: if first.from_reviewer && !cfg!(feature = "desktop") { trf!("Reply; {name} is emailed it", name = first.author_name) } else { tr("Reply").to_string() },
                         value: "{draft}",
                         oninput: move |e| draft.set(e.value()),
                         onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
                     }
                     div { class: "review-compose-row",
                         span { class: "studio-spacer" }
-                        button { r#type: "button", class: "studio-button ghost small", onclick: move |_| replying.set(false), "Cancel" }
-                        button { r#type: "submit", class: "studio-button small", disabled: draft.read().trim().is_empty(), "Reply" }
+                        button { r#type: "button", class: "studio-button ghost small", onclick: move |_| replying.set(false), {tr("Cancel")} }
+                        button { r#type: "submit", class: "studio-button small", disabled: draft.read().trim().is_empty(), {tr("Reply")} }
                     }
                 }
             } else if can_comment {
                 div { class: "review-actions",
-                    button { r#type: "button", class: "review-link-button", onclick: move |_| replying.set(true), "Reply" }
-                    button { r#type: "button", class: "review-link-button", onclick: toggle, if resolved { "Reopen" } else { "Resolve" } }
+                    button { r#type: "button", class: "review-link-button", onclick: move |_| replying.set(true), {tr("Reply")} }
+                    button { r#type: "button", class: "review-link-button", onclick: toggle, if resolved { {tr("Reopen")} } else { {tr("Resolve")} } }
                 }
             }
             if let Some(e) = error() { p { class: "studio-error", role: "alert", "{e}" } }
@@ -493,8 +495,8 @@ pub fn CanvasPins(scale: f64) -> Element {
                 r#type: "button",
                 class: if focus.as_ref() == Some(&id) { "canvas-pin focused" } else { "canvas-pin" },
                 style: "left:{x}px;top:{y}px;transform:scale({1.0 / scale}) translate(0,-100%);",
-                title: "{author}'s comment",
-                "aria-label": "{author}'s comment",
+                title: trf!("{author}'s comment", author = author),
+                "aria-label": trf!("{author}'s comment", author = author),
                 onclick: move |e| {
                     e.stop_propagation();
                     review.focus.set(Some(id.clone()));
@@ -540,7 +542,7 @@ fn Reviewers() -> Element {
             doc.save_now().await;
         }
         if *doc.save.peek() != SaveState::Saved {
-            error.set(Some("Save the course first: the link shows the last saved version.".into()));
+            error.set(Some(tr("Save the course first: the link shows the last saved version.").into()));
             busy.set(false);
             return;
         }
@@ -561,21 +563,21 @@ fn Reviewers() -> Element {
     let links = review.links.read().clone();
     rsx! {
         form { class: "review-share", onsubmit: share,
-            p { class: "studio-muted", "Each reviewer gets their own link. They don't need an account, and see the course as it is saved now." }
-            label { class: "studio-field", "Name"
+            p { class: "studio-muted", {tr("Each reviewer gets their own link. They don't need an account, and see the course as it is saved now.")} }
+            label { class: "studio-field", {tr("Name")}
                 input { r#type: "text", required: true, autocomplete: "off", value: "{name}", oninput: move |e| name.set(e.value()), onkeydown: move |e: KeyboardEvent| e.stop_propagation() }
             }
-            label { class: "studio-field", "Email"
+            label { class: "studio-field", {tr("Email")}
                 input { r#type: "email", required: true, autocomplete: "off", value: "{email}", oninput: move |e| email.set(e.value()), onkeydown: move |e: KeyboardEvent| e.stop_propagation() }
             }
-            button { r#type: "submit", class: "studio-button", disabled: busy(), if busy() { "Sharing…" } else { "Share for review" } }
+            button { r#type: "submit", class: "studio-button", disabled: busy(), if busy() { {tr("Sharing…")} } else { {tr("Share for review")} } }
             if let Some(e) = error() { p { class: "studio-error", role: "alert", "{e}" } }
         }
         if let Some(created) = made() {
             NewLink { created, on_close: move |_| made.set(None) }
         }
         if !links.is_empty() {
-            h3 { class: "review-heading", "Shared with" }
+            h3 { class: "review-heading", {tr("Shared with")} }
             ul { class: "review-links",
                 for link in links {
                     LinkRow { key: "{link.id}", link, made }
@@ -601,16 +603,16 @@ fn NewLink(created: ReviewLinkCreated, on_close: EventHandler<()>) -> Element {
     rsx! {
         div { class: "review-made", role: "status",
             if created.emailed {
-                p { "Emailed to " strong { "{created.link.reviewer_email}" } ". You can also send it yourself:" }
+                p { {tr("Emailed to")} " " strong { "{created.link.reviewer_email}" } {tr(". You can also send it yourself:")} }
             } else {
-                p { "This server can't send email yet, so send " strong { "{who}" } " this link yourself:" }
+                p { {tr("This server can't send email yet, so send")} " " strong { "{who}" } " " {tr("this link yourself:")} }
             }
             div { class: "review-url",
-                input { r#type: "text", readonly: true, value: "{url}", "aria-label": "Review link", onfocus: move |_| select_review_url() }
-                button { r#type: "button", class: "studio-button small", onclick: copy, if copied() { "Copied" } else { "Copy" } }
+                input { r#type: "text", readonly: true, value: "{url}", "aria-label": tr("Review link"), onfocus: move |_| select_review_url() }
+                button { r#type: "button", class: "studio-button small", onclick: copy, if copied() { {tr("Copied")} } else { {tr("Copy")} } }
             }
-            p { class: "studio-muted", "It's shown only now. If it's lost, make a new one below." }
-            button { r#type: "button", class: "review-link-button", onclick: move |_| on_close.call(()), "Done" }
+            p { class: "studio-muted", {tr("It's shown only now. If it's lost, make a new one below.")} }
+            button { r#type: "button", class: "review-link-button", onclick: move |_| on_close.call(()), {tr("Done")} }
         }
     }
 }
@@ -628,11 +630,11 @@ fn LinkRow(link: ReviewLinkInfo, made: Signal<Option<ReviewLinkCreated>>) -> Ele
     let mut confirm = use_signal(|| false);
     let id = link.id.clone();
     let status = if link.revoked_at.is_some() {
-        "Withdrawn".to_owned()
+        tr("Withdrawn").to_owned()
     } else if !link.live {
-        "Expired".to_owned()
+        tr("Expired").to_owned()
     } else {
-        format!("Until {}", link.expires_at.format("%-d %b"))
+        trf!("Until {date}", date = link.expires_at.format("%-d %b"))
     };
 
     let mut replace = move |updated: ReviewLinkInfo| {
@@ -671,7 +673,7 @@ fn LinkRow(link: ReviewLinkInfo, made: Signal<Option<ReviewLinkCreated>>) -> Ele
             confirm.set(false);
         }
     };
-    let comments = if link.comments == 1 { "1 comment".to_owned() } else { format!("{} comments", link.comments) };
+    let comments = if link.comments == 1 { tr("1 comment").to_owned() } else { trf!("{count} comments", count = link.comments) };
     rsx! {
         li { class: if link.live { "review-link" } else { "review-link gone" },
             div { class: "review-thread-meta",
@@ -681,20 +683,20 @@ fn LinkRow(link: ReviewLinkInfo, made: Signal<Option<ReviewLinkCreated>>) -> Ele
             }
             div { class: "studio-muted review-link-email", "{link.reviewer_email}" }
             div { class: "review-thread-meta studio-muted",
-                span { "Version {link.revision}" }
+                span { {trf!("Version {revision}", revision = link.revision)} }
                 span { "·" }
                 span { "{comments}" }
             }
             div { class: "review-actions",
-                button { r#type: "button", class: "review-link-button", title: "A new link for them; the old one stops working", onclick: renew,
-                    if link.live { "New link" } else { "Share again" }
+                button { r#type: "button", class: "review-link-button", title: tr("A new link for them; the old one stops working"), onclick: renew,
+                    if link.live { {tr("New link")} } else { {tr("Share again")} }
                 }
                 if link.live {
                     if confirm() {
-                        button { r#type: "button", class: "review-link-button danger", onclick: withdraw, "Yes, withdraw" }
-                        button { r#type: "button", class: "review-link-button", onclick: move |_| confirm.set(false), "Keep" }
+                        button { r#type: "button", class: "review-link-button danger", onclick: withdraw, {tr("Yes, withdraw")} }
+                        button { r#type: "button", class: "review-link-button", onclick: move |_| confirm.set(false), {tr("Keep")} }
                     } else {
-                        button { r#type: "button", class: "review-link-button", onclick: move |_| confirm.set(true), "Withdraw" }
+                        button { r#type: "button", class: "review-link-button", onclick: move |_| confirm.set(true), {tr("Withdraw")} }
                     }
                 }
             }

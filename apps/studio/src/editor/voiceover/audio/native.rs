@@ -11,6 +11,8 @@ use symphonia::core::meta::MetadataOptions;
 use symphonia::core::probe::Hint;
 
 use crate::editor::voiceover::peaks::Peaks;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Decode a recording (MP3, WAV, Ogg, FLAC, AAC) into its levels.
 pub async fn decode(bytes: &[u8]) -> Result<Peaks, String> {
@@ -20,11 +22,11 @@ pub async fn decode(bytes: &[u8]) -> Result<Peaks, String> {
 
 /// The loudest channel at each moment, and the sample rate.
 fn samples(bytes: Vec<u8>) -> Result<(Vec<f32>, u32), String> {
-    let unreadable = |_| "The recording couldn't be read".to_owned();
+    let unreadable = |_| tr("The recording couldn't be read").to_owned();
     let stream = MediaSourceStream::new(Box::new(Cursor::new(bytes)), Default::default());
     let probed = symphonia::default::get_probe().format(&Hint::new(), stream, &FormatOptions::default(), &MetadataOptions::default()).map_err(unreadable)?;
     let mut format = probed.format;
-    let track = format.default_track().ok_or("The recording has no audio")?;
+    let track = format.default_track().ok_or(tr("The recording has no audio"))?;
     let track_id = track.id;
     let mut decoder = symphonia::default::get_codecs().make(&track.codec_params, &DecoderOptions::default()).map_err(unreadable)?;
     let mut rate = track.codec_params.sample_rate.unwrap_or(44_100);
@@ -44,7 +46,7 @@ fn samples(bytes: Vec<u8>) -> Result<(Vec<f32>, u32), String> {
         }
     }
     if mono.is_empty() {
-        return Err("The recording couldn't be read".into());
+        return Err(tr("The recording couldn't be read").into());
     }
     Ok((mono, rate))
 }
@@ -53,7 +55,7 @@ fn samples(bytes: Vec<u8>) -> Result<(Vec<f32>, u32), String> {
 pub async fn fetch_and_decode(url: &str) -> Result<Peaks, String> {
     let res = crate::http::send(crate::http::Req::new("GET", url)).await?;
     if !(200..300).contains(&res.status) {
-        return Err(format!("The recording couldn't be loaded (HTTP {})", res.status));
+        return Err(trf!("The recording couldn't be loaded (HTTP {status})", status = res.status));
     }
     decode(&res.body).await
 }

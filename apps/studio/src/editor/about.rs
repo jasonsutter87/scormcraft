@@ -7,6 +7,8 @@ use dioxus::prelude::*;
 
 use super::dialog::Dialog;
 use super::ui::Ui;
+use crate::i18n::tr;
+use crate::trf;
 
 mod baked {
     include!(concat!(env!("OUT_DIR"), "/contributors.rs"));
@@ -35,7 +37,7 @@ pub fn contributors() -> Vec<Thanks> {
 pub fn AboutDialog() -> Element {
     let mut ui = use_context::<Ui>();
     rsx! {
-        Dialog { title: "About SCORMCraft", on_close: move |_| ui.about_dialog.set(false),
+        Dialog { title: tr("About SCORMCraft"), on_close: move |_| ui.about_dialog.set(false),
             AboutContent { version: env!("CARGO_PKG_VERSION").to_string(), people: contributors() }
         }
     }
@@ -48,17 +50,17 @@ pub fn AboutContent(version: String, people: Vec<Thanks>) -> Element {
         div { class: "about",
             span { class: "brand-mark about-mark", "aria-hidden": "true" }
             h2 { class: "about-name", "SCORMCraft" }
-            p { class: "about-version", "Version {version}" }
-            p { class: "about-tagline", "Leave Articulate. Keep every course." }
-            p { class: "about-promise", "Free and open source, forever. Your courses stay on your computer." }
+            p { class: "about-version", {trf!("Version {version}", version = version)} }
+            p { class: "about-tagline", {tr("Leave Articulate. Keep every course.")} }
+            p { class: "about-promise", {tr("Free and open source, forever. Your courses stay on your computer.")} }
             ul { class: "about-links",
-                li { a { href: WEBSITE, target: "_blank", rel: "noopener noreferrer", "Website" } }
+                li { a { href: WEBSITE, target: "_blank", rel: "noopener noreferrer", {tr("Website")} } }
                 li { a { href: GITHUB, target: "_blank", rel: "noopener noreferrer", "GitHub" } }
-                li { a { href: LICENSE, target: "_blank", rel: "noopener noreferrer", "MIT license" } }
-                li { a { href: WHATS_NEW, target: "_blank", rel: "noopener noreferrer", "What's new" } }
+                li { a { href: LICENSE, target: "_blank", rel: "noopener noreferrer", {tr("MIT license")} } }
+                li { a { href: WHATS_NEW, target: "_blank", rel: "noopener noreferrer", {tr("What's new")} } }
             }
             section { class: "about-thanks", "aria-labelledby": "about-thanks-h",
-                h3 { id: "about-thanks-h", "Thank you" }
+                h3 { id: "about-thanks-h", {tr("Thank you")} }
                 if !people.is_empty() {
                     ul { class: "about-people",
                         for p in people.iter() {
@@ -72,8 +74,8 @@ pub fn AboutContent(version: String, people: Vec<Thanks>) -> Element {
                         }
                     }
                 }
-                p { class: "about-join", "Want to be on this list? "
-                    a { href: CONTRIBUTE, target: "_blank", rel: "noopener noreferrer", "See how to contribute" }
+                p { class: "about-join", {tr("Want to be on this list?")} " "
+                    a { href: CONTRIBUTE, target: "_blank", rel: "noopener noreferrer", {tr("See how to contribute")} }
                 }
             }
         }

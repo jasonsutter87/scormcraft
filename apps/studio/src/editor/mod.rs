@@ -63,6 +63,8 @@ pub(crate) use ribbon::{MenuItem, PopoverMenu};
 pub(crate) use dialog::Dialog;
 pub(crate) use icons::Icon;
 
+use crate::i18n::tr;
+use crate::trf;
 use crate::{api, Session};
 
 /// Whether the author is typing somewhere: a text field or an editable box has focus.
@@ -229,7 +231,7 @@ impl Doc {
 pub fn EditorPage(course_id: Id) -> Element {
     let session = use_context::<Session>();
     let Some(tenant) = session.tenant.read().clone() else {
-        return rsx! { div { class: "studio-empty", "No organisation selected." } };
+        return rsx! { div { class: "studio-empty", {tr("No organisation selected.")} } };
     };
     let tid = tenant.id.clone();
     let cid = course_id.clone();
@@ -238,8 +240,8 @@ pub fn EditorPage(course_id: Id) -> Element {
         async move { api::get_course(&tid, &cid).await }
     });
     match &*loaded.read_unchecked() {
-        None => rsx! { div { class: "studio-empty", "Opening course…" } },
-        Some(Err(e)) => rsx! { div { class: "studio-empty", role: "alert", "Couldn't open this course: {e.describe()}" } },
+        None => rsx! { div { class: "studio-empty", {tr("Opening course…")} } },
+        Some(Err(e)) => rsx! { div { class: "studio-empty", role: "alert", {trf!("Couldn't open this course: {error}", error = e.describe())} } },
         Some(Ok(rec)) => rsx! {
             Workspace { tenant: tenant.id.clone(), course: Arc::new(rec.course.clone()), revision: rec.revision }
         },

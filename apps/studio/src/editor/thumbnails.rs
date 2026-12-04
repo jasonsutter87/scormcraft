@@ -16,6 +16,8 @@ use scormcraft_render::css::BaseUrl;
 use super::a11y;
 use super::actions::{self, Layout};
 use super::icons::Icon;
+use crate::i18n::tr;
+use crate::trf;
 use super::ui::Ui;
 use super::Doc;
 
@@ -121,7 +123,7 @@ pub fn Thumbnails() -> Element {
         .collect();
 
     rsx! {
-        nav { class: "thumbs", "aria-label": "Slides", onclick: move |_| menu.0.set(None),
+        nav { class: "thumbs", "aria-label": tr("Slides"), onclick: move |_| menu.0.set(None),
             for (scene, numbers) in sections {
                 SectionHeader { key: "{scene.id}", scene: scene.clone() }
                 ol { class: "thumbs-list",
@@ -155,7 +157,7 @@ fn SectionHeader(scene: Scene) -> Element {
                 button {
                     r#type: "button",
                     class: "thumbs-section-name",
-                    title: "Double-click, or press Enter, to rename",
+                    title: tr("Double-click, or press Enter, to rename"),
                     ondoubleclick: move |_| renaming.set(true),
                     onkeydown: move |e| if a11y::activates(&e) || e.key() == Key::F2 {
                         e.prevent_default();
@@ -219,7 +221,7 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
                 r#type: "button",
                 class: "thumb-frame",
                 id: "{frame_id}",
-                "aria-label": "Slide {number}: {slide.base.name}",
+                "aria-label": trf!("Slide {number}: {name}", number = number, name = slide.base.name),
                 "aria-current": if selected { "true" } else { "false" },
                 "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown Shift+F10",
                 title: "{slide.base.name}",
@@ -280,14 +282,14 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
                 },
                 div { class: "thumb-stage", style: "transform:scale({scale});width:{stage.width}px;height:{stage.height}px;",
                     if heavy() && !selected {
-                        div { class: "thumb-heavy", title: "Too large to preview here", span { "{slide.base.name}" } }
+                        div { class: "thumb-heavy", title: tr("Too large to preview here"), span { "{slide.base.name}" } }
                     } else if in_view() || selected {
                         Stage { slide_id: id.clone() }
                     }
                 }
                 if !badge.is_empty() { span { class: "thumb-badge", "{badge}" } }
                 if layers > 0 {
-                    span { class: "thumb-layers", title: "{layers} layer(s)", Icon { name: "layers", size: 11 } "{layers}" }
+                    span { class: "thumb-layers", title: trf!("{count} layer(s)", count = layers), Icon { name: "layers", size: 11 } "{layers}" }
                 }
             }
         }
@@ -324,7 +326,7 @@ fn SlideMenuList(id: Id, x: f64, y: f64, menu: Signal<Option<(Id, f64, f64)>>, r
             id: "{dom_id}",
             class: "context-menu",
             role: "menu",
-            "aria-label": "Slide commands",
+            "aria-label": tr("Slide commands"),
             style: "left:{x}px;top:{y}px;",
             onmounted: {
                 let dom_id = dom_id.clone();
@@ -338,9 +340,9 @@ fn SlideMenuList(id: Id, x: f64, y: f64, menu: Signal<Option<(Id, f64, f64)>>, r
                     close();
                 }
             },
-            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::new_slide(doc, Layout::TitleAndContent) }, "New Slide" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::duplicate_slide(doc) }, "Duplicate Slide" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::delete_slide(doc) }, "Delete Slide" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::new_slide(doc, Layout::TitleAndContent) }, {tr("New Slide")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::duplicate_slide(doc) }, {tr("Duplicate Slide")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::delete_slide(doc) }, {tr("Delete Slide")} }
             hr {}
             button { r#type: "button", role: "menuitem", onclick: {
                 let id = id.clone();
@@ -350,11 +352,11 @@ fn SlideMenuList(id: Id, x: f64, y: f64, menu: Signal<Option<(Id, f64, f64)>>, r
                     d.slide.set(id.clone());
                     super::designs::open(ui);
                 }
-            }, "Change Design…" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(rename_id.clone())) }, "Rename Slide…" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ui.slide_props.set(Some(id.clone())) }, "Slide Properties…" }
+            }, {tr("Change Design…")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(rename_id.clone())) }, {tr("Rename Slide…")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ui.slide_props.set(Some(id.clone())) }, {tr("Slide Properties…")} }
             hr {}
-            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ui.story.set(true) }, "Story View" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ui.story.set(true) }, {tr("Story View")} }
         }
     }
 }
@@ -367,8 +369,8 @@ fn RenameSlideDialog(slide: Id, on_close: EventHandler<()>) -> Element {
     let Some(current) = doc.course.read().find_slide(&slide).cloned() else { return rsx! {} };
     rsx! {
         div { class: "dialog-backdrop",
-            div { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": "Rename slide",
-                div { class: "dialog-title", "Rename Slide" }
+            div { class: "dialog", role: "dialog", "aria-modal": "true", "aria-label": tr("Rename slide"),
+                div { class: "dialog-title", {tr("Rename Slide")} }
                 RenameField {
                     value: current.base.name.clone(),
                     on_done: move |name: Option<String>| {
@@ -419,7 +421,7 @@ pub fn RenameField(value: String, on_done: EventHandler<Option<String>>) -> Elem
                     });
                 }
             },
-            "aria-label": "Name",
+            "aria-label": tr("Name"),
             oninput: move |e| text.set(e.value()),
             onkeydown: move |e| {
                 e.stop_propagation();

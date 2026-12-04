@@ -29,6 +29,8 @@ use scormcraft_theme_packs::{font_registry, preview_course, Colorway, PackTempla
 use super::actions;
 use super::Doc;
 use crate::api;
+use crate::i18n::tr;
+use crate::trf;
 
 // ---------------------------------------------------------------------------
 // What the course takes from a pack
@@ -198,9 +200,9 @@ pub fn TemplateMenu() -> Element {
     let found = packs.find(&used.id);
     let Some(found) = found else {
         let text = match packs.state() {
-            PackState::Idle | PackState::Loading => "Loading templates…".to_owned(),
-            PackState::Failed(e) => format!("Couldn't load templates: {e}"),
-            PackState::Ready(_) => format!("The theme \"{}\" isn't in the library, so its templates aren't available.", used.id),
+            PackState::Idle | PackState::Loading => tr("Loading templates…").to_owned(),
+            PackState::Failed(e) => trf!("Couldn't load templates: {error}", error = e),
+            PackState::Ready(_) => trf!("The theme \"{id}\" isn't in the library, so its templates aren't available.", id = used.id),
         };
         return rsx! {
             hr {}
@@ -224,7 +226,7 @@ fn TemplateGroup(category: TemplateCategory, templates: Vec<PackTemplate>, pack_
     }
     let course = doc.course.read().clone();
     rsx! {
-        div { class: "popover-title", "{pack_name} · {category.label()}" }
+        div { class: "popover-title", {trf!("{pack} · {category}", pack = pack_name, category = tr(category.label()))} }
         div { class: "template-grid",
             for t in templates {
                 button {
@@ -233,7 +235,7 @@ fn TemplateGroup(category: TemplateCategory, templates: Vec<PackTemplate>, pack_
                     role: "menuitem",
                     class: "template-item",
                     title: "{t.description}",
-                    "aria-label": "{t.name}, {category.label()} template",
+                    "aria-label": trf!("{name}, {category} template", name = t.name, category = tr(category.label())),
                     onclick: {
                         let slide = t.slide.clone();
                         move |_| actions::insert_template(doc, &slide)
@@ -268,19 +270,19 @@ pub fn ThemeLibrary() -> Element {
     let tenant = doc.tenant;
     use_effect(move || packs.ensure(tenant));
     match packs.state() {
-        PackState::Idle | PackState::Loading => rsx! { div { class: "ribbon-hint", role: "status", "Loading themes…" } },
+        PackState::Idle | PackState::Loading => rsx! { div { class: "ribbon-hint", role: "status", {tr("Loading themes…")} } },
         PackState::Failed(e) => rsx! {
             div { class: "ribbon-hint", role: "alert",
-                "Couldn't load themes: {e} "
-                button { r#type: "button", class: "studio-button small ghost", onclick: move |_| packs.load(tenant), "Try again" }
+                {trf!("Couldn't load themes: {error}", error = e)} " "
+                button { r#type: "button", class: "studio-button small ghost", onclick: move |_| packs.load(tenant), {tr("Try again")} }
             }
         },
         PackState::Ready(list) if list.is_empty() => rsx! {
-            div { class: "ribbon-hint", "No themes yet. Use Import theme in the course library to add a .scormcrafttheme file." }
+            div { class: "ribbon-hint", {tr("No themes yet. Use Import theme in the course library to add a .scormcrafttheme file.")} }
         },
         PackState::Ready(list) if super::ribbon::is_office() => rsx! { PackGallery { list: list.to_vec() } },
         PackState::Ready(list) => rsx! {
-            ul { class: "pack-list", "aria-label": "Themes",
+            ul { class: "pack-list", "aria-label": tr("Themes"),
                 for p in list.iter() {
                     PackCard { key: "{p.pack.id}", pack: p.clone() }
                 }
@@ -301,7 +303,7 @@ fn PackGallery(list: Vec<ThemePackResponse>) -> Element {
     let names: Vec<ThemePackResponse> = list.clone();
     rsx! {
         super::ribbon::gallery::Gallery {
-            label: "Themes",
+            label: tr("Themes"),
             count: list.len(),
             columns: 3,
             rows: 1,
@@ -315,7 +317,7 @@ fn PackGallery(list: Vec<ThemePackResponse>) -> Element {
                         key: "{p.id}",
                         r#type: "button",
                         class: if in_use { "gallery-tile theme on" } else { "gallery-tile theme" },
-                        title: "{p.name}: choose a colourway and apply it",
+                        title: trf!("{name}: choose a colourway and apply it", name = p.name),
                         "aria-haspopup": "dialog",
                         onclick: move |_| open.set(true),
                         span { class: "gallery-tile-name", "{p.name}" }
@@ -324,11 +326,11 @@ fn PackGallery(list: Vec<ThemePackResponse>) -> Element {
                                 Swatch { way }
                             }
                         }
-                        if in_use { span { class: "gallery-tile-badge", "In use" } }
+                        if in_use { span { class: "gallery-tile-badge", {tr("In use")} } }
                     }
                 }
             }),
-            ul { class: "pack-list pack-panel", "aria-label": "Themes",
+            ul { class: "pack-list pack-panel", "aria-label": tr("Themes"),
                 for p in list.iter() {
                     PackCard { key: "{p.pack.id}", pack: p.clone() }
                 }
@@ -357,12 +359,12 @@ fn PackCard(pack: ThemePackResponse) -> Element {
     let fonts = font_registry(&p.fonts);
     let cover = p.templates.iter().find(|t| t.category == TemplateCategory::Cover).or(p.templates.first());
     let apply_label = match &used {
-        Some(u) if u.version != p.version => format!("Update to v{}", p.version),
-        Some(_) => "Apply again".to_owned(),
-        None => "Apply to this course".to_owned(),
+        Some(u) if u.version != p.version => trf!("Update to v{version}", version = p.version),
+        Some(_) => tr("Apply again").to_owned(),
+        None => tr("Apply to this course").to_owned(),
     };
     let apply_pack_to = p.clone();
-    let version_label = if pack.builtin { format!("v{} · built in", p.version) } else { format!("v{}", p.version) };
+    let version_label = if pack.builtin { trf!("v{version} · built in", version = p.version) } else { format!("v{}", p.version) };
     rsx! {
         li { class: if used.is_some() { "pack-card in-use" } else { "pack-card" },
             if let Some(t) = cover {
@@ -380,13 +382,13 @@ fn PackCard(pack: ThemePackResponse) -> Element {
             div { class: "pack-card-head",
                 strong { "{p.name}" }
                 span { class: "studio-muted", "{version_label}" }
-                if used.is_some() { span { class: "pack-badge", "In use" } }
+                if used.is_some() { span { class: "pack-badge", {tr("In use")} } }
             }
             if !p.description.is_empty() {
                 p { class: "pack-description", "{p.description}" }
             }
             if !p.colorways.is_empty() {
-                div { class: "way-row", role: "group", "aria-label": "Colourways of {p.name}",
+                div { class: "way-row", role: "group", "aria-label": trf!("Colourways of {name}", name = p.name),
                     for way in p.colorways.iter().cloned() {
                         button {
                             key: "{way.id}",
@@ -394,7 +396,7 @@ fn PackCard(pack: ThemePackResponse) -> Element {
                             class: if shown.as_deref() == Some(way.id.as_str()) { "way-btn active" } else { "way-btn" },
                             "aria-pressed": if shown.as_deref() == Some(way.id.as_str()) { "true" } else { "false" },
                             title: "{way.name}",
-                            "aria-label": "Colourway {way.name}",
+                            "aria-label": trf!("Colourway {name}", name = way.name),
                             onclick: {
                                 let (p, id) = (p.clone(), way.id.clone());
                                 let in_use = used.is_some();
@@ -413,7 +415,7 @@ fn PackCard(pack: ThemePackResponse) -> Element {
             }
             // Courses keep their copy of the theme, so deleting a pack doesn't change them.
             if confirm_delete() {
-                div { class: "pack-delete", role: "group", "aria-label": "Delete {p.name}?",
+                div { class: "pack-delete", role: "group", "aria-label": trf!("Delete {name}?", name = p.name),
                     button {
                         r#type: "button",
                         class: "studio-button small danger",
@@ -431,24 +433,24 @@ fn PackCard(pack: ThemePackResponse) -> Element {
                                 }
                             }
                         },
-                        "Yes, delete"
+                        {tr("Yes, delete")}
                     }
-                    button { r#type: "button", class: "studio-button small ghost", onclick: move |_| confirm_delete.set(false), "Keep" }
+                    button { r#type: "button", class: "studio-button small ghost", onclick: move |_| confirm_delete.set(false), {tr("Keep")} }
                 }
             } else {
                 button {
                     r#type: "button",
                     class: "studio-button small ghost",
-                    "aria-label": "Delete the theme {p.name}",
+                    "aria-label": trf!("Delete the theme {name}", name = p.name),
                     onclick: move |_| {
                         delete_error.set(None);
                         confirm_delete.set(true);
                     },
-                    "Delete"
+                    {tr("Delete")}
                 }
             }
             if let Some(e) = delete_error() {
-                p { class: "studio-notice", role: "alert", "Couldn't delete: {e}" }
+                p { class: "studio-notice", role: "alert", {trf!("Couldn't delete: {error}", error = e)} }
             }
         }
     }
@@ -461,14 +463,14 @@ pub fn ColorwayPicker() -> Element {
     let packs = use_context::<Packs>();
     let course = doc.course.read().clone();
     let Some(used) = course.theme.pack.clone() else {
-        return rsx! { div { class: "ribbon-hint", "Apply a theme to choose its colourway." } };
+        return rsx! { div { class: "ribbon-hint", {tr("Apply a theme to choose its colourway.")} } };
     };
     let Some(found) = packs.find(&used.id) else {
-        return rsx! { div { class: "ribbon-hint", "The theme \"{used.id}\" isn't in the library, so its colourways can't be listed." } };
+        return rsx! { div { class: "ribbon-hint", {trf!("The theme \"{id}\" isn't in the library, so its colourways can't be listed.", id = used.id)} } };
     };
     let p = found.pack;
     if p.colorways.is_empty() {
-        return rsx! { div { class: "ribbon-hint", "{p.name} has a single colourway." } };
+        return rsx! { div { class: "ribbon-hint", {trf!("{name} has a single colourway.", name = p.name)} } };
     }
     if super::ribbon::is_office() {
         return rsx! { ColorwayGallery { pack: p.clone(), colorway: used.colorway.clone() } };
@@ -488,7 +490,7 @@ fn ColorwayGallery(pack: ThemePack, colorway: Option<String>) -> Element {
     let p = pack.clone();
     rsx! {
         super::ribbon::gallery::Gallery {
-            label: "Colourway",
+            label: tr("Colourway"),
             count: ways.len(),
             columns: 2,
             rows: 2,
@@ -520,7 +522,7 @@ fn ColorwayGallery(pack: ThemePack, colorway: Option<String>) -> Element {
 fn ColorwayList(pack: ThemePack, colorway: Option<String>, ways: Vec<Colorway>) -> Element {
     let doc = use_context::<Doc>();
     rsx! {
-        div { class: "way-list", role: "group", "aria-label": "Colourway",
+        div { class: "way-list", role: "group", "aria-label": tr("Colourway"),
             for way in ways {
                 button {
                     key: "{way.id}",

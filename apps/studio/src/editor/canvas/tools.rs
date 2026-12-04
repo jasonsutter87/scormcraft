@@ -12,6 +12,8 @@ use crate::editor::actions;
 use crate::editor::ribbon::{MenuItem, Popover, Tool};
 use crate::editor::ui::{Ui, GRID_SIZES};
 use crate::editor::Doc;
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 /// The selection's blocks with their on-slide bounds.
 fn bounds_of(blocks: &[Block]) -> Vec<(Id, Rect)> {
@@ -76,31 +78,31 @@ pub fn AlignMenu() -> Element {
     let doc = use_context::<Doc>();
     let count = doc.selection.read().len();
     let to_each_other: [(Align, &str, &str); 6] = [
-        (Align::Left, "obj-left", "Align left"),
-        (Align::Center, "obj-center", "Align centres"),
-        (Align::Right, "obj-right", "Align right"),
-        (Align::Top, "obj-top", "Align top"),
-        (Align::Middle, "obj-middle", "Align middles"),
-        (Align::Bottom, "obj-bottom", "Align bottom"),
+        (Align::Left, "obj-left", mark("Align left")),
+        (Align::Center, "obj-center", mark("Align centres")),
+        (Align::Right, "obj-right", mark("Align right")),
+        (Align::Top, "obj-top", mark("Align top")),
+        (Align::Middle, "obj-middle", mark("Align middles")),
+        (Align::Bottom, "obj-bottom", mark("Align bottom")),
     ];
     rsx! {
-        Popover { icon: "align-objects", title: "Align and distribute",
+        Popover { icon: "align-objects", title: tr("Align and distribute"),
             if count > 1 {
-                div { class: "popover-title", "Align to each other" }
+                div { class: "popover-title", {tr("Align to each other")} }
                 for (how, icon, label) in to_each_other {
-                    MenuItem { key: "{label}", icon, label, onclick: move |_| align_selection(doc, how) }
+                    MenuItem { key: "{label}", icon, label: tr(label), onclick: move |_| align_selection(doc, how) }
                 }
             }
             if count > 2 {
-                MenuItem { icon: "dist-h", label: "Distribute horizontally", onclick: move |_| distribute_selection(doc, true) }
-                MenuItem { icon: "dist-v", label: "Distribute vertically", onclick: move |_| distribute_selection(doc, false) }
+                MenuItem { icon: "dist-h", label: tr("Distribute horizontally"), onclick: move |_| distribute_selection(doc, true) }
+                MenuItem { icon: "dist-v", label: tr("Distribute vertically"), onclick: move |_| distribute_selection(doc, false) }
             }
             if count > 1 {
                 hr {}
             }
-            div { class: "popover-title", "Align to slide" }
+            div { class: "popover-title", {tr("Align to slide")} }
             for (how, icon, label) in to_each_other {
-                MenuItem { key: "slide-{label}", icon, label, onclick: move |_| align_to_slide(doc, how) }
+                MenuItem { key: "slide-{label}", icon, label: tr(label), onclick: move |_| align_to_slide(doc, how) }
             }
         }
     }
@@ -111,8 +113,8 @@ pub fn AlignMenu() -> Element {
 pub fn FlipTools() -> Element {
     let doc = use_context::<Doc>();
     rsx! {
-        Tool { icon: "flip-h", title: "Flip horizontal (H)", onclick: move |_| flip_selection(doc, true) }
-        Tool { icon: "flip-v", title: "Flip vertical (V)", onclick: move |_| flip_selection(doc, false) }
+        Tool { icon: "flip-h", title: tr("Flip horizontal (H)"), onclick: move |_| flip_selection(doc, true) }
+        Tool { icon: "flip-v", title: tr("Flip vertical (V)"), onclick: move |_| flip_selection(doc, false) }
     }
 }
 
@@ -122,17 +124,17 @@ pub fn GridMenuItems() -> Element {
     let mut ui = use_context::<Ui>();
     let size = (ui.grid_size)();
     rsx! {
-        div { class: "popover-title", "Guides and grid" }
-        MenuItem { icon: "select", label: state("Smart guides", (ui.snap_guides)()), onclick: move |_| ui.snap_guides.toggle() }
-        MenuItem { icon: "grid", label: state("Show grid", (ui.grid_show)()), onclick: move |_| ui.grid_show.toggle() }
-        MenuItem { icon: "grid", label: state("Snap to grid", (ui.grid_snap)()), onclick: move |_| ui.grid_snap.toggle() }
+        div { class: "popover-title", {tr("Guides and grid")} }
+        MenuItem { icon: "select", label: state(mark("Smart guides"), (ui.snap_guides)()), onclick: move |_| ui.snap_guides.toggle() }
+        MenuItem { icon: "grid", label: state(mark("Show grid"), (ui.grid_show)()), onclick: move |_| ui.grid_show.toggle() }
+        MenuItem { icon: "grid", label: state(mark("Snap to grid"), (ui.grid_snap)()), onclick: move |_| ui.grid_snap.toggle() }
         for n in GRID_SIZES {
-            MenuItem { key: "grid-{n}", icon: "grid", label: format!("Grid size {n} px{}", if n == size { "  \u{2713}" } else { "" }), onclick: move |_| ui.grid_size.set(n) }
+            MenuItem { key: "grid-{n}", icon: "grid", label: { let mut s = trf!("Grid size {n} px", n = n); if n == size { s.push_str("  \u{2713}"); } s }, onclick: move |_| ui.grid_size.set(n) }
         }
     }
 }
 
 /// A setting's menu label with its state.
-fn state(name: &str, on: bool) -> String {
-    format!("{name}: {}", if on { "on" } else { "off" })
+fn state(name: &'static str, on: bool) -> String {
+    if on { trf!("{name}: on", name = tr(name)) } else { trf!("{name}: off", name = tr(name)) }
 }

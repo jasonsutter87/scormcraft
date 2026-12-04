@@ -10,11 +10,13 @@ use scormcraft_edit::Op;
 use super::inspector::fields::{Check, NumberField, TextField};
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 const LEVELS: [(WcagLevel, &str, &str); 3] = [
-    (WcagLevel::A, "A", "A: the essentials"),
-    (WcagLevel::AA, "AA", "AA: what most organisations require (recommended)"),
-    (WcagLevel::AAA, "AAA", "AAA: the strictest"),
+    (WcagLevel::A, "A", mark("A: the essentials")),
+    (WcagLevel::AA, "AA", mark("AA: what most organisations require (recommended)")),
+    (WcagLevel::AAA, "AAA", mark("AAA: the strictest")),
 ];
 
 fn level_name(l: WcagLevel) -> &'static str {
@@ -35,34 +37,34 @@ pub fn AccessibilitySettings() -> Element {
     let a = doc.course.read().a11y.clone().unwrap_or_default();
     let done = move |_| doc.seal();
     rsx! {
-        h2 { "Accessibility" }
+        h2 { {tr("Accessibility")} }
         label { class: "studio-field wide",
-            span { "Meet WCAG" }
+            span { {tr("Meet WCAG")} }
             select {
-                "aria-label": "Meet WCAG",
+                "aria-label": tr("Meet WCAG"),
                 onchange: move |e: FormEvent| {
                     let level = LEVELS.iter().find(|x| x.1 == e.value()).map_or(WcagLevel::AA, |x| x.0);
                     set(doc, "wcagLevel", |a| a.wcag_level = level);
                 },
                 for (l, v, label) in LEVELS {
-                    option { key: "{v}", value: v, selected: a.wcag_level == l, "{label}" }
+                    option { key: "{v}", value: v, selected: a.wcag_level == l, {tr(label)} }
                 }
             }
         }
         NumberField {
-            label: "Minimum text size (px)",
+            label: tr("Minimum text size (px)"),
             value: a.minimum_font_size,
             on_change: move |v: f64| set(doc, "minimumFontSize", |a| a.minimum_font_size = v.clamp(8.0, 48.0)),
             on_done: done,
         }
-        p { class: "studio-muted", "The player raises smaller text to this size, and File > Info lists it." }
+        p { class: "studio-muted", {tr("The player raises smaller text to this size, and File > Info lists it.")} }
         Check {
-            label: "High contrast player controls (always on for learners whose device asks for it)",
+            label: tr("High contrast player controls (always on for learners whose device asks for it)"),
             value: a.high_contrast,
             on_change: move |v: bool| set(doc, "highContrast", |a| a.high_contrast = v),
         }
         Check {
-            label: "Reduce motion for everyone (it is always reduced for learners who ask their device to)",
+            label: tr("Reduce motion for everyone (it is always reduced for learners who ask their device to)"),
             value: a.reduced_motion,
             on_change: move |v: bool| set(doc, "reducedMotion", |a| a.reduced_motion = v),
         }
@@ -79,11 +81,11 @@ pub fn AccessibilityCard() -> Element {
     let findings = scormcraft_a11y::check(&course);
     rsx! {
         div { class: "backstage-card",
-            h2 { "Accessibility · WCAG {level_name(level)}" }
+            h2 { {trf!("Accessibility · WCAG {level}", level = level_name(level))} }
             if findings.is_empty() {
-                p { "Nothing to fix: the check found no problems at this level." }
+                p { {tr("Nothing to fix: the check found no problems at this level.")} }
             } else {
-                p { "{findings.len()} thing(s) to fix to meet WCAG {level_name(level)}:" }
+                p { {trf!("{count} thing(s) to fix to meet WCAG {level}:", count = findings.len(), level = level_name(level))} }
                 ul { class: "a11y-findings",
                     for (i, f) in findings.into_iter().enumerate().take(100) {
                         li { key: "{i}",
@@ -101,7 +103,7 @@ pub fn AccessibilityCard() -> Element {
                                     ui.backstage.set(false);
                                     ui.format_pane.set(true);
                                 },
-                                "Go to it"
+                                {tr("Go to it")}
                             }
                         }
                     }
@@ -138,10 +140,10 @@ pub fn BlockA11ySection(block: Block) -> Element {
     let p2 = patch;
     rsx! {
         section { class: "studio-section",
-            h3 { "Accessibility" }
+            h3 { {tr("Accessibility")} }
             if !decorative {
                 TextField {
-                    label: "Screen reader text",
+                    label: tr("Screen reader text"),
                     value: text,
                     on_change: move |v: String| {
                         let loc = locale.clone();
@@ -157,7 +159,7 @@ pub fn BlockA11ySection(block: Block) -> Element {
                 }
             }
             Check {
-                label: "Decorative: screen readers skip it",
+                label: tr("Decorative: screen readers skip it"),
                 value: decorative,
                 on_change: move |v: bool| p2("decorative", Box::new(move |a: &mut BlockA11y| a.decorative = v)),
             }
@@ -180,11 +182,11 @@ pub fn TriggerLoopCard() -> Element {
         .collect();
     rsx! {
         div { class: "backstage-card",
-            h2 { "Triggers" }
+            h2 { {tr("Triggers")} }
             if named.is_empty() {
-                p { "Nothing to fix: no slide's triggers run away when it opens." }
+                p { {tr("Nothing to fix: no slide's triggers run away when it opens.")} }
             } else {
-                p { "{named.len()} slide(s) have triggers that keep running each other. The player stops them after {scormcraft_player::engine::MAX_CHAIN_ACTIONS} actions, but the slide will not behave as intended:" }
+                p { {trf!("{count} slide(s) have triggers that keep running each other. The player stops them after {max} actions, but the slide will not behave as intended:", count = named.len(), max = scormcraft_player::engine::MAX_CHAIN_ACTIONS)} }
                 ul { class: "a11y-findings",
                     for (id , name) in named.into_iter().take(100) {
                         li { key: "{id}",
@@ -193,7 +195,7 @@ pub fn TriggerLoopCard() -> Element {
                                 r#type: "button",
                                 class: "review-link-button",
                                 onclick: move |_| doc.slide.set(id.clone()),
-                                "Go to it"
+                                {tr("Go to it")}
                             }
                         }
                     }
