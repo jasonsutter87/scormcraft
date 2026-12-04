@@ -5641,6 +5641,9 @@ version = "0.2.1"
 [[package]]
 name = "scormcraft-i18n"
 version = "0.2.1"
+dependencies = [
+ "serde_json",
+]
 
 [[package]]
 name = "scormcraft-platform"
@@ -5827,6 +5830,7 @@ dependencies = [
  "scormcraft-designs",
  "scormcraft-edit",
  "scormcraft-export",
+ "scormcraft-i18n",
  "scormcraft-platform",
  "scormcraft-player",
  "scormcraft-player-ui",

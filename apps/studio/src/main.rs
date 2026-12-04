@@ -14,6 +14,7 @@ mod auth;
 #[cfg(feature = "desktop")]
 mod desktop;
 mod http;
+pub mod i18n;
 mod page;
 mod editor;
 mod library;
@@ -214,6 +215,7 @@ fn App() -> Element {
 fn SkinStyle() -> Element {
     use_hook(|| {
         scormcraft_platform::spawn(async { skin::store::load().await });
+        scormcraft_platform::spawn(async { i18n::load().await });
     });
     let css = skin::store::SKINS.read().active.css();
     // A plain element, not `document::Style`: that one can't change its text.

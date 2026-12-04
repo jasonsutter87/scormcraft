@@ -14,6 +14,7 @@ pub mod files;
 pub mod store;
 
 pub use color::{contrast, parse_color, Rgb};
+use crate::i18n::mark;
 use color::{hex, mix, readable, WHITE};
 
 use serde::{Deserialize, Serialize};
@@ -50,19 +51,20 @@ impl Layout {
 }
 
 /// The colour tokens: file key, label, and how each is used.
+/// Labels are English, translated where they are shown.
 pub const COLORS: [(&str, &str); 12] = [
-    ("bg", "Background"),
-    ("surface", "Panels"),
-    ("ink", "Text"),
-    ("muted", "Secondary text"),
-    ("faint", "Hints"),
-    ("line", "Borders"),
-    ("hover", "Hover"),
-    ("accent", "Accent"),
-    ("accent-ink", "Text on accent"),
-    ("good", "Success"),
-    ("bad", "Error"),
-    ("warn", "Warning"),
+    ("bg", mark("Background")),
+    ("surface", mark("Panels")),
+    ("ink", mark("Text")),
+    ("muted", mark("Secondary text")),
+    ("faint", mark("Hints")),
+    ("line", mark("Borders")),
+    ("hover", mark("Hover")),
+    ("accent", mark("Accent")),
+    ("accent-ink", mark("Text on accent")),
+    ("good", mark("Success")),
+    ("bad", mark("Error")),
+    ("warn", mark("Warning")),
 ];
 
 #[derive(Clone, PartialEq, Debug, Serialize, Deserialize)]
