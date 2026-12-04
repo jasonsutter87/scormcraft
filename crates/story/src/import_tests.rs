@@ -1095,3 +1095,126 @@ fn a_state_drawn_as_a_picture_shows_it_as_the_background() {
     assert!(has_note(&got, "pictures a state draws over part of its object were skipped"), "{:?}", got.notes);
     assert!(got.course.check().is_ok());
 }
+
+#[test]
+fn a_layout_copied_onto_many_slides_and_layers_is_bounded() {
+    // A layout of 400 objects, and slides that each declare 50 layers built on it.
+    let objects: String = (0..400).map(|i| format!(r#"<rect g="lo{i}" name="Layout {i}"><trigLst/><stateLst/><loc l="0" t="0" r="10" b="10"/></rect>"#)).collect();
+    let layout =
+        format!(r#"<layout g="lay-g" internalG="lay1"><shapeLst>{objects}</shapeLst></layout>"#);
+    let layers: String = (0..40)
+        .map(|i| {
+            format!(r#"<sldLayer g="ly{i}" name="L{i}" layoutG="lay1"><shapeLst/></sldLayer>"#)
+        })
+        .collect();
+    let got = with_files(|f| {
+        f.iter_mut()
+            .find(|(p, _)| p == "story/slideLayouts/slideLayout.xml")
+            .unwrap()
+            .1 = layout.into_bytes();
+        for p in [
+            "story/slides/slide.xml",
+            "story/slides/slide2.xml",
+            "story/slides/slide3.xml",
+            "story/slides/slide4.xml",
+        ] {
+            let f = f.iter_mut().find(|(n, _)| n == p).unwrap();
+            let text = String::from_utf8(f.1.clone())
+                .unwrap()
+                .replace("</sldLayerLst>", &format!("{layers}</sldLayerLst>"));
+            f.1 = text.into_bytes();
+        }
+    })
+    .unwrap();
+    let blocks: usize = got
+        .course
+        .slides()
+        .map(|s| s.base.blocks.len() + s.base.layers.iter().map(|l| l.blocks.len()).sum::<usize>())
+        .sum();
+    assert!(
+        blocks <= crate::ctx::MAX_LAYOUT_COPIES + 200,
+        "{blocks} blocks"
+    );
+    assert!(
+        has_note(&got, "limit for objects copied from layouts"),
+        "{:?}",
+        got.notes
+    );
+    // A normal course is untouched: the first slide still shows its layout's objects.
+    assert!(!welcome(&got.course).base.blocks.is_empty());
+}
+
+#[test]
+fn a_crop_just_past_the_pictures_far_edge_keeps_the_import() {
+    // The rectangle starts a pixel past the right edge of a 2048 by 1366 picture.
+    let got = with_big_picture(&pic(
+        "Edge",
+        [0.0, 0.0, 100.0, 100.0],
+        r#"<crop scaleX="1" scaleY="1"><rect l="2049" t="0" r="2049.5" b="500"/></crop>"#,
+    ));
+    let BlockKind::Image { crop, .. } = &block(slide(&got.course, "Second"), "Edge").kind else {
+        panic!("not an image")
+    };
+    assert!(crop.is_none(), "{crop:?}");
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn media_matching_stays_fast_with_many_items_and_files() {
+    // 3,000 files and 6,000 library items whose sizes match none of them.
+    let items: String = (0..6000)
+        .map(|i| {
+            format!(
+                r#"<media g="x{i}" type="Png" displayName="x{i}.png" bytes="{}"/>"#,
+                100_000 + i
+            )
+        })
+        .collect();
+    let started = std::time::Instant::now();
+    let got = with_files(|f| {
+        replace(
+            f,
+            "story/story.xml",
+            r#"<media g="m-lost" type="Png" displayName="lost.png" bytes="99999"/>"#,
+            &items,
+        );
+        for i in 0..3000 {
+            f.push((format!("story/media/Rf{i}f.png"), vec![b'x'; 1 + i % 50]));
+        }
+    })
+    .unwrap();
+    assert!(
+        started.elapsed() < std::time::Duration::from_secs(5),
+        "{:?}",
+        started.elapsed()
+    );
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn two_library_items_of_one_size_take_two_different_files() {
+    let (a, b) = (png(10, 10), png(10, 10));
+    assert_eq!(a.len(), b.len());
+    let got = with_files(|f| {
+        replace(
+            f,
+            "story/story.xml",
+            r#"<media g="m-lost" type="Png" displayName="lost.png" bytes="99999"/>"#,
+            &format!(r#"<media g="t1" type="Png" displayName="t1.png" bytes="{n}"/><media g="t2" type="Png" displayName="t2.png" bytes="{n}"/>"#, n = a.len()),
+        );
+        f.push(("story/media/Rt1t1t1.png".into(), a));
+        f.push(("story/media/Rt2t2t2.png".into(), b));
+        replace(
+            f,
+            "story/slides/slide2.xml",
+            "</shapeLst>",
+            r#"<pic g="q1" name="Q1" assetG="t1"><loc l="0" t="0" r="5" b="5"/></pic><pic g="q2" name="Q2" assetG="t2"><loc l="0" t="0" r="5" b="5"/></pic></shapeLst>"#,
+        );
+    })
+    .unwrap();
+    let src = |n: &str| match &block(slide(&got.course, "Second"), n).kind {
+        BlockKind::Image { src, .. } => src.as_str().to_owned(),
+        _ => panic!("not an image"),
+    };
+    assert_ne!(src("Q1"), src("Q2"));
+}

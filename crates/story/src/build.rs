@@ -21,6 +21,8 @@ use crate::Imported;
 
 /// Most scenes a course may hold.
 const MAX_SCENES: usize = 100;
+/// Most bytes of JSON the converted course may take.
+pub(crate) const MAX_COURSE_BYTES: usize = 64 * 1024 * 1024;
 /// Most resources the player lists.
 const MAX_RESOURCES: usize = 100;
 
@@ -123,6 +125,7 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         stand_ins: HashMap::new(),
         neighbours,
         lightbox_slides: Default::default(),
+        layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
     };
 
     let mut scenes: Vec<Scene> = Vec::new();
@@ -212,6 +215,14 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
     if !fonts.is_empty() {
         sh.notes.add(format!("Fonts the course uses were added to it from SCORMCraft's open-licence fonts: {}.", fonts.values().filter_map(|f| f["family"].as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")));
         course["fonts"] = serde_json::Value::Object(fonts);
+    }
+    // Whatever the file's shape, the converted course must stay storable.
+    if serde_json::to_vec(&course)
+        .map(|v| v.len())
+        .unwrap_or(usize::MAX)
+        > MAX_COURSE_BYTES
+    {
+        return Err(ImportError::Limit("converted course size"));
     }
     let notes = std::mem::take(&mut sh.notes);
     let assets = std::mem::take(&mut sh.assets).into_assets();

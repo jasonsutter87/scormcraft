@@ -203,6 +203,7 @@ mod tests {
             stand_ins: HashMap::new(),
             neighbours: HashMap::new(),
             lightbox_slides: Default::default(),
+            layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
         };
         let built = build(&mut sh, &shapes, intr, &layers, "Question 1");
         (built, sh.notes.finish())
