@@ -76,10 +76,12 @@ function uuid(n: number): string {
 test('a slide too large to preview is a placeholder in the slide list, and draws when opened', async ({ page }) => {
   const course = sample('customer-service');
   const slide = course.scenes[0].slides[1];
-  const block = slide.blocks.find((b: any) => b.type === 'text');
+  const block = slide.blocks.find((b: any) => b.type === 'shape') ?? course.scenes[0].slides[0].blocks.find((b: any) => b.type === 'shape');
   slide.name = 'Huge one';
   slide.triggers = [];
-  slide.blocks = Array.from({ length: 700 }, (_, k) => ({ ...block, id: uuid(9000 + k), position: { x: 10 + (k % 50), y: 10 + Math.floor(k / 50) } }));
+  delete slide.timeline;
+  const shapes = (g: number) => Array.from({ length: 400 }, (_, k) => ({ ...block, id: `shape-${uuid(9000 + g * 1000 + k)}`, position: { x: 10 + (k % 50), y: 10 + Math.floor(k / 50) } }));
+  slide.blocks = [0, 1].map((g) => ({ id: `group-${uuid(8000 + g)}`, type: 'group', position: { x: 0, y: 0 }, size: { width: 100, height: 100 }, children: shapes(g) }));
   const id = await importCourse(course);
   await page.goto(`/courses/${id}`);
   const thumbs = page.locator('.thumbs .thumb');

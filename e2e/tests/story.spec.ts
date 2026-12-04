@@ -31,12 +31,12 @@ test('Story View draws the slides in view, not all of a long course', async ({ p
   // Fitted to the whole map, slides are tiny: only the open slide is drawn.
   await expect.poll(() => page.locator('.story-node .scormcraft-stage').count()).toBeLessThan(3);
   // Zoomed in, the slides in view are drawn and the rest are not.
-  const zoomIn = page.getByRole('button', { name: 'Zoom in' });
+  const zoomIn = page.locator('.story').getByRole('button', { name: 'Zoom in' });
   for (let i = 0; i < 12; i++) await zoomIn.click();
   await expect.poll(() => page.locator('.story-node .scormcraft-stage').count()).toBeGreaterThan(0);
   expect(await page.locator('.story-node .scormcraft-stage').count()).toBeLessThan(60);
   // Keyboard and selection still work on a slide that is not drawn.
-  await page.getByRole('button', { name: /^Slide 150:/ }).focus();
+  await page.locator('.story').getByRole('button', { name: /^Slide 150:/ }).focus();
   await page.keyboard.press('Enter');
   await expect(page.getByRole('main', { name: 'Slide canvas' })).toBeVisible();
   await expect(page.getByRole('button', { name: /^Slide 150:/ })).toHaveAttribute('aria-current', 'true');
