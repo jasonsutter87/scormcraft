@@ -23,6 +23,12 @@ pub const MAX_SLIDE_BLOCKS: usize = 5_000;
 /// Blocks a slide draws once its master and every component instance are
 /// expanded. A master or a component is held to [`MAX_SLIDE_BLOCKS`] itself.
 pub const MAX_EXPANDED_BLOCKS: usize = 10_000;
+/// Objects drawn across the whole course, every slide counted with its
+/// master, layers and component instances expanded. The editor shows every
+/// slide, so this bounds what opening a course costs. The largest sample
+/// slide holds about 100 objects and a long course has a few hundred slides,
+/// so real courses use a small fraction of it.
+pub const MAX_COURSE_BLOCKS: usize = 100_000;
 /// Levels of components inside components. A slide's own instances are the
 /// first level.
 pub const MAX_COMPONENT_DEPTH: usize = 4;

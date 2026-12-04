@@ -65,10 +65,20 @@ impl<T: Validate> Validate for Box<T> {
 pub struct Validator {
     path: Vec<String>,
     issues: Vec<Issue>,
+    /// Issues found past [`MAX_ISSUES`], counted and not kept.
+    more: usize,
 }
 
+/// Issues a validator keeps. A hostile document can have one per byte, and
+/// nobody reads past the first few; the rest are counted.
+pub const MAX_ISSUES: usize = 100;
+
 impl Validator {
-    pub fn finish(self) -> Result<(), ValidationErrors> {
+    pub fn finish(mut self) -> Result<(), ValidationErrors> {
+        if self.more > 0 {
+            let message = format!("and {} more issue(s) not listed", self.more);
+            self.issues.push(Issue { path: String::new(), message });
+        }
         if self.issues.is_empty() { Ok(()) } else { Err(ValidationErrors(self.issues)) }
     }
 
@@ -77,6 +87,10 @@ impl Validator {
     }
 
     pub fn error(&mut self, field: &str, message: impl Into<String>) {
+        if self.issues.len() >= MAX_ISSUES {
+            self.more += 1;
+            return;
+        }
         let mut path = self.current_path();
         if !field.is_empty() {
             path.push('/');
@@ -182,6 +196,17 @@ leaf_validate!(String, bool, f64, i64, u32, u64);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_issue_list_is_capped_and_the_rest_counted() {
+        let mut v = Validator::default();
+        for i in 0..(MAX_ISSUES + 250) {
+            v.error("x", format!("bad {i}"));
+        }
+        let e = v.finish().unwrap_err();
+        assert_eq!(e.0.len(), MAX_ISSUES + 1);
+        assert_eq!(e.0.last().unwrap().message, "and 250 more issue(s) not listed");
+    }
 
     #[test]
     fn display_survives_an_empty_list() {

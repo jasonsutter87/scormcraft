@@ -149,9 +149,12 @@ pub async fn slides(
 /// user: it needs no tenant, so nothing else bounds it.
 pub async fn validate(State(s): State<AppState>, authed: Authed, body: Bytes) -> ApiResult<Json<ValidationReport>> {
     s.limits.validate.take(authed.user.id.as_str())?;
-    let issues = match serde_json::from_slice::<Course>(&body) {
+    // Parsing and checking are CPU work on up to the body limit.
+    let issues = tokio::task::spawn_blocking(move || match serde_json::from_slice::<Course>(&body) {
         Err(e) => vec![Issue { path: String::new(), message: e.to_string() }],
         Ok(course) => course.check().err().map(|e| e.0).unwrap_or_default(),
-    };
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(ValidationReport { valid: issues.is_empty(), issues }))
 }

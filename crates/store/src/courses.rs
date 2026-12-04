@@ -180,10 +180,17 @@ async fn current_revision(conn: &libsql::Connection, tenant: &Id, id: &Id) -> Re
     Ok(row.get::<u64>(0)?)
 }
 
+/// Validate a course off the async runtime: the check is linear in the
+/// course, but a course can be megabytes, and a worker thread is not for that.
+async fn checked(course: Course) -> Result<Course> {
+    let done = tokio::task::spawn_blocking(move || course.check().map(|()| course)).await;
+    Ok(done.map_err(|e| std::io::Error::other(e.to_string()))??)
+}
+
 #[async_trait]
 impl CourseStore for Database {
     async fn create_course(&self, tenant: &Id, course: Course, actor: Option<&Id>) -> Result<CourseRecord> {
-        course.check()?;
+        let course = checked(course).await?;
         let doc = to_json(&course)?;
         let at = now();
         let conn = self.conn().await;
@@ -276,7 +283,7 @@ impl CourseStore for Database {
             v.error("id", "does not match the course being updated");
             v.finish()?;
         }
-        course.check()?;
+        let course = checked(course).await?;
         let doc = to_json(&course)?;
         let at = now();
         let quota = self.storage_quota();
