@@ -67,3 +67,27 @@ test('a long course draws only the thumbnails in view, and the rest appear as th
   await thumbs.last().getByRole('button').click();
   await expect(page.getByRole('button', { name: /^Slide 80:/ })).toHaveAttribute('aria-current', 'true');
 });
+
+function uuid(n: number): string {
+  const h = n.toString(16).padStart(12, '0');
+  return `00000000-0000-4000-8000-${h}`;
+}
+
+test('a slide too large to preview is a placeholder in the slide list, and draws when opened', async ({ page }) => {
+  const course = sample('customer-service');
+  const slide = course.scenes[0].slides[1];
+  const block = slide.blocks.find((b: any) => b.type === 'shape') ?? course.scenes[0].slides[0].blocks.find((b: any) => b.type === 'shape');
+  slide.name = 'Huge one';
+  slide.triggers = [];
+  delete slide.timeline;
+  const shapes = (g: number) => Array.from({ length: 400 }, (_, k) => ({ ...block, id: `shape-${uuid(9000 + g * 1000 + k)}`, position: { x: 10 + (k % 50), y: 10 + Math.floor(k / 50) } }));
+  slide.blocks = [0, 1].map((g) => ({ id: `group-${uuid(8000 + g)}`, type: 'group', position: { x: 0, y: 0 }, size: { width: 100, height: 100 }, children: shapes(g) }));
+  const id = await importCourse(course);
+  await page.goto(`/courses/${id}`);
+  const thumbs = page.locator('.thumbs .thumb');
+  await expect(thumbs.nth(1).locator('.thumb-heavy')).toHaveCount(1);
+  await expect(thumbs.nth(1).locator('.scormcraft-stage')).toHaveCount(0);
+  await expect(thumbs.nth(0).locator('.scormcraft-stage')).toHaveCount(1);
+  await thumbs.nth(1).getByRole('button').click();
+  await expect(page.getByRole('main', { name: 'Slide canvas' }).locator('.scormcraft-stage')).toHaveCount(1);
+});

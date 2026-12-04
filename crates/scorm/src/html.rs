@@ -9,6 +9,8 @@
 //! canvases, form controls) is *not* converted: [`convert`] says so and the
 //! caller preserves the original page instead of guessing at its behaviour.
 
+use std::rc::Rc;
+
 use scraper::{ElementRef, Html, Node};
 use serde_json::Value;
 
@@ -60,22 +62,50 @@ enum Piece {
     Media { kind: MediaKind, src: String },
 }
 
-pub(crate) fn convert(cx: &mut Ctx, title: &str, path: &str) -> Outcome {
+/// A parsed page, kept so items that share a launch file parse it once.
+pub(crate) struct Parsed {
+    doc: Html,
+    interactive: Option<String>,
+}
+
+/// Parsed pages kept at once; older ones are dropped first.
+const PARSED_KEPT: usize = 4;
+
+fn parsed(cx: &mut Ctx, path: &str) -> Result<Rc<Parsed>, String> {
+    if let Some((_, p)) = cx.parsed.iter().find(|(k, _)| k == path) {
+        return Ok(Rc::clone(p));
+    }
     let Some(bytes) = cx.pkg.get(path) else {
-        return Outcome::Preserve(format!("{path} is missing from the package"));
+        return Err(format!("{path} is missing from the package"));
     };
     let text = xml::decode(bytes);
     // The HTML parser's cost grows faster than the page does when elements
     // nest very deeply, so such a page is kept as it is, never parsed.
     if scormcraft_core::html_nests_too_deeply(&text) {
-        return Outcome::Preserve(format!("{path} nests its elements too deeply to convert"));
+        return Err(format!("{path} nests its elements too deeply to convert"));
     }
+    cx.parses += 1;
     let doc = Html::parse_document(&text);
-    if let Some(why) = interactive(&doc) {
-        return Outcome::Preserve(why);
+    let interactive = interactive(&doc);
+    let p = Rc::new(Parsed { doc, interactive });
+    if cx.parsed.len() >= PARSED_KEPT {
+        cx.parsed.remove(0);
+    }
+    cx.parsed.push((path.to_owned(), Rc::clone(&p)));
+    Ok(p)
+}
+
+pub(crate) fn convert(cx: &mut Ctx, title: &str, path: &str) -> Outcome {
+    let parsed = match parsed(cx, path) {
+        Ok(p) => p,
+        Err(why) => return Outcome::Preserve(why),
+    };
+    let doc = &parsed.doc;
+    if let Some(why) = &parsed.interactive {
+        return Outcome::Preserve(why.clone());
     }
     let body = doc.root_element().children().filter_map(ElementRef::wrap).find(|e| e.value().name() == "body").unwrap_or_else(|| doc.root_element());
-    let page_title = if title.trim().is_empty() { page_title(&doc, body) } else { title.trim().to_owned() };
+    let page_title = if title.trim().is_empty() { page_title(doc, body) } else { title.trim().to_owned() };
 
     let mut w = Walk { cx, path, title: &page_title, html: String::new(), chars: 0, blocks: 0, open: 0, nest: 0, pieces: Vec::new(), notes: Vec::new(), too_long: false };
     w.walk(body);

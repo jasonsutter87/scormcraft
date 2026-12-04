@@ -158,6 +158,16 @@ impl Expansion {
         let (n, uses) = own(blocks);
         uses.into_iter().fold(n, |n, id| n.saturating_add(self.size(id).unwrap_or(0)))
     }
+
+    /// Objects one slide draws: its blocks and layers and its master's, with
+    /// every instance expanded. What the editor pays to draw it.
+    pub fn slide_size(&self, course: &Course, slide: &super::Slide) -> u64 {
+        let base = &slide.base;
+        let own = self.blocks_size(&base.blocks);
+        let layers = base.layers.iter().fold(own, |n, l| n.saturating_add(self.blocks_size(&l.blocks)));
+        let master = base.slide_master_id.as_ref().and_then(|id| course.slide_masters.iter().find(|m| &m.id == id));
+        master.map_or(layers, |m| layers.saturating_add(self.blocks_size(&m.blocks)))
+    }
 }
 
 /// Replace every component instance in `blocks`, at any depth, with an empty

@@ -21,6 +21,7 @@ use serde_json::Value;
 
 use crate::auth::Authed;
 use crate::courses::response;
+use crate::limit::ImportSlot;
 use crate::error::{ApiError, ApiPath as Path, ApiResult};
 use crate::{created, tenant_path, AppState};
 
@@ -41,7 +42,7 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
         axum::http::StatusCode::PAYLOAD_TOO_LARGE => ApiError::PayloadTooLarge(too_big(s.config.max_import_bytes)),
         _ => ApiError::Malformed(e.body_text()),
     })?;
-    let _slot = s.limits.import(authed.user.id.as_str()).await?;
+    let slot = s.limits.import(authed.user.id.as_str()).await?;
     // Full already: say so before unpacking anything.
     s.db.ensure_room(&tenant, body.len() as u64).await?;
     let mut out = if !body.starts_with(b"PK\x03\x04") {
@@ -51,13 +52,13 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
             return Err(ApiError::PayloadTooLarge(format!("a course file that is not a zip can be at most {} MiB", s.config.max_json_bytes >> 20)));
         }
         let body = body.clone();
-        blocking(move || json(&body)).await??
+        slot.run(move || json(&body)).await??
     } else if scormcraft_pptx::is_pptx(&body) {
-        pptx(&s, &tenant, &authed, &body).await?
+        pptx(&s, &slot, &tenant, &authed, &body).await?
     } else if scormcraft_story::looks_like_story(&body) {
-        storyline(&s, &tenant, &authed, &body).await?
+        storyline(&s, &slot, &tenant, &authed, &body).await?
     } else {
-        scorm(&s, &tenant, &authed, &body).await?
+        scorm(&s, &slot, &tenant, &authed, &body).await?
     };
     // A course is JSON of at most `max_json_bytes` everywhere else; one that
     // converts to more is refused rather than stored, and counts against the
@@ -98,13 +99,6 @@ fn too_big(limit: usize) -> String {
     }
 }
 
-/// Run CPU-bound conversion off the async runtime, so a slow import cannot
-/// stall other requests. The caller keeps its import slot while this runs,
-/// which bounds how many such jobs exist at once.
-async fn blocking<T: Send + 'static>(f: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
-    tokio::task::spawn_blocking(f).await.map_err(|e| ApiError::Internal(e.to_string()))
-}
-
 /// A SCORMCraft course is taken as it is.
 fn json(body: &[u8]) -> ApiResult<Converted> {
     let text = std::str::from_utf8(body).map_err(|_| ApiError::Malformed("the file is neither a zip nor UTF-8 JSON".into()))?;
@@ -114,11 +108,11 @@ fn json(body: &[u8]) -> ApiResult<Converted> {
 }
 
 /// Convert a SCORM package, upload its files, and point the course at them.
-async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
+async fn scorm(s: &AppState, slot: &ImportSlot, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
     let bytes = body.clone();
     let cap = expanded_cap(s);
-    let imported = blocking(move || scormcraft_scorm::import_limited(&bytes, cap))
+    let imported = slot.run(move || scormcraft_scorm::import_limited(&bytes, cap))
         .await?
         .map_err(scorm_error)?;
     let format = match imported.scorm_version {
@@ -129,11 +123,11 @@ async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiR
 }
 
 /// Convert a Storyline file, upload its media, and point the course at them.
-async fn storyline(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
+async fn storyline(s: &AppState, slot: &ImportSlot, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
     let bytes = body.clone();
     let cap = expanded_cap(s);
-    let imported = blocking(move || scormcraft_story::import_limited(&bytes, cap))
+    let imported = slot.run(move || scormcraft_story::import_limited(&bytes, cap))
         .await?
         .map_err(story_error)?;
     keep_files(
@@ -184,11 +178,11 @@ async fn keep_files(
 
 /// Convert a PowerPoint deck, upload its pictures and media, and point the
 /// course at them.
-async fn pptx(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
+async fn pptx(s: &AppState, slot: &ImportSlot, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
     let bytes = body.clone();
     let cap = expanded_cap(s);
-    let imported = blocking(move || scormcraft_pptx::import_limited(&bytes, cap))
+    let imported = slot.run(move || scormcraft_pptx::import_limited(&bytes, cap))
         .await?
         .map_err(pptx_error)?;
     keep_files(

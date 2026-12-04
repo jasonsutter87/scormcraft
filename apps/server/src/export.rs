@@ -100,7 +100,7 @@ pub async fn export(
 /// whole course.
 pub(crate) async fn checked(course: scormcraft_core::schema::Course) -> ApiResult<scormcraft_core::schema::Course> {
     use scormcraft_core::Validate;
-    tokio::task::spawn_blocking(move || course.check().map(|()| course))
+    scormcraft_store::cpu(move || course.check().map(|()| course))
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?
         .map_err(|e| ApiError::Invalid(e.0))
