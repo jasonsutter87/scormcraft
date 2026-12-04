@@ -1145,6 +1145,27 @@ fn a_layout_copied_onto_many_slides_and_layers_is_bounded() {
 }
 
 #[test]
+fn heavy_layout_objects_are_limited_by_their_size_not_only_their_number() {
+    // 100 objects of 4,000 characters each: 400 KB a copy, on 4 slides and 200 layers.
+    let text = "word ".repeat(800);
+    let objects: String = (0..100).map(|i| format!(r#"<rect g="lo{i}" name="Layout {i}"><trigLst/><stateLst/><loc l="0" t="0" r="10" b="10"/><plain>{text}</plain></rect>"#)).collect();
+    let layout = format!(r#"<layout g="lay-g" internalG="lay1"><shapeLst>{objects}</shapeLst></layout>"#);
+    let layers: String = (0..50).map(|i| format!(r#"<sldLayer g="ly{i}" name="L{i}" layoutG="lay1"><shapeLst/></sldLayer>"#)).collect();
+    let got = with_files(|f| {
+        f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes();
+        for p in ["story/slides/slide.xml", "story/slides/slide2.xml", "story/slides/slide3.xml", "story/slides/slide4.xml"] {
+            let f = f.iter_mut().find(|(n, _)| n == p).unwrap();
+            f.1 = String::from_utf8(f.1.clone()).unwrap().replace("</sldLayerLst>", &format!("{layers}</sldLayerLst>")).into_bytes();
+        }
+    })
+    .unwrap();
+    let blocks: usize = got.course.slides().map(|s| s.base.blocks.len() + s.base.layers.iter().map(|l| l.blocks.len()).sum::<usize>()).sum();
+    assert!(blocks < 100 * 100, "{blocks} blocks");
+    assert!(has_note(&got, "limit for objects copied from layouts"), "{:?}", got.notes);
+    assert!(!welcome(&got.course).base.blocks.is_empty());
+}
+
+#[test]
 fn a_big_layout_is_searched_for_placeholders_once() {
     // 190,000 nodes outside the object list, and 4 slides with 50 layers built on the layout each.
     let filler = "<x/>".repeat(190_000);

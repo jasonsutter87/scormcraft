@@ -127,6 +127,8 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         neighbours,
         lightbox_slides: Default::default(),
         layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
+        layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
+        layout_sizes: Default::default(),
     };
 
     let mut scenes: Vec<Scene> = Vec::new();

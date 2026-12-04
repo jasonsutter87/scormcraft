@@ -103,11 +103,19 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
 
     let frame = Frame { origin: (0.0, 0.0), layer: None, depth: 0, flattened: 0, len_ms: len };
     let mut entries: Vec<TimelineEntry> = Vec::new();
-    let mut blocks = layout
-        .map(|l| behind(l, root.attribute("showMasterSp") != Some("false")))
-        .filter(|b| sh.spend_layout(b.len()))
-        .map(|b| shapes::convert_list(sh, &mut sc, &b, &frame, &mut entries))
-        .unwrap_or_default();
+    let mut blocks = match layout {
+        Some(l) => {
+            let show = root.attribute("showMasterSp") != Some("false");
+            let (key, b) = ((std::ptr::from_ref(l.node.document()) as usize, show), behind(l, show));
+            if sh.spend_layout(key, b.len()) {
+                let made = shapes::convert_list(sh, &mut sc, &b, &frame, &mut entries);
+                sh.charge_layout(key, made)
+            } else {
+                Vec::new()
+            }
+        }
+        None => Vec::new(),
+    };
     for b in &mut blocks {
         b.base.locked = true;
     }
@@ -194,11 +202,19 @@ fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, nu
     let shapes: Vec<Node> = child(node, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
     let frame = Frame { origin: (0.0, 0.0), layer: Some(id.clone()), depth: 0, flattened: 0, len_ms: len };
     let mut entries: Vec<TimelineEntry> = Vec::new();
-    let mut blocks = layout
-        .map(|l| behind(l, node.attribute("showMasterSp") != Some("false")))
-        .filter(|b| sh.spend_layout(b.len()))
-        .map(|b| shapes::convert_list(sh, sc, &b, &frame, &mut entries))
-        .unwrap_or_default();
+    let mut blocks = match layout {
+        Some(l) => {
+            let show = node.attribute("showMasterSp") != Some("false");
+            let (key, b) = ((std::ptr::from_ref(l.node.document()) as usize, show), behind(l, show));
+            if sh.spend_layout(key, b.len()) {
+                let made = shapes::convert_list(sh, sc, &b, &frame, &mut entries);
+                sh.charge_layout(key, made)
+            } else {
+                Vec::new()
+            }
+        }
+        None => Vec::new(),
+    };
     for b in &mut blocks {
         b.base.locked = true;
     }
