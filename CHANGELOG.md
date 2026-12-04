@@ -44,12 +44,15 @@ Storyline courses import far more faithfully (motion paths, hotspots, animations
 - **Theme-coloured shapes keep their fill when animated.** A fill or border from the course theme vanished the first time the player animated its block.
 - **PowerPoint imports keep text and crops.** Words that don't fit their box run on past it as in PowerPoint, instead of being cut off, and rotated or flipped pictures keep their crop.
 
+- **A component can no longer contain itself, and very large slides are refused with a clear message.** A component that holds an instance of itself (directly, or through other components), components nested more than four levels deep, and a slide that would draw more than 10,000 objects once its master and components are counted are refused when a course is saved or opened, naming the component or slide. A course stored earlier that breaks these rules still opens and draws without the parts it can't afford.
+
 ### Removed
 
 - **Self-hosted server: hosted libSQL (Turso) databases.** The optional `--features remote` build is gone; `SCORMCRAFT_DB` is a SQLite file path. Its client carried an outdated TLS stack with published advisories, and no release ever included it. The desktop app is unaffected.
 
 ### Security
 
+- Hardening for 0.2.1: course cards load a small, bounded picture of the first slide, and showing a layer no longer copies it.
 - Dependency updates: the server no longer carries an older rustls, webpki or SQL parser.
 - Imports are bounded: a small Storyline, PowerPoint or SCORM file can no longer make the server do or store far more than its size suggests (expanded size, layouts copied onto many slides, media matching and the converted course are all capped), and imported media must match their file type. Course cards in the library, and a saved lightbox position or heavy trigger chain in the player (including many object-state checks on a large slide), are bounded too.
 
