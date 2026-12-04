@@ -12,12 +12,14 @@ use super::model::{
     blank_trigger, broken_triggers, group_triggers, with_duplicate, with_enabled, with_moved, without_broken,
     without_trigger, Group, Owner, Preset, PRESETS,
 };
-use super::sentence::{Phrase, Seg, Sentence};
+use super::sentence::{kind_label, Phrase, Seg, Sentence};
 use super::TriggerDraft;
 use crate::editor::icons::Icon;
 use crate::editor::ribbon::{MenuItem, Popover};
 use crate::editor::ui::Ui;
 use crate::editor::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Apply `change` to the current version of slide `id` as one undo step.
 /// A refusal (a full slide) is reported like any other edit error.
@@ -91,47 +93,47 @@ pub fn TriggersPane() -> Element {
         .map(|g| rsx! { GroupView { key: "{group_key(g)}", slide: slide_id.clone(), group: (*g).clone(), sentences: sentences_of(g, &l, slide) } });
 
     rsx! {
-        aside { class: "studio-inspector triggers-pane", "aria-label": "Triggers",
+        aside { class: "studio-inspector triggers-pane", "aria-label": tr("Triggers"),
             div { class: "pane-title",
-                span { "Triggers" }
-                button { r#type: "button", "aria-label": "Close the Triggers pane", onclick: move |_| ui.triggers_pane.set(false), "✕" }
+                span { {tr("Triggers")} }
+                button { r#type: "button", "aria-label": tr("Close the Triggers pane"), onclick: move |_| ui.triggers_pane.set(false), "✕" }
             }
             div { class: "triggers-actions",
-                button { r#type: "button", class: "studio-button small", onclick: new_trigger, "+ New trigger" }
+                button { r#type: "button", class: "studio-button small", onclick: new_trigger, {tr("+ New trigger")} }
                 QuickAdd { slide: slide_id.clone(), selected: selected.clone() }
                 button {
                     r#type: "button",
                     class: "studio-button small ghost",
-                    title: "Create and manage the course's variables",
+                    title: tr("Create and manage the course's variables"),
                     onclick: move |_| ui.variables_dialog.set(true),
-                    "Variables"
+                    {tr("Variables")}
                 }
             }
             if filtering {
                 div { class: "triggers-filter",
-                    span { "Showing triggers for the selected object" }
-                    button { r#type: "button", onclick: move |_| show_all.set(true), "Show all" }
+                    span { {tr("Showing triggers for the selected object")} }
+                    button { r#type: "button", onclick: move |_| show_all.set(true), {tr("Show all")} }
                 }
             } else if show_all() && !selection.is_empty() {
                 div { class: "triggers-filter",
-                    span { "Showing every trigger on this slide" }
-                    button { r#type: "button", onclick: move |_| show_all.set(false), "Selected only" }
+                    span { {tr("Showing every trigger on this slide")} }
+                    button { r#type: "button", onclick: move |_| show_all.set(false), {tr("Selected only")} }
                 }
             }
             if broken > 0 {
                 div { class: "triggers-warning", role: "alert",
-                    span { "{broken} point at something that was deleted. The course can't be saved until they're fixed or removed." }
-                    button { r#type: "button", onclick: sweep, "Remove" }
+                    span { {trf!("{count} point at something that was deleted. The course can't be saved until they're fixed or removed.", count = broken)} }
+                    button { r#type: "button", onclick: sweep, {tr("Remove")} }
                 }
             }
             div { class: "triggers-scroll",
                 {body}
                 if total == 0 {
                     p { class: "studio-muted triggers-empty",
-                        "Triggers make the slide react: jump to another slide when a button is clicked, show a layer, set a variable. Start with New trigger or Quick add."
+                        {tr("Triggers make the slide react: jump to another slide when a button is clicked, show a layer, set a variable. Start with New trigger or Quick add.")}
                     }
                 } else if visible.is_empty() {
-                    p { class: "studio-muted triggers-empty", "The selected object has no triggers yet. New trigger starts one for it." }
+                    p { class: "studio-muted triggers-empty", {tr("The selected object has no triggers yet. New trigger starts one for it.")} }
                 }
             }
         }
@@ -160,12 +162,12 @@ fn QuickAdd(slide: Id, selected: Option<Id>) -> Element {
     let l = Lookup::new(&course, current);
     let items = PRESETS.map(|p| (p, p.build(&l, selected.as_ref())));
     rsx! {
-        Popover { icon: "trigger", title: "Quick add a common trigger", label: "Quick add",
+        Popover { icon: "trigger", title: tr("Quick add a common trigger"), label: tr("Quick add"),
             for (preset , built) in items {
                 MenuItem {
                     key: "{preset.label()}",
                     icon: "trigger",
-                    label: preset.label(),
+                    label: tr(preset.label()),
                     hint: built.as_ref().err().map(|e| e.to_string()),
                     disabled: built.is_err(),
                     onclick: {
@@ -195,14 +197,14 @@ fn GroupView(slide: Id, group: Group, sentences: Vec<(Trigger, Sentence)>) -> El
         section { class: "trigger-group",
             div { class: "trigger-group-head",
                 if let Some(id) = block {
-                    button { r#type: "button", title: "Select this object", onclick: move |_| doc.select(vec![id.clone()]), "{group.title}" }
+                    button { r#type: "button", title: tr("Select this object"), onclick: move |_| doc.select(vec![id.clone()]), "{group.title}" }
                 } else {
                     h3 { "{group.title}" }
                 }
                 span { class: "trigger-count", "{count}" }
             }
             if count == 0 {
-                p { class: "studio-muted", "None yet." }
+                p { class: "studio-muted", {tr("None yet.")} }
             }
             for (n , (trigger , sentence)) in sentences.into_iter().enumerate() {
                 TriggerCard {
@@ -224,7 +226,7 @@ fn TriggerCard(slide: Id, trigger: Trigger, sentence: Sentence, group: Vec<usize
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let missing = sentence.missing();
-    let missing_text = missing.join(", ");
+    let missing_text = missing.iter().copied().map(kind_label).collect::<Vec<_>>().join(", ");
     let selected = single(&doc.selection.read());
     let id = trigger.id.clone();
 
@@ -255,18 +257,18 @@ fn TriggerCard(slide: Id, trigger: Trigger, sentence: Sentence, group: Vec<usize
     };
     rsx! {
         div { class: "{class}",
-            label { class: "trigger-switch", title: if trigger.enabled { "On: click to switch off" } else { "Off: click to switch on" },
-                input { r#type: "checkbox", checked: trigger.enabled, "aria-label": "Enabled", onchange: toggle }
+            label { class: "trigger-switch", title: if trigger.enabled { tr("On: click to switch off") } else { tr("Off: click to switch on") },
+                input { r#type: "checkbox", checked: trigger.enabled, "aria-label": tr("Enabled"), onchange: toggle }
                 span { class: "trigger-switch-track" }
             }
-            button { r#type: "button", class: "trigger-text", title: "Edit this trigger", onclick: edit,
+            button { r#type: "button", class: "trigger-text", title: tr("Edit this trigger"), onclick: edit,
                 if let Some(name) = trigger.name.as_ref() {
                     span { class: "trigger-name", "{name}" }
                 }
                 span { class: "trigger-do",
                     for (i , a) in sentence.actions.iter().enumerate() {
                         if i > 0 {
-                            span { class: "trigger-then", " then " }
+                            span { class: "trigger-then", {tr(" then ")} }
                         }
                         {phrase_view(a)}
                     }
@@ -277,18 +279,18 @@ fn TriggerCard(slide: Id, trigger: Trigger, sentence: Sentence, group: Vec<usize
                 }
                 span { class: "trigger-badges",
                     if trigger.once {
-                        span { class: "trigger-badge", "once" }
+                        span { class: "trigger-badge", {tr("once")} }
                     }
                     if !missing.is_empty() {
-                        span { class: "trigger-badge warn", title: "A target was deleted or never chosen. Edit the trigger to fix it.", "⚠ missing {missing_text}" }
+                        span { class: "trigger-badge warn", title: tr("A target was deleted or never chosen. Edit the trigger to fix it."), {trf!("⚠ missing {kinds}", kinds = missing_text)} }
                     }
                 }
             }
             div { class: "trigger-tools",
-                ToolButton { icon: "arrow-up", title: "Run earlier", disabled: first, onclick: shift(true) }
-                ToolButton { icon: "arrow-down", title: "Run later", disabled: last, onclick: shift(false) }
-                ToolButton { icon: "duplicate", title: "Duplicate", onclick: duplicate }
-                ToolButton { icon: "delete", title: "Delete", onclick: delete }
+                ToolButton { icon: "arrow-up", title: tr("Run earlier"), disabled: first, onclick: shift(true) }
+                ToolButton { icon: "arrow-down", title: tr("Run later"), disabled: last, onclick: shift(false) }
+                ToolButton { icon: "duplicate", title: tr("Duplicate"), onclick: duplicate }
+                ToolButton { icon: "delete", title: tr("Delete"), onclick: delete }
             }
         }
     }
@@ -316,7 +318,7 @@ fn phrase_view(p: &Phrase) -> Element {
             match seg {
                 Seg::Text(t) => rsx! { span { key: "{i}", "{t}" } },
                 Seg::Name(n) => rsx! { em { key: "{i}", "{n}" } },
-                Seg::Missing(what) => rsx! { span { key: "{i}", class: "trigger-missing", "missing {what}" } },
+                Seg::Missing(what) => rsx! { span { key: "{i}", class: "trigger-missing", {trf!("missing {what}", what = kind_label(what))} } },
             }
         }
     }

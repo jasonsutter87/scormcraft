@@ -13,6 +13,8 @@ use super::flow;
 use super::layers;
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 // ---------------------------------------------------------------------------
 // Blocks
@@ -378,15 +380,15 @@ impl Layout {
 
     pub fn label(self) -> &'static str {
         match self {
-            Layout::Blank => "Blank",
-            Layout::Title => "Title Slide",
-            Layout::TitleAndContent => "Title and Content",
-            Layout::Section => "Section Header",
-            Layout::MultipleChoice => "Multiple Choice",
-            Layout::TrueFalse => "True / False",
-            Layout::Matching => "Matching",
-            Layout::FillInBlank => "Fill in the Blank",
-            Layout::DragDrop => "Drag and Drop",
+            Layout::Blank => mark("Blank"),
+            Layout::Title => mark("Title Slide"),
+            Layout::TitleAndContent => mark("Title and Content"),
+            Layout::Section => mark("Section Header"),
+            Layout::MultipleChoice => mark("Multiple Choice"),
+            Layout::TrueFalse => mark("True / False"),
+            Layout::Matching => mark("Matching"),
+            Layout::FillInBlank => mark("Fill in the Blank"),
+            Layout::DragDrop => mark("Drag and Drop"),
         }
     }
 
@@ -502,7 +504,7 @@ pub fn duplicate_slide(mut doc: Doc) {
     let Some(slide) = doc.current_slide() else { return };
     let Some((scene, index)) = after_current(doc) else { return };
     let mut copy = slide_with_fresh_ids(&slide);
-    copy.base.name = format!("{} copy", slide.base.name);
+    copy.base.name = trf!("{name} copy", name = slide.base.name);
     let id = copy.id().clone();
     if doc.edit(Op::InsertSlide { scene, index, slide: copy }, None) {
         doc.slide.set(id);
@@ -516,7 +518,7 @@ pub fn delete_slide(doc: Doc) {
     let alone = doc.course.peek().scenes.iter().any(|s| s.slides.len() == 1 && s.slides[0].id() == &id);
     if alone {
         let mut last_error = doc.last_error;
-        last_error.set(Some("A scene needs at least one slide. Delete the scene instead, in Story View.".into()));
+        last_error.set(Some(tr("A scene needs at least one slide. Delete the scene instead, in Story View.").into()));
         return;
     }
     // Built before the edit: reading the course inside `doc.edit(..)` would

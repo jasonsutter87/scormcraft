@@ -18,6 +18,7 @@ use super::pick::{
 };
 use crate::editor::inspector::AssetPicker;
 use crate::editor::Doc;
+use crate::i18n::tr;
 
 /// One action of the trigger being edited: the kind picker and its fields.
 #[component]
@@ -36,7 +37,7 @@ pub fn ActionFields(trigger: Signal<Trigger>, index: usize, slide: Id, selected:
     let kind = ActionKind::of(&action);
     let kinds: Vec<Opt> = ACTION_GROUPS
         .iter()
-        .flat_map(|(g, ks)| ks.iter().map(move |k| Opt::new(k.info().0, k.info().1).in_group(*g)))
+        .flat_map(|(g, ks)| ks.iter().map(move |k| Opt::new(k.info().0, tr(k.info().1)).in_group(tr(g))))
         .collect();
     let starting = {
         let (course, slide_id) = (course.clone(), slide.clone());
@@ -47,7 +48,7 @@ pub fn ActionFields(trigger: Signal<Trigger>, index: usize, slide: Id, selected:
     };
     rsx! {
         Select {
-            label: "Action",
+            label: tr("Action"),
             value: kind.info().0,
             options: kinds,
             wide: true,
@@ -67,15 +68,15 @@ pub fn ActionFields(trigger: Signal<Trigger>, index: usize, slide: Id, selected:
 fn kind_fields(action: &TriggerAction, l: &Lookup, set: Callback<TriggerAction>) -> Element {
     match action {
         TriggerAction::GoToSlide { slide_id } => rsx! {
-            Select { label: "Slide", wide: true, value: id_value(slide_id), options: slide_options(l),
+            Select { label: tr("Slide"), wide: true, value: id_value(slide_id), options: slide_options(l),
                 on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerAction::GoToSlide { slide_id: id }) } }
         },
         TriggerAction::OpenLightbox { slide_id } => rsx! {
-            Select { label: "Slide", wide: true, value: id_value(slide_id), options: slide_options(l),
+            Select { label: tr("Slide"), wide: true, value: id_value(slide_id), options: slide_options(l),
                 on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerAction::OpenLightbox { slide_id: id }) } }
         },
         TriggerAction::GoToScene { scene_id } => rsx! {
-            Select { label: "Scene", wide: true, value: id_value(scene_id), options: scene_options(l),
+            Select { label: tr("Scene"), wide: true, value: id_value(scene_id), options: scene_options(l),
                 on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerAction::GoToScene { scene_id: id }) } }
         },
         TriggerAction::ShowLayer { layer_id } => layer_select(l, layer_id, move |id| set.call(TriggerAction::ShowLayer { layer_id: id })),
@@ -111,9 +112,9 @@ fn path_select(l: &Lookup, path: &Id, on_pick: impl Fn(Id) + 'static) -> Element
     let options = path_options(l);
     rsx! {
         if options.is_empty() {
-            p { class: "studio-muted", "No object on this slide has a motion path yet. Add one in the Animations pane." }
+            p { class: "studio-muted", {tr("No object on this slide has a motion path yet. Add one in the Animations pane.")} }
         }
-        Select { label: "Motion path", wide: true, value: id_value(path), options,
+        Select { label: tr("Motion path"), wide: true, value: id_value(path), options,
             on_change: move |v: String| if let Some(id) = parse_id(&v) { on_pick(id) } }
     }
 }
@@ -122,9 +123,9 @@ fn layer_select(l: &Lookup, layer: &Id, on_pick: impl Fn(Id) + 'static) -> Eleme
     let options = layer_options(l);
     rsx! {
         if options.is_empty() {
-            p { class: "studio-muted", "This slide has no layers yet. Add one in the Layers pane." }
+            p { class: "studio-muted", {tr("This slide has no layers yet. Add one in the Layers pane.")} }
         }
-        Select { label: "Layer", wide: true, value: id_value(layer), options,
+        Select { label: tr("Layer"), wide: true, value: id_value(layer), options,
             on_change: move |v: String| if let Some(id) = parse_id(&v) { on_pick(id) } }
     }
 }
@@ -133,9 +134,9 @@ fn media_select(l: &Lookup, object: &Id, on_pick: impl Fn(Id) + 'static) -> Elem
     let options = media_options(l);
     rsx! {
         if options.is_empty() {
-            p { class: "studio-muted", "There is no video or audio on this slide." }
+            p { class: "studio-muted", {tr("There is no video or audio on this slide.")} }
         }
-        Select { label: "Media", wide: true, value: id_value(object), options,
+        Select { label: tr("Media"), wide: true, value: id_value(object), options,
             on_change: move |v: String| if let Some(id) = parse_id(&v) { on_pick(id) } }
     }
 }
@@ -148,10 +149,10 @@ fn direction_select(current: NavDirection, on_pick: impl Fn(NavDirection) + 'sta
     };
     rsx! {
         Select {
-            label: "Direction",
+            label: tr("Direction"),
             wide: true,
             value,
-            options: vec![Opt::new("next", "Forward (Next)"), Opt::new("prev", "Backward (Previous)"), Opt::new("both", "Both")],
+            options: vec![Opt::new("next", tr("Forward (Next)")), Opt::new("prev", tr("Backward (Previous)")), Opt::new("both", tr("Both"))],
             on_change: move |v: String| on_pick(match v.as_str() {
                 "prev" => NavDirection::Prev,
                 "both" => NavDirection::Both,
@@ -170,12 +171,12 @@ fn audio_fields(src: &MediaSrc, set: Callback<TriggerAction>) -> Element {
 fn operator_label(op: SetOperator, kind: scormcraft_core::schema::VariableType) -> &'static str {
     use scormcraft_core::schema::VariableType::String as Text;
     match op {
-        SetOperator::Set => "Set to",
-        SetOperator::Add if kind == Text => "Append",
-        SetOperator::Add => "Add",
-        SetOperator::Subtract => "Subtract",
-        SetOperator::Multiply => "Multiply by",
-        SetOperator::Toggle => "Toggle",
+        SetOperator::Set => tr("Set to"),
+        SetOperator::Add if kind == Text => tr("Append"),
+        SetOperator::Add => tr("Add"),
+        SetOperator::Subtract => tr("Subtract"),
+        SetOperator::Multiply => tr("Multiply by"),
+        SetOperator::Toggle => tr("Toggle"),
     }
 }
 
@@ -197,10 +198,10 @@ fn variable_fields(variable_id: &Id, value: &ScalarValue, operator: SetOperator,
     let ops: Vec<Opt> = kind.map(|k| operators_for(k).iter().map(|o| Opt::new(operator_key(*o), operator_label(*o, k))).collect()).unwrap_or_default();
     rsx! {
         if options.is_empty() {
-            p { class: "studio-muted", "There are no variables yet. Add one with Variables." }
+            p { class: "studio-muted", {tr("There are no variables yet. Add one with Variables.")} }
         }
         Select {
-            label: "Variable",
+            label: tr("Variable"),
             wide: true,
             value: id_value(variable_id),
             options,
@@ -215,7 +216,7 @@ fn variable_fields(variable_id: &Id, value: &ScalarValue, operator: SetOperator,
         }
         if let Some(kind) = kind {
             Select {
-                label: "Operation",
+                label: tr("Operation"),
                 value: operator_key(operator),
                 options: ops,
                 on_change: {
@@ -228,7 +229,7 @@ fn variable_fields(variable_id: &Id, value: &ScalarValue, operator: SetOperator,
             }
             if operator != SetOperator::Toggle {
                 ValueField {
-                    label: "Value",
+                    label: tr("Value"),
                     kind,
                     value: value.clone(),
                     on_change: {
@@ -246,7 +247,7 @@ fn url_fields(url: &str, target: LinkTarget, set: Callback<TriggerAction>) -> El
     let tab = if target == LinkTarget::Current { "self" } else { "blank" };
     rsx! {
         label { class: "studio-field wide",
-            span { "Web address" }
+            span { {tr("Web address")} }
             input {
                 r#type: "url",
                 placeholder: "https://",
@@ -256,10 +257,10 @@ fn url_fields(url: &str, target: LinkTarget, set: Callback<TriggerAction>) -> El
             }
         }
         Select {
-            label: "Open in",
+            label: tr("Open in"),
             wide: true,
             value: tab,
-            options: vec![Opt::new("blank", "A new tab"), Opt::new("self", "This tab")],
+            options: vec![Opt::new("blank", tr("A new tab")), Opt::new("self", tr("This tab"))],
             on_change: move |v: String| {
                 let target = if v == "self" { LinkTarget::Current } else { LinkTarget::Blank };
                 set.call(TriggerAction::OpenUrl { url: url_now.clone(), target });
@@ -279,7 +280,7 @@ fn feedback_fields(message: &LocalizedString, style: FeedbackStyle, l: &Lookup, 
     let (for_text, for_style) = (message.clone(), message.clone());
     rsx! {
         label { class: "studio-field wide",
-            span { "Message" }
+            span { {tr("Message")} }
             textarea {
                 rows: "2",
                 value: "{text}",
@@ -292,10 +293,10 @@ fn feedback_fields(message: &LocalizedString, style: FeedbackStyle, l: &Lookup, 
             }
         }
         Select {
-            label: "Look",
+            label: tr("Look"),
             wide: true,
             value: style_key,
-            options: vec![Opt::new("info", "Information"), Opt::new("success", "Success"), Opt::new("error", "Error")],
+            options: vec![Opt::new("info", tr("Information")), Opt::new("success", tr("Success")), Opt::new("error", tr("Error"))],
             on_change: move |v: String| {
                 let style = match v.as_str() {
                     "success" => FeedbackStyle::Success,
@@ -312,12 +313,12 @@ fn class_fields(target: &Id, class_name: &str, l: &Lookup, set: Callback<Trigger
     let class_now = class_name.to_owned();
     let target_now = target.clone();
     rsx! {
-        Select { label: "Object", wide: true, value: id_value(target), options: block_options(l),
+        Select { label: tr("Object"), wide: true, value: id_value(target), options: block_options(l),
             on_change: move |v: String| if let Some(id) = parse_id(&v) {
                 set.call(TriggerAction::AddClass { target_id: id, class_name: class_now.clone() })
             } }
         label { class: "studio-field wide",
-            span { "Class name" }
+            span { {tr("Class name")} }
             input {
                 r#type: "text",
                 value: "{class_name}",
@@ -345,11 +346,11 @@ fn state_fields(target: &Id, state: &str, l: &Lookup, set: Callback<TriggerActio
     let state_now = state.to_owned();
     let target_now = target.clone();
     rsx! {
-        Select { label: "Object", wide: true, value: id_value(target), options: block_options(l),
+        Select { label: tr("Object"), wide: true, value: id_value(target), options: block_options(l),
             on_change: move |v: String| if let Some(id) = parse_id(&v) {
                 set.call(TriggerAction::SetState { target_id: id, state: state_now.clone() })
             } }
-        Select { label: "State", wide: true, value: state.to_owned(), options: state_options(l, target),
+        Select { label: tr("State"), wide: true, value: state.to_owned(), options: state_options(l, target),
             on_change: move |v: String| set.call(TriggerAction::SetState { target_id: target_now.clone(), state: v }) }
     }
 }

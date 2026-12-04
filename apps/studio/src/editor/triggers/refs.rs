@@ -9,6 +9,9 @@ use scormcraft_core::schema::{
 use scormcraft_core::Id;
 use scormcraft_edit::Op;
 
+use crate::i18n::tr;
+use crate::trf;
+
 /// The longest variable name the editor accepts.
 pub const MAX_VARIABLE_NAME: usize = 64;
 
@@ -17,20 +20,23 @@ pub const MAX_VARIABLE_NAME: usize = 64;
 /// that no other variable has, ignoring case.
 pub fn check_name(variables: &[Variable], name: &str, own_id: Option<&Id>) -> Result<(), String> {
     let mut chars = name.chars();
-    let Some(first) = chars.next() else { return Err("Give the variable a name.".into()) };
+    let Some(first) = chars.next() else { return Err(tr("Give the variable a name.").into()) };
     if name.chars().count() > MAX_VARIABLE_NAME {
-        return Err(format!("Use at most {MAX_VARIABLE_NAME} characters."));
+        return Err(trf!("Use at most {max} characters.", max = MAX_VARIABLE_NAME));
     }
     if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err("Start with a letter or an underscore.".into());
+        return Err(tr("Start with a letter or an underscore.").into());
     }
     if let Some(bad) = name.chars().find(|c| !(c.is_ascii_alphanumeric() || *c == '_')) {
-        let shown = if bad == ' ' { "spaces".to_owned() } else { format!("“{bad}”") };
-        return Err(format!("Use only letters, digits and underscores, not {shown}."));
+        return Err(if bad == ' ' {
+            tr("Use only letters, digits and underscores, not spaces.").into()
+        } else {
+            trf!("Use only letters, digits and underscores, not “{bad}”.", bad = bad)
+        });
     }
     let clash = variables.iter().any(|v| Some(&v.id) != own_id && v.name.eq_ignore_ascii_case(name));
     if clash {
-        return Err(format!("There is already a variable called “{name}”."));
+        return Err(trf!("There is already a variable called “{name}”.", name = name));
     }
     Ok(())
 }
@@ -84,19 +90,26 @@ impl Usage {
 
     /// "3 triggers, 1 slider" for a warning; empty when unused.
     pub fn describe(&self) -> String {
-        let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-        let mut parts = Vec::new();
-        if self.triggers > 0 {
-            parts.push(plural(self.triggers, "trigger", "triggers"));
+        let mut parts: Vec<String> = Vec::new();
+        match self.triggers {
+            0 => {}
+            1 => parts.push(tr("1 trigger").into()),
+            n => parts.push(trf!("{count} triggers", count = n)),
         }
-        if self.conditions > 0 {
-            parts.push(plural(self.conditions, "condition", "conditions"));
+        match self.conditions {
+            0 => {}
+            1 => parts.push(tr("1 condition").into()),
+            n => parts.push(trf!("{count} conditions", count = n)),
         }
-        if self.controls > 0 {
-            parts.push(plural(self.controls, "slider or dial", "sliders or dials"));
+        match self.controls {
+            0 => {}
+            1 => parts.push(tr("1 slider or dial").into()),
+            n => parts.push(trf!("{count} sliders or dials", count = n)),
         }
-        if self.completion > 0 {
-            parts.push(plural(self.completion, "completion rule", "completion rules"));
+        match self.completion {
+            0 => {}
+            1 => parts.push(tr("1 completion rule").into()),
+            n => parts.push(trf!("{count} completion rules", count = n)),
         }
         parts.join(", ")
     }
@@ -146,7 +159,7 @@ pub fn places_of(course: &Course, var: &Id) -> Vec<(Id, String, Usage)> {
         u.controls += slide.all_blocks().into_iter().filter(|b| bound_to(b, var)).count();
         u.completion += usize::from(completion_tests(slide, var));
         if !u.is_unused() {
-            out.push((slide.id().clone(), format!("Slide {}: {}", i + 1, slide.base.name), u));
+            out.push((slide.id().clone(), trf!("Slide {n}: {name}", n = i + 1, name = slide.base.name), u));
         }
     }
     out

@@ -8,6 +8,7 @@ use scormcraft_core::Id;
 
 use super::lookup::Lookup;
 use super::refs::default_for;
+use crate::i18n::tr;
 
 /// One choice in a [`Select`]; consecutive choices with the same `group`
 /// are listed together under its heading.
@@ -56,7 +57,7 @@ pub fn Select(label: String, value: String, options: Vec<Opt>, on_change: EventH
                 onchange: move |e| on_change.call(e.value()),
                 onkeydown: move |e| e.stop_propagation(),
                 if !known {
-                    option { value: "{value}", selected: true, "⚠ Not available" }
+                    option { value: "{value}", selected: true, {tr("⚠ Not available")} }
                 }
                 for (group, list) in groups {
                     if let Some(g) = group {
@@ -86,7 +87,7 @@ pub fn ValueField(label: String, kind: VariableType, value: ScalarValue, on_chan
                 Select {
                     label,
                     value: current.to_string(),
-                    options: vec![Opt::new("true", "True"), Opt::new("false", "False")],
+                    options: vec![Opt::new("true", tr("True")), Opt::new("false", tr("False"))],
                     on_change: move |v: String| on_change.call(ScalarValue::Bool(v == "true")),
                 }
             }
