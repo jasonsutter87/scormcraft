@@ -48,6 +48,9 @@ const MAX_UPLOAD_BYTES: usize = 100 * 1024 * 1024;
 
 /// Largest file an import may read. Everything happens in the visitor's tab.
 const MAX_IMPORT_BYTES: usize = 200 * 1024 * 1024;
+/// Most bytes an imported file's entries may expand to in the browser: the
+/// page's memory is small next to a desktop's.
+const MAX_EXPANDED_BYTES: u64 = 512 * 1024 * 1024;
 
 /// Most a course's files may add up to in an export, as the server's limit.
 const MAX_MEDIA_BYTES: usize = 512 * 1024 * 1024;
@@ -740,19 +743,26 @@ fn convert(body: &[u8]) -> Result<Converted, Resp> {
         return Ok(Converted { course, notes: vec![], assets: vec![], tag: "", format: "scormcraft".into() });
     }
     if scormcraft_pptx::is_pptx(body) {
-        let i = scormcraft_pptx::import(body).map_err(|e| import_error!(e, scormcraft_pptx::ImportError))?;
+        let i = scormcraft_pptx::import_limited(body, MAX_EXPANDED_BYTES).map_err(|e| import_error!(e, scormcraft_pptx::ImportError))?;
         return Ok(Converted { course: i.course, notes: i.notes, assets: i.assets, tag: "pptx-import", format: "pptx".into() });
     }
     if scormcraft_story::looks_like_story(body) {
-        let i = scormcraft_story::import(body).map_err(|e| import_error!(e, scormcraft_story::ImportError))?;
+        let i = scormcraft_story::import_limited(body, MAX_EXPANDED_BYTES).map_err(|e| import_error!(e, scormcraft_story::ImportError))?;
         return Ok(Converted { course: i.course, notes: i.notes, assets: i.assets, tag: "storyline-import", format: "storyline".into() });
     }
-    let i = scormcraft_scorm::import(body).map_err(|e| import_error!(e, scormcraft_scorm::ImportError))?;
+    let i = scormcraft_scorm::import_limited(body, MAX_EXPANDED_BYTES).map_err(|e| import_error!(e, scormcraft_scorm::ImportError))?;
     let format = match i.scorm_version {
         Some(v) => format!("scorm {}", v.label().trim_start_matches("SCORM ")),
         None => "scorm".into(),
     };
     Ok(Converted { course: i.course, notes: i.notes, assets: i.assets, tag: "scorm-import", format })
+}
+
+/// Why an imported file is not kept when its bytes are not what its name says.
+fn disguised(a: &scormcraft_scorm::ImportAsset) -> Option<String> {
+    let mime = a.mime_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
+    let head = &a.bytes[..a.bytes.len().min(scormcraft_core::media::HEAD_BYTES)];
+    (scormcraft_core::media::recognises(&mime) && !scormcraft_core::media::looks_like(&mime, head)).then(|| format!("{} is not a {mime} file", a.name))
 }
 
 async fn import(req: &Req) -> Resp {
@@ -770,7 +780,11 @@ async fn import(req: &Req) -> Resp {
     let mut kept = Vec::new();
     let mut pending = 0;
     for a in assets {
-        match keep_file(&tenant, &a.name, &a.mime_type, vec![tag.into()], &a.bytes).await {
+        let kept_as = match disguised(&a) {
+            Some(why) => Err(why),
+            None => keep_file(&tenant, &a.name, &a.mime_type, vec![tag.into()], &a.bytes).await,
+        };
+        match kept_as {
             Ok(asset) => {
                 media.insert(a.placeholder, asset.path.to_string());
                 kept.push(asset);
@@ -1080,6 +1094,19 @@ mod tests {
         assert_eq!(call_json("GET", &format!("/api/v1/tenants/{}/courses", Id::new()), None).status, 404);
         assert_eq!(call_json("POST", &format!("/api/v1/tenants/{t}/members"), Some(serde_json::json!({}))).status, 503);
         assert_eq!(call_json("POST", "/api/v1/auth/login", Some(serde_json::json!({}))).status, 503);
+    }
+
+    #[test]
+    fn imported_files_must_be_what_their_names_say() {
+        let asset = |name: &str, mime: &str, bytes: &[u8]| scormcraft_scorm::ImportAsset {
+            source_path: name.into(),
+            placeholder: String::new(),
+            name: name.into(),
+            mime_type: mime.into(),
+            bytes: bytes.to_vec(),
+        };
+        assert!(disguised(&asset("a.png", "image/png", b"<html><script>x</script></html>")).is_some());
+        assert!(disguised(&asset("a.png", "image/png", b"\x89PNG\r\n\x1a\nrest")).is_none());
     }
 
     #[test]

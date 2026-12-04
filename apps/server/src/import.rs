@@ -84,8 +84,8 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
 /// for gigabytes of memory.
 fn expanded_cap(s: &AppState) -> u64 {
     (s.config.max_import_bytes as u64)
-        .saturating_mul(4)
-        .saturating_add(64 << 20)
+        .saturating_mul(2)
+        .saturating_add(32 << 20)
 }
 
 /// What a file over the import limit is told.

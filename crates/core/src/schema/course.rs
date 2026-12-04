@@ -619,6 +619,34 @@ pub struct Course {
 /// Most bytes of blocks a course cover keeps.
 pub const COVER_MAX_BYTES: usize = 1024 * 1024;
 
+/// Keep blocks from the front of `blocks` while they fit in [`COVER_MAX_BYTES`].
+fn cap_blocks(blocks: &mut Vec<Block>) {
+    let mut used = 0usize;
+    let keep = blocks
+        .iter()
+        .take_while(|b| {
+            used = used.saturating_add(serde_json::to_vec(b).map_or(usize::MAX, |v| v.len()));
+            used <= COVER_MAX_BYTES
+        })
+        .count();
+    blocks.truncate(keep);
+}
+
+/// The ids of the components and characters the blocks use.
+fn cover_uses(blocks: &[Block], components: &mut HashSet<Id>, characters: &mut HashSet<Id>) {
+    for top in blocks {
+        top.walk(&mut |b| match &b.kind {
+            BlockKind::ComponentInstance { component_id } => {
+                components.insert(component_id.clone());
+            }
+            BlockKind::Character { character_id, .. } => {
+                characters.insert(character_id.clone());
+            }
+            _ => {}
+        });
+    }
+}
+
 fn trim_cover(slide: &mut Slide) {
     let base = &mut slide.base;
     base.layers.clear();
@@ -626,16 +654,7 @@ fn trim_cover(slide: &mut Slide) {
     base.notes = None;
     base.audio = None;
     base.screen_recording = None;
-    let mut used = 0usize;
-    let keep = base
-        .blocks
-        .iter()
-        .take_while(|b| {
-            used = used.saturating_add(serde_json::to_vec(b).map_or(usize::MAX, |v| v.len()));
-            used <= COVER_MAX_BYTES
-        })
-        .count();
-    base.blocks.truncate(keep);
+    cap_blocks(&mut base.blocks);
 }
 
 impl Course {
@@ -671,8 +690,13 @@ impl Course {
     /// in the library draws. The theme, masters, stage size and the rest stay
     /// as they are, so the slide looks as it does in the course. The slide
     /// keeps what is drawn on it, without its layers, triggers and notes, and
-    /// at most [`COVER_MAX_BYTES`] of blocks, so a card's cost stays bounded.
+    /// at most [`COVER_MAX_BYTES`] of blocks; its master and the components
+    /// and characters it uses stay (each capped the same way), the rest of
+    /// the course's masters, components and characters go, so a card's cost
+    /// stays bounded.
     pub fn into_cover(mut self) -> Course {
+        let mut slide_master = None;
+        let mut pool = None;
         let first = self.scenes.iter().position(|s| !s.slides.is_empty());
         self.scenes = match first {
             Some(i) => {
@@ -680,11 +704,53 @@ impl Course {
                 scene.slides.truncate(1);
                 if let Some(slide) = scene.slides.first_mut() {
                     trim_cover(slide);
+                    slide_master = slide.base.slide_master_id.clone();
+                    if let SlideKind::QuizPool { pool_id } = &slide.kind {
+                        pool = Some(pool_id.clone());
+                    }
                 }
                 vec![scene]
             }
             None => Vec::new(),
         };
+        // Only what the slide draws stays: its master, the components and
+        // characters it (and they) use, and what the slide itself names.
+        self.slide_masters.retain(|m| slide_master.as_ref() == Some(&m.id));
+        self.slide_masters.iter_mut().for_each(|m| cap_blocks(&mut m.blocks));
+        self.question_pools.retain(|p| pool.as_ref() == Some(&p.id));
+        self.branching_paths.clear();
+        let (mut components, mut characters) = (HashSet::new(), HashSet::new());
+        for slide in self.scenes.iter().flat_map(|s| &s.slides) {
+            cover_uses(&slide.base.blocks, &mut components, &mut characters);
+        }
+        for m in &self.slide_masters {
+            cover_uses(&m.blocks, &mut components, &mut characters);
+        }
+        // A component may use others: follow them, with the bytes of the
+        // components kept bounded as a whole.
+        let mut kept: Vec<Component> = Vec::new();
+        let mut used = 0usize;
+        let mut pending: Vec<Id> = components.iter().cloned().collect();
+        let mut seen: HashSet<Id> = HashSet::new();
+        while let Some(id) = pending.pop() {
+            if !seen.insert(id.clone()) {
+                continue;
+            }
+            let Some(i) = self.components.iter().position(|c| c.id == id) else { continue };
+            let mut c = self.components.swap_remove(i);
+            cap_blocks(&mut c.blocks);
+            used = used.saturating_add(serde_json::to_vec(&c).map_or(usize::MAX, |v| v.len()));
+            if used > COVER_MAX_BYTES {
+                break;
+            }
+            let (mut more, mut chars) = (HashSet::new(), HashSet::new());
+            cover_uses(&c.blocks, &mut more, &mut chars);
+            characters.extend(chars);
+            pending.extend(more);
+            kept.push(c);
+        }
+        self.components = kept;
+        self.characters.retain(|c| characters.contains(&c.id));
         self
     }
 
@@ -1156,6 +1222,32 @@ mod tests {
         assert!(!slide.base.blocks.is_empty() && slide.base.blocks.len() < 400);
         assert!(slide.base.layers.is_empty() && slide.base.triggers.is_empty());
         assert!(serde_json::to_vec(&cover).unwrap().len() < COVER_MAX_BYTES + 64 * 1024);
+    }
+
+    #[test]
+    fn a_cover_keeps_only_the_master_and_components_its_slide_uses() {
+        let mut v = minimal();
+        let text = "x".repeat(4_900);
+        let heavy = |n: u32| {
+            (0..200)
+                .map(|k| json!({ "id": id(100_000 + n * 1000 + k), "type": "text", "content": { "en": text },
+                    "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }))
+                .collect::<Vec<_>>()
+        };
+        let masters: Vec<_> = (0..20).map(|n| json!({ "id": id(2000 + n), "name": format!("M{n}"), "blocks": heavy(n) })).collect();
+        let comps: Vec<_> = (0..5).map(|n| json!({ "id": id(3000 + n), "name": format!("C{n}"), "blocks": heavy(30 + n) })).collect();
+        v["slideMasters"] = json!(masters);
+        v["components"] = json!(comps);
+        v["scenes"][0]["slides"][0]["slideMasterId"] = json!(id(2003));
+        v["scenes"][0]["slides"][0]["triggers"] = json!([]);
+        v["scenes"][0]["slides"][0]["blocks"] = json!([{ "id": id(900), "type": "component-instance", "componentId": id(3002),
+            "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }]);
+        let c = Course::from_value(v).unwrap();
+        assert!(serde_json::to_vec(&c).unwrap().len() > 5_000_000);
+        let cover = c.into_cover();
+        assert_eq!(cover.slide_masters.iter().map(|m| m.id.to_string()).collect::<Vec<_>>(), [id(2003)]);
+        assert_eq!(cover.components.iter().map(|m| m.id.to_string()).collect::<Vec<_>>(), [id(3002)]);
+        assert!(serde_json::to_vec(&cover).unwrap().len() < 3 * COVER_MAX_BYTES);
     }
 
     #[test]
