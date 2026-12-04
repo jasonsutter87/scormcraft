@@ -792,3 +792,69 @@ fn reduced_motion_fades_instead_of_moving() {
     assert_eq!(still.opacity, Some(0.5), "but it still comes in, as a fade");
     assert!(frame_with(&block, Some(&timeline), 1500.0, true).transform.is_empty(), "no shake");
 }
+
+// A course that holds components in a loop, or that fans out, is drawn
+// without the parts it can't afford, and quickly.
+fn component_course(widths: &[u32], instances: u32, cyclic: bool) -> Course {
+    let at = json!({ "x": 0, "y": 0 });
+    let size = json!({ "width": 10, "height": 10 });
+    let mut next = 100_000u32;
+    let mut inst = |of: u32| {
+        next += 1;
+        json!({ "id": id(next), "type": "component-instance", "componentId": id(of), "position": at, "size": size })
+    };
+    let mut comps = vec![json!({ "id": id(3000), "name": "L0", "blocks": [
+        { "id": id(90), "type": "text", "position": at, "size": size, "content": { "en": "leaf" } }] })];
+    for (n, w) in widths.iter().enumerate() {
+        let blocks: Vec<_> = (0..*w).map(|_| inst(3000 + n as u32)).collect();
+        comps.push(json!({ "id": id(3001 + n as u32), "name": format!("L{}", n + 1), "blocks": blocks }));
+    }
+    if cyclic {
+        comps[0]["blocks"] = json!([inst(3000)]);
+    }
+    let top = 3000 + widths.len() as u32;
+    let blocks: Vec<_> = (0..instances).map(|_| inst(top)).collect();
+    Course::decode(json!({
+        "id": id(1), "metadata": { "title": { "en": "C" } }, "components": comps,
+        "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "One", "type": "content", "blocks": blocks }] }]
+    }))
+    .unwrap()
+}
+
+fn render(course: Course) -> (String, std::time::Duration) {
+    let start = std::time::Instant::now();
+    let mut dom =
+        VirtualDom::new_with_props(Harness, HarnessProps { course: Arc::new(course), slide: Id::try_from(id(3)).unwrap() });
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    (html, start.elapsed())
+}
+
+#[test]
+fn a_component_in_a_loop_is_not_drawn() {
+    let (html, took) = render(component_course(&[], 1, true));
+    assert!(took.as_secs() < 5, "{took:?}");
+    assert!(!html.contains("leaf"));
+    let (html, took) = render(component_course(&[1, 1], 3, true));
+    assert!(took.as_secs() < 5, "{took:?}");
+    assert!(!html.contains("leaf"));
+}
+
+#[test]
+fn a_fan_out_past_the_budget_is_not_expanded() {
+    // 50 x 50 x 50 leaves under 50 instances: 125,000 texts if it were drawn.
+    let (html, took) = render(component_course(&[50, 50, 50], 50, false));
+    assert!(took.as_secs() < 5, "{took:?}");
+    assert!(html.matches("leaf").count() == 0, "nothing past the budget is drawn");
+    // Each component alone is fine but the slide's 50 of them are not: the
+    // slide is drawn without instances.
+    let (html, took) = render(component_course(&[40, 40], 50, false));
+    assert!(took.as_secs() < 5, "{took:?}");
+    assert!(html.matches("leaf").count() == 0);
+}
+
+#[test]
+fn ordinary_components_are_drawn() {
+    let (html, _) = render(component_course(&[3], 4, false));
+    assert_eq!(html.matches("leaf").count(), 12);
+}

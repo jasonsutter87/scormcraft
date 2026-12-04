@@ -9,6 +9,8 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::{
     BackgroundLayer, Block, BlockKind, Course, Localized, QuestionKind, ScalarValue, Slide, SlideKind, SlideLayer, TriggerEvent,
 };
+use scormcraft_core::schema::expand::{drop_instances, Expansion};
+use scormcraft_core::limits::MAX_EXPANDED_BLOCKS;
 use scormcraft_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
@@ -167,12 +169,34 @@ impl Env {
 #[component]
 pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let env = use_context::<Env>();
+    // What each component expands to, kept for the instances inside it. A
+    // component that holds itself, nests too deep or is too big isn't drawn.
+    let course = env.course;
+    let sizes = use_memo(move || Arc::new(Expansion::of(&course.read())));
+    use_context_provider(move || sizes);
     let Some(mut slide) = env.course().slides().find(|s| s.id() == &slide_id).cloned() else {
         return rsx! { div { "Slide not found" } };
     };
     // A master lends the slide its background, when the slide has none, and
     // draws its blocks (a logo, a footer) behind the slide's own.
-    let master = slide.base.slide_master_id.as_ref().and_then(|m| env.course().slide_masters.iter().find(|x| &x.id == m).cloned());
+    let mut master = slide.base.slide_master_id.as_ref().and_then(|m| env.course().slide_masters.iter().find(|x| &x.id == m).cloned());
+    // A slide that expands past the budget (an older course, a hand-edited
+    // file) is drawn without its component instances.
+    {
+        let sizes = sizes.read();
+        let layer_blocks = slide.base.layers.iter().map(|l| sizes.blocks_size(&l.blocks)).sum::<u64>();
+        let total = sizes
+            .blocks_size(&slide.base.blocks)
+            .saturating_add(layer_blocks)
+            .saturating_add(master.as_ref().map_or(0, |m| sizes.blocks_size(&m.blocks)));
+        if total > MAX_EXPANDED_BLOCKS as u64 {
+            drop_instances(&mut slide.base.blocks);
+            slide.base.layers.iter_mut().for_each(|l| drop_instances(&mut l.blocks));
+            if let Some(m) = &mut master {
+                drop_instances(&mut m.blocks);
+            }
+        }
+    }
     if let Some(m) = &master {
         if slide.base.background.is_none() && slide.base.background_stack.is_none() {
             slide.base.background = m.background.clone();

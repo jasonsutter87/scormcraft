@@ -6,12 +6,14 @@
 //! (the marker's popover, the slider's value) render a small component.
 
 use std::collections::BTreeMap;
+use std::sync::Arc;
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
     Block, BlockKind, BlockLocalizedString, Component, HotspotShape, ImageBlockFit, ImageCrop, ImageFilter,
     ScalarValue, ScrollDirection, ShapeKind, SlotFill, TextStyle, VideoChapter, VideoProvider,
 };
+use scormcraft_core::schema::expand::Expansion;
 use scormcraft_core::{CaptionSrc, Id, LocaleKey, MediaSrc, SafeKey};
 
 use super::video::{AudioPlayer, VideoPlayer};
@@ -68,9 +70,14 @@ pub(super) fn BlockContent(
             rsx! { Children { blocks: children.clone(), t_ms, flow_parent } }
         }
         BlockKind::ComponentInstance { component_id } => {
-            match env.course().components.iter().find(|c| &c.id == component_id) {
-                Some(master) => component_instance(&block, master, t_ms),
-                None => rsx! {},
+            let course = env.course();
+            let allowed = match try_consume_context::<Memo<Arc<Expansion>>>() {
+                Some(sizes) => sizes.read().problem(component_id).is_none(),
+                None => Expansion::of(&course).problem(component_id).is_none(),
+            };
+            match course.components.iter().find(|c| &c.id == component_id) {
+                Some(master) if allowed => component_instance(&block, master, t_ms),
+                _ => rsx! {},
             }
         }
         BlockKind::Character { .. } => rsx! {},

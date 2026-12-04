@@ -26,7 +26,7 @@ pub enum Problem {
     TooLarge,
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Entry {
     /// Objects drawn, instances expanded. Saturates.
     size: u64,
@@ -36,7 +36,7 @@ struct Entry {
 }
 
 /// The expanded size of every component of a course.
-#[derive(Debug, Default)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Expansion {
     index: HashMap<Id, usize>,
     entries: Vec<Entry>,
