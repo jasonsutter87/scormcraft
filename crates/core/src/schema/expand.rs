@@ -42,6 +42,13 @@ pub struct Expansion {
     entries: Vec<Entry>,
 }
 
+#[cfg(test)]
+thread_local! {
+    /// Blocks `own` has walked on this thread, so a test can tell how often
+    /// validation walks the same blocks.
+    pub(crate) static VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
 /// Blocks in `blocks`, instances counted as one object each, and the ids of
 /// the components the instances name (once per instance).
 fn own(blocks: &[Block]) -> (u64, Vec<&Id>) {
@@ -49,6 +56,8 @@ fn own(blocks: &[Block]) -> (u64, Vec<&Id>) {
     for top in blocks {
         top.walk(&mut |b| {
             n += 1;
+            #[cfg(test)]
+            VISITS.with(|v| v.set(v.get() + 1));
             if let BlockKind::ComponentInstance { component_id } = &b.kind {
                 uses.push(component_id);
             }
