@@ -175,10 +175,13 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     // provides the sizes once, so they aren't worked out again for each.
     let course = env.course;
     let shared = try_consume_context::<Memo<Arc<Expansion>>>();
-    let sizes = use_memo(move || match shared {
-        Some(shared) => shared.read().clone(),
-        None => Arc::new(Expansion::of(&course.read())),
+    let own = use_memo(move || {
+        if shared.is_some() {
+            return Arc::new(Expansion::default());
+        }
+        Arc::new(Expansion::of(&course.read()))
     });
+    let sizes = shared.unwrap_or(own);
     use_context_provider(move || sizes);
     let Some(mut slide) = env.course().slides().find(|s| s.id() == &slide_id).cloned() else {
         return rsx! { div { "Slide not found" } };

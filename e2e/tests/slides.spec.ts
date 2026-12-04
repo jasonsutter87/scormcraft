@@ -1,4 +1,4 @@
-import { test, expect, openCourse, savedCourse, slideIds, waitSaved } from './helpers';
+import { test, expect, openCourse, savedCourse, slideIds, waitSaved, importCourse, sample } from './helpers';
 
 test('new, duplicate, rename and delete slides, saved', async ({ page }) => {
   const id = await openCourse(page, 'customer-service');
@@ -42,4 +42,28 @@ test('Delete slide in the More menu and the Delete key both delete a slide', asy
   await page.keyboard.press('Delete');
   await waitSaved(page);
   expect(slideIds(await savedCourse(id)).length).toBe(start - 2);
+});
+
+test('a long course draws only the thumbnails in view, and the rest appear as the list scrolls', async ({ page }) => {
+  const course = sample('customer-service');
+  const first = course.scenes[0].slides[0];
+  const copies = Array.from({ length: 80 }, (_, k) => {
+    const n = k.toString(16).padStart(8, '0');
+    const text = JSON.stringify(first).replace(/[0-9a-f]{8}(-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})/g, (_m, tail) => `${n}${tail}`);
+    const slide = JSON.parse(text);
+    slide.name = `Long ${k + 1}`;
+    slide.triggers = [];
+    return slide;
+  });
+  course.scenes = [{ ...course.scenes[0], slides: copies }];
+  const id = await importCourse(course);
+  await page.goto(`/courses/${id}`);
+  const thumbs = page.locator('.thumbs .thumb');
+  await expect(thumbs).toHaveCount(80);
+  await expect(thumbs.first().locator('.scormcraft-stage')).toHaveCount(1);
+  expect(await page.locator('.thumbs .scormcraft-stage').count()).toBeLessThan(30);
+  await page.evaluate(() => { const n = document.querySelector('.thumbs')!; n.scrollTop = n.scrollHeight; });
+  await expect(thumbs.last().locator('.scormcraft-stage')).toHaveCount(1);
+  await thumbs.last().getByRole('button').click();
+  await expect(page.getByRole('button', { name: /^Slide 80:/ })).toHaveAttribute('aria-current', 'true');
 });
