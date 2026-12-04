@@ -9,11 +9,7 @@ const TAGS = ['wcag2a', 'wcag2aa', 'wcag21a', 'wcag21aa', 'wcag22aa'];
 async function expectNoViolations(page: any, include?: string) {
   let b = new AxeBuilder({ page }).withTags(TAGS).exclude('.canvas-overlay');
   if (include) b = b.include(include);
-  // The canvas clips objects that run off the slide, but axe doesn't model
-  // that clipping, so an off-slide shape's hit area looks to it as if it
-  // covered the toolbar and side panes. Hide the hit areas while it scans.
-  const hide = await page.addStyleTag({ content: '.canvas-overlay { visibility: hidden !important; }' });
-  const { violations } = await b.analyze().finally(() => hide.evaluate((e: Element) => e.remove()));
+  const { violations } = await b.analyze();
   const found = violations.map((v: any) => `${v.id}: ${v.help}\n${v.nodes.slice(0, 3).map((n: any) => `  ${n.target.join(' ')}: ${n.failureSummary}`).join('\n')}`);
   expect(found, found.join('\n\n')).toEqual([]);
 }
