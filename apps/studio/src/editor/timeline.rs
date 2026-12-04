@@ -25,6 +25,8 @@ use super::layers::{edit_blocks, edit_length, edit_timeline, patch_scope, scope_
 use super::splitter::Splitter;
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// The timeline can't be dragged shorter than this, in px.
 const MIN_HEIGHT: f64 = 120.0;
@@ -156,14 +158,14 @@ pub fn TimelinePane() -> Element {
     };
 
     rsx! {
-        Splitter { size: ui.timeline_height, min: MIN_HEIGHT, label: "Timeline height" }
-        section { class: "timeline", "aria-label": "Timeline", style: "height:{(ui.timeline_height)()}px;",
+        Splitter { size: ui.timeline_height, min: MIN_HEIGHT, label: tr("Timeline height") }
+        section { class: "timeline", "aria-label": tr("Timeline"), style: "height:{(ui.timeline_height)()}px;",
             onpointermove: on_move,
             onpointerup: end_drag,
             onpointerleave: end_drag,
             div { class: "timeline-bar",
-                button { r#type: "button", class: "ribbon-small", title: if playing { "Pause" } else { "Play" },
-                    "aria-label": if playing { "Pause" } else { "Play" },
+                button { r#type: "button", class: "ribbon-small", title: if playing { tr("Pause") } else { tr("Play") },
+                    "aria-label": if playing { tr("Pause") } else { tr("Play") },
                     onclick: move |_| {
                         if playing {
                             ui.playing.set(false);
@@ -176,17 +178,17 @@ pub fn TimelinePane() -> Element {
                 }
                 span { class: "timeline-time", "{seconds(playhead.unwrap_or(0.0))} / {seconds(length)}" }
                 if playhead.is_some() {
-                    button { r#type: "button", class: "ribbon-small", title: "Back to editing every block", onclick: move |_| ui.stop_scrubbing(), "Stop" }
+                    button { r#type: "button", class: "ribbon-small", title: tr("Back to editing every block"), onclick: move |_| ui.stop_scrubbing(), {tr("Stop")} }
                 }
                 label { class: "ribbon-number",
-                    span { "Slide length" }
+                    span { {tr("Slide length")} }
                     input {
                         r#type: "number",
                         step: "0.5",
                         min: "0",
-                        placeholder: "auto",
+                        placeholder: tr("auto"),
                         value: if authored > 0.0 { format!("{}", authored / 1000.0) } else { String::new() },
-                        title: "Leave empty to end when the last block or animation does",
+                        title: tr("Leave empty to end when the last block or animation does"),
                         oninput: move |e| {
                             let secs = e.value().parse::<f64>().unwrap_or(0.0).max(0.0);
                             patch_scope(doc, "timeline.duration", |scope| scope.timeline.get_or_insert_with(Timeline::default).duration = (secs * 1000.0).min(86_400_000.0));
@@ -197,10 +199,10 @@ pub fn TimelinePane() -> Element {
                     span { class: "ribbon-unit", "s" }
                 }
                 span { class: "studio-spacer" }
-                button { r#type: "button", class: "ribbon-small", title: "Zoom out", onclick: move |_| px_per_sec.set((pps / 1.5).max(MIN_PX_PER_SEC)), "−" }
-                button { r#type: "button", class: "ribbon-small", title: "Zoom in", onclick: move |_| px_per_sec.set((pps * 1.5).min(MAX_PX_PER_SEC)), "+" }
+                button { r#type: "button", class: "ribbon-small", title: tr("Zoom out"), onclick: move |_| px_per_sec.set((pps / 1.5).max(MIN_PX_PER_SEC)), "−" }
+                button { r#type: "button", class: "ribbon-small", title: tr("Zoom in"), onclick: move |_| px_per_sec.set((pps * 1.5).min(MAX_PX_PER_SEC)), "+" }
                 super::popout::PopOutButton { which: super::ui::Popout::Timeline }
-                button { r#type: "button", class: "ribbon-small", title: "Close the timeline", "aria-label": "Close timeline",
+                button { r#type: "button", class: "ribbon-small", title: tr("Close the timeline"), "aria-label": tr("Close timeline"),
                     onclick: move |_| { ui.stop_scrubbing(); ui.timeline.set(false); }, "✕" }
             }
             div { class: "timeline-grid",
@@ -215,7 +217,7 @@ pub fn TimelinePane() -> Element {
                             button { r#type: "button", class: "timeline-name-label", "aria-expanded": "{open}",
                                 onclick: move |_| theme_open.set(!open),
                                 span { class: "timeline-fold-mark", if open { "▾" } else { "▸" } }
-                                span { "Theme decoration ({decoration.len()})" }
+                                span { {trf!("Theme decoration ({count})", count = decoration.len())} }
                             }
                         }
                     }
@@ -239,7 +241,7 @@ pub fn TimelinePane() -> Element {
                         if let Some(p) = playhead {
                             div { class: "timeline-playhead", style: "left:{p / 1000.0 * pps}px;" }
                         }
-                        div { class: "timeline-end", style: "left:{length / 1000.0 * pps}px;", title: "Slide ends" }
+                        div { class: "timeline-end", style: "left:{length / 1000.0 * pps}px;", title: tr("Slide ends") }
                     }
                 }
             }
@@ -302,7 +304,7 @@ fn Ruler(visible_ms: f64, pps: f64, length: f64) -> Element {
             class: "timeline-ruler",
             role: "slider",
             tabindex: "0",
-            "aria-label": "Playhead",
+            "aria-label": tr("Playhead"),
             "aria-orientation": "horizontal",
             "aria-valuemin": "0",
             "aria-valuemax": "{visible_ms / 1000.0}",
@@ -335,13 +337,13 @@ fn NameCell(block: Block, selected: bool) -> Element {
                 Icon { name: icon }
                 span { "{label}" }
             }
-            button { r#type: "button", class: "timeline-toggle", title: if visible { "Hide" } else { "Show" },
-                "aria-label": if visible { "Hide block" } else { "Show block" },
+            button { r#type: "button", class: "timeline-toggle", title: if visible { tr("Hide") } else { tr("Show") },
+                "aria-label": if visible { tr("Hide block") } else { tr("Show block") },
                 onclick: move |_| { let mut b = b1.clone(); b.base.visible = !visible; doc.edit(Op::ReplaceBlock { block: b }, None); },
                 if visible { "👁" } else { "⦸" }
             }
-            button { r#type: "button", class: "timeline-toggle", title: if locked { "Unlock" } else { "Lock" },
-                "aria-label": if locked { "Unlock block" } else { "Lock block" },
+            button { r#type: "button", class: "timeline-toggle", title: if locked { tr("Unlock") } else { tr("Lock") },
+                "aria-label": if locked { tr("Unlock block") } else { tr("Lock block") },
                 onclick: move |_| { let mut b = b2.clone(); b.base.locked = !locked; doc.edit(Op::ReplaceBlock { block: b }, None); },
                 if locked { "🔒" } else { "🔓" }
             }
@@ -358,7 +360,7 @@ fn Track(block: Block, timeline: Option<Timeline>, length: f64, visible_ms: f64,
     let open_ended = !matches!((block.base.timeline_mode, block.base.duration_sec), (None | Some(TimelineMode::Windowed), Some(_)));
     let shown_end = if open_ended { end.max(visible_ms) } else { end };
     let block_name = super::effects::block_label(&block);
-    let span_text = if open_ended { format!("from {} until the slide ends", seconds(start)) } else { format!("{} to {}", seconds(start), seconds(end)) };
+    let span_text = if open_ended { trf!("from {start} until the slide ends", start = seconds(start)) } else { format!("{} to {}", seconds(start), seconds(end)) };
     let px = |ms: f64| ms / 1000.0 * pps;
     let entries: Vec<_> = timeline.iter().flat_map(|t| &t.entries).filter(|e| &e.object_id == block.id()).cloned().collect();
     let id = block.id().clone();
@@ -410,7 +412,7 @@ fn Track(block: Block, timeline: Option<Timeline>, length: f64, visible_ms: f64,
                 style: "left:{px(start)}px;width:{(px(shown_end) - px(start)).max(EDGE_PX * 2.0)}px;",
                 tabindex: "0",
                 role: "group",
-                "aria-label": "{block_name} on the timeline, {span_text}. Left and right arrows move it, with Shift they change when it ends, with Alt when it starts.",
+                "aria-label": trf!("{name} on the timeline, {span}. Left and right arrows move it, with Shift they change when it ends, with Alt when it starts.", name = block_name, span = span_text),
                 onfocus: move |_| {
                     if !doc.selection.peek().contains(&focus_id) {
                         doc.select(vec![focus_id.clone()]);
@@ -418,14 +420,14 @@ fn Track(block: Block, timeline: Option<Timeline>, length: f64, visible_ms: f64,
                 },
                 onkeydown: on_key,
                 onblur: move |_| doc.seal(),
-                title: if open_ended { format!("From {} until the slide ends", seconds(start)) } else { format!("{} – {}", seconds(start), seconds(end)) },
+                title: if open_ended { trf!("From {start} until the slide ends", start = seconds(start)) } else { format!("{} – {}", seconds(start), seconds(end)) },
                 onpointerdown: move |e| b_bar(e, Grab::Bar),
                 for (i, e) in entries.iter().enumerate() {
                     div {
                         key: "e{i}",
                         class: "timeline-anim {category_of(e.animation).class()}",
                         style: "left:{px(e.start_time) - px(start)}px;width:{px(e.total_duration()).max(2.0)}px;",
-                        title: "{effect_name(e.animation)}, {seconds(e.total_duration())}",
+                        title: trf!("{name}, {length}", name = effect_name(e.animation), length = seconds(e.total_duration())),
                     }
                 }
                 for m in block.base.motion_paths.iter() {
@@ -433,7 +435,7 @@ fn Track(block: Block, timeline: Option<Timeline>, length: f64, visible_ms: f64,
                         key: "p{m.id}",
                         class: "timeline-anim path",
                         style: "left:{px(m.start_time.unwrap_or(start)) - px(start)}px;width:{px(m.duration).max(2.0)}px;",
-                        title: "{path_name(m.kind)} path, {seconds(m.duration)}",
+                        title: trf!("{kind} path, {length}", kind = path_name(m.kind), length = seconds(m.duration)),
                     }
                 }
                 div { class: "timeline-edge start", onpointerdown: move |e| b_start(e, Grab::StartEdge) }

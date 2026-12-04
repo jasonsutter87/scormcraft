@@ -16,9 +16,12 @@ use dioxus::prelude::*;
 use scormcraft_edit::find_block;
 
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 use block::BlockPanel;
 use slide::{CoursePanel, SlidePanel};
 pub(crate) use asset_picker::AssetPicker;
+pub(crate) use block::type_label;
 pub(crate) use slide::CourseSettings;
 
 #[component]
@@ -39,14 +42,14 @@ pub fn Inspector() -> Element {
             },
             None => rsx! {},
         },
-        many => rsx! { p { class: "studio-muted", "{many.len()} blocks selected. Drag to move them together, or press Delete." } },
+        many => rsx! { p { class: "studio-muted", {trf!("{count} blocks selected. Drag to move them together, or press Delete.", count = many.len())} } },
     };
     rsx! {
-        aside { class: "studio-inspector", "aria-label": "Format",
+        aside { class: "studio-inspector", "aria-label": tr("Format"),
             div { class: "pane-title",
-                span { "Format" }
+                span { {tr("Format")} }
                 super::popout::PopOutButton { which: super::ui::Popout::Format }
-                button { r#type: "button", "aria-label": "Close the Format pane", onclick: move |_| ui.format_pane.set(false), "✕" }
+                button { r#type: "button", "aria-label": tr("Close the Format pane"), onclick: move |_| ui.format_pane.set(false), "✕" }
             }
             {content}
         }

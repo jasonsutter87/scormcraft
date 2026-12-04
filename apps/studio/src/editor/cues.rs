@@ -13,6 +13,8 @@ use scormcraft_core::Id;
 use super::layers::patch_scope;
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Cue times snap to tenths of a second.
 const SNAP_MS: f64 = 100.0;
@@ -28,13 +30,13 @@ pub fn CueLabel(count: usize, visible_ms: f64) -> Element {
     let doc = use_context::<Doc>();
     let ui = use_context::<Ui>();
     rsx! {
-        div { class: "timeline-cue-label", title: "Click the row to add a cue point",
-            span { "Cue points" }
+        div { class: "timeline-cue-label", title: tr("Click the row to add a cue point"),
+            span { {tr("Cue points")} }
             button {
                 r#type: "button",
                 class: "timeline-toggle",
-                title: "Add a cue point at the playhead",
-                "aria-label": "Add a cue point at the playhead",
+                title: tr("Add a cue point at the playhead"),
+                "aria-label": tr("Add a cue point at the playhead"),
                 onclick: move |_| {
                     let at = snap(ui.playhead.peek().unwrap_or(0.0)).min(visible_ms);
                     let cue = CuePoint { id: Id::new(), time: at, pause_timeline: false, label: Some(format!("Cue {}", count + 1)) };
@@ -113,7 +115,7 @@ pub fn CueRow(cues: Vec<CuePoint>, pps: f64, visible_ms: f64) -> Element {
 #[component]
 fn Marker(cue: CuePoint, left: f64, active: bool, on_open: EventHandler<Id>, on_grab: EventHandler<(Id, f64, f64)>) -> Element {
     let doc = use_context::<Doc>();
-    let label = cue.label.clone().unwrap_or_else(|| "Cue".into());
+    let label = cue.label.clone().unwrap_or_else(|| tr("Cue").into());
     let (id, time) = (cue.id.clone(), cue.time);
     let (open_id, key_id) = (id.clone(), id.clone());
     let class = match (active, cue.pause_timeline) {
@@ -126,7 +128,7 @@ fn Marker(cue: CuePoint, left: f64, active: bool, on_open: EventHandler<Id>, on_
             r#type: "button",
             class: "{class}",
             style: "left:{left}px;",
-            "aria-label": "Cue point {label} at {time / 1000.0:.1} seconds. Enter to edit, left and right arrows to move.",
+            "aria-label": trf!("Cue point {label} at {seconds} seconds. Enter to edit, left and right arrows to move.", label = label, seconds = format!("{:.1}", time / 1000.0)),
             onclick: move |e| {
                 e.stop_propagation();
                 on_open.call(open_id.clone());
@@ -144,7 +146,7 @@ fn Marker(cue: CuePoint, left: f64, active: bool, on_open: EventHandler<Id>, on_
                 update(doc, &key_id, "time", move |c| c.time = to);
             },
             onblur: move |_| doc.seal(),
-            title: if cue.pause_timeline { format!("{label} at {:.1}s, pauses", time / 1000.0) } else { format!("{label} at {:.1}s", time / 1000.0) },
+            title: if cue.pause_timeline { trf!("{label} at {seconds}s, pauses", label = label, seconds = format!("{:.1}", time / 1000.0)) } else { trf!("{label} at {seconds}s", label = label, seconds = format!("{:.1}", time / 1000.0)) },
             onpointerdown: move |e| {
                 e.stop_propagation();
                 on_grab.call((id.clone(), e.client_coordinates().x, time));
@@ -164,7 +166,7 @@ fn CueCard(cue: CuePoint, left: f64, on_close: EventHandler<()>) -> Element {
         div { class: "cue-card", style: "left:{left}px;", onpointerdown: move |e| e.stop_propagation(),
             input {
                 class: "cue-card-name",
-                "aria-label": "Cue name",
+                "aria-label": tr("Cue name"),
                 value: "{label}",
                 maxlength: "100",
                 oninput: move |e| {
@@ -187,7 +189,7 @@ fn CueCard(cue: CuePoint, left: f64, on_close: EventHandler<()>) -> Element {
                         update(doc, &ids.cloned(), "pause", move |c| c.pause_timeline = on);
                         doc.seal();
                     } }
-                "Pause here until the learner continues"
+                {tr("Pause here until the learner continues")}
             }
             div { class: "cue-card-actions",
                 button { r#type: "button", class: "studio-button ghost small",
@@ -197,9 +199,9 @@ fn CueCard(cue: CuePoint, left: f64, on_close: EventHandler<()>) -> Element {
                         doc.seal();
                         on_close.call(());
                     },
-                    "Delete"
+                    {tr("Delete")}
                 }
-                button { r#type: "button", class: "studio-button small", onclick: move |_| { doc.seal(); on_close.call(()); }, "Done" }
+                button { r#type: "button", class: "studio-button small", onclick: move |_| { doc.seal(); on_close.call(()); }, {tr("Done")} }
             }
         }
     }
