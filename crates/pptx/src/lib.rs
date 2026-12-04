@@ -86,13 +86,27 @@ pub fn is_pptx(bytes: &[u8]) -> bool {
 
 /// Import a deck given as `.pptx` bytes.
 pub fn import(bytes: &[u8]) -> Result<Imported, ImportError> {
+    import_limited(bytes, u64::MAX)
+}
+
+/// Like [`import`], with the most bytes the file's entries may expand to set
+/// by the caller. A server passes a small multiple of its upload limit; the
+/// desktop app keeps the large default.
+pub fn import_limited(bytes: &[u8], max_expanded: u64) -> Result<Imported, ImportError> {
     if bytes.len() > MAX_INPUT_BYTES {
         return Err(ImportError::TooLarge);
     }
-    let pkg = Package::read(bytes)?;
-    let main = Rels::load(&pkg, "").first_of("officeDocument").filter(|p| pkg.get(p).is_some()).unwrap_or_else(|| PRESENTATION.to_owned());
-    let presentation = pkg.get(&main).map(xml::decode).ok_or_else(|| ImportError::NotPptx(format!("{PRESENTATION} is missing")))?;
-    let pres_doc = xml::parse(&presentation).map_err(|e| ImportError::NotPptx(format!("{main} is not readable: {e}")))?;
+    let pkg = Package::read_limited(bytes, max_expanded)?;
+    let main = Rels::load(&pkg, "")
+        .first_of("officeDocument")
+        .filter(|p| pkg.get(p).is_some())
+        .unwrap_or_else(|| PRESENTATION.to_owned());
+    let presentation = pkg
+        .get(&main)
+        .map(xml::decode)
+        .ok_or_else(|| ImportError::NotPptx(format!("{PRESENTATION} is missing")))?;
+    let pres_doc = xml::parse(&presentation)
+        .map_err(|e| ImportError::NotPptx(format!("{main} is not readable: {e}")))?;
     let pres_rels = Rels::load(&pkg, &main);
 
     let (width, height) = xml::child(pres_doc.root_element(), "sldSz")

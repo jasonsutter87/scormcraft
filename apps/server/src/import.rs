@@ -59,12 +59,33 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     } else {
         scorm(&s, &tenant, &authed, &body).await?
     };
+    // A course is JSON of at most `max_json_bytes` everywhere else; one that
+    // converts to more is refused rather than stored, and counts against the
+    // organisation's room as the size it will take.
+    let stored = serde_json::to_vec(&out.course)
+        .map(|v| v.len())
+        .unwrap_or(usize::MAX);
+    if stored > s.config.max_json_bytes {
+        return Err(ApiError::PayloadTooLarge(format!(
+            "the imported course is over {} MiB once converted, the most SCORMCraft can store",
+            s.config.max_json_bytes >> 20
+        )));
+    }
     // The files it unpacked may have filled the organisation's storage.
-    s.db.ensure_room(&tenant, 0).await?;
+    s.db.ensure_room(&tenant, stored as u64).await?;
     out.course.id = Id::new();
     let rec = s.db.create_course(&tenant, out.course, Some(&authed.user.id)).await?;
     let location = tenant_path(&tenant, &format!("courses/{}", rec.id));
     created(location, scormcraft_api::ImportResponse { course: response(rec), notes: out.notes, pending_assets: out.pending, format: out.format })
+}
+
+/// Most bytes an imported zip's entries may expand to on this server: a small
+/// multiple of what it accepts to upload, so a few KB of zeros cannot ask
+/// for gigabytes of memory.
+fn expanded_cap(s: &AppState) -> u64 {
+    (s.config.max_import_bytes as u64)
+        .saturating_mul(4)
+        .saturating_add(64 << 20)
 }
 
 /// What a file over the import limit is told.
@@ -96,7 +117,10 @@ fn json(body: &[u8]) -> ApiResult<Converted> {
 async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
     let bytes = body.clone();
-    let imported = blocking(move || scormcraft_scorm::import(&bytes)).await?.map_err(scorm_error)?;
+    let cap = expanded_cap(s);
+    let imported = blocking(move || scormcraft_scorm::import_limited(&bytes, cap))
+        .await?
+        .map_err(scorm_error)?;
     let format = match imported.scorm_version {
         Some(v) => format!("scorm {}", v.label().trim_start_matches("SCORM ")),
         None => "scorm".into(),
@@ -108,8 +132,21 @@ async fn scorm(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiR
 async fn storyline(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
     let bytes = body.clone();
-    let imported = blocking(move || scormcraft_story::import(&bytes)).await?.map_err(story_error)?;
-    keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "storyline-import", "storyline".into()).await
+    let cap = expanded_cap(s);
+    let imported = blocking(move || scormcraft_story::import_limited(&bytes, cap))
+        .await?
+        .map_err(story_error)?;
+    keep_files(
+        s,
+        tenant,
+        authed,
+        imported.course,
+        imported.notes,
+        imported.assets,
+        "storyline-import",
+        "storyline".into(),
+    )
+    .await
 }
 
 /// Upload an importer's files as assets tagged `tag`, then swap the
@@ -150,14 +187,49 @@ async fn keep_files(
 async fn pptx(s: &AppState, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
     let bytes = body.clone();
-    let imported = blocking(move || scormcraft_pptx::import(&bytes)).await?.map_err(pptx_error)?;
-    keep_files(s, tenant, authed, imported.course, imported.notes, imported.assets, "pptx-import", "pptx".into()).await
+    let cap = expanded_cap(s);
+    let imported = blocking(move || scormcraft_pptx::import_limited(&bytes, cap))
+        .await?
+        .map_err(pptx_error)?;
+    keep_files(
+        s,
+        tenant,
+        authed,
+        imported.course,
+        imported.notes,
+        imported.assets,
+        "pptx-import",
+        "pptx".into(),
+    )
+    .await
 }
 
 /// Store one imported file as an asset, returning its media path.
-async fn upload(s: &AppState, tenant: &Id, authed: &Authed, a: &scormcraft_scorm::ImportAsset, tag: &str) -> Result<String, String> {
-    let mime = MimeType::try_from(a.mime_type.clone()).map_err(|_| format!("{} is not a supported file type", a.mime_type))?;
-    let new = scormcraft_store::NewAsset { name: a.name.clone(), mime_type: mime, alt: None, tags: vec![tag.into()] };
+async fn upload(
+    s: &AppState,
+    tenant: &Id,
+    authed: &Authed,
+    a: &scormcraft_scorm::ImportAsset,
+    tag: &str,
+) -> Result<String, String> {
+    let mime = MimeType::try_from(a.mime_type.clone())
+        .map_err(|_| format!("{} is not a supported file type", a.mime_type))?;
+    // The file's name only says what it is meant to be: its bytes must agree,
+    // as they must for an upload.
+    if scormcraft_core::media::recognises(mime.as_str())
+        && !scormcraft_core::media::looks_like(
+            mime.as_str(),
+            &a.bytes[..a.bytes.len().min(scormcraft_core::media::HEAD_BYTES)],
+        )
+    {
+        return Err(format!("{} is not a {} file", a.name, mime.as_str()));
+    }
+    let new = scormcraft_store::NewAsset {
+        name: a.name.clone(),
+        mime_type: mime,
+        alt: None,
+        tags: vec![tag.into()],
+    };
     let mut bytes: &[u8] = &a.bytes;
     // A video inside an imported course may be bigger than a single upload
     // could be; the import's own limit bounds it.

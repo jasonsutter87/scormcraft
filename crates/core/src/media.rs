@@ -24,8 +24,7 @@ pub fn looks_like(mime: &str, b: &[u8]) -> bool {
         "application/pdf" => return at(0, b"%PDF-"),
         "text/vtt" => return text().starts_with("webvtt"),
         "image/svg+xml" => {
-            let t = text();
-            return t.starts_with('<') && t.contains("<svg");
+            return svg_root(&text());
         }
         _ => {}
     }
@@ -39,6 +38,35 @@ pub fn looks_like(mime: &str, b: &[u8]) -> bool {
         "font" => at(0, b"wOFF") || at(0, b"wOF2") || at(0, b"\0\x01\0\0") || at(0, b"OTTO") || at(0, b"true") || at(0, b"ttcf"),
         _ => false,
     }
+}
+
+/// Is the first element of this (lower-cased) document an `<svg`? Only an XML
+/// declaration, comments, a doctype and white space may come before it, so a
+/// page that merely mentions `<svg` somewhere is not an image.
+fn svg_root(mut t: &str) -> bool {
+    loop {
+        t = t.trim_start();
+        let skip = if t.starts_with("<?") {
+            t.find("?>").map(|i| i + 2)
+        } else if t.starts_with("<!--") {
+            t.find("-->").map(|i| i + 3)
+        } else if t.starts_with("<!doctype") {
+            // A doctype may carry an internal subset in brackets.
+            match (t.find('['), t.find('>')) {
+                (Some(o), Some(c)) if o < c => t.find("]>").map(|i| i + 2),
+                (_, Some(c)) => Some(c + 1),
+                _ => None,
+            }
+        } else {
+            None
+        };
+        match skip {
+            Some(n) => t = &t[n..],
+            None => break,
+        }
+    }
+    t.strip_prefix("<svg")
+        .is_some_and(|rest| rest.starts_with(|c: char| c.is_whitespace() || c == '>' || c == '/'))
 }
 
 #[cfg(test)]
@@ -67,6 +95,21 @@ mod tests {
         let mut f = format!("<?xml version=\"1.0\"?>\n<!-- {} -->\n", "x".repeat(2000)).into_bytes();
         f.extend_from_slice(b"<svg xmlns=\"http://www.w3.org/2000/svg\"/>");
         assert!(looks_like("image/svg+xml", &f));
+    }
+
+    #[test]
+    fn a_page_that_only_mentions_svg_is_not_an_svg() {
+        assert!(!looks_like(
+            "image/svg+xml",
+            b"<html><!-- <svg --><body>hi</body></html>"
+        ));
+        assert!(!looks_like("image/svg+xml", b"<!-- <svg --><html></html>"));
+        assert!(!looks_like("image/svg+xml", b"<div><svg/></div>"));
+        assert!(looks_like("image/svg+xml", b"\xef\xbb\xbf<!DOCTYPE svg PUBLIC \"-//W3C//DTD SVG 1.1//EN\" \"x.dtd\">\n<SVG width=\"1\"></SVG>"));
+        assert!(looks_like(
+            "image/svg+xml",
+            b"  <?xml version=\"1.0\"?><!-- made by hand --><svg/>"
+        ));
     }
 
     #[test]
