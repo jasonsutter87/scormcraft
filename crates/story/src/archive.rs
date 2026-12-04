@@ -80,6 +80,11 @@ impl Package {
         self.files.keys().map(String::as_str).filter(move |p| p.starts_with(prefix))
     }
 
+    /// Move a file out of the package.
+    pub fn take(&mut self, path: &str) -> Option<Vec<u8>> {
+        self.files.remove(path)
+    }
+
     pub fn len_of(&self, path: &str) -> Option<usize> {
         self.files.get(path).map(Vec::len)
     }
@@ -144,6 +149,8 @@ fn read_bounded(
     let budget = entry_cap.min(total_left).min(ratio_left);
     let mut data = Vec::new();
     entry.take(budget + 1).read_to_end(&mut data).map_err(|e| ImportError::NotAZip(e.to_string()))?;
+    // Reading grows the buffer in steps; give back what it did not fill.
+    data.shrink_to_fit();
     if data.len() as u64 > budget {
         return Err(ImportError::Limit(
             if budget == ratio_left && ratio_left < entry_cap.min(total_left) {

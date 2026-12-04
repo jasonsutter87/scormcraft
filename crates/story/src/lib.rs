@@ -64,7 +64,7 @@ pub fn import_limited(bytes: &[u8], max_expanded: u64) -> Result<Imported, Impor
     if bytes.len() > MAX_INPUT_BYTES {
         return Err(ImportError::TooLarge);
     }
-    build::build(&archive::Package::read_limited(bytes, max_expanded)?)
+    build::build(archive::Package::read_limited(bytes, max_expanded)?)
 }
 
 #[cfg(test)]

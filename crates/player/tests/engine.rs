@@ -1390,3 +1390,39 @@ fn queued_events_do_not_copy_the_whole_slide() {
         started.elapsed()
     );
 }
+
+/// A slide of many blocks whose state-change triggers each check many state
+/// conditions, set off by a click that flips one block many times.
+fn condition_heavy_course(blocks: u32, listeners: u32, conditions: u32) -> Arc<Course> {
+    let flip = |state: &str| json!({ "type": "setState", "targetId": id(21), "state": state });
+    let actions: Vec<Value> = (0..48).map(|i| flip(if i % 2 == 0 { "visited" } else { "normal" })).collect();
+    let mut triggers = vec![json!({ "id": id(40), "event": { "type": "click", "targetId": id(20) }, "actions": actions })];
+    let mut checks: Vec<Value> = (0..conditions - 1).map(|_| json!({ "targetId": id(21), "state": "normal" })).collect();
+    checks.push(json!({ "targetId": id(21), "state": "nowhere" }));
+    for n in 0..listeners {
+        triggers.push(json!({ "id": id(1000 + n), "event": { "type": "stateChange", "targetId": id(21) },
+                              "stateConditions": checks, "actions": [add_one()] }));
+    }
+    let mut bs = vec![button(20), button(21)];
+    bs.extend((0..blocks).map(|n| button(5000 + n)));
+    course(vec![slide(10, json!({ "blocks": bs, "triggers": triggers }))], counter())
+}
+
+#[test]
+fn state_conditions_are_cheap_on_a_large_slide() {
+    let mut p = Player::new(condition_heavy_course(480, 20, 20), 1);
+    p.handle(Input::Start);
+    let started = std::time::Instant::now();
+    p.handle(Input::Click { block_id: iid(20) });
+    assert!(started.elapsed().as_secs_f64() < 2.0, "took {:?}", started.elapsed());
+}
+
+#[test]
+fn checking_too_many_state_conditions_stops_the_chain() {
+    let mut p = Player::new(condition_heavy_course(10, 180, 20), 1);
+    p.handle(Input::Start);
+    let fx = p.handle(Input::Click { block_id: iid(20) });
+    assert!(fx.iter().any(|e| matches!(e, Effect::TriggerLimit { .. })));
+    let again = p.handle(Input::Tick { ms: 10.0 });
+    assert!(!again.iter().any(|e| matches!(e, Effect::TriggerLimit { .. })));
+}

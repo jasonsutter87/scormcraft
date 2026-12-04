@@ -2,6 +2,7 @@
 //! one slide has learned, and the notes about what could not be carried over.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use scormcraft_core::schema::{Localized, SlideAudio};
 use scormcraft_core::{Id, LocaleKey};
@@ -66,6 +67,10 @@ pub struct Shared<'p> {
     pub lightbox_slides: HashSet<Id>,
     /// How many more layout objects may be copied onto slides and layers.
     pub layout_budget: usize,
+    /// How many more bytes of converted layout objects may be copied onto slides and layers.
+    pub layout_bytes: usize,
+    /// The converted size of one copy of a layout's objects, once one is built (by layout and master flag).
+    pub layout_sizes: HashMap<(usize, bool), usize>,
 }
 
 /// Most layout objects the whole import copies onto slides and layers (each
@@ -73,15 +78,51 @@ pub struct Shared<'p> {
 /// slides multiplies). Real courses use a small fraction of this.
 pub const MAX_LAYOUT_COPIES: usize = 50_000;
 
+/// Most bytes (as JSON) of layout objects the whole import copies onto slides
+/// and layers: the objects' own size counts, so a few heavy ones (many
+/// states, long paths or text) cost what they weigh.
+pub const MAX_LAYOUT_BYTES: usize = 32 * 1024 * 1024;
+
+/// Counts the bytes a value serialises to without keeping them.
+struct Counter(usize);
+
+impl std::io::Write for Counter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 impl<'p> Shared<'p> {
-    /// Take `n` layout objects from the budget; false (and a note) when it is spent.
-    pub fn spend_layout(&mut self, n: usize) -> bool {
-        if n > self.layout_budget {
+    /// Take `n` layout objects from the budget; false (and a note) when it is
+    /// spent, or when a copy of the layout (`key`) is known to be more than
+    /// what is left of the byte budget.
+    pub fn spend_layout(&mut self, key: (usize, bool), n: usize) -> bool {
+        let heavy = self.layout_sizes.get(&key).is_some_and(|size| *size > self.layout_bytes);
+        if n > self.layout_budget || heavy || self.layout_bytes == 0 {
             self.notes.count("slides and layers beyond the import's limit for objects copied from layouts did not show them");
             return false;
         }
         self.layout_budget -= n;
         true
+    }
+
+    /// Charge the converted `blocks` (one copy of layout `key`) to the byte
+    /// budget; they are dropped when it cannot cover them.
+    pub fn charge_layout(&mut self, key: (usize, bool), blocks: Vec<scormcraft_core::schema::Block>) -> Vec<scormcraft_core::schema::Block> {
+        let mut counter = Counter(0);
+        let _ = serde_json::to_writer(&mut counter, &blocks);
+        self.layout_sizes.entry(key).or_insert(counter.0);
+        if counter.0 > self.layout_bytes {
+            self.layout_bytes = 0;
+            self.notes.count("slides and layers beyond the import's limit for objects copied from layouts did not show them");
+            return Vec::new();
+        }
+        self.layout_bytes -= counter.0;
+        blocks
     }
 
     pub fn localized<const MAX: usize>(&self, text: impl Into<String>) -> Localized<MAX> {
@@ -187,7 +228,7 @@ pub struct Scope<'d> {
     pub audio_start_ms: f64,
     /// The slide layout's placeholders by guid: an object filling one
     /// (`<ph g="…">`) takes the fill and alignment it doesn't set itself.
-    pub placeholders: HashMap<String, Node<'d, 'd>>,
+    pub placeholders: Rc<HashMap<String, Node<'d, 'd>>>,
     /// Motion paths by guid, and those found so far, waiting for their blocks.
     pub paths: HashMap<String, Id>,
     pub path_nodes: Vec<crate::path::PendingPath<'d>>,
@@ -221,6 +262,8 @@ pub struct Layout<'d> {
     pub scheme: Option<&'d crate::text::Scheme>,
     /// The layout's master, when the layout shows the master's objects.
     pub master: Option<Node<'d, 'd>>,
+    /// The layout's placeholders by guid, found once for every slide and layer built on it.
+    pub placeholders: Rc<HashMap<String, Node<'d, 'd>>>,
 }
 
 /// Layouts by either guid slides and layers name them by.

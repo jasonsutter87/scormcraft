@@ -31,7 +31,7 @@
 //! - **Score** covers every assessable item on the route, answered or not.
 //!   `course.scoring` is authoritative for pass/fail.
 
-use std::collections::{BTreeMap, BTreeSet, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::sync::Arc;
 
 use scormcraft_core::schema::{
@@ -54,6 +54,10 @@ pub const MAX_CASCADE: usize = 8;
 /// Past it the chain is stopped and [`Effect::TriggerLimit`] is raised, so a
 /// course whose triggers feed each other cannot hang the player.
 pub const MAX_CHAIN_ACTIONS: usize = 1_000;
+
+/// One input checks at most this many object-state conditions. They cost a
+/// lookup each, so the limit is higher than the one for actions.
+pub const MAX_CHAIN_CONDITIONS: usize = 20_000;
 
 // ---------------------------------------------------------------------------
 // Inputs and effects
@@ -280,6 +284,8 @@ pub struct Player {
     pointer: BTreeMap<Id, Pointer>,
     /// Trigger actions run since the current input began.
     chain_actions: usize,
+    /// State conditions checked by the current input.
+    chain_conditions: usize,
     /// The chain limit was hit during the current input.
     chain_stopped: bool,
 }
@@ -293,7 +299,7 @@ impl Player {
     pub fn new(course: Arc<Course>, seed: u64) -> Self {
         let outline = Outline::new(&course);
         let state = PlayerState { variables: Variables::new(&course.variables), rng: seed | 1, ..Default::default() };
-        let mut p = Self { course, outline, state, pointer: BTreeMap::new(), chain_actions: 0, chain_stopped: false };
+        let mut p = Self { course, outline, state, pointer: BTreeMap::new(), chain_actions: 0, chain_conditions: 0, chain_stopped: false };
         p.draw_pools();
         p
     }
@@ -410,6 +416,7 @@ impl Player {
         let mut fx = Vec::new();
         let mut queue: Queue = VecDeque::new();
         self.chain_actions = 0;
+        self.chain_conditions = 0;
         self.chain_stopped = false;
         match input {
             Input::Start => {
@@ -1006,6 +1013,8 @@ impl Player {
             let course = Arc::clone(&self.course);
             let (si, li) = self.outline.slot(self.state.position);
             let slide = &course.scenes[si].slides[li];
+            // Built the first time a trigger asks about an object's state.
+            let mut index: Option<HashMap<&Id, &Block>> = None;
             'triggers: for trigger in slide
                 .base
                 .triggers
@@ -1015,8 +1024,27 @@ impl Player {
                 if trigger.once && self.state.fired_once.contains(&trigger.id) {
                     continue;
                 }
-                if !self.state.variables.all_hold(&trigger.conditions) || !self.states_hold(&trigger.state_conditions) {
+                if !self.state.variables.all_hold(&trigger.conditions) {
                     continue;
+                }
+                if !trigger.state_conditions.is_empty() {
+                    self.chain_conditions += trigger.state_conditions.len();
+                    if self.chain_conditions > MAX_CHAIN_CONDITIONS {
+                        self.chain_stopped = true;
+                        queue.clear();
+                        fx.push(Effect::TriggerLimit { slide_id: slide.id().clone() });
+                        return;
+                    }
+                    let blocks = index.get_or_insert_with(|| {
+                        let mut m = HashMap::new();
+                        for b in slide.all_blocks() {
+                            m.entry(b.id()).or_insert(b);
+                        }
+                        m
+                    });
+                    if !self.states_hold(&trigger.state_conditions, blocks) {
+                        continue;
+                    }
                 }
                 if trigger.once {
                     self.state.fired_once.insert(trigger.id.clone());
@@ -1102,9 +1130,9 @@ impl Player {
 
     /// Whether every one of `conditions` holds: each object is in (or, when
     /// negated, is not in) the state. An object not on the slide is in none.
-    fn states_hold(&self, conditions: &[StateCondition]) -> bool {
+    fn states_hold(&self, conditions: &[StateCondition], blocks: &HashMap<&Id, &Block>) -> bool {
         conditions.iter().all(|c| {
-            let is = self.find_block(&c.target_id).is_some_and(|b| self.block_state(b) == c.state);
+            let is = blocks.get(&c.target_id).is_some_and(|b| self.block_state(b) == c.state);
             is != c.negate
         })
     }
