@@ -5,6 +5,7 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
+use scormcraft_core::limits::MAX_THUMBNAIL_OBJECTS;
 use scormcraft_core::schema::expand::Expansion;
 use scormcraft_core::schema::{Scene, Slide, SlideKind};
 use scormcraft_core::Id;
@@ -24,7 +25,14 @@ const THUMB_WIDTH: f64 = 168.0;
 /// Thumbnails drawn before the list has said which are in view. A course can
 /// have hundreds of slides, and each drawn thumbnail is a whole slide, so
 /// only those scrolled into view are drawn.
-const DRAWN_AT_FIRST: usize = 8;
+pub(super) const DRAWN_AT_FIRST: usize = 8;
+
+/// Whether a slide is too big to draw as a thumbnail: it expands to more
+/// objects than any real slide. It is shown as a placeholder instead; the open
+/// slide still draws in full on the canvas.
+pub(super) fn is_heavy(sizes: Memo<Arc<Expansion>>, course: Signal<Arc<scormcraft_core::schema::Course>>, slide: &Slide) -> bool {
+    sizes.read().slide_size(&course.read(), slide) > MAX_THUMBNAIL_OBJECTS as u64
+}
 
 fn new_slide(name: &str) -> Slide {
     serde_json::from_value(serde_json::json!({ "id": Id::new().to_string(), "name": name, "type": "content" }))
@@ -168,6 +176,8 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
     let mut menu = use_context::<Menu>().0;
     let mut drop_here = use_signal(|| false);
     let mut in_view = use_signal(|| number <= DRAWN_AT_FIRST);
+    let sizes = use_context::<Memo<Arc<Expansion>>>();
+    let heavy = use_memo(use_reactive!(|slide| is_heavy(sizes, doc.course, &slide)));
     let stage = doc.course.read().stage_size;
     let scale = THUMB_WIDTH / stage.width as f64;
     let height = stage.height as f64 * scale;
@@ -269,7 +279,9 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
                     }
                 },
                 div { class: "thumb-stage", style: "transform:scale({scale});width:{stage.width}px;height:{stage.height}px;",
-                    if in_view() || selected {
+                    if heavy() && !selected {
+                        div { class: "thumb-heavy", title: "Too large to preview here", span { "{slide.base.name}" } }
+                    } else if in_view() || selected {
                         Stage { slide_id: id.clone() }
                     }
                 }
