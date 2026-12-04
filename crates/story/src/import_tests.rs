@@ -1145,6 +1145,25 @@ fn a_layout_copied_onto_many_slides_and_layers_is_bounded() {
 }
 
 #[test]
+fn a_big_layout_is_searched_for_placeholders_once() {
+    // 190,000 nodes outside the object list, and 4 slides with 50 layers built on the layout each.
+    let filler = "<x/>".repeat(190_000);
+    let layout = format!(r#"<layout g="lay-g" internalG="lay1"><extra>{filler}</extra><shapeLst/></layout>"#);
+    let layers: String = (0..50).map(|i| format!(r#"<sldLayer g="ly{i}" name="L{i}" layoutG="lay1"><shapeLst/></sldLayer>"#)).collect();
+    let started = std::time::Instant::now();
+    let got = with_files(|f| {
+        f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes();
+        for p in ["story/slides/slide.xml", "story/slides/slide2.xml", "story/slides/slide3.xml", "story/slides/slide4.xml"] {
+            let f = f.iter_mut().find(|(n, _)| n == p).unwrap();
+            f.1 = String::from_utf8(f.1.clone()).unwrap().replace("</sldLayerLst>", &format!("{layers}</sldLayerLst>")).into_bytes();
+        }
+    })
+    .unwrap();
+    assert!(started.elapsed().as_secs_f64() < 1.5, "took {:?}", started.elapsed());
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
 fn a_crop_just_past_the_pictures_far_edge_keeps_the_import() {
     // The rectangle starts a pixel past the right edge of a 2048 by 1366 picture.
     let got = with_big_picture(&pic(

@@ -43,11 +43,9 @@ fn behind<'d>(layout: &Layout<'d>, show_master: bool) -> Vec<Node<'d, 'd>> {
     master.into_iter().chain(layout_objects(layout.node)).collect()
 }
 
-/// The layout's placeholders by guid.
-fn placeholders<'d>(layout: &Layout<'d>) -> std::collections::HashMap<String, Node<'d, 'd>> {
-    layout
-        .node
-        .descendants()
+/// The placeholders under a layout's node, by guid.
+pub fn placeholders_of<'d>(node: Node<'d, 'd>) -> std::collections::HashMap<String, Node<'d, 'd>> {
+    node.descendants()
         .filter(|n| n.has_tag_name("ph") && n.attribute("g").is_some() && child(*n, "ph").is_some())
         .map(|ph| (ph.attribute("g").unwrap_or_default().to_owned(), ph))
         .collect()
@@ -76,7 +74,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
     }
 
     if let Some(l) = layout {
-        sc.placeholders = placeholders(l);
+        sc.placeholders = l.placeholders.clone();
     }
     let slide_placeholders = sc.placeholders.clone();
 
@@ -130,7 +128,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
         let Some(layer_id) = attr(*l, "g").and_then(|g| sc.layers.get(g)).cloned() else { continue };
         // A layer is built on a layout of its own, whose master may have another theme.
         let own = attr(*l, "layoutG").and_then(|g| layouts.get(g));
-        sc.placeholders = own.map(placeholders).unwrap_or_else(|| slide_placeholders.clone());
+        sc.placeholders = own.map(|o| o.placeholders.clone()).unwrap_or_else(|| slide_placeholders.clone());
         let made = match own.and_then(|o| o.scheme) {
             Some(scheme) => text::with_scheme(Some(scheme), || layer(sh, &mut sc, *l, layer_id, i + 1, own)),
             None => layer(sh, &mut sc, *l, layer_id, i + 1, own),

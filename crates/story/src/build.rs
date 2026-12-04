@@ -84,8 +84,9 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
             continue;
         }
         let master = layout_masters.get(*path).and_then(|m| master_docs.get(m.as_str())).map(|d| d.root_element());
+        let placeholders = std::rc::Rc::new(crate::slide::placeholders_of(root));
         for g in ["g", "internalG"].iter().filter_map(|k| xml::guid(root, k)) {
-            layouts.insert(g.to_owned(), Layout { node: root, scheme: schemes.get(*path), master });
+            layouts.insert(g.to_owned(), Layout { node: root, scheme: schemes.get(*path), master, placeholders: placeholders.clone() });
         }
     }
 

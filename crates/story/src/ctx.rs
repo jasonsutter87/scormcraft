@@ -2,6 +2,7 @@
 //! one slide has learned, and the notes about what could not be carried over.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use scormcraft_core::schema::{Localized, SlideAudio};
 use scormcraft_core::{Id, LocaleKey};
@@ -187,7 +188,7 @@ pub struct Scope<'d> {
     pub audio_start_ms: f64,
     /// The slide layout's placeholders by guid: an object filling one
     /// (`<ph g="…">`) takes the fill and alignment it doesn't set itself.
-    pub placeholders: HashMap<String, Node<'d, 'd>>,
+    pub placeholders: Rc<HashMap<String, Node<'d, 'd>>>,
     /// Motion paths by guid, and those found so far, waiting for their blocks.
     pub paths: HashMap<String, Id>,
     pub path_nodes: Vec<crate::path::PendingPath<'d>>,
@@ -221,6 +222,8 @@ pub struct Layout<'d> {
     pub scheme: Option<&'d crate::text::Scheme>,
     /// The layout's master, when the layout shows the master's objects.
     pub master: Option<Node<'d, 'd>>,
+    /// The layout's placeholders by guid, found once for every slide and layer built on it.
+    pub placeholders: Rc<HashMap<String, Node<'d, 'd>>>,
 }
 
 /// Layouts by either guid slides and layers name them by.
