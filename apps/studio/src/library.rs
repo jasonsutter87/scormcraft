@@ -473,7 +473,9 @@ fn CardCover(tenant: Id, id: Id, letter: String) -> Element {
     });
     let course = cover.read().clone().flatten();
     rsx! {
-        div { class: "studio-thumb", "aria-hidden": "true",
+        // A picture of the slide: its buttons and fields are not the card's,
+        // so none of them can take focus or a click inside the card's link.
+        div { class: "studio-thumb", "aria-hidden": "true", "inert": "true",
             match course {
                 Some(c) if c.slides().next().is_some() => rsx! { CoverStage { tenant: tenant_for_stage.clone(), course: std::sync::Arc::new(c) } },
                 _ => rsx! { "{letter}" },

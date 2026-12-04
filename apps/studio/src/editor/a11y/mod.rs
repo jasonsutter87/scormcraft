@@ -26,28 +26,26 @@ pub fn next_id(prefix: &str) -> String {
     format!("{prefix}-{}", NEXT.fetch_add(1, Ordering::Relaxed))
 }
 
-/// Pin an open menu to the window beside the button that opened it, so a
-/// panel that scrolls (the docked side panel) can't clip it: below the
-/// button, moved left to stay inside the window, above it when there is no
-/// room below, and scrolling when it is taller than the space it has.
-pub fn place_menu(id: &str) {
-    scormcraft_platform::run(&format!("({PLACE_MENU_JS})({});", scormcraft_platform::js_str(id)));
+/// Where an open menu of size `menu` goes beside its button (`left, top,
+/// right, bottom`) in a window of size `window`: its left and top, and a
+/// height cap when it can't fit. Shared by the browser and the Mac app.
+#[cfg_attr(not(target_arch = "wasm32"), allow(dead_code))]
+pub fn menu_spot(button: (f64, f64, f64, f64), menu: (f64, f64), window: (f64, f64)) -> (f64, f64, Option<f64>) {
+    let ((bl, bt, br, bb), (w, h), (vw, vh)) = (button, menu, window);
+    let (gap, edge) = (6.0, 8.0);
+    let mut left = bl;
+    if left + w > vw - edge {
+        left = br - w;
+    }
+    left = left.max(edge).min((vw - w - edge).max(edge));
+    let mut top = bb + gap;
+    if top + h > vh - edge && bt - gap - h >= edge {
+        top = bt - gap - h;
+    }
+    top = top.max(edge);
+    let cap = (top + h > vh - edge).then(|| vh - top - edge);
+    (left, top, cap)
 }
-
-const PLACE_MENU_JS: &str = "function (id) {
-  const m = document.getElementById(id); if (!m || !m.parentElement) return;
-  const b = m.parentElement.querySelector(':scope > button, :scope > [aria-haspopup]') || m.parentElement;
-  const a = b.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, gap = 6, edge = 8;
-  m.style.position = 'fixed'; m.style.right = 'auto'; m.style.bottom = 'auto';
-  const w = m.offsetWidth, h = m.offsetHeight;
-  let left = a.left; if (left + w > W - edge) left = a.right - w;
-  left = Math.min(Math.max(edge, left), Math.max(edge, W - w - edge));
-  let top = a.bottom + gap;
-  if (top + h > H - edge && a.top - gap - h >= edge) top = a.top - gap - h;
-  top = Math.max(edge, top);
-  m.style.left = left + 'px'; m.style.top = top + 'px';
-  if (top + h > H - edge) { m.style.maxHeight = (H - top - edge) + 'px'; m.style.overflowY = 'auto'; }
-}";
 
 /// Enter or Space: what a button treats as a click.
 pub fn activates(e: &KeyboardEvent) -> bool {
@@ -61,7 +59,7 @@ mod tests {
     /// Code that only the Mac app runs: a `native.rs` (compiled for native
     /// targets only) or the desktop module. Its window has no such policy.
     fn native_only(p: &std::path::Path) -> bool {
-        p.file_name().is_some_and(|n| n == "native.rs") || p.components().any(|c| c.as_os_str() == "desktop") || p.ends_with("editor/a11y/mod.rs")
+        p.file_name().is_some_and(|n| n == "native.rs") || p.components().any(|c| c.as_os_str() == "desktop")
     }
 
     /// The server's content security policy blocks evaluated script, and a
@@ -79,6 +77,8 @@ mod tests {
                         stack.push(p);
                     } else if p.extension().is_some_and(|e| e == "rs") && !native_only(&p) {
                         let text = std::fs::read_to_string(&p).unwrap();
+                        // Tests (this one names what it looks for) don't run in a page.
+                        let text = text.split("#[cfg(test)]").next().unwrap_or_default();
                         let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
                         if code.into_iter().any(|l| l.contains("document::eval") || l.contains("eval(") || l.contains("Function::new") || l.contains("scormcraft_platform::run(")) {
                             found.push(p.display().to_string());
@@ -88,6 +88,18 @@ mod tests {
             }
         }
         assert!(found.is_empty(), "these evaluate script text: {found:?}");
+    }
+
+    #[test]
+    fn a_menu_opens_below_its_button_and_stays_in_the_window() {
+        // Room below: under the button, at its left edge.
+        assert_eq!(menu_spot((100.0, 50.0, 140.0, 80.0), (200.0, 300.0), (1000.0, 800.0)), (100.0, 86.0, None));
+        // Near the right edge: lined up with the button's right edge.
+        assert_eq!(menu_spot((900.0, 50.0, 980.0, 80.0), (200.0, 100.0), (1000.0, 800.0)).0, 780.0);
+        // No room below: above the button.
+        assert_eq!(menu_spot((100.0, 700.0, 140.0, 730.0), (200.0, 300.0), (1000.0, 800.0)).1, 394.0);
+        // Room nowhere: below, capped and scrolling.
+        assert_eq!(menu_spot((100.0, 100.0, 140.0, 130.0), (200.0, 900.0), (1000.0, 800.0)), (100.0, 136.0, Some(656.0)));
     }
 
     #[test]

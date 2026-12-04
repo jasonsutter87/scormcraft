@@ -10,7 +10,7 @@ use web_sys::wasm_bindgen::closure::Closure;
 use web_sys::wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlElement};
 
-use super::next_id;
+use super::{menu_spot, next_id};
 
 /// What Tab can reach.
 const FOCUSABLE: &str = r#"a[href],button:not([disabled]),input:not([disabled]):not([type=hidden]),select:not([disabled]),textarea:not([disabled]),[tabindex]:not([tabindex="-1"])"#;
@@ -230,5 +230,31 @@ pub async fn overflows_right(id: &str) -> bool {
     match (by_id(id), width) {
         (Some(el), Some(w)) => el.get_bounding_client_rect().right() > w,
         _ => false,
+    }
+}
+
+/// Pin an open menu to the window beside the button that opened it, so a
+/// panel that scrolls (the docked side panel) can't clip it: below the
+/// button, moved left to stay inside the window, above it when there is no
+/// room below, and scrolling when it is taller than the space it has.
+pub fn place_menu(id: &str) {
+    let Some(m) = by_id(id).and_then(|e| e.dyn_into::<HtmlElement>().ok()) else { return };
+    let Some(parent) = m.parent_element() else { return };
+    let Some(window) = web_sys::window() else { return };
+    let opener = parent.query_selector(":scope > button, :scope > [aria-haspopup]").ok().flatten().unwrap_or(parent);
+    let a = opener.get_bounding_client_rect();
+    let size = |v: Result<web_sys::wasm_bindgen::JsValue, _>| v.ok().and_then(|v| v.as_f64()).unwrap_or(0.0);
+    let (vw, vh) = (size(window.inner_width()), size(window.inner_height()));
+    let style = m.style();
+    for (k, v) in [("position", "fixed"), ("right", "auto"), ("bottom", "auto")] {
+        let _ = style.set_property(k, v);
+    }
+    let (w, h) = (m.offset_width() as f64, m.offset_height() as f64);
+    let (left, top, max_height) = menu_spot((a.left(), a.top(), a.right(), a.bottom()), (w, h), (vw, vh));
+    let _ = style.set_property("left", &format!("{left}px"));
+    let _ = style.set_property("top", &format!("{top}px"));
+    if let Some(max) = max_height {
+        let _ = style.set_property("max-height", &format!("{max}px"));
+        let _ = style.set_property("overflow-y", "auto");
     }
 }
