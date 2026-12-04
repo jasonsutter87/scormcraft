@@ -43,7 +43,7 @@ pub fn menu_spot(button: (f64, f64, f64, f64), menu: (f64, f64), window: (f64, f
         top = bt - gap - h;
     }
     top = top.max(edge);
-    let cap = (top + h > vh - edge).then(|| vh - top - edge);
+    let cap = (top + h > vh - edge).then_some(vh - top - edge);
     (left, top, cap)
 }
 
