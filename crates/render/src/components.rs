@@ -9,6 +9,8 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::{
     BackgroundLayer, Block, BlockKind, Course, Localized, QuestionKind, ScalarValue, Slide, SlideKind, SlideLayer, TriggerEvent,
 };
+use scormcraft_core::schema::expand::{drop_instances, Expansion};
+use scormcraft_core::limits::{MAX_EXPANDED_BLOCKS, MAX_SLIDE_BLOCKS};
 use scormcraft_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
@@ -105,6 +107,10 @@ pub struct View {
     /// windows and animation frames) instead of every block at rest. The
     /// studio sets it while the timeline's playhead is being scrubbed.
     pub timed: bool,
+    /// The player's clock for triggered motion paths, in ms, and the runs
+    /// started on it.
+    pub path_ms: f64,
+    pub path_runs: BTreeMap<Id, scormcraft_core::schema::PathRun>,
 }
 
 /// A block shown in one of its states while authoring, whatever state it is
@@ -163,12 +169,49 @@ impl Env {
 #[component]
 pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let env = use_context::<Env>();
+    // What each component expands to, kept for the instances inside it. A
+    // component that holds itself, nests too deep or is too big isn't drawn.
+    // A host that draws many stages of one course (the studio's slide list)
+    // provides the sizes once, so they aren't worked out again for each.
+    let course = env.course;
+    let shared = try_consume_context::<Memo<Arc<Expansion>>>();
+    let own = use_memo(move || {
+        if shared.is_some() {
+            return Arc::new(Expansion::default());
+        }
+        Arc::new(Expansion::of(&course.read()))
+    });
+    let sizes = shared.unwrap_or(own);
+    use_context_provider(move || sizes);
     let Some(mut slide) = env.course().slides().find(|s| s.id() == &slide_id).cloned() else {
         return rsx! { div { "Slide not found" } };
     };
     // A master lends the slide its background, when the slide has none, and
     // draws its blocks (a logo, a footer) behind the slide's own.
-    let master = slide.base.slide_master_id.as_ref().and_then(|m| env.course().slide_masters.iter().find(|x| &x.id == m).cloned());
+    let mut master = slide.base.slide_master_id.as_ref().and_then(|m| env.course().slide_masters.iter().find(|x| &x.id == m).cloned());
+    // A slide that expands past the budget (an older course, a hand-edited
+    // file) is drawn without its component instances.
+    {
+        let sizes = sizes.read();
+        // A master that is over its own cap isn't drawn at all.
+        if let Some(m) = &mut master {
+            if sizes.blocks_size(&m.blocks) > MAX_SLIDE_BLOCKS as u64 {
+                m.blocks.clear();
+            }
+        }
+        let layer_blocks = slide.base.layers.iter().map(|l| sizes.blocks_size(&l.blocks)).sum::<u64>();
+        let total = sizes
+            .blocks_size(&slide.base.blocks)
+            .saturating_add(layer_blocks)
+            .saturating_add(master.as_ref().map_or(0, |m| sizes.blocks_size(&m.blocks)));
+        if total > MAX_EXPANDED_BLOCKS as u64 {
+            drop_instances(&mut slide.base.blocks);
+            slide.base.layers.iter_mut().for_each(|l| drop_instances(&mut l.blocks));
+            if let Some(m) = &mut master {
+                drop_instances(&mut m.blocks);
+            }
+        }
+    }
     if let Some(m) = &master {
         if slide.base.background.is_none() && slide.base.background_stack.is_none() {
             slide.base.background = m.background.clone();
@@ -361,6 +404,7 @@ fn LayerView(layer: SlideLayer) -> Element {
     let closable = layer.is_dialog && !closes_layer(&env.course(), &layer.id);
     let close_id = layer.id.clone();
     let dialog_look = if layer.is_dialog { "border-radius:8px;box-shadow:0 24px 64px rgba(15,20,30,0.35);" } else { "" };
+    let (outer, inner) = layer_boxes(&layer, size.width as f64, size.height as f64, (left, top, w, h), try_consume_context::<Reflow>());
     rsx! {
         if layer.is_dialog {
             div { class: "scormcraft-layer-scrim", style: "position:absolute;inset:0;background:rgba(15,20,30,0.5);" }
@@ -372,10 +416,9 @@ fn LayerView(layer: SlideLayer) -> Element {
             "aria-modal": if layer.is_dialog { Some("true") } else { None },
             "aria-label": "{layer.name}",
             tabindex: "-1",
-            style: "position:absolute;left:{left}%;top:{top}%;width:{w}%;height:{h}%;overflow:hidden;outline:none;{dialog_look}",
-            // Layer blocks use slide coordinates; offset them back.
+            style: "{outer}outline:none;{dialog_look}",
             div {
-                style: "position:absolute;left:{-left / 100.0 * size.width as f64}px;top:{-top / 100.0 * size.height as f64}px;width:{size.width}px;height:{size.height}px;",
+                style: "{inner}",
                 for block in layer.blocks.iter() {
                     BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: layer.timeline.clone() }
                 }
@@ -396,6 +439,37 @@ fn LayerView(layer: SlideLayer) -> Element {
                 }
             }
         }
+    }
+}
+
+/// The CSS of a layer's box and of the box its blocks are laid out in.
+/// `place` is the layer's left, top, width and height, in percent of the stage.
+///
+/// On the stage, layer blocks use slide coordinates, so the inner box is the
+/// stage offset back to the layer's corner. On a page reflowed for a phone
+/// (decision 0004), a layer with a flow root reflows like the slide; any
+/// other layer is drawn at the page's width, scaled down whole, at the top of
+/// the page, so nothing on it is cut off past the phone's edge. Showing a
+/// layer focuses it, which scrolls it into view.
+fn layer_boxes(layer: &SlideLayer, stage_w: f64, stage_h: f64, place: (f64, f64, f64, f64), reflow: Option<Reflow>) -> (String, String) {
+    let (left, top, w, h) = place;
+    let (lx, ty) = (left / 100.0 * stage_w, top / 100.0 * stage_h);
+    match reflow {
+        Some(_) if layer.blocks.iter().any(crate::flow::is_reflow_root) => (
+            "position:absolute;left:0;top:0;width:100%;min-height:100%;".to_owned(),
+            "position:relative;min-height:inherit;display:flex;flex-direction:column;".to_owned(),
+        ),
+        Some(r) => {
+            let s = r.width / stage_w;
+            (
+                format!("position:absolute;left:{}px;top:{}px;width:{}px;height:{}px;overflow:hidden;", lx * s, ty * s, w / 100.0 * stage_w * s, h / 100.0 * stage_h * s),
+                format!("position:absolute;left:{}px;top:{}px;width:{stage_w}px;height:{stage_h}px;transform:scale({s});transform-origin:0 0;", -lx * s, -ty * s),
+            )
+        }
+        None => (
+            format!("position:absolute;left:{left}%;top:{top}%;width:{w}%;height:{h}%;overflow:hidden;"),
+            format!("position:absolute;left:{}px;top:{}px;width:{stage_w}px;height:{stage_h}px;", -lx, -ty),
+        ),
     }
 }
 
@@ -430,6 +504,11 @@ pub fn BlockView(
     let preview = env.editing.then(try_consume_context::<StatePreview>).flatten();
     let classes = view.classes.get(block.id()).map(|c| c.iter().cloned().collect::<Vec<_>>().join(" ")).unwrap_or_default();
     let at_rest = env.editing && !view.timed;
+    let (path_ms, path_runs) = if block.base.motion_paths.iter().any(|m| m.on_trigger) {
+        (view.path_ms, view.path_runs.clone())
+    } else {
+        (0.0, BTreeMap::new())
+    };
     drop(view);
     // The studio can show a block in one of its states while it is being edited.
     let state = preview.and_then(|p| p.state_of(block.id())).unwrap_or(state);
@@ -439,8 +518,10 @@ pub fn BlockView(
         return rsx! {};
     }
     let reduced = try_consume_context::<ReducedMotion>().is_some_and(|r| r.0);
-    let frame = if at_rest { motion::Frame::default() } else { motion::frame_with(&block, timeline.as_ref(), t_ms, reduced) };
-    let mut style = css::block_box_in(&block, &env.assets, flow_parent, reflowing());
+    let frame = if at_rest { motion::Frame::default() } else { motion::frame_runs(&block, timeline.as_ref(), t_ms, reduced, path_ms, &path_runs) };
+    // Theme colours as values: Dioxus drops a shorthand written with a
+    // variable when it updates the style (see `theme::resolve_colors`).
+    let mut style = theme::resolve_colors(&css::block_box_in(&block, &env.assets, flow_parent, reflowing()), &env.course());
     // Reflowed, a free block from the stage's top to its bottom (an edge
     // bar, a side panel) runs the length of the page, however long it grows.
     if reflowing() && flow_parent.is_none() && !crate::flow::is_reflow_root(&block) {
@@ -699,5 +780,46 @@ fn unnamed(block: &Block) -> Option<String> {
     match block.kind {
         BlockKind::Text { .. } | BlockKind::Image { .. } => None,
         _ => Some(block.base.name.clone().unwrap_or_else(|| format!("Clickable {}", block.kind.type_name().replace('-', " ")))),
+    }
+}
+
+#[cfg(test)]
+mod layer_tests {
+    use super::*;
+    use serde_json::json;
+
+    fn layer(blocks: serde_json::Value) -> SlideLayer {
+        serde_json::from_value(json!({ "id": "00000001-0000-4000-8000-000000000000", "name": "Feedback", "blocks": blocks })).unwrap()
+    }
+
+    fn text_at(x: f64) -> serde_json::Value {
+        json!({ "id": "00000002-0000-4000-8000-000000000000", "type": "text", "content": { "en": "Well done" },
+                "position": { "x": x, "y": 500 }, "size": { "width": 400, "height": 60 } })
+    }
+
+    const PHONE: Option<Reflow> = Some(Reflow { width: 480.0, min_height: 900.0 });
+
+    #[test]
+    fn on_the_stage_layer_blocks_keep_slide_coordinates() {
+        let (outer, inner) = layer_boxes(&layer(json!([text_at(700.0)])), 1280.0, 720.0, (50.0, 0.0, 50.0, 100.0), None);
+        assert!(outer.contains("left:50%;") && outer.contains("width:50%;"), "{outer}");
+        assert!(inner.contains("left:-640px;") && inner.contains("width:1280px;") && !inner.contains("scale"), "{inner}");
+    }
+
+    #[test]
+    fn on_a_phone_a_free_layer_is_scaled_to_the_page_width_so_nothing_is_cut_off() {
+        let (outer, inner) = layer_boxes(&layer(json!([text_at(700.0)])), 1280.0, 720.0, (0.0, 0.0, 100.0, 100.0), PHONE);
+        // 1280 by 720 drawn 480 wide: 0.375 of its size.
+        assert!(outer.contains("width:480px;height:270px;"), "{outer}");
+        assert!(inner.contains("width:1280px;height:720px;transform:scale(0.375)"), "{inner}");
+    }
+
+    #[test]
+    fn on_a_phone_a_layer_with_a_flow_root_reflows_like_the_slide() {
+        let root = json!({ "id": "00000003-0000-4000-8000-000000000000", "type": "container", "layout": "column",
+                           "position": { "x": 0, "y": 0 }, "size": { "width": 1280, "height": 720 }, "children": [] });
+        let (outer, inner) = layer_boxes(&layer(json!([root])), 1280.0, 720.0, (0.0, 0.0, 100.0, 100.0), PHONE);
+        assert!(outer.contains("width:100%;min-height:100%;") && !outer.contains("overflow:hidden"), "{outer}");
+        assert!(inner.contains("display:flex;flex-direction:column;"), "{inner}");
     }
 }

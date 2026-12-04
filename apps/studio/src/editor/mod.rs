@@ -422,7 +422,8 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
             ui.preview_from.set(e.modifiers().shift().then(|| doc.slide.peek().clone()));
             doc.previewing.set(true);
         }
-        // The innermost thing open closes first: dialogs, then Story View.
+        // The innermost thing open closes first: the slide show, dialogs, then Story View.
+        Key::Escape if *doc.previewing.peek() => doc.previewing.set(false),
         Key::Escape if *ui.voiceover.peek() => ui.voiceover.set(false),
         Key::Escape if *ui.design_gallery.peek() => ui.design_gallery.set(false),
         Key::Escape if ui.slide_props.peek().is_some() => ui.slide_props.set(None),

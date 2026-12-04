@@ -211,6 +211,26 @@ pub struct Limiters {
     hash_wait: Duration,
 }
 
+/// One of the server's import slots. Clones share the slot, which is given
+/// back when the last one is dropped. Blocking work takes a clone with it, so
+/// a client that disconnects mid-import does not free the slot while the
+/// work is still running.
+#[derive(Clone)]
+pub struct ImportSlot(#[allow(dead_code)] std::sync::Arc<tokio::sync::OwnedSemaphorePermit>);
+
+impl ImportSlot {
+    /// Run `work` on the blocking pool, holding this slot until it is done.
+    pub async fn run<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
+        let held = self.clone();
+        tokio::task::spawn_blocking(move || {
+            let _held = held;
+            work()
+        })
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))
+    }
+}
+
 impl Limiters {
     pub fn new(l: &Limits) -> Self {
         Self {
@@ -257,11 +277,12 @@ impl Limiters {
     /// A slot to unpack an import in, for `user`: their rate first, then one
     /// of the server's few import slots, waited for up to `hash_wait`. Held
     /// until the import is done.
-    pub async fn import(&self, user: &str) -> ApiResult<tokio::sync::OwnedSemaphorePermit> {
+    pub async fn import(&self, user: &str) -> ApiResult<ImportSlot> {
         self.import_user.take(user)?;
         tokio::time::timeout(self.hash_wait, self.importing.clone().acquire_owned())
             .await
             .map_err(|_| ApiError::RateLimited { retry_after: 5 })?
+            .map(|p| ImportSlot(std::sync::Arc::new(p)))
             .map_err(|e| ApiError::Internal(e.to_string()))
     }
 
@@ -321,6 +342,34 @@ impl FromRequestParts<AppState> for ClientIp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn an_import_slot_is_held_until_the_blocking_work_ends() {
+        let l = Limiters::new(&Limits { concurrent_imports: 1, import_per_user: Rate::new(100, MINUTE), hash_wait: Duration::from_millis(50), ..Limits::default() });
+        let slot = l.import("u").await.unwrap();
+        let (release, gate) = std::sync::mpsc::channel::<()>();
+        let (started, running) = tokio::sync::oneshot::channel::<()>();
+        // The request is dropped as soon as the work starts, as when a client disconnects.
+        let request = tokio::spawn(async move {
+            let _ = slot.run(move || {
+                let _ = started.send(());
+                gate.recv().ok();
+            }).await;
+        });
+        running.await.unwrap();
+        request.abort();
+        let _ = request.await;
+        assert!(l.import("u").await.is_err(), "the slot is still taken while the work runs");
+        release.send(()).unwrap();
+        let mut got = false;
+        for _ in 0..50 {
+            if l.import("u").await.is_ok() {
+                got = true;
+                break;
+            }
+        }
+        assert!(got, "the slot is free once the work has ended");
+    }
 
     #[test]
     fn mail_is_limited_per_sender_organisation_and_recipient() {

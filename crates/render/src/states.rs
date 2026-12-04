@@ -9,7 +9,8 @@
 
 use std::borrow::Cow;
 
-use scormcraft_core::schema::{Block, BlockKind, Border, TextStyle};
+use scormcraft_core::schema::{Block, BlockKind, Border, Fill, TextStyle};
+use scormcraft_core::Validate;
 use scormcraft_core::{Color, LocaleKey};
 use serde_json::Value;
 
@@ -31,8 +32,13 @@ pub fn resolve<'a>(block: &'a Block, state: &str, locale: &str) -> Cow<'a, Block
         .filter(|o| !o.is_empty());
     let Some(overrides) = overrides else { return Cow::Borrowed(block) };
     let mut b = block.clone();
-    for (key, value) in overrides {
+    // A background goes last: a fill override clears the block's own
+    // background, and must not clear the one its state asked for.
+    for (key, value) in overrides.iter().filter(|(k, _)| k.as_str() != "background") {
         apply(&mut b, key, value, locale);
+    }
+    if let Some(value) = overrides.get("background") {
+        apply(&mut b, "background", value, locale);
     }
     Cow::Owned(b)
 }
@@ -44,6 +50,12 @@ fn apply(b: &mut Block, key: &str, value: &Value, locale: &str) {
                 b.base.fill = Some(c);
                 // A background paint supersedes the fill; the state asked for this colour.
                 b.base.background = None;
+            }
+        }
+        // A picture or gradient the state is drawn with, over the fill.
+        "background" => {
+            if let Some(fill) = serde_json::from_value::<Fill>(value.clone()).ok().filter(|f| f.check().is_ok()) {
+                b.base.background = Some(fill);
             }
         }
         "opacity" => b.base.opacity = number(value, 0.0, 1.0).unwrap_or(b.base.opacity),
@@ -178,5 +190,18 @@ mod tests {
                          "borderColor": 4, "borderWidth": 1000, "textColor": "#fff", "text": "t", "label": "l", "mystery": 1 })),
         );
         assert_eq!(*resolve(&b, "hover", "en"), b);
+    }
+
+    #[test]
+    fn a_background_override_draws_the_state_with_a_picture_even_with_a_fill() {
+        let pic = json!({ "kind": "image", "src": "media/a/photo.jpg", "fit": "cover", "position": "center" });
+        let b = block(json!({ "type": "shape", "shape": "rectangle" }), hover(json!({ "fill": "#112233", "background": pic })));
+        let r = resolve(&b, "hover", "en");
+        assert!(matches!(&r.base.background, Some(Fill::Image { src, .. }) if src == "media/a/photo.jpg"), "{:?}", r.base.background);
+        // Not a fill, or too long to keep: ignored.
+        let bad = block(json!({ "type": "shape", "shape": "rectangle" }), hover(json!({ "background": { "kind": "image", "src": "x".repeat(10_000) } })));
+        assert!(resolve(&bad, "hover", "en").base.background.is_none());
+        let junk = block(json!({ "type": "shape", "shape": "rectangle" }), hover(json!({ "background": 7 })));
+        assert!(resolve(&junk, "hover", "en").base.background.is_none());
     }
 }

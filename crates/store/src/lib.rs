@@ -1,8 +1,7 @@
 //! Persistence for SCORMCraft.
 //!
 //! The server talks to storage only through the traits here. The first
-//! backend is libSQL ([`Database`]), which runs on a local SQLite file today
-//! and on a hosted libSQL server such as Turso by changing only the URL.
+//! backend is libSQL ([`Database`]) on a local SQLite file.
 //! Media bytes go through [`BlobStore`]; [`LocalBlobStore`] keeps them on disk.
 //!
 //! Every write is validated with `scormcraft-core` before it is stored, so the
@@ -11,6 +10,7 @@
 mod assets;
 mod blob;
 mod courses;
+mod cpu;
 mod db;
 mod retention;
 mod reviews;
@@ -22,6 +22,7 @@ mod users;
 
 pub use assets::{AssetStore, Assets, NewAsset};
 pub use blob::{BlobReader, BlobStore, LocalBlobStore};
+pub use cpu::cpu;
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;
 pub use retention::{RetentionPolicy, RevisionMeta};

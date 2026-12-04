@@ -297,6 +297,7 @@ fn triggers(deck: &mut Deck, links: &[(Id, Link)], label: &str) -> Vec<Trigger> 
                 name: None,
                 event: TriggerEvent::Click { target_id: block.clone() },
                 conditions: Vec::new(),
+                state_conditions: Vec::new(),
                 actions: vec![action],
                 once: false,
                 enabled: true,

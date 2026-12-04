@@ -103,8 +103,114 @@ pub struct MotionPath {
     /// Rotate the object to follow the path direction.
     #[serde(default)]
     pub orient_to_path: bool,
+    /// Plays only when a `moveAlongPath` action runs it, not by itself on
+    /// the timeline. A relative path then starts from wherever the object is
+    /// when it runs, so a second run carries on from the first's end.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub on_trigger: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub overrides: Option<BTreeMap<BreakpointId, MotionPathOverride>>,
+}
+
+/// One run of a triggered motion path, kept by the player. Times are on the
+/// player's path clock (milliseconds since the slide was entered).
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PathRun {
+    pub start_ms: f64,
+    /// How far the object had already moved when the run began.
+    pub base_x: f64,
+    pub base_y: f64,
+    /// The run has finished and its completion event has fired.
+    #[serde(default)]
+    pub done: bool,
+}
+
+impl MotionPath {
+    /// The path's offset from the block's own position at eased progress
+    /// `p`.
+    ///
+    /// Positions are offsets from the block when the path is `relative` (the
+    /// default) and stage coordinates of the block's top-left otherwise. The
+    /// path runs from `start_position` (the block itself if unset) to
+    /// `end_position` (100px to the right if unset):
+    ///
+    /// - `line`: straight there.
+    /// - `arc`: a half circle over the top of the line between them.
+    /// - `circle`: a full turn whose diameter is that line, back to the start.
+    /// - `loop`: straight there with a loop-the-loop halfway.
+    /// - `custom`: through `points` in order, at even speed.
+    pub fn point(&self, block_at: &Position, p: f64) -> (f64, f64) {
+        let origin = if self.relative { (0.0, 0.0) } else { (block_at.x, block_at.y) };
+        let at = |q: &Position| (q.x - origin.0, q.y - origin.1);
+        let a = self.start_position.as_ref().map(at).unwrap_or((0.0, 0.0));
+        let b = self.end_position.as_ref().map(at).unwrap_or((a.0 + 100.0, a.1));
+        let lerp = |p: f64| (a.0 + (b.0 - a.0) * p, a.1 + (b.1 - a.1) * p);
+        let (cx, cy) = ((a.0 + b.0) / 2.0, (a.1 + b.1) / 2.0);
+        let r = ((b.0 - a.0).hypot(b.1 - a.1)) / 2.0;
+        let from = (a.1 - cy).atan2(a.0 - cx);
+        let tau = std::f64::consts::TAU;
+        match self.kind {
+            MotionPathType::Line => lerp(p),
+            // Screen y grows downwards, so a growing angle turns clockwise on
+            // screen: from the left end that is up and over the top.
+            MotionPathType::Arc => {
+                let ang = from + std::f64::consts::PI * p;
+                (cx + r * ang.cos(), cy + r * ang.sin())
+            }
+            MotionPathType::Circle => {
+                let ang = from + tau * p;
+                (cx + r * ang.cos(), cy + r * ang.sin())
+            }
+            MotionPathType::Loop => {
+                let (x, y) = lerp(p);
+                // One turn of radius r/3 centred on the halfway point.
+                let k = ((p - 0.25) * 2.0).clamp(0.0, 1.0);
+                let l = r / 3.0;
+                (x + l * (tau * k).sin(), y - l * (1.0 - (tau * k).cos()))
+            }
+            MotionPathType::Custom => {
+                let mut pts = vec![a];
+                pts.extend(self.points.iter().flatten().map(at));
+                pts.push(b);
+                along(&pts, p)
+            }
+        }
+    }
+
+    /// Where a triggered run is, as an offset from the block's own position:
+    /// the distance moved before the run plus the path's progress `raw`
+    /// (`0..=1`, before easing). A path run backwards goes from its end back
+    /// to its start.
+    pub fn run_offset(&self, block_at: &Position, base: (f64, f64), raw: f64) -> (f64, f64) {
+        let raw = raw.clamp(0.0, 1.0);
+        let (x, y) = if self.reverse {
+            let end = self.point(block_at, 1.0);
+            let now = self.point(block_at, self.easing.apply(1.0 - raw));
+            (now.0 - end.0, now.1 - end.1)
+        } else {
+            self.point(block_at, self.easing.apply(raw))
+        };
+        if self.relative { (base.0 + x, base.1 + y) } else { (x, y) }
+    }
+}
+
+/// The point a fraction `p` of the way along the polyline `pts`, by length.
+fn along(pts: &[(f64, f64)], p: f64) -> (f64, f64) {
+    let lens: Vec<f64> = pts.windows(2).map(|w| (w[1].0 - w[0].0).hypot(w[1].1 - w[0].1)).collect();
+    let total: f64 = lens.iter().sum();
+    if total <= 0.0 {
+        return pts[0];
+    }
+    let mut left = p.clamp(0.0, 1.0) * total;
+    for (w, len) in pts.windows(2).zip(&lens) {
+        if left <= *len && *len > 0.0 {
+            let k = left / len;
+            return (w[0].0 + (w[1].0 - w[0].0) * k, w[0].1 + (w[1].1 - w[0].1) * k);
+        }
+        left -= len;
+    }
+    pts[pts.len() - 1]
 }
 
 /// Sparse per-breakpoint diff over a motion path.
@@ -629,6 +735,30 @@ pub enum ImageBlockFit {
     None,
 }
 
+/// The part of a picture that shows, as fractions of the whole picture
+/// (`x` and `y` from its top left corner), so it holds whatever size the
+/// picture is stored at.
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ImageCrop {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl Validate for ImageCrop {
+    fn validate(&self, v: &mut Validator) {
+        v.range("x", self.x, 0.0, 1.0);
+        v.range("y", self.y, 0.0, 1.0);
+        v.range("width", self.width, 0.001, 1.0);
+        v.range("height", self.height, 0.001, 1.0);
+        if self.x + self.width > 1.0 + 1e-6 || self.y + self.height > 1.0 + 1e-6 {
+            v.error("crop", "must lie inside the picture");
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
@@ -839,6 +969,9 @@ pub enum BlockKind {
         fit: ImageBlockFit,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         filter: Option<ImageFilter>,
+        /// The part of the picture that shows. Without it the whole picture does.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        crop: Option<ImageCrop>,
     },
     Video {
         src: MediaSrc,
@@ -1173,9 +1306,10 @@ impl Validate for Block {
                 v.nested("content", content);
                 v.nested("style", style);
             }
-            BlockKind::Image { alt, filter, .. } => {
+            BlockKind::Image { alt, filter, crop, .. } => {
                 v.nested("alt", alt);
                 v.nested("filter", filter);
+                v.nested("crop", crop);
             }
             BlockKind::Video { chapters, .. } => {
                 v.each("chapters", chapters, MAX_CHAPTERS);

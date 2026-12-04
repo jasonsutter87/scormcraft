@@ -52,6 +52,23 @@ impl<'a> Lookup<'a> {
     }
 
     /// A cue point's label, or its time ("2.5 s") when it has none.
+    /// A motion path as it reads in a sentence: its object and its shape.
+    pub fn path_label(&self, id: &Id) -> Option<String> {
+        self.paths().into_iter().find(|(p, _)| p == id).map(|(_, label)| label)
+    }
+
+    /// The motion paths on the slide, with labels.
+    pub fn paths(&self) -> Vec<(Id, String)> {
+        let mut out = Vec::new();
+        for b in self.slide.all_blocks() {
+            let name = b.base.name.clone().unwrap_or_else(|| b.kind.type_name().to_owned());
+            for m in &b.base.motion_paths {
+                out.push((m.id.clone(), format!("{name} path ({})", crate::editor::effects::path_name(m.kind).to_lowercase())));
+            }
+        }
+        out
+    }
+
     pub fn cue_label(&self, id: &Id) -> Option<String> {
         let own = self.slide.base.timeline.iter();
         let layers = self.slide.base.layers.iter().filter_map(|l| l.timeline.as_ref());

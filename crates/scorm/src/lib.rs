@@ -24,7 +24,7 @@ pub use manifest::ScormVersion;
 use scormcraft_core::schema::Course;
 
 /// Upper bound on the zip's own size; larger uploads are refused unread.
-pub const MAX_INPUT_BYTES: usize = 100 * 1024 * 1024;
+pub const MAX_INPUT_BYTES: usize = 1024 * 1024 * 1024;
 
 /// How the course was obtained.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,10 +50,17 @@ pub struct Imported {
 
 /// Import a SCORM package given as zip bytes.
 pub fn import(bytes: &[u8]) -> Result<Imported, ImportError> {
+    import_limited(bytes, u64::MAX)
+}
+
+/// Like [`import`], with the most bytes the file's entries may expand to set
+/// by the caller. A server passes a small multiple of its upload limit; the
+/// desktop app keeps the large default.
+pub fn import_limited(bytes: &[u8], max_expanded: u64) -> Result<Imported, ImportError> {
     if bytes.len() > MAX_INPUT_BYTES {
         return Err(ImportError::TooLarge);
     }
-    let pkg = archive::Package::read(bytes)?;
+    let pkg = archive::Package::read_limited(bytes, max_expanded)?;
     let mut notes = Vec::new();
     match lossless::find(&pkg) {
         lossless::Embedded::Course(course) => {

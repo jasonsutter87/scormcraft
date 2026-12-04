@@ -18,6 +18,26 @@ pub const MAX_URL: usize = 2_048;
 pub const MAX_COLOR: usize = 42;
 /// Items in a bounded list (slides, blocks, ...).
 pub const MAX_ITEMS: usize = 500;
+/// Blocks on one slide, counting its layers and everything inside groups.
+pub const MAX_SLIDE_BLOCKS: usize = 5_000;
+/// Blocks a slide draws once its master and every component instance are
+/// expanded. A master or a component is held to [`MAX_SLIDE_BLOCKS`] itself.
+pub const MAX_EXPANDED_BLOCKS: usize = 10_000;
+/// Objects drawn across the whole course, every slide counted with its
+/// master, layers and component instances expanded. The heaviest slide in the
+/// sample courses and Storyline imports draws 107 objects, so 500 slides of
+/// 120 each (the most a scene may hold) fit; real courses use a small
+/// fraction. The editor only draws the slides in view and the open slide, so
+/// this bounds validation, export and the player, not how long the editor
+/// takes to open.
+pub const MAX_COURSE_BLOCKS: usize = 60_000;
+/// A slide over this many expanded objects is shown as a placeholder in the
+/// slide list and the story view; the open slide still draws in full. Real
+/// slides draw under about 110, so this is several times the heaviest.
+pub const MAX_THUMBNAIL_OBJECTS: usize = 500;
+/// Levels of components inside components. A slide's own instances are the
+/// first level.
+pub const MAX_COMPONENT_DEPTH: usize = 4;
 /// Entries in a bounded map.
 pub const MAX_RECORD_KEYS: usize = 1_000;
 /// Locales in a localized string.

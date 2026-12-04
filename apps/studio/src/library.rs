@@ -462,6 +462,59 @@ fn DeleteDialog(
     }
 }
 
+/// The card's picture: the course's first slide, as the slide rail draws it.
+/// The title's first letter stands in while it loads, or if it can't.
+#[component]
+fn CardCover(tenant: Id, id: Id, letter: String) -> Element {
+    let tenant_for_stage = tenant.clone();
+    let cover = use_resource(move || {
+        let (tenant, id) = (tenant.clone(), id.clone());
+        async move { api::course_cover(&tenant, &id).await.ok() }
+    });
+    let course = cover.read().clone().flatten();
+    rsx! {
+        // A picture of the slide: its buttons and fields are not the card's,
+        // so none of them can take focus or a click inside the card's link.
+        div { class: "studio-thumb", "aria-hidden": "true", "inert": "true",
+            match course {
+                Some(c) if c.slides().next().is_some() => rsx! { CoverStage { tenant: tenant_for_stage.clone(), course: std::sync::Arc::new(c) } },
+                _ => rsx! { "{letter}" },
+            }
+        }
+    }
+}
+
+/// Height of a card's picture, in CSS pixels (`.studio-thumb`).
+const COVER_HEIGHT: f64 = 108.0;
+
+#[component]
+fn CoverStage(tenant: Id, course: std::sync::Arc<Course>) -> Element {
+    use scormcraft_render::components::{Env, Stage, View};
+    use scormcraft_render::css::BaseUrl;
+    let stage = course.stage_size;
+    let slide = course.slides().next().map(|s| s.id().clone());
+    let locale = course.metadata.language.to_string();
+    let signal = use_signal(|| course.clone());
+    let view = use_signal(View::default);
+    use_context_provider(|| Env {
+        course: signal,
+        assets: BaseUrl(api::media_base(&tenant)),
+        locale,
+        view,
+        emit: Callback::new(|_| {}),
+        editing: true,
+    });
+    let scale = COVER_HEIGHT / stage.height as f64;
+    let width = stage.width as f64 * scale;
+    rsx! {
+        div { class: "studio-cover", style: "width:{width}px;height:{COVER_HEIGHT}px;",
+            div { class: "thumb-stage", style: "transform:scale({scale});width:{stage.width}px;height:{stage.height}px;",
+                if let Some(id) = slide { Stage { slide_id: id } }
+            }
+        }
+    }
+}
+
 /// One course card: a link into the editor and a menu to rename or delete.
 #[component]
 fn CourseRow(
@@ -508,7 +561,7 @@ fn CourseRow(
                 }
             } else {
                 Link { class: "studio-course", "aria-label": "{c.title}", to: Route::Editor { id: c.id.to_string() },
-                    div { class: "studio-thumb", "aria-hidden": "true", "{letter}" }
+                    CardCover { key: "{c.id}:{c.revision}", tenant: tenant.clone(), id: c.id.clone(), letter }
                     strong { title: "{c.title}", "{shown}" }
                     span { class: "studio-muted", title: "{full_date}", "{meta}" }
                     match comments {

@@ -396,6 +396,15 @@ pub enum AnimationType {
     Grow,
     Shrink,
     Float,
+    // Exits: the block flies off the slide to the left, right, top or bottom.
+    SlideOutLeft,
+    SlideOutRight,
+    SlideOutUp,
+    SlideOutDown,
+    // Turns and grows in from nothing.
+    SpinIn,
+    // Turns and shrinks away to nothing.
+    SpinOut,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -611,15 +620,38 @@ pub enum TriggerEvent {
     SlideStart,
     SlideEnd,
     TimelineEnd,
-    /// Fires at a cue point or at `time` milliseconds.
+    /// Fires at a cue point or at `time` milliseconds. With `layerId`, the
+    /// time is on that layer's own timeline, which starts when the layer is
+    /// shown.
     TimelineReach {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         cue_point_id: Option<Id>,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         time: Option<f64>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        layer_id: Option<Id>,
     },
+    /// A layer has just been shown (its timeline starts).
+    LayerStart { layer_id: Id },
+    /// A block has changed to a state (to any state, when `state` is not
+    /// given): by a trigger, by a click (visited, selected) or by the
+    /// pointer (hover, down).
+    StateChange {
+        target_id: Id,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        state: Option<String>,
+    },
+    /// The learner pressed the player's Next button. Triggers that navigate
+    /// take the place of the usual step to the next slide; any other
+    /// trigger runs and then the learner goes on to the next slide.
+    NextButton,
+    /// The learner pressed the player's Previous button; see `nextButton`.
+    PrevButton,
     VariableChange { variable_id: Id },
     MediaComplete { object_id: Id },
+    /// A motion path has finished moving its object (see
+    /// [`TriggerAction::MoveAlongPath`]).
+    MotionComplete { path_id: Id },
     DragDrop { source_id: Id, target_id: Id },
     KeyPress { key: String },
     Swipe { direction: SwipeDirection },
@@ -636,7 +668,8 @@ pub enum TriggerEvent {
 impl Validate for TriggerEvent {
     fn validate(&self, v: &mut Validator) {
         match self {
-            TriggerEvent::TimelineReach { cue_point_id, time } => {
+            TriggerEvent::StateChange { state: Some(state), .. } => v.len_between("state", state, 1, MAX_NAME),
+            TriggerEvent::TimelineReach { cue_point_id, time, .. } => {
                 v.opt_range("time", *time, 0.0, MAX_TIMELINE_MS);
                 if cue_point_id.is_none() && time.is_none() {
                     v.error("", "timelineReach needs a cuePointId or a time");
@@ -739,6 +772,17 @@ pub enum TriggerAction {
     /// End the learner's session: report to the LMS one last time and close
     /// the course's window, where the browser allows it.
     ExitCourse,
+    /// Move an object along one of its motion paths (`MotionPath.id`). The
+    /// path's `relative` setting decides whether it starts from where the
+    /// object is now. When it finishes, `motionComplete` fires.
+    MoveAlongPath { path_id: Id },
+    /// Show another slide in an overlay with a close button. The learner
+    /// closes it and is back on the slide they were on, as they left it.
+    OpenLightbox { slide_id: Id },
+    /// Start the course over: variables, object states and answers go back
+    /// to how they began, and the first slide plays. What has been reported
+    /// to the LMS (completion, pass or fail) stands.
+    RestartCourse,
 }
 
 static CLASS_RX: std::sync::LazyLock<regex::Regex> =
@@ -787,11 +831,32 @@ pub struct Condition {
     pub value: ScalarValue,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub logic_operator: Option<LogicOperator>,
+    /// Compare with this variable's current value instead of `value`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub compare_variable_id: Option<Id>,
 }
 
 impl Validate for Condition {
     fn validate(&self, v: &mut Validator) {
         v.nested("value", &self.value);
+    }
+}
+
+/// "Object is in this state" (or, with `negate`, "is not"). All of a
+/// trigger's state conditions must hold, as well as its variable conditions.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct StateCondition {
+    pub target_id: Id,
+    pub state: String,
+    #[serde(default)]
+    pub negate: bool,
+}
+
+impl Validate for StateCondition {
+    fn validate(&self, v: &mut Validator) {
+        v.len_between("state", &self.state, 1, MAX_NAME);
     }
 }
 
@@ -805,6 +870,9 @@ pub struct Trigger {
     pub event: TriggerEvent,
     #[serde(default)]
     pub conditions: Vec<Condition>,
+    /// Object states that must hold too.
+    #[serde(default, rename = "stateConditions", skip_serializing_if = "Vec::is_empty")]
+    pub state_conditions: Vec<StateCondition>,
     pub actions: Vec<TriggerAction>,
     /// Fire at most once per slide visit.
     #[serde(default)]
@@ -820,6 +888,7 @@ impl Validate for Trigger {
         }
         v.nested("event", &self.event);
         v.each("conditions", &self.conditions, 20);
+        v.each("stateConditions", &self.state_conditions, 20);
         v.count("actions", self.actions.len(), 1, 50);
         v.each("actions", &self.actions, 50);
     }

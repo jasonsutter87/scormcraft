@@ -2,7 +2,11 @@
 //! PowerPoint groups slides into sections. Drag to reorder; right-click for
 //! slide commands; double-click a section name to rename it.
 
+use std::sync::Arc;
+
 use dioxus::prelude::*;
+use scormcraft_core::limits::MAX_THUMBNAIL_OBJECTS;
+use scormcraft_core::schema::expand::Expansion;
 use scormcraft_core::schema::{Scene, Slide, SlideKind};
 use scormcraft_core::Id;
 use scormcraft_edit::Op;
@@ -17,6 +21,18 @@ use super::Doc;
 
 /// Thumbnail width in screen pixels; the height follows the slide size.
 const THUMB_WIDTH: f64 = 168.0;
+
+/// Thumbnails drawn before the list has said which are in view. A course can
+/// have hundreds of slides, and each drawn thumbnail is a whole slide, so
+/// only those scrolled into view are drawn.
+pub(super) const DRAWN_AT_FIRST: usize = 8;
+
+/// Whether a slide is too big to draw as a thumbnail: it expands to more
+/// objects than any real slide. It is shown as a placeholder instead; the open
+/// slide still draws in full on the canvas.
+pub(super) fn is_heavy(sizes: Memo<Arc<Expansion>>, course: Signal<Arc<scormcraft_core::schema::Course>>, slide: &Slide) -> bool {
+    sizes.read().slide_size(&course.read(), slide) > MAX_THUMBNAIL_OBJECTS as u64
+}
 
 fn new_slide(name: &str) -> Slide {
     serde_json::from_value(serde_json::json!({ "id": Id::new().to_string(), "name": name, "type": "content" }))
@@ -84,6 +100,11 @@ pub fn Thumbnails() -> Element {
         emit: Callback::new(|_| {}),
         editing: true,
     });
+    // What each component expands to, worked out once for every thumbnail
+    // (each `Stage` would otherwise do it itself, on every edit).
+    let course = doc.course;
+    let sizes = use_memo(move || Arc::new(Expansion::of(&course.read())));
+    use_context_provider(move || sizes);
     use_context_provider(|| Dragging(Signal::new(None)));
     let mut menu = use_context_provider(|| Menu(Signal::new(None)));
     let course = doc.course.read().clone();
@@ -154,6 +175,9 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
     let mut dragging = use_context::<Dragging>().0;
     let mut menu = use_context::<Menu>().0;
     let mut drop_here = use_signal(|| false);
+    let mut in_view = use_signal(|| number <= DRAWN_AT_FIRST);
+    let sizes = use_context::<Memo<Arc<Expansion>>>();
+    let heavy = use_memo(use_reactive!(|slide| is_heavy(sizes, doc.course, &slide)));
     let stage = doc.course.read().stage_size;
     let scale = THUMB_WIDTH / stage.width as f64;
     let height = stage.height as f64 * scale;
@@ -201,6 +225,13 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
                 title: "{slide.base.name}",
                 style: "width:{THUMB_WIDTH}px;height:{height}px;",
                 onclick: move |_| open_slide(doc, open_id.clone()),
+                onvisible: move |e| {
+                    if let Ok(now) = e.is_intersecting() {
+                        if now != in_view() {
+                            in_view.set(now);
+                        }
+                    }
+                },
                 onkeydown: move |e: KeyboardEvent| {
                     let (id, scene, anchor) = (key_id.clone(), scene_id.clone(), anchor_id.clone());
                     let alt = e.modifiers().alt();
@@ -248,7 +279,11 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
                     }
                 },
                 div { class: "thumb-stage", style: "transform:scale({scale});width:{stage.width}px;height:{stage.height}px;",
-                    Stage { slide_id: id.clone() }
+                    if heavy() && !selected {
+                        div { class: "thumb-heavy", title: "Too large to preview here", span { "{slide.base.name}" } }
+                    } else if in_view() || selected {
+                        Stage { slide_id: id.clone() }
+                    }
                 }
                 if !badge.is_empty() { span { class: "thumb-badge", "{badge}" } }
                 if layers > 0 {

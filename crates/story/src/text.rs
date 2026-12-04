@@ -133,13 +133,18 @@ pub fn convert(src: &Sources, default_align: Option<Align>, link: &dyn Fn(&str) 
     let (raw, fmt) = (paragraphs(src.raw, link), paragraphs(src.fmt, link));
     let named = raw.as_deref().is_some_and(|p| p.iter().any(|p| p.named && !p.runs.is_empty()));
     let fmt_current = !named && has_runs(&fmt) && (src.plain.trim().is_empty() || fmt.as_deref().is_some_and(|p| same(&words(p), src.plain)));
-    let (paras, base) = if fmt_current {
+    let (mut paras, base) = if fmt_current {
         (fmt?, None)
     } else if has_runs(&raw) {
         (raw?, fmt)
     } else {
         return None;
     };
+    // A paragraph that names no alignment has the object's: a centred
+    // heading over a left-aligned list stays centred.
+    for p in &mut paras {
+        p.align = p.align.or(default_align);
+    }
     let mut look = dominant(&paras, default_align);
     if let Some(base) = base.as_deref().map(|b| dominant(b, default_align)) {
         let styled = paras.iter().flat_map(|p| &p.runs).any(|r| r.styled);
@@ -188,8 +193,11 @@ fn paragraphs(xml: &str, link: &dyn Fn(&str) -> Option<String>) -> Option<Vec<Pa
             before: style.and_then(|s| num_of(s, "SpacingBefore")).filter(|v| *v > 0.0 && *v < 500.0).map(|v| round1(v * PX_PER_PT)),
             after: style.and_then(|s| num_of(s, "SpacingAfter")).filter(|v| *v > 0.0 && *v < 500.0).map(|v| round1(v * PX_PER_PT)),
             list: style.and_then(|s| child(s, "ListStyle")).and_then(|l| match attr(l, "ListType")? {
-                "Bullet" => Some(ListKind::Bullet),
-                "Number" | "Numbered" => Some(ListKind::Number),
+                "None" => None,
+                // "ListNumberedAsArabic", "...AsLowerRoman" ...: a numbered
+                // list, shown with plain numbers.
+                t if t.contains("Number") => Some(ListKind::Number),
+                t if t.contains("Bullet") => Some(ListKind::Bullet),
                 _ => None,
             }),
             runs: Vec::new(),
@@ -241,7 +249,7 @@ fn run(span: Node, text: String, link: &dyn Fn(&str) -> Option<String>) -> Run {
         Some("Subscript") => r.sub = true,
         _ => {}
     }
-    r.color = attr(style, "ForegroundColor").and_then(color);
+    r.color = attr(style, "ForegroundColor").and_then(color_linked);
     r.size_px = attr(style, "FontSize").and_then(|s| s.parse::<f64>().ok()).filter(|p| (1.0..=500.0).contains(p)).map(|p| round1(p * PX_PER_PT));
     r.family = attr(style, "FontFamily").and_then(family);
     r.link = attr(style, "LinkId").and_then(link);
@@ -259,6 +267,11 @@ pub struct Scheme {
     /// Named text styles (`Heading 1` is also `H1`), as a paragraph's
     /// `StyleKey` names them.
     pub styles: std::collections::HashMap<String, Look>,
+    /// The master the scheme belongs to, by path in the package.
+    pub master: String,
+    /// The scheme is the course theme's: its colours are written as the
+    /// theme's (`var(--pd-accent1)`), so they follow the theme when it changes.
+    pub link: bool,
 }
 
 impl Scheme {
@@ -275,7 +288,7 @@ impl Scheme {
             .collect();
         let fonts = child(master, "fonts");
         let font = |k| fonts.and_then(|f| f.attribute(k)).and_then(family);
-        let mut scheme = Scheme { colors, major: font("major"), minor: font("minor"), styles: Default::default() };
+        let mut scheme = Scheme { colors, major: font("major"), minor: font("minor"), styles: Default::default(), master: String::new(), link: false };
         let styles: Vec<(String, Option<String>, Look)> = child(master, "textStyles")
             .map(|l| children(l, "textStyle").filter_map(|s| scheme.style(s)).collect())
             .unwrap_or_default();
@@ -372,14 +385,7 @@ pub fn color(spec: &str) -> Option<String> {
     if let Some(hex) = head.strip_prefix('#') {
         return (hex.len() == 6 && hex.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", hex.to_ascii_lowercase()));
     }
-    let name = match head {
-        "tx1" => "dk1",
-        "bg1" => "lt1",
-        "tx2" => "dk2",
-        "bg2" => "lt2",
-        other => other,
-    };
-    if let Some(c) = from_scheme(|s| s.colors.get(name).cloned()) {
+    if let Some(c) = from_scheme(|s| s.colors.get(canonical(head)).cloned()) {
         return Some(c);
     }
     let hex = match head {
@@ -398,6 +404,50 @@ pub fn color(spec: &str) -> Option<String> {
         _ => return None,
     };
     Some(hex.to_owned())
+}
+
+/// A scheme colour's name as a master's colour list has it.
+fn canonical(name: &str) -> &str {
+    match name {
+        "tx1" => "dk1",
+        "bg1" => "lt1",
+        "tx2" => "dk2",
+        "bg2" => "lt2",
+        other => other,
+    }
+}
+
+/// The theme colour name a spec uses, as the course theme's palette names it
+/// (`accent1`, `dk1`; `tx1` is `dk1`).
+pub fn theme_key(spec: &str) -> Option<&'static str> {
+    Some(match spec.split(',').next()?.trim() {
+        "dk1" | "tx1" => "dk1",
+        "lt1" | "bg1" => "lt1",
+        "dk2" | "tx2" => "dk2",
+        "lt2" | "bg2" => "lt2",
+        "accent1" => "accent1",
+        "accent2" => "accent2",
+        "accent3" => "accent3",
+        "accent4" => "accent4",
+        "accent5" => "accent5",
+        "accent6" => "accent6",
+        "hlink" => "hlink",
+        "folHlink" => "folhlink",
+        _ => return None,
+    })
+}
+
+/// `var(--pd-accent1)` for a theme colour while the scheme in force is the
+/// course theme's; `None` otherwise, when the colour has to be written out.
+pub fn color_var(spec: &str) -> Option<String> {
+    let key = theme_key(spec)?;
+    let name = canonical(spec.split(',').next()?.trim());
+    from_scheme(|s| (s.link && s.colors.contains_key(name)).then(|| format!("var(--pd-{key})")))
+}
+
+/// A colour for a block or run: linked to the theme where it can be.
+pub fn color_linked(spec: &str) -> Option<String> {
+    color_var(spec).or_else(|| color(spec))
 }
 
 fn round1(v: f64) -> f64 {
@@ -494,17 +544,12 @@ fn paragraph(p: &Para, look: &Look, block_align: Align) -> String {
     if let Some(l) = p.line.filter(|l| Some(*l) != look.line) {
         style.push(format!("line-height:{l}em"));
     }
-    if let Some(b) = p.before {
-        style.push(format!("margin-top:{b}px"));
-    }
-    if let Some(a) = p.after {
-        style.push(format!("margin-bottom:{a}px"));
-    }
-    if style.is_empty() {
-        format!("<p>{inner}</p>")
-    } else {
-        format!("<p style=\"{}\">{inner}</p>", style.join(";"))
-    }
+    // Storyline puts no space between paragraphs unless it says so; a
+    // browser's `<p>` has a line of it above and below, which pushed the end
+    // of imported text out of its box.
+    style.push(format!("margin-top:{}px", p.before.unwrap_or(0.0)));
+    style.push(format!("margin-bottom:{}px", p.after.unwrap_or(0.0)));
+    format!("<p style=\"{}\">{inner}</p>", style.join(";"))
 }
 
 fn run_html(r: &Run, look: &Look) -> String {
@@ -572,7 +617,7 @@ mod tests {
     fn a_plain_paragraph_keeps_its_dominant_look_off_the_runs() {
         let t = html(r##"<Block><Span Text="Hello "><Style FontFamily="Montserrat" FontSize="12" ForegroundColor="#171717" FontIsBold="False"/></Span>
             <Span Text="world"><Style FontFamily="Montserrat" FontSize="12" ForegroundColor="#171717" FontIsBold="False"/></Span></Block>"##);
-        assert_eq!(t.html, "<p>Hello world</p>");
+        assert_eq!(t.html, "<p style=\"margin-top:0px;margin-bottom:0px\">Hello world</p>");
         assert_eq!(t.plain, "Hello world");
         assert_eq!(t.look.family.as_deref(), Some("Montserrat"));
         assert_eq!(t.look.size_px, Some(16.0));
@@ -592,7 +637,7 @@ mod tests {
         assert_eq!(t.look.align, Some(Align::Center));
         assert_eq!(
             t.html,
-            "<p>Long normal text <span style=\"font-weight:bold\">bold</span><u><span style=\"color:#ff0000;font-style:italic\"> red</span></u><span style=\"font-size:32px\"> big</span></p>"
+            "<p style=\"margin-top:0px;margin-bottom:0px\">Long normal text <span style=\"font-weight:bold\">bold</span><u><span style=\"color:#ff0000;font-style:italic\"> red</span></u><span style=\"font-size:32px\"> big</span></p>"
         );
     }
 
@@ -604,7 +649,17 @@ mod tests {
         );
         assert!(t.look.bold);
         assert_eq!(t.look.align, Some(Align::Right));
-        assert_eq!(t.html, "<p>Title text</p><p style=\"text-align:left\">x</p>");
+        assert_eq!(t.html, "<p style=\"margin-top:0px;margin-bottom:0px\">Title text</p><p style=\"text-align:left;margin-top:0px;margin-bottom:0px\">x</p>");
+    }
+
+    #[test]
+    fn a_paragraph_that_names_no_alignment_has_the_objects() {
+        let body = r#"<Block><Span Text="Heading"/></Block>
+            <Block><Style Justification="Left"/><Span Text="A long first step of the list"/></Block>
+            <Block><Style Justification="Left"/><Span Text="A long second step of the list"/></Block>"#;
+        let t = convert(&only(&doc(body)), Some(Align::Center), &|_| None, 5000).unwrap();
+        assert_eq!(t.look.align, Some(Align::Left), "most of the words are left-aligned");
+        assert!(t.html.starts_with("<p style=\"text-align:center;"), "{}", t.html);
     }
 
     #[test]
@@ -612,14 +667,16 @@ mod tests {
         let body = r#"<Block><Style><ListStyle ListType="Bullet"/></Style><Span Text="one &amp; two"/></Block>
             <Block><Style><ListStyle ListType="Bullet"/></Style><Span Text="a&#13;&#10;b &lt;i&gt;"/></Block>
             <Block><Style><ListStyle ListType="Number"/></Style><Span Text="first"/></Block>
+            <Block><Style><ListStyle ListType="ListNumberedAsArabic" ListTypeFormat="Period"/></Style><Span Text="second"/></Block>
+            <Block><Style><ListStyle ListType="None"/></Style><Span Text="plain"/></Block>
             <Block><Span Text="see here"><Style LinkId="L1"/></Span></Block>
             <Block><Span Text="and"><Style LinkId="L2"/></Span></Block>"#;
         let links = |id: &str| (id == "L1").then(|| "https://example.com/?a=1&b=\"2\"".to_owned());
         let t = convert(&only(&doc(body)), None, &links, 5000).unwrap();
         assert_eq!(
             t.html,
-            "<ul><li>one &amp; two</li><li>a<br>b &lt;i&gt;</li></ul><ol><li>first</li></ol>\
-             <p><a href=\"https://example.com/?a=1&amp;b=&quot;2&quot;\">see here</a></p><p>and</p>"
+            "<ul><li>one &amp; two</li><li>a<br>b &lt;i&gt;</li></ul><ol><li>first</li><li>second</li></ol>\
+             <p style=\"margin-top:0px;margin-bottom:0px\">plain</p><p style=\"margin-top:0px;margin-bottom:0px\"><a href=\"https://example.com/?a=1&amp;b=&quot;2&quot;\">see here</a></p><p style=\"margin-top:0px;margin-bottom:0px\">and</p>"
         );
     }
 
@@ -657,7 +714,7 @@ mod tests {
                 <Block><Span Text="Three"><Style FontSize="16"/></Span></Block>"##,
         );
         assert_eq!(t.look.line, Some(1.0), "the block's: the only spacing set");
-        assert_eq!(t.html, "<p style=\"margin-bottom:16px\">One</p><p style=\"margin-top:8px\">Two</p><p>Three</p>");
+        assert_eq!(t.html, "<p style=\"margin-top:0px;margin-bottom:16px\">One</p><p style=\"margin-top:8px;margin-bottom:0px\">Two</p><p style=\"margin-top:0px;margin-bottom:0px\">Three</p>");
     }
 
     #[test]
@@ -665,7 +722,7 @@ mod tests {
         let para = format!("<Block><Span Text=\"{}\"/></Block>", "x".repeat(100));
         let t = convert(&only(&doc(&para.repeat(10))), None, &|_| None, 450).unwrap();
         assert!(t.cut);
-        assert_eq!(t.html.matches("<p>").count(), 4);
+        assert_eq!(t.html.matches("<p ").count(), 3, "each paragraph is about 140 bytes of the 450");
     }
 
     #[test]

@@ -66,6 +66,16 @@ pub async fn get(
     Ok(Json(response(s.db.get_course(&tenant, &id).await?)))
 }
 
+/// The course with only its first slide, for a course card to draw.
+pub async fn cover(
+    State(s): State<AppState>,
+    authed: Authed,
+    Path((tenant, id)): Path<(Id, Id)>,
+) -> ApiResult<Json<scormcraft_core::schema::Course>> {
+    authed.require(&s, &tenant, Permission::ViewCourses).await?;
+    Ok(Json(s.db.get_course(&tenant, &id).await?.course.into_cover()))
+}
+
 pub async fn update(
     State(s): State<AppState>,
     authed: Authed,
@@ -139,9 +149,12 @@ pub async fn slides(
 /// user: it needs no tenant, so nothing else bounds it.
 pub async fn validate(State(s): State<AppState>, authed: Authed, body: Bytes) -> ApiResult<Json<ValidationReport>> {
     s.limits.validate.take(authed.user.id.as_str())?;
-    let issues = match serde_json::from_slice::<Course>(&body) {
+    // Parsing and checking are CPU work on up to the body limit.
+    let issues = scormcraft_store::cpu(move || match serde_json::from_slice::<Course>(&body) {
         Err(e) => vec![Issue { path: String::new(), message: e.to_string() }],
         Ok(course) => course.check().err().map(|e| e.0).unwrap_or_default(),
-    };
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))?;
     Ok(Json(ValidationReport { valid: issues.is_empty(), issues }))
 }

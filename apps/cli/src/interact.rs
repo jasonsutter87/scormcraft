@@ -80,7 +80,7 @@ pub fn tools() -> Vec<Value> {
                 "path": path,
                 "block": { "type": "string", "description": "The object's id." },
                 "name": { "type": "string" },
-                "overrides": { "type": "object", "description": "The object's properties in this state (fill, opacity, border, style, …), as in its JSON." }
+                "overrides": { "type": "object", "description": "The object's properties in this state (fill, background, opacity, border, style, …), as in its JSON." }
             }),
             &["path", "block", "name"],
         ),

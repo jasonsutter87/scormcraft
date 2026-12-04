@@ -201,6 +201,11 @@ mod tests {
             slide_names: HashMap::new(),
             slide_media: Vec::new(),
             stand_ins: HashMap::new(),
+            neighbours: HashMap::new(),
+            lightbox_slides: Default::default(),
+            layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
+        layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
+        layout_sizes: Default::default(),
         };
         let built = build(&mut sh, &shapes, intr, &layers, "Question 1");
         (built, sh.notes.finish())

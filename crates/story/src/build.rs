@@ -10,7 +10,7 @@ use roxmltree::Document;
 use serde_json::json;
 
 use crate::archive::{resolve_target, Package};
-use crate::ctx::{Notes, Shared};
+use crate::ctx::{Layout, Layouts, Notes, Shared};
 use crate::error::ImportError;
 use crate::media::MediaFiles;
 use crate::slide;
@@ -21,10 +21,13 @@ use crate::Imported;
 
 /// Most scenes a course may hold.
 const MAX_SCENES: usize = 100;
+/// Most bytes of JSON the converted course may take.
+pub(crate) const MAX_COURSE_BYTES: usize = 64 * 1024 * 1024;
 /// Most resources the player lists.
 const MAX_RESOURCES: usize = 100;
 
-pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
+pub fn build(mut package: Package) -> Result<Imported, ImportError> {
+    let pkg = &package;
     let story = Story::read(pkg)?;
     let files = MediaFiles::build(&story, pkg);
     let locale = story.locale.as_deref().and_then(|l| LocaleKey::try_from(l).ok()).unwrap_or_else(|| LocaleKey::try_from("en").expect("valid"));
@@ -47,17 +50,44 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
 
     // Slide layouts, whose objects show behind every slide that uses one, and
     // the colour scheme of the master each belongs to.
-    let schemes = master_schemes(pkg);
+    let mut schemes = master_schemes(pkg);
+    let layout_masters = layout_masters(pkg);
+    let master_texts: Vec<(&str, String)> =
+        pkg.paths_under("story/slideMasters/").filter(|p| p.ends_with(".xml")).filter_map(|p| Some((p, xml::text(pkg.get(p)?)))).collect();
+    let master_docs: HashMap<&str, Document> = master_texts.iter().filter_map(|(p, t)| Some((*p, crate::xml::parse(t).ok()?))).collect();
     let layout_texts: Vec<(&str, String)> =
         pkg.paths_under("story/slideLayouts/").filter(|p| p.ends_with(".xml")).filter_map(|p| Some((p, xml::text(pkg.get(p)?)))).collect();
     let layout_docs: Vec<(&str, Document)> = layout_texts.iter().filter_map(|(p, t)| Some((*p, crate::xml::parse(t).ok()?))).collect();
-    let mut layouts = HashMap::new();
+    let mut layout_paths: HashMap<String, &str> = HashMap::new();
     for (path, doc) in &layout_docs {
         let root = doc.root_element();
         if root.tag_name().name() == "layout" {
             for g in ["g", "internalG"].iter().filter_map(|k| xml::guid(root, k)) {
-                layouts.insert(g.to_owned(), (root, schemes.get(*path)));
+                layout_paths.insert(g.to_owned(), path);
             }
+        }
+    }
+
+    // The course theme is the master most slides are built on; its colours
+    // are the theme's palette, and any other master with the same colours
+    // writes them as the theme's too.
+    let main_master = main_master(&docs, &layout_paths, &schemes);
+    let main_scheme = main_master.as_ref().and_then(|m| schemes.get(m)).or_else(|| schemes.values().min_by_key(|s| s.master.clone())).cloned();
+    if let Some(main) = &main_scheme {
+        for scheme in schemes.values_mut() {
+            scheme.link = scheme.colors == main.colors;
+        }
+    }
+    let mut layouts: Layouts = HashMap::new();
+    for (path, doc) in &layout_docs {
+        let root = doc.root_element();
+        if root.tag_name().name() != "layout" {
+            continue;
+        }
+        let master = layout_masters.get(*path).and_then(|m| master_docs.get(m.as_str())).map(|d| d.root_element());
+        let placeholders = std::rc::Rc::new(crate::slide::placeholders_of(root));
+        for g in ["g", "internalG"].iter().filter_map(|k| xml::guid(root, k)) {
+            layouts.insert(g.to_owned(), Layout { node: root, scheme: schemes.get(*path), master, placeholders: placeholders.clone() });
         }
     }
 
@@ -70,6 +100,17 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         }
     }
 
+    // Which slide comes before and after each, to tell a Next or Previous button trigger that only goes on from one that branches.
+    let order: Vec<String> = docs.iter().flatten().flatten().filter_map(|d| attr(d.root_element(), "g").map(str::to_owned)).collect();
+    let neighbours = order
+        .iter()
+        .enumerate()
+        .map(|(i, g)| {
+            let id = |k: usize| order.get(k).and_then(|g| slide_ids.get(g)).cloned();
+            (g.clone(), (i.checked_sub(1).and_then(id), id(i + 1)))
+        })
+        .collect();
+
     let mut sh = Shared {
         pkg,
         files: &files,
@@ -79,11 +120,16 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         locale: locale.clone(),
         vars: story.vars.iter().map(|v| (v.guid.clone(), (Id::with_prefix("var"), v.kind))).collect(),
         slides: slide_ids,
-        backgrounds: layout_backgrounds(pkg, &schemes),
+        backgrounds: layout_backgrounds(pkg, &schemes, &layouts),
         pass_score: story.pass_score,
         slide_names: summary_names(pkg),
         slide_media: Vec::new(),
         stand_ins: HashMap::new(),
+        neighbours,
+        lightbox_slides: Default::default(),
+        layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
+        layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
+        layout_sizes: Default::default(),
     };
 
     let mut scenes: Vec<Scene> = Vec::new();
@@ -102,9 +148,9 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
             }
             sh.slide_media = slide_media(pkg, &scene.slides[li]);
             let root = doc.root_element();
-            let (layout, scheme) = attr(root, "layoutG").and_then(|g| layouts.get(g)).map_or((None, None), |(l, s)| (Some(*l), *s));
+            let layout = attr(root, "layoutG").and_then(|g| layouts.get(g));
             // Theme colours and fonts are the slide's master's.
-            slides.extend(text::with_scheme(scheme.or(schemes.values().next()), || slide::convert(&mut sh, root, layout, number)));
+            slides.extend(text::with_scheme(layout.and_then(|l| l.scheme).or(main_scheme.as_ref()), || slide::convert(&mut sh, root, layout, &layouts, number)));
         }
         if slides.is_empty() {
             continue;
@@ -127,6 +173,11 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
     if scenes.len() > MAX_SCENES {
         sh.notes.add(format!("Only the first {MAX_SCENES} scenes were imported."));
         scenes.truncate(MAX_SCENES);
+    }
+
+    // A slide that only shows in a lightbox isn't a stop in the menu.
+    for slide in scenes.iter_mut().flat_map(|s| s.slides.iter_mut()).filter(|s| sh.lightbox_slides.contains(s.id())) {
+        slide.base.show_in_menu = false;
     }
 
     general_notes(&mut sh, &story, pkg, &texts, &scenes);
@@ -161,15 +212,26 @@ pub fn build(pkg: &Package) -> Result<Imported, ImportError> {
         course["scoring"] = json!({ "passingScore": p });
     }
 
-    let fonts = crate::fonts::attach(&course, &mut sh.assets);
+    if let Some(scheme) = &main_scheme {
+        course["theme"] = theme(pkg, scheme);
+    }
+    let fonts = crate::fonts::attach(&course, &mut sh.assets, &mut sh.notes);
     if !fonts.is_empty() {
         sh.notes.add(format!("Fonts the course uses were added to it from SCORMCraft's open-licence fonts: {}.", fonts.values().filter_map(|f| f["family"].as_str()).collect::<std::collections::BTreeSet<_>>().into_iter().collect::<Vec<_>>().join(", ")));
         course["fonts"] = serde_json::Value::Object(fonts);
     }
+    // Whatever the file's shape, the converted course must stay storable.
+    if serde_json::to_vec(&course)
+        .map(|v| v.len())
+        .unwrap_or(usize::MAX)
+        > MAX_COURSE_BYTES
+    {
+        return Err(ImportError::Limit("converted course size"));
+    }
     let notes = std::mem::take(&mut sh.notes);
-    let assets = std::mem::take(&mut sh.assets).into_assets();
+    let assets = std::mem::take(&mut sh.assets);
     match Course::from_value(course) {
-        Ok(course) => Ok(Imported { course, assets, notes: notes.finish() }),
+        Ok(course) => Ok(Imported { course, assets: assets.into_assets_from(&mut package), notes: notes.finish() }),
         Err(error) => {
             let mut notes = notes.finish();
             notes.push("The converted course failed validation.".into());
@@ -207,13 +269,13 @@ fn general_notes(sh: &mut Shared, story: &Story, pkg: &Package, texts: &[Vec<Str
         sh.notes.add(format!("{} slides in question banks were not imported.", story.bank_slides));
     }
     if pkg.paths_under("story/slideMasters/").next().is_some() {
-        sh.notes.add("Slide masters were not imported, apart from plain background colours; each slide shows its layout's objects, locked, behind its own.");
+        sh.notes.add("Slide masters were not imported as masters: each slide and layer shows its layout's objects (and its master's, where the master shows them), locked, behind its own; masters' plain background colours, colours and fonts came over.");
     }
     let themed = texts.iter().flatten().any(|t| t.contains("schemeClr") || t.contains("=&quot;dk") || t.contains("=&quot;lt") || t.contains("=&quot;accent"));
     if themed && master_schemes(pkg).is_empty() {
         sh.notes.add("Colours Storyline takes from the theme were replaced with approximate fixed colours.");
     } else if themed {
-        sh.notes.add("Colours Storyline takes from the theme were set to the slide master's colours, as fixed colours.");
+        sh.notes.add("Colours Storyline takes from the theme became the course theme's colours, so they follow it; lighter and darker variants, and the colours of other masters, are fixed colours.");
     }
     let generated = scenes.iter().flat_map(|s| &s.slides).any(|s| s.base.audio.as_ref().is_some_and(|a| !a.generated.is_empty()));
     if generated {
@@ -248,8 +310,9 @@ fn core_properties(pkg: &Package) -> CoreProps {
     props
 }
 
-/// Slide background colours by layout guid.
-fn layout_backgrounds(pkg: &Package, schemes: &HashMap<String, Scheme>) -> HashMap<String, String> {
+/// Slide background colours by layout guid. A layout that paints none has
+/// its master's.
+fn layout_backgrounds(pkg: &Package, schemes: &HashMap<String, Scheme>, layouts: &Layouts) -> HashMap<String, String> {
     let mut out = HashMap::new();
     let paths: Vec<&str> = pkg.paths_under("story/slideLayouts/").chain(pkg.paths_under("story/slideMasters/")).filter(|p| p.ends_with(".xml")).collect();
     for path in paths {
@@ -261,6 +324,15 @@ fn layout_backgrounds(pkg: &Package, schemes: &HashMap<String, Scheme>) -> HashM
                 out.extend(slide::layout_background(n));
             }
         });
+    }
+    for (g, layout) in layouts {
+        if out.contains_key(g) {
+            continue;
+        }
+        let inherited = layout.master.and_then(|m| ["g", "internalG"].iter().filter_map(|k| xml::guid(m, k)).find_map(|mg| out.get(mg).cloned()));
+        if let Some(c) = inherited {
+            out.insert(g.clone(), c);
+        }
     }
     out
 }
@@ -275,12 +347,87 @@ fn master_schemes(pkg: &Package) -> HashMap<String, Scheme> {
         let text = xml::text(bytes);
         let Ok(doc) = crate::xml::parse(&text) else { continue };
         let Some(scheme) = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "master").and_then(Scheme::of_master) else { continue };
+        let scheme = Scheme { master: path.to_owned(), ..scheme };
         for layout in related(pkg, path, "slideLayout") {
             out.insert(layout, scheme.clone());
         }
         out.insert(path.to_owned(), scheme);
     }
     out
+}
+
+/// The master each layout belongs to, by the paths of both.
+fn layout_masters(pkg: &Package) -> HashMap<String, String> {
+    let masters: Vec<&str> = pkg.paths_under("story/slideMasters/").filter(|p| p.ends_with(".xml")).collect();
+    masters.into_iter().flat_map(|m| related(pkg, m, "slideLayout").into_iter().map(move |l| (l, m.to_owned()))).collect()
+}
+
+/// The master the most slides are built on (the first, when they tie).
+fn main_master(docs: &[Vec<Option<Document>>], layout_paths: &HashMap<String, &str>, schemes: &HashMap<String, Scheme>) -> Option<String> {
+    let mut count: HashMap<&str, usize> = HashMap::new();
+    for doc in docs.iter().flatten().flatten() {
+        let scheme = attr(doc.root_element(), "layoutG").and_then(|g| layout_paths.get(g)).and_then(|p| schemes.get(*p));
+        if let Some(s) = scheme {
+            *count.entry(s.master.as_str()).or_default() += 1;
+        }
+    }
+    count.into_iter().max_by(|a, b| a.1.cmp(&b.1).then(b.0.cmp(a.0))).map(|(m, _)| m.to_owned())
+}
+
+/// The course theme: the master's colours as the palette (`var(--pd-accent1)`
+/// and the like reach them), the roles filled from the ones a Storyline theme
+/// uses for them, and the heading and body fonts.
+fn theme(pkg: &Package, scheme: &Scheme) -> serde_json::Value {
+    let name = pkg
+        .paths_under("story/theme/")
+        .filter(|p| p.ends_with(".xml"))
+        .find_map(|p| {
+            let text = xml::text(pkg.get(p)?);
+            let doc = crate::xml::parse(&text).ok()?;
+            attr(doc.root_element(), "name").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty())
+        })
+        .unwrap_or_else(|| "Storyline theme".to_owned());
+    let mut palette = serde_json::Map::new();
+    for (k, v) in &scheme.colors {
+        let key = k.to_ascii_lowercase();
+        if scormcraft_core::types::is_theme_color_key(&key) && palette.len() < scormcraft_core::schema::MAX_PALETTE {
+            palette.insert(key, json!(v));
+        }
+    }
+    let mut colors = serde_json::Map::new();
+    let roles = [
+        ("primary", "accent1"),
+        ("secondary", "accent2"),
+        ("accent", "accent3"),
+        ("background", "lt1"),
+        ("surface", "lt2"),
+        ("text", "dk1"),
+        ("textLight", "dk2"),
+        ("success", "correct"),
+        ("error", "incorrect"),
+    ];
+    for (role, from) in roles {
+        if let Some(c) = scheme.colors.get(from) {
+            colors.insert(role.to_owned(), json!(c));
+        }
+    }
+    colors.insert("palette".to_owned(), serde_json::Value::Object(palette));
+    let mut fonts = serde_json::Map::new();
+    let family = |f: &Option<String>| f.as_deref().map(|f| f.chars().take(scormcraft_core::limits::MAX_NAME).collect::<String>());
+    if let Some(f) = family(&scheme.major) {
+        fonts.insert("heading".to_owned(), json!(f));
+    }
+    if let Some(f) = family(&scheme.minor) {
+        fonts.insert("body".to_owned(), json!(f));
+    }
+    let mut theme = json!({ "id": "storyline", "name": name.chars().take(scormcraft_core::limits::MAX_NAME).collect::<String>(), "colors": colors });
+    if !fonts.is_empty() {
+        // The theme's two fonts are both set, or neither.
+        let body = fonts.get("body").or_else(|| fonts.get("heading")).cloned();
+        let heading = fonts.get("heading").or(body.as_ref()).cloned();
+        theme["fonts"] = json!({ "heading": heading, "body": body });
+    }
+    theme
 }
 
 /// The targets of a part's relationships of one type.

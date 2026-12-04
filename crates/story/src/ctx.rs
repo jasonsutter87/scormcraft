@@ -2,6 +2,7 @@
 //! one slide has learned, and the notes about what could not be carried over.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::rc::Rc;
 
 use scormcraft_core::schema::{Localized, SlideAudio};
 use scormcraft_core::{Id, LocaleKey};
@@ -60,9 +61,72 @@ pub struct Shared<'p> {
     pub slide_media: Vec<String>,
     /// Pictures matched to a file of a different size, by library guid.
     pub stand_ins: HashMap<String, String>,
+    /// The slides before and after each slide, by slide guid.
+    pub neighbours: HashMap<String, (Option<Id>, Option<Id>)>,
+    /// Slides a trigger shows in a lightbox, which the menu leaves out.
+    pub lightbox_slides: HashSet<Id>,
+    /// How many more layout objects may be copied onto slides and layers.
+    pub layout_budget: usize,
+    /// How many more bytes of converted layout objects may be copied onto slides and layers.
+    pub layout_bytes: usize,
+    /// The converted size of one copy of a layout's objects, once one is built (by layout and master flag).
+    pub layout_sizes: HashMap<(usize, bool), usize>,
+}
+
+/// Most layout objects the whole import copies onto slides and layers (each
+/// slide and layer shows its layout's objects, so a big layout used by many
+/// slides multiplies). Real courses use a small fraction of this.
+pub const MAX_LAYOUT_COPIES: usize = 50_000;
+
+/// Most bytes (as JSON) of layout objects the whole import copies onto slides
+/// and layers: the objects' own size counts, so a few heavy ones (many
+/// states, long paths or text) cost what they weigh. Kept under the 16 MiB a
+/// server accepts for a whole course, so heavy layouts stop early rather than
+/// being built and then refused.
+pub const MAX_LAYOUT_BYTES: usize = 12 * 1024 * 1024;
+
+/// Counts the bytes a value serialises to without keeping them.
+struct Counter(usize);
+
+impl std::io::Write for Counter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0 += buf.len();
+        Ok(buf.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
 }
 
 impl<'p> Shared<'p> {
+    /// Take `n` layout objects from the budget; false (and a note) when it is
+    /// spent, or when a copy of the layout (`key`) is known to be more than
+    /// what is left of the byte budget.
+    pub fn spend_layout(&mut self, key: (usize, bool), n: usize) -> bool {
+        let heavy = self.layout_sizes.get(&key).is_some_and(|size| *size > self.layout_bytes);
+        if n > self.layout_budget || heavy || self.layout_bytes == 0 {
+            self.notes.count("slides and layers beyond the import's limit for objects copied from layouts did not show them");
+            return false;
+        }
+        self.layout_budget -= n;
+        true
+    }
+
+    /// Charge the converted `blocks` (one copy of layout `key`) to the byte
+    /// budget; they are dropped when it cannot cover them.
+    pub fn charge_layout(&mut self, key: (usize, bool), blocks: Vec<scormcraft_core::schema::Block>) -> Vec<scormcraft_core::schema::Block> {
+        let mut counter = Counter(0);
+        let _ = serde_json::to_writer(&mut counter, &blocks);
+        self.layout_sizes.entry(key).or_insert(counter.0);
+        if counter.0 > self.layout_bytes {
+            self.layout_bytes = 0;
+            self.notes.count("slides and layers beyond the import's limit for objects copied from layouts did not show them");
+            return Vec::new();
+        }
+        self.layout_bytes -= counter.0;
+        blocks
+    }
+
     pub fn localized<const MAX: usize>(&self, text: impl Into<String>) -> Localized<MAX> {
         Localized(BTreeMap::from([(self.locale.clone(), text.into())]))
     }
@@ -77,6 +141,16 @@ impl<'p> Shared<'p> {
         let label = item.display_name.clone();
         let placeholder = self.assets.intern(self.pkg, &path, &label)?;
         Some((placeholder, item))
+    }
+
+    /// The pixel size of a library picture's file, when it is a PNG, JPEG or GIF.
+    pub fn image_size(&mut self, guid: &str) -> Option<(f64, f64)> {
+        let item = *self.media.get(guid)?;
+        let path = match self.files.path(guid) {
+            Some(p) => p.to_owned(),
+            None => self.stand_in(guid, item)?,
+        };
+        crate::media::image_size(self.pkg.get(&path)?)
     }
 
     /// A picture the author cropped or resized is stored as that edited copy,
@@ -120,13 +194,18 @@ pub struct Placed {
     pub until_end: bool,
     /// The layer it sits in.
     pub layer: Option<Id>,
+    /// Length of the slide or layer timeline it is on, in ms.
+    pub len_ms: f64,
+    /// The variable a slider is bound to.
+    pub variable: Option<Id>,
 }
 
 /// Whose trigger list a trigger came from.
 #[derive(Debug, Clone)]
 pub enum Owner {
     Slide,
-    Layer(Id),
+    /// A layer, with the length of its timeline in ms.
+    Layer(Id, f64),
     Object(Placed),
 }
 
@@ -151,7 +230,15 @@ pub struct Scope<'d> {
     pub audio_start_ms: f64,
     /// The slide layout's placeholders by guid: an object filling one
     /// (`<ph g="…">`) takes the fill and alignment it doesn't set itself.
-    pub placeholders: HashMap<String, Node<'d, 'd>>,
+    pub placeholders: Rc<HashMap<String, Node<'d, 'd>>>,
+    /// Motion paths by guid, and those found so far, waiting for their blocks.
+    pub paths: HashMap<String, Id>,
+    pub path_nodes: Vec<crate::path::PendingPath<'d>>,
+    /// Guids of the motion paths that a trigger starts.
+    pub triggered: HashSet<String>,
+    /// The slides before and after this one.
+    pub previous_slide: Option<Id>,
+    pub next_slide: Option<Id>,
 }
 
 /// Where in the slide a list of objects sits.
@@ -168,3 +255,18 @@ pub struct Frame {
     /// Length of the slide or layer timeline, in ms.
     pub len_ms: f64,
 }
+
+/// A slide layout: what the slides (and layers) built on it draw and take
+/// their theme from.
+pub struct Layout<'d> {
+    pub node: Node<'d, 'd>,
+    /// The colours and fonts of the layout's master.
+    pub scheme: Option<&'d crate::text::Scheme>,
+    /// The layout's master, when the layout shows the master's objects.
+    pub master: Option<Node<'d, 'd>>,
+    /// The layout's placeholders by guid, found once for every slide and layer built on it.
+    pub placeholders: Rc<HashMap<String, Node<'d, 'd>>>,
+}
+
+/// Layouts by either guid slides and layers name them by.
+pub type Layouts<'d> = HashMap<String, Layout<'d>>;

@@ -16,3 +16,6 @@ docs/security/
 
 # Tombstones pass output (see docs/dev/tombstones.md)
 .tombstones/
+
+# Storyline project files: samples live outside the repo.
+*.story

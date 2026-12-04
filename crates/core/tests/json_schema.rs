@@ -89,3 +89,25 @@ fn it_catches_a_wrong_shape() {
     course2["scenes"][0]["slides"][0]["transition"]["type"] = "explode".into();
     assert!(!validator.is_valid(&course2), "an unknown transition is caught");
 }
+
+#[test]
+fn no_sample_slide_is_near_the_thumbnail_limit() {
+    use scormcraft_core::limits::{MAX_COURSE_BLOCKS, MAX_THUMBNAIL_OBJECTS};
+    use scormcraft_core::schema::{expand::Expansion, Course};
+    let mut checked = 0;
+    for entry in std::fs::read_dir(root().join("examples/courses")).unwrap() {
+        let path = entry.unwrap().path();
+        let name = path.file_name().unwrap().to_string_lossy().into_owned();
+        if !name.ends_with(".json") || name.ends_with(".narration.json") {
+            continue;
+        }
+        let course: Course = serde_json::from_str(&std::fs::read_to_string(&path).unwrap()).unwrap();
+        let ex = Expansion::of(&course);
+        let sizes: Vec<u64> = course.slides().map(|s| ex.slide_size(&course, s)).collect();
+        let most = sizes.iter().copied().max().unwrap_or(0);
+        assert!(most * 4 < MAX_THUMBNAIL_OBJECTS as u64, "{name}: a slide draws {most} objects");
+        assert!(sizes.iter().sum::<u64>() * 20 < MAX_COURSE_BLOCKS as u64, "{name}");
+        checked += 1;
+    }
+    assert!(checked >= 3);
+}

@@ -12,15 +12,17 @@ use crate::error::ImportError;
 
 /// Most entries a package may hold.
 pub const MAX_ENTRIES: usize = 10_000;
+/// Longest entry name, in bytes. No real package comes near it.
+pub const MAX_NAME_BYTES: usize = 1_024;
 /// Most bytes all entries may expand to.
-pub const MAX_TOTAL_BYTES: u64 = 256 * 1024 * 1024;
+pub const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Once this much has expanded, the package must not be more than
 /// `MAX_EXPANSION_RATIO` times larger than the zip itself.
 pub const RATIO_CHECK_BYTES: u64 = 32 * 1024 * 1024;
 /// Highest expanded-to-compressed ratio accepted past `RATIO_CHECK_BYTES`.
 pub const MAX_EXPANSION_RATIO: u64 = 100;
 /// Most bytes one entry may expand to.
-pub const MAX_ENTRY_BYTES: u64 = 100 * 1024 * 1024;
+pub const MAX_ENTRY_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// The files of a package, keyed by normalised package-relative path
 /// (forward slashes, no leading `./`).
@@ -35,8 +37,16 @@ pub struct Package {
 }
 
 impl Package {
+    #[allow(dead_code)] // the importers call `read_limited`; tests use this
     pub fn read(bytes: &[u8]) -> Result<Self, ImportError> {
-        let mut zip = zip::ZipArchive::new(Cursor::new(bytes)).map_err(|e| ImportError::NotAZip(e.to_string()))?;
+        Self::read_limited(bytes, MAX_TOTAL_BYTES)
+    }
+
+    /// Like [`Package::read`], with the most bytes all entries may expand to
+    /// set by the caller (a server keeps it far below the desktop's).
+    pub fn read_limited(bytes: &[u8], max_total: u64) -> Result<Self, ImportError> {
+        let mut zip = zip::ZipArchive::new(Cursor::new(bytes))
+            .map_err(|e| ImportError::NotAZip(e.to_string()))?;
         if zip.len() > MAX_ENTRIES {
             return Err(ImportError::Limit("entry count"));
         }
@@ -44,6 +54,9 @@ impl Package {
         let mut total: u64 = 0;
         for i in 0..zip.len() {
             let entry = zip.by_index(i).map_err(|e| ImportError::NotAZip(e.to_string()))?;
+            if entry.name_raw().len() > MAX_NAME_BYTES {
+                return Err(ImportError::Limit("entry name length"));
+            }
             let raw = String::from_utf8_lossy(entry.name_raw()).into_owned();
             let is_dir = entry.is_dir();
             let path = normalize_entry(&raw)?;
@@ -57,11 +70,13 @@ impl Package {
             if entry.size() > MAX_ENTRY_BYTES {
                 return Err(ImportError::Limit("entry size"));
             }
-            let data = read_bounded(entry, total)?;
+            let data = read_bounded(
+                entry,
+                total,
+                max_total.min(MAX_TOTAL_BYTES),
+                bytes.len() as u64,
+            )?;
             total += data.len() as u64;
-            if total > RATIO_CHECK_BYTES && total / (bytes.len() as u64).max(1) > MAX_EXPANSION_RATIO {
-                return Err(ImportError::Limit("expansion ratio"));
-            }
             pkg.files.insert(path, data);
         }
         for k in pkg.files.keys() {
@@ -82,6 +97,11 @@ impl Package {
             return Some(k);
         }
         self.lower.get(&path.to_ascii_lowercase()).map(String::as_str)
+    }
+
+    /// Stored paths, in order.
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
     }
 
     #[cfg(test)]
@@ -142,17 +162,37 @@ fn percent_decode(s: &str) -> String {
     String::from_utf8_lossy(&out).into_owned()
 }
 
-/// Read an entry, refusing to exceed the per-entry or remaining total
-/// budget no matter what size the archive declared.
-fn read_bounded(entry: impl Read, total: u64) -> Result<Vec<u8>, ImportError> {
-    let budget = MAX_ENTRY_BYTES.min(MAX_TOTAL_BYTES.saturating_sub(total));
+/// Read an entry, refusing to exceed the per-entry, remaining total or
+/// expansion-ratio budget no matter what size the archive declared. The
+/// ratio is enforced while reading, so a zip bomb is stopped after about
+/// `zip_len * MAX_EXPANSION_RATIO` bytes (at least `RATIO_CHECK_BYTES`), not
+/// after the whole entry is in memory.
+fn read_bounded(
+    entry: impl Read,
+    total: u64,
+    max_total: u64,
+    zip_len: u64,
+) -> Result<Vec<u8>, ImportError> {
+    let ratio_cap = RATIO_CHECK_BYTES.max(zip_len.saturating_mul(MAX_EXPANSION_RATIO));
+    let entry_cap = MAX_ENTRY_BYTES.min(max_total);
+    let total_left = max_total.saturating_sub(total);
+    let ratio_left = ratio_cap.saturating_sub(total);
+    let budget = entry_cap.min(total_left).min(ratio_left);
     let mut data = Vec::new();
     entry
         .take(budget + 1)
         .read_to_end(&mut data)
         .map_err(|e| ImportError::NotAZip(e.to_string()))?;
     if data.len() as u64 > budget {
-        return Err(ImportError::Limit(if budget == MAX_ENTRY_BYTES { "entry size" } else { "total expanded size" }));
+        return Err(ImportError::Limit(
+            if budget == ratio_left && ratio_left < entry_cap.min(total_left) {
+                "expansion ratio"
+            } else if budget == entry_cap {
+                "entry size"
+            } else {
+                "total expanded size"
+            },
+        ));
     }
     Ok(data)
 }
@@ -222,10 +262,48 @@ mod tests {
 
     #[test]
     fn rejects_expansion_bombs() {
-        let big = vec![0u8; (MAX_ENTRY_BYTES + 1) as usize];
+        // Far smaller than MAX_ENTRY_BYTES: the ratio guard stops it first.
+        let big = vec![0u8; 100 * 1024 * 1024];
         let z = zip_of(&[("zeros.bin", &big)]);
         assert!(z.len() < 1_000_000, "zeros compress well");
         assert!(matches!(Package::read(&z), Err(ImportError::Limit(_))));
+    }
+
+    /// A reader of endless zeros that counts what was taken from it.
+    struct Zeros(std::rc::Rc<std::cell::Cell<u64>>);
+    impl Read for Zeros {
+        fn read(&mut self, buf: &mut [u8]) -> std::io::Result<usize> {
+            buf.fill(0);
+            self.0.set(self.0.get() + buf.len() as u64);
+            Ok(buf.len())
+        }
+    }
+
+    #[test]
+    fn the_ratio_is_enforced_while_reading_not_after_the_entry_is_in_memory() {
+        let taken = std::rc::Rc::new(std::cell::Cell::new(0));
+        // A 1 KB zip claiming an endless entry: stopped near the 32 MB floor, not at the 1 GB entry cap.
+        let r = read_bounded(Zeros(taken.clone()), 0, MAX_TOTAL_BYTES, 1024);
+        assert!(
+            matches!(r, Err(ImportError::Limit("expansion ratio"))),
+            "{r:?}"
+        );
+        assert!(
+            taken.get() <= RATIO_CHECK_BYTES + 1,
+            "read {} bytes",
+            taken.get()
+        );
+    }
+
+    #[test]
+    fn a_caller_can_set_a_smaller_expanded_size() {
+        let big = vec![0u8; 3 * 1024 * 1024];
+        let z = zip_of(&[("zeros.bin", &big)]);
+        assert!(Package::read(&z).is_ok());
+        assert!(matches!(
+            Package::read_limited(&z, 1024 * 1024),
+            Err(ImportError::Limit(_))
+        ));
     }
 
     #[test]

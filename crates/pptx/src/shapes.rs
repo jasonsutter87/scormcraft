@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use scormcraft_core::schema::{
-    Block, BlockKind, ClipPath, ClipPreset, ClipPresetParams, Fill, ImageBlockFit, ImageFit, Localized, Position, ShapeKind, Size, VideoProvider,
+    Block, BlockKind, ClipPath, ClipPreset, ClipPresetParams, Fill, ImageBlockFit, ImageCrop, ImageFit, Localized, Position, ShapeKind, Size, VideoProvider,
 };
 use scormcraft_core::{Color, Id, LocaleKey, MediaSrc};
 use roxmltree::Node;
@@ -543,16 +543,20 @@ impl<'w, 'p> Walker<'w, 'p> {
         let (w, h) = space.len(xf.cx, xf.cy);
         let (mut pos, mut size) = boxed(x, y, w, h, 0.0);
         let mut clip = geometry_clip(sppr, w, h);
+        let mut image_crop = None;
         if let Some((l, t, r, b)) = xml::child(pic, "blipFill").and_then(|f| xml::child(f, "srcRect")).map(crop) {
             if l + t + r + b > 0.0 {
                 if xf.rot != 0.0 || xf.flip_h || xf.flip_v {
-                    self.note("a rotated or flipped picture is shown uncropped.");
+                    // Grown to the whole picture, the block would turn about
+                    // the wrong centre: it keeps its frame and the picture
+                    // is cropped inside it, which turns and flips with it.
+                    image_crop = inner_crop((l, t, r, b));
                 } else if let Some((p, s, c)) = cropped(pos, size, (l, t, r, b)) {
                     (pos, size, clip) = (p, s, Some(c));
                 }
             }
         }
-        let kind = BlockKind::Image { src, alt: loc(self.locale(), alt.chars().take(1000).collect::<String>()), fit: ImageBlockFit::Fill, filter: None };
+        let kind = BlockKind::Image { src, alt: loc(self.locale(), alt.chars().take(1000).collect::<String>()), fit: ImageBlockFit::Fill, filter: None, crop: image_crop };
         let mut block = Block::new(pos, size, kind);
         block.base.flip_h = xf.flip_h;
         block.base.flip_v = xf.flip_v;
@@ -770,6 +774,13 @@ fn extension(path: &str) -> String {
 fn crop(n: Node) -> (f64, f64, f64, f64) {
     let f = |name: &str| (xml::num(n, name).unwrap_or(0.0) / 100_000.0).max(0.0);
     (f("l"), f("t"), f("r"), f("b"))
+}
+
+/// The part of a picture a crop keeps, as the fractions an image block's
+/// own crop takes; `None` when it keeps nothing.
+fn inner_crop((l, t, r, b): (f64, f64, f64, f64)) -> Option<ImageCrop> {
+    let (w, h) = (1.0 - l - r, 1.0 - t - b);
+    (l < 1.0 && t < 1.0 && w >= 0.001 && h >= 0.001).then(|| ImageCrop { x: l, y: t, width: w.min(1.0 - l), height: h.min(1.0 - t) })
 }
 
 /// Show only part of a picture: the full image is laid out so the kept

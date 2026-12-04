@@ -326,34 +326,20 @@ pub struct Database {
     pub(crate) reserve_gate: Arc<Mutex<()>>,
 }
 
-#[cfg(feature = "remote")]
-async fn remote(url: &str, auth_token: Option<String>) -> Result<libsql::Database> {
-    Ok(libsql::Builder::new_remote(url.to_owned(), auth_token.unwrap_or_default()).build().await?)
-}
-
-#[cfg(not(feature = "remote"))]
-async fn remote(url: &str, _auth_token: Option<String>) -> Result<libsql::Database> {
-    let _ = url;
-    Err(StoreError::Unsupported("this build has no hosted-database support: build scormcraft-server with `--features remote` to use a libsql:// or https:// database"))
-}
-
 impl Database {
     /// Open a database and apply pending migrations.
     ///
-    /// `url` is a file path, `:memory:`, or a `libsql://` / `https://` URL
-    /// for a hosted libSQL server (which also needs `auth_token`).
-    pub async fn open(url: &str, auth_token: Option<String>) -> Result<Self> {
-        let db = if url.starts_with("libsql://") || url.starts_with("https://") {
-            remote(url, auth_token).await?
-        } else {
-            libsql::Builder::new_local(url).build().await?
-        };
-        let conn = db.connect()?;
-        // Local files only: a hosted database keeps its own settings, so
-        // foreign keys are not switched on here for it.
-        if !url.contains("://") {
-            conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;").await?;
+    /// `url` is a SQLite file path or `:memory:`. Hosted databases
+    /// (`libsql://`, `https://`) are refused: the hosted client was removed
+    /// because it carried an outdated TLS stack. `_auth_token` is ignored and
+    /// kept only so callers don't change.
+    pub async fn open(url: &str, _auth_token: Option<String>) -> Result<Self> {
+        if url.contains("://") {
+            return Err(StoreError::Unsupported("hosted databases are not supported: SCORMCRAFT_DB must be a SQLite file path"));
         }
+        let db = libsql::Builder::new_local(url).build().await?;
+        let conn = db.connect()?;
+        conn.execute_batch("PRAGMA foreign_keys = ON; PRAGMA journal_mode = WAL;").await?;
         let this = Self {
             conn: Arc::new(Mutex::new(conn)),
             quota: Arc::default(),
@@ -419,6 +405,13 @@ impl Database {
 
 #[cfg(test)]
 mod tests {
+    #[tokio::test]
+    async fn hosted_database_urls_are_refused() {
+        for url in ["libsql://example.turso.io", "https://example.turso.io", "http://127.0.0.1:8080"] {
+            assert!(matches!(Database::open(url, Some("t".into())).await, Err(StoreError::Unsupported(_))), "{url}");
+        }
+    }
+
     use super::*;
     use crate::CourseStore;
 

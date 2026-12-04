@@ -72,6 +72,12 @@ pub struct Config {
     /// Largest file an upload may send. Uploads are streamed to the blob
     /// store, so this bounds disk use per file, not memory.
     pub max_upload_bytes: usize,
+    /// Largest course file `/import` accepts (a Storyline file, SCORM
+    /// package or deck). The whole file is held in memory while it is
+    /// converted, so a shared server keeps this at `max_upload_bytes`; the
+    /// desktop app raises it to the importers' own ceiling. The media inside
+    /// an import are stored up to this size each.
+    pub max_import_bytes: usize,
     /// Built studio files to serve at `/`, if any. Unknown paths fall back to
     /// its `index.html` so the studio's own routes work.
     pub studio_dir: Option<std::path::PathBuf>,
@@ -109,6 +115,7 @@ impl Default for Config {
             secure_cookies: true,
             max_json_bytes: 16 * 1024 * 1024,
             max_upload_bytes: 100 * 1024 * 1024,
+            max_import_bytes: 100 * 1024 * 1024,
             studio_dir: None,
             limits: Limits::default(),
             trust_proxy: false,
@@ -235,9 +242,10 @@ pub fn app(state: AppState) -> Router {
     let tenant = Router::new()
         .route("/courses", get(courses::list).post(courses::create))
         // A SCORM package or Storyline file may be as large as an upload.
-        .route("/import", post(import::import_file).layer(DefaultBodyLimit::max(state.config.max_upload_bytes)))
+        .route("/import", post(import::import_file).layer(DefaultBodyLimit::max(state.config.max_import_bytes)))
         .route("/courses/{course}", get(courses::get).put(courses::update).delete(courses::delete))
         .route("/courses/{course}/export", get(export::export))
+        .route("/courses/{course}/cover", get(courses::cover))
         .route("/courses/{course}/revisions", get(courses::revisions))
         .route("/courses/{course}/revisions/{revision}", get(courses::revision))
         .route("/courses/{course}/slides", get(courses::slides))

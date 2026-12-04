@@ -370,6 +370,23 @@ fn cropped_pictures_are_laid_out_full_size_and_clipped_to_the_frame() {
 }
 
 #[test]
+fn turned_cropped_pictures_keep_their_frame_and_crop_inside_it() {
+    let crop = "<a:srcRect l=\"25000\" r=\"25000\" t=\"10000\"/>";
+    let pic = picture(2, "Turned", "rId5", IN, IN, 2 * IN, IN, crop).replacen("<a:xfrm>", "<a:xfrm rot=\"5400000\">", 1);
+    assert!(pic.contains("rot=\"5400000\""), "{pic}");
+    let got = run(&with_png(&pic));
+    let b = &blocks(&got.course, 0)[0];
+    close(b.base.position.x, 96.0);
+    close(b.base.size.width, 192.0);
+    assert!(b.base.clip.is_none());
+    let BlockKind::Image { crop: Some(c), .. } = &b.kind else { panic!("{:?}", b.kind) };
+    close(c.x, 0.25);
+    close(c.width, 0.5);
+    close(c.height, 0.9);
+    assert!(!notes_have(&got, "uncropped"));
+}
+
+#[test]
 fn pictures_in_other_shapes_keep_their_mask() {
     let pic = picture(2, "Avatar", "rId5", 0, 0, IN, IN, "").replace("prst=\"rect\"", "prst=\"ellipse\"");
     let got = run(&with_png(&pic));

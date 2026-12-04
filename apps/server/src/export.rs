@@ -68,7 +68,9 @@ pub async fn export(
     s.limits.export.take(authed.user.id.as_str())?;
 
     let record = s.db.get_course(&tenant, &id).await?;
-    let course = record.course;
+    // A course stored before a rule existed is refused here, with the reason,
+    // not packaged into something the player then refuses to open.
+    let course = checked(record.course).await?;
 
     let media = collect_media(&s, &tenant, &course).await?;
 
@@ -92,6 +94,16 @@ pub async fn export(
     h.insert(CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).map_err(|e| ApiError::Internal(e.to_string()))?);
     h.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
     Ok(res)
+}
+
+/// The course, once it passes validation. Off the async runtime: it walks the
+/// whole course.
+pub(crate) async fn checked(course: scormcraft_core::schema::Course) -> ApiResult<scormcraft_core::schema::Course> {
+    use scormcraft_core::Validate;
+    scormcraft_store::cpu(move || course.check().map(|()| course))
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(|e| ApiError::Invalid(e.0))
 }
 
 /// The files `course` refers to, read from the tenant's asset store. A
@@ -182,5 +194,22 @@ mod tests {
         assert_eq!(file_stem("日本語"), "course");
         assert_eq!(file_stem(""), "course");
         assert_eq!(file_stem(&"a".repeat(200)).len(), 80);
+    }
+    #[tokio::test]
+    async fn a_course_that_breaks_a_rule_is_not_packaged() {
+        let id = |n: u32| format!("{n:08x}-0000-4000-8000-000000000000");
+        // A component that holds an instance of itself: stored by an older
+        // version, say.
+        let doc = serde_json::json!({
+            "id": id(1), "metadata": { "title": { "en": "T" } },
+            "components": [{ "id": id(9), "name": "Loop", "blocks": [{ "id": id(10), "type": "component-instance", "componentId": id(9),
+                "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } }] }],
+            "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "A", "type": "content" }] }]
+        });
+        let course = scormcraft_core::schema::Course::decode(doc).unwrap();
+        match checked(course).await {
+            Err(ApiError::Invalid(issues)) => assert!(issues.iter().any(|i| i.message.contains("contains itself")), "{issues:?}"),
+            other => panic!("{:?}", other.map(|_| ())),
+        }
     }
 }
