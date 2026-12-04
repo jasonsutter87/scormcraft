@@ -12,6 +12,8 @@ use crate::error::ImportError;
 
 /// Most entries a package may hold.
 pub const MAX_ENTRIES: usize = 10_000;
+/// Longest entry name, in bytes. No real package comes near it.
+pub const MAX_NAME_BYTES: usize = 1_024;
 /// Most bytes all entries may expand to.
 pub const MAX_TOTAL_BYTES: u64 = 2 * 1024 * 1024 * 1024;
 /// Once this much has expanded, the package must not be more than
@@ -52,6 +54,9 @@ impl Package {
         let mut total: u64 = 0;
         for i in 0..zip.len() {
             let entry = zip.by_index(i).map_err(|e| ImportError::NotAZip(e.to_string()))?;
+            if entry.name_raw().len() > MAX_NAME_BYTES {
+                return Err(ImportError::Limit("entry name length"));
+            }
             let raw = String::from_utf8_lossy(entry.name_raw()).into_owned();
             let is_dir = entry.is_dir();
             let path = normalize_entry(&raw)?;

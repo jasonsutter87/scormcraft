@@ -1001,6 +1001,9 @@ impl Player {
     // -----------------------------------------------------------------------
 
     fn run_triggers(&mut self, queue: &mut Queue, fx: &mut Vec<Effect>) {
+        // Held through a shared handle: the slide is not copied for each event.
+        let course = Arc::clone(&self.course);
+        let mut index: Option<(usize, HashMap<&Id, &Block>)> = None;
         while let Some((event, depth)) = queue.pop_front() {
             if self.chain_stopped {
                 queue.clear();
@@ -1009,12 +1012,13 @@ impl Player {
             if depth >= MAX_CASCADE {
                 continue;
             }
-            // Held through a shared handle: the slide is not copied for each event.
-            let course = Arc::clone(&self.course);
             let (si, li) = self.outline.slot(self.state.position);
             let slide = &course.scenes[si].slides[li];
-            // Built the first time a trigger asks about an object's state.
-            let mut index: Option<HashMap<&Id, &Block>> = None;
+            // Built the first time a trigger asks about an object's state, and
+            // kept while the input stays on the same slide.
+            if index.as_ref().is_some_and(|(at, _)| *at != self.state.position) {
+                index = None;
+            }
             'triggers: for trigger in slide
                 .base
                 .triggers
@@ -1035,13 +1039,24 @@ impl Player {
                         fx.push(Effect::TriggerLimit { slide_id: slide.id().clone() });
                         return;
                     }
-                    let blocks = index.get_or_insert_with(|| {
-                        let mut m = HashMap::new();
-                        for b in slide.all_blocks() {
+                    if index.is_none() {
+                        let all = slide.all_blocks();
+                        // Building the index costs a lookup per block, so it
+                        // counts against the same limit as the conditions.
+                        self.chain_conditions += all.len();
+                        if self.chain_conditions > MAX_CHAIN_CONDITIONS {
+                            self.chain_stopped = true;
+                            queue.clear();
+                            fx.push(Effect::TriggerLimit { slide_id: slide.id().clone() });
+                            return;
+                        }
+                        let mut m = HashMap::with_capacity(all.len());
+                        for b in all {
                             m.entry(b.id()).or_insert(b);
                         }
-                        m
-                    });
+                        index = Some((self.state.position, m));
+                    }
+                    let blocks = &index.as_ref().expect("index built above").1;
                     if !self.states_hold(&trigger.state_conditions, blocks) {
                         continue;
                     }
