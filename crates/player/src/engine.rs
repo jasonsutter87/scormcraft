@@ -317,6 +317,14 @@ impl Player {
             p.state.position = 0;
         }
         p.state.history.retain(|&h| h < p.outline.len());
+        // A lightbox saved over a slide the course no longer has has nowhere to go back to.
+        if p.state
+            .lightbox
+            .as_ref()
+            .is_some_and(|away| away.position >= p.outline.len())
+        {
+            p.state.lightbox = None;
+        }
         p
     }
 
@@ -994,8 +1002,16 @@ impl Player {
             if depth >= MAX_CASCADE {
                 continue;
             }
-            let slide = self.current_slide().clone();
-            'triggers: for trigger in slide.base.triggers.iter().filter(|t| t.enabled && event_matches(&t.event, &event)) {
+            // Held through a shared handle: the slide is not copied for each event.
+            let course = Arc::clone(&self.course);
+            let (si, li) = self.outline.slot(self.state.position);
+            let slide = &course.scenes[si].slides[li];
+            'triggers: for trigger in slide
+                .base
+                .triggers
+                .iter()
+                .filter(|t| t.enabled && event_matches(&t.event, &event))
+            {
                 if trigger.once && self.state.fired_once.contains(&trigger.id) {
                     continue;
                 }
@@ -1133,7 +1149,11 @@ impl Player {
         self.remember_layers();
         let locked = self.state.nav_lock.clone();
         let s = &mut self.state;
-        s.position = away.position;
+        s.position = if away.position < self.outline.len() {
+            away.position
+        } else {
+            0
+        };
         s.layers = away.layers;
         s.layer_ms = away.layer_ms;
         s.dwell_ms = away.dwell_ms;
