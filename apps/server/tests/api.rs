@@ -531,6 +531,11 @@ async fn imports_a_scorm_package_and_keeps_its_files() {
 /// narration with captions, a button that jumps to the second slide, and a
 /// file the story names that the zip does not hold.
 fn story_zip() -> Vec<u8> {
+    story_zip_with(b"\x89PNG\r\n\x1a\n")
+}
+
+/// The same file with `pic` (8 bytes) as the picture's file.
+fn story_zip_with(pic: &[u8; 8]) -> Vec<u8> {
     use std::io::Write;
     let story = r#"<story>
   <varLst><var g="v1" name="Score" dataType="num" val="0" type="user"/></varLst>
@@ -568,7 +573,7 @@ fn story_zip() -> Vec<u8> {
         ("story/_rels/story.xml.rels", rels.as_bytes()),
         ("story/slides/slide.xml", slide1.as_bytes()),
         ("story/slides/slide2.xml", slide2.as_bytes()),
-        ("story/media/RhatPicture.png", b"PNG-hat!"),
+        ("story/media/RhatPicture.png", pic),
         ("story/media/RwelcomeAudio.mp3", b"ID3-audio"),
         ("story/media/RwelcomeCaps.vtt", vtt.as_bytes()),
     ];
@@ -606,6 +611,33 @@ async fn imports_a_storyline_file_and_keeps_its_media() {
     let kinds: Vec<&str> = assets.body["items"].as_array().unwrap().iter().filter_map(|a| a["type"].as_str()).collect();
     assert_eq!(kinds.iter().filter(|k| **k != "font").count(), 2, "the picture and the narration are stored; captions travel in the course: {kinds:?}");
     assert!(kinds.contains(&"font"), "and the font the text names, from SCORMCraft's own: {kinds:?}");
+}
+
+#[tokio::test]
+async fn an_imported_file_whose_bytes_are_not_its_type_is_not_kept() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    // A picture named .png that is really a web page.
+    let r = import(&c, &token, &t, story_zip_with(b"<html>!!")).await;
+    assert_eq!(r.status, StatusCode::CREATED, "{:?}", r.body);
+    assert_eq!(r.body["pendingAssets"], 1, "{:?}", r.body["notes"]);
+    assert!(
+        r.body["notes"]
+            .to_string()
+            .contains("is not a image/png file"),
+        "{:?}",
+        r.body["notes"]
+    );
+    let assets = c.get(&format!("/api/v1/tenants/{t}/assets"), &token).await;
+    assert!(
+        !assets.body["items"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|a| a["type"] == "image"),
+        "{:?}",
+        assets.body
+    );
 }
 
 /// A two-slide PowerPoint deck: a title, a picture, speaker notes and a fade.

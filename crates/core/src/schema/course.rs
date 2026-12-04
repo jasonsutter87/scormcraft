@@ -616,6 +616,28 @@ pub struct Course {
     pub characters: Vec<Character>,
 }
 
+/// Most bytes of blocks a course cover keeps.
+pub const COVER_MAX_BYTES: usize = 1024 * 1024;
+
+fn trim_cover(slide: &mut Slide) {
+    let base = &mut slide.base;
+    base.layers.clear();
+    base.triggers.clear();
+    base.notes = None;
+    base.audio = None;
+    base.screen_recording = None;
+    let mut used = 0usize;
+    let keep = base
+        .blocks
+        .iter()
+        .take_while(|b| {
+            used = used.saturating_add(serde_json::to_vec(b).map_or(usize::MAX, |v| v.len()));
+            used <= COVER_MAX_BYTES
+        })
+        .count();
+    base.blocks.truncate(keep);
+}
+
 impl Course {
     /// The course's xAPI activity id: what an xAPI package's `tincan.xml`
     /// declares, and what the player reports against when the LMS's launch
@@ -647,13 +669,18 @@ impl Course {
 
     /// The course with only its first slide, in its scene: what a course card
     /// in the library draws. The theme, masters, stage size and the rest stay
-    /// as they are, so the slide looks as it does in the course.
+    /// as they are, so the slide looks as it does in the course. The slide
+    /// keeps what is drawn on it, without its layers, triggers and notes, and
+    /// at most [`COVER_MAX_BYTES`] of blocks, so a card's cost stays bounded.
     pub fn into_cover(mut self) -> Course {
         let first = self.scenes.iter().position(|s| !s.slides.is_empty());
         self.scenes = match first {
             Some(i) => {
                 let mut scene = self.scenes.swap_remove(i);
                 scene.slides.truncate(1);
+                if let Some(slide) = scene.slides.first_mut() {
+                    trim_cover(slide);
+                }
                 vec![scene]
             }
             None => Vec::new(),
@@ -1106,6 +1133,29 @@ mod tests {
         assert_eq!(cover.scenes.len(), 1);
         assert_eq!(cover.slides().map(|s| s.base.name.as_str()).collect::<Vec<_>>(), ["Welcome"]);
         assert_eq!(cover.theme, theme);
+    }
+
+    #[test]
+    fn a_cover_is_bounded_however_heavy_the_first_slide_is() {
+        let mut v = minimal();
+        let text = "x".repeat(4_900);
+        let blocks: Vec<_> = (0..400)
+            .map(|n| {
+                json!({ "id": id(1000 + n), "type": "text", "content": { "en": text },
+                "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } })
+            })
+            .collect();
+        v["scenes"][0]["slides"][0]["blocks"] = json!(blocks);
+        v["scenes"][0]["slides"][0]["triggers"] = json!([{ "id": id(6), "event": { "type": "slideStart" },
+            "actions": [{ "type": "setVariable", "variableId": id(50), "value": 1, "operator": "add" }] }]);
+        v["scenes"][0]["slides"][0]["layers"] = json!([]);
+        let c = Course::from_value(v).unwrap();
+        assert!(!c.slides().next().unwrap().base.triggers.is_empty());
+        let cover = c.into_cover();
+        let slide = cover.slides().next().unwrap();
+        assert!(!slide.base.blocks.is_empty() && slide.base.blocks.len() < 400);
+        assert!(slide.base.layers.is_empty() && slide.base.triggers.is_empty());
+        assert!(serde_json::to_vec(&cover).unwrap().len() < COVER_MAX_BYTES + 64 * 1024);
     }
 
     #[test]
