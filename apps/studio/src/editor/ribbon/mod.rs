@@ -22,6 +22,7 @@ use super::a11y;
 use super::icons::Icon;
 use super::ui::{Panel, Ui};
 use super::Doc;
+use crate::i18n::tr;
 
 #[component]
 pub fn Ribbon() -> Element {
@@ -51,11 +52,11 @@ pub fn Ribbon() -> Element {
 fn PanelCard(panel: Panel) -> Element {
     let mut ui = use_context::<Ui>();
     rsx! {
-        div { class: "panel-card", role: "dialog", "aria-label": "{panel.label()}",
+        div { class: "panel-card", role: "dialog", "aria-label": tr(panel.label()),
             onkeydown: move |e| if e.key() == Key::Escape { ui.panel.set(None) },
             div { class: "panel-card-head",
-                strong { "{panel.label()}" }
-                button { r#type: "button", class: "tool", title: "Close", "aria-label": "Close", onclick: move |_| ui.panel.set(None),
+                strong { {tr(panel.label())} }
+                button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: move |_| ui.panel.set(None),
                     Icon { name: "close" }
                 }
             }
