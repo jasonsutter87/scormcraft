@@ -54,10 +54,17 @@ pub struct Imported {
 
 /// Import a Storyline file given as zip bytes.
 pub fn import(bytes: &[u8]) -> Result<Imported, ImportError> {
+    import_limited(bytes, u64::MAX)
+}
+
+/// Like [`import`], with the most bytes the file's entries may expand to set
+/// by the caller. A server passes a small multiple of its upload limit; the
+/// desktop app keeps the large default.
+pub fn import_limited(bytes: &[u8], max_expanded: u64) -> Result<Imported, ImportError> {
     if bytes.len() > MAX_INPUT_BYTES {
         return Err(ImportError::TooLarge);
     }
-    build::build(&archive::Package::read(bytes)?)
+    build::build(&archive::Package::read_limited(bytes, max_expanded)?)
 }
 
 #[cfg(test)]

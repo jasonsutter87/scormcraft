@@ -1113,7 +1113,17 @@ fn image(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
             let fits = l >= 0.0 && t >= 0.0 && r > l && b > t && r <= w + 1.5 && b <= h + 1.5;
             if fits && (r - l < w - 1.0 || b - t < h - 1.0) {
                 let (x, y) = (l / w, t / h);
-                crop = Some(ImageCrop { x: round4(x), y: round4(y), width: round4(((r - l) / w).min(1.0 - x)), height: round4(((b - t) / h).min(1.0 - y)) });
+                let (cw, ch) = (((r - l) / w).min(1.0 - x), ((b - t) / h).min(1.0 - y));
+                // A rectangle that starts at (or just past) the picture's far edge
+                // keeps nothing: show the whole picture rather than a crop that is not valid.
+                if x < 1.0 && y < 1.0 && cw >= 0.001 && ch >= 0.001 {
+                    crop = Some(ImageCrop {
+                        x: round4(x),
+                        y: round4(y),
+                        width: round4(cw),
+                        height: round4(ch),
+                    });
+                }
                 fit = ImageBlockFit::Fill;
             } else if fits {
                 fit = ImageBlockFit::Fill;

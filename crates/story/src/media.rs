@@ -64,26 +64,85 @@ pub struct MediaFiles {
     claimed: HashSet<String>,
 }
 
+/// Candidate files in path order, with a cursor that skips the ones already
+/// handed out, so a run of lookups costs about one pass in total.
+#[derive(Default)]
+struct Lane {
+    files: Vec<usize>,
+    cursor: usize,
+}
+
+impl Lane {
+    fn first_free(&mut self, used: &[bool]) -> Option<usize> {
+        while self.files.get(self.cursor).is_some_and(|&i| used[i]) {
+            self.cursor += 1;
+        }
+        self.files.get(self.cursor).copied()
+    }
+}
+
 impl MediaFiles {
+    /// Match each library entry, in order, to the first media file of its
+    /// kind and size that no earlier entry took (preferring the file named
+    /// after the entry). Files are indexed once by extension and size, so the
+    /// work is linear in entries plus files, not their product.
     pub fn build(story: &Story, pkg: &Package) -> Self {
         let files: Vec<&str> = pkg.paths_under(MEDIA_DIR).collect();
-        let mut used: HashSet<&str> = HashSet::new();
+        let mut used = vec![false; files.len()];
+        let mut by_ext_len: HashMap<(String, u64), Lane> = HashMap::new();
+        let mut by_len: HashMap<u64, Lane> = HashMap::new();
+        let mut by_ext: HashMap<String, Lane> = HashMap::new();
+        let mut any = Lane::default();
+        for (i, path) in files.iter().enumerate() {
+            let Some(ext) = ext_of(path) else { continue };
+            let len = pkg.len_of(path).unwrap_or(0) as u64;
+            by_ext_len
+                .entry((ext.clone(), len))
+                .or_default()
+                .files
+                .push(i);
+            by_len.entry(len).or_default().files.push(i);
+            by_ext.entry(ext).or_default().files.push(i);
+            any.files.push(i);
+        }
         let mut by_guid = HashMap::new();
         for item in &story.media {
             let exts = extensions(item);
-            let fits = |path: &str| {
-                !used.contains(path)
-                    && item.bytes.is_none_or(|b| pkg.len_of(path).is_some_and(|l| l as u64 == b))
-                    && ext_of(path).is_some_and(|e| exts.is_empty() || exts.contains(&e.as_str()))
+            let fits = |i: usize, used: &[bool]| {
+                !used[i]
+                    && item
+                        .bytes
+                        .is_none_or(|b| pkg.len_of(files[i]).is_some_and(|l| l as u64 == b))
+                    && ext_of(files[i])
+                        .is_some_and(|e| exts.is_empty() || exts.contains(&e.as_str()))
             };
             let named = item.file_hint.as_ref().map(|h| format!("{MEDIA_DIR}R{h}."));
-            let pick = files
-                .iter()
-                .find(|p| fits(p) && named.as_ref().is_some_and(|n| p.starts_with(n.as_str())))
-                .or_else(|| files.iter().find(|p| fits(p)));
-            if let Some(path) = pick {
-                used.insert(path);
-                by_guid.insert(item.guid.clone(), (*path).to_owned());
+            let from_name = named.as_ref().and_then(|n| {
+                let start = files.partition_point(|p| *p < n.as_str());
+                (start..files.len())
+                    .take_while(|&i| files[i].starts_with(n.as_str()))
+                    .find(|&i| fits(i, &used))
+            });
+            let pick = from_name.or_else(|| {
+                let mut best: Option<usize> = None;
+                let mut offer = |lane: Option<&mut Lane>, used: &[bool]| {
+                    if let Some(i) = lane.and_then(|l| l.first_free(used)) {
+                        best = Some(best.map_or(i, |b| b.min(i)));
+                    }
+                };
+                match (item.bytes, exts.is_empty()) {
+                    (Some(b), true) => offer(by_len.get_mut(&b), &used),
+                    (Some(b), false) => exts
+                        .iter()
+                        .for_each(|e| offer(by_ext_len.get_mut(&((*e).to_owned(), b)), &used)),
+                    (None, true) => offer(Some(&mut any), &used),
+                    (None, false) => exts.iter().for_each(|e| offer(by_ext.get_mut(*e), &used)),
+                }
+                best
+            });
+            if let Some(i) = pick {
+                used[i] = true;
+                by_guid.insert(item.guid.clone(), files[i].to_owned());
             }
         }
         let claimed = by_guid.values().cloned().collect();

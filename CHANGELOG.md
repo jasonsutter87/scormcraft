@@ -51,6 +51,7 @@ Storyline courses import far more faithfully (motion paths, hotspots, animations
 ### Security
 
 - Dependency updates: the server no longer carries an older rustls, webpki or SQL parser.
+- Imports are bounded: a small Storyline, PowerPoint or SCORM file can no longer make the server do or store far more than its size suggests (expanded size, layouts copied onto many slides, media matching and the converted course are all capped), and imported media must match their file type. Course cards in the library, and a saved lightbox position or heavy trigger chain in the player, are bounded too.
 
 ## [0.2.0] - 2026-12-02
 

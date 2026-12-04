@@ -1337,3 +1337,56 @@ fn references_in_the_new_triggers_must_exist() {
     assert!(bad(json!({ "type": "slideStart" }), next.clone(), json!({ "stateConditions": [{ "targetId": id(99), "state": "x" }] })));
     assert!(!bad(json!({ "type": "nextButton" }), json!({ "type": "restartCourse" }), json!({})));
 }
+
+#[test]
+fn resuming_with_a_lightbox_over_a_slide_the_course_lost_does_not_panic() {
+    let c = course(
+        vec![
+            slide(
+                10,
+                json!({ "blocks": [button(20)], "triggers": [{ "id": id(40), "event": { "type": "click", "targetId": id(20) },
+                "actions": [{ "type": "openLightbox", "slideId": id(11) }] }] }),
+            ),
+            slide(11, json!({})),
+        ],
+        json!({}),
+    );
+    let mut p = Player::new(c.clone(), 1);
+    p.handle(Input::Start);
+    p.handle(Input::Click { block_id: iid(20) });
+    let mut saved = p.state().clone();
+    saved.lightbox.as_mut().expect("open").position = 99;
+    let mut resumed = Player::resume(c, saved);
+    assert!(
+        resumed.state().lightbox.is_none(),
+        "a stale lightbox is dropped"
+    );
+    resumed.handle(Input::CloseLightbox);
+    resumed.handle(Input::Next);
+}
+
+#[test]
+fn queued_events_do_not_copy_the_whole_slide() {
+    // A heavy slide (about 2.5 MB of block text) with many state changes in a chain.
+    let big = "x".repeat(4_900);
+    let blocks: Vec<Value> = (0..500)
+        .map(|n| json!({ "id": id(1000 + n), "type": "text", "content": { "en": big }, "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }))
+        .collect();
+    let sets: Vec<Value> = (0..48).map(|_| json!({ "type": "setVariable", "variableId": id(50), "value": 1, "operator": "add" })).collect();
+    let c = course(
+        vec![slide(
+            10,
+            json!({ "blocks": blocks, "triggers": (0..20).map(|n| json!(
+                { "id": id(40 + n), "event": { "type": "slideStart" }, "actions": sets.clone() })).collect::<Vec<_>>() }),
+        )],
+        json!({ "variables": [{ "id": id(50), "name": "x", "type": "number", "defaultValue": 0 }] }),
+    );
+    let mut p = Player::new(c, 1);
+    let started = std::time::Instant::now();
+    p.handle(Input::Start);
+    assert!(
+        started.elapsed().as_millis() < 500,
+        "took {:?}",
+        started.elapsed()
+    );
+}
