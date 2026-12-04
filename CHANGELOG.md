@@ -18,6 +18,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- **Menus no longer freeze the studio in the browser.** Opening the Account menu or a ribbon menu placed it with script the server's security policy refuses, which stopped the studio (moving to another page then did nothing). Menus are now placed through the page directly, and the check that keeps such script out of the browser studio now covers the file this slipped into. Course cards' slide pictures also no longer let their buttons take focus inside the card.
 - **Uploads must be what their type says.** The server and the in-browser studio check that an uploaded picture, sound, video, font, PDF or caption file really starts like one, and refuse it if it doesn't, so nothing else can be kept in the asset library under a media type (#55). The AI-assistant tools already did this; all three now share one check.
 - **The eye buttons say what they do.** A layer's eye only shows or hides it while you edit (learners see a layer when a trigger shows it), which imported layers made look like "hidden"; an object's eye says whether it's shown when the slide plays.
 - **SCORM packages published from Storyline say what to do.** Their slides are drawn by Storyline's own player, which SCORMCraft doesn't run, so instead of a broken embedded page and a list of "Couldn't keep … .js" errors, the import keeps the package's pictures, video and audio and says to import the original `.story` file.

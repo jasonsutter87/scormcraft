@@ -64,3 +64,26 @@ pub fn capture_pointer(id: &str, pointer_id: i32) {
 pub async fn overflows_right(id: &str) -> bool {
     eval::<bool>(&format!("return scormcraft.overflowsRight({});", js_str(id))).await.unwrap_or(false)
 }
+
+/// Pin an open menu to the window beside the button that opened it, so a
+/// panel that scrolls (the docked side panel) can't clip it: below the
+/// button, moved left to stay inside the window, above it when there is no
+/// room below, and scrolling when it is taller than the space it has.
+pub fn place_menu(id: &str) {
+    run(&format!("({PLACE_MENU_JS})({});", js_str(id)));
+}
+
+const PLACE_MENU_JS: &str = "function (id) {
+  const m = document.getElementById(id); if (!m || !m.parentElement) return;
+  const b = m.parentElement.querySelector(':scope > button, :scope > [aria-haspopup]') || m.parentElement;
+  const a = b.getBoundingClientRect(), W = window.innerWidth, H = window.innerHeight, gap = 6, edge = 8;
+  m.style.position = 'fixed'; m.style.right = 'auto'; m.style.bottom = 'auto';
+  const w = m.offsetWidth, h = m.offsetHeight;
+  let left = a.left; if (left + w > W - edge) left = a.right - w;
+  left = Math.min(Math.max(edge, left), Math.max(edge, W - w - edge));
+  let top = a.bottom + gap;
+  if (top + h > H - edge && a.top - gap - h >= edge) top = a.top - gap - h;
+  top = Math.max(edge, top);
+  m.style.left = left + 'px'; m.style.top = top + 'px';
+  if (top + h > H - edge) { m.style.maxHeight = (H - top - edge) + 'px'; m.style.overflowY = 'auto'; }
+}";
