@@ -143,7 +143,7 @@ pub fn block_options(l: &Lookup) -> Vec<Opt> {
     l.block_labels()
         .into_iter()
         .zip(blocks)
-        .map(|((id, label), b)| Opt::new(&id, format!("{label} · {}", b.kind.type_name().replace('-', " "))))
+        .map(|((id, label), b)| Opt::new(&id, format!("{label} · {}", crate::editor::inspector::type_label(b.kind.type_name()))))
         .collect()
 }
 

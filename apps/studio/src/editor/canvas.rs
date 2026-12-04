@@ -418,7 +418,7 @@ fn HitBox(
         ),
     };
     let is_stack = matches!(&block.kind, BlockKind::Container { layout, .. } if layout.is_flow());
-    let label = b.name.clone().unwrap_or_else(|| block.kind.type_name().to_owned());
+    let label = b.name.clone().unwrap_or_else(|| crate::editor::inspector::type_label(block.kind.type_name()));
     let locked = b.locked;
     let spoken = if locked { trf!("{name} (locked)", name = label) } else { label.clone() };
     // Text in flow is edited in the Format pane: its box isn't where it's stored.

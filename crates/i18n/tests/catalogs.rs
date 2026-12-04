@@ -15,7 +15,7 @@ use std::path::{Path, PathBuf};
 use scormcraft_i18n::{placeholders, Lang};
 
 /// Where translatable text lives.
-const SOURCES: &[&str] = &["../../apps/studio/src"];
+const SOURCES: &[&str] = &["../../apps/studio/src", "../designs/src", "../theme-packs/src"];
 /// The calls whose first argument is English to translate.
 const CALLS: &[&str] = &["tr(", "trf!(", "mark("];
 
