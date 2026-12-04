@@ -38,6 +38,13 @@ const HEADER_H: f64 = 52.0;
 /// Space kept around the map when fitting it to the window.
 const FIT_MARGIN: f64 = 40.0;
 /// One zoom button press.
+/// Slides narrower than this on screen are not drawn, only framed.
+const MIN_DRAW_WIDTH: f64 = 130.0;
+
+/// Whether the map is zoomed in far enough for slides to be drawn.
+#[derive(Clone, Copy)]
+struct Legible(Memo<bool>);
+
 const ZOOM_STEP: f64 = 1.25;
 /// Scroll distance to zoom by a factor of e, with ⌘ held.
 const ZOOM_PER_SCROLL: f64 = 400.0;
@@ -87,6 +94,10 @@ pub fn StoryView() -> Element {
     use_context_provider(move || sizes);
     let mut pan = use_signal(|| (FIT_MARGIN, FIT_MARGIN));
     let mut zoom = use_signal(|| 1.0f64);
+    // Zoomed out so far that a slide is a few pixels wide, nothing is drawn in
+    // it. Only this flag, not the zoom itself, reaches the slides.
+    let legible = use_memo(move || zoom() * metrics_of(&course_signal.read()).thumb_w >= MIN_DRAW_WIDTH);
+    use_context_provider(move || Legible(legible));
     let mut size = use_signal(|| (0.0f64, 0.0f64));
     let mut fitted = use_signal(|| false);
     let mut panning = use_signal(|| None::<PanStart>);
@@ -469,6 +480,7 @@ fn SlideNode(
     // Slides are drawn once scrolled into view, as in the slide list.
     let mut in_view = use_signal(|| number <= DRAWN_AT_FIRST);
     let sizes = use_context::<Memo<Arc<Expansion>>>();
+    let legible = use_context::<Legible>().0;
     let heavy = use_memo(use_reactive!(|slide| is_heavy(sizes, doc.course, &slide)));
     let stage = doc.course.read().stage_size;
     let id = slide.id().clone();
@@ -560,7 +572,7 @@ fn SlideNode(
                 div { class: "thumb-stage", style: "transform:scale({scale});width:{stage.width}px;height:{stage.height}px;",
                     if heavy() && !current {
                         div { class: "thumb-heavy", title: "Too large to preview here", span { "{slide.base.name}" } }
-                    } else if in_view() || current {
+                    } else if (legible() && in_view()) || current {
                         Stage { slide_id: id.clone() }
                     }
                 }
