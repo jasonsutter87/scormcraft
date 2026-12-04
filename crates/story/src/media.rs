@@ -81,6 +81,41 @@ impl Lane {
     }
 }
 
+/// The lanes a set of files is indexed by: extension and size, size, extension, or none.
+#[derive(Default)]
+struct Lanes {
+    by_ext_len: HashMap<(String, u64), Lane>,
+    by_len: HashMap<u64, Lane>,
+    by_ext: HashMap<String, Lane>,
+    any: Lane,
+}
+
+impl Lanes {
+    fn push(&mut self, i: usize, ext: &str, len: u64) {
+        self.by_ext_len.entry((ext.to_owned(), len)).or_default().files.push(i);
+        self.by_len.entry(len).or_default().files.push(i);
+        self.by_ext.entry(ext.to_owned()).or_default().files.push(i);
+        self.any.files.push(i);
+    }
+
+    /// The first unused file of one of `exts` (any, when empty) and of size `bytes` (any, when none).
+    fn pick(&mut self, bytes: Option<u64>, exts: &[&str], used: &[bool]) -> Option<usize> {
+        let mut best: Option<usize> = None;
+        let mut offer = |lane: Option<&mut Lane>| {
+            if let Some(i) = lane.and_then(|l| l.first_free(used)) {
+                best = Some(best.map_or(i, |b| b.min(i)));
+            }
+        };
+        match (bytes, exts.is_empty()) {
+            (Some(b), true) => offer(self.by_len.get_mut(&b)),
+            (Some(b), false) => exts.iter().for_each(|e| offer(self.by_ext_len.get_mut(&((*e).to_owned(), b)))),
+            (None, true) => offer(Some(&mut self.any)),
+            (None, false) => exts.iter().for_each(|e| offer(self.by_ext.get_mut(*e))),
+        }
+        best
+    }
+}
+
 impl MediaFiles {
     /// Match each library entry, in order, to the first media file of its
     /// kind and size that no earlier entry took (preferring the file named
@@ -89,57 +124,29 @@ impl MediaFiles {
     pub fn build(story: &Story, pkg: &Package) -> Self {
         let files: Vec<&str> = pkg.paths_under(MEDIA_DIR).collect();
         let mut used = vec![false; files.len()];
-        let mut by_ext_len: HashMap<(String, u64), Lane> = HashMap::new();
-        let mut by_len: HashMap<u64, Lane> = HashMap::new();
-        let mut by_ext: HashMap<String, Lane> = HashMap::new();
-        let mut any = Lane::default();
+        // Only the hints some entry names need a lane of their own.
+        let hints: HashSet<&str> = story.media.iter().filter_map(|m| m.file_hint.as_deref()).collect();
+        let mut all = Lanes::default();
+        let mut hinted: HashMap<&str, Lanes> = HashMap::new();
         for (i, path) in files.iter().enumerate() {
             let Some(ext) = ext_of(path) else { continue };
             let len = pkg.len_of(path).unwrap_or(0) as u64;
-            by_ext_len
-                .entry((ext.clone(), len))
-                .or_default()
-                .files
-                .push(i);
-            by_len.entry(len).or_default().files.push(i);
-            by_ext.entry(ext).or_default().files.push(i);
-            any.files.push(i);
+            all.push(i, &ext, len);
+            // `story/media/R<hint>.`: the file belongs to the hint before each dot.
+            if !hints.is_empty() {
+                let name = path.strip_prefix(MEDIA_DIR).and_then(|n| n.strip_prefix('R')).unwrap_or("");
+                for (dot, _) in name.match_indices('.') {
+                    if let Some(h) = hints.get(&name[..dot]) {
+                        hinted.entry(h).or_default().push(i, &ext, len);
+                    }
+                }
+            }
         }
         let mut by_guid = HashMap::new();
         for item in &story.media {
             let exts = extensions(item);
-            let fits = |i: usize, used: &[bool]| {
-                !used[i]
-                    && item
-                        .bytes
-                        .is_none_or(|b| pkg.len_of(files[i]).is_some_and(|l| l as u64 == b))
-                    && ext_of(files[i])
-                        .is_some_and(|e| exts.is_empty() || exts.contains(&e.as_str()))
-            };
-            let named = item.file_hint.as_ref().map(|h| format!("{MEDIA_DIR}R{h}."));
-            let from_name = named.as_ref().and_then(|n| {
-                let start = files.partition_point(|p| *p < n.as_str());
-                (start..files.len())
-                    .take_while(|&i| files[i].starts_with(n.as_str()))
-                    .find(|&i| fits(i, &used))
-            });
-            let pick = from_name.or_else(|| {
-                let mut best: Option<usize> = None;
-                let mut offer = |lane: Option<&mut Lane>, used: &[bool]| {
-                    if let Some(i) = lane.and_then(|l| l.first_free(used)) {
-                        best = Some(best.map_or(i, |b| b.min(i)));
-                    }
-                };
-                match (item.bytes, exts.is_empty()) {
-                    (Some(b), true) => offer(by_len.get_mut(&b), &used),
-                    (Some(b), false) => exts
-                        .iter()
-                        .for_each(|e| offer(by_ext_len.get_mut(&((*e).to_owned(), b)), &used)),
-                    (None, true) => offer(Some(&mut any), &used),
-                    (None, false) => exts.iter().for_each(|e| offer(by_ext.get_mut(*e), &used)),
-                }
-                best
-            });
+            let from_name = item.file_hint.as_deref().and_then(|h| hinted.get_mut(h)).and_then(|l| l.pick(item.bytes, &exts, &used));
+            let pick = from_name.or_else(|| all.pick(item.bytes, &exts, &used));
             if let Some(i) = pick {
                 used[i] = true;
                 by_guid.insert(item.guid.clone(), files[i].to_owned());
@@ -287,6 +294,44 @@ mod tests {
         assert_eq!(files.path("c"), Some("story/media/RcccccccccccC.mp3"));
         assert_eq!(files.path("d"), None, "no file of that size");
         assert_eq!(files.path("e"), None, "both pngs were taken");
+    }
+
+    #[test]
+    fn a_hint_shared_by_many_files_and_items_is_matched_in_linear_time() {
+        let names: Vec<String> = (0..6000).map(|i| format!("story/media/Rq.{i:06}.png")).collect();
+        let files: Vec<(&str, &[u8])> = names.iter().map(|n| (n.as_str(), &b"x"[..])).collect();
+        let pkg = Package::read(&zip_of(&files)).unwrap();
+        // Items of a size no file has, all naming the same hint.
+        let media = (0..20_000).map(|i| item(&format!("m{i}"), "Png", 2, Some("q"))).collect();
+        let started = std::time::Instant::now();
+        let files = MediaFiles::build(&Story { media, ..Story::default() }, &pkg);
+        assert!(started.elapsed().as_secs_f64() < 1.0, "took {:?}", started.elapsed());
+        assert_eq!(files.path("m0"), None);
+    }
+
+    #[test]
+    fn a_hint_may_hold_dots_and_the_first_free_file_of_the_right_size_wins() {
+        let pkg = Package::read(&zip_of(&[
+            ("story/media/Ra.b.png", b"12"),
+            ("story/media/Ra.c.png", b"123"),
+            ("story/media/Ra.d.png", b"123"),
+            ("story/media/Rz.png", b"123"),
+        ]))
+        .unwrap();
+        let story = Story {
+            media: vec![
+                item("one", "Png", 3, Some("a")),
+                item("two", "Png", 3, Some("a")),
+                item("three", "Png", 3, Some("a")),
+                item("dotted", "Png", 2, Some("a.b")),
+            ],
+            ..Story::default()
+        };
+        let files = MediaFiles::build(&story, &pkg);
+        assert_eq!(files.path("one"), Some("story/media/Ra.c.png"));
+        assert_eq!(files.path("two"), Some("story/media/Ra.d.png"));
+        assert_eq!(files.path("three"), Some("story/media/Rz.png"), "falls back to any file of the size");
+        assert_eq!(files.path("dotted"), Some("story/media/Ra.b.png"));
     }
 
     #[test]
