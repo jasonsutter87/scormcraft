@@ -85,17 +85,17 @@ fn AppearanceDialog(on_close: EventHandler<()>) -> Element {
                         "aria-checked": if s.id == active.id { "true" } else { "false" },
                         onclick: { let s = s.clone(); move |_| { store::set_active(s.clone()); message.set(String::new()); notes.set(Vec::new()); } },
                         Preview { skin: s.clone() }
-                        span { class: "skin-tile-name", "{s.name}" if s.id == "classic" { span { class: "skin-tag", {tr("Default")} } } }
+                        span { class: "skin-tile-name", {s.display_name()} if s.id == "classic" { span { class: "skin-tag", {tr("Default")} } } }
                     }
                 }
                 if active.id == "custom" {
                     button { r#type: "button", role: "radio", class: "skin-tile on", "aria-checked": "true",
                         Preview { skin: active.clone() }
-                        span { class: "skin-tile-name", "{active.name}" }
+                        span { class: "skin-tile-name", {active.display_name()} }
                     }
                 }
             }
-            p { class: "skin-blurb", "{described.blurb}" }
+            p { class: "skin-blurb", {described.display_blurb()} }
 
             div { class: "skin-cols",
                 section { class: "skin-col", "aria-label": tr("Layout"),

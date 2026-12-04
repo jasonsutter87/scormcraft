@@ -280,7 +280,6 @@ impl Skin {
 
     /// The name to show: a built-in skin's name in the studio's language,
     /// anything else (including an edited built-in) as it is stored.
-    #[allow(dead_code)] // for skin/dialog.rs, which shows `s.name` today
     pub fn display_name(&self) -> String {
         match BUILTIN_TEXT.iter().find(|b| b.0 == self.id && b.1 == self.name) {
             Some(b) => tr(b.1).to_owned(),
@@ -289,7 +288,6 @@ impl Skin {
     }
 
     /// The blurb to show, translated the same way as [`Skin::display_name`].
-    #[allow(dead_code)] // for skin/dialog.rs, which shows `blurb` today
     pub fn display_blurb(&self) -> String {
         match BUILTIN_TEXT.iter().find(|b| b.0 == self.id && b.2 == self.blurb) {
             Some(b) => tr(b.2).to_owned(),
