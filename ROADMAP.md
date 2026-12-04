@@ -40,6 +40,13 @@ Rulers and guides, find and replace, saved styles, components, slide masters
 [#93](https://github.com/jasonsutter87/scormcraft/issues/93)) and animation
 tools.
 
+- **Dockable panels**
+  ([#148](https://github.com/jasonsutter87/scormcraft/issues/148)): move, tab,
+  split, float and close the editor's panels, and keep your layout.
+- **Spell check as you type**
+  ([#149](https://github.com/jasonsutter87/scormcraft/issues/149)), with
+  suggestions and your own word list.
+
 ### [0.2.3: Quizzes and interactivity](https://github.com/jasonsutter87/scormcraft/milestone/4)
 
 Richer quizzes, triggers, tracking rules, branching and player menus, including
@@ -51,6 +58,13 @@ every kind of trigger condition
 ### [0.2.4: Look, publishing and languages](https://github.com/jasonsutter87/scormcraft/milestone/5)
 
 Visual effects, PDF and embed publishing, translation and accessibility tools.
+
+- **Export a course as an MP4 video**
+  ([#150](https://github.com/jasonsutter87/scormcraft/issues/150)), with
+  narration and captions.
+- **Review documents as PDF and Word**
+  ([#151](https://github.com/jasonsutter87/scormcraft/issues/151)): slides,
+  notes, scripts and quiz answers for reviewers to mark up.
 
 ### [0.2.5: Teams and server](https://github.com/jasonsutter87/scormcraft/milestone/6)
 
