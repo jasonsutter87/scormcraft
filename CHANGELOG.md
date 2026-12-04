@@ -53,7 +53,8 @@ Storyline courses import far more faithfully (motion paths, hotspots, animations
 ### Security
 
 - Hardening for 0.2.1: course cards load a small, bounded picture of the first slide, and showing a layer no longer copies it.
-- Hardening for 0.2.1: the slide list draws thumbnails as you scroll, so long courses open faster; a course is checked in one pass and may draw at most 100,000 objects in all; export and review copies check the course first.
+- Hardening for 0.2.1: the slide list draws thumbnails as you scroll, so long courses open faster; a course is checked in one pass and may draw at most 60,000 objects in all; export and review copies check the course first.
+- Hardening for 0.2.1: Story View draws slides as they scroll into view and not at all while zoomed far out; slides too large to preview show as a placeholder in the slide list and Story View (they still open normally); a SCORM package imports at most 1,000 slides and parses each page once, so a package with thousands of items cannot slow the server; large checks wait for a free slot instead of all running at once.
 - Dependency updates: the server no longer carries an older rustls, webpki or SQL parser.
 - Imports are bounded: a small Storyline, PowerPoint or SCORM file can no longer make the server do or store far more than its size suggests (expanded size, layouts copied onto many slides, media matching and the converted course are all capped), and imported media must match their file type. Course cards in the library, and a saved lightbox position or heavy trigger chain in the player (including many object-state checks on a large slide), are bounded too.
 

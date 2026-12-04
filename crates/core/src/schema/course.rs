@@ -1506,7 +1506,7 @@ mod tests {
         use super::super::expand::VISITS;
         let mut v = minimal();
         v["slideMasters"] = json!([{ "id": id(2000), "name": "Big", "blocks": (0..450u32).map(|k| text(10_000 + k)).collect::<Vec<_>>() }]);
-        let slides: Vec<_> = (0..200u32)
+        let slides: Vec<_> = (0..120u32)
             .map(|k| json!({ "id": id(500_000 + k), "name": "S", "type": "content", "slideMasterId": id(2000) }))
             .collect();
         v["scenes"][0]["slides"] = json!(slides);
@@ -1514,8 +1514,8 @@ mod tests {
         VISITS.with(|n| n.set(0));
         c.check().unwrap();
         let visits = VISITS.with(|n| n.get());
-        // The master once, plus a handful for everything else; 200 walks of
-        // it would be 90,000.
+        // The master once, plus a handful for everything else; 120 walks of
+        // it would be 54,000.
         assert!(visits < 2 * 450 + 200, "{visits} blocks walked");
     }
 
@@ -1547,9 +1547,9 @@ mod tests {
             v["scenes"][0]["slides"] = json!(list);
             v
         };
-        assert!(messages(course(11)).is_empty());
-        let m = messages(course(12));
-        assert!(m.iter().any(|m| m.contains("the course would draw") && m.contains("at most 100000")), "{m:?}");
+        assert!(messages(course(6)).is_empty());
+        let m = messages(course(7));
+        assert!(m.iter().any(|m| m.contains("the course would draw") && m.contains("at most 60000")), "{m:?}");
     }
 
     #[test]
