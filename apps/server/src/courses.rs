@@ -66,6 +66,16 @@ pub async fn get(
     Ok(Json(response(s.db.get_course(&tenant, &id).await?)))
 }
 
+/// The course with only its first slide, for a course card to draw.
+pub async fn cover(
+    State(s): State<AppState>,
+    authed: Authed,
+    Path((tenant, id)): Path<(Id, Id)>,
+) -> ApiResult<Json<scormcraft_core::schema::Course>> {
+    authed.require(&s, &tenant, Permission::ViewCourses).await?;
+    Ok(Json(s.db.get_course(&tenant, &id).await?.course.into_cover()))
+}
+
 pub async fn update(
     State(s): State<AppState>,
     authed: Authed,

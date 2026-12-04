@@ -82,6 +82,7 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .studio-course-grid li { display: block; position: relative; padding: 10px; background: var(--surface); box-shadow: var(--shadow-sm); border-radius: var(--r-lg); }
 .studio-course-grid .studio-course { gap: 6px; }
 .studio-thumb { height: 108px; max-height: 108px; border-radius: var(--r); display: grid; place-items: center; background: var(--accent-soft); color: var(--accent-text); box-shadow: inset 0 0 0 1px var(--accent-soft-strong); font-size: 36px; font-weight: 700; overflow: hidden; }
+.studio-thumb .studio-cover { overflow: hidden; border-radius: var(--r-sm); box-shadow: var(--shadow-sm); background: var(--surface); }
 .studio-course-grid strong { overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow-wrap: anywhere; padding-right: 30px; }
 .studio-course-grid .studio-card-menu { position: absolute; top: 16px; right: 16px; }
 .studio-card-menu .tool { background: var(--surface); box-shadow: var(--shadow-sm); border-radius: var(--r-sm); }
@@ -467,7 +468,7 @@ details.studio-section[open] summary { margin-bottom: 6px; }
   .thumbs { width: 120px; }
   .topbar-title { width: 140px; }
   .topbar .statusbar-save, .topbar-menu { display: none; }
-  .studio-inspector { position: absolute; right: 0; top: 0; bottom: 0; z-index: 20; border-radius: 0; box-shadow: var(--shadow-lg); }
+  .studio-inspector { position: absolute; right: 0; top: 0; bottom: 0; z-index: 30; border-radius: 0; box-shadow: var(--shadow-lg); }
 }
 @media (prefers-reduced-motion: reduce) {
   .popover, .panel-card, .context-menu { animation: none; }
@@ -1124,6 +1125,21 @@ a.studio-button { text-decoration: none; display: inline-flex; align-items: cent
 .ribbon-group.folded.open > .ribbon-group-items { display: flex; width: max-content; position: absolute; top: 100%; left: 0; z-index: 40; padding: 8px; background: var(--surface); border: 1px solid var(--line); border-radius: 2px; box-shadow: var(--shadow-lg); }
 .ribbon-fold-scrim { position: fixed; inset: 0; z-index: 39; }
 
+/* The editor's chrome sits above the canvas (#27). The canvas clips objects
+   that run off the slide, but its handles, pins and hit areas (z-index up to
+   21) would otherwise share the page's stacking order with the ribbon and
+   panes, and checkers that don't model clipping (axe) see an off-slide shape
+   covering their buttons. The canvas is deliberately not a stacking context,
+   so its right-click menu (60) and popovers (41) still open above everything.
+   Every container here is a flex item, so z-index needs no position change. */
+.editor > :is(.ribbon, .doctabs, .statusbar) { z-index: 26; }
+:where(.editor-main > :not(.editor-center), .editor-center > :not(main)) { z-index: 25; }
+/* A pane's own dialog, menu or popover is inside its stacking context, so
+   the pane rises while one is open: it then covers the ribbon as it should. */
+.editor > :is(.ribbon, .doctabs, .statusbar):has(.dialog-backdrop, .context-menu, .popover-backdrop),
+.editor-main > :has(.dialog-backdrop, .context-menu, .popover-backdrop),
+.editor-center > :not(main):has(.dialog-backdrop, .context-menu, .popover-backdrop) { z-index: 35; }
+
 /* Classic ribbon layout: the editor laid out like an Office app. Every rule
    below is scoped to `.office` (set on the editor only while the active skin
    uses the ribbon layout), so the floating skins keep their own look. Corners
@@ -1239,7 +1255,7 @@ a.studio-button { text-decoration: none; display: inline-flex; align-items: cent
 .office .notes, .office .timeline { border-radius: 0; box-shadow: none; border-top: 1px solid var(--line); }
 .office .notes { height: 72px; }
 .office .splitter { margin: -6px 0; }
-.office .story { position: absolute; inset: 0; z-index: 20; }
+.office .story { position: absolute; inset: 0; z-index: 30; }
 .office .statusbar { height: 24px; padding: 0 10px; gap: 10px; background: var(--bg); border-top: 1px solid var(--line); font-size: 11.5px; }
 .office .statusbar-toggle { height: 20px; border-radius: var(--o-r); padding: 0 7px; }
 .office .statusbar-toggle.on { background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); }
@@ -1305,4 +1321,3 @@ a.studio-button { text-decoration: none; display: inline-flex; align-items: cent
 .office .gallery-tile.theme { width: 108px; height: 64px; }
 .office .gallery-tile.icon { height: 64px; }
 .office .pack-panel { max-width: none; }
-

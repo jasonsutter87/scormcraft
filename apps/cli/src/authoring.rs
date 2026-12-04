@@ -433,25 +433,7 @@ fn media_add(args: &Value) -> Result<String, String> {
     f.add_media(&wanted, &bytes)
 }
 
-/// Do `bytes` start the way a file of `mime`'s kind does?
-pub fn looks_like(mime: &str, b: &[u8]) -> bool {
-    let at = |o: usize, sig: &[u8]| b.len() >= o + sig.len() && &b[o..o + sig.len()] == sig;
-    let iso = at(4, b"ftyp");
-    let riff = |kind: &[u8]| at(0, b"RIFF") && at(8, kind);
-    let ebml = at(0, b"\x1a\x45\xdf\xa3");
-    match mime.split('/').next().unwrap_or_default() {
-        "image" => {
-            let text = String::from_utf8_lossy(&b[..b.len().min(1024)]).to_ascii_lowercase();
-            at(0, b"\x89PNG\r\n\x1a\n") || at(0, b"\xff\xd8\xff") || at(0, b"GIF87a") || at(0, b"GIF89a") || riff(b"WEBP")
-                || at(0, b"BM") || iso || at(0, b"\0\0\x01\0")
-                || (mime == "image/svg+xml" && text.trim_start_matches('\u{feff}').trim_start().starts_with('<') && text.contains("<svg"))
-        }
-        "audio" => at(0, b"ID3") || (b.len() > 1 && b[0] == 0xff && b[1] & 0xe0 == 0xe0) || riff(b"WAVE") || at(0, b"OggS") || at(0, b"fLaC") || iso || ebml,
-        "video" => iso || ebml || at(0, b"OggS") || riff(b"AVI "),
-        "font" => at(0, b"wOFF") || at(0, b"wOF2") || at(0, b"\0\x01\0\0") || at(0, b"OTTO") || at(0, b"true"),
-        _ => false,
-    }
-}
+pub use scormcraft_core::media::looks_like;
 
 fn media_list(args: &Value) -> Result<String, String> {
     let f = Target::at(s(args, "path")?)?;
@@ -934,19 +916,6 @@ mod tests {
         z.finish().unwrap();
         let r = export_check(Ok(missing.to_str().unwrap())).unwrap();
         assert!(r.starts_with("NOT READY") && r.contains("index.html isn't in the zip"), "{r}");
-    }
-
-    #[test]
-    fn media_is_recognised_by_its_bytes() {
-        assert!(looks_like("image/png", b"\x89PNG\r\n\x1a\nxxxx"));
-        assert!(looks_like("image/jpeg", b"\xff\xd8\xff\xe0"));
-        assert!(looks_like("image/svg+xml", b"<?xml version=\"1.0\"?><svg xmlns=\"http://www.w3.org/2000/svg\"/>"));
-        assert!(looks_like("audio/wav", b"RIFF\0\0\0\0WAVEfmt "));
-        assert!(looks_like("video/mp4", b"\0\0\0\x20ftypisom"));
-        assert!(looks_like("font/woff2", b"wOF2...."));
-        assert!(!looks_like("image/png", b"-----BEGIN"));
-        assert!(!looks_like("audio/mpeg", b"hello"));
-        assert!(!looks_like("image/svg+xml", b"just some notes"));
     }
 
     #[test]

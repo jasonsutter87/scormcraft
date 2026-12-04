@@ -92,7 +92,7 @@ pub fn centered(mut b: Block) -> Block {
 
 pub fn image_block(locale: &str, src: &str, alt: &str, y: f64, w: f64, h: f64) -> Option<Block> {
     let src = MediaSrc::try_from(src).ok()?;
-    let kind = BlockKind::Image { src, alt: loc(locale, clip(alt, 1000)), fit: ImageBlockFit::Contain, filter: None };
+    let kind = BlockKind::Image { src, alt: loc(locale, clip(alt, 1000)), fit: ImageBlockFit::Contain, filter: None, crop: None };
     Some(Block::new(Position { x: ((STAGE_W - w) / 2.0).round(), y }, Size { width: w, height: h }, kind))
 }
 

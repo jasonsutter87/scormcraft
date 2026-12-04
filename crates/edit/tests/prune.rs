@@ -224,3 +224,30 @@ fn removing_nothing_that_exists_changes_nothing() {
     let c = course();
     assert_eq!(after(&c, remove_blocks(&c, &[iid(98), iid(99)])), c);
 }
+
+#[test]
+fn deleting_what_the_storyline_style_triggers_name_removes_them() {
+    let mut v = raw();
+    let on = |t: u32, event: Value, extra: Value| {
+        let mut t = json!({ "id": id(t), "event": event, "actions": [{ "type": "nextSlide" }] });
+        t.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        t
+    };
+    let extra = [
+        on(47, json!({ "type": "layerStart", "layerId": id(20) }), json!({})),
+        on(48, json!({ "type": "stateChange", "targetId": id(10) }), json!({})),
+        on(49, json!({ "type": "slideStart" }), json!({ "stateConditions": [{ "targetId": id(13), "state": "visited" }] })),
+        json!({ "id": id(50), "event": { "type": "slideStart" }, "actions": [{ "type": "openLightbox", "slideId": id(4) }] }),
+    ];
+    v["scenes"][0]["slides"][0]["triggers"].as_array_mut().unwrap().extend(extra);
+    let c = Course::from_value(v).expect("valid");
+    c.check().unwrap();
+    let left = |c: &Course| -> Vec<Id> {
+        let ours = |t: &Id| (47..=50).any(|n| *t == iid(n));
+        c.find_slide(&iid(3)).unwrap().base.triggers.iter().map(|t| t.id.clone()).filter(ours).collect()
+    };
+    assert_eq!(left(&after(&c, remove_layer(&c, &iid(3), &iid(20)))), vec![iid(48), iid(49), iid(50)]);
+    assert_eq!(left(&after(&c, remove_blocks(&c, &[iid(10)]))), vec![iid(47), iid(49), iid(50)]);
+    assert_eq!(left(&after(&c, remove_blocks(&c, &[iid(13)]))), vec![iid(47), iid(48), iid(50)]);
+    assert_eq!(left(&after(&c, remove_slide(&c, &iid(4)))), vec![iid(47), iid(48), iid(49)]);
+}

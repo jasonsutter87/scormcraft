@@ -89,7 +89,7 @@ pub fn media_kind(mime: &str, src: MediaSrc) -> BlockKind {
     } else if mime.starts_with("audio/") {
         BlockKind::Audio { src, autoplay: false, voiceover: None, captions: None, show_on_canvas: Some(true) }
     } else {
-        BlockKind::Image { src, alt: Localized::default(), fit: Default::default(), filter: None }
+        BlockKind::Image { src, alt: Localized::default(), fit: Default::default(), filter: None, crop: None }
     }
 }
 

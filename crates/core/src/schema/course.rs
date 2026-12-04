@@ -31,7 +31,7 @@ use crate::validate::{Validate, ValidationErrors, Validator};
 /// misread. Nothing reads it back yet: every stored document is 1.0.0, and
 /// the first major bump needs an upgrade step that runs before decoding (see
 /// `docs/decisions/0001-course-format-stability.md`).
-pub const SCHEMA_VERSION: &str = "1.3.0";
+pub const SCHEMA_VERSION: &str = "1.5.0";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -645,6 +645,22 @@ impl Course {
         serde_path_to_error::deserialize(value).map_err(CourseError::from_path)
     }
 
+    /// The course with only its first slide, in its scene: what a course card
+    /// in the library draws. The theme, masters, stage size and the rest stay
+    /// as they are, so the slide looks as it does in the course.
+    pub fn into_cover(mut self) -> Course {
+        let first = self.scenes.iter().position(|s| !s.slides.is_empty());
+        self.scenes = match first {
+            Some(i) => {
+                let mut scene = self.scenes.swap_remove(i);
+                scene.slides.truncate(1);
+                vec![scene]
+            }
+            None => Vec::new(),
+        };
+        self
+    }
+
     pub fn slides(&self) -> impl Iterator<Item = &Slide> {
         self.scenes.iter().flat_map(|s| &s.slides)
     }
@@ -776,6 +792,7 @@ struct SlideIds<'a> {
     blocks: HashMap<&'a Id, &'a Block>,
     layers: HashSet<&'a Id>,
     cues: HashSet<&'a Id>,
+    paths: HashSet<&'a Id>,
 }
 
 impl<'a> SlideIds<'a> {
@@ -791,6 +808,7 @@ impl<'a> SlideIds<'a> {
                 .flat_map(|t| &t.cue_points)
                 .map(|c| &c.id)
                 .collect(),
+            paths: slide.all_blocks().into_iter().flat_map(|b| &b.base.motion_paths).map(|m| &m.id).collect(),
         }
     }
 }
@@ -880,6 +898,12 @@ fn check_trigger_refs(at: &str, trig: &Trigger, course: &CourseIds, local: &Slid
         if !course.variables.contains(&cond.variable_id) {
             missing(v, at, "variable", &cond.variable_id);
         }
+        if let Some(other) = cond.compare_variable_id.as_ref().filter(|o| !course.variables.contains(*o)) {
+            missing(v, at, "variable", other);
+        }
+    }
+    for cond in &trig.state_conditions {
+        check_local_block(at, &cond.target_id, local, v);
     }
     for action in &trig.actions {
         check_action_refs(at, action, course, local, v);
@@ -898,6 +922,9 @@ fn check_event_refs(at: &str, event: &TriggerEvent, course: &CourseIds, local: &
             check_local_block(at, target_id, local, v)
         }
         TriggerEvent::MediaComplete { object_id } => check_local_block(at, object_id, local, v),
+        TriggerEvent::MotionComplete { path_id } if !local.paths.contains(path_id) => {
+            missing(v, at, "motion path on this slide", path_id)
+        }
         TriggerEvent::DragDrop { source_id, target_id } => {
             check_local_block(at, source_id, local, v);
             check_local_block(at, target_id, local, v);
@@ -905,8 +932,17 @@ fn check_event_refs(at: &str, event: &TriggerEvent, course: &CourseIds, local: &
         TriggerEvent::VariableChange { variable_id } if !course.variables.contains(variable_id) => {
             missing(v, at, "variable", variable_id)
         }
-        TriggerEvent::TimelineReach { cue_point_id: Some(id), .. } if !local.cues.contains(id) => {
-            missing(v, at, "cue point", id)
+        TriggerEvent::StateChange { target_id, .. } => check_local_block(at, target_id, local, v),
+        TriggerEvent::LayerStart { layer_id } if !local.layers.contains(layer_id) => {
+            missing(v, at, "layer on this slide", layer_id)
+        }
+        TriggerEvent::TimelineReach { cue_point_id, layer_id, .. } => {
+            if let Some(id) = cue_point_id.as_ref().filter(|id| !local.cues.contains(*id)) {
+                missing(v, at, "cue point", id);
+            }
+            if let Some(id) = layer_id.as_ref().filter(|id| !local.layers.contains(*id)) {
+                missing(v, at, "layer on this slide", id);
+            }
         }
         _ => {}
     }
@@ -915,6 +951,9 @@ fn check_event_refs(at: &str, event: &TriggerEvent, course: &CourseIds, local: &
 fn check_action_refs(at: &str, action: &TriggerAction, course: &CourseIds, local: &SlideIds, v: &mut Validator) {
     match action {
         TriggerAction::GoToSlide { slide_id } if !course.slides.contains(slide_id) => {
+            missing(v, at, "slide", slide_id)
+        }
+        TriggerAction::OpenLightbox { slide_id } if !course.slides.contains(slide_id) => {
             missing(v, at, "slide", slide_id)
         }
         TriggerAction::GoToScene { scene_id } if !course.scenes.contains(scene_id) => {
@@ -929,6 +968,9 @@ fn check_action_refs(at: &str, action: &TriggerAction, course: &CourseIds, local
         }
         TriggerAction::SetVariable { variable_id, .. } if !course.variables.contains(variable_id) => {
             missing(v, at, "variable", variable_id)
+        }
+        TriggerAction::MoveAlongPath { path_id } if !local.paths.contains(path_id) => {
+            missing(v, at, "motion path on this slide", path_id)
         }
         TriggerAction::PlayMedia { object_id }
         | TriggerAction::PauseMedia { object_id }
@@ -1052,6 +1094,18 @@ mod tests {
         assert_eq!(vars["ink"], "#222222");
         assert_eq!(vars["text-light"], "#666666");
         assert_eq!(vars.len(), 12, "ten roles, plus tint and ink");
+    }
+
+    #[test]
+    fn a_cover_is_the_first_slide_alone() {
+        let mut v = minimal();
+        v["scenes"].as_array_mut().unwrap().push(json!({ "id": id(90), "name": "More", "slides": [{ "id": id(91), "name": "Later", "type": "content" }] }));
+        let c = Course::from_value(v).unwrap();
+        let theme = c.theme.clone();
+        let cover = c.into_cover();
+        assert_eq!(cover.scenes.len(), 1);
+        assert_eq!(cover.slides().map(|s| s.base.name.as_str()).collect::<Vec<_>>(), ["Welcome"]);
+        assert_eq!(cover.theme, theme);
     }
 
     #[test]

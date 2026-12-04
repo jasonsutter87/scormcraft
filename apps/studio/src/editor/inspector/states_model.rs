@@ -59,6 +59,9 @@ pub enum FieldKind {
     Fraction,
     Number,
     Text,
+    /// A picture the state is drawn with (from an import): shown, and can be
+    /// switched off, but not chosen here.
+    Picture,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -96,6 +99,16 @@ pub fn fields_for(block: &Block) -> Vec<OverrideField> {
         field("width", "Width", Number),
         field("height", "Height", Number),
     ]);
+    out
+}
+
+/// What `state` can change on `block`: [`fields_for`], and the picture the
+/// state is drawn with when it has one.
+pub fn fields_for_state(block: &Block, state: &ObjectState) -> Vec<OverrideField> {
+    let mut out = fields_for(block);
+    if state.overrides.as_ref().is_some_and(|o| o.contains_key("background")) {
+        out.insert(0, field("background", "Picture", FieldKind::Picture));
+    }
     out
 }
 
@@ -337,12 +350,24 @@ mod tests {
         assert_eq!(seed_value(&slide.base.blocks[0], "width", "en"), json!(100.0));
     }
 
+    #[test]
+    fn a_state_drawn_with_a_picture_lists_it_first() {
+        let c = course();
+        let block = &c.find_slide(&id(3)).unwrap().base.blocks[1];
+        let plain = ObjectState { name: "hover".into(), overrides: None, enter_animation: None, exit_animation: None };
+        assert!(!fields_for_state(block, &plain).iter().any(|f| f.key == "background"));
+        let pic = json!({ "kind": "image", "src": "media/a/p.jpg" });
+        let drawn = ObjectState { overrides: Some([("background".to_owned(), pic)].into()), ..plain };
+        let fields = fields_for_state(block, &drawn);
+        assert_eq!((fields[0].key, fields[0].kind), ("background", FieldKind::Picture));
+    }
+
     fn set_state_trigger(n: u32, block: u32, state: &str, extra: bool) -> Trigger {
         let mut actions = vec![TriggerAction::SetState { target_id: id(block), state: state.into() }];
         if extra {
             actions.push(TriggerAction::NextSlide);
         }
-        Trigger { id: id(n), name: None, event: TriggerEvent::SlideStart, conditions: vec![], actions, once: false, enabled: true }
+        Trigger { id: id(n), name: None, event: TriggerEvent::SlideStart, conditions: vec![], state_conditions: vec![], actions, once: false, enabled: true }
     }
 
     #[test]

@@ -60,6 +60,10 @@ pub struct Shared<'p> {
     pub slide_media: Vec<String>,
     /// Pictures matched to a file of a different size, by library guid.
     pub stand_ins: HashMap<String, String>,
+    /// The slides before and after each slide, by slide guid.
+    pub neighbours: HashMap<String, (Option<Id>, Option<Id>)>,
+    /// Slides a trigger shows in a lightbox, which the menu leaves out.
+    pub lightbox_slides: HashSet<Id>,
 }
 
 impl<'p> Shared<'p> {
@@ -77,6 +81,16 @@ impl<'p> Shared<'p> {
         let label = item.display_name.clone();
         let placeholder = self.assets.intern(self.pkg, &path, &label)?;
         Some((placeholder, item))
+    }
+
+    /// The pixel size of a library picture's file, when it is a PNG, JPEG or GIF.
+    pub fn image_size(&mut self, guid: &str) -> Option<(f64, f64)> {
+        let item = *self.media.get(guid)?;
+        let path = match self.files.path(guid) {
+            Some(p) => p.to_owned(),
+            None => self.stand_in(guid, item)?,
+        };
+        crate::media::image_size(self.pkg.get(&path)?)
     }
 
     /// A picture the author cropped or resized is stored as that edited copy,
@@ -120,13 +134,18 @@ pub struct Placed {
     pub until_end: bool,
     /// The layer it sits in.
     pub layer: Option<Id>,
+    /// Length of the slide or layer timeline it is on, in ms.
+    pub len_ms: f64,
+    /// The variable a slider is bound to.
+    pub variable: Option<Id>,
 }
 
 /// Whose trigger list a trigger came from.
 #[derive(Debug, Clone)]
 pub enum Owner {
     Slide,
-    Layer(Id),
+    /// A layer, with the length of its timeline in ms.
+    Layer(Id, f64),
     Object(Placed),
 }
 
@@ -152,6 +171,14 @@ pub struct Scope<'d> {
     /// The slide layout's placeholders by guid: an object filling one
     /// (`<ph g="…">`) takes the fill and alignment it doesn't set itself.
     pub placeholders: HashMap<String, Node<'d, 'd>>,
+    /// Motion paths by guid, and those found so far, waiting for their blocks.
+    pub paths: HashMap<String, Id>,
+    pub path_nodes: Vec<crate::path::PendingPath<'d>>,
+    /// Guids of the motion paths that a trigger starts.
+    pub triggered: HashSet<String>,
+    /// The slides before and after this one.
+    pub previous_slide: Option<Id>,
+    pub next_slide: Option<Id>,
 }
 
 /// Where in the slide a list of objects sits.
@@ -168,3 +195,16 @@ pub struct Frame {
     /// Length of the slide or layer timeline, in ms.
     pub len_ms: f64,
 }
+
+/// A slide layout: what the slides (and layers) built on it draw and take
+/// their theme from.
+pub struct Layout<'d> {
+    pub node: Node<'d, 'd>,
+    /// The colours and fonts of the layout's master.
+    pub scheme: Option<&'d crate::text::Scheme>,
+    /// The layout's master, when the layout shows the master's objects.
+    pub master: Option<Node<'d, 'd>>,
+}
+
+/// Layouts by either guid slides and layers name them by.
+pub type Layouts<'d> = HashMap<String, Layout<'d>>;

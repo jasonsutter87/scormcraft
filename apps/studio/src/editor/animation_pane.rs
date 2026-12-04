@@ -256,6 +256,11 @@ fn PathOptions(block: Id, path: MotionPath) -> Element {
                 }
             }
             label { class: "studio-check",
+                input { r#type: "checkbox", checked: path.on_trigger,
+                    onchange: move |e: FormEvent| { let on = e.checked(); edit("onTrigger", Box::new(move |p| p.on_trigger = on)); doc.seal(); } }
+                "Wait for a trigger (\"Move object along path\")"
+            }
+            label { class: "studio-check",
                 input { r#type: "checkbox", checked: auto_start,
                     onchange: move |e: FormEvent| {
                         let on = e.checked();
@@ -265,7 +270,7 @@ fn PathOptions(block: Id, path: MotionPath) -> Element {
                 "Start when the object appears"
             }
             div { class: "anim-grid",
-                if !auto_start {
+                if !auto_start && !path.on_trigger {
                     NumberBox { label: "Starts at", unit: "s", step: 0.1, value: path.start_time.unwrap_or(0.0) / 1000.0,
                         on_change: move |v: f64| edit("startTime", Box::new(move |p| p.start_time = Some((v * 1000.0).max(0.0)))) }
                 }

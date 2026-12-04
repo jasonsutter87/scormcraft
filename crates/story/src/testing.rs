@@ -139,7 +139,8 @@ fn slide_one() -> String {
         text_box("t-pop", [50, 50, 300, 100], r#"<Span Text="Popup text"/>"#, "Popup text")
     );
     let slide_trigs = r#"<trig g="st1"><data enabled="true" event="OnStart" action="adjustVar"><other varG="v-name" op="ass" varVal1="Bob"/></data><condLst/></trig>
-<trig g="st2"><data enabled="true" event="OnNextButtonClick" action="jumpToSlide" actSubType="next"><slide/></data><condLst/></trig>"#;
+<trig g="st2"><data enabled="true" event="OnNextButtonClick" action="jumpToSlide" actSubType="next"><slide/></data><condLst/></trig>
+<trig g="st3"><data enabled="true" event="OnNextButtonClick" action="jumpToSlide" actSubType="spec"><slide jumpG="s3"/></data><condLst/></trig>"#;
     slide("s1", "Welcome", 5000, &body, &layer, slide_trigs)
 }
 

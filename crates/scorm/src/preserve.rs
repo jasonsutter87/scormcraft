@@ -9,6 +9,10 @@
 //! - Plain media launch files become image, video or audio slides.
 //! - Anything else (Flash, PDFs, custom formats) cannot be shown; the file is
 //!   still carried over as an asset, with a slide that says so.
+//! - A package published from Articulate Storyline draws its slides with
+//!   Storyline's own player scripts, which SCORMCraft does not run, so it
+//!   is not embedded: its pictures, video and audio are kept, and a slide
+//!   says to import the `.story` file instead.
 
 use scormcraft_core::limits::MAX_BLOCK_BLOB;
 use regex::{Captures, Regex};
@@ -50,6 +54,51 @@ pub(crate) fn page(cx: &mut Ctx, title: &str, path: &str) -> Vec<Value> {
     ));
     let block = model::embed_block(&html, 0.0, model::STAGE_H);
     vec![model::content_slide(title, &[block], None)]
+}
+
+/// Most media files kept from a Storyline-published package.
+const MAX_STORYLINE_MEDIA: usize = 300;
+
+/// Whether the package was published from Articulate Storyline: its player
+/// keeps the slides in `story_content/` and `html5/data/js/`.
+pub(crate) fn is_storyline_output(pkg: &Package) -> bool {
+    pkg.paths().any(|p| {
+        let p = p.to_ascii_lowercase();
+        p.starts_with("story_content/") || p.starts_with("html5/data/js/") || p == "html5/lib/scripts/bootstrapper.min.js"
+    })
+}
+
+/// A Storyline-published package: keep its media and say what to do.
+pub(crate) fn storyline_output(cx: &mut Ctx, title: &str) -> Vec<Value> {
+    let media: Vec<String> = cx
+        .pkg
+        .paths()
+        .filter(|p| p.to_ascii_lowercase().starts_with("story_content/"))
+        .filter(|p| matches!(crate::build::classify_path(p), Kind::Image | Kind::Video | Kind::Audio))
+        .map(str::to_owned)
+        .collect();
+    let kept = media.iter().take(MAX_STORYLINE_MEDIA).filter(|p| cx.assets.intern(cx.pkg, p).is_some()).count();
+    let skipped = media.len().saturating_sub(MAX_STORYLINE_MEDIA);
+    let mut note = format!(
+        "\"{}\" was published from Articulate Storyline. Its slides are drawn by Storyline's player, so they can't be converted from the published package; import the .story file instead.",
+        model::clip(title, 60)
+    );
+    if kept > 0 {
+        note.push_str(&format!(" Its {kept} picture, video and audio file(s) were kept with the course's media."));
+    }
+    if skipped > 0 {
+        note.push_str(&format!(" {skipped} more were left out."));
+    }
+    // A package whose items all launch the same player says this once.
+    if !cx.notes.iter().any(|n| n.contains("was published from Articulate Storyline")) {
+        cx.notes.push(note);
+    }
+    let msg = format!(
+        "<p>This course was published from Articulate Storyline. Its slides only exist inside Storyline's player, so they couldn't be converted from the published package.</p><p>If you have the original .story file, import that instead: its slides, layers and triggers come across.{}</p>",
+        if kept > 0 { " The pictures, video and audio from this package were kept with the course's media." } else { "" }
+    );
+    let blocks = [model::title_block(&cx.locale, title), model::body_block(&cx.locale, &msg, model::BODY_Y, 200.0)];
+    vec![model::content_slide(title, &blocks, None)]
 }
 
 /// A launch file that is just an image, video or audio recording.

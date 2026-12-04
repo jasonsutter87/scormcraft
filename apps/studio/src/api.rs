@@ -164,6 +164,11 @@ pub async fn get_course(tenant: &Id, id: &Id) -> ApiResult<CourseResponse> {
     get(&format!("{}/{id}", courses(tenant))).await
 }
 
+/// The course with only its first slide, for its card in the library.
+pub async fn course_cover(tenant: &Id, id: &Id) -> ApiResult<Course> {
+    get(&format!("{}/{id}/cover", courses(tenant))).await
+}
+
 pub async fn save_course(tenant: &Id, id: &Id, revision: u64, course: &Course) -> ApiResult<CourseResponse> {
     let body = UpdateCourseRequest { revision, course: course.clone() };
     send_json("PUT", format!("{}/{id}", courses(tenant)), &body).await

@@ -235,6 +235,8 @@ impl Ctl {
             layers: s.layers.clone(),
             values: e.text_values(),
             timed: false,
+            path_ms: s.path_ms,
+            path_runs: s.path_runs.clone(),
         };
         drop(e);
         if *self.view.peek() != next {
@@ -662,6 +664,13 @@ pub fn Player(
             // the arrow keys work from the start and after a panel closes.
             tabindex: "-1",
             autofocus: true,
+            // `autofocus` only counts when the page loads; a player mounted
+            // later (the studio's slide show) takes focus itself.
+            onmounted: move |e| {
+                spawn(async move {
+                    let _ = e.set_focus(true).await;
+                });
+            },
             onresize: move |e| {
                 if let Ok(size) = e.get_border_box_size() {
                     let narrow = size.width < breakpoint;
@@ -671,14 +680,20 @@ pub fn Player(
                 }
             },
             onkeydown: move |e| {
-                // Escape closes the layer on top, if it is a dialog.
-                if e.key() == Key::Escape {
+                // Escape closes the lightbox, else the layer on top if it is a dialog.
+                // Escape the player used goes no further: a page around it
+                // (the studio's slide show) would close on it too.
+                if e.key() == Key::Escape && ctl.engine.read().state().lightbox.is_some() {
+                    e.stop_propagation();
+                    ctl.send(Input::CloseLightbox);
+                } else if e.key() == Key::Escape {
                     let top = {
                         let eng = ctl.engine.read();
                         let slide = eng.current_slide();
                         eng.state().layers.iter().rev().find(|id| slide.base.layers.iter().any(|l| &l.id == *id && l.is_dialog)).cloned()
                     };
                     if let Some(layer_id) = top {
+                        e.stop_propagation();
                         ctl.send(Input::CloseLayer { layer_id });
                     }
                 } else if let Some(input) = key_input(e.key()) {
@@ -694,6 +709,14 @@ pub fn Player(
                     }
                     main { class: "scormcraft-main",
                         div { class: "scormcraft-stagearea",
+                            if ctl.engine.read().state().lightbox.is_some() {
+                                button {
+                                    r#type: "button",
+                                    class: "scormcraft-button scormcraft-lightbox-close",
+                                    onclick: move |_| ctl.send(Input::CloseLightbox),
+                                    "Close"
+                                }
+                            }
                             Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
                         }
                         if phone {

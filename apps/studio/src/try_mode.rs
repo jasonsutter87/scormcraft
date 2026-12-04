@@ -557,6 +557,7 @@ fn tenant_route(s: &mut Store, m: &str, parts: &[&str], req: &Req) -> Resp {
 fn course_route(s: &mut Store, m: &str, id: &Id, parts: &[&str], req: &Req) -> Resp {
     match (m, parts) {
         ("GET", []) => s.courses.get(id).map_or_else(not_found, |e| json(200, &e.response())),
+        ("GET", ["cover"]) => s.courses.get(id).map_or_else(not_found, |e| json(200, &e.latest().course.clone().into_cover())),
         ("PUT", []) => {
             let body = match read_json::<UpdateCourseRequest>(req) {
                 Ok(b) => b,
@@ -682,6 +683,11 @@ async fn upload(req: &Req) -> Resp {
     if bytes.len() > MAX_UPLOAD_BYTES {
         return too_large(MAX_UPLOAD_BYTES);
     }
+    // The type is only a claim: the file must start the way that kind of file does.
+    let kind = mime.split(';').next().unwrap_or_default().trim();
+    if !bytes.is_empty() && scormcraft_core::media::recognises(kind) && !scormcraft_core::media::looks_like(kind, bytes) {
+        return invalid(vec![Issue { path: "/file".into(), message: format!("{name} is not really {kind}: its contents are something else") }], vec![]);
+    }
     let tenant = with_store(|s| s.tenant.id.clone());
     match keep_file(&tenant, &name, &mime, vec![], bytes).await {
         Ok(asset) => {
@@ -752,7 +758,8 @@ fn convert(body: &[u8]) -> Result<Converted, Resp> {
 async fn import(req: &Req) -> Resp {
     let body = req.body.as_deref().unwrap_or_default();
     if body.len() > MAX_IMPORT_BYTES {
-        return too_large(MAX_IMPORT_BYTES);
+        let msg = format!("the browser version imports files up to {} MB; the desktop app imports up to 1 GB", MAX_IMPORT_BYTES >> 20);
+        return error(413, error_code::PAYLOAD_TOO_LARGE, msg);
     }
     let Converted { mut course, mut notes, assets, tag, format } = match convert(body) {
         Ok(c) => c,
@@ -1034,6 +1041,8 @@ mod tests {
         assert_eq!(block(keep::get(&file_key(&a.tenant_id.clone().unwrap(), a.path.as_str()))), Some(png));
         let html = call("POST", &format!("/api/v1/tenants/{t}/assets?name=x.html"), Some(b"<script>".to_vec()), Some("text/html"));
         assert_eq!(html.status, 422);
+        let fake = call("POST", &format!("/api/v1/tenants/{t}/assets?name=fake.png"), Some(b"<html>not a picture".to_vec()), Some("image/png"));
+        assert_eq!(fake.status, 422, "a page sent as a picture is refused");
         assert_eq!(call_json("DELETE", &format!("/api/v1/tenants/{t}/assets/{}", a.id), None).status, 204);
     }
 

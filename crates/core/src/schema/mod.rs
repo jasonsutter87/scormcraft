@@ -33,6 +33,14 @@
 //!   `theme.textStyles` or `theme.buttonStyles` id; the style's values are
 //!   copied into the block, so it renders the same without it. (Added in
 //!   1.3.0.)
+//! - **Motion paths can wait for a trigger.** `motionPaths[].onTrigger` makes
+//!   a path play only when a `moveAlongPath` action runs it, and the
+//!   `motionComplete` event fires when it ends. (Added in 1.4.0.)
+//! - **More triggers.** Events `layerStart`, `stateChange`, `nextButton` and
+//!   `prevButton`, and `timelineReach.layerId` (a time on a layer's own
+//!   timeline); actions `openLightbox` and `restartCourse`; a condition can
+//!   compare with another variable (`compareVariableId`) and a trigger can
+//!   require object states (`stateConditions`). (Added in 1.5.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.

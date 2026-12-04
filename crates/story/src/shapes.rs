@@ -10,16 +10,17 @@
 use std::collections::{HashMap, HashSet};
 
 use scormcraft_core::schema::{
-    AnimationType, Block, BlockKind, Border, BorderStyle, Cursor, Easing, FontStyle, FontWeight, GeneratedVoice, ImageBlockFit,
-    ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextOverflow, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
+    AnimationType, Block, BlockKind, Border, BorderStyle, ClipPath, Cursor, Easing, Fill, FontStyle, FontWeight, GeneratedVoice, HotspotShape, ImageBlockFit, ImageCrop, MarkerIcon, PopupPosition,
+    GradientStop, ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextOverflow, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
     MAX_AUDIO_MS, MAX_TIMELINE_SEC,
 };
 use scormcraft_core::{CaptionSrc, Color, LocaleKey, MediaSrc};
 use roxmltree::Node;
 use serde_json::{json, Value};
 
+use crate::color::Transform;
 use crate::ctx::{Frame, Owner, Pending, Placed, Scope, Shared};
-use crate::story::MediaKind;
+use crate::story::{MediaKind, VarType};
 use crate::text::{self, Align, Look, Text};
 use crate::vtt;
 use crate::xml::{attr, child, children, duration_ms, flag, guid, num};
@@ -36,6 +37,8 @@ const MAX_FLATTEN: usize = 32;
 const MAX_SIBLINGS: usize = 500;
 /// A line with no thickness still needs a box to draw in.
 const MIN_EXTENT: f64 = 1.0;
+/// The height of a line's box: room for the line drawn across its middle.
+const LINE_BOX: f64 = 4.0;
 /// Stage extents beyond this are certainly mistakes.
 const MAX_EXTENT: f64 = 100_000.0;
 /// The effect length when an effect names none, in ms.
@@ -55,6 +58,14 @@ pub fn convert_list<'d>(sh: &mut Shared, sc: &mut Scope<'d>, shapes: &[Node<'d, 
         match n.attribute("parentG").filter(|p| groups.contains(p)) {
             Some(p) => kids.entry(p.to_owned()).or_default().push(*n),
             None => tops.push(*n),
+        }
+    }
+    // A group's children are stacked by `zOrder`, which need not be the order
+    // they are written in: a picture added to a group can come before the
+    // group's background in the file and still be drawn over it.
+    for list in kids.values_mut() {
+        if list.iter().all(|n| n.attribute("zOrder").and_then(|z| z.parse::<i64>().ok()).is_some()) {
+            list.sort_by_key(|n| n.attribute("zOrder").and_then(|z| z.parse::<i64>().ok()));
         }
     }
     convert_nodes(sh, sc, &tops, &kids, frame, tl)
@@ -77,6 +88,10 @@ fn convert_one<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, kids
     if sc.exclude.contains(&g) || matches!(tag, "radio" | "multiChoiceIntr" | "rsltsIntr") {
         return Vec::new();
     }
+    if crate::path::is_path(tag) {
+        crate::path::found(sc, node);
+        return Vec::new();
+    }
     let is_sound = child(node, "sndProps").is_some();
     let Some(geo) = geometry(node, frame.origin) else {
         sh.notes.count(format!("{tag} with no position was skipped"));
@@ -92,12 +107,16 @@ fn convert_one<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, kids
         }
     } else {
         match tag {
-            "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "line" | "triangle" | "rightTriangle" => {
+            "line" => text_or_shape(sh, node, &line_geometry(node, &geo), &links, None),
+            t if matches!(t, "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "triangle" | "rightTriangle") || crate::preset::is_preset(t) => {
                 let ph = child(node, "ph").and_then(|p| p.attribute("g")).and_then(|g| sc.placeholders.get(g)).copied();
                 text_or_shape(sh, node, &geo, &links, ph)
             }
             "btn" => button(sh, node, &geo),
-            "pic" | "svgimage" => image(sh, node, &geo),
+            // A character is a picture of a person in a pose.
+            "pic" | "svgimage" | "char" => image(sh, node, &geo),
+            t if t.starts_with("clkArea") => Some(hotspot(sh, node, &geo)),
+            "slider" => slider(sh, node, &geo),
             "video" => video(sh, node, &geo),
             "marker" => marker(sh, node, &geo),
             "group" => {
@@ -163,6 +182,27 @@ fn geometry(n: Node, origin: (f64, f64)) -> Option<Geo> {
     })
 }
 
+/// A Storyline line runs from `loc`'s left-top corner to its right-bottom one,
+/// so a vertical line has a box with no width. SCORMCraft draws a line across
+/// the middle of its box, so the box becomes the line's length, turned to its
+/// angle about the line's midpoint.
+fn line_geometry(n: Node, geo: &Geo) -> Geo {
+    let Some((dx, dy)) = child(n, "loc").and_then(|loc| Some((num(loc, "r")? - num(loc, "l")?, num(loc, "b")? - num(loc, "t")?))) else {
+        return Geo { ..*geo };
+    };
+    let len = round2(dx.hypot(dy).clamp(MIN_EXTENT, MAX_EXTENT));
+    let (cx, cy) = (geo.x + dx.abs() / 2.0, geo.y + dy.abs() / 2.0);
+    let angle = dy.atan2(dx).to_degrees();
+    Geo {
+        x: round2(cx - len / 2.0),
+        y: round2(cy - LINE_BOX / 2.0),
+        w: len,
+        h: LINE_BOX,
+        rotation: round2((geo.rotation + angle).rem_euclid(360.0)),
+        ..*geo
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
     pub start_ms: f64,
@@ -225,6 +265,8 @@ fn animations(sh: &mut Shared, n: Node, id: &scormcraft_core::Id, t: Option<Timi
     }
 }
 
+/// SCORMCraft's closest effect to one of Storyline's. `dir` is the side a fly
+/// effect comes from (entrance) or goes to (exit).
 fn effect_kind(exit: bool, name: &str, dir: &str) -> Option<AnimationType> {
     use AnimationType as A;
     Some(match (exit, name) {
@@ -235,14 +277,28 @@ fn effect_kind(exit: bool, name: &str, dir: &str) -> Option<AnimationType> {
             "r" | "br" => A::SlideLeft,
             _ => A::SlideUp,
         },
+        (true, "fly") => match dir {
+            "t" | "tl" | "tr" => A::SlideOutUp,
+            "l" | "bl" => A::SlideOutLeft,
+            "r" | "br" => A::SlideOutRight,
+            _ => A::SlideOutDown,
+        },
         (false, "float") => if dir == "desc" { A::SlideDown } else { A::SlideUp },
         (false, "zoom") => A::ZoomIn,
-        (false, "grow") => A::Grow,
+        // "Shape" reveals the object from its middle outward.
+        (false, "shpMask") => A::ZoomIn,
+        (true, "shpMask") => A::ZoomOut,
+        (false, "grow" | "growShrink") => A::Grow,
+        (true, "shrink" | "growShrink") => A::Shrink,
         (false, "wipe") => A::Wipe,
         (false, "bounce") => A::BounceIn,
+        (false, "spin" | "spinGrow" | "growTurn") => A::SpinIn,
+        (true, "spin" | "spinGrow" | "growTurn") => A::SpinOut,
+        // Emphasis effects Storyline lists with the entrance.
+        (_, "growEmphasisAnimation") => A::Pulse,
+        (_, "shakeEmphasisAnimation") => A::Shake,
         (true, "fade") => A::FadeOut,
         (true, "zoom") => A::ZoomOut,
-        (true, "shrink") => A::Shrink,
         (true, "bounce") => A::BounceOut,
         _ => return None,
     })
@@ -280,6 +336,21 @@ fn decorate<'d>(
     }
     block.base.initial_state = initial.filter(|i| i == "normal" || states.iter().any(|s| &s.name == i) || is_builtin(i)).unwrap_or_else(|| "normal".into());
     block.base.states = states;
+    // An object with states looks like its Normal state; the object around
+    // it may still carry the default look it was drawn with (a blue oval
+    // whose Normal state is grey). Buttons sort this out for themselves.
+    if !matches!(block.kind, BlockKind::Button { .. }) && block.base.fill.is_some() {
+        if let Some(face) = normal_face(node) {
+            let p = paint(face);
+            if let Some(c) = p.fill.as_deref().and_then(color_of) {
+                block.base.fill = Some(c);
+                block.base.background = p.gradient.clone();
+            }
+            if let (Some(border), Some(c)) = (block.base.border.as_mut(), p.line.as_ref().and_then(|l| color_of(&l.0))) {
+                border.color = c;
+            }
+        }
+    }
 
     // A group's children carry their own times.
     let times = timing.filter(|_| !is_group);
@@ -294,6 +365,11 @@ fn decorate<'d>(
         dur_ms: timing.map_or(0.0, |t| t.dur_ms),
         until_end: timing.is_none_or(|t| t.until_end),
         layer: frame.layer.clone(),
+        len_ms: frame.len_ms,
+        variable: match &block.kind {
+            BlockKind::Slider { variable_id, .. } => variable_id.clone(),
+            _ => None,
+        },
     };
     if let Some(list) = child(node, "trigLst") {
         for trig in children(list, "trig") {
@@ -352,6 +428,9 @@ fn align_of(n: Node) -> Option<Align> {
         "l" => Some(Align::Left),
         "c" => Some(Align::Center),
         "r" => Some(Align::Right),
+        // "not" leaves it to the default: a shape centres its words, a text
+        // box starts them at the left. Paragraphs that say otherwise keep it.
+        "not" if n.tag_name().name() != "textBox" => Some(Align::Center),
         _ => None,
     }
 }
@@ -375,6 +454,7 @@ pub(crate) fn text_of(n: Node, links: Option<&LinkMap>) -> Option<Text> {
 #[derive(Debug, Default, Clone, PartialEq)]
 struct Face {
     fill: Option<String>,
+    line: Option<String>,
     text_color: Option<String>,
     html: Option<String>,
     plain: Option<String>,
@@ -383,8 +463,10 @@ struct Face {
 impl Face {
     fn of(n: Node) -> Face {
         let t = text_of(n, None);
+        let p = paint(n);
         Face {
-            fill: paint(n).fill,
+            fill: p.fill,
+            line: p.line.map(|l| l.0),
             text_color: t.as_ref().and_then(|t| t.look.color.clone()),
             html: t.as_ref().map(|t| t.html.clone()),
             plain: t.map(|t| t.plain),
@@ -397,40 +479,94 @@ struct Paint {
     /// A CSS colour, or `transparent` for "no fill"; `None` when the object says nothing.
     fill: Option<String>,
     line: Option<(String, f64)>,
+    /// A gradient fill; `fill` then holds its first colour, for where only
+    /// one colour fits (a state, a check of what's visible).
+    gradient: Option<Fill>,
 }
 
-/// Fill and line from an object's `bG`.
+/// Fill and line from an object's `bG`, as theme colours where they are.
 fn paint(n: Node) -> Paint {
+    paint_with(n, true)
+}
+
+/// Fill and line from an object's `bG`; `link` keeps theme colours linked to
+/// the course theme, which an SVG's attributes cannot hold.
+fn paint_with(n: Node, link: bool) -> Paint {
     let Some(bg) = child(n, "bG") else { return Paint::default() };
-    let fill = match (child(bg, "solidFill"), child(bg, "noFill")) {
-        (Some(f), _) => clr(f),
-        (None, Some(_)) => Some("transparent".to_owned()),
+    let colour = |f: Node| color_in_with(child(f, "clr")?, link);
+    let gradient = child(bg, "gradFill").and_then(gradient_of);
+    let fill = match (child(bg, "solidFill"), child(bg, "noFill"), &gradient) {
+        (Some(f), _, _) => colour(f),
+        (None, Some(_), _) => Some("transparent".to_owned()),
+        (None, None, Some(Fill::LinearGradient { stops, .. })) => stops.first().map(|s| s.color.as_str().to_owned()),
         _ => None,
     };
-    let line = child(bg, "solidLine").and_then(clr).map(|c| (c, child(bg, "lineStyle").and_then(|l| num(l, "w")).unwrap_or(1.0).clamp(0.0, 100.0)));
-    Paint { fill, line }
+    let line = child(bg, "solidLine").and_then(colour).map(|c| (c, child(bg, "lineStyle").and_then(|l| num(l, "w")).unwrap_or(1.0).clamp(0.0, 100.0)));
+    Paint { fill, line, gradient }
 }
 
-/// The colour inside a `solidFill` / `solidLine`, with its transparency.
-fn clr(n: Node) -> Option<String> {
-    color_in(child(n, "clr")?)
+/// A linear gradient (`gradFill`): its stops (`pos` 0 to 100) in order, at
+/// its angle. Storyline's angle is taken as PowerPoint's (0 runs left to
+/// right, turning clockwise), which CSS has 90 degrees on.
+fn gradient_of(g: Node) -> Option<Fill> {
+    let mut stops: Vec<GradientStop> = child(g, "stops")
+        .map(|l| {
+            children(l, "stop")
+                .filter_map(|s| {
+                    let offset = (num(s, "pos")? / 100.0).clamp(0.0, 1.0);
+                    let color = colour(child(s, "clr")?, false).and_then(|c| color_of(&c))?;
+                    Some(GradientStop { color, offset })
+                })
+                .take(32)
+                .collect()
+        })
+        .unwrap_or_default();
+    stops.sort_by(|a, b| a.offset.total_cmp(&b.offset));
+    if stops.len() < 2 {
+        return None;
+    }
+    let angle = num(g, "angle").filter(|a| a.is_finite()).unwrap_or(90.0);
+    Some(Fill::LinearGradient { angle: (angle + 90.0).rem_euclid(360.0), stops })
 }
 
-/// The colour an element such as `clr` or `foreClr` holds.
+/// The colour an element such as `clr` or `foreClr` holds, as a fixed colour.
 pub(crate) fn color_in(c: Node) -> Option<String> {
+    colour(c, false)
+}
+
+/// The colour an element holds; with `link`, a theme colour (`var(--pd-accent1)`)
+/// when it is one the course theme has and nothing changes it.
+pub(crate) fn color_in_with(c: Node, link: bool) -> Option<String> {
+    colour(c, link)
+}
+
+/// The colour, with the transforms Storyline writes beside it (`lumMod`,
+/// `tint`, `shade`, `satMod` ...) applied, and its transparency.
+fn colour(c: Node, link: bool) -> Option<String> {
     let color = c.children().find(|k| k.is_element() && matches!(k.tag_name().name(), "srgbClr" | "schemeClr"))?;
     let val = color.attribute("val")?;
-    let hex = if color.tag_name().name() == "srgbClr" {
-        (val.len() == 6 && val.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", val.to_ascii_lowercase()))?
-    } else {
-        text::color(val)?
-    };
+    let transforms: Vec<Transform> =
+        c.children().filter(|k| k.is_element()).filter_map(|k| Transform::parse(k.tag_name().name(), k.attribute("val")?.trim().parse().ok()?)).collect();
     let alpha = child(c, "alpha").and_then(|a| num(a, "val")).map_or(1.0, |a| (a / 100_000.0).clamp(0.0, 1.0));
+    let theme = color.tag_name().name() == "schemeClr";
+    if link && theme && transforms.is_empty() && alpha >= 0.999 {
+        if let Some(v) = text::color_var(val) {
+            return Some(v);
+        }
+    }
+    let hex = if theme {
+        text::color(val)?
+    } else {
+        (val.len() == 6 && val.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", val.to_ascii_lowercase()))?
+    };
+    let rgb = crate::color::parse_hex(&hex)?;
+    let rgb = if transforms.is_empty() { rgb } else { crate::color::apply(rgb, &transforms) };
+    let hex = if transforms.is_empty() { hex } else { crate::color::to_hex(rgb) };
     if alpha >= 0.999 {
         return Some(hex);
     }
-    let channel = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).unwrap_or(0);
-    Some(format!("rgba({},{},{},{})", channel(1), channel(3), channel(5), round2(alpha)))
+    let channel = |v: f64| (v.clamp(0.0, 1.0) * 255.0).round() as u8;
+    Some(format!("rgba({},{},{},{})", channel(rgb.0), channel(rgb.1), channel(rgb.2), round2(alpha)))
 }
 
 /// Most points a freeform drawing keeps.
@@ -468,7 +604,7 @@ fn freeform(node: Node, geo: &Geo) -> Option<Block> {
         }
         i += 1;
     }
-    let p = paint(node);
+    let p = paint_with(node, false);
     let fill = p.fill.unwrap_or_else(|| "none".into());
     let fill = if fill == "transparent" { "none".to_owned() } else { fill };
     let stroke = match p.line {
@@ -496,7 +632,11 @@ pub(crate) fn text_style(look: &Look, node: Node) -> TextStyle {
     if let Some(px) = look.size_px {
         s.font_size = px;
     }
-    if let Some(c) = look.color.as_deref().and_then(color_of) {
+    // Text that doesn't set its own colour takes the shape's text colour
+    // (`bG/foreClr`): white on a dark shape, where the default black would
+    // vanish.
+    let shape_text = || child(child(node, "bG")?, "foreClr").and_then(|f| color_in_with(f, true));
+    if let Some(c) = look.color.clone().or_else(shape_text).as_deref().and_then(color_of) {
         s.color = c;
     }
     if look.bold {
@@ -514,6 +654,9 @@ pub(crate) fn text_style(look: &Look, node: Node) -> TextStyle {
     s.vertical_align = match node.attribute("vertAlign") {
         Some("m") => VerticalAlign::Center,
         Some("b") => VerticalAlign::Bottom,
+        // "not" leaves it to the default: a shape centres its words, a
+        // text box starts them at the top.
+        Some("not") if node.tag_name().name() != "textBox" => VerticalAlign::Center,
         _ => VerticalAlign::Top,
     };
     s.line_height = look.line.unwrap_or(1.2);
@@ -549,9 +692,29 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
         p.fill = p.fill.or(from.fill);
         p.line = p.line.or(from.line);
     }
-    let radius = if tag == "roundRect" { round2(geo.w.min(geo.h) * ROUND_RECT) } else { 0.0 };
+    let radius = if tag == "roundRect" { corner_radius(node, geo, ROUND_RECT) } else { 0.0 };
     let has_triggers = child(node, "trigLst").is_some_and(|l| children(l, "trig").next().is_some());
-    let mut block = match text_of(node, Some(links)) {
+    // Preset shapes (stars, callouts ...) draw as a path; a callout's tail can
+    // lie outside the object's rectangle, so its block grows to hold it.
+    let outline = crate::preset::outline(node, tag, geo.w, geo.h);
+    let flat = outline.is_some().then(|| paint_with(node, false));
+    let grown;
+    let geo = match &outline {
+        Some(o) => {
+            grown = Geo { x: round2(geo.x - o.left), y: round2(geo.y - o.top), w: round2(geo.w + o.left + o.right), h: round2(geo.h + o.top + o.bottom), ..*geo };
+            &grown
+        }
+        None => geo,
+    };
+    // The Normal state is what Storyline draws: an object copied from
+    // another can keep the other's words for itself ("Introduction" on the
+    // Lesson 1 tile, or on a panel whose Normal state has none) while its
+    // Normal state has its own.
+    let text = match normal_face(node) {
+        Some(f) => text_of(f, Some(links)),
+        None => text_of(node, Some(links)),
+    };
+    let mut block = match text {
         Some(t) => {
             if t.cut {
                 sh.notes.count("text longer than a block holds was cut");
@@ -560,8 +723,24 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
                 sh.notes.count("text that shows a variable (%Name%) shows its value as the course plays; Storyline's own variables other than the quiz score stay as typed");
             }
             let mut style = text_style(&t.look, node);
+            if let Some(o) = outline.as_ref().filter(|o| o.left + o.top + o.right + o.bottom > 0.0) {
+                let base = style.inset.unwrap_or_default();
+                style.inset = Some(Sides { top: base.top + o.top, right: base.right + o.right, bottom: base.bottom + o.bottom, left: base.left + o.left });
+            }
             if ph.is_some() && !matches!(node.attribute("vertAlign"), Some("t" | "m" | "b")) {
                 style.vertical_align = text_style(&t.look, ph.unwrap_or(node)).vertical_align;
+            }
+            // Storyline sizes a "resize to fit" box to its text, so the box
+            // says how big the text really is. Text whose formatting came from
+            // a stale copy (a box copied from another project keeps that
+            // project's 22pt formatting) can be far too big for it: bring it
+            // down to the size that fills the box.
+            if node.attribute("autoFit") == Some("resize") {
+                let inset = style.inset.unwrap_or_default();
+                let (w, h) = (geo.w - inset.left - inset.right, geo.h - inset.top - inset.bottom);
+                if let Some(size) = fitted_size(&t.plain, style.font_size, style.line_height, w, h) {
+                    style.font_size = size;
+                }
             }
             let kind = BlockKind::Text { content: sh.localized(t.html.clone()), style };
             new_block(geo, kind)
@@ -570,6 +749,9 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
             let visible = p.line.is_some() || p.fill.as_deref().is_some_and(|f| f != "transparent");
             if !visible && !has_triggers {
                 return None;
+            }
+            if let Some(o) = &outline {
+                return Some(outlined(geo, o, flat.as_ref().unwrap_or(&p)));
             }
             let shape = match tag {
                 "oval" | "ellipse" => ShapeKind::Circle,
@@ -582,8 +764,28 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
             new_block(geo, BlockKind::Shape { shape, icon_id: None, color })
         }
     };
+    if let Some(o) = &outline {
+        // The outline cuts the text block to shape, which would cut a line
+        // round it too. A shape with a line becomes a group: the shape drawn
+        // as its outline, with the words over it.
+        block.base.clip = Some(ClipPath::Path { d: o.d.clone() });
+        if p.line.is_some() {
+            let inner = Geo { x: 0.0, y: 0.0, rotation: 0.0, ..*geo };
+            let mut shape = outlined(&inner, o, flat.as_ref().unwrap_or(&p));
+            shape.base.name = Some("Outline".into());
+            block.base.position = Position { x: 0.0, y: 0.0 };
+            block.base.rotation = 0.0;
+            block.base.fill = Some(Color::hex("transparent"));
+            block.base.layer_order = 1;
+            return Some(new_block(geo, BlockKind::Group { children: vec![shape, block] }));
+        }
+        block.base.fill = p.fill.as_deref().and_then(color_of);
+        block.base.background = p.gradient.clone();
+        return Some(block);
+    }
     // Shapes would otherwise paint the default grey.
     block.base.fill = p.fill.as_deref().and_then(color_of).or_else(|| matches!(block.kind, BlockKind::Shape { .. }).then(|| Color::hex("transparent")));
+    block.base.background = p.gradient.clone();
     if let Some(line) = &p.line {
         if !matches!(block.kind, BlockKind::Shape { shape: ShapeKind::Line, .. }) {
             block.base.border = border_of(line, radius);
@@ -597,6 +799,36 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
     Some(block)
 }
 
+/// How round an object's corners are: a "pill" button style is round at both
+/// ends, and a rounded rectangle says how much of its short side it rounds
+/// (Storyline's `radius`, a sixth unless it says otherwise); `otherwise` is
+/// the fraction for an object that names no rounded geometry.
+fn corner_radius(node: Node, geo: &Geo, otherwise: f64) -> f64 {
+    let short = geo.w.min(geo.h);
+    if node.attribute("style").is_some_and(|s| s.starts_with("pill")) {
+        return round2(short / 2.0);
+    }
+    let fraction = child(node, "prstGeom").and_then(|g| child(g, "roundRect")).map(|r| num(r, "radius").filter(|v| (0.0..=0.5).contains(v)).unwrap_or(ROUND_RECT));
+    round2(short * fraction.unwrap_or(otherwise))
+}
+
+/// A shape with no text as an SVG of its outline, filled and lined as the
+/// object is.
+fn outlined(geo: &Geo, o: &crate::preset::Outline, p: &Paint) -> Block {
+    let fill = p.fill.as_deref().filter(|f| *f != "transparent").unwrap_or("none");
+    let stroke = match &p.line {
+        Some((c, w)) if *w > 0.0 => format!(" stroke=\"{c}\" stroke-width=\"{w}\" stroke-linejoin=\"round\""),
+        _ => String::new(),
+    };
+    let markup = format!(
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {w} {h}\" width=\"{w}\" height=\"{h}\" overflow=\"visible\"><path d=\"{d}\" fill=\"{fill}\"{stroke}/></svg>",
+        w = geo.w,
+        h = geo.h,
+        d = o.d
+    );
+    new_block(geo, BlockKind::Svg { src: String::new(), markup: Some(markup) })
+}
+
 /// Whether text holds a `%Variable%` reference, which Storyline fills in as it plays.
 fn mentions_variable(text: &str) -> bool {
     text.split('%').skip(1).step_by(2).zip(text.split('%').skip(2)).any(|(name, _)| {
@@ -608,16 +840,63 @@ fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let face = normal_face(node);
     let t = text_of(node, None).or_else(|| face.and_then(|f| text_of(f, None)));
     let (label, look) = match &t {
-        Some(t) => (t.plain.replace('\n', " ").trim().to_owned(), t.look.clone()),
+        // Leading spaces make room for a picture on the button (an icon to
+        // the left of the words): kept as no-break spaces, which a browser
+        // doesn't fold away.
+        Some(t) => {
+            let one_line = t.plain.replace('\n', " ");
+            let lead = one_line.len() - one_line.trim_start().len();
+            let words = one_line.trim();
+            let lead = if words.is_empty() { 0 } else { lead.min(20) };
+            (format!("{}{words}", "\u{a0}".repeat(lead)), t.look.clone())
+        }
         None => (String::new(), Look::default()),
     };
-    let style = text_style(&Look { align: look.align.or(Some(Align::Center)), ..look }, node);
+    let mut style = text_style(&Look { align: look.align.or(Some(Align::Center)), ..look }, node);
+    // A button copied from another keeps the other's words in its formatted
+    // copy, so its label comes from its plain runs, which say only the
+    // colour. The copy still has the button style's weight: without it one
+    // button of a set came out regular among bold ones.
+    if !look.bold {
+        let copy = |n: Node| child(n, "fmtText").and_then(|t| t.text()).map(text::base_look);
+        if copy(node).or_else(|| face.and_then(copy)).is_some_and(|c| c.bold) {
+            style.font_weight = FontWeight::W700;
+        }
+    }
+    // A button's text is centred top to bottom unless it says otherwise
+    // (`vertAlign="not"` leaves it to the button style, which centres it).
+    if !matches!(node.attribute("vertAlign"), Some("t" | "b")) {
+        style.vertical_align = VerticalAlign::Center;
+    }
+    // A button with only an icon (Storyline's "+" over a picture) shows the
+    // icon as its label, in the icon's colour, filling the button.
+    let mut label = label;
+    if label.is_empty() {
+        let pict = face.and_then(|f| child(f, "pict")).or_else(|| child(node, "pict"));
+        if let Some(name) = pict.and_then(|p| attr(p, "val")).filter(|v| !v.eq_ignore_ascii_case("default")) {
+            match icon_glyph(name) {
+                Some(glyph) => {
+                    label = glyph.to_owned();
+                    style.font_size = ((geo.h.min(geo.w) * 0.6).clamp(8.0, 200.0) * 10.0).round() / 10.0;
+                    style.font_weight = FontWeight::W700;
+                    style.text_align = TextAlign::Center;
+                    style.vertical_align = VerticalAlign::Center;
+                    if let Some(c) = pict.and_then(|p| child(p, "clr")).and_then(|c| color_in_with(c, true)).as_deref().and_then(color_of) {
+                        style.color = c;
+                    }
+                }
+                None => sh.notes.count(format!("button icon \"{name}\" has no match in SCORMCraft and was left off")),
+            }
+        }
+    }
     let kind = BlockKind::Button { label: sh.localized(label.chars().take(scormcraft_core::limits::MAX_NAME).collect::<String>()), style: Some(style), action: None };
     let mut block = new_block(geo, kind);
     let own = paint(node);
     let from_face = face.map(paint).unwrap_or_default();
     // The Normal state is what the button looks like; the object around it
     // often says "no fill" for itself, which isn't the button's colour.
+    let own_says_none = own.fill.as_deref().is_none_or(|f| f == "transparent");
+    block.base.background = if own_says_none && from_face.fill.is_some() { from_face.gradient } else { own.gradient };
     let fill = match (own.fill, from_face.fill) {
         (Some(o), Some(f)) if o == "transparent" => Some(f),
         (o, f) => o.or(f),
@@ -625,13 +904,69 @@ fn button(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let line = own.line.or(from_face.line);
     // Buttons would otherwise paint the default blue.
     block.base.fill = Some(fill.as_deref().and_then(color_of).unwrap_or_else(|| Color::hex("transparent")));
-    block.base.border = line.as_ref().and_then(|l| border_of(l, 0.0));
+    // The face is what carries the button's style and shape, round or square.
+    let radius = corner_radius(face.unwrap_or(node), geo, 0.0);
+    block.base.border = line.as_ref().and_then(|l| border_of(l, radius));
+    if block.base.border.is_none() && radius > 0.0 {
+        block.base.border = Some(Border { width: 0.0, radius, ..Border::default() });
+    }
     Some(block)
+}
+
+/// The font size at which `text` fills a `w` x `h` box, when at `size` it
+/// would need half as much height again as the box has; `None` when it fits
+/// near enough. Only ever smaller. Characters are taken as half an em wide.
+fn fitted_size(text: &str, size: f64, line_height: f64, w: f64, h: f64) -> Option<f64> {
+    if w <= 0.0 || h <= 0.0 || size <= 0.0 {
+        return None;
+    }
+    let height = |s: f64| {
+        let per_line = (w / (0.5 * s)).floor().max(1.0);
+        let lines: f64 = text.split('\n').map(|p| (p.chars().count() as f64 / per_line).ceil().max(1.0)).sum();
+        lines * s * line_height.max(1.0)
+    };
+    if height(size) <= h * 1.5 {
+        return None;
+    }
+    let mut s = size;
+    while s > 8.0 && height(s) > h {
+        s -= 0.5;
+    }
+    Some(s)
+}
+
+/// The character that draws a Storyline button icon.
+fn icon_glyph(name: &str) -> Option<&'static str> {
+    let key: String = name.chars().filter(|c| c.is_ascii_alphanumeric()).collect::<String>().to_ascii_lowercase();
+    Some(match key.as_str() {
+        "plus" | "add" => "+",
+        "minus" | "subtract" => "\u{2212}",
+        "check" | "checkmark" | "tick" => "\u{2713}",
+        "x" | "close" | "cross" => "\u{2715}",
+        "arrowright" | "right" | "next" => "\u{2192}",
+        "arrowleft" | "left" | "previous" | "prev" => "\u{2190}",
+        "arrowup" | "up" => "\u{2191}",
+        "arrowdown" | "down" => "\u{2193}",
+        "play" => "\u{25B6}",
+        "question" | "questionmark" => "?",
+        "info" | "information" => "i",
+        "exclamation" | "exclamationmark" => "!",
+        _ => return None,
+    })
 }
 
 /// The shape inside the object's Normal state.
 fn normal_face<'d>(node: Node<'d, 'd>) -> Option<Node<'d, 'd>> {
     state_faces(node).into_iter().find(|(name, _)| name.eq_ignore_ascii_case("normal")).map(|(_, face)| face)
+}
+
+/// The first solid fill of what a state draws besides the object itself.
+fn drawn_fill(face: Node) -> Option<String> {
+    face.next_siblings()
+        .filter(|n| n.is_element())
+        .flat_map(|n| n.descendants().filter(|d| d.is_element() && d.tag_name().name() == "bG"))
+        .find_map(|bg| child(bg, "solidFill").and_then(|_| paint(bg.parent()?).fill))
+        .filter(|c| c != "transparent")
 }
 
 fn state_faces<'d>(node: Node<'d, 'd>) -> Vec<(String, Node<'d, 'd>)> {
@@ -674,11 +1009,29 @@ fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>
             sh.notes.count("objects with more than 49 states kept only the first 49");
             break;
         }
-        let f = Face::of(*face);
+        let mut f = Face::of(*face);
         let mut o: std::collections::BTreeMap<String, Value> = Default::default();
-        if f.fill != base.fill {
+        // A state drawn as a picture filling the object (a menu tile that
+        // shows a photo on hover) shows the picture as the object's background.
+        let picture = state_picture(sh, node, *face);
+        if let Some(src) = &picture {
+            o.insert("background".into(), json!({ "kind": "image", "src": src, "fit": "cover", "position": "center" }));
+        } else if f.fill.as_deref() == Some("transparent") {
+            // A state that empties the object and draws a picture over it (a
+            // hollow dot with a tick or a cross on it) can't bring the picture:
+            // the object takes the picture's colour instead of vanishing.
+            if let Some(c) = drawn_fill(*face) {
+                f.fill = Some(c);
+            }
+        }
+        if picture.is_none() && f.fill != base.fill {
             if let Some(c) = f.fill.as_deref().and_then(color_of) {
                 o.insert("fill".into(), json!(c.as_str()));
+            }
+        }
+        if f.line != base.line {
+            if let Some(c) = f.line.as_deref().and_then(color_of) {
+                o.insert("borderColor".into(), json!(c.as_str()));
             }
         }
         if f.text_color != base.text_color {
@@ -704,19 +1057,82 @@ fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>
     (out, initial)
 }
 
+/// The picture a state is drawn as, when it fills the object: a state face
+/// that is a picture covering the whole object (its `loc` counts from the
+/// object's corner). A picture that covers only part of the object can't
+/// be shown by the state, and is noted.
+fn state_picture(sh: &mut Shared, node: Node, face: Node) -> Option<String> {
+    if !matches!(face.tag_name().name(), "pic" | "svgimage") {
+        return None;
+    }
+    let size = |n: Node| child(n, "loc").and_then(|l| Some((num(l, "l")?, num(l, "t")?, num(l, "r")?, num(l, "b")?)));
+    let ((ol, ot, or, ob), (l, t, r, b)) = (size(node)?, size(face)?);
+    let (w, h) = ((or - ol).abs(), (ob - ot).abs());
+    // A pixel or two of slack, for pictures drawn to the object's edges.
+    let slack = |extent: f64| (extent * 0.02).max(2.0);
+    let covers = l.min(r) <= slack(w) && t.min(b) <= slack(h) && l.max(r) >= w - slack(w) && t.max(b) >= h - slack(h);
+    if !covers {
+        sh.notes.count("pictures a state draws over part of its object were skipped");
+        return None;
+    }
+    let Some((src, _)) = guid(face, "assetG").and_then(|g| sh.asset(g)) else {
+        sh.notes.count("pictures whose file is not in the Storyline file were skipped");
+        return None;
+    };
+    Some(src)
+}
+
 // ---------------------------------------------------------------------------
 // Pictures, video, markers and groups
 // ---------------------------------------------------------------------------
 
 fn image(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let Some(asset) = guid(node, "assetG").and_then(|g| sh.asset(g)) else {
-        sh.notes.count("pictures whose file is not in the Storyline file were skipped");
+        sh.notes.count(if node.tag_name().name() == "char" {
+            "characters whose picture is not in the Storyline file were skipped"
+        } else {
+            "pictures whose file is not in the Storyline file were skipped"
+        });
         return None;
     };
     let src = MediaSrc::try_from(asset.0).ok()?;
     let alt = child(node, "alt").and_then(|a| a.text()).map(|t| t.trim().chars().take(1000).collect::<String>()).unwrap_or_default();
-    let fit = if child(node, "crop").is_some() { ImageBlockFit::Cover } else { ImageBlockFit::Fill };
-    Some(new_block(geo, BlockKind::Image { src, alt: sh.localized(alt), fit, filter: None }))
+    let guid = guid(node, "assetG").unwrap_or_default();
+    let (mut flip_h, mut flip_v) = (false, false);
+    // The crop is a rectangle of the original picture, in its pixels, scaled to
+    // the box: a negative scale mirrors the picture.
+    let mut crop = None;
+    let mut fit = ImageBlockFit::Fill;
+    if let Some(c) = child(node, "crop") {
+        fit = ImageBlockFit::Cover;
+        flip_h = num(c, "scaleX").is_some_and(|s| s < 0.0);
+        flip_v = num(c, "scaleY").is_some_and(|s| s < 0.0);
+        let rect = child(c, "rect").and_then(|r| Some((num(r, "l")?, num(r, "t")?, num(r, "r")?, num(r, "b")?)));
+        // Only against the original: a cropped copy of it is already the part that shows.
+        if let (Some((l, t, r, b)), Some((w, h))) = (rect, sh.image_size(guid)) {
+            let fits = l >= 0.0 && t >= 0.0 && r > l && b > t && r <= w + 1.5 && b <= h + 1.5;
+            if fits && (r - l < w - 1.0 || b - t < h - 1.0) {
+                let (x, y) = (l / w, t / h);
+                crop = Some(ImageCrop { x: round4(x), y: round4(y), width: round4(((r - l) / w).min(1.0 - x)), height: round4(((b - t) / h).min(1.0 - y)) });
+                fit = ImageBlockFit::Fill;
+            } else if fits {
+                fit = ImageBlockFit::Fill;
+            }
+        }
+    }
+    // A picture that was flipped has its box written from right to left or bottom to top.
+    if let Some(loc) = child(node, "loc") {
+        flip_h |= matches!((num(loc, "l"), num(loc, "r")), (Some(l), Some(r)) if l > r);
+        flip_v |= matches!((num(loc, "t"), num(loc, "b")), (Some(t), Some(b)) if t > b);
+    }
+    let mut block = new_block(geo, BlockKind::Image { src, alt: sh.localized(alt), fit, filter: None, crop });
+    block.base.flip_h = flip_h;
+    block.base.flip_v = flip_v;
+    Some(block)
+}
+
+fn round4(v: f64) -> f64 {
+    (v * 10_000.0).round() / 10_000.0
 }
 
 fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
@@ -726,8 +1142,8 @@ fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
             return Some(new_block(geo, BlockKind::Video { src, provider: VideoProvider::SelfHosted, autoplay: false, captions: None, chapters: Vec::new() }));
         }
     }
-    let url = child(node, "url").and_then(|u| u.text()).map(str::trim).filter(|u| u.starts_with("https://"));
-    if let Some(url) = url {
+    let url = ["url", "embed"].into_iter().find_map(|k| child(node, k).and_then(|u| u.text()).and_then(web_address));
+    if let Some(url) = url.as_deref() {
         let provider = if url.contains("youtube.com") || url.contains("youtu.be") {
             VideoProvider::Youtube
         } else if url.contains("vimeo.com") {
@@ -736,10 +1152,64 @@ fn video(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
             VideoProvider::SelfHosted
         };
         let src = MediaSrc::try_from(url).ok()?;
-        return Some(new_block(geo, BlockKind::Video { src, provider, autoplay: false, captions: None, chapters: Vec::new() }));
+        // "Play automatically", Storyline's default for a video.
+        let autoplay = node.attribute("play") == Some("auto");
+        return Some(new_block(geo, BlockKind::Video { src, provider, autoplay, captions: None, chapters: Vec::new() }));
     }
     sh.notes.count("videos with no file or web address were skipped");
     None
+}
+
+/// The web address a Storyline web video plays: the address itself, or the
+/// `src` of the embed code pasted in (`<iframe src="https://www.youtube.com/embed/...">`).
+fn web_address(text: &str) -> Option<String> {
+    let text = text.trim();
+    let url = if text.starts_with("https://") {
+        text.to_owned()
+    } else {
+        let at = text.find("src=")? + 4;
+        let rest = &text[at..];
+        let quote = rest.chars().next().filter(|c| matches!(c, '"' | '\''))?;
+        let inner = &rest[1..];
+        inner[..inner.find(quote)?].replace("&amp;", "&")
+    };
+    (url.starts_with("https://") && !url.contains(char::is_whitespace)).then_some(url)
+}
+
+/// A hotspot (`clkAreaRect`, `clkAreaOval` ...): an invisible area that
+/// takes clicks and runs the triggers on it.
+fn hotspot(sh: &mut Shared, node: Node, geo: &Geo) -> Block {
+    let tag = node.tag_name().name();
+    let shape = if tag.contains("Oval") || tag.contains("Ellipse") { HotspotShape::Circle } else { HotspotShape::Rectangle };
+    if !matches!(tag, "clkAreaRect" | "clkAreaOval" | "clkAreaEllipse") {
+        sh.notes.count(format!("{tag} hotspots became rectangular hotspots"));
+    }
+    new_block(geo, BlockKind::Hotspot { shape, points: None, feedback: None, action: None })
+}
+
+/// A slider bound to its variable. The range is the track's start and end
+/// and the step the ticks'; the slider looks like SCORMCraft's own.
+fn slider(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
+    let Some((variable, _)) = guid(node, "varG").and_then(|g| sh.vars.get(g)).filter(|(_, kind)| *kind == VarType::Number).cloned() else {
+        sh.notes.count("sliders that are not bound to a number variable were skipped");
+        return None;
+    };
+    let track = child(node, "track");
+    let min = track.and_then(|t| num(t, "start")).filter(|v| v.is_finite()).unwrap_or(0.0);
+    let max = track.and_then(|t| num(t, "end")).filter(|v| v.is_finite() && *v > min).unwrap_or(min + 100.0);
+    let step = child(node, "ticks").and_then(|t| num(t, "step")).filter(|s| s.is_finite() && *s > 0.0).unwrap_or(1.0);
+    let kind = BlockKind::Slider {
+        min,
+        max,
+        step,
+        default_value: min,
+        variable_id: Some(variable),
+        label: None,
+        show_value: false,
+        track_color: Color::hex("#d1d5db"),
+        fill_color: Color::hex("#2563eb"),
+    };
+    Some(new_block(geo, kind))
 }
 
 fn marker(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
@@ -748,11 +1218,23 @@ fn marker(sh: &mut Shared, node: Node, geo: &Geo) -> Option<Block> {
     let label = part("ttlShp");
     let content = part("descShp");
     let kind = BlockKind::Marker {
-        icon: Default::default(),
+        icon: match props.and_then(|p| p.attribute("picto")).unwrap_or_default().to_ascii_lowercase() {
+            p if p.contains("info") => MarkerIcon::Info,
+            p if p.contains("question") => MarkerIcon::Question,
+            p if p.contains("exclam") => MarkerIcon::Exclamation,
+            p if p.contains("star") => MarkerIcon::Star,
+            _ => MarkerIcon::Pin,
+        },
         custom_icon: None,
         label: sh.localized(if label.trim().is_empty() { "Marker".to_owned() } else { label.chars().take(scormcraft_core::limits::MAX_NAME).collect() }),
         content: sh.localized(content.chars().take(MAX_HTML).collect::<String>()),
-        popup_position: Default::default(),
+        popup_position: match props.and_then(|p| p.attribute("pos")).unwrap_or_default() {
+            "lc" | "l" => PopupPosition::Left,
+            "rc" | "r" => PopupPosition::Right,
+            p if p.starts_with('t') => PopupPosition::Top,
+            p if p.starts_with('b') => PopupPosition::Bottom,
+            _ => PopupPosition::Auto,
+        },
         color: paint(node).fill.as_deref().filter(|f| *f != "transparent").and_then(color_of),
     };
     Some(new_block(geo, kind))
@@ -847,6 +1329,58 @@ mod tests {
     }
 
     #[test]
+    fn a_gradient_fill_comes_across_with_its_first_colour_as_the_fill() {
+        let xml = r#"<btn><bG><gradFill type="lin" angle="270"><stops><stop pos="100"><clr><srgbClr val="5E5A8C"/></clr></stop><stop pos="30"><clr><srgbClr val="827DAE"/></clr></stop></stops></gradFill></bG></btn>"#;
+        let doc = roxmltree::Document::parse(xml).unwrap();
+        let p = paint(doc.root_element());
+        assert_eq!(p.fill.as_deref(), Some("#827dae"), "the first stop stands in where one colour fits");
+        let Some(Fill::LinearGradient { angle, stops }) = p.gradient else { panic!("{:?}", p.gradient) };
+        assert_eq!(angle, 0.0);
+        assert_eq!(stops.iter().map(|s| (s.color.as_str().to_owned(), s.offset)).collect::<Vec<_>>(), vec![("#827dae".to_owned(), 0.3), ("#5e5a8c".to_owned(), 1.0)]);
+        let one = roxmltree::Document::parse(r#"<btn><bG><gradFill><stops><stop pos="0"><clr><srgbClr val="000000"/></clr></stop></stops></gradFill></bG></btn>"#).unwrap();
+        assert!(paint(one.root_element()).gradient.is_none(), "one stop is no gradient");
+    }
+
+    #[test]
+    fn unset_alignment_centres_a_shapes_words_not_a_text_boxs() {
+        let of = |xml: &str| align_of(roxmltree::Document::parse(xml).unwrap().root_element());
+        assert_eq!(of(r#"<roundRectCallout horzAlign="not" defHorzAlign="l"/>"#), Some(Align::Center));
+        assert_eq!(of(r#"<textBox horzAlign="not" defHorzAlign="l"/>"#), None);
+        assert_eq!(of(r#"<rect horzAlign="r"/>"#), Some(Align::Right));
+        assert_eq!(of(r#"<rect defHorzAlign="l"/>"#), Some(Align::Left));
+    }
+
+    #[test]
+    fn text_too_big_for_its_resize_to_fit_box_is_brought_down() {
+        let words = "The quick brown fox jumps over the lazy dog. ".repeat(8);
+        // 360 characters at 29px in a 280 x 252 box: about 650px high.
+        let s = fitted_size(words.trim(), 29.0, 1.2, 280.0, 252.0).unwrap();
+        assert!((14.0..=18.0).contains(&s), "{s}");
+        assert_eq!(fitted_size(words.trim(), 16.0, 1.2, 280.0, 252.0), None, "fits already");
+        assert_eq!(fitted_size("Hi", 29.0, 1.2, 280.0, 36.0), None);
+    }
+
+    #[test]
+    fn a_web_video_plays_the_address_in_its_embed_code() {
+        let code = r#"<iframe width="560" height="315" src="https://www.youtube.com/embed/abc123?si=x&amp;y=1" title="YouTube video player"></iframe>"#;
+        assert_eq!(web_address(code).as_deref(), Some("https://www.youtube.com/embed/abc123?si=x&y=1"));
+        assert_eq!(web_address(" https://vimeo.com/1 ").as_deref(), Some("https://vimeo.com/1"));
+        assert_eq!(web_address(r#"<iframe src="http://example.com/v"></iframe>"#), None, "https only");
+        assert_eq!(web_address("<iframe></iframe>"), None);
+    }
+
+    #[test]
+    fn text_without_a_colour_takes_the_shapes_text_colour() {
+        let style = |text_color: Option<&str>| {
+            let xml = r#"<rect><bG><solidFill><clr><srgbClr val="000000"/></clr></solidFill><foreClr><srgbClr val="FFFFFF"/></foreClr></bG></rect>"#;
+            let doc = roxmltree::Document::parse(xml).unwrap();
+            text_style(&Look { color: text_color.map(str::to_owned), ..Look::default() }, doc.root_element())
+        };
+        assert_eq!(style(None).color.to_string(), "#ffffff", "white on the black panel, not the default black");
+        assert_eq!(style(Some("#ff0000")).color.to_string(), "#ff0000", "the text's own colour wins");
+    }
+
+    #[test]
     fn a_freeform_is_its_path_scaled_to_its_box() {
         // A triangle (start, line, line + close) and a curve (start, Bézier x3).
         let types = {
@@ -877,7 +1411,9 @@ mod tests {
         assert_eq!(effect_kind(false, "fly", "t"), Some(A::SlideDown));
         assert_eq!(effect_kind(false, "float", "asc"), Some(A::SlideUp));
         assert_eq!(effect_kind(true, "fade", "none"), Some(A::FadeOut));
-        assert_eq!(effect_kind(true, "fly", "b"), None);
+        assert_eq!(effect_kind(true, "fly", "b"), Some(A::SlideOutDown));
+        assert_eq!(effect_kind(true, "fly", "l"), Some(A::SlideOutLeft));
+        assert_eq!(effect_kind(true, "mystery", ""), None);
         assert_eq!(effect_kind(false, "swivel", ""), None);
     }
 

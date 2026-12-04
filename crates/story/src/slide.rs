@@ -7,7 +7,8 @@ use scormcraft_core::schema::{
 use scormcraft_core::{Color, Id};
 use roxmltree::Node;
 
-use crate::ctx::{Frame, Owner, Pending, Scope, Shared};
+use crate::ctx::{Frame, Layout, Layouts, Owner, Pending, Scope, Shared};
+use crate::path;
 use crate::question;
 use crate::shapes;
 use crate::text;
@@ -35,10 +36,28 @@ fn layout_objects<'d>(layout: Node<'d, 'd>) -> Vec<Node<'d, 'd>> {
         .unwrap_or_default()
 }
 
+/// What a layout draws behind the objects built on it: its master's objects
+/// when both the object and the layout show them, then its own.
+fn behind<'d>(layout: &Layout<'d>, show_master: bool) -> Vec<Node<'d, 'd>> {
+    let master = layout.master.filter(|_| show_master && layout.node.attribute("showMasterSp") == Some("true")).map(layout_objects).unwrap_or_default();
+    master.into_iter().chain(layout_objects(layout.node)).collect()
+}
+
+/// The layout's placeholders by guid.
+fn placeholders<'d>(layout: &Layout<'d>) -> std::collections::HashMap<String, Node<'d, 'd>> {
+    layout
+        .node
+        .descendants()
+        .filter(|n| n.has_tag_name("ph") && n.attribute("g").is_some() && child(*n, "ph").is_some())
+        .map(|ph| (ph.attribute("g").unwrap_or_default().to_owned(), ph))
+        .collect()
+}
+
 /// `layout` is the slide layout the slide is built on, if the file has it:
 /// its objects are drawn behind the slide's own, locked, as Storyline shows
-/// them.
-pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 'd>>, number: usize) -> Option<Slide> {
+/// them. `layouts` are all the file's, for the layers, which are built on
+/// layouts (and so master themes) of their own.
+pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'d>>, layouts: &Layouts<'d>, number: usize) -> Option<Slide> {
     let id = sh.slides.get(attr(root, "g")?)?.clone();
     let own = attr(root, "name").map(str::to_owned).or_else(|| attr(root, "g").and_then(|g| sh.slide_names.get(g).cloned()));
     let name = own.map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
@@ -48,7 +67,8 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
     let layer_nodes: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "sldLayer").collect()).unwrap_or_default();
     let feedback: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "feedBackLayer").collect()).unwrap_or_default();
 
-    let mut sc = Scope::default();
+    let (previous_slide, next_slide) = attr(root, "g").and_then(|g| sh.neighbours.get(g)).cloned().unwrap_or_default();
+    let mut sc = Scope { triggered: path::triggered(root), previous_slide, next_slide, ..Scope::default() };
     for l in &layer_nodes {
         if let Some(g) = attr(*l, "g") {
             sc.layers.insert(g.to_owned(), Id::with_prefix("layer"));
@@ -56,10 +76,9 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
     }
 
     if let Some(l) = layout {
-        for ph in l.descendants().filter(|n| n.has_tag_name("ph") && n.attribute("g").is_some() && child(*n, "ph").is_some()) {
-            sc.placeholders.insert(ph.attribute("g").unwrap_or_default().to_owned(), ph);
-        }
+        sc.placeholders = placeholders(l);
     }
+    let slide_placeholders = sc.placeholders.clone();
 
     let mut kind = SlideKind::Content;
     if let Some(intr) = shapes.iter().copied().find(|n| n.tag_name().name() == "multiChoiceIntr") {
@@ -86,7 +105,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
 
     let frame = Frame { origin: (0.0, 0.0), layer: None, depth: 0, flattened: 0, len_ms: len };
     let mut entries: Vec<TimelineEntry> = Vec::new();
-    let mut blocks = layout.map(|l| shapes::convert_list(sh, &mut sc, &layout_objects(l), &frame, &mut entries)).unwrap_or_default();
+    let mut blocks = layout.map(|l| shapes::convert_list(sh, &mut sc, &behind(l, root.attribute("showMasterSp") != Some("false")), &frame, &mut entries)).unwrap_or_default();
     for b in &mut blocks {
         b.base.locked = true;
     }
@@ -105,18 +124,30 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<Node<'d, 
             break;
         }
         let Some(layer_id) = attr(*l, "g").and_then(|g| sc.layers.get(g)).cloned() else { continue };
-        layers.push(layer(sh, &mut sc, *l, layer_id, i + 1));
+        // A layer is built on a layout of its own, whose master may have another theme.
+        let own = attr(*l, "layoutG").and_then(|g| layouts.get(g));
+        sc.placeholders = own.map(placeholders).unwrap_or_else(|| slide_placeholders.clone());
+        let made = match own.and_then(|o| o.scheme) {
+            Some(scheme) => text::with_scheme(Some(scheme), || layer(sh, &mut sc, *l, layer_id, i + 1, own)),
+            None => layer(sh, &mut sc, *l, layer_id, i + 1, own),
+        };
+        layers.push(made);
     }
+    path::attach(sh, &mut sc, &mut blocks, &mut layers);
 
     if let Some(list) = child(root, "trigLst") {
+        sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Slide, trig }));
+    }
+    // The layout's own triggers run on every slide built on it ("when the
+    // timeline starts, show Q1's dot as correct if Q1 was right"); its
+    // objects are on the slide, so what they act on is there too.
+    if let Some(list) = layout.and_then(|l| child(l.node, "trigLst")) {
         sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Slide, trig }));
     }
     let pending = std::mem::take(&mut sc.pending);
     let mut triggers = Vec::new();
     for p in &pending {
-        if let Some(t) = trigger::convert(sh, &sc, p) {
-            triggers.push(t);
-        }
+        triggers.extend(trigger::convert(sh, &sc, p));
     }
     if triggers.len() > MAX_TRIGGERS {
         sh.notes.count("triggers beyond 200 on a slide were skipped");
@@ -154,17 +185,26 @@ fn truncate<T>(sh: &mut Shared, list: &mut Vec<T>, what: &str) {
     }
 }
 
-fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, number: usize) -> SlideLayer {
+fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, number: usize, layout: Option<&Layout<'d>>) -> SlideLayer {
     let name = attr(node, "name").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
     let name: String = name.unwrap_or_else(|| format!("Layer {number}")).chars().take(scormcraft_core::limits::MAX_NAME).collect();
     let len = child(node, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
     let shapes: Vec<Node> = child(node, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
     let frame = Frame { origin: (0.0, 0.0), layer: Some(id.clone()), depth: 0, flattened: 0, len_ms: len };
     let mut entries: Vec<TimelineEntry> = Vec::new();
-    let mut blocks = shapes::convert_list(sh, sc, &shapes, &frame, &mut entries);
+    let mut blocks = layout.map(|l| shapes::convert_list(sh, sc, &behind(l, node.attribute("showMasterSp") != Some("false")), &frame, &mut entries)).unwrap_or_default();
+    for b in &mut blocks {
+        b.base.locked = true;
+    }
+    let under = blocks.len() as u32;
+    let mut own = shapes::convert_list(sh, sc, &shapes, &frame, &mut entries);
+    for b in &mut own {
+        b.base.layer_order += under;
+    }
+    blocks.extend(own);
     truncate(sh, &mut blocks, "objects on a layer");
     if let Some(list) = child(node, "trigLst") {
-        sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Layer(id.clone()), trig }));
+        sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Layer(id.clone(), len), trig }));
     }
     let modal = flag(node, "modal") == Some(true);
     SlideLayer {
@@ -175,7 +215,11 @@ fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, nu
         is_dialog: modal,
         prevent_base_interaction: modal,
         hide_base_objects: false,
-        hide_other_layers: false,
+        // "Hide other slide layers", on by default in Storyline: without it
+        // each button's layer piled on the last, their audio playing at once.
+        // Every layer in the sample projects says `top="true"` (and
+        // `stop="true"`); `top` is read as this option, on unless it says false.
+        hide_other_layers: flag(node, "top") != Some(false),
         hide_on_timeline_end: flag(node, "hideEnd") == Some(true),
         pause_base_timeline: flag(node, "pause") == Some(true),
         revisit_behavior: if node.attribute("resetMode") == Some("n") { LayerRevisit::Resume } else { LayerRevisit::Reset },
@@ -246,19 +290,11 @@ fn base(id: Id, name: String) -> SlideBase {
     }
 }
 
-/// The background colour a layout paints, if it is a plain fill, under both
-/// of the guids slides may name the layout by.
+/// The background colour a layout (or master) paints, if it is a plain fill,
+/// under both of the guids slides may name it by. A theme colour stays linked
+/// to the course theme where the scheme in force is its.
 pub fn layout_background(root: Node) -> Vec<(String, String)> {
-    let color = (|| {
-        let fill = child(child(root, "bg")?, "solidFill")?;
-        let c = child(fill, "clr")?.children().find(|k| k.is_element() && matches!(k.tag_name().name(), "srgbClr" | "schemeClr"))?;
-        let val = c.attribute("val")?;
-        if c.tag_name().name() == "srgbClr" {
-            (val.len() == 6 && val.bytes().all(|b| b.is_ascii_hexdigit())).then(|| format!("#{}", val.to_ascii_lowercase()))
-        } else {
-            text::color(val)
-        }
-    })();
+    let color = child(root, "bg").and_then(|bg| child(bg, "solidFill")).and_then(|fill| child(fill, "clr")).and_then(|c| shapes::color_in_with(c, true));
     let Some(color) = color else { return Vec::new() };
     ["g", "internalG"].iter().filter_map(|k| guid(root, k)).map(|g| (g.to_owned(), color.clone())).collect()
 }

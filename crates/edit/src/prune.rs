@@ -29,6 +29,7 @@ pub struct Removed {
     pub slides: HashSet<Id>,
     pub scenes: HashSet<Id>,
     pub cue_points: HashSet<Id>,
+    pub paths: HashSet<Id>,
 }
 
 impl Removed {
@@ -36,6 +37,7 @@ impl Removed {
     pub fn add_block(&mut self, block: &Block) {
         block.walk(&mut |b| {
             self.blocks.insert(b.id().clone());
+            self.paths.extend(b.base.motion_paths.iter().map(|m| m.id.clone()));
         });
     }
 
@@ -99,7 +101,10 @@ pub fn prune_slide(slide: &mut Slide, removed: &Removed) {
     for trigger in &mut base.triggers {
         trigger.actions.retain(|a| !action_dead(a, removed));
     }
-    base.triggers.retain(|t| !t.actions.is_empty() && !event_dead(&t.event, removed));
+    // A trigger that waited for a state of a removed object could never fire.
+    base.triggers.retain(|t| {
+        !t.actions.is_empty() && !event_dead(&t.event, removed) && !t.state_conditions.iter().any(|c| removed.blocks.contains(&c.target_id))
+    });
     if base.freeform_interaction.as_mut().is_some_and(|f| !prune_freeform(f, removed)) {
         base.freeform_interaction = None;
     }
@@ -127,6 +132,8 @@ fn action_dead(action: &TriggerAction, r: &Removed) -> bool {
         TriggerAction::ShowLayer { layer_id }
         | TriggerAction::HideLayer { layer_id }
         | TriggerAction::ToggleLayer { layer_id } => r.layers.contains(layer_id),
+        TriggerAction::OpenLightbox { slide_id } => r.slides.contains(slide_id),
+        TriggerAction::MoveAlongPath { path_id } => r.paths.contains(path_id),
         TriggerAction::PlayMedia { object_id } | TriggerAction::PauseMedia { object_id } => r.blocks.contains(object_id),
         TriggerAction::AddClass { target_id, .. } | TriggerAction::SetState { target_id, .. } => {
             r.blocks.contains(target_id)
@@ -139,8 +146,13 @@ fn event_dead(event: &TriggerEvent, r: &Removed) -> bool {
     match event {
         TriggerEvent::Click { target_id } | TriggerEvent::Hover { target_id } => r.blocks.contains(target_id),
         TriggerEvent::MediaComplete { object_id } => r.blocks.contains(object_id),
+        TriggerEvent::MotionComplete { path_id } => r.paths.contains(path_id),
         TriggerEvent::DragDrop { source_id, target_id } => r.blocks.contains(source_id) || r.blocks.contains(target_id),
-        TriggerEvent::TimelineReach { cue_point_id: Some(id), .. } => r.cue_points.contains(id),
+        TriggerEvent::TimelineReach { cue_point_id, layer_id, .. } => {
+            cue_point_id.as_ref().is_some_and(|id| r.cue_points.contains(id)) || layer_id.as_ref().is_some_and(|id| r.layers.contains(id))
+        }
+        TriggerEvent::LayerStart { layer_id } => r.layers.contains(layer_id),
+        TriggerEvent::StateChange { target_id, .. } => r.blocks.contains(target_id),
         _ => false,
     }
 }

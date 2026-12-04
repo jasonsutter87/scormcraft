@@ -13,7 +13,7 @@ use scormcraft_core::{Id, MediaSrc};
 use super::kinds::{operators_for, ActionKind, ACTION_GROUPS};
 use super::lookup::Lookup;
 use super::pick::{
-    block_options, coerce, id_value, layer_options, media_options, parse_id, scene_options, slide_options, variable_options,
+    block_options, coerce, id_value, layer_options, media_options, parse_id, path_options, scene_options, slide_options, variable_options,
     Opt, Select, ValueField,
 };
 use crate::editor::inspector::AssetPicker;
@@ -70,6 +70,10 @@ fn kind_fields(action: &TriggerAction, l: &Lookup, set: Callback<TriggerAction>)
             Select { label: "Slide", wide: true, value: id_value(slide_id), options: slide_options(l),
                 on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerAction::GoToSlide { slide_id: id }) } }
         },
+        TriggerAction::OpenLightbox { slide_id } => rsx! {
+            Select { label: "Slide", wide: true, value: id_value(slide_id), options: slide_options(l),
+                on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerAction::OpenLightbox { slide_id: id }) } }
+        },
         TriggerAction::GoToScene { scene_id } => rsx! {
             Select { label: "Scene", wide: true, value: id_value(scene_id), options: scene_options(l),
                 on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerAction::GoToScene { scene_id: id }) } }
@@ -85,6 +89,7 @@ fn kind_fields(action: &TriggerAction, l: &Lookup, set: Callback<TriggerAction>)
         TriggerAction::ShowFeedback { message, style } => feedback_fields(message, *style, l, set),
         TriggerAction::AddClass { target_id, class_name } => class_fields(target_id, class_name, l, set),
         TriggerAction::SetState { target_id, state } => state_fields(target_id, state, l, set),
+        TriggerAction::MoveAlongPath { path_id } => path_select(l, path_id, move |id| set.call(TriggerAction::MoveAlongPath { path_id: id })),
         TriggerAction::LockNavigation { direction } => {
             direction_select(*direction, move |d| set.call(TriggerAction::LockNavigation { direction: d }))
         }
@@ -97,7 +102,19 @@ fn kind_fields(action: &TriggerAction, l: &Lookup, set: Callback<TriggerAction>)
         | TriggerAction::PauseTimeline
         | TriggerAction::ResumeTimeline
         | TriggerAction::RestartTimeline
+        | TriggerAction::RestartCourse
         | TriggerAction::ExitCourse => rsx! {},
+    }
+}
+
+fn path_select(l: &Lookup, path: &Id, on_pick: impl Fn(Id) + 'static) -> Element {
+    let options = path_options(l);
+    rsx! {
+        if options.is_empty() {
+            p { class: "studio-muted", "No object on this slide has a motion path yet. Add one in the Animations pane." }
+        }
+        Select { label: "Motion path", wide: true, value: id_value(path), options,
+            on_change: move |v: String| if let Some(id) = parse_id(&v) { on_pick(id) } }
     }
 }
 

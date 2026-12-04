@@ -93,6 +93,7 @@ key-protected. It also works on course folders without the app
 
 - **Learn:** the [help pages](https://tryscormcraft.com/docs/) and
   [blog](https://tryscormcraft.com/blog/).
+- **What's coming:** the [roadmap](ROADMAP.md).
 - **Found a bug or have an idea?** [Open an issue](https://github.com/jasonsutter87/scormcraft/issues).
 - **Want to help?** See [how to contribute](https://tryscormcraft.com/contribute/)
   and [CONTRIBUTING.md](CONTRIBUTING.md).
@@ -113,3 +114,5 @@ an AI assistant (Claude Code, Claude Desktop), see [docs/mcp.md](docs/mcp.md).
 ## License
 
 [MIT](LICENSE). Bundled fonts keep their own licenses, listed in [NOTICE](NOTICE).
+
+[![M8ven Score](https://m8ven.ai/badge/mcp/jasonsutter87-scormcraft-9x86zz)](https://m8ven.ai/mcp/jasonsutter87-scormcraft-9x86zz?s=readme)
