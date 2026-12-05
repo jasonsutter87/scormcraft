@@ -5677,6 +5677,7 @@ dependencies = [
  "js-sys",
  "scormcraft-a11y",
  "scormcraft-core",
+ "scormcraft-i18n",
  "scormcraft-platform",
  "scormcraft-player",
  "scormcraft-render",

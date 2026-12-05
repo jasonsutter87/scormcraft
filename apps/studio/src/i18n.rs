@@ -95,7 +95,7 @@ pub fn LanguagePicker() -> Element {
                         set(l);
                     }
                 },
-                for l in Lang::ALL {
+                for l in Lang::STUDIO {
                     option { key: "{l.tag()}", value: l.tag(), lang: l.tag(), selected: l == current, {l.name()} }
                 }
             }

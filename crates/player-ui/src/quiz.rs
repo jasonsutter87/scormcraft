@@ -1,6 +1,7 @@
 //! Question UI for quiz and quiz-pool slides. Matching and drag-drop use
 //! selects, which work by keyboard and screen reader.
 
+use crate::i18n::{mark, tr};
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
@@ -24,7 +25,7 @@ pub fn QuizPanel(all: bool) -> Element {
     rsx! {
         // Keys typed here belong to the question: arrows move between choices
         // and text is an answer, not a key press or a slide change.
-        section { class: "scormcraft-quiz", "aria-label": "Questions", onkeydown: move |e| e.stop_propagation(),
+        section { class: "scormcraft-quiz", "aria-label": tr("Questions"), onkeydown: move |e| e.stop_propagation(),
             for q in questions {
                 QuestionView { key: "{q.base.id}-{epoch}", question: q.clone() }
             }
@@ -132,7 +133,7 @@ fn QuestionView(question: Question) -> Element {
             drafts.write().insert(qid.clone(), a);
         }
     };
-    let submit_label = theme_submit_label(&ctl).unwrap_or_else(|| "Submit".into());
+    let submit_label = theme_submit_label(&ctl).unwrap_or_else(|| tr("Submit").into());
     // A Submit button elsewhere in the chrome takes this one's place.
     let outside = shell.layout().regions().iter().any(|(_, r)| r.widgets.iter().any(|w| matches!(w, Widget::Submit { .. })));
 
@@ -154,7 +155,7 @@ fn QuestionView(question: Question) -> Element {
         None => {
             let mut toast = ctl.toast;
             toast.set(Some(crate::app::Toast {
-                text: "Please answer before submitting.".into(),
+                text: tr("Please answer before submitting.").into(),
                 style: scormcraft_core::schema::FeedbackStyle::Info,
             }));
         }
@@ -169,7 +170,7 @@ fn QuestionView(question: Question) -> Element {
                     button { r#type: "button", class: "scormcraft-button", onclick: submit, "{submit_label}" }
                 }
                 if let Some(r) = record {
-                    span { class: "scormcraft-attempts", "Attempt {r.attempts}" }
+                    span { class: "scormcraft-attempts", {trf!("Attempt {n}", n = r.attempts)} }
                 }
             }
         }
@@ -212,7 +213,7 @@ fn ChoiceInputs(name: String, choices: Vec<AnswerChoice>, multiple: bool, reveal
 fn TrueFalseInputs(name: String, reveal: Option<bool>, on_answer: EventHandler<Answer>) -> Element {
     let mut picked = use_signal(|| None::<bool>);
     rsx! {
-        for (label, value) in [("True", true), ("False", false)] {
+        for (label, value) in [(mark("True"), true), (mark("False"), false)] {
             label { key: "{label}", class: if reveal == Some(value) { "scormcraft-choice right" } else { "scormcraft-choice" },
                 input {
                     r#type: "radio",
@@ -223,7 +224,7 @@ fn TrueFalseInputs(name: String, reveal: Option<bool>, on_answer: EventHandler<A
                         on_answer.call(Answer::TrueFalse(value));
                     },
                 }
-                span { "{label}" }
+                span { {tr(label)} }
             }
         }
     }
@@ -236,7 +237,7 @@ fn TextInput(on_answer: EventHandler<Answer>) -> Element {
         input {
             class: "scormcraft-text",
             r#type: "text",
-            "aria-label": "Your answer",
+            "aria-label": tr("Your answer"),
             value: "{text}",
             oninput: move |e| {
                 text.set(e.value());
@@ -271,7 +272,7 @@ fn MatchingInputs(pairs: Vec<MatchPair>, on_answer: EventHandler<Answer>) -> Ele
                             on_answer.call(Answer::Pairs(map.clone()));
                         }
                     },
-                    option { value: "", "Choose…" }
+                    option { value: "", {tr("Choose…")} }
                     for (oid, otext) in options.iter() {
                         option { key: "{oid}", value: "{oid}", "{otext}" }
                     }
@@ -301,7 +302,7 @@ fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, on_answer: EventH
                             on_answer.call(Answer::Placement(map.clone()));
                         }
                     },
-                    option { value: "", "Choose…" }
+                    option { value: "", {tr("Choose…")} }
                     for z in zones.iter() {
                         option { key: "{z.id}", value: "{z.id}", "{ctl.text(&z.label)}" }
                     }
@@ -322,14 +323,14 @@ pub fn FeedbackDialog() -> Element {
     let retry = !correct && g.left != Some(0);
     // A wrong answer can also be reviewed, when the author set a slide for it.
     let review = if correct { None } else { ctl.engine.peek().remediation(&g.id).cloned() };
-    let title = if correct { "Correct" } else { "Not quite" };
+    let title = if correct { tr("Correct") } else { tr("Not quite") };
     let body = match &g.grade.feedback {
         Some(f) => ctl.text(f),
-        None if correct => "That's right.".to_owned(),
-        None if retry => "That isn't right. Take another look and try again.".to_owned(),
-        None => "That isn't right. The correct answer is now marked.".to_owned(),
+        None if correct => tr("That's right.").to_owned(),
+        None if retry => tr("That isn't right. Take another look and try again.").to_owned(),
+        None => tr("That isn't right. The correct answer is now marked.").to_owned(),
     };
-    let tries = g.left.map(|n| format!("{n} {} left", if n == 1 { "try" } else { "tries" }));
+    let tries = g.left.map(|n| if n == 1 { tr("1 try left").to_owned() } else { trf!("{count} tries left", count = n) });
     let close = move || {
         let mut open = ctl.feedback_open;
         open.set(false);
@@ -365,7 +366,7 @@ pub fn FeedbackDialog() -> Element {
                                     ctl.send(Input::Remediate { question_id: id.clone() });
                                 }
                             },
-                            "Review the topic"
+                            {tr("Review the topic")}
                         }
                     }
                     if retry {
@@ -381,7 +382,7 @@ pub fn FeedbackDialog() -> Element {
                                     close();
                                 }
                             },
-                            "Try again"
+                            {tr("Try again")}
                         }
                     } else {
                         button {
@@ -397,7 +398,7 @@ pub fn FeedbackDialog() -> Element {
                                     ctl.send(Input::Next);
                                 }
                             },
-                            "Continue"
+                            {tr("Continue")}
                         }
                     }
                 }

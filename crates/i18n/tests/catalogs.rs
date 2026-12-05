@@ -1,4 +1,4 @@
-//! Every catalog matches the studio's source: each `tr("…")`, `trf!("…")` and
+//! Every catalog matches its source (the studio's, or the player's): each `tr("…")`, `trf!("…")` and
 //! `mark("…")` there has a translation, each translation keeps its English's
 //! `{name}`s, and no catalog keeps text the studio no longer says.
 //!
@@ -12,10 +12,15 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use scormcraft_i18n::{placeholders, Lang};
+use scormcraft_i18n::{placeholders, Domain, Lang};
 
-/// Where translatable text lives.
-const SOURCES: &[&str] = &["../../apps/studio/src", "../designs/src", "../theme-packs/src"];
+/// Where each domain's translatable text lives.
+fn sources(domain: Domain) -> &'static [&'static str] {
+    match domain {
+        Domain::Studio => &["../../apps/studio/src", "../designs/src", "../theme-packs/src"],
+        Domain::Player => &["../player-ui/src"],
+    }
+}
 /// The calls whose first argument is English to translate.
 const CALLS: &[&str] = &["tr(", "trf!(", "mark("];
 
@@ -66,11 +71,11 @@ fn literal(s: &str) -> Option<String> {
     None
 }
 
-/// Every English text the studio asks to translate, with where it was seen.
-fn english() -> BTreeMap<String, String> {
+/// Every English text a domain asks to translate, with where it was seen.
+fn english(domain: Domain) -> BTreeMap<String, String> {
     let root = Path::new(env!("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
-    for dir in SOURCES {
+    for dir in sources(domain) {
         rust_files(&root.join(dir), &mut files);
     }
     files.sort();
@@ -99,22 +104,31 @@ fn english() -> BTreeMap<String, String> {
     found
 }
 
-fn catalog_path(lang: Lang) -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR")).join("catalogs").join(format!("{}.json", lang.tag()))
+fn catalog_path(domain: Domain, lang: Lang) -> PathBuf {
+    Path::new(env!("CARGO_MANIFEST_DIR")).join("catalogs").join(domain.dir()).join(format!("{}.json", lang.tag()))
 }
 
-fn read_catalog(lang: Lang) -> BTreeMap<String, String> {
-    serde_json::from_str(&fs::read_to_string(catalog_path(lang)).unwrap()).expect("catalog is a JSON object of strings")
+fn read_catalog(domain: Domain, lang: Lang) -> BTreeMap<String, String> {
+    serde_json::from_str(&fs::read_to_string(catalog_path(domain, lang)).unwrap()).expect("catalog is a JSON object of strings")
 }
 
 #[test]
-fn catalogs_match_the_studio() {
-    let english = english();
-    assert!(english.len() > 10 || english.is_empty(), "the scan found almost nothing; is SOURCES right?");
+fn studio_catalogs_match_the_studio() {
+    check(Domain::Studio);
+}
+
+#[test]
+fn player_catalogs_match_the_player() {
+    check(Domain::Player);
+}
+
+fn check(domain: Domain) {
+    let english = english(domain);
+    assert!(english.len() > 10, "the scan found almost nothing; are the sources right?");
     let update = std::env::var_os("SCORMCRAFT_I18N_UPDATE").is_some();
     let mut problems = Vec::new();
-    for lang in Lang::ALL.into_iter().filter(|l| *l != Lang::En) {
-        let mut catalog = read_catalog(lang);
+    for &lang in domain.langs().iter().filter(|l| **l != Lang::En) {
+        let mut catalog = read_catalog(domain, lang);
         if update {
             catalog.retain(|k, _| english.contains_key(k));
             for k in english.keys() {
@@ -122,7 +136,7 @@ fn catalogs_match_the_studio() {
             }
             let mut json = serde_json::to_string_pretty(&catalog).unwrap();
             json.push('\n');
-            fs::write(catalog_path(lang), json).unwrap();
+            fs::write(catalog_path(domain, lang), json).unwrap();
         }
         let keys: BTreeSet<&String> = catalog.keys().collect();
         for (en, at) in &english {
@@ -136,13 +150,13 @@ fn catalogs_match_the_studio() {
             }
         }
         for k in keys.into_iter().filter(|k| !english.contains_key(*k)) {
-            problems.push(format!("{}: {k:?} is no longer in the studio", lang.tag()));
+            problems.push(format!("{}: {k:?} is no longer used", lang.tag()));
         }
     }
     let shown: Vec<_> = problems.iter().take(40).cloned().collect();
     assert!(
         problems.is_empty(),
-        "{} catalog problems (run with SCORMCRAFT_I18N_UPDATE=1 to add and drop keys):\n{}",
+        "{} {domain:?} catalog problems (run with SCORMCRAFT_I18N_UPDATE=1 to add and drop keys):\n{}",
         problems.len(),
         shown.join("\n")
     );

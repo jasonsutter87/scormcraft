@@ -667,6 +667,49 @@ fn trim_cover(slide: &mut Slide) {
 }
 
 impl Course {
+    /// This course with `to` as its language: every text that exists only in
+    /// the old language moves to the new one, and the metadata says `to`.
+    /// Text already in more than one language is left as it is, so a
+    /// translated course keeps its translations. `None` when the course
+    /// couldn't be rewritten (it always can, in practice).
+    pub fn with_language(&self, to: LocaleKey) -> Option<Course> {
+        let from = self.metadata.language.as_str().to_owned();
+        let to_str = to.as_str().to_owned();
+        let mut json = serde_json::to_value(self).ok()?;
+        fn walk(v: &mut serde_json::Value, from: &str, to: &str) {
+            match v {
+                serde_json::Value::Object(map) => {
+                    // A text in one language: `{ "en": "Hello" }`.
+                    let single = map.len() == 1 && map.get(from).is_some_and(serde_json::Value::is_string);
+                    if single && from != to {
+                        if let Some(text) = map.remove(from) {
+                            map.insert(to.to_owned(), text);
+                        }
+                        return;
+                    }
+                    for child in map.values_mut() {
+                        walk(child, from, to);
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for child in items {
+                        walk(child, from, to);
+                    }
+                }
+                _ => {}
+            }
+        }
+        walk(&mut json, &from, &to_str);
+        let mut course: Course = serde_json::from_value(json).ok()?;
+        course.metadata.language = to.clone();
+        let mut locales: Vec<LocaleKey> = course.metadata.supported_locales.iter().filter(|l| l.as_str() != from).cloned().collect();
+        if !locales.contains(&to) {
+            locales.insert(0, to);
+        }
+        course.metadata.supported_locales = locales;
+        Some(course)
+    }
+
     /// The course's xAPI activity id: what an xAPI package's `tincan.xml`
     /// declares, and what the player reports against when the LMS's launch
     /// doesn't name one.
@@ -1259,6 +1302,28 @@ mod tests {
                 ]
             }]
         })
+    }
+
+    #[test]
+    fn changing_language_moves_single_language_text() {
+        let mut v = minimal();
+        // A text already in two languages stays as it is.
+        v["scenes"][0]["slides"][0]["blocks"][0]["label"] = json!({ "en": "Go", "fr": "Allez" });
+        let c: Course = serde_json::from_value(v).unwrap();
+        let es = c.with_language(LocaleKey::try_from("es").unwrap()).unwrap();
+        assert_eq!(es.metadata.language.as_str(), "es");
+        assert_eq!(es.metadata.title.get("es"), Some("Safety 101"));
+        assert_eq!(es.metadata.title.get("en"), None);
+        assert_eq!(es.metadata.supported_locales.iter().map(|l| l.as_str()).collect::<Vec<_>>(), ["es"]);
+        let back = serde_json::to_value(&es).unwrap();
+        assert_eq!(back["scenes"][0]["slides"][0]["blocks"][0]["label"], json!({ "en": "Go", "fr": "Allez" }));
+        // Names, ids and everything else are untouched.
+        assert_eq!(es.scenes[0].name, "Intro");
+        assert_eq!(es.id, c.id);
+        es.check().unwrap();
+        // And back again.
+        let en = es.with_language(LocaleKey::try_from("en").unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(&en).unwrap(), serde_json::to_value(&c).unwrap());
     }
 
     #[test]
