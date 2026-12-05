@@ -8,6 +8,8 @@ use scormcraft_edit::Op;
 
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 use crate::api;
 
 /// When a version was saved, and by whom if they are still a member.
@@ -51,40 +53,40 @@ pub fn HistoryPage() -> Element {
                 confirm.set(None);
                 ui.backstage.set(false);
             }
-            Err(e) => message.set(Some((false, format!("Couldn't open version {revision}: {}", e.describe())))),
+            Err(e) => message.set(Some((false, trf!("Couldn't open version {revision}: {error}", revision = revision, error = e.describe())))),
         }
     };
 
     rsx! {
-        h1 { "History" }
+        h1 { {tr("History")} }
         div { class: "backstage-card",
-            p { "Every time the course is saved, SCORMCraft keeps that version. Restore one to go back to it: the course changes back in the editor, and one undo (⌘Z) returns to where you were." }
+            p { {tr("Every time the course is saved, SCORMCraft keeps that version. Restore one to go back to it: the course changes back in the editor, and one undo (⌘Z) returns to where you were.")} }
             if let Some((ok, m)) = message() {
                 p { class: if ok { "studio-notice" } else { "studio-error" }, role: "status", "{m}" }
             }
             match &*list.read() {
-                None => rsx! { p { class: "studio-muted", "Loading…" } },
+                None => rsx! { p { class: "studio-muted", {tr("Loading…")} } },
                 Some(Err(e)) => rsx! { p { class: "studio-error", "{e}" } },
                 Some(Ok(revs)) => rsx! {
-                    ol { class: "history-list", role: "list", "aria-label": "Saved versions, newest first",
+                    ol { class: "history-list", role: "list", "aria-label": tr("Saved versions, newest first"),
                         for r in revs.iter().cloned() {
                             li { key: "{r.revision}",
                                 div { class: "history-what",
-                                    strong { "Version {r.revision}" }
+                                    strong { {trf!("Version {revision}", revision = r.revision)} }
                                     span { class: "studio-muted", "{saved(&r)}" }
                                 }
                                 if r.revision == current {
-                                    span { class: "history-current", "Current" }
+                                    span { class: "history-current", {tr("Current")} }
                                 } else if confirm() == Some(r.revision) {
-                                    button { r#type: "button", class: "studio-button small", onclick: move |_| restore(r.revision), "Restore version {r.revision}" }
-                                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| confirm.set(None), "Cancel" }
+                                    button { r#type: "button", class: "studio-button small", onclick: move |_| restore(r.revision), {trf!("Restore version {revision}", revision = r.revision)} }
+                                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| confirm.set(None), {tr("Cancel")} }
                                 } else {
                                     button {
                                         r#type: "button",
                                         class: "studio-button ghost small",
-                                        "aria-label": "Restore version {r.revision}…",
+                                        "aria-label": trf!("Restore version {revision}…", revision = r.revision),
                                         onclick: move |_| confirm.set(Some(r.revision)),
-                                        "Restore…"
+                                        {tr("Restore…")}
                                     }
                                 }
                             }

@@ -6,6 +6,7 @@
 //! the CSRF header the server requires on cookie-authenticated writes.
 
 use crate::http::{Req, Resp};
+use crate::trf;
 use scormcraft_api::{
     AddMemberRequest, AssetInfo, ChangePasswordRequest, UpdateAccountRequest, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
     GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
@@ -38,7 +39,8 @@ impl ApiError {
             s.push_str(&format!("\n{i}"));
         }
         if self.body.issues.len() > 5 {
-            s.push_str(&format!("\n…and {} more", self.body.issues.len() - 5));
+            s.push('\n');
+            s.push_str(&trf!("…and {count} more", count = self.body.issues.len() - 5));
         }
         // A failed import says what it changed on the way; that explains the issues.
         for n in &self.body.notes {
@@ -66,7 +68,7 @@ fn failure(res: &Resp) -> ApiError {
     let status = res.status;
     let body = serde_json::from_slice::<ErrorBody>(&res.body).unwrap_or_else(|_| ErrorBody {
         error: "http".into(),
-        message: format!("HTTP {status}"),
+        message: trf!("HTTP {status}", status = status),
         issues: vec![],
         current_revision: None,
         notes: vec![],

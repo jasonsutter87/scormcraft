@@ -9,7 +9,9 @@ use scormcraft_core::{Id, Validate, Validator};
 
 use super::kinds::{operators_for, ActionKind, EventKind, NO_AUDIO};
 use super::lookup::Lookup;
-use super::sentence::{state_exists, Sentence};
+use super::sentence::{kind_label, state_exists, Sentence};
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 /// A slide holds at most this many triggers (`SlideBase` validation).
 pub const MAX_TRIGGERS: usize = 200;
@@ -60,7 +62,7 @@ pub fn group_triggers(l: &Lookup) -> Vec<Group> {
     let owners: Vec<Owner> = triggers.iter().map(|t| owner_of(&t.event, l)).collect();
     let of = |o: &Owner| (0..triggers.len()).filter(|&i| &owners[i] == o).collect::<Vec<_>>();
 
-    let mut groups = vec![Group { owner: Owner::Slide, title: "Slide triggers".into(), items: of(&Owner::Slide) }];
+    let mut groups = vec![Group { owner: Owner::Slide, title: tr("Slide triggers").into(), items: of(&Owner::Slide) }];
     for (id, label) in l.block_labels() {
         let items = of(&Owner::Block(id.clone()));
         if !items.is_empty() {
@@ -69,7 +71,7 @@ pub fn group_triggers(l: &Lookup) -> Vec<Group> {
     }
     let lost = of(&Owner::Missing);
     if !lost.is_empty() {
-        groups.push(Group { owner: Owner::Missing, title: "Deleted objects".into(), items: lost });
+        groups.push(Group { owner: Owner::Missing, title: tr("Deleted objects").into(), items: lost });
     }
     groups
 }
@@ -85,7 +87,7 @@ pub fn with_trigger(slide: &Slide, trigger: Trigger) -> Result<Slide, String> {
     match s.base.triggers.iter().position(|t| t.id == trigger.id) {
         Some(i) => s.base.triggers[i] = trigger,
         None if s.base.triggers.len() >= MAX_TRIGGERS => {
-            return Err(format!("A slide can have at most {MAX_TRIGGERS} triggers."));
+            return Err(trf!("A slide can have at most {max} triggers.", max = MAX_TRIGGERS));
         }
         None => s.base.triggers.push(trigger),
     }
@@ -102,7 +104,7 @@ pub fn without_trigger(slide: &Slide, id: &Id) -> Slide {
 pub fn with_duplicate(slide: &Slide, id: &Id) -> Result<Slide, String> {
     let Some(i) = slide.base.triggers.iter().position(|t| &t.id == id) else { return Ok(slide.clone()) };
     if slide.base.triggers.len() >= MAX_TRIGGERS {
-        return Err(format!("A slide can have at most {MAX_TRIGGERS} triggers."));
+        return Err(trf!("A slide can have at most {max} triggers.", max = MAX_TRIGGERS));
     }
     let mut s = slide.clone();
     let mut copy = s.base.triggers[i].clone();
@@ -170,10 +172,10 @@ pub fn check_trigger(t: &Trigger, l: &Lookup) -> Vec<String> {
     out.extend(v.issues().iter().map(|i| friendly_issue(&i.path, &i.message)));
 
     for what in Sentence::of(t, l).missing() {
-        out.push(format!("Choose the {what} this refers to."));
+        out.push(trf!("Choose the {what} this refers to.", what = kind_label(what)));
     }
     for (n, a) in t.actions.iter().enumerate() {
-        out.extend(check_action(a, l).into_iter().map(|m| if t.actions.len() > 1 { format!("Action {}: {m}", n + 1) } else { m }));
+        out.extend(check_action(a, l).into_iter().map(|m| if t.actions.len() > 1 { trf!("Action {n}: {message}", n = n + 1, message = m) } else { m }));
     }
     out.extend(check_event(&t.event));
     for c in &t.conditions {
@@ -189,7 +191,7 @@ fn friendly_issue(path: &str, message: &str) -> String {
     match parts.as_slice() {
         ["actions", n, rest @ ..] if n.parse::<usize>().is_ok() => {
             let n: usize = n.parse().unwrap_or(0) + 1;
-            format!("Action {n} {}: {message}", rest.join(" "))
+            trf!("Action {n} {path}: {message}", n = n, path = rest.join(" "), message = message)
         }
         [] => message.to_owned(),
         other => format!("{}: {message}", other.join(" ")),
@@ -199,7 +201,7 @@ fn friendly_issue(path: &str, message: &str) -> String {
 fn check_event(e: &TriggerEvent) -> Vec<String> {
     match e {
         TriggerEvent::DragDrop { source_id, target_id } if source_id == target_id => {
-            vec!["An object can't be dropped on itself.".into()]
+            vec![tr("An object can't be dropped on itself.").into()]
         }
         _ => vec![],
     }
@@ -211,12 +213,12 @@ fn check_action(a: &TriggerAction, l: &Lookup) -> Vec<String> {
             Some(v) => check_set(v.kind, *operator, value),
             None => vec![],
         },
-        TriggerAction::PlayAudio { src } if src.as_str() == NO_AUDIO => vec!["Choose the sound to play.".into()],
+        TriggerAction::PlayAudio { src } if src.as_str() == NO_AUDIO => vec![tr("Choose the sound to play.").into()],
         TriggerAction::ShowFeedback { message, .. } if message.0.values().all(|m| m.trim().is_empty()) => {
-            vec!["Type the message to show.".into()]
+            vec![tr("Type the message to show.").into()]
         }
         TriggerAction::SetState { target_id, state } if state_exists(l, target_id, state) == Some(false) => {
-            vec![format!("This object has no state called “{state}”.")]
+            vec![trf!("This object has no state called “{state}”.", state = state)]
         }
         _ => vec![],
     }
@@ -226,10 +228,10 @@ fn check_action(a: &TriggerAction, l: &Lookup) -> Vec<String> {
 fn check_set(kind: VariableType, op: scormcraft_core::schema::SetOperator, value: &ScalarValue) -> Vec<String> {
     use scormcraft_core::schema::SetOperator::Toggle;
     if !operators_for(kind).contains(&op) {
-        return vec![format!("{} can't be used on a {} variable.", op_name(op), type_name(kind))];
+        return vec![trf!("{op} can't be used on a {kind} variable.", op = op_name(op), kind = type_name(kind))];
     }
     if op != Toggle && scalar_type(value) != kind {
-        return vec![format!("The value must be {} for a {} variable.", article(kind), type_name(kind))];
+        return vec![trf!("The value must be {article} for a {kind} variable.", article = article(kind), kind = type_name(kind))];
     }
     vec![]
 }
@@ -237,21 +239,21 @@ fn check_set(kind: VariableType, op: scormcraft_core::schema::SetOperator, value
 fn op_name(op: scormcraft_core::schema::SetOperator) -> &'static str {
     use scormcraft_core::schema::SetOperator::*;
     match op {
-        Set => "Set",
-        Add => "Add",
-        Subtract => "Subtract",
-        Multiply => "Multiply",
-        Toggle => "Toggle",
+        Set => tr("Set"),
+        Add => tr("Add"),
+        Subtract => tr("Subtract"),
+        Multiply => tr("Multiply"),
+        Toggle => tr("Toggle"),
     }
 }
 
 fn check_condition(c: &Condition, l: &Lookup) -> Vec<String> {
     let Some(v) = l.variable(&c.variable_id) else { return vec![] };
     if scalar_type(&c.value) != v.kind {
-        return vec![format!("Compare “{}” with {}.", v.name, article(v.kind))];
+        return vec![trf!("Compare “{name}” with {article}.", name = v.name, article = article(v.kind))];
     }
     if v.kind != VariableType::Number && !matches!(c.operator, ComparisonOperator::Eq | ComparisonOperator::Ne) {
-        return vec![format!("A {} variable can only be compared with = or ≠.", type_name(v.kind))];
+        return vec![trf!("A {kind} variable can only be compared with = or ≠.", kind = type_name(v.kind))];
     }
     vec![]
 }
@@ -266,17 +268,17 @@ pub fn scalar_type(v: &ScalarValue) -> VariableType {
 
 pub fn type_name(k: VariableType) -> &'static str {
     match k {
-        VariableType::String => "text",
-        VariableType::Number => "number",
-        VariableType::Boolean => "true/false",
+        VariableType::String => tr("text"),
+        VariableType::Number => tr("number"),
+        VariableType::Boolean => tr("true/false"),
     }
 }
 
 fn article(k: VariableType) -> &'static str {
     match k {
-        VariableType::String => "a text value",
-        VariableType::Number => "a number",
-        VariableType::Boolean => "true or false",
+        VariableType::String => tr("a text value"),
+        VariableType::Number => tr("a number"),
+        VariableType::Boolean => tr("true or false"),
     }
 }
 
@@ -309,11 +311,11 @@ pub const PRESETS: [Preset; 5] =
 impl Preset {
     pub fn label(self) -> &'static str {
         match self {
-            Preset::NextSlide => "Next slide when clicked",
-            Preset::JumpToSlide => "Jump to slide when clicked",
-            Preset::ShowLayer => "Show layer when clicked",
-            Preset::SetVariable => "Set variable when clicked",
-            Preset::SubmitResults => "Submit quiz when clicked",
+            Preset::NextSlide => mark("Next slide when clicked"),
+            Preset::JumpToSlide => mark("Jump to slide when clicked"),
+            Preset::ShowLayer => mark("Show layer when clicked"),
+            Preset::SetVariable => mark("Set variable when clicked"),
+            Preset::SubmitResults => mark("Submit quiz when clicked"),
         }
     }
 
@@ -332,10 +334,10 @@ impl Preset {
     pub fn build(self, l: &Lookup, selected: Option<&Id>) -> Result<Trigger, &'static str> {
         let blocks = l.slide.all_blocks();
         let target = selected.filter(|id| l.block(id).is_some()).cloned().or_else(|| blocks.first().map(|b| b.id().clone()));
-        let Some(target) = target else { return Err("Add an object to the slide first.") };
+        let Some(target) = target else { return Err(tr("Add an object to the slide first.")) };
         match self {
-            Preset::ShowLayer if l.slide.base.layers.is_empty() => return Err("This slide has no layers yet."),
-            Preset::SetVariable if l.course.variables.is_empty() => return Err("Add a variable first."),
+            Preset::ShowLayer if l.slide.base.layers.is_empty() => return Err(tr("This slide has no layers yet.")),
+            Preset::SetVariable if l.course.variables.is_empty() => return Err(tr("Add a variable first.")),
             _ => {}
         }
         let action = self.action().starting(l, Some(&target));

@@ -6,6 +6,7 @@ use dioxus::prelude::*;
 
 use super::a11y;
 use super::icons::Icon;
+use crate::i18n::tr;
 
 /// A centred modal over the editor. Escape or the close button dismiss it.
 /// Keys typed inside never reach the editor's shortcuts. It takes focus when
@@ -39,7 +40,7 @@ pub fn Dialog(title: String, on_close: EventHandler<()>, #[props(default)] wide:
                 },
                 div { class: "props-head",
                     span { class: "dialog-title", "{title}" }
-                    button { r#type: "button", class: "tool", title: "Close", "aria-label": "Close", onclick: move |_| on_close.call(()),
+                    button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: move |_| on_close.call(()),
                         Icon { name: "close", size: 18 }
                     }
                 }

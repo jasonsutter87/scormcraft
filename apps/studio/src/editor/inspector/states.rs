@@ -12,6 +12,8 @@ use serde_json::{json, Value};
 use super::super::triggers::{Opt, Select};
 use super::super::ui::Ui;
 use super::super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 use super::fields::{Check, ColorField, NumberField, TextField};
 use super::states_model::{
     add_state, check_new_name, fields_for_state, is_builtin, normalise_name, remove_state, rename_state, retarget_triggers,
@@ -80,14 +82,14 @@ pub(super) fn StatesSection(block: Block) -> Element {
         }
     };
     let start_options: Vec<Opt> =
-        std::iter::once(Opt::new(NORMAL, "Normal")).chain(states.iter().map(|s| Opt::new(&s.name, s.name.clone()))).collect();
+        std::iter::once(Opt::new(NORMAL, tr("Normal"))).chain(states.iter().map(|s| Opt::new(&s.name, s.name.clone()))).collect();
 
     rsx! {
         section { class: "studio-section",
-            h3 { "States" }
-            p { class: "studio-muted", "A state changes how the object looks. Use a trigger's “Change object state” to switch to it." }
+            h3 { {tr("States")} }
+            p { class: "studio-muted", {tr("A state changes how the object looks. Use a trigger's “Change object state” to switch to it.")} }
             Select {
-                label: "Starts as",
+                label: tr("Starts as"),
                 wide: true,
                 value: block.base.initial_state.clone(),
                 options: start_options,
@@ -101,7 +103,7 @@ pub(super) fn StatesSection(block: Block) -> Element {
             }
             div { class: "states-list",
                 details { class: "state-item",
-                    summary { "Normal" span { class: "state-tag", "the object as styled above" } }
+                    summary { {tr("Normal")} span { class: "state-tag", {tr("the object as styled above")} } }
                 }
                 for (i , state) in states.iter().enumerate() {
                     StateItem { key: "{state.name}", block: block.clone(), state: state.clone(), index: i }
@@ -116,17 +118,17 @@ pub(super) fn StatesSection(block: Block) -> Element {
                             class: "studio-button small ghost",
                             disabled: full,
                             onclick: { let mut add = add.clone(); move |_| add(name.to_owned()) },
-                            "+ {label}"
+                            "+ " {tr(label)}
                         }
                     }
                 }
             }
             div { class: "state-override",
                 label { class: "studio-field",
-                    span { "Custom state" }
+                    span { {tr("Custom state")} }
                     input {
                         r#type: "text",
-                        placeholder: "e.g. correct",
+                        placeholder: tr("e.g. correct"),
                         value: "{custom}",
                         oninput: move |e| custom.set(e.value()),
                         onkeydown: {
@@ -150,7 +152,7 @@ pub(super) fn StatesSection(block: Block) -> Element {
                         add(custom());
                         custom.set(String::new());
                     },
-                    "Add"
+                    {tr("Add")}
                 }
             }
             if let Some(e) = problem() {
@@ -205,15 +207,15 @@ fn StateItem(block: Block, state: ObjectState, index: usize) -> Element {
         details { class: "state-item",
             summary {
                 span { "{name}" }
-                span { class: "state-tag", if builtin { "built in" } else { "custom" } }
+                span { class: "state-tag", if builtin { {tr("built in")} } else { {tr("custom")} } }
                 if count > 0 {
-                    span { class: "state-tag", "{count} changed" }
+                    span { class: "state-tag", {trf!("{count} changed", count = count)} }
                 }
                 span { class: "studio-spacer" }
                 button {
                     r#type: "button",
                     class: if shown { "studio-button small" } else { "studio-button small ghost" },
-                    title: "Show the object in this state on the slide",
+                    title: tr("Show the object in this state on the slide"),
                     "aria-pressed": "{shown}",
                     onclick: {
                         let (id, name) = (block.id().clone(), name.clone());
@@ -222,13 +224,13 @@ fn StateItem(block: Block, state: ObjectState, index: usize) -> Element {
                             ui.state_preview.set((!shown).then(|| (id.clone(), name.clone())));
                         }
                     },
-                    "Preview"
+                    {tr("Preview")}
                 }
                 button {
                     r#type: "button",
                     class: "studio-icon-button",
-                    title: "Remove this state",
-                    "aria-label": "Remove the {name} state",
+                    title: tr("Remove this state"),
+                    "aria-label": trf!("Remove the {name} state", name = name),
                     onclick: move |e| {
                         e.prevent_default();
                         if uses > 0 { confirm_remove.set(true) } else { remove_now(e) }
@@ -239,14 +241,14 @@ fn StateItem(block: Block, state: ObjectState, index: usize) -> Element {
             div { class: "state-body",
                 if confirm_remove() {
                     div { class: "variable-confirm", role: "alert",
-                        span { "{uses} trigger(s) on this slide switch to “{name}”. Removing the state removes those actions." }
-                        button { r#type: "button", class: "studio-button small danger", onclick: remove, "Remove anyway" }
-                        button { r#type: "button", class: "studio-button small ghost", onclick: move |_| confirm_remove.set(false), "Keep" }
+                        span { {trf!("{uses} trigger(s) on this slide switch to “{name}”. Removing the state removes those actions.", uses = uses, name = name)} }
+                        button { r#type: "button", class: "studio-button small danger", onclick: remove, {tr("Remove anyway")} }
+                        button { r#type: "button", class: "studio-button small ghost", onclick: move |_| confirm_remove.set(false), {tr("Keep")} }
                     }
                 }
                 if !builtin {
                     TextField {
-                        label: "Name",
+                        label: tr("Name"),
                         value: renaming(),
                         on_change: move |v: String| renaming.set(v),
                         on_done: commit_rename,
@@ -289,7 +291,7 @@ fn OverrideRow(block: Block, state: ObjectState, field: OverrideField, locale: S
 
     rsx! {
         div { class: "state-override",
-            Check { label: field.label, value: on, on_change: toggle }
+            Check { label: tr(field.label), value: on, on_change: toggle }
             if let Some(v) = current {
                 {value_editor(field, v, set, done)}
             }
@@ -332,7 +334,7 @@ fn value_editor(field: OverrideField, value: Value, set: impl Fn(Option<Value>) 
         }
         FieldKind::Picture => {
             rsx! {
-                p { class: "studio-muted", "This state shows a picture from the imported course. Switch it off to use the fill instead." }
+                p { class: "studio-muted", {tr("This state shows a picture from the imported course. Switch it off to use the fill instead.")} }
             }
         }
         FieldKind::Text => {
@@ -348,12 +350,12 @@ fn value_editor(field: OverrideField, value: Value, set: impl Fn(Option<Value>) 
 fn AnimationPick(block: Block, state: ObjectState, entering: bool) -> Element {
     let doc = use_context::<Doc>();
     let current = if entering { state.enter_animation.clone() } else { state.exit_animation.clone() };
-    let mut options = vec![Opt::new("", "None")];
-    options.extend(ANIMATIONS.iter().map(|(k, l)| Opt::new(k, *l)));
+    let mut options = vec![Opt::new("", tr("None"))];
+    options.extend(ANIMATIONS.iter().map(|(k, l)| Opt::new(k, tr(l))));
     let name = state.name.clone();
     rsx! {
         Select {
-            label: if entering { "Animation on entering" } else { "Animation on leaving" },
+            label: if entering { tr("Animation on entering") } else { tr("Animation on leaving") },
             wide: true,
             value: current.unwrap_or_default(),
             options,

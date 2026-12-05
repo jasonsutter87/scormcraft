@@ -16,6 +16,8 @@ use dioxus::prelude::*;
 use super::icons::Icon;
 use super::ui::{Popout, Ui};
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 #[cfg(not(feature = "desktop"))]
 pub use browser::{dock, pop_out};
@@ -34,10 +36,10 @@ impl Popout {
 
     fn title(self) -> &'static str {
         match self {
-            Popout::Notes => "Notes",
-            Popout::Layers => "Layers",
-            Popout::Timeline => "Timeline",
-            Popout::Format => "Format",
+            Popout::Notes => tr("Notes"),
+            Popout::Layers => tr("Layers"),
+            Popout::Timeline => tr("Timeline"),
+            Popout::Format => tr("Format"),
         }
     }
 
@@ -82,6 +84,7 @@ mod browser {
     use super::{popout_root, Root};
     use crate::editor::ui::{Popout, Ui};
     use crate::editor::Doc;
+    use crate::i18n::tr;
 
     thread_local! {
         /// The open windows, with the handle that stops each one's VirtualDom.
@@ -101,7 +104,7 @@ mod browser {
         let opened = main.open_with_url_and_target_and_features("", &format!("scormcraft-{}", which.key()), &format!("popup,width={w},height={h}"));
         let Ok(Some(win)) = opened else {
             let mut last_error = doc.last_error;
-            last_error.set(Some("The browser blocked the new window. Allow pop-ups for SCORMCraft and try again.".into()));
+            last_error.set(Some(tr("The browser blocked the new window. Allow pop-ups for SCORMCraft and try again.").into()));
             return;
         };
         let (Some(pdoc), Some(src)) = (win.document(), main.document()) else { return };
@@ -311,7 +314,7 @@ pub fn PopOutButton(which: Popout) -> Element {
     if try_consume_context::<InPopout>().is_some() {
         return rsx! {};
     }
-    let title = format!("Open {} in a new window", which.title());
+    let title = trf!("Open {name} in a new window", name = which.title());
     rsx! {
         button {
             r#type: "button",

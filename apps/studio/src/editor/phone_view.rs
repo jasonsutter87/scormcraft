@@ -10,6 +10,7 @@ use scormcraft_render::css::BaseUrl;
 
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
 
 /// How wide a reflowed page is laid out, in stage pixels; the player's own.
 const PHONE_WIDTH: f64 = 480.0;
@@ -47,7 +48,7 @@ pub fn PhoneCanvas() -> Element {
     });
 
     let Some(slide) = doc.current_slide() else {
-        return rsx! { main { class: "phone-canvas", "No slide selected." } };
+        return rsx! { main { class: "phone-canvas", {tr("No slide selected.")} } };
     };
     let stage = doc.course.read().stage_size;
     let reflows = scormcraft_render::flow::reflows(&slide);
@@ -62,7 +63,7 @@ pub fn PhoneCanvas() -> Element {
     rsx! {
         main {
             class: "phone-canvas",
-            "aria-label": "Slide on a phone",
+            "aria-label": tr("Slide on a phone"),
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
                     room.set(size.height);
@@ -85,15 +86,15 @@ pub fn PhoneCanvas() -> Element {
                 }
             }
             div { class: "phone-notes",
-                h2 { "Phone, held upright" }
+                h2 { {tr("Phone, held upright")} }
                 if reflows {
-                    p { "This slide is built from rows and columns, so on a phone it becomes one column you scroll, like a web page." }
-                    p { "Click a block to select it and change it in the Format pane. To move or resize blocks, switch back to Desktop." }
+                    p { {tr("This slide is built from rows and columns, so on a phone it becomes one column you scroll, like a web page.")} }
+                    p { {tr("Click a block to select it and change it in the Format pane. To move or resize blocks, switch back to Desktop.")} }
                 } else {
-                    p { "This slide keeps its shape on a phone, so learners see it small, with space above and below." }
-                    p { "To have it fill the screen and scroll, build it from rows and columns: Insert a row or column at the top-left corner and put the content in it." }
+                    p { {tr("This slide keeps its shape on a phone, so learners see it small, with space above and below.")} }
+                    p { {tr("To have it fill the screen and scroll, build it from rows and columns: Insert a row or column at the top-left corner and put the content in it.")} }
                 }
-                button { r#type: "button", class: "studio-button ghost small", onclick: move |_| ui.phone_view.set(false), "Back to Desktop" }
+                button { r#type: "button", class: "studio-button ghost small", onclick: move |_| ui.phone_view.set(false), {tr("Back to Desktop")} }
             }
         }
     }

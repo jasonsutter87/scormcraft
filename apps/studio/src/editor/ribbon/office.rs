@@ -18,6 +18,8 @@ use crate::editor::statusbar::SaveText;
 use crate::editor::ui::{Ui, Zoom};
 use crate::editor::{actions, animation_pane, designs, inspector, masters, review, thumbnails, triggers, Doc, MenuItem, PopoverMenu};
 use crate::Route;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Whether the active skin uses the Office-style ribbon layout.
 pub fn is_office() -> bool {
@@ -162,29 +164,29 @@ fn TitleBar() -> Element {
     rsx! {
         header { class: "titlebar",
             div { class: "titlebar-left",
-                Link { class: "titlebar-brand", to: Route::Library {}, title: "All courses", "aria-label": "All courses",
+                Link { class: "titlebar-brand", to: Route::Library {}, title: tr("All courses"), "aria-label": tr("All courses"),
                     span { class: "brand-mark", "aria-hidden": "true" }
                 }
-                div { class: "qat", role: "toolbar", "aria-label": "Quick access",
-                    QatButton { icon: "save", tip: "Save (⌘S)", cmd: Cmd::Save }
-                    QatButton { icon: "undo", tip: "Undo (⌘Z)", cmd: Cmd::Undo }
-                    QatButton { icon: "redo", tip: "Redo (⇧⌘Z)", cmd: Cmd::Redo }
+                div { class: "qat", role: "toolbar", "aria-label": tr("Quick access"),
+                    QatButton { icon: "save", tip: tr("Save (⌘S)"), cmd: Cmd::Save }
+                    QatButton { icon: "undo", tip: tr("Undo (⌘Z)"), cmd: Cmd::Undo }
+                    QatButton { icon: "redo", tip: tr("Redo (⇧⌘Z)"), cmd: Cmd::Redo }
                     div { class: "tool-pop",
                         button {
                             r#type: "button",
                             class: "qat-button qat-more",
-                            title: "Quick access options",
-                            "aria-label": "Quick access options",
+                            title: tr("Quick access options"),
+                            "aria-label": tr("Quick access options"),
                             "aria-haspopup": "menu",
                             "aria-expanded": if more() { "true" } else { "false" },
                             onclick: move |_| more.toggle(),
                             Icon { name: "chevron-down", size: 12 }
                         }
                         if more() {
-                            PopoverMenu { class: "popover", label: "Quick access options", open: more,
-                                MenuItem { icon: "play-here", label: "Preview from this slide", hint: "⇧F5", onclick: move |_| run(Cmd::Preview, doc, ui) }
-                                MenuItem { icon: "play", label: "Present from the beginning", hint: "F5", onclick: move |_| run(Cmd::Present, doc, ui) }
-                                MenuItem { icon: "library", label: "All courses", onclick: move |_| { nav.push(Route::Library {}); } }
+                            PopoverMenu { class: "popover", label: tr("Quick access options"), open: more,
+                                MenuItem { icon: "play-here", label: tr("Preview from this slide"), hint: "⇧F5", onclick: move |_| run(Cmd::Preview, doc, ui) }
+                                MenuItem { icon: "play", label: tr("Present from the beginning"), hint: "F5", onclick: move |_| run(Cmd::Present, doc, ui) }
+                                MenuItem { icon: "library", label: tr("All courses"), onclick: move |_| { nav.push(Route::Library {}); } }
                             }
                         }
                     }
@@ -197,7 +199,7 @@ fn TitleBar() -> Element {
             div { class: "titlebar-right",
                 SaveText {}
                 if crate::LOCAL {
-                    Link { class: "titlebar-link", to: Route::Assets {}, title: "Your images, audio and video", "Assets" }
+                    Link { class: "titlebar-link", to: Route::Assets {}, title: tr("Your images, audio and video"), {tr("Assets")} }
                 } else {
                     crate::UserMenu {}
                 }
@@ -221,8 +223,8 @@ fn TabStrip() -> Element {
     let mut mounted = use_signal(HashMap::<TabId, Rc<MountedData>>::new);
     rsx! {
         div { class: "office-tabs",
-            button { r#type: "button", class: "office-file", onclick: move |_| { ui.backstage_page.set("info"); ui.backstage.set(true) }, "File" }
-            div { class: "office-tablist", role: "tablist", "aria-label": "Ribbon",
+            button { r#type: "button", class: "office-file", onclick: move |_| { ui.backstage_page.set("info"); ui.backstage.set(true) }, {tr("File")} }
+            div { class: "office-tablist", role: "tablist", "aria-label": tr("Ribbon"),
                 for id in tabs.clone() {
                     button {
                         key: "{id:?}",
@@ -249,19 +251,19 @@ fn TabStrip() -> Element {
                                 }
                             }
                         },
-                        "{id.tab().label}"
+                        {tr(id.tab().label)}
                     }
                 }
             }
             span { class: "studio-spacer" }
-            button { r#type: "button", class: "office-icon", title: "Help", "aria-label": "Help", onclick: move |_| { ui.ribbon_tab.set(TabId::Help); ui.ribbon_collapsed.set(false) },
+            button { r#type: "button", class: "office-icon", title: tr("Help"), "aria-label": tr("Help"), onclick: move |_| { ui.ribbon_tab.set(TabId::Help); ui.ribbon_collapsed.set(false) },
                 Icon { name: "question", size: 16 }
             }
             button {
                 r#type: "button",
                 class: "office-icon",
-                title: if collapsed { "Expand the ribbon" } else { "Collapse the ribbon" },
-                "aria-label": if collapsed { "Expand the ribbon" } else { "Collapse the ribbon" },
+                title: if collapsed { tr("Expand the ribbon") } else { tr("Collapse the ribbon") },
+                "aria-label": if collapsed { tr("Expand the ribbon") } else { tr("Collapse the ribbon") },
                 "aria-expanded": if collapsed { "false" } else { "true" },
                 onclick: move |_| ui.ribbon_collapsed.toggle(),
                 Icon { name: if collapsed { "chevron-down" } else { "arrow-up" }, size: 14 }
@@ -331,7 +333,7 @@ fn ItemView(item: Item) -> Element {
     match item {
         Item::Big(b) => rsx! { BigButton { btn: b } },
         Item::BigSplit(b, menu) => rsx! { SplitButton { btn: b, menu } },
-        Item::BigMenu { label, tip, icon, menu } => rsx! { MenuButton { label, tip, icon, menu } },
+        Item::BigMenu { label, tip, icon, menu } => rsx! { MenuButton { label: tr(label), tip: tr(tip), icon, menu } },
         Item::Stack(bs) => rsx! {
             div { class: "ribbon-stack",
                 for b in bs.iter() {
@@ -352,9 +354,9 @@ fn BigButton(btn: Btn) -> Element {
     let class = if pressed == Some(true) { "ribbon-big active" } else { "ribbon-big" };
     if let Cmd::Help(page) = btn.cmd {
         return rsx! {
-            a { class: "{class}", href: page.url(), target: "_blank", rel: "noopener noreferrer", title: "{btn.tip}", "aria-label": "{btn.tip}",
+            a { class: "{class}", href: page.url(), target: "_blank", rel: "noopener noreferrer", title: tr(btn.tip), "aria-label": tr(btn.tip),
                 Icon { name: btn.icon, size: 32 }
-                span { class: "ribbon-label", "{btn.label}" }
+                span { class: "ribbon-label", {tr(btn.label)} }
             }
         };
     }
@@ -362,13 +364,13 @@ fn BigButton(btn: Btn) -> Element {
         button {
             r#type: "button",
             class: "{class}",
-            title: "{btn.tip}",
-            "aria-label": "{btn.tip}",
+            title: tr(btn.tip),
+            "aria-label": tr(btn.tip),
             "aria-pressed": pressed.map(|p| if p { "true" } else { "false" }),
             disabled: !btn.cmd.enabled(&st),
             onclick: move |_| run(btn.cmd, doc, ui),
             Icon { name: btn.icon, size: 32 }
-            span { class: "ribbon-label", "{btn.label}" }
+            span { class: "ribbon-label", {tr(btn.label)} }
         }
     }
 }
@@ -382,9 +384,9 @@ fn SmallButton(btn: Btn) -> Element {
     let class = if pressed == Some(true) { "ribbon-small active" } else { "ribbon-small" };
     if let Cmd::Help(page) = btn.cmd {
         return rsx! {
-            a { class: "{class}", href: page.url(), target: "_blank", rel: "noopener noreferrer", title: "{btn.tip}", "aria-label": "{btn.tip}",
+            a { class: "{class}", href: page.url(), target: "_blank", rel: "noopener noreferrer", title: tr(btn.tip), "aria-label": tr(btn.tip),
                 Icon { name: btn.icon }
-                span { class: "ribbon-label", "{btn.label}" }
+                span { class: "ribbon-label", {tr(btn.label)} }
             }
         };
     }
@@ -392,13 +394,13 @@ fn SmallButton(btn: Btn) -> Element {
         button {
             r#type: "button",
             class: "{class}",
-            title: "{btn.tip}",
-            "aria-label": "{btn.tip}",
+            title: tr(btn.tip),
+            "aria-label": tr(btn.tip),
             "aria-pressed": pressed.map(|p| if p { "true" } else { "false" }),
             disabled: !btn.cmd.enabled(&st),
             onclick: move |_| run(btn.cmd, doc, ui),
             Icon { name: btn.icon }
-            span { class: "ribbon-label", "{btn.label}" }
+            span { class: "ribbon-label", {tr(btn.label)} }
         }
     }
 }
@@ -438,23 +440,23 @@ fn SplitButton(btn: Btn, menu: Menu) -> Element {
             button {
                 r#type: "button",
                 class: "ribbon-big split-top",
-                title: "{btn.tip}",
-                "aria-label": "{btn.tip}",
+                title: tr(btn.tip),
+                "aria-label": tr(btn.tip),
                 onclick: move |_| run(btn.cmd, doc, ui),
                 Icon { name: btn.icon, size: 32 }
             }
             button {
                 r#type: "button",
                 class: if open() { "ribbon-splitarrow open" } else { "ribbon-splitarrow" },
-                title: "{btn.label}: choose a layout",
-                "aria-label": "{btn.label}: choose a layout",
+                title: trf!("{label}: choose a layout", label = tr(btn.label)),
+                "aria-label": trf!("{label}: choose a layout", label = tr(btn.label)),
                 "aria-haspopup": "menu",
                 "aria-expanded": if open() { "true" } else { "false" },
                 onclick: move |_| open.toggle(),
-                span { class: "ribbon-label", "{btn.label}" Icon { name: "chevron-down", size: 10 } }
+                span { class: "ribbon-label", {tr(btn.label)} Icon { name: "chevron-down", size: 10 } }
             }
             if open() {
-                PopoverMenu { class: "popover wide", label: "{btn.label}", open, MenuBody { menu } }
+                PopoverMenu { class: "popover wide", label: tr(btn.label), open, MenuBody { menu } }
             }
         }
     }
@@ -477,9 +479,9 @@ fn MenuBody(menu: Menu) -> Element {
         for (i, e) in menu.entries().into_iter().enumerate() {
             match e {
                 Entry::Cmd { cmd, label, icon } => rsx! {
-                    MenuItem { key: "{i}", icon, label, onclick: move |_| run(cmd, doc, ui) }
+                    MenuItem { key: "{i}", icon, label: tr(label), onclick: move |_| run(cmd, doc, ui) }
                 },
-                Entry::Title(t) => rsx! { div { key: "{i}", class: "popover-title", "{t}" } },
+                Entry::Title(t) => rsx! { div { key: "{i}", class: "popover-title", {tr(t)} } },
                 Entry::Rule => rsx! { hr { key: "{i}" } },
                 Entry::Templates => rsx! {
                     if uses_pack { crate::editor::themes::TemplateMenu { key: "{i}" } }
@@ -496,22 +498,22 @@ fn WidgetView(widget: Widget) -> Element {
         Widget::TextFormat => rsx! { div { class: "ribbon-text", home::TextTools {} } },
         Widget::ShapeColours => rsx! { home::ShapeTools {} },
         Widget::ArrangeTools => rsx! {
-            div { class: "tool-cluster ribbon-arrange", role: "group", "aria-label": "Arrange",
+            div { class: "tool-cluster ribbon-arrange", role: "group", "aria-label": tr("Arrange"),
                 home::ArrangeMenu {}
                 crate::editor::canvas::AlignMenu {}
                 crate::editor::canvas::FlipTools {}
             }
         },
         Widget::PicturePicker => rsx! {
-            super::BigUpload { icon: "picture", label: "Picture", tip: "Add a picture", accept: "image/*", on_pick: move |e| insert::upload_and_insert(doc, e) }
+            super::BigUpload { icon: "picture", label: tr("Picture"), tip: tr("Add a picture"), accept: "image/*", on_pick: move |e| insert::upload_and_insert(doc, e) }
         },
         Widget::MediaPicker => rsx! {
-            super::BigUpload { icon: "video", label: "Video or Audio", tip: "Add video or audio", accept: "video/*,audio/*", on_pick: move |e| insert::upload_and_insert(doc, e) }
+            super::BigUpload { icon: "video", label: tr("Video or Audio"), tip: tr("Add video or audio"), accept: "video/*,audio/*", on_pick: move |e| insert::upload_and_insert(doc, e) }
         },
         Widget::Components => rsx! { div { class: "ribbon-stack", insert::ComponentsMenu {} } },
         Widget::GridMenu => rsx! {
             div { class: "ribbon-stack",
-                super::Popover { icon: "grid", title: "Guides and grid settings", label: "Grid options", crate::editor::canvas::GridMenuItems {} }
+                super::Popover { icon: "grid", title: tr("Guides and grid settings"), label: tr("Grid options"), crate::editor::canvas::GridMenuItems {} }
             }
         },
         Widget::Review => rsx! { div { class: "ribbon-stack", review::ReviewButton {} } },
@@ -533,21 +535,21 @@ pub fn DocTabs() -> Element {
     let current = doc.slide.read().clone();
     let position = course.slides().position(|s| s.id() == &current).map(|i| i + 1).unwrap_or(1);
     let name = doc.current_slide().map(|s| s.base.name.clone()).unwrap_or_default();
-    let label = if name.trim().is_empty() { format!("Slide {position}") } else { format!("{position}. {name}") };
+    let label = if name.trim().is_empty() { trf!("Slide {position}", position = position) } else { format!("{position}. {name}") };
     let story = (ui.story)();
     let phone = (ui.phone_view)();
     rsx! {
         div { class: "doctabs",
-            div { class: "doctabs-list", role: "tablist", "aria-label": "Open views",
-                button { r#type: "button", role: "tab", class: if story { "doctab on" } else { "doctab" }, "aria-selected": if story { "true" } else { "false" }, onclick: move |_| ui.story.set(true), "Story View" }
+            div { class: "doctabs-list", role: "tablist", "aria-label": tr("Open views"),
+                button { r#type: "button", role: "tab", class: if story { "doctab on" } else { "doctab" }, "aria-selected": if story { "true" } else { "false" }, onclick: move |_| ui.story.set(true), {tr("Story View")} }
                 button { r#type: "button", role: "tab", class: if story { "doctab" } else { "doctab on" }, "aria-selected": if story { "false" } else { "true" }, onclick: move |_| ui.story.set(false), "{label}" }
             }
             span { class: "studio-spacer" }
-            span { class: "doctabs-device", role: "group", "aria-label": "Show the slide on",
-                button { r#type: "button", class: if phone { "doctab-icon" } else { "doctab-icon on" }, "aria-pressed": if phone { "false" } else { "true" }, title: "Desktop", "aria-label": "Desktop", onclick: move |_| ui.phone_view.set(false),
+            span { class: "doctabs-device", role: "group", "aria-label": tr("Show the slide on"),
+                button { r#type: "button", class: if phone { "doctab-icon" } else { "doctab-icon on" }, "aria-pressed": if phone { "false" } else { "true" }, title: tr("Desktop"), "aria-label": tr("Desktop"), onclick: move |_| ui.phone_view.set(false),
                     Icon { name: "desktop", size: 16 }
                 }
-                button { r#type: "button", class: if phone { "doctab-icon on" } else { "doctab-icon" }, "aria-pressed": if phone { "true" } else { "false" }, title: "Phone, held upright", "aria-label": "Phone", onclick: move |_| ui.phone_view.set(true),
+                button { r#type: "button", class: if phone { "doctab-icon on" } else { "doctab-icon" }, "aria-pressed": if phone { "true" } else { "false" }, title: tr("Phone, held upright"), "aria-label": tr("Phone"), onclick: move |_| ui.phone_view.set(true),
                     Icon { name: "phone", size: 16 }
                 }
             }
@@ -585,18 +587,18 @@ pub fn Dock() -> Element {
             chosen.set(DockTab::Review);
         }
     });
-    let mut tabs = vec![(DockTab::Slide, "Slide")];
+    let mut tabs = vec![(DockTab::Slide, tr("Slide"))];
     if (ui.animation_pane)() {
-        tabs.push((DockTab::Animations, "Animations"));
+        tabs.push((DockTab::Animations, tr("Animations")));
     }
     if (ui.review_pane)() {
-        tabs.push((DockTab::Review, "Review"));
+        tabs.push((DockTab::Review, tr("Review")));
     }
     let active = if tabs.iter().any(|(t, _)| *t == chosen()) { chosen() } else { DockTab::Slide };
     let one_block = doc.selection.read().len() == 1;
     rsx! {
-        div { class: "dock", role: "complementary", "aria-label": "Side panel",
-            div { class: "dock-tabs", role: "tablist", "aria-label": "Side panel",
+        div { class: "dock", role: "complementary", "aria-label": tr("Side panel"),
+            div { class: "dock-tabs", role: "tablist", "aria-label": tr("Side panel"),
                 for (t, label) in tabs.iter().copied() {
                     button {
                         key: "{label}",
@@ -612,8 +614,8 @@ pub fn Dock() -> Element {
             div { class: "dock-body",
                 match active {
                     DockTab::Slide => rsx! {
-                        DockSection { title: "Triggers", open: ui.triggers_pane, triggers::TriggersPane {} }
-                        DockSection { title: if one_block { "Properties" } else { "Slide Properties" }, open: ui.format_pane, inspector::Inspector {} }
+                        DockSection { title: tr("Triggers"), open: ui.triggers_pane, triggers::TriggersPane {} }
+                        DockSection { title: if one_block { tr("Properties") } else { tr("Slide Properties") }, open: ui.format_pane, inspector::Inspector {} }
                     },
                     DockTab::Animations => rsx! { animation_pane::AnimationPane {} },
                     DockTab::Review => rsx! { review::ReviewPane {} },

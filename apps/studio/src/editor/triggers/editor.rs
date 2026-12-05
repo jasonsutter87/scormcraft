@@ -13,6 +13,7 @@ use super::event_fields::EventFields;
 use super::lookup::Lookup;
 use super::model::{check_trigger, starting_condition, with_trigger};
 use super::sentence::Sentence;
+use crate::i18n::tr;
 use super::TriggerDraft;
 use crate::editor::a11y;
 use crate::editor::ui::Ui;
@@ -63,7 +64,7 @@ pub fn TriggerEditor(draft: TriggerDraft) -> Element {
                 class: "dialog wide trigger-dialog",
                 role: "dialog",
                 "aria-modal": "true",
-                "aria-label": if draft.is_new { "New trigger" } else { "Edit trigger" },
+                "aria-label": if draft.is_new { tr("New trigger") } else { tr("Edit trigger") },
                 tabindex: "-1",
                 onmounted: {
                     let dom_id = dom_id.clone();
@@ -78,11 +79,11 @@ pub fn TriggerEditor(draft: TriggerDraft) -> Element {
                         ui.trigger_editor.set(None);
                     }
                 },
-                div { class: "dialog-title", if draft.is_new { "New trigger" } else { "Edit trigger" } }
+                div { class: "dialog-title", if draft.is_new { {tr("New trigger")} } else { {tr("Edit trigger")} } }
                 div { class: "trigger-body",
                     ActionsSection { trigger, slide: slide_id.clone(), selected: selected.clone() }
                     section { class: "trigger-section",
-                        h3 { "When this happens" }
+                        h3 { {tr("When this happens")} }
                         EventFields { trigger, slide: slide_id.clone(), selected }
                     }
                     ConditionsSection { trigger, slide: slide_id.clone(), can_add: can_add_condition }
@@ -102,8 +103,8 @@ pub fn TriggerEditor(draft: TriggerDraft) -> Element {
                     p { class: "studio-error", role: "alert", "{e}" }
                 }
                 div { class: "dialog-actions",
-                    button { r#type: "button", class: "studio-button ghost", onclick: move |_| ui.trigger_editor.set(None), "Cancel" }
-                    button { r#type: "button", class: "studio-button", disabled: !problems.is_empty(), onclick: save, "OK" }
+                    button { r#type: "button", class: "studio-button ghost", onclick: move |_| ui.trigger_editor.set(None), {tr("Cancel")} }
+                    button { r#type: "button", class: "studio-button", disabled: !problems.is_empty(), onclick: save, {tr("OK")} }
                 }
             }
         }
@@ -126,7 +127,7 @@ fn ActionsSection(trigger: Signal<Trigger>, slide: Id, selected: Option<Id>) -> 
     };
     rsx! {
         section { class: "trigger-section",
-            h3 { "Do this" }
+            h3 { {tr("Do this")} }
             for i in 0..count {
                 div { class: "action-card", key: "{i}",
                     div { class: "action-card-head",
@@ -135,8 +136,8 @@ fn ActionsSection(trigger: Signal<Trigger>, slide: Id, selected: Option<Id>) -> 
                         button {
                             r#type: "button",
                             class: "studio-icon-button",
-                            title: "Run earlier",
-                            "aria-label": "Move this action up",
+                            title: tr("Run earlier"),
+                            "aria-label": tr("Move this action up"),
                             disabled: i == 0,
                             onclick: move |_| trigger.write().actions.swap(i, i - 1),
                             "↑"
@@ -144,8 +145,8 @@ fn ActionsSection(trigger: Signal<Trigger>, slide: Id, selected: Option<Id>) -> 
                         button {
                             r#type: "button",
                             class: "studio-icon-button",
-                            title: "Run later",
-                            "aria-label": "Move this action down",
+                            title: tr("Run later"),
+                            "aria-label": tr("Move this action down"),
                             disabled: i + 1 >= count,
                             onclick: move |_| trigger.write().actions.swap(i, i + 1),
                             "↓"
@@ -153,8 +154,8 @@ fn ActionsSection(trigger: Signal<Trigger>, slide: Id, selected: Option<Id>) -> 
                         button {
                             r#type: "button",
                             class: "studio-icon-button",
-                            title: "Remove this action",
-                            "aria-label": "Remove this action",
+                            title: tr("Remove this action"),
+                            "aria-label": tr("Remove this action"),
                             disabled: count <= 1,
                             onclick: move |_| { trigger.write().actions.remove(i); },
                             "✕"
@@ -168,7 +169,7 @@ fn ActionsSection(trigger: Signal<Trigger>, slide: Id, selected: Option<Id>) -> 
                 class: "studio-button small ghost",
                 disabled: count >= MAX_ACTIONS,
                 onclick: add,
-                "+ Add another action"
+                {tr("+ Add another action")}
             }
         }
     }
@@ -190,16 +191,16 @@ fn ConditionsSection(trigger: Signal<Trigger>, slide: Id, can_add: bool) -> Elem
     };
     rsx! {
         section { class: "trigger-section",
-            h3 { "Only if" }
+            h3 { {tr("Only if")} }
             if count == 0 {
-                p { class: "studio-muted", "No conditions: it always runs." }
+                p { class: "studio-muted", {tr("No conditions: it always runs.")} }
             }
             for i in 0..count {
                 ConditionRow { key: "{i}", trigger, index: i, slide: slide.clone() }
             }
-            button { r#type: "button", class: "studio-button small ghost", disabled: !can_add, onclick: add, "+ Add a condition" }
+            button { r#type: "button", class: "studio-button small ghost", disabled: !can_add, onclick: add, {tr("+ Add a condition")} }
             if doc.course.read().variables.is_empty() {
-                p { class: "studio-muted", "Conditions test variables. Add one with Variables first." }
+                p { class: "studio-muted", {tr("Conditions test variables. Add one with Variables first.")} }
             }
         }
     }
@@ -215,14 +216,14 @@ fn OptionsSection(trigger: Signal<Trigger>) -> Element {
         section { class: "trigger-section",
             label { class: "studio-check",
                 input { r#type: "checkbox", checked: once, onchange: move |e| trigger.write().once = e.checked() }
-                span { "Run only once each time the slide is visited" }
+                span { {tr("Run only once each time the slide is visited")} }
             }
             label { class: "studio-check",
                 input { r#type: "checkbox", checked: enabled, onchange: move |e| trigger.write().enabled = e.checked() }
-                span { "Enabled" }
+                span { {tr("Enabled")} }
             }
             label { class: "studio-field wide",
-                span { "Name (optional)" }
+                span { {tr("Name (optional)")} }
                 input {
                     r#type: "text",
                     value: "{name}",

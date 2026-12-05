@@ -27,6 +27,8 @@ use super::icons::Icon;
 use super::thumbnails::RenameField;
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 // ---------------------------------------------------------------------------
 // What the canvas edits
@@ -230,15 +232,15 @@ pub fn LayersPane() -> Element {
     let eyes = (ui.layer_eyes)();
     let count = slide.base.layers.len();
     rsx! {
-        aside { class: "layers-pane", "aria-label": "Layers",
+        aside { class: "layers-pane", "aria-label": tr("Layers"),
             div { class: "pane-title",
-                span { "Layers" }
+                span { {tr("Layers")} }
                 span { class: "layers-pane-tools",
                     super::popout::PopOutButton { which: super::ui::Popout::Layers }
-                    button { r#type: "button", class: "tool", title: "New layer", "aria-label": "New layer", onclick: move |_| add_layer(doc),
+                    button { r#type: "button", class: "tool", title: tr("New layer"), "aria-label": tr("New layer"), onclick: move |_| add_layer(doc),
                         Icon { name: "add", size: 18 }
                     }
-                    button { r#type: "button", class: "tool", title: "Close", "aria-label": "Close layers", onclick: move |_| ui.layers_pane.set(false),
+                    button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close layers"), onclick: move |_| ui.layers_pane.set(false),
                         Icon { name: "close", size: 18 }
                     }
                 }
@@ -259,12 +261,12 @@ pub fn LayersPane() -> Element {
                     span { class: "layer-eye-gap" }
                     button { r#type: "button", class: "layer-name", onclick: move |_| doc.edit_layer(None),
                         Icon { name: "slide", size: 16 }
-                        span { "Base layer" }
+                        span { {tr("Base layer")} }
                     }
                 }
             }
             if count == 0 {
-                p { class: "layers-hint", "Layers hold pop-ups, feedback and other content that appears on top of the slide, shown by a trigger." }
+                p { class: "layers-hint", {tr("Layers hold pop-ups, feedback and other content that appears on top of the slide, shown by a trigger.")} }
             }
             super::objects::ObjectsList {}
         }
@@ -292,13 +294,13 @@ fn LayerRow(layer: SlideLayer, active: bool, shown: bool, can_up: bool, can_down
                 // The eye is a view setting: say so, since an imported layer
                 // with its eye off reads as "hidden" otherwise.
                 title: if active {
-                    "The layer being edited is always shown"
+                    tr("The layer being edited is always shown")
                 } else if visible {
-                    "Shown while you edit. Click to hide it here; learners see it when a trigger shows it"
+                    tr("Shown while you edit. Click to hide it here; learners see it when a trigger shows it")
                 } else {
-                    "Hidden while you edit. Click to show it here; learners see it when a trigger shows it"
+                    tr("Hidden while you edit. Click to show it here; learners see it when a trigger shows it")
                 },
-                "aria-label": "Show {layer.name} while editing",
+                "aria-label": trf!("Show {name} while editing", name = layer.name),
                 "aria-pressed": if visible { "true" } else { "false" },
                 disabled: active,
                 onclick: move |_| {
@@ -324,7 +326,7 @@ fn LayerRow(layer: SlideLayer, active: bool, shown: bool, can_up: bool, can_down
                 button {
                     r#type: "button",
                     class: "layer-name",
-                    title: "Click to edit this layer, double-click or press F2 to rename",
+                    title: tr("Click to edit this layer, double-click or press F2 to rename"),
                     "aria-current": if active { "true" } else { "false" },
                     onclick: move |_| doc.edit_layer(Some(select_id.clone())),
                     ondoubleclick: move |_| renaming.set(true),
@@ -334,32 +336,32 @@ fn LayerRow(layer: SlideLayer, active: bool, shown: bool, can_up: bool, can_down
                     },
                     Icon { name: "layers", size: 16 }
                     span { "{layer.name}" }
-                    if layer.is_dialog { em { title: "Modal: dims the slide behind it", "Modal" } }
+                    if layer.is_dialog { em { title: tr("Modal: dims the slide behind it"), {tr("Modal")} } }
                 }
             }
             if active && !renaming() {
                 span { class: "layer-actions",
-                    button { r#type: "button", class: "tool", title: "Move up", "aria-label": "Move layer up", disabled: !can_up,
+                    button { r#type: "button", class: "tool", title: tr("Move up"), "aria-label": tr("Move layer up"), disabled: !can_up,
                         onclick: move |_| {
                             actions::patch_slide(doc, "layers", |s| { move_layer(s, &up_id, true); });
                             doc.seal();
                         },
                         Icon { name: "arrow-up", size: 16 }
                     }
-                    button { r#type: "button", class: "tool", title: "Move down", "aria-label": "Move layer down", disabled: !can_down,
+                    button { r#type: "button", class: "tool", title: tr("Move down"), "aria-label": tr("Move layer down"), disabled: !can_down,
                         onclick: move |_| {
                             actions::patch_slide(doc, "layers", |s| { move_layer(s, &down_id, false); });
                             doc.seal();
                         },
                         Icon { name: "arrow-down", size: 16 }
                     }
-                    button { r#type: "button", class: "tool", title: "Duplicate layer", "aria-label": "Duplicate layer", onclick: move |_| duplicate_layer(doc, &dup_id),
+                    button { r#type: "button", class: "tool", title: tr("Duplicate layer"), "aria-label": tr("Duplicate layer"), onclick: move |_| duplicate_layer(doc, &dup_id),
                         Icon { name: "duplicate", size: 16 }
                     }
-                    button { r#type: "button", class: "tool", title: "Layer properties", "aria-label": "Layer properties", onclick: move |_| ui.layer_props.set(Some(props_id.clone())),
+                    button { r#type: "button", class: "tool", title: tr("Layer properties"), "aria-label": tr("Layer properties"), onclick: move |_| ui.layer_props.set(Some(props_id.clone())),
                         Icon { name: "settings", size: 16 }
                     }
-                    button { r#type: "button", class: "tool", title: "Delete layer", "aria-label": "Delete layer", onclick: move |_| delete_layer(doc, ui, &del_id),
+                    button { r#type: "button", class: "tool", title: tr("Delete layer"), "aria-label": tr("Delete layer"), onclick: move |_| delete_layer(doc, ui, &del_id),
                         Icon { name: "delete", size: 16 }
                     }
                 }
@@ -373,15 +375,15 @@ fn LayerRow(layer: SlideLayer, active: bool, shown: bool, can_up: bool, can_down
 // ---------------------------------------------------------------------------
 
 const ANCHORS: [(Anchor, &str, &str); 5] = [
-    (Anchor::TopLeft, "top-left", "Top left"),
-    (Anchor::TopRight, "top-right", "Top right"),
-    (Anchor::BottomLeft, "bottom-left", "Bottom left"),
-    (Anchor::BottomRight, "bottom-right", "Bottom right"),
-    (Anchor::Center, "center", "Centre"),
+    (Anchor::TopLeft, "top-left", mark("Top left")),
+    (Anchor::TopRight, "top-right", mark("Top right")),
+    (Anchor::BottomLeft, "bottom-left", mark("Bottom left")),
+    (Anchor::BottomRight, "bottom-right", mark("Bottom right")),
+    (Anchor::Center, "center", mark("Centre")),
 ];
 
 fn anchor_options() -> Vec<(String, String)> {
-    ANCHORS.iter().map(|(_, v, l)| ((*v).to_owned(), (*l).to_owned())).collect()
+    ANCHORS.iter().map(|(_, v, l)| ((*v).to_owned(), tr(l).to_owned())).collect()
 }
 
 fn anchor_value(a: Option<Anchor>) -> String {
@@ -418,68 +420,68 @@ pub fn LayerProps() -> Element {
     let del_id = id.clone();
     let done = move |_| doc.seal();
     rsx! {
-        Dialog { title: "Layer Properties", on_close: move |_| ui.layer_props.set(None),
+        Dialog { title: tr("Layer Properties"), on_close: move |_| ui.layer_props.set(None),
             Text {
-                label: "Name",
+                label: tr("Name"),
                 value: layer.name.clone(),
                 on_change: move |v: String| if !v.trim().is_empty() { patch_layer(doc, &name_id, "name", |l| l.name = v.trim().to_owned()) },
                 on_done: done,
             }
-            Section { title: "When it appears",
+            Section { title: tr("When it appears"),
                 Toggle {
-                    label: "Show layer when the timeline starts",
-                    hint: "Otherwise a trigger shows it.",
+                    label: tr("Show layer when the timeline starts"),
+                    hint: tr("Otherwise a trigger shows it."),
                     value: layer.visible,
                     on_change: flag("visible", |l, v| l.visible = v),
                 }
                 Toggle {
-                    label: "Hide layer when the timeline ends",
+                    label: tr("Hide layer when the timeline ends"),
                     value: layer.hide_on_timeline_end,
                     on_change: flag("hideOnTimelineEnd", |l, v| l.hide_on_timeline_end = v),
                 }
                 Choice {
-                    label: "When the slide is revisited",
+                    label: tr("When the slide is revisited"),
                     value: if layer.revisit_behavior == LayerRevisit::Resume { "resume" } else { "reset" },
-                    options: vec![("reset".into(), "Reset to its initial state".into()), ("resume".into(), "Resume where it was left".into())],
+                    options: vec![("reset".into(), tr("Reset to its initial state").into()), ("resume".into(), tr("Resume where it was left").into())],
                     on_change: move |v: String| {
                         patch_layer(doc, &revisit_id, "revisitBehavior", |l| l.revisit_behavior = if v == "resume" { LayerRevisit::Resume } else { LayerRevisit::Reset });
                         doc.seal();
                     },
                 }
             }
-            Section { title: "While it is showing",
+            Section { title: tr("While it is showing"),
                 Toggle {
-                    label: "Modal: dim the slide behind it",
-                    hint: "Shows the layer as a dialog and blocks the slide behind it.",
+                    label: tr("Modal: dim the slide behind it"),
+                    hint: tr("Shows the layer as a dialog and blocks the slide behind it."),
                     value: layer.is_dialog,
                     on_change: flag("isDialog", |l, v| l.is_dialog = v),
                 }
                 Toggle {
-                    label: "Prevent clicking on the base layer",
+                    label: tr("Prevent clicking on the base layer"),
                     value: layer.prevent_base_interaction,
                     on_change: flag("preventBaseInteraction", |l, v| l.prevent_base_interaction = v),
                 }
                 Toggle {
-                    label: "Hide objects on the base layer",
+                    label: tr("Hide objects on the base layer"),
                     value: layer.hide_base_objects,
                     on_change: flag("hideBaseObjects", |l, v| l.hide_base_objects = v),
                 }
                 Toggle {
-                    label: "Hide other layers",
+                    label: tr("Hide other layers"),
                     value: layer.hide_other_layers,
                     on_change: flag("hideOtherLayers", |l, v| l.hide_other_layers = v),
                 }
                 Toggle {
-                    label: "Pause the base layer's timeline",
+                    label: tr("Pause the base layer's timeline"),
                     value: layer.pause_base_timeline,
                     on_change: flag("pauseBaseTimeline", |l, v| l.pause_base_timeline = v),
                 }
             }
-            Section { title: "Size",
+            Section { title: tr("Size"),
                 Choice {
-                    label: "Layer size",
+                    label: tr("Layer size"),
                     value: if partial { "custom" } else { "full" },
-                    options: vec![("full".into(), "Full slide".into()), ("custom".into(), "Part of the slide".into())],
+                    options: vec![("full".into(), tr("Full slide").into()), ("custom".into(), tr("Part of the slide").into())],
                     on_change: move |v: String| {
                         patch_layer(doc, &size_id, "size", |l| {
                             if v == "custom" {
@@ -497,21 +499,21 @@ pub fn LayerProps() -> Element {
                 }
                 if partial {
                     Number {
-                        label: "Width",
+                        label: tr("Width"),
                         unit: "%",
                         value: layer.width_pct.unwrap_or(100.0),
                         on_change: move |v: f64| patch_layer(doc, &w_id, "widthPct", |l| l.width_pct = Some(v.clamp(1.0, 100.0))),
                         on_done: done,
                     }
                     Number {
-                        label: "Height",
+                        label: tr("Height"),
                         unit: "%",
                         value: layer.height_pct.unwrap_or(100.0),
                         on_change: move |v: f64| patch_layer(doc, &h_id, "heightPct", |l| l.height_pct = Some(v.clamp(1.0, 100.0))),
                         on_done: done,
                     }
                     Choice {
-                        label: "Pinned to",
+                        label: tr("Pinned to"),
                         value: anchor_value(layer.anchor),
                         options: anchor_options(),
                         on_change: move |v: String| {
@@ -525,9 +527,9 @@ pub fn LayerProps() -> Element {
                 button { r#type: "button", class: "studio-button ghost", onclick: move |_| {
                     delete_layer(doc, ui, &del_id);
                     ui.layer_props.set(None);
-                }, "Delete layer" }
+                }, {tr("Delete layer")} }
                 span { class: "studio-spacer" }
-                button { r#type: "button", class: "studio-button", onclick: move |_| ui.layer_props.set(None), "Done" }
+                button { r#type: "button", class: "studio-button", onclick: move |_| ui.layer_props.set(None), {tr("Done")} }
             }
         }
     }

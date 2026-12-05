@@ -11,9 +11,11 @@ use scormcraft_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPa
 use scormcraft_core::Id;
 
 use super::actions::{selected_blocks, ANIMATION_MS};
+use super::inspector::type_label;
 use super::layers::{self, edit_blocks, patch_scope};
 use scormcraft_edit::ops::{find_in, find_in_mut};
 use super::Doc;
+use crate::i18n::{mark, tr};
 
 /// What an effect does to its block.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -31,9 +33,9 @@ impl Category {
 
     pub fn label(self) -> &'static str {
         match self {
-            Category::Entrance => "Entrance",
-            Category::Emphasis => "Emphasis",
-            Category::Exit => "Exit",
+            Category::Entrance => mark("Entrance"),
+            Category::Emphasis => mark("Emphasis"),
+            Category::Exit => mark("Exit"),
         }
     }
 
@@ -49,51 +51,51 @@ impl Category {
 
 /// Every effect the player can play, by category, with its name.
 pub const EFFECTS: [(AnimationType, Category, &str); 26] = [
-    (AnimationType::FadeIn, Category::Entrance, "Fade"),
-    (AnimationType::SlideUp, Category::Entrance, "Fly in from below"),
-    (AnimationType::SlideDown, Category::Entrance, "Fly in from above"),
-    (AnimationType::SlideLeft, Category::Entrance, "Fly in from right"),
-    (AnimationType::SlideRight, Category::Entrance, "Fly in from left"),
-    (AnimationType::ZoomIn, Category::Entrance, "Zoom"),
-    (AnimationType::Grow, Category::Entrance, "Grow"),
-    (AnimationType::BounceIn, Category::Entrance, "Bounce"),
-    (AnimationType::SpinIn, Category::Entrance, "Spin in"),
-    (AnimationType::Flip, Category::Entrance, "Flip"),
-    (AnimationType::Wipe, Category::Entrance, "Wipe"),
-    (AnimationType::Typewriter, Category::Entrance, "Typewriter"),
-    (AnimationType::Blur, Category::Entrance, "Blur in"),
-    (AnimationType::Pulse, Category::Emphasis, "Pulse"),
-    (AnimationType::Shake, Category::Emphasis, "Shake"),
-    (AnimationType::Spin, Category::Emphasis, "Spin"),
-    (AnimationType::Float, Category::Emphasis, "Float"),
-    (AnimationType::FadeOut, Category::Exit, "Fade out"),
-    (AnimationType::ZoomOut, Category::Exit, "Zoom out"),
-    (AnimationType::Shrink, Category::Exit, "Shrink"),
-    (AnimationType::BounceOut, Category::Exit, "Bounce out"),
-    (AnimationType::SlideOutLeft, Category::Exit, "Fly out to left"),
-    (AnimationType::SlideOutRight, Category::Exit, "Fly out to right"),
-    (AnimationType::SlideOutUp, Category::Exit, "Fly out to top"),
-    (AnimationType::SlideOutDown, Category::Exit, "Fly out to bottom"),
-    (AnimationType::SpinOut, Category::Exit, "Spin out"),
+    (AnimationType::FadeIn, Category::Entrance, mark("Fade")),
+    (AnimationType::SlideUp, Category::Entrance, mark("Fly in from below")),
+    (AnimationType::SlideDown, Category::Entrance, mark("Fly in from above")),
+    (AnimationType::SlideLeft, Category::Entrance, mark("Fly in from right")),
+    (AnimationType::SlideRight, Category::Entrance, mark("Fly in from left")),
+    (AnimationType::ZoomIn, Category::Entrance, mark("Zoom")),
+    (AnimationType::Grow, Category::Entrance, mark("Grow")),
+    (AnimationType::BounceIn, Category::Entrance, mark("Bounce")),
+    (AnimationType::SpinIn, Category::Entrance, mark("Spin in")),
+    (AnimationType::Flip, Category::Entrance, mark("Flip")),
+    (AnimationType::Wipe, Category::Entrance, mark("Wipe")),
+    (AnimationType::Typewriter, Category::Entrance, mark("Typewriter")),
+    (AnimationType::Blur, Category::Entrance, mark("Blur in")),
+    (AnimationType::Pulse, Category::Emphasis, mark("Pulse")),
+    (AnimationType::Shake, Category::Emphasis, mark("Shake")),
+    (AnimationType::Spin, Category::Emphasis, mark("Spin")),
+    (AnimationType::Float, Category::Emphasis, mark("Float")),
+    (AnimationType::FadeOut, Category::Exit, mark("Fade out")),
+    (AnimationType::ZoomOut, Category::Exit, mark("Zoom out")),
+    (AnimationType::Shrink, Category::Exit, mark("Shrink")),
+    (AnimationType::BounceOut, Category::Exit, mark("Bounce out")),
+    (AnimationType::SlideOutLeft, Category::Exit, mark("Fly out to left")),
+    (AnimationType::SlideOutRight, Category::Exit, mark("Fly out to right")),
+    (AnimationType::SlideOutUp, Category::Exit, mark("Fly out to top")),
+    (AnimationType::SlideOutDown, Category::Exit, mark("Fly out to bottom")),
+    (AnimationType::SpinOut, Category::Exit, mark("Spin out")),
 ];
 
 /// The easing curves, with their names.
 pub const EASINGS: [(Easing, &str); 6] = [
-    (Easing::Ease, "Smooth"),
-    (Easing::Linear, "Linear"),
-    (Easing::EaseIn, "Ease in"),
-    (Easing::EaseOut, "Ease out"),
-    (Easing::EaseInOut, "Ease in and out"),
-    (Easing::Bounce, "Bounce"),
+    (Easing::Ease, mark("Smooth")),
+    (Easing::Linear, mark("Linear")),
+    (Easing::EaseIn, mark("Ease in")),
+    (Easing::EaseOut, mark("Ease out")),
+    (Easing::EaseInOut, mark("Ease in and out")),
+    (Easing::Bounce, mark("Bounce")),
 ];
 
 /// Motion path shapes, with their names and icons.
 pub const PATHS: [(MotionPathType, &str, &str); 5] = [
-    (MotionPathType::Line, "Line", "line"),
-    (MotionPathType::Arc, "Arc", "path-arc"),
-    (MotionPathType::Circle, "Circle", "circle"),
-    (MotionPathType::Loop, "Loop", "path-loop"),
-    (MotionPathType::Custom, "Custom", "path-custom"),
+    (MotionPathType::Line, mark("Line"), "line"),
+    (MotionPathType::Arc, mark("Arc"), "path-arc"),
+    (MotionPathType::Circle, mark("Circle"), "circle"),
+    (MotionPathType::Loop, mark("Loop"), "path-loop"),
+    (MotionPathType::Custom, mark("Custom"), "path-custom"),
 ];
 
 /// Effects that scale or turn, for which the origin matters.
@@ -107,11 +109,11 @@ pub fn category_of(a: AnimationType) -> Category {
 }
 
 pub fn effect_name(a: AnimationType) -> &'static str {
-    EFFECTS.iter().find(|e| e.0 == a).map_or("None", |e| e.2)
+    EFFECTS.iter().find(|e| e.0 == a).map_or(tr("None"), |e| tr(e.2))
 }
 
 pub fn path_name(k: MotionPathType) -> &'static str {
-    PATHS.iter().find(|p| p.0 == k).map_or("Path", |p| p.1)
+    PATHS.iter().find(|p| p.0 == k).map_or(tr("Path"), |p| tr(p.1))
 }
 
 /// Longest label a list shows before cutting it with an ellipsis.
@@ -137,7 +139,7 @@ pub fn block_label(b: &Block) -> String {
         Some(s) if s.chars().count() > LABEL_CHARS => format!("{}…", s.chars().take(LABEL_CHARS - 1).collect::<String>().trim_end()),
         Some(s) => s,
         None => {
-            let kind = b.kind.type_name().replace('-', " ");
+            let kind = type_label(b.kind.type_name());
             let mut c = kind.chars();
             c.next().map(|f| f.to_uppercase().chain(c).collect()).unwrap_or(kind)
         }
@@ -148,7 +150,7 @@ pub fn block_label(b: &Block) -> String {
 /// `blocks` (rows, columns, grids and groups hold the animated blocks of a
 /// flow layout), or "Missing object" when nothing has that id.
 pub fn object_name(blocks: &[Block], object: &Id) -> String {
-    find_in(blocks, object).map(block_label).unwrap_or_else(|| "Missing object".into())
+    find_in(blocks, object).map(block_label).unwrap_or_else(|| tr("Missing object").into())
 }
 
 /// The icon lists show for a block's kind.

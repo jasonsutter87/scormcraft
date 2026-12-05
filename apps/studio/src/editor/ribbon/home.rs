@@ -10,6 +10,8 @@ use super::{Big, ColorPick, Group, MenuItem, Popover, Small, Stack, Tool};
 use crate::editor::actions::{self, Arrange, Layout};
 use crate::editor::themes::{Packs, TemplateMenu};
 use crate::editor::Doc;
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 /// Fonts offered in the font box: widely installed system faces.
 pub const FONTS: [&str; 10] = [
@@ -34,11 +36,11 @@ pub fn NewSlideButton() -> Element {
     });
     rsx! {
         div { class: "tool-split",
-            Tool { icon: "add", label: "Slide", title: "New slide (Title and Content)", onclick: move |_| actions::new_slide(doc, Layout::TitleAndContent) }
-            Popover { icon: "slide", title: "New slide from a layout or template", wide: uses_pack,
-                div { class: "popover-title", "Layouts" }
+            Tool { icon: "add", label: tr("Slide"), title: tr("New slide (Title and Content)"), onclick: move |_| actions::new_slide(doc, Layout::TitleAndContent) }
+            Popover { icon: "slide", title: tr("New slide from a layout or template"), wide: uses_pack,
+                div { class: "popover-title", {tr("Layouts")} }
                 for layout in Layout::ALL {
-                    MenuItem { key: "{layout.label()}", icon: layout.icon(), label: layout.label(), onclick: move |_| actions::new_slide(doc, layout) }
+                    MenuItem { key: "{layout.label()}", icon: layout.icon(), label: tr(layout.label()), onclick: move |_| actions::new_slide(doc, layout) }
                 }
                 TemplateMenu {}
             }
@@ -61,15 +63,15 @@ pub fn TextTools() -> Element {
     };
     let fonts = doc.course.read().theme.fonts.clone();
     let theme_fonts = [
-        (THEME_FONTS[0], format!("Theme heading ({})", fonts.heading)),
-        (THEME_FONTS[1], format!("Theme body ({})", fonts.body)),
+        (THEME_FONTS[0], trf!("Theme heading ({font})", font = fonts.heading)),
+        (THEME_FONTS[1], trf!("Theme body ({font})", font = fonts.body)),
     ];
     let align = move |a: TextAlign| actions::patch_selected_once(doc, "style.textAlign", move |b| if let Some(s) = actions::text_style_mut(b) { s.text_align = a });
     rsx! {
-        div { class: "tool-cluster", role: "group", "aria-label": "Text",
+        div { class: "tool-cluster", role: "group", "aria-label": tr("Text"),
                     select {
                         class: "tool-select font",
-                        "aria-label": "Font",
+                        "aria-label": tr("Font"),
                         disabled: off,
                         onchange: move |e: FormEvent| {
                             let family = e.value();
@@ -88,7 +90,7 @@ pub fn TextTools() -> Element {
                     }
                     select {
                         class: "tool-select size",
-                        "aria-label": "Font size",
+                        "aria-label": tr("Font size"),
                         disabled: off,
                         onchange: move |e: FormEvent| if let Ok(n) = e.value().parse::<f64>() {
                             actions::patch_selected_once(doc, "style.fontSize", move |b| if let Some(s) = actions::text_style_mut(b) { s.font_size = n })
@@ -100,32 +102,32 @@ pub fn TextTools() -> Element {
                             option { key: "{n}", value: "{n}", selected: n == size, "{n}" }
                         }
                     }
-                    Small { icon: "bold", title: "Bold", active: bold, disabled: off, onclick: move |_| {
+                    Small { icon: "bold", title: tr("Bold"), active: bold, disabled: off, onclick: move |_| {
                         if bold { set("style.fontWeight", |s| s.font_weight = FontWeight::W400) } else { set("style.fontWeight", |s| s.font_weight = FontWeight::W700) }
                     } }
-                    Small { icon: "italic", title: "Italic", active: italic, disabled: off, onclick: move |_| {
+                    Small { icon: "italic", title: tr("Italic"), active: italic, disabled: off, onclick: move |_| {
                         if italic { set("style.fontStyle", |s| s.font_style = FontStyle::Normal) } else { set("style.fontStyle", |s| s.font_style = FontStyle::Italic) }
                     } }
-                    Small { icon: "underline", title: "Underline", active: underline, disabled: off, onclick: move |_| {
+                    Small { icon: "underline", title: tr("Underline"), active: underline, disabled: off, onclick: move |_| {
                         if underline { set("style.textDecoration", |s| s.text_decoration = TextDecoration::None) } else { set("style.textDecoration", |s| s.text_decoration = TextDecoration::Underline) }
                     } }
                     ColorPick {
                         icon: "font-color",
-                        label: "Font colour",
+                        label: tr("Font colour"),
                         value: style.color.to_string(),
                         disabled: off,
                         on_pick: move |hex: String| if let Ok(c) = Color::try_from(hex) {
                             actions::patch_selected(doc, "style.color", move |b| if let Some(s) = actions::text_style_mut(b) { s.color = c.clone() })
                         },
                     }
-                    Popover { icon: align_icon(style.text_align), title: "Alignment", disabled: off,
-                        MenuItem { icon: "align-left", label: "Left", onclick: move |_| align(TextAlign::Left) }
-                        MenuItem { icon: "align-center", label: "Centre", onclick: move |_| align(TextAlign::Center) }
-                        MenuItem { icon: "align-right", label: "Right", onclick: move |_| align(TextAlign::Right) }
-                        MenuItem { icon: "align-justify", label: "Justify", onclick: move |_| align(TextAlign::Justify) }
+                    Popover { icon: align_icon(style.text_align), title: tr("Alignment"), disabled: off,
+                        MenuItem { icon: "align-left", label: tr("Left"), onclick: move |_| align(TextAlign::Left) }
+                        MenuItem { icon: "align-center", label: tr("Centre"), onclick: move |_| align(TextAlign::Center) }
+                        MenuItem { icon: "align-right", label: tr("Right"), onclick: move |_| align(TextAlign::Right) }
+                        MenuItem { icon: "align-justify", label: tr("Justify"), onclick: move |_| align(TextAlign::Justify) }
                     }
-                    Small { icon: "shrink-font", title: "Smaller", disabled: off, onclick: move |_| set("style.fontSize", |s| s.font_size = grow(s.font_size, false)) }
-                    Small { icon: "grow-font", title: "Bigger", disabled: off, onclick: move |_| set("style.fontSize", |s| s.font_size = grow(s.font_size, true)) }
+                    Small { icon: "shrink-font", title: tr("Smaller"), disabled: off, onclick: move |_| set("style.fontSize", |s| s.font_size = grow(s.font_size, false)) }
+                    Small { icon: "grow-font", title: tr("Bigger"), disabled: off, onclick: move |_| set("style.fontSize", |s| s.font_size = grow(s.font_size, true)) }
         }
     }
 }
@@ -152,13 +154,13 @@ fn grow(size: f64, up: bool) -> f64 {
 
 /// Shapes offered by Insert.
 pub const SHAPES: [(ShapeKind, &str, &str); 7] = [
-    (ShapeKind::Rectangle, "rectangle", "Rectangle"),
-    (ShapeKind::Circle, "circle", "Oval"),
-    (ShapeKind::Triangle, "triangle", "Triangle"),
-    (ShapeKind::RightTriangle, "right-triangle", "Right triangle"),
-    (ShapeKind::Line, "line", "Line"),
-    (ShapeKind::Arrow, "arrow", "Arrow"),
-    (ShapeKind::Star, "star", "Star"),
+    (ShapeKind::Rectangle, "rectangle", mark("Rectangle")),
+    (ShapeKind::Circle, "circle", mark("Oval")),
+    (ShapeKind::Triangle, "triangle", mark("Triangle")),
+    (ShapeKind::RightTriangle, "right-triangle", mark("Right triangle")),
+    (ShapeKind::Line, "line", mark("Line")),
+    (ShapeKind::Arrow, "arrow", mark("Arrow")),
+    (ShapeKind::Star, "star", mark("Star")),
 ];
 
 /// Fill and outline colour of the selection.
@@ -170,10 +172,10 @@ pub fn ShapeTools() -> Element {
     let fill = first.and_then(|b| b.base.fill.clone().or_else(|| b.kind.default_fill())).map(|c| c.to_string()).unwrap_or_default();
     let line = first.and_then(|b| b.base.border.as_ref().map(|x| x.color.to_string())).unwrap_or_default();
     rsx! {
-        div { class: "tool-cluster", role: "group", "aria-label": "Colour",
-            ColorPick { icon: "fill", label: "Fill colour", value: fill,
+        div { class: "tool-cluster", role: "group", "aria-label": tr("Colour"),
+            ColorPick { icon: "fill", label: tr("Fill colour"), value: fill,
                 on_pick: move |hex: String| if let Ok(c) = Color::try_from(hex) { actions::patch_selected(doc, "fill", move |b| b.base.fill = Some(c.clone())) } }
-            ColorPick { icon: "border", label: "Outline colour", value: line,
+            ColorPick { icon: "border", label: tr("Outline colour"), value: line,
                 on_pick: move |hex: String| if let Ok(c) = Color::try_from(hex) {
                     actions::patch_selected(doc, "border.color", move |b| {
                         let border = b.base.border.get_or_insert_with(Default::default);
@@ -201,17 +203,17 @@ pub fn ArrangeMenu() -> Element {
         )
     };
     rsx! {
-        Popover { icon: "arrange", title: "Arrange", disabled: selection.is_empty(),
-            MenuItem { icon: "front", label: "Bring to front", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Front) }
-            MenuItem { icon: "front", label: "Bring forward", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Forward) }
-            MenuItem { icon: "back", label: "Send backward", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Backward) }
-            MenuItem { icon: "back", label: "Send to back", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Back) }
+        Popover { icon: "arrange", title: tr("Arrange"), disabled: selection.is_empty(),
+            MenuItem { icon: "front", label: tr("Bring to front"), disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Front) }
+            MenuItem { icon: "front", label: tr("Bring forward"), disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Forward) }
+            MenuItem { icon: "back", label: tr("Send backward"), disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Backward) }
+            MenuItem { icon: "back", label: tr("Send to back"), disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Back) }
             hr {}
-            MenuItem { icon: "select", label: "Group", hint: "⌘G", disabled: !can_group, onclick: move |_| actions::group_selected(doc) }
-            MenuItem { icon: "select", label: "Ungroup", hint: "⇧⌘G", disabled: !can_ungroup, onclick: move |_| actions::ungroup_selected(doc) }
+            MenuItem { icon: "select", label: tr("Group"), hint: "⌘G", disabled: !can_group, onclick: move |_| actions::group_selected(doc) }
+            MenuItem { icon: "select", label: tr("Ungroup"), hint: "⇧⌘G", disabled: !can_ungroup, onclick: move |_| actions::ungroup_selected(doc) }
             hr {}
-            MenuItem { icon: "duplicate", label: "Make a component", disabled: !can_component, onclick: move |_| actions::make_component(doc) }
-            MenuItem { icon: "duplicate", label: "Detach from component", disabled: !can_detach, onclick: move |_| actions::detach_component(doc) }
+            MenuItem { icon: "duplicate", label: tr("Make a component"), disabled: !can_component, onclick: move |_| actions::make_component(doc) }
+            MenuItem { icon: "duplicate", label: tr("Detach from component"), disabled: !can_detach, onclick: move |_| actions::detach_component(doc) }
         }
     }
 }
@@ -221,12 +223,12 @@ pub fn ArrangeGroup() -> Element {
     let doc = use_context::<Doc>();
     let one = doc.selection.read().len() == 1;
     rsx! {
-        Group { label: "Arrange",
-            Big { icon: "front", label: "Bring to Front", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Front) }
-            Big { icon: "back", label: "Send to Back", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Back) }
+        Group { label: mark("Arrange"),
+            Big { icon: "front", label: tr("Bring to Front"), disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Front) }
+            Big { icon: "back", label: tr("Send to Back"), disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Back) }
             Stack {
-                Small { icon: "front", label: "Bring Forward", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Forward) }
-                Small { icon: "back", label: "Send Backward", disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Backward) }
+                Small { icon: "front", label: tr("Bring Forward"), disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Forward) }
+                Small { icon: "back", label: tr("Send Backward"), disabled: !one, onclick: move |_| actions::arrange(doc, Arrange::Backward) }
             }
         }
     }

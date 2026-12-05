@@ -8,6 +8,7 @@ use scormcraft_core::schema::{Block, ContainerLayout};
 use super::drag::{Drag, DragKind};
 use super::geom::{rotate_vec, Edges, Rect};
 use super::selection_key;
+use crate::i18n::tr;
 
 /// Handle size on screen, in pixels, at any zoom.
 const HANDLE_PX: f64 = 8.0;
@@ -132,7 +133,7 @@ pub fn SelectionFrame(
                 style: "{knob_style}",
                 // Pointer-only: the Format pane's Rotation field turns from the keyboard.
                 "aria-hidden": "true",
-                title: "Rotate (Shift snaps to 15°)",
+                title: tr("Rotate (Shift snaps to 15°)"),
                 onpointerdown: move |e: PointerEvent| {
                     e.stop_propagation();
                     let p = e.client_coordinates();

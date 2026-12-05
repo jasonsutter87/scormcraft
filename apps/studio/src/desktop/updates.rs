@@ -6,6 +6,9 @@ use std::sync::{Arc, OnceLock};
 use dioxus::prelude::*;
 use scormcraft_updater::runtime::{State, Updater};
 
+use crate::i18n::tr;
+use crate::trf;
+
 static UPDATER: OnceLock<Arc<Updater>> = OnceLock::new();
 
 /// Start checking: on launch after a short wait, then daily (if the setting is on).
@@ -63,33 +66,33 @@ pub fn UpdateToast() -> Element {
         document::Style { {STYLES} }
         div { class: "upd-toast", role: "status",
             if link.is_some() {
-                p { "SCORMCraft {version} is available" }
+                p { {trf!("SCORMCraft {version} is available", version = version)} }
             } else {
-                p { "SCORMCraft {version} is ready \u{2014} Restart to update" }
+                p { {trf!("SCORMCraft {version} is ready \u{2014} Restart to update", version = version)} }
             }
             if show_notes() {
-                pre { class: "upd-notes", if notes.trim().is_empty() { "No release notes." } else { "{notes}" } }
+                pre { class: "upd-notes", if notes.trim().is_empty() { {tr("No release notes.")} } else { "{notes}" } }
             }
             if !error().is_empty() {
                 p { class: "studio-error", role: "alert", "{error}" }
             }
             div { class: "upd-actions",
                 if link.is_some() {
-                    button { r#type: "button", class: "studio-button", onclick: move |_| if let Some(u) = updater() { u.open_download_page() }, "Download" }
+                    button { r#type: "button", class: "studio-button", onclick: move |_| if let Some(u) = updater() { u.open_download_page() }, {tr("Download")} }
                 } else {
                     button {
                         r#type: "button",
                         class: "studio-button",
                         onclick: move |_| match updater().map(|u| u.restart_to_update()) {
                             Some(Ok(())) => std::process::exit(0),
-                            Some(Err(e)) => error.set(format!("Couldn't update: {e}")),
+                            Some(Err(e)) => error.set(trf!("Couldn't update: {reason}", reason = e)),
                             None => {}
                         },
-                        "Restart to update"
+                        {tr("Restart to update")}
                     }
                 }
-                button { r#type: "button", class: "studio-button ghost", onclick: move |_| show_notes.toggle(), if show_notes() { "Hide what's new" } else { "What's new" } }
-                button { r#type: "button", class: "studio-button ghost", onclick: { let v = version.clone(); move |_| dismissed.set(v.clone()) }, "Later" }
+                button { r#type: "button", class: "studio-button ghost", onclick: move |_| show_notes.toggle(), if show_notes() { {tr("Hide what's new")} } else { {tr("What's new")} } }
+                button { r#type: "button", class: "studio-button ghost", onclick: { let v = version.clone(); move |_| dismissed.set(v.clone()) }, {tr("Later")} }
             }
         }
     }
@@ -105,12 +108,12 @@ pub fn UpdatesMenu() -> Element {
     let busy = matches!(state(), State::Checking | State::Downloading { .. });
     let status = match state() {
         State::Idle => String::new(),
-        State::Checking => "Checking for updates\u{2026}".into(),
-        State::UpToDate => format!("SCORMCraft {} is up to date.", env!("CARGO_PKG_VERSION")),
-        State::Downloading { version } => format!("Downloading SCORMCraft {version}\u{2026}"),
-        State::Ready { version, .. } => format!("SCORMCraft {version} is ready to install."),
-        State::Available { version, .. } => format!("SCORMCraft {version} is available."),
-        State::Failed(_) => "Couldn't check for updates. Try again later.".into(),
+        State::Checking => tr("Checking for updates\u{2026}").into(),
+        State::UpToDate => trf!("SCORMCraft {version} is up to date.", version = env!("CARGO_PKG_VERSION")),
+        State::Downloading { version } => trf!("Downloading SCORMCraft {version}\u{2026}", version = version),
+        State::Ready { version, .. } => trf!("SCORMCraft {version} is ready to install.", version = version),
+        State::Available { version, .. } => trf!("SCORMCraft {version} is available.", version = version),
+        State::Failed(_) => tr("Couldn't check for updates. Try again later.").into(),
         State::Disabled(why) => why,
     };
     rsx! {
@@ -122,10 +125,10 @@ pub fn UpdatesMenu() -> Element {
                 "aria-haspopup": "menu",
                 "aria-expanded": if open() { "true" } else { "false" },
                 onclick: move |_| open.toggle(),
-                "Updates"
+                {tr("Updates")}
             }
             if open() {
-                crate::editor::PopoverMenu { class: "popover right", label: "Updates", open,
+                crate::editor::PopoverMenu { class: "popover right", label: tr("Updates"), open,
                     button {
                         r#type: "button",
                         role: "menuitem",
@@ -136,7 +139,7 @@ pub fn UpdatesMenu() -> Element {
                                 u.check_in_background();
                             }
                         },
-                        span { "Check for updates\u{2026}" }
+                        span { {tr("Check for updates\u{2026}")} }
                     }
                     button {
                         r#type: "button",
@@ -150,8 +153,8 @@ pub fn UpdatesMenu() -> Element {
                                 u.set_auto_update(on);
                             }
                         },
-                        span { "Check for updates automatically" }
-                        span { class: "popover-hint", if auto() { "On" } else { "Off" } }
+                        span { {tr("Check for updates automatically")} }
+                        span { class: "popover-hint", if auto() { {tr("On")} } else { {tr("Off")} } }
                     }
                     if !status.is_empty() {
                         p { class: "upd-status", role: "status", "{status}" }

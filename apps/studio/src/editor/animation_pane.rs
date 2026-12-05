@@ -13,6 +13,8 @@ use super::playback;
 use super::ribbon::NumberBox;
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// What the picker at the top adds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -41,26 +43,26 @@ pub fn AnimationPane() -> Element {
     let playing = (ui.playing)();
 
     rsx! {
-        aside { class: "studio-inspector animation-pane", "aria-label": "Animations",
+        aside { class: "studio-inspector animation-pane", "aria-label": tr("Animations"),
             div { class: "pane-title",
-                span { "Animations" }
+                span { {tr("Animations")} }
                 div { class: "pane-actions",
-                    button { r#type: "button", class: "tool", title: if playing { "Stop" } else { "Play the slide" }, "aria-label": if playing { "Stop" } else { "Play the slide" },
+                    button { r#type: "button", class: "tool", title: if playing { tr("Stop") } else { tr("Play the slide") }, "aria-label": if playing { tr("Stop") } else { tr("Play the slide") },
                         onclick: move |_| if playing { ui.stop_scrubbing() } else { playback::play(ui, 0.0, None) },
                         Icon { name: if playing { "pause" } else { "play" } }
                     }
-                    button { r#type: "button", class: "tool", title: "Close", "aria-label": "Close", onclick: move |_| ui.animation_pane.set(false),
+                    button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: move |_| ui.animation_pane.set(false),
                         Icon { name: "close" }
                     }
                 }
             }
             Picker { pick, selected: !selection.is_empty() }
             div { class: "anim-list-head",
-                span { if layer.is_some() { "On this layer" } else { "On this slide" } }
+                span { if layer.is_some() { {tr("On this layer")} } else { {tr("On this slide")} } }
                 span { class: "studio-muted", "{items.len()}" }
             }
             if items.is_empty() {
-                p { class: "anim-empty", "No animations yet. Select something on the slide and pick an effect above." }
+                p { class: "anim-empty", {tr("No animations yet. Select something on the slide and pick an effect above.")} }
             }
             ul { class: "anim-list",
                 for item in items {
@@ -81,31 +83,31 @@ fn Picker(pick: Signal<Pick>, selected: bool) -> Element {
         div { class: "anim-tabs", role: "tablist",
             for c in Category::ALL {
                 button { key: "{c.label()}", r#type: "button", role: "tab", "aria-selected": if current == Pick::Effects(c) { "true" } else { "false" }, class: if current == Pick::Effects(c) { format!("active {}", c.class()) } else { c.class().to_owned() },
-                    onclick: move |_| pick.set(Pick::Effects(c)), "{c.label()}" }
+                    onclick: move |_| pick.set(Pick::Effects(c)), {tr(c.label())} }
             }
             button { r#type: "button", role: "tab", "aria-selected": if current == Pick::Paths { "true" } else { "false" }, class: if current == Pick::Paths { "active path" } else { "path" },
-                onclick: move |_| pick.set(Pick::Paths), "Path" }
+                onclick: move |_| pick.set(Pick::Paths), {tr("Path")} }
         }
         if !selected {
-            p { class: "anim-hint", "Select something on the slide to add an effect to it." }
+            p { class: "anim-hint", {tr("Select something on the slide to add an effect to it.")} }
         }
         div { class: "anim-tiles",
             match current {
                 Pick::Effects(c) => rsx! {
                     for (kind, _, label) in EFFECTS.iter().copied().filter(|e| e.1 == c) {
                         button { key: "{label}", r#type: "button", class: "anim-tile {c.class()}", disabled: !selected,
-                            title: "Add {label}", onclick: move |_| effects::add_effect(doc, kind),
+                            title: trf!("Add {label}", label = tr(label)), onclick: move |_| effects::add_effect(doc, kind),
                             Icon { name: effect_icon(c), size: 20 }
-                            span { "{label}" }
+                            span { {tr(label)} }
                         }
                     }
                 },
                 Pick::Paths => rsx! {
                     for (kind, label, icon) in PATHS {
                         button { key: "{label}", r#type: "button", class: "anim-tile path", disabled: !selected,
-                            title: "Add a {label} motion path", onclick: move |_| effects::add_path(doc, kind),
+                            title: trf!("Add a {label} motion path", label = tr(label)), onclick: move |_| effects::add_path(doc, kind),
                             Icon { name: icon, size: 20 }
-                            span { "{label}" }
+                            span { {tr(label)} }
                         }
                     }
                 },
@@ -134,7 +136,7 @@ fn Row(item: Item, blocks: Vec<Block>, open: bool, chosen: Signal<Option<String>
     let end = start + item.length();
     let (class, what) = match &item {
         Item::Effect { entry, .. } => (effects::category_of(entry.animation).class(), effects::effect_name(entry.animation).to_owned()),
-        Item::Path { path, .. } => ("path", format!("{} path", effects::path_name(path.kind))),
+        Item::Path { path, .. } => ("path", trf!("{kind} path", kind = effects::path_name(path.kind))),
     };
     let remove = item.clone();
     let key = item.key();
@@ -151,9 +153,9 @@ fn Row(item: Item, blocks: Vec<Block>, open: bool, chosen: Signal<Option<String>
                     }
                     span { class: "anim-time", "{start / 1000.0:.1}s" }
                 }
-                button { r#type: "button", class: "tool", title: "Preview", "aria-label": "Preview this effect",
+                button { r#type: "button", class: "tool", title: tr("Preview"), "aria-label": tr("Preview this effect"),
                     onclick: move |_| playback::play(ui, start, Some(end + 150.0)), Icon { name: "play" } }
-                button { r#type: "button", class: "tool", title: "Remove", "aria-label": "Remove this effect",
+                button { r#type: "button", class: "tool", title: tr("Remove"), "aria-label": tr("Remove this effect"),
                     onclick: move |_| match &remove {
                         Item::Effect { index, .. } => effects::remove_effect(doc, *index),
                         Item::Path { block, path } => effects::remove_path(doc, block, &path.id),
@@ -181,7 +183,7 @@ fn EffectOptions(index: usize, entry: TimelineEntry) -> Element {
     rsx! {
         div { class: "anim-options",
             label { class: "studio-field",
-                span { "Effect" }
+                span { {tr("Effect")} }
                 select {
                     onchange: move |e: FormEvent| {
                         let chosen = EFFECTS.iter().find(|x| x.2 == e.value()).map(|x| x.0);
@@ -191,16 +193,16 @@ fn EffectOptions(index: usize, entry: TimelineEntry) -> Element {
                         }
                     },
                     for (kind, _, label) in EFFECTS.iter().copied().filter(|x| x.1 == category) {
-                        option { key: "{label}", value: label, selected: kind == entry.animation, "{label}" }
+                        option { key: "{label}", value: label, selected: kind == entry.animation, {tr(label)} }
                     }
                 }
             }
             div { class: "anim-grid",
-                NumberBox { label: "Starts at", unit: "s", step: 0.1, value: entry.start_time / 1000.0,
+                NumberBox { label: tr("Starts at"), unit: "s", step: 0.1, value: entry.start_time / 1000.0,
                     on_change: set("startTime", |e, v| e.start_time = (v * 1000.0).max(0.0)) }
-                NumberBox { label: "Duration", unit: "s", step: 0.1, value: entry.duration / 1000.0,
+                NumberBox { label: tr("Duration"), unit: "s", step: 0.1, value: entry.duration / 1000.0,
                     on_change: set("duration", |e, v| e.duration = (v * 1000.0).clamp(0.0, 60_000.0)) }
-                NumberBox { label: "Repeat", unit: "×", step: 1.0, value: f64::from(entry.repeat),
+                NumberBox { label: tr("Repeat"), unit: "×", step: 1.0, value: f64::from(entry.repeat),
                     on_change: set("repeat", |e, v| e.repeat = (v.round() as u32).clamp(1, MAX_REPEAT)) }
             }
             EasingSelect { value: entry.easing, on_pick: move |x: Easing| { effects::update_effect(doc, index, "easing", move |e| e.easing = x); doc.seal(); } }
@@ -208,7 +210,7 @@ fn EffectOptions(index: usize, entry: TimelineEntry) -> Element {
                 label { class: "studio-check",
                     input { r#type: "checkbox", checked: entry.alternate,
                         onchange: move |e: FormEvent| { let on = e.checked(); effects::update_effect(doc, index, "alternate", move |x| x.alternate = on); doc.seal(); } }
-                    "Play every other repeat backwards"
+                    {tr("Play every other repeat backwards")}
                 }
             }
             if effects::uses_origin(entry.animation) {
@@ -237,7 +239,7 @@ fn PathOptions(block: Id, path: MotionPath) -> Element {
     rsx! {
         div { class: "anim-options",
             label { class: "studio-field",
-                span { "Shape" }
+                span { {tr("Shape")} }
                 select {
                     onchange: move |e: FormEvent| {
                         if let Some(k) = PATHS.iter().find(|p| p.1 == e.value()).map(|p| p.0) {
@@ -251,14 +253,14 @@ fn PathOptions(block: Id, path: MotionPath) -> Element {
                         }
                     },
                     for (kind, label, _) in PATHS {
-                        option { key: "{label}", value: label, selected: kind == path.kind, "{label}" }
+                        option { key: "{label}", value: label, selected: kind == path.kind, {tr(label)} }
                     }
                 }
             }
             label { class: "studio-check",
                 input { r#type: "checkbox", checked: path.on_trigger,
                     onchange: move |e: FormEvent| { let on = e.checked(); edit("onTrigger", Box::new(move |p| p.on_trigger = on)); doc.seal(); } }
-                "Wait for a trigger (\"Move object along path\")"
+                {tr("Wait for a trigger (\"Move object along path\")")}
             }
             label { class: "studio-check",
                 input { r#type: "checkbox", checked: auto_start,
@@ -267,36 +269,36 @@ fn PathOptions(block: Id, path: MotionPath) -> Element {
                         edit("startTime", Box::new(move |p| p.start_time = if on { None } else { Some(0.0) }));
                         doc.seal();
                     } }
-                "Start when the object appears"
+                {tr("Start when the object appears")}
             }
             div { class: "anim-grid",
                 if !auto_start && !path.on_trigger {
-                    NumberBox { label: "Starts at", unit: "s", step: 0.1, value: path.start_time.unwrap_or(0.0) / 1000.0,
+                    NumberBox { label: tr("Starts at"), unit: "s", step: 0.1, value: path.start_time.unwrap_or(0.0) / 1000.0,
                         on_change: move |v: f64| edit("startTime", Box::new(move |p| p.start_time = Some((v * 1000.0).max(0.0)))) }
                 }
-                NumberBox { label: "Duration", unit: "s", step: 0.1, value: path.duration / 1000.0,
+                NumberBox { label: tr("Duration"), unit: "s", step: 0.1, value: path.duration / 1000.0,
                     on_change: move |v: f64| edit("duration", Box::new(move |p| p.duration = (v * 1000.0).clamp(0.0, 60_000.0))) }
-                NumberBox { label: "Moves right", unit: "px", step: 10.0, value: end.x,
+                NumberBox { label: tr("Moves right"), unit: "px", step: 10.0, value: end.x,
                     on_change: move |v: f64| edit("end", Box::new(move |p| p.end_position.get_or_insert(Position { x: 100.0, y: 0.0 }).x = v)) }
-                NumberBox { label: "Moves down", unit: "px", step: 10.0, value: end.y,
+                NumberBox { label: tr("Moves down"), unit: "px", step: 10.0, value: end.y,
                     on_change: move |v: f64| edit("end", Box::new(move |p| p.end_position.get_or_insert(Position { x: 100.0, y: 0.0 }).y = v)) }
             }
             EasingSelect { value: path.easing, on_pick: move |x: Easing| { edit("easing", Box::new(move |p| p.easing = x)); doc.seal(); } }
             label { class: "studio-check",
                 input { r#type: "checkbox", checked: path.reverse,
                     onchange: move |e: FormEvent| { let on = e.checked(); edit("reverse", Box::new(move |p| p.reverse = on)); doc.seal(); } }
-                "Run backwards"
+                {tr("Run backwards")}
             }
             label { class: "studio-check",
                 input { r#type: "checkbox", checked: path.orient_to_path,
                     onchange: move |e: FormEvent| { let on = e.checked(); edit("orient", Box::new(move |p| p.orient_to_path = on)); doc.seal(); } }
-                "Turn to follow the path"
+                {tr("Turn to follow the path")}
             }
             if path.kind == MotionPathType::Custom {
                 div { class: "anim-bends",
-                    span { class: "studio-muted", "{bends} bend point(s) · drag them on the slide" }
+                    span { class: "studio-muted", {trf!("{bends} bend point(s) · drag them on the slide", bends = bends)} }
                     button { r#type: "button", class: "studio-button ghost small",
-                        onclick: move |_| { edit("points", Box::new(add_bend)); doc.seal(); }, "Add bend" }
+                        onclick: move |_| { edit("points", Box::new(add_bend)); doc.seal(); }, {tr("Add bend")} }
                 }
             }
         }
@@ -316,11 +318,11 @@ fn add_bend(p: &mut MotionPath) {
 fn EasingSelect(value: Easing, on_pick: EventHandler<Easing>) -> Element {
     rsx! {
         label { class: "studio-field",
-            span { "Easing" }
+            span { {tr("Easing")} }
             select {
                 onchange: move |e: FormEvent| if let Some(x) = EASINGS.iter().find(|x| x.1 == e.value()).map(|x| x.0) { on_pick.call(x) },
                 for (easing, label) in EASINGS {
-                    option { key: "{label}", value: label, selected: easing == value, "{label}" }
+                    option { key: "{label}", value: label, selected: easing == value, {tr(label)} }
                 }
             }
         }
@@ -332,8 +334,8 @@ fn EasingSelect(value: Easing, on_pick: EventHandler<Easing>) -> Element {
 fn OriginPicker(value: Origin, on_pick: EventHandler<Origin>) -> Element {
     rsx! {
         div { class: "studio-field",
-            span { "Grows and turns around" }
-            div { class: "origin-grid", role: "radiogroup", "aria-label": "Origin",
+            span { {tr("Grows and turns around")} }
+            div { class: "origin-grid", role: "radiogroup", "aria-label": tr("Origin"),
                 for o in Origin::ALL {
                     button {
                         key: "{o.css()}",

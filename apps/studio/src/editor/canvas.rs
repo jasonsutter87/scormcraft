@@ -34,6 +34,8 @@ use super::flow as model;
 use super::layers;
 use super::ui::{Ui, Zoom};
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Arrow-key nudge, and with Shift, in stage pixels.
 const NUDGE: f64 = 1.0;
@@ -164,7 +166,7 @@ pub fn Canvas() -> Element {
     }));
 
     let Some(slide) = doc.current_slide() else {
-        return rsx! { main { class: "canvas", "No slide selected." } };
+        return rsx! { main { class: "canvas", {tr("No slide selected.")} } };
     };
     let selection: BTreeSet<Id> = doc.selection.read().iter().cloned().collect();
     let primary = doc.selection.read().first().cloned();
@@ -240,7 +242,7 @@ pub fn Canvas() -> Element {
         main {
             class: if (ui.zoom)() == Zoom::Fit { "canvas fit" } else { "canvas" },
             tabindex: "0",
-            "aria-label": "Slide canvas",
+            "aria-label": tr("Slide canvas"),
             onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, bend, measured, e),
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
@@ -261,9 +263,9 @@ pub fn Canvas() -> Element {
                     }
                     if let Some(prompt) = question_prompt(&slide) {
                         div { class: "canvas-question",
-                            strong { "Question" }
+                            strong { {tr("Question")} }
                             span { "{prompt}" }
-                            span { class: "studio-muted", "Learners answer in the player's question panel. Edit it in the Format pane." }
+                            span { class: "studio-muted", {tr("Learners answer in the player's question panel. Edit it in the Format pane.")} }
                         }
                     }
                     div {
@@ -327,8 +329,8 @@ pub fn Canvas() -> Element {
             if let Some(name) = &layer_name {
                 div { class: "canvas-layer-bar",
                     Icon { name: "layers", size: 16 }
-                    span { "Editing layer " strong { "{name}" } }
-                    button { r#type: "button", onclick: move |_| doc.edit_layer(None), "Back to base layer" }
+                    span { {tr("Editing layer")} " " strong { "{name}" } }
+                    button { r#type: "button", onclick: move |_| doc.edit_layer(None), {tr("Back to base layer")} }
                 }
             }
             if let Some((x, y)) = menu() {
@@ -364,7 +366,7 @@ fn question_prompt(slide: &scormcraft_core::schema::Slide) -> Option<String> {
         scormcraft_core::schema::SlideKind::Quiz { question } => {
             Some(scormcraft_render::html::plain(question.base.prompt.0.values().next().map(String::as_str).unwrap_or("")))
         }
-        scormcraft_core::schema::SlideKind::QuizPool { .. } => Some("Drawn from a question pool".into()),
+        scormcraft_core::schema::SlideKind::QuizPool { .. } => Some(tr("Drawn from a question pool").into()),
         _ => None,
     }
 }
@@ -416,9 +418,9 @@ fn HitBox(
         ),
     };
     let is_stack = matches!(&block.kind, BlockKind::Container { layout, .. } if layout.is_flow());
-    let label = b.name.clone().unwrap_or_else(|| block.kind.type_name().to_owned());
+    let label = b.name.clone().unwrap_or_else(|| crate::editor::inspector::type_label(block.kind.type_name()));
     let locked = b.locked;
-    let spoken = if locked { format!("{label} (locked)") } else { label.clone() };
+    let spoken = if locked { trf!("{name} (locked)", name = label) } else { label.clone() };
     // Text in flow is edited in the Format pane: its box isn't where it's stored.
     let is_text = matches!(block.kind, BlockKind::Text { .. }) && hit.is_none();
     let id = block.id().clone();
@@ -455,7 +457,7 @@ fn HitBox(
             "aria-label": "{spoken}",
             "aria-pressed": if selected { "true" } else { "false" },
             "aria-keyshortcuts": "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Shift+F10",
-            "aria-description": hit.is_some().then_some("In a row, column or grid: the arrow keys move it earlier or later"),
+            "aria-description": hit.is_some().then_some(tr("In a row, column or grid: the arrow keys move it earlier or later")),
             onfocus: move |_| {
                 if pressed.replace(false) { return; }
                 if !doc.selection.peek().contains(&focus_id) {
@@ -562,7 +564,7 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
             id: "{dom_id}",
             class: "context-menu",
             role: "menu",
-            "aria-label": "Block commands",
+            "aria-label": tr("Block commands"),
             style: "position:fixed;left:{x}px;top:{y}px;",
             onmounted: {
                 let dom_id = dom_id.clone();
@@ -577,22 +579,22 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
                     on_close.call(());
                 }
             },
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::cut(ui, doc)), "Cut" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::copy(ui, doc)), "Copy" }
-            button { r#type: "button", role: "menuitem", disabled: !can_paste, onclick: move |_| run(&|| actions::paste(ui, doc)), "Paste" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::duplicate(doc)), "Duplicate" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::delete_selected(doc)), "Delete" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::cut(ui, doc)), {tr("Cut")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::copy(ui, doc)), {tr("Copy")} }
+            button { r#type: "button", role: "menuitem", disabled: !can_paste, onclick: move |_| run(&|| actions::paste(ui, doc)), {tr("Paste")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::duplicate(doc)), {tr("Duplicate")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::delete_selected(doc)), {tr("Delete")} }
             hr {}
-            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Front)), "Bring to Front" }
-            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Back)), "Send to Back" }
+            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Front)), {tr("Bring to Front")} }
+            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Back)), {tr("Send to Back")} }
             hr {}
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Row)), "Wrap in Row" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Column)), "Wrap in Column" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Row)), {tr("Wrap in Row")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Column)), {tr("Wrap in Column")} }
             hr {}
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, true)), "Flip Horizontal" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, false)), "Flip Vertical" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, true)), {tr("Flip Horizontal")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, false)), {tr("Flip Vertical")} }
             hr {}
-            button { r#type: "button", role: "menuitem", onclick: move |_| { ui.format_pane.set(true); on_close.call(()); }, "Format…" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { ui.format_pane.set(true); on_close.call(()); }, {tr("Format…")} }
         }
     }
 }

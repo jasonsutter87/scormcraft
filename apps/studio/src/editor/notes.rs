@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use super::{actions, Doc};
+use crate::i18n::tr;
 
 #[component]
 pub fn NotesPane() -> Element {
@@ -15,8 +16,8 @@ pub fn NotesPane() -> Element {
             textarea {
                 key: "{slide.id()}",
                 class: "notes-text",
-                "aria-label": "Slide notes",
-                placeholder: "Click to add notes",
+                "aria-label": tr("Slide notes"),
+                placeholder: tr("Click to add notes"),
                 value: "{notes}",
                 oninput: move |e| {
                     let v = e.value();

@@ -12,6 +12,8 @@ use super::{audio, edit_cues, Vo};
 use crate::editor::icons::Icon;
 use crate::editor::ribbon::{MenuItem, Popover};
 use crate::editor::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Put the cursor in subtitle `id`'s text once it is on screen.
 pub fn focus_text(id: &Id) {
@@ -35,7 +37,7 @@ pub fn Subtitles(cues: Vec<CaptionCue>, duration: f64, peaks: Peaks) -> Element 
     let fit = move |_| {
         let fitted = model::fit_script(&vo.script.peek(), &fit_peaks);
         if fitted.is_empty() {
-            vo.fail("There's no speech to fit the script to.");
+            vo.fail(tr("There's no speech to fit the script to."));
             return;
         }
         edit_cues(doc, &l1, "cue.fit", |cues| *cues = fitted);
@@ -45,10 +47,10 @@ pub fn Subtitles(cues: Vec<CaptionCue>, duration: f64, peaks: Peaks) -> Element 
         let loc = l2.clone();
         async move {
             let Some(file) = e.files().into_iter().next() else { return };
-            let Ok(text) = file.read_string().await else { return vo.fail("That file couldn't be read.") };
+            let Ok(text) = file.read_string().await else { return vo.fail(tr("That file couldn't be read.")) };
             let read = model::parse_subtitles(&text, duration);
             if read.is_empty() {
-                return vo.fail("No subtitles found in that file. SCORMCraft reads .srt and .vtt files.");
+                return vo.fail(tr("No subtitles found in that file. SCORMCraft reads .srt and .vtt files."));
             }
             edit_cues(doc, &loc, "cue.import", |cues| *cues = read);
             doc.seal();
@@ -60,25 +62,25 @@ pub fn Subtitles(cues: Vec<CaptionCue>, duration: f64, peaks: Peaks) -> Element 
 
     rsx! {
         div { class: "vo-subs-head",
-            h3 { "Subtitles" span { class: "vo-count", "{count}" } }
+            h3 { {tr("Subtitles")} span { class: "vo-count", "{count}" } }
             span { class: "studio-spacer" }
             button { r#type: "button", class: "studio-button ghost small", disabled: !has_script,
-                title: "One subtitle per sentence of the script, lined up with the pauses in the recording. Replaces the subtitles.",
-                onclick: fit, Icon { name: "captions", size: 14 } "From script" }
-            label { class: "studio-button ghost small studio-file", title: "Replace the subtitles with an .srt or .vtt file",
-                Icon { name: "upload", size: 14 } "Import"
-                input { r#type: "file", accept: ".srt,.vtt,text/vtt", "aria-label": "Import subtitles", onchange: import }
+                title: tr("One subtitle per sentence of the script, lined up with the pauses in the recording. Replaces the subtitles."),
+                onclick: fit, Icon { name: "captions", size: 14 } {tr("From script")} }
+            label { class: "studio-button ghost small studio-file", title: tr("Replace the subtitles with an .srt or .vtt file"),
+                Icon { name: "upload", size: 14 } {tr("Import")}
+                input { r#type: "file", accept: ".srt,.vtt,text/vtt", "aria-label": tr("Import subtitles"), onchange: import }
             }
-            Popover { icon: "download", label: "Export", title: "Save the subtitles as a file", disabled: count == 0,
+            Popover { icon: "download", label: tr("Export"), title: tr("Save the subtitles as a file"), disabled: count == 0,
                 MenuItem { icon: "download", label: "SubRip (.srt)", onclick: move |_| audio::save_text(&srt_name, "application/x-subrip", &model::to_srt(&srt_cues)) }
                 MenuItem { icon: "download", label: "WebVTT (.vtt)", onclick: move |_| audio::save_text(&vtt_name, "text/vtt", &model::to_vtt(&vtt_cues)) }
             }
-            button { r#type: "button", class: "studio-button ghost small", disabled: count == 0, title: "Remove every subtitle",
+            button { r#type: "button", class: "studio-button ghost small", disabled: count == 0, title: tr("Remove every subtitle"),
                 onclick: move |_| { edit_cues(doc, &l3, "cue.clear", |cues| cues.clear()); doc.seal(); vo.chosen.set(None); },
-                "Clear" }
+                {tr("Clear")} }
         }
         if cues.is_empty() {
-            p { class: "vo-subs-empty", "No subtitles yet. Highlight part of the waveform and press Add subtitle, or make them from the script." }
+            p { class: "vo-subs-empty", {tr("No subtitles yet. Highlight part of the waveform and press Add subtitle, or make them from the script.")} }
         } else {
             ol { class: "vo-subs",
                 for (i, c) in cues.into_iter().enumerate() {
@@ -118,16 +120,16 @@ fn SubtitleRow(n: usize, cue: CaptionCue, duration: f64) -> Element {
     rsx! {
         li { class: "{class}", onclick: move |_| vo.chosen.set(Some(ids.cloned())),
             span { class: "vo-sub-n", "{n}" }
-            button { r#type: "button", class: "tool", title: "Play this subtitle", "aria-label": "Play subtitle {n}",
+            button { r#type: "button", class: "tool", title: tr("Play this subtitle"), "aria-label": trf!("Play subtitle {number}", number = n),
                 onclick: move |e| { e.stop_propagation(); vo.chosen.set(Some(ids.cloned())); vo.play(start, Some(end)); },
                 Icon { name: "play", size: 12 }
             }
             span { class: "vo-sub-times",
-                input { r#type: "number", step: "0.1", min: "0", "aria-label": "Starts at, in seconds", title: "Starts at {clock(start)}",
+                input { r#type: "number", step: "0.1", min: "0", "aria-label": tr("Starts at, in seconds"), title: trf!("Starts at {time}", time = clock(start)),
                     value: "{(start / 100.0).round() / 10.0}", oninput: set_time(Edge::Start, l1), onblur: move |_| doc.seal(),
                     onkeydown: move |e| e.stop_propagation() }
                 span { "–" }
-                input { r#type: "number", step: "0.1", min: "0", "aria-label": "Ends at, in seconds", title: "Ends at {clock(end)}",
+                input { r#type: "number", step: "0.1", min: "0", "aria-label": tr("Ends at, in seconds"), title: trf!("Ends at {time}", time = clock(end)),
                     value: "{(end / 100.0).round() / 10.0}", oninput: set_time(Edge::End, l2), onblur: move |_| doc.seal(),
                     onkeydown: move |e| e.stop_propagation() }
                 em { "s" }
@@ -136,7 +138,7 @@ fn SubtitleRow(n: usize, cue: CaptionCue, duration: f64) -> Element {
                 id: "vo-cue-{cue.id}",
                 class: "vo-sub-text",
                 rows: "1",
-                "aria-label": "Subtitle {n} text",
+                "aria-label": trf!("Subtitle {number} text", number = n),
                 maxlength: "5000",
                 value: "{cue.text}",
                 onfocus: move |_| vo.chosen.set(Some(ids.cloned())),
@@ -157,7 +159,7 @@ fn SubtitleRow(n: usize, cue: CaptionCue, duration: f64) -> Element {
                     }
                 },
             }
-            button { r#type: "button", class: "tool", title: "Delete this subtitle", "aria-label": "Delete subtitle {n}",
+            button { r#type: "button", class: "tool", title: tr("Delete this subtitle"), "aria-label": trf!("Delete subtitle {number}", number = n),
                 onclick: move |e| {
                     e.stop_propagation();
                     let id = ids.cloned();

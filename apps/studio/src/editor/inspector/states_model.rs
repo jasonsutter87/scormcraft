@@ -9,6 +9,9 @@ use scormcraft_core::schema::{
 };
 use serde_json::{json, Value};
 
+use crate::i18n::{mark, tr};
+use crate::trf;
+
 /// A block can have at most this many states (`BlockBase` validation).
 pub const MAX_STATES: usize = 50;
 /// Longest state name the editor accepts, so it stays usable as a CSS class.
@@ -20,7 +23,13 @@ pub const NORMAL: &str = "normal";
 /// not one the player knows; it is a custom state like any other, changed
 /// to by a trigger.
 pub const PRESETS: [(&str, &str); 5] =
-    [("hover", "Hover"), ("down", "Down"), ("selected", "Selected"), ("visited", "Visited"), ("disabled", "Disabled")];
+    [
+        ("hover", mark("Hover")),
+        ("down", mark("Down")),
+        ("selected", mark("Selected")),
+        ("visited", mark("Visited")),
+        ("disabled", mark("Disabled")),
+    ];
 
 /// Built-in states the player treats specially (hidden blocks, drop results).
 pub fn is_builtin(name: &str) -> bool {
@@ -29,26 +38,26 @@ pub fn is_builtin(name: &str) -> bool {
 
 /// Entrance and exit animations for a state, as the schema stores them.
 pub const ANIMATIONS: [(&str, &str); 20] = [
-    ("fadeIn", "Fade in"),
-    ("fadeOut", "Fade out"),
-    ("slideLeft", "Slide left"),
-    ("slideRight", "Slide right"),
-    ("slideUp", "Slide up"),
-    ("slideDown", "Slide down"),
-    ("zoomIn", "Zoom in"),
-    ("zoomOut", "Zoom out"),
-    ("bounceIn", "Bounce in"),
-    ("bounceOut", "Bounce out"),
-    ("pulse", "Pulse"),
-    ("shake", "Shake"),
-    ("spin", "Spin"),
-    ("flip", "Flip"),
-    ("typewriter", "Typewriter"),
-    ("wipe", "Wipe"),
-    ("blur", "Blur"),
-    ("grow", "Grow"),
-    ("shrink", "Shrink"),
-    ("float", "Float"),
+    ("fadeIn", mark("Fade in")),
+    ("fadeOut", mark("Fade out")),
+    ("slideLeft", mark("Slide left")),
+    ("slideRight", mark("Slide right")),
+    ("slideUp", mark("Slide up")),
+    ("slideDown", mark("Slide down")),
+    ("zoomIn", mark("Zoom in")),
+    ("zoomOut", mark("Zoom out")),
+    ("bounceIn", mark("Bounce in")),
+    ("bounceOut", mark("Bounce out")),
+    ("pulse", mark("Pulse")),
+    ("shake", mark("Shake")),
+    ("spin", mark("Spin")),
+    ("flip", mark("Flip")),
+    ("typewriter", mark("Typewriter")),
+    ("wipe", mark("Wipe")),
+    ("blur", mark("Blur")),
+    ("grow", mark("Grow")),
+    ("shrink", mark("Shrink")),
+    ("float", mark("Float")),
 ];
 
 /// How an override is edited.
@@ -79,25 +88,25 @@ const fn field(key: &'static str, label: &'static str, kind: FieldKind) -> Overr
 /// property names, so a renderer can apply them directly.
 pub fn fields_for(block: &Block) -> Vec<OverrideField> {
     use FieldKind::*;
-    let mut out = vec![field("fill", "Fill", Color), field("opacity", "Opacity", Fraction)];
+    let mut out = vec![field("fill", mark("Fill"), Color), field("opacity", mark("Opacity"), Fraction)];
     match &block.kind {
         BlockKind::Text { .. } => {
-            out.push(field("textColor", "Text colour", Color));
-            out.push(field("text", "Text (HTML)", Text));
+            out.push(field("textColor", mark("Text colour"), Color));
+            out.push(field("text", mark("Text (HTML)"), Text));
         }
         BlockKind::Button { .. } => {
-            out.push(field("textColor", "Text colour", Color));
-            out.push(field("label", "Label", Text));
+            out.push(field("textColor", mark("Text colour"), Color));
+            out.push(field("label", mark("Label"), Text));
         }
         _ => {}
     }
     out.extend([
-        field("borderColor", "Border colour", Color),
-        field("borderWidth", "Border width", Number),
-        field("x", "X", Number),
-        field("y", "Y", Number),
-        field("width", "Width", Number),
-        field("height", "Height", Number),
+        field("borderColor", mark("Border colour"), Color),
+        field("borderWidth", mark("Border width"), Number),
+        field("x", mark("X"), Number),
+        field("y", mark("Y"), Number),
+        field("width", mark("Width"), Number),
+        field("height", mark("Height"), Number),
     ]);
     out
 }
@@ -107,7 +116,7 @@ pub fn fields_for(block: &Block) -> Vec<OverrideField> {
 pub fn fields_for_state(block: &Block, state: &ObjectState) -> Vec<OverrideField> {
     let mut out = fields_for(block);
     if state.overrides.as_ref().is_some_and(|o| o.contains_key("background")) {
-        out.insert(0, field("background", "Picture", FieldKind::Picture));
+        out.insert(0, field("background", mark("Picture"), FieldKind::Picture));
     }
     out
 }
@@ -162,19 +171,19 @@ pub fn normalise_name(raw: &str) -> String {
 /// Why `name` can't be a new state of `block`, if it can't.
 pub fn check_new_name(block: &Block, name: &str) -> Result<(), String> {
     if name.is_empty() {
-        return Err("Give the state a name.".into());
+        return Err(tr("Give the state a name.").into());
     }
     if name.chars().count() > MAX_STATE_NAME {
-        return Err(format!("Use at most {MAX_STATE_NAME} characters."));
+        return Err(trf!("Use at most {max} characters.", max = MAX_STATE_NAME));
     }
     if name == NORMAL {
-        return Err("“normal” is the object as it is styled above.".into());
+        return Err(tr("“normal” is the object as it is styled above.").into());
     }
     if block.base.states.iter().any(|s| s.name == name) {
-        return Err(format!("This object already has a “{name}” state."));
+        return Err(trf!("This object already has a “{name}” state.", name = name));
     }
     if block.base.states.len() >= MAX_STATES {
-        return Err(format!("An object can have at most {MAX_STATES} states."));
+        return Err(trf!("An object can have at most {max} states.", max = MAX_STATES));
     }
     Ok(())
 }

@@ -14,6 +14,8 @@ use super::{audio, edit_audio, fit_pps, media_url, Vo};
 use crate::api;
 use crate::editor::icons::Icon;
 use crate::editor::Doc;
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 /// Kokoro's default voice.
 const DEFAULT_VOICE: &str = "af_heart";
@@ -35,10 +37,10 @@ pub fn Source(audio: Option<SlideAudio>) -> Element {
     let mut tab = use_signal(|| if generated.is_some() || audio.is_none() { Tab::Generate } else { Tab::Record });
     let has_audio = audio.is_some();
     let made_by = match (&generated, audio.as_ref().and_then(|a| a.duration_ms)) {
-        (Some(g), Some(d)) => format!("Generated with Kokoro · {} · {}", voice_label(&g.voice), clock(d)),
-        (Some(g), None) => format!("Generated with Kokoro · {}", voice_label(&g.voice)),
-        (None, Some(d)) => format!("Recording · {}", clock(d)),
-        (None, None) => "Recording".to_owned(),
+        (Some(g), Some(d)) => trf!("Generated with Kokoro · {voice} · {time}", voice = voice_label(&g.voice), time = clock(d)),
+        (Some(g), None) => trf!("Generated with Kokoro · {voice}", voice = voice_label(&g.voice)),
+        (None, Some(d)) => trf!("Recording · {time}", time = clock(d)),
+        (None, None) => tr("Recording").to_owned(),
     };
 
     rsx! {
@@ -46,10 +48,10 @@ pub fn Source(audio: Option<SlideAudio>) -> Element {
             div { class: "vo-tabs", role: "tablist",
                 button { r#type: "button", role: "tab", class: if tab() == Tab::Generate { "vo-tab on" } else { "vo-tab" },
                     "aria-selected": if tab() == Tab::Generate { "true" } else { "false" }, onclick: move |_| tab.set(Tab::Generate),
-                    Icon { name: "sparkle", size: 15 } "Generate with Kokoro" }
+                    Icon { name: "sparkle", size: 15 } {tr("Generate with Kokoro")} }
                 button { r#type: "button", role: "tab", class: if tab() == Tab::Record { "vo-tab on" } else { "vo-tab" },
                     "aria-selected": if tab() == Tab::Record { "true" } else { "false" }, onclick: move |_| tab.set(Tab::Record),
-                    Icon { name: "mic", size: 15 } "Upload a recording" }
+                    Icon { name: "mic", size: 15 } {tr("Upload a recording")} }
                 span { class: "studio-spacer" }
                 if has_audio {
                     span { class: "vo-made-by", "{made_by}" }
@@ -76,13 +78,13 @@ fn RemoveButton() -> Element {
     let doc = use_context::<Doc>();
     let vo = use_context::<Vo>();
     rsx! {
-        button { r#type: "button", class: "studio-button ghost small", title: "Take the voiceover and its subtitles off this slide (Undo brings them back)",
+        button { r#type: "button", class: "studio-button ghost small", title: tr("Take the voiceover and its subtitles off this slide (Undo brings them back)"),
             onclick: move |_| {
                 vo.pause();
                 edit_audio(doc, "remove", |a| *a = None);
                 doc.seal();
             },
-            Icon { name: "delete", size: 14 } "Remove"
+            Icon { name: "delete", size: 14 } {tr("Remove")}
         }
     }
 }
@@ -96,13 +98,13 @@ fn Upload(has_audio: bool) -> Element {
         let Some(file) = e.files().into_iter().next() else { return };
         let mime = file.content_type().unwrap_or_else(|| "audio/mpeg".into());
         if !mime.starts_with("audio/") {
-            return vo.fail("That isn't an audio file. SCORMCraft takes MP3, WAV, M4A and other recordings.");
+            return vo.fail(tr("That isn't an audio file. SCORMCraft takes MP3, WAV, M4A and other recordings."));
         }
-        vo.busy.set(Some("Reading the recording…"));
+        vo.busy.set(Some(mark("Reading the recording…")));
         vo.error.set(None);
         let Ok(bytes) = file.read_bytes().await else {
             vo.busy.set(None);
-            return vo.fail("That file couldn't be read.");
+            return vo.fail(tr("That file couldn't be read."));
         };
         let peaks = match audio::decode(&bytes).await {
             Ok(p) => p,
@@ -111,14 +113,14 @@ fn Upload(has_audio: bool) -> Element {
                 return vo.fail(e);
             }
         };
-        vo.busy.set(Some("Uploading…"));
+        vo.busy.set(Some(mark("Uploading…")));
         let tenant = doc.tenant.peek().clone();
         let uploaded = api::upload_asset(&tenant, &file.name(), &mime, bytes.to_vec()).await;
         vo.busy.set(None);
         let src = match uploaded.map(|a| MediaSrc::try_from(a.path.to_string())) {
             Ok(Ok(src)) => src,
-            Ok(Err(_)) => return vo.fail("The server gave the recording a path SCORMCraft can't use."),
-            Err(e) => return vo.fail(format!("Upload failed: {}", e.describe())),
+            Ok(Err(_)) => return vo.fail(tr("The server gave the recording a path SCORMCraft can't use.")),
+            Err(e) => return vo.fail(trf!("Upload failed: {error}", error = e.describe())),
         };
         let duration = peaks.duration_ms();
         vo.decoded.set(Some(media_url(doc, &src)));
@@ -138,11 +140,11 @@ fn Upload(has_audio: bool) -> Element {
         div { class: "vo-panel vo-upload",
             label { class: if busy.is_some() { "vo-drop busy" } else { "vo-drop" },
                 Icon { name: "upload", size: 22 }
-                strong { if has_audio { "Replace the recording" } else { "Choose a recording" } }
-                small { "MP3, WAV, M4A or OGG. The subtitles stay; use From script to refit them to a new take." }
-                input { r#type: "file", accept: "audio/*", "aria-label": "Choose a recording", disabled: busy.is_some(), onchange: pick }
+                strong { if has_audio { {tr("Replace the recording")} } else { {tr("Choose a recording")} } }
+                small { {tr("MP3, WAV, M4A or OGG. The subtitles stay; use From script to refit them to a new take.")} }
+                input { r#type: "file", accept: "audio/*", "aria-label": tr("Choose a recording"), disabled: busy.is_some(), onchange: pick }
             }
-            if let Some(b) = busy { span { class: "vo-busy", "{b}" } }
+            if let Some(b) = busy { span { class: "vo-busy", {tr(b)} } }
         }
     }
 }
@@ -170,7 +172,7 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
             return;
         }
         let (v, sp) = (voice.peek().clone(), *speed.peek());
-        vo.busy.set(Some("Kokoro is reading the script…"));
+        vo.busy.set(Some(mark("Kokoro is reading the script…")));
         vo.error.set(None);
         vo.pause();
         let tenant = doc.tenant.peek().clone();
@@ -181,7 +183,7 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
             Err(e) => return vo.fail(e.describe()),
         };
         let Ok(src) = MediaSrc::try_from(made.src.clone()) else {
-            return vo.fail("The server gave the recording a path SCORMCraft can't use.");
+            return vo.fail(tr("The server gave the recording a path SCORMCraft can't use."));
         };
         let locale = vo.locale.peek().clone();
         let cues = model::cues_from_timed(made.sentences.iter().map(|s| (s.text.as_str(), s.start_ms as f64, s.end_ms as f64)));
@@ -216,18 +218,18 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
         div { class: "vo-panel vo-generate",
             label { class: "studio-field vo-script",
                 span { class: "vo-script-head",
-                    "Script"
+                    {tr("Script")}
                     span { class: "studio-spacer" }
                     if let Some(n) = notes {
-                        button { r#type: "button", class: "vo-link", title: "Put this slide's notes in the script",
-                            onclick: move |_| vo.script.set(n.clone()), "Use slide notes" }
+                        button { r#type: "button", class: "vo-link", title: tr("Put this slide's notes in the script"),
+                            onclick: move |_| vo.script.set(n.clone()), {tr("Use slide notes")} }
                     }
-                    small { "{words} words · {sentences} sentences" }
+                    small { {trf!("{words} words · {sentences} sentences", words = words, sentences = sentences)} }
                 }
                 textarea {
                     rows: "4",
                     maxlength: "50000",
-                    placeholder: "What the narrator says on this slide. Each sentence becomes a subtitle.",
+                    placeholder: tr("What the narrator says on this slide. Each sentence becomes a subtitle."),
                     value: "{script}",
                     oninput: move |e| vo.script.set(e.value()),
                     onkeydown: move |e| e.stop_propagation(),
@@ -235,7 +237,7 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
             }
             div { class: "vo-gen-row",
                 label { class: "studio-field",
-                    span { "Voice" }
+                    span { {tr("Voice")} }
                     select { disabled: !available || options.is_empty(), onchange: move |e| voice.set(e.value()),
                         if options.is_empty() { option { "{voice_label(&voice())}" } }
                         for lang in languages {
@@ -248,19 +250,19 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
                     }
                 }
                 label { class: "studio-field vo-speed",
-                    span { "Speed " em { "{speed():.2}×" } }
+                    span { {tr("Speed")} " " em { "{speed():.2}×" } }
                     input { r#type: "range", min: "0.5", max: "2", step: "0.05", value: "{speed()}",
                         oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { speed.set(v) } }
                 }
                 span { class: "studio-spacer" }
                 button { r#type: "button", class: "studio-button", disabled: busy.is_some() || !available || script.trim().is_empty(),
-                    title: "Replaces this slide's recording and subtitles. Undo brings them back.",
+                    title: tr("Replaces this slide's recording and subtitles. Undo brings them back."),
                     onclick: run,
                     Icon { name: "sparkle", size: 15 }
-                    if busy.is_some() { "Generating…" } else { "Generate voiceover" }
+                    if busy.is_some() { {tr("Generating…")} } else { {tr("Generate voiceover")} }
                 }
             }
-            if let Some(b) = busy { span { class: "vo-busy", "{b}" } }
+            if let Some(b) = busy { span { class: "vo-busy", {tr(b)} } }
             if let Some(msg) = unavailable { p { class: "vo-note", "{msg}" } }
         }
     }
@@ -271,11 +273,11 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
 /// for it is planned); on a self-hosted server it is the admin's to install.
 fn unavailable_message() -> &'static str {
     if cfg!(feature = "try") {
-        "Generating voiceover isn't available in the browser version. You can upload a recording instead, and make subtitles from it."
+        tr("Generating voiceover isn't available in the browser version. You can upload a recording instead, and make subtitles from it.")
     } else if crate::LOCAL {
-        "Generating voiceover isn't included in this version of SCORMCraft yet: it needs a speech model that a coming update will let you download. You can upload a recording instead, and make subtitles from it."
+        tr("Generating voiceover isn't included in this version of SCORMCraft yet: it needs a speech model that a coming update will let you download. You can upload a recording instead, and make subtitles from it.")
     } else {
-        "Kokoro isn't installed on this server. Set SCORMCRAFT_KOKORO_DIR to the folder with the Kokoro model and restart it."
+        tr("Kokoro isn't installed on this server. Set SCORMCRAFT_KOKORO_DIR to the folder with the Kokoro model and restart it.")
     }
 }
 

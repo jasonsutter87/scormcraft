@@ -43,8 +43,8 @@ pub enum Family {
 impl Family {
     pub fn label(self) -> &'static str {
         match self {
-            Family::Title => "Title slides",
-            Family::Content => "Content slides",
+            Family::Title => mark("Title slides"),
+            Family::Content => mark("Content slides"),
         }
     }
 }
@@ -57,28 +57,34 @@ pub struct Design {
     pub family: Family,
 }
 
+/// English shown in the studio, which translates it where it is shown
+/// (`crates/i18n` collects every `mark("…")`).
+const fn mark(en: &'static str) -> &'static str {
+    en
+}
+
 const fn d(id: &'static str, label: &'static str, family: Family) -> Design {
     Design { id, label, family }
 }
 
 /// Every design, in gallery order.
 pub const DESIGNS: &[Design] = &[
-    d("split", "Split + list", Family::Title),
-    d("center", "Centred", Family::Title),
-    d("minimal", "Minimal", Family::Title),
-    d("card", "Colour card", Family::Title),
-    d("reverse", "Reversed split", Family::Title),
-    d("panel", "Ink panel", Family::Title),
-    d("strip", "Stacked + strip", Family::Title),
-    d("editorial", "Editorial", Family::Title),
-    d("grid", "Numbered grid", Family::Content),
-    d("cards", "Cards", Family::Content),
-    d("list", "Numbered list", Family::Content),
-    d("check", "Checklist", Family::Content),
-    d("bento", "Bento", Family::Content),
-    d("big", "One big + small", Family::Content),
-    d("steps", "Steps", Family::Content),
-    d("bands", "Full-width bands", Family::Content),
+    d("split", mark("Split + list"), Family::Title),
+    d("center", mark("Centred"), Family::Title),
+    d("minimal", mark("Minimal"), Family::Title),
+    d("card", mark("Colour card"), Family::Title),
+    d("reverse", mark("Reversed split"), Family::Title),
+    d("panel", mark("Ink panel"), Family::Title),
+    d("strip", mark("Stacked + strip"), Family::Title),
+    d("editorial", mark("Editorial"), Family::Title),
+    d("grid", mark("Numbered grid"), Family::Content),
+    d("cards", mark("Cards"), Family::Content),
+    d("list", mark("Numbered list"), Family::Content),
+    d("check", mark("Checklist"), Family::Content),
+    d("bento", mark("Bento"), Family::Content),
+    d("big", mark("One big + small"), Family::Content),
+    d("steps", mark("Steps"), Family::Content),
+    d("bands", mark("Full-width bands"), Family::Content),
 ];
 
 /// Why a slide can't take a design.

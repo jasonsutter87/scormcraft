@@ -8,8 +8,8 @@ use scormcraft_core::Id;
 use super::lookup::Lookup;
 use super::model::comparisons_for;
 use super::pick::{coerce, id_value, parse_id, variable_options, Opt, Select, ValueField};
-use super::sentence::operator_symbol;
 use crate::editor::Doc;
+use crate::i18n::tr;
 
 fn op_key(op: ComparisonOperator) -> &'static str {
     match op {
@@ -23,15 +23,15 @@ fn op_key(op: ComparisonOperator) -> &'static str {
 }
 
 fn op_label(op: ComparisonOperator) -> String {
-    let words = match op {
-        ComparisonOperator::Eq => "is equal to",
-        ComparisonOperator::Ne => "is not equal to",
-        ComparisonOperator::Gt => "is greater than",
-        ComparisonOperator::Lt => "is less than",
-        ComparisonOperator::Ge => "is at least",
-        ComparisonOperator::Le => "is at most",
-    };
-    format!("{} {words}", operator_symbol(op))
+    match op {
+        ComparisonOperator::Eq => tr("= is equal to"),
+        ComparisonOperator::Ne => tr("≠ is not equal to"),
+        ComparisonOperator::Gt => tr("> is greater than"),
+        ComparisonOperator::Lt => tr("< is less than"),
+        ComparisonOperator::Ge => tr("≥ is at least"),
+        ComparisonOperator::Le => tr("≤ is at most"),
+    }
+    .to_owned()
 }
 
 /// The condition at `index` of the trigger being edited.
@@ -58,9 +58,9 @@ pub fn ConditionRow(trigger: Signal<Trigger>, index: usize, slide: Id) -> Elemen
         div { class: "cond-row",
             if index > 0 {
                 Select {
-                    label: "Joined by",
+                    label: tr("Joined by"),
                     value: join,
-                    options: vec![Opt::new("and", "and"), Opt::new("or", "or")],
+                    options: vec![Opt::new("and", tr("and")), Opt::new("or", tr("or"))],
                     on_change: {
                         let cond = cond.clone();
                         move |v: String| {
@@ -71,7 +71,7 @@ pub fn ConditionRow(trigger: Signal<Trigger>, index: usize, slide: Id) -> Elemen
                 }
             }
             Select {
-                label: "Variable",
+                label: tr("Variable"),
                 value: id_value(&cond.variable_id),
                 options: variable_options(&l),
                 on_change: {
@@ -89,8 +89,8 @@ pub fn ConditionRow(trigger: Signal<Trigger>, index: usize, slide: Id) -> Elemen
             button {
                 r#type: "button",
                 class: "studio-icon-button",
-                title: "Remove this condition",
-                "aria-label": "Remove this condition",
+                title: tr("Remove this condition"),
+                "aria-label": tr("Remove this condition"),
                 onclick: move |_| {
                     let mut t = trigger.write();
                     if index < t.conditions.len() {
@@ -108,7 +108,7 @@ fn comparison_and_value(cond: &Condition, kind: VariableType, set: Callback<Cond
     let (for_op, for_value) = (cond.clone(), cond.clone());
     rsx! {
         Select {
-            label: "Comparison",
+            label: tr("Comparison"),
             value: op_key(cond.operator),
             options,
             on_change: move |v: String| {
@@ -117,7 +117,7 @@ fn comparison_and_value(cond: &Condition, kind: VariableType, set: Callback<Cond
             },
         }
         ValueField {
-            label: "Value",
+            label: tr("Value"),
             kind,
             value: cond.value.clone(),
             on_change: move |v: ScalarValue| set.call(Condition { value: v, ..for_value.clone() }),

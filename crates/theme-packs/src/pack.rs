@@ -72,15 +72,15 @@ impl TemplateCategory {
 
     pub fn label(self) -> &'static str {
         match self {
-            Self::Series => "Series",
-            Self::Cover => "Cover",
-            Self::Divider => "Divider",
-            Self::Concept => "Concept",
-            Self::Steps => "Steps",
-            Self::Checklist => "Checklist",
-            Self::Quiz => "Quiz",
-            Self::Summary => "Summary",
-            Self::Other => "Other",
+            Self::Series => mark("Series"),
+            Self::Cover => mark("Cover"),
+            Self::Divider => mark("Divider"),
+            Self::Concept => mark("Concept"),
+            Self::Steps => mark("Steps"),
+            Self::Checklist => mark("Checklist"),
+            Self::Quiz => mark("Quiz"),
+            Self::Summary => mark("Summary"),
+            Self::Other => mark("Other"),
         }
     }
 }
@@ -433,6 +433,12 @@ pub fn is_font_path(p: &str) -> bool {
     is_safe_asset_path(p)
         && p.strip_prefix("fonts/").is_some_and(|f| !f.contains('/'))
         && matches!(p.rsplit('.').next(), Some("woff2" | "woff" | "ttf" | "otf"))
+}
+
+/// English shown in the studio, which translates it where it is shown
+/// (`crates/i18n` collects every `mark("…")`).
+const fn mark(en: &'static str) -> &'static str {
+    en
 }
 
 #[cfg(test)]

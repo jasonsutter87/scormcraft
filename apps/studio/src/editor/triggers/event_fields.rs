@@ -12,6 +12,8 @@ use super::action_fields::state_options;
 use super::pick::{block_options, id_value, layer_options, media_options, parse_id, path_options, variable_options, Opt, Select};
 use super::sentence::{key_label, time_hint};
 use crate::editor::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// The event of the trigger being edited.
 #[component]
@@ -25,7 +27,7 @@ pub fn EventFields(trigger: Signal<Trigger>, slide: Id, selected: Option<Id>) ->
     let kind = EventKind::of(&event);
     let kinds: Vec<Opt> = EVENT_GROUPS
         .iter()
-        .flat_map(|(g, ks)| ks.iter().map(move |k| Opt::new(k.info().0, k.info().1).in_group(*g)))
+        .flat_map(|(g, ks)| ks.iter().map(move |k| Opt::new(k.info().0, tr(k.info().1)).in_group(tr(g))))
         .collect();
     let starting = {
         let (course, slide_id) = (course.clone(), slide.clone());
@@ -36,7 +38,7 @@ pub fn EventFields(trigger: Signal<Trigger>, slide: Id, selected: Option<Id>) ->
     };
     rsx! {
         Select {
-            label: "When",
+            label: tr("When"),
             value: kind.info().0,
             options: kinds,
             wide: true,
@@ -54,15 +56,15 @@ pub fn EventFields(trigger: Signal<Trigger>, slide: Id, selected: Option<Id>) ->
 
 fn kind_fields(event: &TriggerEvent, l: &Lookup, set: Callback<TriggerEvent>) -> Element {
     match event {
-        TriggerEvent::Click { target_id } => object_select(l, "Object", target_id, move |id| set.call(TriggerEvent::Click { target_id: id })),
-        TriggerEvent::Hover { target_id } => object_select(l, "Object", target_id, move |id| set.call(TriggerEvent::Hover { target_id: id })),
+        TriggerEvent::Click { target_id } => object_select(l, tr("Object"), target_id, move |id| set.call(TriggerEvent::Click { target_id: id })),
+        TriggerEvent::Hover { target_id } => object_select(l, tr("Object"), target_id, move |id| set.call(TriggerEvent::Hover { target_id: id })),
         TriggerEvent::MediaComplete { object_id } => {
             let options = media_options(l);
             rsx! {
                 if options.is_empty() {
-                    p { class: "studio-muted", "There is no video or audio on this slide." }
+                    p { class: "studio-muted", {tr("There is no video or audio on this slide.")} }
                 }
-                Select { label: "Media", wide: true, value: id_value(object_id), options,
+                Select { label: tr("Media"), wide: true, value: id_value(object_id), options,
                     on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::MediaComplete { object_id: id }) } }
             }
         }
@@ -70,21 +72,21 @@ fn kind_fields(event: &TriggerEvent, l: &Lookup, set: Callback<TriggerEvent>) ->
             let options = path_options(l);
             rsx! {
                 if options.is_empty() {
-                    p { class: "studio-muted", "No object on this slide has a motion path yet. Add one in the Animations pane." }
+                    p { class: "studio-muted", {tr("No object on this slide has a motion path yet. Add one in the Animations pane.")} }
                 }
-                Select { label: "Motion path", wide: true, value: id_value(path_id), options,
+                Select { label: tr("Motion path"), wide: true, value: id_value(path_id), options,
                     on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::MotionComplete { path_id: id }) } }
             }
         }
         TriggerEvent::DragDrop { source_id, target_id } => {
             let (src, tgt) = (source_id.clone(), target_id.clone());
             rsx! {
-                {object_select(l, "Dragged object", source_id, move |id| set.call(TriggerEvent::DragDrop { source_id: id, target_id: tgt.clone() }))}
-                {object_select(l, "Dropped on", target_id, move |id| set.call(TriggerEvent::DragDrop { source_id: src.clone(), target_id: id }))}
+                {object_select(l, tr("Dragged object"), source_id, move |id| set.call(TriggerEvent::DragDrop { source_id: id, target_id: tgt.clone() }))}
+                {object_select(l, tr("Dropped on"), target_id, move |id| set.call(TriggerEvent::DragDrop { source_id: src.clone(), target_id: id }))}
             }
         }
         TriggerEvent::VariableChange { variable_id } => rsx! {
-            Select { label: "Variable", wide: true, value: id_value(variable_id), options: variable_options(l),
+            Select { label: tr("Variable"), wide: true, value: id_value(variable_id), options: variable_options(l),
                 on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::VariableChange { variable_id: id }) } }
         },
         TriggerEvent::StateChange { target_id, state } => state_change_fields(l, target_id, state.as_deref(), set),
@@ -92,17 +94,17 @@ fn kind_fields(event: &TriggerEvent, l: &Lookup, set: Callback<TriggerEvent>) ->
             let options = layer_options(l);
             rsx! {
                 if options.is_empty() {
-                    p { class: "studio-muted", "This slide has no layers yet. Add one in the Layers pane." }
+                    p { class: "studio-muted", {tr("This slide has no layers yet. Add one in the Layers pane.")} }
                 }
-                Select { label: "Layer", wide: true, value: id_value(layer_id), options,
+                Select { label: tr("Layer"), wide: true, value: id_value(layer_id), options,
                     on_change: move |v: String| if let Some(id) = parse_id(&v) { set.call(TriggerEvent::LayerStart { layer_id: id }) } }
             }
         }
         TriggerEvent::NextButton => rsx! {
-            p { class: "studio-muted", "Runs when the user presses Next. If it jumps to a slide, the learner goes there instead of to the next slide." }
+            p { class: "studio-muted", {tr("Runs when the user presses Next. If it jumps to a slide, the learner goes there instead of to the next slide.")} }
         },
         TriggerEvent::PrevButton => rsx! {
-            p { class: "studio-muted", "Runs when the user presses Previous. If it jumps to a slide, the learner goes there instead of back." }
+            p { class: "studio-muted", {tr("Runs when the user presses Previous. If it jumps to a slide, the learner goes there instead of back.")} }
         },
         TriggerEvent::TimelineReach { cue_point_id, time, layer_id } => reach_fields(cue_point_id.clone(), *time, layer_id.clone(), l, set),
         TriggerEvent::KeyPress { key } => key_fields(key, set),
@@ -115,12 +117,12 @@ fn kind_fields(event: &TriggerEvent, l: &Lookup, set: Callback<TriggerEvent>) ->
 
 /// An object, and the state it changes to (any, or one of its own).
 fn state_change_fields(l: &Lookup, target: &Id, state: Option<&str>, set: Callback<TriggerEvent>) -> Element {
-    let mut options = vec![Opt::new("", "Any state")];
+    let mut options = vec![Opt::new("", tr("Any state"))];
     options.extend(state_options(l, target));
     let (state_now, target_now) = (state.map(str::to_owned), target.clone());
     rsx! {
-        {object_select(l, "Object", target, move |id| set.call(TriggerEvent::StateChange { target_id: id, state: state_now.clone() }))}
-        Select { label: "Changes to", wide: true, value: state.unwrap_or_default().to_owned(), options,
+        {object_select(l, tr("Object"), target, move |id| set.call(TriggerEvent::StateChange { target_id: id, state: state_now.clone() }))}
+        Select { label: tr("Changes to"), wide: true, value: state.unwrap_or_default().to_owned(), options,
             on_change: move |v: String| set.call(TriggerEvent::StateChange { target_id: target_now.clone(), state: (!v.is_empty()).then_some(v) }) }
     }
 }
@@ -129,7 +131,7 @@ fn object_select(l: &Lookup, label: &'static str, current: &Id, on_pick: impl Fn
     let options = block_options(l);
     rsx! {
         if options.is_empty() {
-            p { class: "studio-muted", "There are no objects on this slide yet." }
+            p { class: "studio-muted", {tr("There are no objects on this slide yet.")} }
         }
         Select { label, wide: true, value: id_value(current), options,
             on_change: move |v: String| if let Some(id) = parse_id(&v) { on_pick(id) } }
@@ -139,8 +141,8 @@ fn object_select(l: &Lookup, label: &'static str, current: &Id, on_pick: impl Fn
 /// A cue point, or a time in seconds, on the slide's timeline or a layer's.
 fn reach_fields(cue: Option<Id>, time: Option<f64>, layer: Option<Id>, l: &Lookup, set: Callback<TriggerEvent>) -> Element {
     let by_cue = cue.is_some();
-    let mut timelines = vec![Opt::new("", "The slide")];
-    timelines.extend(layer_options(l).into_iter().map(|o| Opt::new(o.value, format!("Layer {}", o.label))));
+    let mut timelines = vec![Opt::new("", tr("The slide"))];
+    timelines.extend(layer_options(l).into_iter().map(|o| Opt::new(o.value, trf!("Layer {name}", name = o.label))));
     let (layer_value, on_layer, for_time) = (layer.as_ref().map(id_value).unwrap_or_default(), layer.clone(), layer.clone());
     let cues = cue_points(l);
     let first_cue = cues.first().map(|(id, _)| id.clone());
@@ -150,10 +152,10 @@ fn reach_fields(cue: Option<Id>, time: Option<f64>, layer: Option<Id>, l: &Looku
     let cue_value = cue.as_ref().map(id_value).unwrap_or_default();
     rsx! {
         Select {
-            label: "Reached by",
+            label: tr("Reached by"),
             wide: true,
             value: if by_cue { "cue" } else { "time" },
-            options: vec![Opt::new("time", "A time"), Opt::new("cue", "A cue point")],
+            options: vec![Opt::new("time", tr("A time")), Opt::new("cue", tr("A cue point"))],
             on_change: move |v: String| set.call(if v == "cue" {
                 TriggerEvent::TimelineReach { cue_point_id: first_cue.clone(), time: None, layer_id: None }
             } else {
@@ -162,19 +164,19 @@ fn reach_fields(cue: Option<Id>, time: Option<f64>, layer: Option<Id>, l: &Looku
         }
         if by_cue {
             if options.is_empty() {
-                p { class: "studio-muted", "This slide has no cue points. Add one on the timeline." }
+                p { class: "studio-muted", {tr("This slide has no cue points. Add one on the timeline.")} }
             }
-            Select { label: "Cue point", wide: true, value: cue_value, options,
+            Select { label: tr("Cue point"), wide: true, value: cue_value, options,
                 on_change: move |v: String| if let Some(id) = parse_id(&v) {
                     set.call(TriggerEvent::TimelineReach { cue_point_id: Some(id), time: None, layer_id: None })
                 } }
         } else {
             if !timelines.is_empty() && timelines.len() > 1 {
-                Select { label: "On the timeline of", wide: true, value: layer_value, options: timelines,
+                Select { label: tr("On the timeline of"), wide: true, value: layer_value, options: timelines,
                     on_change: move |v: String| set.call(TriggerEvent::TimelineReach { cue_point_id: None, time, layer_id: parse_id(&v) }) }
             }
             label { class: "studio-field",
-                span { "Seconds from slide start" }
+                span { {tr("Seconds from slide start")} }
                 input {
                     r#type: "number",
                     min: "0",
@@ -202,13 +204,13 @@ fn key_fields(key: &str, set: Callback<TriggerEvent>) -> Element {
     let shown = key_label(key);
     rsx! {
         label { class: "studio-field wide",
-            span { "Key" }
+            span { {tr("Key")} }
             input {
                 r#type: "text",
                 class: "key-capture",
                 readonly: true,
                 value: "{shown}",
-                placeholder: "Click here, then press a key",
+                placeholder: tr("Click here, then press a key"),
                 onkeydown: move |e| {
                     e.stop_propagation();
                     let captured = match e.key() {
@@ -223,7 +225,7 @@ fn key_fields(key: &str, set: Callback<TriggerEvent>) -> Element {
                 },
             }
         }
-        p { class: "studio-muted", "Letters, numbers, symbols, Space and Enter work while the course plays. Arrow keys move between slides." }
+        p { class: "studio-muted", {tr("Letters, numbers, symbols, Space and Enter work while the course plays. Arrow keys move between slides.")} }
     }
 }
 
@@ -231,10 +233,10 @@ fn swipe_fields(direction: SwipeDirection, set: Callback<TriggerEvent>) -> Eleme
     let key = super::sentence::swipe_label(direction);
     rsx! {
         Select {
-            label: "Direction",
+            label: tr("Direction"),
             wide: true,
             value: key,
-            options: vec![Opt::new("left", "Left"), Opt::new("right", "Right"), Opt::new("up", "Up"), Opt::new("down", "Down")],
+            options: vec![Opt::new("left", tr("Left")), Opt::new("right", tr("Right")), Opt::new("up", tr("Up")), Opt::new("down", tr("Down"))],
             on_change: move |v: String| set.call(TriggerEvent::Swipe {
                 direction: match v.as_str() {
                     "right" => SwipeDirection::Right,
@@ -249,12 +251,12 @@ fn swipe_fields(direction: SwipeDirection, set: Callback<TriggerEvent>) -> Eleme
 
 /// Any question, or the question on a quiz slide.
 fn question_select(l: &Lookup, current: Option<&Id>, on_pick: impl Fn(Option<Id>) + 'static) -> Element {
-    let mut options = vec![Opt::new("", "Any question")];
+    let mut options = vec![Opt::new("", tr("Any question"))];
     if let Some(q) = l.question_id() {
-        options.push(Opt::new(q, "The question on this slide"));
+        options.push(Opt::new(q, tr("The question on this slide")));
     }
     rsx! {
-        Select { label: "Question", wide: true, value: current.map(id_value).unwrap_or_default(), options,
+        Select { label: tr("Question"), wide: true, value: current.map(id_value).unwrap_or_default(), options,
             on_change: move |v: String| on_pick(parse_id(&v)) }
     }
 }

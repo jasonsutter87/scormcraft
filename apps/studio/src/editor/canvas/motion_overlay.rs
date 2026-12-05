@@ -15,6 +15,7 @@ use scormcraft_render::motion::path_point;
 use super::geom::block_rect;
 use super::{Drag, DragKind};
 use crate::editor::Doc;
+use crate::i18n::tr;
 
 /// Points sampled along a path to draw it.
 const SAMPLES: usize = 64;
@@ -261,7 +262,7 @@ fn PathView(
                             class: if selected_bend == Some(i) { "motion-handle bend selected" } else { "motion-handle bend" },
                             "aria-hidden": "true",
                             style: "{handle_style(at, scale)}",
-                            title: "Bend point. Drag to move, Delete to remove",
+                            title: tr("Bend point. Drag to move, Delete to remove"),
                             onpointerdown: move |e: PointerEvent| {
                                 bend.set(Some((id.clone(), i)));
                                 begin_drag(drag, &block, scale, e, at, DragKind::PathBend(id.clone(), i));
@@ -276,7 +277,7 @@ fn PathView(
             // Pointer-only: the Animation pane has the end point's X and Y.
             "aria-hidden": "true",
             style: "{handle_style(end, scale)}",
-            title: "End of the path. Drag to move",
+            title: tr("End of the path. Drag to move"),
             onpointerdown: move |e: PointerEvent| begin_drag(drag, &end_block, scale, e, end, end_kind.clone()),
         }
     }

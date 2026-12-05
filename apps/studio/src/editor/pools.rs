@@ -15,6 +15,8 @@ use scormcraft_edit::Op;
 use super::dialog::Dialog;
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Where a slide is: its scene's id and its index in the scene.
 fn place(course: &Course, slide: &Id) -> Option<(Id, usize)> {
@@ -67,7 +69,7 @@ pub fn back_to_slide(course: &Course, slide: &Id, question: &Id) -> Option<Op> {
     let q = pool.questions.remove(i);
     let mut quiz = draw.clone();
     quiz.kind = SlideKind::Quiz { question: q.clone() };
-    quiz.base.name = format!("Question: {}", q.base.prompt.resolve(course.metadata.language.as_str(), "en").unwrap_or("Untitled"));
+    quiz.base.name = trf!("Question: {prompt}", prompt = q.base.prompt.resolve(course.metadata.language.as_str(), "en").unwrap_or(tr("Untitled")));
     quiz.base.name = quiz.base.name.chars().take(80).collect();
     if pool.questions.is_empty() {
         pools.retain(|p| &p.id != pool_id);
@@ -98,7 +100,7 @@ pub fn PoolDialog() -> Element {
     let mut ui = use_context::<Ui>();
     let mut chosen = use_signal(Vec::<Id>::new);
     let mut draw = use_signal(|| 1u32);
-    let mut name = use_signal(|| "Question pool".to_owned());
+    let mut name = use_signal(|| tr("Question pool").to_owned());
     let course = doc.course.read().clone();
     let locale = course.metadata.language.to_string();
     let quizzes: Vec<(Id, String)> = course
@@ -113,11 +115,11 @@ pub fn PoolDialog() -> Element {
     let picked = chosen.read().len();
     let close = move |_| ui.pool_dialog.set(false);
     rsx! {
-        Dialog { title: "Question pool from slides", on_close: close,
+        Dialog { title: tr("Question pool from slides"), on_close: close,
             if quizzes.len() < 2 {
-                p { class: "studio-muted", "A pool needs at least two quiz slides. Add questions from Quiz in the toolbar first." }
+                p { class: "studio-muted", {tr("A pool needs at least two quiz slides. Add questions from Quiz in the toolbar first.")} }
             } else {
-                p { class: "studio-muted", "The chosen questions move into a pool, and one slide in their place shows a random draw of them each attempt." }
+                p { class: "studio-muted", {tr("The chosen questions move into a pool, and one slide in their place shows a random draw of them each attempt.")} }
                 ul { class: "pool-pick",
                     for (id, label) in quizzes {
                         li { key: "{id}",
@@ -142,17 +144,17 @@ pub fn PoolDialog() -> Element {
                     }
                 }
                 div { class: "studio-grid",
-                    label { class: "studio-field", "Pool name"
+                    label { class: "studio-field", {tr("Pool name")}
                         input { r#type: "text", value: "{name}", oninput: move |e| name.set(e.value()), onkeydown: move |e: KeyboardEvent| e.stop_propagation() }
                     }
-                    label { class: "studio-field", "Questions drawn each attempt"
+                    label { class: "studio-field", {tr("Questions drawn each attempt")}
                         input { r#type: "number", min: "1", max: "{picked.max(1)}", value: "{draw}",
                             oninput: move |e| draw.set(e.value().parse::<u32>().unwrap_or(1).max(1)),
                             onkeydown: move |e: KeyboardEvent| e.stop_propagation() }
                     }
                 }
                 div { class: "dialog-actions",
-                    button { r#type: "button", class: "studio-button ghost", onclick: move |_| ui.pool_dialog.set(false), "Cancel" }
+                    button { r#type: "button", class: "studio-button ghost", onclick: move |_| ui.pool_dialog.set(false), {tr("Cancel")} }
                     button {
                         r#type: "button",
                         class: "studio-button",
@@ -166,7 +168,7 @@ pub fn PoolDialog() -> Element {
                                 }
                             }
                         },
-                        "Make the pool ({picked} questions)"
+                        {trf!("Make the pool ({count} questions)", count = picked)}
                     }
                 }
             }
@@ -182,15 +184,15 @@ pub fn PoolPanel(slide: Slide, pool_id: Id) -> Element {
     let course = doc.course.read().clone();
     let locale = course.metadata.language.to_string();
     let Some(pool) = course.question_pools.iter().find(|p| p.id == pool_id).cloned() else {
-        return rsx! { p { class: "studio-error", "This slide draws from a pool the course doesn't have." } };
+        return rsx! { p { class: "studio-error", {tr("This slide draws from a pool the course doesn't have.")} } };
     };
     let total = pool.questions.len() as u32;
     let (pid, pid2) = (pool_id.clone(), pool_id.clone());
     rsx! {
         section { class: "studio-section",
-            h3 { "Question pool" }
+            h3 { {tr("Question pool")} }
             super::inspector::fields::TextField {
-                label: "Pool name",
+                label: tr("Pool name"),
                 value: pool.name.clone(),
                 on_change: move |v: String| {
                     let op = edit_pool(&doc.course.peek(), &pid, |p| p.name = v.trim().to_owned());
@@ -199,7 +201,7 @@ pub fn PoolPanel(slide: Slide, pool_id: Id) -> Element {
                 on_done: move |_| doc.seal(),
             }
             super::inspector::fields::NumberField {
-                label: "Drawn each attempt (of {total})",
+                label: trf!("Drawn each attempt (of {total})", total = total),
                 value: f64::from(pool.draw_count),
                 on_change: move |v: f64| {
                     let n = (v.round() as u32).clamp(1, total.max(1));
@@ -215,7 +217,7 @@ pub fn PoolPanel(slide: Slide, pool_id: Id) -> Element {
                         button {
                             r#type: "button",
                             class: "review-link-button",
-                            title: "Give this question its own quiz slide again, to edit it",
+                            title: tr("Give this question its own quiz slide again, to edit it"),
                             onclick: {
                                 let (slide, question) = (slide.id().clone(), q.base.id.clone());
                                 move |_| {
@@ -226,7 +228,7 @@ pub fn PoolPanel(slide: Slide, pool_id: Id) -> Element {
                                     }
                                 }
                             },
-                            "Back to a slide"
+                            {tr("Back to a slide")}
                         }
                     }
                 }

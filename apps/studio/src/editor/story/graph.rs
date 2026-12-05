@@ -16,6 +16,9 @@ use scormcraft_core::schema::{
 };
 use scormcraft_core::Id;
 
+use crate::i18n::tr;
+use crate::trf;
+
 /// Where an edge comes from, which decides how it is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EdgeKind {
@@ -58,7 +61,7 @@ impl Analysis {
     pub fn warnings(&self, slide: &Id) -> Vec<String> {
         let mut out: Vec<String> = self.broken.get(slide).into_iter().flatten().cloned().collect();
         if self.unreachable.contains(slide) {
-            out.push("No slide, menu entry or branch leads here.".into());
+            out.push(tr("No slide, menu entry or branch leads here.").into());
         }
         out
     }
@@ -96,24 +99,31 @@ pub fn analyze(course: &Course) -> Analysis {
     }
 
     for slide in course.slides() {
-        let jump = |a: &mut Analysis, to: Option<Id>, kind, label: String, what: String| match to {
+        let jump = |a: &mut Analysis, to: Option<Id>, kind, label: String, what: Gone| match to {
             Some(to) => a.edges.push(Edge { from: slide.id().clone(), to, kind, label }),
-            None => a.broken.entry(slide.id().clone()).or_default().push(format!("{label}: {what} no longer exists.")),
+            None => {
+                let message = match what {
+                    Gone::Slide => trf!("{label}: the slide it goes to no longer exists.", label = label),
+                    Gone::Scene => trf!("{label}: the scene it goes to no longer exists.", label = label),
+                    Gone::Review => trf!("{label}: the review slide no longer exists.", label = label),
+                };
+                a.broken.entry(slide.id().clone()).or_default().push(message);
+            }
         };
         for trigger in slide.base.triggers.iter().filter(|t| t.enabled) {
             let mut label = event_label(slide, &trigger.event);
             if !trigger.conditions.is_empty() {
-                label.push_str(" (if)");
+                label.push_str(tr(" (if)"));
             }
             for action in &trigger.actions {
                 match action {
                     TriggerAction::GoToSlide { slide_id } => {
                         let to = slides.contains_key(slide_id).then(|| slide_id.clone());
-                        jump(&mut a, to, EdgeKind::Trigger, label.clone(), "the slide it goes to".into());
+                        jump(&mut a, to, EdgeKind::Trigger, label.clone(), Gone::Slide);
                     }
                     TriggerAction::GoToScene { scene_id } => {
                         let to = first_of_scene.get(scene_id).map(|s| (*s).clone());
-                        jump(&mut a, to, EdgeKind::Trigger, label.clone(), "the scene it goes to".into());
+                        jump(&mut a, to, EdgeKind::Trigger, label.clone(), Gone::Scene);
                     }
                     _ => {}
                 }
@@ -127,12 +137,12 @@ pub fn analyze(course: &Course) -> Analysis {
                 _ => continue,
             };
             let to = target.and_then(|t| Id::try_from(t).ok()).filter(|id| slides.contains_key(id));
-            jump(&mut a, to, EdgeKind::Block, format!("click {name}"), "the slide it goes to".into());
+            jump(&mut a, to, EdgeKind::Block, trf!("click {name}", name = name), Gone::Slide);
         }
         if let SlideKind::Quiz { question } = &slide.kind {
             if let Some(r) = &question.base.remediation {
                 let to = slides.contains_key(&r.slide_id).then(|| r.slide_id.clone());
-                jump(&mut a, to, EdgeKind::Remediation, "wrong answer".into(), "the review slide".into());
+                jump(&mut a, to, EdgeKind::Remediation, tr("wrong answer").into(), Gone::Review);
             }
         }
     }
@@ -145,6 +155,14 @@ pub fn analyze(course: &Course) -> Analysis {
     let reached = reachable(&a.edges, &seeds);
     a.unreachable = course.slides().map(|s| s.id().clone()).filter(|id| !reached.contains(id)).collect();
     a
+}
+
+/// What a jump points at that isn't there.
+#[derive(Clone, Copy)]
+enum Gone {
+    Slide,
+    Scene,
+    Review,
 }
 
 /// Slides reachable from `seeds` along `edges`.
@@ -193,31 +211,31 @@ fn block_name(slide: &Slide, id: &Id) -> String {
         .into_iter()
         .find(|b| b.id() == id)
         .map(|b| b.base.name.clone().unwrap_or_else(|| b.kind.type_name().to_owned()))
-        .unwrap_or_else(|| "object".into())
+        .unwrap_or_else(|| tr("object").into())
 }
 
 /// A short phrase for what fires a trigger.
 pub fn event_label(slide: &Slide, event: &TriggerEvent) -> String {
     match event {
-        TriggerEvent::Click { target_id } => format!("click {}", block_name(slide, target_id)),
-        TriggerEvent::Hover { target_id } => format!("hover {}", block_name(slide, target_id)),
-        TriggerEvent::SlideStart => "slide starts".into(),
-        TriggerEvent::SlideEnd => "slide ends".into(),
-        TriggerEvent::TimelineEnd => "timeline ends".into(),
-        TriggerEvent::TimelineReach { time: Some(t), .. } => format!("at {:.1}s", t / 1000.0),
-        TriggerEvent::TimelineReach { .. } => "at cue point".into(),
-        TriggerEvent::VariableChange { .. } => "variable changes".into(),
-        TriggerEvent::MediaComplete { object_id } => format!("{} ends", block_name(slide, object_id)),
-        TriggerEvent::MotionComplete { .. } => "motion path ends".into(),
-        TriggerEvent::StateChange { target_id, .. } => format!("{} changes state", block_name(slide, target_id)),
-        TriggerEvent::LayerStart { .. } => "layer shown".into(),
-        TriggerEvent::NextButton => "Next pressed".into(),
-        TriggerEvent::PrevButton => "Previous pressed".into(),
-        TriggerEvent::DragDrop { source_id, .. } => format!("drop {}", block_name(slide, source_id)),
-        TriggerEvent::KeyPress { key } => format!("key {key}"),
-        TriggerEvent::Swipe { .. } => "swipe".into(),
-        TriggerEvent::QuizPass { .. } => "pass".into(),
-        TriggerEvent::QuizFail { .. } => "fail".into(),
+        TriggerEvent::Click { target_id } => trf!("click {name}", name = block_name(slide, target_id)),
+        TriggerEvent::Hover { target_id } => trf!("hover {name}", name = block_name(slide, target_id)),
+        TriggerEvent::SlideStart => tr("slide starts").into(),
+        TriggerEvent::SlideEnd => tr("slide ends").into(),
+        TriggerEvent::TimelineEnd => tr("timeline ends").into(),
+        TriggerEvent::TimelineReach { time: Some(t), .. } => trf!("at {time}s", time = format!("{:.1}", t / 1000.0)),
+        TriggerEvent::TimelineReach { .. } => tr("at cue point").into(),
+        TriggerEvent::VariableChange { .. } => tr("variable changes").into(),
+        TriggerEvent::MediaComplete { object_id } => trf!("{name} ends", name = block_name(slide, object_id)),
+        TriggerEvent::MotionComplete { .. } => tr("motion path ends").into(),
+        TriggerEvent::StateChange { target_id, .. } => trf!("{name} changes state", name = block_name(slide, target_id)),
+        TriggerEvent::LayerStart { .. } => tr("layer shown").into(),
+        TriggerEvent::NextButton => tr("Next pressed").into(),
+        TriggerEvent::PrevButton => tr("Previous pressed").into(),
+        TriggerEvent::DragDrop { source_id, .. } => trf!("drop {name}", name = block_name(slide, source_id)),
+        TriggerEvent::KeyPress { key } => trf!("key {key}", key = key),
+        TriggerEvent::Swipe { .. } => tr("swipe").into(),
+        TriggerEvent::QuizPass { .. } => tr("pass").into(),
+        TriggerEvent::QuizFail { .. } => tr("fail").into(),
     }
 }
 

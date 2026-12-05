@@ -112,6 +112,11 @@ pub fn storage_set(key: &str, value: &str) {
     run(&format!("try {{ localStorage.setItem({}, {}); }} catch (e) {{}}", js_str(key), js_str(value)));
 }
 
+/// The web view's language, such as `es-MX`.
+pub async fn system_language() -> Option<String> {
+    eval::<Option<String>>("try { return navigator.language || null; } catch (e) { return null; }").await.flatten()
+}
+
 /// Set an attribute on the page's root element.
 pub fn set_root_attr(name: &str, value: &str) {
     run(&format!("document.documentElement.setAttribute({}, {});", js_str(name), js_str(value)));

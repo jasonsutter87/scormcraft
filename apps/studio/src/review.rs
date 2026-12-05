@@ -15,6 +15,8 @@ use scormcraft_core::schema::{Course, NavigationMode};
 use scormcraft_core::Id;
 
 use crate::api;
+use crate::i18n::tr;
+use crate::trf;
 
 /// How often the drawer looks for replies, in ms.
 const REFRESH_MS: u32 = 60_000;
@@ -30,13 +32,13 @@ pub fn ReviewPage(token: String) -> Element {
         async move { api::review_session(&t).await }
     });
     match &*session.read_unchecked() {
-        None => rsx! { div { class: "studio-empty", "Opening the course…" } },
+        None => rsx! { div { class: "studio-empty", {tr("Opening the course…")} } },
         Some(Err(e)) if e.is_unauthorized() => rsx! {
             div { class: "studio-empty", role: "alert",
-                "This review link has expired or been withdrawn.\nAsk the person who sent it for a new one."
+                {tr("This review link has expired or been withdrawn.\nAsk the person who sent it for a new one.")}
             }
         },
-        Some(Err(e)) => rsx! { div { class: "studio-empty", role: "alert", "Couldn't open this review: {e.describe()}" } },
+        Some(Err(e)) => rsx! { div { class: "studio-empty", role: "alert", {trf!("Couldn't open this review: {reason}", reason = e.describe())} } },
         Some(Ok(s)) => rsx! { Reviewing { token: token.clone(), session: Arc::new(s.clone()) } },
     }
 }
@@ -86,9 +88,9 @@ pub(crate) fn when(at: &scormcraft_core::Timestamp) -> String {
     let now = scormcraft_platform::epoch_ms() / 1000.0;
     let secs = (now - at.timestamp() as f64).max(0.0);
     match secs {
-        s if s < 60.0 => "just now".into(),
-        s if s < 3600.0 => format!("{} min ago", (s / 60.0) as u64),
-        s if s < 86_400.0 => format!("{} h ago", (s / 3600.0) as u64),
+        s if s < 60.0 => tr("just now").into(),
+        s if s < 3600.0 => trf!("{minutes} min ago", minutes = (s / 60.0) as u64),
+        s if s < 86_400.0 => trf!("{hours} h ago", hours = (s / 3600.0) as u64),
         _ => at.format("%-d %b").to_string(),
     }
 }
@@ -127,7 +129,7 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
         picking.set(false);
     });
 
-    let title = session.course.metadata.title.resolve(session.course.metadata.language.as_str(), "en").unwrap_or("Untitled").to_owned();
+    let title = session.course.metadata.title.resolve(session.course.metadata.language.as_str(), "en").unwrap_or(tr("Untitled")).to_owned();
     let count = mine.read().iter().filter(|c| c.parent_id.is_none()).count();
     let base = api::review_media_base(&token);
 
@@ -138,17 +140,17 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
                 span { class: "brand-mark", "aria-hidden": "true" }
                 div { class: "review-title",
                     strong { "{title}" }
-                    span { class: "studio-muted", "Shared by {session.shared_by} · {session.organization}" }
+                    span { class: "studio-muted", {trf!("Shared by {name} · {organization}", name = session.shared_by, organization = session.organization)} }
                 }
                 span { class: "studio-spacer" }
-                span { class: "review-who studio-muted", "Reviewing as {session.reviewer_name}" }
+                span { class: "review-who studio-muted", {trf!("Reviewing as {name}", name = session.reviewer_name)} }
                 button {
                     r#type: "button",
                     class: if open() { "studio-button" } else { "studio-button ghost" },
                     "aria-expanded": if open() { "true" } else { "false" },
                     "aria-controls": "review-drawer",
                     onclick: move |_| open.toggle(),
-                    "Comments"
+                    {tr("Comments")}
                     if count > 0 { span { class: "review-count", "{count}" } }
                 }
             }
@@ -159,7 +161,7 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
                         div {
                             class: "review-pick",
                             role: "button",
-                            "aria-label": "Click the spot on the slide you mean",
+                            "aria-label": tr("Click the spot on the slide you mean"),
                             onclick: move |e: MouseEvent| async move {
                                 let p = e.client_coordinates();
                                 let stage = crate::page::rect(".review-stage .scormcraft-stage").await;
@@ -174,7 +176,7 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
                                 picking.set(false);
                                 open.set(true);
                             },
-                            div { class: "review-pick-hint", "Click the spot you mean · Esc to cancel" }
+                            div { class: "review-pick-hint", {tr("Click the spot you mean · Esc to cancel")} }
                         }
                     }
                     if let Some(Pin { drawn: (x, y), .. }) = pin() {
@@ -182,10 +184,10 @@ fn Reviewing(token: String, session: Arc<ReviewSession>) -> Element {
                     }
                 }
                 if open() {
-                    aside { id: "review-drawer", class: "review-drawer", "aria-label": "Comments",
+                    aside { id: "review-drawer", class: "review-drawer", "aria-label": tr("Comments"),
                         div { class: "review-drawer-head",
-                            strong { "Comments" }
-                            button { r#type: "button", class: "tool", "aria-label": "Close comments", onclick: move |_| open.set(false), "✕" }
+                            strong { {tr("Comments")} }
+                            button { r#type: "button", class: "tool", "aria-label": tr("Close comments"), onclick: move |_| open.set(false), "✕" }
                         }
                         Composer { token: token.clone(), course: session.course.clone(), showing, picking, pin, mine, shared_by: session.shared_by.clone() }
                         ThreadList { token: token.clone(), course: session.course.clone(), mine }
@@ -253,14 +255,14 @@ fn Composer(
         form { class: "review-compose", onsubmit: send,
             label { class: "review-on", r#for: "review-text",
                 match &on {
-                    Some(name) => rsx! { "On the slide " strong { "“{name}”" } },
-                    None => rsx! { "About the course" },
+                    Some(name) => rsx! { {tr("On the slide ")} strong { "“{name}”" } },
+                    None => rsx! { {tr("About the course")} },
                 }
             }
             textarea {
                 id: "review-text",
                 rows: "4",
-                placeholder: "What should change? Typos, unclear wording, anything that doesn't work…",
+                placeholder: tr("What should change? Typos, unclear wording, anything that doesn't work…"),
                 value: "{draft}",
                 oninput: move |e| {
                     draft.set(e.value());
@@ -270,19 +272,19 @@ fn Composer(
             }
             div { class: "review-compose-row",
                 if pin().is_some() {
-                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| pin.set(None), "📍 Pinned · remove" }
+                    button { r#type: "button", class: "studio-button ghost small", onclick: move |_| pin.set(None), {tr("📍 Pinned · remove")} }
                 } else if can_point {
                     button { r#type: "button", class: "studio-button ghost small", onclick: move |_| { let mut p = picking; p.set(true) },
-                        "📍 Point at the slide"
+                        {tr("📍 Point at the slide")}
                     }
                 }
                 span { class: "studio-spacer" }
                 button { r#type: "submit", class: "studio-button small", disabled: empty || sending(),
-                    if sending() { "Sending…" } else { "Send" }
+                    if sending() { {tr("Sending…")} } else { {tr("Send")} }
                 }
             }
             match status() {
-                Some(Ok(())) => rsx! { p { class: "review-sent", role: "status", "Sent. {shared_by} and the course team can see it." } },
+                Some(Ok(())) => rsx! { p { class: "review-sent", role: "status", {trf!("Sent. {name} and the course team can see it.", name = shared_by)} } },
                 Some(Err(e)) => rsx! { p { class: "studio-error", role: "alert", "{e}" } },
                 None => rsx! {},
             }
@@ -295,7 +297,7 @@ fn ThreadList(token: String, course: Course, mine: Signal<Vec<CommentInfo>>) -> 
     let mut all = threads(&mine.read());
     all.reverse();
     if all.is_empty() {
-        return rsx! { p { class: "review-empty studio-muted", "Your comments will appear here, with the course team's replies." } };
+        return rsx! { p { class: "review-empty studio-muted", {tr("Your comments will appear here, with the course team's replies.")} } };
     }
     rsx! {
         ul { class: "review-threads",
@@ -336,8 +338,8 @@ fn ReviewerThread(token: String, course: Course, first: CommentInfo, replies: Ve
         li { class: if first.resolved_at.is_some() { "review-thread resolved" } else { "review-thread" },
             div { class: "review-thread-meta",
                 if let Some(name) = &on { span { class: "review-chip", "{name}" } }
-                if first.x.is_some() { span { title: "Points at a spot on the slide", "📍" } }
-                if first.resolved_at.is_some() { span { class: "review-chip done", "Resolved" } }
+                if first.x.is_some() { span { title: tr("Points at a spot on the slide"), "📍" } }
+                if first.resolved_at.is_some() { span { class: "review-chip done", {tr("Resolved")} } }
                 span { class: "studio-spacer" }
                 span { class: "studio-muted", "{when(&first.created_at)}" }
             }
@@ -356,20 +358,20 @@ fn ReviewerThread(token: String, course: Course, first: CommentInfo, replies: Ve
                 form { class: "review-compose", onsubmit: send,
                     textarea {
                         rows: "2",
-                        "aria-label": "Your reply",
+                        "aria-label": tr("Your reply"),
                         value: "{draft}",
                         oninput: move |e| draft.set(e.value()),
                         onkeydown: move |e: KeyboardEvent| e.stop_propagation(),
                     }
                     div { class: "review-compose-row",
                         span { class: "studio-spacer" }
-                        button { r#type: "button", class: "studio-button ghost small", onclick: move |_| replying.set(false), "Cancel" }
-                        button { r#type: "submit", class: "studio-button small", disabled: draft.read().trim().is_empty(), "Reply" }
+                        button { r#type: "button", class: "studio-button ghost small", onclick: move |_| replying.set(false), {tr("Cancel")} }
+                        button { r#type: "submit", class: "studio-button small", disabled: draft.read().trim().is_empty(), {tr("Reply")} }
                     }
                     if let Some(e) = error() { p { class: "studio-error", role: "alert", "{e}" } }
                 }
             } else {
-                button { r#type: "button", class: "review-link-button", onclick: move |_| replying.set(true), "Reply" }
+                button { r#type: "button", class: "review-link-button", onclick: move |_| replying.set(true), {tr("Reply")} }
             }
         }
     }

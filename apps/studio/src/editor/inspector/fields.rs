@@ -7,6 +7,9 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::Localized;
 use scormcraft_core::Color;
 
+use crate::i18n::tr;
+use crate::trf;
+
 #[component]
 pub(crate) fn NumberField(label: String, value: f64, on_change: EventHandler<f64>, on_done: EventHandler<()>, step: Option<f64>) -> Element {
     rsx! {
@@ -56,11 +59,16 @@ pub(crate) fn TextField(label: String, value: String, on_change: EventHandler<St
 pub(crate) fn theme_color_label(value: &str) -> Option<String> {
     let key = value.strip_prefix("var(--pd-")?.strip_suffix(')')?;
     let role = match key {
-        "primary" => "accent".to_owned(),
-        "accent" => "highlight".to_owned(),
+        "primary" => tr("accent").to_owned(),
+        "accent" => tr("highlight").to_owned(),
+        "text" => tr("text").to_owned(),
+        "background" => tr("background").to_owned(),
+        "surface" => tr("surface").to_owned(),
+        "tint" => tr("tint").to_owned(),
+        "text-light" => tr("text light").to_owned(),
         k => k.replace('-', " "),
     };
-    Some(format!("Theme {role}"))
+    Some(trf!("Theme {role}", role = role))
 }
 
 /// The colour a value stands for as `#rrggbb`, following a theme reference
@@ -100,7 +108,7 @@ pub(super) fn ColorField(label: String, value: Option<Color>, on_change: EventHa
                 input {
                     r#type: "color",
                     value: "{hex}",
-                    "aria-label": "{label} picker",
+                    "aria-label": trf!("{label} picker", label = label),
                     oninput: move |e| {
                         text.set(e.value());
                         on_change.call(Color::try_from(e.value()).ok());
@@ -111,8 +119,8 @@ pub(super) fn ColorField(label: String, value: Option<Color>, on_change: EventHa
                     r#type: "text",
                     class: if valid { "" } else { "invalid" },
                     "aria-invalid": if valid { "false" } else { "true" },
-                    placeholder: "none",
-                    title: if is_name { "A colour from the course theme: it changes when the theme does. Type a colour to replace it." } else { "" },
+                    placeholder: tr("none"),
+                    title: if is_name { tr("A colour from the course theme: it changes when the theme does. Type a colour to replace it.") } else { "" },
                     value: "{text}",
                     oninput: move |e| {
                         let v = e.value();

@@ -11,6 +11,8 @@ use super::dialog::Dialog;
 use super::themes::TemplateThumb;
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Width of a design thumbnail.
 const THUMB: f64 = 236.0;
@@ -39,7 +41,7 @@ pub fn DesignGallery() -> Element {
     let version = doc.history.read().version();
 
     rsx! {
-        Dialog { title: format!("Change design · {}", slide.base.name), wide: true, on_close: close,
+        Dialog { title: trf!("Change design · {name}", name = slide.base.name), wide: true, on_close: close,
             div { class: "design-head",
                 div { class: "review-tabs", role: "tablist",
                     for f in [Family::Title, Family::Content] {
@@ -49,15 +51,15 @@ pub fn DesignGallery() -> Element {
                             role: "tab",
                             "aria-selected": if family() == f { "true" } else { "false" },
                             onclick: move |_| family.set(f),
-                            "{f.label()}"
+                            {tr(f.label())}
                             span { class: "review-badge", "{DESIGNS.iter().filter(|d| d.family == f).count()}" }
                         }
                     }
                 }
-                p { class: "studio-muted", "Your text, images and buttons stay; only the layout changes. Undo puts it back." }
+                p { class: "studio-muted", {tr("Your text, images and buttons stay; only the layout changes. Undo puts it back.")} }
             }
             if let Some(why) = refusal {
-                p { class: "studio-notice", role: "status", "This slide can't change design: {why}." }
+                p { class: "studio-notice", role: "status", {trf!("This slide can't change design: {why}.", why = why)} }
             } else {
                 div { class: "design-grid",
                     for (d, result) in built {
@@ -66,7 +68,7 @@ pub fn DesignGallery() -> Element {
                                 key: "{d.id}-{version}",
                                 r#type: "button",
                                 class: if current == Some(d.id) { "design-card current" } else { "design-card" },
-                                "aria-label": "{d.label}",
+                                "aria-label": tr(d.label),
                                 onclick: move |_| {
                                     doc.edit(Op::ReplaceSlide { slide: redesigned.clone() }, None);
                                     doc.seal();
@@ -81,8 +83,8 @@ pub fn DesignGallery() -> Element {
                                     width: THUMB,
                                 }
                                 span { class: "design-label",
-                                    "{d.label}"
-                                    if current == Some(d.id) { em { " · current" } }
+                                    {tr(d.label)}
+                                    if current == Some(d.id) { em { " · " {tr("current")} } }
                                 }
                             }
                         }

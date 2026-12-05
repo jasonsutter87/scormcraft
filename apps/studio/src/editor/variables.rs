@@ -14,6 +14,8 @@ use super::triggers::{
 use super::a11y;
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Variables are listed at most this many (`Course` validation).
 const MAX_VARIABLES: usize = 500;
@@ -82,7 +84,7 @@ pub fn VariablesDialog(on_close: EventHandler<()>) -> Element {
                 class: "dialog wide variables-dialog",
                 role: "dialog",
                 "aria-modal": "true",
-                "aria-label": "Variables",
+                "aria-label": tr("Variables"),
                 tabindex: "-1",
                 onmounted: {
                     let dom_id = dom_id.clone();
@@ -97,29 +99,29 @@ pub fn VariablesDialog(on_close: EventHandler<()>) -> Element {
                         on_close.call(());
                     }
                 },
-                div { class: "dialog-title", "Variables" }
+                div { class: "dialog-title", {tr("Variables")} }
                 p { class: "studio-muted",
-                    "Variables remember things while the course plays: a score, whether a step is done, a name. Triggers set them and test them."
+                    {tr("Variables remember things while the course plays: a score, whether a step is done, a name. Triggers set them and test them.")}
                 }
                 div { class: "variables-add",
                     Select {
-                        label: "Type",
+                        label: tr("Type"),
                         value: kind_key(new_kind()),
                         options: kind_options(),
                         on_change: move |k: String| new_kind.set(kind_from_key(&k)),
                     }
-                    button { r#type: "button", class: "studio-button", disabled: full, onclick: add, "+ Add variable" }
+                    button { r#type: "button", class: "studio-button", disabled: full, onclick: add, {tr("+ Add variable")} }
                 }
                 div { class: "variables-list",
                     if rows.is_empty() {
-                        p { class: "studio-muted", "No variables yet." }
+                        p { class: "studio-muted", {tr("No variables yet.")} }
                     }
                     for (var , usage) in rows {
                         VariableRow { key: "{var.id}", var, usage }
                     }
                 }
                 div { class: "dialog-actions",
-                    button { r#type: "button", class: "studio-button", onclick: move |_| on_close.call(()), "Done" }
+                    button { r#type: "button", class: "studio-button", onclick: move |_| on_close.call(()), {tr("Done")} }
                 }
             }
         }
@@ -172,7 +174,7 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
     rsx! {
         div { class: if error.is_some() { "variable-row invalid" } else { "variable-row" },
             label { class: "studio-field",
-                span { "Name" }
+                span { {tr("Name")} }
                 input {
                     r#type: "text",
                     value: "{text}",
@@ -185,7 +187,7 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                 }
             }
             Select {
-                label: "Type",
+                label: tr("Type"),
                 value: kind_key(var.kind),
                 options: kind_options(),
                 on_change: {
@@ -201,7 +203,7 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                 },
             }
             ValueField {
-                label: "Starts as",
+                label: tr("Starts as"),
                 kind: var.kind,
                 value: var.default_value.clone(),
                 on_change: {
@@ -210,9 +212,9 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                 },
             }
             Select {
-                label: "Scope",
+                label: tr("Scope"),
                 value: if var.scope == VariableScope::Slide { "slide" } else { "course" },
-                options: vec![Opt::new("course", "Whole course"), Opt::new("slide", "One slide")],
+                options: vec![Opt::new("course", tr("Whole course")), Opt::new("slide", tr("One slide"))],
                 on_change: {
                     let id = id.clone();
                     move |s: String| {
@@ -223,26 +225,26 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
             }
             div { class: "variable-use",
                 if locked {
-                    span { class: "trigger-badge", "System: set by the course" }
+                    span { class: "trigger-badge", {tr("System: set by the course")} }
                 } else if used {
                     button {
                         r#type: "button",
                         class: "variable-uses",
                         "aria-expanded": if showing() { "true" } else { "false" },
-                        title: "Show where this variable is used",
+                        title: tr("Show where this variable is used"),
                         onclick: move |_| showing.toggle(),
-                        "Used in {usage.describe()} "
+                        {trf!("Used in {uses} ", uses = usage.describe())}
                         span { "aria-hidden": "true", if showing() { "▴" } else { "▾" } }
                     }
                 } else {
-                    span { class: "studio-muted", "Not used" }
+                    span { class: "studio-muted", {tr("Not used")} }
                 }
                 if !locked {
                     button {
                         r#type: "button",
                         class: "studio-icon-button",
-                        title: "Delete this variable",
-                        "aria-label": "Delete {var.name}",
+                        title: tr("Delete this variable"),
+                        "aria-label": trf!("Delete {name}", name = var.name),
                         onclick: {
                             let delete = delete.clone();
                             move |e| if used { confirming.set(true) } else { delete(e) }
@@ -252,14 +254,14 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                 }
             }
             if showing() && used {
-                ul { class: "variable-places", "aria-label": "Where {var.name} is used",
+                ul { class: "variable-places", "aria-label": trf!("Where {name} is used", name = var.name),
                     for (slide, label, here) in places_of(&doc.course.read(), &id) {
                         li { key: "{slide}",
                             span { strong { "{label}" } " · {here.describe()}" }
                             button {
                                 r#type: "button",
                                 class: "studio-button ghost small",
-                                "aria-label": "Go to {label}",
+                                "aria-label": trf!("Go to {label}", label = label),
                                 onclick: move |_| {
                                     let mut current = doc.slide;
                                     current.set(slide.clone());
@@ -269,7 +271,7 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                                     }
                                     ui.variables_dialog.set(false);
                                 },
-                                "Go to slide"
+                                {tr("Go to slide")}
                             }
                         }
                     }
@@ -281,10 +283,10 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
             if confirming() {
                 div { class: "variable-confirm", role: "alert",
                     span {
-                        "“{var.name}” is used in {usage.describe()}. Deleting it removes those conditions and actions, and any trigger left with nothing to do. You can undo this."
+                        {trf!("“{name}” is used in {uses}. Deleting it removes those conditions and actions, and any trigger left with nothing to do. You can undo this.", name = var.name, uses = usage.describe())}
                     }
-                    button { r#type: "button", class: "studio-button small danger", onclick: delete, "Delete anyway" }
-                    button { r#type: "button", class: "studio-button small ghost", onclick: move |_| confirming.set(false), "Keep" }
+                    button { r#type: "button", class: "studio-button small danger", onclick: delete, {tr("Delete anyway")} }
+                    button { r#type: "button", class: "studio-button small ghost", onclick: move |_| confirming.set(false), {tr("Keep")} }
                 }
             }
         }

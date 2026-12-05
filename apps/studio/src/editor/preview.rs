@@ -7,6 +7,7 @@ use scormcraft_core::schema::NavigationMode;
 
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
 
 #[component]
 pub fn Preview() -> Element {
@@ -25,12 +26,12 @@ pub fn Preview() -> Element {
     }
     let base = crate::api::media_base(&doc.tenant.read());
     rsx! {
-        div { class: "slideshow", role: "dialog", "aria-label": "Slide show",
+        div { class: "slideshow", role: "dialog", "aria-label": tr("Slide show"),
             onkeydown: move |e| if e.key() == Key::Escape { doc.previewing.set(false) },
             div { class: "slideshow-bar",
-                strong { "Slide Show" }
-                span { class: "studio-muted", "Plays your unsaved changes. Progress isn't recorded. Esc to end." }
-                button { r#type: "button", class: "studio-button small", onclick: move |_| doc.previewing.set(false), "End Show" }
+                strong { {tr("Slide Show")} }
+                span { class: "studio-muted", {tr("Plays your unsaved changes. Progress isn't recorded. Esc to end.")} }
+                button { r#type: "button", class: "studio-button small", onclick: move |_| doc.previewing.set(false), {tr("End Show")} }
             }
             div { class: "slideshow-body",
                 scormcraft_player_ui::Player { course: Arc::new(course), base, start_at }

@@ -13,6 +13,8 @@ use dioxus::prelude::*;
 
 use crate::editor::a11y;
 use crate::editor::icons::Icon;
+use crate::i18n::tr;
+use crate::trf;
 
 // ---------------------------------------------------------------------------
 // The item window (pure, tested)
@@ -184,23 +186,24 @@ pub fn use_fit() -> Fit {
 /// into a single button (its icon and name) when there isn't room, and the
 /// button opens the controls in a panel.
 #[component]
-pub fn FoldGroup(label: String, children: Element) -> Element {
+pub fn FoldGroup(label: &'static str, children: Element) -> Element {
+    let text = tr(label);
     let fit = try_use_context::<Fit>();
     let mut open = use_signal(|| false);
-    let name = label.clone();
+    let name = label;
     use_hook(|| {
         let seq = next_seq();
         if let Some(f) = fit {
-            f.register(&name, seq);
+            f.register(name, seq);
         }
     });
-    let gone = label.clone();
+    let gone = label;
     use_drop(move || {
         if let Some(f) = fit {
-            f.forget(&gone);
+            f.forget(gone);
         }
     });
-    let folded = fit.is_some_and(|f| f.folded(&label));
+    let folded = fit.is_some_and(|f| f.folded(label));
     let panel_id = use_hook(|| a11y::next_id("fold"));
     let class = match (folded, open()) {
         (false, _) => "ribbon-group",
@@ -211,16 +214,15 @@ pub fn FoldGroup(label: String, children: Element) -> Element {
         div {
             class: "{class}",
             role: "group",
-            "aria-label": "{label}",
+            "aria-label": "{text}",
             onresize: {
-                let label = label.clone();
                 move |e: ResizeEvent| {
                     // The ribbon listens for its own size; this one isn't it.
                     e.stop_propagation();
                     // A folded group is the width of its button, not its controls.
                     if !folded {
                         if let (Some(f), Ok(size)) = (fit, e.get_border_box_size()) {
-                            f.measured(&label, size.width);
+                            f.measured(label, size.width);
                         }
                     }
                 }
@@ -233,21 +235,21 @@ pub fn FoldGroup(label: String, children: Element) -> Element {
                 button {
                     r#type: "button",
                     class: if open() { "ribbon-fold open" } else { "ribbon-fold" },
-                    title: "{label}",
-                    "aria-label": "{label}",
+                    title: "{text}",
+                    "aria-label": "{text}",
                     "aria-haspopup": "true",
                     "aria-expanded": if open() { "true" } else { "false" },
                     "aria-controls": "{panel_id}",
                     onclick: move |_| open.toggle(),
-                    Icon { name: group_icon(&label), size: 32 }
-                    span { class: "ribbon-label", "{label}" Icon { name: "chevron-down", size: 10 } }
+                    Icon { name: group_icon(label), size: 32 }
+                    span { class: "ribbon-label", "{text}" Icon { name: "chevron-down", size: 10 } }
                 }
                 if open() {
                     div { class: "ribbon-fold-scrim", "aria-hidden": "true", onclick: move |_| open.set(false) }
                 }
             }
             div { id: "{panel_id}", class: "ribbon-group-items", {children} }
-            div { class: "ribbon-group-label", "{label}" }
+            div { class: "ribbon-group-label", "{text}" }
         }
     }
 }
@@ -279,15 +281,15 @@ pub fn Gallery(label: String, count: usize, columns: usize, rows: usize, tile: C
                 }
             }
             div { class: "gallery-ctl",
-                button { r#type: "button", class: "gallery-btn", title: "Scroll up", "aria-label": "{label}: scroll up", disabled: shown == 0,
+                button { r#type: "button", class: "gallery-btn", title: tr("Scroll up"), "aria-label": trf!("{label}: scroll up", label = label), disabled: shown == 0,
                     onclick: move |_| offset.set(scrolled(shown, -1, count, columns, rows)),
                     Icon { name: "arrow-up", size: 10 }
                 }
-                button { r#type: "button", class: "gallery-btn", title: "Scroll down", "aria-label": "{label}: scroll down", disabled: shown >= max,
+                button { r#type: "button", class: "gallery-btn", title: tr("Scroll down"), "aria-label": trf!("{label}: scroll down", label = label), disabled: shown >= max,
                     onclick: move |_| offset.set(scrolled(shown, 1, count, columns, rows)),
                     Icon { name: "arrow-down", size: 10 }
                 }
-                button { r#type: "button", class: if open() { "gallery-btn more open" } else { "gallery-btn more" }, title: "More", "aria-label": "{label}: show all",
+                button { r#type: "button", class: if open() { "gallery-btn more open" } else { "gallery-btn more" }, title: tr("More"), "aria-label": trf!("{label}: show all", label = label),
                     "aria-haspopup": "dialog", "aria-expanded": if open() { "true" } else { "false" },
                     onclick: move |_| open.toggle(),
                     Icon { name: "chevron-down", size: 10 }
