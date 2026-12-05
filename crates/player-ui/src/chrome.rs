@@ -1,5 +1,6 @@
 //! Player chrome: the regions and the widgets a layout puts in them.
 
+use crate::i18n::tr;
 use dioxus::prelude::*;
 use scormcraft_core::schema::{LocalizedString, ProgressStyle, RegionName, Widget};
 use scormcraft_core::MediaSrc;
@@ -65,10 +66,10 @@ pub fn Bar(region: RegionName, widgets: Vec<Widget>) -> Element {
             header { class: "{class}", onkeydown: activation_stays_here, {inner} }
         },
         RegionName::Bottom => rsx! {
-            div { class: "{class}", role: "group", "aria-label": "Playback and navigation", onkeydown: activation_stays_here, {inner} }
+            div { class: "{class}", role: "group", "aria-label": tr("Playback and navigation"), onkeydown: activation_stays_here, {inner} }
         },
         _ => rsx! {
-            div { class: "{class}", role: "group", "aria-label": "Player controls", onkeydown: activation_stays_here, {inner} }
+            div { class: "{class}", role: "group", "aria-label": tr("Player controls"), onkeydown: activation_stays_here, {inner} }
         },
     }
 }
@@ -138,7 +139,7 @@ fn BadgeView() -> Element {
     if !ctl.engine.read().state().completed {
         return rsx! {};
     }
-    rsx! { span { class: "scormcraft-badge", "Complete" } }
+    rsx! { span { class: "scormcraft-badge", {tr("Complete")} } }
 }
 
 /// Slides visited, slides in all, and the share visited as a percentage.
@@ -162,13 +163,13 @@ fn ProgressView(style: ProgressStyle, label: bool) -> Element {
     let style = if matches!(style, ProgressStyle::Bar) && *shell.phone.read() { ProgressStyle::Strip } else { style };
     match style {
         ProgressStyle::Strip => rsx! {
-            div { class: "scormcraft-progress strip", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
+            div { class: "scormcraft-progress strip", role: "progressbar", "aria-label": tr("Course progress"), "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
                 div { style: "width:{pct}%;" }
             }
         },
-        ProgressStyle::Text => rsx! { span { class: "scormcraft-progress-text", "{now}% complete" } },
+        ProgressStyle::Text => rsx! { span { class: "scormcraft-progress-text", {trf!("{percent}% complete", percent = now)} } },
         ProgressStyle::Steps if total <= MAX_STEPS => rsx! {
-            div { class: "scormcraft-progress steps", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
+            div { class: "scormcraft-progress steps", role: "progressbar", "aria-label": tr("Course progress"), "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
                 for i in 0..total {
                     span { key: "{i}", class: if i < visited { "done" } else { "" } }
                 }
@@ -176,11 +177,11 @@ fn ProgressView(style: ProgressStyle, label: bool) -> Element {
         },
         _ => rsx! {
             div { class: "scormcraft-progress-group",
-                div { class: "scormcraft-progress", role: "progressbar", "aria-label": "Course progress", "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
+                div { class: "scormcraft-progress", role: "progressbar", "aria-label": tr("Course progress"), "aria-valuenow": "{now}", "aria-valuemin": "0", "aria-valuemax": "100",
                     div { style: "width:{pct}%;" }
                 }
                 if label {
-                    span { class: "scormcraft-progress-label", "{now}% complete" }
+                    span { class: "scormcraft-progress-label", {trf!("{percent}% complete", percent = now)} }
                 }
             }
         },
@@ -194,7 +195,7 @@ fn CounterView() -> Element {
     let total = engine.course().slides().count().max(1);
     let at = (engine.state().position + 1).min(total);
     drop(engine);
-    rsx! { span { class: "scormcraft-counter", "aria-label": "Slide {at} of {total}", "{at} / {total}" } }
+    rsx! { span { class: "scormcraft-counter", "aria-label": trf!("Slide {at} of {total}", at = at, total = total), "{at} / {total}" } }
 }
 
 #[component]
@@ -214,7 +215,7 @@ fn ToggleView(target: RegionName) -> Element {
             r#type: "button",
             id: Shell::toggle_id(target),
             class: "scormcraft-icon",
-            "aria-label": if panels.len() == 1 { panels[0].label() } else { "Course menu and panels" },
+            "aria-label": if panels.len() == 1 { panels[0].label() } else { tr("Course menu and panels") },
             "aria-expanded": "{open}",
             "aria-controls": "scormcraft-side-{side}",
             onclick: move |_| shell.toggle(target),
@@ -245,10 +246,10 @@ fn PanelButton(panel: Panel) -> Element {
 #[component]
 fn NavButton(next: bool, label: Option<LocalizedString>) -> Element {
     let ctl = use_context::<Ctl>();
-    let text = label_of(&ctl, &label, if next { "Next" } else { "Back" });
+    let text = label_of(&ctl, &label, if next { tr("Next") } else { tr("Back") });
     if next {
         rsx! {
-            button { r#type: "button", class: "scormcraft-button scormcraft-next", "aria-label": if label.is_some() { None } else { Some("Next slide") },
+            button { r#type: "button", class: "scormcraft-button scormcraft-next", "aria-label": if label.is_some() { None } else { Some(tr("Next slide")) },
                 onclick: move |_| ctl.send(Input::Next),
                 span { class: "scormcraft-label", "{text}" }
                 Icon { path: icons::NEXT, size: 18, stroke: 2.2 }
@@ -256,7 +257,7 @@ fn NavButton(next: bool, label: Option<LocalizedString>) -> Element {
         }
     } else {
         rsx! {
-            button { r#type: "button", class: "scormcraft-button secondary scormcraft-back", "aria-label": if label.is_some() { None } else { Some("Previous slide") },
+            button { r#type: "button", class: "scormcraft-button secondary scormcraft-back", "aria-label": if label.is_some() { None } else { Some(tr("Previous slide")) },
                 onclick: move |_| ctl.send(Input::Prev),
                 Icon { path: icons::PREV, size: 18, stroke: 2.2 }
                 span { class: "scormcraft-label", "{text}" }
@@ -273,7 +274,7 @@ fn SubmitButton(label: Option<LocalizedString>) -> Element {
         return rsx! {};
     }
     // The chrome's own label, else the theme's, else "Submit".
-    let fallback = crate::quiz::theme_submit_label(&ctl).unwrap_or_else(|| "Submit".into());
+    let fallback = crate::quiz::theme_submit_label(&ctl).unwrap_or_else(|| tr("Submit").into());
     let text = label_of(&ctl, &label, &fallback);
     rsx! {
         button { r#type: "button", class: "scormcraft-button scormcraft-submit", onclick: move |_| ctl.submit_all(), "{text}" }
@@ -284,9 +285,9 @@ fn SubmitButton(label: Option<LocalizedString>) -> Element {
 fn ExitButton(label: Option<LocalizedString>) -> Element {
     let ctl = use_context::<Ctl>();
     let mut shell = use_context::<Shell>();
-    let text = label_of(&ctl, &label, "Exit");
+    let text = label_of(&ctl, &label, tr("Exit"));
     rsx! {
-        button { r#type: "button", class: "scormcraft-button secondary scormcraft-exit", "aria-label": "Exit course", onclick: move |_| shell.exit.set(Exit::Asking),
+        button { r#type: "button", class: "scormcraft-button secondary scormcraft-exit", "aria-label": tr("Exit course"), onclick: move |_| shell.exit.set(Exit::Asking),
             Icon { path: icons::EXIT, size: 18 }
             span { class: "scormcraft-label", "{text}" }
         }
@@ -301,7 +302,7 @@ fn PlayPauseButton() -> Element {
     let playing = engine.narration_running();
     let ended = engine.state().ended;
     drop(engine);
-    let label = if playing { "Pause" } else { "Play" };
+    let label = if playing { tr("Pause") } else { tr("Play") };
     rsx! {
         button {
             r#type: "button",
@@ -327,7 +328,7 @@ fn PlayPauseButton() -> Element {
 fn ReplayButton() -> Element {
     let ctl = use_context::<Ctl>();
     rsx! {
-        button { r#type: "button", class: "scormcraft-round plain", "aria-label": "Replay slide", onclick: move |_| ctl.send(Input::Replay),
+        button { r#type: "button", class: "scormcraft-round plain", "aria-label": tr("Replay slide"), onclick: move |_| ctl.send(Input::Replay),
             Icon { path: icons::REPLAY }
         }
     }
@@ -344,9 +345,9 @@ fn VolumeControl() -> Element {
             button {
                 r#type: "button",
                 class: "scormcraft-round plain",
-                "aria-label": "Volume",
+                "aria-label": tr("Volume"),
                 "aria-pressed": "{muted}",
-                title: if muted { "Unmute" } else { "Mute" },
+                title: if muted { tr("Unmute") } else { tr("Mute") },
                 onclick: move |_| ctl.set_muted(!muted),
                 Icon { path: if muted || volume == 0.0 { icons::MUTED } else { icons::VOLUME } }
             }
@@ -357,7 +358,7 @@ fn VolumeControl() -> Element {
                 max: "100",
                 step: "5",
                 value: "{(shown * 100.0).round()}",
-                "aria-label": "Volume level",
+                "aria-label": tr("Volume level"),
                 onkeydown: move |e| e.stop_propagation(),
                 oninput: move |e| {
                     if let Ok(v) = e.value().parse::<f64>() {
@@ -378,7 +379,7 @@ fn SpeedButton() -> Element {
         button {
             r#type: "button",
             class: "scormcraft-pill-button",
-            "aria-label": "Playback speed {label}",
+            "aria-label": trf!("Playback speed {speed}", speed = label),
             onclick: move |_| ctl.set_speed(next_speed(speed)),
             "{label}"
         }
@@ -398,7 +399,7 @@ fn CaptionsButton() -> Element {
         button {
             r#type: "button",
             class: "scormcraft-pill-button scormcraft-cc",
-            "aria-label": "Subtitles",
+            "aria-label": tr("Subtitles"),
             "aria-pressed": "{on}",
             onclick: move |_| ctl.send(Input::SetCaptions { on: !on }),
             "CC"
@@ -424,7 +425,7 @@ fn Seekbar() -> Element {
             step: "100",
             value: "{at.round()}",
             disabled: length <= 0.0,
-            "aria-label": "Slide position",
+            "aria-label": tr("Slide position"),
             "aria-valuetext": "{format_clock(at)} of {format_clock(length)}",
             onkeydown: move |e| e.stop_propagation(),
             oninput: move |e| {
@@ -449,7 +450,7 @@ fn NarrationPrompt() -> Element {
         return rsx! {};
     }
     rsx! {
-        button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| ctl.play_narration(), "Play narration" }
+        button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| ctl.play_narration(), {tr("Play narration")} }
     }
 }
 

@@ -304,7 +304,8 @@ fn hex_or(value: &str, fallback: &str) -> String {
 fn Preview(phone: bool) -> Element {
     let doc = use_context::<Doc>();
     let course = doc.course.read().clone();
-    let key = serde_json::to_string(&course.theme).unwrap_or_default();
+    // A new theme or language restarts the preview.
+    let key = format!("{}-{}", serde_json::to_string(&course.theme).unwrap_or_default(), course.metadata.language);
     let start_at = doc.slide.read().clone();
     let base = crate::api::media_base(&doc.tenant.read());
     let mut shown = (*course).clone();

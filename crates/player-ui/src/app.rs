@@ -1,6 +1,7 @@
 //! The running player: owns the engine, drives its clock, routes learner
 //! input to it, and carries out its effects.
 
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -196,7 +197,7 @@ impl Ctl {
             }
         }
         if !sent && self.toast.peek().is_none() {
-            self.info("Nothing left to submit.");
+            self.info(tr("Nothing left to submit."));
         }
     }
 
@@ -215,7 +216,7 @@ impl Ctl {
             let _ = w.close();
         }
         // Still here: the browser keeps a window it didn't open by script.
-        self.info(if self.in_lms() { "Your progress is saved. You can close this window now." } else { "You can close this window now." });
+        self.info(if self.in_lms() { tr("Your progress is saved. You can close this window now.") } else { tr("You can close this window now.") });
     }
 
     /// The learner chose to hear the narration.
@@ -304,7 +305,7 @@ impl Ctl {
             Effect::ExitCourse => self.leave(),
             Effect::TriggerLimit { slide_id } => {
                 trigger_limit_log(&slide_id);
-                self.info("Something on this slide kept repeating, so it was stopped.");
+                self.info(tr("Something on this slide kept repeating, so it was stopped."));
             }
             _ => {}
         }
@@ -317,17 +318,17 @@ impl Ctl {
 }
 
 fn rejected_text(incomplete: bool) -> &'static str {
-    if incomplete { "Please answer before submitting." } else { "That answer can't be accepted." }
+    if incomplete { tr("Please answer before submitting.") } else { tr("That answer can't be accepted.") }
 }
 
 /// What the learner is told when the engine refuses. The rest (at the start
 /// or end, back not allowed, an unknown trigger target) pass silently.
 fn refusal_text(reason: Refusal) -> Option<&'static str> {
     Some(match reason {
-        Refusal::SlideIncomplete => "Finish this slide to continue.",
-        Refusal::Locked => "Navigation is locked for now.",
-        Refusal::NotVisited | Refusal::SceneLocked => "That part of the course isn't available yet.",
-        Refusal::NoAttemptsLeft => "No attempts left for this question.",
+        Refusal::SlideIncomplete => tr("Finish this slide to continue."),
+        Refusal::Locked => tr("Navigation is locked for now."),
+        Refusal::NotVisited | Refusal::SceneLocked => tr("That part of the course isn't available yet."),
+        Refusal::NoAttemptsLeft => tr("No attempts left for this question."),
         _ => return None,
     })
 }
@@ -539,6 +540,8 @@ pub fn Player(
     #[props(default)] xapi: Option<crate::XapiStart>,
     #[props(default)] showing: Option<Signal<Option<Id>>>,
 ) -> Element {
+    // The player's own words follow the course's language.
+    crate::i18n::set(crate::i18n::lang_for(course.metadata.language.as_str()));
     // Text under the course's minimum size is shown at it.
     let course = use_hook(move || match course.a11y {
         Some(_) => {
@@ -714,7 +717,7 @@ pub fn Player(
                                     r#type: "button",
                                     class: "scormcraft-button scormcraft-lightbox-close",
                                     onclick: move |_| ctl.send(Input::CloseLightbox),
-                                    "Close"
+                                    {tr("Close")}
                                 }
                             }
                             Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
@@ -762,7 +765,7 @@ fn DrawerView(region: RegionName, sheet: bool) -> Element {
     let class = if sheet { "scormcraft-drawer sheet" } else { "scormcraft-drawer" };
     rsx! {
         div { class: "scormcraft-scrim", onclick: move |_| shell.drawer.set(None) }
-        Dialog { label: "Course panels", class, on_close: move |_| shell.drawer.set(None),
+        Dialog { label: tr("Course panels"), class, on_close: move |_| shell.drawer.set(None),
             SideContent { region, phone: true }
         }
     }
@@ -775,11 +778,11 @@ fn ExitDialog() -> Element {
     let mut shell = use_context::<Shell>();
     rsx! {
         div { class: "scormcraft-scrim", onclick: move |_| shell.exit.set(Exit::Closed) }
-        Dialog { label: "Leave the course?", class: "scormcraft-modal", on_close: move |_| shell.exit.set(Exit::Closed),
-            h2 { "Leave the course?" }
-            p { "Your progress is saved. Next time you'll pick up right where you left off." }
+        Dialog { label: tr("Leave the course?"), class: "scormcraft-modal", on_close: move |_| shell.exit.set(Exit::Closed),
+            h2 { {tr("Leave the course?")} }
+            p { {tr("Your progress is saved. Next time you'll pick up right where you left off.")} }
             div { class: "scormcraft-modal-actions",
-                button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), "Stay" }
+                button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), {tr("Stay")} }
                 button {
                     r#type: "button",
                     class: "scormcraft-button",
@@ -787,7 +790,7 @@ fn ExitDialog() -> Element {
                         ctl.leave();
                         shell.exit.set(Exit::Left);
                     },
-                    "Exit course"
+                    {tr("Exit course")}
                 }
             }
         }
@@ -802,11 +805,11 @@ fn ExitedView() -> Element {
     rsx! {
         div { class: "scormcraft-message", role: "status",
             div { class: "scormcraft-exited",
-                h1 { "You have left the course" }
-                p { "Your progress is saved. You can close this window." }
+                h1 { {tr("You have left the course")} }
+                p { {tr("Your progress is saved. You can close this window.")} }
                 // An LMS session ends for good; a course on its own can go on.
                 if !ctl.in_lms() {
-                    button { r#type: "button", class: "scormcraft-button", onclick: move |_| shell.exit.set(Exit::Closed), "Return to the course" }
+                    button { r#type: "button", class: "scormcraft-button", onclick: move |_| shell.exit.set(Exit::Closed), {tr("Return to the course")} }
                 }
             }
         }
@@ -1067,7 +1070,7 @@ fn ToastView() -> Element {
     rsx! {
         div { class: "scormcraft-toast scormcraft-toast-{kind}", role: "status", onkeydown: activation_stays_here,
             span { "{t.text}" }
-            button { r#type: "button", "aria-label": "Dismiss", onclick: move |_| ctl.toast.set(None), "×" }
+            button { r#type: "button", "aria-label": tr("Dismiss"), onclick: move |_| ctl.toast.set(None), "×" }
         }
     }
 }
@@ -1090,24 +1093,24 @@ fn ResultsPanel() -> Element {
         return rsx! {};
     }
     rsx! {
-        div { class: "scormcraft-results", role: "region", "aria-label": "Results", onkeydown: activation_stays_here,
+        div { class: "scormcraft-results", role: "region", "aria-label": tr("Results"), onkeydown: activation_stays_here,
             if show_score {
                 if let Some(s) = score {
                     div { class: "scormcraft-score", "{s.round()}%" }
                 } else {
-                    div { class: "scormcraft-score", "No scored questions" }
+                    div { class: "scormcraft-score", {tr("No scored questions")} }
                 }
             }
             if show_pass_fail {
                 match passed {
-                    Some(true) => rsx! { div { class: "scormcraft-pass", "Passed" } },
-                    Some(false) => rsx! { div { class: "scormcraft-fail", "Not passed" } },
+                    Some(true) => rsx! { div { class: "scormcraft-pass", {tr("Passed")} } },
+                    Some(false) => rsx! { div { class: "scormcraft-fail", {tr("Not passed")} } },
                     None => rsx! {},
                 }
             }
             if retry_allowed && retries_left > 0 && passed != Some(true) {
                 button { r#type: "button", class: "scormcraft-button", onclick: move |_| ctl.send(Input::Retry),
-                    "Retry ({retries_left} left)"
+                    {trf!("Retry ({count} left)", count = retries_left)}
                 }
             }
         }
