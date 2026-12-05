@@ -471,6 +471,7 @@ pub(crate) fn CourseSettings() -> Element {
                 },
                 on_done: done,
             }
+            CourseLanguage {}
             label { class: "studio-field wide",
                 span { {tr("Navigation")} }
                 select {
@@ -508,6 +509,42 @@ pub(crate) fn CourseSettings() -> Element {
                     doc.edit(Op::SetScoring { scoring: s }, Some("course:scoring.passingScore"));
                 },
                 on_done: done,
+            }
+        }
+    }
+}
+
+/// The course's language: what the player's own words (Next, Submit,
+/// Correct…) are shown in, and what the course says it is to the LMS.
+/// Changing it moves the course's text to the new language, in one undoable
+/// step; nothing is translated.
+#[component]
+fn CourseLanguage() -> Element {
+    use crate::i18n::Lang;
+    let doc = use_context::<Doc>();
+    let current = doc.course.read().metadata.language.to_string();
+    let known = scormcraft_player_ui::lang_for(&current);
+    // A language the player has no words for yet still shows, as itself.
+    let other = Lang::nearest(&current).is_none();
+    rsx! {
+        label { class: "studio-field wide",
+            span { {tr("Language")} }
+            select {
+                title: tr("The language learners use. The player's buttons and messages follow it; your own text isn't translated."),
+                onchange: move |e: FormEvent| {
+                    let Some(l) = Lang::from_tag(&e.value()) else { return };
+                    let Ok(key) = scormcraft_core::LocaleKey::try_from(l.tag()) else { return };
+                    let moved = doc.course.read().with_language(key);
+                    if let Some(c) = moved {
+                        doc.edit(Op::ReplaceCourse { course: Box::new(c) }, None);
+                    }
+                },
+                if other {
+                    option { value: "{current}", selected: true, {trf!("Other ({code})", code = current)} }
+                }
+                for l in Lang::ALL {
+                    option { key: "{l.tag()}", value: l.tag(), lang: l.tag(), selected: !other && l == known, {l.name()} }
+                }
             }
         }
     }

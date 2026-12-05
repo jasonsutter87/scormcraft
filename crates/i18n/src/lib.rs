@@ -1,46 +1,128 @@
-//! The languages SCORMCraft speaks.
+//! The languages SCORMCraft speaks: the studio's, for authors, and the
+//! player's, for learners (see [`Domain`]).
 //!
 //! The English text is the key: code says `tr("Insert")`, and each language's
-//! catalog (`catalogs/<tag>.json`) maps that English to its own words. A word
+//! catalog (`catalogs/<domain>/<tag>.json`) maps that English to its own words. A word
 //! with no translation yet shows in English. Text with values in it names them,
 //! `"Corner radius ({n}px)"`, so a translation can put them where its grammar
 //! wants them.
 //!
-//! Adding a language is a catalog file plus one entry in [`Lang`]. The tests in
+//! Adding a language is a catalog file plus its entries in [`Lang`] and `source`. The tests in
 //! `tests/catalogs.rs` keep every catalog in step with the studio's source.
 
 use std::collections::HashMap;
 use std::fmt::{Display, Write};
 use std::sync::OnceLock;
 
-/// A language the studio can be shown in.
+/// A language SCORMCraft can speak: the studio in [`Lang::STUDIO`], the
+/// learner's player in all of [`Lang::ALL`].
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug, Default)]
 pub enum Lang {
     #[default]
     En,
     Es,
     PtBr,
+    Fr,
+    De,
+    It,
+    Nl,
+    Id,
+    Pl,
+    Tr,
+    Ja,
+    Ko,
+    ZhHans,
+    Vi,
+    Th,
+}
+
+/// Which catalogs: the studio's (for authors) or the player's (for learners).
+#[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
+pub enum Domain {
+    Studio,
+    Player,
+}
+
+impl Domain {
+    /// The languages this domain has catalogs for, English first.
+    pub fn langs(self) -> &'static [Lang] {
+        match self {
+            Domain::Studio => &Lang::STUDIO,
+            Domain::Player => &Lang::ALL,
+        }
+    }
+
+    /// The folder under `catalogs/`.
+    pub fn dir(self) -> &'static str {
+        match self {
+            Domain::Studio => "studio",
+            Domain::Player => "player",
+        }
+    }
 }
 
 impl Lang {
-    /// Every language, in the order the Language menu lists them.
-    pub const ALL: [Lang; 3] = [Lang::En, Lang::Es, Lang::PtBr];
+    /// Every language, in the order menus list them.
+    pub const ALL: [Lang; 15] = [
+        Lang::En,
+        Lang::Es,
+        Lang::PtBr,
+        Lang::Fr,
+        Lang::De,
+        Lang::It,
+        Lang::Nl,
+        Lang::Id,
+        Lang::Pl,
+        Lang::Tr,
+        Lang::Ja,
+        Lang::Ko,
+        Lang::ZhHans,
+        Lang::Vi,
+        Lang::Th,
+    ];
 
-    /// The BCP 47 tag, for `<html lang>` and for keeping the choice.
+    /// The languages the studio itself can be shown in.
+    pub const STUDIO: [Lang; 3] = [Lang::En, Lang::Es, Lang::PtBr];
+
+    /// The BCP 47 tag, for `<html lang>`, a course's language and keeping the choice.
     pub fn tag(self) -> &'static str {
         match self {
             Lang::En => "en",
             Lang::Es => "es",
             Lang::PtBr => "pt-BR",
+            Lang::Fr => "fr",
+            Lang::De => "de",
+            Lang::It => "it",
+            Lang::Nl => "nl",
+            Lang::Id => "id",
+            Lang::Pl => "pl",
+            Lang::Tr => "tr",
+            Lang::Ja => "ja",
+            Lang::Ko => "ko",
+            Lang::ZhHans => "zh-Hans",
+            Lang::Vi => "vi",
+            Lang::Th => "th",
         }
     }
 
-    /// The language's name in that language, as the menu shows it.
+    /// The language's name in that language, as menus show it.
     pub fn name(self) -> &'static str {
         match self {
             Lang::En => "English",
             Lang::Es => "Español",
             Lang::PtBr => "Português (Brasil)",
+            Lang::Fr => "Français",
+            Lang::De => "Deutsch",
+            Lang::It => "Italiano",
+            Lang::Nl => "Nederlands",
+            Lang::Id => "Bahasa Indonesia",
+            Lang::Pl => "Polski",
+            Lang::Tr => "Türkçe",
+            Lang::Ja => "日本語",
+            Lang::Ko => "한국어",
+            Lang::ZhHans => "简体中文",
+            Lang::Vi => "Tiếng Việt",
+            Lang::Th => "ไทย",
         }
     }
 
@@ -49,16 +131,42 @@ impl Lang {
         Lang::ALL.into_iter().find(|l| l.tag().eq_ignore_ascii_case(tag))
     }
 
-    /// The language for a system locale such as `es-MX` or `pt_PT`; English
-    /// when there is no catalog for it. Any Portuguese gets Brazilian
-    /// Portuguese until a European catalog exists.
-    pub fn from_system(locale: &str) -> Lang {
-        let base = locale.split(['-', '_', '.']).next().unwrap_or("").to_ascii_lowercase();
-        match base.as_str() {
+    /// The language for a locale such as `es-MX`, `pt_PT` or `zh-Hans-CN`, if
+    /// there is one. Any Portuguese gets Brazilian Portuguese until a European
+    /// catalog exists; Traditional Chinese gets none until it has a catalog.
+    pub fn nearest(locale: &str) -> Option<Lang> {
+        let lower = locale.replace('_', "-").to_ascii_lowercase();
+        let base = lower.split(['-', '.']).next().unwrap_or("");
+        Some(match base {
+            "en" => Lang::En,
             "es" => Lang::Es,
             "pt" => Lang::PtBr,
-            _ => Lang::En,
-        }
+            "fr" => Lang::Fr,
+            "de" => Lang::De,
+            "it" => Lang::It,
+            "nl" => Lang::Nl,
+            "id" | "in" => Lang::Id,
+            "pl" => Lang::Pl,
+            "tr" => Lang::Tr,
+            "ja" => Lang::Ja,
+            "ko" => Lang::Ko,
+            "vi" => Lang::Vi,
+            "th" => Lang::Th,
+            "zh" => {
+                let traditional = ["-hant", "-tw", "-hk", "-mo"].iter().any(|t| lower.contains(t));
+                if traditional {
+                    return None;
+                }
+                Lang::ZhHans
+            }
+            _ => return None,
+        })
+    }
+
+    /// The studio's language for a system locale: the nearest one it has,
+    /// else English.
+    pub fn from_system(locale: &str) -> Lang {
+        Lang::nearest(locale).filter(|l| Lang::STUDIO.contains(l)).unwrap_or_default()
     }
 
     /// The small number in `Lang::ALL`, for keeping in an atomic.
@@ -69,25 +177,42 @@ impl Lang {
     pub fn from_index(i: u8) -> Lang {
         Lang::ALL.get(i as usize).copied().unwrap_or_default()
     }
+}
 
-    /// The catalog's file, as shipped.
-    fn source(self) -> &'static str {
-        match self {
-            Lang::En => "{}",
-            Lang::Es => include_str!("../catalogs/es.json"),
-            Lang::PtBr => include_str!("../catalogs/pt-BR.json"),
-        }
+/// A catalog's file, as shipped.
+fn source(domain: Domain, lang: Lang) -> &'static str {
+    macro_rules! files {
+        ($dir:literal: $($l:ident => $tag:literal),* $(,)?) => {
+            match lang {
+                $(Lang::$l => include_str!(concat!("../catalogs/", $dir, "/", $tag, ".json")),)*
+                #[allow(unreachable_patterns)]
+                _ => "{}",
+            }
+        };
+    }
+    match domain {
+        Domain::Studio => files!("studio": Es => "es", PtBr => "pt-BR"),
+        Domain::Player => files!("player":
+            Es => "es", PtBr => "pt-BR", Fr => "fr", De => "de", It => "it", Nl => "nl", Id => "id",
+            Pl => "pl", Tr => "tr", Ja => "ja", Ko => "ko", ZhHans => "zh-Hans", Vi => "vi", Th => "th"),
     }
 }
 
 type Catalog = HashMap<&'static str, &'static str>;
 
-/// The catalog for `lang`, read once. Its strings live for the program's life,
-/// so a translation can stand wherever the English `&'static str` did.
-fn catalog(lang: Lang) -> &'static Catalog {
-    static CATALOGS: [OnceLock<Catalog>; 3] = [OnceLock::new(), OnceLock::new(), OnceLock::new()];
-    CATALOGS[lang.index() as usize].get_or_init(|| {
-        let parsed: HashMap<String, String> = serde_json::from_str(lang.source()).unwrap_or_default();
+/// The catalog for `lang` in `domain`, read once. Its strings live for the
+/// program's life, so a translation can stand wherever the English
+/// `&'static str` did.
+fn catalog(domain: Domain, lang: Lang) -> &'static Catalog {
+    const N: usize = Lang::ALL.len();
+    static STUDIO: [OnceLock<Catalog>; N] = [const { OnceLock::new() }; N];
+    static PLAYER: [OnceLock<Catalog>; N] = [const { OnceLock::new() }; N];
+    let cell = match domain {
+        Domain::Studio => &STUDIO,
+        Domain::Player => &PLAYER,
+    };
+    cell[lang.index() as usize].get_or_init(|| {
+        let parsed: HashMap<String, String> = serde_json::from_str(source(domain, lang)).unwrap_or_default();
         parsed
             .into_iter()
             .filter(|(_, v)| !v.is_empty())
@@ -96,18 +221,28 @@ fn catalog(lang: Lang) -> &'static Catalog {
     })
 }
 
-/// `en` in `lang`, or `en` itself when it has no translation.
-pub fn lookup(lang: Lang, en: &'static str) -> &'static str {
+/// `en` in `lang` from `domain`'s catalogs, or `en` itself when it has no translation.
+pub fn lookup_in(domain: Domain, lang: Lang, en: &'static str) -> &'static str {
     if lang == Lang::En {
         return en;
     }
-    catalog(lang).get(en).copied().unwrap_or(en)
+    catalog(domain, lang).get(en).copied().unwrap_or(en)
+}
+
+/// `en` in `lang`, from the studio's catalogs.
+pub fn lookup(lang: Lang, en: &'static str) -> &'static str {
+    lookup_in(Domain::Studio, lang, en)
 }
 
 /// `en` in `lang` with its `{name}`s filled in from `args`. A `{name}` with no
 /// value is left as it is; `{{` and `}}` are literal braces.
 pub fn format(lang: Lang, en: &'static str, args: &[(&str, &dyn Display)]) -> String {
     fill(lookup(lang, en), args)
+}
+
+/// [`format`] from `domain`'s catalogs.
+pub fn format_in(domain: Domain, lang: Lang, en: &'static str, args: &[(&str, &dyn Display)]) -> String {
+    fill(lookup_in(domain, lang, en), args)
 }
 
 /// `text` with its `{name}`s filled in from `args`.
@@ -188,7 +323,11 @@ mod tests {
     fn system_locales_pick_the_nearest_catalog() {
         assert_eq!(Lang::from_system("es-MX"), Lang::Es);
         assert_eq!(Lang::from_system("pt_PT.UTF-8"), Lang::PtBr);
-        assert_eq!(Lang::from_system("de-DE"), Lang::En);
+        assert_eq!(Lang::from_system("de-DE"), Lang::En, "the studio has no German yet");
+        assert_eq!(Lang::nearest("de-DE"), Some(Lang::De));
+        assert_eq!(Lang::nearest("zh-Hans-CN"), Some(Lang::ZhHans));
+        assert_eq!(Lang::nearest("zh-TW"), None);
+        assert_eq!(Lang::nearest("sv"), None);
         assert_eq!(Lang::from_tag("PT-br"), Some(Lang::PtBr));
     }
 

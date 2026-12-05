@@ -14,6 +14,7 @@ gloo-timers = { version = "0.4.0", features = ["futures"] }
 js-sys = "0.3.106"
 scormcraft-a11y = { version = "0.2.1", path = "../a11y" }
 scormcraft-core = { version = "0.2.1", path = "../core" }
+scormcraft-i18n = { version = "0.2.1", path = "../i18n" }
 scormcraft-player = { version = "0.2.1", path = "../player" }
 scormcraft-render = { version = "0.2.1", path = "../render" }
 serde_json = "1.0.154"
