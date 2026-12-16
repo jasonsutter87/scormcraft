@@ -7,6 +7,7 @@
 use scormcraft_core::schema::{ContainerLayout, ShapeKind};
 
 use crate::editor::actions::Layout;
+use crate::editor::interactions::Interaction;
 use crate::editor::interface;
 use crate::i18n::mark;
 use crate::editor::ribbon::home::SHAPES;
@@ -104,6 +105,13 @@ pub enum Cmd {
 
 /// Quiz layouts the Question menu offers.
 pub const QUESTION_LAYOUTS: [Layout; 5] = [Layout::MultipleChoice, Layout::TrueFalse, Layout::Matching, Layout::FillInBlank, Layout::DragDrop];
+/// Ready-made interactions the Interactive menu offers, each a new slide.
+pub const INTERACTION_LAYOUTS: [Layout; 4] = [
+    Layout::Interaction(Interaction::RevealOne),
+    Layout::Interaction(Interaction::RevealMany),
+    Layout::Interaction(Interaction::ButtonBar),
+    Layout::Interaction(Interaction::Carousel),
+];
 const CONTAINERS: [ContainerLayout; 3] = [ContainerLayout::Row, ContainerLayout::Column, ContainerLayout::Grid];
 #[cfg(test)]
 const WRAPS: [ContainerLayout; 2] = [ContainerLayout::Row, ContainerLayout::Column];
@@ -226,12 +234,17 @@ impl Menu {
                 v
             }
             Menu::Shapes => SHAPES.iter().map(|&(k, icon, label)| item(Cmd::InsertShape(k), label, icon)).collect(),
-            Menu::Interactive => vec![
-                item(Cmd::InsertSlider, mark("Slider"), "add"),
-                item(Cmd::InsertDial, mark("Dial"), "circle"),
-                item(Cmd::InsertMarker, mark("Info marker"), "question"),
-                item(Cmd::InsertEmbed, mark("Embed"), "media"),
-            ],
+            Menu::Interactive => {
+                let mut v = vec![
+                    item(Cmd::InsertSlider, mark("Slider"), "add"),
+                    item(Cmd::InsertDial, mark("Dial"), "circle"),
+                    item(Cmd::InsertMarker, mark("Info marker"), "question"),
+                    item(Cmd::InsertEmbed, mark("Embed"), "media"),
+                    Entry::Title(mark("Ready-made slides")),
+                ];
+                v.extend(INTERACTION_LAYOUTS.iter().map(|&l| item(Cmd::NewSlide(l), l.label(), l.icon())));
+                v
+            }
             Menu::Containers => {
                 let icon = |c: ContainerLayout| match c {
                     ContainerLayout::Column => "layout-column",
@@ -414,7 +427,7 @@ const INSERT: &[Group] = &[
     Group {
         name: mark("Interactions"),
         items: &[
-            BigMenu { label: mark("Interactive"), tip: mark("Interactive: add a slider, dial, info marker or embed"), icon: "add", menu: Menu::Interactive },
+            BigMenu { label: mark("Interactive"), tip: mark("Interactive: add a slider, dial, info marker, embed or ready-made slide"), icon: "add", menu: Menu::Interactive },
             BigMenu { label: mark("Question"), tip: mark("Add a question slide"), icon: "question", menu: Menu::Question },
             Widget(self::Widget::Components),
         ],

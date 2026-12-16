@@ -7,6 +7,7 @@ use scormcraft_core::schema::{
     Slide, SlideTransition, TextStyle, TransitionType,
 };
 use scormcraft_core::{Id, MediaSrc};
+use super::interactions::Interaction;
 use scormcraft_edit::{find_block, locate, slide_with_fresh_ids, with_fresh_ids, Op, Parent};
 
 use super::flow;
@@ -397,10 +398,11 @@ pub enum Layout {
     Matching,
     FillInBlank,
     DragDrop,
+    Interaction(Interaction),
 }
 
 impl Layout {
-    pub const ALL: [Layout; 9] = [
+    pub const ALL: [Layout; 13] = [
         Layout::Title,
         Layout::TitleAndContent,
         Layout::Section,
@@ -410,6 +412,10 @@ impl Layout {
         Layout::Matching,
         Layout::FillInBlank,
         Layout::DragDrop,
+        Layout::Interaction(Interaction::RevealOne),
+        Layout::Interaction(Interaction::RevealMany),
+        Layout::Interaction(Interaction::ButtonBar),
+        Layout::Interaction(Interaction::Carousel),
     ];
 
     pub fn label(self) -> &'static str {
@@ -423,12 +429,19 @@ impl Layout {
             Layout::Matching => mark("Matching"),
             Layout::FillInBlank => mark("Fill in the Blank"),
             Layout::DragDrop => mark("Drag and Drop"),
+            Layout::Interaction(Interaction::RevealOne) => mark("Reveal, One at a Time"),
+            Layout::Interaction(Interaction::RevealMany) => mark("Reveal, Several Open"),
+            Layout::Interaction(Interaction::ButtonBar) => mark("Button Bar"),
+            Layout::Interaction(Interaction::Carousel) => mark("Carousel"),
         }
     }
 
     pub fn icon(self) -> &'static str {
         match self {
             Layout::MultipleChoice | Layout::TrueFalse | Layout::Matching | Layout::FillInBlank | Layout::DragDrop => "question",
+            Layout::Interaction(Interaction::ButtonBar) => "button",
+            Layout::Interaction(Interaction::Carousel) => "layout-row",
+            Layout::Interaction(_) => "layers",
             _ => "slide",
         }
     }
@@ -455,6 +468,7 @@ pub fn layout_slide(layout: Layout, locale: &str, stage: scormcraft_core::schema
             .expect("question template")
     };
     match layout {
+        Layout::Interaction(what) => super::interactions::slide(what, layout.label(), locale, stage),
         Layout::MultipleChoice => question(serde_json::json!({ "type": "multiple-choice", "choices": [
             { "id": Id::new().to_string(), "text": { (locale): "Correct answer" }, "correct": true },
             { "id": Id::new().to_string(), "text": { (locale): "Wrong answer" } }

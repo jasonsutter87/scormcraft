@@ -34,6 +34,9 @@ pub(super) fn BlockContent(
     /// The effects playing a paragraph at a time.
     #[props(default)]
     parts: Option<Frame>,
+    /// For a button that can be the chosen one: whether it is.
+    #[props(default)]
+    pressed: Option<bool>,
 ) -> Element {
     let env = use_context::<Env>();
     let id = block.id().clone();
@@ -52,7 +55,7 @@ pub(super) fn BlockContent(
             audio(env, &block, src, *autoplay, show_on_canvas.unwrap_or(false), captions)
         }
         BlockKind::Shape { shape, .. } => shape_content(*shape),
-        BlockKind::Button { label, style, .. } => button(&env, label, style.as_ref()),
+        BlockKind::Button { label, style, .. } => button(&env, label, style.as_ref(), pressed),
         BlockKind::Hotspot { shape, feedback, .. } => hotspot(&env, &block, *shape, feedback.as_ref()),
         BlockKind::Embed { html } => embed(html),
         BlockKind::Slider { min, max, step, default_value, variable_id, label, show_value, fill_color, .. } => rsx! {
@@ -273,11 +276,12 @@ fn shape_content(_shape: ShapeKind) -> Element {
 const DEFAULT_BUTTON_TEXT: &str =
     "color:#fff;font:600 16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;width:100%;height:100%;";
 
-fn button(env: &Env, label: &BlockLocalizedString, style: Option<&TextStyle>) -> Element {
+fn button(env: &Env, label: &BlockLocalizedString, style: Option<&TextStyle>, pressed: Option<bool>) -> Element {
     let text_css = style.map(css::text).unwrap_or_else(|| DEFAULT_BUTTON_TEXT.into());
     rsx! {
         button {
             r#type: "button",
+            "aria-pressed": pressed.map(|p| p.to_string()),
             style: "all:unset;box-sizing:border-box;cursor:pointer;width:100%;height:100%;{text_css}",
             "{html::plain(&env.text(label))}"
         }

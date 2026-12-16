@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::{ContainerLayout, Size};
 use scormcraft_core::MediaSrc;
 
+use super::commands::INTERACTION_LAYOUTS;
 use super::home::SHAPES;
 use super::{MenuItem, Popover, Tool, ToolUpload};
 use crate::editor::actions::{self, Layout};
@@ -70,6 +71,9 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                         MenuItem { icon: "circle", label: tr("Dial"), onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
                         MenuItem { icon: "question", label: tr("Info marker"), onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }
                         MenuItem { icon: "media", label: tr("Embed"), onclick: move |_| actions::insert_block(doc, actions::new_embed(), actions::EMBED_SIZE) }
+                        for layout in INTERACTION_LAYOUTS {
+                            MenuItem { key: "{layout.label()}", icon: layout.icon(), label: tr(layout.label()), onclick: move |_| actions::new_slide(doc, layout) }
+                        }
                         MenuItem { icon: "question", label: tr("Multiple choice slide"), onclick: move |_| actions::new_slide(doc, Layout::MultipleChoice) }
                         MenuItem { icon: "check", label: tr("True or false slide"), onclick: move |_| actions::new_slide(doc, Layout::TrueFalse) }
                         MenuItem { icon: "question", label: tr("Matching slide"), onclick: move |_| actions::new_slide(doc, Layout::Matching) }
@@ -108,11 +112,15 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
             if !crate::editor::interface::simple() {
                 Tool { icon: "hotspot", title: tr("Add a hotspot: a clickable area for triggers"), onclick: move |_| actions::insert_block(doc, actions::new_hotspot(), actions::HOTSPOT_SIZE) }
             }
-            Popover { icon: "add", label: tr("Interactive"), title: tr("Add a slider, dial, info marker or embed"),
+            Popover { icon: "add", label: tr("Interactive"), title: tr("Add a slider, dial, info marker, embed or ready-made slide"),
                 MenuItem { icon: "add", label: tr("Slider"), onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
                 MenuItem { icon: "circle", label: tr("Dial"), onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
                 MenuItem { icon: "question", label: tr("Info marker"), onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }
                 MenuItem { icon: "media", label: tr("Embed"), onclick: move |_| actions::insert_block(doc, actions::new_embed(), actions::EMBED_SIZE) }
+                div { class: "popover-title", {tr("Ready-made slides")} }
+                for layout in INTERACTION_LAYOUTS {
+                    MenuItem { key: "{layout.label()}", icon: layout.icon(), label: tr(layout.label()), onclick: move |_| actions::new_slide(doc, layout) }
+                }
             }
             Popover { icon: "question", label: tr("Quiz"), title: tr("Add a question slide"),
                 MenuItem { icon: "question", label: tr("Multiple choice"), onclick: move |_| actions::new_slide(doc, Layout::MultipleChoice) }
