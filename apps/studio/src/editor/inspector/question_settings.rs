@@ -47,7 +47,7 @@ fn part_feedback(q: &mut Question, i: usize) -> Option<&mut Option<LocalizedStri
         QuestionKind::Matching { pairs } => pairs.get_mut(i).map(|p| &mut p.feedback),
         QuestionKind::FillInBlank { accepted_answers, .. } => accepted_answers.get_mut(i).map(|a| &mut a.feedback),
         QuestionKind::DragDrop { zones, .. } => zones.get_mut(i).map(|z| &mut z.feedback),
-        QuestionKind::TrueFalse { .. } => None,
+        QuestionKind::TrueFalse { .. } | QuestionKind::Sequence { .. } => None,
     }
 }
 
@@ -68,7 +68,7 @@ fn parts(q: &Question, locale: &str) -> Vec<(String, String)> {
         QuestionKind::DragDrop { zones, .. } => {
             zones.iter().map(|z| (trf!("When an item is wrongly put in “{answer}”", answer = text(&z.label)), said(&z.feedback))).collect()
         }
-        QuestionKind::TrueFalse { .. } => vec![],
+        QuestionKind::TrueFalse { .. } | QuestionKind::Sequence { .. } => vec![],
     }
 }
 

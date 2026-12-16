@@ -79,6 +79,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                         MenuItem { icon: "question", label: tr("Matching slide"), onclick: move |_| actions::new_slide(doc, Layout::Matching) }
                         MenuItem { icon: "text", label: tr("Fill in the blank slide"), onclick: move |_| actions::new_slide(doc, Layout::FillInBlank) }
                         MenuItem { icon: "hotspot", label: tr("Drag and drop slide"), onclick: move |_| actions::new_slide(doc, Layout::DragDrop) }
+                        MenuItem { icon: "arrange", label: tr("Sequence slide"), onclick: move |_| actions::new_slide(doc, Layout::Sequence) }
                         MenuItem { icon: "scene", label: tr("Question pool from slides…"), onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
                         MenuItem { icon: "upload", label: tr("Questions from a spreadsheet…"), onclick: move |_| { let mut ui = ui; ui.question_file.set(true) } }
                     }
@@ -128,6 +129,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                 MenuItem { icon: "question", label: tr("Matching"), onclick: move |_| actions::new_slide(doc, Layout::Matching) }
                 MenuItem { icon: "text", label: tr("Fill in the blank"), onclick: move |_| actions::new_slide(doc, Layout::FillInBlank) }
                 MenuItem { icon: "hotspot", label: tr("Drag and drop"), onclick: move |_| actions::new_slide(doc, Layout::DragDrop) }
+                MenuItem { icon: "arrange", label: tr("Sequence"), onclick: move |_| actions::new_slide(doc, Layout::Sequence) }
                 MenuItem { icon: "scene", label: tr("Question pool from slides…"), onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
                 MenuItem { icon: "upload", label: tr("Questions from a spreadsheet…"), onclick: move |_| { let mut ui = ui; ui.question_file.set(true) } }
             }

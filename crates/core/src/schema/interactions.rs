@@ -76,6 +76,20 @@ impl Validate for AcceptedAnswer {
     }
 }
 
+/// One step of a sequence question.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SequenceStep {
+    pub id: Id,
+    pub text: LocalizedString,
+}
+
+impl Validate for SequenceStep {
+    fn validate(&self, v: &mut Validator) {
+        v.nested("text", &self.text);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DragItem {
@@ -273,6 +287,11 @@ pub enum QuestionKind {
         items: Vec<DragItem>,
         zones: Vec<DropZone>,
     },
+    /// Put the steps in order. They are stored in the right order; the
+    /// player shuffles them.
+    Sequence {
+        steps: Vec<SequenceStep>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -308,6 +327,10 @@ impl Validate for Question {
                 v.each("acceptedAnswers", accepted_answers, 50);
             }
             QuestionKind::DragDrop { items, zones } => validate_drag_drop(v, items, zones),
+            QuestionKind::Sequence { steps } => {
+                v.count("steps", steps.len(), 2, 50);
+                v.each("steps", steps, 50);
+            }
         }
         if self.base.placement.is_some() && !matches!(self.kind, QuestionKind::MultipleChoice { .. }) {
             v.error("placement", "only multiple-choice questions can be placed on the slide");
@@ -1419,6 +1442,7 @@ mod tests {
                 "items": [{ "id": ID, "label": {}, "zone": "left" }, { "id": ID, "label": {}, "zone": long },
                           { "id": ID, "label": {}, "zone": "right" }],
                 "zones": [{ "id": "left", "label": {} }, { "id": long, "label": {} }] }),
+            json!({ "type": "sequence", "steps": [{ "id": ID, "text": {} }] }),
         ];
         let mut got = Vec::new();
         for (i, mut raw) in samples.into_iter().enumerate() {
@@ -1440,6 +1464,7 @@ mod tests {
             format!("/4/items/1/zone: {too_long}"),
             "/4/items/2/zone: no drop zone with id \"right\"".to_string(),
             format!("/4/zones/1/id: {too_long}"),
+            "/5/steps: must have 2..=50 items (got 1)".to_string(),
         ];
         assert_eq!(got, want);
     }

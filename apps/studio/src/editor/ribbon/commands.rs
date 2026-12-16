@@ -104,7 +104,8 @@ pub enum Cmd {
 }
 
 /// Quiz layouts the Question menu offers.
-pub const QUESTION_LAYOUTS: [Layout; 5] = [Layout::MultipleChoice, Layout::TrueFalse, Layout::Matching, Layout::FillInBlank, Layout::DragDrop];
+pub const QUESTION_LAYOUTS: [Layout; 6] =
+    [Layout::MultipleChoice, Layout::TrueFalse, Layout::Matching, Layout::FillInBlank, Layout::DragDrop, Layout::Sequence];
 /// Ready-made interactions the Interactive menu offers, each a new slide.
 pub const INTERACTION_LAYOUTS: [Layout; 4] = [
     Layout::Interaction(Interaction::RevealOne),

@@ -4515,6 +4515,26 @@
             "zones"
           ],
           "type": "object"
+        },
+        {
+          "description": "Put the steps in order. They are stored in the right order; the\nplayer shuffles them.",
+          "properties": {
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/SequenceStep"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "sequence",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "steps"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -5168,6 +5188,22 @@
         "both"
       ],
       "type": "string"
+    },
+    "SequenceStep": {
+      "description": "One step of a sequence question.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "text": {
+          "$ref": "#/$defs/Localized"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
     },
     "SetOperator": {
       "enum": [
