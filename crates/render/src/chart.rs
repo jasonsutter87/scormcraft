@@ -4,7 +4,8 @@
 
 use std::fmt::Write;
 
-use scormcraft_core::schema::ChartKind;
+use scormcraft_core::schema::{BackgroundLayer, BackgroundStack, Block, ChartKind, Course, Fill};
+use scormcraft_core::{Color, Id};
 
 use crate::css::{contrast, luminance};
 
@@ -47,6 +48,82 @@ pub struct Chart {
     pub theme: Vec<String>,
     /// The language numbers are written in.
     pub lang: String,
+}
+
+/// What a block is drawn on, as far as its colour is known: what it is
+/// inside, the front-most thing under its middle, the slide, then the theme.
+/// See-through fills are looked past, and a picture could be any colour.
+pub fn surface(course: &Course, block: &Block) -> String {
+    let seen = |c: &Color| {
+        let c = crate::theme::resolve_colors(c.as_str(), course);
+        let solid = matches!((c.starts_with('#'), c.len()), (true, 4 | 7)) || (c.starts_with("rgb(") && !c.contains('/'));
+        (solid && luminance(&c).is_some()).then_some(c)
+    };
+    let paint = |b: &Block| {
+        if b.base.opacity < 1.0 || !b.base.visible {
+            return None;
+        }
+        match &b.base.background {
+            Some(Fill::Solid { color }) => seen(color),
+            Some(_) => None,
+            None => b.base.fill.clone().or_else(|| b.kind.default_fill()).as_ref().and_then(seen),
+        }
+    };
+    // The fill of the innermost block around `id` that has one.
+    fn around(b: &Block, id: &Id, paint: &dyn Fn(&Block) -> Option<String>) -> Option<String> {
+        let inner = b.kind.children().into_iter().find(|c| holds(c, id))?;
+        around(inner, id, paint).or_else(|| paint(b))
+    }
+    fn holds(b: &Block, id: &Id) -> bool {
+        b.id() == id || b.kind.children().into_iter().any(|c| holds(c, id))
+    }
+    let stack = |s: &BackgroundStack| {
+        s.layers.iter().rev().find_map(|l| match l {
+            BackgroundLayer::Color { value, common } if common.visible && common.opacity >= 1.0 => seen(value),
+            _ => None,
+        })
+    };
+    let theme = &course.theme;
+    let id = block.id();
+    let found = paint(block).or_else(|| {
+        course.slides().find_map(|s| {
+            let base: Vec<&Block> = s.base.blocks.iter().collect();
+            let lists = std::iter::once((Vec::new(), base.clone())).chain(s.base.layers.iter().map(|l| (base.clone(), l.blocks.iter().collect())));
+            let (top, mut under) = lists.into_iter().find_map(|(under, list): (Vec<&Block>, Vec<&Block>)| {
+                let i = list.iter().position(|b| holds(b, id))?;
+                Some((list[i], under.into_iter().chain(list[..i].iter().copied()).collect::<Vec<_>>()))
+            })?;
+            let master = s.base.slide_master_id.as_ref().and_then(|m| course.slide_masters.iter().find(|x| &x.id == m));
+            if let Some(m) = master {
+                under.splice(0..0, m.blocks.iter());
+            }
+            let (p, size) = (top.base.position, top.base.size);
+            let (x, y) = (p.x + size.width / 2.0, p.y + size.height / 2.0);
+            let covers = |b: &&&Block| {
+                let (p, size) = (b.base.position, b.base.size);
+                x >= p.x && x <= p.x + size.width && y >= p.y && y <= p.y + size.height
+            };
+            let plain = |b: &Option<scormcraft_core::schema::Background>| b.as_ref().and_then(|b| b.color.as_ref()).and_then(seen);
+            around(top, id, &paint)
+                .or_else(|| under.iter().rev().filter(covers).find_map(|b| paint(b)))
+                .or_else(|| s.base.background_stack.as_ref().and_then(stack))
+                .or_else(|| plain(&s.base.background))
+                .or_else(|| master.and_then(|m| plain(&m.background)))
+        })
+    });
+    found
+        .or_else(|| theme.background_stack.as_ref().and_then(stack))
+        .or_else(|| seen(&theme.colors.background))
+        .unwrap_or_else(|| "#ffffff".into())
+}
+
+/// `color` if it can be read on `surface`, else white or near black.
+pub fn readable(color: String, surface: &str) -> String {
+    let (Some(c), Some(s)) = (luminance(&color), luminance(surface)) else { return color };
+    if contrast(c, s) >= 4.5 {
+        return color;
+    }
+    (if contrast(1.0, s) >= contrast(0.01, s) { "#ffffff" } else { "#1a1a1a" }).into()
 }
 
 pub fn escape(s: &str) -> String {
@@ -616,6 +693,44 @@ mod tests {
         assert_eq!(two.color(0), DARK[0]);
         two.series[1].color = Some("#abcdef".into());
         assert_eq!(two.color(1), "#abcdef");
+    }
+
+    #[test]
+    fn a_chart_goes_by_what_it_is_on() {
+        let id = |n: u32| format!("{n:08x}-0000-4000-8000-000000000000");
+        let block = |n: u32, x: f64, more: serde_json::Value| {
+            let mut b = serde_json::json!({ "id": id(n), "position": { "x": x, "y": 0 }, "size": { "width": 100, "height": 100 },
+                "type": "chart", "series": [{ "label": {} }], "rows": [{ "label": {}, "values": [1] }] });
+            b.as_object_mut().unwrap().extend(more.as_object().unwrap().clone());
+            b
+        };
+        let shape = |n: u32, x: f64, fill: &str| block(n, x, serde_json::json!({ "type": "shape", "shape": "rectangle", "fill": fill }));
+        let on = |slide: serde_json::Value| {
+            let mut s = serde_json::json!({ "id": id(3), "name": "A", "type": "content" });
+            s.as_object_mut().unwrap().extend(slide.as_object().unwrap().clone());
+            let c: Course = serde_json::from_value(serde_json::json!({ "id": id(1), "metadata": { "title": { "en": "T" } },
+                "theme": { "id": "t", "name": "T", "colors": { "background": "#fafafa" } },
+                "scenes": [{ "id": id(2), "name": "S", "slides": [s] }] }))
+            .unwrap();
+            let it = Id::try_from(id(9).as_str()).unwrap();
+            let b = c.slides().next().unwrap().all_blocks().into_iter().find(|b| b.id() == &it).unwrap().clone();
+            surface(&c, &b)
+        };
+        let chart = || block(9, 0.0, serde_json::json!({}));
+        assert_eq!(on(serde_json::json!({ "blocks": [chart()] })), "#fafafa");
+        assert_eq!(on(serde_json::json!({ "background": { "color": "#101820" }, "blocks": [chart()] })), "#101820");
+        // Under it, beside it, over it, and see-through.
+        let blocks = [shape(4, 0.0, "#222222"), shape(5, 300.0, "#333333"), shape(6, 0.0, "#ffffff22"), chart(), shape(7, 0.0, "#444444")];
+        assert_eq!(on(serde_json::json!({ "blocks": blocks })), "#222222");
+        let group = block(5, 0.0, serde_json::json!({ "type": "group", "fill": "#555555", "children": [chart()] }));
+        assert_eq!(on(serde_json::json!({ "blocks": [shape(4, 0.0, "#222222"), group] })), "#555555");
+        assert_eq!(on(serde_json::json!({ "blocks": [block(9, 0.0, serde_json::json!({ "fill": "#666666" }))] })), "#666666");
+        let layer = serde_json::json!({ "id": id(8), "name": "L", "blocks": [chart()] });
+        assert_eq!(on(serde_json::json!({ "blocks": [shape(4, 0.0, "#222222")], "layers": [layer] })), "#222222");
+
+        assert_eq!(readable("#111111".into(), "#fafafa"), "#111111");
+        assert_eq!(readable("#111111".into(), "#101820"), "#ffffff");
+        assert_eq!(readable("#eeeeee".into(), "#ffffff"), "#1a1a1a");
     }
 
     #[test]

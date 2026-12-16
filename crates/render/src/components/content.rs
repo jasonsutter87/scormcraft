@@ -363,6 +363,7 @@ fn chart(env: &Env, block: &Block) -> Element {
     let theme = &course.theme.colors;
     let color = |c: &scormcraft_core::Color| crate::theme::resolve_colors(c.as_str(), &course);
     let say = |s: &BlockLocalizedString| env.text(s).trim().to_owned();
+    let surface = crate::chart::surface(&course, block);
     let c = crate::chart::Chart {
         kind: *chart,
         title: title.as_ref().map(say).unwrap_or_default(),
@@ -372,8 +373,8 @@ fn chart(env: &Env, block: &Block) -> Element {
         prefix: prefix.clone(),
         suffix: suffix.clone(),
         font: *font_size,
-        text: color(text_color.as_ref().unwrap_or(&theme.text)),
-        surface: color(block.base.fill.as_ref().unwrap_or(&theme.background)),
+        text: text_color.as_ref().map(color).unwrap_or_else(|| crate::chart::readable(color(&theme.text), &surface)),
+        surface,
         theme: [&theme.primary, &theme.accent, &theme.secondary].into_iter().map(color).collect(),
         lang: env.locale.to_string(),
     };

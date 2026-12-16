@@ -47,12 +47,14 @@ fn parse(text: &str) -> Option<f64> {
 
 /// Series and rows from cells copied out of a spreadsheet: labels in the
 /// first column, a series in each of the others, named by the first row when
-/// it isn't numbers. `None` when there are no numbers in it.
+/// it has words, nothing above the labels, or years over values that aren't. `None` when there are no numbers in it.
 fn from_cells(text: &str, locale: &str) -> Option<(Vec<ChartSeries>, Vec<ChartRow>)> {
     let sep = if text.contains('\t') { '\t' } else { ';' };
     let mut cells: Vec<Vec<&str>> = text.lines().filter(|l| !l.trim().is_empty()).map(|l| l.split(sep).map(str::trim).collect()).collect();
     let first = cells.first()?;
-    let names = if first.iter().skip(1).any(|c| !c.is_empty() && parse(c).is_none()) { Some(cells.remove(0)) } else { None };
+    let years = |r: &[&str]| r.len() > 1 && r[1..].iter().all(|c| c.len() == 4 && c.parse::<u32>().is_ok_and(|y| (1900..2100).contains(&y)));
+    let head = first[0].is_empty() || first.iter().skip(1).any(|c| !c.is_empty() && parse(c).is_none()) || (years(first) && !cells[1..].iter().all(|r| years(r)));
+    let names = if head { Some(cells.remove(0)) } else { None };
     let n = (cells.iter().map(Vec::len).max()?.checked_sub(1)?).min(MAX_CHART_SERIES);
     let text = |s: &str| -> BlockLocalizedString { Localized::single(locale, s.chars().take(200).collect::<String>()) };
     let rows: Vec<ChartRow> = cells
@@ -348,6 +350,10 @@ mod tests {
         assert_eq!((r[0].label.get("en"), &r[0].values, &r[1].values), (Some("North"), &vec![Some(1200.0), None], &vec![Some(900.0), Some(950.0)]));
         let (s, r) = from_cells("A\t1\nB\t2", "en").unwrap();
         assert_eq!((s.len(), r.len()), (1, 2));
+        let names = |t: &str| from_cells(t, "en").unwrap().0.iter().filter_map(|s| s.label.get("en").map(str::to_owned)).collect::<Vec<_>>();
+        assert_eq!(names("Team\t2025\t2026\nNorth\t1,200\t1,450"), ["2025", "2026"]);
+        assert_eq!(names("\t1\t2\nNorth\t5\t6"), ["1", "2"]);
+        assert_eq!(names("Founded\t1999\nMoved\t2004"), ["Series 1"], "years as the values");
         assert!(from_cells("just words", "en").is_none() && from_cells("a\tb\nc\td", "en").is_none() && from_cells("", "en").is_none());
         let wide = format!("x{}", "\t1".repeat(40));
         assert_eq!(from_cells(&vec![wide; 60].join("\n"), "en").map(|(s, r)| (s.len(), r.len())), Some((MAX_CHART_SERIES, MAX_CHART_ROWS)));
