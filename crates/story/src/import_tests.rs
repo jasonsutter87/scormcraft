@@ -3,7 +3,7 @@
 use std::collections::BTreeMap;
 
 use scormcraft_core::schema::{
-    AnimationType, BlockKind, ComparisonOperator, Course, Easing, LinkTarget, QuestionKind, ScalarValue, Slide, SlideKind, SlideRevisit, TimelineMode,
+    AnimationType, Block, BlockKind, ComparisonOperator, Course, Easing, LinkTarget, QuestionKind, ScalarValue, Slide, SlideKind, SlideMaster, SlideRevisit, TimelineMode,
     TriggerAction, TriggerEvent, VariableType,
 };
 use scormcraft_core::{Id, Validate};
@@ -196,18 +196,46 @@ fn a_tile_says_what_its_normal_state_says_centred_when_unset() {
     })
     .unwrap();
     let w = welcome(&got.course);
-    let tile = block(w, "Tile");
+    let tile = on_master(&got.course, w, "Tile");
     let BlockKind::Text { content, style, .. } = &tile.kind else { panic!("{:?}", tile.kind) };
     let words = content.get("en-US").unwrap();
     assert!(words.contains("Second tile") && !words.contains("First tile"), "{words}");
     assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Center, "a shape centres its words unless it says otherwise");
-    assert!(matches!(block(w, "Panel").kind, BlockKind::Shape { .. }), "a Normal state with no words draws none");
-    let BlockKind::Text { style, .. } = &block(w, "Note").kind else { panic!() };
+    assert!(matches!(on_master(&got.course, w, "Panel").kind, BlockKind::Shape { .. }), "a Normal state with no words draws none");
+    let BlockKind::Text { style, .. } = &on_master(&got.course, w, "Note").kind else { panic!() };
     assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Top, "a text box starts at the top");
 }
 
+/// The master behind `slide`.
+fn master<'a>(course: &'a Course, slide: &Slide) -> &'a SlideMaster {
+    let id = slide.base.slide_master_id.as_ref().expect("the slide has a master");
+    course.slide_masters.iter().find(|m| &m.id == id).expect("the master is in the course")
+}
+
+fn on_master<'a>(course: &'a Course, slide: &Slide, name: &str) -> &'a Block {
+    master(course, slide).blocks.iter().find(|b| b.base.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no {name} on the master"))
+}
+
 #[test]
-fn a_slides_layout_objects_show_behind_it_locked_and_placeholders_do_not() {
+fn layout_objects_with_states_stay_on_each_slide_with_what_is_in_front_of_them() {
+    let shape = |name: &str, states: &str| {
+        format!(r#"<rect g="g-{name}" name="{name}"><trigLst/><stateLst>{states}</stateLst><bG><solidFill><clr><srgbClr val="44546A"/></clr></solidFill></bG><loc l="0" t="0" r="420" b="540"/></rect>"#)
+    };
+    let hover = r#"<state name="Hover"><shapeLst><rect name="Live"><bG><solidFill><clr><srgbClr val="FF0000"/></clr></solidFill></bG><loc l="0" t="0" r="420" b="540"/></rect></shapeLst></state>"#;
+    let layout = format!(r#"<layout g="lay-g" internalG="lay1" name="Frame"><shapeLst>{}{}{}</shapeLst></layout>"#, shape("Back", ""), shape("Live", hover), shape("Front", ""));
+    let got = with_files(|f| f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes()).unwrap();
+    let w = welcome(&got.course);
+    assert_eq!(master(&got.course, w).name, "Frame");
+    assert_eq!(master(&got.course, w).blocks.len(), 1);
+    assert!(!on_master(&got.course, w, "Back").base.locked, "an author edits it there");
+    assert!(block(w, "Live").base.locked && block(w, "Front").base.locked);
+    assert!(block(w, "Live").base.layer_order < block(w, "Front").base.layer_order);
+    assert!(got.course.slides().filter(|s| s.base.slide_master_id.is_some()).count() > 1, "shared");
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn a_slides_layout_objects_are_its_masters_and_placeholders_do_not() {
     let layout = r#"<layout g="lay-g" internalG="lay1"><bg><solidFill><clr><srgbClr val="000132"/></clr></solidFill></bg><shapeLst>
   <rect g="lay-panel" name="Side panel"><trigLst/><stateLst/><bG><solidFill><clr><srgbClr val="44546A"/></clr></solidFill><noLine/></bG><loc l="0" t="0" r="420" b="540"/></rect>
   <ph g="lay-ph" name="Title placeholder"><trigLst/><stateLst/><loc l="20" t="20" r="400" b="80"/></ph>
@@ -219,15 +247,16 @@ fn a_slides_layout_objects_show_behind_it_locked_and_placeholders_do_not() {
     })
     .unwrap();
     let w = welcome(&got.course);
-    let panel = block(w, "Side panel");
-    assert!(panel.base.locked, "the layout's objects can't be moved on the slide");
+    let panel = on_master(&got.course, w, "Side panel");
+    assert!(w.base.blocks.iter().all(|b| !b.base.locked), "nothing of the layout is left on the slide");
     assert_eq!(panel.base.fill.as_ref().map(|c| c.as_str()), Some("#44546a"));
-    assert!(w.base.blocks.iter().all(|b| b.base.name.as_deref() != Some("Title placeholder")));
-    let tri = block(w, "Right Triangle");
+    assert!(w.base.blocks.iter().chain(&master(&got.course, w).blocks).all(|b| b.base.name.as_deref() != Some("Title placeholder")));
+    let tri = on_master(&got.course, w, "Right Triangle");
     assert!(matches!(tri.kind, BlockKind::Shape { shape: scormcraft_core::schema::ShapeKind::RightTriangle, .. }));
     assert_eq!(tri.base.rotation, 90.0);
-    // Behind everything the slide has.
-    assert!(w.base.blocks.iter().filter(|b| b.base.id != panel.base.id).all(|b| b.base.layer_order > panel.base.layer_order));
+    let background = master(&got.course, w).background.as_ref().and_then(|b| b.color.as_ref());
+    assert_eq!(background.map(|c| c.as_str()), Some("#000132"));
+    assert!(w.base.background.is_none(), "the slide shows its master's");
     assert!(got.course.check().is_ok());
 }
 
@@ -341,7 +370,7 @@ fn a_results_slide_uses_the_pass_mark_and_submits_results() {
     assert_eq!(s.base.triggers.len(), 1);
     assert_eq!(s.base.triggers[0].event, TriggerEvent::SlideStart);
     assert_eq!(s.base.triggers[0].actions, [TriggerAction::SubmitResults]);
-    assert_eq!(s.base.background.as_ref().and_then(|b| b.color.as_ref()).map(|c| c.as_str()), Some("#000132"));
+    assert_eq!(master(&got.course, s).background.as_ref().and_then(|b| b.color.as_ref()).map(|c| c.as_str()), Some("#000132"));
 }
 
 #[test]

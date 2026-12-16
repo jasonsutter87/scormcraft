@@ -464,6 +464,7 @@ mod tests {
             layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
         layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
         layout_sizes: Default::default(),
+        behind: Default::default(),
         }
     }
 

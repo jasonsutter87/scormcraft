@@ -120,6 +120,10 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
         b.base.locked = true;
     }
     let under = blocks.len() as u32;
+    if let Some(l) = layout {
+        let name = l.node.attribute("name").unwrap_or_default().to_owned();
+        sh.behind.insert(id.clone(), crate::masters::Behind { name, blocks: blocks.len() });
+    }
     let mut own = shapes::convert_list(sh, &mut sc, &shapes, &frame, &mut entries);
     for b in &mut own {
         b.base.layer_order += under;

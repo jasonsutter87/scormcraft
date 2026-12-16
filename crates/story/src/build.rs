@@ -131,6 +131,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
         layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
         layout_sizes: Default::default(),
+        behind: Default::default(),
     };
 
     let mut scenes: Vec<Scene> = Vec::new();
@@ -181,6 +182,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         slide.base.show_in_menu = false;
     }
 
+    let masters = crate::masters::make(&mut scenes, &std::mem::take(&mut sh.behind));
     general_notes(&mut sh, &story, pkg, &texts, &scenes);
     let mut variables = story.vars.iter().filter_map(|v| variable(&sh, v)).collect::<Vec<_>>();
     // Every quiz course has the score variables; keep the ones a trigger tests.
@@ -217,6 +219,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         "metadata": metadata,
         "stageSize": { "width": width.round().clamp(320.0, 7680.0) as u32, "height": height.round().clamp(240.0, 4320.0) as u32 },
         "scenes": scenes,
+        "slideMasters": masters,
         "variables": variables,
         "player": player,
     });
@@ -296,7 +299,7 @@ fn general_notes(sh: &mut Shared, story: &Story, pkg: &Package, texts: &[Vec<Str
         sh.notes.add(format!("{} slides in question banks were not imported.", story.bank_slides));
     }
     if pkg.paths_under("story/slideMasters/").next().is_some() {
-        sh.notes.add("Slide masters were not imported as masters: each slide and layer shows its layout's objects (and its master's, where the master shows them), locked, behind its own; masters' plain background colours, colours and fonts came over.");
+        sh.notes.add("Slide masters: a layout that several slides share became a master (Slides > Slide Master), so changing it changes all of them. Layers, and slides alone on their layout, show its objects as locked copies; so do all slides for objects that do something, such as buttons and what triggers act on.");
     }
     let themed = texts.iter().flatten().any(|t| t.contains("schemeClr") || t.contains("=&quot;dk") || t.contains("=&quot;lt") || t.contains("=&quot;accent"));
     if themed && master_schemes(pkg).is_empty() {

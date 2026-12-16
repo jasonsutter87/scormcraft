@@ -18,6 +18,7 @@ mod color;
 mod ctx;
 mod error;
 mod fonts;
+mod masters;
 mod media;
 mod path;
 mod preset;
