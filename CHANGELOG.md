@@ -58,6 +58,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- A text box grows as you type on the slide, so the last lines are no longer cut off. Words in a theme colour keep that colour while you edit them, and light ones are typed on dark paper, where they can be read.
 - The waveform in the Voiceover panel shows through its subtitles again; they covered the part they are timed to.
 - An object that has not come in yet, or has faded out, can no longer be clicked, tabbed to or read by a screen reader.
 - New text on a dark slide is written in a light colour, not black.

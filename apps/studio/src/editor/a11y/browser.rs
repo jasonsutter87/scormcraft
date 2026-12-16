@@ -199,8 +199,9 @@ pub fn blur(id: &str) {
 }
 
 /// The HTML inside element `id`, if it is on the page.
-pub async fn inner_html(id: &str) -> Option<String> {
-    by_id(id).map(|el| el.inner_html())
+pub async fn typed(id: &str) -> Option<(String, f64)> {
+    let el = by_id(id)?.dyn_into::<HtmlElement>().ok()?;
+    Some((el.inner_html(), el.offset_height() as f64))
 }
 
 /// The top-left of element `id` in client coordinates, or the page's middle
