@@ -764,6 +764,9 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .vo-speed em { font-style: normal; color: var(--ink); font-weight: 600; }
 .vo-speed input[type=range] { height: 32px; padding: 0; border: 0; accent-color: var(--accent); }
 .vo-busy { font-size: 12.5px; color: var(--accent-text); }
+.vo-download { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.vo-download p { flex: 1 1 100%; margin: 0; font-size: 12.5px; }
+.vo-download progress { flex: 1 1 160px; max-width: 320px; accent-color: var(--accent); }
 .vo-note { margin: 0; font-size: 12.5px; color: var(--warn); }
 .vo-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px; border: 1.5px dashed var(--line); border-radius: var(--r-lg); color: var(--muted); cursor: pointer; text-align: center; transition: border-color .12s, background .12s; }
 .vo-drop:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
@@ -794,12 +797,12 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .vo-ruler span { position: absolute; top: 4px; padding-left: 4px; border-left: 1px solid var(--line); font-size: 10.5px; line-height: 12px; color: var(--faint); font-variant-numeric: tabular-nums; }
 .vo-bars { position: absolute; left: 0; top: 28px; display: block; }
 .vo-bars path { stroke: var(--accent); stroke-linecap: round; opacity: .8; fill: none; }
-.vo-region { position: absolute; top: 22px; bottom: 6px; border-radius: 6px; background: var(--accent-soft); box-shadow: inset 0 0 0 1px var(--accent-line); pointer-events: none; overflow: hidden; }
-.vo-region span { position: absolute; left: 6px; right: 6px; bottom: 4px; font-size: 11px; font-weight: 600; color: var(--accent-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.vo-region { position: absolute; top: 22px; bottom: 6px; border-radius: 6px; background: var(--accent-wash); box-shadow: inset 0 0 0 1px var(--accent-line); pointer-events: none; overflow: hidden; }
+.vo-region span { position: absolute; left: 3px; right: 3px; bottom: 1px; padding: 2px 4px; background: var(--accent-soft); font-size: 11px; font-weight: 600; color: var(--accent-text); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .vo-region::before, .vo-region::after { content: ""; position: absolute; top: 0; bottom: 0; width: 3px; background: var(--accent); }
 .vo-region::before { left: 0; border-radius: 6px 0 0 6px; }
 .vo-region::after { right: 0; border-radius: 0 6px 6px 0; }
-.vo-region.chosen { background: var(--accent-soft-strong); box-shadow: inset 0 0 0 2px var(--accent); }
+.vo-region.chosen { background: var(--accent-ring); box-shadow: inset 0 0 0 2px var(--accent); }
 .vo-selection { position: absolute; top: 20px; bottom: 0; background: var(--accent-ring); border-left: 1.5px solid var(--accent); border-right: 1.5px solid var(--accent); pointer-events: none; }
 .vo-playhead { position: absolute; top: 0; bottom: 0; left: 0; width: 2px; margin-left: -1px; background: var(--ink); pointer-events: none; will-change: transform; }
 .vo-playhead::before { content: ""; position: absolute; top: 0; left: -4px; border: 5px solid transparent; border-top: 6px solid var(--ink); }

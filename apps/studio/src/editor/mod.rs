@@ -32,7 +32,7 @@ mod save_theme;
 mod sources;
 mod spelling;
 mod flow;
-mod icons;
+pub mod icons;
 mod inspector;
 pub(crate) mod interface;
 mod layers;

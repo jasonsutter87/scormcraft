@@ -28,7 +28,9 @@
 //! - `SCORMCRAFT_STUDIO_DIR`  built studio to serve at `/` (optional)
 //! - `SCORMCRAFT_KOKORO_DIR`  folder with the Kokoro speech model (`model.onnx`,
 //!   `tokenizer.json`, `voices/`); without it voiceover generation answers
-//!   `503`. Loaded on first use. Needs `espeak-ng` installed (or set
+//!   `503`. Loaded on first use. English needs its dictionaries
+//!   there too (`scormcraft voices <folder>` downloads it all); other
+//!   languages need `espeak-ng` installed (or set
 //!   `SCORMCRAFT_ESPEAK` to its path)
 //! - `SCORMCRAFT_PLAYER_DIR`  built player (`apps/player-web`, built with
 //!   `dx build --platform web --profile player`) that SCORM exports ship;

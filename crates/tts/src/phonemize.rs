@@ -1,4 +1,5 @@
-//! Text to IPA phonemes, using the `espeak-ng` program.
+//! Text to IPA phonemes, using the `espeak-ng` program: for languages other
+//! than English, and for English where its dictionaries aren't installed.
 //!
 //! espeak-ng drops punctuation, but Kokoro reads pauses and intonation from
 //! it. So each run of words is phonemized on its own and the marks from
@@ -13,7 +14,7 @@ use crate::text::{pieces, Piece};
 
 /// Where to look for `espeak-ng` when it isn't on `PATH` (a server started
 /// by a service manager often has a short one).
-const FALLBACK_DIRS: &[&str] = &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"];
+const FALLBACK_DIRS: &[&str] = if cfg!(windows) { &["C:\\Program Files\\eSpeak NG"] } else { &["/opt/homebrew/bin", "/usr/local/bin", "/usr/bin"] };
 
 /// Phonemes for one sentence, marks included.
 ///
@@ -34,14 +35,23 @@ pub(crate) fn phonemize_sentence(sentence: &str, language: &str) -> Result<Strin
     Ok(out)
 }
 
+/// One word the English dictionaries don't have, if espeak-ng can say it.
+pub(crate) fn phonemize_word(word: &str, language: &str) -> Option<String> {
+    ipa(word, language).ok().map(|s| adapt(&s, language)).filter(|s| !s.is_empty())
+}
+
 /// Run espeak-ng on `text`, passed on its standard input.
 fn ipa(text: &str, language: &str) -> Result<String, TtsError> {
     let program = espeak_path();
-    let mut child = Command::new(&program)
-        .args(["-q", "--ipa", "-v", language])
-        .stdin(Stdio::piped())
-        .stdout(Stdio::piped())
-        .stderr(Stdio::piped())
+    let mut command = Command::new(&program);
+    command.args(["-q", "--ipa", "-v", language]).stdin(Stdio::piped()).stdout(Stdio::piped()).stderr(Stdio::piped());
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        // CREATE_NO_WINDOW: no console flashes up over the app.
+        command.creation_flags(0x0800_0000);
+    }
+    let mut child = command
         .spawn()
         .map_err(|e| TtsError::Phonemizer(format!("couldn't run {}: {e}; install espeak-ng", program.display())))?;
     let mut stdin = child.stdin.take().ok_or_else(|| TtsError::Phonemizer("no stdin".into()))?;
@@ -60,15 +70,21 @@ fn ipa(text: &str, language: &str) -> Result<String, TtsError> {
 /// `SCORMCRAFT_ESPEAK` if set, else `espeak-ng` from `PATH`, else the usual
 /// install directories.
 fn espeak_path() -> PathBuf {
-    if let Some(p) = std::env::var_os("SCORMCRAFT_ESPEAK") {
-        return p.into();
+    installed_espeak().unwrap_or_else(|| format!("espeak-ng{}", std::env::consts::EXE_SUFFIX).into())
+}
+
+/// Whether espeak-ng is on this computer.
+pub(crate) fn has_espeak() -> bool {
+    installed_espeak().is_some()
+}
+
+fn installed_espeak() -> Option<PathBuf> {
+    if let Some(p) = std::env::var_os("SCORMCRAFT_ESPEAK").map(PathBuf::from) {
+        return p.is_file().then_some(p);
     }
     let name = format!("espeak-ng{}", std::env::consts::EXE_SUFFIX);
-    let on_path = std::env::var_os("PATH").is_some_and(|path| std::env::split_paths(&path).any(|d| d.join(&name).is_file()));
-    if on_path {
-        return name.into();
-    }
-    FALLBACK_DIRS.iter().map(|d| PathBuf::from(d).join(&name)).find(|p| p.is_file()).unwrap_or_else(|| name.into())
+    let path = std::env::var_os("PATH").unwrap_or_default();
+    std::env::split_paths(&path).filter(|d| d.is_absolute()).chain(FALLBACK_DIRS.iter().map(PathBuf::from)).map(|d| d.join(&name)).find(|p| p.is_file())
 }
 
 /// Clean espeak-ng's IPA up for Kokoro: drop language-switch tags, and for

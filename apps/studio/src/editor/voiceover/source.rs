@@ -154,7 +154,7 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
     let doc = use_context::<Doc>();
     let mut vo = use_context::<Vo>();
     let tenant = doc.tenant.peek().clone();
-    let voices = use_resource(move || {
+    let mut voices = use_resource(move || {
         let tenant = tenant.clone();
         async move { api::voices(&tenant).await }
     });
@@ -208,8 +208,10 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
     };
     let mut languages: Vec<String> = options.iter().map(|v| v.language.clone()).collect();
     languages.dedup();
+    let needs_download = crate::LOCAL && cfg!(not(feature = "try")) && matches!(&list, Some(Ok(v)) if !v.available);
+    let only_english = crate::LOCAL && !options.is_empty() && options.iter().all(|v| v.locale.starts_with("en"));
     let unavailable = match &list {
-        Some(Ok(v)) if !v.available => Some(unavailable_message().to_owned()),
+        Some(Ok(v)) if !v.available && !needs_download => Some(unavailable_message().to_owned()),
         Some(Err(e)) => Some(e.describe()),
         _ => None,
     };
@@ -264,18 +266,18 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
             }
             if let Some(b) = busy { span { class: "vo-busy", {tr(b)} } }
             if let Some(msg) = unavailable { p { class: "vo-note", "{msg}" } }
+            if needs_download { crate::VoiceDownload { on_ready: move |_| voices.restart() } }
+            if only_english { p { class: "studio-muted", {tr("Voices for other languages also need the free program espeak-ng installed on this computer.")} } }
         }
     }
 }
 
 /// Why voiceover can't be generated here, in the words this person needs. The
-/// app and the browser version don't include the speech model yet (a download
-/// for it is planned); on a self-hosted server it is the admin's to install.
+/// browser version has no speech engine, and on a self-hosted server it is the
+/// admin's to install. (The app offers a download instead.)
 fn unavailable_message() -> &'static str {
     if cfg!(feature = "try") {
         tr("Generating voiceover isn't available in the browser version. You can upload a recording instead, and make subtitles from it.")
-    } else if crate::LOCAL {
-        tr("Generating voiceover isn't included in this version of SCORMCraft yet: it needs a speech model that a coming update will let you download. You can upload a recording instead, and make subtitles from it.")
     } else {
         tr("Kokoro isn't installed on this server. Set SCORMCRAFT_KOKORO_DIR to the folder with the Kokoro model and restart it.")
     }

@@ -9,6 +9,7 @@ use scormcraft_core::schema::{Course, CourseError};
 const USAGE: &str = "usage:
   scormcraft validate <course.json>...
   scormcraft narrate <course.json> <narration.json> -o <course.zip>
+  scormcraft voices <folder>   (download the speech model narrate uses, 360 MB)
   scormcraft theme <course.json> <pack/theme.json> [--colorway <id>] -o <out.json>
   scormcraft theme check <pack.scormcrafttheme | pack-folder>...
   scormcraft theme pack <pack-folder> [-o <out.scormcrafttheme>]
@@ -22,6 +23,16 @@ fn main() -> ExitCode {
         Some((cmd, rest)) if cmd == "mcp" && rest.is_empty() => mcp::run(),
         Some((cmd, rest)) if cmd == "narrate" => match rest {
             [course, script, flag, out] if flag == "-o" => match narrate::run(course, script, out) {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("error: {e}");
+                    ExitCode::FAILURE
+                }
+            },
+            _ => usage(),
+        },
+        Some((cmd, rest)) if cmd == "voices" => match rest {
+            [dir] if !dir.starts_with('-') => match narrate::download_voices(dir) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
                     eprintln!("error: {e}");

@@ -13,7 +13,7 @@ use scormcraft_auth::Permission;
 use scormcraft_core::{Id, MimeType};
 use scormcraft_store::{AssetStore, NewAsset};
 use scormcraft_tts::{Kokoro, TtsError};
-use tokio::sync::OnceCell;
+use tokio::sync::Mutex;
 
 use crate::auth::Authed;
 use crate::error::{ApiError, ApiPath as Path, ApiResult, JsonBody};
@@ -27,25 +27,31 @@ const NAME_CHARS: usize = 60;
 /// The server's speech model, loaded when first needed.
 pub struct Voiceover {
     dir: Option<PathBuf>,
-    model: OnceCell<Arc<Kokoro>>,
+    model: Mutex<Option<Arc<Kokoro>>>,
 }
 
 impl Voiceover {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Self { dir, model: OnceCell::new() }
+        Self { dir, model: Mutex::default() }
     }
 
     /// The model, loaded on the first call. A failed load isn't kept, so
-    /// installing the files fixes it without a restart.
+    /// installing the files fixes it without a restart, and the model is let
+    /// go once its files are removed.
     async fn model(&self) -> ApiResult<Arc<Kokoro>> {
         let dir = self.dir.clone().ok_or_else(|| ApiError::Unavailable(NOT_INSTALLED.into()))?;
-        self.model
-            .get_or_try_init(|| async move {
-                let loaded = tokio::task::spawn_blocking(move || Kokoro::load(&dir)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-                loaded.map(Arc::new).map_err(tts_error)
-            })
-            .await
-            .cloned()
+        let mut kept = self.model.lock().await;
+        if !tokio::fs::try_exists(dir.join("model.onnx")).await.unwrap_or(false) {
+            *kept = None;
+            return Err(ApiError::Unavailable(NOT_INSTALLED.into()));
+        }
+        if let Some(model) = &*kept {
+            return Ok(model.clone());
+        }
+        let loaded = tokio::task::spawn_blocking(move || Kokoro::load(&dir)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+        let model = Arc::new(loaded.map_err(tts_error)?);
+        *kept = Some(model.clone());
+        Ok(model)
     }
 }
 
@@ -59,6 +65,8 @@ pub async fn voices(State(s): State<AppState>, authed: Authed, Path(tenant): Pat
     let listed = tokio::task::spawn_blocking(move || scormcraft_tts::installed_voices(&dir)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
     let body = match listed {
         Ok(found) => VoicesResponse { available: true, voices: found.into_iter().map(voice_info).collect() },
+        // The app's folder for a download nobody has asked for yet.
+        Err(TtsError::NotInstalled { .. }) if s.config.desktop => VoicesResponse { available: false, voices: Vec::new() },
         Err(e) => {
             tracing::warn!(error = %e, "Kokoro is configured but unusable");
             VoicesResponse { available: false, voices: Vec::new() }
@@ -120,7 +128,7 @@ fn tts_error(e: TtsError) -> ApiError {
     let field = match &e {
         TtsError::EmptyText | TtsError::TextTooLong { .. } => "text",
         TtsError::BadSpeed { .. } => "speed",
-        TtsError::UnknownVoice(_) | TtsError::UnsupportedLanguage(_) => "voice",
+        TtsError::UnknownVoice(_) | TtsError::UnsupportedLanguage(_) | TtsError::NeedsEspeak(_) => "voice",
         TtsError::NotInstalled { .. } => return ApiError::Unavailable(NOT_INSTALLED.into()),
         _ => return ApiError::Internal(e.to_string()),
     };

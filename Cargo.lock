@@ -5852,6 +5852,7 @@ dependencies = [
  "scormcraft-store",
  "scormcraft-story",
  "scormcraft-theme-packs",
+ "scormcraft-tts",
  "scormcraft-updater",
  "serde",
  "serde_json",
@@ -5886,8 +5887,11 @@ name = "scormcraft-tts"
 version = "0.2.1"
 dependencies = [
  "ort",
+ "ring",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "ureq",
 ]
 
 [[package]]

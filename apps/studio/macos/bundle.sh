@@ -9,8 +9,8 @@
 # The app is the studio with the SCORMCraft server inside it (see
 # apps/studio/src/desktop). It keeps its data in
 # ~/Library/Application Support/SCORMCraft. --with-voice puts the Kokoro speech
-# model (models/kokoro, ~340 MB) inside it for voiceover generation, which
-# also needs espeak-ng (brew install espeak-ng). The app is signed ad hoc,
+# model (models/kokoro, ~340 MB) inside it; without it the app offers to
+# download it. The app is signed ad hoc,
 # for this Mac; sharing it needs a Developer ID signature and notarization.
 set -e
 cd "$(dirname "$0")/../../.."

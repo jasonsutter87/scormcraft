@@ -96,6 +96,7 @@ pub fn Backstage() -> Element {
                             button { r#type: "button", class: "studio-button ghost", onclick: move |_| crate::skin::store::open_appearance(), {tr("Appearance\u{2026}")} }
                         }
                         if cfg!(feature = "desktop") {
+                            div { class: "backstage-card", crate::VoiceSettings {} }
                             div { class: "backstage-card",
                                 h2 { {tr("AI assistants")} }
                                 p { class: "studio-muted", {tr("Let an assistant such as Claude build and change your courses in this app.")} }
