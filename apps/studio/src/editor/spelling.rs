@@ -160,7 +160,7 @@ pub fn use_marks(ui: Ui) {
 /// A misspelt word in the course.
 #[derive(Clone, PartialEq)]
 struct Issue {
-    text: CourseText,
+    text: Rc<CourseText>,
     nth: usize,
     hit: Hit,
 }
@@ -171,20 +171,26 @@ fn checked(t: &CourseText, language: &str) -> bool {
     t.locale.as_deref().is_none_or(|l| l == language) && !t.path.contains("/acceptedAnswers/")
 }
 
-fn issues(course: &Course, bad: impl Fn(&str) -> bool + Clone) -> Vec<Issue> {
+/// Most misspelt words listed at once; the rest follow as these are dealt with.
+const LISTED: usize = 1_000;
+
+/// The misspelt words of the texts `wanted` picks, found as they are asked for.
+fn issues(course: &Course, wanted: impl Fn(&CourseText) -> bool, bad: impl Fn(&str) -> bool + Clone) -> impl Iterator<Item = Issue> {
     let language = course.metadata.language.to_string();
     find::texts(course)
         .into_iter()
-        .filter(|t| checked(t, &language))
-        .flat_map(|t| {
-            find::misspellings(&t.text, t.html, bad.clone()).into_iter().map(|m| Issue { text: t.clone(), nth: m.nth, hit: m.hit }).collect::<Vec<_>>()
+        .filter(|t| checked(t, &language) && wanted(t))
+        .collect::<Vec<_>>()
+        .into_iter()
+        .flat_map(move |t| {
+            let t = Rc::new(t);
+            find::misspellings(&t.text, t.html, bad.clone()).into_iter().map(move |m| Issue { text: t.clone(), nth: m.nth, hit: m.hit })
         })
-        .collect()
 }
 
 /// Make `with` of the word at each of `at`, as one undo step.
 fn change(doc: Doc, at: &[Issue], word: &str, with: &str) -> Result<(), String> {
-    let places: Vec<(&CourseText, usize)> = at.iter().map(|i| (&i.text, i.nth)).collect();
+    let places: Vec<(&CourseText, usize)> = at.iter().map(|i| (&*i.text, i.nth)).collect();
     let next = find::correct(&doc.course.peek(), &places, word, with).map_err(|e| e.to_string())?;
     if doc.edit(Op::ReplaceCourse { course: Box::new(next) }, None) {
         doc.seal();
@@ -205,7 +211,7 @@ pub fn CheckSpelling() -> Element {
     let left = use_memo(move || {
         let bad = spelling.checker()?;
         let passed = passed.read();
-        Some(issues(&doc.course.read(), bad).into_iter().filter(|i| !passed.contains(&(i.text.path.clone(), i.nth))).collect::<Vec<_>>())
+        Some(issues(&doc.course.read(), |_| true, bad).filter(|i| !passed.contains(&(i.text.path.clone(), i.nth))).take(LISTED).collect::<Vec<_>>())
     });
     let now = use_memo(move || left.read().as_ref().and_then(|l| l.first().cloned()));
     let options = use_memo(move || now.read().as_ref().map(|i| spelling.suggest(&i.hit.found)).unwrap_or_default());
@@ -226,6 +232,7 @@ pub fn CheckSpelling() -> Element {
         }
     };
     let count = left.read().as_ref().map_or(0, Vec::len);
+    let shown = if count == LISTED { format!("{count}+") } else { count.to_string() };
     let same = now.read().as_ref().map_or(0, |n| left.read().iter().flatten().filter(|i| i.hit.found == n.hit.found).count());
     let ready = !with.trim().is_empty();
     let state = spelling.speller.read().clone();
@@ -244,7 +251,7 @@ pub fn CheckSpelling() -> Element {
                     let (w1, w2) = (word.clone(), word.clone());
                     let key = (issue.text.path.clone(), issue.nth);
                     rsx! {
-                        p { class: "studio-muted", role: "status", {trf!("{count} to look at", count = count)} }
+                        p { class: "studio-muted", role: "status", {trf!("{count} to look at", count = shown)} }
                         div { class: "spelling-now",
                             p { "{issue.hit.before}" mark { "{word}" } "{issue.hit.after}" }
                             small { class: "studio-muted", "{place}" }
@@ -338,9 +345,8 @@ impl Fixes {
         }
         let Some(bad) = (*spelling.marks.peek()).then(|| spelling.checker()).flatten() else { return Self(Vec::new()) };
         let mut seen = BTreeSet::new();
-        let found = issues(&doc.course.peek(), bad)
-            .into_iter()
-            .filter(|i| i.text.block.as_ref() == Some(block.id()) && seen.insert(i.hit.found.clone()))
+        let found = issues(&doc.course.peek(), |t| t.block.as_ref() == Some(block.id()), bad)
+            .filter(|i| seen.insert(i.hit.found.clone()))
             .take(IN_MENU)
             .map(|i| {
                 let options = spelling.suggest(&i.hit.found).into_iter().take(SUGGESTIONS_IN_MENU).collect();
@@ -403,7 +409,21 @@ mod tests {
                     "acceptedAnswers": [{ "value": "Pariss" }] } }] }]
         })).unwrap();
         let speller = Speller::new(lists("en").iter().map(|l| scormcraft_spell::built_in(*l))).unwrap();
-        let found: Vec<String> = issues(&course, |w: &str| !speller.knows(w)).into_iter().map(|i| i.hit.found).collect();
+        let found: Vec<String> = issues(&course, |_| true, |w: &str| !speller.knows(w)).map(|i| i.hit.found).collect();
         assert_eq!(found, ["Saftey", "Recieve", "Teh"]);
+    }
+
+    #[test]
+    fn a_long_text_is_kept_once_for_all_its_words() {
+        let id = |n: u32| format!("{n:08x}-0000-4000-8000-000000000000");
+        let course: Course = serde_json::from_value(json!({
+            "id": id(1), "metadata": { "title": { "en": "Safety" }, "language": "en" },
+            "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "Quiz", "type": "quiz",
+                "question": { "id": id(4), "type": "true-false", "prompt": { "en": "qzx ".repeat(5_000) }, "correctAnswer": true } }] }]
+        })).unwrap();
+        let found: Vec<Issue> = issues(&course, |_| true, |w: &str| w == "qzx").take(LISTED).collect();
+        assert_eq!(found.len(), LISTED);
+        assert!(found.iter().all(|i| Rc::ptr_eq(&i.text, &found[0].text)));
+        assert_eq!(issues(&course, |_| false, |_: &str| true).count(), 0);
     }
 }

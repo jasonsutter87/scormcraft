@@ -11,7 +11,9 @@ use std::collections::HashMap;
 
 use super::blocks::{Block, BlockKind, Component, SlotFill, MAX_STATE_EXTRAS, STATE_EXTRAS};
 use super::course::Course;
-use crate::limits::{MAX_COMPONENT_DEPTH, MAX_SLIDE_BLOCKS};
+use super::primitives::Localized;
+use super::styling::ClipPath;
+use crate::limits::{MAX_COMPONENT_DEPTH, MAX_SLIDE_BLOCKS, MAX_SLIDE_WEIGHT};
 use crate::types::Id;
 
 /// Why a component can't be drawn.
@@ -24,12 +26,16 @@ pub enum Problem {
     TooDeep,
     /// It expands to more than [`MAX_SLIDE_BLOCKS`] objects.
     TooLarge,
+    /// Its texts and drawings weigh more than [`MAX_SLIDE_WEIGHT`].
+    TooHeavy,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 struct Entry {
     /// Objects drawn, instances expanded. Saturates.
     size: u64,
+    /// What its texts and drawings weigh, instances expanded. Saturates.
+    weight: u64,
     /// Levels of components, counting this one.
     depth: usize,
     resolved: bool,
@@ -56,13 +62,62 @@ fn state_extras(b: &Block) -> u64 {
     b.base.states.iter().filter_map(count).max().unwrap_or(0) as u64
 }
 
+/// What a text costs to draw: its length, and more for each place it could
+/// become an element (a tag, a word that gets marked).
+fn text_weight(s: &str) -> u64 {
+    /// What variables may add to one text (`html::with_values` stops there).
+    const VALUES: u64 = 10_000;
+    let breaks = s.bytes().filter(|b| b.is_ascii() && !b.is_ascii_alphanumeric()).count() as u64;
+    let names = if s.bytes().filter(|b| *b == b'%').take(2).count() == 2 { VALUES } else { 0 };
+    s.len() as u64 + 15 * breaks + names
+}
+
+/// The heaviest of a text's languages: one shows at a time.
+fn heaviest<const N: usize>(t: &Localized<N>) -> u64 {
+    t.0.values().map(|s| text_weight(s)).max().unwrap_or(0)
+}
+
+fn json_weight(v: &serde_json::Value) -> u64 {
+    match v {
+        serde_json::Value::String(s) => text_weight(s),
+        serde_json::Value::Array(a) => a.iter().map(json_weight).sum(),
+        serde_json::Value::Object(o) => o.values().map(json_weight).sum(),
+        _ => 0,
+    }
+}
+
+/// What one block's own texts and drawings weigh, with the heaviest of its states.
+fn weight(b: &Block) -> u64 {
+    let own = match &b.kind {
+        BlockKind::Text { content, .. } => heaviest(content),
+        BlockKind::Image { alt, .. } => heaviest(alt),
+        BlockKind::Button { label, .. } => heaviest(label),
+        BlockKind::Hotspot { feedback, .. } => feedback.as_ref().map_or(0, heaviest),
+        BlockKind::Slider { label, .. } | BlockKind::Dial { label, .. } => label.as_ref().map_or(0, heaviest),
+        BlockKind::Marker { label, content, .. } => heaviest(label) + heaviest(content),
+        BlockKind::Embed { html } => html.len() as u64,
+        BlockKind::Svg { src, markup } => markup.as_ref().unwrap_or(src).len() as u64,
+        BlockKind::ComponentInstance { changes, .. } => {
+            changes.values().map(|c| [&c.content, &c.label, &c.alt].into_iter().flatten().map(heaviest).sum::<u64>()).sum()
+        }
+        _ => 0,
+    };
+    let clip = match &b.base.clip {
+        Some(ClipPath::Path { d }) => d.len() as u64,
+        _ => 0,
+    };
+    let state = |s: &super::blocks::ObjectState| s.overrides.as_ref().map(|o| o.values().map(json_weight).sum::<u64>());
+    own + clip + b.base.states.iter().filter_map(state).max().unwrap_or(0)
+}
+
 /// Blocks in `blocks`, with the most their states add, instances counted as one object each, and the ids of
-/// the components the instances name (once per instance).
-fn own(blocks: &[Block]) -> (u64, Vec<&Id>) {
-    let (mut n, mut uses) = (0u64, Vec::new());
+/// the components the instances name (once per instance). Then what they weigh.
+fn own(blocks: &[Block]) -> (u64, Vec<&Id>, u64) {
+    let (mut n, mut uses, mut heft) = (0u64, Vec::new(), 0u64);
     for top in blocks {
         top.walk(&mut |b| {
             n += 1 + state_extras(b);
+            heft += weight(b);
             #[cfg(test)]
             VISITS.with(|v| v.set(v.get() + 1));
             if let BlockKind::ComponentInstance { component_id, .. } = &b.kind {
@@ -70,7 +125,7 @@ fn own(blocks: &[Block]) -> (u64, Vec<&Id>) {
             }
         });
     }
-    (n, uses)
+    (n, uses, heft)
 }
 
 impl Expansion {
@@ -93,8 +148,8 @@ impl Expansion {
         let mut users: Vec<Vec<usize>> = vec![Vec::new(); n];
         let mut pending = vec![0usize; n];
         for (i, c) in components.iter().enumerate() {
-            let (count, ids) = own(&c.blocks);
-            own_n.push(count);
+            let (count, ids, heft) = own(&c.blocks);
+            own_n.push((count, heft));
             let mut counts: HashMap<usize, u64> = HashMap::new();
             // An instance of a component that doesn't exist draws nothing.
             for j in ids.into_iter().filter_map(|id| index.get(id)) {
@@ -108,16 +163,17 @@ impl Expansion {
             pending[i] = counts.len();
             uses.push(counts);
         }
-        let mut entries = vec![Entry { size: 0, depth: 0, resolved: false }; n];
+        let mut entries = vec![Entry { size: 0, weight: 0, depth: 0, resolved: false }; n];
         let mut ready: Vec<usize> = (0..n).filter(|&i| pending[i] == 0).collect();
         while let Some(i) = ready.pop() {
-            let mut size = own_n[i];
+            let (mut size, mut weight) = own_n[i];
             let mut depth = 0;
             for &(j, times) in &uses[i] {
                 size = size.saturating_add(entries[j].size.saturating_mul(times));
+                weight = weight.saturating_add(entries[j].weight.saturating_mul(times));
                 depth = depth.max(entries[j].depth);
             }
-            entries[i] = Entry { size, depth: depth + 1, resolved: true };
+            entries[i] = Entry { size, weight, depth: depth + 1, resolved: true };
             for &u in &users[i] {
                 pending[u] -= 1;
                 if pending[u] == 0 {
@@ -143,6 +199,8 @@ impl Expansion {
             Some(Problem::TooDeep)
         } else if e.size > MAX_SLIDE_BLOCKS as u64 {
             Some(Problem::TooLarge)
+        } else if e.weight > MAX_SLIDE_WEIGHT {
+            Some(Problem::TooHeavy)
         } else {
             None
         }
@@ -162,18 +220,36 @@ impl Expansion {
     /// Objects the blocks draw with every instance expanded. An instance of
     /// a component in a loop counts as itself only.
     pub fn blocks_size(&self, blocks: &[Block]) -> u64 {
-        let (n, uses) = own(blocks);
-        uses.into_iter().fold(n, |n, id| n.saturating_add(self.size(id).unwrap_or(0)))
+        self.blocks_cost(blocks).0
+    }
+
+    /// Objects the blocks draw, and what their texts and drawings weigh, with
+    /// every instance expanded.
+    pub fn blocks_cost(&self, blocks: &[Block]) -> (u64, u64) {
+        let (n, uses, heft) = own(blocks);
+        uses.into_iter().filter_map(|id| self.entry(id)).filter(|e| e.resolved).fold((n, heft), |(n, w), e| (n.saturating_add(e.size), w.saturating_add(e.weight)))
     }
 
     /// Objects one slide draws: its blocks and layers and its master's, with
     /// every instance expanded. What the editor pays to draw it.
     pub fn slide_size(&self, course: &Course, slide: &super::Slide) -> u64 {
+        self.slide_cost(course, slide).0
+    }
+
+    /// What one slide's texts and drawings weigh, the same way.
+    pub fn slide_weight(&self, course: &Course, slide: &super::Slide) -> u64 {
+        self.slide_cost(course, slide).1
+    }
+
+    /// Both at once.
+    pub fn slide_cost(&self, course: &Course, slide: &super::Slide) -> (u64, u64) {
         let base = &slide.base;
-        let own = self.blocks_size(&base.blocks);
-        let layers = base.layers.iter().fold(own, |n, l| n.saturating_add(self.blocks_size(&l.blocks)));
         let master = base.slide_master_id.as_ref().and_then(|id| course.slide_masters.iter().find(|m| &m.id == id));
-        master.map_or(layers, |m| layers.saturating_add(self.blocks_size(&m.blocks)))
+        std::iter::once(&base.blocks)
+            .chain(base.layers.iter().map(|l| &l.blocks))
+            .chain(master.map(|m| &m.blocks))
+            .map(|blocks| self.blocks_cost(blocks))
+            .fold((0, 0), |(n, w), (a, b)| (n.saturating_add(a), w.saturating_add(b)))
     }
 }
 

@@ -59,6 +59,9 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- **Several questions on one slide are graded together.** A trigger that left the slide when the first one was answered right made the player drop the other answers, so a learner could score too low. The LMS is also told about an answer whose trigger leaves the slide.
+- A trigger that submits again after a wrong answer no longer stops the player.
+- `slide_picture` works when the temporary folder's name has an accent or a quote in it, as it can on Windows.
 - **Save to a theme in an Indonesian course** closed the studio with an error. It works now.
 - A text box grows as you type on the slide, so the last lines are no longer cut off. Words in a theme colour keep that colour while you edit them, and light ones are typed on dark paper, where they can be read.
 - The waveform in the Voiceover panel shows through its subtitles again; they covered the part they are timed to.
@@ -90,6 +93,8 @@ What changed in each SCORMCraft release, newest first. The format follows
 - What an object's states add is checked like the rest of the course, and counts towards how much a slide and a course may draw.
 - `slide_picture` talks to the browser it opens over a private connection, so no other program on the computer can use that browser, and it refuses slides whose pictures are too large to draw together.
 - A long glossary no longer slows the player down. A text marks up to 100 terms, and a definition of more than 500 characters is shortened in its tooltip and whole when the term is pressed.
+- A slide's texts and drawings are weighed as well as its objects counted, with every component copy expanded. The limit is far above real slides: the heaviest in our sample imports uses about 1% of it. Values of variables add at most 10,000 characters to one text.
+- Courses with many slides on one question pool, and Check Spelling on very long texts, no longer slow the player and the studio down. Check Spelling lists up to 1,000 words at a time.
 
 ## [0.2.1] - 2026-12-03
 

@@ -12,7 +12,7 @@ use scormcraft_core::schema::{
 use scormcraft_core::{Id, LocaleKey};
 use scormcraft_player::{Answer, Effect, Input, Player as Engine, Refusal};
 use scormcraft_render::components::{BlockEvent, Captions, Env, Glossary, MorphFrom, ReducedMotion, Reflow, Stage, View};
-use scormcraft_core::schema::GlossaryEntry;
+use scormcraft_core::schema::{GlossaryEntry, Question};
 use scormcraft_render::terms::TermIndex;
 use scormcraft_render::css::{Assets, BaseUrl};
 
@@ -94,10 +94,18 @@ pub struct Ctl {
 
 impl Ctl {
     pub fn send(mut self, input: Input) {
-        let submitted = match &input {
-            Input::Submit { id, answer } => Some((id.clone(), answer.clone())),
-            _ => None,
+        // Each answer with its question, found before a trigger leaves the slide.
+        let submitted: Vec<(Question, Answer)> = {
+            let answers: Vec<(&Id, &Answer)> = match &input {
+                Input::Submit { id, answer } => vec![(id, answer)],
+                Input::SubmitSet { answers } => answers.iter().map(|(id, a)| (id, a)).collect(),
+                _ => Vec::new(),
+            };
+            let engine = self.engine.peek();
+            let questions = if answers.is_empty() { Vec::new() } else { engine.slide_questions() };
+            answers.into_iter().filter_map(|(id, a)| Some(((*questions.iter().find(|q| &q.base.id == id)?).clone(), a.clone()))).collect()
         };
+        let answering = matches!(input, Input::Submit { .. } | Input::SubmitSet { .. });
         let effects = {
             let mut engine = self.engine.write();
             // The video guard's timers run on the wall clock.
@@ -110,20 +118,21 @@ impl Ctl {
         }
         self.sync();
         // A graded answer goes to the LMS as it is given.
-        if let (Some((qid, answer)), Some(lms)) = (submitted, self.lms.peek().clone()) {
+        if let Some(lms) = self.lms.peek().clone() {
             for e in &effects {
                 if let Effect::Graded { id, grade, attempts, .. } = e {
-                    if *id == qid {
-                        let engine = self.engine.peek();
-                        if let Some(q) = engine.slide_questions().into_iter().find(|q| &q.base.id == id) {
-                            lms.answered(q, &answer, grade, *attempts);
-                        }
+                    if let Some((q, answer)) = submitted.iter().find(|(q, _)| &q.base.id == id) {
+                        lms.answered(q, answer, grade, *attempts);
                     }
                 }
             }
         }
         let changed = effects.iter().any(|e| matches!(e, Effect::SlideEntered { .. } | Effect::Status { .. } | Effect::Graded { .. }));
         for e in effects {
+            // "When the answer is wrong, submit" would answer for ever.
+            if answering && matches!(e, Effect::SubmitAnswers) {
+                continue;
+            }
             self.apply(e);
         }
         self.narrate();
@@ -227,8 +236,8 @@ impl Ctl {
     /// questions. Questions already answered right are left alone.
     pub fn submit_all(mut self) {
         let questions: Vec<_> = self.engine.read().slide_questions().into_iter().cloned().collect();
-        let mut sent = false;
-        let mut wrong = None;
+        let mut answers = Vec::new();
+        let mut open = false;
         for q in questions {
             let id = q.base.id.clone();
             if self.engine.read().state().answers.get(&id).is_some_and(|r| r.grade.correct) {
@@ -236,15 +245,20 @@ impl Ctl {
             }
             let answer = self.drafts.peek().get(&id).cloned().or_else(|| unanswered(&q.kind));
             match answer {
-                Some(answer) => {
-                    sent = true;
-                    self.send(Input::Submit { id: id.clone(), answer });
-                    let graded = self.grades.peek().get(&id).filter(|g| !g.grade.correct).cloned();
-                    wrong = wrong.or(graded);
-                }
-                None => self.info(rejected_text(true)),
+                Some(answer) => answers.push((id, answer)),
+                None => open = true,
             }
         }
+        let ids: Vec<Id> = answers.iter().map(|(id, _)| id.clone()).collect();
+        let sent = !ids.is_empty();
+        let slide = self.engine.peek().current_slide().id().clone();
+        if sent {
+            self.send(Input::SubmitSet { answers });
+        }
+        if open && self.engine.peek().current_slide().id() == &slide {
+            self.info(rejected_text(true));
+        }
+        let wrong = ids.iter().find_map(|id| self.grades.peek().get(id).filter(|g| !g.grade.correct).cloned());
         // One message for all of them: the first that needs another look.
         if wrong.is_some() {
             self.last_grade.set(wrong);

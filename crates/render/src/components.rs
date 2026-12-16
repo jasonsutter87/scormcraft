@@ -10,7 +10,7 @@ use scormcraft_core::schema::{
     BackgroundLayer, Block, BlockKind, Course, Localized, QuestionKind, ScalarValue, Slide, SlideKind, SlideLayer, TriggerEvent,
 };
 use scormcraft_core::schema::expand::{drop_instances, Expansion};
-use scormcraft_core::limits::{MAX_EXPANDED_BLOCKS, MAX_SLIDE_BLOCKS};
+use scormcraft_core::limits::{MAX_EXPANDED_BLOCKS, MAX_SLIDE_BLOCKS, MAX_SLIDE_WEIGHT};
 use scormcraft_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
@@ -199,12 +199,12 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
                 m.blocks.clear();
             }
         }
-        let layer_blocks = slide.base.layers.iter().map(|l| sizes.blocks_size(&l.blocks)).sum::<u64>();
-        let total = sizes
-            .blocks_size(&slide.base.blocks)
-            .saturating_add(layer_blocks)
-            .saturating_add(master.as_ref().map_or(0, |m| sizes.blocks_size(&m.blocks)));
-        if total > MAX_EXPANDED_BLOCKS as u64 {
+        let (total, weight) = std::iter::once(&slide.base.blocks)
+            .chain(slide.base.layers.iter().map(|l| &l.blocks))
+            .chain(master.as_ref().map(|m| &m.blocks))
+            .map(|blocks| sizes.blocks_cost(blocks))
+            .fold((0u64, 0u64), |(n, w), (a, b)| (n.saturating_add(a), w.saturating_add(b)));
+        if total > MAX_EXPANDED_BLOCKS as u64 || weight > MAX_SLIDE_WEIGHT {
             drop_instances(&mut slide.base.blocks);
             slide.base.layers.iter_mut().for_each(|l| drop_instances(&mut l.blocks));
             if let Some(m) = &mut master {

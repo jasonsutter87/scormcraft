@@ -17,6 +17,8 @@ use std::time::{Duration, Instant};
 
 use base64::Engine;
 use dioxus::prelude::*;
+use scormcraft_core::limits::MAX_SLIDE_WEIGHT;
+use scormcraft_core::schema::expand::Expansion;
 use scormcraft_core::schema::Course;
 use scormcraft_core::{Id, MediaSrc};
 use scormcraft_player_ui::{Still, StillView, PHONE_WIDTH, STYLES};
@@ -40,6 +42,10 @@ const TIMEOUT: Duration = Duration::from_secs(45);
 /// Most bytes of pictures and fonts one page holds, each counted every time
 /// it is shown: the page carries a copy for each.
 const MAX_INLINE: usize = 128 * 1024 * 1024;
+/// Most one page may draw, as [`Expansion::slide_weight`] counts it, and most
+/// bytes of markup it may come to before pictures are put in.
+const MAX_PAGE_WEIGHT: u64 = 2 * MAX_SLIDE_WEIGHT;
+const MAX_BODY: usize = 48 * 1024 * 1024;
 /// Where the page thinks media is. Every address under it is replaced.
 const MEDIA: &str = "https://course.invalid";
 
@@ -189,9 +195,18 @@ fn Page(course: Arc<Course>, shots: Vec<Shot>, view: StillView, scale: f64) -> E
 /// The page the browser draws; an error when its pictures are too much for one.
 fn page(course: Course, shots: Vec<Shot>, view: StillView, scale: f64, media: &[(MediaSrc, Vec<u8>)]) -> Result<String, String> {
     let sheet = shots.first().is_some_and(|s| s.caption.is_some());
+    let too_much = || format!("there is too much here to draw together: {}", if sheet { "look at the slides one at a time" } else { "split the slide's text and drawings over more slides" });
+    let sizes = Expansion::of(&course);
+    let weight = course.slides().filter(|x| shots.iter().any(|s| &s.slide == x.id())).fold(0u64, |n, x| n.saturating_add(sizes.slide_weight(&course, x)));
+    if weight > MAX_PAGE_WEIGHT {
+        return Err(too_much());
+    }
     let mut dom = VirtualDom::new_with_props(Page, PageProps { course: Arc::new(course), shots, view, scale });
     dom.rebuild_in_place();
     let mut body = dioxus_ssr::render(&dom);
+    if body.len() > MAX_BODY {
+        return Err(too_much());
+    }
     // Longest first, so "a.png" doesn't take the start of "a.png.jpg".
     let mut media: Vec<_> = media.iter().collect();
     media.sort_by_key(|(src, _)| std::cmp::Reverse(src.as_str().len()));
@@ -323,6 +338,22 @@ impl Drop for Running {
     }
 }
 
+/// The address of a file, with everything encoded that a browser would
+/// encode itself: the page is known by its address.
+fn file_url(path: &Path) -> String {
+    let path = path.to_string_lossy();
+    // Only Windows has `\` between folders.
+    let path = if cfg!(windows) { path.replace('\\', "/") } else { path.into_owned() };
+    let mut url = String::from(if path.starts_with('/') { "file://" } else { "file:///" });
+    for b in path.bytes() {
+        match b {
+            b'A'..=b'Z' | b'a'..=b'z' | b'0'..=b'9' | b'/' | b':' | b'-' | b'.' | b'_' | b'~' => url.push(char::from(b)),
+            _ => url.push_str(&format!("%{b:02X}")),
+        }
+    }
+    url
+}
+
 /// Open `html` in `browser`, `width` wide, and take the whole page, down to
 /// `max_height`.
 fn photograph(browser: &Path, html: &str, width: u32, max_height: u32) -> Result<Picture, String> {
@@ -341,8 +372,7 @@ fn photograph(browser: &Path, html: &str, width: u32, max_height: u32) -> Result
         .arg(format!("--user-data-dir={}", profile.display()))
         .arg("about:blank");
     let (_child, mut devtools) = Devtools::start(command, until).map_err(|e| format!("couldn't start {}: {e}", browser.display()))?;
-    let path = page.to_string_lossy().replace('\\', "/").replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F");
-    let url = format!("file://{}{path}", if path.starts_with('/') { "" } else { "/" });
+    let url = file_url(&page);
     let tab = devtools.ask("Target.createTarget", json!({ "url": url }))?;
     let tab = devtools.ask("Target.attachToTarget", json!({ "targetId": tab["targetId"], "flatten": true }))?;
     devtools.session = tab["sessionId"].as_str().map(str::to_owned);
@@ -587,5 +617,22 @@ mod tests {
             // The size in a PNG's header.
             assert_eq!(&p.bytes[16..24], [0, 0, 5, 0, 0, 0, 2, 208], "1280 by 720");
         }
+    }
+
+    #[test]
+    fn a_slide_of_heavy_copies_is_refused_before_it_is_drawn() {
+        let mut c = sample("phishing-awareness");
+        let place = json!({ "x": 0, "y": 0 });
+        let size = json!({ "width": 10, "height": 10 });
+        let part = Id::new();
+        c.components.push(serde_json::from_value(json!({ "id": part, "name": "C", "blocks": [{ "id": Id::new(), "type": "text", "content": { "en": "x<br>".repeat(999) }, "position": place, "size": size }] })).unwrap());
+        c.scenes[0].slides[0].base.blocks = (0..2_000).map(|_| serde_json::from_value(json!({ "id": Id::new(), "type": "component-instance", "componentId": part, "position": place, "size": size })).unwrap()).collect();
+        let shots = pick(&c, Some("1"), None, 1).unwrap().0;
+        assert!(page(c, shots, StillView::Desktop, 1.0, &[]).unwrap_err().contains("too much"));
+    }
+
+    #[test]
+    fn a_files_address_is_written_as_the_browser_writes_it() {
+        assert_eq!(file_url(Path::new("/tmp/José's `a` {1}/50%.html")), "file:///tmp/Jos%C3%A9%27s%20%60a%60%20%7B1%7D/50%25.html");
     }
 }
