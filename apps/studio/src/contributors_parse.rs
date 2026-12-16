@@ -11,6 +11,11 @@
 //! - Emails are used to merge people and are never kept.
 #![allow(dead_code)]
 
+/// GitHub logins git history can't tell us, because the person commits with an
+/// address of their own: (name in git, login). Add one when a pull request from
+/// someone new is merged, so their name links to them.
+const LOGINS: &[(&str, &str)] = &[("Jason Sutter", "jasonsutter87"), ("Daniele Zecca", "DZCyberZec")];
+
 /// One thank-you line: a name, and the GitHub login when it is known.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Person {
@@ -104,6 +109,9 @@ pub fn contributors_from_log(text: &str) -> Vec<Person> {
             by_key.insert(k, idx);
         }
     }
+    for p in people.iter_mut().filter(|p| p.login.is_none()) {
+        p.login = LOGINS.iter().find(|(name, _)| name.eq_ignore_ascii_case(&p.name)).map(|(_, login)| login.to_string());
+    }
     people
 }
 
@@ -161,13 +169,20 @@ mod tests {
         let p = contributors_from_log(log);
         assert_eq!(p.iter().map(|p| p.name.as_str()).collect::<Vec<_>>(), ["Jason Sutter", "Ada Lovelace", "Grace"]);
         assert_eq!(p[2].login.as_deref(), Some("grace-h"));
-        assert_eq!(p[0].login, None);
+        assert_eq!(p[1].login, None);
     }
 
     #[test]
     fn login_is_picked_up_from_a_later_commit() {
         let p = contributors_from_log("Sam Doe\tsam@example.com\nSam Doe\t7+samdoe@users.noreply.github.com\n");
         assert_eq!(p, vec![Person { name: "Sam Doe".into(), login: Some("samdoe".into()) }]);
+    }
+
+    #[test]
+    fn a_known_login_fills_in_and_never_replaces_one_from_git() {
+        let p = contributors_from_log("Daniele Zecca\td@example.com\nJason Sutter\t1+other@users.noreply.github.com\n");
+        assert_eq!(p[0].login.as_deref(), Some("DZCyberZec"));
+        assert_eq!(p[1].login.as_deref(), Some("other"));
     }
 
     #[test]

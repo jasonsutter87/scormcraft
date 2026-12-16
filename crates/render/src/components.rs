@@ -10,7 +10,7 @@ use scormcraft_core::schema::{
     BackgroundLayer, Block, BlockKind, Course, Localized, QuestionKind, ScalarValue, Slide, SlideKind, SlideLayer, TriggerEvent,
 };
 use scormcraft_core::schema::expand::{drop_instances, Expansion};
-use scormcraft_core::limits::{MAX_EXPANDED_BLOCKS, MAX_SLIDE_BLOCKS};
+use scormcraft_core::limits::MAX_SLIDE_BLOCKS;
 use scormcraft_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
@@ -199,16 +199,19 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
                 m.blocks.clear();
             }
         }
-        let layer_blocks = slide.base.layers.iter().map(|l| sizes.blocks_size(&l.blocks)).sum::<u64>();
-        let total = sizes
-            .blocks_size(&slide.base.blocks)
-            .saturating_add(layer_blocks)
-            .saturating_add(master.as_ref().map_or(0, |m| sizes.blocks_size(&m.blocks)));
-        if total > MAX_EXPANDED_BLOCKS as u64 {
+        if sizes.parts_cost(&slide, master.as_ref().map(|m| m.blocks.as_slice())).over_a_slide() {
             drop_instances(&mut slide.base.blocks);
             slide.base.layers.iter_mut().for_each(|l| drop_instances(&mut l.blocks));
             if let Some(m) = &mut master {
                 drop_instances(&mut m.blocks);
+            }
+            // Nothing is copied now, so what is still too much is one block
+            // that is too much alone: it is left out.
+            let light = |b: &Block| !sizes.blocks_cost(std::slice::from_ref(b)).over_a_slide();
+            slide.base.blocks.retain(light);
+            slide.base.layers.iter_mut().for_each(|l| l.blocks.retain(light));
+            if let Some(m) = &mut master {
+                m.blocks.retain(light);
             }
         }
     }
@@ -230,6 +233,8 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let top = slide.base.blocks.iter().map(|b| b.base.layer_order).max().unwrap_or(0) + 1;
     let block_base = layers.iter().any(|l| l.prevent_base_interaction || l.is_dialog);
     // The author's focus ring, for the player's stylesheet to draw.
+    let at_rest = env.editing && !env.view.read().timed;
+    let mut effects = motion::by_object(slide.base.timeline.as_ref().filter(|_| !at_rest));
     let focus = env
         .course()
         .a11y
@@ -270,7 +275,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
                 div {
                     style: if block_base { "{blocks_box}pointer-events:none;" } else { "{blocks_box}" },
                     for block in slide.base.blocks.iter() {
-                        BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: slide.base.timeline.clone() }
+                        BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: effects.remove(block.id()) }
                     }
                 }
                 // The player asks a placed question with its own inputs;
@@ -403,6 +408,7 @@ fn LayerView(layer: SlideLayer) -> Element {
     // A dialog gets a close button, unless the course already closes it.
     let closable = layer.is_dialog && !closes_layer(&env.course(), &layer.id);
     let close_id = layer.id.clone();
+    let mut effects = motion::by_object(layer.timeline.as_ref());
     let dialog_look = if layer.is_dialog { "border-radius:8px;box-shadow:0 24px 64px rgba(15,20,30,0.35);" } else { "" };
     let (outer, inner) = layer_boxes(&layer, size.width as f64, size.height as f64, (left, top, w, h), try_consume_context::<Reflow>());
     rsx! {
@@ -420,7 +426,7 @@ fn LayerView(layer: SlideLayer) -> Element {
             div {
                 style: "{inner}",
                 for block in layer.blocks.iter() {
-                    BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: layer.timeline.clone() }
+                    BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: effects.remove(block.id()) }
                 }
             }
             if closable {
@@ -512,6 +518,8 @@ pub fn BlockView(
     drop(view);
     // The studio can show a block in one of its states while it is being edited.
     let state = preview.and_then(|p| p.state_of(block.id())).unwrap_or(state);
+    // What its state draws over it.
+    let extras = states::extras(&block, &state, &env.assets);
     // The block as it looks in its state: the state's overrides applied.
     let block = states::resolve(&block, &state, &env.locale).into_owned();
     if !at_rest && !motion::block_visible(&block, &state, t_ms) {
@@ -537,6 +545,10 @@ pub fn BlockView(
     }
     if let Some(o) = frame.opacity {
         style.push_str(&format!("opacity:{:.3};", o * block.base.opacity));
+        // Not there yet, or gone: it can't be clicked, tabbed to or read.
+        if o <= 0.0 && !env.editing {
+            style.push_str("visibility:hidden;");
+        }
     }
     let mut transform = css::base_transform(&block.base);
     transform.extend(frame.transform.iter().cloned());
@@ -690,7 +702,15 @@ pub fn BlockView(
             onmouseleave: move |_| env.emit.call(BlockEvent::Leave(leave_id.clone())),
             onmousedown: move |_| env.emit.call(BlockEvent::Down(down_id.clone())),
             onmouseup: move |_| env.emit.call(BlockEvent::Up(up_id.clone())),
-            BlockContent { block: block.clone(), t_ms, typed }
+            BlockContent { block: block.clone(), t_ms, typed, parts: (!frame.parts.is_empty()).then(|| frame.clone()) }
+            for (i, (extra, css)) in extras.into_iter().enumerate() {
+                div {
+                    key: "{state}-{i}",
+                    class: "scormcraft-block scormcraft-block-{extra.kind.type_name()}",
+                    style: "{theme::resolve_colors(&css, &env.course())}pointer-events:none;",
+                    BlockContent { block: extra.clone(), t_ms }
+                }
+            }
         }
     }
 }
@@ -782,6 +802,44 @@ fn unnamed(block: &Block) -> Option<String> {
         _ => Some(block.base.name.clone().unwrap_or_else(|| format!("Clickable {}", block.kind.type_name().replace('-', " ")))),
     }
 }
+
+/// The course's glossary, provided by the player so that its words are marked
+/// in slide text. Without it (the studio's canvas) they aren't.
+#[derive(Clone)]
+pub struct Glossary {
+    pub index: Memo<crate::terms::TermIndex>,
+    /// The learner asked what the entry at this position means.
+    pub show: Callback<usize>,
+}
+
+/// Marks words in slide text while a course is edited, such as misspelt ones:
+/// sanitized HTML in, the same with the marks out. Provided by the studio's
+/// canvas; the player never has one.
+#[derive(Clone)]
+pub struct WordMarks(pub Memo<Option<Marker>>);
+
+#[derive(Clone)]
+pub struct Marker(pub std::rc::Rc<dyn Fn(&str) -> String>);
+
+impl PartialEq for Marker {
+    fn eq(&self, other: &Self) -> bool {
+        std::rc::Rc::ptr_eq(&self.0, &other.0)
+    }
+}
+
+/// The glossary term under a point on screen, or in focus.
+#[cfg(target_arch = "wasm32")]
+pub(crate) async fn term(at: Option<(f64, f64)>) -> Option<usize> {
+    let doc = web_sys::window()?.document()?;
+    let el = match at {
+        Some((x, y)) => doc.element_from_point(x as f32, y as f32),
+        None => doc.active_element(),
+    }?;
+    el.closest("[data-term]").ok()??.get_attribute("data-term")?.parse().ok()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(crate) use crate::native::blocks::term;
 
 #[cfg(test)]
 mod layer_tests {

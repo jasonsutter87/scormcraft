@@ -7,6 +7,8 @@ use scormcraft_core::{Id, MediaSrc};
 
 use super::super::Doc;
 use crate::api;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Choose an uploaded asset, or upload a new one.
 #[component]
@@ -22,10 +24,10 @@ pub(crate) fn AssetPicker(value: String, accept: String, on_pick: EventHandler<M
 
     rsx! {
         label { class: "studio-field wide",
-            span { "File" }
+            span { {tr("File")} }
             select {
                 onchange: move |e: FormEvent| if let Ok(src) = MediaSrc::try_from(e.value()) { on_pick.call(src) },
-                option { value: "", "Choose…" }
+                option { value: "", {tr("Choose…")} }
                 for a in list {
                     option { key: "{a.id}", value: "{a.path}", selected: a.path.as_str() == value, "{a.name}" }
                 }
@@ -59,7 +61,7 @@ pub(crate) fn UploadButton(tenant: Id, accept: String, on_uploaded: EventHandler
     let mut status = use_signal(|| None::<String>);
     rsx! {
         label { class: "studio-button small ghost studio-file",
-            "Upload…"
+            {tr("Upload…")}
             input {
                 r#type: "file",
                 accept: "{accept}",
@@ -68,7 +70,7 @@ pub(crate) fn UploadButton(tenant: Id, accept: String, on_uploaded: EventHandler
                     async move {
                         let Some(file) = e.files().into_iter().next() else { return };
                         let mime = file.content_type().unwrap_or_else(|| "application/octet-stream".into());
-                        status.set(Some(format!("Uploading {}…", file.name())));
+                        status.set(Some(trf!("Uploading {file}…", file = file.name())));
                         let bytes = match file.read_bytes().await { Ok(b) => b.to_vec(), Err(err) => return status.set(Some(err.to_string())) };
                         match api::upload_asset(&tenant, &file.name(), &mime, bytes).await {
                             Ok(asset) => {

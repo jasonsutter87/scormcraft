@@ -14,7 +14,7 @@ use scormcraft_core::{Id, Issue, Validate};
 use scormcraft_store::{CourseRecord, CourseStore, UserStore};
 
 use crate::auth::Authed;
-use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult, JsonBody};
+use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult, CourseBody};
 use crate::page::{paginate, revision_key, time_key, PageQuery};
 use crate::{created, tenant_path, AppState};
 
@@ -47,7 +47,7 @@ pub async fn create(
     State(s): State<AppState>,
     authed: Authed,
     Path(tenant): Path<Id>,
-    JsonBody(course): JsonBody<Course>,
+    CourseBody(course, _turn): CourseBody<Course>,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
     let rec = s.db.create_course(&tenant, course, Some(&authed.user.id)).await.map_err(|e| match e {
@@ -80,7 +80,7 @@ pub async fn update(
     State(s): State<AppState>,
     authed: Authed,
     Path((tenant, id)): Path<(Id, Id)>,
-    JsonBody(req): JsonBody<UpdateCourseRequest>,
+    CourseBody(req, _turn): CourseBody<UpdateCourseRequest>,
 ) -> ApiResult<Json<CourseResponse>> {
     authed.require(&s, &tenant, Permission::EditCourses).await?;
     let rec = s.db.update_course(&tenant, &id, req.revision, req.course, Some(&authed.user.id)).await?;

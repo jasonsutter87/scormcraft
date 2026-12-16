@@ -10,7 +10,7 @@
 use std::collections::HashSet;
 
 use scormcraft_core::schema::{
-    A11yConfig, Block, Component, BlockKind, BranchingPath, Course, CourseMetadata, NavigationConfig, PlayerConfig, QuestionPool, Scene,
+    A11yConfig, Block, Component, BlockKind, BranchingPath, Course, CompletionConfig, CourseMetadata, NavigationConfig, PlayerConfig, QuestionPool, Scene,
     FontRegistry, ScoringConfig, Slide, SlideKind, SlideMaster, StageSize, Theme, Variable,
 };
 use scormcraft_core::Id;
@@ -49,6 +49,8 @@ pub enum Op {
     SetNavigation { navigation: NavigationConfig },
     SetScoring { scoring: ScoringConfig },
     SetVariables { variables: Vec<Variable> },
+    /// What completes the course (`None`: every slide).
+    SetCompletion { completion: Option<CompletionConfig> },
     /// Swap the course's branching paths whole (used to repair them after a removal).
     SetBranchingPaths { paths: Vec<BranchingPath> },
     /// Swap the question pools whole (used to repair them after a removal).
@@ -107,6 +109,9 @@ pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
         Op::SetScoring { scoring } => Ok(Op::SetScoring { scoring: std::mem::replace(&mut course.scoring, scoring) }),
         Op::SetVariables { variables } => {
             Ok(Op::SetVariables { variables: std::mem::replace(&mut course.variables, variables) })
+        }
+        Op::SetCompletion { completion } => {
+            Ok(Op::SetCompletion { completion: std::mem::replace(&mut course.completion, completion) })
         }
         Op::SetBranchingPaths { paths } => {
             Ok(Op::SetBranchingPaths { paths: std::mem::replace(&mut course.branching_paths, paths) })

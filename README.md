@@ -27,8 +27,8 @@ No subscription, no account, no lock-in.
   animation and a timeline, on a canvas that feels like a design tool.
 - **Build with AI.** SCORMCraft is an MCP server: ask Claude (or any MCP
   assistant) for a course and it builds it in the app, live.
-- **Add a voice.** Add narration and time captions on its waveform
-  (generated voices are coming as a download).
+- **Add a voice.** Upload a recording or have a voice read your script, all
+  on your own computer, with captions timed on its waveform.
 - **Publish anywhere.** SCORM 1.2, SCORM 2004, xAPI, or a plain website.
 - **Get feedback.** Share a review copy; reviewers comment in their browser,
   with no account needed.

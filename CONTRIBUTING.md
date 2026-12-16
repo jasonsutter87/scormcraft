@@ -24,7 +24,7 @@ cargo test --locked --workspace
 cargo clippy --locked --workspace
 
 # The player that exported courses ship (needed to export, or to run the app):
-(cd apps/player-web && dx build --platform web --profile player --locked)
+(cd apps/player-web && dx build --platform web --profile player --debug-symbols false --locked)
 
 # The Mac app, to try a change end to end: target/mac/SCORMCraft.app
 sh apps/studio/macos/bundle.sh

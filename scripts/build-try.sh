@@ -14,8 +14,8 @@ target="${CARGO_TARGET_DIR:-$root/target}"
 
 # dx leaves earlier builds' files in its output; start each from empty.
 rm -rf "$target/dx/scormcraft-player-web/release/web/public" "$target/dx/scormcraft-studio/release/web/public"
-(cd "$root/apps/player-web" && dx build --platform web --profile player)
-(cd "$root/apps/studio" && dx build --platform web --profile player --features try --base-path try)
+(cd "$root/apps/player-web" && dx build --platform web --profile player --debug-symbols false --locked)
+(cd "$root/apps/studio" && dx build --platform web --profile try --debug-symbols false --features try --base-path try --locked)
 
 rm -rf "$out" && mkdir -p "$out/player"
 cp -R "$target/dx/scormcraft-studio/release/web/public/." "$out/"

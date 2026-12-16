@@ -8,6 +8,7 @@ mod frame;
 mod geom;
 mod inline_text;
 mod motion_overlay;
+pub mod rulers;
 mod tools;
 
 use std::collections::BTreeSet;
@@ -32,8 +33,13 @@ use super::actions::{self, Arrange};
 use super::icons::Icon;
 use super::flow as model;
 use super::layers;
+use super::sources::Source;
+use super::spelling;
+use super::styles;
 use super::ui::{Ui, Zoom};
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Arrow-key nudge, and with Shift, in stage pixels.
 const NUDGE: f64 = 1.0;
@@ -67,11 +73,14 @@ fn scene_of(doc: Doc, ui: Ui, free: bool, scale: f64, measured: &Measured) -> Sc
         .map(|(b, hit)| (b.id().clone(), hit.map_or_else(|| block_bounds(&b), |h| h.rect), b.base.locked))
         .collect();
     let grid = (*ui.grid_snap.peek() && !free).then(|| *ui.grid_size.peek() as f64);
+    let lines = slide.as_ref().and_then(|s| s.base.guides.clone()).filter(|_| *ui.rulers.peek() && !free).unwrap_or_default();
     Scene {
         stage: Rect::new(0.0, 0.0, stage.width as f64, stage.height as f64),
         blocks,
         guides: *ui.snap_guides.peek() && !free,
         grid,
+        upright: lines.vertical.into_iter().map(f64::from).collect(),
+        flat: lines.horizontal.into_iter().map(f64::from).collect(),
         threshold: geom::SNAP_PX / scale,
         scale,
     }
@@ -91,6 +100,7 @@ pub fn Canvas() -> Element {
         emit: Callback::new(|_| {}),
         editing: true,
     });
+    spelling::use_marks(ui);
     // Follow the timeline's playhead: the slide at that moment, or at rest.
     // Paint the layer being edited and any others whose eye is on; a layer
     // being edited shares the playhead with its own timeline.
@@ -118,6 +128,10 @@ pub fn Canvas() -> Element {
     // Smart guides and the marquee, drawn while a drag is under way.
     let mut guides = use_signal(Vec::<Guide>::new);
     let mut marquee = use_signal(|| None::<Rect>);
+    // A guide being dragged out of a ruler, or along the slide.
+    let pull = use_signal(|| None::<rulers::Pull>);
+    // The canvas itself, to give it the keyboard.
+    let mut root = use_signal(|| None::<Rc<MountedData>>);
     // The motion path bend point selected for deleting, as (path, index).
     let mut bend = use_signal(|| None::<(Id, usize)>);
     // The overlay's element, to turn client coordinates into stage ones.
@@ -164,7 +178,7 @@ pub fn Canvas() -> Element {
     }));
 
     let Some(slide) = doc.current_slide() else {
-        return rsx! { main { class: "canvas", "No slide selected." } };
+        return rsx! { main { class: "canvas", {tr("No slide selected.")} } };
     };
     let selection: BTreeSet<Id> = doc.selection.read().iter().cloned().collect();
     let primary = doc.selection.read().first().cloned();
@@ -199,7 +213,22 @@ pub fn Canvas() -> Element {
     let layer_name = active.as_ref().and_then(|id| slide.base.layers.iter().find(|l| &l.id == id)).map(|l| l.name.clone());
     let grid = (ui.grid_show)().then(|| (ui.grid_size)() as f64);
 
+    let focus_canvas = move || {
+        if let Some(el) = root.peek().clone() {
+            spawn(async move { let _ = el.set_focus(true).await; });
+        }
+    };
     let on_move = move |e: PointerEvent| {
+        if pull.peek().is_some() {
+            let p = e.client_coordinates();
+            let free = e.modifiers().alt() || e.modifiers().meta();
+            let mut scene = scene_of(doc, ui, free, scale, &measured.peek());
+            // Not to other guides, itself included.
+            (scene.upright, scene.flat) = (Vec::new(), Vec::new());
+            let targets = scene.targets(&[]);
+            rulers::pull_to(pull, (p.x, p.y), scale, |vertical, at| geom::snap_line(at, vertical, &targets, scene.threshold));
+            return;
+        }
         let Some(d) = drag.peek().clone() else { return };
         let p = e.client_coordinates();
         let delta = ((p.x - d.start.0) / scale, (p.y - d.start.1) / scale);
@@ -219,6 +248,11 @@ pub fn Canvas() -> Element {
     // Ending a drag on the canvas drops a flow child where the bar is;
     // leaving the canvas cancels that.
     let mut end_drag = move |drop_it: bool| {
+        if pull.peek().is_some() {
+            rulers::let_go(doc, pull, drop_it);
+            // The guide may be gone, and the keyboard's place with it.
+            focus_canvas();
+        }
         if drag.peek().is_some() {
             drag.set(None);
             guides.set(Vec::new());
@@ -240,7 +274,13 @@ pub fn Canvas() -> Element {
         main {
             class: if (ui.zoom)() == Zoom::Fit { "canvas fit" } else { "canvas" },
             tabindex: "0",
-            "aria-label": "Slide canvas",
+            "aria-label": tr("Slide canvas"),
+            onmounted: move |e| {
+                root.set(Some(e.data()));
+                if ui.focus_canvas.replace(false) {
+                    spawn(async move { let _ = e.set_focus(true).await; });
+                }
+            },
             onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, bend, measured, e),
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
@@ -261,9 +301,9 @@ pub fn Canvas() -> Element {
                     }
                     if let Some(prompt) = question_prompt(&slide) {
                         div { class: "canvas-question",
-                            strong { "Question" }
+                            strong { {tr("Question")} }
                             span { "{prompt}" }
-                            span { class: "studio-muted", "Learners answer in the player's question panel. Edit it in the Format pane." }
+                            span { class: "studio-muted", {tr("Learners answer in the player's question panel. Edit it in the Format pane.")} }
                         }
                     }
                     div {
@@ -323,12 +363,16 @@ pub fn Canvas() -> Element {
                     }
                     super::review::CanvasPins { scale }
                 }
+                if (ui.rulers)() {
+                    rulers::Rulers { scale, stage, pull, on_grab: move |_| focus_canvas() }
+                    rulers::GuideLines { scale, stage, pull, on_gone: move |_| focus_canvas() }
+                }
             }
             if let Some(name) = &layer_name {
                 div { class: "canvas-layer-bar",
                     Icon { name: "layers", size: 16 }
-                    span { "Editing layer " strong { "{name}" } }
-                    button { r#type: "button", onclick: move |_| doc.edit_layer(None), "Back to base layer" }
+                    span { {tr("Editing layer")} " " strong { "{name}" } }
+                    button { r#type: "button", onclick: move |_| doc.edit_layer(None), {tr("Back to base layer")} }
                 }
             }
             if let Some((x, y)) = menu() {
@@ -364,7 +408,7 @@ fn question_prompt(slide: &scormcraft_core::schema::Slide) -> Option<String> {
         scormcraft_core::schema::SlideKind::Quiz { question } => {
             Some(scormcraft_render::html::plain(question.base.prompt.0.values().next().map(String::as_str).unwrap_or("")))
         }
-        scormcraft_core::schema::SlideKind::QuizPool { .. } => Some("Drawn from a question pool".into()),
+        scormcraft_core::schema::SlideKind::QuizPool { .. } => Some(tr("Drawn from a question pool").into()),
         _ => None,
     }
 }
@@ -416,9 +460,9 @@ fn HitBox(
         ),
     };
     let is_stack = matches!(&block.kind, BlockKind::Container { layout, .. } if layout.is_flow());
-    let label = b.name.clone().unwrap_or_else(|| block.kind.type_name().to_owned());
+    let label = b.name.clone().unwrap_or_else(|| crate::editor::inspector::type_label(block.kind.type_name()));
     let locked = b.locked;
-    let spoken = if locked { format!("{label} (locked)") } else { label.clone() };
+    let spoken = if locked { trf!("{name} (locked)", name = label) } else { label.clone() };
     // Text in flow is edited in the Format pane: its box isn't where it's stored.
     let is_text = matches!(block.kind, BlockKind::Text { .. }) && hit.is_none();
     let id = block.id().clone();
@@ -455,7 +499,7 @@ fn HitBox(
             "aria-label": "{spoken}",
             "aria-pressed": if selected { "true" } else { "false" },
             "aria-keyshortcuts": "ArrowUp ArrowDown ArrowLeft ArrowRight Enter Shift+F10",
-            "aria-description": hit.is_some().then_some("In a row, column or grid: the arrow keys move it earlier or later"),
+            "aria-description": hit.is_some().then_some(tr("In a row, column or grid: the arrow keys move it earlier or later")),
             onfocus: move |_| {
                 if pressed.replace(false) { return; }
                 if !doc.selection.peek().contains(&focus_id) {
@@ -484,7 +528,7 @@ fn HitBox(
                         let mut editing = editing;
                         editing.set(Some(key_id.clone()));
                     } else {
-                        ui.format_pane.set(true);
+                        ui.show(crate::editor::dock::PanelId::Format);
                     }
                 }
             },
@@ -526,8 +570,10 @@ fn HitBox(
                 if is_text && !locked {
                     let mut editing = editing;
                     editing.set(Some(block.id().clone()));
+                } else if let (BlockKind::ComponentInstance { component_id, .. }, None) = (&block.kind, doc.source) {
+                    ui.source.set(Some(Source::Component(component_id.clone())));
                 } else {
-                    ui.format_pane.set(true);
+                    ui.show(crate::editor::dock::PanelId::Format);
                 }
             },
             oncontextmenu: move |e: MouseEvent| {
@@ -551,6 +597,15 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
     let mut ui = use_context::<Ui>();
     let one = doc.selection.read().len() == 1;
     let can_paste = !ui.clipboard.read().is_empty();
+    let layers = styles::layer_targets(doc);
+    // Kept on screen when opened near the bottom.
+    // Worked out once: the menu closes on any change.
+    let fixes = use_hook(|| spelling::Fixes::for_selection(doc, ui));
+    let tall = 470 + 33 * (layers.len() + fixes.rows());
+    let component = match actions::selected_blocks(doc).as_slice() {
+        [Block { kind: BlockKind::ComponentInstance { component_id, .. }, .. }] if doc.source.is_none() => Some(component_id.clone()),
+        _ => None,
+    };
     let run = move |f: &dyn Fn()| {
         f();
         on_close.call(());
@@ -562,8 +617,8 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
             id: "{dom_id}",
             class: "context-menu",
             role: "menu",
-            "aria-label": "Block commands",
-            style: "position:fixed;left:{x}px;top:{y}px;",
+            "aria-label": tr("Block commands"),
+            style: "position:fixed;left:min({x}px, calc(100vw - 260px));top:max(8px, min({y}px, calc(100vh - {tall}px)));max-height:calc(100vh - 16px);overflow:auto;",
             onmounted: {
                 let dom_id = dom_id.clone();
                 move |_| a11y::menu_keys(&dom_id, &opener)
@@ -577,22 +632,35 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
                     on_close.call(());
                 }
             },
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::cut(ui, doc)), "Cut" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::copy(ui, doc)), "Copy" }
-            button { r#type: "button", role: "menuitem", disabled: !can_paste, onclick: move |_| run(&|| actions::paste(ui, doc)), "Paste" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::duplicate(doc)), "Duplicate" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::delete_selected(doc)), "Delete" }
+            spelling::MenuFixes { fixes, on_close }
+            if let Some(c) = component {
+                button { r#type: "button", role: "menuitem", onclick: move |_| { ui.source.set(Some(Source::Component(c.clone()))); on_close.call(()); }, {tr("Edit component")} }
+                button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::detach_component(doc)), {tr("Detach from component")} }
+                hr {}
+            }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::cut(ui, doc)), {tr("Cut")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::copy(ui, doc)), {tr("Copy")} }
+            button { r#type: "button", role: "menuitem", disabled: !can_paste, onclick: move |_| run(&|| actions::paste(ui, doc)), {tr("Paste")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::duplicate(doc)), {tr("Duplicate")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::delete_selected(doc)), {tr("Delete")} }
             hr {}
-            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Front)), "Bring to Front" }
-            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Back)), "Send to Back" }
+            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Front)), {tr("Bring to Front")} }
+            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| actions::arrange(doc, Arrange::Back)), {tr("Send to Back")} }
             hr {}
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Row)), "Wrap in Row" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Column)), "Wrap in Column" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Row)), {tr("Wrap in Row")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::wrap_selection(doc, ContainerLayout::Column)), {tr("Wrap in Column")} }
             hr {}
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, true)), "Flip Horizontal" }
-            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, false)), "Flip Vertical" }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, true)), {tr("Flip Horizontal")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| tools::flip_selection(doc, false)), {tr("Flip Vertical")} }
             hr {}
-            button { r#type: "button", role: "menuitem", onclick: move |_| { ui.format_pane.set(true); on_close.call(()); }, "Format…" }
+            if !layers.is_empty() {
+                for (layer , label) in layers {
+                    button { key: "{layer:?}", r#type: "button", role: "menuitem", onclick: move |_| run(&|| styles::move_selection(doc, layer.clone())), "{label}" }
+                }
+                hr {}
+            }
+            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| if let [b] = actions::selected_blocks(doc).as_slice() { crate::page::copy_text(&styles::css(&doc.course.peek(), b)) }), {tr("Copy as CSS")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { ui.show(crate::editor::dock::PanelId::Format); on_close.call(()); }, {tr("Format…")} }
         }
     }
 }

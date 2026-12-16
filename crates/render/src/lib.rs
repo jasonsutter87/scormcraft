@@ -8,4 +8,5 @@ pub mod motion;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
 pub mod states;
+pub mod terms;
 pub mod theme;

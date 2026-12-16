@@ -1,4 +1,4 @@
-import { test, expect, openCourse, savedCourse, waitSaved } from './helpers';
+import { test, expect, openCourse, panelMenu, savedCourse, waitSaved } from './helpers';
 
 test('a new layer is added, holds a block, and is saved', async ({ page }) => {
   const id = await openCourse(page, 'phishing-awareness');
@@ -19,6 +19,8 @@ test('a new layer is added, holds a block, and is saved', async ({ page }) => {
 test('the Objects list selects, restacks, hides and renames blocks', async ({ page }) => {
   const id = await openCourse(page, 'phishing-awareness');
   await page.getByRole('button', { name: 'Layers', exact: true }).first().click();
+  // A side to itself, so the whole list shows while dragging in it.
+  await panelMenu(page, 'Layers', 'Move to the right');
   const list = page.getByRole('list', { name: 'Objects, front first' });
   const top = list.locator('li[data-depth="0"]');
   expect(await top.count()).toBeGreaterThan(1);
@@ -109,4 +111,86 @@ test('blocks become a component, instances go on other slides, and one detaches 
   const group = c.scenes[0].slides[2].blocks.find((b: any) => b.id === placed.id);
   expect(group.type).toBe('group');
   expect(group.children.length).toBe(2);
+});
+
+test('editing a component changes every copy, as one undo step', async ({ page }) => {
+  const id = await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: 'Layers', exact: true }).first().click();
+  const top = page.getByRole('list', { name: 'Objects, front first' }).locator('li[data-depth="0"]');
+  await top.filter({ hasText: /^Shape$/ }).first().locator('.layer-name').click();
+  await page.getByRole('button', { name: 'Arrange' }).click();
+  await page.getByRole('menuitem', { name: 'Make a component' }).click();
+  await page.getByRole('button', { name: 'Add one of the course\'s components' }).click();
+  await page.getByRole('menuitem', { name: 'Edit Component 1' }).click();
+
+  await page.getByLabel('Component', { exact: true }).fill('Badge');
+  await page.getByRole('button', { name: 'Add a text box' }).click();
+  // What is edited here is never saved as a course of its own.
+  await page.keyboard.press('Meta+s');
+  await waitSaved(page);
+  let c = (await savedCourse(id)).course;
+  expect(c.components[0].name).toBe('Badge');
+  expect(c.components[0].blocks.length).toBe(2);
+  expect(c.scenes.length).toBeGreaterThan(0);
+  expect(c.scenes[0].slides.length).toBeGreaterThan(1);
+
+  await page.keyboard.press('Meta+z');
+  await waitSaved(page);
+  c = (await savedCourse(id)).course;
+  expect(c.components[0].name).toBe('Component 1');
+  expect(c.components[0].blocks.length).toBe(1);
+});
+
+test('one copy of a component has its own words, and the rest follow the component', async ({ page }) => {
+  const id = await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: 'Add a text box' }).click();
+  await page.getByRole('button', { name: 'Arrange' }).click();
+  await page.getByRole('menuitem', { name: 'Make a component' }).click();
+  await page.getByRole('button', { name: 'Add one of the course\'s components' }).click();
+  await page.getByRole('menuitem', { name: /^Component 1/ }).click();
+  const stage = page.locator('.canvas-stage');
+  await expect(stage.getByText('New text')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Format', exact: true }).first().click();
+  // The new copy is selected: give it words of its own.
+  await page.getByRole('group', { name: 'text' }).getByRole('textbox', { name: 'Content (HTML)' }).fill('Only here');
+  await expect(stage.getByText('Only here')).toHaveCount(1);
+  await expect(stage.getByText('New text')).toHaveCount(1);
+  await waitSaved(page);
+  const copies = (await savedCourse(id)).course.scenes[0].slides[0].blocks.filter((b: any) => b.type === 'component-instance');
+  expect(copies.map((c: any) => Object.keys(c.changes ?? {}).length)).toEqual([0, 1]);
+
+  await page.getByRole('button', { name: 'Same as the component' }).click();
+  await expect(stage.getByText('New text')).toHaveCount(2);
+  await waitSaved(page);
+  const after = (await savedCourse(id)).course.scenes[0].slides[0].blocks.filter((b: any) => b.type === 'component-instance');
+  expect(after.every((c: any) => !c.changes)).toBe(true);
+});
+
+test('a slide and a component go into a new theme, and come back out of it', async ({ page }) => {
+  const id = await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: 'Add a text box' }).click();
+  await page.getByRole('button', { name: 'Arrange' }).click();
+  await page.getByRole('menuitem', { name: 'Make a component' }).click();
+  await waitSaved(page);
+
+  await page.getByRole('button', { name: 'New slide from a layout or template' }).click();
+  await page.getByRole('menuitem', { name: 'Save this slide to a theme…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Save to a theme' });
+  await dialog.getByLabel('Theme name').fill('House style');
+  await dialog.getByLabel('Name', { exact: true }).fill('Opening');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Saved to House style');
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+
+  // The course uses the new theme, so its slide is offered here.
+  const before = (await savedCourse(id)).course.scenes[0].slides.length;
+  await page.getByRole('button', { name: 'New slide from a layout or template' }).click();
+  await page.getByRole('menuitem', { name: /^Opening,/ }).click();
+  await waitSaved(page);
+  const c = (await savedCourse(id)).course;
+  expect(c.theme.pack.id).toBe('house-style');
+  expect(c.scenes[0].slides.length).toBe(before + 1);
+  expect(c.components.length).toBe(1);
+  await expect(page.locator('.canvas-stage').getByText('New text')).toHaveCount(1);
 });

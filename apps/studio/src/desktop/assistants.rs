@@ -5,6 +5,8 @@
 use dioxus::prelude::*;
 
 use crate::editor::Dialog;
+use crate::i18n::tr;
+use crate::trf;
 
 pub static OPEN: GlobalSignal<bool> = Signal::global(|| false);
 
@@ -43,9 +45,9 @@ fn AssistantsDialog(on_close: EventHandler<()>) -> Element {
     let code_command = format!("claude mcp add scormcraft -- {} mcp", shell_quote(&exe));
     let (cfg_copy, cmd_copy) = (desktop_config.clone(), code_command.clone());
     rsx! {
-        Dialog { title: "AI assistants", on_close: move |_| on_close.call(()),
+        Dialog { title: tr("AI assistants"), on_close: move |_| on_close.call(()),
             div { class: "assist",
-                p { "Let an AI assistant such as Claude build and change the courses in this app: write slides and quizzes, add voiceover, apply a theme, check accessibility and export for your LMS. Changes appear here as they are made, and each one is saved in the course's history." }
+                p { {tr("Let an AI assistant such as Claude build and change the courses in this app: write slides and quizzes, add voiceover, apply a theme, check accessibility and export for your LMS. Changes appear here as they are made, and each one is saved in the course's history.")} }
                 button {
                     r#type: "button",
                     role: "switch",
@@ -62,30 +64,30 @@ fn AssistantsDialog(on_close: EventHandler<()>) -> Element {
                         }
                     },
                     span { class: "assist-knob", "aria-hidden": "true" }
-                    span { "Let AI assistants edit my courses" }
+                    span { {tr("Let AI assistants edit my courses")} }
                 }
                 if let Some(e) = error() {
-                    p { class: "studio-error", role: "alert", "Couldn't change it: {e}" }
+                    p { class: "studio-error", role: "alert", {trf!("Couldn't change it: {reason}", reason = e)} }
                 }
                 p { class: "studio-muted",
                     if on() {
-                        "On. Only programs on this computer, started by you, can connect, and only with the key the app keeps in its own folder. They can change courses, add files to them and export them, but not delete courses or reach your account. An assistant acts on what it reads, so give it files you trust; every change is in the course's history."
+                        {tr("On. Only programs on this computer, started by you, can connect, and only with the key the app keeps in its own folder. They can change courses, add files to them and export them, but not delete courses or reach your account. An assistant acts on what it reads, so give it files you trust; every change is in the course's history.")}
                     } else {
-                        "Off. Nothing can connect."
+                        {tr("Off. Nothing can connect.")}
                     }
                 }
                 h3 { "Claude Desktop" }
-                p { class: "studio-muted", "Settings > Developer > Edit Config, and add this inside \"mcpServers\". Then restart Claude Desktop." }
+                p { class: "studio-muted", {tr("Settings > Developer > Edit Config, and add this inside \"mcpServers\". Then restart Claude Desktop.")} }
                 pre { class: "assist-code", "{desktop_config}" }
                 button { r#type: "button", class: "studio-button ghost small", onclick: move |_| { crate::page::copy_text(&cfg_copy); copied.set(Some("desktop")); },
-                    if copied() == Some("desktop") { "Copied" } else { "Copy" }
+                    if copied() == Some("desktop") { {tr("Copied")} } else { {tr("Copy")} }
                 }
                 h3 { "Claude Code" }
                 pre { class: "assist-code", "{code_command}" }
                 button { r#type: "button", class: "studio-button ghost small", onclick: move |_| { crate::page::copy_text(&cmd_copy); copied.set(Some("code")); },
-                    if copied() == Some("code") { "Copied" } else { "Copy" }
+                    if copied() == Some("code") { {tr("Copied")} } else { {tr("Copy")} }
                 }
-                p { class: "studio-muted", "Then ask, for example: \"Make a five-minute fire safety course in SCORMCraft with a short quiz, and export it for SCORM 2004.\" Keep this app open while the assistant works." }
+                p { class: "studio-muted", {tr("Then ask, for example: \"Make a five-minute fire safety course in SCORMCraft with a short quiz, and export it for SCORM 2004.\" Keep this app open while the assistant works.")} }
             }
         }
     }

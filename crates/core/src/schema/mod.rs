@@ -41,6 +41,24 @@
 //!   timeline); actions `openLightbox` and `restartCourse`; a condition can
 //!   compare with another variable (`compareVariableId`) and a trigger can
 //!   require object states (`stateConditions`). (Added in 1.5.0.)
+//! - **Video guard.** `navigation.videoGuard` (`off`, `mobile`, `always`;
+//!   absent means `off`) holds Next and the LMS's completed status until each
+//!   video on the slide has been on screen for its own length. (Added in
+//!   1.6.0.)
+//! - **Saved styles.** `theme.savedStyles` lists the theme styles the author
+//!   made, which stay when another design is applied. (Added in 1.7.0.)
+//! - **Glossary words in slide text.** `player.glossaryInText` (absent means
+//!   true) marks the glossary's words on slides. (Added in 1.7.0.)
+//! - **Finer animation.** A timeline entry's `properties` are drawn (they
+//!   were stored but ignored), `byParagraph` plays an effect on each paragraph
+//!   in turn, and `transition.reverseOnBack` turns a slide's transition round
+//!   when the learner goes back. (Added in 1.7.0.)
+//! - **Copies of a component with changes of their own.** A component
+//!   instance's `changes` replace the words, picture, fill or visibility of
+//!   the component's blocks, by block id, in that copy. An id the component
+//!   no longer has is ignored. (Added in 1.7.0.)
+//! - **Questions in a fixed order.** A question pool's `inOrder` (absent means
+//!   false) asks the drawn questions in the pool's order. (Added in 1.7.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.
@@ -55,6 +73,8 @@ pub mod interactions;
 pub mod slides;
 pub mod player_layout;
 pub mod course;
+mod drawing;
+pub use drawing::weight as drawing_weight;
 pub mod expand;
 
 pub use a11y::*;

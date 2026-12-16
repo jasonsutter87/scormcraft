@@ -171,3 +171,13 @@ fn set_captions_raises_no_effects() {
     let fx: Vec<Effect> = p.handle(Input::SetCaptions { on: false });
     assert!(fx.is_empty(), "{fx:?}");
 }
+
+#[test]
+fn subtitles_run_to_their_end_when_the_recording_has_no_length() {
+    let mut audio = voiced();
+    audio.as_object_mut().unwrap().remove("durationMs");
+    let last = audio["captions"].as_object().unwrap().values().flat_map(|c| c.as_array().unwrap()).filter_map(|c| c["end"].as_f64()).fold(0.0, f64::max);
+    assert!(last > 0.0);
+    let c = course(audio, json!({}));
+    assert_eq!(Player::timeline_length(&c.scenes[0].slides[0]), last);
+}

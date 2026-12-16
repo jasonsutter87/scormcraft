@@ -1,4 +1,4 @@
-//! Pop-out panes: Notes, Layers, Timeline or Format in a window of their
+//! Pop-out panes: Notes, Layers, Timeline, Format, Triggers or Animations in a window of their
 //! own, to put on a second screen.
 //!
 //! The window is a same-origin popup, and the pane in it is rendered by a
@@ -13,8 +13,8 @@
 
 use dioxus::prelude::*;
 
-use super::icons::Icon;
-use super::ui::{Popout, Ui};
+use super::dock::PanelId;
+use super::ui::Ui;
 use super::Doc;
 
 #[cfg(not(feature = "desktop"))]
@@ -22,53 +22,26 @@ pub use browser::{dock, pop_out};
 #[cfg(feature = "desktop")]
 pub use native::{dock, pop_out};
 
-impl Popout {
-    fn key(self) -> &'static str {
-        match self {
-            Popout::Notes => "notes",
-            Popout::Layers => "layers",
-            Popout::Timeline => "timeline",
-            Popout::Format => "format",
-        }
-    }
+/// The panels that can have a window of their own: those that need only the
+/// document. Slides measures its drags on the editor's page, and Review works
+/// with the account the editor is signed in to.
+pub fn can(panel: PanelId) -> bool {
+    !matches!(panel, PanelId::Slides | PanelId::Review)
+}
 
-    fn title(self) -> &'static str {
-        match self {
-            Popout::Notes => "Notes",
-            Popout::Layers => "Layers",
-            Popout::Timeline => "Timeline",
-            Popout::Format => "Format",
-        }
-    }
-
-    /// The window's first size, in CSS pixels.
-    fn size(self) -> (u32, u32) {
-        match self {
-            Popout::Notes => (640, 360),
-            Popout::Layers => (320, 720),
-            Popout::Timeline => (1100, 420),
-            Popout::Format => (360, 820),
-        }
-    }
-
-    /// Whether the editor wants the pane shown at all.
-    fn wanted(self, ui: Ui) -> bool {
-        match self {
-            Popout::Notes => (ui.notes)(),
-            Popout::Layers => (ui.layers_pane)(),
-            Popout::Timeline => (ui.timeline)(),
-            Popout::Format => (ui.format_pane)(),
-        }
+/// The window's first size, in CSS pixels.
+fn size(panel: PanelId) -> (u32, u32) {
+    match panel {
+        PanelId::Notes => (640, 360),
+        PanelId::Slides | PanelId::Layers => (320, 720),
+        PanelId::Timeline => (1100, 420),
+        _ => (360, 820),
     }
 }
 
-/// Provided inside a pop-out window, so a pane can tell where it is.
-#[derive(Clone, Copy)]
-pub struct InPopout;
-
-/// Whether `which` is out in a window of its own.
-pub fn is_out(ui: Ui, which: Popout) -> bool {
-    ui.popped.read().contains(&which)
+/// Whether the editor wants the pane shown at all.
+fn wanted(panel: PanelId, ui: Ui) -> bool {
+    (ui.pane(panel))() && panel.in_interface((ui.interface)())
 }
 
 #[cfg(not(feature = "desktop"))]
@@ -80,16 +53,18 @@ mod browser {
     use futures_util::future::{abortable, AbortHandle};
 
     use super::{popout_root, Root};
-    use crate::editor::ui::{Popout, Ui};
+    use crate::editor::dock::PanelId;
+    use crate::editor::ui::Ui;
     use crate::editor::Doc;
+    use crate::i18n::tr;
 
     thread_local! {
         /// The open windows, with the handle that stops each one's VirtualDom.
-        static OPEN: RefCell<BTreeMap<Popout, (web_sys::Window, AbortHandle)>> = const { RefCell::new(BTreeMap::new()) };
+        static OPEN: RefCell<BTreeMap<PanelId, (web_sys::Window, AbortHandle)>> = const { RefCell::new(BTreeMap::new()) };
     }
 
     /// Open `which` in a window of its own, or bring its window forward.
-    pub fn pop_out(doc: Doc, mut ui: Ui, which: Popout) {
+    pub fn pop_out(doc: Doc, mut ui: Ui, which: PanelId) {
         if let Some(win) = OPEN.with(|o| o.borrow().get(&which).map(|(w, _)| w.clone())) {
             if !win.closed().unwrap_or(true) {
                 let _ = win.focus();
@@ -97,11 +72,11 @@ mod browser {
             }
         }
         let Some(main) = web_sys::window() else { return };
-        let (w, h) = which.size();
+        let (w, h) = super::size(which);
         let opened = main.open_with_url_and_target_and_features("", &format!("scormcraft-{}", which.key()), &format!("popup,width={w},height={h}"));
         let Ok(Some(win)) = opened else {
             let mut last_error = doc.last_error;
-            last_error.set(Some("The browser blocked the new window. Allow pop-ups for SCORMCraft and try again.".into()));
+            last_error.set(Some(tr("The browser blocked the new window. Allow pop-ups for SCORMCraft and try again.").into()));
             return;
         };
         let (Some(pdoc), Some(src)) = (win.document(), main.document()) else { return };
@@ -183,7 +158,7 @@ mod browser {
     }
 
     /// Close `which`'s window, if it is out, and dock the pane.
-    pub fn dock(mut ui: Ui, which: Popout) {
+    pub fn dock(mut ui: Ui, which: PanelId) {
         if let Some((win, handle)) = OPEN.with(|o| o.borrow_mut().remove(&which)) {
             handle.abort();
             let _ = win.close();
@@ -204,21 +179,22 @@ mod native {
     use dioxus::prelude::*;
 
     use super::{popout_root, Root};
-    use crate::editor::ui::{Popout, Ui};
+    use crate::editor::dock::PanelId;
+    use crate::editor::ui::Ui;
     use crate::editor::Doc;
 
     thread_local! {
         /// The open windows.
-        static OPEN: RefCell<BTreeMap<Popout, Weak<DesktopService>>> = const { RefCell::new(BTreeMap::new()) };
+        static OPEN: RefCell<BTreeMap<PanelId, Weak<DesktopService>>> = const { RefCell::new(BTreeMap::new()) };
     }
 
     /// Open `which` in a window of its own, or bring its window forward.
-    pub fn pop_out(doc: Doc, mut ui: Ui, which: Popout) {
+    pub fn pop_out(doc: Doc, mut ui: Ui, which: PanelId) {
         if let Some(win) = OPEN.with(|o| o.borrow().get(&which).and_then(Weak::upgrade)) {
             win.window.set_focus();
             return;
         }
-        let (w, h) = which.size();
+        let (w, h) = super::size(which);
         let window = WindowBuilder::new().with_title(format!("{} · SCORMCraft", which.title())).with_inner_size(LogicalSize::new(w as f64, h as f64));
         let vdom = VirtualDom::new_with_props(popout_root, Root { doc, ui, which });
         let pending = dioxus::desktop::window().new_window(vdom, Config::new().with_window(window));
@@ -244,7 +220,7 @@ mod native {
     }
 
     /// Close `which`'s window, if it is out, and dock the pane.
-    pub fn dock(mut ui: Ui, which: Popout) {
+    pub fn dock(mut ui: Ui, which: PanelId) {
         if let Some(win) = OPEN.with(|o| o.borrow_mut().remove(&which)).and_then(|w| w.upgrade()) {
             win.close();
         }
@@ -256,7 +232,7 @@ mod native {
 
 /// Close every pop-out window: the editor is going away.
 pub fn dock_all(ui: Ui) {
-    for which in [Popout::Notes, Popout::Layers, Popout::Timeline, Popout::Format] {
+    for which in PanelId::ALL {
         dock(ui, which);
     }
 }
@@ -265,16 +241,15 @@ pub fn dock_all(ui: Ui) {
 struct Root {
     doc: Doc,
     ui: Ui,
-    which: Popout,
+    which: PanelId,
 }
 
 fn popout_root(Root { doc, ui, which }: Root) -> Element {
     use_context_provider(|| doc);
     use_context_provider(|| ui);
-    use_context_provider(|| InPopout);
     use_context_provider(|| scormcraft_render::components::StatePreview(ui.state_preview));
     // The pane's close button (or its toggle in the editor) closes the window.
-    let wanted = which.wanted(ui);
+    let wanted = wanted(which, ui);
     use_effect(use_reactive!(|wanted| if !wanted {
         dock(ui, which);
     }));
@@ -294,32 +269,14 @@ fn popout_root(Root { doc, ui, which }: Root) -> Element {
         }
         div { class: "studio popout",
             match which {
-                Popout::Notes => rsx! { super::notes::NotesPane {} },
-                Popout::Layers => rsx! { super::layers::LayersPane {} },
-                Popout::Timeline => rsx! { super::timeline::TimelinePane {} },
-                Popout::Format => rsx! { super::inspector::Inspector {} },
+                PanelId::Notes => rsx! { super::notes::NotesPane {} },
+                PanelId::Layers => rsx! { super::layers::LayersPane {} },
+                PanelId::Timeline => rsx! { super::timeline::TimelinePane {} },
+                PanelId::Format => rsx! { super::inspector::Inspector {} },
+                PanelId::Triggers => rsx! { super::triggers::TriggersPane {} },
+                PanelId::Animation => rsx! { super::animation_pane::AnimationPane {} },
+                PanelId::Slides | PanelId::Review => rsx! {},
             }
-        }
-    }
-}
-
-/// The button that sends a pane to its own window. Not shown in that window.
-#[component]
-pub fn PopOutButton(which: Popout) -> Element {
-    let doc = use_context::<Doc>();
-    let ui = use_context::<Ui>();
-    if try_consume_context::<InPopout>().is_some() {
-        return rsx! {};
-    }
-    let title = format!("Open {} in a new window", which.title());
-    rsx! {
-        button {
-            r#type: "button",
-            class: "tool popout-button",
-            title: "{title}",
-            "aria-label": "{title}",
-            onclick: move |_| pop_out(doc, ui, which),
-            Icon { name: "popout", size: 16 }
         }
     }
 }

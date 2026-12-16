@@ -55,6 +55,11 @@ quiz score variables for branching
 every kind of trigger condition
 ([#97](https://github.com/jasonsutter87/scormcraft/issues/97)).
 
+- **The player speaks the course's language**
+  ([#155](https://github.com/jasonsutter87/scormcraft/issues/155)): Next,
+  Submit, Correct and the player's other built-in words follow the course's
+  language, in 15 languages to start.
+
 ### [0.2.4: Look, publishing and languages](https://github.com/jasonsutter87/scormcraft/milestone/5)
 
 Visual effects, PDF and embed publishing, translation and accessibility tools.
@@ -65,6 +70,13 @@ Visual effects, PDF and embed publishing, translation and accessibility tools.
 - **Review documents as PDF and Word**
   ([#151](https://github.com/jasonsutter87/scormcraft/issues/151)): slides,
   notes, scripts and quiz answers for reviewers to mark up.
+- **The studio in other languages**
+  ([#156](https://github.com/jasonsutter87/scormcraft/issues/156)): Spanish and
+  Brazilian Portuguese first, then French, German, Italian and Indonesian.
+- **Translate a course**
+  ([#157](https://github.com/jasonsutter87/scormcraft/issues/157)): send its
+  text to translators as XLIFF, bring each language back into the same course,
+  and publish right-to-left languages such as Arabic and Hebrew.
 
 ### [0.2.5: Teams and server](https://github.com/jasonsutter87/scormcraft/milestone/6)
 

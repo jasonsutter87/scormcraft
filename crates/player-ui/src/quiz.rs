@@ -1,16 +1,19 @@
 //! Question UI for quiz and quiz-pool slides. Matching and drag-drop use
 //! selects, which work by keyboard and screen reader.
 
+use crate::i18n::{mark, tr};
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use scormcraft_core::schema::{AnswerChoice, DragItem, DropZone, MatchPair, Question, QuestionKind, Widget};
+use scormcraft_core::schema::{AnswerChoice, DecorationPosition, DragItem, DropZone, MatchPair, Question, QuestionDecoration, QuestionKind, Widget};
 use scormcraft_core::Id;
 use scormcraft_player::{Answer, Input};
+use scormcraft_render::css::Assets as _;
 
 use crate::app::Ctl;
 use crate::dialog::Dialog;
 use crate::icons::{self, Icon};
+use crate::board::{Board, Place, Placed, Tile};
 use crate::shell::Shell;
 
 /// The slide's questions, in a panel over it. With `all` false, questions
@@ -20,16 +23,40 @@ pub fn QuizPanel(all: bool) -> Element {
     let ctl = use_context::<Ctl>();
     let questions: Vec<Question> =
         ctl.engine.read().slide_questions().into_iter().filter(|q| all || q.base.placement.is_none()).cloned().collect();
-    let epoch = *ctl.retry_epoch.read();
+    let retries = ctl.retries.read().clone();
+    let epoch = |q: &Question| retries.get(&q.base.id).copied().unwrap_or(0);
+    let base = scormcraft_render::css::BaseUrl(ctl.base.read().clone());
+    let style = crate::look::question_look(ctl.engine.read().course(), &base);
+    let art = ctl.engine.read().course().theme.question_chrome.as_ref().and_then(|q| q.decoration.clone());
     rsx! {
         // Keys typed here belong to the question: arrows move between choices
         // and text is an answer, not a key press or a slide change.
-        section { class: "scormcraft-quiz", "aria-label": "Questions", onkeydown: move |e| e.stop_propagation(),
-            for q in questions {
-                QuestionView { key: "{q.base.id}-{epoch}", question: q.clone() }
+        section { class: "scormcraft-quiz", style, "aria-label": tr("Questions"), onkeydown: move |e| e.stop_propagation(),
+            div { class: "scormcraft-quiz-body",
+                if let Some(d) = art {
+                    img { class: "scormcraft-quiz-art", "data-at": art_place(d.position), style: art_style(&d), src: base.url(&d.src), alt: "", draggable: "false" }
+                }
+                for q in questions {
+                    div { key: "{q.base.id}-{epoch(&q)}", class: "scormcraft-asked", QuestionView { question: q.clone() } }
+                }
             }
         }
     }
+}
+
+/// Where the theme's picture sits in the question panel, for the stylesheet.
+fn art_place(p: DecorationPosition) -> &'static str {
+    match p {
+        DecorationPosition::TopRight => "top-right",
+        DecorationPosition::BottomLeft => "bottom-left",
+        DecorationPosition::Watermark => "watermark",
+    }
+}
+
+/// The picture is behind the words, so one with no opacity given is faint.
+fn art_style(d: &QuestionDecoration) -> String {
+    let (opacity, width) = if d.position == DecorationPosition::Watermark { (0.08, 60.0) } else { (0.35, 30.0) };
+    format!("opacity:{};width:{}%;", d.opacity.unwrap_or(opacity), d.width_pct.unwrap_or(width))
 }
 
 /// Questions asked on the slide itself, each choice in the box its
@@ -39,10 +66,11 @@ pub fn QuizPanel(all: bool) -> Element {
 pub fn PlacedQuestions() -> Element {
     let ctl = use_context::<Ctl>();
     let questions: Vec<Question> = ctl.engine.read().slide_questions().into_iter().filter(|q| q.base.placement.is_some()).cloned().collect();
-    let epoch = *ctl.retry_epoch.read();
+    let retries = ctl.retries.read().clone();
+    let epoch = |q: &Question| retries.get(&q.base.id).copied().unwrap_or(0);
     rsx! {
         for q in questions {
-            PlacedQuestion { key: "{q.base.id}-{epoch}", question: q.clone() }
+            PlacedQuestion { key: "{q.base.id}-{epoch(&q)}", question: q.clone() }
         }
     }
 }
@@ -56,7 +84,7 @@ fn PlacedQuestion(question: Question) -> Element {
         return rsx! {};
     };
     let qid = question.base.id.clone();
-    let reveal = ctl.last_grade.read().as_ref().is_some_and(|g| g.id == qid && !g.grade.correct && g.left == Some(0));
+    let reveal = ctl.grades.read().get(&qid).is_some_and(|g| !g.grade.correct && g.left == Some(0));
     let multiple = *allow_multiple;
     let kind = if multiple { "checkbox" } else { "radio" };
     let font = place.style.as_ref().map(scormcraft_render::css::font).unwrap_or_default();
@@ -123,7 +151,9 @@ fn QuestionView(question: Question) -> Element {
     let mut drafts = ctl.drafts;
     let record = ctl.engine.read().state().answers.get(&qid).cloned();
     // After the last try, the right answer is shown.
-    let reveal = ctl.last_grade.read().as_ref().is_some_and(|g| g.id == qid && !g.grade.correct && g.left == Some(0));
+    let reveal = ctl.grades.read().get(&qid).is_some_and(|g| !g.grade.correct && g.left == Some(0));
+    // With other questions beside it, each says how it went.
+    let verdict = ctl.grades.read().get(&qid).map(|g| g.grade.correct).filter(|_| ctl.engine.read().slide_questions().len() > 1);
     let prompt = ctl.text(&question.base.prompt);
     let name = format!("q-{qid}");
     let on_answer = {
@@ -132,7 +162,7 @@ fn QuestionView(question: Question) -> Element {
             drafts.write().insert(qid.clone(), a);
         }
     };
-    let submit_label = theme_submit_label(&ctl).unwrap_or_else(|| "Submit".into());
+    let submit_label = theme_submit_label(&ctl).unwrap_or_else(|| tr("Submit").into());
     // A Submit button elsewhere in the chrome takes this one's place.
     let outside = shell.layout().regions().iter().any(|(_, r)| r.widgets.iter().any(|w| matches!(w, Widget::Submit { .. })));
 
@@ -141,10 +171,12 @@ fn QuestionView(question: Question) -> Element {
             rsx! { ChoiceInputs { name, choices: choices.clone(), multiple: *allow_multiple, reveal, on_answer } }
         }
         QuestionKind::TrueFalse { correct_answer } => rsx! { TrueFalseInputs { name, reveal: reveal.then_some(*correct_answer), on_answer } },
-        QuestionKind::FillInBlank { .. } => rsx! { TextInput { on_answer } },
-        QuestionKind::Matching { pairs } => rsx! { MatchingInputs { pairs: pairs.clone(), on_answer } },
+        QuestionKind::FillInBlank { accepted_answers, .. } => rsx! {
+            TextInput { right: reveal.then(|| accepted_answers.first().map(|a| a.value.clone())).flatten(), on_answer }
+        },
+        QuestionKind::Matching { pairs } => rsx! { MatchingInputs { pairs: pairs.clone(), reveal, on_answer } },
         QuestionKind::DragDrop { items, zones } => {
-            rsx! { PlacementInputs { items: items.clone(), zones: zones.clone(), on_answer } }
+            rsx! { PlacementInputs { items: items.clone(), zones: zones.clone(), reveal, on_answer } }
         }
     };
 
@@ -154,7 +186,7 @@ fn QuestionView(question: Question) -> Element {
         None => {
             let mut toast = ctl.toast;
             toast.set(Some(crate::app::Toast {
-                text: "Please answer before submitting.".into(),
+                text: tr("Please answer before submitting.").into(),
                 style: scormcraft_core::schema::FeedbackStyle::Info,
             }));
         }
@@ -168,8 +200,14 @@ fn QuestionView(question: Question) -> Element {
                 if !outside {
                     button { r#type: "button", class: "scormcraft-button", onclick: submit, "{submit_label}" }
                 }
+                if let Some(correct) = verdict {
+                    span { class: if correct { "scormcraft-verdict good" } else { "scormcraft-verdict" },
+                        Icon { path: if correct { icons::CHECK } else { icons::ALERT }, size: 18, stroke: 2.6 }
+                        if correct { {tr("Correct")} } else { {tr("Not quite")} }
+                    }
+                }
                 if let Some(r) = record {
-                    span { class: "scormcraft-attempts", "Attempt {r.attempts}" }
+                    span { class: "scormcraft-attempts", {trf!("Attempt {n}", n = r.attempts)} }
                 }
             }
         }
@@ -212,7 +250,7 @@ fn ChoiceInputs(name: String, choices: Vec<AnswerChoice>, multiple: bool, reveal
 fn TrueFalseInputs(name: String, reveal: Option<bool>, on_answer: EventHandler<Answer>) -> Element {
     let mut picked = use_signal(|| None::<bool>);
     rsx! {
-        for (label, value) in [("True", true), ("False", false)] {
+        for (label, value) in [(mark("True"), true), (mark("False"), false)] {
             label { key: "{label}", class: if reveal == Some(value) { "scormcraft-choice right" } else { "scormcraft-choice" },
                 input {
                     r#type: "radio",
@@ -223,90 +261,86 @@ fn TrueFalseInputs(name: String, reveal: Option<bool>, on_answer: EventHandler<A
                         on_answer.call(Answer::TrueFalse(value));
                     },
                 }
-                span { "{label}" }
+                span { {tr(label)} }
             }
         }
     }
 }
 
 #[component]
-fn TextInput(on_answer: EventHandler<Answer>) -> Element {
+fn TextInput(right: Option<String>, on_answer: EventHandler<Answer>) -> Element {
     let mut text = use_signal(String::new);
     rsx! {
         input {
             class: "scormcraft-text",
             r#type: "text",
-            "aria-label": "Your answer",
+            "aria-label": tr("Your answer"),
             value: "{text}",
             oninput: move |e| {
                 text.set(e.value());
                 on_answer.call(Answer::Text(e.value()));
             },
         }
-    }
-}
-
-/// A select per prompt, offering every match.
-#[component]
-fn MatchingInputs(pairs: Vec<MatchPair>, on_answer: EventHandler<Answer>) -> Element {
-    let ctl = use_context::<Ctl>();
-    let mut chosen = use_signal(BTreeMap::<Id, Id>::new);
-    // Offer the matches in a different order than the prompts.
-    let mut options: Vec<_> = pairs.iter().map(|p| (p.id.clone(), ctl.text(&p.matches))).collect();
-    options.reverse();
-    rsx! {
-        for p in pairs.iter() {
-            label { key: "{p.id}", class: "scormcraft-match",
-                span { "{ctl.text(&p.prompt)}" }
-                select {
-                    onchange: {
-                        let id = p.id.clone();
-                        move |e: Event<FormData>| {
-                            let mut map = chosen.write();
-                            // Back to "Choose…" clears the pick instead of keeping the old one.
-                            match Id::try_from(e.value()) {
-                                Ok(v) => { map.insert(id.clone(), v); }
-                                Err(_) => { map.remove(&id); }
-                            }
-                            on_answer.call(Answer::Pairs(map.clone()));
-                        }
-                    },
-                    option { value: "", "Choose…" }
-                    for (oid, otext) in options.iter() {
-                        option { key: "{oid}", value: "{oid}", "{otext}" }
-                    }
-                }
-            }
+        if let Some(r) = right {
+            p { class: "scormcraft-right-answer", {trf!("Right answer: {answer}", answer = r)} }
         }
     }
 }
 
-/// A select per item, offering every drop zone.
+/// A matching question: each answer is a tile, each term a slot for one.
 #[component]
-fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, on_answer: EventHandler<Answer>) -> Element {
+fn MatchingInputs(pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
     let ctl = use_context::<Ctl>();
-    let mut placed = use_signal(BTreeMap::<Id, String>::new);
+    let tiles: Vec<Tile> = shuffled(&pairs).into_iter().map(|p| Tile { key: p.id.to_string(), label: ctl.text(&p.matches) }).collect();
+    let places: Vec<Place> = pairs
+        .iter()
+        .map(|p| Place { key: p.id.to_string(), label: ctl.text(&p.prompt), right: reveal.then(|| ctl.text(&p.matches)) })
+        .collect();
     rsx! {
-        for item in items.iter() {
-            label { key: "{item.id}", class: "scormcraft-match",
-                span { "{ctl.text(&item.label)}" }
-                select {
-                    onchange: {
-                        let id = item.id.clone();
-                        move |e: Event<FormData>| {
-                            let zone = e.value();
-                            let mut map = placed.write();
-                            // "Choose…" has an empty value: that is unplaced, not a wrong zone.
-                            if zone.is_empty() { map.remove(&id); } else { map.insert(id.clone(), zone); }
-                            on_answer.call(Answer::Placement(map.clone()));
-                        }
-                    },
-                    option { value: "", "Choose…" }
-                    for z in zones.iter() {
-                        option { key: "{z.id}", value: "{z.id}", "{ctl.text(&z.label)}" }
-                    }
-                }
-            }
+        Board {
+            tiles,
+            places,
+            single: true,
+            on_change: move |placed: Placed| {
+                let pairs = placed.iter().filter_map(|(tile, term)| Some((Id::try_from(term.as_str()).ok()?, Id::try_from(tile.as_str()).ok()?)));
+                on_answer.call(Answer::Pairs(pairs.collect()));
+            },
+        }
+    }
+}
+
+/// The pairs in an order that doesn't give the answers away, and that is the
+/// same each time the question shows: by a hash of their ids.
+fn shuffled(pairs: &[MatchPair]) -> Vec<&MatchPair> {
+    let hash = |p: &MatchPair| p.id.as_str().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let mut out: Vec<&MatchPair> = pairs.iter().collect();
+    out.sort_by_key(|p| hash(p));
+    // Chance put them in the order of the prompts: any other will do.
+    if out.iter().zip(pairs).all(|(a, b)| a.id == b.id) && !out.is_empty() {
+        out.rotate_left(1);
+    }
+    out
+}
+
+/// A drag-and-drop question: each item is a tile, each zone takes any
+/// number of them.
+#[component]
+fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
+    let ctl = use_context::<Ctl>();
+    let tiles: Vec<Tile> = items.iter().map(|i| Tile { key: i.id.to_string(), label: ctl.text(&i.label) }).collect();
+    let belongs = |z: &DropZone| items.iter().filter(|i| i.zone == z.id).map(|i| ctl.text(&i.label)).collect::<Vec<_>>().join(", ");
+    let places: Vec<Place> = zones
+        .iter()
+        .map(|z| Place { key: z.id.clone(), label: ctl.text(&z.label), right: reveal.then(|| belongs(z)).map(|r| if r.is_empty() { "–".to_owned() } else { r }) })
+        .collect();
+    rsx! {
+        Board {
+            tiles,
+            places,
+            single: false,
+            on_change: move |placed: Placed| {
+                on_answer.call(Answer::Placement(placed.into_iter().filter_map(|(item, zone)| Some((Id::try_from(item).ok()?, zone))).collect()));
+            },
         }
     }
 }
@@ -322,14 +356,14 @@ pub fn FeedbackDialog() -> Element {
     let retry = !correct && g.left != Some(0);
     // A wrong answer can also be reviewed, when the author set a slide for it.
     let review = if correct { None } else { ctl.engine.peek().remediation(&g.id).cloned() };
-    let title = if correct { "Correct" } else { "Not quite" };
+    let title = if correct { tr("Correct") } else { tr("Not quite") };
     let body = match &g.grade.feedback {
         Some(f) => ctl.text(f),
-        None if correct => "That's right.".to_owned(),
-        None if retry => "That isn't right. Take another look and try again.".to_owned(),
-        None => "That isn't right. The correct answer is now marked.".to_owned(),
+        None if correct => tr("That's right.").to_owned(),
+        None if retry => tr("That isn't right. Take another look and try again.").to_owned(),
+        None => tr("That isn't right. The correct answer is now marked.").to_owned(),
     };
-    let tries = g.left.map(|n| format!("{n} {} left", if n == 1 { "try" } else { "tries" }));
+    let tries = g.left.map(|n| if n == 1 { tr("1 try left").to_owned() } else { trf!("{count} tries left", count = n) });
     let close = move || {
         let mut open = ctl.feedback_open;
         open.set(false);
@@ -363,9 +397,10 @@ pub fn FeedbackDialog() -> Element {
                                 move |_| {
                                     close();
                                     ctl.send(Input::Remediate { question_id: id.clone() });
+                                    crate::focus::focus_id_later(crate::app::ROOT_ID);
                                 }
                             },
-                            "Review the topic"
+                            {tr("Review the topic")}
                         }
                     }
                     if retry {
@@ -377,11 +412,13 @@ pub fn FeedbackDialog() -> Element {
                                 move |_| {
                                     let mut ctl = ctl;
                                     ctl.drafts.write().remove(&id);
-                                    ctl.retry_epoch += 1;
+                                    ctl.checked.write().remove(&id);
+                                    *ctl.retries.write().entry(id.clone()).or_default() += 1;
+                                    ctl.grades.write().remove(&id);
                                     close();
                                 }
                             },
-                            "Try again"
+                            {tr("Try again")}
                         }
                     } else {
                         button {
@@ -391,17 +428,40 @@ pub fn FeedbackDialog() -> Element {
                                 close();
                                 // On to the next slide, when this one's work is done.
                                 let engine = ctl.engine.read();
-                                let done = engine.slide_complete(engine.current_slide());
+                                let answers = &engine.state().answers;
+                                let left = engine.slide_questions().iter().any(|q| !answers.contains_key(&q.base.id));
+                                let done = !left && engine.slide_complete(engine.current_slide());
                                 drop(engine);
                                 if done {
                                     ctl.send(Input::Next);
                                 }
                             },
-                            "Continue"
+                            {tr("Continue")}
                         }
                     }
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn matching_answers_are_shuffled_the_same_way_each_time() {
+        let pair = |n: usize| -> MatchPair {
+            serde_json::from_value(serde_json::json!({ "id": format!("{n:08x}-0000-4000-8000-000000000000"), "prompt": { "en": "a" }, "match": { "en": "b" } })).unwrap()
+        };
+        for len in 2..12 {
+            let pairs: Vec<MatchPair> = (0..len).map(pair).collect();
+            let order = |p: &[MatchPair]| shuffled(p).into_iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+            let once = order(&pairs);
+            assert_eq!(once, order(&pairs));
+            assert_ne!(once, pairs.iter().map(|p| p.id.clone()).collect::<Vec<_>>(), "{len} answers in the order of the prompts");
+            assert_eq!(once.iter().collect::<std::collections::BTreeSet<_>>().len(), len);
+        }
+        assert!(shuffled(&[]).is_empty());
     }
 }

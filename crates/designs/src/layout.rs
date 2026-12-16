@@ -391,6 +391,7 @@ pub fn apply_pack(course: &scormcraft_core::schema::Course, pack: &scormcraft_th
     if theme.logo.is_none() {
         theme.logo = course.theme.logo.clone();
     }
+    scormcraft_theme_packs::keep_saved_styles(&course.theme, &mut theme);
     let mut kept = 0;
     let slides = course
         .slides()

@@ -31,6 +31,10 @@ Contents: [how it fits together](#how-it-fits-together) ·
 [versions of the format](#versions-of-the-format) ·
 [common errors](#common-errors)
 
+The studio can make one too: **New slide > Save this slide to a theme** puts a
+slide and the course's components into a new theme or one of your own, and
+offers the `.scormcrafttheme` file to share.
+
 What there is to work from:
 
 - **[`starter/`](starter/)**: a complete pack folder to copy. It has system
@@ -153,6 +157,7 @@ Field Manual.scormcrafttheme        (a zip)
 | `colorways` | Optional. Up to 24. Each has a unique `id` (`[a-z0-9-]`), a `name`, and a `palette`. |
 | `fonts` | Optional. Up to 16 font entries. |
 | `templates` | Optional. Up to 100. Each has a unique `id` (`[a-z0-9-]`), a `name`, a `category`, an optional `description`, and a `slide`. |
+| `components` | Optional. Up to 100. Each has an `id` (a UUID), a `name`, a `width` and `height`, and `blocks` placed from its top left corner. Authors add them from **Insert > Components**, and a template's slide may hold one (`"type": "component-instance"`, `"componentId"`). Needs SCORMCraft 0.2.2; older versions refuse a pack that has any. |
 
 **Unknown keys at the top level, in a colourway or in a template are
 errors**, so a misspelt `"temlpates"` is caught instead of silently dropped.
@@ -192,9 +197,11 @@ errors**, so a misspelt `"temlpates"` is caught instead of silently dropped.
   text or button, size and colour included. The block remembers it in
   `style.preset`.
 - `questionChrome` (optional) styles the player's question panel:
-  `optionRadius`, `optionBorderColor`, `optionSelectedFill` (solid),
-  `headerFill` (solid) with `headerHeight`, a band across the panel's top,
-  and `submitLabel`, the Submit button's text.
+  `optionRadius`, `optionBorderColor`, `optionSelectedFill`,
+  `headerFill` with `headerHeight`, a band across the panel's top,
+  `submitLabel`, the Submit button's text, and `decoration`, a picture behind
+  the question (`position`: `top-right`, `bottom-left` or `watermark`). Fills
+  can be gradients. Authors can change all of it on the Player page.
 - `player` (optional) is the learner player's layout and look (see
   `docs/player.md`): a preset, regions, and colours, corners and fonts.
 - Colours in `playerChrome`, `questionChrome` and `player` may name theme
@@ -672,7 +679,9 @@ applies a pack to a course file exactly as the studio does.
 
 - Zip: at most 600 entries, 20 MB per file, 64 MB in total once unpacked;
   the upload limit of the server (100 MB by default) applies to the zip.
-- 24 colourways; 64 palette colours; 16 fonts; 100 templates.
+- 24 colourways; 64 palette colours; 16 fonts; 100 templates; 100 components.
+- A component, and a template's slide with its components drawn: up to 5,000
+  objects.
 - A slide: up to 500 blocks, 50 layers.
 - Colour strings are at most 42 characters.
 

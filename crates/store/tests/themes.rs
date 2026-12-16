@@ -74,3 +74,30 @@ async fn deleting_a_built_in_pack_is_remembered() {
     db.delete_theme_pack(&acme.id, "shipped").await.unwrap();
     assert_eq!(db.removed_builtin_packs(&acme.id).await.unwrap(), ["shipped"]);
 }
+
+#[tokio::test]
+async fn an_organisation_keeps_so_many_packs_and_they_count_as_storage() {
+    let db = Database::in_memory().await.unwrap();
+    let acme = db.create_tenant("Acme", "acme").await.unwrap();
+    let globex = db.create_tenant("Globex", "globex").await.unwrap();
+    db.put_theme_pack(&acme.id, pack("shipped", "1.0.0"), true).await.unwrap();
+    assert_eq!(db.storage_used(&acme.id).await.unwrap(), 0, "a shipped pack isn't the organisation's");
+    db.put_theme_pack(&acme.id, pack("p0", "1.0.0"), false).await.unwrap();
+    let one = db.storage_used(&acme.id).await.unwrap();
+    assert_eq!(one, serde_json::to_string(&pack("p0", "1.0.0")).unwrap().len() as u64);
+    db.put_theme_pack(&acme.id, pack("p0", "1.1.0"), false).await.unwrap();
+    assert_eq!(db.storage_used(&acme.id).await.unwrap(), one, "replacing a pack doesn't count it twice");
+
+    for i in 1..MAX_TENANT_PACKS {
+        db.put_theme_pack(&acme.id, pack(&format!("p{i}"), "1.0.0"), false).await.unwrap();
+    }
+    assert!(matches!(db.put_theme_pack(&acme.id, pack("one-more", "1.0.0"), false).await, Err(StoreError::Invalid(_))));
+    db.put_theme_pack(&acme.id, pack("p0", "1.2.0"), false).await.expect("a pack it has can still be updated");
+    db.put_theme_pack(&globex.id, pack("one-more", "1.0.0"), false).await.expect("another organisation has room");
+    db.delete_theme_pack(&acme.id, "p1").await.unwrap();
+    db.put_theme_pack(&acme.id, pack("one-more", "1.0.0"), false).await.expect("deleting one makes room");
+
+    let versions = db.theme_pack_versions(&acme.id).await.unwrap();
+    assert_eq!(versions.iter().find(|v| v.id == "p0").map(|v| (v.version.as_str(), v.builtin)), Some(("1.2.0", false)));
+    assert!(versions.iter().any(|v| v.id == "shipped" && v.builtin));
+}

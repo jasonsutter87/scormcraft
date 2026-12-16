@@ -9,6 +9,7 @@
 //! reference scan. Every change is an op, so undo and redo cover it.
 
 mod action_fields;
+mod all;
 mod condition_fields;
 mod editor;
 mod event_fields;
@@ -27,10 +28,12 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::Trigger;
 use scormcraft_core::Id;
 
+pub use all::Filter;
 pub use pane::TriggersPane;
 pub use pick::{Opt, Select, ValueField};
-pub use refs::{check_name, default_for, delete_ops, new_variable, places_of, usage_of, Usage};
-pub use model::type_name;
+pub use refs::{check_name, default_for, delete_ops, missing_score_variables, new_variable, places_of, usage_of, Usage};
+pub use model::{comparisons_for, type_name};
+pub use condition_fields::{op_key, op_label};
 
 use super::ui::Ui;
 use super::variables::VariablesDialog;
@@ -53,6 +56,10 @@ pub struct TriggerDraft {
 pub fn TriggerOverlays() -> Element {
     let mut ui = use_context::<Ui>();
     rsx! {
+        // Under the editor, which opens over it to change one of its triggers.
+        if (ui.trigger_list)() {
+            all::AllTriggers {}
+        }
         if let Some(draft) = (ui.trigger_editor)() {
             editor::TriggerEditor { key: "{draft.trigger.id}", draft }
         }
@@ -62,12 +69,7 @@ pub fn TriggerOverlays() -> Element {
     }
 }
 
-/// Show or hide the Triggers pane. It takes the Format pane's place.
-pub fn toggle_pane(mut ui: Ui) {
-    let open = !*ui.triggers_pane.peek();
-    ui.triggers_pane.set(open);
-    // The Classic layout docks Triggers beside Properties, not instead of it.
-    if open && crate::skin::store::layout() != crate::skin::Layout::Ribbon {
-        ui.format_pane.set(false);
-    }
+/// Show or hide the Triggers pane.
+pub fn toggle_pane(ui: Ui) {
+    ui.toggle(super::dock::PanelId::Triggers);
 }

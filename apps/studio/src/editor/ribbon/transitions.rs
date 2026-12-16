@@ -8,18 +8,26 @@ use super::{Group, NumberBox, Small, Stack};
 use crate::editor::icons::Icon;
 use crate::editor::actions;
 use crate::editor::Doc;
+use crate::i18n::{mark, tr};
 
 /// Transitions offered in the gallery. The player plays each of these.
-pub const TRANSITIONS: [(TransitionType, &str); 9] = [
-    (TransitionType::None, "None"),
-    (TransitionType::Fade, "Fade"),
-    (TransitionType::SlideLeft, "Push Left"),
-    (TransitionType::SlideRight, "Push Right"),
-    (TransitionType::SlideUp, "Push Up"),
-    (TransitionType::SlideDown, "Push Down"),
-    (TransitionType::Zoom, "Zoom In"),
-    (TransitionType::ZoomOut, "Zoom Out"),
-    (TransitionType::Flip, "Flip"),
+pub const TRANSITIONS: [(TransitionType, &str); 16] = [
+    (TransitionType::None, mark("None")),
+    (TransitionType::Fade, mark("Fade")),
+    (TransitionType::SlideLeft, mark("Push Left")),
+    (TransitionType::SlideRight, mark("Push Right")),
+    (TransitionType::SlideUp, mark("Push Up")),
+    (TransitionType::SlideDown, mark("Push Down")),
+    (TransitionType::Zoom, mark("Zoom In")),
+    (TransitionType::ZoomOut, mark("Zoom Out")),
+    (TransitionType::Flip, mark("Flip")),
+    (TransitionType::Dissolve, mark("Dissolve")),
+    (TransitionType::Push, mark("Push Out")),
+    (TransitionType::Cover, mark("Cover (animation)")),
+    (TransitionType::Uncover, mark("Uncover")),
+    (TransitionType::Cube, mark("Cube")),
+    (TransitionType::Rotate, mark("Rotate")),
+    (TransitionType::Morph, mark("Morph")),
 ];
 
 /// The transitions as a gallery: one row of tiles, scrolled with the arrows,
@@ -30,7 +38,7 @@ fn TransitionGallery(current: TransitionType) -> Element {
     let selected = TRANSITIONS.iter().position(|(k, _)| *k == current);
     rsx! {
         Gallery {
-            label: "Transitions",
+            label: tr("Transitions"),
             count: TRANSITIONS.len(),
             columns: 5,
             rows: 1,
@@ -38,11 +46,11 @@ fn TransitionGallery(current: TransitionType) -> Element {
             open,
             tile: Callback::new(move |i: usize| {
                 let (kind, label) = TRANSITIONS[i];
-                rsx! { TransitionTile { key: "{label}", kind, label: label.to_owned(), on: current == kind } }
+                rsx! { TransitionTile { key: "{label}", kind, label: tr(label).to_owned(), on: current == kind } }
             }),
             div { class: "gallery-all",
                 for (kind, label) in TRANSITIONS {
-                    TransitionTile { key: "{label}", kind, label: label.to_owned(), on: current == kind }
+                    TransitionTile { key: "{label}", kind, label: tr(label).to_owned(), on: current == kind }
                 }
             }
         }
@@ -74,20 +82,29 @@ pub fn TransitionsTab() -> Element {
     let auto = slide.base.advance_behavior == AdvanceBehavior::Auto;
     let delay = slide.base.advance_delay_ms as f64 / 1000.0;
     rsx! {
-        Group { label: "Transition to This Slide",
+        Group { label: mark("Transition to This Slide"),
             TransitionGallery { current }
         }
-        Group { label: "Timing",
+        Group { label: mark("Timing"),
             Stack {
                 NumberBox {
-                    label: "Duration",
+                    label: tr("Duration"),
                     unit: "s",
                     value: seconds,
                     step: 0.1,
                     disabled: current == TransitionType::None,
                     on_change: move |s: f64| actions::patch_slide(doc, "transition.duration", |sl| if let Some(t) = &mut sl.base.transition { t.duration = (s * 1000.0).clamp(1.0, 10_000.0) }),
                 }
-                Small { icon: "apply-all", label: "Apply To All", onclick: move |_| actions::transition_to_all(doc) }
+                label { class: "ribbon-check", title: tr("When the learner goes back from this slide, its transition plays the other way"),
+                    input { r#type: "checkbox", checked: slide.base.transition.as_ref().is_some_and(|t| t.reverse_on_back), disabled: current == TransitionType::None,
+                        onchange: move |e: FormEvent| {
+                            let on = e.checked();
+                            actions::patch_slide(doc, "transition.reverseOnBack", |s| if let Some(t) = &mut s.base.transition { t.reverse_on_back = on });
+                            doc.seal();
+                        } }
+                    span { {tr("Reverse when going back")} }
+                }
+                Small { icon: "apply-all", label: tr("Apply To All"), onclick: move |_| actions::transition_to_all(doc) }
             }
             Stack {
                 label { class: "ribbon-check",
@@ -96,7 +113,7 @@ pub fn TransitionsTab() -> Element {
                         actions::patch_slide(doc, "advanceBehavior", |s| s.base.advance_behavior = if on_click { AdvanceBehavior::User } else { AdvanceBehavior::Auto });
                         doc.seal();
                     } }
-                    span { "On Mouse Click" }
+                    span { {tr("On Mouse Click")} }
                 }
                 label { class: "ribbon-check",
                     input { r#type: "checkbox", checked: auto, onchange: move |e: FormEvent| {
@@ -104,10 +121,10 @@ pub fn TransitionsTab() -> Element {
                         actions::patch_slide(doc, "advanceBehavior", |s| s.base.advance_behavior = if after { AdvanceBehavior::Auto } else { AdvanceBehavior::User });
                         doc.seal();
                     } }
-                    span { "After timeline" }
+                    span { {tr("After timeline")} }
                 }
                 NumberBox {
-                    label: "Wait",
+                    label: tr("Wait"),
                     unit: "s",
                     value: delay,
                     step: 0.5,

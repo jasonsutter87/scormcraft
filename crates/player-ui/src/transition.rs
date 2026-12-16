@@ -23,6 +23,32 @@ pub struct Moves {
     pub leave_on_top: bool,
 }
 
+/// [`moves`], or with `back` the same transition run backwards: what slid in
+/// from the right slides out to it again.
+pub fn moves_going(kind: TransitionType, back: bool) -> Moves {
+    use TransitionType::*;
+    if !back {
+        return moves(kind);
+    }
+    let (enter, leave, leave_on_top) = match kind {
+        SlideLeft => return moves(SlideRight),
+        SlideRight => return moves(SlideLeft),
+        SlideUp => return moves(SlideDown),
+        SlideDown => return moves(SlideUp),
+        Zoom => return moves(ZoomOut),
+        ZoomOut => return moves(Zoom),
+        Push => ("scormcraft-enter-right", "scormcraft-leave-right", false),
+        // The slide that covered the other slides off it.
+        Cover => ("", "scormcraft-leave-uncover-right", true),
+        // The slide that was uncovered is covered again.
+        Uncover => ("scormcraft-enter-cover-right", "scormcraft-leave-hold", false),
+        Cube => ("scormcraft-enter-cube-right", "scormcraft-leave-cube-right", false),
+        // The same either way.
+        None | Fade | Dissolve | Flip | Rotate | Morph => return moves(kind),
+    };
+    Moves { enter, leave, leave_on_top }
+}
+
 /// The classes in `player.css` for each transition.
 pub fn moves(kind: TransitionType) -> Moves {
     use TransitionType::*;
@@ -64,6 +90,8 @@ pub struct Leaving {
     pub view: View,
     pub kind: TransitionType,
     pub duration_ms: f64,
+    /// The learner is going back, and the transition runs in reverse.
+    pub back: bool,
 }
 
 /// The slide leaving, drawn as it last looked, under or over the new one.
@@ -73,7 +101,7 @@ pub fn Outgoing(leaving: Leaving) -> Element {
     let env = use_context::<Env>();
     let view = leaving.view.clone();
     use_context_provider(|| Env { view: Signal::new(view), emit: Callback::new(|_| {}), ..env });
-    let m = moves(leaving.kind);
+    let m = moves_going(leaving.kind, leaving.back);
     let z = if m.leave_on_top { 2 } else { 0 };
     rsx! {
         div {
@@ -169,6 +197,24 @@ mod tests {
             }
         }
         assert_eq!(moves(None).enter, "");
+    }
+
+    #[test]
+    fn what_moves_sideways_comes_back_the_other_way() {
+        use TransitionType::*;
+        for k in [SlideLeft, SlideRight, SlideUp, SlideDown, Push, Cover, Uncover, Cube, Zoom, ZoomOut] {
+            assert_ne!(moves(k), moves_going(k, true), "{k:?}");
+            assert_eq!(moves(k), moves_going(k, false));
+        }
+        // Every class a transition names is in the stylesheet.
+        let css = include_str!("player.css");
+        for k in [Fade, SlideLeft, SlideRight, SlideUp, SlideDown, Zoom, ZoomOut, Flip, Rotate, Cube, Cover, Uncover, Push, Morph, Dissolve] {
+            for m in [moves(k), moves_going(k, true)] {
+                for c in [m.enter, m.leave].into_iter().filter(|c| !c.is_empty()) {
+                    assert!(css.contains(&format!(".{c} {{")), "{c}");
+                }
+            }
+        }
     }
 
     #[test]

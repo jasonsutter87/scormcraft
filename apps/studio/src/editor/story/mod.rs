@@ -32,6 +32,8 @@ use super::icons::Icon;
 use super::thumbnails::{add_scene, is_heavy, RenameField, DRAWN_AT_FIRST};
 use super::ui::Ui;
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Height of the header over the map, in screen pixels.
 const HEADER_H: f64 = 52.0;
@@ -130,7 +132,7 @@ pub fn StoryView() -> Element {
             id: "{dom_id}",
             class: "story",
             role: "region",
-            "aria-label": "Story View",
+            "aria-label": tr("Story View"),
             // Focus lives inside, so Escape reaches the editor's shortcuts
             // wherever on the map the learner last clicked. Tab stays on the
             // map: the editor underneath is not reachable until it closes.
@@ -145,25 +147,25 @@ pub fn StoryView() -> Element {
             header { class: "story-head", style: "height:{HEADER_H}px;",
                 button { r#type: "button", class: "studio-button ghost", onclick: move |_| ui.story.set(false),
                     Icon { name: "arrow-left" }
-                    span { "Back to slide" }
+                    span { {tr("Back to slide")} }
                 }
-                strong { class: "story-title", "Story View" }
-                span { class: "story-count", "{scenes} scenes · {slides} slides" }
+                strong { class: "story-title", {tr("Story View")} }
+                span { class: "story-count", {trf!("{scenes} scenes · {slides} slides", scenes = scenes, slides = slides)} }
                 span { class: "studio-spacer" }
                 Legend {}
-                label { class: "story-flow-toggle", title: "Arrows between each slide and the next",
+                label { class: "story-flow-toggle", title: tr("Arrows between each slide and the next"),
                     input { r#type: "checkbox", checked: show_flow(), onchange: move |e| show_flow.set(e.checked()) }
-                    span { "Slide order" }
+                    span { {tr("Slide order")} }
                 }
                 button { r#type: "button", class: "studio-button ghost", onclick: move |_| add_scene(doc),
                     Icon { name: "add" }
-                    span { "Scene" }
+                    span { {tr("Scene")} }
                 }
                 span { class: "story-zoom",
-                    button { r#type: "button", "aria-label": "Zoom out", onclick: move |_| { let (w, h) = size(); zoom_by(1.0 / ZOOM_STEP, (w / 2.0, h / 2.0)) }, "−" }
+                    button { r#type: "button", "aria-label": tr("Zoom out"), onclick: move |_| { let (w, h) = size(); zoom_by(1.0 / ZOOM_STEP, (w / 2.0, h / 2.0)) }, "−" }
                     span { class: "story-percent", "{percent}%" }
-                    button { r#type: "button", "aria-label": "Zoom in", onclick: move |_| { let (w, h) = size(); zoom_by(ZOOM_STEP, (w / 2.0, h / 2.0)) }, "+" }
-                    button { r#type: "button", class: "tool", title: "Fit everything", "aria-label": "Fit everything", onclick: move |_| fit_now(content),
+                    button { r#type: "button", "aria-label": tr("Zoom in"), onclick: move |_| { let (w, h) = size(); zoom_by(ZOOM_STEP, (w / 2.0, h / 2.0)) }, "+" }
+                    button { r#type: "button", class: "tool", title: tr("Fit everything"), "aria-label": tr("Fit everything"), onclick: move |_| fit_now(content),
                         Icon { name: "fit", size: 18 }
                     }
                 }
@@ -223,11 +225,11 @@ pub fn StoryView() -> Element {
 #[component]
 fn Legend() -> Element {
     rsx! {
-        span { class: "story-legend", "aria-label": "Legend",
-            span { class: "story-key trigger", "Jump" }
-            span { class: "story-key block", "Button" }
-            span { class: "story-key remediation", "Wrong answer" }
-            span { class: "story-key path", "Branch" }
+        span { class: "story-legend", "aria-label": tr("Legend"),
+            span { class: "story-key trigger", {tr("Jump")} }
+            span { class: "story-key block", {tr("Button")} }
+            span { class: "story-key remediation", {tr("Wrong answer")} }
+            span { class: "story-key path", {tr("Branch")} }
         }
     }
 }
@@ -402,7 +404,7 @@ fn SceneCard(scene: Scene, rect: Rect, dragging: Signal<Option<Id>>, menu: Signa
                         r#type: "button",
                         id: "{name_id}",
                         class: "story-scene-name",
-                        title: "Double-click, or press Enter, to rename",
+                        title: tr("Double-click, or press Enter, to rename"),
                         ondoubleclick: {
                             let rename = rename.clone();
                             move |_| renaming.set(Some(rename.clone()))
@@ -426,7 +428,7 @@ fn SceneCard(scene: Scene, rect: Rect, dragging: Signal<Option<Id>>, menu: Signa
                     span { class: "story-scene-count", "{scene.slides.len()}" }
                 }
                 span { class: "studio-spacer" }
-                button { r#type: "button", class: "tool", title: "Add a slide to this scene", "aria-label": "Add a slide to {scene.name}",
+                button { r#type: "button", class: "tool", title: tr("Add a slide to this scene"), "aria-label": trf!("Add a slide to {name}", name = scene.name),
                     onclick: move |_| add_slide_after(doc, last.clone()),
                     Icon { name: "add", size: 16 }
                 }
@@ -446,9 +448,9 @@ fn add_slide_after(mut doc: Doc, last: Option<Id>) {
 fn kind_label(kind: &SlideKind) -> &'static str {
     match kind {
         SlideKind::Content => "",
-        SlideKind::Quiz { .. } => "Quiz",
-        SlideKind::QuizPool { .. } => "Pool",
-        SlideKind::Results { .. } => "Results",
+        SlideKind::Quiz { .. } => tr("Quiz"),
+        SlideKind::QuizPool { .. } => tr("Pool"),
+        SlideKind::Results { .. } => tr("Results"),
     }
 }
 
@@ -538,7 +540,7 @@ fn SlideNode(
                 r#type: "button",
                 id: "{frame_id}",
                 class: "story-frame",
-                "aria-label": "Slide {number}: {slide.base.name}. Press Enter or double-click to open.",
+                "aria-label": trf!("Slide {number}: {name}. Press Enter or double-click to open.", number = number, name = slide.base.name),
                 "aria-current": if current { "true" } else { "false" },
                 "aria-keyshortcuts": "Enter F2 Shift+F10",
                 style: "width:{rect.w}px;height:{rect.h}px;",
@@ -571,16 +573,16 @@ fn SlideNode(
                 },
                 div { class: "thumb-stage", style: "transform:scale({scale});width:{stage.width}px;height:{stage.height}px;",
                     if heavy() && !current {
-                        div { class: "thumb-heavy", title: "Too large to preview here", span { "{slide.base.name}" } }
+                        div { class: "thumb-heavy", title: tr("Too large to preview here"), span { "{slide.base.name}" } }
                     } else if (legible() && in_view()) || current {
                         Stage { slide_id: id.clone() }
                     }
                 }
             }
             div { class: "story-badges",
-                if start { span { class: "story-badge start", title: "The course opens here", Icon { name: "flag", size: 12 } "Start" } }
+                if start { span { class: "story-badge start", title: tr("The course opens here"), Icon { name: "flag", size: 12 } {tr("Start")} } }
                 if !kind.is_empty() { span { class: "story-badge kind", "{kind}" } }
-                if layers > 0 { span { class: "story-badge", title: "{layers} layer(s)", Icon { name: "layers", size: 12 } "{layers}" } }
+                if layers > 0 { span { class: "story-badge", title: trf!("{count} layer(s)", count = layers), Icon { name: "layers", size: 12 } "{layers}" } }
                 if !warnings.is_empty() {
                     span { class: "story-badge bad", title: "{warnings.join(\"\\n\")}", Icon { name: "warning", size: 12 } "{warnings.len()}" }
                 }
@@ -600,7 +602,7 @@ fn SlideNode(
                     }
                 } else {
                     span { class: "story-num", "{number}" }
-                    span { class: "story-name", title: "Double-click to rename", ondoubleclick: move |_| renaming.set(Some(Target::Slide(rename_id.clone()))), "{slide.base.name}" }
+                    span { class: "story-name", title: tr("Double-click to rename"), ondoubleclick: move |_| renaming.set(Some(Target::Slide(rename_id.clone()))), "{slide.base.name}" }
                 }
             }
         }
@@ -625,7 +627,7 @@ fn StoryMenu(target: Target, x: f64, y: f64, menu: Signal<MenuState>, renaming: 
             id: "{dom_id}",
             class: "context-menu",
             role: "menu",
-            "aria-label": "Story commands",
+            "aria-label": tr("Story commands"),
             style: "left:{x}px;top:{y}px;",
             onmounted: {
                 let dom_id = dom_id.clone();
@@ -645,27 +647,27 @@ fn StoryMenu(target: Target, x: f64, y: f64, menu: Signal<MenuState>, renaming: 
                     let (a, b, c, d) = (id.clone(), id.clone(), id.clone(), id.clone());
                     let alone = only_slide(&doc.course.read(), &id);
                     rsx! {
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); open_slide(doc, ui, &a) }, "Open slide" }
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ui.slide_props.set(Some(b.clone())) }, "Slide Properties…" }
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(Target::Slide(c.clone()))) }, "Rename" }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); open_slide(doc, ui, &a) }, {tr("Open slide")} }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ui.slide_props.set(Some(b.clone())) }, {tr("Slide Properties…")} }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(Target::Slide(c.clone()))) }, {tr("Rename")} }
                         hr {}
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::new_slide(doc, NewSlideLayout::TitleAndContent) }, "New slide after" }
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::duplicate_slide(doc) }, "Duplicate" }
-                        button { r#type: "button", role: "menuitem", disabled: alone, onclick: move |_| { close(); doc.slide.set(d.clone()); actions::delete_slide(doc) }, "Delete" }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::new_slide(doc, NewSlideLayout::TitleAndContent) }, {tr("New slide after")} }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); actions::duplicate_slide(doc) }, {tr("Duplicate")} }
+                        button { r#type: "button", role: "menuitem", disabled: alone, onclick: move |_| { close(); doc.slide.set(d.clone()); actions::delete_slide(doc) }, {tr("Delete")} }
                         hr {}
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); add_scene(doc) }, "New scene" }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); add_scene(doc) }, {tr("New scene")} }
                     }
                 }
                 Target::Scene(id) => {
                     let (a, c, d) = (id.clone(), id.clone(), id.clone());
                     let last = doc.course.read().scenes.iter().find(|s| s.id == id).and_then(|s| s.slides.last().map(|x| x.id().clone()));
                     rsx! {
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(Target::Scene(a.clone()))) }, "Rename scene" }
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); add_slide_after(doc, last.clone()) }, "New slide in scene" }
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ops::duplicate_scene(doc, &c) }, "Duplicate scene" }
-                        button { r#type: "button", role: "menuitem", disabled: scenes < 2, onclick: move |_| { close(); ops::delete_scene(doc, &d) }, "Delete scene" }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); renaming.set(Some(Target::Scene(a.clone()))) }, {tr("Rename scene")} }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); add_slide_after(doc, last.clone()) }, {tr("New slide in scene")} }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); ops::duplicate_scene(doc, &c) }, {tr("Duplicate scene")} }
+                        button { r#type: "button", role: "menuitem", disabled: scenes < 2, onclick: move |_| { close(); ops::delete_scene(doc, &d) }, {tr("Delete scene")} }
                         hr {}
-                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); add_scene(doc) }, "New scene" }
+                        button { r#type: "button", role: "menuitem", onclick: move |_| { close(); add_scene(doc) }, {tr("New scene")} }
                     }
                 }
             }

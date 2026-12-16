@@ -6,17 +6,19 @@ use web_sys::wasm_bindgen::JsCast;
 use web_sys::{AudioBuffer, AudioContext, HtmlAudioElement};
 
 use crate::editor::voiceover::peaks::Peaks;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Decode a recording (any format the browser plays) into its levels.
 pub async fn decode(bytes: &[u8]) -> Result<Peaks, String> {
-    let ctx = AudioContext::new().map_err(|_| "This browser can't decode audio".to_owned())?;
+    let ctx = AudioContext::new().map_err(|_| tr("This browser can't decode audio").to_owned())?;
     let buffer = Uint8Array::from(bytes).buffer();
     let decoded = match ctx.decode_audio_data(&buffer) {
         Ok(p) => wait(p).await,
         Err(_) => Err(()),
     };
     let _ = ctx.close();
-    let audio: AudioBuffer = decoded.ok().and_then(|v| v.dyn_into().ok()).ok_or_else(|| "The recording couldn't be read".to_owned())?;
+    let audio: AudioBuffer = decoded.ok().and_then(|v| v.dyn_into().ok()).ok_or_else(|| tr("The recording couldn't be read").to_owned())?;
     // The loudest of the channels at each moment.
     let mut mono = audio.get_channel_data(0).unwrap_or_default();
     for ch in 1..audio.number_of_channels() {
@@ -39,7 +41,7 @@ async fn wait(p: Promise) -> Result<web_sys::wasm_bindgen::JsValue, ()> {
 pub async fn fetch_and_decode(url: &str) -> Result<Peaks, String> {
     let res = gloo_net::http::Request::get(url).send().await.map_err(|e| e.to_string())?;
     if !res.ok() {
-        return Err(format!("The recording couldn't be loaded (HTTP {})", res.status()));
+        return Err(trf!("The recording couldn't be loaded (HTTP {status})", status = res.status()));
     }
     let bytes = res.binary().await.map_err(|e| e.to_string())?;
     decode(&bytes).await

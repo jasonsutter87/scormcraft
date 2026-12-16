@@ -40,6 +40,18 @@ pub fn looks_like(mime: &str, b: &[u8]) -> bool {
     }
 }
 
+/// Most bytes of an SVG file that is read through.
+pub const MAX_SVG: usize = 16 * 1024 * 1024;
+
+/// Would this file, if it is a drawing, take too long to draw? One small
+/// file can show its own parts millions of times. Needs the whole file.
+pub fn too_heavy(mime: &str, b: &[u8]) -> bool {
+    mime.trim().eq_ignore_ascii_case("image/svg+xml")
+        && (b.len() > MAX_SVG
+            // Not text a browser reads as these bytes: UTF-16, say.
+            || std::str::from_utf8(b).map_or(true, |t| crate::schema::drawing_weight(t.trim_start_matches('\u{feff}')) > crate::limits::MAX_SLIDE_WEIGHT))
+}
+
 /// Is the first element of this (lower-cased) document an `<svg`? Only an XML
 /// declaration, comments, a doctype and white space may come before it, so a
 /// page that merely mentions `<svg` somewhere is not an image.
@@ -72,6 +84,20 @@ fn svg_root(mut t: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_drawing_that_repeats_itself_is_too_heavy_to_keep() {
+        let mut s = String::from("<svg xmlns='http://www.w3.org/2000/svg'><g id='a0'><rect/></g>");
+        for l in 1..=6 {
+            s += &format!("<g id='a{l}'>{}</g>", format!("<use href='#a{}'/>", l - 1).repeat(10));
+        }
+        s += "</svg>";
+        assert!(too_heavy("image/svg+xml", s.as_bytes()));
+        assert!(too_heavy(" IMAGE/SVG+XML", format!("\u{feff}{s}").as_bytes()));
+        assert!(too_heavy("image/svg+xml", b"\xff\xfe<\0s\0"), "not read as a browser would");
+        assert!(!too_heavy("image/png", s.as_bytes()));
+        assert!(!too_heavy("image/svg+xml", b"<svg xmlns='http://www.w3.org/2000/svg'><rect fill='#fff'/></svg>"));
+    }
 
     #[test]
     fn media_is_recognised_by_its_bytes() {

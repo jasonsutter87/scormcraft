@@ -103,6 +103,11 @@ pub fn storage_set(key: &str, value: &str) {
     }
 }
 
+/// The browser's language, such as `es-MX`.
+pub async fn system_language() -> Option<String> {
+    web_sys::window()?.navigator().language()
+}
+
 /// Set an attribute on the page's root element.
 pub fn set_root_attr(name: &str, value: &str) {
     if let Some(d) = document().and_then(|d| d.document_element()) {

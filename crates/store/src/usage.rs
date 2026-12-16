@@ -1,5 +1,5 @@
-//! What an organisation stores, for its quota: its media files plus the
-//! documents of every saved revision of its courses. (A course's current
+//! What an organisation stores, for its quota: its media files, the theme
+//! packs it added, and the documents of every saved revision of its courses. (A course's current
 //! document is also its newest revision, so it is counted once.)
 
 use scormcraft_core::Id;
@@ -29,8 +29,21 @@ pub(crate) async fn add_doc_bytes(conn: &libsql::Connection, tenant: &Id, delta:
     Ok(())
 }
 
+/// How many theme packs an organisation added, and their size together,
+/// leaving out `except`. The ones SCORMCraft installs aren't counted.
+pub(crate) async fn theme_packs(conn: &libsql::Connection, tenant: &Id, except: &str) -> Result<(usize, u64)> {
+    let mut rows = conn
+        .query(
+            "SELECT COUNT(*), COALESCE(SUM(bytes), 0) FROM theme_packs WHERE tenant_id = ?1 AND builtin = 0 AND id <> ?2",
+            [tenant.as_str(), except],
+        )
+        .await?;
+    let Some(row) = rows.next().await? else { return Ok((0, 0)) };
+    Ok((row.get::<i64>(0)?.max(0) as usize, row.get::<i64>(1)?.max(0) as u64))
+}
+
 pub(crate) async fn used(conn: &libsql::Connection, tenant: &Id) -> Result<u64> {
-    Ok(asset_bytes(conn, tenant).await? + doc_bytes(conn, tenant).await?)
+    Ok(asset_bytes(conn, tenant).await? + doc_bytes(conn, tenant).await? + theme_packs(conn, tenant, "").await?.1)
 }
 
 /// Room set aside for an upload that is being written; given back on drop
@@ -77,7 +90,7 @@ impl Database {
         Ok(Reservation { map: self.reserved.clone(), tenant: tenant.as_str().to_owned(), allowed })
     }
 
-    /// Bytes the organisation has stored: media files and saved revisions.
+    /// Bytes the organisation has stored: media files, theme packs and saved revisions.
     pub async fn storage_used(&self, tenant: &Id) -> Result<u64> {
         used(&*self.conn().await, tenant).await
     }

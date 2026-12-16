@@ -11,6 +11,7 @@ use crate::editor::statusbar::SaveText;
 use crate::editor::ui::Ui;
 use crate::editor::Doc;
 use crate::{Route, UserMenu};
+use crate::i18n::tr;
 
 #[component]
 pub fn TopBar() -> Element {
@@ -26,27 +27,27 @@ pub fn TopBar() -> Element {
 
     rsx! {
         header { class: "topbar",
-            Link { class: "topbar-brand", to: Route::Library {}, title: "All courses",
+            Link { class: "topbar-brand", to: Route::Library {}, title: tr("All courses"),
                 span { class: "brand-mark", "aria-hidden": "true" }
                 span { "SCORMCraft" }
             }
-            button { r#type: "button", class: "topbar-menu", onclick: move |_| ui.backstage.set(true), "File" }
+            button { r#type: "button", class: "topbar-menu", onclick: move |_| ui.backstage.set(true), {tr("File")} }
             TitleField {}
             SaveText {}
             span { class: "studio-spacer" }
-            Tool { icon: "undo", title: "Undo (⌘Z)", disabled: !can_undo, onclick: move |_| doc.undo() }
-            Tool { icon: "redo", title: "Redo (⇧⌘Z)", disabled: !can_redo, onclick: move |_| doc.redo() }
+            Tool { icon: "undo", title: tr("Undo (⌘Z)"), disabled: !can_undo, onclick: move |_| doc.undo() }
+            Tool { icon: "redo", title: tr("Redo (⇧⌘Z)"), disabled: !can_redo, onclick: move |_| doc.redo() }
             crate::editor::review::ReviewButton {}
-            button { r#type: "button", class: "studio-button ghost", title: "Play from this slide (⇧F5)", onclick: move |_| play(true),
+            button { r#type: "button", class: "studio-button ghost", title: tr("Play from this slide (⇧F5)"), onclick: move |_| play(true),
                 Icon { name: "play-here" }
-                span { "Preview" }
+                span { {tr("Preview")} }
             }
-            button { r#type: "button", class: "studio-button", title: "Play from the beginning (F5)", onclick: move |_| play(false),
+            button { r#type: "button", class: "studio-button", title: tr("Play from the beginning (F5)"), onclick: move |_| play(false),
                 Icon { name: "play" }
-                span { "Present" }
+                span { {tr("Present")} }
             }
             if crate::LOCAL {
-                Link { class: "studio-button ghost", to: Route::Assets {}, title: "Your images, audio and video", "Assets" }
+                Link { class: "studio-button ghost", to: Route::Assets {}, title: tr("Your images, audio and video"), {tr("Assets")} }
             } else {
                 UserMenu {}
             }
@@ -64,8 +65,8 @@ pub(super) fn TitleField() -> Element {
     rsx! {
         input {
             class: "topbar-title",
-            "aria-label": "Course title",
-            placeholder: "Untitled course",
+            "aria-label": tr("Course title"),
+            placeholder: tr("Untitled course"),
             value: "{title}",
             oninput: move |e| {
                 let mut m = meta.clone();

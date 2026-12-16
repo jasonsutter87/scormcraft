@@ -61,9 +61,9 @@ impl<'a> Lookup<'a> {
     pub fn paths(&self) -> Vec<(Id, String)> {
         let mut out = Vec::new();
         for b in self.slide.all_blocks() {
-            let name = b.base.name.clone().unwrap_or_else(|| b.kind.type_name().to_owned());
+            let name = b.base.name.clone().unwrap_or_else(|| crate::editor::inspector::type_label(b.kind.type_name()));
             for m in &b.base.motion_paths {
-                out.push((m.id.clone(), format!("{name} path ({})", crate::editor::effects::path_name(m.kind).to_lowercase())));
+                out.push((m.id.clone(), crate::trf!("{name} path ({shape})", name = name, shape = crate::editor::effects::path_name(m.kind).to_lowercase())));
             }
         }
         out

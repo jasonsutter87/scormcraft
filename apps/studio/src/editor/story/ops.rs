@@ -8,16 +8,18 @@ use scormcraft_core::Id;
 use scormcraft_edit::{slide_with_fresh_ids, Op};
 
 use crate::editor::Doc;
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 /// Why a slide can't be dropped where it was.
-pub const LAST_SLIDE: &str = "A scene needs at least one slide, so its last slide can't be moved out.";
+pub const LAST_SLIDE: &str = mark("A scene needs at least one slide, so its last slide can't be moved out.");
 
 /// The `MoveSlide` that puts `slide` at `index` in `scene` (the slide takes
 /// the place of the one that was there), or why it can't be done. Dropping
 /// past the end appends.
 pub fn move_op(course: &Course, slide: &Id, scene: &Id, index: usize) -> Result<Option<Op>, &'static str> {
-    let from = course.scenes.iter().find(|s| s.slides.iter().any(|x| x.id() == slide)).ok_or("That slide no longer exists.")?;
-    let to = course.scenes.iter().find(|s| &s.id == scene).ok_or("That scene no longer exists.")?;
+    let from = course.scenes.iter().find(|s| s.slides.iter().any(|x| x.id() == slide)).ok_or(mark("That slide no longer exists."))?;
+    let to = course.scenes.iter().find(|s| &s.id == scene).ok_or(mark("That scene no longer exists."))?;
     let same = from.id == to.id;
     if !same && from.slides.len() == 1 {
         return Err(LAST_SLIDE);
@@ -38,7 +40,7 @@ pub fn move_slide(mut doc: Doc, slide: &Id, scene: &Id, index: usize) {
             doc.edit(op, None);
         }
         Ok(None) => {}
-        Err(why) => doc.last_error.set(Some(why.to_owned())),
+        Err(why) => doc.last_error.set(Some(tr(why).to_owned())),
     }
 }
 
@@ -46,7 +48,7 @@ pub fn move_slide(mut doc: Doc, slide: &Id, scene: &Id, index: usize) {
 pub fn copy_of(scene: &Scene) -> Scene {
     let mut copy = scene.clone();
     copy.id = Id::new();
-    copy.name = format!("{} copy", scene.name);
+    copy.name = trf!("{name} copy", name = scene.name);
     copy.slides = scene.slides.iter().map(slide_with_fresh_ids).collect();
     copy
 }

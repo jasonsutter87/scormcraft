@@ -14,13 +14,14 @@ use crate::ctx::{Layout, Layouts, Notes, Shared};
 use crate::error::ImportError;
 use crate::media::MediaFiles;
 use crate::slide;
-use crate::story::{Story, VarType};
+use crate::story::{Story, VarType, MAX_SCENES, MAX_SLIDES};
 use crate::text::{self, Scheme};
 use crate::xml::{self, attr, child, children, descendants};
 use crate::Imported;
 
-/// Most scenes a course may hold.
-const MAX_SCENES: usize = 100;
+/// Most XML nodes of all slides, layouts and masters together: they are all
+/// kept parsed until the import is done. Real courses have a few thousand a slide.
+const MAX_TOTAL_NODES: usize = 4_000_000;
 /// Most bytes of JSON the converted course may take.
 pub(crate) const MAX_COURSE_BYTES: usize = 64 * 1024 * 1024;
 /// Most resources the player lists.
@@ -36,11 +37,18 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     let texts: Vec<Vec<String>> =
         story.scenes.iter().map(|s| s.slides.iter().map(|p| pkg.get(p).map(xml::text).unwrap_or_default()).collect()).collect();
     let mut docs: Vec<Vec<Option<Document>>> = Vec::new();
+    let mut nodes = 0usize;
     for scene in &texts {
         let mut parsed = Vec::new();
         for t in scene {
             match crate::xml::parse(t) {
-                Ok(d) => parsed.push(Some(d)),
+                Ok(d) => {
+                    nodes += d.root().descendants().len();
+                    if nodes > MAX_TOTAL_NODES {
+                        return Err(ImportError::Limit("number of objects in the project"));
+                    }
+                    parsed.push(Some(d));
+                }
                 Err(roxmltree::Error::NodesLimitReached) => return Err(ImportError::Limit("slide size or nesting")),
                 Err(_) => parsed.push(None),
             }
@@ -118,7 +126,8 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         assets: Default::default(),
         notes: Notes::default(),
         locale: locale.clone(),
-        vars: story.vars.iter().map(|v| (v.guid.clone(), (Id::with_prefix("var"), v.kind))).collect(),
+        vars: story.vars.iter().filter(|v| !v.score).map(|v| (v.guid.clone(), (Id::with_prefix("var"), v.kind))).collect(),
+        score_vars: story.vars.iter().filter(|v| v.score).map(|v| (v.guid.clone(), Id::with_prefix("var"))).collect(),
         slides: slide_ids,
         backgrounds: layout_backgrounds(pkg, &schemes, &layouts),
         pass_score: story.pass_score,
@@ -128,8 +137,11 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         neighbours,
         lightbox_slides: Default::default(),
         layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
+        layout_work: crate::ctx::MAX_LAYOUT_WORK,
+        layout_weights: Default::default(),
         layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
         layout_sizes: Default::default(),
+        behind: Default::default(),
     };
 
     let mut scenes: Vec<Scene> = Vec::new();
@@ -170,9 +182,11 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     if scenes.is_empty() {
         return Err(ImportError::Empty);
     }
-    if scenes.len() > MAX_SCENES {
-        sh.notes.add(format!("Only the first {MAX_SCENES} scenes were imported."));
-        scenes.truncate(MAX_SCENES);
+    if story.cut {
+        sh.notes.add(format!("This project is very large: only its first {MAX_SCENES} scenes and {MAX_SLIDES} slides were imported."));
+    }
+    if story.repeated_slides > 0 {
+        sh.notes.add(format!("{} slides are listed more than once in the project and were imported once.", story.repeated_slides));
     }
 
     // A slide that only shows in a lightbox isn't a stop in the menu.
@@ -180,8 +194,20 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         slide.base.show_in_menu = false;
     }
 
+    let masters = crate::masters::make(&mut scenes, &std::mem::take(&mut sh.behind));
     general_notes(&mut sh, &story, pkg, &texts, &scenes);
-    let variables = story.vars.iter().filter_map(|v| variable(&sh, v)).collect::<Vec<_>>();
+    let mut variables = story.vars.iter().filter_map(|v| variable(&sh, v)).collect::<Vec<_>>();
+    // Every quiz course has the score variables; keep the ones a trigger tests.
+    let tested = tested_variables(&scenes);
+    let mut quizzes = std::collections::BTreeSet::new();
+    for v in story.vars.iter().filter(|v| v.score) {
+        let Some(id) = sh.score_vars.get(&v.guid).filter(|id| tested.contains(id)) else { continue };
+        quizzes.insert(v.name.rsplit_once('.').map_or("", |(quiz, _)| quiz));
+        variables.push(Variable { id: id.clone(), name: v.name.clone(), kind: VariableType::Number, default_value: ScalarValue::Number(0.0), scope: VariableScope::Course, system: true });
+    }
+    if quizzes.len() > 1 {
+        sh.notes.add("Triggers test the score of more than one quiz. SCORMCraft keeps one score for the whole course, so they all read that one: check them.".to_owned());
+    }
     let player = player_config(&mut sh, pkg);
     let props = core_properties(pkg);
 
@@ -205,6 +231,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         "metadata": metadata,
         "stageSize": { "width": width.round().clamp(320.0, 7680.0) as u32, "height": height.round().clamp(240.0, 4320.0) as u32 },
         "scenes": scenes,
+        "slideMasters": masters,
         "variables": variables,
         "player": player,
     });
@@ -240,6 +267,21 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     }
 }
 
+/// The variables a trigger tests or listens to.
+fn tested_variables(scenes: &[Scene]) -> std::collections::HashSet<&Id> {
+    let mut out = std::collections::HashSet::new();
+    for t in scenes.iter().flat_map(|s| &s.slides).flat_map(|s| &s.base.triggers) {
+        if let scormcraft_core::schema::TriggerEvent::VariableChange { variable_id } = &t.event {
+            out.insert(variable_id);
+        }
+        for c in &t.conditions {
+            out.insert(&c.variable_id);
+            out.extend(&c.compare_variable_id);
+        }
+    }
+    out
+}
+
 fn variable(sh: &Shared, v: &crate::story::StoryVar) -> Option<Variable> {
     let (id, _) = sh.vars.get(&v.guid)?.clone();
     let (kind, default_value) = match v.kind {
@@ -269,7 +311,7 @@ fn general_notes(sh: &mut Shared, story: &Story, pkg: &Package, texts: &[Vec<Str
         sh.notes.add(format!("{} slides in question banks were not imported.", story.bank_slides));
     }
     if pkg.paths_under("story/slideMasters/").next().is_some() {
-        sh.notes.add("Slide masters were not imported as masters: each slide and layer shows its layout's objects (and its master's, where the master shows them), locked, behind its own; masters' plain background colours, colours and fonts came over.");
+        sh.notes.add("Slide masters: a layout that several slides share became a master (Slides > Slide Master), so changing it changes all of them. Layers, and slides alone on their layout, show its objects as locked copies; so do all slides for objects that do something, such as buttons and what triggers act on.");
     }
     let themed = texts.iter().flatten().any(|t| t.contains("schemeClr") || t.contains("=&quot;dk") || t.contains("=&quot;lt") || t.contains("=&quot;accent"));
     if themed && master_schemes(pkg).is_empty() {

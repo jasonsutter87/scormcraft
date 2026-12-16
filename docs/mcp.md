@@ -49,7 +49,7 @@ claude mcp add scormcraft -- /path/to/scormcraft mcp
 
 Exporting a course folder needs the course player. With the SCORMCraft app installed
 on a Mac it is found on its own; anywhere else, set `SCORMCRAFT_PLAYER_DIR` to a built
-player (`cd apps/player-web && dx build --platform web --profile player`). Courses in
+player (`cd apps/player-web && dx build --platform web --profile player --debug-symbols false`). Courses in
 the app are exported by the app.
 
 ## Tools
@@ -80,7 +80,8 @@ the app are exported by the app.
 | `trigger_add`, `trigger_list`, `trigger_remove` | Make a slide react: an event (click, slide start, timeline, variable change, quiz pass…), optional conditions, and actions (go to a slide, show a layer, set a variable, change a state…). |
 | `layer_add` | A layer over a slide (feedback, a pop-up, a dialog) for triggers to show. |
 | `state_add` | A named state for an object (Selected, Visited, or your own) with what changes in it. |
-| `voices_list`, `narrate` | Spoken voiceover with subtitles, from speaker notes or given text. Needs the Kokoro model (`SCORMCRAFT_KOKORO_DIR`). |
+| `slide_picture` | A picture of a slide, with its question panel, on a desktop or a phone, or a numbered sheet of the whole course, so the assistant can see and fix its own layout. Needs Chrome, Edge, Brave or Chromium on the computer (`SCORMCRAFT_BROWSER` names another). The browser runs without a window, with a throwaway profile, no scripts and no network. Videos and embedded web pages show as empty boxes. |
+| `voices_list`, `narrate` | Spoken voiceover with subtitles, from speaker notes or given text. Needs the voices: Download voices in the app, or `scormcraft voices <folder>` and `SCORMCRAFT_KOKORO_DIR`. |
 | `guide`, `new_ids` | How to write slide JSON and edit operations by hand, and fresh ids for them. |
 
 **Checking and sharing**

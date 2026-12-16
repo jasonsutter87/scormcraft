@@ -1,6 +1,7 @@
 //! The panels: Menu, Resources, Glossary, Transcript and Notes. In a side
 //! region they are tabs; opened from a button elsewhere they are a dialog.
 
+use crate::i18n::tr;
 use dioxus::prelude::*;
 use scormcraft_core::schema::{NavigationMode, RegionName, ResourceType, Widget};
 use scormcraft_core::Id;
@@ -55,7 +56,7 @@ pub fn SideContent(region: RegionName, phone: bool) -> Element {
         if phone {
             div { class: "scormcraft-side-head",
                 strong { "{title}" }
-                button { r#type: "button", class: "scormcraft-icon", "aria-label": "Close panel", onclick: move |_| shell.set_open(region, false),
+                button { r#type: "button", class: "scormcraft-icon", "aria-label": tr("Close panel"), onclick: move |_| shell.set_open(region, false),
                     Icon { path: icons::CLOSE }
                 }
             }
@@ -134,7 +135,7 @@ pub fn Popup(panel: Panel) -> Element {
         Dialog { label: panel.label(), class: "scormcraft-popup", on_close: move |_| shell.popup.set(None),
             div { class: "scormcraft-side-head",
                 strong { "{panel.label()}" }
-                button { r#type: "button", class: "scormcraft-icon", "aria-label": "Close {panel.label()}", onclick: move |_| shell.popup.set(None),
+                button { r#type: "button", class: "scormcraft-icon", "aria-label": trf!("Close {panel}", panel = panel.label()), onclick: move |_| shell.popup.set(None),
                     Icon { path: icons::CLOSE }
                 }
             }
@@ -210,7 +211,7 @@ fn MenuBody() -> Element {
     let phone = *shell.phone.read();
 
     rsx! {
-        nav { class: "scormcraft-outline", "aria-label": "Course outline",
+        nav { class: "scormcraft-outline", "aria-label": tr("Course outline"),
             for (scene , slides) in scenes {
                 if !slides.is_empty() {
                     div { class: "scormcraft-outline-scene",
@@ -277,8 +278,8 @@ fn MenuBody() -> Element {
                                 }
                                 span { class: "scormcraft-outline-name", "{name}" }
                                 match st {
-                                    Status::Current => rsx! { span { class: "scormcraft-outline-note", "Now" } },
-                                    Status::Locked => rsx! { span { class: "scormcraft-outline-note", "Locked" } },
+                                    Status::Current => rsx! { span { class: "scormcraft-outline-note", {tr("Now")} } },
+                                    Status::Locked => rsx! { span { class: "scormcraft-outline-note", {tr("Locked")} } },
                                     _ => rsx! {},
                                 }
                             }
@@ -304,9 +305,9 @@ fn ResourcesBody() -> Element {
                     {
                         let href = r.url.as_ref().map(|u| base.url(u));
                         let kind = match r.kind {
-                            ResourceType::Link => "Link",
-                            ResourceType::File => "File",
-                            ResourceType::Video => "Video",
+                            ResourceType::Link => tr("Link"),
+                            ResourceType::File => tr("File"),
+                            ResourceType::Video => tr("Video"),
                         };
                         let icon = if r.kind == ResourceType::Link { icons::LINK } else { icons::DOWNLOAD };
                         rsx! {
@@ -381,7 +382,7 @@ fn TranscriptBody() -> Element {
     }));
     rsx! {
         div { class: "scormcraft-transcript",
-            span { class: "scormcraft-heading-small", "This slide" }
+            span { class: "scormcraft-heading-small", {tr("This slide")} }
             for (i , (id , start , text)) in cues.into_iter().enumerate() {
                 button {
                     key: "{id}",

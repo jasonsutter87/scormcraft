@@ -19,6 +19,8 @@ fn body(name: &str) -> &'static str {
         "question" => r#"<circle cx="12" cy="12" r="9"/><path d="M9.2 9a3 3 0 0 1 5.8 1c0 2-3 2.5-3 4.5M12 17.5h.01"/>"#,
         "delete" => r#"<path d="M3 6h18M8 6V4h8v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14M10 11v6M14 11v6"/>"#,
         "scene" => r#"<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>"#,
+        "search" => r#"<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/>"#,
+        "spelling" => r#"<path d="M3 14 7 4l4 10M4.5 10.5h5M13 18l3 3 5-6"/>"#,
         "text" => r#"<path d="M5 6V4h14v2M12 4v16M9 20h6"/>"#,
         "shape" | "rectangle" => r#"<rect x="3" y="5" width="18" height="14" rx="2"/>"#,
         "circle" => r#"<circle cx="12" cy="12" r="9"/>"#,
@@ -120,6 +122,7 @@ fn body(name: &str) -> &'static str {
         "layout-row" => r#"<rect x="3" y="6" width="5" height="12" rx="1"/><rect x="9.5" y="6" width="5" height="12" rx="1"/><rect x="16" y="6" width="5" height="12" rx="1"/>"#,
         "layout-column" => r#"<rect x="6" y="3" width="12" height="5" rx="1"/><rect x="6" y="9.5" width="12" height="5" rx="1"/><rect x="6" y="16" width="12" height="5" rx="1"/>"#,
         "layout-grid" => r#"<rect x="3" y="3" width="8" height="8" rx="1"/><rect x="13" y="3" width="8" height="8" rx="1"/><rect x="3" y="13" width="8" height="8" rx="1"/><rect x="13" y="13" width="8" height="8" rx="1"/>"#,
+        "ruler" => r#"<path d="M2 8h20v8H2zM6 8v3M10 8v4M14 8v3M18 8v4"/>"#,
         "grid" => r#"<path d="M3 3h18v18H3zM3 9h18M3 15h18M9 3v18M15 3v18"/>"#,
         _ => r#"<rect x="4" y="4" width="16" height="16" rx="2"/>"#,
     }

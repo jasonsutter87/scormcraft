@@ -166,6 +166,9 @@ pub struct Targets {
     pub rects: Vec<Rect>,
     /// Grid spacing to snap to, if grid snapping is on.
     pub grid: Option<f64>,
+    /// The author's guides: upright ones by x, flat ones by y.
+    pub upright: Vec<f64>,
+    pub flat: Vec<f64>,
 }
 
 /// A guide line drawn while snapped: a vertical line at x `at`, or a
@@ -210,9 +213,10 @@ fn grid_lines(points: &[f64], grid: Option<f64>) -> Vec<f64> {
     }
 }
 
-fn candidates(rects: &[Rect], vertical: bool, points: &[f64], grid: Option<f64>) -> Vec<f64> {
-    let mut c = axis_lines(rects, vertical);
-    c.extend(grid_lines(points, grid));
+fn candidates(t: &Targets, vertical: bool, points: &[f64]) -> Vec<f64> {
+    let mut c = axis_lines(&t.rects, vertical);
+    c.extend(if vertical { &t.upright } else { &t.flat });
+    c.extend(grid_lines(points, t.grid));
     c
 }
 
@@ -221,9 +225,15 @@ fn candidates(rects: &[Rect], vertical: bool, points: &[f64], grid: Option<f64>)
 pub fn snap_move(moving: Rect, t: &Targets, threshold: f64) -> (f64, f64, Vec<Guide>) {
     let xs = lines(moving.x, moving.w);
     let ys = lines(moving.y, moving.h);
-    let dx = nearest_move(&xs, &candidates(&t.rects, true, &xs, t.grid), threshold).unwrap_or(0.0);
-    let dy = nearest_move(&ys, &candidates(&t.rects, false, &ys, t.grid), threshold).unwrap_or(0.0);
+    let dx = nearest_move(&xs, &candidates(t, true, &xs), threshold).unwrap_or(0.0);
+    let dy = nearest_move(&ys, &candidates(t, false, &ys), threshold).unwrap_or(0.0);
     (dx, dy, guides_for(moving.translated(dx, dy), &t.rects))
+}
+
+/// Where a guide at `at` settles: on the nearest line of the slide, a block
+/// or the grid, if one is within `threshold`.
+pub fn snap_line(at: f64, vertical: bool, t: &Targets, threshold: f64) -> f64 {
+    at + nearest_move(&[at], &candidates(t, vertical, &[at]), threshold).unwrap_or(0.0)
 }
 
 /// The adjusted drag `(dx, dy)` of a resize that snaps the moved edges of
@@ -234,7 +244,7 @@ pub fn snap_resize(orig: Rect, edges: Edges, dx: f64, dy: f64, t: &Targets, thre
         if !moved {
             return 0.0;
         }
-        nearest_move(&[edge], &candidates(&t.rects, vertical, &[edge], t.grid), threshold).unwrap_or(0.0)
+        nearest_move(&[edge], &candidates(t, vertical, &[edge]), threshold).unwrap_or(0.0)
     };
     let ex = if l { orig.x + dx } else { orig.right() + dx };
     let ey = if top { orig.y + dy } else { orig.bottom() + dy };
@@ -455,7 +465,7 @@ mod tests {
     fn moving_snaps_to_edges_centres_and_the_slide() {
         let stage = Rect::new(0.0, 0.0, 1280.0, 720.0);
         let other = Rect::new(500.0, 100.0, 100.0, 100.0);
-        let t = Targets { rects: vec![stage, other], grid: None };
+        let t = Targets { rects: vec![stage, other], grid: None, ..Targets::default() };
         // 3px short of the other block's left edge, 4px off the slide top.
         let (dx, dy, guides) = snap_move(Rect::new(497.0, 4.0, 50.0, 50.0), &t, 6.0);
         assert!(close(dx, 3.0) && close(dy, -4.0));
@@ -473,8 +483,17 @@ mod tests {
     }
 
     #[test]
+    fn the_authors_guides_attract_only_their_own_way() {
+        let t = Targets { upright: vec![300.0], ..Targets::default() };
+        let (dx, dy, _) = snap_move(Rect::new(297.0, 298.0, 40.0, 40.0), &t, 6.0);
+        assert_eq!((dx, dy), (3.0, 0.0));
+        assert_eq!(snap_line(296.0, true, &t, 6.0), 300.0);
+        assert_eq!(snap_line(296.0, false, &t, 6.0), 296.0);
+    }
+
+    #[test]
     fn grid_snaps_when_nothing_else_is_near() {
-        let t = Targets { rects: vec![], grid: Some(20.0) };
+        let t = Targets { rects: vec![], grid: Some(20.0), ..Targets::default() };
         let (dx, dy, _) = snap_move(Rect::new(43.0, 58.0, 30.0, 30.0), &t, 6.0);
         // The centre (58) is nearest a grid line (60).
         assert!(close(dx, 2.0) && close(dy, 2.0));
@@ -482,7 +501,7 @@ mod tests {
 
     #[test]
     fn resizing_snaps_only_the_moved_edge() {
-        let t = Targets { rects: vec![Rect::new(300.0, 0.0, 10.0, 10.0)], grid: None };
+        let t = Targets { rects: vec![Rect::new(300.0, 0.0, 10.0, 10.0)], grid: None, ..Targets::default() };
         let orig = Rect::new(100.0, 100.0, 100.0, 100.0);
         // Dragging the east edge from 200 to 297: snaps to 300.
         let (dx, dy, g) = snap_resize(orig, (false, false, true, false), 97.0, 0.0, &t, 6.0, 4.0);

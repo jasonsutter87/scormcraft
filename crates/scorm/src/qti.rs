@@ -30,11 +30,16 @@ pub struct Named {
 pub struct Parsed {
     pub questions: Vec<Named>,
     pub notes: Vec<String>,
+    /// Bytes of the files read, counted each time one is.
+    pub bytes: u64,
+    /// Bytes that may still be read.
+    left: u64,
 }
 
-/// Read the QTI file at `href` (and any item files it lists).
-pub fn load(pkg: &Package, href: &str, locale: &str) -> Parsed {
-    let mut out = Parsed::default();
+/// Read the QTI file at `href` (and any item files it lists), up to `budget`
+/// bytes: a list can name the same file any number of times.
+pub fn load(pkg: &Package, href: &str, locale: &str, budget: u64) -> Parsed {
+    let mut out = Parsed { left: budget, ..Parsed::default() };
     load_file(pkg, href, locale, 0, &mut out);
     out
 }
@@ -44,6 +49,17 @@ fn load_file(pkg: &Package, path: &str, locale: &str, depth: usize, out: &mut Pa
         out.notes.push(format!("QTI file {path} is missing from the package."));
         return;
     };
+    // At least 1 KB each, so many tiny files are bounded too.
+    let cost = (bytes.len() as u64).max(1024);
+    if cost > out.left {
+        if out.left > 0 {
+            out.notes.push(format!("QTI file {path} and what follows it were left out: the package is very large."));
+        }
+        out.left = 0;
+        return;
+    }
+    out.left -= cost;
+    out.bytes += cost;
     let text = xml::decode(bytes);
     let Ok(doc) = xml::parse(&text) else {
         out.notes.push(format!("QTI file {path} is not well-formed XML."));
@@ -54,6 +70,9 @@ fn load_file(pkg: &Package, path: &str, locale: &str, depth: usize, out: &mut Pa
         "assessmentItem" => item_2x(root, locale, out),
         "assessmentTest" if depth < MAX_DEPTH => {
             for r in xml::descendants(root, "assessmentItemRef") {
+                if out.left == 0 {
+                    break;
+                }
                 if out.questions.len() >= MAX_ITEMS {
                     out.notes.push(format!("Only the first {MAX_ITEMS} QTI items were imported."));
                     break;
@@ -351,7 +370,7 @@ mod tests {
 
     fn parse(files: &[(&str, &str)], href: &str) -> Parsed {
         let owned: Vec<(&str, &[u8])> = files.iter().map(|(n, c)| (*n, c.as_bytes())).collect();
-        load(&Package::read(&zip_of(&owned)).unwrap(), href, "en")
+        load(&Package::read(&zip_of(&owned)).unwrap(), href, "en", u64::MAX)
     }
 
     const CHOICE: &str = r#"<assessmentItem xmlns="http://www.imsglobal.org/xsd/imsqti_v2p1" identifier="q1" title="Capital">

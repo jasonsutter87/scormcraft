@@ -49,7 +49,7 @@ test('a picked skin is kept, and the editor follows its layout', async ({ page }
   await page.getByRole('link', { name: /Workplace Safety Essentials/ }).first().click();
   await expect(page.getByRole('tab', { name: 'Design' })).toBeVisible();
   await page.getByRole('tab', { name: 'Design' }).click();
-  await expect(page.getByRole('tabpanel')).toContainText('Slide Size');
+  await expect(page.locator('#ribbon-panel')).toContainText('Slide Size');
 });
 
 test('edit a colour, undo it, and save your own skin', async ({ page }) => {

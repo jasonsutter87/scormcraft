@@ -527,6 +527,38 @@ async fn imports_a_scorm_package_and_keeps_its_files() {
     assert_eq!(assets.body["items"].as_array().unwrap().len(), 1);
 }
 
+#[tokio::test]
+async fn import_language_is_chosen_or_defaulted_but_never_overrides_a_declared_one() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let post = |q: &'static str| import_with(&c, &token, &t, q);
+    // No parameter: unchanged (the package declares no language, so `en`).
+    assert_eq!(post("").await.body["course"]["course"]["metadata"]["language"], "en");
+    // The author's choice applies.
+    assert_eq!(post("?language=it").await.body["course"]["course"]["metadata"]["language"], "it");
+    // A default fills in when the file fell back to `en`.
+    assert_eq!(post("?default_language=pt-BR").await.body["course"]["course"]["metadata"]["language"], "pt-BR");
+    // A tag the player has no catalog for is refused.
+    assert_eq!(post("?language=xx").await.status, StatusCode::BAD_REQUEST);
+    // A SCORMCraft course keeps its own language under a default.
+    let file = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/courses/phishing-awareness.json")).unwrap();
+    let own = import(&c, &token, &t, file.clone()).await.body["course"]["course"]["metadata"]["language"].clone();
+    let r = c.send(authed("POST", &format!("/api/v1/tenants/{t}/import?default_language=it"), &token, None, file)).await;
+    assert_eq!(r.body["course"]["course"]["metadata"]["language"], own);
+    // So does one inside a package SCORMCraft exported, English included.
+    let course = std::fs::read(concat!(env!("CARGO_MANIFEST_DIR"), "/../../examples/courses/phishing-awareness.json")).unwrap();
+    let mut z = zip::ZipWriter::new(std::io::Cursor::new(Vec::new()));
+    z.start_file("scormcraft/course.json", zip::write::SimpleFileOptions::default()).unwrap();
+    std::io::Write::write_all(&mut z, &course).unwrap();
+    let exported = z.finish().unwrap().into_inner();
+    let r = c.send(authed("POST", &format!("/api/v1/tenants/{t}/import?default_language=it"), &token, None, exported)).await;
+    assert_eq!(r.body["course"]["course"]["metadata"]["language"], "en", "{:?}", r.body);
+}
+
+async fn import_with(c: &Client, token: &str, t: &str, query: &str) -> Res {
+    c.send(authed("POST", &format!("/api/v1/tenants/{t}/import{query}"), token, None, scorm_zip())).await
+}
+
 /// A small Storyline file: one scene of two slides, with a picture, AI
 /// narration with captions, a button that jumps to the second slide, and a
 /// file the story names that the zip does not hold.

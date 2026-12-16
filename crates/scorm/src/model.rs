@@ -8,11 +8,13 @@
 use std::collections::BTreeMap;
 
 use scormcraft_core::schema::{
-    AcceptedAnswer, AnswerChoice, Block, BlockKind, ImageBlockFit, Localized, MatchPair, Position, Question, QuestionBase,
-    QuestionFeedback, QuestionKind, Size, TextAlign,
+    AcceptedAnswer, AnswerChoice, Block, BlockKind, ButtonAction, ButtonActionType, FontWeight, ImageBlockFit, Localized, MatchPair,
+    PlacedBox, Position, Question, QuestionBase, QuestionFeedback, QuestionKind, QuestionPlacement, Size, TextAlign, TextStyle, VerticalAlign,
 };
 use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use serde_json::{json, Value};
+
+use crate::html::{CHARS_PER_LINE, GAP, LINE_H};
 
 pub const STAGE_W: f64 = 1280.0;
 pub const STAGE_H: f64 = 720.0;
@@ -26,7 +28,7 @@ pub const BODY_Y: f64 = 160.0;
 /// Content must end above this y.
 pub const BODY_END: f64 = STAGE_H - 40.0;
 
-const TITLE_FONT: f64 = 40.0;
+pub const TITLE_FONT: f64 = 40.0;
 pub const BODY_FONT: f64 = 22.0;
 
 pub fn new_id(prefix: &str) -> String {
@@ -117,6 +119,135 @@ pub fn embed_block(html: &str, y: f64, h: f64) -> Block {
 
 pub fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;")
+}
+
+// ---------------------------------------------------------------------------
+// Quiz and tab slides
+// ---------------------------------------------------------------------------
+
+/// Width of a placed answer's box, and how many characters of text fit a line of it.
+const ANSWER_W: f64 = 900.0;
+const ANSWER_CHARS: usize = 70;
+const ANSWER_GAP: f64 = 12.0;
+const BUTTON_H: f64 = 48.0;
+/// Tab buttons' row, and the y where a tab's content starts.
+const TAB_H: f64 = 56.0;
+pub const TAB_CONTENT_Y: f64 = BODY_Y + TAB_H + 2.0 * GAP;
+
+fn lines(text: &str, per_line: usize) -> f64 {
+    text.chars().count().div_ceil(per_line).max(1) as f64
+}
+
+/// A button. Colours are the importer's to set from the course theme, by `name`.
+fn button(locale: &str, label: &str, name: &str, action: Option<ButtonAction>, (pos, size): (Position, Size)) -> Block {
+    let style = TextStyle {
+        font_family: "var(--pd-font-body)".into(),
+        font_size: 18.0,
+        font_weight: FontWeight::W700,
+        text_align: TextAlign::Center,
+        vertical_align: VerticalAlign::Center,
+        color: scormcraft_core::Color::hex("#ffffff"),
+        ..Default::default()
+    };
+    let mut b = Block::new(pos, size, BlockKind::Button { label: loc(locale, clip(label, 200)), style: Some(style), action });
+    b.base.name = Some(name.into());
+    b
+}
+
+fn submit_label(locale: &str) -> &'static str {
+    match locale.split('-').next().unwrap_or("") {
+        "it" => "Invia",
+        "es" => "Enviar",
+        "fr" => "Valider",
+        "de" => "Absenden",
+        _ => "Submit",
+    }
+}
+
+/// A multiple-choice quiz slide that asks its question on the slide: the
+/// title (if any) and the prompt as text blocks, each answer in a box under
+/// them, and a Submit button. `None` when it would not fit the stage.
+pub fn placed_quiz_slide(locale: &str, name: &str, title: Option<&str>, prompt: &str, answers: &[String], question: &Question) -> Option<Value> {
+    let mut blocks = Vec::new();
+    let mut y = TITLE_Y;
+    if let Some(t) = title {
+        blocks.push(title_block(locale, t));
+        y = BODY_Y;
+    }
+    let h = lines(prompt, CHARS_PER_LINE) * LINE_H + GAP;
+    blocks.push(body_block(locale, &format!("<p>{}</p>", escape(&clip(prompt, 4000))), y, h));
+    y += h + GAP;
+    let mut boxes = Vec::new();
+    for a in answers {
+        let h = (lines(a, ANSWER_CHARS) * LINE_H + 16.0).max(BUTTON_H);
+        boxes.push(PlacedBox { position: Position { x: MARGIN, y }, size: Size { width: ANSWER_W, height: h } });
+        y += h + ANSWER_GAP;
+    }
+    y += GAP - ANSWER_GAP;
+    if y + BUTTON_H > BODY_END {
+        return None;
+    }
+    let action = ButtonAction { kind: ButtonActionType::Submit, target: None };
+    blocks.push(button(locale, submit_label(locale), "submit", Some(action), at(MARGIN, y, 180.0, BUTTON_H)));
+    let style = TextStyle { font_family: "var(--pd-font-body)".into(), font_size: BODY_FONT, color: scormcraft_core::Color::hex("#333333"), ..Default::default() };
+    let mut q = question.clone();
+    q.base.placement = Some(Box::new(QuestionPlacement { choices: boxes, style: Some(style), accent: None }));
+    let mut slide = quiz_slide(name, &q);
+    slide["blocks"] = json!(blocks);
+    Some(slide)
+}
+
+/// One tab: the button's label and the blocks its layer shows.
+pub struct Tab {
+    pub label: String,
+    pub blocks: Vec<Block>,
+}
+
+/// A slide with a row of buttons, one per tab, and a layer per tab that a
+/// click on its button shows (hiding the others); the first is shown at the
+/// start. Each layer repeats the whole row of buttons with its own highlighted.
+/// `None` when a label does not fit its button.
+pub fn tabs_slide(locale: &str, name: &str, title: &str, tabs: Vec<Tab>) -> Option<Value> {
+    let n = tabs.len() as f64;
+    let w = ((CONTENT_W - (n - 1.0) * GAP) / n).floor();
+    if tabs.iter().any(|t| t.label.chars().count() > 2 * ((w - 16.0) / 10.0) as usize) {
+        return None;
+    }
+    let mut blocks = vec![title_block(locale, title)];
+    let place = |i: usize| at(MARGIN + i as f64 * (w + GAP), BODY_Y, w, TAB_H);
+    let labels: Vec<String> = tabs.iter().map(|t| t.label.clone()).collect();
+    let layer_ids: Vec<String> = labels.iter().map(|_| new_id("layer")).collect();
+    let (mut layers, mut triggers) = (Vec::new(), Vec::new());
+    let mut click = |target: &Block, layer_id: &str| {
+        triggers.push(json!({
+            "id": new_id("trigger"),
+            "event": { "type": "click", "targetId": target.id() },
+            "actions": [{ "type": "showLayer", "layerId": layer_id }],
+        }));
+    };
+    for (i, label) in labels.iter().enumerate() {
+        let btn = button(locale, label, "tab", None, place(i));
+        click(&btn, &layer_ids[i]);
+        blocks.push(btn);
+    }
+    // A layer covers the slide and takes the clicks, so it carries the whole row
+    // itself (its own button highlighted); triggers live on the slide.
+    for (i, tab) in tabs.into_iter().enumerate() {
+        let mut shown = Vec::new();
+        for (j, label) in labels.iter().enumerate() {
+            let btn = button(locale, label, if j == i { "tab-active" } else { "tab" }, None, place(j));
+            if j != i {
+                click(&btn, &layer_ids[j]);
+            }
+            shown.push(btn);
+        }
+        shown.extend(tab.blocks);
+        layers.push(json!({ "id": layer_ids[i], "name": slide_name(&tab.label), "blocks": shown, "visible": i == 0, "hideOtherLayers": true }));
+    }
+    let mut slide = content_slide(name, &blocks, None);
+    slide["layers"] = json!(layers);
+    slide["triggers"] = json!(triggers);
+    Some(slide)
 }
 
 // ---------------------------------------------------------------------------

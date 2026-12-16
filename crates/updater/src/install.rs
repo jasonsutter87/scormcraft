@@ -54,7 +54,12 @@ pub fn dir_writable(dir: &Path) -> bool {
 #[cfg(unix)]
 pub fn current_uid() -> Option<u32> {
     use std::os::unix::fs::MetadataExt;
-    let probe = std::env::temp_dir().join(format!(".scormcraft-uid-{}", std::process::id()));
+    use std::sync::atomic::{AtomicU32, Ordering};
+    // A name of its own for each call: two threads sharing one would each see
+    // the other's file, and the one that lost would learn nothing.
+    static CALLS: AtomicU32 = AtomicU32::new(0);
+    let call = CALLS.fetch_add(1, Ordering::Relaxed);
+    let probe = std::env::temp_dir().join(format!(".scormcraft-uid-{}-{call}", std::process::id()));
     let _ = std::fs::remove_file(&probe);
     let meta = std::fs::OpenOptions::new().write(true).create_new(true).open(&probe).and_then(|f| f.metadata());
     let _ = std::fs::remove_file(&probe);
@@ -332,6 +337,14 @@ mod tests {
         assert_eq!(bundle_from_exe(Path::new("/Applications/SCORMCraft.app/Contents/MacOS/SCORMCraft")), Some("/Applications/SCORMCraft.app".into()));
         assert_eq!(bundle_from_exe(Path::new("/src/target/debug/scormcraft-studio")), None);
         assert_eq!(bundle_from_exe(Path::new("/x/Contents/MacOS/p")), None);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn every_thread_learns_the_user_id() {
+        let ask = || (0..200).all(|_| current_uid().is_some());
+        let threads: Vec<_> = (0..8).map(|_| std::thread::spawn(ask)).collect();
+        assert!(threads.into_iter().all(|t| t.join().unwrap()));
     }
 
     #[test]

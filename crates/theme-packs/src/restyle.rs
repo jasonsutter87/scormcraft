@@ -317,12 +317,39 @@ fn take_styles(v: &mut Value, from: &Theme, to: &Theme) {
     }
 }
 
+/// Carry the styles the author saved from the theme being replaced into the
+/// new one, after its own.
+pub fn keep_saved_styles(from: &Theme, to: &mut Theme) {
+    for id in &from.saved_styles {
+        let text = from.text_styles.iter().find(|s| &s.id == id).filter(|_| to.text_styles.iter().all(|s| &s.id != id));
+        let button = from.button_styles.iter().find(|s| &s.id == id).filter(|_| to.button_styles.iter().all(|s| &s.id != id));
+        if text.is_some() || button.is_some() {
+            to.saved_styles.push(id.clone());
+        }
+        to.text_styles.extend(text.cloned());
+        to.button_styles.extend(button.cloned());
+    }
+}
+
+/// The saved style `style.preset` names, if the new theme still has it.
+fn saved<'a>(style: &Map<String, Value>, to: &'a Theme) -> Option<&'a scormcraft_core::Id> {
+    let id = style.get("preset")?.as_str()?;
+    to.saved_styles.iter().find(|s| s.as_str() == id)
+}
+
 fn text_style(obj: &mut Map<String, Value>, from: &Theme, to: &Theme) {
     let style = obj.entry("style").or_insert_with(|| json!({}));
     let Some(style) = style.as_object_mut() else { return };
+    // Text in a style of the author's own keeps it, colours included.
+    if let Some(p) = saved(style, to).and_then(|id| to.text_styles.iter().find(|p| &p.id == id)) {
+        set_opt(style, "color", p.color.as_ref().map(|c| json!(c)));
+        set_opt(style, "fontFamily", p.font_family.clone().map(Value::from));
+        return;
+    }
     let before = followed(style, from.text_styles.iter().map(|s| (s.id.to_string(), s.name.as_str())));
     let role = before.and_then(role_named).unwrap_or_else(|| role_of(size(style.get("fontSize")), weight(style.get("fontWeight"))));
-    let Some(preset) = style_for(role, &to.text_styles) else { return };
+    let own: Vec<TextStylePreset> = to.text_styles.iter().filter(|s| !to.saved_styles.contains(&s.id)).cloned().collect();
+    let Some(preset) = style_for(role, &own) else { return };
     set_opt(style, "fontFamily", preset.font_family.clone().map(Value::from));
     set_opt(style, "fontWeight", preset.font_weight.map(|w| serde_json::to_value(w).unwrap_or(Value::Null)));
     set_opt(style, "lineHeight", preset.line_height.map(Value::from));
@@ -331,13 +358,23 @@ fn text_style(obj: &mut Map<String, Value>, from: &Theme, to: &Theme) {
 }
 
 fn button_style(obj: &mut Map<String, Value>, from: &Theme, to: &Theme) {
+    let keeps = obj.get("style").and_then(Value::as_object).and_then(|s| saved(s, to)).and_then(|id| to.button_styles.iter().find(|p| &p.id == id));
+    if let Some(p) = keeps {
+        set_opt(obj, "fill", p.fill.as_ref().map(|c| json!(c)));
+        if let Some(style) = obj.get_mut("style").and_then(Value::as_object_mut) {
+            set_opt(style, "color", p.color.as_ref().map(|c| json!(c)));
+            set_opt(style, "fontFamily", p.font_family.clone().map(Value::from));
+        }
+        return;
+    }
     let before = obj
         .get("style")
         .and_then(Value::as_object)
         .and_then(|s| followed(s, from.button_styles.iter().map(|b| (b.id.to_string(), b.name.as_str()))))
         .map(str::to_lowercase);
-    let named = |n: &str| to.button_styles.iter().find(|b| b.name.to_lowercase() == n);
-    let Some(preset) = before.as_deref().and_then(named).or_else(|| named("primary")).or(to.button_styles.first()) else { return };
+    let own = || to.button_styles.iter().filter(|b| !to.saved_styles.contains(&b.id));
+    let named = |n: &str| own().find(|b| b.name.to_lowercase() == n);
+    let Some(preset) = before.as_deref().and_then(named).or_else(|| named("primary")).or_else(|| own().next()) else { return };
     set_opt(obj, "fill", preset.fill.as_ref().map(|c| json!(c)));
     if let Some(r) = preset.corner_radius {
         match obj.get_mut("border").and_then(Value::as_object_mut) {
@@ -450,6 +487,24 @@ mod tests {
         }))
         .unwrap();
         course.scenes[0].slides[0].clone()
+    }
+
+    #[test]
+    fn a_saved_style_stays_when_the_design_changes() {
+        let sid = "000000aa-0000-4000-8000-000000000000";
+        let from = theme(json!({ "textStyles": [{ "id": sid, "name": "Quote", "fontSize": 20, "color": "#1d4ed8" }], "savedStyles": [sid] }));
+        let mut to = theme(json!({ "textStyles": [{ "id": "000000bb-0000-4000-8000-000000000000", "name": "Body", "fontSize": 18, "fontFamily": "Lora" }] }));
+        keep_saved_styles(&from, &mut to);
+        assert_eq!((to.text_styles.len(), to.saved_styles.len()), (2, 1));
+        let s = slide(json!([
+            block(10, json!({ "type": "text", "content": { "en": "a" }, "style": { "fontSize": 20, "color": "#1d4ed8", "fontFamily": "Courier", "preset": sid } })),
+            block(11, json!({ "type": "text", "content": { "en": "b" }, "style": { "fontSize": 20 } })),
+        ]));
+        let out = restyle_slide(&s, &from, &to);
+        assert_eq!(text(&out, 0).preset.as_ref().unwrap().as_str(), sid);
+        assert_eq!(text(&out, 0).color.as_str(), "#1d4ed8");
+        // Other text takes the new design's styles, never the author's.
+        assert_eq!(text(&out, 1).font_family, "Lora");
     }
 
     fn block(n: u32, kind: Value) -> Value {

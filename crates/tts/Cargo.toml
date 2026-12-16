@@ -8,5 +8,14 @@ publish.workspace = true
 
 [dependencies]
 ort = "2.0.0-rc.15"
+serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
 thiserror = "2.0.21"
+# For `download` only.
+ring = { version = "0.17.14", optional = true }
+ureq = { version = "3.5.0", default-features = false, features = ["rustls"], optional = true }
+
+[features]
+# Fetching the model and its dictionaries, for the desktop app and the
+# command-line tool. A server never reaches out on its own.
+download = ["dep:ring", "dep:ureq"]

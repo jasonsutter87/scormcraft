@@ -8,6 +8,7 @@ use scormcraft_core::Id;
 
 use super::lookup::Lookup;
 use super::refs::default_for;
+use crate::i18n::tr;
 
 /// One choice in a [`Select`]; consecutive choices with the same `group`
 /// are listed together under its heading.
@@ -54,9 +55,9 @@ pub fn Select(label: String, value: String, options: Vec<Opt>, on_change: EventH
                 class: if known { "" } else { "invalid" },
                 "aria-invalid": if known { "false" } else { "true" },
                 onchange: move |e| on_change.call(e.value()),
-                onkeydown: move |e| e.stop_propagation(),
+                onkeydown: crate::editor::dialog::keep_key,
                 if !known {
-                    option { value: "{value}", selected: true, "⚠ Not available" }
+                    option { value: "{value}", selected: true, {tr("⚠ Not available")} }
                 }
                 for (group, list) in groups {
                     if let Some(g) = group {
@@ -86,7 +87,7 @@ pub fn ValueField(label: String, kind: VariableType, value: ScalarValue, on_chan
                 Select {
                     label,
                     value: current.to_string(),
-                    options: vec![Opt::new("true", "True"), Opt::new("false", "False")],
+                    options: vec![Opt::new("true", tr("True")), Opt::new("false", tr("False"))],
                     on_change: move |v: String| on_change.call(ScalarValue::Bool(v == "true")),
                 }
             }
@@ -101,7 +102,7 @@ pub fn ValueField(label: String, kind: VariableType, value: ScalarValue, on_chan
                         step: "any",
                         value: "{super::lookup::number(n)}",
                         oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { if v.is_finite() { on_change.call(ScalarValue::Number(v)) } },
-                        onkeydown: move |e| e.stop_propagation(),
+                        onkeydown: crate::editor::dialog::keep_key,
                     }
                 }
             }
@@ -115,7 +116,7 @@ pub fn ValueField(label: String, kind: VariableType, value: ScalarValue, on_chan
                         r#type: "text",
                         value: "{s}",
                         oninput: move |e| on_change.call(ScalarValue::String(e.value())),
-                        onkeydown: move |e| e.stop_propagation(),
+                        onkeydown: crate::editor::dialog::keep_key,
                     }
                 }
             }
@@ -142,7 +143,7 @@ pub fn block_options(l: &Lookup) -> Vec<Opt> {
     l.block_labels()
         .into_iter()
         .zip(blocks)
-        .map(|((id, label), b)| Opt::new(&id, format!("{label} · {}", b.kind.type_name().replace('-', " "))))
+        .map(|((id, label), b)| Opt::new(&id, format!("{label} · {}", crate::editor::inspector::type_label(b.kind.type_name()))))
         .collect()
 }
 
@@ -182,6 +183,11 @@ pub fn scene_options(l: &Lookup) -> Vec<Opt> {
 
 pub fn variable_options(l: &Lookup) -> Vec<Opt> {
     l.course.variables.iter().map(|v| Opt::new(&v.id, v.name.clone())).collect()
+}
+
+/// The variables a trigger can set: all but the quiz score's.
+pub fn settable_variable_options(l: &Lookup) -> Vec<Opt> {
+    l.course.variables.iter().filter(|v| v.score().is_none()).map(|v| Opt::new(&v.id, v.name.clone())).collect()
 }
 
 /// An id as a select value.

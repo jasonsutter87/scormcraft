@@ -9,6 +9,9 @@ use scormcraft_core::schema::{
 };
 use scormcraft_core::Id;
 
+use crate::i18n::tr;
+use crate::trf;
+
 use super::lookup::{number, seconds, value_text, Lookup};
 
 /// One piece of a sentence.
@@ -44,7 +47,7 @@ pub fn plain(phrase: &[Seg]) -> String {
         .iter()
         .map(|s| match s {
             Seg::Text(x) | Seg::Name(x) => x.clone(),
-            Seg::Missing(what) => format!("(missing {what})"),
+            Seg::Missing(what) => trf!("(missing {what})", what = kind_label(what)),
         })
         .collect()
 }
@@ -90,7 +93,7 @@ impl Sentence {
 
     /// "Do this, then that — when … — if …" as one string.
     pub fn to_plain(&self) -> String {
-        let mut s = self.actions.iter().map(|a| plain(a)).collect::<Vec<_>>().join(", then ");
+        let mut s = self.actions.iter().map(|a| plain(a)).collect::<Vec<_>>().join(tr(", then "));
         s.push_str(" — ");
         s.push_str(&plain(&self.when));
         if !self.conditions.is_empty() {
@@ -105,52 +108,105 @@ fn object(l: &Lookup, id: &Id) -> Seg {
     found(l.block_label(id), "object")
 }
 
+/// A translated template with its `{name}` holes filled by segments, so the
+/// whole sentence is translated at once and each language can order the
+/// names as its grammar wants.
+fn say(template: &str, parts: Vec<(&str, Seg)>) -> Phrase {
+    let mut out = Phrase::new();
+    let mut rest = template;
+    while let Some(open) = rest.find('{') {
+        let Some(len) = rest[open..].find('}') else { break };
+        if open > 0 {
+            out.push(t(&rest[..open]));
+        }
+        let key = &rest[open + 1..open + len];
+        if let Some((_, seg)) = parts.iter().find(|(k, _)| *k == key) {
+            out.push(seg.clone());
+        }
+        rest = &rest[open + len + 1..];
+    }
+    if !rest.is_empty() {
+        out.push(t(rest));
+    }
+    out
+}
+
+/// What a dangling reference was, in the studio's language.
+pub fn kind_label(what: &'static str) -> &'static str {
+    match what {
+        "object" => tr("object"),
+        "cue point" => tr("cue point"),
+        "time" => tr("time"),
+        "layer" => tr("layer"),
+        "variable" => tr("variable"),
+        "motion path" => tr("motion path"),
+        "state" => tr("state"),
+        "slide" => tr("slide"),
+        "scene" => tr("scene"),
+        other => other,
+    }
+}
+
 pub fn event_phrase(event: &TriggerEvent, l: &Lookup) -> Phrase {
+    let layer = |id: &Id| found(l.layer_name(id).map(str::to_owned), "layer");
     match event {
-        TriggerEvent::Click { target_id } => vec![t("when the user clicks "), object(l, target_id)],
-        TriggerEvent::Hover { target_id } => vec![t("when the user hovers over "), object(l, target_id)],
-        TriggerEvent::SlideStart => vec![t("when the slide starts")],
-        TriggerEvent::SlideEnd => vec![t("when the slide ends")],
-        TriggerEvent::TimelineEnd => vec![t("when the timeline ends")],
+        TriggerEvent::Click { target_id } => say(tr("when the user clicks {target}"), vec![("target", object(l, target_id))]),
+        TriggerEvent::Hover { target_id } => say(tr("when the user hovers over {target}"), vec![("target", object(l, target_id))]),
+        TriggerEvent::SlideStart => say(tr("when the slide starts"), vec![]),
+        TriggerEvent::SlideEnd => say(tr("when the slide ends"), vec![]),
+        TriggerEvent::TimelineEnd => say(tr("when the timeline ends"), vec![]),
         TriggerEvent::TimelineReach { cue_point_id: Some(id), .. } => {
-            vec![t("when the timeline reaches "), found(l.cue_label(id), "cue point")]
+            say(tr("when the timeline reaches {cue}"), vec![("cue", found(l.cue_label(id), "cue point"))])
         }
-        TriggerEvent::TimelineReach { time: Some(ms), layer_id: Some(layer), .. } => {
-            vec![t("when the timeline of layer "), found(l.layer_name(layer).map(str::to_owned), "layer"), t(" reaches "), name(seconds(*ms))]
+        TriggerEvent::TimelineReach { time: Some(ms), layer_id: Some(id), .. } => {
+            say(tr("when the timeline of layer {layer} reaches {time}"), vec![("layer", layer(id)), ("time", name(seconds(*ms)))])
         }
-        TriggerEvent::TimelineReach { time: Some(ms), .. } => vec![t("when the timeline reaches "), name(seconds(*ms))],
-        TriggerEvent::TimelineReach { .. } => vec![t("when the timeline reaches "), Seg::Missing("time")],
+        TriggerEvent::TimelineReach { time: Some(ms), .. } => say(tr("when the timeline reaches {time}"), vec![("time", name(seconds(*ms)))]),
+        TriggerEvent::TimelineReach { .. } => say(tr("when the timeline reaches {time}"), vec![("time", Seg::Missing("time"))]),
         TriggerEvent::VariableChange { variable_id } => {
-            vec![t("when "), found(l.variable(variable_id).map(|v| v.name.clone()), "variable"), t(" changes")]
+            say(tr("when {variable} changes"), vec![("variable", found(l.variable(variable_id).map(|v| v.name.clone()), "variable"))])
         }
-        TriggerEvent::MediaComplete { object_id } => vec![t("when "), object(l, object_id), t(" finishes playing")],
-        TriggerEvent::MotionComplete { path_id } => vec![t("when "), found(l.path_label(path_id), "motion path"), t(" finishes")],
+        TriggerEvent::MediaComplete { object_id } => say(tr("when {object} finishes playing"), vec![("object", object(l, object_id))]),
+        TriggerEvent::MotionComplete { path_id } => {
+            say(tr("when {path} finishes"), vec![("path", found(l.path_label(path_id), "motion path"))])
+        }
         TriggerEvent::StateChange { target_id, state: Some(state) } => {
-            vec![t("when "), object(l, target_id), t(" changes to state "), name(state.clone())]
+            say(tr("when {target} changes to state {state}"), vec![("target", object(l, target_id)), ("state", name(state.clone()))])
         }
-        TriggerEvent::StateChange { target_id, state: None } => vec![t("when "), object(l, target_id), t(" changes state")],
-        TriggerEvent::LayerStart { layer_id } => vec![t("when layer "), found(l.layer_name(layer_id).map(str::to_owned), "layer"), t(" is shown")],
-        TriggerEvent::NextButton => vec![t("when the user presses Next")],
-        TriggerEvent::PrevButton => vec![t("when the user presses Previous")],
+        TriggerEvent::StateChange { target_id, state: None } => say(tr("when {target} changes state"), vec![("target", object(l, target_id))]),
+        TriggerEvent::LayerStart { layer_id } => say(tr("when layer {layer} is shown"), vec![("layer", layer(layer_id))]),
+        TriggerEvent::NextButton => say(tr("when the user presses Next"), vec![]),
+        TriggerEvent::PrevButton => say(tr("when the user presses Previous"), vec![]),
         TriggerEvent::DragDrop { source_id, target_id } => {
-            vec![t("when "), object(l, source_id), t(" is dropped on "), object(l, target_id)]
+            say(tr("when {source} is dropped on {target}"), vec![("source", object(l, source_id)), ("target", object(l, target_id))])
         }
-        TriggerEvent::KeyPress { key } => vec![t("when the user presses "), name(key_label(key))],
-        TriggerEvent::Swipe { direction } => vec![t("when the user swipes "), name(swipe_label(*direction))],
-        TriggerEvent::QuizPass { .. } => vec![t("when the learner answers correctly")],
-        TriggerEvent::QuizFail { .. } => vec![t("when the learner answers incorrectly")],
+        TriggerEvent::KeyPress { key } => say(tr("when the user presses {key}"), vec![("key", name(key_label(key)))]),
+        TriggerEvent::Swipe { direction } => say(swipe_sentence(*direction), vec![]),
+        TriggerEvent::QuizPass { .. } => say(tr("when the learner answers correctly"), vec![]),
+        TriggerEvent::QuizFail { .. } => say(tr("when the learner answers incorrectly"), vec![]),
     }
 }
 
 /// A key as it reads: a space is "Space", letters are upper-cased.
 pub fn key_label(key: &str) -> String {
     match key {
-        " " => "Space".to_owned(),
+        " " => tr("Space").to_owned(),
         k if k.chars().count() == 1 => k.to_uppercase(),
         k => k.to_owned(),
     }
 }
 
+/// The whole sentence for a swipe, so each language words it in one piece.
+fn swipe_sentence(d: SwipeDirection) -> &'static str {
+    match d {
+        SwipeDirection::Left => tr("when the user swipes left"),
+        SwipeDirection::Right => tr("when the user swipes right"),
+        SwipeDirection::Up => tr("when the user swipes up"),
+        SwipeDirection::Down => tr("when the user swipes down"),
+    }
+}
+
+/// The direction as a stable key (not shown).
 pub fn swipe_label(d: SwipeDirection) -> &'static str {
     match d {
         SwipeDirection::Left => "left",
@@ -170,77 +226,77 @@ pub fn action_phrase(action: &TriggerAction, l: &Lookup) -> Phrase {
     let var = |id: &Id| found(l.variable(id).map(|v| v.name.clone()), "variable");
     match action {
         TriggerAction::GoToSlide { slide_id } => {
-            vec![t("Jump to slide "), found(l.slide_name(slide_id).map(str::to_owned), "slide")]
+            say(tr("Jump to slide {slide}"), vec![("slide", found(l.slide_name(slide_id).map(str::to_owned), "slide"))])
         }
         TriggerAction::GoToScene { scene_id } => {
-            vec![t("Jump to scene "), found(l.scene_name(scene_id).map(str::to_owned), "scene")]
+            say(tr("Jump to scene {scene}"), vec![("scene", found(l.scene_name(scene_id).map(str::to_owned), "scene"))])
         }
-        TriggerAction::NextSlide => vec![t("Go to the next slide")],
-        TriggerAction::PrevSlide => vec![t("Go back to the previous slide")],
-        TriggerAction::ShowLayer { layer_id } => vec![t("Show layer "), layer(layer_id)],
-        TriggerAction::HideLayer { layer_id } => vec![t("Hide layer "), layer(layer_id)],
-        TriggerAction::ToggleLayer { layer_id } => vec![t("Toggle layer "), layer(layer_id)],
+        TriggerAction::NextSlide => say(tr("Go to the next slide"), vec![]),
+        TriggerAction::PrevSlide => say(tr("Go back to the previous slide"), vec![]),
+        TriggerAction::ShowLayer { layer_id } => say(tr("Show layer {layer}"), vec![("layer", layer(layer_id))]),
+        TriggerAction::HideLayer { layer_id } => say(tr("Hide layer {layer}"), vec![("layer", layer(layer_id))]),
+        TriggerAction::ToggleLayer { layer_id } => say(tr("Toggle layer {layer}"), vec![("layer", layer(layer_id))]),
         TriggerAction::SetVariable { variable_id, value, operator } => {
-            let (v, x) = (var(variable_id), name(value_text(value)));
+            let parts = vec![("variable", var(variable_id)), ("value", name(value_text(value)))];
             match operator {
-                SetOperator::Set => vec![t("Set "), v, t(" to "), x],
-                SetOperator::Add => vec![t("Add "), x, t(" to "), v],
-                SetOperator::Subtract => vec![t("Subtract "), x, t(" from "), v],
-                SetOperator::Multiply => vec![t("Multiply "), v, t(" by "), x],
-                SetOperator::Toggle => vec![t("Toggle "), v],
+                SetOperator::Set => say(tr("Set {variable} to {value}"), parts),
+                SetOperator::Add => say(tr("Add {value} to {variable}"), parts),
+                SetOperator::Subtract => say(tr("Subtract {value} from {variable}"), parts),
+                SetOperator::Multiply => say(tr("Multiply {variable} by {value}"), parts),
+                SetOperator::Toggle => say(tr("Toggle {variable}"), parts),
             }
         }
-        TriggerAction::SubmitResults => vec![t("Submit results")],
-        TriggerAction::ExitCourse => vec![t("Exit the course")],
-        TriggerAction::PlayMedia { object_id } => vec![t("Play "), object(l, object_id)],
-        TriggerAction::PauseMedia { object_id } => vec![t("Pause "), object(l, object_id)],
-        TriggerAction::PauseTimeline => vec![t("Pause the timeline")],
-        TriggerAction::ResumeTimeline => vec![t("Resume the timeline")],
-        TriggerAction::RestartTimeline => vec![t("Restart the timeline")],
+        TriggerAction::SubmitResults => say(tr("Submit results"), vec![]),
+        TriggerAction::ExitCourse => say(tr("Exit the course"), vec![]),
+        TriggerAction::PlayMedia { object_id } => say(tr("Play {object}"), vec![("object", object(l, object_id))]),
+        TriggerAction::PauseMedia { object_id } => say(tr("Pause {object}"), vec![("object", object(l, object_id))]),
+        TriggerAction::PauseTimeline => say(tr("Pause the timeline"), vec![]),
+        TriggerAction::ResumeTimeline => say(tr("Resume the timeline"), vec![]),
+        TriggerAction::RestartTimeline => say(tr("Restart the timeline"), vec![]),
         TriggerAction::OpenUrl { url, target } => {
-            let mut p = vec![t("Open "), name(url.clone())];
-            if *target == LinkTarget::Current {
-                p.push(t(" in this tab"));
-            }
-            p
+            let template = if *target == LinkTarget::Current { tr("Open {url} in this tab") } else { tr("Open {url}") };
+            say(template, vec![("url", name(url.clone()))])
         }
-        TriggerAction::PlayAudio { src } => vec![t("Play audio "), name(src.as_str())],
+        TriggerAction::PlayAudio { src } => say(tr("Play audio {src}"), vec![("src", name(src.as_str()))]),
         TriggerAction::ShowFeedback { message, style } => {
             let text = message.0.values().next().cloned().unwrap_or_default();
-            vec![t(&format!("Show {} message ", feedback_label(*style))), name(format!("“{text}”"))]
+            let template = match style {
+                FeedbackStyle::Success => tr("Show a success message {text}"),
+                FeedbackStyle::Error => tr("Show an error message {text}"),
+                FeedbackStyle::Info => tr("Show an info message {text}"),
+            };
+            say(template, vec![("text", name(format!("“{text}”")))])
         }
         TriggerAction::AddClass { target_id, class_name } => {
-            vec![t("Add class "), name(class_name.clone()), t(" to "), object(l, target_id)]
+            say(tr("Add class {class} to {target}"), vec![("class", name(class_name.clone())), ("target", object(l, target_id))])
         }
         TriggerAction::SetState { target_id, state } => {
             let state_seg = if state_exists(l, target_id, state) == Some(false) { Seg::Missing("state") } else { name(state.clone()) };
-            vec![t("Change "), object(l, target_id), t(" to state "), state_seg]
+            say(tr("Change {target} to state {state}"), vec![("target", object(l, target_id)), ("state", state_seg)])
         }
-        TriggerAction::MoveAlongPath { path_id } => vec![t("Move along "), found(l.path_label(path_id), "motion path")],
+        TriggerAction::MoveAlongPath { path_id } => {
+            say(tr("Move along {path}"), vec![("path", found(l.path_label(path_id), "motion path"))])
+        }
         TriggerAction::OpenLightbox { slide_id } => {
-            vec![t("Show slide "), found(l.slide_name(slide_id).map(str::to_owned), "slide"), t(" in a lightbox")]
+            say(tr("Show slide {slide} in a lightbox"), vec![("slide", found(l.slide_name(slide_id).map(str::to_owned), "slide"))])
         }
-        TriggerAction::RestartCourse => vec![t("Restart the course")],
-        TriggerAction::LockNavigation { direction } => vec![t(&format!("Lock {} navigation", direction_label(*direction)))],
-        TriggerAction::UnlockNavigation { direction } => {
-            vec![t(&format!("Unlock {} navigation", direction_label(*direction)))]
-        }
-    }
-}
-
-fn feedback_label(s: FeedbackStyle) -> &'static str {
-    match s {
-        FeedbackStyle::Success => "a success",
-        FeedbackStyle::Error => "an error",
-        FeedbackStyle::Info => "an info",
-    }
-}
-
-fn direction_label(d: NavDirection) -> &'static str {
-    match d {
-        NavDirection::Next => "forward",
-        NavDirection::Prev => "backward",
-        NavDirection::Both => "all",
+        TriggerAction::RestartCourse => say(tr("Restart the course"), vec![]),
+        TriggerAction::LockNavigation { direction } => say(
+            match direction {
+                NavDirection::Next => tr("Lock forward navigation"),
+                NavDirection::Prev => tr("Lock backward navigation"),
+                NavDirection::Both => tr("Lock all navigation"),
+            },
+            vec![],
+        ),
+        TriggerAction::UnlockNavigation { direction } => say(
+            match direction {
+                NavDirection::Next => tr("Unlock forward navigation"),
+                NavDirection::Prev => tr("Unlock backward navigation"),
+                NavDirection::Both => tr("Unlock all navigation"),
+            },
+            vec![],
+        ),
     }
 }
 
@@ -260,20 +316,26 @@ pub fn operator_symbol(op: ComparisonOperator) -> &'static str {
 pub fn conditions_phrase(conditions: &[Condition], l: &Lookup) -> Phrase {
     let mut out = Phrase::new();
     for (i, c) in conditions.iter().enumerate() {
-        if i == 0 {
-            out.push(t("if "));
+        let template = if i == 0 {
+            tr("if {variable} {operator} {value}")
         } else {
-            out.push(t(match c.logic_operator.unwrap_or(LogicOperator::And) {
-                LogicOperator::And => " and ",
-                LogicOperator::Or => " or ",
-            }));
-        }
-        out.push(found(l.variable(&c.variable_id).map(|v| v.name.clone()), "variable"));
-        out.push(t(&format!(" {} ", operator_symbol(c.operator))));
-        match &c.compare_variable_id {
-            Some(other) => out.push(found(l.variable(other).map(|v| v.name.clone()), "variable")),
-            None => out.push(name(value_text(&c.value))),
-        }
+            match c.logic_operator.unwrap_or(LogicOperator::And) {
+                LogicOperator::And => tr(" and {variable} {operator} {value}"),
+                LogicOperator::Or => tr(" or {variable} {operator} {value}"),
+            }
+        };
+        let value = match &c.compare_variable_id {
+            Some(other) => found(l.variable(other).map(|v| v.name.clone()), "variable"),
+            None => name(value_text(&c.value)),
+        };
+        out.extend(say(
+            template,
+            vec![
+                ("variable", found(l.variable(&c.variable_id).map(|v| v.name.clone()), "variable")),
+                ("operator", t(operator_symbol(c.operator))),
+                ("value", value),
+            ],
+        ));
     }
     out
 }
@@ -283,10 +345,15 @@ pub fn conditions_phrase(conditions: &[Condition], l: &Lookup) -> Phrase {
 pub fn all_conditions_phrase(trigger: &Trigger, l: &Lookup) -> Phrase {
     let mut out = conditions_phrase(&trigger.conditions, l);
     for (i, c) in trigger.state_conditions.iter().enumerate() {
-        out.push(t(if out.is_empty() && i == 0 { "if " } else { " and " }));
-        out.push(object(l, &c.target_id));
-        out.push(t(if c.negate { " is not in state " } else { " is in state " }));
-        out.push(if state_exists(l, &c.target_id, &c.state) == Some(false) { Seg::Missing("state") } else { name(c.state.clone()) });
+        let first = out.is_empty() && i == 0;
+        let template = match (first, c.negate) {
+            (true, false) => tr("if {target} is in state {state}"),
+            (true, true) => tr("if {target} is not in state {state}"),
+            (false, false) => tr(" and {target} is in state {state}"),
+            (false, true) => tr(" and {target} is not in state {state}"),
+        };
+        let state = if state_exists(l, &c.target_id, &c.state) == Some(false) { Seg::Missing("state") } else { name(c.state.clone()) };
+        out.extend(say(template, vec![("target", object(l, &c.target_id)), ("state", state)]));
     }
     out
 }
@@ -294,7 +361,7 @@ pub fn all_conditions_phrase(trigger: &Trigger, l: &Lookup) -> Phrase {
 /// A time for display next to a time field: "2.5 s", "1 min 30 s".
 pub fn time_hint(ms: f64) -> String {
     if ms >= 60_000.0 {
-        format!("{} min {} s", (ms / 60_000.0).floor(), number(((ms % 60_000.0) / 1000.0).round()))
+        trf!("{min} min {sec} s", min = (ms / 60_000.0).floor(), sec = number(((ms % 60_000.0) / 1000.0).round()))
     } else {
         seconds(ms)
     }

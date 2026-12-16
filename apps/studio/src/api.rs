@@ -6,6 +6,7 @@
 //! the CSRF header the server requires on cookie-authenticated writes.
 
 use crate::http::{Req, Resp};
+use crate::trf;
 use scormcraft_api::{
     AddMemberRequest, AssetInfo, ChangePasswordRequest, UpdateAccountRequest, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
     GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
@@ -38,7 +39,8 @@ impl ApiError {
             s.push_str(&format!("\n{i}"));
         }
         if self.body.issues.len() > 5 {
-            s.push_str(&format!("\n…and {} more", self.body.issues.len() - 5));
+            s.push('\n');
+            s.push_str(&trf!("…and {count} more", count = self.body.issues.len() - 5));
         }
         // A failed import says what it changed on the way; that explains the issues.
         for n in &self.body.notes {
@@ -66,7 +68,7 @@ fn failure(res: &Resp) -> ApiError {
     let status = res.status;
     let body = serde_json::from_slice::<ErrorBody>(&res.body).unwrap_or_else(|_| ErrorBody {
         error: "http".into(),
-        message: format!("HTTP {status}"),
+        message: trf!("HTTP {status}", status = status),
         issues: vec![],
         current_revision: None,
         notes: vec![],
@@ -188,9 +190,15 @@ pub async fn delete_course(tenant: &Id, id: &Id) -> ApiResult<()> {
     finish(req("DELETE", format!("{}/{id}", courses(tenant)))).await
 }
 
-/// Import a course file: a SCORM zip, or a SCORMCraft course.
-pub async fn import_course(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ImportResponse> {
-    finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/import")).header("content-type", "application/octet-stream").body(bytes)).await
+/// Import a course file: a SCORM zip, or a SCORMCraft course. `language` is a
+/// language tag the author chose; `None` keeps the file's own, falling back to
+/// the studio's language when the file declares none.
+pub async fn import_course(tenant: &Id, bytes: Vec<u8>, language: Option<&str>) -> ApiResult<ImportResponse> {
+    let query = match language {
+        Some(tag) => format!("language={tag}"),
+        None => format!("default_language={}", crate::i18n::lang().tag()),
+    };
+    finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/import?{query}")).header("content-type", "application/octet-stream").body(bytes)).await
 }
 
 /// The course's last saved revision as an LMS package: its file name and
@@ -224,6 +232,13 @@ pub async fn delete_theme_pack(tenant: &Id, id: &str) -> ApiResult<()> {
 /// Import a `.scormcrafttheme` file.
 pub async fn import_theme_pack(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ThemePackResponse> {
     finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/themes")).header("content-type", "application/zip").body(bytes)).await
+}
+
+/// One of the organisation's files, by its path in a course or a stored
+/// theme (`media/<file>`).
+pub async fn media_bytes(tenant: &Id, path: &str) -> ApiResult<Vec<u8>> {
+    let res = crate::http::send(req("GET", format!("{API_PREFIX}/tenants/{tenant}/{path}"))).await.map_err(ApiError::network)?;
+    if (200..300).contains(&res.status) { Ok(res.body) } else { Err(failure(&res)) }
 }
 
 pub async fn list_assets(tenant: &Id) -> ApiResult<Vec<AssetInfo>> {

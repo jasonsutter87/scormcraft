@@ -6,7 +6,9 @@
 mod asset_picker;
 pub(crate) use asset_picker::UploadButton;
 mod block;
+mod completion;
 pub(crate) mod fields;
+mod question_settings;
 mod flow;
 mod slide;
 mod states;
@@ -16,15 +18,18 @@ use dioxus::prelude::*;
 use scormcraft_edit::find_block;
 
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 use block::BlockPanel;
 use slide::{CoursePanel, SlidePanel};
 pub(crate) use asset_picker::AssetPicker;
+pub(crate) use fields::ColorField;
+pub(crate) use block::type_label;
 pub(crate) use slide::CourseSettings;
 
 #[component]
 pub fn Inspector() -> Element {
     let doc = use_context::<Doc>();
-    let mut ui = use_context::<super::ui::Ui>();
     let selection = doc.selection.read().clone();
     let course = doc.course.read().clone();
     let content = match selection.as_slice() {
@@ -33,21 +38,18 @@ pub fn Inspector() -> Element {
             None => rsx! {},
         },
         [] => match doc.current_slide() {
+            Some(s) if doc.source.is_some() => rsx! { super::sources::SourcePanel { kind: doc.source.unwrap_or(super::sources::SourceKind::Component), slide: s } },
             Some(s) => rsx! {
                 SlidePanel { key: "{s.id()}", slide: s.clone() }
                 CoursePanel {}
             },
             None => rsx! {},
         },
-        many => rsx! { p { class: "studio-muted", "{many.len()} blocks selected. Drag to move them together, or press Delete." } },
+        many => rsx! { p { class: "studio-muted", {trf!("{count} blocks selected. Drag to move them together, or press Delete.", count = many.len())} } },
     };
     rsx! {
-        aside { class: "studio-inspector", "aria-label": "Format",
-            div { class: "pane-title",
-                span { "Format" }
-                super::popout::PopOutButton { which: super::ui::Popout::Format }
-                button { r#type: "button", "aria-label": "Close the Format pane", onclick: move |_| ui.format_pane.set(false), "✕" }
-            }
+        aside { class: "studio-inspector", "aria-label": tr("Format"),
+            super::dock::PaneTitle { panel: super::dock::PanelId::Format, closable: doc.source.is_none() }
             {content}
         }
     }

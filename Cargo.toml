@@ -3,7 +3,7 @@ resolver = "2"
 members = ["crates/*", "apps/*"]
 
 [workspace.package]
-version = "0.2.1"
+version = "0.2.2"
 edition = "2021"
 authors = ["Jason Sutter"]
 license = "MIT"
@@ -35,3 +35,9 @@ strip = true
 [profile.player]
 inherits = "release"
 strip = "none"
+
+# The studio at tryscormcraft.com/try (scripts/build-try.sh): the same, with the
+# code as small as it goes, since a visitor waits for the download.
+[profile.try]
+inherits = "player"
+opt-level = "z"

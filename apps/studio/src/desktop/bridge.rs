@@ -29,6 +29,9 @@ use axum::response::{IntoResponse, Response};
 use http_body_util::BodyExt;
 use scormcraft_core::Id;
 
+use crate::i18n::tr;
+use crate::trf;
+
 /// The setting, in the data folder.
 const SETTING_FILE: &str = "ai-assistants.json";
 /// Where an assistant finds the connection, in the data folder.
@@ -90,7 +93,7 @@ pub fn enabled() -> bool {
 
 /// Turn the connection on or off, and remember the choice.
 pub fn set_enabled(on: bool) -> Result<(), String> {
-    let (_, dir) = super::server::runtime_and_data().ok_or("the server isn't running")?;
+    let (_, dir) = super::server::runtime_and_data().ok_or(tr("the server isn't running"))?;
     let tmp = dir.join(format!("{SETTING_FILE}.tmp"));
     std::fs::write(&tmp, serde_json::json!({ "enabled": on }).to_string()).map_err(|e| e.to_string())?;
     std::fs::rename(&tmp, dir.join(SETTING_FILE)).map_err(|e| e.to_string())?;
@@ -136,8 +139,8 @@ fn start() -> Result<(), String> {
     if running.is_some() {
         return Ok(());
     }
-    let (rt, dir) = super::server::runtime_and_data().ok_or("the server isn't running")?;
-    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| format!("listening on 127.0.0.1: {e}"))?;
+    let (rt, dir) = super::server::runtime_and_data().ok_or(tr("the server isn't running"))?;
+    let listener = std::net::TcpListener::bind(("127.0.0.1", 0)).map_err(|e| trf!("listening on 127.0.0.1: {reason}", reason = e))?;
     listener.set_nonblocking(true).map_err(|e| e.to_string())?;
     let port = listener.local_addr().map_err(|e| e.to_string())?.port();
     let token = scormcraft_auth::new_session_token();

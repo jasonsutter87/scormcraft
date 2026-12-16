@@ -26,6 +26,15 @@ Bundled theme packs (crates/theme-packs/packs/):
   Space Mono      Copyright 2016 The Space Mono Project Authors        field-manual/fonts/OFL-SpaceMono.txt
   Plus Jakarta Sans  Copyright 2020 The Plus Jakarta Sans Project Authors  soft-modern/fonts/OFL-PlusJakartaSans.txt
 
+Word lists for the spelling check (crates/spell/files/)
+-------------------------------------------------------
+  en-US, en-GB    Hunspell dictionaries derived from SCOWL by Kevin Atkinson and
+                  others, under MIT and BSD style licenses. The full text is in
+                  LICENSE-en-US.txt and LICENSE-en-GB.txt. Unmodified; taken from
+                  https://github.com/wooorm/dictionaries
+The check itself uses the spellbook library, under the Mozilla Public License 2.0
+(https://github.com/helix-editor/spellbook), unmodified.
+
 Test fixture
 ------------
 crates/theme-packs/testdata/sample/fonts/SampleSans.woff2 is not a real font.

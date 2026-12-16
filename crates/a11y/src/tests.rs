@@ -137,3 +137,64 @@ fn in_a_flow_layout_siblings_do_not_sit_on_each_other() {
     // Placed freely, the same blocks do overlap, and the text is on the divider.
     assert_eq!(rules(&course(json!([column("free")]), json!({}))), [Rule::Contrast]);
 }
+
+#[test]
+fn what_is_behind_text_follows_the_order_the_player_paints_in() {
+    let white = |n, x: f64| block(n, x, json!({ "type": "text", "content": { "en": "<p>Hello there</p>" }, "style": { "color": "#ffffff", "fontSize": 16 } }));
+    let with = |mut b: Value, extra: Value| {
+        b.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        b
+    };
+    let dark = |n| block(n, 0.0, json!({ "type": "shape", "shape": "rectangle", "fill": "#111111" }));
+    let fails = |blocks: Value| rules(&course(blocks, json!({}))).contains(&Rule::Contrast);
+    assert!(fails(json!([white(1, 0.0)])), "white on a white slide");
+    // A filled text box is read on its own fill.
+    assert!(!fails(json!([with(white(1, 0.0), json!({ "fill": "#111111" }))])));
+    // Over a picture nobody can say, so nothing is said.
+    let photo = block(2, 0.0, json!({ "type": "image", "src": "media/a.png", "alt": { "en": "A photo" } }));
+    assert!(!fails(json!([photo, white(1, 0.0)])));
+    assert!(fails(json!([white(1, 0.0), photo])), "the picture is drawn after it");
+    // A shape inside a group before it, and layer order over list order.
+    assert!(!fails(json!([block(2, -20.0, json!({ "type": "group", "children": [with(dark(3), json!({ "position": { "x": 20, "y": 0 } }))] })), white(1, 0.0)])));
+    assert!(!fails(json!([with(white(1, 0.0), json!({ "layerOrder": 2 })), with(dark(2), json!({ "layerOrder": 1 }))])));
+    // A panel that only shows on a trigger doesn't help text that is always there, only text that comes with it.
+    let panel = with(dark(2), json!({ "initialState": "hidden" }));
+    assert!(fails(json!([panel, white(1, 0.0)])));
+    assert!(!fails(json!([panel, with(white(1, 0.0), json!({ "initialState": "hidden" }))])));
+    // Drawn with a picture from the start.
+    let tile = json!({ "fill": "#ffffff", "initialState": "photo", "states": [{ "name": "photo", "overrides": { "background": { "kind": "image", "src": "media/a.png" } } }] });
+    assert!(!fails(json!([with(white(1, 0.0), tile)])));
+}
+
+#[test]
+fn a_layer_is_read_on_the_slide_below_it() {
+    let white = block(1, 0.0, json!({ "type": "text", "content": { "en": "<p>Hello there</p>" }, "style": { "color": "#ffffff", "fontSize": 16 } }));
+    let dark = block(2, 0.0, json!({ "type": "shape", "shape": "rectangle", "fill": "#111111" }));
+    let fails = |extra: Value| {
+        let mut layer = json!({ "id": "000000aa-0000-4000-8000-000000000000", "name": "L", "blocks": [white] });
+        layer.as_object_mut().unwrap().extend(extra.as_object().unwrap().clone());
+        let mut c = serde_json::to_value(course(json!([dark]), json!({}))).unwrap();
+        c["scenes"][0]["slides"][0]["layers"] = json!([layer]);
+        rules(&serde_json::from_value(c).unwrap()).contains(&Rule::Contrast)
+    };
+    assert!(!fails(json!({})), "over the slide's dark shape");
+    assert!(fails(json!({ "hideBaseObjects": true })), "the shape is gone and the slide is white");
+    assert!(!fails(json!({ "hideBaseObjects": true, "isDialog": true })), "a dimmed slide isn't guessed at");
+}
+
+#[test]
+fn text_is_read_on_what_the_slides_master_draws() {
+    let words = |n, y: f64, color: &str| {
+        let mut b = block(n, 0.0, json!({ "type": "text", "content": { "en": "<p>Hello there</p>" }, "style": { "color": color, "fontSize": 16 } }));
+        b["position"]["y"] = json!(y);
+        b
+    };
+    let id = "0000000a-0000-4000-8000-000000000000";
+    let panel = block(9, 0.0, json!({ "type": "shape", "shape": "rectangle", "fill": "#ffffff" }));
+    let masters = json!({ "slideMasters": [{ "id": id, "name": "M", "background": { "color": "#000033" }, "blocks": [panel] }] });
+    // White reads on the master's dark background, dark on its white panel.
+    let mut c = course(json!([words(1, 400.0, "#ffffff"), words(2, 100.0, "#111111")]), masters);
+    assert_eq!(rules(&c), [Rule::Contrast], "white on the theme's white");
+    c.scenes[0].slides[0].base.slide_master_id = Some(scormcraft_core::Id::try_from(id).unwrap());
+    assert_eq!(rules(&c), []);
+}

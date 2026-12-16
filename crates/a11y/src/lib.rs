@@ -9,22 +9,26 @@
 //! - **Captions (1.2.2, A):** a video without captions, and slide narration
 //!   without subtitles.
 //! - **Contrast (1.4.3, AA, and 1.4.6, AAA):** text against what is behind
-//!   it. Behind it is its own background, else the container it is in,
-//!   else a filled shape under it on a freely placed slide, else the
-//!   slide's background, else the theme's. Large text (24 px, or 18.66 px
+//!   it. Behind it is its own background, else the last thing drawn under
+//!   its middle (a filled shape, the container it is in, and for a layer
+//!   the slide below), else the slide's background, else the theme's. Large text (24 px, or 18.66 px
 //!   bold) needs 3:1 at AA and 4.5:1 at AAA; other text 4.5:1 and 7:1.
 //!   Colours that can't be worked out (gradients, pictures, translucency)
 //!   are skipped, not guessed.
 //! - **Text size:** text smaller than the course's minimum font size
 //!   (`course.a11y.minimumFontSize`), when the course sets one.
 //!
-//! It never changes the course; the studio shows the findings with a link
-//! to each slide.
+//! The check never changes the course; the studio shows the findings with a
+//! link to each slide. [`mod@recolor`] groups the contrast ones by colour and
+//! changes the colour where the author asks it to.
 
-use scormcraft_core::schema::{ContainerLayout, 
-    A11yConfig, Block, BlockKind, Course, Fill, FontWeight, Slide, Theme, WcagLevel,
+use scormcraft_core::schema::{
+    A11yConfig, BackgroundLayer, SlideMaster, Block, BlockKind, ContainerLayout, Course, Fill, FontWeight, Slide, StackMode, Theme, WcagLevel,
 };
-use scormcraft_core::{Color, Id};
+use scormcraft_core::Id;
+
+mod recolor;
+pub use recolor::{color_problems, hex, recolor, ColorProblem, ProblemText};
 
 /// The kind of problem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
@@ -59,6 +63,22 @@ pub struct Finding {
     /// The block, when it is about one.
     pub block: Option<Id>,
     pub message: String,
+    /// The colours, for a contrast finding.
+    pub colors: Option<LowContrast>,
+}
+
+/// Text that is hard to read on what is behind it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct LowContrast {
+    /// The text's colour as the course writes it (it may name a theme colour).
+    pub written: String,
+    pub text: Rgb,
+    pub behind: Rgb,
+    /// The ratio it has, and the one it needs.
+    pub ratio: f64,
+    pub needed: f64,
+    /// Some of the words in that colour.
+    pub sample: String,
 }
 
 /// Everything `course` should fix to meet its target level, slide by slide.
@@ -77,10 +97,11 @@ pub fn check(course: &Course) -> Vec<Finding> {
 // Colours
 // ---------------------------------------------------------------------------
 
-type Rgb = [f64; 3];
+/// Red, green and blue, 0 to 255.
+pub type Rgb = [f64; 3];
 
 /// A colour and its opacity (0 to 1).
-fn parse_alpha(s: &str) -> Option<(Rgb, f64)> {
+pub fn parse_alpha(s: &str) -> Option<(Rgb, f64)> {
     let s = s.trim();
     if let Some(hex) = s.strip_prefix('#') {
         let h = |i: usize, n: usize| u8::from_str_radix(&hex[i..i + n], 16).ok().map(f64::from);
@@ -109,14 +130,14 @@ fn over(top: Rgb, alpha: f64, under: Rgb) -> Rgb {
 }
 
 /// A colour as a value, following theme references.
-fn resolve(c: &Color, theme: &Theme) -> Option<Rgb> {
+fn resolve(c: &str, theme: &Theme) -> Option<Rgb> {
     resolve_alpha(c, theme).filter(|(_, a)| *a >= 1.0).map(|(c, _)| c)
 }
 
 /// A colour and its opacity, following theme references.
-fn resolve_alpha(c: &Color, theme: &Theme) -> Option<(Rgb, f64)> {
+fn resolve_alpha(c: &str, theme: &Theme) -> Option<(Rgb, f64)> {
     let vars = theme.colors.vars();
-    let mut s = c.as_str().to_owned();
+    let mut s = c.trim().to_owned();
     for _ in 0..4 {
         match s.strip_prefix("var(--pd-").and_then(|r| r.strip_suffix(')')) {
             Some(key) => s = vars.iter().find(|(k, _)| k == key)?.1.as_str().to_owned(),
@@ -141,32 +162,57 @@ pub fn contrast(a: Rgb, b: Rgb) -> f64 {
     (hi + 0.05) / (lo + 0.05)
 }
 
-/// What a block paints behind its content, when it is one known colour: a
-/// translucent fill is laid over `under`, what is behind the block.
-/// `Err` when it paints something that can't be worked out.
-fn paint(b: &Block, theme: &Theme, under: Option<Rgb>) -> Option<Result<Rgb, ()>> {
-    let color = |c: &Color| match resolve_alpha(c, theme) {
-        Some((c, a)) if a >= 1.0 => Ok(c),
-        Some((c, a)) => under.map(|u| over(c, a, u)).ok_or(()),
-        None => Err(()),
-    };
-    if let Some(bg) = &b.base.background {
-        return Some(match bg {
-            Fill::Solid { color: c } => color(c),
-            _ => Err(()),
-        });
+/// What a block paints behind its content: the player's own order, its
+/// `background`, else its `fill`, else its kind's default. `under` is what is
+/// behind the block; a translucent paint is laid over it. `Ok(None)` when it
+/// paints nothing, `Err` when what it paints can't be worked out.
+fn paint(b: &Block, theme: &Theme, under: Option<Rgb>) -> Result<Option<Rgb>, ()> {
+    // It starts in a state that is drawn differently.
+    let restyled = b.base.states.iter().filter(|s| s.name == b.base.initial_state).filter_map(|s| s.overrides.as_ref());
+    if restyled.flatten().any(|(k, _)| matches!(k.as_str(), "fill" | "background")) {
+        return Err(());
     }
-    let fills = matches!(b.kind, BlockKind::Shape { .. } | BlockKind::Container { .. } | BlockKind::Button { .. });
-    match (&b.base.fill, fills) {
-        (Some(c), true) => Some(color(c)),
-        _ => None,
+    let color = match &b.base.background {
+        Some(Fill::Solid { color }) => Some(color.clone()),
+        Some(_) => return Err(()),
+        None => b.base.fill.clone().or_else(|| b.kind.default_fill()),
+    };
+    if let Some(c) = color {
+        let (c, a) = resolve_alpha(c.as_str(), theme).ok_or(())?;
+        let a = a * b.base.opacity.clamp(0.0, 1.0);
+        if a >= 1.0 {
+            return Ok(Some(c));
+        }
+        if a > 0.0 {
+            return under.map(|u| Some(over(c, a, u))).ok_or(());
+        }
+    }
+    // Pictures and the like: whatever they show.
+    match b.kind {
+        BlockKind::Image { .. } | BlockKind::Svg { .. } | BlockKind::Video { .. } | BlockKind::Embed { .. } | BlockKind::ComponentInstance { .. } => Err(()),
+        _ => Ok(None),
     }
 }
 
-fn contains(outer: &Block, inner: &Block) -> bool {
-    let (o, i) = (&outer.base, &inner.base);
-    let (cx, cy) = (i.position.x + i.size.width / 2.0, i.position.y + i.size.height / 2.0);
-    cx >= o.position.x && cx <= o.position.x + o.size.width && cy >= o.position.y && cy <= o.position.y + o.size.height
+/// Something already drawn on the slide, where it is on the stage.
+struct Painted {
+    x: f64,
+    y: f64,
+    width: f64,
+    height: f64,
+    /// `None`: it paints something that can't be worked out.
+    color: Option<Rgb>,
+    /// It isn't there until a trigger shows it.
+    hidden: bool,
+}
+
+/// Where a block is, for telling what is behind it.
+#[derive(Clone, Copy)]
+enum Place {
+    /// Placed freely: its parent's corner on the stage.
+    At(f64, f64),
+    /// Placed by a row, column or grid, so only what it is in is known.
+    InFlow(Option<Rgb>),
 }
 
 // ---------------------------------------------------------------------------
@@ -213,6 +259,10 @@ struct Ctx<'a> {
     min_size: Option<f64>,
     target: WcagLevel,
     out: &'a mut Vec<Finding>,
+    /// The slide's own colour (`None`: can't be worked out).
+    page: Option<Rgb>,
+    /// What has been drawn so far, back to front.
+    painted: Vec<Painted>,
 }
 
 impl Ctx<'_> {
@@ -224,17 +274,37 @@ impl Ctx<'_> {
             slide_name: self.slide.base.name.clone(),
             block: block.map(|b| b.id().clone()),
             message,
+            colors: None,
         });
     }
 
-    /// One block, with what is behind it (`None`: can't be worked out).
-    fn block(&mut self, b: &Block, behind: Option<Rgb>) {
-        // A block that paints its own background (a badge) is read on that.
-        let behind = match paint(b, self.theme, behind) {
-            Some(Ok(c)) if matches!(b.kind, BlockKind::Text { .. }) => Some(c),
-            Some(Err(())) if matches!(b.kind, BlockKind::Text { .. }) => None,
-            _ => behind,
+    /// What is behind a block: the last thing drawn under its middle.
+    fn behind(&self, b: &Block, at: (f64, f64), hidden: bool) -> Option<Rgb> {
+        let (cx, cy) = (at.0 + b.base.size.width / 2.0, at.1 + b.base.size.height / 2.0);
+        self.painted
+            .iter()
+            .rev()
+            .find(|p| (hidden || !p.hidden) && cx >= p.x && cx <= p.x + p.width && cy >= p.y && cy <= p.y + p.height)
+            .map_or(self.page, |p| p.color)
+    }
+
+    fn block(&mut self, b: &Block, place: Place, hidden: bool) {
+        let hidden = hidden || b.base.initial_state == "hidden";
+        let (behind, at) = match place {
+            Place::At(x, y) => {
+                let at = (x + b.base.position.x, y + b.base.position.y);
+                (self.behind(b, at, hidden), Some(at))
+            }
+            Place::InFlow(c) => (c, None),
         };
+        // What its own text, and anything inside it, is read on.
+        let own = paint(b, self.theme, behind);
+        let behind = own.map_or(None, |c| c.or(behind));
+        if let (Some((x, y)), Ok(Some(_)) | Err(())) = (at, own) {
+            if b.base.visible {
+                self.painted.push(Painted { x, y, width: b.base.size.width, height: b.base.size.height, color: own.ok().flatten(), hidden });
+            }
+        }
         let a = b.base.a11y.as_ref();
         let decorative = a.is_some_and(|a| a.decorative);
         match &b.kind {
@@ -265,69 +335,136 @@ impl Ctx<'_> {
                 if let Some(min) = self.min_size.filter(|m| size < *m) {
                     self.add(Rule::TextSize, WcagLevel::A, Some(b), format!("Text {} is {size} px, under the course's minimum of {min} px.", words(b)));
                 }
-                if let (Some(fg), Some(bg)) = (resolve(&style.color, self.theme), behind) {
+                // Each colour its words are written in, once.
+                let mut seen: Vec<&str> = Vec::new();
+                let runs: Vec<(Option<String>, String)> = content.0.values().flat_map(|h| recolor::runs(h)).collect();
+                for (written, sample) in runs.iter().map(|(c, t)| (c.as_deref().unwrap_or(style.color.as_str()), t)) {
+                    if seen.contains(&written) {
+                        continue;
+                    }
+                    seen.push(written);
+                    let (Some(fg), Some(bg)) = (resolve(written, self.theme), behind) else { continue };
                     let bold = matches!(style.font_weight, FontWeight::W700 | FontWeight::W800 | FontWeight::W900);
                     let large = size >= 24.0 || (size >= 18.66 && bold);
                     let ratio = contrast(fg, bg);
                     let (aa, aaa) = if large { (3.0, 4.5) } else { (4.5, 7.0) };
-                    if ratio < aa {
-                        self.add(Rule::Contrast, WcagLevel::AA, Some(b), format!("Text {} has a contrast of {ratio:.1}:1; it needs {aa}:1.", words(b)));
+                    let says = quote(sample);
+                    let needed = if ratio < aa {
+                        self.add(Rule::Contrast, WcagLevel::AA, Some(b), format!("Text {says} has a contrast of {ratio:.1}:1; it needs {aa}:1."));
+                        aa
                     } else if ratio < aaa && self.target == WcagLevel::AAA {
-                        self.add(Rule::Contrast, WcagLevel::AAA, Some(b), format!("Text {} has a contrast of {ratio:.1}:1; AAA needs {aaa}:1.", words(b)));
-                    }
+                        self.add(Rule::Contrast, WcagLevel::AAA, Some(b), format!("Text {says} has a contrast of {ratio:.1}:1; AAA needs {aaa}:1."));
+                        aaa
+                    } else {
+                        continue;
+                    };
+                    let colors = LowContrast { written: written.to_owned(), text: fg, behind: bg, ratio, needed, sample: sample.chars().take(60).collect() };
+                    self.out.last_mut().expect("just added").colors = Some(colors);
                 }
             }
             _ => {}
         }
-        // Children: inside this block, over what it paints.
-        let here = match paint(b, self.theme, behind) {
-            Some(Ok(c)) => Some(c),
-            Some(Err(())) => None,
-            None => behind,
-        };
-        match &b.kind {
+        match (&b.kind, at) {
             // In a flow layout (row, column, grid) children are placed by the
             // layout, not at their stored positions, so they don't overlap.
-            BlockKind::Container { children, layout, .. } => self.blocks(children, here, *layout == ContainerLayout::Free),
-            BlockKind::Group { children } => self.blocks(children, here, true),
-            BlockKind::ScrollPanel { inner_blocks, .. } => self.blocks(inner_blocks, here, true),
+            (BlockKind::Container { children, layout: ContainerLayout::Free, .. } | BlockKind::Group { children }, Some((x, y))) => {
+                self.blocks(children, Place::At(x, y), hidden)
+            }
+            (BlockKind::ScrollPanel { inner_blocks, .. }, Some((x, y))) => self.blocks(inner_blocks, Place::At(x, y), hidden),
+            (BlockKind::Container { children, .. } | BlockKind::Group { children }, _) => self.blocks(children, Place::InFlow(behind), hidden),
+            (BlockKind::ScrollPanel { inner_blocks, .. }, _) => self.blocks(inner_blocks, Place::InFlow(behind), hidden),
             _ => {}
         }
     }
 
-    /// Siblings, back to front: each sits on what is behind the group, or,
-    /// where they are placed freely (`free`), on a filled sibling drawn
-    /// before it and under its middle.
-    fn blocks(&mut self, blocks: &[Block], behind: Option<Rgb>, free: bool) {
-        for (i, b) in blocks.iter().enumerate() {
-            let mut under = behind;
-            for prev in blocks[..i].iter().rev().filter(|_| free) {
-                if contains(prev, b) {
-                    if let Some(p) = paint(prev, self.theme, behind) {
-                        under = p.ok();
-                        break;
-                    }
-                }
-            }
-            self.block(b, under);
+    /// Siblings, back to front: by layer order, then as listed.
+    fn blocks(&mut self, blocks: &[Block], place: Place, hidden: bool) {
+        let mut order: Vec<&Block> = blocks.iter().collect();
+        order.sort_by_key(|b| b.base.layer_order);
+        for b in order {
+            self.block(b, place, hidden);
         }
     }
 }
 
+/// The colour to give new words on `slide`, when `usual` can't be read on
+/// its background: the theme's background or text colour, else white.
+/// `None` when `usual` will do, or a picture or gradient is behind it.
+pub fn text_color_on(course: &Course, slide: &Slide, usual: &scormcraft_core::Color) -> Option<scormcraft_core::Color> {
+    const NEEDED: f64 = 4.5;
+    let theme = &course.theme;
+    let page = page_color(slide, master_of(course, slide), theme)?;
+    let reads = |c: &str| resolve(c, theme).is_some_and(|c| contrast(c, page) >= NEEDED);
+    if reads(usual.as_str()) {
+        return None;
+    }
+    let found = ["var(--pd-background)", "var(--pd-text)", "#ffffff"].into_iter().find(|c| reads(c))?;
+    scormcraft_core::Color::try_from(found.to_owned()).ok()
+}
+
+/// The slide's own colour, from the same layers the player paints: the
+/// slide's stack (over the theme's, when it says so), else its background,
+/// else its master's, else the theme's stack, all over the theme's background colour. `None`
+/// when a picture or gradient is on it.
+fn page_color(slide: &Slide, master: Option<&SlideMaster>, theme: &Theme) -> Option<Rgb> {
+    let base = resolve(theme.colors.background.as_str(), theme);
+    let from_theme = || theme.background_stack.iter().flat_map(|t| &t.layers);
+    let layers: Vec<&BackgroundLayer> = match (&slide.base.background_stack, slide.base.background.as_ref().or(master.and_then(|m| m.background.as_ref()))) {
+        (Some(s), _) if s.mode == StackMode::Over => from_theme().chain(&s.layers).collect(),
+        (Some(s), _) => s.layers.iter().collect(),
+        (None, Some(bg)) if bg.image.is_some() => return None,
+        (None, Some(bg)) => return bg.color.as_ref().map_or(base, |c| over_page(c.as_str(), 1.0, base, theme)),
+        (None, None) => from_theme().collect(),
+    };
+    layers.into_iter().fold(base, |under, layer| match layer {
+        BackgroundLayer::Color { common, .. } if !common.visible => under,
+        BackgroundLayer::Color { value, common } => over_page(value.as_str(), common.opacity, under, theme),
+        _ => None,
+    })
+}
+
+fn master_of<'a>(course: &'a Course, slide: &Slide) -> Option<&'a SlideMaster> {
+    let id = slide.base.slide_master_id.as_ref()?;
+    course.slide_masters.iter().find(|m| &m.id == id)
+}
+
+fn over_page(color: &str, opacity: f64, under: Option<Rgb>, theme: &Theme) -> Option<Rgb> {
+    let (c, a) = resolve_alpha(color, theme)?;
+    let a = a * opacity.clamp(0.0, 1.0);
+    if a >= 1.0 { Some(c) } else { under.map(|u| over(c, a, u)) }
+}
+
 fn check_slide(course: &Course, slide: &Slide, config: Option<&A11yConfig>, target: WcagLevel, out: &mut Vec<Finding>) {
     let theme = &course.theme;
-    let page = match slide.base.background.as_ref().and_then(|b| b.color.as_ref()) {
-        Some(c) => resolve(c, theme),
-        None if slide.base.background.as_ref().is_some_and(|b| b.image.is_some()) => None,
-        None => resolve(&theme.colors.background, theme),
-    };
-    let mut ctx = Ctx { theme, slide, min_size: config.map(|c| c.minimum_font_size), target, out };
+    let master = master_of(course, slide);
+    let page = page_color(slide, master, theme);
+    let mut ctx = Ctx { theme, slide, min_size: config.map(|c| c.minimum_font_size), target, out, page, painted: Vec::new() };
     if slide.base.audio.as_ref().is_some_and(|a| !a.src.is_empty() && a.captions.values().all(|c| c.is_empty())) {
         ctx.add(Rule::Captions, WcagLevel::A, None, "The slide's narration has no subtitles.".into());
     }
-    ctx.blocks(&slide.base.blocks, page, true);
+    if let Some(m) = master {
+        // Drawn behind the slide's own. What is wrong on a master isn't this
+        // slide's to fix, so only what it paints counts.
+        let found = ctx.out.len();
+        ctx.blocks(&m.blocks, Place::At(0.0, 0.0), false);
+        ctx.out.truncate(found);
+    }
+    ctx.blocks(&slide.base.blocks, Place::At(0.0, 0.0), false);
+    let base = ctx.painted.len();
     for layer in &slide.base.layers {
-        ctx.blocks(&layer.blocks, page, true);
+        // A layer is drawn over the slide. One that dims it, covers part of
+        // it or hides its objects isn't on what the slide shows.
+        let covers_part = layer.is_dialog || layer.width_pct.is_some() || layer.height_pct.is_some();
+        ctx.page = if covers_part { None } else { page };
+        let under = std::mem::take(&mut ctx.painted);
+        if !covers_part && !layer.hide_base_objects {
+            ctx.painted = under;
+            ctx.blocks(&layer.blocks, Place::At(0.0, 0.0), false);
+            ctx.painted.truncate(base);
+        } else {
+            ctx.blocks(&layer.blocks, Place::At(0.0, 0.0), false);
+            ctx.painted = under;
+        }
     }
 }
 

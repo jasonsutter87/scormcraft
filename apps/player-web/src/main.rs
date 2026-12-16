@@ -80,7 +80,7 @@ fn Root() -> Element {
         match &*course.read_unchecked() {
             None => rsx! { div { class: "scormcraft-message", "Loading course…" } },
             Some(Err(e)) => rsx! { div { class: "scormcraft-message scormcraft-error", role: "alert", "{e}" } },
-            Some(Ok((c, xapi))) => rsx! { scormcraft_player_ui::Player { course: c.clone(), base: base.clone(), lms: true, xapi: xapi.clone() } },
+            Some(Ok((c, xapi))) => rsx! { scormcraft_player_ui::Player { course: c.clone(), base: base.clone(), lms: true, remember: true, xapi: xapi.clone() } },
         }
     }
 }

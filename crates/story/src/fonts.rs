@@ -26,6 +26,7 @@ pub fn attach(course: &Value, sink: &mut AssetSink, notes: &mut Notes) -> Map<St
     let mut out = Map::new();
     let mut stood_in: Vec<String> = Vec::new();
     let mut missing: Vec<String> = Vec::new();
+    let mut not_fetched: Vec<String> = Vec::new();
     for name in names {
         let found = match scormcraft_fonts::find(&name) {
             Some(f) => f,
@@ -43,12 +44,18 @@ pub fn attach(course: &Value, sink: &mut AssetSink, notes: &mut Notes) -> Map<St
             },
         };
         for face in found.faces {
+            let Some(bytes) = face.bytes() else {
+                if !not_fetched.contains(&name) {
+                    not_fetched.push(name.clone());
+                }
+                continue;
+            };
             let weights: Vec<String> = match found.weight {
                 Some(w) => vec![w.to_string()],
                 None if face.weights.0 == face.weights.1 => vec![face.weights.0.to_string()],
                 None => vec![face.weights.0.to_string(), face.weights.1.to_string()],
             };
-            let url = sink.intern_bytes(&format!("scormcraft-fonts/{}", face.file), face.file, face.bytes);
+            let url = sink.intern_bytes(&format!("scormcraft-fonts/{}", face.file), face.file, bytes);
             let key: String = format!("{}-{}{}", name, weights.join("-"), if face.italic { "-italic" } else { "" })
                 .chars()
                 .map(|c| if c.is_ascii_alphanumeric() { c.to_ascii_lowercase() } else { '-' })
@@ -70,6 +77,9 @@ pub fn attach(course: &Value, sink: &mut AssetSink, notes: &mut Notes) -> Map<St
     }
     if !stood_in.is_empty() {
         notes.add(format!("Fonts SCORMCraft doesn't ship were replaced by the open font closest to them: {}.", stood_in.join(", ")));
+    }
+    if !not_fetched.is_empty() {
+        notes.add(format!("These fonts couldn't be downloaded, so text shows in the viewer's own font unless it has them: {}. Import the file again to add them.", not_fetched.join(", ")));
     }
     if !missing.is_empty() {
         notes.add(format!("Fonts with no open replacement show in the viewer's own font unless it has them: {}.", missing.join(", ")));

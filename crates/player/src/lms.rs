@@ -92,6 +92,7 @@ pub fn encode_state(state: &PlayerState, limit: usize) -> String {
                     completed: s.completed,
                     passed: s.passed,
                     total_ms: s.total_ms,
+                    review_return: s.review_return,
                     rng: s.rng,
                     ..Default::default()
                 }
