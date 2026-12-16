@@ -256,7 +256,7 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-quiz::before { content: ""; display: block; height: var(--scormcraft-quiz-header-h, 0px); margin: -16px -16px 16px; background: var(--scormcraft-quiz-header, transparent); }
 /* The theme's picture, behind the question. */
 .scormcraft-quiz-body { position: relative; }
-.scormcraft-quiz-body > .scormcraft-question { position: relative; z-index: 1; }
+.scormcraft-asked { position: relative; z-index: 1; }
 .scormcraft-quiz-art { position: absolute; max-height: 100%; object-fit: contain; pointer-events: none; }
 .scormcraft-quiz-art[data-at="top-right"] { top: 0; right: 0; object-position: top right; }
 .scormcraft-quiz-art[data-at="bottom-left"] { bottom: 0; left: 0; object-position: bottom left; }
@@ -302,6 +302,9 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-text { width: 100%; min-height: 40px; padding: 8px 12px; border: 2px solid var(--scormcraft-option-border, var(--scormcraft-border)); border-radius: var(--scormcraft-option-r, var(--scormcraft-rs)); background: var(--scormcraft-surface); color: var(--scormcraft-text); font: inherit; }
 .scormcraft-text:focus-visible { outline-offset: 0; border-color: var(--scormcraft-accent); }
 .scormcraft-question-footer { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.scormcraft-verdict { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--scormcraft-bad); }
+.scormcraft-verdict.good { color: var(--scormcraft-good); }
+.scormcraft-asked + .scormcraft-asked { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--scormcraft-border); }
 .scormcraft-attempts { color: var(--scormcraft-muted); font-size: 14px; margin: 0; }
 .scormcraft-results { text-align: center; }
 .scormcraft-score { font-size: 40px; font-weight: 700; }

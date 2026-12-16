@@ -45,7 +45,7 @@ fn as_pool(course: &Course, questions: &[Question], draw: u32, name: &str, scene
     if questions.is_empty() {
         return None;
     }
-    let pool = QuestionPool { id: Id::new(), name: name.to_owned(), draw_count: draw.clamp(1, questions.len() as u32), questions: questions.to_vec() };
+    let pool = QuestionPool { id: Id::new(), name: name.to_owned(), draw_count: draw.clamp(1, questions.len() as u32), questions: questions.to_vec(), in_order: false };
     let slide = quiz_slide(name, serde_json::json!({ "type": "quiz-pool", "poolId": pool.id }));
     let id = slide.id().clone();
     let mut pools = course.question_pools.clone();

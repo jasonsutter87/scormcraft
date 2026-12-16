@@ -8,6 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- Several questions on one slide: a question pool can ask all its questions, or the ones it draws, in an order you set. Questions can be moved up and down, and more quiz slides added to a pool that already exists (#63).
 - The look of questions belongs to the theme, and can be changed under File > Player: the header band, the answers' border, corners and picked colour, the Submit button's words, and a picture in the panel. Gradients and pictures in a theme now show; only plain colours did (#63).
 - Matching and drag-and-drop questions are really dragged: answers are tiles the learner drags to their places, by mouse or touch. A tile can also be picked and then its place picked, which is how it works from the keyboard. They were drop-down lists (#63).
 - Add questions from a spreadsheet: Insert > Quiz > Questions from a spreadsheet reads a CSV file of multiple-choice, true or false, fill-in-the-blank and matching questions, as slides or as a pool to draw from. Rows it can't use are listed with the reason, and there is an example file to start from (#63).
@@ -38,6 +39,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- With several questions on a slide: "Continue" no longer leaves before the rest are answered, "Try again" on one keeps what was entered in the others, each question says how it went, and a right answer shown after the last try stays.
 - The preview under File > Player opens on the slide being edited in a course with locked scenes, not on the first slide with "That part of the course isn't available yet".
 - Words on a picked answer stay readable when the theme gives it a dark colour.
 - The studio no longer scrolls sideways in a narrow window: below 1280px the status bar shows its buttons as icons.

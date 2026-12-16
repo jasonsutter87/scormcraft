@@ -431,6 +431,27 @@ fn quiz_pool_draws_are_seeded() {
 }
 
 #[test]
+fn an_ordered_pool_keeps_its_order_whatever_it_draws() {
+    let q = |n: u32| json!({ "id": id(n), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true });
+    for count in [2, 4] {
+        let c = course(
+            vec![json!({ "id": id(10), "name": "Pool", "type": "quiz-pool", "poolId": id(90) })],
+            json!({ "questionPools": [{ "id": id(90), "name": "P", "drawCount": count, "inOrder": true, "questions": [q(94), q(91), q(93), q(92)] }] }),
+        );
+        let order = [iid(94), iid(91), iid(93), iid(92)];
+        let mut draws = std::collections::BTreeSet::new();
+        for seed in 1..30 {
+            let drawn = Player::new(c.clone(), seed).state().draws[&iid(10)].clone();
+            assert_eq!(drawn.len(), count);
+            let at: Vec<usize> = drawn.iter().map(|d| order.iter().position(|o| o == d).unwrap()).collect();
+            assert!(at.is_sorted(), "{at:?}");
+            draws.insert(at);
+        }
+        assert_eq!(draws.len() > 1, count < 4, "which ones are drawn still varies");
+    }
+}
+
+#[test]
 fn resume_keeps_saved_draws_and_draws_for_new_pool_slides() {
     let q = |n: u32| json!({ "id": id(n), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true });
     let c = course(

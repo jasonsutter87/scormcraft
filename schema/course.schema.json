@@ -4665,6 +4665,10 @@
         "id": {
           "$ref": "#/$defs/Id"
         },
+        "inOrder": {
+          "description": "Ask the drawn questions in the order they have here, not shuffled.\nDrawing all of them makes a fixed set: several questions on a slide.",
+          "type": "boolean"
+        },
         "name": {
           "type": "string"
         },
