@@ -32,10 +32,10 @@ pub const BASE: &str = "/try";
 
 /// The courses a visitor starts with: the sample library (examples/courses).
 const SAMPLES: &[&str] = &[
-    include_str!("../../../examples/courses/workplace-safety.json"),
-    include_str!("../../../examples/courses/phishing-awareness.json"),
-    include_str!("../../../examples/courses/customer-service.json"),
-    include_str!("../../../examples/courses/hiking-safety.json"),
+    include_str!(concat!(env!("OUT_DIR"), "/workplace-safety.json")),
+    include_str!(concat!(env!("OUT_DIR"), "/phishing-awareness.json")),
+    include_str!(concat!(env!("OUT_DIR"), "/customer-service.json")),
+    include_str!(concat!(env!("OUT_DIR"), "/hiking-safety.json")),
 ];
 
 /// Saved versions kept per course in this tab, newest last. Only the latest
@@ -774,11 +774,33 @@ fn disguised(a: &scormcraft_scorm::ImportAsset) -> Option<String> {
     (scormcraft_core::media::recognises(&mime) && !scormcraft_core::media::looks_like(&mime, head)).then(|| trf!("{name} is not a {mime} file", name = a.name, mime = mime))
 }
 
+/// Get the fonts Storyline imports are given, the first time one needs them:
+/// they are most of a megabyte, so the program doesn't carry them. Without
+/// them the import still works, and its notes say which fonts are missing.
+async fn fetch_fonts() {
+    #[cfg(target_arch = "wasm32")]
+    {
+        if scormcraft_fonts::ready() {
+            return;
+        }
+        let files = scormcraft_fonts::FACES.iter().map(|f| async move {
+            let res = gloo_net::http::Request::get(&f.address()).send().await.ok().filter(|r| r.ok())?;
+            Some((f.file, res.binary().await.ok()?))
+        });
+        if let Some(files) = futures_util::future::join_all(files).await.into_iter().collect::<Option<Vec<_>>>() {
+            scormcraft_fonts::provide(files);
+        }
+    }
+}
+
 async fn import(req: &Req) -> Resp {
     let body = req.body.as_deref().unwrap_or_default();
     if body.len() > MAX_IMPORT_BYTES {
         let msg = trf!("the browser version imports files up to {size} MB; the desktop app imports up to 1 GB", size = MAX_IMPORT_BYTES >> 20);
         return error(413, error_code::PAYLOAD_TOO_LARGE, msg);
+    }
+    if scormcraft_story::looks_like_story(body) {
+        fetch_fonts().await;
     }
     let Converted { mut course, mut notes, assets, tag, format } = match convert(body) {
         Ok(c) => c,

@@ -7,7 +7,7 @@
 //! `"Corner radius ({n}px)"`, so a translation can put them where its grammar
 //! wants them.
 //!
-//! Adding a language is a catalog file plus its entries in [`Lang`] and `source`. The tests in
+//! Adding a language is a catalog file plus its entries in [`Lang`] and `files!`. The tests in
 //! `tests/catalogs.rs` keep every catalog in step with the studio's source.
 
 use std::collections::HashMap;
@@ -179,40 +179,35 @@ impl Lang {
     }
 }
 
-/// A catalog's file, as shipped.
-fn source(domain: Domain, lang: Lang) -> &'static str {
-    macro_rules! files {
-        ($dir:literal: $($l:ident => $tag:literal),* $(,)?) => {
+/// The languages' catalog files in one folder, as shipped.
+macro_rules! files {
+    ($name:ident, $dir:literal: $($l:ident => $tag:literal),* $(,)?) => {
+        fn $name(lang: Lang) -> &'static str {
             match lang {
                 $(Lang::$l => include_str!(concat!("../catalogs/", $dir, "/", $tag, ".json")),)*
                 #[allow(unreachable_patterns)]
                 _ => "{}",
             }
-        };
-    }
-    match domain {
-        Domain::Studio => files!("studio": Es => "es", PtBr => "pt-BR", It => "it"),
-        Domain::Player => files!("player":
-            Es => "es", PtBr => "pt-BR", Fr => "fr", De => "de", It => "it", Nl => "nl", Id => "id",
-            Pl => "pl", Tr => "tr", Ja => "ja", Ko => "ko", ZhHans => "zh-Hans", Vi => "vi", Th => "th"),
-    }
+        }
+    };
 }
 
-type Catalog = HashMap<&'static str, &'static str>;
+// Two functions, and nothing that picks between them while running: a program
+// that only speaks one domain (the player in an exported course) then leaves
+// the other's catalogs out.
+files!(studio_file, "studio": Es => "es", PtBr => "pt-BR", It => "it");
+files!(player_file, "player":
+    Es => "es", PtBr => "pt-BR", Fr => "fr", De => "de", It => "it", Nl => "nl", Id => "id",
+    Pl => "pl", Tr => "tr", Ja => "ja", Ko => "ko", ZhHans => "zh-Hans", Vi => "vi", Th => "th");
 
-/// The catalog for `lang` in `domain`, read once. Its strings live for the
-/// program's life, so a translation can stand wherever the English
-/// `&'static str` did.
-fn catalog(domain: Domain, lang: Lang) -> &'static Catalog {
-    const N: usize = Lang::ALL.len();
-    static STUDIO: [OnceLock<Catalog>; N] = [const { OnceLock::new() }; N];
-    static PLAYER: [OnceLock<Catalog>; N] = [const { OnceLock::new() }; N];
-    let cell = match domain {
-        Domain::Studio => &STUDIO,
-        Domain::Player => &PLAYER,
-    };
-    cell[lang.index() as usize].get_or_init(|| {
-        let parsed: HashMap<String, String> = serde_json::from_str(source(domain, lang)).unwrap_or_default();
+type Catalog = HashMap<&'static str, &'static str>;
+type Catalogs = [OnceLock<Catalog>; Lang::ALL.len()];
+
+/// The catalog for `lang`, read once. Its strings live for the program's
+/// life, so a translation can stand wherever the English `&'static str` did.
+fn catalog(kept: &'static Catalogs, file: fn(Lang) -> &'static str, lang: Lang) -> &'static Catalog {
+    kept[lang.index() as usize].get_or_init(|| {
+        let parsed: HashMap<String, String> = serde_json::from_str(file(lang)).unwrap_or_default();
         parsed
             .into_iter()
             .filter(|(_, v)| !v.is_empty())
@@ -225,18 +220,26 @@ fn catalog(domain: Domain, lang: Lang) -> &'static Catalog {
 /// elsewhere ("Exit" the app, an object's "Exit"). Only translators see it.
 const ANIMATION_NOTE: &str = " (animation)";
 
-/// `en` in `lang` from `domain`'s catalogs, or `en` itself when it has no translation.
-pub fn lookup_in(domain: Domain, lang: Lang, en: &'static str) -> &'static str {
+/// `en` in `lang`, or `en` itself when `words` has no translation.
+fn find(lang: Lang, en: &'static str, words: impl FnOnce() -> &'static Catalog) -> &'static str {
     let shown = en.strip_suffix(ANIMATION_NOTE).unwrap_or(en);
     if lang == Lang::En {
         return shown;
     }
-    catalog(domain, lang).get(en).copied().unwrap_or(shown)
+    words().get(en).copied().unwrap_or(shown)
 }
 
-/// `en` in `lang`, from the studio's catalogs.
+/// `en` in `lang`, from the studio's catalogs, or `en` itself when they have
+/// no translation.
 pub fn lookup(lang: Lang, en: &'static str) -> &'static str {
-    lookup_in(Domain::Studio, lang, en)
+    static KEPT: Catalogs = [const { OnceLock::new() }; Lang::ALL.len()];
+    find(lang, en, || catalog(&KEPT, studio_file, lang))
+}
+
+/// [`lookup`] from the player's catalogs.
+pub fn lookup_player(lang: Lang, en: &'static str) -> &'static str {
+    static KEPT: Catalogs = [const { OnceLock::new() }; Lang::ALL.len()];
+    find(lang, en, || catalog(&KEPT, player_file, lang))
 }
 
 /// `en` in `lang` with its `{name}`s filled in from `args`. A `{name}` with no
@@ -245,9 +248,9 @@ pub fn format(lang: Lang, en: &'static str, args: &[(&str, &dyn Display)]) -> St
     fill(lookup(lang, en), args)
 }
 
-/// [`format`] from `domain`'s catalogs.
-pub fn format_in(domain: Domain, lang: Lang, en: &'static str, args: &[(&str, &dyn Display)]) -> String {
-    fill(lookup_in(domain, lang, en), args)
+/// [`format`] from the player's catalogs.
+pub fn format_player(lang: Lang, en: &'static str, args: &[(&str, &dyn Display)]) -> String {
+    fill(lookup_player(lang, en), args)
 }
 
 /// `text` with its `{name}`s filled in from `args`.

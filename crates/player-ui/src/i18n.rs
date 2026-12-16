@@ -11,7 +11,7 @@
 
 use std::sync::atomic::{AtomicU8, Ordering};
 
-use scormcraft_i18n::{Domain, Lang};
+use scormcraft_i18n::Lang;
 
 static CURRENT: AtomicU8 = AtomicU8::new(0);
 
@@ -31,12 +31,12 @@ pub fn lang() -> Lang {
 
 /// `en` in the course's language.
 pub fn tr(en: &'static str) -> &'static str {
-    scormcraft_i18n::lookup_in(Domain::Player, lang(), en)
+    scormcraft_i18n::lookup_player(lang(), en)
 }
 
 /// `en` with its `{name}`s filled in. Use `trf!` rather than calling this.
 pub fn fill(en: &'static str, args: &[(&str, &dyn std::fmt::Display)]) -> String {
-    scormcraft_i18n::format_in(Domain::Player, lang(), en, args)
+    scormcraft_i18n::format_player(lang(), en, args)
 }
 
 /// English to be translated where it is shown, not where it is written.

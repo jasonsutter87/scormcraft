@@ -50,6 +50,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **The studio speaks Spanish and Brazilian Portuguese** (#156). Pick a language under File > Settings > Language, or in Appearance; the menus, ribbon, panels, dialogs and messages switch at once, without reloading. The first time it starts, the studio follows your browser's or Mac's language, and English stays the fallback. Your courses keep their own language. Translations live in `crates/i18n/catalogs`, one file per language, with a glossary of the terms they use; a test fails if any studio text is missing a translation, so new text can't ship in English only.
 - **The player speaks the course's language** (#155). Learners see Next, Back, Submit, Correct, Try again, results, the exit dialog, menus and screen-reader labels in the course's language: English, Spanish, Brazilian Portuguese, French, German, Italian, Dutch, Indonesian, Polish, Turkish, Japanese, Korean, Simplified Chinese, Vietnamese or Thai (any other language gets English). Labels you set in the player's layout still win. Set the course's language under Course settings > Language; changing it moves the course's text to the new language in one step you can undo (nothing is translated), and the preview restarts in it.
 
+### Changed
+
+- **Smaller downloads** (#48). SCORMCraft in the browser (tryscormcraft.com/try) is about 30% smaller to load: the fonts given to Storyline imports are fetched when an import needs them, and the code is built for size. Every exported course is about 250 KB smaller too: the player no longer carries the editor's translations or debugging data.
+
 ### Fixed
 
 - The waveform in the Voiceover panel shows through its subtitles again; they covered the part they are timed to.

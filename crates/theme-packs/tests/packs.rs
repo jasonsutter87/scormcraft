@@ -282,3 +282,15 @@ fn the_old_format_key_is_still_read() {
     let pack = scormcraft_theme_packs::ThemePack::from_json(&json).expect("reads");
     assert_eq!(pack.scormcraft_theme_pack, 1);
 }
+
+#[path = "../pack_json.rs"]
+mod pack_json;
+
+#[test]
+fn packing_json_changes_only_the_space_between_its_parts() {
+    let json = "{\n  \"a b\": [ 1, 2 ],\n\t\"quote \\\" and  \\\\\": \"two  spaces\\n\" ,\r\n \"x\" : \"\\\\\" }";
+    let packed = pack_json::pack(json);
+    assert_eq!(packed, r#"{"a b":[1,2],"quote \" and  \\":"two  spaces\n","x":"\\"}"#);
+    let same = |s: &str| serde_json::from_str::<serde_json::Value>(s).unwrap();
+    assert_eq!(same(json), same(&packed));
+}

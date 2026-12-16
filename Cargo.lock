@@ -5643,6 +5643,9 @@ dependencies = [
 [[package]]
 name = "scormcraft-fonts"
 version = "0.2.1"
+dependencies = [
+ "manganis",
+]
 
 [[package]]
 name = "scormcraft-i18n"
@@ -5846,6 +5849,7 @@ dependencies = [
  "scormcraft-designs",
  "scormcraft-edit",
  "scormcraft-export",
+ "scormcraft-fonts",
  "scormcraft-i18n",
  "scormcraft-platform",
  "scormcraft-player",
