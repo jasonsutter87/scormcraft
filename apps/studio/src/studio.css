@@ -768,7 +768,7 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .motion-handle.end { background: var(--accent); }
 .motion-handle.bend { border-radius: 3px; }
 .motion-handle.bend.selected { background: var(--accent); }
-.canvas-inline { position: absolute; background: #fff; outline: 2px solid var(--accent); z-index: 6; }
+.canvas-inline { position: absolute; outline: 2px solid var(--accent); z-index: 6; }
 .canvas-inline-text { outline: none; cursor: text; overflow: auto; user-select: text; -webkit-user-select: text; }
 
 /* ---------------------------------------------------------------------------

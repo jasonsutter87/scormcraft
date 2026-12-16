@@ -46,8 +46,8 @@ pub fn blur(id: &str) {
 }
 
 /// The HTML inside element `id`, if it is on the page.
-pub async fn inner_html(id: &str) -> Option<String> {
-    eval::<Option<String>>(&format!("return scormcraft.html({});", js_str(id))).await.flatten()
+pub async fn typed(id: &str) -> Option<(String, f64)> {
+    eval::<Option<(String, f64)>>(&format!("return scormcraft.typed({});", js_str(id))).await.flatten()
 }
 
 /// The top-left of element `id` in client coordinates, or the page's middle.

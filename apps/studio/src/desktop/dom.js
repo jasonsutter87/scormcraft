@@ -80,7 +80,7 @@
       sel.addRange(range);
     },
     blur(id) { const el = byId(id); if (el) el.blur(); },
-    html(id) { const el = byId(id); return el ? el.innerHTML : null; },
+    typed(id) { const el = byId(id); return el ? [el.innerHTML, el.offsetHeight] : null; },
     anchor(id) {
       const el = byId(id);
       if (el) { const r = el.getBoundingClientRect(); return [r.left + 8, r.top + 8]; }
