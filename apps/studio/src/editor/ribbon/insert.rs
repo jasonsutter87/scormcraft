@@ -133,6 +133,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
 #[component]
 pub(super) fn ComponentsMenu() -> Element {
     let doc = use_context::<Doc>();
+    let ui = use_context::<crate::editor::ui::Ui>();
     let list: Vec<(scormcraft_core::Id, String, usize)> = {
         let course = doc.course.read();
         course.components.iter().map(|c| (c.id.clone(), c.name.clone(), crate::editor::components::uses(&course, &c.id))).collect()
@@ -144,6 +145,9 @@ pub(super) fn ComponentsMenu() -> Element {
         Popover { icon: "duplicate", label: tr("Components"), title: tr("Add one of the course's components"),
             for (id, name, uses) in list {
                 MenuItem { key: "{id}", icon: "duplicate", label: "{name}", hint: trf!("{uses} in use", uses = uses), onclick: { let id = id.clone(); move |_| actions::insert_component(doc, &id) } }
+                if doc.source.is_none() {
+                    MenuItem { key: "edit-{id}", icon: "text", label: trf!("Edit {name}", name = name), onclick: { let id = id.clone(); move |_| { let mut ui = ui; ui.source.set(Some(crate::editor::sources::Source::Component(id.clone()))) } } }
+                }
                 if uses == 0 {
                     MenuItem { key: "del-{id}", icon: "delete", label: trf!("Delete {name}", name = name), onclick: { let id = id.clone(); move |_| actions::delete_component(doc, &id) } }
                 }

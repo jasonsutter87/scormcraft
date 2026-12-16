@@ -36,7 +36,7 @@ pub(super) fn is_heavy(sizes: Memo<Arc<Expansion>>, course: Signal<Arc<scormcraf
     sizes.read().slide_size(&course.read(), slide) > MAX_THUMBNAIL_OBJECTS as u64
 }
 
-fn new_slide(name: &str) -> Slide {
+pub(super) fn new_slide(name: &str) -> Slide {
     serde_json::from_value(serde_json::json!({ "id": Id::new().to_string(), "name": name, "type": "content" }))
         .expect("slide template")
 }

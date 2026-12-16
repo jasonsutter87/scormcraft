@@ -33,6 +33,7 @@ use super::actions::{self, Arrange};
 use super::icons::Icon;
 use super::flow as model;
 use super::layers;
+use super::sources::Source;
 use super::spelling;
 use super::styles;
 use super::ui::{Ui, Zoom};
@@ -274,7 +275,12 @@ pub fn Canvas() -> Element {
             class: if (ui.zoom)() == Zoom::Fit { "canvas fit" } else { "canvas" },
             tabindex: "0",
             "aria-label": tr("Slide canvas"),
-            onmounted: move |e| root.set(Some(e.data())),
+            onmounted: move |e| {
+                root.set(Some(e.data()));
+                if ui.focus_canvas.replace(false) {
+                    spawn(async move { let _ = e.set_focus(true).await; });
+                }
+            },
             onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, bend, measured, e),
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
@@ -564,6 +570,8 @@ fn HitBox(
                 if is_text && !locked {
                     let mut editing = editing;
                     editing.set(Some(block.id().clone()));
+                } else if let (BlockKind::ComponentInstance { component_id }, None) = (&block.kind, doc.source) {
+                    ui.source.set(Some(Source::Component(component_id.clone())));
                 } else {
                     ui.format_pane.set(true);
                 }
@@ -594,6 +602,10 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
     // Worked out once: the menu closes on any change.
     let fixes = use_hook(|| spelling::Fixes::for_selection(doc, ui));
     let tall = 470 + 33 * (layers.len() + fixes.rows());
+    let component = match actions::selected_blocks(doc).as_slice() {
+        [Block { kind: BlockKind::ComponentInstance { component_id }, .. }] if doc.source.is_none() => Some(component_id.clone()),
+        _ => None,
+    };
     let run = move |f: &dyn Fn()| {
         f();
         on_close.call(());
@@ -621,6 +633,11 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
                 }
             },
             spelling::MenuFixes { fixes, on_close }
+            if let Some(c) = component {
+                button { r#type: "button", role: "menuitem", onclick: move |_| { ui.source.set(Some(Source::Component(c.clone()))); on_close.call(()); }, {tr("Edit component")} }
+                button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::detach_component(doc)), {tr("Detach from component")} }
+                hr {}
+            }
             button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::cut(ui, doc)), {tr("Cut")} }
             button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::copy(ui, doc)), {tr("Copy")} }
             button { r#type: "button", role: "menuitem", disabled: !can_paste, onclick: move |_| run(&|| actions::paste(ui, doc)), {tr("Paste")} }

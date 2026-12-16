@@ -437,7 +437,7 @@ const SLIDES: &[Group] = &[
         name: mark("Layout"),
         items: &[
             Big(btn(ChangeDesign, mark("Change Design"), mark("Change design: this slide's content in other layouts"), "layout")),
-            Big(btn(MakeMaster, mark("Slide Master"), mark("Slide master: make one from this slide"), "slide")),
+            Big(btn(MakeMaster, mark("Slide Master"), mark("Slide masters: what slides share behind their own objects"), "slide")),
         ],
     },
     Group {

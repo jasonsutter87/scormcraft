@@ -984,6 +984,17 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .find-fields { display: grid; gap: 8px; }
 .find-fields input { flex: 1; min-width: 0; }
 .find-options { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+/* A component or master being edited on its own. */
+.source-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
+.source-title label { display: flex; align-items: center; gap: 8px; font-weight: 600; }
+.source-title input { height: 28px; width: 200px; border: 1px solid var(--line); border-radius: var(--r); padding: 0 8px; background: var(--surface); color: var(--ink); }
+.source-error { margin: 0; padding: 8px 14px; }
+.source-format { width: 300px; flex: none; display: flex; min-height: 0; overflow: auto; background: var(--surface); }
+.source-format .studio-inspector { position: static; flex: 1; width: auto; box-shadow: none; border-radius: 0; }
+.masters-list { list-style: none; margin: 12px 0; padding: 0; }
+.masters-list li { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 8px 0; border-top: 1px solid var(--line-soft); }
+.masters-list li > div { flex: 1; min-width: 160px; display: flex; flex-direction: column; }
+
 /* Spelling: underlines on the slide, the right-click fixes, and the check. */
 .misspelt { text-decoration: underline wavy #d92d20 1.5px; text-underline-offset: 3px; text-decoration-skip-ink: none; }
 .spelling-menu { display: contents; }
