@@ -28,6 +28,7 @@ mod designs;
 mod dialog;
 mod effects;
 mod find_replace;
+mod sources;
 mod spelling;
 mod flow;
 mod icons;
@@ -114,6 +115,9 @@ pub struct Doc {
     pub tenant: Signal<Id>,
     pub last_error: Signal<Option<String>>,
     pub previewing: Signal<bool>,
+    /// Set while this is a component or master being edited on its own (see
+    /// `sources.rs`), not a course: it is never saved.
+    pub source: Option<sources::SourceKind>,
 }
 
 impl Doc {
@@ -214,6 +218,9 @@ impl Doc {
     }
 
     pub async fn save_now(mut self) {
+        if self.source.is_some() {
+            return;
+        }
         if matches!(*self.save.peek(), SaveState::Saving | SaveState::Conflict { .. }) || !self.can_save() {
             return;
         }
@@ -272,6 +279,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
         tenant: use_signal(|| tenant.clone()),
         last_error: use_signal(|| None),
         previewing: use_signal(|| false),
+        source: None,
     };
     use_context_provider(|| doc);
     use_context_provider(themes::Packs::new);
@@ -351,6 +359,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     let office = ribbon::is_office();
     let simple = interface::simple();
     let show = move |p| interface::pane_visible(p, simple);
+    if let Some(source) = (ui.source)() {
+        return rsx! { sources::SourceEditor { source } };
+    }
     rsx! {
         div {
             class: if office { "editor office" } else { "editor" },
@@ -428,6 +439,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             }
             if (ui.find_dialog)() {
                 find_replace::FindReplace {}
+            }
+            if (ui.masters_dialog)() {
+                sources::MastersDialog {}
             }
             if (ui.about_dialog)() {
                 about::AboutDialog {}

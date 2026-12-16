@@ -17,7 +17,7 @@ use crate::editor::icons::Icon;
 use crate::editor::interface::{self, Pane};
 use crate::editor::statusbar::SaveText;
 use crate::editor::ui::{Ui, Zoom};
-use crate::editor::{actions, animation_pane, designs, inspector, masters, review, thumbnails, triggers, Doc, MenuItem, PopoverMenu};
+use crate::editor::{actions, animation_pane, designs, inspector, review, thumbnails, triggers, Doc, MenuItem, PopoverMenu};
 use crate::Route;
 use crate::i18n::tr;
 use crate::trf;
@@ -79,8 +79,7 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
         }
         Cmd::ChangeDesign => designs::open(ui),
         Cmd::MakeMaster => {
-            let id = doc.slide.peek().clone();
-            masters::make_master(doc, &id);
+            ui.masters_dialog.set(true);
         }
         Cmd::Variables => ui.variables_dialog.set(true),
         Cmd::AllTriggers => ui.trigger_list.set(true),

@@ -39,6 +39,7 @@ pub fn Inspector() -> Element {
             None => rsx! {},
         },
         [] => match doc.current_slide() {
+            Some(s) if doc.source.is_some() => rsx! { super::sources::SourcePanel { kind: doc.source.unwrap_or(super::sources::SourceKind::Component), slide: s } },
             Some(s) => rsx! {
                 SlidePanel { key: "{s.id()}", slide: s.clone() }
                 CoursePanel {}
@@ -51,8 +52,10 @@ pub fn Inspector() -> Element {
         aside { class: "studio-inspector", "aria-label": tr("Format"),
             div { class: "pane-title",
                 span { {tr("Format")} }
-                super::popout::PopOutButton { which: super::ui::Popout::Format }
-                button { r#type: "button", "aria-label": tr("Close the Format pane"), onclick: move |_| ui.format_pane.set(false), "✕" }
+                if doc.source.is_none() {
+                    super::popout::PopOutButton { which: super::ui::Popout::Format }
+                    button { r#type: "button", "aria-label": tr("Close the Format pane"), onclick: move |_| ui.format_pane.set(false), "✕" }
+                }
             }
             {content}
         }

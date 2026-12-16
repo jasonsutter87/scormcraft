@@ -66,6 +66,13 @@ pub struct Ui {
     pub variables_dialog: Signal<bool>,
     /// Help > About SCORMCraft is open.
     pub about_dialog: Signal<bool>,
+    /// The list of slide masters is open.
+    pub masters_dialog: Signal<bool>,
+    /// The component or master open on its own, in place of the course.
+    pub source: Signal<Option<super::sources::Source>>,
+    /// The canvas takes the keyboard when it next appears: what had it went
+    /// with the editor that was on screen before.
+    pub focus_canvas: Signal<bool>,
     /// Find and Replace, and what it last looked for.
     pub find_dialog: Signal<bool>,
     /// The list of every trigger in the course, and what it is narrowed to.
@@ -157,6 +164,9 @@ impl Ui {
             trigger_editor: Signal::new(None),
             variables_dialog: Signal::new(false),
             about_dialog: Signal::new(false),
+            masters_dialog: Signal::new(false),
+            source: Signal::new(None),
+            focus_canvas: Signal::new(false),
             find_dialog: Signal::new(false),
             trigger_list: Signal::new(false),
             trigger_filter: Signal::new(Default::default()),

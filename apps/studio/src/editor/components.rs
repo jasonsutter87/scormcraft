@@ -24,6 +24,13 @@ pub fn instance(component: &Component, position: Position) -> Block {
     b
 }
 
+/// The box around `blocks`: left, top, width and height. `None` without any.
+pub fn bounds<'a>(blocks: impl Iterator<Item = &'a Block>) -> Option<(f64, f64, f64, f64)> {
+    let edges = blocks.map(|b| (b.base.position, b.base.size)).map(|(p, s)| (p.x, p.y, p.x + s.width, p.y + s.height));
+    let (l, t, r, b) = edges.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
+    Some((l, t, (r - l).max(1.0), (b - t).max(1.0)))
+}
+
 /// Make `ids` (freely placed blocks with one parent) a new component, and
 /// put an instance of it where they were. Returns the op and the instance's
 /// id.
@@ -42,16 +49,13 @@ pub fn make_op(course: &Course, ids: &[Id]) -> Option<(Op, Id)> {
     }
     let parent = parent?;
     placed.sort_by_key(|(i, _)| *i);
-    let left = placed.iter().map(|(_, b)| b.base.position.x).fold(f64::INFINITY, f64::min);
-    let top = placed.iter().map(|(_, b)| b.base.position.y).fold(f64::INFINITY, f64::min);
-    let right = placed.iter().map(|(_, b)| b.base.position.x + b.base.size.width).fold(f64::NEG_INFINITY, f64::max);
-    let bottom = placed.iter().map(|(_, b)| b.base.position.y + b.base.size.height).fold(f64::NEG_INFINITY, f64::max);
+    let (left, top, width, height) = bounds(placed.iter().map(|(_, b)| b))?;
     let name = (1..).map(|n| format!("Component {n}")).find(|n| course.components.iter().all(|c| &c.name != n))?;
     let component = Component {
         id: Id::new(),
         name,
-        width: (right - left).max(1.0),
-        height: (bottom - top).max(1.0),
+        width,
+        height,
         blocks: placed
             .iter()
             .map(|(_, b)| {

@@ -110,3 +110,31 @@ test('blocks become a component, instances go on other slides, and one detaches 
   expect(group.type).toBe('group');
   expect(group.children.length).toBe(2);
 });
+
+test('editing a component changes every copy, as one undo step', async ({ page }) => {
+  const id = await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: 'Layers', exact: true }).first().click();
+  const top = page.getByRole('list', { name: 'Objects, front first' }).locator('li[data-depth="0"]');
+  await top.filter({ hasText: /^Shape$/ }).first().locator('.layer-name').click();
+  await page.getByRole('button', { name: 'Arrange' }).click();
+  await page.getByRole('menuitem', { name: 'Make a component' }).click();
+  await page.getByRole('button', { name: 'Add one of the course\'s components' }).click();
+  await page.getByRole('menuitem', { name: 'Edit Component 1' }).click();
+
+  await page.getByLabel('Component', { exact: true }).fill('Badge');
+  await page.getByRole('button', { name: 'Add a text box' }).click();
+  // What is edited here is never saved as a course of its own.
+  await page.keyboard.press('Meta+s');
+  await waitSaved(page);
+  let c = (await savedCourse(id)).course;
+  expect(c.components[0].name).toBe('Badge');
+  expect(c.components[0].blocks.length).toBe(2);
+  expect(c.scenes.length).toBeGreaterThan(0);
+  expect(c.scenes[0].slides.length).toBeGreaterThan(1);
+
+  await page.keyboard.press('Meta+z');
+  await waitSaved(page);
+  c = (await savedCourse(id)).course;
+  expect(c.components[0].name).toBe('Component 1');
+  expect(c.components[0].blocks.length).toBe(1);
+});
