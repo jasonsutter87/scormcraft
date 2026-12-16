@@ -8,6 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- **AI assistants can see their slides** (#53). The new `slide_picture` tool gives an assistant a picture of a slide, its question panel included, as a desktop or a phone shows it, or a numbered sheet of the whole course. It can then fix text that is cut off, overlaps or is hard to read. It uses the Chrome, Edge, Brave or Chromium already on the computer, offline and without opening a window.
 - **Download voices** (#74). The app can fetch the voices that read a script aloud: press Download voices in the Voiceover panel or under File > Settings (360 MB, once), and take them out again there. Every file is checked, and a download that breaks off carries on. English voices no longer need espeak-ng, on Mac, Windows or Linux; other languages still do. `scormcraft voices <folder>` does the same for a server.
 - **Storyline layouts come in as slide masters** (#93). A layout that several slides share becomes one master, objects and background, so changing it changes every slide. Until now each slide had its own locked copy. The contrast check reads text on what a master draws.
 - **Save slides and components to a theme** (#59). New slide > Save this slide to a theme puts the slide and the course's components into a new theme or one of your own, for every course to use, and offers the file to share. Theme packs can carry components: they are in the Components menu of a course that uses the theme, and its templates can hold them.
