@@ -124,7 +124,7 @@ pub fn edit_pool(course: &Course, pool: &Id, f: impl FnOnce(&mut QuestionPool)) 
 /// The dialog that gathers quiz slides into a pool.
 #[component]
 pub fn PoolDialog() -> Element {
-    let doc = use_context::<Doc>();
+    let mut doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let mut chosen = use_signal(Vec::<Id>::new);
     let mut draw = use_signal(|| 1u32);
@@ -190,8 +190,13 @@ pub fn PoolDialog() -> Element {
                             let count = if all { chosen.peek().len() as u32 } else { *draw.peek() };
                             let op = pool_from_slides(&doc.course.peek(), &chosen.peek(), count, all, &name.peek());
                             if let Some(op) = op {
+                                // The first of them, which the questions now share.
+                                let first = doc.course.peek().slides().map(|s| s.id()).find(|id| chosen.peek().contains(id)).cloned();
                                 if doc.edit(op, None) {
                                     doc.seal();
+                                    if let Some(id) = first {
+                                        doc.slide.set(id);
+                                    }
                                     ui.pool_dialog.set(false);
                                 }
                             }

@@ -75,3 +75,44 @@ test('matching, fill-in-the-blank and drag-and-drop questions are authored in th
   expect(drag.zones.length).toBe(3);
   expect(drag.items[0].zone).toBe(drag.zones[2].id);
 });
+
+test('several questions on one slide: asked in the order set, each says how it went, and Continue waits for the rest', async ({ page }) => {
+  const id = await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: 'Add a question slide' }).click();
+  await page.getByRole('menuitem', { name: /Question pool from slides/ }).click();
+  const dialog = page.getByRole('dialog', { name: 'Question pool from slides' });
+  await dialog.getByRole('checkbox').nth(0).check();
+  await dialog.getByRole('checkbox').nth(1).check();
+  await dialog.getByRole('checkbox', { name: 'Ask all of them, in this order' }).check();
+  await dialog.getByRole('button', { name: /Make the pool/ }).click();
+  await waitSaved(page);
+  const prompts = (c: any) => c.questionPools[0].questions.map((q: any) => q.prompt.en);
+  const before = (await savedCourse(id)).course;
+  expect(before.questionPools[0]).toMatchObject({ inOrder: true, drawCount: 2 });
+
+  // Put the second question first, in the Format pane.
+  if (!(await page.locator('.studio-inspector').isVisible())) await page.locator('.statusbar').getByRole('button', { name: 'Format', exact: true }).click();
+  await page.getByRole('button', { name: 'Move question 2 up' }).click();
+  await waitSaved(page);
+  const course = (await savedCourse(id)).course;
+  expect(prompts(course)).toEqual(prompts(before).reverse());
+
+  // Play it: the preview opens on the slide being edited.
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const asked = page.locator('.scormcraft-player .scormcraft-asked');
+  await expect(asked).toHaveCount(2);
+  for (const [i, prompt] of prompts(course).entries()) await expect(asked.nth(i)).toContainText(prompt);
+  // Answer the first. The other is still to do, so Continue stays here.
+  const answer = async (i: number) => {
+    await asked.nth(i).locator('input').first().check({ force: true });
+    await asked.nth(i).getByRole('button', { name: 'Submit' }).click();
+    await expect(asked.nth(i).locator('.scormcraft-verdict')).toHaveText(/Correct|Not quite/);
+    await page.locator('.scormcraft-player').getByRole('button', { name: /^Continue$/ }).click();
+  };
+  await answer(0);
+  await expect(asked).toHaveCount(2);
+  await expect(asked.nth(1).locator('.scormcraft-verdict')).toHaveCount(0);
+  await answer(1);
+  // On to the next slide, which asks one question.
+  await expect(asked).toHaveCount(1);
+});
