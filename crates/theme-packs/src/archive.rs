@@ -180,6 +180,9 @@ fn file_problem(path: &str, bytes: &[u8]) -> Option<&'static str> {
     if path.starts_with("media/") && !mime.starts_with("image/") {
         return Some("is in media/ but is not an image");
     }
+    if scormcraft_core::media::too_heavy(mime, bytes) {
+        return Some("is too much to draw: it repeats its parts too many times, or can't be read");
+    }
     let magic: &[&[u8]] = match mime {
         "font/woff2" => &[b"wOF2"],
         "font/woff" => &[b"wOFF"],

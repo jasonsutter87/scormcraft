@@ -1429,6 +1429,9 @@ impl Validate for Block {
             BlockKind::Svg { src, markup } => {
                 v.max_len("src", src, MAX_URL);
                 v.opt_max_len("markup", markup, MAX_BLOCK_BLOB);
+                if markup.as_ref().is_some_and(|m| super::drawing::weight(m) > MAX_SLIDE_WEIGHT) {
+                    v.error("markup", "this drawing repeats its parts too many times, uses too many filters, or can't be read");
+                }
             }
             BlockKind::Group { children } => validate_blocks(v, "children", children),
             BlockKind::ComponentInstance { changes, .. } => {

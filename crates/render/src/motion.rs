@@ -9,7 +9,7 @@
 //! still builds in order, emphasis effects don't play, and a block on a
 //! motion path sits at the path's end.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 
 use scormcraft_core::schema::{AnimationType, Block, Easing, MotionPath, PathRun, Timeline, TimelineEntry, TimelineMode};
 use scormcraft_core::schema::{BlockKind, CssValue, PropertyTween};
@@ -267,6 +267,21 @@ fn progress(e: &TimelineEntry, t_ms: f64) -> Option<(f64, bool)> {
     Some((if backwards { 1.0 - p } else { p }, false))
 }
 
+/// Each object's own effects. A slide may hold hundreds of objects and
+/// thousands of effects, and each object is given only what moves it.
+pub fn by_object(timeline: Option<&Timeline>) -> HashMap<Id, Timeline> {
+    let mut out: HashMap<Id, Timeline> = HashMap::new();
+    let Some(t) = timeline else { return out };
+    for e in &t.entries {
+        // Properties with other names do nothing.
+        let known = |p: &BTreeMap<String, PropertyTween>| PROPERTIES.iter().filter_map(|(name, _)| p.get_key_value(*name)).map(|(k, v)| (k.clone(), v.clone())).collect();
+        let e = TimelineEntry { properties: e.properties.as_ref().map(known), object_id: e.object_id.clone(), ..*e };
+        let own = out.entry(e.object_id.clone()).or_insert_with(|| Timeline { duration: t.duration, entries: Vec::new(), cue_points: Vec::new(), auto_advance: t.auto_advance, looping: t.looping });
+        own.entries.push(e);
+    }
+    out
+}
+
 /// The frame for `block` at `t_ms`, combining every timeline entry that
 /// targets it and its motion paths.
 pub fn frame(block: &Block, timeline: Option<&Timeline>, t_ms: f64) -> Frame {
@@ -445,6 +460,21 @@ mod tests {
             assert_eq!(end.opacity, Some(0.0), "{name} leaves the block gone");
         }
         assert_eq!(frame(&b, Some(&t("slideOutLeft")), 0.0).opacity, Some(1.0), "an exit starts with the block in place");
+    }
+
+    #[test]
+    fn each_object_gets_only_its_own_effects() {
+        let t: Timeline = serde_json::from_value(json!({ "entries": [
+            { "objectId": "00000001-0000-4000-8000-000000000000", "startTime": 0, "duration": 1000, "animation": "none", "easing": "linear",
+              "properties": { "x": { "from": 0, "to": 100 }, "other": { "from": 0, "to": 1 } } },
+            { "objectId": "00000002-0000-4000-8000-000000000000", "startTime": 0, "duration": 1000, "animation": "fadeIn" }
+        ]})).unwrap();
+        let b = block(json!({}));
+        let mine = &by_object(Some(&t))[b.id()];
+        assert_eq!(mine.entries.len(), 1);
+        assert_eq!(mine.entries[0].properties.as_ref().unwrap().keys().collect::<Vec<_>>(), ["x"]);
+        let (all, own) = (frame(&b, Some(&t), 500.0), frame(&b, Some(mine), 500.0));
+        assert_eq!((all.transform, all.opacity), (own.transform, own.opacity));
     }
 
     #[test]

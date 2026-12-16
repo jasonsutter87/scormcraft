@@ -246,6 +246,13 @@ async fn upload(
     {
         return Err(format!("{} is not a {} file", a.name, mime.as_str()));
     }
+    if mime.as_str().eq_ignore_ascii_case("image/svg+xml") {
+        let bytes = a.bytes.clone();
+        let heavy = scormcraft_store::cpu(move || scormcraft_core::media::too_heavy("image/svg+xml", &bytes)).await.map_err(|e| e.to_string())?;
+        if heavy {
+            return Err(format!("{} is too much to draw", a.name));
+        }
+    }
     let new = scormcraft_store::NewAsset {
         name: a.name.clone(),
         mime_type: mime,

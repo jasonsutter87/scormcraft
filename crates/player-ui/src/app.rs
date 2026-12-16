@@ -71,7 +71,7 @@ pub struct Ctl {
     /// The answers the learner has entered and not yet submitted.
     pub drafts: Signal<BTreeMap<Id, Answer>>,
     /// The answers last checked on this slide, right or wrong.
-    checked: Signal<BTreeMap<Id, Answer>>,
+    pub(crate) checked: Signal<BTreeMap<Id, Answer>>,
     /// Playback speed of the slide clock and the media.
     pub speed: Signal<f64>,
     /// Volume, 0 to 1.
@@ -125,6 +125,10 @@ impl Ctl {
                     self.checked.write().insert(id.clone(), answer.clone());
                 }
             }
+        }
+        // What was said before the verdict ("Nothing left to submit.") is over.
+        if effects.iter().any(|e| matches!(e, Effect::Graded { .. })) {
+            self.toast.set(None);
         }
         // A graded answer goes to the LMS as it is given.
         if let Some(lms) = self.lms.peek().clone() {

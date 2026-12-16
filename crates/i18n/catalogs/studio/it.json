@@ -2081,6 +2081,7 @@
   "{name} is now below {other}.": "{name}: ora è sotto {other}.",
   "{name} is now on the left.": "{name}: ora è a sinistra.",
   "{name} is now on the right.": "{name}: ora è a destra.",
+  "{name} is too much to draw: it repeats its parts too many times, or can't be read": "{name} è troppo pesante da disegnare: ripete le sue parti troppe volte o non si può leggere",
   "{name} now floats over the slide.": "{name}: ora è mobile sopra la diapositiva.",
   "{name} on the timeline, {span}. Left and right arrows move it, with Shift they change when it ends, with Alt when it starts.": "{name} nella sequenza temporale, {span}. Le frecce sinistra e destra lo spostano, con Shift cambiano quando termina, con Alt quando inizia.",
   "{name} path ({shape})": "Percorso {name} ({shape})",

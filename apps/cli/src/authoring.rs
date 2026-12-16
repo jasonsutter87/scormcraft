@@ -430,6 +430,9 @@ fn media_add(args: &Value) -> Result<String, String> {
     if !looks_like(mime, &bytes) {
         return Err(format!("{} isn't really a {} file", src.display(), mime.split('/').next().unwrap_or("media")));
     }
+    if scormcraft_core::media::too_heavy(mime, &bytes) {
+        return Err(format!("{} is too much to draw: it repeats its parts too many times, or can't be read", src.display()));
+    }
     f.add_media(&wanted, &bytes)
 }
 

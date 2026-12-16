@@ -233,6 +233,8 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let top = slide.base.blocks.iter().map(|b| b.base.layer_order).max().unwrap_or(0) + 1;
     let block_base = layers.iter().any(|l| l.prevent_base_interaction || l.is_dialog);
     // The author's focus ring, for the player's stylesheet to draw.
+    let at_rest = env.editing && !env.view.read().timed;
+    let mut effects = motion::by_object(slide.base.timeline.as_ref().filter(|_| !at_rest));
     let focus = env
         .course()
         .a11y
@@ -273,7 +275,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
                 div {
                     style: if block_base { "{blocks_box}pointer-events:none;" } else { "{blocks_box}" },
                     for block in slide.base.blocks.iter() {
-                        BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: slide.base.timeline.clone() }
+                        BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: effects.remove(block.id()) }
                     }
                 }
                 // The player asks a placed question with its own inputs;
@@ -406,6 +408,7 @@ fn LayerView(layer: SlideLayer) -> Element {
     // A dialog gets a close button, unless the course already closes it.
     let closable = layer.is_dialog && !closes_layer(&env.course(), &layer.id);
     let close_id = layer.id.clone();
+    let mut effects = motion::by_object(layer.timeline.as_ref());
     let dialog_look = if layer.is_dialog { "border-radius:8px;box-shadow:0 24px 64px rgba(15,20,30,0.35);" } else { "" };
     let (outer, inner) = layer_boxes(&layer, size.width as f64, size.height as f64, (left, top, w, h), try_consume_context::<Reflow>());
     rsx! {
@@ -423,7 +426,7 @@ fn LayerView(layer: SlideLayer) -> Element {
             div {
                 style: "{inner}",
                 for block in layer.blocks.iter() {
-                    BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: layer.timeline.clone() }
+                    BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: effects.remove(block.id()) }
                 }
             }
             if closable {
