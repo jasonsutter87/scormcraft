@@ -8,9 +8,10 @@
 //! fonts itself and its policy allows nothing else: no scripts, no frames,
 //! no files, no network.
 
-use std::net::TcpStream;
+use std::io::{BufRead, BufReader, PipeReader, PipeWriter, Read, Write};
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -36,6 +37,9 @@ const MAX_HEIGHT: u32 = 4000;
 /// A picture bigger than this as PNG is sent as JPEG.
 const MAX_PNG: usize = 400_000;
 const TIMEOUT: Duration = Duration::from_secs(45);
+/// Most bytes of pictures and fonts one page holds, each counted every time
+/// it is shown: the page carries a copy for each.
+const MAX_INLINE: usize = 128 * 1024 * 1024;
 /// Where the page thinks media is. Every address under it is replaced.
 const MEDIA: &str = "https://course.invalid";
 
@@ -103,7 +107,7 @@ fn run(args: &Value) -> Result<(String, Picture), String> {
         (false, true) => PHONE_WIDTH,
         (false, false) => stage_w * scale,
     };
-    let html = page(course, shots, if phone { StillView::Phone } else { StillView::Desktop }, scale, &media);
+    let html = page(course, shots, if phone { StillView::Phone } else { StillView::Desktop }, scale, &media)?;
     Ok((about, photograph(&browser, &html, width.round() as u32, MAX_HEIGHT)?))
 }
 
@@ -182,8 +186,8 @@ fn Page(course: Arc<Course>, shots: Vec<Shot>, view: StillView, scale: f64) -> E
     }
 }
 
-/// The page the browser draws.
-fn page(course: Course, shots: Vec<Shot>, view: StillView, scale: f64, media: &[(MediaSrc, Vec<u8>)]) -> String {
+/// The page the browser draws; an error when its pictures are too much for one.
+fn page(course: Course, shots: Vec<Shot>, view: StillView, scale: f64, media: &[(MediaSrc, Vec<u8>)]) -> Result<String, String> {
     let sheet = shots.first().is_some_and(|s| s.caption.is_some());
     let mut dom = VirtualDom::new_with_props(Page, PageProps { course: Arc::new(course), shots, view, scale });
     dom.rebuild_in_place();
@@ -191,9 +195,23 @@ fn page(course: Course, shots: Vec<Shot>, view: StillView, scale: f64, media: &[
     // Longest first, so "a.png" doesn't take the start of "a.png.jpg".
     let mut media: Vec<_> = media.iter().collect();
     media.sort_by_key(|(src, _)| std::cmp::Reverse(src.as_str().len()));
+    let mut held = 0usize;
     for (src, bytes) in media {
+        let found: Vec<(String, usize)> = addresses(src).into_iter().map(|a| (body.matches(&a).count(), a)).filter(|(n, _)| *n > 0).map(|(n, a)| (a, n)).collect();
+        let uses: usize = found.iter().map(|(_, n)| n).sum();
+        held = held.saturating_add(uses.saturating_mul(bytes.len().div_ceil(3) * 4));
+        if held > MAX_INLINE {
+            return Err(format!(
+                "the pictures here are too large to draw together, over {} MB with each counted every time it is shown: {}",
+                MAX_INLINE / (1024 * 1024),
+                if sheet { "look at the slides one at a time, or use smaller pictures" } else { "use smaller pictures, or fewer copies of them" }
+            ));
+        }
+        if uses == 0 {
+            continue;
+        }
         let data = format!("data:{};base64,{}", scormcraft_scorm::mime_for(src.as_str()), base64::engine::general_purpose::STANDARD.encode(bytes));
-        for address in addresses(src) {
+        for (address, _) in found {
             body = body.replace(&address, &data);
         }
     }
@@ -202,10 +220,10 @@ fn page(course: Course, shots: Vec<Shot>, view: StillView, scale: f64, media: &[
     } else {
         "body{width:max-content}".into()
     };
-    format!(
+    Ok(format!(
         "<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; font-src data:; style-src 'unsafe-inline'\">\
          <style>{STYLES}</style><style>html,body{{height:auto;overflow:visible;background:#fff}}body,figure{{margin:0}}{layout}</style></head><body>{body}</body></html>"
-    )
+    ))
 }
 
 /// The ways `src` can be written in the page: as it is, escaped in an
@@ -259,6 +277,7 @@ struct Scratch(PathBuf);
 
 impl Scratch {
     fn new() -> Result<Self, String> {
+        Self::sweep();
         let dir = std::env::temp_dir().join(format!("scormcraft-picture-{}", Id::new()));
         let mut make = std::fs::DirBuilder::new();
         #[cfg(unix)]
@@ -266,6 +285,19 @@ impl Scratch {
         // Not recursive: it must not exist already.
         make.create(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         Ok(Self(dir))
+    }
+}
+
+impl Scratch {
+    /// Remove folders left by a run that was ended midway, over an hour old.
+    fn sweep() {
+        let old = |e: &std::fs::DirEntry| {
+            let ours = e.file_name().to_str().and_then(|n| n.strip_prefix("scormcraft-picture-")).is_some_and(|id| Id::try_from(id).is_ok());
+            ours && e.metadata().is_ok_and(|m| m.is_dir() && m.modified().ok().and_then(|t| t.elapsed().ok()).is_some_and(|age| age > Duration::from_secs(3600)))
+        };
+        for e in std::fs::read_dir(std::env::temp_dir()).into_iter().flatten().flatten().filter(old) {
+            let _ = std::fs::remove_dir_all(e.path());
+        }
     }
 }
 
@@ -305,27 +337,10 @@ fn photograph(browser: &Path, html: &str, width: u32, max_height: u32) -> Result
         // Nothing leaves the computer, the browser's own errands included.
         .args(["--disable-background-networking", "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND"])
         // Don't ask for the keychain: this profile has nothing to keep.
-        .args(["--use-mock-keychain", "--password-store=basic", "--force-prefers-reduced-motion", "--remote-debugging-port=0"])
+        .args(["--use-mock-keychain", "--password-store=basic", "--force-prefers-reduced-motion"])
         .arg(format!("--user-data-dir={}", profile.display()))
-        .arg("about:blank")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null())
-        .stderr(Stdio::null());
-    let mut child = Running(command.spawn().map_err(|e| format!("couldn't start {}: {e}", browser.display()))?);
-    let mut devtools = loop {
-        // It writes where it listens, and a secret path, into its profile.
-        let told = std::fs::read_to_string(profile.join("DevToolsActivePort")).unwrap_or_default();
-        if let Some((port, path)) = told.split_once('\n').and_then(|(a, b)| Some((a.parse::<u16>().ok()?, b.trim()))).filter(|(_, p)| !p.is_empty()) {
-            break Devtools::connect(port, path, until)?;
-        }
-        if let Ok(Some(status)) = child.0.try_wait() {
-            return Err(format!("{} closed again ({status})", browser.display()));
-        }
-        if Instant::now() > until {
-            return Err(format!("{} took too long to start", browser.display()));
-        }
-        std::thread::sleep(Duration::from_millis(50));
-    };
+        .arg("about:blank");
+    let (_child, mut devtools) = Devtools::start(command, until).map_err(|e| format!("couldn't start {}: {e}", browser.display()))?;
     let path = page.to_string_lossy().replace('\\', "/").replace('%', "%25").replace(' ', "%20").replace('#', "%23").replace('?', "%3F");
     let url = format!("file://{}{path}", if path.starts_with('/') { "" } else { "/" });
     let tab = devtools.ask("Target.createTarget", json!({ "url": url }))?;
@@ -358,21 +373,49 @@ fn photograph(browser: &Path, html: &str, width: u32, max_height: u32) -> Result
     Ok(Picture { mime: "image/jpeg", bytes: take("jpeg")? })
 }
 
-/// The browser's debugging connection.
+/// Longest message read from the browser: a picture as base64.
+const MAX_MESSAGE: u64 = 256 * 1024 * 1024;
+
+/// The browser's debugging connection: a pair of pipes only it and this
+/// program hold. (A port on the computer would answer any other program, and
+/// this browser can read the user's files.) The browser closes by itself when
+/// they close, however this program ends.
 struct Devtools {
-    socket: tungstenite::WebSocket<TcpStream>,
+    ask: PipeWriter,
+    answers: Receiver<std::io::Result<Vec<u8>>>,
     session: Option<String>,
     next: u64,
     until: Instant,
 }
 
 impl Devtools {
-    fn connect(port: u16, path: &str, until: Instant) -> Result<Self, String> {
-        let stream = TcpStream::connect(("127.0.0.1", port)).map_err(|e| format!("couldn't reach the browser: {e}"))?;
-        // So a browser that says nothing can't hold us past `until`.
-        stream.set_read_timeout(Some(Duration::from_secs(10))).map_err(|e| e.to_string())?;
-        let (socket, _) = tungstenite::client(format!("ws://127.0.0.1:{port}{path}"), stream).map_err(|e| format!("couldn't talk to the browser: {e}"))?;
-        Ok(Self { socket, session: None, next: 0, until })
+    /// Start `command`, a browser with its own switches but not the one for
+    /// this connection, and connect to it.
+    fn start(mut command: Command, until: Instant) -> std::io::Result<(Running, Self)> {
+        let (theirs_in, ask) = std::io::pipe()?;
+        let (answers, theirs_out) = std::io::pipe()?;
+        let child = Running(spawn_with(&mut command, theirs_in, theirs_out)?);
+        // `command` may hold the browser's ends, and they have to close here.
+        drop(command);
+        let (send, receive) = std::sync::mpsc::channel();
+        // Reading a pipe can't time out, so a thread does it. It ends with the browser.
+        std::thread::spawn(move || {
+            let mut from = BufReader::new(answers);
+            loop {
+                let mut message = Vec::new();
+                let got = from.by_ref().take(MAX_MESSAGE).read_until(0, &mut message);
+                let whole = message.pop() == Some(0);
+                let end = match got {
+                    Ok(_) if whole => send.send(Ok(message)).is_err(),
+                    Ok(_) => return,
+                    Err(e) => send.send(Err(e)).is_err() || true,
+                };
+                if end {
+                    return;
+                }
+            }
+        });
+        Ok((child, Self { ask, answers: receive, session: None, next: 0, until }))
     }
 
     /// Send a command and wait for its answer, passing over events.
@@ -382,11 +425,17 @@ impl Devtools {
         if let Some(s) = &self.session {
             message["sessionId"] = json!(s);
         }
-        let failed = |e: tungstenite::Error| format!("the browser stopped answering ({method}): {e}");
-        self.socket.send(tungstenite::Message::text(message.to_string())).map_err(failed)?;
-        while Instant::now() < self.until {
-            let tungstenite::Message::Text(text) = self.socket.read().map_err(failed)? else { continue };
-            let Ok(mut answer) = serde_json::from_str::<Value>(text.as_str()) else { continue };
+        let failed = |e: &dyn std::fmt::Display| format!("the browser stopped answering ({method}): {e}");
+        let mut bytes = message.to_string().into_bytes();
+        bytes.push(0);
+        self.ask.write_all(&bytes).map_err(|e| failed(&e))?;
+        loop {
+            let answer = match self.answers.recv_timeout(self.until.saturating_duration_since(Instant::now())) {
+                Ok(a) => a.map_err(|e| failed(&e))?,
+                Err(RecvTimeoutError::Timeout) => return Err("the browser took too long to draw the slide".into()),
+                Err(e @ RecvTimeoutError::Disconnected) => return Err(failed(&e)),
+            };
+            let Ok(mut answer) = serde_json::from_slice::<Value>(&answer) else { continue };
             if answer["id"] != json!(self.next) {
                 continue;
             }
@@ -395,8 +444,45 @@ impl Devtools {
                 None => Ok(answer["result"].take()),
             };
         }
-        Err("the browser took too long to draw the slide".into())
     }
+}
+
+/// Start the browser with the pipes as its files 3 and 4, where it looks for
+/// them. A shell puts them there and becomes the browser: the standard
+/// library only hands a program its first three.
+#[cfg(unix)]
+fn spawn_with(command: &mut Command, read: PipeReader, write: PipeWriter) -> std::io::Result<Child> {
+    let mut shell = Command::new("/bin/sh");
+    shell
+        .args(["-c", "exec \"$@\" 3<&0 4>&1 0</dev/null 1>/dev/null", "sh"])
+        .arg(command.get_program())
+        .args(command.get_args())
+        .arg("--remote-debugging-pipe")
+        .stdin(read)
+        .stdout(write)
+        .stderr(Stdio::null());
+    shell.spawn()
+}
+
+/// Start the browser with the pipes as inherited handles, named in a switch.
+#[cfg(windows)]
+fn spawn_with(command: &mut Command, read: PipeReader, write: PipeWriter) -> std::io::Result<Child> {
+    use std::os::windows::io::AsRawHandle;
+    use windows_sys::Win32::Foundation::{SetHandleInformation, HANDLE_FLAG_INHERIT};
+    let (r, w) = (read.as_raw_handle(), write.as_raw_handle());
+    for handle in [r, w] {
+        // SAFETY: both handles are open: `read` and `write` own them until this returns.
+        if unsafe { SetHandleInformation(handle as _, HANDLE_FLAG_INHERIT, HANDLE_FLAG_INHERIT) } == 0 {
+            return Err(std::io::Error::last_os_error());
+        }
+    }
+    command
+        .arg("--remote-debugging-pipe")
+        .arg(format!("--remote-debugging-io-pipes={},{}", r as usize, w as usize))
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
 }
 
 #[cfg(test)]
@@ -410,7 +496,7 @@ mod tests {
 
     fn html(course: &Course, slide: &str, view: StillView) -> String {
         let (shots, _) = pick(course, Some(slide), None, 1).unwrap();
-        page(course.clone(), shots, view, 1.0, &[])
+        page(course.clone(), shots, view, 1.0, &[]).unwrap()
     }
 
     #[test]
@@ -452,10 +538,39 @@ mod tests {
         s.base.blocks.push(serde_json::from_value(image).unwrap());
         s.base.background = serde_json::from_value(json!({ "image": tricky })).unwrap();
         let (shots, _) = pick(&c, Some("1"), None, 1).unwrap();
-        let out = page(c, shots, StillView::Desktop, 1.0, &[(MediaSrc::try_from(tricky).unwrap(), b"hi".to_vec())]);
+        let out = page(c, shots, StillView::Desktop, 1.0, &[(MediaSrc::try_from(tricky).unwrap(), b"hi".to_vec())]).unwrap();
         assert_eq!(out.matches("data:image/png;base64,aGk=").count(), 2, "the picture and the background");
         assert!(!out.contains(MEDIA));
         assert!(out.contains("default-src 'none'; img-src data:"));
+    }
+
+    #[test]
+    fn a_large_picture_shown_many_times_is_refused_not_copied_each_time() {
+        let mut c = sample("phishing-awareness");
+        let image = |_| serde_json::from_value(json!({ "id": Id::new(), "type": "image", "src": "media/a.png", "alt": { "en": "x" }, "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } })).unwrap();
+        c.scenes[0].slides[0].base.blocks = (0..300).map(image).collect();
+        let draw = |size: usize| page(c.clone(), pick(&c, Some("1"), None, 1).unwrap().0, StillView::Desktop, 1.0, &[(MediaSrc::try_from("media/a.png").unwrap(), vec![0; size])]);
+        assert!(draw(2_000_000).unwrap_err().contains("too large to draw together"));
+        assert!(draw(20_000).is_ok());
+    }
+
+    /// The browser ends when this program does, however that happens: its
+    /// pipes close, with nobody left to stop it.
+    #[test]
+    fn the_browser_closes_with_its_pipes() {
+        let Some(browser) = browser() else { return };
+        let dir = Scratch::new().unwrap();
+        let mut command = Command::new(browser);
+        command.args(["--headless=new", "--disable-gpu", "--no-first-run", "--use-mock-keychain"]).arg(format!("--user-data-dir={}", dir.0.join("profile").display())).arg("about:blank");
+        let (mut child, mut devtools) = Devtools::start(command, Instant::now() + TIMEOUT).unwrap();
+        devtools.ask("Browser.getVersion", json!({})).expect("it answers on the pipe");
+        assert!(!dir.0.join("profile/DevToolsActivePort").exists(), "no port is open");
+        drop(devtools);
+        let until = Instant::now() + Duration::from_secs(20);
+        while child.0.try_wait().unwrap().is_none() {
+            assert!(Instant::now() < until, "still running");
+            std::thread::sleep(Duration::from_millis(50));
+        }
     }
 
     /// With a browser on this computer: the real thing.

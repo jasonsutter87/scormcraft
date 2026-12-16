@@ -149,17 +149,20 @@ pub(crate) fn build(pkg: &Package, path: &str, data: &Value, manifest: Option<Ma
             }
             continue;
         }
-        let mut b = Lesson { cx: &mut cx, from: path, title: lesson_title.clone(), slides: Vec::new(), cur: Vec::new(), cur_title: None, unmapped: BTreeMap::new(), n: 0, block_no: 0 };
+        let mut b = Lesson { cx: &mut cx, from: path, title: lesson_title.clone(), slides: Vec::new(), cur: Vec::new(), cur_title: None, unmapped: BTreeMap::new(), n: 0, block_no: 0, room: build::MAX_IMPORT_SLIDES - total, cut: false };
         for block in arr(lesson, "items") {
-            if total + b.slides.len() >= build::MAX_IMPORT_SLIDES {
+            if b.full() {
                 break;
             }
             b.block_no += 1;
             b.block(block);
         }
         b.flush();
-        let Lesson { mut slides, unmapped, .. } = b;
-        slides.truncate(build::MAX_IMPORT_SLIDES - total);
+        let Lesson { mut slides, unmapped, room, cut, .. } = b;
+        if cut || slides.len() > room {
+            cx.notes.push(format!("Rise lesson \"{}\" is too long to import whole: what comes after its first {} slides was left out.", model::clip(&lesson_title, 60), slides.len().min(room)));
+        }
+        slides.truncate(room);
         total += slides.len();
         for (kind, (count, kept)) in unmapped {
             let lesson = model::clip(&lesson_title, 60);
@@ -230,7 +233,7 @@ impl Look {
         };
         let heading = face(cx, s(course, "headingTypeface"));
         let body = if s(course, "bodyTypeface") == s(course, "headingTypeface") { heading.clone() } else { face(cx, s(course, "bodyTypeface")) };
-        let mut lesson = Lesson { cx, from, title: String::new(), slides: Vec::new(), cur: Vec::new(), cur_title: None, unmapped: BTreeMap::new(), n: 0, block_no: 0 };
+        let mut lesson = Lesson { cx, from, title: String::new(), slides: Vec::new(), cur: Vec::new(), cur_title: None, unmapped: BTreeMap::new(), n: 0, block_no: 0, room: 0, cut: false };
         let hide_cover = theme["hideCoverPage"].as_bool().unwrap_or(false);
         let cover_img = &course["coverImage"]["media"]["image"];
         let cover = (!hide_cover && cover_img.is_object()).then(|| lesson.asset(image_key(cover_img), "Cover image", Kind::Image)).flatten();
@@ -351,9 +354,27 @@ struct Lesson<'c, 'a> {
     n: usize,
     /// The block being read, counted from 1, for notes.
     block_no: usize,
+    /// Slides this lesson may still make, of all the import may.
+    room: usize,
+    /// Something was left out for want of room.
+    cut: bool,
 }
 
 impl Lesson<'_, '_> {
+    /// Whether the lesson has made all the slides it may; notes that more was left.
+    fn full(&mut self) -> bool {
+        let full = self.slides.len() >= self.room;
+        self.cut |= full;
+        full
+    }
+
+    /// Whether the slides being built may take another piece.
+    fn takes_more(&mut self) -> bool {
+        let more = self.cur.len() < html::MAX_PIECES;
+        self.cut |= !more;
+        more
+    }
+
     /// Close the slide being built.
     fn flush(&mut self) {
         if self.cur.is_empty() && self.cur_title.is_none() {
@@ -362,10 +383,18 @@ impl Lesson<'_, '_> {
         self.n += 1;
         let name = self.cur_title.take().unwrap_or_else(|| if self.n == 1 { self.title.clone() } else { format!("{} {}", self.title, self.n) });
         let pieces = std::mem::take(&mut self.cur);
-        self.slides.extend(html::layout(&self.cx.locale, &name, pieces));
+        if self.full() {
+            return;
+        }
+        let (slides, full) = html::layout(&self.cx.locale, &name, pieces, self.room - self.slides.len());
+        self.cut |= full;
+        self.slides.extend(slides);
     }
 
     fn text(&mut self, html: &str) -> bool {
+        if html.trim().is_empty() || !self.takes_more() {
+            return false;
+        }
         let (mut pieces, too_long) = html::fragment(self.cx, self.from, html);
         if too_long {
             // shortcut: a text too long for one block is rebuilt from its plain text (links and inline formatting are lost); its pictures stay.
@@ -401,6 +430,9 @@ impl Lesson<'_, '_> {
     /// An item's picture, video or audio.
     fn media(&mut self, media: &Value) -> bool {
         let mut got = false;
+        if !self.takes_more() {
+            return false;
+        }
         if let Some(img) = media.get("image") {
             let key = image_key(img);
             // Rise's stock picture (sourcedFrom DEFAULT) is a placeholder: nothing to carry over, no note.
@@ -532,6 +564,9 @@ impl Lesson<'_, '_> {
     /// A multiple-choice or multiple-response question becomes a quiz slide;
     /// any other kind keeps its prompt and answers as text.
     fn knowledge(&mut self, it: &Value) {
+        if self.full() {
+            return;
+        }
         let prompt = plain(s(it, "title"));
         let answers = arr(it, "answers");
         let choices: Vec<Choice> = answers
@@ -637,6 +672,22 @@ mod tests {
         assert!(slides[0].base.background_stack.is_some() && slides[1].base.name == "Hi");
         assert_eq!(got.assets.len(), 3, "font, logo, cover: nothing pending");
         assert!(got.assets.iter().all(|a| json.contains(&a.placeholder)));
+    }
+
+    #[test]
+    fn one_block_makes_no_more_slides_than_an_import_may_have() {
+        let question = json!({ "type": "MULTIPLE_CHOICE", "title": "<p>Which?</p>", "answers": [{ "title": "A", "correct": true }, { "title": "B" }] });
+        let questions = block("knowledgeCheck", "multiple choice", json!(vec![question; 20_000]));
+        let picture = block("text", "paragraph", json!([{ "paragraph": "<img src=assets/a.png>".repeat(50_000) }]));
+        let paragraphs = block("text", "paragraph", json!(vec![json!({ "paragraph": "<p>One</p>" }); 50_000]));
+        for (what, b) in [("questions", questions), ("pictures", picture), ("paragraphs", paragraphs)] {
+            let start = std::time::Instant::now();
+            let got = import_of(&one_lesson(vec![b]), &[("scormcontent/assets/a.png", b"p")]);
+            // The cover slide is added to what was imported.
+            assert!(got.course.slides().count() <= build::MAX_IMPORT_SLIDES + 1, "{what}");
+            assert!(got.notes.iter().any(|n| n.contains("too long to import whole") || n.contains("first 500 slides")), "{what}: {:?}", got.notes);
+            assert!(start.elapsed().as_secs() < 10, "{what} took {:?}", start.elapsed());
+        }
     }
 
     fn one_lesson(blocks: Vec<Value>) -> Value {

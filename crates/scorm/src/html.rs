@@ -98,7 +98,9 @@ fn parsed(cx: &mut Ctx, path: &str) -> Result<Rc<Parsed>, String> {
     Ok(p)
 }
 
-pub(crate) fn convert(cx: &mut Ctx, title: &str, path: &str) -> Outcome {
+/// `room` is how many slides the import may still make; a page that needs
+/// more is cut there.
+pub(crate) fn convert(cx: &mut Ctx, title: &str, path: &str, room: usize) -> Outcome {
     let parsed = match parsed(cx, path) {
         Ok(p) => p,
         Err(why) => return Outcome::Preserve(why),
@@ -121,7 +123,12 @@ pub(crate) fn convert(cx: &mut Ctx, title: &str, path: &str) -> Outcome {
     if pieces.is_empty() {
         return Outcome::Preserve(format!("{path} has no static content"));
     }
-    Outcome::Slides(layout(&cx.locale, &page_title, pieces))
+    let cut = pieces.len() >= MAX_PIECES;
+    let (slides, full) = layout(&cx.locale, &page_title, pieces, room);
+    if cut || full {
+        cx.notes.push(format!("{path} is very long, so only its first {} slides were imported.", slides.len()));
+    }
+    Outcome::Slides(slides)
 }
 
 fn page_title(doc: &Html, body: ElementRef) -> String {
@@ -158,6 +165,13 @@ fn interactive(doc: &Html) -> Option<String> {
     }
     None
 }
+
+/// Most texts, pictures and media files read from one page or Rise slide. No
+/// more than about 14 fit a slide, so this is many times any real page.
+pub(crate) const MAX_PIECES: usize = 5_000;
+
+/// Most notes one page adds: a page can name any number of missing files.
+const MAX_PAGE_NOTES: usize = 100;
 
 /// Pages nested deeper than this are cut off.
 const MAX_HTML_NEST: usize = 64;
@@ -263,6 +277,9 @@ impl Walk<'_, '_> {
     }
 
     fn element(&mut self, el: ElementRef) {
+        if self.pieces.len() >= MAX_PIECES {
+            return;
+        }
         let v = el.value();
         let hidden = v.attr("hidden").is_some()
             || v.attr("style").is_some_and(|s| {
@@ -361,19 +378,25 @@ impl Walk<'_, '_> {
         self.html.push_str(&format!("</{tag}>"));
     }
 
+    fn note(&mut self, note: String) {
+        if self.notes.len() < MAX_PAGE_NOTES {
+            self.notes.push(note);
+        }
+    }
+
     fn resolve(&mut self, reference: &str, what: &str) -> Option<String> {
         let reference = reference.trim();
         match Package::resolve_ref(self.path, reference) {
             Some(p) => match self.cx.assets.intern(self.cx.pkg, &p) {
                 Some(ph) => Some(ph),
                 None => {
-                    self.notes.push(format!("{what} {reference} is not in the package and was left out."));
+                    self.note(format!("{what} {reference} is not in the package and was left out."));
                     None
                 }
             },
             None => {
                 if !reference.is_empty() {
-                    self.notes.push(format!("{what} {} is not part of the package and was left out.", model::clip(reference, 80)));
+                    self.note(format!("{what} {} is not part of the package and was left out.", model::clip(reference, 80)));
                 }
                 None
             }
@@ -468,7 +491,9 @@ pub(crate) fn place(locale: &str, pieces: Vec<Piece>, mut y: f64) -> Option<Vec<
     Some(blocks)
 }
 
-pub(crate) fn layout(locale: &str, title: &str, pieces: Vec<Piece>) -> Vec<Value> {
+/// At most `room` slides are made (and at least one); the flag says whether
+/// pieces were left over.
+pub(crate) fn layout(locale: &str, title: &str, pieces: Vec<Piece>, room: usize) -> (Vec<Value>, bool) {
     let mut slides = Vec::new();
     let mut blocks = Vec::new();
     let mut y = model::BODY_Y;
@@ -492,6 +517,9 @@ pub(crate) fn layout(locale: &str, title: &str, pieces: Vec<Piece>) -> Vec<Value
         };
         if y + need > model::BODY_END && y > model::BODY_Y {
             slides.push(model::content_slide(&heading(part), &blocks, None));
+            if slides.len() >= room {
+                return (slides, true);
+            }
             part += 1;
             blocks = vec![model::title_block(locale, &heading(part))];
             y = model::BODY_Y;
@@ -503,7 +531,7 @@ pub(crate) fn layout(locale: &str, title: &str, pieces: Vec<Piece>) -> Vec<Value
         }
     }
     slides.push(model::content_slide(&heading(part), &blocks, None));
-    slides
+    (slides, false)
 }
 
 #[cfg(test)]
@@ -519,7 +547,7 @@ mod tests {
         let pkg: &'static Package = Box::leak(Box::new(Package::read(&zip_of(&owned)).unwrap()));
         let manifest: &'static Manifest = Box::leak(Box::new(crate::manifest::read(pkg).unwrap()));
         let mut cx = Ctx::for_tests(pkg, manifest);
-        let out = convert(&mut cx, title, page);
+        let out = convert(&mut cx, title, page, 1_000);
         (out, cx)
     }
 

@@ -23,6 +23,9 @@ pub const MAX_TOTAL_BYTES: u64 = 64 * 1024 * 1024;
 /// Most bytes one entry may expand to.
 pub const MAX_ENTRY_BYTES: u64 = 20 * 1024 * 1024;
 
+/// Most bytes of `theme.json`. The shipped packs' are under 400 KB.
+pub const MAX_MANIFEST_BYTES: usize = 4 * 1024 * 1024;
+
 #[derive(Debug, thiserror::Error)]
 pub enum PackError {
     #[error("not a zip file: {0}")]
@@ -108,6 +111,9 @@ impl Package {
     /// Check a pack read from `files` (`theme.json` plus its fonts and media).
     pub fn from_files(mut files: BTreeMap<String, Vec<u8>>) -> Result<Self, PackError> {
         let manifest = files.remove("theme.json").ok_or(PackError::NoManifest)?;
+        if manifest.len() > MAX_MANIFEST_BYTES {
+            return Err(PackError::Limit("theme.json size"));
+        }
         let text = std::str::from_utf8(&manifest)
             .map_err(|_| PackError::BadManifest(PackFormatError { path: String::new(), message: "not UTF-8 text".into() }))?;
         let pack = ThemePack::from_json(text.trim_start_matches('\u{feff}')).map_err(PackError::BadManifest)?;

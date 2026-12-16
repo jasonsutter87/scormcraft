@@ -7,44 +7,55 @@ use scormcraft_core::schema::GlossaryEntry;
 
 use crate::html::chars;
 
-/// The glossary, ready to be looked for in text.
+/// Most terms marked in one text.
+const MAX_MARKS: usize = 100;
+/// Longest definition in a term's tooltip; pressing the term shows it whole.
+const MAX_TITLE: usize = 500;
+/// How many characters of terms may be compared for each character of a text.
+/// Real text needs two or three; past it the rest of the text has no marks.
+const MAX_STEPS: usize = 20;
+
+/// The glossary, ready to be looked for in text: a tree of its terms'
+/// characters, so looking costs the same however many terms there are.
 #[derive(Debug, Clone, Default, PartialEq)]
 pub struct TermIndex {
-    terms: Vec<Term>,
-    /// The terms that start with a character, longest first.
-    by_first: HashMap<String, Vec<usize>>,
-}
-
-#[derive(Debug, Clone, PartialEq)]
-struct Term {
-    /// Its characters as HTML text has them, lower case.
-    chars: Vec<String>,
-    /// The definition, escaped for an attribute.
-    title: String,
+    /// Each entry's definition, escaped for an attribute.
+    titles: Vec<String>,
+    /// A number for each character (lower case, as HTML text has it), from 1.
+    ids: HashMap<String, u32>,
+    /// From a place in the tree, by a character, to the next place. 0 is the start.
+    next: HashMap<(u32, u32), u32>,
+    /// The entry whose term ends at a place.
+    ends: HashMap<u32, usize>,
 }
 
 impl TermIndex {
     pub fn new(entries: &[GlossaryEntry]) -> Self {
         let mut index = Self::default();
-        let mut seen = HashSet::new();
-        for e in entries {
-            let chars: Vec<String> = chars(&escape(e.term.trim())).map(str::to_lowercase).collect();
-            let i = index.terms.len();
+        for (i, e) in entries.iter().enumerate() {
+            let definition = e.definition.trim();
+            let short: String = definition.chars().take(MAX_TITLE).collect();
+            index.titles.push(escape(&short) + if short.len() < definition.len() { "…" } else { "" });
             // A term without a word or a meaning, or one given twice, marks
             // nothing; it keeps its place, so positions match the glossary's.
-            if !chars.is_empty() && !e.definition.trim().is_empty() && seen.insert(chars.clone()) {
-                index.by_first.entry(chars[0].clone()).or_default().push(i);
+            let term = escape(e.term.trim());
+            if term.is_empty() || definition.is_empty() {
+                continue;
             }
-            index.terms.push(Term { chars, title: escape(e.definition.trim()) });
-        }
-        for list in index.by_first.values_mut() {
-            list.sort_by_key(|&i| std::cmp::Reverse(index.terms[i].chars.len()));
+            let mut node = 0;
+            for c in chars(&term).map(str::to_lowercase) {
+                let id = index.ids.len() as u32 + 1;
+                let id = *index.ids.entry(c).or_insert(id);
+                let place = index.next.len() as u32 + 1;
+                node = *index.next.entry((node, id)).or_insert(place);
+            }
+            index.ends.entry(node).or_insert(i);
         }
         index
     }
 
     pub fn is_empty(&self) -> bool {
-        self.by_first.is_empty()
+        self.ends.is_empty()
     }
 
     /// Sanitized rich text with each term's first appearance made a control
@@ -57,6 +68,7 @@ impl TermIndex {
         let mut out = String::with_capacity(html.len() + 128);
         let mut done = HashSet::new();
         let mut links = 0usize;
+        let mut steps = html.len().saturating_mul(MAX_STEPS);
         let mut rest = html;
         while !rest.is_empty() {
             // The sanitizer writes `>` in an attribute as `&gt;`, so the next
@@ -77,36 +89,42 @@ impl TermIndex {
             if links > 0 {
                 out.push_str(&rest[..end]);
             } else {
-                self.mark_run(&rest[..end], &mut done, &mut out);
+                self.mark_run(&rest[..end], &mut done, &mut steps, &mut out);
             }
             rest = &rest[end..];
         }
         out
     }
 
-    fn mark_run(&self, run: &str, done: &mut HashSet<usize>, out: &mut String) {
+    /// `steps` is what is left of the work this text may take.
+    fn mark_run(&self, run: &str, done: &mut HashSet<usize>, steps: &mut usize, out: &mut String) {
         let text: Vec<&str> = chars(run).collect();
-        let lower: Vec<String> = text.iter().map(|c| c.to_lowercase()).collect();
+        // A character in no term is 0, where every walk ends.
+        let ids: Vec<u32> = text.iter().map(|c| self.ids.get(c.to_lowercase().as_str()).copied().unwrap_or(0)).collect();
         let mut at = 0;
         while at < text.len() {
-            let found = self.by_first.get(&lower[at]).into_iter().flatten().copied().find(|i| {
-                let t = &self.terms[*i].chars;
-                let end = at + t.len();
-                !done.contains(i)
-                    && lower.get(at..end) == Some(t)
-                    && !(at > 0 && joined(text[at - 1], text[at]))
-                    && !text.get(end).is_some_and(|next| joined(text[end - 1], next))
-            });
-            let Some(i) = found else {
+            let mut found = None;
+            let inside = at > 0 && joined(text[at - 1], text[at]);
+            if !inside && ids[at] != 0 && done.len() < MAX_MARKS {
+                let (mut node, mut end) = (0u32, at);
+                while let Some(next) = ids.get(end).filter(|id| **id != 0 && *steps > 0).and_then(|id| self.next.get(&(node, *id))) {
+                    *steps -= 1;
+                    end += 1;
+                    node = *next;
+                    let whole = !text.get(end).is_some_and(|after| joined(text[end - 1], after));
+                    // The longest wins, so a later one replaces it.
+                    found = self.ends.get(&node).copied().filter(|i| whole && !done.contains(i)).map(|i| (i, end)).or(found);
+                }
+            }
+            let Some((i, end)) = found else {
                 out.push_str(text[at]);
                 at += 1;
                 continue;
             };
             done.insert(i);
-            let end = at + self.terms[i].chars.len();
             out.push_str(&format!(
                 "<span class=\"scormcraft-term\" role=\"button\" tabindex=\"0\" data-term=\"{i}\" title=\"{}\">{}</span>",
-                self.terms[i].title,
+                self.titles[i],
                 text[at..end].concat()
             ));
             at = end;
@@ -173,6 +191,27 @@ mod tests {
         let html = "<p><span style=\"color:#fff\">Fish &amp; chips</span> <a href=\"https://example.com\">example</a></p>";
         assert_eq!(i.mark(html), html);
         assert_eq!(marked(&i, "Our R&amp;D amp"), ["1:R&amp;D", "0:amp"]);
+    }
+
+    #[test]
+    fn many_long_terms_that_start_alike_dont_slow_a_text() {
+        // Characters of a script without spaces, so a term may start at any of them.
+        let terms: Vec<String> = (0..500).map(|i| format!("{}{i:03}", "\u{5b89}".repeat(252))).collect();
+        let entries: Vec<(&str, &str)> = terms.iter().map(|t| (t.as_str(), "What it means")).collect();
+        let i = index(&entries);
+        let text = "\u{5b89}".repeat(5_000);
+        let start = std::time::Instant::now();
+        for _ in 0..20 {
+            assert_eq!(i.mark(&text), text);
+        }
+        assert!(start.elapsed().as_secs() < 5, "took {:?}", start.elapsed());
+        assert_eq!(marked(&i, &format!("x {}", terms[7])), [format!("7:{}", terms[7])], "a long term is still found");
+    }
+
+    #[test]
+    fn a_shorter_term_is_marked_when_the_longer_one_already_was() {
+        let i = index(&[("fire", "Heat"), ("fire door", "Keeps fire in")]);
+        assert_eq!(marked(&i, "Fire door, fire door, fires"), ["1:Fire door", "0:fire"]);
     }
 
     #[test]

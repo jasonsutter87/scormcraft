@@ -13,7 +13,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use scormcraft_core::limits::{MAX_NAME, MAX_SLIDE_BLOCKS, MAX_TEXT};
 use scormcraft_core::schema::expand::Expansion;
 use scormcraft_core::schema::{is_pack_id, Block, BlockKind, Component, Course, FontEntry, FontRegistry, FontSource, Slide, SlideKind, StageSize, Theme};
-use scormcraft_core::{is_safe_asset_path, is_theme_color_key, Color, Id, SafeKey, Validate, Validator};
+use scormcraft_core::{is_safe_asset_path, is_theme_color_key, Color, Id, LocaleKey, SafeKey, Validate, Validator};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
 
@@ -279,7 +279,9 @@ fn moved_locale<T: Clone + Serialize + serde::de::DeserializeOwned>(item: &T, fr
     fn rekey(v: &mut Value, from: &str, to: &str) {
         match v {
             Value::Object(m) => {
-                if !m.contains_key(to) {
+                // Only maps by language: an object's own field can be spelled
+                // like one (`id` is Indonesian).
+                if !m.contains_key(to) && m.keys().all(|k| LocaleKey::try_from(k.as_str()).is_ok()) {
                     if let Some(text) = m.remove(from) {
                         m.insert(to.to_owned(), text);
                     }
@@ -295,7 +297,7 @@ fn moved_locale<T: Clone + Serialize + serde::de::DeserializeOwned>(item: &T, fr
     }
     let mut v = serde_json::to_value(item).expect("part of a course serializes");
     rekey(&mut v, from, to);
-    serde_json::from_value(v).expect("a re-keyed part decodes")
+    serde_json::from_value(v).unwrap_or_else(|_| item.clone())
 }
 
 /// `theme.json` isn't a theme pack: where, and why.
@@ -472,10 +474,16 @@ impl ThemePack {
         });
         v.unique_by("fonts", &self.fonts, |f| f.id.clone(), "font id");
 
+        v.count("components", self.components.len(), 0, MAX_COMPONENTS);
+        v.count("templates", self.templates.len(), 0, MAX_TEMPLATES);
+        // Each template is checked beside every component, so a pack over
+        // either limit is refused before that work, not after it.
+        if self.components.len() > MAX_COMPONENTS || self.templates.len() > MAX_TEMPLATES {
+            return;
+        }
         self.validate_components(v);
         let stubs: Vec<Component> = self.components.iter().map(|c| Component { blocks: vec![], ..c.clone() }).collect();
         let sizes = Expansion::from_components(&self.components);
-        v.count("templates", self.templates.len(), 0, MAX_TEMPLATES);
         v.at("templates", |v| {
             for (i, t) in self.templates.iter().enumerate() {
                 v.at(i, |v| t.validate_in(&stubs, &sizes, v));
@@ -492,7 +500,6 @@ impl ThemePack {
         if self.components.is_empty() {
             return;
         }
-        v.count("components", self.components.len(), 0, MAX_COMPONENTS);
         let course = json!({
             "id": Id::new(),
             "metadata": { "title": { "en": "Components" } },
@@ -537,6 +544,34 @@ mod tests {
         assert!(!is_newer("1.0.0-beta", "0.9.0"));
         assert_eq!(parse_version("2.0.13"), Some((2, 0, 13)));
         assert_eq!(parse_version("1.2.3.4"), None);
+    }
+
+    #[test]
+    fn a_language_spelled_like_a_field_leaves_the_field_alone() {
+        let slide: Slide = serde_json::from_value(json!({ "id": Id::new(), "name": "S", "type": "content", "blocks": [
+            { "id": Id::new(), "type": "text", "content": { "id": "Halo" }, "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } },
+            { "id": Id::new(), "type": "video", "src": "media/a.mp4", "captions": { "id": "media/a.vtt" }, "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }
+        ] })).unwrap();
+        let english = from_locale(&slide, "id");
+        let json = serde_json::to_string(&english).unwrap();
+        assert!(json.contains(r#"{"en":"Halo"}"#) && json.contains(r#"{"en":"media/a.vtt"}"#), "{json}");
+        assert_eq!(english.id(), slide.id());
+        assert_eq!(in_locale(&english, "id"), slide);
+    }
+
+    #[test]
+    fn a_pack_with_too_many_templates_and_components_is_refused_at_once() {
+        let id = |kind: u32, i: usize| format!("{kind:08x}-0000-4000-8000-{i:012x}");
+        let pack: ThemePack = serde_json::from_value(json!({
+            "scormcraftThemePack": 1, "id": "big", "name": "Big", "version": "1.0.0", "theme": { "id": "big", "name": "Big" },
+            "templates": (0..8_000).map(|i| json!({ "id": format!("t{i}"), "name": "T", "category": "other", "slide": { "id": id(1, i), "name": "S", "type": "content" } })).collect::<Vec<_>>(),
+            "components": (0..8_000).map(|i| json!({ "id": id(2, i), "name": "C", "width": 10, "height": 10, "blocks": [] })).collect::<Vec<_>>(),
+        }))
+        .unwrap();
+        let start = std::time::Instant::now();
+        let issues = pack.check().unwrap_err().0;
+        assert!(["/templates", "/components"].iter().all(|p| issues.iter().any(|i| i.path == *p)), "{issues:?}");
+        assert!(start.elapsed().as_secs() < 2, "took {:?}", start.elapsed());
     }
 
     #[test]

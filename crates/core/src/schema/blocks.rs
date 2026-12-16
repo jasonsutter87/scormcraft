@@ -46,8 +46,8 @@ pub const MAX_STATE_EXTRAS: usize = 20;
 
 /// Objects a state draws over its own object while it lasts: a bar beside a
 /// menu item, a label over a tile, a tick. They are looks, not objects of
-/// their own: nothing can be clicked or animated, and only texts, shapes and
-/// pictures are drawn. Kept in a state's `extras` override.
+/// their own: nothing can be clicked or animated, and only texts, shapes,
+/// drawings and pictures are drawn. Kept in a state's `extras` override.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct StateExtras {
@@ -68,9 +68,44 @@ impl StateExtras {
         if !(x.width.is_finite() && x.width > 0.0 && x.height.is_finite() && x.height > 0.0) {
             return None;
         }
-        x.blocks.retain(|b| matches!(b.kind, BlockKind::Text { .. } | BlockKind::Shape { .. } | BlockKind::Image { .. }) && b.check().is_ok());
+        x.blocks.retain(|b| Self::takes(&b.kind) && b.check().is_ok());
         x.blocks.truncate(MAX_STATE_EXTRAS);
         (!x.blocks.is_empty()).then_some(x)
+    }
+
+    /// Whether a state may add an object of this kind: one that is only a look.
+    pub fn takes(kind: &BlockKind) -> bool {
+        matches!(kind, BlockKind::Text { .. } | BlockKind::Shape { .. } | BlockKind::Svg { .. } | BlockKind::Image { .. })
+    }
+
+    /// What is wrong with the `extras` override, if anything.
+    fn validate_value(value: &serde_json::Value, v: &mut Validator) {
+        let count = value.get("blocks").and_then(serde_json::Value::as_array).map_or(0, Vec::len);
+        if count > MAX_STATE_EXTRAS {
+            v.error("blocks", format!("a state adds at most {MAX_STATE_EXTRAS} objects"));
+            return;
+        }
+        let x = match StateExtras::deserialize(value) {
+            Ok(x) => x,
+            Err(e) => return v.error("", e.to_string()),
+        };
+        if !(x.width.is_finite() && x.width > 0.0 && x.height.is_finite() && x.height > 0.0) {
+            v.error("", "width and height must be above 0");
+        }
+        v.at("blocks", |v| {
+            for (i, b) in x.blocks.iter().enumerate() {
+                v.at(i, |v| {
+                    if !Self::takes(&b.kind) {
+                        v.error("type", "only texts, shapes, drawings and pictures can be added by a state");
+                    }
+                    if !b.base.states.is_empty() {
+                        v.error("states", "an object a state adds has no states of its own");
+                        return;
+                    }
+                    b.validate(v);
+                });
+            }
+        });
     }
 }
 
@@ -81,6 +116,9 @@ impl Validate for ObjectState {
             v.count("overrides", o.len(), 0, 50);
             for k in o.keys() {
                 v.max_len("overrides", k, 100);
+            }
+            if let Some(x) = o.get(STATE_EXTRAS) {
+                v.at("overrides", |v| v.at(STATE_EXTRAS, |v| StateExtras::validate_value(x, v)));
             }
         }
         v.opt_max_len("enterAnimation", &self.enter_animation, 50);
@@ -1943,5 +1981,32 @@ mod tests {
             BlockKind::Shape { shape: ShapeKind::Star, icon_id: None, color: None });
         assert_eq!(b.kind.default_fill(), Some(Color::hex("#cccccc")));
         assert!(b.id().as_str().starts_with("shape-"));
+    }
+
+    fn with_extras(n: usize, extra: serde_json::Value) -> Block {
+        let x = serde_json::json!({ "width": 10, "height": 10, "blocks": vec![extra; n] });
+        serde_json::from_value(serde_json::json!({
+            "id": Id::new(), "type": "shape", "shape": "rectangle", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 },
+            "states": [{ "name": "normal", "overrides": { "extras": x } }]
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn what_a_state_adds_is_checked_and_counted() {
+        let at = serde_json::json!({ "x": 0, "y": 0 });
+        let size = serde_json::json!({ "width": 5, "height": 5 });
+        let shape = serde_json::json!({ "id": Id::new(), "type": "shape", "shape": "rectangle", "position": at, "size": size });
+        let picture = |src: &str| serde_json::json!({ "id": Id::new(), "type": "image", "src": src, "alt": { "en": "x" }, "position": at, "size": size });
+        with_extras(MAX_STATE_EXTRAS, shape.clone()).check().unwrap();
+        assert!(with_extras(MAX_STATE_EXTRAS + 1, shape.clone()).check().is_err(), "too many");
+        assert!(with_extras(1, picture("media/a.png")).check().is_ok());
+        assert!(with_extras(1, picture("javascript:alert(1)")).check().is_err(), "an address a picture can't have");
+        assert!(with_extras(1, serde_json::json!({ "id": Id::new(), "type": "group", "children": [], "position": at, "size": size })).check().is_err(), "only looks");
+        let mut own = shape.clone();
+        own["states"] = serde_json::json!([{ "name": "hover" }]);
+        assert!(with_extras(1, own).check().is_err(), "no states of its own");
+        let sizes = crate::schema::expand::Expansion::from_components(&[]);
+        assert_eq!(sizes.blocks_size(&[with_extras(7, shape)]), 8, "the object and the seven its state draws");
     }
 }

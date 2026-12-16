@@ -308,6 +308,14 @@ const MIGRATIONS: &[&str] = &[
     INSERT INTO tenant_doc_bytes (tenant_id, bytes)
         SELECT tenant_id, SUM(length(CAST(document AS BLOB))) FROM course_revisions GROUP BY tenant_id;
     "#,
+    // 13: the size of each theme pack's document, for the storage quota and
+    // the limit on an organisation's packs. The index holds all that listing
+    // versions and adding up sizes needs, so neither reads a document.
+    r#"
+    ALTER TABLE theme_packs ADD COLUMN bytes INTEGER NOT NULL DEFAULT 0;
+    UPDATE theme_packs SET bytes = length(CAST(document AS BLOB));
+    CREATE INDEX theme_packs_summary ON theme_packs (tenant_id, builtin, bytes, id, version);
+    "#,
 ];
 
 /// A libSQL database with SCORMCraft's schema applied.

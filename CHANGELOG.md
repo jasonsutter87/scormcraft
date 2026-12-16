@@ -59,6 +59,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- **Save to a theme in an Indonesian course** closed the studio with an error. It works now.
 - A text box grows as you type on the slide, so the last lines are no longer cut off. Words in a theme colour keep that colour while you edit them, and light ones are typed on dark paper, where they can be read.
 - The waveform in the Voiceover panel shows through its subtitles again; they covered the part they are timed to.
 - An object that has not come in yet, or has faded out, can no longer be clicked, tabbed to or read by a screen reader.
@@ -81,6 +82,14 @@ What changed in each SCORMCraft release, newest first. The format follows
 - The updater could leave the old copy of the app behind when two of its steps ran at the same moment.
 - The Format pane's Weight list shows and offers every weight, from Thin to the heaviest. A semi-bold or extra-bold heading used to read "Regular" there.
 - **The contrast check sees what the learner sees.** It follows the order the player paints in: a text's own fill, shapes inside groups, layers over the slide, hidden panels and stacked backgrounds all count, and text over a picture is left alone instead of reported. It also checks words coloured inside a text, not just the text's main colour.
+
+### Security
+
+- Hardening for 0.2.2. Importing a Storyline, Rise or SCORM file, and installing a theme pack, take a bounded amount of time and memory whatever the file holds.
+- An organisation can keep 50 theme packs of its own, 16 MB together, and they count towards its storage.
+- What an object's states add is checked like the rest of the course, and counts towards how much a slide and a course may draw.
+- `slide_picture` talks to the browser it opens over a private connection, so no other program on the computer can use that browser, and it refuses slides whose pictures are too large to draw together.
+- A long glossary no longer slows the player down. A text marks up to 100 terms, and a definition of more than 500 characters is shortened in its tooltip and whole when the term is pressed.
 
 ## [0.2.1] - 2026-12-03
 
