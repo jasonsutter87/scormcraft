@@ -20,6 +20,7 @@ fn body(name: &str) -> &'static str {
         "delete" => r#"<path d="M3 6h18M8 6V4h8v2M6 6l1 14a2 2 0 0 0 2 2h6a2 2 0 0 0 2-2l1-14M10 11v6M14 11v6"/>"#,
         "scene" => r#"<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>"#,
         "search" => r#"<circle cx="11" cy="11" r="6"/><path d="M15.5 15.5L20 20"/>"#,
+        "spelling" => r#"<path d="M3 14 7 4l4 10M4.5 10.5h5M13 18l3 3 5-6"/>"#,
         "text" => r#"<path d="M5 6V4h14v2M12 4v16M9 20h6"/>"#,
         "shape" | "rectangle" => r#"<rect x="3" y="5" width="18" height="14" rx="2"/>"#,
         "circle" => r#"<circle cx="12" cy="12" r="9"/>"#,

@@ -62,6 +62,7 @@ pub fn AboutContent(version: String, people: Vec<Thanks>) -> Element {
             section { class: "about-thanks", "aria-labelledby": "about-thanks-h",
                 h3 { id: "about-thanks-h", {tr("Thank you")} }
                 if !people.is_empty() {
+                    p { class: "about-join", {tr("To everyone who has written code for SCORMCraft:")} }
                     ul { class: "about-people",
                         for p in people.iter() {
                             li { key: "{p.name}",

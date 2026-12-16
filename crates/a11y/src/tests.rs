@@ -181,3 +181,20 @@ fn a_layer_is_read_on_the_slide_below_it() {
     assert!(fails(json!({ "hideBaseObjects": true })), "the shape is gone and the slide is white");
     assert!(!fails(json!({ "hideBaseObjects": true, "isDialog": true })), "a dimmed slide isn't guessed at");
 }
+
+#[test]
+fn text_is_read_on_what_the_slides_master_draws() {
+    let words = |n, y: f64, color: &str| {
+        let mut b = block(n, 0.0, json!({ "type": "text", "content": { "en": "<p>Hello there</p>" }, "style": { "color": color, "fontSize": 16 } }));
+        b["position"]["y"] = json!(y);
+        b
+    };
+    let id = "0000000a-0000-4000-8000-000000000000";
+    let panel = block(9, 0.0, json!({ "type": "shape", "shape": "rectangle", "fill": "#ffffff" }));
+    let masters = json!({ "slideMasters": [{ "id": id, "name": "M", "background": { "color": "#000033" }, "blocks": [panel] }] });
+    // White reads on the master's dark background, dark on its white panel.
+    let mut c = course(json!([words(1, 400.0, "#ffffff"), words(2, 100.0, "#111111")]), masters);
+    assert_eq!(rules(&c), [Rule::Contrast], "white on the theme's white");
+    c.scenes[0].slides[0].base.slide_master_id = Some(scormcraft_core::Id::try_from(id).unwrap());
+    assert_eq!(rules(&c), []);
+}

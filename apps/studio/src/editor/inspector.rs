@@ -30,7 +30,6 @@ pub(crate) use slide::CourseSettings;
 #[component]
 pub fn Inspector() -> Element {
     let doc = use_context::<Doc>();
-    let mut ui = use_context::<super::ui::Ui>();
     let selection = doc.selection.read().clone();
     let course = doc.course.read().clone();
     let content = match selection.as_slice() {
@@ -39,6 +38,7 @@ pub fn Inspector() -> Element {
             None => rsx! {},
         },
         [] => match doc.current_slide() {
+            Some(s) if doc.source.is_some() => rsx! { super::sources::SourcePanel { kind: doc.source.unwrap_or(super::sources::SourceKind::Component), slide: s } },
             Some(s) => rsx! {
                 SlidePanel { key: "{s.id()}", slide: s.clone() }
                 CoursePanel {}
@@ -49,11 +49,7 @@ pub fn Inspector() -> Element {
     };
     rsx! {
         aside { class: "studio-inspector", "aria-label": tr("Format"),
-            div { class: "pane-title",
-                span { {tr("Format")} }
-                super::popout::PopOutButton { which: super::ui::Popout::Format }
-                button { r#type: "button", "aria-label": tr("Close the Format pane"), onclick: move |_| ui.format_pane.set(false), "✕" }
-            }
+            super::dock::PaneTitle { panel: super::dock::PanelId::Format, closable: doc.source.is_none() }
             {content}
         }
     }

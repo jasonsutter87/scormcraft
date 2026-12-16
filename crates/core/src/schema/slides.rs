@@ -251,6 +251,10 @@ pub struct SlideTransition {
     pub duration: f64,
     #[serde(default = "ease")]
     pub easing: Easing,
+    /// Going back from this slide plays its transition in reverse, so the
+    /// slides move the way the learner is going.
+    #[serde(rename = "reverseOnBack", default, skip_serializing_if = "std::ops::Not::not")]
+    pub reverse_on_back: bool,
 }
 
 impl Validate for SlideTransition {

@@ -116,7 +116,7 @@ async fn create_blank(tenant: &Id, title: &str) -> Result<Id, String> {
 }
 
 /// The one course bundled with the app, for the welcome screen's example.
-const EXAMPLE_COURSE: &[u8] = include_bytes!("../../../examples/courses/workplace-safety.json");
+const EXAMPLE_COURSE: &[u8] = include_bytes!(concat!(env!("OUT_DIR"), "/workplace-safety.json"));
 
 /// Longest course title shown on a card; the full title is in the tooltip.
 const CARD_TITLE_CHARS: usize = 80;

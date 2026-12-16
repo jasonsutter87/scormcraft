@@ -1,0 +1,15 @@
+[package]
+name = "scormcraft-spell"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+spellbook = "0.4.2"
+
+# The browser fetches the word lists when it needs them: `dx build` copies
+# the files into the site.
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+manganis = "=0.7.10"

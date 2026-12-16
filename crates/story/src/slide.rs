@@ -120,6 +120,10 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
         b.base.locked = true;
     }
     let under = blocks.len() as u32;
+    if let Some(l) = layout {
+        let name = l.node.attribute("name").unwrap_or_default().to_owned();
+        sh.behind.insert(id.clone(), crate::masters::Behind { name, blocks: blocks.len() });
+    }
     let mut own = shapes::convert_list(sh, &mut sc, &shapes, &frame, &mut entries);
     for b in &mut own {
         b.base.layer_order += under;
@@ -266,7 +270,7 @@ fn transition(trans: Node) -> Option<SlideTransition> {
         _ => return None,
     };
     let duration = attr(t, "dur").and_then(duration_ms).unwrap_or(300.0).clamp(0.0, 10_000.0);
-    Some(SlideTransition { kind, duration: if duration > 0.0 { duration } else { 300.0 }, easing: Easing::Ease })
+    Some(SlideTransition { kind, duration: if duration > 0.0 { duration } else { 300.0 }, easing: Easing::Ease, reverse_on_back: false })
 }
 
 fn navigation(n: Node) -> Option<SlideNavigation> {

@@ -74,6 +74,8 @@ pub struct Shared<'p> {
     pub layout_bytes: usize,
     /// The converted size of one copy of a layout's objects, once one is built (by layout and master flag).
     pub layout_sizes: HashMap<(usize, bool), usize>,
+    /// What each slide shows of its layout, to make slide masters of.
+    pub behind: HashMap<Id, crate::masters::Behind>,
 }
 
 /// Most layout objects the whole import copies onto slides and layers (each

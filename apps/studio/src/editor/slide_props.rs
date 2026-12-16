@@ -339,8 +339,9 @@ pub fn SlideProps() -> Element {
                 }
                 p { class: "studio-muted", {tr("A master draws its blocks (a logo, a footer) and background behind every slide that uses it.")} }
                 div { class: "props-buttons",
-                    button { r#type: "button", class: "studio-button ghost small", onclick: { let id = slide.id().clone(); move |_| super::masters::make_master(doc, &id) }, {tr("New master from this slide")} }
+                    button { r#type: "button", class: "studio-button ghost small", onclick: { let id = slide.id().clone(); move |_| { super::masters::make_master(doc, Some(&id)); } }, {tr("New master from this slide")} }
                     if let Some(m) = slide.base.slide_master_id.clone() {
+                        button { r#type: "button", class: "studio-button ghost small", onclick: { let m = m.clone(); move |_| { ui.slide_props.set(None); ui.source.set(Some(super::sources::Source::Master(m.clone()))); } }, {tr("Edit this master")} }
                         button { r#type: "button", class: "studio-button ghost small", onclick: move |_| super::masters::delete_master(doc, &m), {tr("Delete this master")} }
                     }
                 }

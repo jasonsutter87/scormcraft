@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
-    Block, BlockKind, ButtonAction, ButtonActionType, ContainerLayout, Easing, Localized, Position, ShapeKind, Size,
+    Block, BlockKind, ButtonAction, ButtonActionType, Component, ContainerLayout, Course, Easing, Localized, Position, ShapeKind, Size,
     Slide, SlideTransition, TextStyle, TransitionType,
 };
 use scormcraft_core::{Id, MediaSrc};
@@ -96,8 +96,14 @@ pub fn media_kind(mime: &str, src: MediaSrc) -> BlockKind {
 }
 
 /// Insert a block of `size`, centred on the current slide, and select it.
-pub fn insert_block(doc: Doc, kind: BlockKind, size: Size) {
+pub fn insert_block(doc: Doc, mut kind: BlockKind, size: Size) {
     let Some(slide) = doc.current_slide() else { return };
+    // Black words on a dark slide can't be seen.
+    if let BlockKind::Text { style, .. } = &mut kind {
+        if let Some(color) = scormcraft_a11y::text_color_on(&doc.course.peek(), &slide, &style.color) {
+            style.color = color;
+        }
+    }
     let stage = doc.course.peek().stage_size;
     let at = Position {
         x: ((stage.width as f64 - size.width) / 2.0).round(),
@@ -176,6 +182,25 @@ pub fn insert_component(doc: Doc, id: &Id) {
     insert_at(doc, &slide, super::components::instance(&c, Position { x: 80.0, y: 80.0 }));
 }
 
+/// The edit that brings `new` components into the course, its text in the
+/// course's language. `None` when it has them all.
+fn bring_components(course: &Course, new: &[Component]) -> Option<Op> {
+    let locale = course.metadata.language.to_string();
+    let mut components = course.components.clone();
+    components.extend(new.iter().filter(|n| course.components.iter().all(|c| c.id != n.id)).map(|c| scormcraft_theme_packs::in_locale(c, &locale)));
+    (components.len() > course.components.len()).then_some(Op::SetComponents { components })
+}
+
+/// Add a copy of a theme's component to the slide, with the components it is
+/// made of.
+pub fn insert_pack_component(doc: Doc, pack: &scormcraft_theme_packs::ThemePack, id: &Id) {
+    let Some(slide) = doc.current_slide() else { return };
+    let Some(c) = pack.components.iter().find(|c| &c.id == id) else { return };
+    let block = super::components::instance(c, Position { x: 80.0, y: 80.0 });
+    let first = bring_components(&doc.course.peek(), &pack.components_in([&block]));
+    insert_after(doc, &slide, first, block);
+}
+
 /// Remove component `id`, if nothing uses it.
 pub fn delete_component(doc: Doc, id: &Id) {
     let Some(op) = super::components::delete_op(&doc.course.peek(), id) else { return };
@@ -189,7 +214,12 @@ fn edit_target(doc: Doc, slide: &Slide) -> (Parent, usize) {
     (layers::parent_of(slide.id(), active.as_ref()), layers::edit_blocks(slide, active.as_ref()).len())
 }
 
-fn insert_at(doc: Doc, slide: &Slide, mut block: Block) {
+fn insert_at(doc: Doc, slide: &Slide, block: Block) {
+    insert_after(doc, slide, None, block);
+}
+
+/// Insert `block` once `first` is applied, as one undo step.
+fn insert_after(doc: Doc, slide: &Slide, first: Option<Op>, mut block: Block) {
     let id = block.id().clone();
     // With a row, column or grid selected, the new block goes inside it.
     let inside = flow::insert_target(&doc.course.peek(), &doc.selection.peek());
@@ -198,6 +228,10 @@ fn insert_at(doc: Doc, slide: &Slide, mut block: Block) {
     }
     let (parent, index) = inside.unwrap_or_else(|| edit_target(doc, slide));
     let op = Op::InsertBlock { parent, index, block };
+    let op = match first {
+        Some(first) => Op::Batch { ops: vec![first, op] },
+        None => op,
+    };
     if doc.edit(op, None) {
         doc.select(vec![id]);
     }
@@ -489,12 +523,19 @@ pub fn new_slide(mut doc: Doc, layout: Layout) {
 /// it. Like a duplicated slide it gets fresh ids for the slide, its blocks,
 /// layers, question, triggers and timeline, with the references between them
 /// following; its English text is filed under the course's language.
-pub fn insert_template(mut doc: Doc, template: &Slide) {
+pub fn insert_template(mut doc: Doc, template: &Slide, components: &[Component]) {
     let Some((scene, index)) = after_current(doc) else { return };
     let locale = doc.course.peek().metadata.language.to_string();
     let copy = slide_with_fresh_ids(&scormcraft_theme_packs::in_locale(template, &locale));
     let id = copy.id().clone();
-    if doc.edit(Op::InsertSlide { scene, index, slide: copy }, None) {
+    let insert = Op::InsertSlide { scene, index, slide: copy };
+    // Bound first: the read of the course must end before the edit.
+    let first = bring_components(&doc.course.peek(), components);
+    let op = match first {
+        Some(first) => Op::Batch { ops: vec![first, insert] },
+        None => insert,
+    };
+    if doc.edit(op, None) {
         doc.slide.set(id);
         doc.select(vec![]);
     }
@@ -552,6 +593,7 @@ pub fn set_transition(doc: Doc, kind: TransitionType) {
             kind,
             duration: s.base.transition.as_ref().map(|t| t.duration).unwrap_or(TRANSITION_MS),
             easing: Easing::Ease,
+            reverse_on_back: s.base.transition.as_ref().is_some_and(|t| t.reverse_on_back),
         });
     });
     doc.seal();

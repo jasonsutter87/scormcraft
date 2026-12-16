@@ -19,9 +19,16 @@ fn step(c: &mut Course, ops: &mut Vec<Op>, op: Op) -> Option<()> {
 /// An instance of `component`, at `position` and the component's own size,
 /// named after it.
 pub fn instance(component: &Component, position: Position) -> Block {
-    let mut b = Block::new(position, Size { width: component.width, height: component.height }, BlockKind::ComponentInstance { component_id: component.id.clone() });
+    let mut b = Block::new(position, Size { width: component.width, height: component.height }, BlockKind::ComponentInstance { component_id: component.id.clone(), changes: Default::default() });
     b.base.name = Some(component.name.clone());
     b
+}
+
+/// The box around `blocks`: left, top, width and height. `None` without any.
+pub fn bounds<'a>(blocks: impl Iterator<Item = &'a Block>) -> Option<(f64, f64, f64, f64)> {
+    let edges = blocks.map(|b| (b.base.position, b.base.size)).map(|(p, s)| (p.x, p.y, p.x + s.width, p.y + s.height));
+    let (l, t, r, b) = edges.reduce(|a, b| (a.0.min(b.0), a.1.min(b.1), a.2.max(b.2), a.3.max(b.3)))?;
+    Some((l, t, (r - l).max(1.0), (b - t).max(1.0)))
 }
 
 /// Make `ids` (freely placed blocks with one parent) a new component, and
@@ -42,16 +49,13 @@ pub fn make_op(course: &Course, ids: &[Id]) -> Option<(Op, Id)> {
     }
     let parent = parent?;
     placed.sort_by_key(|(i, _)| *i);
-    let left = placed.iter().map(|(_, b)| b.base.position.x).fold(f64::INFINITY, f64::min);
-    let top = placed.iter().map(|(_, b)| b.base.position.y).fold(f64::INFINITY, f64::min);
-    let right = placed.iter().map(|(_, b)| b.base.position.x + b.base.size.width).fold(f64::NEG_INFINITY, f64::max);
-    let bottom = placed.iter().map(|(_, b)| b.base.position.y + b.base.size.height).fold(f64::NEG_INFINITY, f64::max);
+    let (left, top, width, height) = bounds(placed.iter().map(|(_, b)| b))?;
     let name = (1..).map(|n| format!("Component {n}")).find(|n| course.components.iter().all(|c| &c.name != n))?;
     let component = Component {
         id: Id::new(),
         name,
-        width: (right - left).max(1.0),
-        height: (bottom - top).max(1.0),
+        width,
+        height,
         blocks: placed
             .iter()
             .map(|(_, b)| {
@@ -81,11 +85,11 @@ pub fn make_op(course: &Course, ids: &[Id]) -> Option<(Op, Id)> {
 /// scaled to the instance, in its place. Returns the op and the group's id.
 pub fn detach_op(course: &Course, id: &Id) -> Option<(Op, Id)> {
     let inst = find_block(course, id)?;
-    let BlockKind::ComponentInstance { component_id } = &inst.kind else { return None };
+    let BlockKind::ComponentInstance { component_id, changes } = &inst.kind else { return None };
     let c = course.components.iter().find(|c| &c.id == component_id)?;
     let (sx, sy) = (inst.base.size.width / c.width, inst.base.size.height / c.height);
     let children = c
-        .blocks
+        .drawn(changes)
         .iter()
         .map(|b| {
             let mut copy = with_fresh_ids(b);
@@ -115,7 +119,7 @@ pub fn uses(course: &Course, id: &Id) -> usize {
         blocks
             .iter()
             .map(|b| {
-                let here = matches!(&b.kind, BlockKind::ComponentInstance { component_id } if component_id == id) as usize;
+                let here = matches!(&b.kind, BlockKind::ComponentInstance { component_id, .. } if component_id == id) as usize;
                 let inner = match &b.kind {
                     BlockKind::Group { children } | BlockKind::Container { children, .. } => count(children, id),
                     BlockKind::ScrollPanel { inner_blocks, .. } => count(inner_blocks, id),
@@ -168,5 +172,38 @@ mod tests {
         apply(&mut course, del).unwrap();
         assert!(course.components.is_empty());
         assert!(course.check().is_ok());
+    }
+
+    #[test]
+    fn a_copy_keeps_its_own_words_and_fill_and_detaches_with_them() {
+        use scormcraft_core::schema::{BlockLocalizedString, CopyOverride};
+        let a = shape(0.0, 0.0);
+        let t = Block::new(Position { x: 0.0, y: 60.0 }, Size { width: 100.0, height: 50.0 }, crate::editor::actions::new_text("en", "Shared", 20.0));
+        let mut course = crate::library::blank_course("T", "en");
+        course.scenes[0].slides[0].base.blocks = vec![a.clone(), t.clone()];
+        let (op, inst) = make_op(&course, &[a.id().clone(), t.id().clone()]).unwrap();
+        apply(&mut course, op).unwrap();
+        let c = course.components[0].clone();
+        let own: std::collections::BTreeMap<_, _> = [
+            (c.blocks[0].id().clone(), CopyOverride { fill: Some(scormcraft_core::Color::try_from("#ff0000").unwrap()), ..Default::default() }),
+            (c.blocks[1].id().clone(), CopyOverride { content: Some(BlockLocalizedString::single("en", "Mine")), ..Default::default() }),
+            (Id::new(), CopyOverride { visible: Some(false), ..Default::default() }),
+        ]
+        .into();
+        let BlockKind::ComponentInstance { changes, .. } = &mut course.scenes[0].slides[0].base.blocks[0].kind else { panic!() };
+        *changes = own.clone();
+        assert!(course.check().is_ok(), "{:?}", course.check().err());
+        let back: Course = serde_json::from_value(serde_json::to_value(&course).unwrap()).unwrap();
+        assert_eq!(back, course);
+        assert_eq!(c.drawn(&Default::default()), c.blocks);
+        let found = scormcraft_edit::find::texts(&course);
+        assert!(found.iter().any(|t| t.text == "Mine" && t.html && t.block.as_ref() == Some(&inst)));
+
+        let (op, _) = detach_op(&course, &inst).unwrap();
+        apply(&mut course, op).unwrap();
+        let BlockKind::Group { children } = &course.scenes[0].slides[0].base.blocks[0].kind else { panic!() };
+        assert_eq!(children[0].base.fill.as_ref().unwrap().as_str(), "#ff0000");
+        assert!(matches!(&children[1].kind, BlockKind::Text { content, .. } if content.get("en") == Some("Mine")));
+        assert!(children.iter().all(|b| b.base.visible));
     }
 }

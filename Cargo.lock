@@ -5562,6 +5562,9 @@ dependencies = [
 name = "scormcraft-cli"
 version = "0.2.1"
 dependencies = [
+ "base64 0.23.1",
+ "dioxus",
+ "dioxus-ssr",
  "roxmltree",
  "scormcraft-a11y",
  "scormcraft-api",
@@ -5570,7 +5573,9 @@ dependencies = [
  "scormcraft-designs",
  "scormcraft-edit",
  "scormcraft-export",
+ "scormcraft-player-ui",
  "scormcraft-pptx",
+ "scormcraft-render",
  "scormcraft-scorm",
  "scormcraft-story",
  "scormcraft-theme-packs",
@@ -5578,6 +5583,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "tungstenite 0.28.0",
  "ureq",
  "zip",
 ]
@@ -5637,6 +5643,9 @@ dependencies = [
 [[package]]
 name = "scormcraft-fonts"
 version = "0.2.1"
+dependencies = [
+ "manganis",
+]
 
 [[package]]
 name = "scormcraft-i18n"
@@ -5781,6 +5790,14 @@ dependencies = [
 ]
 
 [[package]]
+name = "scormcraft-spell"
+version = "0.2.1"
+dependencies = [
+ "manganis",
+ "spellbook",
+]
+
+[[package]]
 name = "scormcraft-store"
 version = "0.2.1"
 dependencies = [
@@ -5832,6 +5849,7 @@ dependencies = [
  "scormcraft-designs",
  "scormcraft-edit",
  "scormcraft-export",
+ "scormcraft-fonts",
  "scormcraft-i18n",
  "scormcraft-platform",
  "scormcraft-player",
@@ -5840,9 +5858,11 @@ dependencies = [
  "scormcraft-render",
  "scormcraft-scorm",
  "scormcraft-server",
+ "scormcraft-spell",
  "scormcraft-store",
  "scormcraft-story",
  "scormcraft-theme-packs",
+ "scormcraft-tts",
  "scormcraft-updater",
  "serde",
  "serde_json",
@@ -5877,8 +5897,11 @@ name = "scormcraft-tts"
 version = "0.2.1"
 dependencies = [
  "ort",
+ "ring",
+ "serde",
  "serde_json",
  "thiserror 2.0.21",
+ "ureq",
 ]
 
 [[package]]
@@ -6322,6 +6345,16 @@ dependencies = [
  "gobject-sys",
  "libc",
  "system-deps",
+]
+
+[[package]]
+name = "spellbook"
+version = "0.4.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0d204abcbdf8e88729306a8d0ca01a79d8a49969fe1f84696909d6dbc4321c1a"
+dependencies = [
+ "foldhash",
+ "hashbrown",
 ]
 
 [[package]]

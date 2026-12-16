@@ -22,14 +22,11 @@ use super::cues::{CueLabel, CueRow};
 use super::effects::{category_of, effect_name, path_name};
 use super::icons::Icon;
 use super::layers::{edit_blocks, edit_length, edit_timeline, patch_scope, scope_mut};
-use super::splitter::Splitter;
 use super::ui::Ui;
 use super::Doc;
 use crate::i18n::tr;
 use crate::trf;
 
-/// The timeline can't be dragged shorter than this, in px.
-const MIN_HEIGHT: f64 = 120.0;
 /// The ruler always shows at least this much time, in ms.
 const MIN_VISIBLE_MS: f64 = 5_000.0;
 /// Extra ruler past the slide's end, in ms, so bars can be dragged longer.
@@ -83,7 +80,7 @@ struct Drag {
 /// `dms` ms, its animations following.
 fn dragged(slide: &Slide, layer: Option<&Id>, id: &Id, grab: Grab, dms: f64, length: f64) -> Slide {
     let mut s = slide.clone();
-    let scope = scope_mut(&mut s, layer);
+    let mut scope = scope_mut(&mut s, layer);
     let Some(block) = scope.blocks.iter_mut().find(|b| b.id() == id) else { return slide.clone() };
     let (start, end) = span(block, length);
     let open_ended = !matches!((block.base.timeline_mode, block.base.duration_sec), (None | Some(TimelineMode::Windowed), Some(_)));
@@ -94,18 +91,20 @@ fn dragged(slide: &Slide, layer: Option<&Id>, id: &Id, grab: Grab, dms: f64, len
     };
     let shift = new_start - start;
     block.base.start_sec = (new_start > 0.0).then_some(new_start / 1000.0);
+    // Shown for the whole slide until it is given a start of its own.
+    if block.base.timeline_mode == Some(TimelineMode::Always) && shift != 0.0 {
+        block.base.timeline_mode = Some(TimelineMode::UntilEnd);
+    }
     // Moving an open-ended bar keeps it open-ended; resizing its end fixes it.
     if !(open_ended && grab != Grab::EndEdge) {
         block.base.duration_sec = Some((new_end - new_start) / 1000.0);
         block.base.timeline_mode = None;
     }
-    if let Some(t) = scope.timeline {
-        for e in t.entries.iter_mut().filter(|e| &e.object_id == id) {
-            if category_of(e.animation) == super::effects::Category::Exit && grab == Grab::EndEdge {
-                e.start_time = (new_end - e.duration).max(new_start);
-            } else if grab != Grab::EndEdge {
-                e.start_time = (e.start_time + shift).max(0.0);
-            }
+    if grab != Grab::EndEdge {
+        super::timing::shift_effects(&mut scope, id, shift);
+    } else if let Some(t) = scope.timeline {
+        for e in t.entries.iter_mut().filter(|e| &e.object_id == id && category_of(e.animation) == super::effects::Category::Exit) {
+            e.start_time = (new_end - e.duration).max(new_start);
         }
     }
     s
@@ -158,8 +157,7 @@ pub fn TimelinePane() -> Element {
     };
 
     rsx! {
-        Splitter { size: ui.timeline_height, min: MIN_HEIGHT, label: tr("Timeline height") }
-        section { class: "timeline", "aria-label": tr("Timeline"), style: "height:{(ui.timeline_height)()}px;",
+        section { class: "timeline", "aria-label": tr("Timeline"),
             onpointermove: on_move,
             onpointerup: end_drag,
             onpointerleave: end_drag,
@@ -198,12 +196,10 @@ pub fn TimelinePane() -> Element {
                     }
                     span { class: "ribbon-unit", "s" }
                 }
+                super::timing::SelectionTiming { length }
                 span { class: "studio-spacer" }
                 button { r#type: "button", class: "ribbon-small", title: tr("Zoom out"), onclick: move |_| px_per_sec.set((pps / 1.5).max(MIN_PX_PER_SEC)), "−" }
                 button { r#type: "button", class: "ribbon-small", title: tr("Zoom in"), onclick: move |_| px_per_sec.set((pps * 1.5).min(MAX_PX_PER_SEC)), "+" }
-                super::popout::PopOutButton { which: super::ui::Popout::Timeline }
-                button { r#type: "button", class: "ribbon-small", title: tr("Close the timeline"), "aria-label": tr("Close timeline"),
-                    onclick: move |_| { ui.stop_scrubbing(); ui.timeline.set(false); }, "✕" }
             }
             div { class: "timeline-grid",
                 div { class: "timeline-names",

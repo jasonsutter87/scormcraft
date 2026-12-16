@@ -2,8 +2,12 @@
 //!
 //! [`Kokoro::load`] reads the model once; [`Kokoro::speak`] turns text into a
 //! [`Speech`]: audio plus when each sentence is heard, ready to become a
-//! WAV file and subtitles. Phonemes come from the `espeak-ng` program.
+//! WAV file and subtitles. English is turned into phonemes here, from
+//! Kokoro's own dictionaries; other languages use the `espeak-ng` program.
 
+#[cfg(feature = "download")]
+pub mod download;
+mod english;
 mod error;
 mod kokoro;
 mod phonemize;

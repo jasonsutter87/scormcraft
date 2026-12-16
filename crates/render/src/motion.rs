@@ -12,6 +12,7 @@
 use std::collections::BTreeMap;
 
 use scormcraft_core::schema::{AnimationType, Block, Easing, MotionPath, PathRun, Timeline, TimelineEntry, TimelineMode};
+use scormcraft_core::schema::{BlockKind, CssValue, PropertyTween};
 use scormcraft_core::Id;
 
 /// Is the block on screen at `t_ms` on the slide timeline?
@@ -51,6 +52,82 @@ pub struct Frame {
     /// entrance plays. Blocks without text wipe on in steps instead
     /// ([`Frame::typed_clip`]).
     pub typed: Option<f64>,
+    /// Effects playing on one paragraph at a time.
+    pub parts: Vec<Part>,
+}
+
+/// An effect part way through a text's paragraphs.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Part {
+    animation: AnimationType,
+    easing: Easing,
+    raw: f64,
+    reduced: bool,
+}
+
+impl Frame {
+    /// Inline CSS for paragraph `i` of `n`: each takes its turn.
+    pub fn part_css(&self, i: usize, n: usize) -> String {
+        let mut f = Frame::default();
+        for p in &self.parts {
+            let raw = (p.raw * n as f64 - i as f64).clamp(0.0, 1.0);
+            // A paragraph that has come in is left alone.
+            if raw >= 1.0 && is_entrance(p.animation) {
+                continue;
+            }
+            if raw <= 0.0 && is_entrance(p.animation) {
+                f.opacity = Some(0.0);
+                continue;
+            }
+            apply(p.animation, ease(p.easing, raw), raw, p.reduced, &mut f);
+        }
+        f.css()
+    }
+}
+
+/// Can `a` play a paragraph at a time? Typewriter already goes in order.
+pub fn plays_by_paragraph(a: AnimationType) -> bool {
+    !matches!(a, AnimationType::None | AnimationType::Typewriter)
+}
+
+/// The properties an effect can tween ([`TimelineEntry::properties`]), and
+/// the value that leaves the block as it is.
+pub const PROPERTIES: [(&str, f64); 6] = [("x", 0.0), ("y", 0.0), ("scale", 1.0), ("rotate", 0.0), ("opacity", 1.0), ("blur", 0.0)];
+
+/// Apply every entry's `properties`. The latest effect to start has the say
+/// on each property; before the first one starts, it waits at its `from`.
+/// With `reduced` motion only opacity changes over time.
+fn tween(entries: &[&TimelineEntry], t_ms: f64, reduced: bool, f: &mut Frame) {
+    let mut now: [Option<f64>; 6] = [None; 6];
+    for e in entries {
+        let Some(props) = &e.properties else { continue };
+        for (slot, (name, _)) in now.iter_mut().zip(PROPERTIES) {
+            let Some(PropertyTween { from: CssValue::Number(from), to: CssValue::Number(to) }) = props.get(name) else { continue };
+            let moves = !reduced || name == "opacity";
+            match progress(e, t_ms) {
+                Some((raw, _)) => *slot = Some(if moves { from + (to - from) * ease(e.easing, raw) } else { *to }),
+                None if slot.is_none() => *slot = Some(if moves { *from } else { *to }),
+                None => {}
+            }
+        }
+    }
+    let [x, y, scale, rotate, opacity, blur] = now;
+    if x.is_some() || y.is_some() {
+        f.transform.push(format!("translate({:.2}px, {:.2}px)", x.unwrap_or(0.0), y.unwrap_or(0.0)));
+    }
+    if let Some(r) = rotate {
+        f.transform.push(format!("rotate({r:.2}deg)"));
+    }
+    if let Some(s) = scale {
+        f.transform.push(format!("scale({:.4})", s.max(0.0)));
+    }
+    if let Some(o) = opacity {
+        f.opacity = Some(f.opacity.unwrap_or(1.0) * o.clamp(0.0, 1.0));
+    }
+    if let Some(b) = blur.filter(|b| *b > 0.0) {
+        let blur = format!("blur({b:.2}px)");
+        f.filter = Some(f.filter.take().map_or(blur.clone(), |had| format!("{had} {blur}")));
+    }
 }
 
 /// How many steps a block without text takes to type on.
@@ -211,7 +288,7 @@ pub fn frame_runs(block: &Block, timeline: Option<&Timeline>, t_ms: f64, reduced
     let Some(t) = timeline else { return f };
     let mut entries: Vec<&TimelineEntry> = t.entries.iter().filter(|e| &e.object_id == block.id()).collect();
     entries.sort_by(|a, b| a.start_time.total_cmp(&b.start_time));
-    for e in entries {
+    for e in &entries {
         let Some((raw, done)) = progress(e, t_ms) else {
             // Not started: entrances keep the block hidden; nothing else
             // later in the list applies yet.
@@ -230,8 +307,13 @@ pub fn frame_runs(block: &Block, timeline: Option<&Timeline>, t_ms: f64, reduced
             }
             continue;
         }
+        if e.by_paragraph && plays_by_paragraph(e.animation) && matches!(block.kind, BlockKind::Text { .. }) {
+            f.parts.push(Part { animation: e.animation, easing: e.easing, raw, reduced });
+            continue;
+        }
         apply(e.animation, ease(e.easing, raw), raw, reduced, &mut f);
     }
+    tween(&entries, t_ms, reduced, &mut f);
     f
 }
 
@@ -415,6 +497,38 @@ mod tests {
             assert!((ease(e, 0.0)).abs() < 1e-9, "{e:?}");
             assert!((ease(e, 1.0) - 1.0).abs() < 1e-9, "{e:?}");
         }
+    }
+
+    #[test]
+    fn properties_tween_hold_and_hand_over() {
+        let b = block(serde_json::json!({}));
+        let t: Timeline = serde_json::from_value(serde_json::json!({ "duration": 0, "entries": [
+            { "objectId": b.id(), "startTime": 1000, "duration": 1000, "animation": "none", "easing": "linear",
+              "properties": { "x": { "from": 0, "to": 100 }, "opacity": { "from": 0, "to": 1 }, "color": { "from": "red", "to": "blue" } } },
+            { "objectId": b.id(), "startTime": 3000, "duration": 1000, "animation": "none", "easing": "linear",
+              "properties": { "x": { "from": 100, "to": 300 } } }
+        ] })).unwrap();
+        let at = |ms| frame(&b, Some(&t), ms);
+        assert_eq!(at(0.0).opacity, Some(0.0), "waits at its first value");
+        assert_eq!((at(1500.0).opacity, at(1500.0).transform), (Some(0.5), vec!["translate(50.00px, 0.00px)".to_owned()]));
+        assert_eq!(at(2500.0).transform, ["translate(100.00px, 0.00px)"], "stays where it got to");
+        assert_eq!(at(3500.0).transform, ["translate(200.00px, 0.00px)"], "the next effect takes over, and doesn't add");
+        assert_eq!(frame_with(&b, Some(&t), 1500.0, true).transform, ["translate(100.00px, 0.00px)"], "reduced motion goes straight there");
+    }
+
+    #[test]
+    fn paragraphs_take_turns() {
+        let b = block(serde_json::json!({ "type": "text", "content": { "en": "<p>a</p><p>b</p>" } }));
+        let t: Timeline = serde_json::from_value(serde_json::json!({ "duration": 0, "entries": [
+            { "objectId": b.id(), "startTime": 1000, "duration": 1000, "animation": "fadeIn", "easing": "linear", "byParagraph": true }
+        ] })).unwrap();
+        let at = |ms| frame(&b, Some(&t), ms);
+        assert_eq!(at(0.0).opacity, Some(0.0));
+        let half = at(1250.0);
+        assert_eq!((half.opacity, half.part_css(0, 2), half.part_css(1, 2)), (None, "opacity:0.500;".to_owned(), "opacity:0.000;".to_owned()));
+        assert_eq!(at(1750.0).part_css(0, 2), "");
+        assert_eq!(at(1750.0).part_css(1, 2), "opacity:0.500;");
+        assert_eq!(at(2000.0), Frame::default());
     }
 
     #[test]

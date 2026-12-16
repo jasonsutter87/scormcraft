@@ -71,6 +71,7 @@ pub fn InlineText(block: Block, on_done: EventHandler<()>) -> Element {
                 style: "{css::text(style)}",
                 contenteditable: "true",
                 spellcheck: "true",
+                lang: "{locale}",
                 dangerous_inner_html: "{html}",
                 onmounted: move |_| a11y::focus_and_select_all(&focus_id),
                 // Typing never reaches the canvas's shortcuts; Escape ends the edit.

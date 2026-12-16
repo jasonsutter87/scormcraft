@@ -49,6 +49,14 @@
 //!   made, which stay when another design is applied. (Added in 1.7.0.)
 //! - **Glossary words in slide text.** `player.glossaryInText` (absent means
 //!   true) marks the glossary's words on slides. (Added in 1.7.0.)
+//! - **Finer animation.** A timeline entry's `properties` are drawn (they
+//!   were stored but ignored), `byParagraph` plays an effect on each paragraph
+//!   in turn, and `transition.reverseOnBack` turns a slide's transition round
+//!   when the learner goes back. (Added in 1.7.0.)
+//! - **Copies of a component with changes of their own.** A component
+//!   instance's `changes` replace the words, picture, fill or visibility of
+//!   the component's blocks, by block id, in that copy. An id the component
+//!   no longer has is ignored. (Added in 1.7.0.)
 //! - **Questions in a fixed order.** A question pool's `inOrder` (absent means
 //!   false) asks the drawn questions in the pool's order. (Added in 1.7.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no

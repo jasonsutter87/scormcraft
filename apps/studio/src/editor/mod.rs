@@ -1,6 +1,6 @@
 //! The course editor, laid out like PowerPoint: the ribbon on top, slide
 //! thumbnails on the left, the canvas with notes and timeline below it, an
-//! optional Format pane on the right, and the status bar along the bottom.
+//! panels docked around the slide (see `dock`), and the status bar along the bottom.
 //! All of it works on one shared document.
 //!
 //! Every change goes through [`Doc::edit`] as a `scormcraft_edit::Op`, so undo,
@@ -26,10 +26,14 @@ pub(crate) mod color_fixes;
 mod cues;
 mod designs;
 mod dialog;
+mod dock;
 mod effects;
 mod find_replace;
+mod save_theme;
+mod sources;
+mod spelling;
 mod flow;
-mod icons;
+pub mod icons;
 mod inspector;
 pub(crate) mod interface;
 mod layers;
@@ -46,13 +50,13 @@ mod review;
 mod review_file;
 mod ribbon;
 mod slide_props;
-mod splitter;
 mod styles;
 mod statusbar;
 mod story;
 mod themes;
 mod thumbnails;
 mod timeline;
+mod timing;
 mod triggers;
 mod ui;
 mod variables;
@@ -112,6 +116,9 @@ pub struct Doc {
     pub tenant: Signal<Id>,
     pub last_error: Signal<Option<String>>,
     pub previewing: Signal<bool>,
+    /// Set while this is a component or master being edited on its own (see
+    /// `sources.rs`), not a course: it is never saved.
+    pub source: Option<sources::SourceKind>,
 }
 
 impl Doc {
@@ -212,6 +219,9 @@ impl Doc {
     }
 
     pub async fn save_now(mut self) {
+        if self.source.is_some() {
+            return;
+        }
         if matches!(*self.save.peek(), SaveState::Saving | SaveState::Conflict { .. }) || !self.can_save() {
             return;
         }
@@ -270,6 +280,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
         tenant: use_signal(|| tenant.clone()),
         last_error: use_signal(|| None),
         previewing: use_signal(|| false),
+        source: None,
     };
     use_context_provider(|| doc);
     use_context_provider(themes::Packs::new);
@@ -338,16 +349,22 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     let ui = use_context_provider(ui::Ui::new);
     use_context_provider(|| scormcraft_render::components::StatePreview(ui.state_preview));
     interface::use_sync(ui);
+    spelling::use_language(doc, ui);
     review::use_review(doc, ui);
     playback::use_playback(doc, ui);
     // Pop-out windows go with the editor.
     use_drop(move || popout::dock_all(ui));
 
-    // The Classic skin lays the editor out like an Office app (ribbon, docked
-    // side panel); the others float their panels over the canvas.
+    dock::use_layout(ui);
+
+    // The Classic skin lays the editor out like an Office app, with a ribbon;
+    // the others have a floating toolbar.
     let office = ribbon::is_office();
     let simple = interface::simple();
     let show = move |p| interface::pane_visible(p, simple);
+    if let Some(source) = (ui.source)() {
+        return rsx! { sources::SourceEditor { source } };
+    }
     rsx! {
         div {
             class: if office { "editor office" } else { "editor" },
@@ -358,44 +375,26 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             } else {
                 ribbon::Ribbon {}
             }
-            div { class: "editor-main",
-                thumbnails::Thumbnails {}
-                if show(interface::Pane::Layers) && (ui.layers_pane)() && !popout::is_out(ui, ui::Popout::Layers) {
-                    layers::LayersPane {}
-                }
+            div { id: dock::MAIN_ID, class: "editor-main",
+                onpointermove: move |e| dock::follow(ui, &e),
+                onpointerup: move |_| dock::release(ui),
+                onpointercancel: move |_| { dock::cancel_drag(ui); },
+                dock::DockArea { side: dock::Side::Left }
                 div { class: "editor-center",
+                    dock::DockArea { side: dock::Side::Top }
                     interface::AdvancedNotice {}
                     if (ui.phone_view)() {
                         phone_view::PhoneCanvas {}
                     } else {
                         canvas::Canvas {}
                     }
-                    if (ui.notes)() && !popout::is_out(ui, ui::Popout::Notes) {
-                        notes::NotesPane {}
-                    }
-                    if show(interface::Pane::Timeline) && (ui.timeline)() && !popout::is_out(ui, ui::Popout::Timeline) {
-                        timeline::TimelinePane {}
-                    }
+                    dock::DockArea { side: dock::Side::Bottom }
                 }
-                if office {
-                    ribbon::Dock {}
-                    if show(interface::Pane::Story) && (ui.story)() {
-                        story::StoryView {}
-                    }
-                } else {
-                    if (ui.format_pane)() && !popout::is_out(ui, ui::Popout::Format) {
-                        inspector::Inspector {}
-                    }
-                    if show(interface::Pane::Animation) && (ui.animation_pane)() {
-                        animation_pane::AnimationPane {}
-                    }
-                    if show(interface::Pane::Triggers) && (ui.triggers_pane)() {
-                        triggers::TriggersPane {}
-                    }
-                    if (ui.review_pane)() {
-                        review::ReviewPane {}
-                    }
+                dock::DockArea { side: dock::Side::Right }
+                if office && show(interface::Pane::Story) && (ui.story)() {
+                    story::StoryView {}
                 }
+                dock::Floats {}
             }
             statusbar::StatusBar { on_issues: move |_| { let mut b = ui.backstage; b.set(true); } }
             if (ui.backstage)() {
@@ -420,8 +419,17 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                 question_file::QuestionFileDialog {}
             }
             triggers::TriggerOverlays {}
+            if (ui.spelling_dialog)() {
+                spelling::CheckSpelling {}
+            }
             if (ui.find_dialog)() {
                 find_replace::FindReplace {}
+            }
+            if (ui.save_theme)() {
+                save_theme::SaveThemeDialog {}
+            }
+            if (ui.masters_dialog)() {
+                sources::MastersDialog {}
             }
             if (ui.about_dialog)() {
                 about::AboutDialog {}
@@ -441,6 +449,7 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
             ui.preview_from.set(e.modifiers().shift().then(|| doc.slide.peek().clone()));
             doc.previewing.set(true);
         }
+        Key::Escape if dock::cancel_drag(ui) => {}
         // The innermost thing open closes first: the slide show, dialogs, then Story View.
         Key::Escape if *doc.previewing.peek() => doc.previewing.set(false),
         Key::Escape if *ui.voiceover.peek() => ui.voiceover.set(false),
@@ -474,6 +483,10 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
         Key::Character(c) if (cmd && c.eq_ignore_ascii_case("f")) || (e.modifiers().ctrl() && c.eq_ignore_ascii_case("h")) => {
             e.prevent_default();
             ui.find_dialog.set(true);
+        }
+        Key::F7 => {
+            e.prevent_default();
+            ui.spelling_dialog.set(true);
         }
         Key::Character(c) if cmd && c.eq_ignore_ascii_case("s") => {
             e.prevent_default();

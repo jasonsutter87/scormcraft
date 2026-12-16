@@ -23,7 +23,7 @@
 //! changes the colour where the author asks it to.
 
 use scormcraft_core::schema::{
-    A11yConfig, BackgroundLayer, Block, BlockKind, ContainerLayout, Course, Fill, FontWeight, Slide, StackMode, Theme, WcagLevel,
+    A11yConfig, BackgroundLayer, SlideMaster, Block, BlockKind, ContainerLayout, Course, Fill, FontWeight, Slide, StackMode, Theme, WcagLevel,
 };
 use scormcraft_core::Id;
 
@@ -387,14 +387,29 @@ impl Ctx<'_> {
     }
 }
 
+/// The colour to give new words on `slide`, when `usual` can't be read on
+/// its background: the theme's background or text colour, else white.
+/// `None` when `usual` will do, or a picture or gradient is behind it.
+pub fn text_color_on(course: &Course, slide: &Slide, usual: &scormcraft_core::Color) -> Option<scormcraft_core::Color> {
+    const NEEDED: f64 = 4.5;
+    let theme = &course.theme;
+    let page = page_color(slide, master_of(course, slide), theme)?;
+    let reads = |c: &str| resolve(c, theme).is_some_and(|c| contrast(c, page) >= NEEDED);
+    if reads(usual.as_str()) {
+        return None;
+    }
+    let found = ["var(--pd-background)", "var(--pd-text)", "#ffffff"].into_iter().find(|c| reads(c))?;
+    scormcraft_core::Color::try_from(found.to_owned()).ok()
+}
+
 /// The slide's own colour, from the same layers the player paints: the
 /// slide's stack (over the theme's, when it says so), else its background,
-/// else the theme's stack, all over the theme's background colour. `None`
+/// else its master's, else the theme's stack, all over the theme's background colour. `None`
 /// when a picture or gradient is on it.
-fn page_color(slide: &Slide, theme: &Theme) -> Option<Rgb> {
+fn page_color(slide: &Slide, master: Option<&SlideMaster>, theme: &Theme) -> Option<Rgb> {
     let base = resolve(theme.colors.background.as_str(), theme);
     let from_theme = || theme.background_stack.iter().flat_map(|t| &t.layers);
-    let layers: Vec<&BackgroundLayer> = match (&slide.base.background_stack, &slide.base.background) {
+    let layers: Vec<&BackgroundLayer> = match (&slide.base.background_stack, slide.base.background.as_ref().or(master.and_then(|m| m.background.as_ref()))) {
         (Some(s), _) if s.mode == StackMode::Over => from_theme().chain(&s.layers).collect(),
         (Some(s), _) => s.layers.iter().collect(),
         (None, Some(bg)) if bg.image.is_some() => return None,
@@ -408,6 +423,11 @@ fn page_color(slide: &Slide, theme: &Theme) -> Option<Rgb> {
     })
 }
 
+fn master_of<'a>(course: &'a Course, slide: &Slide) -> Option<&'a SlideMaster> {
+    let id = slide.base.slide_master_id.as_ref()?;
+    course.slide_masters.iter().find(|m| &m.id == id)
+}
+
 fn over_page(color: &str, opacity: f64, under: Option<Rgb>, theme: &Theme) -> Option<Rgb> {
     let (c, a) = resolve_alpha(color, theme)?;
     let a = a * opacity.clamp(0.0, 1.0);
@@ -416,10 +436,18 @@ fn over_page(color: &str, opacity: f64, under: Option<Rgb>, theme: &Theme) -> Op
 
 fn check_slide(course: &Course, slide: &Slide, config: Option<&A11yConfig>, target: WcagLevel, out: &mut Vec<Finding>) {
     let theme = &course.theme;
-    let page = page_color(slide, theme);
+    let master = master_of(course, slide);
+    let page = page_color(slide, master, theme);
     let mut ctx = Ctx { theme, slide, min_size: config.map(|c| c.minimum_font_size), target, out, page, painted: Vec::new() };
     if slide.base.audio.as_ref().is_some_and(|a| !a.src.is_empty() && a.captions.values().all(|c| c.is_empty())) {
         ctx.add(Rule::Captions, WcagLevel::A, None, "The slide's narration has no subtitles.".into());
+    }
+    if let Some(m) = master {
+        // Drawn behind the slide's own. What is wrong on a master isn't this
+        // slide's to fix, so only what it paints counts.
+        let found = ctx.out.len();
+        ctx.blocks(&m.blocks, Place::At(0.0, 0.0), false);
+        ctx.out.truncate(found);
     }
     ctx.blocks(&slide.base.blocks, Place::At(0.0, 0.0), false);
     let base = ctx.painted.len();

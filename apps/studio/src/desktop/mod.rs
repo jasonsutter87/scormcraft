@@ -6,6 +6,7 @@ pub mod bridge;
 pub mod private;
 pub mod server;
 pub mod updates;
+pub mod voices;
 
 use dioxus::desktop::{Config, LogicalSize, WindowBuilder};
 use dioxus::prelude::*;

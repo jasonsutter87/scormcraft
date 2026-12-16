@@ -226,25 +226,18 @@ fn delete_layer(doc: Doc, mut ui: Ui, id: &Id) {
 #[component]
 pub fn LayersPane() -> Element {
     let doc = use_context::<Doc>();
-    let mut ui = use_context::<Ui>();
+    let ui = use_context::<Ui>();
     let Some(slide) = doc.current_slide() else { return rsx! {} };
     let active = doc.active_layer();
     let eyes = (ui.layer_eyes)();
     let count = slide.base.layers.len();
     rsx! {
         aside { class: "layers-pane", "aria-label": tr("Layers"),
-            div { class: "pane-title",
-                span { {tr("Layers")} }
-                span { class: "layers-pane-tools",
-                    super::popout::PopOutButton { which: super::ui::Popout::Layers }
-                    button { r#type: "button", class: "tool", title: tr("New layer"), "aria-label": tr("New layer"), onclick: move |_| add_layer(doc),
-                        Icon { name: "add", size: 18 }
-                    }
-                    button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close layers"), onclick: move |_| ui.layers_pane.set(false),
-                        Icon { name: "close", size: 18 }
-                    }
+            super::dock::PaneTitle { panel: super::dock::PanelId::Layers, tools: rsx! {
+                button { r#type: "button", class: "tool", title: tr("New layer"), "aria-label": tr("New layer"), onclick: move |_| add_layer(doc),
+                    Icon { name: "add", size: 18 }
                 }
-            }
+            } }
             ol { class: "layers-list",
                 // Top of the stack first, as in a design tool.
                 for (i, layer) in slide.base.layers.iter().enumerate().rev() {

@@ -50,6 +50,9 @@ pub struct CourseText {
     pub layer: Option<Id>,
     /// The block it belongs to.
     pub block: Option<Id>,
+    /// The language it is in, when it has one for each language. Otherwise it
+    /// is in the course's own.
+    pub locale: Option<String>,
     /// Rich text, stored as HTML.
     pub html: bool,
     pub text: String,
@@ -166,24 +169,26 @@ fn walk(v: &Value, path: &mut String, list: &str, at: &At, number: &mut usize, o
                 (_, id @ Some(_)) if map.contains_key("position") && map.contains_key("size") && map.contains_key("type") => at.block = id,
                 _ => {}
             }
-            let rich = matches!(map.get("type").and_then(Value::as_str), Some("text" | "marker"));
+            let rich = matches!(map.get("type").and_then(Value::as_str), Some("text" | "marker"))
+                // A component copy's own words for one of its blocks.
+                || path.rsplit('/').nth(1) == Some("changes");
             for (key, child) in map {
                 path.push('/');
                 path.push_str(&key.replace('~', "~0").replace('/', "~1"));
-                let mut push = |path: String, kind, html, text: &str| {
+                let mut push = |path: String, locale: Option<&String>, kind, html, text: &str| {
                     if !text.is_empty() {
-                        out.push(CourseText { path, kind, place: at.place.clone(), layer: at.layer.clone(), block: at.block.clone(), html, text: text.to_owned() });
+                        out.push(CourseText { path, kind, place: at.place.clone(), layer: at.layer.clone(), block: at.block.clone(), locale: locale.cloned(), html, text: text.to_owned() });
                     }
                 };
                 match (child, localized_kind(key)) {
                     (Value::Object(by_locale), Some(kind)) if by_locale.values().all(Value::is_string) => {
                         for (locale, text) in by_locale {
-                            push(format!("{path}/{locale}"), kind, rich && key == "content", text.as_str().unwrap_or_default());
+                            push(format!("{path}/{locale}"), Some(locale), kind, rich && key == "content", text.as_str().unwrap_or_default());
                         }
                     }
                     (Value::String(text), _) => {
                         if let Some(kind) = plain_kind(list, key) {
-                            push(path.clone(), kind, false, text);
+                            push(path.clone(), None, kind, false, text);
                         }
                     }
                     _ => walk(child, path, key, &at, number, out),
@@ -197,7 +202,7 @@ fn walk(v: &Value, path: &mut String, list: &str, at: &At, number: &mut usize, o
                 match child {
                     // A typed answer the slide's text box accepts.
                     Value::String(text) if list == "acceptedAnswers" => {
-                        out.push(CourseText { path: path.clone(), kind: TextKind::Answer, place: at.place.clone(), layer: at.layer.clone(), block: at.block.clone(), html: false, text: text.clone() });
+                        out.push(CourseText { path: path.clone(), kind: TextKind::Answer, place: at.place.clone(), layer: at.layer.clone(), block: at.block.clone(), locale: None, html: false, text: text.clone() });
                     }
                     _ => walk(child, path, list, at, number, out),
                 }
@@ -300,21 +305,134 @@ const CONTEXT: usize = 48;
 /// The matches for `q` in `text`.
 pub fn find_in(text: &CourseText, q: &Query) -> Vec<Hit> {
     let units = units(&text.text, text.html);
+    matches(&units, q).into_iter().map(|r| hit(&units, r)).collect()
+}
+
+/// The text at `r`, with a little on either side.
+fn hit(units: &[Unit], r: std::ops::Range<usize>) -> Hit {
     let read = |r: &[Unit]| r.iter().map(|u| u.ch.filter(|c| !c.is_whitespace()).unwrap_or(' ')).collect::<String>();
-    matches(&units, q)
+    let (from, to) = (r.start.saturating_sub(CONTEXT), (r.end + CONTEXT).min(units.len()));
+    let (mut before, mut after) = (read(&units[from..r.start]).trim_start().to_owned(), read(&units[r.end..to]).trim_end().to_owned());
+    if from > 0 {
+        before.insert(0, '…');
+    }
+    if to < units.len() {
+        after.push('…');
+    }
+    Hit { before, found: read(&units[r]), after }
+}
+
+// ---------------------------------------------------------------------------
+// Words
+// ---------------------------------------------------------------------------
+
+/// The words in `units` a spelling check should look at, as ranges. Left out:
+/// addresses, variables (`%Name%`), words with digits, words all in capitals
+/// (initials), words with a capital inside (iPhone) and single letters.
+fn words(units: &[Unit]) -> Vec<std::ops::Range<usize>> {
+    let letter = |i: usize| units.get(i).and_then(|u| u.ch).is_some_and(|c| c.is_alphabetic() || matches!(c, '\u{300}'..='\u{36f}'));
+    let mut out = Vec::new();
+    let mut i = 0;
+    while i < units.len() {
+        let gap = |u: &Unit| u.ch.is_none_or(char::is_whitespace);
+        if gap(&units[i]) {
+            i += 1;
+            continue;
+        }
+        let end = units[i..].iter().position(gap).map_or(units.len(), |n| i + n);
+        let is = |at: usize, c: char| units[at].ch == Some(c);
+        let odd = (i..end).any(|k| {
+            is(k, '@') || is(k, '_') || is(k, '\\') || is(k, '%')
+                || (is(k, '.') && k > i && letter(k - 1) && k + 1 < end && letter(k + 1))
+                || (is(k, '/') && k + 1 < end && is(k + 1, '/'))
+        });
+        let mut k = i;
+        while !odd && k < end {
+            let part = |k: usize| letter(k) || units[k].ch.is_some_and(char::is_numeric);
+            if !part(k) {
+                k += 1;
+                continue;
+            }
+            let mut to = k + 1;
+            while to < end && (part(to) || (matches!(units[to].ch, Some('\'' | '’')) && to + 1 < end && letter(to + 1))) {
+                to += 1;
+            }
+            let chars: Vec<char> = units[k..to].iter().filter_map(|u| u.ch).collect();
+            let letters = chars.iter().filter(|c| c.is_alphabetic()).count();
+            if letters > 1 && !chars.iter().any(|c| c.is_numeric()) && !chars[1..].iter().any(|c| c.is_uppercase()) {
+                out.push(k..to);
+            }
+            k = to;
+        }
+        i = end;
+    }
+    out
+}
+
+/// A misspelt word in a text.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Misspelling {
+    /// Which of the text's checked words it is, from 0.
+    pub nth: usize,
+    pub hit: Hit,
+}
+
+/// The words of `text` that `bad` turns down, in order.
+pub fn misspellings(text: &str, html: bool, bad: impl Fn(&str) -> bool) -> Vec<Misspelling> {
+    let units = units(text, html);
+    words(&units)
         .into_iter()
-        .map(|r| {
-            let (from, to) = (r.start.saturating_sub(CONTEXT), (r.end + CONTEXT).min(units.len()));
-            let (mut before, mut after) = (read(&units[from..r.start]).trim_start().to_owned(), read(&units[r.end..to]).trim_end().to_owned());
-            if from > 0 {
-                before.insert(0, '…');
-            }
-            if to < units.len() {
-                after.push('…');
-            }
-            Hit { before, found: read(&units[r]), after }
-        })
+        .enumerate()
+        .filter(|(_, r)| bad(&units[r.clone()].iter().filter_map(|u| u.ch).collect::<String>()))
+        .map(|(nth, r)| Misspelling { nth, hit: hit(&units, r) })
         .collect()
+}
+
+/// `html` with the words `bad` turns down wrapped in `<span class="{class}">`,
+/// markup inside a word kept.
+pub fn mark_words(html: &str, class: &str, bad: impl Fn(&str) -> bool) -> String {
+    let units = units(html, true);
+    let mut out = String::with_capacity(html.len() + 64);
+    let mut copied = 0;
+    for r in words(&units) {
+        if !bad(&units[r.clone()].iter().filter_map(|u| u.ch).collect::<String>()) {
+            continue;
+        }
+        // One span for each run of letters no tag interrupts.
+        let mut from = r.start;
+        for i in r.clone() {
+            if i + 1 == r.end || units[i + 1].start != units[i].end {
+                out.push_str(&html[copied..units[from].start]);
+                out.push_str(&format!("<span class=\"{class}\">{}</span>", &html[units[from].start..units[i].end]));
+                copied = units[i].end;
+                from = i + 1;
+            }
+        }
+    }
+    out.push_str(&html[copied..]);
+    out
+}
+
+/// `text` with its `nth` checked word replaced, if that word is still `word`.
+pub fn replace_word(text: &str, html: bool, nth: usize, word: &str, with: &str) -> Option<String> {
+    let units = units(text, html);
+    let r = words(&units).into_iter().nth(nth)?;
+    if units[r.clone()].iter().filter_map(|u| u.ch).collect::<String>() != word {
+        return None;
+    }
+    Some(splice(text, html, &units, &[r], |_| with.to_owned()))
+}
+
+/// `course` with the word at each of `places` (a text, and which of its
+/// checked words) replaced. All of them must still say `word`.
+pub fn correct(course: &Course, places: &[(&CourseText, usize)], word: &str, with: &str) -> Result<Course, ReplaceError> {
+    let mut json = serde_json::to_value(course).map_err(|_| ReplaceError::Rewrite)?;
+    // Last first: two words put in for one would move those after it.
+    for (t, nth) in places.iter().rev() {
+        let Some(Value::String(s)) = json.pointer_mut(&t.path) else { return Err(ReplaceError::Rewrite) };
+        *s = replace_word(s, t.html, *nth, word, with).ok_or(ReplaceError::Rewrite)?;
+    }
+    checked(course, json)
 }
 
 /// The replacement in the case of what it replaces, as a word processor does
@@ -340,11 +458,18 @@ fn in_case_of(found: &[Unit], with: &str, match_case: bool) -> String {
 fn replace_in(text: &str, html: bool, q: &Query, with: &str) -> (String, usize) {
     let units = units(text, html);
     let found = matches(&units, q);
+    let out = splice(text, html, &units, &found, |r| in_case_of(r, with, q.match_case));
+    (out, found.len())
+}
+
+/// `text` with each of `found` replaced by `with`. The markup inside and
+/// around stays; the new words take the look of the first letter.
+fn splice(text: &str, html: bool, units: &[Unit], found: &[std::ops::Range<usize>], with: impl Fn(&[Unit]) -> String) -> String {
     let mut out = String::with_capacity(text.len());
     let mut copied = 0;
-    for r in &found {
+    for r in found {
         out.push_str(&text[copied..units[r.start].start]);
-        let with = in_case_of(&units[r.clone()], with, q.match_case);
+        let with = with(&units[r.clone()]);
         out.push_str(&if html { with.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;") } else { with });
         copied = units[r.start].end;
         // Tags between the matched letters are kept, the letters are not.
@@ -354,7 +479,7 @@ fn replace_in(text: &str, html: bool, q: &Query, with: &str) -> (String, usize) 
         }
     }
     out.push_str(&text[copied..]);
-    (out, found.len())
+    out
 }
 
 /// `course` with the matches in `texts` replaced, and how many there were.
@@ -367,12 +492,17 @@ pub fn replace<'a>(course: &Course, texts: impl IntoIterator<Item = &'a CourseTe
         *s = next;
         count += n;
     }
+    Ok((checked(course, json)?, count))
+}
+
+/// The rewritten course, if it is as valid as it was.
+fn checked(course: &Course, json: Value) -> Result<Course, ReplaceError> {
     let next: Course = serde_json::from_value(json).map_err(|e| ReplaceError::Invalid(e.to_string()))?;
     // A course that already had a problem may still be edited.
     if let (Err(e), Ok(())) = (next.check(), course.check()) {
         return Err(ReplaceError::Invalid(e.0.first().map(ToString::to_string).unwrap_or_default()));
     }
-    Ok((next, count))
+    Ok(next)
 }
 
 #[cfg(test)]
@@ -455,6 +585,50 @@ mod tests {
         // Letters outside ASCII, and case that changes length.
         assert_eq!(replace_in("École İstanbul", false, &q("école"), "é"), ("É İstanbul".into(), 1));
         assert_eq!(replace_in("aaa", false, &q("aa"), "b"), ("ba".into(), 1));
+    }
+
+    fn looked_at(text: &str, html: bool) -> Vec<String> {
+        misspellings(text, html, |_| true).into_iter().map(|m| m.hit.found).collect()
+    }
+
+    #[test]
+    fn only_real_words_are_checked() {
+        assert_eq!(looked_at("Don’t mail a@b.com, see https://x.example/teh or example.com.", false), ["Don’t", "mail", "see", "or"]);
+        assert_eq!(looked_at("The LMS on an iPhone 15 scored %Quiz.Points% in Q3, and/or 'twice'.", false), ["The", "on", "an", "scored", "in", "and", "or", "twice"]);
+        assert_eq!(looked_at("<p>re<b>ci</b>eve</p><p>well-known</p>", true), ["recieve", "well", "known"]);
+        assert_eq!(looked_at("École naïve", false), ["École", "naïve"]);
+    }
+
+    #[test]
+    fn misspelt_words_are_marked_and_corrected_in_place() {
+        let bad = |w: &str| w == "recieve";
+        let html = "<p>We recieve &amp; <i>re<b>ci</b>eve</i> it</p>";
+        assert_eq!(
+            mark_words(html, "x", bad),
+            "<p>We <span class=\"x\">recieve</span> &amp; <i><span class=\"x\">re</span><b><span class=\"x\">ci</span></b><span class=\"x\">eve</span></i> it</p>"
+        );
+        assert_eq!(mark_words(html, "x", |_| false), html);
+        let found = misspellings(html, true, bad);
+        assert_eq!(found.iter().map(|m| m.nth).collect::<Vec<_>>(), [1, 2]);
+        assert_eq!(replace_word(html, true, 1, "recieve", "receive").unwrap(), "<p>We receive &amp; <i>re<b>ci</b>eve</i> it</p>");
+        assert_eq!(replace_word(html, true, 2, "recieve", "receive").unwrap(), "<p>We recieve &amp; <i>receive<b></b></i> it</p>");
+        assert!(replace_word(html, true, 0, "recieve", "receive").is_none(), "the text has changed since");
+    }
+
+    #[test]
+    fn one_word_of_the_course_is_corrected() {
+        let c = course();
+        let notes = texts(&c).into_iter().find(|t| t.kind == TextKind::Notes).unwrap();
+        let next = correct(&c, &[(&notes, 1)], "Acme", "Globex").unwrap();
+        assert_eq!(texts(&next).into_iter().find(|t| t.kind == TextKind::Notes).unwrap().text, "Say Globex slowly.");
+        assert_eq!(count(&next, &q("acme")), 11);
+        let twice = CourseText { path: notes.path.clone(), ..notes.clone() };
+        let mut two = c.clone();
+        two.scenes[0].slides[0].base.notes = Some("alot and alot".into());
+        let next = correct(&two, &[(&twice, 0), (&twice, 2)], "alot", "a lot").unwrap();
+        assert_eq!(next.scenes[0].slides[0].base.notes.as_deref(), Some("a lot and a lot"));
+        let french = texts(&c).into_iter().find(|t| t.text.contains("Chez")).unwrap();
+        assert_eq!((french.locale.as_deref(), notes.locale), (Some("fr"), None));
     }
 
     #[test]

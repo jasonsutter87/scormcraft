@@ -58,7 +58,7 @@ fn own(blocks: &[Block]) -> (u64, Vec<&Id>) {
             n += 1;
             #[cfg(test)]
             VISITS.with(|v| v.set(v.get() + 1));
-            if let BlockKind::ComponentInstance { component_id } = &b.kind {
+            if let BlockKind::ComponentInstance { component_id, .. } = &b.kind {
                 uses.push(component_id);
             }
         });

@@ -22,7 +22,13 @@ use super::ui::Ui;
 use super::Doc;
 
 /// Thumbnail width in screen pixels; the height follows the slide size.
-const THUMB_WIDTH: f64 = 168.0;
+const THUMB_WIDTH: f64 = 150.0;
+/// The room beside a thumbnail: its number, the list's padding and a scrollbar.
+const BESIDE: f64 = 42.0;
+
+/// How wide thumbnails are drawn, to fit the panel.
+#[derive(Clone, Copy)]
+struct Width(Signal<f64>);
 
 /// Thumbnails drawn before the list has said which are in view. A course can
 /// have hundreds of slides, and each drawn thumbnail is a whole slide, so
@@ -36,7 +42,7 @@ pub(super) fn is_heavy(sizes: Memo<Arc<Expansion>>, course: Signal<Arc<scormcraf
     sizes.read().slide_size(&course.read(), slide) > MAX_THUMBNAIL_OBJECTS as u64
 }
 
-fn new_slide(name: &str) -> Slide {
+pub(super) fn new_slide(name: &str) -> Slide {
     serde_json::from_value(serde_json::json!({ "id": Id::new().to_string(), "name": name, "type": "content" }))
         .expect("slide template")
 }
@@ -109,6 +115,7 @@ pub fn Thumbnails() -> Element {
     use_context_provider(move || sizes);
     use_context_provider(|| Dragging(Signal::new(None)));
     let mut menu = use_context_provider(|| Menu(Signal::new(None)));
+    let mut width = use_context_provider(|| Width(Signal::new(THUMB_WIDTH)));
     let course = doc.course.read().clone();
     let current = doc.slide.read().clone();
     // Slides are numbered through the whole course, as in PowerPoint.
@@ -124,6 +131,14 @@ pub fn Thumbnails() -> Element {
 
     rsx! {
         nav { class: "thumbs", "aria-label": tr("Slides"), onclick: move |_| menu.0.set(None),
+            onresize: move |e| {
+                if let Ok(size) = e.get_border_box_size() {
+                    let w = (size.width - BESIDE).clamp(60.0, 320.0).round();
+                    if size.width > 0.0 && *width.0.peek() != w {
+                        width.0.set(w);
+                    }
+                }
+            },
             for (scene, numbers) in sections {
                 SectionHeader { key: "{scene.id}", scene: scene.clone() }
                 ol { class: "thumbs-list",
@@ -181,7 +196,8 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
     let sizes = use_context::<Memo<Arc<Expansion>>>();
     let heavy = use_memo(use_reactive!(|slide| is_heavy(sizes, doc.course, &slide)));
     let stage = doc.course.read().stage_size;
-    let scale = THUMB_WIDTH / stage.width as f64;
+    let width = (use_context::<Width>().0)();
+    let scale = width / stage.width as f64;
     let height = stage.height as f64 * scale;
     let id = slide.id().clone();
     let badge = kind_badge(&slide.kind);
@@ -225,7 +241,7 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
                 "aria-current": if selected { "true" } else { "false" },
                 "aria-keyshortcuts": "Alt+ArrowUp Alt+ArrowDown Shift+F10",
                 title: "{slide.base.name}",
-                style: "width:{THUMB_WIDTH}px;height:{height}px;",
+                style: "width:{width}px;height:{height}px;",
                 onclick: move |_| open_slide(doc, open_id.clone()),
                 onvisible: move |e| {
                     if let Ok(now) = e.is_intersecting() {

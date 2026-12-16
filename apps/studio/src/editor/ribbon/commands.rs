@@ -70,6 +70,8 @@ pub enum Cmd {
     QuestionPool,
     QuestionFile,
     FindReplace,
+    CheckSpelling,
+    ToggleSpelling,
     // Publish
     Preview,
     Present,
@@ -78,6 +80,8 @@ pub enum Cmd {
     NormalView,
     StoryView,
     PhoneView(bool),
+    ToggleSlides,
+    ResetPanels,
     ToggleNotes,
     ToggleTimeline,
     ToggleLayers,
@@ -137,6 +141,8 @@ impl Cmd {
             Cmd::QuestionPool,
             Cmd::QuestionFile,
             Cmd::FindReplace,
+            Cmd::CheckSpelling,
+            Cmd::ToggleSpelling,
             Cmd::Preview,
             Cmd::Present,
             Cmd::Export,
@@ -144,6 +150,8 @@ impl Cmd {
             Cmd::StoryView,
             Cmd::PhoneView(false),
             Cmd::PhoneView(true),
+            Cmd::ToggleSlides,
+            Cmd::ResetPanels,
             Cmd::ToggleNotes,
             Cmd::ToggleTimeline,
             Cmd::ToggleLayers,
@@ -369,7 +377,7 @@ const HOME: &[Group] = &[
     },
     Group { name: mark("Font"), items: &[Widget(self::Widget::TextFormat)] },
     Group { name: mark("Drawing"), items: &[Widget(self::Widget::ShapeColours), Widget(self::Widget::ArrangeTools), Stack(&[btn(DeleteSelected, mark("Delete"), mark("Delete (Del)"), "delete")])] },
-    Group { name: mark("Editing"), items: &[Big(btn(FindReplace, mark("Find"), mark("Find and replace in the whole course (⌘F)"), "search"))] },
+    Group { name: mark("Editing"), items: &[Big(btn(FindReplace, mark("Find"), mark("Find and replace in the whole course (⌘F)"), "search")), Stack(&[btn(CheckSpelling, mark("Spelling"), mark("Check the spelling of the whole course (F7)"), "spelling"), btn(ToggleSpelling, mark("Mark Misspellings"), mark("Underline misspelt words on the slide"), "check")])] },
     Group {
         name: mark("Publish"),
         items: &[
@@ -433,7 +441,7 @@ const SLIDES: &[Group] = &[
         name: mark("Layout"),
         items: &[
             Big(btn(ChangeDesign, mark("Change Design"), mark("Change design: this slide's content in other layouts"), "layout")),
-            Big(btn(MakeMaster, mark("Slide Master"), mark("Slide master: make one from this slide"), "slide")),
+            Big(btn(MakeMaster, mark("Slide Master"), mark("Slide masters: what slides share behind their own objects"), "slide")),
         ],
     },
     Group {
@@ -469,12 +477,17 @@ const VIEW: &[Group] = &[
         name: mark("Show"),
         items: &[
             Stack(&[
+                btn(ToggleSlides, mark("Slides"), mark("Slides: the list of slides"), "slide"),
+                btn(ToggleAnimations, mark("Animations"), mark("Animation pane: effects, timing and motion paths"), "animation"),
+                btn(ResetPanels, mark("Reset Panels"), mark("Reset panels: put every panel back where it started"), "undo"),
+            ]),
+            Stack(&[
                 btn(ToggleNotes, mark("Notes"), mark("Notes: show the notes under the slide"), "notes"),
                 btn(ToggleTimeline, mark("Timeline"), mark("Timeline"), "timeline"),
                 btn(ToggleLayers, mark("Layers"), mark("Layers"), "layers"),
             ]),
             Stack(&[
-                btn(ToggleProperties, mark("Properties"), mark("Properties: show the properties section of the side panel"), "format-pane"),
+                btn(ToggleProperties, mark("Properties"), mark("Properties: every setting for the selection or the slide"), "format-pane"),
                 btn(ToggleTriggers, mark("Triggers"), mark("Triggers: make the slide react (⌘⇧T)"), "trigger"),
                 btn(ToggleReview, mark("Review"), mark("Review: comments and review links"), "comment"),
             ]),
@@ -594,6 +607,7 @@ pub struct State {
     pub can_paste: bool,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub slides: bool,
     pub notes: bool,
     pub timeline: bool,
     pub layers: bool,
@@ -606,6 +620,7 @@ pub struct State {
     pub snap_guides: bool,
     pub rulers: bool,
     pub grid: bool,
+    pub spelling: bool,
     pub grid_snap: bool,
     pub fit: bool,
 }
@@ -625,6 +640,7 @@ impl Cmd {
     /// For a switch, whether it is on; `None` for a command that isn't one.
     pub fn pressed(self, s: &State) -> Option<bool> {
         Some(match self {
+            Cmd::ToggleSlides => s.slides,
             Cmd::ToggleNotes => s.notes,
             Cmd::ToggleTimeline => s.timeline,
             Cmd::ToggleLayers => s.layers,
@@ -635,6 +651,7 @@ impl Cmd {
             Cmd::ToggleSnapGuides => s.snap_guides,
             Cmd::ToggleRulers => s.rulers,
             Cmd::ToggleGrid => s.grid,
+            Cmd::ToggleSpelling => s.spelling,
             Cmd::ToggleGridSnap => s.grid_snap,
             Cmd::StoryView => s.story,
             Cmd::NormalView => !s.story,

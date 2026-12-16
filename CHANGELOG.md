@@ -8,6 +8,21 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- **Arrange the panels your way** (#148). Drag a panel by its name to either side of the slide, above or below it, onto another panel to share its place as a tab, or over the slide to let it float. Drag the edges to resize. The menu beside each name does the same without dragging, and opens a panel in its own window: Triggers and Animations can now have one too. Slides can be closed for more room, thumbnails grow with their panel, and the layout is remembered on your computer. View > Reset Panels puts everything back.
+- **AI assistants can see their slides** (#53). The new `slide_picture` tool gives an assistant a picture of a slide, its question panel included, as a desktop or a phone shows it, or a numbered sheet of the whole course. It can then fix text that is cut off, overlaps or is hard to read. It uses the Chrome, Edge, Brave or Chromium already on the computer, offline and without opening a window.
+- **Download voices** (#74). The app can fetch the voices that read a script aloud: press Download voices in the Voiceover panel or under File > Settings (360 MB, once), and take them out again there. Every file is checked, and a download that breaks off carries on. English voices no longer need espeak-ng, on Mac, Windows or Linux; other languages still do. `scormcraft voices <folder>` does the same for a server.
+- **Storyline layouts come in as slide masters** (#93). A layout that several slides share becomes one master, objects and background, so changing it changes every slide. Until now each slide had its own locked copy. The contrast check reads text on what a master draws.
+- **Save slides and components to a theme** (#59). New slide > Save this slide to a theme puts the slide and the course's components into a new theme or one of your own, for every course to use, and offers the file to share. Theme packs can carry components: they are in the Components menu of a course that uses the theme, and its templates can hold them.
+- **One copy of a component can differ** (#59). Select a copy and the Format pane lists what is in it: change the words, picture, fill or visibility there for that copy only. Everything else keeps following the component, and Same as the component puts it back.
+- **Edit a component or slide master** (#59). Double-click a copy of a component, or use Edit in the Components menu, to open the original on its own; Done changes every copy as one undo step, and copies keep their place and scale when it grows. Slides > Slide Master lists the course's masters: make one from the slide or from nothing, edit it, and put it behind one slide or all of them.
+- **Finer animation** (#60):
+  - **One paragraph or bullet at a time:** any effect but Typewriter can go through a text's paragraphs in turn.
+  - **Custom effect:** move, resize, turn, fade or blur an object from one value to another. Several in a row carry on from each other.
+  - **One after another** brings several objects (or what is inside a group, row, column or grid) in with a gap between them, and **Cross-fade** swaps two.
+  - **Timeline:** start the selected objects at the playhead or at 0s, with their animations, and choose whether they stay for a set time, until the slide ends or for the whole slide.
+  - **Reverse when going back** (Transitions): the slide leaves the way it came. The gallery also has Dissolve, Push Out, Cover, Uncover, Cube, Rotate and Morph, which until now only imported courses used.
+- **Spell check** (#149). Misspelt words are underlined on the slide; right-click a text for suggestions, Ignore everywhere, or Add to my dictionary. Check Spelling (F7, or Home > Spelling) walks every text in the course: slides, layers, questions, feedback, notes, alt text, subtitles and the glossary. It works offline, in American and British English (a course in plain English accepts either). Other languages have no word list yet.
+- Help > About thanks everyone who has written code for SCORMCraft, each name linking to them on GitHub. Thank you, Daniele Zecca (@DZCyberZec), for Rise 360 import, the Italian studio, the video guard, choosing an imported course's language and the Simple / Advanced interface.
 - Several questions on one slide: a question pool can ask all its questions, or the ones it draws, in an order you set. Questions can be moved up and down, and more quiz slides added to a pool that already exists (#63).
 - The look of questions belongs to the theme, and can be changed under File > Player: the header band, the answers' border, corners and picked colour, the Submit button's words, and a picture in the panel. Gradients and pictures in a theme now show; only plain colours did (#63).
 - Matching and drag-and-drop questions are really dragged: answers are tiles the learner drags to their places, by mouse or touch. A tile can also be picked and then its place picked, which is how it works from the keyboard. They were drop-down lists (#63).
@@ -37,8 +52,17 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **The studio speaks Spanish and Brazilian Portuguese** (#156). Pick a language under File > Settings > Language, or in Appearance; the menus, ribbon, panels, dialogs and messages switch at once, without reloading. The first time it starts, the studio follows your browser's or Mac's language, and English stays the fallback. Your courses keep their own language. Translations live in `crates/i18n/catalogs`, one file per language, with a glossary of the terms they use; a test fails if any studio text is missing a translation, so new text can't ship in English only.
 - **The player speaks the course's language** (#155). Learners see Next, Back, Submit, Correct, Try again, results, the exit dialog, menus and screen-reader labels in the course's language: English, Spanish, Brazilian Portuguese, French, German, Italian, Dutch, Indonesian, Polish, Turkish, Japanese, Korean, Simplified Chinese, Vietnamese or Thai (any other language gets English). Labels you set in the player's layout still win. Set the course's language under Course settings > Language; changing it moves the course's text to the new language in one step you can undo (nothing is translated), and the preview restarts in it.
 
+### Changed
+
+- **Smaller downloads** (#48). SCORMCraft in the browser (tryscormcraft.com/try) is about 30% smaller to load: the fonts given to Storyline imports are fetched when an import needs them, and the code is built for size. Every exported course is about 250 KB smaller too: the player no longer carries the editor's translations or debugging data.
+
 ### Fixed
 
+- The waveform in the Voiceover panel shows through its subtitles again; they covered the part they are timed to.
+- An object that has not come in yet, or has faded out, can no longer be clicked, tabbed to or read by a screen reader.
+- New text on a dark slide is written in a light colour, not black.
+- Moving an object on the timeline takes its motion paths with it when they have a start time of their own.
+- The Animations pane says "Exit", not "Exit (animation)", and opens the effect just added.
 - With several questions on a slide: "Continue" no longer leaves before the rest are answered, "Try again" on one keeps what was entered in the others, each question says how it went, and a right answer shown after the last try stays.
 - The preview under File > Player opens on the slide being edited in a course with locked scenes, not on the first slide with "That part of the course isn't available yet".
 - Words on a picked answer stay readable when the theme gives it a dark colour.

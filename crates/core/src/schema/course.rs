@@ -678,7 +678,7 @@ fn cap_blocks(blocks: &mut Vec<Block>) {
 fn cover_uses(blocks: &[Block], components: &mut HashSet<Id>, characters: &mut HashSet<Id>) {
     for top in blocks {
         top.walk(&mut |b| match &b.kind {
-            BlockKind::ComponentInstance { component_id } => {
+            BlockKind::ComponentInstance { component_id, .. } => {
                 components.insert(component_id.clone());
             }
             BlockKind::Character { character_id, .. } => {
@@ -1161,7 +1161,7 @@ fn check_block_refs(at: &str, b: &Block, course: &CourseIds, local: &SlideIds, v
             HotspotActionType::ShowLayer => check_action_layer(at, a.target.as_deref(), local, v),
             HotspotActionType::ShowFeedback => {}
         },
-        BlockKind::ComponentInstance { component_id } if !course.components.contains(component_id) => {
+        BlockKind::ComponentInstance { component_id, .. } if !course.components.contains(component_id) => {
             missing(v, at, "component", component_id)
         }
         BlockKind::Character { character_id, .. } if !course.characters.contains(character_id) => {

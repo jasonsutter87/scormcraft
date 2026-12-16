@@ -25,6 +25,7 @@ pub const SIZES: [u32; 16] = [8, 9, 10, 11, 12, 14, 16, 18, 20, 24, 28, 32, 36, 
 #[component]
 pub fn NewSlideButton() -> Element {
     let doc = use_context::<Doc>();
+    let ui = use_context::<crate::editor::ui::Ui>();
     let packs = use_context::<Packs>();
     // A course themed with a pack offers the pack's templates here.
     let uses_pack = doc.course.read().theme.pack.is_some();
@@ -43,6 +44,8 @@ pub fn NewSlideButton() -> Element {
                     MenuItem { key: "{layout.label()}", icon: layout.icon(), label: tr(layout.label()), onclick: move |_| actions::new_slide(doc, layout) }
                 }
                 TemplateMenu {}
+                hr {}
+                MenuItem { icon: "upload", label: tr("Save this slide to a theme…"), onclick: move |_| { let mut ui = ui; ui.save_theme.set(true) } }
             }
         }
     }

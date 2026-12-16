@@ -543,7 +543,10 @@ pub struct TimelineEntry {
     pub animation: AnimationType,
     #[serde(default = "ease")]
     pub easing: Easing,
-    /// Custom CSS properties to tween.
+    /// Properties the effect moves from one value to another, on top of
+    /// whatever `animation` does (`none` for just these): `x` and `y` in
+    /// stage pixels, `scale` (1 is full size), `rotate` in degrees,
+    /// `opacity` from 0 to 1 and `blur` in pixels. Others are ignored.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub properties: Option<BTreeMap<String, PropertyTween>>,
     /// Times the effect plays back to back; `duration` is one play.
@@ -555,6 +558,10 @@ pub struct TimelineEntry {
     /// The point the effect scales and turns around; the centre if unset.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub origin: Option<Origin>,
+    /// Play the effect on each paragraph or bullet of a text in turn, each
+    /// taking an equal share of `duration`.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub by_paragraph: bool,
 }
 
 impl TimelineEntry {
@@ -570,6 +577,7 @@ impl TimelineEntry {
             repeat: 1,
             alternate: false,
             origin: None,
+            by_paragraph: false,
         }
     }
 

@@ -11,7 +11,7 @@ use crate::editor::Doc;
 use crate::i18n::{mark, tr};
 
 /// Transitions offered in the gallery. The player plays each of these.
-pub const TRANSITIONS: [(TransitionType, &str); 9] = [
+pub const TRANSITIONS: [(TransitionType, &str); 16] = [
     (TransitionType::None, mark("None")),
     (TransitionType::Fade, mark("Fade")),
     (TransitionType::SlideLeft, mark("Push Left")),
@@ -21,6 +21,13 @@ pub const TRANSITIONS: [(TransitionType, &str); 9] = [
     (TransitionType::Zoom, mark("Zoom In")),
     (TransitionType::ZoomOut, mark("Zoom Out")),
     (TransitionType::Flip, mark("Flip")),
+    (TransitionType::Dissolve, mark("Dissolve")),
+    (TransitionType::Push, mark("Push Out")),
+    (TransitionType::Cover, mark("Cover (animation)")),
+    (TransitionType::Uncover, mark("Uncover")),
+    (TransitionType::Cube, mark("Cube")),
+    (TransitionType::Rotate, mark("Rotate")),
+    (TransitionType::Morph, mark("Morph")),
 ];
 
 /// The transitions as a gallery: one row of tiles, scrolled with the arrows,
@@ -87,6 +94,15 @@ pub fn TransitionsTab() -> Element {
                     step: 0.1,
                     disabled: current == TransitionType::None,
                     on_change: move |s: f64| actions::patch_slide(doc, "transition.duration", |sl| if let Some(t) = &mut sl.base.transition { t.duration = (s * 1000.0).clamp(1.0, 10_000.0) }),
+                }
+                label { class: "ribbon-check", title: tr("When the learner goes back from this slide, its transition plays the other way"),
+                    input { r#type: "checkbox", checked: slide.base.transition.as_ref().is_some_and(|t| t.reverse_on_back), disabled: current == TransitionType::None,
+                        onchange: move |e: FormEvent| {
+                            let on = e.checked();
+                            actions::patch_slide(doc, "transition.reverseOnBack", |s| if let Some(t) = &mut s.base.transition { t.reverse_on_back = on });
+                            doc.seal();
+                        } }
+                    span { {tr("Reverse when going back")} }
                 }
                 Small { icon: "apply-all", label: tr("Apply To All"), onclick: move |_| actions::transition_to_all(doc) }
             }

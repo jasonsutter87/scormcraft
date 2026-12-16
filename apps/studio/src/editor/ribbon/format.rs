@@ -20,7 +20,7 @@ const MAX_BORDER_RADIUS: f64 = 1000.0;
 #[component]
 pub fn FormatTab() -> Element {
     let doc = use_context::<Doc>();
-    let mut ui = use_context::<Ui>();
+    let ui = use_context::<Ui>();
     let blocks = actions::selected_blocks(doc);
     let Some(b) = blocks.first().cloned() else { return rsx! {} };
     let fill = b.base.fill.clone().or_else(|| b.kind.default_fill()).map(|c| c.to_string()).unwrap_or_default();
@@ -67,7 +67,7 @@ pub fn FormatTab() -> Element {
             }
         }
         Group { label: mark("Pane"),
-            Big { icon: "format-pane", label: tr("Format Pane"), active: pane, title: tr("Every setting for the selection"), onclick: move |_| ui.format_pane.toggle() }
+            Big { icon: "format-pane", label: tr("Format Pane"), active: pane, title: tr("Every setting for the selection"), onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Format) }
         }
     }
 }

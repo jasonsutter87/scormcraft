@@ -8,8 +8,9 @@ use ort::environment::Environment;
 use ort::session::Session;
 use ort::value::Tensor;
 
+use crate::english::{self, Lexicon};
 use crate::error::TtsError;
-use crate::phonemize::phonemize_sentence;
+use crate::phonemize::{has_espeak, phonemize_sentence, phonemize_word};
 use crate::text::sentences;
 use crate::vocab::{Vocab, MAX_TOKENS, PAD};
 use crate::voice::{self, VoiceInfo};
@@ -69,11 +70,15 @@ pub struct Kokoro {
     voices_dir: PathBuf,
     voices: BTreeMap<String, VoiceInfo>,
     styles: Mutex<HashMap<String, Arc<Vec<f32>>>>,
+    dir: PathBuf,
+    /// American and British English dictionaries, read on first use.
+    english: [OnceLock<Lexicon>; 2],
 }
 
 impl Kokoro {
     /// Load the model from a directory holding `model.onnx`,
-    /// `tokenizer.json` and `voices/<id>.bin`.
+    /// `tokenizer.json`, `voices/<id>.bin` and, to speak English without
+    /// espeak-ng, the dictionaries in `english/`.
     pub fn load(dir: &Path) -> Result<Self, TtsError> {
         let files = Files::find(dir)?;
         let json = std::fs::read_to_string(&files.tokenizer).map_err(|source| TtsError::Read { path: files.tokenizer.clone(), source })?;
@@ -84,12 +89,30 @@ impl Kokoro {
         let threads = std::thread::available_parallelism().map_or(4, usize::from);
         let session = Session::builder(environment()?)?.with_intra_threads(threads)?.commit_from_file(&model)?;
         check_signature(&session)?;
-        Ok(Self { session: Mutex::new(session), vocab, voices_dir, voices, styles: Mutex::new(HashMap::new()) })
+        Ok(Self { session: Mutex::new(session), vocab, voices_dir, voices, styles: Mutex::new(HashMap::new()), dir: files.dir, english: Default::default() })
     }
 
-    /// The voices that have a file, by id.
+    /// The voices that can speak here, by id.
     pub fn voices(&self) -> Vec<VoiceInfo> {
-        self.voices.values().cloned().collect()
+        speakable(&self.dir, self.voices.values().cloned())
+    }
+
+    /// The phonemes of `sentence` in the language whose espeak-ng name is
+    /// `espeak`.
+    fn phonemes(&self, sentence: &str, espeak: &str) -> Result<String, TtsError> {
+        let british = espeak == "en-gb";
+        if !espeak.starts_with("en") || !has_dictionaries(&self.dir, british) {
+            return phonemize_sentence(sentence, espeak);
+        }
+        let slot = &self.english[usize::from(british)];
+        let lexicon = match slot.get() {
+            Some(l) => l,
+            None => {
+                let read = Lexicon::load(&self.dir, british)?;
+                slot.get_or_init(|| read)
+            }
+        };
+        Ok(english::phonemize(lexicon, sentence, &|word| if has_espeak() { phonemize_word(word, espeak) } else { None }))
     }
 
     /// Speak `text` in `voice` at `speed` (0.5 to 2.0, 1.0 is normal).
@@ -111,13 +134,16 @@ impl Kokoro {
         let espeak = language
             .and_then(|l| l.espeak)
             .ok_or(TtsError::UnsupportedLanguage(language.map_or("these", |l| l.name)))?;
+        if !can_speak(&self.dir, voice, has_espeak()) {
+            return Err(TtsError::NeedsEspeak(language.map_or("these", |l| l.name)));
+        }
         let style = self.style(voice)?;
 
         let gap = vec![0.0; (u64::from(SAMPLE_RATE) * GAP_MS / 1000) as usize];
         let mut samples: Vec<f32> = Vec::new();
         let mut spoken = Vec::new();
         for sentence in sentences(text) {
-            let phonemes = phonemize_sentence(&sentence, espeak)?;
+            let phonemes = self.phonemes(&sentence, espeak)?;
             let chunks = self.vocab.encode_chunks(&phonemes, MAX_TOKENS);
             if chunks.is_empty() {
                 continue;
@@ -181,10 +207,29 @@ impl Kokoro {
     }
 }
 
-/// The voices installed in `dir`, without loading the model. Fails the way
-/// [`Kokoro::load`] does when the model files aren't all there.
+/// The voices installed in `dir` that can speak, without loading the model.
+/// Fails the way [`Kokoro::load`] does when the model files aren't all there.
 pub fn installed_voices(dir: &Path) -> Result<Vec<VoiceInfo>, TtsError> {
-    Ok(Files::find(dir)?.voices()?.into_values().collect())
+    Ok(speakable(dir, Files::find(dir)?.voices()?.into_values()))
+}
+
+fn speakable(dir: &Path, voices: impl Iterator<Item = VoiceInfo>) -> Vec<VoiceInfo> {
+    let espeak = has_espeak();
+    voices.filter(|v| can_speak(dir, &v.id, espeak)).collect()
+}
+
+/// Whether there is a way to turn text into `voice`'s sounds: our own for
+/// English, espeak-ng for the rest.
+fn can_speak(dir: &Path, voice: &str, espeak: bool) -> bool {
+    match voice.chars().next().and_then(voice::language).and_then(|l| l.espeak) {
+        Some(l) if l.starts_with("en") => espeak || has_dictionaries(dir, l == "en-gb"),
+        Some(_) => espeak,
+        None => false,
+    }
+}
+
+fn has_dictionaries(dir: &Path, british: bool) -> bool {
+    english::files(dir, british).iter().all(|f| f.is_file())
 }
 
 /// Where the parts of a Kokoro install are.
@@ -279,6 +324,23 @@ mod tests {
         }
         let voices = list_voices(&dir).unwrap();
         assert_eq!(voices.keys().collect::<Vec<_>>(), ["af_heart", "bm_george"]);
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
+    fn english_needs_its_dictionaries_or_espeak_and_the_rest_need_espeak() {
+        let dir = std::env::temp_dir().join(format!("scormcraft-tts-english-{}", std::process::id()));
+        std::fs::create_dir_all(dir.join("english")).unwrap();
+        assert!(!can_speak(&dir, "af_heart", false));
+        assert!(can_speak(&dir, "af_heart", true));
+        for f in ["us_gold.json", "us_silver.json"] {
+            std::fs::write(dir.join("english").join(f), "{}").unwrap();
+        }
+        assert!(can_speak(&dir, "af_heart", false));
+        assert!(!can_speak(&dir, "bf_emma", false), "British has its own");
+        assert!(!can_speak(&dir, "ef_dora", false));
+        assert!(can_speak(&dir, "ef_dora", true));
+        assert!(!can_speak(&dir, "zf_xiaobei", true));
         std::fs::remove_dir_all(&dir).unwrap();
     }
 

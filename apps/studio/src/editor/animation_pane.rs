@@ -3,8 +3,9 @@
 //! repeats, origin, motion path shape).
 
 use dioxus::prelude::*;
-use scormcraft_core::schema::{Block, Easing, MotionPath, MotionPathType, Origin, Position, TimelineEntry, MAX_REPEAT};
+use scormcraft_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Origin, Position, TimelineEntry, MAX_REPEAT};
 use scormcraft_core::Id;
+use scormcraft_render::motion::plays_by_paragraph;
 
 use super::effects::{self, Category, Item, EASINGS, EFFECTS, PATHS};
 use super::icons::Icon;
@@ -26,7 +27,7 @@ enum Pick {
 #[component]
 pub fn AnimationPane() -> Element {
     let doc = use_context::<Doc>();
-    let mut ui = use_context::<Ui>();
+    let ui = use_context::<Ui>();
     let pick = use_signal(|| Pick::Effects(Category::Entrance));
     let chosen = use_signal(|| None::<String>);
     let Some(slide) = doc.current_slide() else { return rsx! {} };
@@ -44,19 +45,14 @@ pub fn AnimationPane() -> Element {
 
     rsx! {
         aside { class: "studio-inspector animation-pane", "aria-label": tr("Animations"),
-            div { class: "pane-title",
-                span { {tr("Animations")} }
-                div { class: "pane-actions",
+            super::dock::PaneTitle { panel: super::dock::PanelId::Animation, tools: rsx! {
                     button { r#type: "button", class: "tool", title: if playing { tr("Stop") } else { tr("Play the slide") }, "aria-label": if playing { tr("Stop") } else { tr("Play the slide") },
                         onclick: move |_| if playing { ui.stop_scrubbing() } else { playback::play(ui, 0.0, None) },
                         Icon { name: if playing { "pause" } else { "play" } }
                     }
-                    button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: move |_| ui.animation_pane.set(false),
-                        Icon { name: "close" }
-                    }
-                }
-            }
-            Picker { pick, selected: !selection.is_empty() }
+            } }
+            Picker { pick, chosen, selected: !selection.is_empty() }
+            super::timing::Together {}
             div { class: "anim-list-head",
                 span { if layer.is_some() { {tr("On this layer")} } else { {tr("On this slide")} } }
                 span { class: "studio-muted", "{items.len()}" }
@@ -75,9 +71,9 @@ pub fn AnimationPane() -> Element {
 
 /// Tabs for the kind of effect, and a tile per effect.
 #[component]
-fn Picker(pick: Signal<Pick>, selected: bool) -> Element {
+fn Picker(pick: Signal<Pick>, chosen: Signal<Option<String>>, selected: bool) -> Element {
     let doc = use_context::<Doc>();
-    let mut pick = pick;
+    let (mut pick, mut chosen) = (pick, chosen);
     let current = pick();
     rsx! {
         div { class: "anim-tabs", role: "tablist",
@@ -96,7 +92,7 @@ fn Picker(pick: Signal<Pick>, selected: bool) -> Element {
                 Pick::Effects(c) => rsx! {
                     for (kind, _, label) in EFFECTS.iter().copied().filter(|e| e.1 == c) {
                         button { key: "{label}", r#type: "button", class: "anim-tile {c.class()}", disabled: !selected,
-                            title: trf!("Add {label}", label = tr(label)), onclick: move |_| effects::add_effect(doc, kind),
+                            title: trf!("Add {label}", label = tr(label)), onclick: move |_| chosen.set(effects::add_effect(doc, kind)),
                             Icon { name: effect_icon(c), size: 20 }
                             span { {tr(label)} }
                         }
@@ -138,6 +134,7 @@ fn Row(item: Item, blocks: Vec<Block>, open: bool, chosen: Signal<Option<String>
         Item::Effect { entry, .. } => (effects::category_of(entry.animation).class(), effects::effect_name(entry.animation).to_owned()),
         Item::Path { path, .. } => ("path", trf!("{kind} path", kind = effects::path_name(path.kind))),
     };
+    let paragraphs = effects::paragraphs(&blocks, &object);
     let remove = item.clone();
     let key = item.key();
     let mut chosen = chosen;
@@ -165,7 +162,7 @@ fn Row(item: Item, blocks: Vec<Block>, open: bool, chosen: Signal<Option<String>
             }
             if open {
                 match item {
-                    Item::Effect { index, entry } => rsx! { EffectOptions { index, entry } },
+                    Item::Effect { index, entry } => rsx! { EffectOptions { index, entry, paragraphs } },
                     Item::Path { block, path } => rsx! { PathOptions { block, path } },
                 }
             }
@@ -174,7 +171,7 @@ fn Row(item: Item, blocks: Vec<Block>, open: bool, chosen: Signal<Option<String>
 }
 
 #[component]
-fn EffectOptions(index: usize, entry: TimelineEntry) -> Element {
+fn EffectOptions(index: usize, entry: TimelineEntry, paragraphs: usize) -> Element {
     let doc = use_context::<Doc>();
     let category = effects::category_of(entry.animation);
     let set = move |field: &'static str, f: fn(&mut TimelineEntry, f64)| {
@@ -188,7 +185,7 @@ fn EffectOptions(index: usize, entry: TimelineEntry) -> Element {
                     onchange: move |e: FormEvent| {
                         let chosen = EFFECTS.iter().find(|x| x.2 == e.value()).map(|x| x.0);
                         if let Some(a) = chosen {
-                            effects::update_effect(doc, index, "animation", move |x| x.animation = a);
+                            effects::update_effect(doc, index, "animation", move |x| effects::set_animation(x, a));
                             doc.seal();
                         }
                     },
@@ -205,6 +202,16 @@ fn EffectOptions(index: usize, entry: TimelineEntry) -> Element {
                 NumberBox { label: tr("Repeat"), unit: "×", step: 1.0, value: f64::from(entry.repeat),
                     on_change: set("repeat", |e, v| e.repeat = (v.round() as u32).clamp(1, MAX_REPEAT)) }
             }
+            if entry.animation == AnimationType::None {
+                Properties { index, entry: entry.clone() }
+            }
+            if entry.by_paragraph || (paragraphs > 1 && plays_by_paragraph(entry.animation)) {
+                label { class: "studio-check",
+                    input { r#type: "checkbox", checked: entry.by_paragraph,
+                        onchange: move |e: FormEvent| { let on = e.checked(); effects::update_effect(doc, index, "byParagraph", move |x| effects::set_by_paragraph(x, on, paragraphs)); doc.seal(); } }
+                    {tr("One paragraph or bullet at a time")}
+                }
+            }
             EasingSelect { value: entry.easing, on_pick: move |x: Easing| { effects::update_effect(doc, index, "easing", move |e| e.easing = x); doc.seal(); } }
             if entry.repeat > 1 {
                 label { class: "studio-check",
@@ -217,6 +224,60 @@ fn EffectOptions(index: usize, entry: TimelineEntry) -> Element {
                 OriginPicker { value: entry.origin.unwrap_or_default(),
                     on_pick: move |o: Origin| { effects::update_effect(doc, index, "origin", move |x| x.origin = (o != Origin::Center).then_some(o)); doc.seal(); } }
             }
+        }
+    }
+}
+
+/// The properties a Custom effect changes, each from one value to another.
+#[component]
+fn Properties(index: usize, entry: TimelineEntry) -> Element {
+    let doc = use_context::<Doc>();
+    let props = entry.properties.unwrap_or_default();
+    rsx! {
+        div { class: "anim-props", role: "group", "aria-label": tr("What changes"),
+            div { class: "anim-prop anim-prop-head", "aria-hidden": "true",
+                span { {tr("What changes")} }
+                span { {tr("From")} }
+                span { {tr("To")} }
+            }
+            for (name, label, unit, per, step) in effects::PROPERTIES {
+                {
+                    let tween = props.get(name).cloned();
+                    let on = tween.is_some();
+                    let (from, to) = effects::tween_values(tween.as_ref(), name);
+                    let set = move |from: f64, to: f64, field: &'static str| {
+                        effects::update_effect(doc, index, &format!("{name}.{field}"), move |e| effects::set_property(e, name, Some((from, to))));
+                    };
+                    rsx! {
+                        div { key: "{name}", class: "anim-prop",
+                            label { class: "studio-check",
+                                input { r#type: "checkbox", checked: on,
+                                    onchange: move |e: FormEvent| {
+                                        let on = e.checked();
+                                        effects::update_effect(doc, index, name, move |e| effects::set_property(e, name, on.then_some((from, to))));
+                                        doc.seal();
+                                    } }
+                                {tr(label)}
+                                small { class: "studio-muted", "{unit}" }
+                            }
+                            PropertyBox { label: trf!("{property}, from", property = tr(label)), value: from * per, step, disabled: !on, on_change: move |v: f64| set(v / per, to, "from") }
+                            PropertyBox { label: trf!("{property}, to", property = tr(label)), value: to * per, step, disabled: !on, on_change: move |v: f64| set(from, v / per, "to") }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn PropertyBox(label: String, value: f64, step: f64, disabled: bool, on_change: EventHandler<f64>) -> Element {
+    let doc = use_context::<Doc>();
+    rsx! {
+        input { r#type: "number", step: "{step}", disabled, "aria-label": "{label}", value: "{(value * 100.0).round() / 100.0}",
+            oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { if v.is_finite() { on_change.call(v) } },
+            onblur: move |_| doc.seal(),
+            onkeydown: move |e| e.stop_propagation(),
         }
     }
 }

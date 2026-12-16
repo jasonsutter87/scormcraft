@@ -29,7 +29,7 @@ use crate::narration::{Narration, Want};
 use crate::panels::{available, Popup, SideContent, SidePanel};
 use crate::quiz::{unanswered, FeedbackDialog, QuizPanel};
 use crate::shell::{use_shell, Exit, Shell};
-use crate::transition::{self, moves, Incoming, Leaving, Outgoing};
+use crate::transition::{self, moves_going, Incoming, Leaving, Outgoing};
 
 pub const STYLES: &str = include_str!("player.css");
 
@@ -562,6 +562,31 @@ fn swipe(dx: f64, dy: f64, ms: f64, vertical: bool) -> Option<SwipeDirection> {
 }
 
 #[cfg(test)]
+mod change_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn going_back_undoes_a_transition_that_says_so() {
+        let id = |n: u8| format!("0000000{n}-0000-4000-8000-000000000000");
+        let slide = |n: u8, kind: &str, back: bool| json!({ "id": id(n), "name": "S", "type": "content", "transition": { "type": kind, "reverseOnBack": back } });
+        let course: Course = serde_json::from_value(json!({
+            "id": id(9), "metadata": { "title": { "en": "T" }, "language": "en" },
+            "scenes": [{ "id": id(8), "name": "S", "slides": [slide(1, "fade", false), slide(2, "push", true), slide(3, "zoom", false)] }]
+        }))
+        .unwrap();
+        let go = |a: u8, b: u8| {
+            let (t, back) = transition_between(&course, &Id::try_from(id(a)).unwrap(), &Id::try_from(id(b)).unwrap());
+            (t.unwrap().kind, back)
+        };
+        assert_eq!(go(1, 2), (TransitionType::Push, false));
+        assert_eq!(go(2, 1), (TransitionType::Push, true));
+        assert_eq!(go(3, 2), (TransitionType::Push, false), "zoom doesn't ask to be undone");
+        assert_eq!(go(3, 1), (TransitionType::Fade, false));
+    }
+}
+
+#[cfg(test)]
 mod swipe_tests {
     use super::*;
 
@@ -584,6 +609,38 @@ fn prefers_reduced_motion() -> bool {
     web_sys::window()
         .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten())
         .is_some_and(|m| m.matches())
+}
+
+/// The player's handle, for a component that provides it: the engine `start`
+/// makes, at rest.
+pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: String, liked: &Prefs, remember: bool, session: Option<Lms>) -> Ctl {
+    let engine = use_signal(start);
+    let view = use_signal(View::default);
+    let locale = use_signal(|| language);
+    let base = use_signal(|| base);
+    let narration = use_hook(Narration::new);
+    Ctl {
+        engine,
+        view,
+        toast: use_signal(|| None),
+        term: use_signal(|| None),
+        last_grade: use_signal(|| None),
+        feedback_open: use_signal(|| false),
+        grades: use_signal(BTreeMap::new),
+        retries: use_signal(BTreeMap::new),
+        drafts: use_signal(BTreeMap::new),
+        speed: use_signal(|| liked.speed.unwrap_or(1.0)),
+        volume: use_signal(|| liked.volume.unwrap_or(1.0)),
+        muted: use_signal(|| false),
+        locale,
+        caption: use_signal(|| liked.caption),
+        remember,
+        base,
+        narration,
+        layer_focus: use_signal(Vec::new),
+        lms: use_signal(|| session),
+        guard_open: use_signal(|| false),
+    }
 }
 
 /// Play `course`. `start_at` opens a particular slide first; whether the
@@ -637,7 +694,7 @@ pub fn Player(
     });
     let layout = course.theme.player.clone().unwrap_or_default().resolve();
     let liked = use_hook(|| if remember { prefs::load().for_layout(&layout) } else { Prefs::default() });
-    let engine = use_signal(|| {
+    let start = || {
         let mut engine = match resume.state.clone() {
             Some(saved) => Engine::resume(course.clone(), saved),
             None => Engine::new(course.clone(), seed),
@@ -647,33 +704,9 @@ pub fn Player(
             engine.handle(Input::SetCaptions { on });
         }
         engine
-    });
-    let view = use_signal(View::default);
-    let locale = use_signal(|| course.metadata.language.to_string());
-    let base_url = use_signal(|| base.clone());
-    let narration = use_hook(Narration::new);
-    let ctl = Ctl {
-        engine,
-        view,
-        toast: use_signal(|| None),
-        term: use_signal(|| None),
-        last_grade: use_signal(|| None),
-        feedback_open: use_signal(|| false),
-        grades: use_signal(BTreeMap::new),
-        retries: use_signal(BTreeMap::new),
-        drafts: use_signal(BTreeMap::new),
-        speed: use_signal(|| liked.speed.unwrap_or(1.0)),
-        volume: use_signal(|| liked.volume.unwrap_or(1.0)),
-        muted: use_signal(|| false),
-        locale,
-        caption: use_signal(|| liked.caption),
-        remember,
-        base: base_url,
-        narration,
-        layer_focus: use_signal(Vec::new),
-        lms: use_signal(|| session.clone()),
-        guard_open: use_signal(|| false),
     };
+    let ctl = use_ctl(start, base.clone(), course.metadata.language.to_string(), &liked, remember, session.clone());
+    let Ctl { engine, view, narration, locale, .. } = ctl;
     use_hook(move || {
         if ctl.lms.peek().is_some() {
             lms::on_exit(move || ctl.track(true));
@@ -991,35 +1024,71 @@ fn slide_transition(course: &Course, slide: &Id) -> Option<SlideTransition> {
     })
 }
 
-/// The slide leaving as `slide_id` comes in by `transition`, until the
-/// transition has played. `None` when nothing leaves: the first slide,
-/// no transition, or reduced motion.
-fn use_leaving(slide_id: &Id, transition: Option<&SlideTransition>) -> Option<Leaving> {
+/// How the slide on screen came in: the slide leaving, until the transition
+/// has played, and the transition itself.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Change {
+    /// `None` when nothing leaves: the first slide, no transition, or
+    /// reduced motion.
+    leaving: Option<Leaving>,
+    transition: Option<SlideTransition>,
+    /// The transition runs in reverse (the learner went back).
+    back: bool,
+}
+
+impl Change {
+    fn enter(&self) -> &'static str {
+        self.transition.as_ref().map(|t| moves_going(t.kind, self.back).enter).unwrap_or("")
+    }
+
+    fn duration_ms(&self) -> f64 {
+        self.transition.as_ref().map(|t| t.duration).unwrap_or(0.0)
+    }
+}
+
+/// The transition that goes from slide `from` to `to`, and whether it runs in
+/// reverse: going back from a slide whose transition says so undoes it,
+/// otherwise the slide coming in has its own.
+fn transition_between(course: &Course, from: &Id, to: &Id) -> (Option<SlideTransition>, bool) {
+    let place = |id: &Id| course.slides().position(|s| s.id() == id);
+    if place(to) < place(from) {
+        if let Some(t) = slide_transition(course, from).filter(|t| t.reverse_on_back) {
+            return (Some(t), true);
+        }
+    }
+    (slide_transition(course, to), false)
+}
+
+/// The [`Change`] to `slide_id`; `first` is the transition of the slide the
+/// course opens on.
+fn use_change(ctl: &Ctl, slide_id: &Id, first: Option<&SlideTransition>) -> Change {
     let env = use_context::<Env>();
     let reduced = try_consume_context::<ReducedMotion>().is_some_and(|r| r.0);
     // The view as it last was, to draw the old slide as it looked.
     let last_view = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(View::default())));
     let seen = last_view.clone();
     use_effect(move || *seen.borrow_mut() = env.view.read().clone());
-    // The slide on screen, and the one leaving it.
-    let shown = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new((slide_id.clone(), None::<Leaving>))));
+    // The slide on screen, and how it got there.
+    let shown = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new((slide_id.clone(), Change { transition: first.cloned(), ..Default::default() }))));
     // Bumped when a transition has played, to draw the slide alone again.
     let mut played = use_signal(|| 0u32);
     let _ = played();
     let mut now = shown.borrow_mut();
     if &now.0 != slide_id {
-        let leaving = transition.filter(|t| !reduced && t.kind != TransitionType::None && t.duration > 0.0).map(|t| Leaving {
+        let (transition, back) = transition_between(ctl.engine.peek().course(), &now.0, slide_id);
+        let leaving = transition.as_ref().filter(|t| !reduced && t.kind != TransitionType::None && t.duration > 0.0).map(|t| Leaving {
             slide_id: now.0.clone(),
             view: last_view.borrow().clone(),
             kind: t.kind,
             duration_ms: t.duration,
+            back,
         });
         if let Some(l) = &leaving {
             let (shown, id) = (shown.clone(), l.slide_id.clone());
             scormcraft_platform::after(l.duration_ms as u32 + 50, move || {
                 let mut s = shown.borrow_mut();
-                if s.1.as_ref().is_some_and(|l| l.slide_id == id) {
-                    s.1 = None;
+                if s.1.leaving.as_ref().is_some_and(|l| l.slide_id == id) {
+                    s.1.leaving = None;
                     drop(s);
                     // The viewport may be gone by now.
                     if let Ok(mut n) = played.try_write() {
@@ -1028,7 +1097,7 @@ fn use_leaving(slide_id: &Id, transition: Option<&SlideTransition>) -> Option<Le
                 }
             });
         }
-        *now = (slide_id.clone(), leaving);
+        *now = (slide_id.clone(), Change { leaving, transition, back });
     }
     now.1.clone()
 }
@@ -1046,7 +1115,7 @@ fn morph_from(ctl: &Ctl, leaving: Option<&Leaving>, slide_id: &Id) -> Option<Mor
 /// How wide a slide is laid out on a phone held upright, in stage pixels.
 /// The page is scaled from this to the screen's width, so text designed for
 /// the stage stays readable.
-const PHONE_WIDTH: f64 = 480.0;
+pub const PHONE_WIDTH: f64 = 480.0;
 
 /// Below this, a measured size is a layout still settling, not a screen.
 const MIN_PHONE_SIDE: f64 = 200.0;
@@ -1088,8 +1157,9 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
             ctl.send(Input::Swipe { direction });
         }
     };
-    // The slide leaving, kept on screen while the transition plays.
-    let leaving = use_leaving(&slide_id, transition.as_ref());
+    // The slide leaving is kept on screen while the transition plays.
+    let change = use_change(&ctl, &slide_id, transition.as_ref());
+    let leaving = change.leaving.clone();
     // The space the slide is given, in px.
     let mut area = use_signal(|| (0.0f64, 0.0f64));
     let (w, h) = area();
@@ -1113,7 +1183,7 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
                 // In a list so a new key mounts a new page: a lone keyed child
                 // would keep the old one, and its old size.
                 for key in [format!("{slide_id}-{}-{}", min_height.round(), (scale * 1000.0).round())] {
-                    PhonePage { key: "{key}", slide_id: slide_id.clone(), transition: transition.clone(), scale, min_height }
+                    PhonePage { key: "{key}", slide_id: slide_id.clone(), enter: change.enter(), duration_ms: change.duration_ms(), scale, min_height }
                 }
                 if has_quiz {
                     QuizPanel { key: "{slide_id}", all: true }
@@ -1149,8 +1219,8 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
                         Incoming {
                             key: "{id}",
                             slide_id: id.clone(),
-                            class: transition.as_ref().map(|t| moves(t.kind).enter).unwrap_or(""),
-                            duration_ms: transition.as_ref().map(|t| t.duration).unwrap_or(0.0),
+                            class: change.enter(),
+                            duration_ms: change.duration_ms(),
                             morph: morph_from(&ctl, leaving.as_ref(), &id),
                         }
                     }
@@ -1171,7 +1241,7 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
 /// `min_height` tall, scaled by `scale` to the screen. Mounted afresh for
 /// each slide and size, which is when its [`Reflow`] is provided.
 #[component]
-fn PhonePage(slide_id: Id, transition: Option<SlideTransition>, scale: f64, min_height: f64) -> Element {
+fn PhonePage(slide_id: Id, enter: &'static str, duration_ms: f64, scale: f64, min_height: f64) -> Element {
     use_context_provider(|| Reflow { width: PHONE_WIDTH, min_height });
     // The page's height before scaling, which grows with the slide.
     let mut page = use_signal(|| min_height);
@@ -1188,8 +1258,8 @@ fn PhonePage(slide_id: Id, transition: Option<SlideTransition>, scale: f64, min_
                 },
                 div {
                     key: "{slide_id}",
-                    class: transition.as_ref().map(|t| moves(t.kind).enter).unwrap_or(""),
-                    style: "animation-duration:{transition.as_ref().map(|t| t.duration).unwrap_or(0.0)}ms;",
+                    class: enter,
+                    style: "animation-duration:{duration_ms}ms;",
                     Stage { slide_id: slide_id.clone() }
                 }
             }
@@ -1253,7 +1323,7 @@ fn ToastView() -> Element {
 }
 
 #[component]
-fn ResultsPanel() -> Element {
+pub(crate) fn ResultsPanel() -> Element {
     let ctl = use_context::<Ctl>();
     let engine = ctl.engine.read();
     let scormcraft_core::schema::SlideKind::Results { show_score, show_pass_fail, retry_allowed, max_retries, .. } =

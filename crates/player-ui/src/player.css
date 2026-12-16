@@ -395,13 +395,16 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 @keyframes scormcraft-zoom-out { from { transform: scale(1.4); opacity: 0; } to { transform: none; opacity: 1; } }
 .scormcraft-enter-dissolve { animation-name: scormcraft-dissolve; animation-timing-function: steps(8, jump-start); }
 .scormcraft-enter-cover { animation-name: scormcraft-from-right; animation-timing-function: ease-out; box-shadow: -12px 0 32px rgba(0,0,0,.25); }
+.scormcraft-enter-cover-right { animation-name: scormcraft-from-left; animation-timing-function: ease-in-out; box-shadow: 12px 0 32px rgba(0,0,0,.25); }
 .scormcraft-enter-rotate { animation-name: scormcraft-rotate-in; animation-timing-function: ease-out; }
 /* Both faces turn about the cube's centre, half a stage width (1280px) behind the screen. */
 .scormcraft-enter-cube { animation-name: scormcraft-cube-in; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
+.scormcraft-enter-cube-right { animation-name: scormcraft-cube-in-right; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
 @keyframes scormcraft-dissolve { from { opacity: 0; filter: blur(3px) contrast(1.4); } to { opacity: 1; filter: none; } }
 @keyframes scormcraft-rotate-in { from { transform: rotate(-180deg) scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
 /* Mid-turn the cube backs off, so its near edge stays inside the slide. */
 @keyframes scormcraft-cube-in { from { transform: perspective(2400px) translateZ(0) rotateY(90deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(0deg); } }
+@keyframes scormcraft-cube-in-right { from { transform: perspective(2400px) translateZ(0) rotateY(-90deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(-45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(0deg); } }
 .scormcraft-enter-flip { animation-timing-function: ease-out; animation-name: scormcraft-flip-in; }
 @keyframes scormcraft-flip-in { 0%, 50% { transform: perspective(1200px) rotateY(-90deg); opacity: 0; } 51% { opacity: 1; } to { transform: perspective(1200px) rotateY(0deg); opacity: 1; } }
 
@@ -410,16 +413,21 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-leave-hold { animation-name: scormcraft-hold; }
 .scormcraft-leave-fade { animation-name: scormcraft-fade-out; animation-timing-function: ease; }
 .scormcraft-leave-left { animation-name: scormcraft-to-left; animation-timing-function: ease-out; }
+.scormcraft-leave-right { animation-name: scormcraft-to-right; animation-timing-function: ease-out; }
+.scormcraft-leave-uncover-right { animation-name: scormcraft-to-right; animation-timing-function: ease-in; box-shadow: -12px 0 32px rgba(0,0,0,.25); }
 .scormcraft-leave-uncover { animation-name: scormcraft-to-left; animation-timing-function: ease-in-out; box-shadow: 12px 0 32px rgba(0,0,0,.25); }
 .scormcraft-leave-grow { animation-name: scormcraft-grow-out; animation-timing-function: ease-out; }
 .scormcraft-leave-flip { animation-name: scormcraft-flip-out; animation-timing-function: ease-in; }
 .scormcraft-leave-cube { animation-name: scormcraft-cube-out; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
+.scormcraft-leave-cube-right { animation-name: scormcraft-cube-out-right; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
 @keyframes scormcraft-hold { from, to { opacity: 1; } }
 @keyframes scormcraft-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes scormcraft-to-left { from { transform: none; } to { transform: translateX(-100%); } }
+@keyframes scormcraft-to-right { from { transform: none; } to { transform: translateX(100%); } }
 @keyframes scormcraft-grow-out { from { transform: none; opacity: 1; } to { transform: scale(.7); opacity: 0; } }
 @keyframes scormcraft-flip-out { 0% { transform: perspective(1200px) rotateY(0deg); opacity: 1; } 50% { transform: perspective(1200px) rotateY(90deg); opacity: 1; } 51%, to { transform: perspective(1200px) rotateY(90deg); opacity: 0; } }
 @keyframes scormcraft-cube-out { from { transform: perspective(2400px) translateZ(0) rotateY(0deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(-45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(-90deg); } }
+@keyframes scormcraft-cube-out-right { from { transform: perspective(2400px) translateZ(0) rotateY(0deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(90deg); } }
 
 /* Morph: a block shared with the slide before starts on its old box. */
 @keyframes scormcraft-morph { from { translate: var(--pd-mx) var(--pd-my); scale: var(--pd-msx) var(--pd-msy); } }

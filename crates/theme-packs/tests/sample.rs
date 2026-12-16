@@ -176,7 +176,7 @@ fn templates_preview_and_translate() {
     let theme = pack.themed(Some("lagoon"));
     let fonts = scormcraft_theme_packs::font_registry(&pack.fonts);
     assert_eq!(fonts.len(), 1);
-    let course = scormcraft_theme_packs::preview_course(&pack.templates[0].slide, &theme, &fonts, StageSize::default());
+    let course = scormcraft_theme_packs::preview_course(&pack.templates[0].slide, &theme, &fonts, vec![], StageSize::default());
     assert_eq!(course.slides().count(), 1);
     assert_eq!(course.theme.colors.accent.as_str(), "#2a9d8f");
     assert!(course.fonts.len() == 1 && course.stage_size == StageSize::default());

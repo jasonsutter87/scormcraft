@@ -35,6 +35,7 @@ pub(crate) fn TextField(label: String, value: String, on_change: EventHandler<St
             if multiline.unwrap_or(false) {
                 textarea {
                     rows: "5",
+                    spellcheck: "true",
                     value: "{value}",
                     oninput: move |e| on_change.call(e.value()),
                     onblur: move |_| on_done.call(()),
@@ -43,6 +44,7 @@ pub(crate) fn TextField(label: String, value: String, on_change: EventHandler<St
             } else {
                 input {
                     r#type: "text",
+                    spellcheck: "true",
                     value: "{value}",
                     oninput: move |e| on_change.call(e.value()),
                     onblur: move |_| on_done.call(()),

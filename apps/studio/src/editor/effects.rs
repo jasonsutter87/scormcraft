@@ -7,6 +7,10 @@
 //! active layer's: see [`layers::scope_mut`]); motion paths live on
 //! the block and are addressed by id.
 
+use std::collections::BTreeMap;
+
+use scormcraft_core::schema::{CssValue, PropertyTween};
+use scormcraft_render::motion::plays_by_paragraph;
 use scormcraft_core::schema::{AnimationType, Block, Easing, MotionPath, MotionPathType, Position, Slide, Timeline, TimelineEntry};
 use scormcraft_core::Id;
 
@@ -50,7 +54,7 @@ impl Category {
 }
 
 /// Every effect the player can play, by category, with its name.
-pub const EFFECTS: [(AnimationType, Category, &str); 26] = [
+pub const EFFECTS: [(AnimationType, Category, &str); 27] = [
     (AnimationType::FadeIn, Category::Entrance, mark("Fade")),
     (AnimationType::SlideUp, Category::Entrance, mark("Fly in from below")),
     (AnimationType::SlideDown, Category::Entrance, mark("Fly in from above")),
@@ -68,6 +72,8 @@ pub const EFFECTS: [(AnimationType, Category, &str); 26] = [
     (AnimationType::Shake, Category::Emphasis, mark("Shake")),
     (AnimationType::Spin, Category::Emphasis, mark("Spin")),
     (AnimationType::Float, Category::Emphasis, mark("Float")),
+    // No effect of its own: just the properties the author sets.
+    (AnimationType::None, Category::Emphasis, mark("Custom")),
     (AnimationType::FadeOut, Category::Exit, mark("Fade out")),
     (AnimationType::ZoomOut, Category::Exit, mark("Zoom out")),
     (AnimationType::Shrink, Category::Exit, mark("Shrink")),
@@ -104,6 +110,24 @@ pub fn uses_origin(a: AnimationType) -> bool {
     matches!(a, ZoomIn | ZoomOut | Grow | Shrink | BounceIn | BounceOut | Pulse | Spin | SpinIn | SpinOut | Flip)
 }
 
+/// What a new Custom effect does until the author changes it: a move to the
+/// right.
+fn custom_start() -> BTreeMap<String, PropertyTween> {
+    BTreeMap::from([("x".to_owned(), PropertyTween { from: CssValue::Number(0.0), to: CssValue::Number(100.0) })])
+}
+
+/// Change `e` to `animation`, keeping its timing.
+pub fn set_animation(e: &mut TimelineEntry, animation: AnimationType) {
+    e.animation = animation;
+    e.by_paragraph &= plays_by_paragraph(animation);
+    match animation {
+        AnimationType::None => {
+            e.properties.get_or_insert_with(custom_start);
+        }
+        _ => e.properties = None,
+    }
+}
+
 pub fn category_of(a: AnimationType) -> Category {
     EFFECTS.iter().find(|e| e.0 == a).map_or(Category::Entrance, |e| e.1)
 }
@@ -114,6 +138,58 @@ pub fn effect_name(a: AnimationType) -> &'static str {
 
 pub fn path_name(k: MotionPathType) -> &'static str {
     PATHS.iter().find(|p| p.0 == k).map_or(tr("Path"), |p| tr(p.1))
+}
+
+/// What a Custom effect can change: the name in the course, its label, its
+/// unit on screen, how many of those make one in the course, and the step of
+/// its boxes.
+pub const PROPERTIES: [(&str, &str, &str, f64, f64); 6] = [
+    ("x", mark("Move across"), "px", 1.0, 10.0),
+    ("y", mark("Move down"), "px", 1.0, 10.0),
+    ("scale", mark("Size (animation)"), "%", 100.0, 10.0),
+    ("rotate", mark("Turn"), "°", 1.0, 15.0),
+    ("opacity", mark("Opacity"), "%", 100.0, 10.0),
+    ("blur", mark("Blur"), "px", 1.0, 1.0),
+];
+
+/// Where a property goes from and to; where it rests, when it isn't changed.
+pub fn tween_values(t: Option<&PropertyTween>, name: &str) -> (f64, f64) {
+    let rest = scormcraft_render::motion::PROPERTIES.iter().find(|p| p.0 == name).map_or(0.0, |p| p.1);
+    let number = |v: &CssValue| if let CssValue::Number(n) = v { *n } else { rest };
+    t.map_or((rest, rest), |t| (number(&t.from), number(&t.to)))
+}
+
+/// Change `name` from one value to another in `e`, or leave it alone.
+pub fn set_property(e: &mut TimelineEntry, name: &str, values: Option<(f64, f64)>) {
+    let props = e.properties.get_or_insert_with(BTreeMap::new);
+    match values {
+        Some((from, to)) => {
+            props.insert(name.to_owned(), PropertyTween { from: CssValue::Number(from), to: CssValue::Number(to) });
+        }
+        None => {
+            props.remove(name);
+        }
+    }
+}
+
+/// How many paragraphs and bullets the text `object` has; none for anything
+/// else.
+pub fn paragraphs(blocks: &[Block], object: &Id) -> usize {
+    match find_in(blocks, object).map(|b| &b.kind) {
+        Some(scormcraft_core::schema::BlockKind::Text { content, .. }) => content.0.values().map(|s| scormcraft_render::html::part_count(s)).max().unwrap_or(0),
+        _ => 0,
+    }
+}
+
+/// Play `e` on each of `n` paragraphs in turn, or on the text as a whole,
+/// each play as long as it was.
+pub fn set_by_paragraph(e: &mut TimelineEntry, on: bool, n: usize) {
+    if e.by_paragraph == on {
+        return;
+    }
+    e.by_paragraph = on;
+    let n = n.max(1) as f64;
+    e.duration = if on { e.duration * n } else { e.duration / n }.clamp(0.0, 60_000.0);
 }
 
 /// Longest label a list shows before cutting it with an ellipsis.
@@ -250,13 +326,15 @@ pub fn items(slide: &Slide, layer: Option<&Id>) -> Vec<Item> {
 /// Add `animation` to each selected block. A block's entrance or exit is
 /// replaced, keeping its timing; emphasis effects are added after the
 /// block's last effect. Entrances start when the block appears; exits end
-/// when it leaves (or 2 s after it appears, if it stays).
-pub fn add_effect(doc: Doc, animation: AnimationType) {
+/// when it leaves (or 2 s after it appears, if it stays). Returns the key of
+/// the first one added ([`Item::key`]), for the pane to open it.
+pub fn add_effect(doc: Doc, animation: AnimationType) -> Option<String> {
     let blocks = selected_blocks(doc);
     if blocks.is_empty() {
-        return;
+        return None;
     }
     let category = category_of(animation);
+    let mut added = None;
     patch_scope(doc, "timeline.add", |scope| {
         let timeline = scope.timeline.get_or_insert_with(Timeline::default);
         for b in &blocks {
@@ -267,7 +345,10 @@ pub fn add_effect(doc: Doc, animation: AnimationType) {
                 .flatten()
                 .map(|i| timeline.entries.remove(i));
             let entry = match (replaced, category) {
-                (Some(old), _) => TimelineEntry { animation, ..old },
+                (Some(mut old), _) => {
+                    set_animation(&mut old, animation);
+                    old
+                }
                 (None, Category::Entrance) => TimelineEntry::new(b.id().clone(), animation, appear, ANIMATION_MS),
                 (None, Category::Exit) => {
                     let start = match b.base.duration_sec {
@@ -278,13 +359,17 @@ pub fn add_effect(doc: Doc, animation: AnimationType) {
                 }
                 (None, Category::Emphasis) => {
                     let after = timeline.entries.iter().filter(|e| mine(e)).map(|e| e.start_time + e.total_duration()).fold(appear, f64::max);
-                    TimelineEntry::new(b.id().clone(), animation, after, ANIMATION_MS * 2.0)
+                    let mut e = TimelineEntry::new(b.id().clone(), animation, after, ANIMATION_MS * 2.0);
+                    set_animation(&mut e, animation);
+                    e
                 }
             };
             timeline.entries.push(entry);
         }
+        added = Some(format!("e{}", timeline.entries.len() - blocks.len()));
     });
     doc.seal();
+    added
 }
 
 /// Change the effect at `index`. Typing in a field merges into one undo

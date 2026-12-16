@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
-    Block, BlockKind, BlockLocalizedString, ButtonAction, ButtonActionType, FontWeight, ShapeKind, TextAlign,
+    Block, BlockKind, BlockLocalizedString, CopyOverride, ButtonAction, ButtonActionType, FontWeight, ShapeKind, TextAlign,
     TextStyle,
 };
 use scormcraft_core::{Color, Id, MediaSrc};
@@ -197,7 +197,126 @@ fn KindPanel(block: Block, locale: String) -> Element {
         BlockKind::Slider { min, max, step, variable_id, .. } | BlockKind::Dial { min, max, step, variable_id, .. } => {
             range_section(doc, &block, *min, *max, *step, variable_id.clone())
         }
+        BlockKind::ComponentInstance { component_id, changes } => rsx! { CopySection { block: block.clone(), component: component_id.clone(), changes: changes.clone(), locale } },
         _ => rsx! { p { class: "studio-muted", {tr("More settings for this block type are coming.")} } },
+    }
+}
+
+/// Change what copy `x` has of its own for the component's block `of`. Left
+/// with nothing different from the component, the copy follows it again.
+fn set_override(x: &mut Block, of: &Block, f: impl FnOnce(&mut CopyOverride)) {
+    let BlockKind::ComponentInstance { changes, .. } = &mut x.kind else { return };
+    let mut o = changes.remove(of.id()).unwrap_or_default();
+    f(&mut o);
+    fn same<T: PartialEq>(v: &mut Option<T>, original: &T) {
+        if v.as_ref() == Some(original) {
+            *v = None;
+        }
+    }
+    match &of.kind {
+        BlockKind::Text { content, .. } => same(&mut o.content, content),
+        BlockKind::Button { label, .. } => same(&mut o.label, label),
+        BlockKind::Marker { label, content, .. } => {
+            same(&mut o.label, label);
+            same(&mut o.content, content);
+        }
+        BlockKind::Image { src, alt, .. } => {
+            same(&mut o.src, src);
+            same(&mut o.alt, alt);
+        }
+        _ => {}
+    }
+    same(&mut o.visible, &of.base.visible);
+    if o != CopyOverride::default() {
+        changes.insert(of.id().clone(), o);
+    }
+}
+
+/// What this copy of a component shows in place of the component's own words,
+/// pictures and fills. The rest keeps following the component.
+#[component]
+fn CopySection(block: Block, component: Id, changes: std::collections::BTreeMap<Id, CopyOverride>, locale: String) -> Element {
+    let doc = use_context::<Doc>();
+    let Some(c) = doc.course.read().components.iter().find(|c| c.id == component).cloned() else { return rsx! {} };
+    let mut parts: Vec<Block> = Vec::new();
+    for top in &c.blocks {
+        top.walk(&mut |b| {
+            if !matches!(b.kind, BlockKind::Group { .. } | BlockKind::Container { .. } | BlockKind::ScrollPanel { .. }) {
+                parts.push(b.clone());
+            }
+        });
+    }
+    rsx! {
+        section { class: "studio-section",
+            h3 { {tr("This copy")} }
+            p { class: "studio-muted", {tr("Changes here stay on this copy. Everything else follows the component.")} }
+            for part in parts {
+                CopyPart { key: "{part.id()}", block: block.clone(), own: changes.get(part.id()).cloned().unwrap_or_default(), part, locale: locale.clone() }
+            }
+        }
+    }
+}
+
+#[component]
+fn CopyPart(block: Block, part: Block, own: CopyOverride, locale: String) -> Element {
+    let doc = use_context::<Doc>();
+    let done = move |_| doc.seal();
+    let name = part.base.name.clone().unwrap_or_else(|| type_label(part.kind.type_name()));
+    // One field's setter: `field` keeps typing in it one undo step.
+    let set = |field: &str, f: fn(&mut CopyOverride, &Block, &str, String)| {
+        let (block, part, loc, field) = (block.clone(), part.clone(), locale.clone(), format!("{}.{field}", part.id()));
+        move |v: String| patch(doc, &block, &field, |x| set_override(x, &part, |o| f(o, &part, &loc, v)))
+    };
+    let (words, label, alt, src) = match &part.kind {
+        BlockKind::Text { content, .. } => (Some(content), None, None, None),
+        BlockKind::Marker { label, content, .. } => (Some(content), Some(label), None, None),
+        BlockKind::Button { label, .. } => (None, Some(label), None, None),
+        BlockKind::Image { src, alt, .. } => (None, None, Some(alt), Some(src)),
+        _ => (None, None, None, None),
+    };
+    let read = |own: &Option<BlockLocalizedString>, original: Option<&BlockLocalizedString>| original.map(|s| own.as_ref().unwrap_or(s).get(&locale).unwrap_or_default().to_owned());
+    let (words, label, alt) = (read(&own.content, words), read(&own.label, label), read(&own.alt, alt));
+    let src = src.map(|s| own.src.as_ref().unwrap_or(s).to_string());
+    let has_fill = matches!(part.kind, BlockKind::Shape { .. } | BlockKind::Button { .. });
+    let visible = own.visible.unwrap_or(part.base.visible);
+    let changed = own != CopyOverride::default();
+    rsx! {
+        fieldset { class: "copy-part",
+            legend { "{name}" }
+            if let Some(value) = src {
+                AssetPicker { value, accept: "image/*", on_pick: {
+                    let (block, part) = (block.clone(), part.clone());
+                    move |p: MediaSrc| { patch(doc, &block, "changes.src", |x| set_override(x, &part, |o| o.src = Some(p))); doc.seal(); }
+                } }
+            }
+            if let Some(value) = alt {
+                TextField { label: tr("Alt text"), value, on_done: done, on_change: set("alt", |o, part, loc, v| if let BlockKind::Image { alt, .. } = &part.kind { set_text(o.alt.get_or_insert_with(|| alt.clone()), loc, v) }) }
+            }
+            if let Some(value) = label {
+                TextField { label: tr("Label"), value, on_done: done, on_change: set("label", |o, part, loc, v| if let BlockKind::Button { label, .. } | BlockKind::Marker { label, .. } = &part.kind { set_text(o.label.get_or_insert_with(|| label.clone()), loc, v) }) }
+            }
+            if let Some(value) = words {
+                TextField { label: tr("Content (HTML)"), value, multiline: true, on_done: done, on_change: set("content", |o, part, loc, v| if let BlockKind::Text { content, .. } | BlockKind::Marker { content, .. } = &part.kind { set_text(o.content.get_or_insert_with(|| content.clone()), loc, v) }) }
+            }
+            if has_fill {
+                ColorField { label: tr("Fill"), value: own.fill.clone().or_else(|| part.base.fill.clone()), on_done: done, on_change: {
+                    let (block, part) = (block.clone(), part.clone());
+                    move |c: Option<Color>| patch(doc, &block, "changes.fill", |x| set_override(x, &part, |o| o.fill = c))
+                } }
+            }
+            div { class: "studio-row",
+                Check { label: tr("Visible"), value: visible, on_change: {
+                    let (block, part) = (block.clone(), part.clone());
+                    move |v: bool| { patch(doc, &block, "changes.visible", |x| set_override(x, &part, |o| o.visible = Some(v))); doc.seal(); }
+                } }
+                if changed {
+                    button { r#type: "button", class: "studio-button small ghost", onclick: {
+                        let (block, part) = (block.clone(), part.clone());
+                        move |_| { patch(doc, &block, "changes", |x| set_override(x, &part, |o| *o = CopyOverride::default())); doc.seal(); }
+                    }, {tr("Same as the component")} }
+                }
+            }
+        }
     }
 }
 

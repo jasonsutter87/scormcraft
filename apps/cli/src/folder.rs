@@ -75,10 +75,15 @@ impl Folder {
     /// References that aren't plain `media/…` paths, or whose file is
     /// missing or outside the folder, are left out.
     pub fn media(&self, course: &Course) -> Result<HashMap<MediaSrc, Vec<u8>>, String> {
+        self.media_where(course, |_| true)
+    }
+
+    /// Like [`media`](Self::media), only the files `want` picks.
+    pub fn media_where(&self, course: &Course, want: impl Fn(&MediaSrc) -> bool) -> Result<HashMap<MediaSrc, Vec<u8>>, String> {
         let root = self.dir.canonicalize().map_err(|e| format!("{}: {e}", self.dir.display()))?;
         let mut out = HashMap::new();
         let mut total = 0u64;
-        for src in media_refs(course) {
+        for src in media_refs(course).into_iter().filter(|s| want(s)) {
             let Some(rel) = safe_media_path(src.as_ref()) else { continue };
             let Ok(path) = root.join(&rel).canonicalize() else { continue };
             if !path.starts_with(&root) || !path.is_file() {

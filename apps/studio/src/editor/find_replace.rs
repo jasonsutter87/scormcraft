@@ -23,7 +23,7 @@ pub struct Terms {
     pub with: String,
 }
 
-fn kind_name(k: TextKind) -> &'static str {
+pub(super) fn kind_name(k: TextKind) -> &'static str {
     match k {
         TextKind::Text => tr("Text"),
         TextKind::Label => tr("Label"),
@@ -40,7 +40,7 @@ fn kind_name(k: TextKind) -> &'static str {
     }
 }
 
-fn place_name(p: &Place) -> String {
+pub(super) fn place_name(p: &Place) -> String {
     match p {
         Place::Slide { number, name, .. } => trf!("Slide {n}: {name}", n = number, name = name),
         Place::Master(name) => trf!("Master: {name}", name = name),
@@ -51,7 +51,7 @@ fn place_name(p: &Place) -> String {
 }
 
 /// Show a text in the editor: its slide, its layer, and its object selected.
-fn go_to(mut doc: Doc, mut ui: Ui, t: &CourseText) {
+pub(super) fn go_to(mut doc: Doc, mut ui: Ui, t: &CourseText) {
     let Place::Slide { id, .. } = &t.place else { return };
     ui.story.set(false);
     doc.slide.set(id.clone());
@@ -59,8 +59,8 @@ fn go_to(mut doc: Doc, mut ui: Ui, t: &CourseText) {
     let block = t.block.clone().filter(|b| find_block(&doc.course.peek(), b).is_some());
     doc.select(block.into_iter().collect());
     match t.kind {
-        TextKind::Notes => ui.notes.set(true),
-        _ => ui.format_pane.set(true),
+        TextKind::Notes => ui.show(crate::editor::dock::PanelId::Notes),
+        _ => ui.show(crate::editor::dock::PanelId::Format),
     }
     ui.find_dialog.set(false);
 }

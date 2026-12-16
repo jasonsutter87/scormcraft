@@ -33,6 +33,8 @@ use super::actions::{self, Arrange};
 use super::icons::Icon;
 use super::flow as model;
 use super::layers;
+use super::sources::Source;
+use super::spelling;
 use super::styles;
 use super::ui::{Ui, Zoom};
 use super::Doc;
@@ -98,6 +100,7 @@ pub fn Canvas() -> Element {
         emit: Callback::new(|_| {}),
         editing: true,
     });
+    spelling::use_marks(ui);
     // Follow the timeline's playhead: the slide at that moment, or at rest.
     // Paint the layer being edited and any others whose eye is on; a layer
     // being edited shares the playhead with its own timeline.
@@ -272,7 +275,12 @@ pub fn Canvas() -> Element {
             class: if (ui.zoom)() == Zoom::Fit { "canvas fit" } else { "canvas" },
             tabindex: "0",
             "aria-label": tr("Slide canvas"),
-            onmounted: move |e| root.set(Some(e.data())),
+            onmounted: move |e| {
+                root.set(Some(e.data()));
+                if ui.focus_canvas.replace(false) {
+                    spawn(async move { let _ = e.set_focus(true).await; });
+                }
+            },
             onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, bend, measured, e),
             onresize: move |e| {
                 if let Ok(size) = e.get_content_box_size() {
@@ -520,7 +528,7 @@ fn HitBox(
                         let mut editing = editing;
                         editing.set(Some(key_id.clone()));
                     } else {
-                        ui.format_pane.set(true);
+                        ui.show(crate::editor::dock::PanelId::Format);
                     }
                 }
             },
@@ -562,8 +570,10 @@ fn HitBox(
                 if is_text && !locked {
                     let mut editing = editing;
                     editing.set(Some(block.id().clone()));
+                } else if let (BlockKind::ComponentInstance { component_id, .. }, None) = (&block.kind, doc.source) {
+                    ui.source.set(Some(Source::Component(component_id.clone())));
                 } else {
-                    ui.format_pane.set(true);
+                    ui.show(crate::editor::dock::PanelId::Format);
                 }
             },
             oncontextmenu: move |e: MouseEvent| {
@@ -589,7 +599,13 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
     let can_paste = !ui.clipboard.read().is_empty();
     let layers = styles::layer_targets(doc);
     // Kept on screen when opened near the bottom.
-    let tall = 470 + 33 * layers.len();
+    // Worked out once: the menu closes on any change.
+    let fixes = use_hook(|| spelling::Fixes::for_selection(doc, ui));
+    let tall = 470 + 33 * (layers.len() + fixes.rows());
+    let component = match actions::selected_blocks(doc).as_slice() {
+        [Block { kind: BlockKind::ComponentInstance { component_id, .. }, .. }] if doc.source.is_none() => Some(component_id.clone()),
+        _ => None,
+    };
     let run = move |f: &dyn Fn()| {
         f();
         on_close.call(());
@@ -616,6 +632,12 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
                     on_close.call(());
                 }
             },
+            spelling::MenuFixes { fixes, on_close }
+            if let Some(c) = component {
+                button { r#type: "button", role: "menuitem", onclick: move |_| { ui.source.set(Some(Source::Component(c.clone()))); on_close.call(()); }, {tr("Edit component")} }
+                button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::detach_component(doc)), {tr("Detach from component")} }
+                hr {}
+            }
             button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::cut(ui, doc)), {tr("Cut")} }
             button { r#type: "button", role: "menuitem", onclick: move |_| run(&|| actions::copy(ui, doc)), {tr("Copy")} }
             button { r#type: "button", role: "menuitem", disabled: !can_paste, onclick: move |_| run(&|| actions::paste(ui, doc)), {tr("Paste")} }
@@ -638,7 +660,7 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
                 hr {}
             }
             button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| if let [b] = actions::selected_blocks(doc).as_slice() { crate::page::copy_text(&styles::css(&doc.course.peek(), b)) }), {tr("Copy as CSS")} }
-            button { r#type: "button", role: "menuitem", onclick: move |_| { ui.format_pane.set(true); on_close.call(()); }, {tr("Format…")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { ui.show(crate::editor::dock::PanelId::Format); on_close.call(()); }, {tr("Format…")} }
         }
     }
 }
