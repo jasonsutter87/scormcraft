@@ -984,6 +984,11 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .find-fields { display: grid; gap: 8px; }
 .find-fields input { flex: 1; min-width: 0; }
 .find-options { display: flex; flex-wrap: wrap; gap: 6px 20px; }
+/* One object of a component, as a copy of it shows it. */
+.copy-part { margin: 8px 0 0; padding: 8px 10px; border: 1px solid var(--line-soft); border-radius: var(--r); min-width: 0; }
+.copy-part legend { padding: 0 4px; font-weight: 600; }
+.copy-part legend::first-letter { text-transform: uppercase; }
+
 /* A component or master being edited on its own. */
 .source-bar { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; padding: 8px 14px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .source-title label { display: flex; align-items: center; gap: 8px; font-weight: 600; }

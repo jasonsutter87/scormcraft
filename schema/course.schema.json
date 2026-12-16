@@ -1031,6 +1031,16 @@
         {
           "description": "Instance of a course-level [`Component`]; renders the master's tree.",
           "properties": {
+            "changes": {
+              "additionalProperties": false,
+              "description": "What this copy has of its own, by the id of the component's block.\n(Every block's `overrides` are its layouts on smaller screens.)",
+              "patternProperties": {
+                "^(?:[a-zA-Z]+-)?[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$": {
+                  "$ref": "#/$defs/CopyOverride"
+                }
+              },
+              "type": "object"
+            },
             "componentId": {
               "$ref": "#/$defs/Id"
             },
@@ -2221,6 +2231,72 @@
           "type": "string"
         }
       ]
+    },
+    "CopyOverride": {
+      "description": "What one copy of a component changes in one of the component's blocks. A\nfield that is absent, or that the block has no use for, changes nothing.",
+      "properties": {
+        "alt": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a picture shows, in words."
+        },
+        "content": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The words of a text block or marker (HTML)."
+        },
+        "fill": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "label": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The words on a button, or a marker's name."
+        },
+        "src": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A picture's file."
+        },
+        "visible": {
+          "type": [
+            "boolean",
+            "null"
+          ]
+        }
+      },
+      "type": "object"
     },
     "CornerRadii": {
       "properties": {

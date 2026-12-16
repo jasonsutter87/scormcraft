@@ -14,6 +14,7 @@ use scormcraft_core::schema::{
     ScalarValue, ScrollDirection, ShapeKind, SlotFill, TextStyle, VideoChapter, VideoProvider,
 };
 use scormcraft_core::schema::expand::Expansion;
+use scormcraft_core::schema::CopyOverride;
 use scormcraft_core::{CaptionSrc, Id, LocaleKey, MediaSrc, SafeKey};
 
 use super::video::{AudioPlayer, VideoPlayer};
@@ -78,14 +79,14 @@ pub(super) fn BlockContent(
             let flow_parent = FlowParent::of(&block.kind).map(|p| p.reflowed(super::reflowing()));
             rsx! { Children { blocks: children.clone(), t_ms, flow_parent } }
         }
-        BlockKind::ComponentInstance { component_id } => {
+        BlockKind::ComponentInstance { component_id, changes } => {
             let course = env.course();
             let allowed = match try_consume_context::<Memo<Arc<Expansion>>>() {
                 Some(sizes) => sizes.read().problem(component_id).is_none(),
                 None => Expansion::of(&course).problem(component_id).is_none(),
             };
             match course.components.iter().find(|c| &c.id == component_id) {
-                Some(master) if allowed => component_instance(&block, master, t_ms),
+                Some(master) if allowed => component_instance(&block, master, changes, t_ms),
                 _ => rsx! {},
             }
         }
@@ -352,11 +353,11 @@ fn svg(env: &Env, src: &str, markup: Option<&str>) -> Element {
 
 /// Grid children flow in CSS grid cells instead of their own positions.
 /// The master's blocks at the master's size, scaled to the instance's box.
-fn component_instance(block: &Block, master: &Component, t_ms: f64) -> Element {
+fn component_instance(block: &Block, master: &Component, overrides: &BTreeMap<Id, CopyOverride>, t_ms: f64) -> Element {
     let (sx, sy) = (block.base.size.width / master.width, block.base.size.height / master.height);
     rsx! {
         div { style: "position:absolute;left:0;top:0;width:{master.width}px;height:{master.height}px;transform:scale({sx}, {sy});transform-origin:0 0;",
-            Children { blocks: master.blocks.clone(), t_ms }
+            Children { blocks: master.drawn(overrides), t_ms }
         }
     }
 }
