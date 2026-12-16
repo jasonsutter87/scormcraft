@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.2] - 2026-12-16
+
+The editor grows up: dockable panels, slide masters and components you can edit, find and replace, rulers, saved styles, finer animation and spell check. The studio also speaks Italian, Spanish and Brazilian Portuguese, the player speaks the course's language, and Rise 360 courses import as editable ones.
+
 ### Added
 
 - **Storyline states keep what they add** (#91). A bar beside a menu item, a label over a tile, a tick on a dot: objects that a Storyline state draws over its object now come over and show in that state, and a picture that changes to another picture does too. Both can be switched off in the Format pane, under States.
