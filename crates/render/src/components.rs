@@ -607,6 +607,8 @@ pub fn BlockView(
     let label = label.or_else(|| keyboard.then(|| unnamed(&block)).flatten());
     let key_id = id.clone();
     // Decorative blocks leave the focus order; a disabled block can't be used.
+    // A button that can be the chosen one says whether it is.
+    let pressed = block.base.states.iter().any(|s| s.name == "selected").then_some(state == "selected");
     let inert = !env.editing && (a11y.decorative || state == "disabled");
 
     rsx! {
@@ -705,7 +707,7 @@ pub fn BlockView(
             onmouseleave: move |_| env.emit.call(BlockEvent::Leave(leave_id.clone())),
             onmousedown: move |_| env.emit.call(BlockEvent::Down(down_id.clone())),
             onmouseup: move |_| env.emit.call(BlockEvent::Up(up_id.clone())),
-            BlockContent { block: block.clone(), t_ms, typed, parts: (!frame.parts.is_empty()).then(|| frame.clone()) }
+            BlockContent { block: block.clone(), t_ms, typed, parts: (!frame.parts.is_empty()).then(|| frame.clone()), pressed }
             for (i, (extra, css)) in extras.into_iter().enumerate() {
                 div {
                     key: "{state}-{i}",

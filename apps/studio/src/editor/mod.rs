@@ -35,6 +35,7 @@ mod spelling;
 mod flow;
 pub mod icons;
 mod inspector;
+mod interactions;
 pub(crate) mod interface;
 mod layers;
 mod notes;
