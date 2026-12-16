@@ -5,7 +5,7 @@ const allSlides = (c: any) => c.course.scenes.flatMap((s: any) => s.slides);
 test('a chart: its numbers are typed or pasted, and learners get them as a picture and a table', async ({ page }) => {
   const id = await openCourse(page, 'customer-service');
   const chart = async () => allSlides(await savedCourse(id)).flatMap((s: any) => s.blocks ?? []).find((b: any) => b.type === 'chart');
-  await page.getByRole('button', { name: /Add a slider, dial/ }).click();
+  await page.getByRole('button', { name: /Add a chart, slider/ }).click();
   await page.getByRole('menuitem', { name: 'Chart', exact: true }).click();
   await page.getByRole('button', { name: 'Format', exact: true }).last().click();
   const pane = page.locator('.studio-section', { has: page.getByRole('heading', { name: 'Chart', exact: true }) });

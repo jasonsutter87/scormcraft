@@ -19,7 +19,7 @@ test('every insert tool adds its block, and undo takes it away', async ({ page }
   await page.getByRole('button', { name: 'Add a shape' }).click();
   await page.getByRole('menuitem', { name: /Oval|Rectangle/ }).first().click();
   for (const item of ['Chart', 'Slider', 'Dial', 'Info marker', 'Embed']) {
-    await page.getByRole('button', { name: /Add a slider, dial/ }).click();
+    await page.getByRole('button', { name: /Add a chart, slider/ }).click();
     await page.getByRole('menuitem', { name: item, exact: true }).click();
   }
   await page.getByRole('button', { name: 'Add a button' }).click();

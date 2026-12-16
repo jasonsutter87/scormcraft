@@ -37,12 +37,12 @@ test("a theme's text style applies to the selected text", async ({ page }) => {
 test('an info marker and an embed are filled in from the Format pane', async ({ page }) => {
   const id = await openCourse(page, 'customer-service');
   await page.getByRole('button', { name: /^Slide 2:/ }).click();
-  await page.getByRole('button', { name: /Add a slider, dial/ }).click();
+  await page.getByRole('button', { name: /Add a chart, slider/ }).click();
   await page.getByRole('menuitem', { name: 'Info marker' }).click();
   await page.getByRole('button', { name: 'Format', exact: true }).last().click();
   await page.getByRole('textbox', { name: 'Title' }).last().fill('Why it matters');
   await page.getByRole('textbox', { name: 'Pop-up text (HTML)' }).fill('<p>Customers remember tone.</p>');
-  await page.getByRole('button', { name: /Add a slider, dial/ }).click();
+  await page.getByRole('button', { name: /Add a chart, slider/ }).click();
   await page.getByRole('menuitem', { name: 'Embed' }).click();
   await page.getByRole('textbox', { name: 'Embed code (HTML)' }).fill('<p>Embedded</p>');
   await page.getByRole('textbox', { name: 'Embed code (HTML)' }).blur();
