@@ -145,3 +145,54 @@ test('feedback can be a layer of the slide: it has the slide to itself, then giv
   await expect(answers.nth(wrong)).not.toBeChecked();
   await expect(answers.first()).toBeFocused();
 });
+
+test('a sequence question: written in order, answered shuffled, by mouse and by keyboard', async ({ page }) => {
+  const id = await openCourse(page, 'customer-service');
+  await page.getByRole('button', { name: 'Add a question slide' }).click();
+  await page.getByRole('menuitem', { name: 'Sequence', exact: true }).click();
+  await page.getByRole('button', { name: 'Format', exact: true }).last().click();
+  const step = (n: number) => page.getByRole('textbox', { name: `Step ${n}`, exact: true });
+  await step(1).fill('Aim');
+  await step(2).fill('Pull');
+  await step(3).fill('Squeeze');
+  await page.getByRole('button', { name: '+ Step' }).click();
+  await step(4).fill('Sweep');
+  await page.getByRole('button', { name: 'Move step 2 up' }).click();
+  await expect(step(1)).toHaveValue('Pull');
+  await waitSaved(page);
+  const q = allSlides(await savedCourse(id)).map((s: any) => s.question).find((q: any) => q?.type === 'sequence');
+  const order = ['Pull', 'Aim', 'Squeeze', 'Sweep'];
+  expect(q.steps.map((s: any) => s.text.en)).toEqual(order);
+
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const player = page.locator('.scormcraft-player');
+  const tile = (name: string) => player.getByRole('button', { name, exact: true });
+  const shown = await player.locator('.scormcraft-tile').allTextContents();
+  expect([...shown].sort()).toEqual([...order].sort());
+  expect(shown).not.toEqual(order);
+
+  // Not every step placed: no try is used up.
+  await player.getByRole('button', { name: 'Submit' }).click();
+  await expect(player.getByRole('alertdialog')).toHaveCount(0);
+
+  // The first by dragging, the rest from the keyboard.
+  const place = (n: number) => player.getByRole('group', { name: `Step ${n}`, exact: true });
+  const from = (await tile('Pull').boundingBox())!;
+  const to = (await place(1).boundingBox())!;
+  await page.mouse.move(from.x + 10, from.y + 10);
+  await page.mouse.down();
+  await page.mouse.move(to.x + to.width / 2, to.y + to.height / 2, { steps: 8 });
+  await page.mouse.up();
+  await expect(place(1).locator('.scormcraft-tile')).toHaveText('Pull');
+  for (const [i, name] of order.entries()) {
+    if (i === 0) continue;
+    await tile(name).focus();
+    await page.keyboard.press('Enter');
+    await player.getByRole('button', { name: `Put “${name}” in “Step ${i + 1}”` }).focus();
+    await page.keyboard.press('Enter');
+    await expect(place(i + 1).locator('.scormcraft-tile')).toHaveText(name);
+    if (i === 2 && process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/Sequence.png` });
+  }
+  await player.getByRole('button', { name: 'Submit' }).click();
+  await expect(player.getByRole('alertdialog')).toContainText('Correct');
+});

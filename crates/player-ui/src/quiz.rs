@@ -5,7 +5,7 @@ use crate::i18n::{mark, tr};
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use scormcraft_core::schema::{AnswerChoice, DecorationPosition, DragItem, DropZone, MatchPair, Question, QuestionDecoration, QuestionKind, Widget};
+use scormcraft_core::schema::{AnswerChoice, DecorationPosition, DragItem, DropZone, MatchPair, Question, QuestionDecoration, QuestionKind, SequenceStep, Widget};
 use scormcraft_core::Id;
 use scormcraft_player::{Answer, Input};
 use scormcraft_render::css::Assets as _;
@@ -130,7 +130,7 @@ fn PlacedQuestion(question: Question) -> Element {
 /// a pick is caught here.
 pub(crate) fn unanswered(kind: &QuestionKind) -> Option<Answer> {
     match kind {
-        QuestionKind::MultipleChoice { .. } => Some(Answer::Choices(Vec::new())),
+        QuestionKind::MultipleChoice { .. } | QuestionKind::Sequence { .. } => Some(Answer::Choices(Vec::new())),
         QuestionKind::TrueFalse { .. } => None,
         QuestionKind::FillInBlank { .. } => Some(Answer::Text(String::new())),
         QuestionKind::Matching { .. } => Some(Answer::Pairs(BTreeMap::new())),
@@ -181,6 +181,7 @@ fn QuestionView(question: Question) -> Element {
         QuestionKind::DragDrop { items, zones } => {
             rsx! { PlacementInputs { items: items.clone(), zones: zones.clone(), reveal, on_answer } }
         }
+        QuestionKind::Sequence { steps } => rsx! { SequenceInputs { steps: steps.clone(), reveal, on_answer } },
     };
 
     let kind = question.kind.clone();
@@ -294,7 +295,7 @@ fn TextInput(right: Option<String>, on_answer: EventHandler<Answer>) -> Element 
 #[component]
 fn MatchingInputs(pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
     let ctl = use_context::<Ctl>();
-    let tiles: Vec<Tile> = shuffled(&pairs).into_iter().map(|p| Tile { key: p.id.to_string(), label: ctl.text(&p.matches) }).collect();
+    let tiles: Vec<Tile> = shuffled(&pairs, |p| &p.id).into_iter().map(|p| Tile { key: p.id.to_string(), label: ctl.text(&p.matches) }).collect();
     let places: Vec<Place> = pairs
         .iter()
         .map(|p| Place { key: p.id.to_string(), label: ctl.text(&p.prompt), right: reveal.then(|| ctl.text(&p.matches)) })
@@ -312,14 +313,43 @@ fn MatchingInputs(pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<A
     }
 }
 
-/// The pairs in an order that doesn't give the answers away, and that is the
+/// A sequence question: each step is a tile, each position a slot for one.
+#[component]
+fn SequenceInputs(steps: Vec<SequenceStep>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
+    let ctl = use_context::<Ctl>();
+    let tiles: Vec<Tile> = shuffled(&steps, |s| &s.id).into_iter().map(|s| Tile { key: s.id.to_string(), label: ctl.text(&s.text) }).collect();
+    let places: Vec<Place> = steps
+        .iter()
+        .enumerate()
+        .map(|(i, s)| Place { key: i.to_string(), label: trf!("Step {n}", n = i + 1), right: reveal.then(|| ctl.text(&s.text)) })
+        .collect();
+    rsx! {
+        div { class: "scormcraft-sequence",
+            Board {
+                tiles,
+                places,
+                single: true,
+                on_change: move |placed: Placed| on_answer.call(Answer::Choices(in_order(&placed))),
+            }
+        }
+    }
+}
+
+/// The steps placed so far, by position.
+fn in_order(placed: &Placed) -> Vec<Id> {
+    let mut at: Vec<(usize, Id)> = placed.iter().filter_map(|(step, n)| Some((n.parse().ok()?, Id::try_from(step.as_str()).ok()?))).collect();
+    at.sort_by_key(|(n, _)| *n);
+    at.into_iter().map(|(_, id)| id).collect()
+}
+
+/// The pairs or steps in an order that doesn't give the answers away, and that is the
 /// same each time the question shows: by a hash of their ids.
-fn shuffled(pairs: &[MatchPair]) -> Vec<&MatchPair> {
-    let hash = |p: &MatchPair| p.id.as_str().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
-    let mut out: Vec<&MatchPair> = pairs.iter().collect();
+fn shuffled<T>(parts: &[T], id: impl Fn(&T) -> &Id) -> Vec<&T> {
+    let hash = |p: &T| id(p).as_str().bytes().fold(0xcbf2_9ce4_8422_2325_u64, |h, b| (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3));
+    let mut out: Vec<&T> = parts.iter().collect();
     out.sort_by_key(|p| hash(p));
-    // Chance put them in the order of the prompts: any other will do.
-    if out.iter().zip(pairs).all(|(a, b)| a.id == b.id) && !out.is_empty() {
+    // Chance put them in the right order: any other will do.
+    if out.iter().zip(parts).all(|(a, b)| id(a) == id(b)) && !out.is_empty() {
         out.rotate_left(1);
     }
     out
@@ -460,12 +490,20 @@ mod tests {
         };
         for len in 2..12 {
             let pairs: Vec<MatchPair> = (0..len).map(pair).collect();
-            let order = |p: &[MatchPair]| shuffled(p).into_iter().map(|p| p.id.clone()).collect::<Vec<_>>();
+            let order = |p: &[MatchPair]| shuffled(p, |p| &p.id).into_iter().map(|p| p.id.clone()).collect::<Vec<_>>();
             let once = order(&pairs);
             assert_eq!(once, order(&pairs));
             assert_ne!(once, pairs.iter().map(|p| p.id.clone()).collect::<Vec<_>>(), "{len} answers in the order of the prompts");
             assert_eq!(once.iter().collect::<std::collections::BTreeSet<_>>().len(), len);
         }
-        assert!(shuffled(&[]).is_empty());
+        assert!(shuffled(&[], |p: &MatchPair| &p.id).is_empty());
+    }
+
+    #[test]
+    fn steps_are_read_by_position_past_the_ninth() {
+        let id = |n: usize| format!("{n:08x}-0000-4000-8000-000000000000");
+        let placed: Placed = (0..12).map(|n| (id(11 - n), n.to_string())).collect();
+        let want: Vec<String> = (0..12).map(|n| id(11 - n)).collect();
+        assert_eq!(in_order(&placed).iter().map(|i| i.to_string()).collect::<Vec<_>>(), want);
     }
 }

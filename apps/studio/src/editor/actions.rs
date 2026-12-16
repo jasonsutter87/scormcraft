@@ -398,11 +398,12 @@ pub enum Layout {
     Matching,
     FillInBlank,
     DragDrop,
+    Sequence,
     Interaction(Interaction),
 }
 
 impl Layout {
-    pub const ALL: [Layout; 13] = [
+    pub const ALL: [Layout; 14] = [
         Layout::Title,
         Layout::TitleAndContent,
         Layout::Section,
@@ -412,6 +413,7 @@ impl Layout {
         Layout::Matching,
         Layout::FillInBlank,
         Layout::DragDrop,
+        Layout::Sequence,
         Layout::Interaction(Interaction::RevealOne),
         Layout::Interaction(Interaction::RevealMany),
         Layout::Interaction(Interaction::ButtonBar),
@@ -429,6 +431,7 @@ impl Layout {
             Layout::Matching => mark("Matching"),
             Layout::FillInBlank => mark("Fill in the Blank"),
             Layout::DragDrop => mark("Drag and Drop"),
+            Layout::Sequence => mark("Sequence"),
             Layout::Interaction(Interaction::RevealOne) => mark("Reveal, One at a Time"),
             Layout::Interaction(Interaction::RevealMany) => mark("Reveal, Several Open"),
             Layout::Interaction(Interaction::ButtonBar) => mark("Button Bar"),
@@ -438,7 +441,7 @@ impl Layout {
 
     pub fn icon(self) -> &'static str {
         match self {
-            Layout::MultipleChoice | Layout::TrueFalse | Layout::Matching | Layout::FillInBlank | Layout::DragDrop => "question",
+            Layout::MultipleChoice | Layout::TrueFalse | Layout::Matching | Layout::FillInBlank | Layout::DragDrop | Layout::Sequence => "question",
             Layout::Interaction(Interaction::ButtonBar) => "button",
             Layout::Interaction(Interaction::Carousel) => "layout-row",
             Layout::Interaction(_) => "layers",
@@ -486,6 +489,11 @@ pub fn layout_slide(layout: Layout, locale: &str, stage: scormcraft_core::schema
                 { "id": Id::new().to_string(), "label": { (locale): "Belongs in the second" }, "zone": "zone-2" }
             ]
         })),
+        Layout::Sequence => question(serde_json::json!({ "type": "sequence", "steps": [
+            { "id": Id::new().to_string(), "text": { (locale): "First step" } },
+            { "id": Id::new().to_string(), "text": { (locale): "Second step" } },
+            { "id": Id::new().to_string(), "text": { (locale): "Third step" } }
+        ]})),
         _ => {
             let mut s: Slide = serde_json::from_value(serde_json::json!({ "id": Id::new().to_string(), "name": layout.label(), "type": "content" }))
                 .expect("slide template");

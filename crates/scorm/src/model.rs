@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use scormcraft_core::schema::{
     AcceptedAnswer, AnswerChoice, Block, BlockKind, ButtonAction, ButtonActionType, FontWeight, ImageBlockFit, Localized, MatchPair,
-    PlacedBox, Position, Question, QuestionBase, QuestionFeedback, QuestionKind, QuestionPlacement, Size, TextAlign, TextStyle, VerticalAlign,
+    PlacedBox, Position, Question, QuestionBase, QuestionFeedback, QuestionKind, QuestionPlacement, SequenceStep, Size, TextAlign, TextStyle, VerticalAlign,
 };
 use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use serde_json::{json, Value};
@@ -401,6 +401,12 @@ pub fn matching(s: &Stem, pairs: &[(String, String)]) -> Question {
         })
         .collect();
     Question { base: base(s), kind: QuestionKind::Matching { pairs } }
+}
+
+/// `steps` are in the right order.
+pub fn sequence(s: &Stem, steps: &[String]) -> Question {
+    let steps = steps.iter().map(|t| SequenceStep { id: Id::with_prefix("step"), text: loc(s.locale, clip(t, 2000)) }).collect();
+    Question { base: base(s), kind: QuestionKind::Sequence { steps } }
 }
 
 #[cfg(test)]

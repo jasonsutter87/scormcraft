@@ -1,7 +1,7 @@
 //! Grading for questions and freeform interactions.
 //!
-//! Multiple choice, true/false and fill-in-blank are all-or-nothing, with
-//! `incorrectPoints` awarded on a wrong answer. Matching and drag-drop give
+//! Multiple choice, true/false, fill-in-blank and sequence are
+//! all-or-nothing, with `incorrectPoints` awarded on a wrong answer. Matching and drag-drop give
 //! proportional credit. An incomplete answer is an error, not a wrong
 //! answer, so it never uses up an attempt.
 
@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use scormcraft_core::schema::{
     AcceptedAnswer, AnswerChoice, DragItem, DropZone, FreeformInteraction, LocalizedString, MatchPair, Question,
-    QuestionFeedback, QuestionKind,
+    QuestionFeedback, QuestionKind, SequenceStep,
 };
 use scormcraft_core::Id;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Answer {
     /// Selected choice ids (multiple choice), block ids (pick-one/many,
-    /// hotspot) or block ids in order (sequence).
+    /// hotspot), or step or block ids in order (sequence).
     Choices(Vec<Id>),
     TrueFalse(bool),
     Text(String),
@@ -62,6 +62,7 @@ pub fn grade_question(q: &Question, answer: &Answer) -> Result<Grade, GradeError
         }
         (QuestionKind::Matching { pairs }, Answer::Pairs(chosen)) => grade_matching(&marks, pairs, chosen),
         (QuestionKind::DragDrop { items, zones }, Answer::Placement(placed)) => grade_drag_drop(&marks, items, zones, placed),
+        (QuestionKind::Sequence { steps }, Answer::Choices(order)) => grade_sequence(&marks, steps, order),
         _ => Err(GradeError::WrongShape),
     }
 }
@@ -161,6 +162,19 @@ fn grade_drag_drop(marks: &Marks, items: &[DragItem], zones: &[DropZone], placed
         .find(|i| placed.get(&i.id) != Some(&i.zone))
         .and_then(|i| zones.iter().find(|z| Some(&z.id) == placed.get(&i.id)));
     Ok(marks.proportional(right, items.len(), wrong_zone.and_then(|z| z.feedback.clone())))
+}
+
+/// Two steps can say the same, and a learner can't tell them apart.
+fn grade_sequence(marks: &Marks, steps: &[SequenceStep], order: &[Id]) -> Result<Grade, GradeError> {
+    if order.len() < steps.len() {
+        return Err(GradeError::Incomplete);
+    }
+    let used: HashSet<&Id> = order.iter().collect();
+    if order.len() > steps.len() || used.len() != steps.len() || steps.iter().any(|s| !used.contains(&s.id)) {
+        return Err(GradeError::WrongShape);
+    }
+    let text = |id: &Id| steps.iter().find(|s| &s.id == id).map(|s| &s.text);
+    Ok(marks.all_or_nothing(steps.iter().zip(order).all(|(s, id)| s.id == *id || Some(&s.text) == text(id)), None))
 }
 
 /// Grade a slide's freeform interaction. All-or-nothing, out of
@@ -277,6 +291,25 @@ mod tests {
         let grade = |a, b, c| grade_question(&m, &Answer::Pairs(BTreeMap::from([(id(1), id(a)), (id(2), id(b)), (id(3), id(c))]))).unwrap().correct;
         assert!(grade(2, 1, 3));
         assert!(!grade(3, 1, 2));
+    }
+
+    #[test]
+    fn a_sequence_is_right_only_in_order_and_equal_steps_swap() {
+        let s = q(json!({ "type": "sequence", "incorrectPoints": -1, "feedback": { "incorrect": { "en": "Pull first" } }, "steps": [
+            { "id": id(1).to_string(), "text": { "en": "Pull" } },
+            { "id": id(2).to_string(), "text": { "en": "Wait" } },
+            { "id": id(3).to_string(), "text": { "en": "Aim" } },
+            { "id": id(4).to_string(), "text": { "en": "Wait" } }
+        ]}));
+        let grade = |order: &[u32]| grade_question(&s, &Answer::Choices(order.iter().map(|n| id(*n)).collect()));
+        assert!(grade(&[1, 2, 3, 4]).unwrap().correct);
+        assert!(grade(&[1, 4, 3, 2]).unwrap().correct);
+        let wrong = grade(&[2, 1, 3, 4]).unwrap();
+        assert_eq!((wrong.correct, wrong.earned), (false, -1.0));
+        assert_eq!(wrong.feedback.unwrap().get("en"), Some("Pull first"));
+        assert_eq!(grade(&[1, 2]), Err(GradeError::Incomplete));
+        assert_eq!(grade(&[1, 2, 3, 3]), Err(GradeError::WrongShape));
+        assert_eq!(grade(&[1, 2, 3, 9]), Err(GradeError::WrongShape));
     }
 
     #[test]

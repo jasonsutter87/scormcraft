@@ -1,8 +1,8 @@
 //! IMS QTI items found in SCORM packages (QTI 1.2 and 2.x).
 //!
 //! Supported: single and multiple choice, true/false, text entry (fill in
-//! the blank), inline choice and matching. Anything else (ordering,
-//! hotspots, free-text essays, ...) is skipped with a note rather than
+//! the blank), inline choice, matching and (2.x) ordering. Anything else
+//! (hotspots, free-text essays, ...) is skipped with a note rather than
 //! guessed at. An item without a recoverable correct answer is skipped too,
 //! since a quiz question that cannot be graded would be worse than none.
 
@@ -226,7 +226,7 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
         Some(p) if !inline => plain(p),
         _ => flat_text(body, &|n| {
             if is_interaction(n) {
-                Some(if n.tag_name().name() == "choiceInteraction" || n.tag_name().name() == "matchInteraction" { " " } else { " ____ " })
+                Some(if matches!(n.tag_name().name(), "choiceInteraction" | "matchInteraction" | "orderInteraction") { " " } else { " ____ " })
             } else if xml::is(n, "feedbackInline") || xml::is(n, "feedbackBlock") || xml::is(n, "modalFeedback") {
                 Some("")
             } else {
@@ -280,6 +280,15 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
                 .filter(|(a, b)| !a.is_empty() && !b.is_empty())
                 .collect();
             (pairs.len() >= 2).then(|| model::matching(&stem, &pairs))
+        }
+        "orderInteraction" => {
+            let choices: Vec<(&str, String)> = xml::descendants(inter, "simpleChoice")
+                .filter_map(|c| Some((xml::attr(c, "identifier")?, flat_text(c, &|n| (xml::is(n, "feedbackInline") || xml::is(n, "feedbackBlock")).then_some("")))))
+                .filter(|(_, t)| !t.is_empty())
+                .collect();
+            let steps: Vec<String> = decl.correct.iter().filter_map(|v| choices.iter().find(|(id, _)| id == v).map(|(_, t)| t.clone())).collect();
+            // Only some of them in order, or a key that misses one, is another question.
+            ((2..=50).contains(&steps.len()) && steps.len() == choices.len() && steps.len() == decl.correct.len()).then(|| model::sequence(&stem, &steps))
         }
         other => {
             out.notes.push(format!("QTI item \"{}\" uses <{other}>, which is not supported.", model::clip(&name, 60)));
@@ -412,6 +421,20 @@ mod tests {
         }
         assert!(matches!(&p.questions[2].question.kind, QuestionKind::Matching { pairs } if pairs.len() == 2));
         assert!(!p.notes.is_empty(), "unresolvable ref is reported");
+    }
+
+    #[test]
+    fn qti2_ordering_is_a_sequence() {
+        let item = |key: &str| format!(r#"<assessmentItem identifier="o"><responseDeclaration identifier="R" cardinality="ordered"><correctResponse>{key}</correctResponse></responseDeclaration>
+          <itemBody><orderInteraction responseIdentifier="R"><prompt>Put in order</prompt><simpleChoice identifier="A">Aim</simpleChoice><simpleChoice identifier="B">Pull</simpleChoice><simpleChoice identifier="C">Sweep</simpleChoice></orderInteraction></itemBody></assessmentItem>"#);
+        let p = parse(&[("o.xml", &item("<value>B</value><value>A</value><value>C</value>"))], "o.xml");
+        let q = &p.questions[0].question;
+        assert_eq!(q.base.prompt.get("en"), Some("Put in order"));
+        let QuestionKind::Sequence { steps } = &q.kind else { panic!("expected a sequence") };
+        assert_eq!(steps.iter().filter_map(|s| s.text.get("en")).collect::<Vec<_>>(), ["Pull", "Aim", "Sweep"]);
+        // A key that leaves a step out can't be graded.
+        let p = parse(&[("o.xml", &item("<value>B</value><value>A</value>"))], "o.xml");
+        assert!(p.questions.is_empty() && p.notes.len() == 1);
     }
 
     #[test]

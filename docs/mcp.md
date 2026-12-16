@@ -73,7 +73,7 @@ the app are exported by the app.
 | `slide_add` | A slide from its words (eyebrow, title, lead, items, buttons, an image, a footer), laid out by one of SCORMCraft's designs in the course theme. |
 | `slide_redesign` | Lay out a slide in another design, keeping every word, id, trigger and animation. |
 | `designs_list` | The designs, by family. |
-| `quiz_add` | A graded question: multiple choice, true or false, fill in the blank or matching. |
+| `quiz_add` | A graded question: multiple choice, true or false, fill in the blank, matching or sequence (steps in order). |
 | `media_add`, `media_list` | Bring a picture, sound, video or font into `media/`; see what's there and what's used. |
 | `themes_list`, `theme_apply` | The built-in theme packs, and restyling a course with one (or a `.scormcrafttheme` file). |
 | `variable_add`, `variable_list` | Course variables (scores, choices, progress) triggers can set and test. |
