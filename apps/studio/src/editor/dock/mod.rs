@@ -175,7 +175,12 @@ fn key(ribbon: bool) -> &'static str {
 
 fn read(kept: Option<&str>, ribbon: bool) -> Kept {
     match kept.and_then(|s| serde_json::from_str::<Kept>(s).ok()) {
-        Some(k) => Kept { layout: k.layout.mended(ribbon), open: k.open },
+        Some(mut k) => {
+            // Opening a course isn't reading its comments: they would lose
+            // their "new" mark before anyone looked.
+            k.open.remove(&PanelId::Review);
+            Kept { layout: k.layout.mended(ribbon), open: k.open }
+        }
         None => Kept { layout: Layout::first(ribbon), open: first_open(ribbon) },
     }
 }
@@ -324,7 +329,8 @@ fn DropBox() -> Element {
 
 /// What a side is made of, from the top.
 enum Part<'a> {
-    Between(PanelId, PanelId),
+    /// The panels above and below, and the percentage the one above has.
+    Between(PanelId, PanelId, f64),
     Height(usize, f64, PanelId),
     Group(&'a Group, PanelId),
 }
@@ -367,7 +373,8 @@ pub fn DockArea(side: Side) -> Element {
     let mut parts = Vec::new();
     for (n, (i, group, front)) in groups.iter().enumerate() {
         if column && n > 0 {
-            parts.push(Part::Between(groups[n - 1].2, *front));
+            let above = groups[n - 1].1.size;
+            parts.push(Part::Between(groups[n - 1].2, *front, 100.0 * above / (above + group.size)));
         }
         let height = Part::Height(*i, group.size, *front);
         match side {
@@ -380,7 +387,7 @@ pub fn DockArea(side: Side) -> Element {
         div { class: "{class}", role: "group", "aria-label": label, style: if column { format!("width:{width}px;") } else { String::new() },
             for part in parts {
                 {match part {
-                    Part::Between(above, below) => rsx! { Between { key: "between-{below.key()}", side, above, below } },
+                    Part::Between(above, below, split) => rsx! { Between { key: "between-{below.key()}", side, above, below, split } },
                     Part::Height(index, now, panel) => rsx! { Height { key: "height-{panel.key()}", side, index, now, panel } },
                     Part::Group(group, front) => rsx! {
                         DockGroup {
@@ -472,7 +479,7 @@ fn Edge(upright: bool, label: String, now: f64, min: f64, onset: EventHandler<f6
 
 /// The edge between two groups stacked on a side: what one gains the other loses.
 #[component]
-fn Between(side: Side, above: PanelId, below: PanelId) -> Element {
+fn Between(side: Side, above: PanelId, below: PanelId, split: f64) -> Element {
     let mut ui = use_context::<Ui>();
     let dom_id = use_hook(|| a11y::next_id("between"));
     let mut dragging = use_signal(|| false);
@@ -501,6 +508,7 @@ fn Between(side: Side, above: PanelId, below: PanelId) -> Element {
             role: "separator",
             tabindex: "0",
             "aria-orientation": "horizontal",
+            "aria-valuenow": "{split.round()}",
             "aria-label": trf!("Between {above} and {below}", above = above.title(), below = below.title()),
             title: tr("Drag to resize"),
             onpointerdown: {
@@ -807,8 +815,10 @@ mod tests {
             let mut k = read(None, ribbon);
             assert_eq!(k.open, first_open(ribbon));
             k.layout.place(PanelId::Review, Place::Float { x: 10.0, y: 20.0 });
-            k.open.insert(PanelId::Review);
-            assert_eq!(read(Some(&serde_json::to_string(&k).unwrap()), ribbon), k);
+            k.open.insert(PanelId::Layers);
+            let mut with_review = k.clone();
+            with_review.open.insert(PanelId::Review);
+            assert_eq!(read(Some(&serde_json::to_string(&with_review).unwrap()), ribbon), k);
             assert_eq!(read(Some("{\"layout\":3}"), ribbon), read(None, ribbon));
         }
     }

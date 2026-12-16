@@ -252,7 +252,7 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .dock-area { position: relative; flex: none; display: flex; flex-direction: column; gap: 12px; min-height: 0; min-width: 0; }
 .dock-area.left > .splitter.upright { right: -12px; }
 .dock-area.right > .splitter.upright { left: -12px; }
-.dock-area.top, .dock-area.bottom { flex: 0 1 auto; max-height: calc(100% - 160px); }
+.dock-area.top, .dock-area.bottom { flex: 0 1 auto; max-height: calc(100% - 200px); }
 .dock-area.top > .splitter { margin-bottom: -12px; }
 .dock-group { display: flex; flex-direction: column; min-height: 60px; min-width: 0; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
 .dock-group:has(.notes-text:focus) { box-shadow: 0 0 0 2px var(--accent), 0 0 0 5px var(--accent-ring); }

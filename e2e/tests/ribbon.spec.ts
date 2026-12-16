@@ -34,7 +34,7 @@ test('the arrow keys move between tabs, and a button on a tab does its job', asy
   await page.getByRole('button', { name: 'Add a text box' }).click();
   await expect(page.locator('.canvas-hit')).toHaveCount(before + 1);
   // Selecting something brings up the Format tab.
-  await expect(page.getByRole('tab', { name: 'Format' })).toBeVisible();
+  await expect(page.getByRole('tablist', { name: 'Ribbon' }).getByRole('tab', { name: 'Format' })).toBeVisible();
 });
 
 test('File opens the backstage, and the view tab switches Story View', async ({ page }) => {
