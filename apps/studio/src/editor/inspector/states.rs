@@ -82,7 +82,7 @@ pub(super) fn StatesSection(block: Block) -> Element {
         }
     };
     let start_options: Vec<Opt> =
-        std::iter::once(Opt::new(NORMAL, tr("Normal"))).chain(states.iter().map(|s| Opt::new(&s.name, s.name.clone()))).collect();
+        std::iter::once(Opt::new(NORMAL, tr("Normal"))).chain(states.iter().filter(|s| s.name != NORMAL).map(|s| Opt::new(&s.name, s.name.clone()))).collect();
 
     rsx! {
         section { class: "studio-section",
@@ -102,8 +102,11 @@ pub(super) fn StatesSection(block: Block) -> Element {
                 },
             }
             div { class: "states-list",
-                details { class: "state-item",
-                    summary { {tr("Normal")} span { class: "state-tag", {tr("the object as styled above")} } }
+                // Listed below when an import gave it objects of its own.
+                if !states.iter().any(|s| s.name == NORMAL) {
+                    details { class: "state-item",
+                        summary { {tr("Normal")} span { class: "state-tag", {tr("the object as styled above")} } }
+                    }
                 }
                 for (i , state) in states.iter().enumerate() {
                     StateItem { key: "{state.name}", block: block.clone(), state: state.clone(), index: i }
@@ -334,7 +337,12 @@ fn value_editor(field: OverrideField, value: Value, set: impl Fn(Option<Value>) 
         }
         FieldKind::Picture => {
             rsx! {
-                p { class: "studio-muted", {tr("This state shows a picture from the imported course. Switch it off to use the fill instead.")} }
+                p { class: "studio-muted", {tr("This state shows a picture from the imported course. Switch it off to keep the object as it is.")} }
+            }
+        }
+        FieldKind::Extras => {
+            rsx! {
+                p { class: "studio-muted", {tr("This state draws objects from the imported course over this one. Switch it off to leave them out.")} }
             }
         }
         FieldKind::Text => {

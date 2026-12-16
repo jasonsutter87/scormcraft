@@ -39,6 +39,41 @@ pub struct ObjectState {
     pub exit_animation: Option<String>,
 }
 
+/// The override that holds a [`StateExtras`].
+pub const STATE_EXTRAS: &str = "extras";
+/// Most objects a state adds.
+pub const MAX_STATE_EXTRAS: usize = 20;
+
+/// Objects a state draws over its own object while it lasts: a bar beside a
+/// menu item, a label over a tile, a tick. They are looks, not objects of
+/// their own: nothing can be clicked or animated, and only texts, shapes and
+/// pictures are drawn. Kept in a state's `extras` override.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct StateExtras {
+    /// The object's size when they were placed. Their places keep to the
+    /// object's edges when it has another size.
+    pub width: f64,
+    pub height: f64,
+    /// Placed from the object's top left corner, the back one first.
+    pub blocks: Vec<Block>,
+}
+
+impl StateExtras {
+    /// The extras `state` adds, less any that can't be drawn: the document
+    /// isn't trusted.
+    pub fn of(state: &ObjectState) -> Option<StateExtras> {
+        let value = state.overrides.as_ref()?.get(STATE_EXTRAS)?;
+        let mut x = StateExtras::deserialize(value).ok()?;
+        if !(x.width.is_finite() && x.width > 0.0 && x.height.is_finite() && x.height > 0.0) {
+            return None;
+        }
+        x.blocks.retain(|b| matches!(b.kind, BlockKind::Text { .. } | BlockKind::Shape { .. } | BlockKind::Image { .. }) && b.check().is_ok());
+        x.blocks.truncate(MAX_STATE_EXTRAS);
+        (!x.blocks.is_empty()).then_some(x)
+    }
+}
+
 impl Validate for ObjectState {
     fn validate(&self, v: &mut Validator) {
         v.max_len("name", &self.name, MAX_NAME);
