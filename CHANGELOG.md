@@ -8,6 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- **Download voices** (#74). The app can fetch the voices that read a script aloud: press Download voices in the Voiceover panel or under File > Settings (360 MB, once), and take them out again there. Every file is checked, and a download that breaks off carries on. English voices no longer need espeak-ng, on Mac, Windows or Linux; other languages still do. `scormcraft voices <folder>` does the same for a server.
 - **Storyline layouts come in as slide masters** (#93). A layout that several slides share becomes one master, objects and background, so changing it changes every slide. Until now each slide had its own locked copy. The contrast check reads text on what a master draws.
 - **Save slides and components to a theme** (#59). New slide > Save this slide to a theme puts the slide and the course's components into a new theme or one of your own, for every course to use, and offers the file to share. Theme packs can carry components: they are in the Components menu of a course that uses the theme, and its templates can hold them.
 - **One copy of a component can differ** (#59). Select a copy and the Format pane lists what is in it: change the words, picture, fill or visibility there for that copy only. Everything else keeps following the component, and Same as the component puts it back.
@@ -50,6 +51,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- The waveform in the Voiceover panel shows through its subtitles again; they covered the part they are timed to.
 - An object that has not come in yet, or has faded out, can no longer be clicked, tabbed to or read by a screen reader.
 - New text on a dark slide is written in a light colour, not black.
 - Moving an object on the timeline takes its motion paths with it when they have a start time of their own.

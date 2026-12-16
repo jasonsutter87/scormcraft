@@ -197,6 +197,12 @@ fn resources() -> Vec<PathBuf> {
     roots
 }
 
+/// The speech model's folder: one set by hand or packed with the app, else
+/// where a download goes.
+pub fn voices_dir() -> PathBuf {
+    found("SCORMCRAFT_KOKORO_DIR", &resources().iter().map(|r| r.join("models/kokoro")).collect::<Vec<_>>()).unwrap_or_else(super::voices::dir)
+}
+
 /// Start the server: open (or create) the database and media folder.
 pub fn start() -> Result<(), String> {
     let data = data_dir();
@@ -216,7 +222,8 @@ pub fn start() -> Result<(), String> {
     let config = Config {
         // Nothing travels over a network, so there is no HTTPS to require.
         secure_cookies: false,
-        kokoro_dir: pick("SCORMCRAFT_KOKORO_DIR", "models/kokoro"),
+        // Where the voices are, or will be once they are downloaded.
+        kokoro_dir: Some(voices_dir()),
         player_dir: pick("SCORMCRAFT_PLAYER_DIR", "player")
             .or_else(|| pick("SCORMCRAFT_PLAYER_DIR", "target/dx/scormcraft-player-web/release/web/public"))
             .or_else(|| unpacked_player(&data)),

@@ -80,7 +80,7 @@ the app are exported by the app.
 | `trigger_add`, `trigger_list`, `trigger_remove` | Make a slide react: an event (click, slide start, timeline, variable change, quiz pass…), optional conditions, and actions (go to a slide, show a layer, set a variable, change a state…). |
 | `layer_add` | A layer over a slide (feedback, a pop-up, a dialog) for triggers to show. |
 | `state_add` | A named state for an object (Selected, Visited, or your own) with what changes in it. |
-| `voices_list`, `narrate` | Spoken voiceover with subtitles, from speaker notes or given text. Needs the Kokoro model (`SCORMCRAFT_KOKORO_DIR`). |
+| `voices_list`, `narrate` | Spoken voiceover with subtitles, from speaker notes or given text. Needs the voices: Download voices in the app, or `scormcraft voices <folder>` and `SCORMCRAFT_KOKORO_DIR`. |
 | `guide`, `new_ids` | How to write slide JSON and edit operations by hand, and fresh ids for them. |
 
 **Checking and sharing**

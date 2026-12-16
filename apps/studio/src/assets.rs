@@ -26,7 +26,7 @@ const KINDS: [(Option<AssetType>, &str); 6] = [
 ];
 
 /// "1.2 MB" and the like.
-fn size(bytes: u64) -> String {
+pub fn file_size(bytes: u64) -> String {
     match bytes {
         b if b >= 1_000_000 => format!("{:.1} MB", b as f64 / 1_000_000.0),
         b if b >= 1_000 => format!("{} KB", b / 1_000),
@@ -193,7 +193,7 @@ fn AssetRow(
             }
             div { class: "assets-what",
                 strong { "{asset.name}" }
-                span { class: "studio-muted", {trf!("{kind} · {size}{dims} · added {date}", kind = kind_name(asset.kind), size = size(asset.size), dims = dims, date = asset.created_at.format("%-d %b %Y"))} }
+                span { class: "studio-muted", {trf!("{kind} · {size}{dims} · added {date}", kind = kind_name(asset.kind), size = file_size(asset.size), dims = dims, date = asset.created_at.format("%-d %b %Y"))} }
                 if !themes.is_empty() {
                     span { class: "assets-used", {trf!("Part of the theme {names}", names = theme_names)} }
                 }

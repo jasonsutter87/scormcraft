@@ -165,6 +165,27 @@ fn DesktopAssistants() -> Element {
     rsx! {}
 }
 
+/// The button that downloads the voices, in the desktop app only.
+#[component]
+pub fn VoiceDownload(on_ready: EventHandler<()>) -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::voices::VoiceDownload { on_ready } };
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = on_ready;
+        rsx! {}
+    }
+}
+
+/// The voices' settings, in the desktop app only.
+#[component]
+pub fn VoiceSettings() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::voices::VoiceSettings {} };
+    #[cfg(not(feature = "desktop"))]
+    rsx! {}
+}
+
 /// Open the AI assistants dialog (desktop only; elsewhere nothing).
 pub fn open_assistants() {
     #[cfg(feature = "desktop")]

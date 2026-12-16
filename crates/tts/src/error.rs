@@ -14,6 +14,8 @@ pub enum TtsError {
     UnknownVoice(String),
     #[error("the {0} voices aren't supported yet")]
     UnsupportedLanguage(&'static str),
+    #[error("the {0} voices need the espeak-ng program, which isn't installed")]
+    NeedsEspeak(&'static str),
     #[error("no Kokoro model files in {}: {why}", dir.display())]
     NotInstalled { dir: PathBuf, why: String },
     #[error("couldn't read {}: {source}", path.display())]

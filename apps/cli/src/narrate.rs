@@ -84,6 +84,24 @@ pub fn package(course: &Course, files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, 
     Ok(zip.finish().map_err(|e| e.to_string())?.into_inner())
 }
 
+/// Download the speech model into `dir`, for [`run`] and for a server's
+/// `SCORMCRAFT_KOKORO_DIR`.
+pub fn download_voices(dir: &str) -> Result<(), String> {
+    use scormcraft_tts::download;
+    let total = download::total_bytes() / 1_000_000;
+    let mut last = u64::MAX;
+    download::download(Path::new(dir), &std::sync::atomic::AtomicBool::new(false), &mut |done| {
+        let mb = done / 1_000_000;
+        if mb / 10 != last / 10 {
+            println!("{mb} of {total} MB");
+            last = mb;
+        }
+    })
+    .map_err(|e| e.to_string())?;
+    println!("the voices are in {dir}");
+    Ok(())
+}
+
 /// Narrate the course at `course_path` from the script at `script_path`,
 /// writing the package to `out`. Reports progress on stdout.
 pub fn run(course_path: &str, script_path: &str, out: &str) -> Result<(), String> {
