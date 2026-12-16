@@ -41,14 +41,15 @@ fn is_invisible(c: char) -> bool {
 /// everything inside it, and an end tag with no open match is ignored.
 /// Elements that may omit their end tag are not tracked. True past
 /// [`MAX_HTML_PARSE_NEST`] open elements, or for a page with an absurd number
-/// of tags.
+/// of tags or of attributes in one tag (the parser compares each attribute
+/// with all before it).
 pub fn html_nests_too_deeply(html: &str) -> bool {
     const IMPLIED_END: &[&str] = &[
         "area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr", "p", "li", "dt", "dd", "tr", "td",
         "th", "thead", "tbody", "tfoot", "option", "optgroup", "html", "head", "body", "script", "style",
     ];
     let b = html.as_bytes();
-    let (mut i, mut tags) = (0, 0usize);
+    let (mut i, mut tags, mut all) = (0, 0usize, 0usize);
     let mut stack: Vec<String> = Vec::new();
     while let Some(off) = b[i..].iter().position(|&c| c == b'<') {
         i += off + 1;
@@ -66,7 +67,15 @@ pub fn html_nests_too_deeply(html: &str) -> bool {
             .position(|c| matches!(c, b'\t' | b'\n' | b'\x0c' | b'\r' | b' ' | b'/' | b'>'))
             .map_or(b.len(), |n| start + n);
         let name = html[start..end].to_ascii_lowercase();
-        i = end;
+        let (attributes, after) = attributes(b, end);
+        if attributes > MAX_HTML_PARSE_ATTRIBUTES {
+            return true;
+        }
+        i = after;
+        all += 1;
+        if all > MAX_HTML_PARSE_ELEMENTS {
+            return true;
+        }
         if IMPLIED_END.contains(&name.as_str()) {
             continue;
         }
@@ -88,6 +97,43 @@ pub fn html_nests_too_deeply(html: &str) -> bool {
     false
 }
 
+/// How many attributes a tag has, from `i`, the end of its name, and where it
+/// ends: after its `>`, or the end of the text. A quote only opens a value
+/// after `=`, as in the parser.
+fn attributes(b: &[u8], mut i: usize) -> (usize, usize) {
+    let space = |c: u8| matches!(c, b'\t' | b'\n' | b'\x0c' | b'\r' | b' ');
+    let skip = |mut i: usize, f: &dyn Fn(u8) -> bool| {
+        while i < b.len() && f(b[i]) {
+            i += 1;
+        }
+        i
+    };
+    let mut n = 0;
+    loop {
+        i = skip(i, &|c| space(c) || c == b'/');
+        match b.get(i) {
+            None => return (n, i),
+            Some(b'>') => return (n, i + 1),
+            Some(_) => n += 1,
+        }
+        // The name, which may begin with `=`, and what may follow: `= value`.
+        i = skip(i + 1, &|c| !space(c) && !matches!(c, b'/' | b'>' | b'='));
+        let eq = skip(i, &space);
+        if b.get(eq) != Some(&b'=') {
+            continue;
+        }
+        i = skip(eq + 1, &space);
+        match b.get(i) {
+            Some(&q @ (b'"' | b'\'')) => i = (skip(i + 1, &|c| c != q) + 1).min(b.len()),
+            _ => i = skip(i, &|c| !space(c) && c != b'>'),
+        }
+    }
+}
+
+/// Attributes in one tag past which a page is not parsed.
+pub const MAX_HTML_PARSE_ATTRIBUTES: usize = 1_000;
+/// Tags of any kind past which a page is not parsed.
+pub const MAX_HTML_PARSE_ELEMENTS: usize = 300_000;
 /// Open elements past which a page is not parsed.
 pub const MAX_HTML_PARSE_NEST: usize = 256;
 /// Tags (open or close, other than void/implied-end ones) past which a page is not parsed.
@@ -132,5 +178,20 @@ mod tests {
         // Whitespace, `/` and attributes end the name as usual.
         assert!(!deep(&"<div class=a><span>x</span ></div\n>".repeat(5_000)));
         assert!(!deep(&"<br/><img src=a /><!-- c --><!doctype html><?xml x?></3>".repeat(5_000)));
+    }
+
+    #[test]
+    fn attributes_are_counted_as_the_parser_reads_them() {
+        use super::attributes;
+        let n = |tag: &str| attributes(tag.as_bytes(), 0);
+        assert_eq!(n(">x"), (0, 1));
+        assert_eq!(n(r#" a b = "x > y" c='z' d=e/f checked/>x"#), (5, 36));
+        assert_eq!(n(r#" alt="a b c d" src=x>"#).0, 2, "spaces in a value are not attributes");
+        assert_eq!(n(r#" " a b c>"#).0, 4, "a quote with no = before it is a name");
+        assert_eq!(n(" a=\"never closed").0, 1);
+        let many: String = (0..2_000).map(|i| format!(" a{i}")).collect();
+        assert!(super::html_nests_too_deeply(&format!("<p{many}>x</p>")));
+        let path = format!(r#"<p data-d="{}">x</p>"#, "M 1 2 ".repeat(5_000));
+        assert!(!super::html_nests_too_deeply(&path));
     }
 }

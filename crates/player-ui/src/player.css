@@ -151,6 +151,7 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-body { flex: 1; display: flex; gap: 20px; padding: 20px; min-height: 0; position: relative; }
 .scormcraft-main { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; align-items: center; gap: 12px; }
 .scormcraft-stagearea { flex: 1; min-height: 0; width: 100%; position: relative; display: flex; }
+.scormcraft-review-return { flex: none; align-self: stretch; display: flex; justify-content: center; padding: 8px 12px 0; }
 .scormcraft-lightbox-close { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 20; }
 .scormcraft-viewport { flex: 1; display: grid; place-items: center; min-width: 0; overflow: hidden; }
 /* A reflowed slide is a page: it starts at the top and scrolls. */
@@ -250,9 +251,16 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-question { border: 0; margin: 0 0 12px; padding: 0; }
 .scormcraft-question legend { font-weight: 700; font-size: 17px; line-height: 1.35; margin-bottom: 10px; }
 .scormcraft-choice { display: flex; gap: 14px; align-items: center; min-height: 48px; padding: 8px 14px; margin-bottom: 8px; border: 2px solid var(--scormcraft-option-border, var(--scormcraft-border)); border-radius: var(--scormcraft-option-r, var(--scormcraft-rs)); background: var(--scormcraft-surface); cursor: pointer; font-weight: 600; }
-.scormcraft-choice:has(input:checked) { background: var(--scormcraft-option-selected, var(--scormcraft-soft)); border-color: var(--scormcraft-accent); }
+.scormcraft-choice:has(input:checked) { background: var(--scormcraft-option-selected, var(--scormcraft-soft)); color: var(--scormcraft-option-selected-text, inherit); border-color: var(--scormcraft-accent); }
 /* The theme's question header: a band across the top of the panel. */
-.scormcraft-quiz { border-top: var(--scormcraft-quiz-header-h, 1px) solid var(--scormcraft-quiz-header, var(--scormcraft-border)); }
+.scormcraft-quiz::before { content: ""; display: block; height: var(--scormcraft-quiz-header-h, 0px); margin: -16px -16px 16px; background: var(--scormcraft-quiz-header, transparent); }
+/* The theme's picture, behind the question. */
+.scormcraft-quiz-body { position: relative; }
+.scormcraft-asked { position: relative; z-index: 1; }
+.scormcraft-quiz-art { position: absolute; max-height: 100%; object-fit: contain; pointer-events: none; }
+.scormcraft-quiz-art[data-at="top-right"] { top: 0; right: 0; object-position: top right; }
+.scormcraft-quiz-art[data-at="bottom-left"] { bottom: 0; left: 0; object-position: bottom left; }
+.scormcraft-quiz-art[data-at="watermark"] { top: 50%; left: 50%; transform: translate(-50%, -50%); }
 .scormcraft-placed-question { position: absolute; inset: 0; border: 0; margin: 0; padding: 0; min-width: 0; pointer-events: none; }
 .scormcraft-placed-prompt { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; padding: 0; }
 .scormcraft-placed-choice { position: absolute; box-sizing: border-box; display: flex; align-items: center; gap: 12px; padding: 0 8px; cursor: pointer; pointer-events: auto; border-radius: 4px; }
@@ -273,10 +281,30 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-choice input:checked::before { transform: scale(1); }
 .scormcraft-choice:focus-within { outline: 3px solid var(--scormcraft-accent); outline-offset: 2px; }
 .scormcraft-choice input:focus-visible { outline: none; }
-.scormcraft-match { display: grid; grid-template-columns: 1fr 1fr; gap: 8px; align-items: center; padding: 4px 0; }
-.scormcraft-text, .scormcraft-match select { width: 100%; min-height: 40px; padding: 8px; border: 2px solid var(--scormcraft-border); border-radius: var(--scormcraft-rs); background: var(--scormcraft-surface); color: var(--scormcraft-text); font: inherit; }
-.scormcraft-text:focus-visible, .scormcraft-match select:focus-visible { outline-offset: 0; border-color: var(--scormcraft-accent); }
+.scormcraft-board { display: flex; flex-direction: column; gap: 10px; }
+.scormcraft-board-hint { margin: 0; color: var(--scormcraft-muted); font-size: 14px; }
+.scormcraft-board-list { display: flex; flex-wrap: wrap; gap: 8px; min-height: 60px; padding: 8px; border: 2px dashed var(--scormcraft-border); border-radius: var(--scormcraft-rs); }
+.scormcraft-place { display: flex; flex-direction: column; gap: 8px; padding: 10px; border: 2px solid var(--scormcraft-border); border-radius: var(--scormcraft-rs); background: var(--scormcraft-surface); }
+.scormcraft-place-name { font-weight: 600; overflow-wrap: anywhere; }
+.scormcraft-place-tiles { display: flex; flex-wrap: wrap; gap: 8px; min-height: 44px; align-items: center; }
+.scormcraft-board.single .scormcraft-place { display: grid; grid-template-columns: 1fr 1fr; align-items: center; }
+.scormcraft-board.single .scormcraft-place-tiles { border: 2px dashed var(--scormcraft-border); border-radius: var(--scormcraft-rs); padding: 2px; }
+.scormcraft-place[data-over="true"], .scormcraft-board-list[data-over="true"] { border-color: var(--scormcraft-accent); background: color-mix(in srgb, var(--scormcraft-accent) 12%, var(--scormcraft-surface)); }
+.scormcraft-tile { position: relative; min-height: 40px; padding: 8px 12px; border: 2px solid var(--scormcraft-option-border, var(--scormcraft-border)); border-radius: var(--scormcraft-option-r, var(--scormcraft-rs)); background: var(--scormcraft-bg); color: var(--scormcraft-text); font: inherit; text-align: start; overflow-wrap: anywhere; cursor: grab; touch-action: none; user-select: none; -webkit-user-select: none; }
+.scormcraft-tile:hover:not(:disabled), .scormcraft-tile[aria-pressed="true"] { border-color: var(--scormcraft-accent); }
+.scormcraft-tile[aria-pressed="true"] { background: var(--scormcraft-option-selected, var(--scormcraft-accent)); color: var(--scormcraft-option-selected-text, var(--scormcraft-accent-text)); }
+.scormcraft-tile.dragging { cursor: grabbing; box-shadow: 0 6px 20px rgba(0,0,0,.28); }
+.scormcraft-tile:disabled { cursor: default; opacity: 1; }
+.scormcraft-put { min-height: 40px; padding: 8px 12px; border: 2px dashed var(--scormcraft-accent); border-radius: var(--scormcraft-rs); background: transparent; color: var(--scormcraft-text); font: inherit; cursor: pointer; }
+.scormcraft-tile:focus-visible, .scormcraft-put:focus-visible { outline: 3px solid var(--scormcraft-accent); outline-offset: 2px; }
+.scormcraft-right-answer { grid-column: 1 / -1; margin: 0; color: var(--scormcraft-good); font-weight: 600; font-size: 15px; }
+.scormcraft-board-said { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.scormcraft-text { width: 100%; min-height: 40px; padding: 8px 12px; border: 2px solid var(--scormcraft-option-border, var(--scormcraft-border)); border-radius: var(--scormcraft-option-r, var(--scormcraft-rs)); background: var(--scormcraft-surface); color: var(--scormcraft-text); font: inherit; }
+.scormcraft-text:focus-visible { outline-offset: 0; border-color: var(--scormcraft-accent); }
 .scormcraft-question-footer { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+.scormcraft-verdict { display: inline-flex; align-items: center; gap: 6px; font-weight: 700; color: var(--scormcraft-bad); }
+.scormcraft-verdict.good { color: var(--scormcraft-good); }
+.scormcraft-asked + .scormcraft-asked { margin-top: 20px; padding-top: 16px; border-top: 1px solid var(--scormcraft-border); }
 .scormcraft-attempts { color: var(--scormcraft-muted); font-size: 14px; margin: 0; }
 .scormcraft-results { text-align: center; }
 .scormcraft-score { font-size: 40px; font-weight: 700; }
@@ -299,9 +327,30 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-captions-below { width: 100%; padding: 10px 14px; border-radius: var(--scormcraft-rs); background: rgba(15,20,30,.88); color: #fff; font-size: 16px; line-height: 1.45; text-align: center; }
 .scormcraft-captions-below:empty { display: none; }
 
+/* Subtitle settings, and the subtitles a browser draws over a video. */
+.scormcraft-picks { display: flex; flex-wrap: wrap; gap: 8px; border: 0; margin: 0; padding: 0; min-width: 0; }
+.scormcraft-picks legend { padding: 0; margin-bottom: 6px; font-weight: 700; font-size: 15px; }
+.scormcraft-pick { appearance: none; font: inherit; font-size: 15px; min-height: 40px; padding: 0 14px; cursor: pointer; border: 1px solid var(--scormcraft-border); border-radius: var(--scormcraft-rs); background: var(--scormcraft-surface); color: var(--scormcraft-text); }
+.scormcraft-pick[aria-pressed="true"] { border-color: var(--scormcraft-accent); background: var(--scormcraft-accent); color: var(--scormcraft-accent-text); font-weight: 700; }
+.scormcraft-caption-sample { position: relative; flex: none; display: flex; align-items: center; justify-content: center; min-height: 96px; padding: 8px; border-radius: var(--scormcraft-rs); background: linear-gradient(135deg, #5b7fa6, #c9b48a); text-align: center; overflow: hidden; }
+[data-caption-size="small"] video::cue { font-size: 80%; }
+[data-caption-size="large"] video::cue { font-size: 140%; }
+[data-caption-size="larger"] video::cue { font-size: 180%; }
+[data-caption-size="largest"] video::cue { font-size: 240%; }
+[data-caption-look="white-on-black"] video::cue { color: #fff; background: #000; }
+[data-caption-look="yellow-on-black"] video::cue { color: #fe0; background: #000; }
+[data-caption-look="black-on-white"] video::cue { color: #000; background: #fff; }
+
 .scormcraft-toast { position: absolute; z-index: 40; left: 50%; bottom: 24px; transform: translateX(-50%); display: flex; gap: 12px; align-items: center; max-width: calc(100% - 32px); padding: 10px 14px; border-radius: var(--scormcraft-r); background: var(--scormcraft-text); color: var(--scormcraft-bg); box-shadow: 0 6px 24px rgba(0,0,0,.25); }
 .scormcraft-toast button { all: unset; cursor: pointer; font-size: 18px; padding: 0 4px; }
 .scormcraft-toast button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; border-radius: 4px; }
+.scormcraft-term { cursor: help; text-decoration: underline dotted; text-underline-offset: .2em; }
+.scormcraft-term:hover { text-decoration-style: solid; }
+.scormcraft-term:focus-visible { outline: 3px solid currentColor; outline-offset: 2px; border-radius: 2px; }
+.scormcraft-definition { position: absolute; z-index: 20; left: 50%; bottom: 16px; transform: translateX(-50%); display: flex; gap: 12px; align-items: flex-start; width: min(560px, calc(100% - 32px)); max-height: 50%; overflow: auto; padding: 14px 8px 14px 18px; border: 1px solid var(--scormcraft-border); border-radius: var(--scormcraft-r); background: var(--scormcraft-surface); color: var(--scormcraft-text); box-shadow: 0 6px 24px rgba(0,0,0,.25); }
+.scormcraft-definition > div { flex: 1; min-width: 0; }
+.scormcraft-definition strong { font-size: 17px; }
+.scormcraft-definition p { margin: 4px 0 0; font-size: 16px; line-height: 1.5; overflow-wrap: anywhere; }
 .scormcraft-toast-success { background: var(--scormcraft-good); }
 .scormcraft-toast-error { background: var(--scormcraft-bad); }
 
@@ -346,13 +395,16 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 @keyframes scormcraft-zoom-out { from { transform: scale(1.4); opacity: 0; } to { transform: none; opacity: 1; } }
 .scormcraft-enter-dissolve { animation-name: scormcraft-dissolve; animation-timing-function: steps(8, jump-start); }
 .scormcraft-enter-cover { animation-name: scormcraft-from-right; animation-timing-function: ease-out; box-shadow: -12px 0 32px rgba(0,0,0,.25); }
+.scormcraft-enter-cover-right { animation-name: scormcraft-from-left; animation-timing-function: ease-in-out; box-shadow: 12px 0 32px rgba(0,0,0,.25); }
 .scormcraft-enter-rotate { animation-name: scormcraft-rotate-in; animation-timing-function: ease-out; }
 /* Both faces turn about the cube's centre, half a stage width (1280px) behind the screen. */
 .scormcraft-enter-cube { animation-name: scormcraft-cube-in; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
+.scormcraft-enter-cube-right { animation-name: scormcraft-cube-in-right; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
 @keyframes scormcraft-dissolve { from { opacity: 0; filter: blur(3px) contrast(1.4); } to { opacity: 1; filter: none; } }
 @keyframes scormcraft-rotate-in { from { transform: rotate(-180deg) scale(.3); opacity: 0; } to { transform: none; opacity: 1; } }
 /* Mid-turn the cube backs off, so its near edge stays inside the slide. */
 @keyframes scormcraft-cube-in { from { transform: perspective(2400px) translateZ(0) rotateY(90deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(0deg); } }
+@keyframes scormcraft-cube-in-right { from { transform: perspective(2400px) translateZ(0) rotateY(-90deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(-45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(0deg); } }
 .scormcraft-enter-flip { animation-timing-function: ease-out; animation-name: scormcraft-flip-in; }
 @keyframes scormcraft-flip-in { 0%, 50% { transform: perspective(1200px) rotateY(-90deg); opacity: 0; } 51% { opacity: 1; } to { transform: perspective(1200px) rotateY(0deg); opacity: 1; } }
 
@@ -361,16 +413,21 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-leave-hold { animation-name: scormcraft-hold; }
 .scormcraft-leave-fade { animation-name: scormcraft-fade-out; animation-timing-function: ease; }
 .scormcraft-leave-left { animation-name: scormcraft-to-left; animation-timing-function: ease-out; }
+.scormcraft-leave-right { animation-name: scormcraft-to-right; animation-timing-function: ease-out; }
+.scormcraft-leave-uncover-right { animation-name: scormcraft-to-right; animation-timing-function: ease-in; box-shadow: -12px 0 32px rgba(0,0,0,.25); }
 .scormcraft-leave-uncover { animation-name: scormcraft-to-left; animation-timing-function: ease-in-out; box-shadow: 12px 0 32px rgba(0,0,0,.25); }
 .scormcraft-leave-grow { animation-name: scormcraft-grow-out; animation-timing-function: ease-out; }
 .scormcraft-leave-flip { animation-name: scormcraft-flip-out; animation-timing-function: ease-in; }
 .scormcraft-leave-cube { animation-name: scormcraft-cube-out; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
+.scormcraft-leave-cube-right { animation-name: scormcraft-cube-out-right; animation-timing-function: linear; transform-origin: 50% 50% -640px; backface-visibility: hidden; }
 @keyframes scormcraft-hold { from, to { opacity: 1; } }
 @keyframes scormcraft-fade-out { from { opacity: 1; } to { opacity: 0; } }
 @keyframes scormcraft-to-left { from { transform: none; } to { transform: translateX(-100%); } }
+@keyframes scormcraft-to-right { from { transform: none; } to { transform: translateX(100%); } }
 @keyframes scormcraft-grow-out { from { transform: none; opacity: 1; } to { transform: scale(.7); opacity: 0; } }
 @keyframes scormcraft-flip-out { 0% { transform: perspective(1200px) rotateY(0deg); opacity: 1; } 50% { transform: perspective(1200px) rotateY(90deg); opacity: 1; } 51%, to { transform: perspective(1200px) rotateY(90deg); opacity: 0; } }
 @keyframes scormcraft-cube-out { from { transform: perspective(2400px) translateZ(0) rotateY(0deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(-45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(-90deg); } }
+@keyframes scormcraft-cube-out-right { from { transform: perspective(2400px) translateZ(0) rotateY(0deg); } 50% { transform: perspective(2400px) translateZ(-560px) rotateY(45deg); } to { transform: perspective(2400px) translateZ(0) rotateY(90deg); } }
 
 /* Morph: a block shared with the slide before starts on its old box. */
 @keyframes scormcraft-morph { from { translate: var(--pd-mx) var(--pd-my); scale: var(--pd-msx) var(--pd-msy); } }

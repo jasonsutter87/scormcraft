@@ -14,10 +14,13 @@ use dioxus::prelude::*;
 use super::commands::{self, Btn, Cmd, Content, Entry, Item, Menu, State, TabId, Widget};
 use super::{design, format, gallery, home, insert, topbar, transitions, Group};
 use crate::editor::icons::Icon;
+use crate::editor::interface;
 use crate::editor::statusbar::SaveText;
 use crate::editor::ui::{Ui, Zoom};
-use crate::editor::{actions, animation_pane, designs, inspector, masters, review, thumbnails, triggers, Doc, MenuItem, PopoverMenu};
+use crate::editor::{actions, designs, review, thumbnails, triggers, Doc, MenuItem, PopoverMenu};
 use crate::Route;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Whether the active skin uses the Office-style ribbon layout.
 pub fn is_office() -> bool {
@@ -33,6 +36,7 @@ fn state(doc: Doc, ui: Ui) -> State {
         can_paste: !ui.clipboard.read().is_empty(),
         can_undo: h.can_undo(),
         can_redo: h.can_redo(),
+        slides: (ui.slides_pane)(),
         notes: (ui.notes)(),
         timeline: (ui.timeline)(),
         layers: (ui.layers_pane)(),
@@ -43,7 +47,9 @@ fn state(doc: Doc, ui: Ui) -> State {
         story: (ui.story)(),
         phone: (ui.phone_view)(),
         snap_guides: (ui.snap_guides)(),
+        rulers: (ui.rulers)(),
         grid: (ui.grid_show)(),
+        spelling: (ui.spelling.marks)(),
         grid_snap: (ui.grid_snap)(),
         fit: (ui.zoom)() == Zoom::Fit,
     }
@@ -74,10 +80,10 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
         }
         Cmd::ChangeDesign => designs::open(ui),
         Cmd::MakeMaster => {
-            let id = doc.slide.peek().clone();
-            masters::make_master(doc, &id);
+            ui.masters_dialog.set(true);
         }
         Cmd::Variables => ui.variables_dialog.set(true),
+        Cmd::AllTriggers => ui.trigger_list.set(true),
         Cmd::Voiceover => ui.voiceover.set(true),
         Cmd::InsertText => actions::insert_block(doc, actions::new_text(&locale, "<p>New text</p>", actions::TEXT_FONT_SIZE), actions::TEXT_SIZE),
         Cmd::InsertShape(kind) => actions::insert_block(doc, actions::new_shape(kind), actions::SHAPE_SIZE),
@@ -90,6 +96,7 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
         Cmd::InsertContainer(layout) => actions::insert_container(doc, layout),
         Cmd::WrapSelection(layout) => actions::wrap_selection(doc, layout),
         Cmd::QuestionPool => ui.pool_dialog.set(true),
+        Cmd::QuestionFile => ui.question_file.set(true),
         Cmd::Preview => {
             ui.preview_from.set(Some(doc.slide.peek().clone()));
             doc.previewing.set(true);
@@ -105,14 +112,17 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
         Cmd::NormalView => ui.story.set(false),
         Cmd::StoryView => ui.story.set(true),
         Cmd::PhoneView(on) => ui.phone_view.set(on),
-        Cmd::ToggleNotes => ui.notes.toggle(),
-        Cmd::ToggleTimeline => ui.timeline.toggle(),
-        Cmd::ToggleLayers => ui.layers_pane.toggle(),
-        Cmd::ToggleProperties => ui.format_pane.toggle(),
+        Cmd::ToggleSlides => ui.toggle(crate::editor::dock::PanelId::Slides),
+        Cmd::ResetPanels => ui.reset_panels(),
+        Cmd::ToggleNotes => ui.toggle(crate::editor::dock::PanelId::Notes),
+        Cmd::ToggleTimeline => ui.toggle(crate::editor::dock::PanelId::Timeline),
+        Cmd::ToggleLayers => ui.toggle(crate::editor::dock::PanelId::Layers),
+        Cmd::ToggleProperties => ui.toggle(crate::editor::dock::PanelId::Format),
         Cmd::ToggleTriggers => triggers::toggle_pane(ui),
-        Cmd::ToggleAnimations => ui.animation_pane.toggle(),
-        Cmd::ToggleReview => ui.review_pane.toggle(),
+        Cmd::ToggleAnimations => ui.toggle(crate::editor::dock::PanelId::Animation),
+        Cmd::ToggleReview => ui.toggle(crate::editor::dock::PanelId::Review),
         Cmd::ToggleSnapGuides => ui.snap_guides.toggle(),
+        Cmd::ToggleRulers => ui.rulers.toggle(),
         Cmd::ToggleGrid => ui.grid_show.toggle(),
         Cmd::ToggleGridSnap => ui.grid_snap.toggle(),
         Cmd::ZoomIn => ui.step_zoom(true),
@@ -121,6 +131,9 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
         Cmd::Appearance => crate::skin::store::open_appearance(),
         // A link: the button is an anchor and the browser opens it.
         Cmd::Help(_) => {}
+        Cmd::FindReplace => ui.find_dialog.set(true),
+        Cmd::CheckSpelling => ui.spelling_dialog.set(true),
+        Cmd::ToggleSpelling => ui.spelling.toggle_marks(),
         Cmd::About => ui.about_dialog.set(true),
     }
 }
@@ -162,29 +175,29 @@ fn TitleBar() -> Element {
     rsx! {
         header { class: "titlebar",
             div { class: "titlebar-left",
-                Link { class: "titlebar-brand", to: Route::Library {}, title: "All courses", "aria-label": "All courses",
+                Link { class: "titlebar-brand", to: Route::Library {}, title: tr("All courses"), "aria-label": tr("All courses"),
                     span { class: "brand-mark", "aria-hidden": "true" }
                 }
-                div { class: "qat", role: "toolbar", "aria-label": "Quick access",
-                    QatButton { icon: "save", tip: "Save (⌘S)", cmd: Cmd::Save }
-                    QatButton { icon: "undo", tip: "Undo (⌘Z)", cmd: Cmd::Undo }
-                    QatButton { icon: "redo", tip: "Redo (⇧⌘Z)", cmd: Cmd::Redo }
+                div { class: "qat", role: "toolbar", "aria-label": tr("Quick access"),
+                    QatButton { icon: "save", tip: tr("Save (⌘S)"), cmd: Cmd::Save }
+                    QatButton { icon: "undo", tip: tr("Undo (⌘Z)"), cmd: Cmd::Undo }
+                    QatButton { icon: "redo", tip: tr("Redo (⇧⌘Z)"), cmd: Cmd::Redo }
                     div { class: "tool-pop",
                         button {
                             r#type: "button",
                             class: "qat-button qat-more",
-                            title: "Quick access options",
-                            "aria-label": "Quick access options",
+                            title: tr("Quick access options"),
+                            "aria-label": tr("Quick access options"),
                             "aria-haspopup": "menu",
                             "aria-expanded": if more() { "true" } else { "false" },
                             onclick: move |_| more.toggle(),
                             Icon { name: "chevron-down", size: 12 }
                         }
                         if more() {
-                            PopoverMenu { class: "popover", label: "Quick access options", open: more,
-                                MenuItem { icon: "play-here", label: "Preview from this slide", hint: "⇧F5", onclick: move |_| run(Cmd::Preview, doc, ui) }
-                                MenuItem { icon: "play", label: "Present from the beginning", hint: "F5", onclick: move |_| run(Cmd::Present, doc, ui) }
-                                MenuItem { icon: "library", label: "All courses", onclick: move |_| { nav.push(Route::Library {}); } }
+                            PopoverMenu { class: "popover", label: tr("Quick access options"), open: more,
+                                MenuItem { icon: "play-here", label: tr("Preview from this slide"), hint: "⇧F5", onclick: move |_| run(Cmd::Preview, doc, ui) }
+                                MenuItem { icon: "play", label: tr("Present from the beginning"), hint: "F5", onclick: move |_| run(Cmd::Present, doc, ui) }
+                                MenuItem { icon: "library", label: tr("All courses"), onclick: move |_| { nav.push(Route::Library {}); } }
                             }
                         }
                     }
@@ -197,7 +210,7 @@ fn TitleBar() -> Element {
             div { class: "titlebar-right",
                 SaveText {}
                 if crate::LOCAL {
-                    Link { class: "titlebar-link", to: Route::Assets {}, title: "Your images, audio and video", "Assets" }
+                    Link { class: "titlebar-link", to: Route::Assets {}, title: tr("Your images, audio and video"), {tr("Assets")} }
                 } else {
                     crate::UserMenu {}
                 }
@@ -215,14 +228,15 @@ fn TabStrip() -> Element {
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let has_selection = !doc.selection.read().is_empty();
-    let current = commands::effective_tab((ui.ribbon_tab)(), has_selection);
+    let simple = interface::simple();
+    let current = commands::effective_tab((ui.ribbon_tab)(), has_selection, simple);
     let collapsed = (ui.ribbon_collapsed)();
-    let tabs = commands::visible_tabs(has_selection);
+    let tabs = commands::visible_tabs(has_selection, simple);
     let mut mounted = use_signal(HashMap::<TabId, Rc<MountedData>>::new);
     rsx! {
         div { class: "office-tabs",
-            button { r#type: "button", class: "office-file", onclick: move |_| { ui.backstage_page.set("info"); ui.backstage.set(true) }, "File" }
-            div { class: "office-tablist", role: "tablist", "aria-label": "Ribbon",
+            button { r#type: "button", class: "office-file", onclick: move |_| { ui.backstage_page.set("info"); ui.backstage.set(true) }, {tr("File")} }
+            div { class: "office-tablist", role: "tablist", "aria-label": tr("Ribbon"),
                 for id in tabs.clone() {
                     button {
                         key: "{id:?}",
@@ -249,19 +263,19 @@ fn TabStrip() -> Element {
                                 }
                             }
                         },
-                        "{id.tab().label}"
+                        {tr(id.tab().label)}
                     }
                 }
             }
             span { class: "studio-spacer" }
-            button { r#type: "button", class: "office-icon", title: "Help", "aria-label": "Help", onclick: move |_| { ui.ribbon_tab.set(TabId::Help); ui.ribbon_collapsed.set(false) },
+            button { r#type: "button", class: "office-icon", title: tr("Help"), "aria-label": tr("Help"), onclick: move |_| { ui.ribbon_tab.set(TabId::Help); ui.ribbon_collapsed.set(false) },
                 Icon { name: "question", size: 16 }
             }
             button {
                 r#type: "button",
                 class: "office-icon",
-                title: if collapsed { "Expand the ribbon" } else { "Collapse the ribbon" },
-                "aria-label": if collapsed { "Expand the ribbon" } else { "Collapse the ribbon" },
+                title: if collapsed { tr("Expand the ribbon") } else { tr("Collapse the ribbon") },
+                "aria-label": if collapsed { tr("Expand the ribbon") } else { tr("Collapse the ribbon") },
                 "aria-expanded": if collapsed { "false" } else { "true" },
                 onclick: move |_| ui.ribbon_collapsed.toggle(),
                 Icon { name: if collapsed { "chevron-down" } else { "arrow-up" }, size: 14 }
@@ -278,7 +292,7 @@ fn RibbonBody() -> Element {
         return rsx! {};
     }
     let has_selection = !doc.selection.read().is_empty();
-    let current = commands::effective_tab((ui.ribbon_tab)(), has_selection);
+    let current = commands::effective_tab((ui.ribbon_tab)(), has_selection, interface::simple());
     // Keyed by the tab, so each tab measures its own groups.
     rsx! { RibbonPanel { key: "{current:?}", current } }
 }
@@ -291,6 +305,7 @@ fn RibbonPanel(current: TabId) -> Element {
     use_context_provider(|| fit);
     let mut avail = fit.avail;
     let tab = current.tab();
+    let simple = interface::simple();
     rsx! {
         div {
             class: "ribbon-body",
@@ -306,9 +321,9 @@ fn RibbonPanel(current: TabId) -> Element {
             },
             match tab.content {
                 Content::Groups(groups) => rsx! {
-                    for g in groups.iter() {
+                    for g in groups.iter().filter(|g| interface::group_visible(current, g.name, simple)) {
                         Group { key: "{current:?}-{g.name}", label: g.name,
-                            for (i, item) in g.items.iter().enumerate() {
+                            for (i, item) in g.items.iter().enumerate().filter(|(_, it)| !(simple && matches!(it, Item::Big(b) if b.cmd == Cmd::InsertHotspot))) {
                                 ItemView { key: "{i}", item: *item }
                             }
                         }
@@ -331,7 +346,7 @@ fn ItemView(item: Item) -> Element {
     match item {
         Item::Big(b) => rsx! { BigButton { btn: b } },
         Item::BigSplit(b, menu) => rsx! { SplitButton { btn: b, menu } },
-        Item::BigMenu { label, tip, icon, menu } => rsx! { MenuButton { label, tip, icon, menu } },
+        Item::BigMenu { label, tip, icon, menu } => rsx! { MenuButton { label: tr(label), tip: tr(tip), icon, menu } },
         Item::Stack(bs) => rsx! {
             div { class: "ribbon-stack",
                 for b in bs.iter() {
@@ -352,9 +367,9 @@ fn BigButton(btn: Btn) -> Element {
     let class = if pressed == Some(true) { "ribbon-big active" } else { "ribbon-big" };
     if let Cmd::Help(page) = btn.cmd {
         return rsx! {
-            a { class: "{class}", href: page.url(), target: "_blank", rel: "noopener noreferrer", title: "{btn.tip}", "aria-label": "{btn.tip}",
+            a { class: "{class}", href: page.url(), target: "_blank", rel: "noopener noreferrer", title: tr(btn.tip), "aria-label": tr(btn.tip),
                 Icon { name: btn.icon, size: 32 }
-                span { class: "ribbon-label", "{btn.label}" }
+                span { class: "ribbon-label", {tr(btn.label)} }
             }
         };
     }
@@ -362,13 +377,13 @@ fn BigButton(btn: Btn) -> Element {
         button {
             r#type: "button",
             class: "{class}",
-            title: "{btn.tip}",
-            "aria-label": "{btn.tip}",
+            title: tr(btn.tip),
+            "aria-label": tr(btn.tip),
             "aria-pressed": pressed.map(|p| if p { "true" } else { "false" }),
             disabled: !btn.cmd.enabled(&st),
             onclick: move |_| run(btn.cmd, doc, ui),
             Icon { name: btn.icon, size: 32 }
-            span { class: "ribbon-label", "{btn.label}" }
+            span { class: "ribbon-label", {tr(btn.label)} }
         }
     }
 }
@@ -382,9 +397,9 @@ fn SmallButton(btn: Btn) -> Element {
     let class = if pressed == Some(true) { "ribbon-small active" } else { "ribbon-small" };
     if let Cmd::Help(page) = btn.cmd {
         return rsx! {
-            a { class: "{class}", href: page.url(), target: "_blank", rel: "noopener noreferrer", title: "{btn.tip}", "aria-label": "{btn.tip}",
+            a { class: "{class}", href: page.url(), target: "_blank", rel: "noopener noreferrer", title: tr(btn.tip), "aria-label": tr(btn.tip),
                 Icon { name: btn.icon }
-                span { class: "ribbon-label", "{btn.label}" }
+                span { class: "ribbon-label", {tr(btn.label)} }
             }
         };
     }
@@ -392,13 +407,13 @@ fn SmallButton(btn: Btn) -> Element {
         button {
             r#type: "button",
             class: "{class}",
-            title: "{btn.tip}",
-            "aria-label": "{btn.tip}",
+            title: tr(btn.tip),
+            "aria-label": tr(btn.tip),
             "aria-pressed": pressed.map(|p| if p { "true" } else { "false" }),
             disabled: !btn.cmd.enabled(&st),
             onclick: move |_| run(btn.cmd, doc, ui),
             Icon { name: btn.icon }
-            span { class: "ribbon-label", "{btn.label}" }
+            span { class: "ribbon-label", {tr(btn.label)} }
         }
     }
 }
@@ -438,23 +453,23 @@ fn SplitButton(btn: Btn, menu: Menu) -> Element {
             button {
                 r#type: "button",
                 class: "ribbon-big split-top",
-                title: "{btn.tip}",
-                "aria-label": "{btn.tip}",
+                title: tr(btn.tip),
+                "aria-label": tr(btn.tip),
                 onclick: move |_| run(btn.cmd, doc, ui),
                 Icon { name: btn.icon, size: 32 }
             }
             button {
                 r#type: "button",
                 class: if open() { "ribbon-splitarrow open" } else { "ribbon-splitarrow" },
-                title: "{btn.label}: choose a layout",
-                "aria-label": "{btn.label}: choose a layout",
+                title: trf!("{label}: choose a layout", label = tr(btn.label)),
+                "aria-label": trf!("{label}: choose a layout", label = tr(btn.label)),
                 "aria-haspopup": "menu",
                 "aria-expanded": if open() { "true" } else { "false" },
                 onclick: move |_| open.toggle(),
-                span { class: "ribbon-label", "{btn.label}" Icon { name: "chevron-down", size: 10 } }
+                span { class: "ribbon-label", {tr(btn.label)} Icon { name: "chevron-down", size: 10 } }
             }
             if open() {
-                PopoverMenu { class: "popover wide", label: "{btn.label}", open, MenuBody { menu } }
+                PopoverMenu { class: "popover wide", label: tr(btn.label), open, MenuBody { menu } }
             }
         }
     }
@@ -477,12 +492,14 @@ fn MenuBody(menu: Menu) -> Element {
         for (i, e) in menu.entries().into_iter().enumerate() {
             match e {
                 Entry::Cmd { cmd, label, icon } => rsx! {
-                    MenuItem { key: "{i}", icon, label, onclick: move |_| run(cmd, doc, ui) }
+                    MenuItem { key: "{i}", icon, label: tr(label), onclick: move |_| run(cmd, doc, ui) }
                 },
-                Entry::Title(t) => rsx! { div { key: "{i}", class: "popover-title", "{t}" } },
+                Entry::Title(t) => rsx! { div { key: "{i}", class: "popover-title", {tr(t)} } },
                 Entry::Rule => rsx! { hr { key: "{i}" } },
                 Entry::Templates => rsx! {
                     if uses_pack { crate::editor::themes::TemplateMenu { key: "{i}" } }
+                    hr {}
+                    MenuItem { icon: "upload", label: tr("Save this slide to a theme…"), onclick: move |_| { let mut ui = ui; ui.save_theme.set(true) } }
                 },
             }
         }
@@ -496,22 +513,22 @@ fn WidgetView(widget: Widget) -> Element {
         Widget::TextFormat => rsx! { div { class: "ribbon-text", home::TextTools {} } },
         Widget::ShapeColours => rsx! { home::ShapeTools {} },
         Widget::ArrangeTools => rsx! {
-            div { class: "tool-cluster ribbon-arrange", role: "group", "aria-label": "Arrange",
+            div { class: "tool-cluster ribbon-arrange", role: "group", "aria-label": tr("Arrange"),
                 home::ArrangeMenu {}
                 crate::editor::canvas::AlignMenu {}
                 crate::editor::canvas::FlipTools {}
             }
         },
         Widget::PicturePicker => rsx! {
-            super::BigUpload { icon: "picture", label: "Picture", tip: "Add a picture", accept: "image/*", on_pick: move |e| insert::upload_and_insert(doc, e) }
+            super::BigUpload { icon: "picture", label: tr("Picture"), tip: tr("Add a picture"), accept: "image/*", on_pick: move |e| insert::upload_and_insert(doc, e) }
         },
         Widget::MediaPicker => rsx! {
-            super::BigUpload { icon: "video", label: "Video or Audio", tip: "Add video or audio", accept: "video/*,audio/*", on_pick: move |e| insert::upload_and_insert(doc, e) }
+            super::BigUpload { icon: "video", label: tr("Video or Audio"), tip: tr("Add video or audio"), accept: "video/*,audio/*", on_pick: move |e| insert::upload_and_insert(doc, e) }
         },
         Widget::Components => rsx! { div { class: "ribbon-stack", insert::ComponentsMenu {} } },
         Widget::GridMenu => rsx! {
             div { class: "ribbon-stack",
-                super::Popover { icon: "grid", title: "Guides and grid settings", label: "Grid options", crate::editor::canvas::GridMenuItems {} }
+                super::Popover { icon: "grid", title: tr("Guides and grid settings"), label: tr("Grid options"), crate::editor::canvas::GridMenuItems {} }
             }
         },
         Widget::Review => rsx! { div { class: "ribbon-stack", review::ReviewButton {} } },
@@ -533,21 +550,23 @@ pub fn DocTabs() -> Element {
     let current = doc.slide.read().clone();
     let position = course.slides().position(|s| s.id() == &current).map(|i| i + 1).unwrap_or(1);
     let name = doc.current_slide().map(|s| s.base.name.clone()).unwrap_or_default();
-    let label = if name.trim().is_empty() { format!("Slide {position}") } else { format!("{position}. {name}") };
+    let label = if name.trim().is_empty() { trf!("Slide {position}", position = position) } else { format!("{position}. {name}") };
     let story = (ui.story)();
     let phone = (ui.phone_view)();
     rsx! {
         div { class: "doctabs",
-            div { class: "doctabs-list", role: "tablist", "aria-label": "Open views",
-                button { r#type: "button", role: "tab", class: if story { "doctab on" } else { "doctab" }, "aria-selected": if story { "true" } else { "false" }, onclick: move |_| ui.story.set(true), "Story View" }
+            div { class: "doctabs-list", role: "tablist", "aria-label": tr("Open views"),
+                if !interface::simple() {
+                button { r#type: "button", role: "tab", class: if story { "doctab on" } else { "doctab" }, "aria-selected": if story { "true" } else { "false" }, onclick: move |_| ui.story.set(true), {tr("Story View")} }
+                }
                 button { r#type: "button", role: "tab", class: if story { "doctab" } else { "doctab on" }, "aria-selected": if story { "false" } else { "true" }, onclick: move |_| ui.story.set(false), "{label}" }
             }
             span { class: "studio-spacer" }
-            span { class: "doctabs-device", role: "group", "aria-label": "Show the slide on",
-                button { r#type: "button", class: if phone { "doctab-icon" } else { "doctab-icon on" }, "aria-pressed": if phone { "false" } else { "true" }, title: "Desktop", "aria-label": "Desktop", onclick: move |_| ui.phone_view.set(false),
+            span { class: "doctabs-device", role: "group", "aria-label": tr("Show the slide on"),
+                button { r#type: "button", class: if phone { "doctab-icon" } else { "doctab-icon on" }, "aria-pressed": if phone { "false" } else { "true" }, title: tr("Desktop"), "aria-label": tr("Desktop"), onclick: move |_| ui.phone_view.set(false),
                     Icon { name: "desktop", size: 16 }
                 }
-                button { r#type: "button", class: if phone { "doctab-icon on" } else { "doctab-icon" }, "aria-pressed": if phone { "true" } else { "false" }, title: "Phone, held upright", "aria-label": "Phone", onclick: move |_| ui.phone_view.set(true),
+                button { r#type: "button", class: if phone { "doctab-icon on" } else { "doctab-icon" }, "aria-pressed": if phone { "true" } else { "false" }, title: tr("Phone, held upright"), "aria-label": tr("Phone"), onclick: move |_| ui.phone_view.set(true),
                     Icon { name: "phone", size: 16 }
                 }
             }
@@ -559,88 +578,3 @@ pub fn DocTabs() -> Element {
 // The docked side panel
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DockTab {
-    Slide,
-    Animations,
-    Review,
-}
-
-/// The right-hand panel, docked: a tab for the slide (Triggers and
-/// Properties, in sections that fold) and tabs for the Animation and Review
-/// panes while they are open.
-#[component]
-pub fn Dock() -> Element {
-    let doc = use_context::<Doc>();
-    let ui = use_context::<Ui>();
-    let mut chosen = use_signal(|| DockTab::Slide);
-    // Opening one of the other panes brings its tab forward.
-    use_effect(move || {
-        if (ui.animation_pane)() {
-            chosen.set(DockTab::Animations);
-        }
-    });
-    use_effect(move || {
-        if (ui.review_pane)() {
-            chosen.set(DockTab::Review);
-        }
-    });
-    let mut tabs = vec![(DockTab::Slide, "Slide")];
-    if (ui.animation_pane)() {
-        tabs.push((DockTab::Animations, "Animations"));
-    }
-    if (ui.review_pane)() {
-        tabs.push((DockTab::Review, "Review"));
-    }
-    let active = if tabs.iter().any(|(t, _)| *t == chosen()) { chosen() } else { DockTab::Slide };
-    let one_block = doc.selection.read().len() == 1;
-    rsx! {
-        div { class: "dock", role: "complementary", "aria-label": "Side panel",
-            div { class: "dock-tabs", role: "tablist", "aria-label": "Side panel",
-                for (t, label) in tabs.iter().copied() {
-                    button {
-                        key: "{label}",
-                        r#type: "button",
-                        role: "tab",
-                        class: if t == active { "dock-tab on" } else { "dock-tab" },
-                        "aria-selected": if t == active { "true" } else { "false" },
-                        onclick: move |_| chosen.set(t),
-                        "{label}"
-                    }
-                }
-            }
-            div { class: "dock-body",
-                match active {
-                    DockTab::Slide => rsx! {
-                        DockSection { title: "Triggers", open: ui.triggers_pane, triggers::TriggersPane {} }
-                        DockSection { title: if one_block { "Properties" } else { "Slide Properties" }, open: ui.format_pane, inspector::Inspector {} }
-                    },
-                    DockTab::Animations => rsx! { animation_pane::AnimationPane {} },
-                    DockTab::Review => rsx! { review::ReviewPane {} },
-                }
-            }
-        }
-    }
-}
-
-/// A section of the dock with a grey header band that folds it.
-#[component]
-fn DockSection(title: String, open: Signal<bool>, children: Element) -> Element {
-    let mut open = open;
-    let on = open();
-    rsx! {
-        section { class: "dock-section",
-            button {
-                r#type: "button",
-                class: "dock-band",
-                "aria-expanded": if on { "true" } else { "false" },
-                onclick: move |_| open.toggle(),
-                Icon { name: "chevron-down", size: 12 }
-                span { "{title}" }
-            }
-            if on {
-                div { class: "dock-section-body", {children} }
-            }
-        }
-    }
-}

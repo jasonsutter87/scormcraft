@@ -10,11 +10,12 @@ use super::{Big, ColorPick, Group, Row, Small, Stack};
 use crate::editor::actions;
 use crate::editor::themes::{ColorwayPicker, ThemeLibrary};
 use crate::editor::Doc;
+use crate::i18n::{mark, tr};
 
 /// Slide sizes offered, as in PowerPoint's Slide Size menu.
 const SLIDE_SIZES: [(&str, StageSize); 3] = [
-    ("Widescreen (16:9)", StageSize { width: 1280, height: 720 }),
-    ("Standard (4:3)", StageSize { width: 1024, height: 768 }),
+    (mark("Widescreen (16:9)"), StageSize { width: 1280, height: 720 }),
+    (mark("Standard (4:3)"), StageSize { width: 1024, height: 768 }),
     ("16:10", StageSize { width: 1280, height: 800 }),
 ];
 
@@ -27,28 +28,28 @@ pub fn DesignTab() -> Element {
     let slide_bg = doc.current_slide().and_then(|s| s.base.background.and_then(|b| b.color)).map(|c| c.to_string()).unwrap_or_default();
     let ui = use_context::<crate::editor::ui::Ui>();
     rsx! {
-        Group { label: "Slide Design",
-            Big { icon: "layout", label: "Designs", title: "This slide's content in other layouts", onclick: move |_| crate::editor::designs::open(ui) }
+        Group { label: mark("Slide Design"),
+            Big { icon: "layout", label: tr("Designs"), title: tr("This slide's content in other layouts"), onclick: move |_| crate::editor::designs::open(ui) }
         }
-        Group { label: "Theme Library", ThemeLibrary {} }
-        Group { label: "Colourway", ColorwayPicker {} }
-        Group { label: "Slide Size",
+        Group { label: mark("Theme Library"), ThemeLibrary {} }
+        Group { label: mark("Colourway"), ColorwayPicker {} }
+        Group { label: mark("Slide Size"),
             for (label, size) in SLIDE_SIZES {
                 Big {
                     key: "{label}",
                     icon: "size",
-                    label: label,
+                    label: tr(label),
                     active: stage == size,
-                    title: "Blocks keep their position and size",
+                    title: tr("Blocks keep their position and size"),
                     onclick: move |_| { doc.edit(Op::SetStageSize { size }, None); },
                 }
             }
         }
-        Group { label: "Background",
+        Group { label: mark("Background"),
             Stack {
                 ColorPick {
                     icon: "background",
-                    label: "Every slide",
+                    label: tr("Every slide"),
                     value: theme.colors.background.to_string(),
                     on_pick: {
                         let theme = theme.clone();
@@ -61,25 +62,25 @@ pub fn DesignTab() -> Element {
                 }
                 ColorPick {
                     icon: "slide",
-                    label: "This slide",
+                    label: tr("This slide"),
                     value: slide_bg,
                     on_pick: move |hex: String| if let Ok(c) = Color::try_from(hex) {
                         actions::patch_slide(doc, "background.color", |s| s.base.background.get_or_insert_with(Background::default).color = Some(c));
                     },
                 }
-                Small { icon: "apply-all", label: "Reset to theme", title: "Remove this slide's own background",
+                Small { icon: "apply-all", label: tr("Reset to theme"), title: tr("Remove this slide's own background"),
                     onclick: move |_| { actions::patch_slide(doc, "background", |s| s.base.background = None); doc.seal(); } }
             }
         }
-        Group { label: "Theme Colours",
+        Group { label: mark("Theme Colours"),
             Stack {
-                ColorPick { icon: "theme", label: "Accent", value: theme.colors.primary.to_string(),
+                ColorPick { icon: "theme", label: tr("Accent"), value: theme.colors.primary.to_string(),
                     on_pick: { let theme = theme.clone(); move |hex: String| if let Ok(c) = Color::try_from(hex) {
                         let mut t = theme.clone();
                         t.colors.primary = c;
                         doc.edit(Op::SetTheme { theme: t }, Some("theme.colors.primary"));
                     } } }
-                ColorPick { icon: "font-color", label: "Text", value: theme.colors.text.to_string(),
+                ColorPick { icon: "font-color", label: tr("Text"), value: theme.colors.text.to_string(),
                     on_pick: { let theme = theme.clone(); move |hex: String| if let Ok(c) = Color::try_from(hex) {
                         let mut t = theme.clone();
                         t.colors.text = c;
@@ -87,14 +88,14 @@ pub fn DesignTab() -> Element {
                     } } }
             }
         }
-        Group { label: "Fonts",
+        Group { label: mark("Fonts"),
             Stack {
                 Row {
                     select {
                         class: "ribbon-select font",
-                        "aria-label": "Font for every text box",
+                        "aria-label": tr("Font for every text box"),
                         onchange: move |e: FormEvent| apply_font_everywhere(doc, e.value()),
-                        option { value: "", "Apply font to all text…" }
+                        option { value: "", {tr("Apply font to all text…")} }
                         for f in FONTS {
                             option { key: "{f}", value: f, style: "font-family:'{f}'", "{f}" }
                         }

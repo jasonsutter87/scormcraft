@@ -6,9 +6,12 @@
 
 use scormcraft_core::schema::{is_font_stack, ChromeScheme, Course, Density, Fill, ResolvedPlayer};
 use scormcraft_core::Color;
+use scormcraft_render::css::{self, Assets};
 
 /// Default corner radius, in pixels.
 const DEFAULT_RADIUS: f64 = 8.0;
+/// How tall a question header is when the theme gives only its colour.
+const HEADER_HEIGHT: f64 = 4.0;
 /// From this radius up, buttons are pills.
 const PILL_FROM: f64 = 24.0;
 
@@ -19,6 +22,38 @@ pub struct Look {
     pub style: String,
     pub scheme: &'static str,
     pub density: &'static str,
+}
+
+/// The theme's question styling as variables for the question panel: its
+/// header band and its options. Pictures resolve against `assets`.
+pub fn question_look(course: &Course, assets: &dyn Assets) -> String {
+    let Some(q) = &course.theme.question_chrome else { return String::new() };
+    let vars = course.theme.colors.vars();
+    let mut style = String::new();
+    let mut set = |name: &str, value: &str| style.push_str(&format!("--scormcraft-{name}:{value};"));
+    if let Some(r) = q.option_radius {
+        set("option-r", &format!("{r}px"));
+    }
+    if let Some(c) = &q.option_border_color {
+        set("option-border", c.as_str());
+    }
+    if let Some((f, css)) = q.option_selected_fill.as_ref().and_then(|f| Some((f, css::fill(f, assets)?))) {
+        set("option-selected", &css);
+        // Words that can be read on it, whatever colour it is.
+        let under = match f {
+            Fill::Solid { color } => Some(color),
+            Fill::LinearGradient { stops, .. } | Fill::RadialGradient { stops, .. } | Fill::ConicGradient { stops, .. } => stops.first().map(|s| &s.color),
+            Fill::Image { .. } => None,
+        };
+        if let Some(c) = under.map(|c| resolve(c, &vars)).filter(|c| luminance(c.as_str()).is_some()) {
+            set("option-selected-text", &on_color(&c));
+        }
+    }
+    if let Some(css) = q.header_fill.as_ref().and_then(|f| css::fill(f, assets)) {
+        set("quiz-header", &css);
+        set("quiz-header-h", &format!("{}px", q.header_height.unwrap_or(HEADER_HEIGHT)));
+    }
+    style
 }
 
 pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
@@ -62,23 +97,6 @@ pub fn look(course: &Course, layout: &ResolvedPlayer) -> Look {
     };
     set("control", &format!("{control}px"));
     set("gap", &format!("{gap}px"));
-
-    // The theme's question styling, for the question panel's options.
-    if let Some(q) = &course.theme.question_chrome {
-        if let Some(r) = q.option_radius {
-            set("option-r", &format!("{r}px"));
-        }
-        if let Some(c) = &q.option_border_color {
-            set("option-border", c);
-        }
-        if let Some(Fill::Solid { color }) = &q.option_selected_fill {
-            set("option-selected", color);
-        }
-        if let Some(Fill::Solid { color }) = &q.header_fill {
-            set("quiz-header", color);
-            set("quiz-header-h", &format!("{}px", q.header_height.unwrap_or(4.0)));
-        }
-    }
 
     for (name, font) in [("font", &l.font), ("heading-font", &l.heading_font)] {
         if let Some(f) = font.as_deref().filter(|f| is_font_stack(f)) {
@@ -235,6 +253,20 @@ mod tests {
         assert!(!l.style.contains("--scormcraft-good:"), "a dark chrome keeps its own: {}", l.style);
     }
 
+    /// Two parts of the player with the same class restyle each other: the
+    /// subtitle buttons once took the theme's borders off quiz answers.
+    #[test]
+    fn a_class_is_styled_in_one_place() {
+        let mut seen = std::collections::BTreeSet::new();
+        for line in crate::STYLES.lines() {
+            let Some((selector, _)) = line.split_once(" {") else { continue };
+            if selector.starts_with('.') && !selector.contains([' ', ',', ':', '[', '>']) {
+                assert!(seen.insert(selector), "{selector} has two base rules");
+            }
+        }
+        assert!(seen.len() > 50, "found only {}", seen.len());
+    }
+
     #[test]
     fn the_themes_question_styling_reaches_the_options() {
         let mut c = course(json!({ "preset": "panels" }));
@@ -243,10 +275,21 @@ mod tests {
             "optionSelectedFill": { "kind": "solid", "color": "var(--pd-accent)" },
             "headerFill": { "kind": "solid", "color": "#111111" }
         })).unwrap());
-        let l = look(&c, &c.theme.player.as_ref().unwrap().resolve());
+        let base = css::BaseUrl("/m".into());
+        let l = question_look(&c, &base);
         for want in ["--scormcraft-option-r:0px;", "--scormcraft-option-border:var(--pd-ink);", "--scormcraft-option-selected:var(--pd-accent);", "--scormcraft-quiz-header:#111111;", "--scormcraft-quiz-header-h:6px;"] {
-            assert!(l.style.contains(want), "{want} in {}", l.style);
+            assert!(l.contains(want), "{want} in {l}");
         }
+        // Gradients too, and words that read on a dark selected option.
+        c.theme.question_chrome = Some(serde_json::from_value(json!({
+            "headerFill": { "kind": "linear-gradient", "angle": 90, "stops": [{ "color": "#2B1346", "offset": 0 }, { "color": "#5B2A86", "offset": 1 }] },
+            "optionSelectedFill": { "kind": "solid", "color": "#101020" }
+        })).unwrap());
+        let l = question_look(&c, &base);
+        assert!(l.contains("--scormcraft-quiz-header:linear-gradient(90deg") && l.contains("--scormcraft-quiz-header-h:4px;"), "{l}");
+        assert!(l.contains("--scormcraft-option-selected-text:#ffffff;"), "{l}");
+        c.theme.question_chrome = None;
+        assert_eq!(question_look(&c, &base), "");
     }
 
     /// A theme whose chrome names its own colours: the names resolve on the

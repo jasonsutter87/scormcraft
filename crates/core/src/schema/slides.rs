@@ -136,8 +136,9 @@ impl Validate for GlossaryEntry {
 
 /// The chrome around every slide.
 ///
-/// As of schema 1.0.0 the player reads none of them; they are stored and
-/// edited only, and each needs its behaviour defined when it is implemented.
+/// The player reads `showCaptions`, `captionStyle`, `resources`, `glossary`
+/// and `glossaryInText`. The rest are stored only, and each needs its
+/// behaviour defined when it is implemented.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
@@ -167,6 +168,8 @@ pub struct PlayerConfig {
     pub autoplay: bool,
     pub resources: Vec<Resource>,
     pub glossary: Vec<GlossaryEntry>,
+    /// Glossary words are marked in slide text, for the learner to look up.
+    pub glossary_in_text: bool,
 }
 
 impl Default for PlayerConfig {
@@ -191,6 +194,7 @@ impl Default for PlayerConfig {
             autoplay: false,
             resources: Vec::new(),
             glossary: Vec::new(),
+            glossary_in_text: true,
         }
     }
 }
@@ -247,6 +251,10 @@ pub struct SlideTransition {
     pub duration: f64,
     #[serde(default = "ease")]
     pub easing: Easing,
+    /// Going back from this slide plays its transition in reverse, so the
+    /// slides move the way the learner is going.
+    #[serde(rename = "reverseOnBack", default, skip_serializing_if = "std::ops::Not::not")]
+    pub reverse_on_back: bool,
 }
 
 impl Validate for SlideTransition {
@@ -393,6 +401,12 @@ pub struct SlideAudio {
 impl SlideAudio {
     pub fn new(src: BTreeMap<LocaleKey, MediaSrc>) -> Self {
         SlideAudio { src, autoplay: true, duration_ms: None, captions: BTreeMap::new(), generated: BTreeMap::new() }
+    }
+
+    /// How long the recording is, in ms: its stated length, else until its
+    /// last subtitle ends, so subtitles run even when no one gave a length.
+    pub fn length_ms(&self) -> f64 {
+        self.duration_ms.unwrap_or_else(|| self.captions.values().flatten().map(|c| c.end).fold(0.0, f64::max))
     }
 
     /// The subtitle showing at `ms` into the recording, in `locale`.

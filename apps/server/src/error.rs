@@ -217,6 +217,36 @@ where
     }
 }
 
+/// A [`JsonBody`] that holds a course. A parsed course is many times the size
+/// of its JSON, so only a few requests may hold one at a time; the others
+/// keep their unread JSON and wait. The turn lasts until the handler is done.
+pub struct CourseBody<T>(pub T, pub tokio::sync::SemaphorePermit<'static>);
+
+/// Requests that may hold a parsed course at once.
+const COURSE_TURNS: usize = 8;
+static COURSE_BODIES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(COURSE_TURNS);
+
+impl<S, T> axum::extract::FromRequest<S> for CourseBody<T>
+where
+    T: serde::de::DeserializeOwned,
+    S: Send + Sync,
+{
+    type Rejection = ApiError;
+
+    async fn from_request(req: axum::extract::Request, state: &S) -> Result<Self, ApiError> {
+        let (parts, body) = req.into_parts();
+        // The whole body first, so a slow upload doesn't hold a turn.
+        let head = axum::extract::Request::from_parts(parts.clone(), body);
+        let bytes = axum::body::Bytes::from_request(head, state).await.map_err(|e| match e.status() {
+            StatusCode::PAYLOAD_TOO_LARGE => ApiError::PayloadTooLarge(e.body_text()),
+            _ => ApiError::Malformed(e.body_text()),
+        })?;
+        let turn = COURSE_BODIES.acquire().await.map_err(|e| ApiError::Internal(e.to_string()))?;
+        let JsonBody(value) = JsonBody::<T>::from_request(axum::extract::Request::from_parts(parts, bytes.into()), state).await?;
+        Ok(CourseBody(value, turn))
+    }
+}
+
 /// JSON body extractor whose failures are an [`ErrorBody`]: bad syntax is
 /// `malformed`, a document of the wrong shape is `invalid`, a missing
 /// content type or an oversized body get their own codes.

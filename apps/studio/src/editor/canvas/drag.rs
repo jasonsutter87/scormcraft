@@ -76,6 +76,9 @@ pub struct Scene {
     /// Snap to other blocks and the slide.
     pub guides: bool,
     pub grid: Option<f64>,
+    /// The author's guides, when they show: upright by x, flat by y.
+    pub upright: Vec<f64>,
+    pub flat: Vec<f64>,
     /// Snap distance, in stage pixels.
     pub threshold: f64,
     /// Zoom, for things drawn at a fixed size on screen.
@@ -84,17 +87,17 @@ pub struct Scene {
 
 impl Scene {
     fn active(&self) -> bool {
-        self.guides || self.grid.is_some()
+        self.guides || self.grid.is_some() || !self.upright.is_empty() || !self.flat.is_empty()
     }
 
     /// The lines a drag of `moving` can snap to.
-    fn targets(&self, moving: &[Block]) -> Targets {
+    pub fn targets(&self, moving: &[Block]) -> Targets {
         let mut rects = Vec::new();
         if self.guides {
             rects.push(self.stage);
             rects.extend(self.blocks.iter().filter(|(id, _, _)| !moving.iter().any(|m| m.id() == id)).map(|(_, r, _)| *r));
         }
-        Targets { rects, grid: self.grid }
+        Targets { rects, grid: self.grid, upright: self.upright.clone(), flat: self.flat.clone() }
     }
 }
 
@@ -287,6 +290,8 @@ mod tests {
             blocks: blocks.iter().map(|b| (b.id().clone(), geom::block_bounds(b), b.base.locked)).collect(),
             guides: true,
             grid: None,
+            upright: Vec::new(),
+            flat: Vec::new(),
             threshold: 6.0,
             scale: 1.0,
         }

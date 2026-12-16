@@ -195,6 +195,7 @@ mod tests {
             notes: Notes::default(),
             locale: scormcraft_core::LocaleKey::try_from("en").unwrap(),
             vars: HashMap::new(),
+            score_vars: HashMap::new(),
             slides: HashMap::new(),
             backgrounds: HashMap::new(),
             pass_score: None,
@@ -204,8 +205,11 @@ mod tests {
             neighbours: HashMap::new(),
             lightbox_slides: Default::default(),
             layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
+            layout_work: crate::ctx::MAX_LAYOUT_WORK,
+            layout_weights: Default::default(),
         layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
         layout_sizes: Default::default(),
+        behind: Default::default(),
         };
         let built = build(&mut sh, &shapes, intr, &layers, "Question 1");
         (built, sh.notes.finish())

@@ -9,6 +9,7 @@ use scormcraft_core::schema::{
 use scormcraft_core::{Id, MediaSrc};
 
 use super::lookup::Lookup;
+use crate::i18n::mark;
 
 /// Stand-in for an audio file that hasn't been chosen yet. The editor
 /// refuses to save a trigger that still has it.
@@ -57,44 +58,44 @@ use ActionKind as A;
 
 /// The action picker's groups, in order.
 pub const ACTION_GROUPS: [(&str, &[ActionKind]); 7] = [
-    ("Navigation", &[A::NextSlide, A::PrevSlide, A::GoToSlide, A::GoToScene, A::OpenLightbox, A::LockNavigation, A::UnlockNavigation, A::RestartCourse, A::ExitCourse]),
-    ("Layers", &[A::ShowLayer, A::HideLayer, A::ToggleLayer]),
-    ("Media", &[A::PlayMedia, A::PauseMedia, A::PlayAudio]),
-    ("Timeline", &[A::PauseTimeline, A::ResumeTimeline, A::RestartTimeline]),
-    ("Variables", &[A::SetVariable]),
-    ("Quiz", &[A::SubmitResults]),
-    ("Other", &[A::ShowFeedback, A::OpenUrl, A::SetState, A::AddClass, A::MoveAlongPath]),
+    (mark("Navigation"), &[A::NextSlide, A::PrevSlide, A::GoToSlide, A::GoToScene, A::OpenLightbox, A::LockNavigation, A::UnlockNavigation, A::RestartCourse, A::ExitCourse]),
+    (mark("Layers"), &[A::ShowLayer, A::HideLayer, A::ToggleLayer]),
+    (mark("Media"), &[A::PlayMedia, A::PauseMedia, A::PlayAudio]),
+    (mark("Timeline"), &[A::PauseTimeline, A::ResumeTimeline, A::RestartTimeline]),
+    (mark("Variables"), &[A::SetVariable]),
+    (mark("Quiz"), &[A::SubmitResults]),
+    (mark("Other"), &[A::ShowFeedback, A::OpenUrl, A::SetState, A::AddClass, A::MoveAlongPath]),
 ];
 
 impl ActionKind {
     /// A stable key for `<option value>`, and its label.
     pub fn info(self) -> (&'static str, &'static str) {
         match self {
-            A::GoToSlide => ("go-to-slide", "Jump to slide"),
-            A::GoToScene => ("go-to-scene", "Jump to scene"),
-            A::NextSlide => ("next-slide", "Go to next slide"),
-            A::PrevSlide => ("prev-slide", "Go to previous slide"),
-            A::LockNavigation => ("lock-navigation", "Lock navigation"),
-            A::UnlockNavigation => ("unlock-navigation", "Unlock navigation"),
-            A::ShowLayer => ("show-layer", "Show layer"),
-            A::HideLayer => ("hide-layer", "Hide layer"),
-            A::ToggleLayer => ("toggle-layer", "Toggle layer"),
-            A::PlayMedia => ("play-media", "Play media"),
-            A::PauseMedia => ("pause-media", "Pause media"),
-            A::PlayAudio => ("play-audio", "Play a sound"),
-            A::PauseTimeline => ("pause-timeline", "Pause timeline"),
-            A::ResumeTimeline => ("resume-timeline", "Resume timeline"),
-            A::RestartTimeline => ("restart-timeline", "Restart timeline"),
-            A::SetVariable => ("set-variable", "Adjust variable"),
-            A::SubmitResults => ("submit-results", "Submit results"),
-            A::OpenUrl => ("open-url", "Open a web page"),
-            A::ShowFeedback => ("show-feedback", "Show a message"),
-            A::AddClass => ("add-class", "Add a style class"),
-            A::SetState => ("set-state", "Change object state"),
-            A::ExitCourse => ("exit-course", "Exit course"),
-            A::MoveAlongPath => ("move-along-path", "Move an object along its path"),
-            A::OpenLightbox => ("open-lightbox", "Show a slide in a lightbox"),
-            A::RestartCourse => ("restart-course", "Restart the course"),
+            A::GoToSlide => ("go-to-slide", mark("Jump to slide")),
+            A::GoToScene => ("go-to-scene", mark("Jump to scene")),
+            A::NextSlide => ("next-slide", mark("Go to next slide")),
+            A::PrevSlide => ("prev-slide", mark("Go to previous slide")),
+            A::LockNavigation => ("lock-navigation", mark("Lock navigation")),
+            A::UnlockNavigation => ("unlock-navigation", mark("Unlock navigation")),
+            A::ShowLayer => ("show-layer", mark("Show layer")),
+            A::HideLayer => ("hide-layer", mark("Hide layer")),
+            A::ToggleLayer => ("toggle-layer", mark("Toggle layer")),
+            A::PlayMedia => ("play-media", mark("Play media")),
+            A::PauseMedia => ("pause-media", mark("Pause media")),
+            A::PlayAudio => ("play-audio", mark("Play a sound")),
+            A::PauseTimeline => ("pause-timeline", mark("Pause timeline")),
+            A::ResumeTimeline => ("resume-timeline", mark("Resume timeline")),
+            A::RestartTimeline => ("restart-timeline", mark("Restart timeline")),
+            A::SetVariable => ("set-variable", mark("Adjust variable")),
+            A::SubmitResults => ("submit-results", mark("Submit results")),
+            A::OpenUrl => ("open-url", mark("Open a web page")),
+            A::ShowFeedback => ("show-feedback", mark("Show a message")),
+            A::AddClass => ("add-class", mark("Add a style class")),
+            A::SetState => ("set-state", mark("Change object state")),
+            A::ExitCourse => ("exit-course", mark("Exit course")),
+            A::MoveAlongPath => ("move-along-path", mark("Move an object along its path")),
+            A::OpenLightbox => ("open-lightbox", mark("Show a slide in a lightbox")),
+            A::RestartCourse => ("restart-course", mark("Restart the course")),
         }
     }
 
@@ -242,36 +243,36 @@ use EventKind as E;
 
 /// The "When" picker's groups, in order.
 pub const EVENT_GROUPS: [(&str, &[EventKind]); 7] = [
-    ("Objects", &[E::Click, E::Hover, E::StateChange, E::MediaComplete, E::MotionComplete, E::DragDrop]),
-    ("Slide", &[E::SlideStart, E::SlideEnd, E::NextButton, E::PrevButton]),
-    ("Layers", &[E::LayerStart]),
-    ("Timeline", &[E::TimelineEnd, E::TimelineReach]),
-    ("Variables", &[E::VariableChange]),
-    ("Keyboard and touch", &[E::KeyPress, E::Swipe]),
-    ("Quiz", &[E::QuizPass, E::QuizFail]),
+    (mark("Objects"), &[E::Click, E::Hover, E::StateChange, E::MediaComplete, E::MotionComplete, E::DragDrop]),
+    (mark("Slide"), &[E::SlideStart, E::SlideEnd, E::NextButton, E::PrevButton]),
+    (mark("Layers"), &[E::LayerStart]),
+    (mark("Timeline"), &[E::TimelineEnd, E::TimelineReach]),
+    (mark("Variables"), &[E::VariableChange]),
+    (mark("Keyboard and touch"), &[E::KeyPress, E::Swipe]),
+    (mark("Quiz"), &[E::QuizPass, E::QuizFail]),
 ];
 
 impl EventKind {
     pub fn info(self) -> (&'static str, &'static str) {
         match self {
-            E::Click => ("click", "The user clicks an object"),
-            E::Hover => ("hover", "The user hovers over an object"),
-            E::SlideStart => ("slide-start", "The slide starts"),
-            E::SlideEnd => ("slide-end", "The slide ends"),
-            E::TimelineEnd => ("timeline-end", "The timeline ends"),
-            E::TimelineReach => ("timeline-reach", "The timeline reaches a time or cue point"),
-            E::VariableChange => ("variable-change", "A variable changes"),
-            E::MediaComplete => ("media-complete", "Audio or video finishes playing"),
-            E::MotionComplete => ("motion-complete", "An object finishes moving along its path"),
-            E::StateChange => ("state-change", "An object changes state"),
-            E::LayerStart => ("layer-start", "A layer is shown"),
-            E::NextButton => ("next-button", "The user presses the Next button"),
-            E::PrevButton => ("prev-button", "The user presses the Previous button"),
-            E::DragDrop => ("drag-drop", "An object is dropped on another"),
-            E::KeyPress => ("key-press", "The user presses a key"),
-            E::Swipe => ("swipe", "The user swipes"),
-            E::QuizPass => ("quiz-pass", "The learner answers correctly"),
-            E::QuizFail => ("quiz-fail", "The learner answers incorrectly"),
+            E::Click => ("click", mark("The user clicks an object")),
+            E::Hover => ("hover", mark("The user hovers over an object")),
+            E::SlideStart => ("slide-start", mark("The slide starts")),
+            E::SlideEnd => ("slide-end", mark("The slide ends")),
+            E::TimelineEnd => ("timeline-end", mark("The timeline ends")),
+            E::TimelineReach => ("timeline-reach", mark("The timeline reaches a time or cue point")),
+            E::VariableChange => ("variable-change", mark("A variable changes")),
+            E::MediaComplete => ("media-complete", mark("Audio or video finishes playing")),
+            E::MotionComplete => ("motion-complete", mark("An object finishes moving along its path")),
+            E::StateChange => ("state-change", mark("An object changes state")),
+            E::LayerStart => ("layer-start", mark("A layer is shown")),
+            E::NextButton => ("next-button", mark("The user presses the Next button")),
+            E::PrevButton => ("prev-button", mark("The user presses the Previous button")),
+            E::DragDrop => ("drag-drop", mark("An object is dropped on another")),
+            E::KeyPress => ("key-press", mark("The user presses a key")),
+            E::Swipe => ("swipe", mark("The user swipes")),
+            E::QuizPass => ("quiz-pass", mark("The learner answers correctly")),
+            E::QuizFail => ("quiz-fail", mark("The learner answers incorrectly")),
         }
     }
 

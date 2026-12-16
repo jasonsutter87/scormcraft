@@ -1,12 +1,19 @@
 //! `story/story.xml`: variables, the media library, scenes and quiz settings.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use roxmltree::Node;
 
 use crate::archive::{resolve_target, Package, STORY_PATH};
 use crate::error::ImportError;
+use scormcraft_core::schema::ScoreVariable;
+
 use crate::xml::{self, attr, child, children, descendants, num};
+
+/// Most scenes a course may hold.
+pub const MAX_SCENES: usize = 100;
+/// Most slides one import converts.
+pub const MAX_SLIDES: usize = 1_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum VarType {
@@ -23,6 +30,8 @@ pub struct StoryVar {
     pub name: String,
     pub kind: VarType,
     pub value: String,
+    /// One of a quiz's score variables, which the player keeps up to date.
+    pub score: bool,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -78,6 +87,10 @@ pub struct Story {
     pub pass_score: Option<f64>,
     /// Slides sitting in question banks, which are not imported.
     pub bank_slides: usize,
+    /// Slides listed again after their first place, which are not imported twice.
+    pub repeated_slides: usize,
+    /// Scenes and slides past what a course holds were left out.
+    pub cut: bool,
 }
 
 impl Story {
@@ -96,10 +109,25 @@ impl Story {
             ..Story::default()
         };
         if let Some(list) = child(root, "sceneLst") {
+            // A slide file is read once, at the first place that lists it.
+            let mut seen: HashSet<&String> = HashSet::new();
             for scene in children(list, "scene") {
-                let slides: Vec<String> = child(scene, "sldIdLst")
-                    .map(|l| children(l, "sldId").filter_map(|s| rels.get(s.text()?.trim()).cloned()).collect())
-                    .unwrap_or_default();
+                if story.scenes.len() >= MAX_SCENES {
+                    story.cut = true;
+                    break;
+                }
+                let mut slides: Vec<String> = Vec::new();
+                for path in child(scene, "sldIdLst").into_iter().flat_map(|l| children(l, "sldId")).filter_map(|s| rels.get(s.text()?.trim())) {
+                    if seen.contains(path) {
+                        story.repeated_slides += 1;
+                    } else if seen.len() >= MAX_SLIDES {
+                        story.cut = true;
+                        break;
+                    } else {
+                        seen.insert(path);
+                        slides.push(path.clone());
+                    }
+                }
                 story.scenes.push(SceneRef { name: attr(scene, "name").unwrap_or_default().to_owned(), slides });
             }
         }
@@ -137,7 +165,11 @@ fn slide_targets(pkg: &Package) -> HashMap<String, String> {
 }
 
 fn var(n: Node) -> Option<StoryVar> {
-    if n.attribute("type") != Some("user") {
+    // Of Storyline's own variables only a quiz's score ones have a match.
+    let score = n.attribute("type") == Some("prop")
+        && n.attribute("dataType") == Some("num")
+        && attr(n, "name").is_some_and(|name| ScoreVariable::from_name(name).is_some());
+    if n.attribute("type") != Some("user") && !score {
         return None;
     }
     let kind = match n.attribute("dataType")? {
@@ -151,6 +183,7 @@ fn var(n: Node) -> Option<StoryVar> {
         name: attr(n, "name")?.to_owned(),
         kind,
         value: n.attribute("val").unwrap_or_default().to_owned(),
+        score,
     })
 }
 
@@ -243,7 +276,8 @@ mod tests {
     #[test]
     fn reads_variables_scenes_media_and_settings() {
         let s = Story::read(&package()).unwrap();
-        let vars: Vec<_> = s.vars.iter().map(|v| (v.name.as_str(), v.kind, v.value.as_str())).collect();
+        assert_eq!(s.vars.iter().filter(|v| v.score).map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Quiz1.ScorePoints"]);
+        let vars: Vec<_> = s.vars.iter().filter(|v| !v.score).map(|v| (v.name.as_str(), v.kind, v.value.as_str())).collect();
         assert_eq!(vars, [("Score", VarType::Number, "3"), ("Name", VarType::Text, "Ann"), ("Done", VarType::Bool, "true")]);
         assert_eq!(s.scenes.len(), 2);
         assert_eq!(s.scenes[0].name, "Intro");

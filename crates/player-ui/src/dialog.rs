@@ -32,6 +32,9 @@ pub fn Dialog(
     /// Whether Escape closes it.
     #[props(default = true)]
     escapable: bool,
+    /// Id of the element that explains it, for a screen reader.
+    #[props(default)]
+    described_by: Option<&'static str>,
     children: Element,
 ) -> Element {
     let id = use_hook(next_id);
@@ -43,6 +46,7 @@ pub fn Dialog(
             role,
             "aria-modal": "true",
             "aria-label": "{label}",
+            "aria-describedby": described_by,
             tabindex: "-1",
             onmounted: {
                 let id = id.clone();

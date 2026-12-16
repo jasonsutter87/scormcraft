@@ -63,6 +63,21 @@ pub async fn upload(
     if !head.is_empty() && scormcraft_core::media::recognises(mime.as_str()) && !scormcraft_core::media::looks_like(mime.as_str(), &head) {
         return Err(ApiError::invalid("file", format!("{name} is not really {mime}: its contents are something else")));
     }
+    // A drawing is read whole: a small one can take minutes to draw.
+    let drawing = mime.as_str().eq_ignore_ascii_case("image/svg+xml");
+    if drawing {
+        (&mut data).take(scormcraft_core::media::MAX_SVG as u64).read_to_end(&mut head).await.map_err(|e| ApiError::invalid("file", e.to_string()))?;
+        let (whole, heavy) = scormcraft_store::cpu(move || {
+            let heavy = scormcraft_core::media::too_heavy("image/svg+xml", &head);
+            (head, heavy)
+        })
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
+        if heavy {
+            return Err(ApiError::invalid("file", format!("{name} is too much to draw: it repeats its parts too many times, or can't be read")));
+        }
+        head = whole;
+    }
     let mut data = std::io::Cursor::new(head).chain(data);
     let upload = NewAsset { name, mime_type: mime, alt: None, tags: Vec::new() };
     let asset = s.assets.create_asset(&tenant, upload, &mut data, limit, Some(&authed.user.id)).await?;

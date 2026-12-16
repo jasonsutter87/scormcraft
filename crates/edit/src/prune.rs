@@ -204,6 +204,17 @@ fn hotspot_dangles(action: &HotspotAction, r: &Removed) -> bool {
     action.target.as_deref().is_some_and(|t| r.names(&r.slides, t) || r.names(&r.layers, t))
 }
 
+/// Every block in the course: on slides, layers and masters, in components,
+/// and inside groups and containers.
+pub fn for_each_block_mut(course: &mut Course, f: &mut impl FnMut(&mut Block)) {
+    for slide in course.scenes.iter_mut().flat_map(|s| &mut s.slides) {
+        each_block_mut(&mut slide.base.blocks, f);
+        slide.base.layers.iter_mut().for_each(|l| each_block_mut(&mut l.blocks, f));
+    }
+    course.slide_masters.iter_mut().for_each(|m| each_block_mut(&mut m.blocks, f));
+    course.components.iter_mut().for_each(|c| each_block_mut(&mut c.blocks, f));
+}
+
 fn each_block_mut(blocks: &mut [Block], f: &mut impl FnMut(&mut Block)) {
     for b in blocks {
         f(b);

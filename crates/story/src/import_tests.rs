@@ -2,8 +2,9 @@
 
 use std::collections::BTreeMap;
 
+use scormcraft_core::schema::StateExtras;
 use scormcraft_core::schema::{
-    AnimationType, BlockKind, ComparisonOperator, Course, Easing, LinkTarget, QuestionKind, ScalarValue, Slide, SlideKind, SlideRevisit, TimelineMode,
+    AnimationType, Block, BlockKind, ComparisonOperator, Course, Easing, LinkTarget, QuestionKind, ScalarValue, Slide, SlideKind, SlideMaster, SlideRevisit, TimelineMode,
     TriggerAction, TriggerEvent, VariableType,
 };
 use scormcraft_core::{Id, Validate};
@@ -196,18 +197,46 @@ fn a_tile_says_what_its_normal_state_says_centred_when_unset() {
     })
     .unwrap();
     let w = welcome(&got.course);
-    let tile = block(w, "Tile");
+    let tile = on_master(&got.course, w, "Tile");
     let BlockKind::Text { content, style, .. } = &tile.kind else { panic!("{:?}", tile.kind) };
     let words = content.get("en-US").unwrap();
     assert!(words.contains("Second tile") && !words.contains("First tile"), "{words}");
     assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Center, "a shape centres its words unless it says otherwise");
-    assert!(matches!(block(w, "Panel").kind, BlockKind::Shape { .. }), "a Normal state with no words draws none");
-    let BlockKind::Text { style, .. } = &block(w, "Note").kind else { panic!() };
+    assert!(matches!(on_master(&got.course, w, "Panel").kind, BlockKind::Shape { .. }), "a Normal state with no words draws none");
+    let BlockKind::Text { style, .. } = &on_master(&got.course, w, "Note").kind else { panic!() };
     assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Top, "a text box starts at the top");
 }
 
+/// The master behind `slide`.
+fn master<'a>(course: &'a Course, slide: &Slide) -> &'a SlideMaster {
+    let id = slide.base.slide_master_id.as_ref().expect("the slide has a master");
+    course.slide_masters.iter().find(|m| &m.id == id).expect("the master is in the course")
+}
+
+fn on_master<'a>(course: &'a Course, slide: &Slide, name: &str) -> &'a Block {
+    master(course, slide).blocks.iter().find(|b| b.base.name.as_deref() == Some(name)).unwrap_or_else(|| panic!("no {name} on the master"))
+}
+
 #[test]
-fn a_slides_layout_objects_show_behind_it_locked_and_placeholders_do_not() {
+fn layout_objects_with_states_stay_on_each_slide_with_what_is_in_front_of_them() {
+    let shape = |name: &str, states: &str| {
+        format!(r#"<rect g="g-{name}" name="{name}"><trigLst/><stateLst>{states}</stateLst><bG><solidFill><clr><srgbClr val="44546A"/></clr></solidFill></bG><loc l="0" t="0" r="420" b="540"/></rect>"#)
+    };
+    let hover = r#"<state name="Hover"><shapeLst><rect name="Live"><bG><solidFill><clr><srgbClr val="FF0000"/></clr></solidFill></bG><loc l="0" t="0" r="420" b="540"/></rect></shapeLst></state>"#;
+    let layout = format!(r#"<layout g="lay-g" internalG="lay1" name="Frame"><shapeLst>{}{}{}</shapeLst></layout>"#, shape("Back", ""), shape("Live", hover), shape("Front", ""));
+    let got = with_files(|f| f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes()).unwrap();
+    let w = welcome(&got.course);
+    assert_eq!(master(&got.course, w).name, "Frame");
+    assert_eq!(master(&got.course, w).blocks.len(), 1);
+    assert!(!on_master(&got.course, w, "Back").base.locked, "an author edits it there");
+    assert!(block(w, "Live").base.locked && block(w, "Front").base.locked);
+    assert!(block(w, "Live").base.layer_order < block(w, "Front").base.layer_order);
+    assert!(got.course.slides().filter(|s| s.base.slide_master_id.is_some()).count() > 1, "shared");
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn a_slides_layout_objects_are_its_masters_and_placeholders_do_not() {
     let layout = r#"<layout g="lay-g" internalG="lay1"><bg><solidFill><clr><srgbClr val="000132"/></clr></solidFill></bg><shapeLst>
   <rect g="lay-panel" name="Side panel"><trigLst/><stateLst/><bG><solidFill><clr><srgbClr val="44546A"/></clr></solidFill><noLine/></bG><loc l="0" t="0" r="420" b="540"/></rect>
   <ph g="lay-ph" name="Title placeholder"><trigLst/><stateLst/><loc l="20" t="20" r="400" b="80"/></ph>
@@ -219,15 +248,16 @@ fn a_slides_layout_objects_show_behind_it_locked_and_placeholders_do_not() {
     })
     .unwrap();
     let w = welcome(&got.course);
-    let panel = block(w, "Side panel");
-    assert!(panel.base.locked, "the layout's objects can't be moved on the slide");
+    let panel = on_master(&got.course, w, "Side panel");
+    assert!(w.base.blocks.iter().all(|b| !b.base.locked), "nothing of the layout is left on the slide");
     assert_eq!(panel.base.fill.as_ref().map(|c| c.as_str()), Some("#44546a"));
-    assert!(w.base.blocks.iter().all(|b| b.base.name.as_deref() != Some("Title placeholder")));
-    let tri = block(w, "Right Triangle");
+    assert!(w.base.blocks.iter().chain(&master(&got.course, w).blocks).all(|b| b.base.name.as_deref() != Some("Title placeholder")));
+    let tri = on_master(&got.course, w, "Right Triangle");
     assert!(matches!(tri.kind, BlockKind::Shape { shape: scormcraft_core::schema::ShapeKind::RightTriangle, .. }));
     assert_eq!(tri.base.rotation, 90.0);
-    // Behind everything the slide has.
-    assert!(w.base.blocks.iter().filter(|b| b.base.id != panel.base.id).all(|b| b.base.layer_order > panel.base.layer_order));
+    let background = master(&got.course, w).background.as_ref().and_then(|b| b.color.as_ref());
+    assert_eq!(background.map(|c| c.as_str()), Some("#000132"));
+    assert!(w.base.background.is_none(), "the slide shows its master's");
     assert!(got.course.check().is_ok());
 }
 
@@ -341,7 +371,7 @@ fn a_results_slide_uses_the_pass_mark_and_submits_results() {
     assert_eq!(s.base.triggers.len(), 1);
     assert_eq!(s.base.triggers[0].event, TriggerEvent::SlideStart);
     assert_eq!(s.base.triggers[0].actions, [TriggerAction::SubmitResults]);
-    assert_eq!(s.base.background.as_ref().and_then(|b| b.color.as_ref()).map(|c| c.as_str()), Some("#000132"));
+    assert_eq!(master(&got.course, s).background.as_ref().and_then(|b| b.color.as_ref()).map(|c| c.as_str()), Some("#000132"));
 }
 
 #[test]
@@ -1090,10 +1120,32 @@ fn a_state_drawn_as_a_picture_shows_it_as_the_background() {
     assert_eq!((bg["kind"].as_str(), bg["fit"].as_str()), (Some("image"), Some("cover")));
     assert!(bg["src"].as_str().is_some_and(|s| !s.is_empty()), "{bg}");
     assert!(!full.contains_key("fill"), "the photo, not the band's colour: {full:?}");
-    // A picture over a corner can't be the state's look.
-    assert!(hover("Corner").overrides.is_none_or(|o| !o.contains_key("background")));
-    assert!(has_note(&got, "pictures a state draws over part of its object were skipped"), "{:?}", got.notes);
+    // The band is drawn over it, placed from the tile's corner.
+    let band = StateExtras::of(&hover("Full")).expect("the band");
+    assert_eq!((band.width, band.height, band.blocks.len()), (256.0, 720.0, 1));
+    let b = &band.blocks[0].base;
+    assert_eq!((b.position.x, b.position.y, b.size.width, b.size.height), (22.0, 332.0, 211.0, 55.0));
+    // A picture over a corner isn't the tile's look: it is drawn there.
+    let corner = hover("Corner");
+    assert!(!corner.overrides.as_ref().unwrap().contains_key("background"));
+    let drawn = StateExtras::of(&corner).expect("the photo and the band").blocks;
+    assert!(matches!(drawn[0].kind, BlockKind::Image { .. }), "{drawn:?}");
+    assert_eq!((drawn.len(), drawn[0].base.size.width), (2, 100.0));
     assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn what_normal_adds_is_kept_and_the_same_picture_changes_nothing() {
+    let got = with_objects(
+        r#"<pic g="Prize" name="Prize" assetG="m-pic" initState="Normal"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst>
+<state name="Normal"><shapeLst><pic name="Prize" assetG="m-pic"><loc l="0" t="0" r="80" b="60"/></pic><rect name="Tag"><bG><solidFill><clr><srgbClr val="000000"/></clr></solidFill></bG><loc l="0" t="0" r="4" b="60"/></rect></shapeLst></state>
+<state name="Puppy"><shapeLst><pic name="Puppy" assetG="m-pic"><loc l="10" t="0" r="50" b="30"/></pic></shapeLst></state>
+</stateLst><loc l="100" t="200" r="180" b="260"/></pic>"#,
+    );
+    let b = block(slide(&got.course, "Second"), "Prize");
+    let state = |n: &str| b.base.states.iter().find(|s| s.name == n).cloned().unwrap_or_else(|| panic!("no {n}: {:?}", b.base.states));
+    assert_eq!(StateExtras::of(&state("normal")).expect("the tag").blocks.len(), 1);
+    assert_eq!(state("Puppy").overrides, None);
 }
 
 #[test]
@@ -1145,24 +1197,25 @@ fn a_layout_copied_onto_many_slides_and_layers_is_bounded() {
 }
 
 #[test]
-fn heavy_layout_objects_are_limited_by_their_size_not_only_their_number() {
+fn a_heavy_layout_on_many_layers_is_refused_in_words() {
     // 100 objects of 4,000 characters each: 400 KB a copy, on 4 slides and 200 layers.
     let text = "word ".repeat(800);
     let objects: String = (0..100).map(|i| format!(r#"<rect g="lo{i}" name="Layout {i}"><trigLst/><stateLst/><loc l="0" t="0" r="10" b="10"/><plain>{text}</plain></rect>"#)).collect();
     let layout = format!(r#"<layout g="lay-g" internalG="lay1"><shapeLst>{objects}</shapeLst></layout>"#);
     let layers: String = (0..50).map(|i| format!(r#"<sldLayer g="ly{i}" name="L{i}" layoutG="lay1"><shapeLst/></sldLayer>"#)).collect();
+    let started = std::time::Instant::now();
     let got = with_files(|f| {
         f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes();
         for p in ["story/slides/slide.xml", "story/slides/slide2.xml", "story/slides/slide3.xml", "story/slides/slide4.xml"] {
             let f = f.iter_mut().find(|(n, _)| n == p).unwrap();
             f.1 = String::from_utf8(f.1.clone()).unwrap().replace("</sldLayerLst>", &format!("{layers}</sldLayerLst>")).into_bytes();
         }
-    })
-    .unwrap();
-    let blocks: usize = got.course.slides().map(|s| s.base.blocks.len() + s.base.layers.iter().map(|l| l.blocks.len()).sum::<usize>()).sum();
-    assert!(blocks < 100 * 100, "{blocks} blocks");
-    assert!(has_note(&got, "limit for objects copied from layouts"), "{:?}", got.notes);
-    assert!(!welcome(&got.course).base.blocks.is_empty());
+    });
+    // What is copied stops at the limit, and a slide that still holds more
+    // than anyone could read is refused in words.
+    let error = got.expect_err("too heavy").to_string();
+    assert!(error.contains("holds too much to show"), "{error}");
+    assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
 }
 
 #[test]
@@ -1265,4 +1318,84 @@ fn two_library_items_of_one_size_take_two_different_files() {
         _ => panic!("not an image"),
     };
     assert_ne!(src("Q1"), src("Q2"));
+}
+
+#[test]
+fn triggers_on_the_quiz_score_come_over_with_only_the_variables_they_test() {
+    let own = r#"<var g="v-pct" name="Quiz1.ScorePercent" dataType="num" val="0" type="prop" propPath="_player.x.$PercentScore"/>
+        <var g="v-pass" name="Quiz1.PassPercent" dataType="num" val="0" type="prop" propPath="_player.x.$PassPercent"/>
+        <var g="v-pts" name="Quiz1.ScorePoints" dataType="num" val="0" type="prop" propPath="_player.x.$Score"/></varLst>"#;
+    let trigger = |data: &str| format!(r#"<trigLst><trig>{data}<condLst><trigCond op="gte" dataType="var" varG="v-pct" varG2="v-pass"/></condLst></trig></trigLst>"#);
+    let got = with_files(|f| {
+        replace(f, "story/story.xml", "</varLst>", own);
+        let go = r#"<data enabled="true" event="OnStart" action="jumpToSlide" actSubType="next"><slide/></data>"#;
+        replace(f, "story/slides/slide2.xml", "<trigLst></trigLst>", &trigger(go));
+    })
+    .unwrap();
+    let scores: Vec<_> = got.course.variables.iter().filter(|v| v.system).collect();
+    assert_eq!(scores.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(), ["Quiz1.ScorePercent", "Quiz1.PassPercent"]);
+    assert!(scores.iter().all(|v| v.score().is_some()));
+    let c = &slide(&got.course, "Second").base.triggers[0].conditions[0];
+    assert_eq!((&c.variable_id, c.compare_variable_id.as_ref()), (&scores[0].id, Some(&scores[1].id)));
+
+    // A trigger that tries to set the score is still left out, and says so.
+    let got = with_files(|f| {
+        replace(f, "story/story.xml", "</varLst>", own);
+        let set = r#"<trigLst><trig><data enabled="true" event="OnStart" action="adjustVar" actSubType="next"><other varG="v-pct" op="ass" dblVal="100" useVar="false"/></data></trig></trigLst>"#;
+        replace(f, "story/slides/slide2.xml", "<trigLst></trigLst>", set);
+    })
+    .unwrap();
+    assert!(got.course.variables.iter().all(|v| !v.system));
+    assert!(has_note(&got, "changes to Storyline's own variables"));
+}
+
+#[test]
+fn a_slide_listed_many_times_is_read_once() {
+    let objects = "<a/>".repeat(150_000);
+    let before = with_files(|_| {}).unwrap().course.slides().count();
+    let start = std::time::Instant::now();
+    let got = with_files(|f| {
+        replace(f, "story/slides/slide.xml", "</sld>", &format!("<other>{objects}</other></sld>"));
+        let story = f.iter_mut().find(|(p, _)| p == "story/story.xml").unwrap();
+        let text = String::from_utf8(story.1.clone()).unwrap();
+        let at = text.find("<sldId>").expect("a slide");
+        let end = at + text[at..].find("</sldId>").unwrap() + "</sldId>".len();
+        story.1 = format!("{}{}{}", &text[..end], text[at..end].repeat(1_000), &text[end..]).into_bytes();
+    })
+    .unwrap();
+    assert_eq!(got.course.slides().count(), before);
+    assert!(has_note(&got, "listed more than once"), "{:?}", got.notes);
+    assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
+}
+
+#[test]
+fn a_layout_that_is_slow_to_read_is_not_read_for_every_layer() {
+    // One object whose state lists 150,000 things that can't be kept: nothing comes out, and it takes time.
+    let junk = "<unknown/>".repeat(150_000);
+    let layout = format!(
+        r#"<layout g="lay-g" internalG="lay1"><shapeLst><rect g="lo" name="Slow"><trigLst/><stateLst><state name="Hover"><shapeLst><rect g="f"/>{junk}</shapeLst></state></stateLst><loc l="0" t="0" r="10" b="10"/></rect></shapeLst></layout>"#
+    );
+    let layers: String = (0..2_000).map(|i| format!(r#"<sldLayer g="ly{i}" name="L{i}" layoutG="lay1"><shapeLst/></sldLayer>"#)).collect();
+    let got = with_files(|f| {
+        f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes();
+        for p in ["story/slides/slide.xml", "story/slides/slide2.xml", "story/slides/slide3.xml", "story/slides/slide4.xml"] {
+            let f = f.iter_mut().find(|(n, _)| n == p).unwrap();
+            f.1 = String::from_utf8(f.1.clone()).unwrap().replace("</sldLayerLst>", &format!("{layers}</sldLayerLst>")).into_bytes();
+        }
+    })
+    .unwrap();
+    assert!(has_note(&got, "limit for objects copied from layouts"), "{:?}", got.notes);
+}
+
+#[test]
+fn a_state_can_add_a_drawn_shape() {
+    let got = with_objects(
+        r#"<rect g="Tile" name="Tile" initState="Normal"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst>
+<state name="Normal"><shapeLst><rect name="Tile"><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="0" t="0" r="200" b="100"/></rect></shapeLst></state>
+<state name="Hover"><shapeLst><rect name="Tile"><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="0" t="0" r="200" b="100"/></rect><star name="Star"><bG><solidFill><clr><srgbClr val="FFCC00"/></clr></solidFill></bG><loc l="10" t="20" r="50" b="60"/></star></shapeLst></state>
+</stateLst><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="100" t="200" r="300" b="300"/></rect>"#,
+    );
+    let hover = block(slide(&got.course, "Second"), "Tile").base.states.iter().find(|s| s.name == "hover").cloned().expect("hover");
+    let drawn = StateExtras::of(&hover).expect("the star").blocks;
+    assert!(matches!(&drawn[..], [b] if matches!(b.kind, BlockKind::Svg { .. }) && b.base.position.x == 10.0), "{drawn:?}");
 }

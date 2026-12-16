@@ -140,8 +140,13 @@ fn grade_matching(marks: &Marks, pairs: &[MatchPair], chosen: &BTreeMap<Id, Id>)
     if pairs.iter().any(|p| !chosen.contains_key(&p.id)) {
         return Err(GradeError::Incomplete);
     }
-    let right = pairs.iter().filter(|p| chosen.get(&p.id) == Some(&p.id)).count();
-    let first_wrong = pairs.iter().find(|p| chosen.get(&p.id) != Some(&p.id));
+    // Two terms can have the same answer, and a learner can't tell its tiles apart.
+    let fits = |p: &MatchPair| {
+        let picked = chosen.get(&p.id);
+        picked == Some(&p.id) || pairs.iter().any(|o| Some(&o.id) == picked && o.matches == p.matches)
+    };
+    let right = pairs.iter().filter(|p| fits(p)).count();
+    let first_wrong = pairs.iter().find(|p| !fits(p));
     Ok(marks.proportional(right, pairs.len(), first_wrong.and_then(|p| p.feedback.clone())))
 }
 
@@ -259,6 +264,19 @@ mod tests {
         assert_eq!(g.feedback.unwrap().get("en"), Some("c is 3"));
         let partial = BTreeMap::from([(id(1), id(1))]);
         assert_eq!(grade_question(&m, &Answer::Pairs(partial)), Err(GradeError::Incomplete));
+    }
+
+    /// Two "Warning" tiles look the same: either fits either term.
+    #[test]
+    fn matching_takes_either_of_two_equal_answers() {
+        let m = q(json!({ "type": "matching", "pairs": [
+            { "id": id(1).to_string(), "prompt": { "en": "triangle" }, "match": { "en": "Warning" } },
+            { "id": id(2).to_string(), "prompt": { "en": "siren" }, "match": { "en": "Warning" } },
+            { "id": id(3).to_string(), "prompt": { "en": "circle" }, "match": { "en": "You must" } }
+        ]}));
+        let grade = |a, b, c| grade_question(&m, &Answer::Pairs(BTreeMap::from([(id(1), id(a)), (id(2), id(b)), (id(3), id(c))]))).unwrap().correct;
+        assert!(grade(2, 1, 3));
+        assert!(!grade(3, 1, 2));
     }
 
     #[test]

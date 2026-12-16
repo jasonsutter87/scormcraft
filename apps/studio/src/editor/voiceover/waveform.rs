@@ -12,6 +12,8 @@ use super::peaks::Peaks;
 use super::{edit_cues, Vo, MAX_PPS, MIN_PPS};
 use crate::editor::icons::Icon;
 use crate::editor::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// Height of the drawn waveform, in px.
 const WAVE_H: f64 = 112.0;
@@ -192,25 +194,25 @@ pub fn Waveform(peaks: Peaks, cues: Vec<CaptionCue>, duration: f64) -> Element {
             TimeReadout { duration }
             span { class: "studio-spacer" }
             if let Some((a, b)) = selection {
-                span { class: "vo-sel-label", "Highlighted {clock(a)} – {clock(b)}" }
+                span { class: "vo-sel-label", {trf!("Highlighted {from} – {to}", from = clock(a), to = clock(b))} }
                 button { r#type: "button", class: "studio-button ghost small", onclick: move |_| vo.play(a, Some(b)),
-                    Icon { name: "play", size: 12 } "Play"
+                    Icon { name: "play", size: 12 } {tr("Play")}
                 }
-                button { r#type: "button", class: "studio-button small", title: "Make the highlighted part a subtitle (Enter)",
+                button { r#type: "button", class: "studio-button small", title: tr("Make the highlighted part a subtitle (Enter)"),
                     onclick: { let loc = locale.clone(); move |_| add_from_selection(doc, vo, &loc, a, b, duration) },
-                    Icon { name: "captions", size: 14 } "Add subtitle"
+                    Icon { name: "captions", size: 14 } {tr("Add subtitle")}
                 }
             } else {
-                span { class: "vo-hint", "Drag across the waveform, or Shift+arrows in it, to highlight a part, then add it as a subtitle" }
+                span { class: "vo-hint", {tr("Drag across the waveform, or Shift+arrows in it, to highlight a part, then add it as a subtitle")} }
             }
             span { class: "vo-zoom",
-                button { r#type: "button", class: "tool", title: "Zoom out", "aria-label": "Zoom out", onclick: move |_| { let z = (*vo.pps.peek() / 1.5).max(MIN_PPS); vo.pps.set(z) }, Icon { name: "zoom-out", size: 16 } }
-                input { r#type: "range", min: "{MIN_PPS}", max: "{MAX_PPS}", step: "1", value: "{pps}", "aria-label": "Zoom",
+                button { r#type: "button", class: "tool", title: tr("Zoom out"), "aria-label": tr("Zoom out"), onclick: move |_| { let z = (*vo.pps.peek() / 1.5).max(MIN_PPS); vo.pps.set(z) }, Icon { name: "zoom-out", size: 16 } }
+                input { r#type: "range", min: "{MIN_PPS}", max: "{MAX_PPS}", step: "1", value: "{pps}", "aria-label": tr("Zoom"),
                     oninput: move |e| if let Ok(v) = e.value().parse::<f64>() { vo.pps.set(v) } }
-                button { r#type: "button", class: "tool", title: "Zoom in", "aria-label": "Zoom in", onclick: move |_| { let z = (*vo.pps.peek() * 1.5).min(MAX_PPS); vo.pps.set(z) }, Icon { name: "zoom", size: 16 } }
+                button { r#type: "button", class: "tool", title: tr("Zoom in"), "aria-label": tr("Zoom in"), onclick: move |_| { let z = (*vo.pps.peek() * 1.5).min(MAX_PPS); vo.pps.set(z) }, Icon { name: "zoom", size: 16 } }
             }
         }
-        div { class: "vo-wave-scroll", tabindex: "0", "aria-label": "Waveform. Space plays. Left and right arrows move the playhead; with Shift they highlight. Enter adds the highlight as a subtitle. Delete removes the chosen subtitle.", onkeydown: on_key,
+        div { class: "vo-wave-scroll", tabindex: "0", "aria-label": tr("Waveform. Space plays. Left and right arrows move the playhead; with Shift they highlight. Enter adds the highlight as a subtitle. Delete removes the chosen subtitle."), onkeydown: on_key,
             div { class: "vo-wave", style: "width:{width}px;",
                 div { class: "vo-ruler",
                     for s in marks {
@@ -255,7 +257,7 @@ fn add_from_selection(doc: Doc, mut vo: Vo, locale: &scormcraft_core::LocaleKey,
             vo.chosen.set(Some(id.clone()));
             super::subtitles::focus_text(&id);
         }
-        None => vo.fail("That part is already covered by a subtitle. Highlight a part with no subtitle yet."),
+        None => vo.fail(tr("That part is already covered by a subtitle. Highlight a part with no subtitle yet.")),
     }
 }
 
@@ -272,8 +274,8 @@ fn PlayButton() -> Element {
     let vo = use_context::<Vo>();
     let playing = (vo.playing)();
     rsx! {
-        button { r#type: "button", class: "vo-play", title: if playing { "Pause (Space)" } else { "Play (Space)" },
-            "aria-label": if playing { "Pause" } else { "Play" }, onclick: move |_| vo.toggle(),
+        button { r#type: "button", class: "vo-play", title: if playing { tr("Pause (Space)") } else { tr("Play (Space)") },
+            "aria-label": if playing { tr("Pause") } else { tr("Play") }, onclick: move |_| vo.toggle(),
             Icon { name: if playing { "pause" } else { "play" }, size: 16 }
         }
     }

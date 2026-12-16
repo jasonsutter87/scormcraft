@@ -1,6 +1,7 @@
 //! The running player: owns the engine, drives its clock, routes learner
 //! input to it, and carries out its effects.
 
+use crate::i18n::tr;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -10,19 +11,25 @@ use scormcraft_core::schema::{
 };
 use scormcraft_core::{Id, LocaleKey};
 use scormcraft_player::{Answer, Effect, Input, Player as Engine, Refusal};
-use scormcraft_render::components::{BlockEvent, Captions, Env, MorphFrom, ReducedMotion, Reflow, Stage, View};
+use scormcraft_render::components::{BlockEvent, Captions, Env, Glossary, MorphFrom, ReducedMotion, Reflow, Stage, View};
+use scormcraft_core::schema::{GlossaryEntry, Question};
+use scormcraft_render::terms::TermIndex;
 use scormcraft_render::css::{Assets, BaseUrl};
 
 use crate::chrome::{activation_stays_here, Bar};
 use crate::dialog::Dialog;
+use crate::captions::CaptionSettings;
 use crate::focus;
+use crate::prefs::{self, CaptionLook, CaptionPrefs, Prefs};
+use crate::icons::{self, Icon};
+use crate::guard::{mobile_device, use_video_guard, GuardDialog};
 use crate::lms::{self, Lms};
 use crate::look::look;
 use crate::narration::{Narration, Want};
 use crate::panels::{available, Popup, SideContent, SidePanel};
 use crate::quiz::{unanswered, FeedbackDialog, QuizPanel};
 use crate::shell::{use_shell, Exit, Shell};
-use crate::transition::{self, moves, Incoming, Leaving, Outgoing};
+use crate::transition::{self, moves_going, Incoming, Leaving, Outgoing};
 
 pub const STYLES: &str = include_str!("player.css");
 
@@ -52,19 +59,29 @@ pub struct Ctl {
     pub engine: Signal<Engine>,
     pub view: Signal<View>,
     pub toast: Signal<Option<Toast>>,
+    /// The glossary entry the learner asked about, and what had focus then.
+    term: Signal<Option<(GlossaryEntry, Option<focus::Focusable>)>>,
     pub last_grade: Signal<Option<Graded>>,
     /// Whether the feedback dialog for `last_grade` is up.
     pub feedback_open: Signal<bool>,
-    /// Counts "Try again", so the answer inputs start over.
-    pub retry_epoch: Signal<u32>,
+    /// The last answer checked to each of this slide's questions.
+    pub grades: Signal<BTreeMap<Id, Graded>>,
+    /// Counts "Try again" by question, so its answer inputs start over.
+    pub retries: Signal<BTreeMap<Id, u32>>,
     /// The answers the learner has entered and not yet submitted.
     pub drafts: Signal<BTreeMap<Id, Answer>>,
+    /// The answers last checked on this slide, right or wrong.
+    pub(crate) checked: Signal<BTreeMap<Id, Answer>>,
     /// Playback speed of the slide clock and the media.
     pub speed: Signal<f64>,
     /// Volume, 0 to 1.
     pub volume: Signal<f64>,
     pub muted: Signal<bool>,
     pub locale: Signal<String>,
+    /// How the learner wants subtitles to look.
+    pub caption: Signal<CaptionPrefs>,
+    /// Whether the learner's choices are kept for next time.
+    remember: bool,
     /// Base URL that relative media paths resolve against.
     pub base: Signal<String>,
     /// The slide's voiceover audio.
@@ -73,31 +90,63 @@ pub struct Ctl {
     layer_focus: Signal<Vec<Option<crate::focus::Focusable>>>,
     /// The LMS the course runs in, if any.
     lms: Signal<Option<Lms>>,
+    /// Whether the video guard's "Please wait" dialog is up.
+    pub guard_open: Signal<bool>,
 }
 
 impl Ctl {
     pub fn send(mut self, input: Input) {
-        let submitted = match &input {
-            Input::Submit { id, answer } => Some((id.clone(), answer.clone())),
-            _ => None,
+        // Each answer with its question, found before a trigger leaves the slide.
+        let submitted: Vec<(Question, Answer)> = {
+            let answers: Vec<(&Id, &Answer)> = match &input {
+                Input::Submit { id, answer } => vec![(id, answer)],
+                Input::SubmitSet { answers } => answers.iter().map(|(id, a)| (id, a)).collect(),
+                _ => Vec::new(),
+            };
+            let engine = self.engine.peek();
+            let questions = if answers.is_empty() { Vec::new() } else { engine.slide_questions() };
+            answers.into_iter().filter_map(|(id, a)| Some(((*questions.iter().find(|q| &q.base.id == id)?).clone(), a.clone()))).collect()
         };
-        let effects = self.engine.write().handle(input);
+        let whole = matches!(input, Input::SubmitSet { .. });
+        let effects = {
+            let mut engine = self.engine.write();
+            // The video guard's timers run on the wall clock.
+            engine.set_wall_clock(scormcraft_platform::epoch_ms());
+            engine.handle(input)
+        };
+        // The wait is over: the dialog has nothing left to say.
+        if *self.guard_open.peek() && self.engine.peek().video_guard_wait().is_none() {
+            self.guard_open.set(false);
+        }
         self.sync();
+        for e in &effects {
+            if let Effect::Graded { id, .. } = e {
+                if let Some((_, answer)) = submitted.iter().find(|(q, _)| &q.base.id == id) {
+                    self.checked.write().insert(id.clone(), answer.clone());
+                }
+            }
+        }
+        // What was said before the verdict ("Nothing left to submit.") is over.
+        if effects.iter().any(|e| matches!(e, Effect::Graded { .. })) {
+            self.toast.set(None);
+        }
         // A graded answer goes to the LMS as it is given.
-        if let (Some((qid, answer)), Some(lms)) = (submitted, self.lms.peek().clone()) {
+        if let Some(lms) = self.lms.peek().clone() {
             for e in &effects {
                 if let Effect::Graded { id, grade, attempts, .. } = e {
-                    if *id == qid {
-                        let engine = self.engine.peek();
-                        if let Some(q) = engine.slide_questions().into_iter().find(|q| &q.base.id == id) {
-                            lms.answered(q, &answer, grade, *attempts);
-                        }
+                    if let Some((q, answer)) = submitted.iter().find(|(q, _)| &q.base.id == id) {
+                        lms.answered(q, answer, grade, *attempts);
                     }
                 }
             }
         }
         let changed = effects.iter().any(|e| matches!(e, Effect::SlideEntered { .. } | Effect::Status { .. } | Effect::Graded { .. }));
         for e in effects {
+            // "When the answer is wrong, submit" would answer for ever. One
+            // question may still send the others.
+            if whole && matches!(e, Effect::SubmitAnswers) {
+                continue;
+            }
             self.apply(e);
         }
         self.narrate();
@@ -153,13 +202,34 @@ impl Ctl {
         self.narration.sync(want);
     }
 
+    /// Keep a choice for next time, where the player does that.
+    fn keep(self, change: impl FnOnce(&mut Prefs)) {
+        if self.remember {
+            prefs::update(change);
+        }
+    }
+
+    /// Subtitles on or off.
+    pub fn set_captions(self, on: bool) {
+        self.send(Input::SetCaptions { on });
+        self.keep(|p| p.subtitles = Some(on));
+    }
+
+    /// How subtitles look.
+    pub fn set_caption_look(mut self, caption: CaptionPrefs) {
+        self.caption.set(caption);
+        self.keep(|p| p.caption = caption);
+    }
+
     pub fn set_speed(mut self, speed: f64) {
         self.speed.set(speed);
+        self.keep(|p| p.speed = Some(speed));
         self.levels();
     }
 
     pub fn set_volume(mut self, volume: f64) {
         self.volume.set(volume.clamp(0.0, 1.0));
+        self.keep(|p| p.volume = Some(volume));
         self.muted.set(false);
         self.levels();
     }
@@ -177,10 +247,13 @@ impl Ctl {
     }
 
     /// Submit the answers entered on this slide, from one button outside the
-    /// questions. Questions already answered right are left alone.
-    pub fn submit_all(self) {
+    /// questions. Questions already answered right are left alone, and so are
+    /// answers that were checked and not changed since: trying again with the
+    /// same one would only cost an attempt.
+    pub fn submit_all(mut self) {
         let questions: Vec<_> = self.engine.read().slide_questions().into_iter().cloned().collect();
-        let mut sent = false;
+        let mut answers = Vec::new();
+        let mut open = false;
         for q in questions {
             let id = q.base.id.clone();
             if self.engine.read().state().answers.get(&id).is_some_and(|r| r.grade.correct) {
@@ -188,15 +261,27 @@ impl Ctl {
             }
             let answer = self.drafts.peek().get(&id).cloned().or_else(|| unanswered(&q.kind));
             match answer {
-                Some(answer) => {
-                    sent = true;
-                    self.send(Input::Submit { id, answer });
-                }
-                None => self.info(rejected_text(true)),
+                Some(answer) if self.checked.peek().get(&id) == Some(&answer) => {}
+                Some(answer) => answers.push((id, answer)),
+                None => open = true,
             }
         }
-        if !sent && self.toast.peek().is_none() {
-            self.info("Nothing left to submit.");
+        let ids: Vec<Id> = answers.iter().map(|(id, _)| id.clone()).collect();
+        let sent = !ids.is_empty();
+        let slide = self.engine.peek().current_slide().id().clone();
+        if sent {
+            self.send(Input::SubmitSet { answers });
+        }
+        if open && self.engine.peek().current_slide().id() == &slide {
+            self.info(rejected_text(true));
+        }
+        let wrong = ids.iter().find_map(|id| self.grades.peek().get(id).filter(|g| !g.grade.correct).cloned());
+        // One message for all of them: the first that needs another look.
+        if wrong.is_some() {
+            self.last_grade.set(wrong);
+        }
+        if !sent && !open {
+            self.info(tr("Nothing left to submit."));
         }
     }
 
@@ -215,7 +300,7 @@ impl Ctl {
             let _ = w.close();
         }
         // Still here: the browser keeps a window it didn't open by script.
-        self.info(if self.in_lms() { "Your progress is saved. You can close this window now." } else { "You can close this window now." });
+        self.info(if self.in_lms() { tr("Your progress is saved. You can close this window now.") } else { tr("You can close this window now.") });
     }
 
     /// The learner chose to hear the narration.
@@ -254,9 +339,12 @@ impl Ctl {
         match effect {
             Effect::SlideEntered { .. } => {
                 self.last_grade.set(None);
+                self.grades.write().clear();
                 self.feedback_open.set(false);
                 self.drafts.write().clear();
+                self.checked.write().clear();
                 self.toast.set(None);
+                self.term.set(None);
                 // The new slide's media start at the learner's speed and volume.
                 let (volume, speed) = (if *self.muted.peek() { 0.0 } else { *self.volume.peek() }, *self.speed.peek());
                 spawn(async move {
@@ -288,10 +376,13 @@ impl Ctl {
                 self.toast.set(Some(Toast { text, style }));
             }
             Effect::Graded { id, grade, attempts, attempts_left } => {
-                self.last_grade.set(Some(Graded { id, grade, attempts, left: attempts_left }));
+                let graded = Graded { id, grade, attempts, left: attempts_left };
+                self.grades.write().insert(graded.id.clone(), graded.clone());
+                self.last_grade.set(Some(graded));
                 self.feedback_open.set(true);
             }
             Effect::AnswerRejected { incomplete, .. } => self.info(rejected_text(incomplete)),
+            Effect::Refused { reason: Refusal::VideoGuard } => self.guard_open.set(true),
             Effect::Refused { reason } => {
                 if let Some(text) = refusal_text(reason) {
                     self.info(text);
@@ -304,9 +395,17 @@ impl Ctl {
             Effect::ExitCourse => self.leave(),
             Effect::TriggerLimit { slide_id } => {
                 trigger_limit_log(&slide_id);
-                self.info("Something on this slide kept repeating, so it was stopped.");
+                self.info(tr("Something on this slide kept repeating, so it was stopped."));
             }
             _ => {}
+        }
+    }
+
+    /// Put the definition away, and focus back where it was.
+    fn close_term(mut self) {
+        let open = self.term.write().take();
+        if let Some((_, back)) = open {
+            focus::focus_later(back);
         }
     }
 
@@ -317,17 +416,17 @@ impl Ctl {
 }
 
 fn rejected_text(incomplete: bool) -> &'static str {
-    if incomplete { "Please answer before submitting." } else { "That answer can't be accepted." }
+    if incomplete { tr("Please answer before submitting.") } else { tr("That answer can't be accepted.") }
 }
 
 /// What the learner is told when the engine refuses. The rest (at the start
 /// or end, back not allowed, an unknown trigger target) pass silently.
 fn refusal_text(reason: Refusal) -> Option<&'static str> {
     Some(match reason {
-        Refusal::SlideIncomplete => "Finish this slide to continue.",
-        Refusal::Locked => "Navigation is locked for now.",
-        Refusal::NotVisited | Refusal::SceneLocked => "That part of the course isn't available yet.",
-        Refusal::NoAttemptsLeft => "No attempts left for this question.",
+        Refusal::SlideIncomplete => tr("Finish this slide to continue."),
+        Refusal::Locked => tr("Navigation is locked for now."),
+        Refusal::NotVisited | Refusal::SceneLocked => tr("That part of the course isn't available yet."),
+        Refusal::NoAttemptsLeft => tr("No attempts left for this question."),
         _ => return None,
     })
 }
@@ -495,6 +594,31 @@ fn swipe(dx: f64, dy: f64, ms: f64, vertical: bool) -> Option<SwipeDirection> {
 }
 
 #[cfg(test)]
+mod change_tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn going_back_undoes_a_transition_that_says_so() {
+        let id = |n: u8| format!("0000000{n}-0000-4000-8000-000000000000");
+        let slide = |n: u8, kind: &str, back: bool| json!({ "id": id(n), "name": "S", "type": "content", "transition": { "type": kind, "reverseOnBack": back } });
+        let course: Course = serde_json::from_value(json!({
+            "id": id(9), "metadata": { "title": { "en": "T" }, "language": "en" },
+            "scenes": [{ "id": id(8), "name": "S", "slides": [slide(1, "fade", false), slide(2, "push", true), slide(3, "zoom", false)] }]
+        }))
+        .unwrap();
+        let go = |a: u8, b: u8| {
+            let (t, back) = transition_between(&course, &Id::try_from(id(a)).unwrap(), &Id::try_from(id(b)).unwrap());
+            (t.unwrap().kind, back)
+        };
+        assert_eq!(go(1, 2), (TransitionType::Push, false));
+        assert_eq!(go(2, 1), (TransitionType::Push, true));
+        assert_eq!(go(3, 2), (TransitionType::Push, false), "zoom doesn't ask to be undone");
+        assert_eq!(go(3, 1), (TransitionType::Fade, false));
+    }
+}
+
+#[cfg(test)]
 mod swipe_tests {
     use super::*;
 
@@ -519,6 +643,39 @@ fn prefers_reduced_motion() -> bool {
         .is_some_and(|m| m.matches())
 }
 
+/// The player's handle, for a component that provides it: the engine `start`
+/// makes, at rest.
+pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: String, liked: &Prefs, remember: bool, session: Option<Lms>) -> Ctl {
+    let engine = use_signal(start);
+    let view = use_signal(View::default);
+    let locale = use_signal(|| language);
+    let base = use_signal(|| base);
+    let narration = use_hook(Narration::new);
+    Ctl {
+        engine,
+        view,
+        toast: use_signal(|| None),
+        term: use_signal(|| None),
+        last_grade: use_signal(|| None),
+        feedback_open: use_signal(|| false),
+        grades: use_signal(BTreeMap::new),
+        retries: use_signal(BTreeMap::new),
+        drafts: use_signal(BTreeMap::new),
+        checked: use_signal(BTreeMap::new),
+        speed: use_signal(|| liked.speed.unwrap_or(1.0)),
+        volume: use_signal(|| liked.volume.unwrap_or(1.0)),
+        muted: use_signal(|| false),
+        locale,
+        caption: use_signal(|| liked.caption),
+        remember,
+        base,
+        narration,
+        layer_focus: use_signal(Vec::new),
+        lms: use_signal(|| session),
+        guard_open: use_signal(|| false),
+    }
+}
+
 /// Play `course`. `start_at` opens a particular slide first; whether the
 /// learner may jump there follows the course's navigation rules.
 ///
@@ -538,7 +695,12 @@ pub fn Player(
     /// An xAPI launch, from [`crate::xapi_start`]. Wins over `lms`.
     #[props(default)] xapi: Option<crate::XapiStart>,
     #[props(default)] showing: Option<Signal<Option<Id>>>,
+    /// Keep the learner's volume, speed and subtitle choices on this device.
+    /// Off in an author's preview, which shows the course as designed.
+    #[props(default)] remember: bool,
 ) -> Element {
+    // The player's own words follow the course's language.
+    crate::i18n::set(crate::i18n::lang_for(course.metadata.language.as_str()));
     // Text under the course's minimum size is shown at it.
     let course = use_hook(move || match course.a11y {
         Some(_) => {
@@ -563,38 +725,27 @@ pub fn Player(
             (session, resume)
         }
     });
-    let engine = use_signal(|| match resume.state.clone() {
-        Some(saved) => Engine::resume(course.clone(), saved),
-        None => Engine::new(course.clone(), seed),
-    });
-    let view = use_signal(View::default);
-    let locale = use_signal(|| course.metadata.language.to_string());
-    let base_url = use_signal(|| base.clone());
-    let narration = use_hook(Narration::new);
-    let ctl = Ctl {
-        engine,
-        view,
-        toast: use_signal(|| None),
-        last_grade: use_signal(|| None),
-        feedback_open: use_signal(|| false),
-        retry_epoch: use_signal(|| 0),
-        drafts: use_signal(BTreeMap::new),
-        speed: use_signal(|| 1.0),
-        volume: use_signal(|| 1.0),
-        muted: use_signal(|| false),
-        locale,
-        base: base_url,
-        narration,
-        layer_focus: use_signal(Vec::new),
-        lms: use_signal(|| session.clone()),
+    let layout = course.theme.player.clone().unwrap_or_default().resolve();
+    let liked = use_hook(|| if remember { prefs::load().for_layout(&layout) } else { Prefs::default() });
+    let start = || {
+        let mut engine = match resume.state.clone() {
+            Some(saved) => Engine::resume(course.clone(), saved),
+            None => Engine::new(course.clone(), seed),
+        };
+        engine.set_mobile_device(mobile_device());
+        if let Some(on) = liked.subtitles {
+            engine.handle(Input::SetCaptions { on });
+        }
+        engine
     };
+    let ctl = use_ctl(start, base.clone(), course.metadata.language.to_string(), &liked, remember, session.clone());
+    let Ctl { engine, view, narration, locale, .. } = ctl;
     use_hook(move || {
         if ctl.lms.peek().is_some() {
             lms::on_exit(move || ctl.track(true));
         }
     });
     use_drop(move || narration.stop());
-    let layout = course.theme.player.clone().unwrap_or_default().resolve();
     let look = look(&course, &layout);
     let shell = use_shell(layout);
 
@@ -609,12 +760,25 @@ pub fn Player(
         editing: false,
     });
     use_context_provider(|| ctl);
+    // The glossary's words are marked in slide text, unless the author said not to.
+    let words = use_memo(move || {
+        let course = course_signal.read();
+        let config = course.player.as_ref().filter(|p| p.glossary_in_text);
+        TermIndex::new(config.map(|p| p.glossary.as_slice()).unwrap_or_default())
+    });
+    let mut term = ctl.term;
+    let show = use_callback(move |i: usize| {
+        let entry = course_signal.peek().player.as_ref().and_then(|p| p.glossary.get(i).cloned());
+        term.set(entry.map(|e| (e, focus::active())));
+    });
+    use_context_provider(|| Glossary { index: words, show });
     // Reduced motion, from the course or the learner's system setting.
     let reduced = course.a11y.as_ref().is_some_and(|a| a.reduced_motion) || prefers_reduced_motion();
     use_context_provider(|| ReducedMotion(reduced));
     // Back to the slide the LMS has, if the saved position no longer is it.
     let restore = resume.location.and_then(|l| Id::try_from(l).ok()).filter(|l| l != engine.read().current_slide().id());
     use_engine_clock(ctl, start_at.or(restore));
+    use_video_guard(ctl);
     use_effect(move || {
         let Some(mut showing) = showing else { return };
         let id = engine.read().current_slide().id().clone();
@@ -628,7 +792,7 @@ pub fn Player(
     let has_quiz = !engine.read().slide_questions().is_empty();
     let layout = shell.layout();
     let phone = *shell.phone.read();
-    let modal = shell.modal() || *ctl.feedback_open.read();
+    let modal = shell.modal() || *ctl.feedback_open.read() || *ctl.guard_open.read();
 
     // On a phone the controls move to the bottom bar, the title stays on top.
     let (top, bottom) = if phone && layout.phone_bottom_bar {
@@ -642,6 +806,7 @@ pub fn Player(
     let sheet = layout.phone_panels == PhonePanels::Sheet;
     let popup = *shell.popup.read();
     let exit = *shell.exit.read();
+    let caption = *ctl.caption.read();
     let mut shell_phone = shell.phone;
 
     if exit == Exit::Left {
@@ -654,12 +819,16 @@ pub fn Player(
 
     rsx! {
         div {
+            id: ROOT_ID,
             class: "scormcraft-player",
             style: "{look.style}",
             "data-scheme": look.scheme,
             "data-density": look.density,
             "data-contrast": contrast,
             "data-phone": "{phone}",
+            // The subtitles a browser draws over a video follow these too.
+            "data-caption-size": caption.size.slug(),
+            "data-caption-look": caption.look.slug(),
             // Not a tab stop (it has no ring to show), but it can hold focus so
             // the arrow keys work from the start and after a panel closes.
             tabindex: "-1",
@@ -683,7 +852,10 @@ pub fn Player(
                 // Escape closes the lightbox, else the layer on top if it is a dialog.
                 // Escape the player used goes no further: a page around it
                 // (the studio's slide show) would close on it too.
-                if e.key() == Key::Escape && ctl.engine.read().state().lightbox.is_some() {
+                if e.key() == Key::Escape && ctl.term.read().is_some() {
+                    e.stop_propagation();
+                    ctl.close_term();
+                } else if e.key() == Key::Escape && ctl.engine.read().state().lightbox.is_some() {
                     e.stop_propagation();
                     ctl.send(Input::CloseLightbox);
                 } else if e.key() == Key::Escape {
@@ -708,15 +880,17 @@ pub fn Player(
                         SidePanel { region: RegionName::Left }
                     }
                     main { class: "scormcraft-main",
+                        ReturnToQuestion {}
                         div { class: "scormcraft-stagearea",
                             if ctl.engine.read().state().lightbox.is_some() {
                                 button {
                                     r#type: "button",
                                     class: "scormcraft-button scormcraft-lightbox-close",
                                     onclick: move |_| ctl.send(Input::CloseLightbox),
-                                    "Close"
+                                    {tr("Close")}
                                 }
                             }
+                            DefinitionCard {}
                             Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
                         }
                         if phone {
@@ -739,11 +913,51 @@ pub fn Player(
             if let Some(panel) = popup {
                 Popup { panel }
             }
+            if *shell.captions.read() {
+                CaptionSettings {}
+            }
             if exit == Exit::Asking {
                 ExitDialog {}
             }
             if *ctl.feedback_open.read() {
                 FeedbackDialog {}
+            }
+            if *ctl.guard_open.read() {
+                GuardDialog {}
+            }
+        }
+    }
+}
+
+/// The player itself, which takes focus when what had it goes away.
+pub(crate) const ROOT_ID: &str = "scormcraft-player";
+
+/// While the learner reviews a wrong answer: the way back to the question.
+/// Its own line over the slide, so every player layout has it.
+#[component]
+fn ReturnToQuestion() -> Element {
+    let ctl = use_context::<Ctl>();
+    let shown = {
+        let engine = ctl.engine.read();
+        engine.state().review_return.is_some() && engine.state().lightbox.is_none()
+    };
+    if !shown {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "scormcraft-review-return",
+            button {
+                r#type: "button",
+                class: "scormcraft-button",
+                // An arrow key pressed on it changes slides as anywhere; Enter and Space are its own.
+                onkeydown: activation_stays_here,
+                onclick: move |_| {
+                    ctl.send(Input::ReturnFromReview);
+                    // The button goes; the arrow keys must still work.
+                    focus::focus_id_later(ROOT_ID);
+                },
+                Icon { path: icons::PREV, size: 18, stroke: 2.2 }
+                span { {tr("Back to the question")} }
             }
         }
     }
@@ -762,7 +976,7 @@ fn DrawerView(region: RegionName, sheet: bool) -> Element {
     let class = if sheet { "scormcraft-drawer sheet" } else { "scormcraft-drawer" };
     rsx! {
         div { class: "scormcraft-scrim", onclick: move |_| shell.drawer.set(None) }
-        Dialog { label: "Course panels", class, on_close: move |_| shell.drawer.set(None),
+        Dialog { label: tr("Course panels"), class, on_close: move |_| shell.drawer.set(None),
             SideContent { region, phone: true }
         }
     }
@@ -775,11 +989,11 @@ fn ExitDialog() -> Element {
     let mut shell = use_context::<Shell>();
     rsx! {
         div { class: "scormcraft-scrim", onclick: move |_| shell.exit.set(Exit::Closed) }
-        Dialog { label: "Leave the course?", class: "scormcraft-modal", on_close: move |_| shell.exit.set(Exit::Closed),
-            h2 { "Leave the course?" }
-            p { "Your progress is saved. Next time you'll pick up right where you left off." }
+        Dialog { label: tr("Leave the course?"), class: "scormcraft-modal", on_close: move |_| shell.exit.set(Exit::Closed),
+            h2 { {tr("Leave the course?")} }
+            p { {tr("Your progress is saved. Next time you'll pick up right where you left off.")} }
             div { class: "scormcraft-modal-actions",
-                button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), "Stay" }
+                button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), {tr("Stay")} }
                 button {
                     r#type: "button",
                     class: "scormcraft-button",
@@ -787,7 +1001,7 @@ fn ExitDialog() -> Element {
                         ctl.leave();
                         shell.exit.set(Exit::Left);
                     },
-                    "Exit course"
+                    {tr("Exit course")}
                 }
             }
         }
@@ -802,11 +1016,11 @@ fn ExitedView() -> Element {
     rsx! {
         div { class: "scormcraft-message", role: "status",
             div { class: "scormcraft-exited",
-                h1 { "You have left the course" }
-                p { "Your progress is saved. You can close this window." }
+                h1 { {tr("You have left the course")} }
+                p { {tr("Your progress is saved. You can close this window.")} }
                 // An LMS session ends for good; a course on its own can go on.
                 if !ctl.in_lms() {
-                    button { r#type: "button", class: "scormcraft-button", onclick: move |_| shell.exit.set(Exit::Closed), "Return to the course" }
+                    button { r#type: "button", class: "scormcraft-button", onclick: move |_| shell.exit.set(Exit::Closed), {tr("Return to the course")} }
                 }
             }
         }
@@ -823,7 +1037,16 @@ fn CaptionsBelow() -> Element {
         return rsx! {};
     }
     let text = e.caption_now(&locale).map(|c| c.text.clone()).unwrap_or_default();
-    rsx! { div { class: "scormcraft-captions-below", "aria-live": "polite", "aria-atomic": "true", "{text}" } }
+    let style = ctl.caption.read().over(course_captions(&e));
+    let fill = (style.background_opacity * 100.0).round();
+    // The course's own colours are for over the slide; below it, only the learner's.
+    // Always set: a style that leaves a colour out would keep the last one.
+    let colors = match ctl.caption.read().look {
+        CaptionLook::Course => "color:#fff;background:rgba(15,20,30,.88);".to_owned(),
+        _ => format!("color:{};background:color-mix(in srgb, {} {fill}%, transparent);", style.color, style.background_color),
+    };
+    let size = (16.0 * ctl.caption.read().size.factor()).round();
+    rsx! { div { class: "scormcraft-captions-below", style: "font-size:{size}px;{colors}", "aria-live": "polite", "aria-atomic": "true", "{text}" } }
 }
 
 /// A slide's transition, or its scene's when it has none.
@@ -834,35 +1057,71 @@ fn slide_transition(course: &Course, slide: &Id) -> Option<SlideTransition> {
     })
 }
 
-/// The slide leaving as `slide_id` comes in by `transition`, until the
-/// transition has played. `None` when nothing leaves: the first slide,
-/// no transition, or reduced motion.
-fn use_leaving(slide_id: &Id, transition: Option<&SlideTransition>) -> Option<Leaving> {
+/// How the slide on screen came in: the slide leaving, until the transition
+/// has played, and the transition itself.
+#[derive(Debug, Clone, Default, PartialEq)]
+struct Change {
+    /// `None` when nothing leaves: the first slide, no transition, or
+    /// reduced motion.
+    leaving: Option<Leaving>,
+    transition: Option<SlideTransition>,
+    /// The transition runs in reverse (the learner went back).
+    back: bool,
+}
+
+impl Change {
+    fn enter(&self) -> &'static str {
+        self.transition.as_ref().map(|t| moves_going(t.kind, self.back).enter).unwrap_or("")
+    }
+
+    fn duration_ms(&self) -> f64 {
+        self.transition.as_ref().map(|t| t.duration).unwrap_or(0.0)
+    }
+}
+
+/// The transition that goes from slide `from` to `to`, and whether it runs in
+/// reverse: going back from a slide whose transition says so undoes it,
+/// otherwise the slide coming in has its own.
+fn transition_between(course: &Course, from: &Id, to: &Id) -> (Option<SlideTransition>, bool) {
+    let place = |id: &Id| course.slides().position(|s| s.id() == id);
+    if place(to) < place(from) {
+        if let Some(t) = slide_transition(course, from).filter(|t| t.reverse_on_back) {
+            return (Some(t), true);
+        }
+    }
+    (slide_transition(course, to), false)
+}
+
+/// The [`Change`] to `slide_id`; `first` is the transition of the slide the
+/// course opens on.
+fn use_change(ctl: &Ctl, slide_id: &Id, first: Option<&SlideTransition>) -> Change {
     let env = use_context::<Env>();
     let reduced = try_consume_context::<ReducedMotion>().is_some_and(|r| r.0);
     // The view as it last was, to draw the old slide as it looked.
     let last_view = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new(View::default())));
     let seen = last_view.clone();
     use_effect(move || *seen.borrow_mut() = env.view.read().clone());
-    // The slide on screen, and the one leaving it.
-    let shown = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new((slide_id.clone(), None::<Leaving>))));
+    // The slide on screen, and how it got there.
+    let shown = use_hook(|| std::rc::Rc::new(std::cell::RefCell::new((slide_id.clone(), Change { transition: first.cloned(), ..Default::default() }))));
     // Bumped when a transition has played, to draw the slide alone again.
     let mut played = use_signal(|| 0u32);
     let _ = played();
     let mut now = shown.borrow_mut();
     if &now.0 != slide_id {
-        let leaving = transition.filter(|t| !reduced && t.kind != TransitionType::None && t.duration > 0.0).map(|t| Leaving {
+        let (transition, back) = transition_between(ctl.engine.peek().course(), &now.0, slide_id);
+        let leaving = transition.as_ref().filter(|t| !reduced && t.kind != TransitionType::None && t.duration > 0.0).map(|t| Leaving {
             slide_id: now.0.clone(),
             view: last_view.borrow().clone(),
             kind: t.kind,
             duration_ms: t.duration,
+            back,
         });
         if let Some(l) = &leaving {
             let (shown, id) = (shown.clone(), l.slide_id.clone());
             scormcraft_platform::after(l.duration_ms as u32 + 50, move || {
                 let mut s = shown.borrow_mut();
-                if s.1.as_ref().is_some_and(|l| l.slide_id == id) {
-                    s.1 = None;
+                if s.1.leaving.as_ref().is_some_and(|l| l.slide_id == id) {
+                    s.1.leaving = None;
                     drop(s);
                     // The viewport may be gone by now.
                     if let Ok(mut n) = played.try_write() {
@@ -871,7 +1130,7 @@ fn use_leaving(slide_id: &Id, transition: Option<&SlideTransition>) -> Option<Le
                 }
             });
         }
-        *now = (slide_id.clone(), leaving);
+        *now = (slide_id.clone(), Change { leaving, transition, back });
     }
     now.1.clone()
 }
@@ -889,7 +1148,7 @@ fn morph_from(ctl: &Ctl, leaving: Option<&Leaving>, slide_id: &Id) -> Option<Mor
 /// How wide a slide is laid out on a phone held upright, in stage pixels.
 /// The page is scaled from this to the screen's width, so text designed for
 /// the stage stays readable.
-const PHONE_WIDTH: f64 = 480.0;
+pub const PHONE_WIDTH: f64 = 480.0;
 
 /// Below this, a measured size is a layout still settling, not a screen.
 const MIN_PHONE_SIDE: f64 = 200.0;
@@ -931,8 +1190,9 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
             ctl.send(Input::Swipe { direction });
         }
     };
-    // The slide leaving, kept on screen while the transition plays.
-    let leaving = use_leaving(&slide_id, transition.as_ref());
+    // The slide leaving is kept on screen while the transition plays.
+    let change = use_change(&ctl, &slide_id, transition.as_ref());
+    let leaving = change.leaving.clone();
     // The space the slide is given, in px.
     let mut area = use_signal(|| (0.0f64, 0.0f64));
     let (w, h) = area();
@@ -956,7 +1216,7 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
                 // In a list so a new key mounts a new page: a lone keyed child
                 // would keep the old one, and its old size.
                 for key in [format!("{slide_id}-{}-{}", min_height.round(), (scale * 1000.0).round())] {
-                    PhonePage { key: "{key}", slide_id: slide_id.clone(), transition: transition.clone(), scale, min_height }
+                    PhonePage { key: "{key}", slide_id: slide_id.clone(), enter: change.enter(), duration_ms: change.duration_ms(), scale, min_height }
                 }
                 if has_quiz {
                     QuizPanel { key: "{slide_id}", all: true }
@@ -992,8 +1252,8 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
                         Incoming {
                             key: "{id}",
                             slide_id: id.clone(),
-                            class: transition.as_ref().map(|t| moves(t.kind).enter).unwrap_or(""),
-                            duration_ms: transition.as_ref().map(|t| t.duration).unwrap_or(0.0),
+                            class: change.enter(),
+                            duration_ms: change.duration_ms(),
                             morph: morph_from(&ctl, leaving.as_ref(), &id),
                         }
                     }
@@ -1014,7 +1274,7 @@ fn Viewport(stage: StageSize, slide_id: Id, transition: Option<SlideTransition>,
 /// `min_height` tall, scaled by `scale` to the screen. Mounted afresh for
 /// each slide and size, which is when its [`Reflow`] is provided.
 #[component]
-fn PhonePage(slide_id: Id, transition: Option<SlideTransition>, scale: f64, min_height: f64) -> Element {
+fn PhonePage(slide_id: Id, enter: &'static str, duration_ms: f64, scale: f64, min_height: f64) -> Element {
     use_context_provider(|| Reflow { width: PHONE_WIDTH, min_height });
     // The page's height before scaling, which grows with the slide.
     let mut page = use_signal(|| min_height);
@@ -1031,13 +1291,18 @@ fn PhonePage(slide_id: Id, transition: Option<SlideTransition>, scale: f64, min_
                 },
                 div {
                     key: "{slide_id}",
-                    class: transition.as_ref().map(|t| moves(t.kind).enter).unwrap_or(""),
-                    style: "animation-duration:{transition.as_ref().map(|t| t.duration).unwrap_or(0.0)}ms;",
+                    class: enter,
+                    style: "animation-duration:{duration_ms}ms;",
                     Stage { slide_id: slide_id.clone() }
                 }
             }
         }
     }
+}
+
+/// How the author wants subtitles to look.
+pub(crate) fn course_captions(e: &Engine) -> scormcraft_core::schema::CaptionStyle {
+    e.course().player.as_ref().map(|p| p.caption_style.clone()).unwrap_or_default()
 }
 
 /// The subtitle at the slide clock, when the learner has them on.
@@ -1050,9 +1315,27 @@ fn SubtitleOverlay() -> Element {
         return rsx! {};
     }
     let text = if e.captions_on() { e.caption_now(&locale).map(|c| c.text.clone()) } else { None };
-    let style = e.course().player.as_ref().map(|p| p.caption_style.clone()).unwrap_or_default();
+    let style = ctl.caption.read().over(course_captions(&e));
     drop(e);
     rsx! { Captions { text, style } }
+}
+
+/// What a glossary word on the slide means, once the learner asks.
+#[component]
+fn DefinitionCard() -> Element {
+    let ctl = use_context::<Ctl>();
+    let Some((entry, _)) = ctl.term.read().clone() else { return rsx! {} };
+    rsx! {
+        div { class: "scormcraft-definition", role: "status", onkeydown: activation_stays_here,
+            div {
+                strong { "{entry.term}" }
+                p { "{entry.definition}" }
+            }
+            button { r#type: "button", class: "scormcraft-round plain", "aria-label": tr("Dismiss"), onclick: move |_| ctl.close_term(),
+                crate::icons::Icon { path: crate::icons::CLOSE }
+            }
+        }
+    }
 }
 
 #[component]
@@ -1067,13 +1350,13 @@ fn ToastView() -> Element {
     rsx! {
         div { class: "scormcraft-toast scormcraft-toast-{kind}", role: "status", onkeydown: activation_stays_here,
             span { "{t.text}" }
-            button { r#type: "button", "aria-label": "Dismiss", onclick: move |_| ctl.toast.set(None), "×" }
+            button { r#type: "button", "aria-label": tr("Dismiss"), onclick: move |_| ctl.toast.set(None), "×" }
         }
     }
 }
 
 #[component]
-fn ResultsPanel() -> Element {
+pub(crate) fn ResultsPanel() -> Element {
     let ctl = use_context::<Ctl>();
     let engine = ctl.engine.read();
     let scormcraft_core::schema::SlideKind::Results { show_score, show_pass_fail, retry_allowed, max_retries, .. } =
@@ -1090,24 +1373,24 @@ fn ResultsPanel() -> Element {
         return rsx! {};
     }
     rsx! {
-        div { class: "scormcraft-results", role: "region", "aria-label": "Results", onkeydown: activation_stays_here,
+        div { class: "scormcraft-results", role: "region", "aria-label": tr("Results"), onkeydown: activation_stays_here,
             if show_score {
                 if let Some(s) = score {
                     div { class: "scormcraft-score", "{s.round()}%" }
                 } else {
-                    div { class: "scormcraft-score", "No scored questions" }
+                    div { class: "scormcraft-score", {tr("No scored questions")} }
                 }
             }
             if show_pass_fail {
                 match passed {
-                    Some(true) => rsx! { div { class: "scormcraft-pass", "Passed" } },
-                    Some(false) => rsx! { div { class: "scormcraft-fail", "Not passed" } },
+                    Some(true) => rsx! { div { class: "scormcraft-pass", {tr("Passed")} } },
+                    Some(false) => rsx! { div { class: "scormcraft-fail", {tr("Not passed")} } },
                     None => rsx! {},
                 }
             }
             if retry_allowed && retries_left > 0 && passed != Some(true) {
                 button { r#type: "button", class: "scormcraft-button", onclick: move |_| ctl.send(Input::Retry),
-                    "Retry ({retries_left} left)"
+                    {trf!("Retry ({count} left)", count = retries_left)}
                 }
             }
         }

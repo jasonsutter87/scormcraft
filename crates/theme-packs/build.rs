@@ -5,6 +5,8 @@
 use std::fmt::Write;
 use std::path::{Path, PathBuf};
 
+mod pack_json;
+
 fn files_under(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
     let Ok(read) = std::fs::read_dir(dir) else { return };
     let mut entries: Vec<_> = read.filter_map(Result::ok).collect();
@@ -24,10 +26,19 @@ fn files_under(dir: &Path, base: &Path, out: &mut Vec<(String, PathBuf)>) {
     }
 }
 
+/// A copy of the JSON file at `path` without its spaces, in the build folder.
+fn packed(path: &Path, name: &str) -> PathBuf {
+    let to = PathBuf::from(std::env::var("OUT_DIR").expect("cargo sets it")).join(name);
+    let json = std::fs::read_to_string(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    std::fs::write(&to, pack_json::pack(&json)).expect("write packed JSON");
+    to
+}
+
 fn main() {
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("cargo sets it")).join("packs");
     println!("cargo:rerun-if-changed=packs");
     println!("cargo:rerun-if-changed=build.rs");
+    println!("cargo:rerun-if-changed=pack_json.rs");
     let mut src = String::from("pub type FileList = &'static [(&'static str, &'static [u8])];\npub static PACKS: &[(&str, FileList)] = &[\n");
     let mut dirs: Vec<_> = std::fs::read_dir(&root).into_iter().flatten().filter_map(Result::ok).collect();
     dirs.sort_by_key(|e| e.file_name());
@@ -42,6 +53,7 @@ fn main() {
         writeln!(src, "    ({id:?}, &[").unwrap();
         for (rel, path) in files {
             println!("cargo:rerun-if-changed={}", path.display());
+            let path = if rel.ends_with(".json") { packed(&path, &format!("{id}-{}", rel.replace('/', "-"))) } else { path };
             writeln!(src, "        ({rel:?}, include_bytes!({:?})),", path.display().to_string()).unwrap();
         }
         src.push_str("    ]),\n");

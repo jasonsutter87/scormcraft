@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use super::{actions, Doc};
+use crate::i18n::tr;
 
 #[component]
 pub fn NotesPane() -> Element {
@@ -11,12 +12,13 @@ pub fn NotesPane() -> Element {
     let notes = slide.base.notes.clone().unwrap_or_default();
     rsx! {
         div { class: "notes",
-            super::popout::PopOutButton { which: super::ui::Popout::Notes }
             textarea {
                 key: "{slide.id()}",
                 class: "notes-text",
-                "aria-label": "Slide notes",
-                placeholder: "Click to add notes",
+                "aria-label": tr("Slide notes"),
+                placeholder: tr("Click to add notes"),
+                spellcheck: "true",
+                lang: "{doc.course.read().metadata.language}",
                 value: "{notes}",
                 oninput: move |e| {
                     let v = e.value();

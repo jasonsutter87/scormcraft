@@ -4,10 +4,13 @@
 //! cleaned up or the course would no longer validate.
 
 use scormcraft_core::schema::{
-    Block, BlockKind, Course, Slide, SlideCompletionRule, Trigger, TriggerAction, TriggerEvent, Variable, VariableType,
+    Block, BlockKind, Course, CourseCompletionRule, ScoreVariable, Slide, SlideCompletionRule, Trigger, TriggerAction, TriggerEvent, Variable, VariableType,
 };
 use scormcraft_core::Id;
 use scormcraft_edit::Op;
+
+use crate::i18n::tr;
+use crate::trf;
 
 /// The longest variable name the editor accepts.
 pub const MAX_VARIABLE_NAME: usize = 64;
@@ -17,20 +20,23 @@ pub const MAX_VARIABLE_NAME: usize = 64;
 /// that no other variable has, ignoring case.
 pub fn check_name(variables: &[Variable], name: &str, own_id: Option<&Id>) -> Result<(), String> {
     let mut chars = name.chars();
-    let Some(first) = chars.next() else { return Err("Give the variable a name.".into()) };
+    let Some(first) = chars.next() else { return Err(tr("Give the variable a name.").into()) };
     if name.chars().count() > MAX_VARIABLE_NAME {
-        return Err(format!("Use at most {MAX_VARIABLE_NAME} characters."));
+        return Err(trf!("Use at most {max} characters.", max = MAX_VARIABLE_NAME));
     }
     if !(first.is_ascii_alphabetic() || first == '_') {
-        return Err("Start with a letter or an underscore.".into());
+        return Err(tr("Start with a letter or an underscore.").into());
     }
     if let Some(bad) = name.chars().find(|c| !(c.is_ascii_alphanumeric() || *c == '_')) {
-        let shown = if bad == ' ' { "spaces".to_owned() } else { format!("“{bad}”") };
-        return Err(format!("Use only letters, digits and underscores, not {shown}."));
+        return Err(if bad == ' ' {
+            tr("Use only letters, digits and underscores, not spaces.").into()
+        } else {
+            trf!("Use only letters, digits and underscores, not “{bad}”.", bad = bad)
+        });
     }
     let clash = variables.iter().any(|v| Some(&v.id) != own_id && v.name.eq_ignore_ascii_case(name));
     if clash {
-        return Err(format!("There is already a variable called “{name}”."));
+        return Err(trf!("There is already a variable called “{name}”.", name = name));
     }
     Ok(())
 }
@@ -55,6 +61,22 @@ pub fn new_variable(variables: &[Variable], kind: VariableType) -> Variable {
     }
 }
 
+/// The quiz score variables the course doesn't have yet, ready to add.
+pub fn missing_score_variables(variables: &[Variable]) -> Vec<Variable> {
+    ScoreVariable::ALL
+        .into_iter()
+        .filter(|s| !variables.iter().any(|v| v.score() == Some(*s)))
+        .map(|s| Variable {
+            id: Id::new(),
+            name: format!("Quiz.{}", s.suffix()),
+            kind: VariableType::Number,
+            default_value: default_for(VariableType::Number),
+            scope: Default::default(),
+            system: true,
+        })
+        .collect()
+}
+
 pub fn default_for(kind: VariableType) -> scormcraft_core::schema::ScalarValue {
     use scormcraft_core::schema::ScalarValue;
     match kind {
@@ -73,7 +95,7 @@ pub struct Usage {
     pub conditions: usize,
     /// Sliders and dials bound to it.
     pub controls: usize,
-    /// Slide completion rules that test it.
+    /// Completion rules that test it, the slides' and the course's.
     pub completion: usize,
 }
 
@@ -84,19 +106,26 @@ impl Usage {
 
     /// "3 triggers, 1 slider" for a warning; empty when unused.
     pub fn describe(&self) -> String {
-        let plural = |n: usize, one: &str, many: &str| format!("{n} {}", if n == 1 { one } else { many });
-        let mut parts = Vec::new();
-        if self.triggers > 0 {
-            parts.push(plural(self.triggers, "trigger", "triggers"));
+        let mut parts: Vec<String> = Vec::new();
+        match self.triggers {
+            0 => {}
+            1 => parts.push(tr("1 trigger").into()),
+            n => parts.push(trf!("{count} triggers", count = n)),
         }
-        if self.conditions > 0 {
-            parts.push(plural(self.conditions, "condition", "conditions"));
+        match self.conditions {
+            0 => {}
+            1 => parts.push(tr("1 condition").into()),
+            n => parts.push(trf!("{count} conditions", count = n)),
         }
-        if self.controls > 0 {
-            parts.push(plural(self.controls, "slider or dial", "sliders or dials"));
+        match self.controls {
+            0 => {}
+            1 => parts.push(tr("1 slider or dial").into()),
+            n => parts.push(trf!("{count} sliders or dials", count = n)),
         }
-        if self.completion > 0 {
-            parts.push(plural(self.completion, "completion rule", "completion rules"));
+        match self.completion {
+            0 => {}
+            1 => parts.push(tr("1 completion rule").into()),
+            n => parts.push(trf!("{count} completion rules", count = n)),
         }
         parts.join(", ")
     }
@@ -120,6 +149,12 @@ fn completion_tests(s: &Slide, var: &Id) -> bool {
     matches!(&s.base.completion_rule, Some(SlideCompletionRule::VariableEquals { variable_id, .. }) if variable_id == var)
 }
 
+/// How many of the course's own completion rules test a variable.
+fn course_rules_on(course: &Course, var: &Id) -> usize {
+    let rules = course.completion.iter().flat_map(|c| &c.course_rules);
+    rules.filter(|r| matches!(r, CourseCompletionRule::Custom { variable_id, .. } if variable_id == var)).count()
+}
+
 pub fn usage_of(course: &Course, var: &Id) -> Usage {
     let mut u = Usage::default();
     for (_, _, here) in places_of(course, var) {
@@ -128,6 +163,7 @@ pub fn usage_of(course: &Course, var: &Id) -> Usage {
         u.controls += here.controls;
         u.completion += here.completion;
     }
+    u.completion += course_rules_on(course, var);
     u
 }
 
@@ -146,7 +182,7 @@ pub fn places_of(course: &Course, var: &Id) -> Vec<(Id, String, Usage)> {
         u.controls += slide.all_blocks().into_iter().filter(|b| bound_to(b, var)).count();
         u.completion += usize::from(completion_tests(slide, var));
         if !u.is_unused() {
-            out.push((slide.id().clone(), format!("Slide {}: {}", i + 1, slide.base.name), u));
+            out.push((slide.id().clone(), trf!("Slide {n}: {name}", n = i + 1, name = slide.base.name), u));
         }
     }
     out
@@ -190,6 +226,13 @@ pub fn delete_ops(course: &Course, var: &Id) -> Vec<Op> {
             }
             ops.push(Op::ReplaceBlock { block: unbound });
         }
+    }
+    if course_rules_on(course, var) > 0 {
+        let mut completion = course.completion.clone().unwrap_or_default();
+        completion.course_rules.retain(|r| !matches!(r, CourseCompletionRule::Custom { variable_id, .. } if variable_id == var));
+        // Back to the default: with no rules left nothing could complete it.
+        let completion = (!completion.course_rules.is_empty()).then_some(completion);
+        ops.push(Op::SetCompletion { completion });
     }
     let rest: Vec<Variable> = course.variables.iter().filter(|v| &v.id != var).cloned().collect();
     ops.push(Op::SetVariables { variables: rest });
@@ -266,6 +309,20 @@ mod tests {
         assert_eq!(usage_of(&c, &id(51)).triggers, 1);
         assert!(usage_of(&course(), &id(50)).is_unused());
         assert_eq!(Usage::default().describe(), "");
+    }
+
+    #[test]
+    fn a_course_rule_is_a_use_and_goes_with_its_variable() {
+        use scormcraft_core::schema::CompletionConfig;
+        let mut c = course();
+        let rule = CourseCompletionRule::Custom { variable_id: id(50), operator: ComparisonOperator::Ge, value: ScalarValue::Number(1.0) };
+        c.completion = Some(CompletionConfig { course_rules: vec![rule, CourseCompletionRule::AllSlides], ..Default::default() });
+        assert_eq!(usage_of(&c, &id(50)).completion, 1);
+        for op in delete_ops(&c, &id(50)) {
+            scormcraft_edit::apply(&mut c, op).unwrap();
+        }
+        assert_eq!(c.completion.as_ref().unwrap().course_rules, [CourseCompletionRule::AllSlides]);
+        c.check().unwrap();
     }
 
     #[test]

@@ -14,13 +14,15 @@ use scormcraft_core::schema::{
     ScalarValue, ScrollDirection, ShapeKind, SlotFill, TextStyle, VideoChapter, VideoProvider,
 };
 use scormcraft_core::schema::expand::Expansion;
+use scormcraft_core::schema::CopyOverride;
 use scormcraft_core::{CaptionSrc, Id, LocaleKey, MediaSrc, SafeKey};
 
 use super::video::{AudioPlayer, VideoPlayer};
-use super::{BlockEvent, BlockView, Env};
+use super::{BlockEvent, BlockView, Env, Glossary, WordMarks};
 use crate::css;
 use crate::flow::FlowParent;
 use crate::html;
+use crate::motion::Frame;
 
 #[component]
 pub(super) fn BlockContent(
@@ -29,11 +31,19 @@ pub(super) fn BlockContent(
     /// How much of a text block is typed so far, while Typewriter plays.
     #[props(default)]
     typed: Option<f64>,
+    /// The effects playing a paragraph at a time.
+    #[props(default)]
+    parts: Option<Frame>,
 ) -> Element {
     let env = use_context::<Env>();
     let id = block.id().clone();
     match &block.kind {
-        BlockKind::Text { content, style } => text(&env, content, style, typed),
+        BlockKind::Text { content, style } => {
+            // Words in a text that is itself a button stay plain: a control
+            // can't hold others.
+            let glossary = try_consume_context::<Glossary>().filter(|g| !g.index.read().is_empty() && !super::has_click_trigger(&env.course(), &id));
+            text(&env, content, style, typed, parts, glossary)
+        }
         BlockKind::Image { src, alt, fit, filter, crop } => image(&env, src, alt, *fit, filter.as_ref(), crop.as_ref()),
         BlockKind::Video { src, provider, autoplay, captions, chapters } => {
             video(env, &block, src, *provider, *autoplay, captions, chapters)
@@ -69,14 +79,14 @@ pub(super) fn BlockContent(
             let flow_parent = FlowParent::of(&block.kind).map(|p| p.reflowed(super::reflowing()));
             rsx! { Children { blocks: children.clone(), t_ms, flow_parent } }
         }
-        BlockKind::ComponentInstance { component_id } => {
+        BlockKind::ComponentInstance { component_id, changes } => {
             let course = env.course();
             let allowed = match try_consume_context::<Memo<Arc<Expansion>>>() {
                 Some(sizes) => sizes.read().problem(component_id).is_none(),
                 None => Expansion::of(&course).problem(component_id).is_none(),
             };
             match course.components.iter().find(|c| &c.id == component_id) {
-                Some(master) if allowed => component_instance(&block, master, t_ms),
+                Some(master) if allowed => component_instance(&block, master, changes, t_ms),
                 _ => rsx! {},
             }
         }
@@ -89,14 +99,58 @@ fn plain_label(env: &Env, label: Option<&BlockLocalizedString>) -> String {
     label.map(|l| html::plain(&env.text(l))).unwrap_or_default()
 }
 
-fn text(env: &Env, content: &BlockLocalizedString, style: &TextStyle, typed: Option<f64>) -> Element {
+fn text(env: &Env, content: &BlockLocalizedString, style: &TextStyle, typed: Option<f64>, parts: Option<Frame>, glossary: Option<Glossary>) -> Element {
     let html = html::sanitize(&env.text(content));
     let html = if env.editing { html } else { html::with_values(&html, &env.view.read().values) };
+    let html = match &glossary {
+        Some(g) => g.index.read().mark(&html),
+        None => html,
+    };
+    let marks = env.editing.then(try_consume_context::<WordMarks>).flatten().and_then(|m| m.0.read().clone());
+    let html = match marks {
+        Some(m) => (m.0)(&html),
+        None => html,
+    };
     let html = match typed {
         Some(p) => html::typed(&html, p),
         None => html,
     };
-    rsx! { div { style: "{css::text(style)}", dangerous_inner_html: "{html}" } }
+    let html = match parts {
+        Some(f) => html::in_parts(&html, |i, n| f.part_css(i, n)),
+        None => html,
+    };
+    let html = html::in_one_flow(&html);
+    let Some(Glossary { show, .. }) = glossary else {
+        return rsx! { div { style: "{css::text(style)}", dangerous_inner_html: "{html}" } };
+    };
+    let look_up = move |at: Option<(f64, f64)>| {
+        spawn(async move {
+            if let Some(i) = super::term(at).await {
+                show.call(i);
+            }
+        });
+    };
+    rsx! {
+        div {
+            style: "{css::text(style)}",
+            dangerous_inner_html: "{html}",
+            onclick: move |e| {
+                let p = e.client_coordinates();
+                look_up(Some((p.x, p.y)));
+            },
+            // The block this is in keeps Enter and Space from the course's triggers.
+            onkeydown: move |e| {
+                let space = matches!(e.key(), Key::Character(ref c) if c == " ");
+                if space {
+                    // Not a scroll of the page.
+                    e.prevent_default();
+                }
+                if space || e.key() == Key::Enter {
+                    look_up(None);
+                }
+            },
+        }
+    }
 }
 
 fn image(env: &Env, src: &MediaSrc, alt: &BlockLocalizedString, fit: ImageBlockFit, filter: Option<&ImageFilter>, crop: Option<&ImageCrop>) -> Element {
@@ -299,11 +353,11 @@ fn svg(env: &Env, src: &str, markup: Option<&str>) -> Element {
 
 /// Grid children flow in CSS grid cells instead of their own positions.
 /// The master's blocks at the master's size, scaled to the instance's box.
-fn component_instance(block: &Block, master: &Component, t_ms: f64) -> Element {
+fn component_instance(block: &Block, master: &Component, overrides: &BTreeMap<Id, CopyOverride>, t_ms: f64) -> Element {
     let (sx, sy) = (block.base.size.width / master.width, block.base.size.height / master.height);
     rsx! {
         div { style: "position:absolute;left:0;top:0;width:{master.width}px;height:{master.height}px;transform:scale({sx}, {sy});transform-origin:0 0;",
-            Children { blocks: master.blocks.clone(), t_ms }
+            Children { blocks: master.drawn(overrides), t_ms }
         }
     }
 }

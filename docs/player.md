@@ -73,7 +73,7 @@ A widget is `{ "type": "<name>", ...options }`.
 | `play-pause`, `replay` | | Pause, resume or restart the slide's timeline and voiceover. |
 | `volume` | | Mute button and a slider. |
 | `speed` | | Cycles 1x, 1.25x, 1.5x, 2x, 0.75x. |
-| `cc` | | Subtitles on or off. Only on slides that have subtitles. |
+| `cc` | | Subtitles on or off, and an Aa button for their size, colours and place. Only on slides that have subtitles; a slide whose only subtitles are a video's gets just the Aa button. |
 | `seekbar` | | The slide's timeline, a keyboard-operable slider. |
 | `narration-prompt` | | "Play narration", when the browser wouldn't start the voiceover. |
 | `spacer` | | Pushes what follows to the end of the row. |
@@ -85,6 +85,24 @@ widgets in a side region sit in a row above the tabs.
 
 Every control the player had before this format is a widget, so each can be
 placed or left out.
+
+## Glossary words on the slide
+
+The first whole-word appearance of each `player.glossary` term in a text block
+is marked, in any case. Pointing at it shows the definition; a click, tap,
+Enter or Space opens it in a card, which Escape closes. Links, and texts that
+are themselves clickable, are left alone. `player.glossaryInText: false` turns
+this off.
+
+## What the learner's choices do
+
+The learner's subtitle size, colours and place go over the author's
+`player.captionStyle`. In an exported or published course, those, the subtitle
+switch, the volume and the speed are kept in the browser's local storage
+(`scormcraft.learner`) and used the next time any course from the same address
+opens. They are never sent to the LMS. A choice is only used if the layout has
+the control to change it back; being muted is not kept. The studio's previews
+keep nothing, so an author sees the course as designed.
 
 ## Look
 

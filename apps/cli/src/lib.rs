@@ -9,5 +9,6 @@ pub mod interact;
 pub mod mcp;
 pub mod narrate;
 pub mod pack;
+pub mod picture;
 pub mod target;
 pub mod theme;

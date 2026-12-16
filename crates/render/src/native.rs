@@ -66,6 +66,14 @@ pub mod blocks {
         run(&format!("const el = document.querySelector({}); if (el) try {{ el.setPointerCapture({pointer}); }} catch (_) {{}}", js_str(&format!("[data-id=\"{id}\"]"))));
     }
 
+    /// The glossary term under a point on screen, or in focus.
+    pub async fn term(at: Option<(f64, f64)>) -> Option<usize> {
+        let el = at.map_or("document.activeElement".to_owned(), |(x, y)| format!("document.elementFromPoint({x}, {y})"));
+        let found: Option<String> =
+            eval::<Option<String>>(&format!("const el = {el}; const t = el && el.closest('[data-term]'); return t ? t.getAttribute('data-term') : null;")).await.flatten();
+        found?.parse().ok()
+    }
+
     /// The block under a point on screen.
     pub async fn block_at(x: f64, y: f64) -> Option<Id> {
         let found: Option<String> =

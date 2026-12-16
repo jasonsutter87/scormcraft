@@ -35,9 +35,10 @@ pub fn active() -> Option<Focusable> {
 /// way: an element that was inert or not yet there can't take it yet.
 pub fn focus_later(el: Option<Focusable>) {
     let Some(el) = el else { return };
+    // Not a task of the component that asks: a dialog asks as it goes away,
+    // and its tasks go with it.
     #[cfg(target_arch = "wasm32")]
-    spawn(async move {
-        scormcraft_platform::sleep(0).await;
+    scormcraft_platform::after(0, move || {
         let _ = el.focus();
     });
     #[cfg(not(target_arch = "wasm32"))]

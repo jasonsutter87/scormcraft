@@ -107,6 +107,7 @@ fn insert_replace_and_setting_ops_invert_exactly() {
         Op::SetNavigation { navigation },
         Op::SetScoring { scoring },
         Op::SetVariables { variables },
+        Op::SetCompletion { completion: Some(Default::default()) },
         Op::SetPlayer { player: Some(Default::default()) },
     ];
     for op in ops {

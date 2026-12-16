@@ -9,8 +9,10 @@ use scormcraft_core::{Id, LocaleKey};
 use scormcraft_edit::{find_block, Op};
 use scormcraft_render::css;
 use scormcraft_render::html::sanitize;
+use scormcraft_render::theme::{resolve_colors, theme_vars};
 
 use crate::editor::Doc;
+use crate::skin::color::{luminance, parse_color};
 
 /// `block` with its text for `locale` set to `html`, cleaned as the player
 /// would clean it. `None` when that changes nothing.
@@ -28,6 +30,24 @@ pub fn with_text(block: &Block, locale: &str, html: &str) -> Option<Block> {
     Some(next)
 }
 
+/// `block` tall enough for words that need `height`, in slide pixels: text
+/// past the bottom of its box is cut off on the slide. Never made shorter.
+fn grown(mut block: Block, height: f64) -> Block {
+    // Half a pixel is rounding, not a line of text.
+    if height.is_finite() && height > block.base.size.height + 1.0 {
+        block.base.size.height = height.ceil();
+    }
+    block
+}
+
+/// The paper to type on, white or dark, whichever `ink` can be read on.
+fn paper(ink: &str) -> &'static str {
+    match parse_color(ink) {
+        Some(c) if luminance(c) > 0.4 => "#1f2937",
+        _ => "#ffffff",
+    }
+}
+
 /// The id of the editable element for `block`.
 fn dom_id(block: &Id) -> String {
     format!("inline-text-{block}")
@@ -35,10 +55,10 @@ fn dom_id(block: &Id) -> String {
 
 /// Read the box's HTML and save it, then close.
 async fn save(doc: Doc, block: Id, locale: String, on_done: EventHandler<()>) {
-    if let Some(html) = a11y::inner_html(&dom_id(&block)).await {
+    if let Some((html, height)) = a11y::typed(&dom_id(&block)).await {
         let current = find_block(&doc.course.peek(), &block).cloned();
         if let Some(next) = current.and_then(|b| with_text(&b, &locale, &html)) {
-            doc.edit(Op::ReplaceBlock { block: next }, None);
+            doc.edit(Op::ReplaceBlock { block: grown(next, height) }, None);
             doc.seal();
         }
     }
@@ -54,23 +74,35 @@ pub fn InlineText(block: Block, on_done: EventHandler<()>) -> Element {
     let html = sanitize(content.resolve(&locale, &fallback).unwrap_or_default());
     let b = &block.base;
     let id = dom_id(block.id());
+    let ink = resolve_colors(style.color.as_str(), &doc.course.read());
     let frame = format!(
-        "left:{}px;top:{}px;width:{}px;height:{}px;transform:rotate({}deg);",
-        b.position.x, b.position.y, b.size.width, b.size.height, b.rotation
+        "{}left:{}px;top:{}px;width:{}px;min-height:{}px;transform:rotate({}deg);background:{};",
+        // The box is outside the slide, where the theme's colours are set.
+        theme_vars(&doc.course.read()),
+        b.position.x,
+        b.position.y,
+        b.size.width,
+        b.size.height,
+        b.rotation,
+        paper(&ink)
     );
+    // Grows with the words; as tall as the box at least, so they sit where
+    // they will on the slide.
+    let words = format!("{}height:auto;min-height:{}px;overflow:visible;", css::text(style), b.size.height);
     let block_id = block.id().clone();
     let (focus_id, blur_id) = (id.clone(), id.clone());
     rsx! {
-        div { class: "canvas-inline", style: "{frame}",
+        div { class: "canvas-inline scormcraft-block-text", style: "{frame}",
             onpointerdown: move |e| e.stop_propagation(),
             ondoubleclick: move |e| e.stop_propagation(),
             oncontextmenu: move |e| e.stop_propagation(),
             div {
                 id: "{id}",
                 class: "canvas-inline-text",
-                style: "{css::text(style)}",
+                style: "{words}",
                 contenteditable: "true",
                 spellcheck: "true",
+                lang: "{locale}",
                 dangerous_inner_html: "{html}",
                 onmounted: move |_| a11y::focus_and_select_all(&focus_id),
                 // Typing never reaches the canvas's shortcuts; Escape ends the edit.
@@ -111,6 +143,16 @@ mod tests {
         let saved = html_of(&next);
         assert!(saved.contains("new") && !saved.contains("script"));
         assert_eq!(next.id(), b.id());
+    }
+
+    #[test]
+    fn a_box_grows_to_its_words_and_never_shrinks() {
+        let b = text("<p>old</p>");
+        assert_eq!(grown(b.clone(), 96.3).base.size.height, 97.0);
+        for h in [40.6, 12.0, f64::NAN] {
+            assert_eq!(grown(b.clone(), h).base.size.height, 40.0);
+        }
+        assert_eq!((paper("#ffffff"), paper("#111111"), paper("nonsense")), ("#1f2937", "#ffffff", "#ffffff"));
     }
 
     #[test]

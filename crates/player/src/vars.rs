@@ -1,7 +1,7 @@
 //! Course variables: typed storage, comparisons and trigger set operations.
 
 use std::cmp::Ordering;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use scormcraft_core::schema::{ComparisonOperator, Condition, LogicOperator, ScalarValue, SetOperator, Variable, VariableType};
 use scormcraft_core::Id;
@@ -16,6 +16,9 @@ pub struct Variables {
     values: BTreeMap<Id, ScalarValue>,
     #[serde(skip)]
     types: BTreeMap<Id, VariableType>,
+    /// Score variables: only the player changes them.
+    #[serde(skip)]
+    managed: BTreeSet<Id>,
 }
 
 fn clamp(n: f64) -> f64 {
@@ -36,6 +39,9 @@ impl Variables {
         for d in defs {
             v.types.insert(d.id.clone(), d.kind);
             v.values.insert(d.id.clone(), d.default_value.clone());
+            if d.score().is_some() {
+                v.managed.insert(d.id.clone());
+            }
         }
         v
     }
@@ -44,7 +50,7 @@ impl Variables {
     /// variable and its type.
     pub fn restore(&mut self, saved: Variables) {
         for (id, value) in saved.values {
-            if self.types.get(&id) == Some(&type_of(&value)) {
+            if self.types.get(&id) == Some(&type_of(&value)) && !self.managed.contains(&id) {
                 self.values.insert(id, value);
             }
         }
@@ -55,8 +61,12 @@ impl Variables {
     }
 
     /// Apply a trigger's set operation. Returns whether the value changed.
-    /// Operations that don't fit the variable's type are ignored.
+    /// Operations that don't fit the variable's type, or on a score variable,
+    /// are ignored.
     pub fn apply(&mut self, id: &Id, op: SetOperator, operand: &ScalarValue) -> bool {
+        if self.managed.contains(id) {
+            return false;
+        }
         let (Some(kind), Some(current)) = (self.types.get(id), self.values.get(id)) else { return false };
         let next = match (op, current, operand) {
             (SetOperator::Set, _, v) if type_of(v) == *kind => match v {
@@ -82,6 +92,20 @@ impl Variables {
     /// Set from a control such as a slider. Same type rules as `Set`.
     pub fn set(&mut self, id: &Id, value: ScalarValue) -> bool {
         self.apply(id, SetOperator::Set, &value)
+    }
+
+    /// The player's own update of a score variable. Returns whether it changed.
+    pub(crate) fn set_managed(&mut self, id: &Id, n: f64) -> bool {
+        let next = ScalarValue::Number(clamp(n));
+        if !self.managed.contains(id) || self.values.get(id) == Some(&next) {
+            return false;
+        }
+        self.values.insert(id.clone(), next);
+        true
+    }
+
+    pub(crate) fn has_managed(&self) -> bool {
+        !self.managed.is_empty()
     }
 
     pub fn holds(&self, c: &Condition) -> bool {

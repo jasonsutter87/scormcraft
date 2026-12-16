@@ -2,6 +2,7 @@
 //! whether the screen is a phone's, and the exit dialog. The layout itself
 //! is data (`theme.player`); this is the learner's use of it.
 
+use crate::i18n::tr;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
@@ -32,11 +33,11 @@ impl Panel {
 
     pub fn label(self) -> &'static str {
         match self {
-            Panel::Menu => "Menu",
-            Panel::Resources => "Resources",
-            Panel::Glossary => "Glossary",
-            Panel::Transcript => "Transcript",
-            Panel::Notes => "Notes",
+            Panel::Menu => tr("Menu"),
+            Panel::Resources => tr("Resources"),
+            Panel::Glossary => tr("Glossary"),
+            Panel::Transcript => tr("Transcript"),
+            Panel::Notes => tr("Notes"),
         }
     }
 
@@ -82,6 +83,8 @@ pub struct Shell {
     pub drawer: Signal<Option<RegionName>>,
     /// A panel opened from a button, as a dialog.
     pub popup: Signal<Option<Panel>>,
+    /// The subtitle settings are open.
+    pub captions: Signal<bool>,
     tab_left: Signal<Option<Panel>>,
     tab_right: Signal<Option<Panel>>,
     pub exit: Signal<Exit>,
@@ -98,6 +101,7 @@ pub fn use_shell(layout: ResolvedPlayer) -> Shell {
         right: use_signal(|| right),
         drawer: use_signal(|| None),
         popup: use_signal(|| None),
+        captions: use_signal(|| false),
         tab_left: use_signal(|| None),
         tab_right: use_signal(|| None),
         exit: use_signal(|| Exit::Closed),
@@ -167,6 +171,6 @@ impl Shell {
 
     /// Something modal is up, so the page behind it is out of reach.
     pub fn modal(&self) -> bool {
-        (*self.phone.read() && self.drawer.read().is_some()) || self.popup.read().is_some() || *self.exit.read() == Exit::Asking
+        (*self.phone.read() && self.drawer.read().is_some()) || self.popup.read().is_some() || *self.captions.read() || *self.exit.read() == Exit::Asking
     }
 }

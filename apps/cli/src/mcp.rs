@@ -29,7 +29,7 @@ const INSTRUCTIONS: &str = "SCORMCraft builds eLearning courses (slides, quizzes
 A course is a folder holding course.json and its files in media/. \
 Work on a course folder, or on the courses in the SCORMCraft app on this computer: app_courses lists them, and app:<id> as a path works on one there (changes show in the app as they're made). \
 Start with course_create or course_import. Add slides with slide_add (give the words; a design lays them out) and \
-quiz_add, pictures with media_add, a look with theme_apply, voiceover with narrate; interactivity with variable_add, layer_add, state_add and trigger_add. Look with course_inspect and course_get; \
+quiz_add, pictures with media_add, a look with theme_apply, voiceover with narrate; interactivity with variable_add, layer_add, state_add and trigger_add. Read it with course_inspect and course_get, and see it with slide_picture: look at each slide you make, and fix what is cut off, overlaps or is hard to read; \
 for anything else use course_edit (read the guide tool first: topic \"edits\" for the operations, \"authoring\" for slide JSON). \
 Check with a11y_check, then course_export for an LMS and export_check to confirm the zip is ready to upload (e.g. to SCORM Cloud), \
 or course_package to open it in the SCORMCraft app (File > Import course).";
@@ -66,6 +66,7 @@ Blocks (text, image, shape, button, container, ...)
 Course settings (each replaces the whole value; read it with course_get first)
   setMetadata {metadata}, setTheme {theme}, setFonts {fonts}, setStageSize {size},
   setNavigation {navigation}, setScoring {scoring}, setVariables {variables},
+  setCompletion {completion},
   setBranchingPaths {paths}, setQuestionPools {pools}, setPlayer {player},
   setSlideMasters {masters}, setComponents {components}
 
@@ -150,10 +151,16 @@ pub fn handle(text: &str) -> Option<Value> {
             )
         }
         "ping" => ok(id, json!({})),
-        "tools/list" => ok(id, json!({ "tools": tools().into_iter().chain(crate::authoring::tools()).chain(crate::interact::tools()).collect::<Vec<_>>() })),
+        "tools/list" => ok(id, json!({ "tools": tools().into_iter().chain(crate::authoring::tools()).chain(crate::interact::tools()).chain(crate::picture::tools()).collect::<Vec<_>>() })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
+            if let Some(result) = crate::picture::call(name, &args) {
+                return Some(match result {
+                    Ok((text, picture)) => ok(id, json!({ "content": [{ "type": "text", "text": text }, picture.content()], "isError": false })),
+                    Err(text) => ok(id, json!({ "content": [{ "type": "text", "text": text }], "isError": true })),
+                });
+            }
             match call(name, &args).or_else(|| crate::authoring::call(name, &args)).or_else(|| crate::interact::call(name, &args)) {
                 Some(Ok(text)) => ok(id, json!({ "content": [{ "type": "text", "text": text }], "isError": false })),
                 Some(Err(text)) => ok(id, json!({ "content": [{ "type": "text", "text": text }], "isError": true })),

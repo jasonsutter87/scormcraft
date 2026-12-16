@@ -45,7 +45,7 @@ pub fn read_transition(root: Node) -> Transition {
             let name = c.tag_name().name();
             match map_transition(name, xml::attr(c, "dir").or_else(|| xml::attr(c, "dr"))) {
                 Mapped::To(kind) => {
-                    out.transition = Some(SlideTransition { kind, duration: ms.clamp(50.0, 10_000.0), easing: Easing::Ease });
+                    out.transition = Some(SlideTransition { kind, duration: ms.clamp(50.0, 10_000.0), easing: Easing::Ease, reverse_on_back: false });
                     out.unsupported = None;
                     return finish(out);
                 }
@@ -222,7 +222,7 @@ mod tests {
     #[test]
     fn common_transitions() {
         let t = transition("<p:transition spd='med'><p:fade/></p:transition>");
-        assert_eq!(t.transition, Some(SlideTransition { kind: TransitionType::Fade, duration: 750.0, easing: Easing::Ease }));
+        assert_eq!(t.transition, Some(SlideTransition { kind: TransitionType::Fade, duration: 750.0, easing: Easing::Ease, reverse_on_back: false }));
         let t = transition("<p:transition><p:push dir='u'/></p:transition>");
         assert_eq!(t.transition.unwrap().kind, TransitionType::SlideUp);
         let t = transition("<p:transition spd='slow'><p:wipe dir='r'/></p:transition>");

@@ -135,7 +135,7 @@ fn event(sh: &mut Shared, sc: &Scope, owner: &Owner, data: Node) -> Option<Trigg
         // A slider's value is the variable it is bound to.
         (Owner::Object(Placed { variable: Some(variable_id), .. }), "OnSliderMoves") => TriggerEvent::VariableChange { variable_id: variable_id.clone() },
         (_, "OnVariableValueChange") => {
-            let Some((variable_id, _)) = child(data, "other").and_then(|o| guid(o, "varChangeG")).and_then(|g| sh.vars.get(g)).cloned() else {
+            let Some((variable_id, _)) = child(data, "other").and_then(|o| guid(o, "varChangeG")).and_then(|g| readable(sh, g)) else {
                 sh.notes.count("triggers that run when one of Storyline's own variables changes were skipped");
                 return None;
             };
@@ -351,6 +351,11 @@ fn open_url(sh: &mut Shared, data: Node) -> Option<TriggerAction> {
     Some(TriggerAction::OpenUrl { url: url.to_owned(), target: LinkTarget::Blank })
 }
 
+/// A variable a trigger may read: the author's, or a quiz's score.
+fn readable(sh: &Shared, guid: &str) -> Option<(Id, VarType)> {
+    sh.vars.get(guid).cloned().or_else(|| sh.score_vars.get(guid).map(|id| (id.clone(), VarType::Number)))
+}
+
 /// `None` when a condition cannot be expressed; the whole trigger is then dropped.
 ///
 /// A condition is "variable [is] value", "variable [is] another variable" or
@@ -387,12 +392,12 @@ fn conditions(sh: &mut Shared, sc: &Scope, trig: Node) -> Option<(Vec<Condition>
             states.push(StateCondition { target_id: target.id.clone(), state, negate });
             continue;
         }
-        let Some((id, kind)) = guid(c, "varG").and_then(|g| sh.vars.get(g)).cloned() else {
+        let Some((id, kind)) = guid(c, "varG").and_then(|g| readable(sh, g)) else {
             sh.notes.count("triggers whose condition uses one of Storyline's own variables were skipped");
             return None;
         };
         let (value, compare_variable_id) = if c.attribute("dataType") == Some("var") {
-            let Some((other, _)) = guid(c, "varG2").and_then(|g| sh.vars.get(g)).cloned() else {
+            let Some((other, _)) = guid(c, "varG2").and_then(|g| readable(sh, g)) else {
                 sh.notes.count("triggers whose condition uses one of Storyline's own variables were skipped");
                 return None;
             };
@@ -447,6 +452,7 @@ mod tests {
             notes: Notes::default(),
             locale: scormcraft_core::LocaleKey::try_from("en").unwrap(),
             vars: HashMap::from([(VAR_G.to_owned(), (Id::with_prefix("var"), VarType::Number))]),
+            score_vars: HashMap::new(),
             slides: HashMap::from([(SLIDE_G.to_owned(), Id::with_prefix("slide"))]),
             backgrounds: HashMap::new(),
             pass_score: None,
@@ -456,8 +462,11 @@ mod tests {
             neighbours: HashMap::new(),
             lightbox_slides: Default::default(),
             layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
+            layout_work: crate::ctx::MAX_LAYOUT_WORK,
+            layout_weights: Default::default(),
         layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
         layout_sizes: Default::default(),
+        behind: Default::default(),
         }
     }
 

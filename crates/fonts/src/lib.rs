@@ -6,8 +6,12 @@
 //! Licence (`files/OFL-*.txt`). Most are variable fonts: one file covers
 //! every weight in its range.
 
+//!
+//! In a browser the files are not part of the program: the page fetches them
+//! (see [`Face::address`]) and hands them over with [`provide`].
+
 /// One font file.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct Face {
     pub family: &'static str,
     /// The file's name, `Montserrat.woff2`.
@@ -16,41 +20,106 @@ pub struct Face {
     /// The weights it covers, lightest and heaviest; equal for a static font.
     pub weights: (u16, u16),
     pub serif: bool,
-    pub bytes: &'static [u8],
+    #[cfg(not(target_arch = "wasm32"))]
+    bytes: &'static [u8],
+    #[cfg(target_arch = "wasm32")]
+    asset: &'static manganis::Asset,
+}
+
+impl PartialEq for Face {
+    fn eq(&self, other: &Self) -> bool {
+        self.file == other.file
+    }
+}
+
+impl Eq for Face {}
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Face {
+    /// The file; always there in a program that carries the fonts.
+    pub fn bytes(&self) -> Option<&'static [u8]> {
+        Some(self.bytes)
+    }
+}
+
+#[cfg(target_arch = "wasm32")]
+static FETCHED: std::sync::OnceLock<std::collections::HashMap<&'static str, Vec<u8>>> = std::sync::OnceLock::new();
+
+#[cfg(target_arch = "wasm32")]
+impl Face {
+    /// The file, once the page has fetched it.
+    pub fn bytes(&self) -> Option<&'static [u8]> {
+        FETCHED.get()?.get(self.file).map(Vec::as_slice)
+    }
+
+    /// Where the page gets the file.
+    pub fn address(&self) -> String {
+        self.asset.to_string()
+    }
+}
+
+/// Whether the files have been fetched.
+#[cfg(target_arch = "wasm32")]
+pub fn ready() -> bool {
+    FETCHED.get().is_some()
+}
+
+/// Keep the files the page fetched, by name.
+#[cfg(target_arch = "wasm32")]
+pub fn provide(files: Vec<(&'static str, Vec<u8>)>) {
+    let _ = FETCHED.set(files.into_iter().collect());
+}
+
+/// "/files/Lato-400.woff2" to "Lato-400.woff2".
+const fn name(path: &'static str) -> &'static str {
+    path.split_at("/files/".len()).1
 }
 
 macro_rules! face {
-    ($family:literal, $file:literal, $italic:literal, $lo:literal, $hi:literal, $serif:literal) => {
-        Face { family: $family, file: $file, italic: $italic, weights: ($lo, $hi), serif: $serif, bytes: include_bytes!(concat!("../files/", $file)) }
+    ($family:literal, $path:literal, $italic:literal, $lo:literal, $hi:literal, $serif:literal) => {
+        Face {
+            family: $family,
+            file: name($path),
+            italic: $italic,
+            weights: ($lo, $hi),
+            serif: $serif,
+            #[cfg(not(target_arch = "wasm32"))]
+            bytes: include_bytes!(concat!("..", $path)),
+            #[cfg(target_arch = "wasm32")]
+            asset: {
+                static FILE: manganis::Asset = manganis::asset!($path);
+                &FILE
+            },
+        }
     };
 }
 
 pub static FACES: &[Face] = &[
-    face!("Montserrat", "Montserrat-Italic.woff2", true, 100, 900, false),
-    face!("Montserrat", "Montserrat.woff2", false, 100, 900, false),
-    face!("Open Sans", "OpenSans-Italic.woff2", true, 300, 800, false),
-    face!("Open Sans", "OpenSans.woff2", false, 300, 800, false),
-    face!("Roboto", "Roboto-Italic.woff2", true, 100, 900, false),
-    face!("Roboto", "Roboto.woff2", false, 100, 900, false),
-    face!("Lato", "Lato-Italic-400.woff2", true, 400, 400, false),
-    face!("Lato", "Lato-Italic-700.woff2", true, 700, 700, false),
-    face!("Lato", "Lato-400.woff2", false, 400, 400, false),
-    face!("Lato", "Lato-700.woff2", false, 700, 700, false),
-    face!("Poppins", "Poppins-Italic-400.woff2", true, 400, 400, false),
-    face!("Poppins", "Poppins-400.woff2", false, 400, 400, false),
-    face!("Poppins", "Poppins-500.woff2", false, 500, 500, false),
-    face!("Poppins", "Poppins-600.woff2", false, 600, 600, false),
-    face!("Poppins", "Poppins-700.woff2", false, 700, 700, false),
-    face!("Raleway", "Raleway-Italic.woff2", true, 100, 900, false),
-    face!("Raleway", "Raleway.woff2", false, 100, 900, false),
-    face!("Nunito", "Nunito-Italic.woff2", true, 200, 900, false),
-    face!("Nunito", "Nunito.woff2", false, 200, 900, false),
-    face!("Source Sans 3", "SourceSans3-Italic.woff2", true, 200, 900, false),
-    face!("Source Sans 3", "SourceSans3.woff2", false, 200, 900, false),
-    face!("Inter", "Inter-Italic.woff2", true, 100, 900, false),
-    face!("Inter", "Inter.woff2", false, 100, 900, false),
-    face!("Merriweather", "Merriweather-Italic.woff2", true, 300, 900, true),
-    face!("Merriweather", "Merriweather.woff2", false, 300, 900, true),
+    face!("Montserrat", "/files/Montserrat-Italic.woff2", true, 100, 900, false),
+    face!("Montserrat", "/files/Montserrat.woff2", false, 100, 900, false),
+    face!("Open Sans", "/files/OpenSans-Italic.woff2", true, 300, 800, false),
+    face!("Open Sans", "/files/OpenSans.woff2", false, 300, 800, false),
+    face!("Roboto", "/files/Roboto-Italic.woff2", true, 100, 900, false),
+    face!("Roboto", "/files/Roboto.woff2", false, 100, 900, false),
+    face!("Lato", "/files/Lato-Italic-400.woff2", true, 400, 400, false),
+    face!("Lato", "/files/Lato-Italic-700.woff2", true, 700, 700, false),
+    face!("Lato", "/files/Lato-400.woff2", false, 400, 400, false),
+    face!("Lato", "/files/Lato-700.woff2", false, 700, 700, false),
+    face!("Poppins", "/files/Poppins-Italic-400.woff2", true, 400, 400, false),
+    face!("Poppins", "/files/Poppins-400.woff2", false, 400, 400, false),
+    face!("Poppins", "/files/Poppins-500.woff2", false, 500, 500, false),
+    face!("Poppins", "/files/Poppins-600.woff2", false, 600, 600, false),
+    face!("Poppins", "/files/Poppins-700.woff2", false, 700, 700, false),
+    face!("Raleway", "/files/Raleway-Italic.woff2", true, 100, 900, false),
+    face!("Raleway", "/files/Raleway.woff2", false, 100, 900, false),
+    face!("Nunito", "/files/Nunito-Italic.woff2", true, 200, 900, false),
+    face!("Nunito", "/files/Nunito.woff2", false, 200, 900, false),
+    face!("Source Sans 3", "/files/SourceSans3-Italic.woff2", true, 200, 900, false),
+    face!("Source Sans 3", "/files/SourceSans3.woff2", false, 200, 900, false),
+    face!("Inter", "/files/Inter-Italic.woff2", true, 100, 900, false),
+    face!("Inter", "/files/Inter.woff2", false, 100, 900, false),
+    face!("Merriweather", "/files/Merriweather-Italic.woff2", true, 300, 900, true),
+    face!("Merriweather", "/files/Merriweather.woff2", false, 300, 900, true),
 ];
 
 /// Weight words a family name can end in, as Windows names a font's
@@ -164,7 +233,7 @@ mod tests {
     #[test]
     fn every_file_is_woff2() {
         for f in FACES {
-            assert_eq!(&f.bytes[..4], b"wOF2", "{}", f.file);
+            assert_eq!(&f.bytes().unwrap()[..4], b"wOF2", "{}", f.file);
             assert!(f.weights.0 <= f.weights.1 && f.weights.1 <= 900);
         }
     }

@@ -7,6 +7,8 @@
 use scormcraft_core::schema::{ContainerLayout, ShapeKind};
 
 use crate::editor::actions::Layout;
+use crate::editor::interface;
+use crate::i18n::mark;
 use crate::editor::ribbon::home::SHAPES;
 
 /// Pages the Help tab links to (the site and the issue tracker).
@@ -52,6 +54,7 @@ pub enum Cmd {
     ChangeDesign,
     MakeMaster,
     Variables,
+    AllTriggers,
     Voiceover,
     // Insert
     InsertText,
@@ -65,6 +68,10 @@ pub enum Cmd {
     InsertContainer(ContainerLayout),
     WrapSelection(ContainerLayout),
     QuestionPool,
+    QuestionFile,
+    FindReplace,
+    CheckSpelling,
+    ToggleSpelling,
     // Publish
     Preview,
     Present,
@@ -73,6 +80,8 @@ pub enum Cmd {
     NormalView,
     StoryView,
     PhoneView(bool),
+    ToggleSlides,
+    ResetPanels,
     ToggleNotes,
     ToggleTimeline,
     ToggleLayers,
@@ -81,6 +90,7 @@ pub enum Cmd {
     ToggleAnimations,
     ToggleReview,
     ToggleSnapGuides,
+    ToggleRulers,
     ToggleGrid,
     ToggleGridSnap,
     ZoomIn,
@@ -119,6 +129,7 @@ impl Cmd {
             Cmd::ChangeDesign,
             Cmd::MakeMaster,
             Cmd::Variables,
+            Cmd::AllTriggers,
             Cmd::Voiceover,
             Cmd::InsertText,
             Cmd::InsertButton,
@@ -128,6 +139,10 @@ impl Cmd {
             Cmd::InsertMarker,
             Cmd::InsertEmbed,
             Cmd::QuestionPool,
+            Cmd::QuestionFile,
+            Cmd::FindReplace,
+            Cmd::CheckSpelling,
+            Cmd::ToggleSpelling,
             Cmd::Preview,
             Cmd::Present,
             Cmd::Export,
@@ -135,6 +150,8 @@ impl Cmd {
             Cmd::StoryView,
             Cmd::PhoneView(false),
             Cmd::PhoneView(true),
+            Cmd::ToggleSlides,
+            Cmd::ResetPanels,
             Cmd::ToggleNotes,
             Cmd::ToggleTimeline,
             Cmd::ToggleLayers,
@@ -143,6 +160,7 @@ impl Cmd {
             Cmd::ToggleAnimations,
             Cmd::ToggleReview,
             Cmd::ToggleSnapGuides,
+            Cmd::ToggleRulers,
             Cmd::ToggleGrid,
             Cmd::ToggleGridSnap,
             Cmd::ZoomIn,
@@ -202,17 +220,17 @@ impl Menu {
     pub fn entries(self) -> Vec<Entry> {
         match self {
             Menu::NewSlide => {
-                let mut v = vec![Entry::Title("Layouts")];
+                let mut v = vec![Entry::Title(mark("Layouts"))];
                 v.extend(Layout::ALL.iter().map(|&l| item(Cmd::NewSlide(l), l.label(), l.icon())));
                 v.push(Entry::Templates);
                 v
             }
             Menu::Shapes => SHAPES.iter().map(|&(k, icon, label)| item(Cmd::InsertShape(k), label, icon)).collect(),
             Menu::Interactive => vec![
-                item(Cmd::InsertSlider, "Slider", "add"),
-                item(Cmd::InsertDial, "Dial", "circle"),
-                item(Cmd::InsertMarker, "Info marker", "question"),
-                item(Cmd::InsertEmbed, "Embed", "media"),
+                item(Cmd::InsertSlider, mark("Slider"), "add"),
+                item(Cmd::InsertDial, mark("Dial"), "circle"),
+                item(Cmd::InsertMarker, mark("Info marker"), "question"),
+                item(Cmd::InsertEmbed, mark("Embed"), "media"),
             ],
             Menu::Containers => {
                 let icon = |c: ContainerLayout| match c {
@@ -221,20 +239,21 @@ impl Menu {
                     _ => "layout-row",
                 };
                 let name = |c: ContainerLayout| match c {
-                    ContainerLayout::Column => "Column",
-                    ContainerLayout::Grid => "Grid",
-                    _ => "Row",
+                    ContainerLayout::Column => mark("Column"),
+                    ContainerLayout::Grid => mark("Grid"),
+                    _ => mark("Row"),
                 };
                 let mut v: Vec<Entry> = CONTAINERS.iter().map(|&c| item(Cmd::InsertContainer(c), name(c), icon(c))).collect();
                 v.push(Entry::Rule);
-                v.push(item(Cmd::WrapSelection(ContainerLayout::Row), "Wrap selection in row", "layout-row"));
-                v.push(item(Cmd::WrapSelection(ContainerLayout::Column), "Wrap selection in column", "layout-column"));
+                v.push(item(Cmd::WrapSelection(ContainerLayout::Row), mark("Wrap selection in row"), "layout-row"));
+                v.push(item(Cmd::WrapSelection(ContainerLayout::Column), mark("Wrap selection in column"), "layout-column"));
                 v
             }
             Menu::Question => {
                 let mut v: Vec<Entry> = QUESTION_LAYOUTS.iter().map(|&l| item(Cmd::NewSlide(l), l.label(), l.icon())).collect();
                 v.push(Entry::Rule);
-                v.push(item(Cmd::QuestionPool, "Question pool from slides…", "scene"));
+                v.push(item(Cmd::QuestionPool, mark("Question pool from slides…"), "scene"));
+                v.push(item(Cmd::QuestionFile, mark("Questions from a spreadsheet…"), "upload"));
                 v
             }
         }
@@ -339,31 +358,32 @@ use Item::*;
 
 const HOME: &[Group] = &[
     Group {
-        name: "Clipboard",
+        name: mark("Clipboard"),
         items: &[
-            Big(btn(Paste, "Paste", "Paste (⌘V)", "paste")),
-            Stack(&[btn(Cut, "Cut", "Cut (⌘X)", "cut"), btn(Copy, "Copy", "Copy (⌘C)", "copy"), btn(Duplicate, "Duplicate", "Duplicate (⌘D)", "duplicate")]),
+            Big(btn(Paste, mark("Paste"), mark("Paste (⌘V)"), "paste")),
+            Stack(&[btn(Cut, mark("Cut"), mark("Cut (⌘X)"), "cut"), btn(Copy, mark("Copy"), mark("Copy (⌘C)"), "copy"), btn(Duplicate, mark("Duplicate"), mark("Duplicate (⌘D)"), "duplicate")]),
         ],
     },
     Group {
-        name: "Slide",
+        name: mark("Slide"),
         items: &[
-            BigSplit(btn(NewSlide(Layout::TitleAndContent), "New Slide", "New slide (Title and Content)", "add"), Menu::NewSlide),
+            BigSplit(btn(NewSlide(Layout::TitleAndContent), mark("New Slide"), mark("New slide (Title and Content)"), "add"), Menu::NewSlide),
             Stack(&[
-                btn(DuplicateSlide, "Duplicate Slide", "Duplicate slide", "duplicate"),
-                btn(DeleteSlide, "Delete Slide", "Delete slide", "delete"),
-                btn(SlideProperties, "Slide Properties", "Slide properties", "settings"),
+                btn(DuplicateSlide, mark("Duplicate Slide"), mark("Duplicate slide"), "duplicate"),
+                btn(DeleteSlide, mark("Delete Slide"), mark("Delete slide"), "delete"),
+                btn(SlideProperties, mark("Slide Properties"), mark("Slide properties"), "settings"),
             ]),
         ],
     },
-    Group { name: "Font", items: &[Widget(self::Widget::TextFormat)] },
-    Group { name: "Drawing", items: &[Widget(self::Widget::ShapeColours), Widget(self::Widget::ArrangeTools), Stack(&[btn(DeleteSelected, "Delete", "Delete (Del)", "delete")])] },
+    Group { name: mark("Font"), items: &[Widget(self::Widget::TextFormat)] },
+    Group { name: mark("Drawing"), items: &[Widget(self::Widget::ShapeColours), Widget(self::Widget::ArrangeTools), Stack(&[btn(DeleteSelected, mark("Delete"), mark("Delete (Del)"), "delete")])] },
+    Group { name: mark("Editing"), items: &[Big(btn(FindReplace, mark("Find"), mark("Find and replace in the whole course (⌘F)"), "search")), Stack(&[btn(CheckSpelling, mark("Spelling"), mark("Check the spelling of the whole course (F7)"), "spelling"), btn(ToggleSpelling, mark("Mark Misspellings"), mark("Underline misspelt words on the slide"), "check")])] },
     Group {
-        name: "Publish",
+        name: mark("Publish"),
         items: &[
-            Big(btn(Preview, "Preview", "Preview from this slide (⇧F5)", "play-here")),
-            Big(btn(Present, "Present", "Present from the beginning (F5)", "play")),
-            Stack(&[btn(Export, "Export", "Export the course as a package or a website", "download")]),
+            Big(btn(Preview, mark("Preview"), mark("Preview from this slide (⇧F5)"), "play-here")),
+            Big(btn(Present, mark("Present"), mark("Present from the beginning (F5)"), "play")),
+            Stack(&[btn(Export, mark("Export"), mark("Export the course as a package or a website"), "download")]),
             Widget(self::Widget::Review),
         ],
     },
@@ -371,31 +391,31 @@ const HOME: &[Group] = &[
 
 const INSERT: &[Group] = &[
     Group {
-        name: "Slides",
+        name: mark("Slides"),
         items: &[
-            BigSplit(btn(NewSlide(Layout::TitleAndContent), "New Slide", "New slide (Title and Content)", "add"), Menu::NewSlide),
-            Stack(&[btn(NewScene, "New Scene", "New scene", "scene")]),
+            BigSplit(btn(NewSlide(Layout::TitleAndContent), mark("New Slide"), mark("New slide (Title and Content)"), "add"), Menu::NewSlide),
+            Stack(&[btn(NewScene, mark("New Scene"), mark("New scene"), "scene")]),
         ],
     },
-    Group { name: "Text", items: &[Big(btn(InsertText, "Text Box", "Add a text box", "text"))] },
+    Group { name: mark("Text"), items: &[Big(btn(InsertText, mark("Text Box"), mark("Add a text box"), "text"))] },
     Group {
-        name: "Shapes",
+        name: mark("Shapes"),
         items: &[
-            BigMenu { label: "Shape", tip: "Add a shape", icon: "shapes", menu: Menu::Shapes },
-            Big(btn(InsertButton, "Button", "Add a button", "button")),
-            Big(btn(InsertHotspot, "Hotspot", "Add a hotspot: a clickable area for triggers", "hotspot")),
-            BigMenu { label: "Layout Box", tip: "Layout box: add a row, column or grid, or wrap the selection in one", icon: "layout-row", menu: Menu::Containers },
+            BigMenu { label: mark("Shape"), tip: mark("Add a shape"), icon: "shapes", menu: Menu::Shapes },
+            Big(btn(InsertButton, mark("Button"), mark("Add a button"), "button")),
+            Big(btn(InsertHotspot, mark("Hotspot"), mark("Add a hotspot: a clickable area for triggers"), "hotspot")),
+            BigMenu { label: mark("Layout Box"), tip: mark("Layout box: add a row, column or grid, or wrap the selection in one"), icon: "layout-row", menu: Menu::Containers },
         ],
     },
     Group {
-        name: "Media",
-        items: &[Widget(self::Widget::PicturePicker), Widget(self::Widget::MediaPicker), Big(btn(Voiceover, "Voiceover", "Voiceover: narration and subtitles for this slide", "mic"))],
+        name: mark("Media"),
+        items: &[Widget(self::Widget::PicturePicker), Widget(self::Widget::MediaPicker), Big(btn(Voiceover, mark("Voiceover"), mark("Voiceover: narration and subtitles for this slide"), "mic"))],
     },
     Group {
-        name: "Interactions",
+        name: mark("Interactions"),
         items: &[
-            BigMenu { label: "Interactive", tip: "Interactive: add a slider, dial, info marker or embed", icon: "add", menu: Menu::Interactive },
-            BigMenu { label: "Question", tip: "Add a question slide", icon: "question", menu: Menu::Question },
+            BigMenu { label: mark("Interactive"), tip: mark("Interactive: add a slider, dial, info marker or embed"), icon: "add", menu: Menu::Interactive },
+            BigMenu { label: mark("Question"), tip: mark("Add a question slide"), icon: "question", menu: Menu::Question },
             Widget(self::Widget::Components),
         ],
     },
@@ -403,113 +423,125 @@ const INSERT: &[Group] = &[
 
 const SLIDES: &[Group] = &[
     Group {
-        name: "Scenes",
-        items: &[Big(btn(NewScene, "New Scene", "New scene", "scene")), Big(btn(StoryView, "Story View", "Story View: every scene and where it leads", "story"))],
+        name: mark("Scenes"),
+        items: &[Big(btn(NewScene, mark("New Scene"), mark("New scene"), "scene")), Big(btn(StoryView, mark("Story View"), mark("Story View: every scene and where it leads"), "story"))],
     },
     Group {
-        name: "Slide",
+        name: mark("Slide"),
         items: &[
-            BigSplit(btn(NewSlide(Layout::TitleAndContent), "New Slide", "New slide (Title and Content)", "add"), Menu::NewSlide),
+            BigSplit(btn(NewSlide(Layout::TitleAndContent), mark("New Slide"), mark("New slide (Title and Content)"), "add"), Menu::NewSlide),
             Stack(&[
-                btn(DuplicateSlide, "Duplicate Slide", "Duplicate slide", "duplicate"),
-                btn(DeleteSlide, "Delete Slide", "Delete slide", "delete"),
-                btn(SlideProperties, "Slide Properties", "Slide properties", "settings"),
+                btn(DuplicateSlide, mark("Duplicate Slide"), mark("Duplicate slide"), "duplicate"),
+                btn(DeleteSlide, mark("Delete Slide"), mark("Delete slide"), "delete"),
+                btn(SlideProperties, mark("Slide Properties"), mark("Slide properties"), "settings"),
             ]),
         ],
     },
     Group {
-        name: "Layout",
+        name: mark("Layout"),
         items: &[
-            Big(btn(ChangeDesign, "Change Design", "Change design: this slide's content in other layouts", "layout")),
-            Big(btn(MakeMaster, "Slide Master", "Slide master: make one from this slide", "slide")),
+            Big(btn(ChangeDesign, mark("Change Design"), mark("Change design: this slide's content in other layouts"), "layout")),
+            Big(btn(MakeMaster, mark("Slide Master"), mark("Slide masters: what slides share behind their own objects"), "slide")),
         ],
     },
-    Group { name: "Course", items: &[Big(btn(Variables, "Variables", "Variables: create and manage the course's variables", "variable"))] },
+    Group {
+        name: mark("Course"),
+        items: &[
+            Big(btn(Variables, mark("Variables"), mark("Variables: create and manage the course's variables"), "variable")),
+            Big(btn(AllTriggers, mark("All Triggers"), mark("Every trigger in the course: search, check and change many at once"), "trigger")),
+        ],
+    },
 ];
 
 const ANIMATIONS: &[Group] = &[
     Group {
-        name: "Animation",
+        name: mark("Animation"),
         items: &[
-            Big(btn(ToggleAnimations, "Animation Pane", "Animation pane: effects, timing and motion paths", "animation")),
-            Big(btn(ToggleTimeline, "Timeline", "Timeline", "timeline")),
+            Big(btn(ToggleAnimations, mark("Animation Pane"), mark("Animation pane: effects, timing and motion paths"), "animation")),
+            Big(btn(ToggleTimeline, mark("Timeline"), mark("Timeline"), "timeline")),
         ],
     },
-    Group { name: "Narration", items: &[Big(btn(Voiceover, "Voiceover", "Voiceover: narration and subtitles for this slide", "mic"))] },
-    Group { name: "Preview", items: &[Big(btn(Preview, "Preview Slide", "Preview slide from here (⇧F5)", "play-here"))] },
+    Group { name: mark("Narration"), items: &[Big(btn(Voiceover, mark("Voiceover"), mark("Voiceover: narration and subtitles for this slide"), "mic"))] },
+    Group { name: mark("Preview"), items: &[Big(btn(Preview, mark("Preview Slide"), mark("Preview slide from here (⇧F5)"), "play-here"))] },
 ];
 
 const VIEW: &[Group] = &[
     Group {
-        name: "Course Views",
+        name: mark("Course Views"),
         items: &[
-            Big(btn(NormalView, "Normal", "Normal view: back to editing slides", "slide")),
-            Big(btn(StoryView, "Story View", "Story View: every scene and where it leads", "story")),
+            Big(btn(NormalView, mark("Normal"), mark("Normal view: back to editing slides"), "slide")),
+            Big(btn(StoryView, mark("Story View"), mark("Story View: every scene and where it leads"), "story")),
         ],
     },
     Group {
-        name: "Show",
+        name: mark("Show"),
         items: &[
             Stack(&[
-                btn(ToggleNotes, "Notes", "Notes: show the notes under the slide", "notes"),
-                btn(ToggleTimeline, "Timeline", "Timeline", "timeline"),
-                btn(ToggleLayers, "Layers", "Layers", "layers"),
+                btn(ToggleSlides, mark("Slides"), mark("Slides: the list of slides"), "slide"),
+                btn(ToggleAnimations, mark("Animations"), mark("Animation pane: effects, timing and motion paths"), "animation"),
+                btn(ResetPanels, mark("Reset Panels"), mark("Reset panels: put every panel back where it started"), "undo"),
             ]),
             Stack(&[
-                btn(ToggleProperties, "Properties", "Properties: show the properties section of the side panel", "format-pane"),
-                btn(ToggleTriggers, "Triggers", "Triggers: make the slide react (⌘⇧T)", "trigger"),
-                btn(ToggleReview, "Review", "Review: comments and review links", "comment"),
+                btn(ToggleNotes, mark("Notes"), mark("Notes: show the notes under the slide"), "notes"),
+                btn(ToggleTimeline, mark("Timeline"), mark("Timeline"), "timeline"),
+                btn(ToggleLayers, mark("Layers"), mark("Layers"), "layers"),
+            ]),
+            Stack(&[
+                btn(ToggleProperties, mark("Properties"), mark("Properties: every setting for the selection or the slide"), "format-pane"),
+                btn(ToggleTriggers, mark("Triggers"), mark("Triggers: make the slide react (⌘⇧T)"), "trigger"),
+                btn(ToggleReview, mark("Review"), mark("Review: comments and review links"), "comment"),
             ]),
         ],
     },
     Group {
-        name: "Slide Preview",
-        items: &[Big(btn(PhoneView(false), "Desktop", "Desktop", "desktop")), Big(btn(PhoneView(true), "Phone", "Phone, held upright", "phone"))],
+        name: mark("Slide Preview"),
+        items: &[Big(btn(PhoneView(false), mark("Desktop"), mark("Desktop"), "desktop")), Big(btn(PhoneView(true), mark("Phone"), mark("Phone, held upright"), "phone"))],
     },
     Group {
-        name: "Zoom",
+        name: mark("Zoom"),
         items: &[
-            Big(btn(ZoomFit, "Fit to Window", "Fit to window: fit the slide to the window", "fit")),
-            Stack(&[btn(ZoomIn, "Zoom In", "Zoom in", "zoom"), btn(ZoomOut, "Zoom Out", "Zoom out", "zoom-out")]),
+            Big(btn(ZoomFit, mark("Fit to Window"), mark("Fit to window: fit the slide to the window"), "fit")),
+            Stack(&[btn(ZoomIn, mark("Zoom In"), mark("Zoom in"), "zoom"), btn(ZoomOut, mark("Zoom Out"), mark("Zoom out"), "zoom-out")]),
         ],
     },
     Group {
-        name: "Guides",
-        items: &[Stack(&[btn(ToggleSnapGuides, "Smart Guides", "Smart guides: snap to other blocks and the slide while dragging", "select"), btn(ToggleGrid, "Grid", "Grid: show it on the slide", "grid"), btn(ToggleGridSnap, "Snap to Grid", "Snap to grid: snap drags to it", "grid")]), Widget(self::Widget::GridMenu)],
+        name: mark("Guides"),
+        items: &[Big(btn(ToggleRulers, mark("Rulers"), mark("Rulers: drag guides from them onto the slide"), "ruler")), Stack(&[btn(ToggleSnapGuides, mark("Smart Guides"), mark("Smart guides: snap to other blocks and the slide while dragging"), "select"), btn(ToggleGrid, mark("Grid"), mark("Grid: show it on the slide"), "grid"), btn(ToggleGridSnap, mark("Snap to Grid"), mark("Snap to grid: snap drags to it"), "grid")]), Widget(self::Widget::GridMenu)],
     },
-    Group { name: "Window", items: &[Big(btn(Appearance, "Appearance", "Appearance: skins change colours, corners, font and where the toolbar lives", "settings"))] },
+    Group { name: mark("Window"), items: &[Big(btn(Appearance, mark("Appearance"), mark("Appearance: skins change colours, corners, font and where the toolbar lives"), "settings"))] },
 ];
 
 const HELP: &[Group] = &[
     Group {
-        name: "Help",
+        name: mark("Help"),
         items: &[
-            Big(btn(Help(HelpPage::Docs), "Help Center", "Help center: guides and how-tos on the website", "info")),
-            Big(btn(Help(HelpPage::WhatsNew), "What's New", "What's new: what changed in each release", "sparkle")),
-            Big(btn(Help(HelpPage::ReportProblem), "Report a Problem", "Report a problem or ask for something on GitHub", "flag")),
-            Big(btn(About, "About SCORMCraft", "About SCORMCraft: version, links and the people to thank", "info")),
+            Big(btn(Help(HelpPage::Docs), mark("Help Center"), mark("Help center: guides and how-tos on the website"), "info")),
+            Big(btn(Help(HelpPage::WhatsNew), mark("What's New"), mark("What's new: what changed in each release"), "sparkle")),
+            Big(btn(Help(HelpPage::ReportProblem), mark("Report a Problem"), mark("Report a problem or ask for something on GitHub"), "flag")),
+            Big(btn(About, mark("About SCORMCraft"), mark("About SCORMCraft: version, links and the people to thank"), "info")),
         ],
     },
-    Group { name: "Updates", items: &[Widget(self::Widget::Updates)] },
+    Group { name: mark("Updates"), items: &[Widget(self::Widget::Updates)] },
 ];
 
 /// Every tab, in the order the strip shows them. Format only appears while
 /// something is selected.
 pub const TABS: [Tab; 9] = [
-    Tab { id: TabId::Home, label: "Home", content: Content::Groups(HOME) },
-    Tab { id: TabId::Insert, label: "Insert", content: Content::Groups(INSERT) },
-    Tab { id: TabId::Slides, label: "Slides", content: Content::Groups(SLIDES) },
-    Tab { id: TabId::Format, label: "Format", content: Content::Format },
-    Tab { id: TabId::Design, label: "Design", content: Content::Design },
-    Tab { id: TabId::Transitions, label: "Transitions", content: Content::Transitions },
-    Tab { id: TabId::Animations, label: "Animations", content: Content::Groups(ANIMATIONS) },
-    Tab { id: TabId::View, label: "View", content: Content::Groups(VIEW) },
-    Tab { id: TabId::Help, label: "Help", content: Content::Groups(HELP) },
+    Tab { id: TabId::Home, label: mark("Home"), content: Content::Groups(HOME) },
+    Tab { id: TabId::Insert, label: mark("Insert"), content: Content::Groups(INSERT) },
+    Tab { id: TabId::Slides, label: mark("Slides"), content: Content::Groups(SLIDES) },
+    Tab { id: TabId::Format, label: mark("Format"), content: Content::Format },
+    Tab { id: TabId::Design, label: mark("Design"), content: Content::Design },
+    Tab { id: TabId::Transitions, label: mark("Transitions"), content: Content::Transitions },
+    Tab { id: TabId::Animations, label: mark("Animations"), content: Content::Groups(ANIMATIONS) },
+    Tab { id: TabId::View, label: mark("View"), content: Content::Groups(VIEW) },
+    Tab { id: TabId::Help, label: mark("Help"), content: Content::Groups(HELP) },
 ];
 
-/// The tabs on show: all of them, with Format only when something is selected.
-pub fn visible_tabs(has_selection: bool) -> Vec<TabId> {
-    TABS.iter().map(|t| t.id).filter(|&id| id != TabId::Format || has_selection).collect()
+/// The tabs on show: all of them, with Format only when something is selected,
+/// and without the ones the Simple interface hides (see `interface.rs`).
+pub fn visible_tabs(has_selection: bool, simple: bool) -> Vec<TabId> {
+    TABS.iter().map(|t| t.id).filter(|&id| (id != TabId::Format || has_selection) && interface::tab_visible(id, simple)).collect()
 }
 
 /// Where an arrow, Home or End key takes focus from `current`, wrapping at
@@ -532,8 +564,8 @@ pub fn tab_after(tabs: &[TabId], current: TabId, key: &str) -> Option<TabId> {
 
 /// The tab to show: the chosen one, or Home when it has gone (Format after
 /// the selection is cleared).
-pub fn effective_tab(chosen: TabId, has_selection: bool) -> TabId {
-    if visible_tabs(has_selection).contains(&chosen) { chosen } else { TabId::Home }
+pub fn effective_tab(chosen: TabId, has_selection: bool, simple: bool) -> TabId {
+    if visible_tabs(has_selection, simple).contains(&chosen) { chosen } else { TabId::Home }
 }
 
 #[cfg(test)]
@@ -575,6 +607,7 @@ pub struct State {
     pub can_paste: bool,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub slides: bool,
     pub notes: bool,
     pub timeline: bool,
     pub layers: bool,
@@ -585,7 +618,9 @@ pub struct State {
     pub story: bool,
     pub phone: bool,
     pub snap_guides: bool,
+    pub rulers: bool,
     pub grid: bool,
+    pub spelling: bool,
     pub grid_snap: bool,
     pub fit: bool,
 }
@@ -605,6 +640,7 @@ impl Cmd {
     /// For a switch, whether it is on; `None` for a command that isn't one.
     pub fn pressed(self, s: &State) -> Option<bool> {
         Some(match self {
+            Cmd::ToggleSlides => s.slides,
             Cmd::ToggleNotes => s.notes,
             Cmd::ToggleTimeline => s.timeline,
             Cmd::ToggleLayers => s.layers,
@@ -613,7 +649,9 @@ impl Cmd {
             Cmd::ToggleAnimations => s.animations,
             Cmd::ToggleReview => s.review,
             Cmd::ToggleSnapGuides => s.snap_guides,
+            Cmd::ToggleRulers => s.rulers,
             Cmd::ToggleGrid => s.grid,
+            Cmd::ToggleSpelling => s.spelling,
             Cmd::ToggleGridSnap => s.grid_snap,
             Cmd::StoryView => s.story,
             Cmd::NormalView => !s.story,
@@ -721,16 +759,19 @@ mod tests {
 
     #[test]
     fn format_tab_needs_a_selection() {
-        assert!(!visible_tabs(false).contains(&TabId::Format));
-        assert!(visible_tabs(true).contains(&TabId::Format));
-        assert_eq!(effective_tab(TabId::Format, false), TabId::Home);
-        assert_eq!(effective_tab(TabId::Format, true), TabId::Format);
-        assert_eq!(effective_tab(TabId::View, false), TabId::View);
+        assert!(!visible_tabs(false, false).contains(&TabId::Format));
+        assert!(visible_tabs(true, false).contains(&TabId::Format));
+        assert_eq!(effective_tab(TabId::Format, false, false), TabId::Home);
+        assert_eq!(effective_tab(TabId::Format, true, false), TabId::Format);
+        assert_eq!(effective_tab(TabId::View, false, false), TabId::View);
+        // Simple hides View, so a chosen View falls back to Home.
+        assert_eq!(effective_tab(TabId::View, false, true), TabId::Home);
+        assert!(visible_tabs(true, true).contains(&TabId::Format));
     }
 
     #[test]
     fn arrows_move_between_tabs_and_wrap() {
-        let tabs = visible_tabs(false);
+        let tabs = visible_tabs(false, false);
         assert_eq!(tab_after(&tabs, TabId::Home, "ArrowRight"), Some(TabId::Insert));
         assert_eq!(tab_after(&tabs, TabId::Home, "ArrowLeft"), Some(TabId::Help));
         assert_eq!(tab_after(&tabs, TabId::Help, "ArrowRight"), Some(TabId::Home));
@@ -739,7 +780,7 @@ mod tests {
         assert_eq!(tab_after(&tabs, TabId::Home, "a"), None);
         assert_eq!(tab_after(&[], TabId::Home, "ArrowRight"), None);
         // With a selection the contextual tab sits between Slides and Design.
-        let with = visible_tabs(true);
+        let with = visible_tabs(true, false);
         assert_eq!(tab_after(&with, TabId::Slides, "ArrowRight"), Some(TabId::Format));
         assert_eq!(tab_after(&with, TabId::Format, "ArrowRight"), Some(TabId::Design));
     }

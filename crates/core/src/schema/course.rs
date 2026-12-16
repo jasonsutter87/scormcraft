@@ -12,7 +12,7 @@ use super::a11y::A11yConfig;
 use super::blocks::{
     Block, BlockKind, ButtonActionType, Character, Component, HotspotActionType, SlideMaster, BUILTIN_STATES,
 };
-use super::expand::{drop_instances, Expansion, Problem};
+use super::expand::{drop_instances, Cost, Expansion, Problem};
 use super::interactions::{
     BranchingPath, CompletionConfig, QuestionPool, Trigger, TriggerAction, TriggerEvent, Variable,
 };
@@ -32,7 +32,7 @@ use crate::validate::{Validate, ValidationErrors, Validator};
 /// misread. Nothing reads it back yet: every stored document is 1.0.0, and
 /// the first major bump needs an upgrade step that runs before decoding (see
 /// `docs/decisions/0001-course-format-stability.md`).
-pub const SCHEMA_VERSION: &str = "1.5.0";
+pub const SCHEMA_VERSION: &str = "1.7.0";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -85,6 +85,26 @@ pub enum NavigationMode {
     Locked,
 }
 
+/// Where Next, and the LMS's completed status, wait for a video's whole
+/// length to pass on the clock after it appears (the "video guard"). Playing
+/// faster, skipping or pausing doesn't shorten the wait.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum VideoGuard {
+    #[default]
+    Off,
+    /// Only on phones and tablets.
+    Mobile,
+    Always,
+}
+
+impl VideoGuard {
+    pub fn is_off(&self) -> bool {
+        *self == VideoGuard::Off
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(default, rename_all = "camelCase")]
@@ -94,11 +114,21 @@ pub struct NavigationConfig {
     pub show_progress: bool,
     pub allow_back: bool,
     pub allow_skip: bool,
+    /// Added in 1.6.0.
+    #[serde(skip_serializing_if = "VideoGuard::is_off")]
+    pub video_guard: VideoGuard,
 }
 
 impl Default for NavigationConfig {
     fn default() -> Self {
-        Self { mode: NavigationMode::Linear, show_menu: true, show_progress: true, allow_back: true, allow_skip: false }
+        Self {
+            mode: NavigationMode::Linear,
+            show_menu: true,
+            show_progress: true,
+            allow_back: true,
+            allow_skip: false,
+            video_guard: VideoGuard::Off,
+        }
     }
 }
 
@@ -419,6 +449,10 @@ pub struct Theme {
     pub text_styles: Vec<TextStylePreset>,
     #[serde(default)]
     pub button_styles: Vec<ButtonStylePreset>,
+    /// The `textStyles` and `buttonStyles` the author saved, by id. They stay
+    /// when another design is applied. (Added in 1.7.0.)
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub saved_styles: Vec<Id>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub question_chrome: Option<QuestionChrome>,
     /// The theme pack this theme was applied from, if any.
@@ -442,6 +476,7 @@ impl Default for Theme {
             background_stack: None,
             text_styles: Vec::new(),
             button_styles: Vec::new(),
+            saved_styles: Vec::new(),
             question_chrome: None,
             pack: None,
             player: None,
@@ -462,6 +497,7 @@ impl Validate for Theme {
         v.unique_by("textStyles", &self.text_styles, |p| p.id.clone(), "text style id");
         v.each("buttonStyles", &self.button_styles, MAX_ITEMS);
         v.unique_by("buttonStyles", &self.button_styles, |p| p.id.clone(), "button style id");
+        v.count("savedStyles", self.saved_styles.len(), 0, MAX_ITEMS * 2);
         v.nested("questionChrome", &self.question_chrome);
         v.nested("player", &self.player);
     }
@@ -642,7 +678,7 @@ fn cap_blocks(blocks: &mut Vec<Block>) {
 fn cover_uses(blocks: &[Block], components: &mut HashSet<Id>, characters: &mut HashSet<Id>) {
     for top in blocks {
         top.walk(&mut |b| match &b.kind {
-            BlockKind::ComponentInstance { component_id } => {
+            BlockKind::ComponentInstance { component_id, .. } => {
                 components.insert(component_id.clone());
             }
             BlockKind::Character { character_id, .. } => {
@@ -657,6 +693,8 @@ fn trim_cover(slide: &mut Slide) {
     let base = &mut slide.base;
     base.layers.clear();
     base.triggers.clear();
+    // A card shows the slide at rest.
+    base.timeline = None;
     base.notes = None;
     base.audio = None;
     base.screen_recording = None;
@@ -667,6 +705,49 @@ fn trim_cover(slide: &mut Slide) {
 }
 
 impl Course {
+    /// This course with `to` as its language: every text that exists only in
+    /// the old language moves to the new one, and the metadata says `to`.
+    /// Text already in more than one language is left as it is, so a
+    /// translated course keeps its translations. `None` when the course
+    /// couldn't be rewritten (it always can, in practice).
+    pub fn with_language(&self, to: LocaleKey) -> Option<Course> {
+        let from = self.metadata.language.as_str().to_owned();
+        let to_str = to.as_str().to_owned();
+        let mut json = serde_json::to_value(self).ok()?;
+        fn walk(v: &mut serde_json::Value, from: &str, to: &str) {
+            match v {
+                serde_json::Value::Object(map) => {
+                    // A text in one language: `{ "en": "Hello" }`.
+                    let single = map.len() == 1 && map.get(from).is_some_and(serde_json::Value::is_string);
+                    if single && from != to {
+                        if let Some(text) = map.remove(from) {
+                            map.insert(to.to_owned(), text);
+                        }
+                        return;
+                    }
+                    for child in map.values_mut() {
+                        walk(child, from, to);
+                    }
+                }
+                serde_json::Value::Array(items) => {
+                    for child in items {
+                        walk(child, from, to);
+                    }
+                }
+                _ => {}
+            }
+        }
+        walk(&mut json, &from, &to_str);
+        let mut course: Course = serde_json::from_value(json).ok()?;
+        course.metadata.language = to.clone();
+        let mut locales: Vec<LocaleKey> = course.metadata.supported_locales.iter().filter(|l| l.as_str() != from).cloned().collect();
+        if !locales.contains(&to) {
+            locales.insert(0, to);
+        }
+        course.metadata.supported_locales = locales;
+        Some(course)
+    }
+
     /// The course's xAPI activity id: what an xAPI package's `tincan.xml`
     /// declares, and what the player reports against when the LMS's launch
     /// doesn't name one.
@@ -768,10 +849,8 @@ impl Course {
     fn bound_cover(mut self) -> Course {
         // A slide that expands past the budget is drawn without its instances.
         let ex = Expansion::of(&self);
-        let master = self.scenes.first().and_then(|s| s.slides.first()).and_then(|s| s.base.slide_master_id.clone());
-        let mut size = self.scenes.iter().flat_map(|s| &s.slides).map(|s| ex.blocks_size(&s.base.blocks)).sum::<u64>();
-        size = size.saturating_add(self.slide_masters.iter().filter(|m| Some(&m.id) == master.as_ref()).map(|m| ex.blocks_size(&m.blocks)).sum::<u64>());
-        if size > MAX_EXPANDED_BLOCKS as u64 || self.components.iter().any(|c| ex.problem(&c.id).is_some()) {
+        let over = |c: &Course, ex: &Expansion| c.slides().any(|s| ex.slide_cost(c, s).over_a_thumbnail());
+        if over(&self, &ex) || self.components.iter().any(|c| ex.problem(&c.id).is_some()) {
             for slide in self.scenes.iter_mut().flat_map(|s| &mut s.slides) {
                 drop_instances(&mut slide.base.blocks);
             }
@@ -779,6 +858,12 @@ impl Course {
                 drop_instances(&mut m.blocks);
             }
             self.components.clear();
+            // Still too much: the library draws many cards at once, so one
+            // heavy course must not take the others with it.
+            if over(&self, &Expansion::of(&self)) {
+                self.scenes.clear();
+                self.slide_masters.clear();
+            }
         }
         // A card shows the slide: the title is for the letter, so a few
         // locales and a few hundred characters of it are plenty.
@@ -899,15 +984,19 @@ fn check_expansion(c: &Course, v: &mut Validator) {
                     ex.size(&comp.id).unwrap_or(0)
                 ),
             ),
+            Some(Problem::TooHeavy) => {
+                v.error(&at, format!("component \"{}\" holds too much to show, components inside it included", comp.name))
+            }
             None => {}
         }
     }
     // Each master is sized once, however many slides use it. A slide names
     // the first master with its id, like the renderer.
-    let mut master_sizes: HashMap<&Id, u64> = HashMap::with_capacity(c.slide_masters.len());
+    let mut master_sizes: HashMap<&Id, Cost> = HashMap::with_capacity(c.slide_masters.len());
     for (i, m) in c.slide_masters.iter().enumerate() {
-        let n = ex.blocks_size(&m.blocks);
-        master_sizes.entry(&m.id).or_insert(n);
+        let cost = ex.blocks_cost(&m.blocks);
+        let n = cost.objects;
+        master_sizes.entry(&m.id).or_insert(cost);
         if n > MAX_SLIDE_BLOCKS as u64 {
             v.error(
                 &format!("slideMasters/{i}"),
@@ -919,12 +1008,15 @@ fn check_expansion(c: &Course, v: &mut Validator) {
     for (si, scene) in c.scenes.iter().enumerate() {
         for (li, slide) in scene.slides.iter().enumerate() {
             let base = &slide.base;
-            let mut n = ex.blocks_size(&base.blocks);
-            for l in &base.layers {
-                n = n.saturating_add(ex.blocks_size(&l.blocks));
+            let master = base.slide_master_id.as_ref().and_then(|id| master_sizes.get(id)).copied();
+            let cost = ex.parts_cost(slide, None).plus(master.unwrap_or_default());
+            let n = cost.objects;
+            let at = format!("scenes/{si}/slides/{li}");
+            if cost.weight > MAX_SLIDE_WEIGHT {
+                v.error(&at, format!("slide \"{}\" holds too much to show, its master and component instances included", base.name));
             }
-            if let Some(m) = base.slide_master_id.as_ref().and_then(|id| master_sizes.get(id)) {
-                n = n.saturating_add(*m);
+            if cost.blurs > MAX_SLIDE_BLURS {
+                v.error(&at, format!("slide \"{}\" blurs what is behind {} objects; at most {MAX_SLIDE_BLURS} are allowed", base.name, cost.blurs));
             }
             course_total = course_total.saturating_add(n);
             if n > MAX_EXPANDED_BLOCKS as u64 {
@@ -1082,7 +1174,7 @@ fn check_block_refs(at: &str, b: &Block, course: &CourseIds, local: &SlideIds, v
             HotspotActionType::ShowLayer => check_action_layer(at, a.target.as_deref(), local, v),
             HotspotActionType::ShowFeedback => {}
         },
-        BlockKind::ComponentInstance { component_id } if !course.components.contains(component_id) => {
+        BlockKind::ComponentInstance { component_id, .. } if !course.components.contains(component_id) => {
             missing(v, at, "component", component_id)
         }
         BlockKind::Character { character_id, .. } if !course.characters.contains(character_id) => {
@@ -1262,6 +1354,28 @@ mod tests {
     }
 
     #[test]
+    fn changing_language_moves_single_language_text() {
+        let mut v = minimal();
+        // A text already in two languages stays as it is.
+        v["scenes"][0]["slides"][0]["blocks"][0]["label"] = json!({ "en": "Go", "fr": "Allez" });
+        let c: Course = serde_json::from_value(v).unwrap();
+        let es = c.with_language(LocaleKey::try_from("es").unwrap()).unwrap();
+        assert_eq!(es.metadata.language.as_str(), "es");
+        assert_eq!(es.metadata.title.get("es"), Some("Safety 101"));
+        assert_eq!(es.metadata.title.get("en"), None);
+        assert_eq!(es.metadata.supported_locales.iter().map(|l| l.as_str()).collect::<Vec<_>>(), ["es"]);
+        let back = serde_json::to_value(&es).unwrap();
+        assert_eq!(back["scenes"][0]["slides"][0]["blocks"][0]["label"], json!({ "en": "Go", "fr": "Allez" }));
+        // Names, ids and everything else are untouched.
+        assert_eq!(es.scenes[0].name, "Intro");
+        assert_eq!(es.id, c.id);
+        es.check().unwrap();
+        // And back again.
+        let en = es.with_language(LocaleKey::try_from("en").unwrap()).unwrap();
+        assert_eq!(serde_json::to_value(&en).unwrap(), serde_json::to_value(&c).unwrap());
+    }
+
+    #[test]
     fn theme_palette_and_pack_are_optional_and_round_trip() {
         // A theme written before palettes and packs existed reads and writes back unchanged.
         let old = json!({ "id": "default", "name": "Default" });
@@ -1343,17 +1457,21 @@ mod tests {
         v["scenes"][0]["slides"][0]["layers"] = json!([]);
         let c = Course::from_value(v).unwrap();
         assert!(!c.slides().next().unwrap().base.triggers.is_empty());
+        // A card that would take long to draw shows the course's letter.
+        let cover = c.clone().into_cover();
+        assert!(cover.slides().next().is_none() && serde_json::to_vec(&cover).unwrap().len() < 64 * 1024);
+        let mut c = c;
+        c.scenes[0].slides[0].base.blocks.truncate(50);
         let cover = c.into_cover();
         let slide = cover.slides().next().unwrap();
-        assert!(!slide.base.blocks.is_empty() && slide.base.blocks.len() < 400);
+        assert_eq!(slide.base.blocks.len(), 50);
         assert!(slide.base.layers.is_empty() && slide.base.triggers.is_empty());
-        assert!(serde_json::to_vec(&cover).unwrap().len() < COVER_MAX_BYTES + 64 * 1024);
     }
 
     #[test]
     fn a_cover_keeps_only_the_master_and_components_its_slide_uses() {
         let mut v = minimal();
-        let text = "x".repeat(4_900);
+        let text = "x".repeat(400);
         let heavy = |n: u32| {
             (0..200)
                 .map(|k| json!({ "id": id(100_000 + n * 1000 + k), "type": "text", "content": { "en": text },
@@ -1369,7 +1487,7 @@ mod tests {
         v["scenes"][0]["slides"][0]["blocks"] = json!([{ "id": id(900), "type": "component-instance", "componentId": id(3002),
             "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }]);
         let c = Course::from_value(v).unwrap();
-        assert!(serde_json::to_vec(&c).unwrap().len() > 5_000_000);
+        assert!(serde_json::to_vec(&c).unwrap().len() > 2_000_000);
         let cover = c.into_cover();
         assert_eq!(cover.slide_masters.iter().map(|m| m.id.to_string()).collect::<Vec<_>>(), [id(2003)]);
         assert_eq!(cover.components.iter().map(|m| m.id.to_string()).collect::<Vec<_>>(), [id(3002)]);
@@ -1395,8 +1513,8 @@ mod tests {
     }
 
     #[test]
-    fn a_cover_keeps_a_component_that_passes_the_budget() {
-        let text = "x".repeat(4_900);
+    fn a_cover_keeps_a_large_component_its_slide_shows() {
+        let text = "x".repeat(900);
         let heavy = |n: u32| {
             (0..300)
                 .map(|k| json!({ "id": id(100_000 + n * 1000 + k), "type": "text", "content": { "en": text },
@@ -1553,6 +1671,59 @@ mod tests {
     }
 
     #[test]
+    fn what_a_slide_holds_is_weighed_through_its_components() {
+        let with = |text: String, copies: u32| {
+            let mut v = with_instances(minimal(), 3000, copies);
+            v["components"] = nested_components(&[]);
+            v["components"][0]["blocks"][0]["content"]["en"] = json!(text);
+            messages(v)
+        };
+        let heavy = |m: Vec<String>| m.iter().any(|m| m.contains("holds too much to show"));
+        let breaks = "x<br>".repeat(999);
+        assert!(heavy(with(breaks.clone(), 4_000)));
+        assert!(heavy(with("%V%".repeat(1_600), 400)), "names of variables count for what they show");
+        assert!(with(breaks, 20).is_empty());
+        assert!(with("<p>An ordinary sentence of text, %Name%.</p>".into(), 250).is_empty());
+        // Everything an object holds counts, not only its words.
+        let holding = |copies: u32, what: serde_json::Value| {
+            let mut v = with_instances(minimal(), 3000, copies);
+            v["components"] = nested_components(&[]);
+            v["components"][0]["blocks"][0].as_object_mut().unwrap().extend(what.as_object().unwrap().clone());
+            messages(v)
+        };
+        for (copies, what) in [
+            (500, json!({ "states": [{ "name": "hover", "overrides": { "x": vec![0; 50_000] } }] })),
+            (500, json!({ "a11y": { "altText": { "en": "'".repeat(20_000) } } })),
+            (500, json!({ "type": "embed", "html": "x" })),
+            (500, json!({ "type": "svg", "src": "", "markup": format!("<svg><g id='a'>{}</g>{}</svg>", "<g/>".repeat(100), "<use href='#a'/>".repeat(50)) })),
+            (4_900, json!({ "type": "audio", "src": "media/a.mp3", "showOnCanvas": true })),
+            (200, json!({ "type": "svg", "src": "", "markup": format!("<svg><filter id='f'/>{}</svg>", "<rect filter='url(#f)'/>".repeat(100)) })),
+            (3_600, json!({ "states": [{ "name": "hover", "overrides": { "x": vec![0; 550] } }] })),
+        ] {
+            assert!(heavy(holding(copies, what.clone())), "{}", &what.to_string()[..80.min(what.to_string().len())]);
+        }
+        let m = holding(60, json!({ "backdropFilter": { "blur": 10 } }));
+        assert!(m.iter().any(|m| m.contains("blurs what is behind 60 objects")), "{m:?}");
+        assert!(holding(30, json!({ "backdropFilter": { "blur": 10 } })).is_empty());
+        // Glossary words are marked; percentages are not variables.
+        let mut v = with_instances(minimal(), 3000, 450);
+        v["components"] = nested_components(&[]);
+        v["components"][0]["blocks"][0]["content"]["en"] = json!("安".repeat(100));
+        assert!(messages(v.clone()).is_empty());
+        v["player"] = json!({ "glossary": (0..100).map(|n| json!({ "term": format!("t{n}"), "definition": "d" })).collect::<Vec<_>>() });
+        assert!(heavy(messages(v)));
+        let c = Course::from_value(minimal()).unwrap();
+        let ranges: Vec<Block> = (0..100).map(|n| serde_json::from_value(json!({ "id": id(n), "type": "text", "content": { "en": "10% to 20%" }, "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } })).unwrap()).collect();
+        assert!(Expansion::of(&c).blocks_cost(&ranges).weight < 40_000);
+        // A component that is too heavy alone says so.
+        let mut v = with_instances(minimal(), 3001, 1);
+        v["components"] = nested_components(&[400]);
+        v["components"][0]["blocks"][0]["content"]["en"] = json!("x<br>".repeat(999));
+        let m = messages(v);
+        assert!(m.iter().any(|m| m.starts_with("component \"L1\" holds too much")), "{m:?}");
+    }
+
+    #[test]
     fn a_master_is_held_to_the_object_cap() {
         let blocks: Vec<_> = (0..11u32)
             .map(|g| json!({ "id": id(10_000 + g), "type": "group", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 },
@@ -1592,6 +1763,16 @@ mod tests {
         let ex = Expansion::of(&c);
         assert_eq!(ex.problem(&c.components[0].id), Some(Problem::Cycle));
         assert_eq!(ex.blocks_size(&c.slides().next().unwrap().base.blocks), 1);
+    }
+
+    #[test]
+    fn a_cover_leaves_out_the_timeline() {
+        let mut v = minimal();
+        v["scenes"][0]["slides"][0]["triggers"] = json!([]);
+        v["scenes"][0]["slides"][0]["timeline"] = json!({ "duration": 1000, "entries": [{ "objectId": id(1), "startTime": 0, "duration": 100 }] });
+        let c = Course::decode(v).unwrap();
+        assert!(c.slides().next().unwrap().base.timeline.is_some());
+        assert!(c.into_cover().slides().next().unwrap().base.timeline.is_none());
     }
 
     #[test]

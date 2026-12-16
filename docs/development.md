@@ -15,7 +15,7 @@ cargo build --locked --workspace
 cargo test --locked --workspace
 
 # The player that exported courses ship (needed to export or run the app):
-(cd apps/player-web && dx build --platform web --profile player --locked)
+(cd apps/player-web && dx build --platform web --profile player --debug-symbols false --locked)
 
 # The Mac app: target/mac/SCORMCraft.app (add --dmg for SCORMCraft.dmg)
 sh apps/studio/macos/bundle.sh
@@ -277,12 +277,29 @@ belong to the self-hosted server (`scormcraft-server`), which still requires
 sign-in, and the web studio it serves.
 
 The bundle carries the player its exports ship; `--with-voice` adds the
-speech model (and voiceover generation needs `brew install espeak-ng`);
+speech model, which the app otherwise offers to download (see
+[Voices](#voices));
 `--install` copies it to `/Applications`. It is
 signed ad hoc, for this Mac. How the two builds share their code is in
 [decision 0006](decisions/0006-mac-app.md). The app is tested end to end
 by `e2e/desktop` (`python3 e2e/desktop/test_app.py`, after a debug build), which
 drives it through a script bridge that only development builds have.
+
+## Voices
+
+Generated voiceover uses the [Kokoro](https://huggingface.co/hexgrad/Kokoro-82M) speech model (Apache-2.0), run by
+`crates/tts` on the author's own computer. In the desktop app, **Download voices** (in the Voiceover panel and in
+File > Settings) puts it in the app's data folder, under `models/kokoro`. For a server or `scormcraft narrate`, run
+`scormcraft voices <folder>` and set `SCORMCRAFT_KOKORO_DIR` to that folder.
+
+About 360 MB is fetched, and only when someone asks: the model and its voices from Hugging Face, and the English
+pronunciation dictionaries ([misaki](https://github.com/hexgrad/misaki), Apache-2.0) from GitHub, each from a fixed
+commit. `crates/tts/src/download.tsv` lists every file with its size and SHA-256; a file that doesn't match is thrown away.
+A download that breaks off carries on from where it was.
+
+English needs nothing else. The Spanish, French, Hindi, Italian and Brazilian Portuguese voices also need the
+`espeak-ng` program (`brew install espeak-ng`, `apt install espeak-ng`, or its Windows installer) and are listed once it is
+found. SCORMCraft doesn't ship it, because its licence (GPL) differs from ours.
 
 ## Updates
 

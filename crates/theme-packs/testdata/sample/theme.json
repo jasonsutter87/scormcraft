@@ -517,5 +517,17 @@
         }
       }
     }
+  ],
+  "components": [
+    {
+      "id": "0000c0de-0000-4000-8000-000000000001",
+      "name": "Callout",
+      "width": 320,
+      "height": 120,
+      "blocks": [
+        { "id": "0000c0de-0000-4000-8000-000000000002", "type": "shape", "shape": "rectangle", "position": { "x": 0, "y": 0 }, "size": { "width": 320, "height": 120 }, "fill": "var(--pd-accent)" },
+        { "id": "0000c0de-0000-4000-8000-000000000003", "type": "text", "position": { "x": 16, "y": 16 }, "size": { "width": 288, "height": 88 }, "content": { "en": "<p>Worth knowing</p>" }, "style": { "color": "var(--pd-text-light)" } }
+      ]
+    }
   ]
 }

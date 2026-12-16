@@ -6,14 +6,29 @@ use dioxus::prelude::*;
 
 use super::a11y;
 use super::icons::Icon;
+use crate::i18n::tr;
+
+/// Provided by a dialog that closes on Escape to the fields inside it.
+#[derive(Debug, Clone, Copy)]
+pub struct InDialog;
+
+/// Keep a key typed in a field from the editor's shortcuts, except Escape in
+/// a dialog: that is the dialog's, whatever has focus.
+pub fn keep_key(e: KeyboardEvent) {
+    if e.key() != Key::Escape || try_consume_context::<InDialog>().is_none() {
+        e.stop_propagation();
+    }
+}
 
 /// A centred modal over the editor. Escape or the close button dismiss it.
 /// Keys typed inside never reach the editor's shortcuts. It takes focus when
-/// it opens, keeps Tab inside, and hands focus back to what opened it.
+/// it opens (unless `field_first`: something inside takes it instead), keeps
+/// Tab inside, and hands focus back to what opened it.
 #[component]
-pub fn Dialog(title: String, on_close: EventHandler<()>, #[props(default)] wide: bool, children: Element) -> Element {
+pub fn Dialog(title: String, on_close: EventHandler<()>, #[props(default)] wide: bool, #[props(default)] field_first: bool, children: Element) -> Element {
     let dom_id = use_hook(|| a11y::next_id("dialog"));
     a11y::use_return_focus();
+    use_context_provider(|| InDialog);
     rsx! {
         div { class: "dialog-backdrop", onclick: move |_| on_close.call(()),
             div {
@@ -27,7 +42,9 @@ pub fn Dialog(title: String, on_close: EventHandler<()>, #[props(default)] wide:
                     let dom_id = dom_id.clone();
                     move |e| {
                         a11y::trap_focus(&dom_id);
-                        spawn(async move { let _ = e.set_focus(true).await; });
+                        if !field_first {
+                            spawn(async move { let _ = e.set_focus(true).await; });
+                        }
                     }
                 },
                 onclick: move |e| e.stop_propagation(),
@@ -39,7 +56,7 @@ pub fn Dialog(title: String, on_close: EventHandler<()>, #[props(default)] wide:
                 },
                 div { class: "props-head",
                     span { class: "dialog-title", "{title}" }
-                    button { r#type: "button", class: "tool", title: "Close", "aria-label": "Close", onclick: move |_| on_close.call(()),
+                    button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: move |_| on_close.call(()),
                         Icon { name: "close", size: 18 }
                     }
                 }

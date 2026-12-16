@@ -6,55 +6,59 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
-    ChromeScheme, Density, PhonePanels, PlayerLayout, PlayerPreset, RegionName, Widget, MAX_WIDGETS,
+    CaptionPosition, CaptionStyle, ChromeScheme, Density, PhonePanels, PlayerConfig, PlayerLayout, PlayerPreset, RegionName, Widget, MAX_WIDGETS,
 };
 use scormcraft_core::{Color, Validate};
 use scormcraft_edit::Op;
 
+use super::player_content::{GlossaryCard, ResourcesCard};
+use super::player_questions::QuestionsCard;
 use super::ribbon::home::FONTS;
 use super::Doc;
+use crate::i18n::{mark, tr};
+use crate::trf;
 
 /// The five regions, with what to call them.
 const REGIONS: [(RegionName, &str); 5] = [
-    (RegionName::Top, "Top bar"),
-    (RegionName::Bottom, "Bottom bar"),
-    (RegionName::Left, "Left panel"),
-    (RegionName::Right, "Right panel"),
-    (RegionName::Overlay, "Over the slide"),
+    (RegionName::Top, mark("Top bar")),
+    (RegionName::Bottom, mark("Bottom bar")),
+    (RegionName::Left, mark("Left panel")),
+    (RegionName::Right, mark("Right panel")),
+    (RegionName::Overlay, mark("Over the slide")),
 ];
 
 const PRESETS: [(PlayerPreset, &str, &str); 3] = [
-    (PlayerPreset::Panels, "Panels", "A top bar, a side panel with the menu, glossary and transcript, and a control bar."),
-    (PlayerPreset::Classic, "Classic", "One bar along the top and a menu that slides in."),
-    (PlayerPreset::Minimal, "Minimal", "The slide and a slim bar along the bottom."),
+    (PlayerPreset::Panels, mark("Panels"), mark("A top bar, a side panel with the menu, glossary and transcript, and a control bar.")),
+    (PlayerPreset::Classic, mark("Classic"), mark("One bar along the top and a menu that slides in.")),
+    (PlayerPreset::Minimal, mark("Minimal"), mark("The slide and a slim bar along the bottom.")),
 ];
 
 /// What a widget is called to a person.
 pub fn widget_label(w: &Widget) -> &'static str {
     match w {
-        Widget::Title { .. } => "Course title",
-        Widget::Logo => "Logo",
-        Widget::Badge => "Complete badge",
-        Widget::Progress { .. } => "Progress",
-        Widget::SlideCounter => "Slide counter",
-        Widget::PanelToggle { .. } => "Panel button",
-        Widget::Menu => "Menu (outline)",
-        Widget::Resources => "Resources",
-        Widget::Glossary => "Glossary",
-        Widget::Transcript => "Transcript",
-        Widget::Notes => "Notes",
-        Widget::Back { .. } => "Back",
-        Widget::Next { .. } => "Next",
-        Widget::Submit { .. } => "Submit",
-        Widget::Exit { .. } => "Exit",
-        Widget::PlayPause => "Play and pause",
-        Widget::Replay => "Replay",
-        Widget::Volume => "Volume",
-        Widget::Speed => "Speed",
-        Widget::Cc => "Subtitles (CC)",
-        Widget::Seekbar => "Seek bar",
-        Widget::NarrationPrompt => "Play narration prompt",
-        Widget::Spacer => "Space",
+        Widget::Title { .. } => tr("Course title"),
+        Widget::Logo => tr("Logo"),
+        Widget::Badge => tr("Complete badge"),
+        Widget::Progress { .. } => tr("Progress"),
+        Widget::SlideCounter => tr("Slide counter"),
+        Widget::PanelToggle { .. } => tr("Panel button"),
+        Widget::Menu => tr("Menu (outline)"),
+        Widget::Resources => tr("Resources"),
+        Widget::Glossary => tr("Glossary"),
+        Widget::Transcript => tr("Transcript"),
+        Widget::Notes => tr("Notes"),
+        Widget::Back { .. } => tr("Back"),
+        Widget::Next { .. } => tr("Next"),
+        Widget::Submit { .. } => tr("Submit"),
+        Widget::Exit { .. } => tr("Exit"),
+        Widget::PlayPause => tr("Play and pause"),
+        Widget::Replay => tr("Replay"),
+        Widget::Volume => tr("Volume"),
+        Widget::Speed => tr("Speed"),
+        Widget::Cc => tr("Subtitles (CC)"),
+        Widget::Seekbar => tr("Seek bar"),
+        Widget::NarrationPrompt => tr("Play narration prompt"),
+        Widget::Spacer => tr("Space"),
     }
 }
 
@@ -108,17 +112,17 @@ pub fn PlayerPage() -> Element {
     let primary = course.theme.colors.primary.to_string();
 
     rsx! {
-        h1 { "Player" }
-        p { class: "studio-muted player-intro", "How the course looks and works for the learner. Changes show in the preview straight away." }
+        h1 { {tr("Player")} }
+        p { class: "studio-muted player-intro", {tr("How the course looks and works for the learner. Changes show in the preview straight away.")} }
         if let Some(m) = message() {
             p { class: "backstage-result bad", role: "alert", "{m}" }
         }
         div { class: "player-page",
             div { class: "player-controls",
                 div { class: "backstage-card",
-                    h2 { "Layout" }
+                    h2 { {tr("Layout")} }
                     fieldset { class: "backstage-formats",
-                        legend { "Start from" }
+                        legend { {tr("Start from")} }
                         for (preset , label , hint) in PRESETS {
                             label { key: "{label}",
                                 input {
@@ -127,24 +131,24 @@ pub fn PlayerPage() -> Element {
                                     checked: layout.preset == preset,
                                     onchange: move |_| update(doc, message, |l| l.preset = preset),
                                 }
-                                span { strong { "{label}" } small { "{hint}" } }
+                                span { strong { {tr(label)} } small { {tr(hint)} } }
                             }
                         }
                     }
                     button {
                         r#type: "button",
                         class: "studio-button small ghost",
-                        title: "Remove every change and go back to the preset",
+                        title: tr("Remove every change and go back to the preset"),
                         onclick: move |_| update(doc, message, |l| *l = PlayerLayout { preset: l.preset, ..Default::default() }),
-                        "Reset to preset"
+                        {tr("Reset to preset")}
                     }
                 }
                 div { class: "backstage-card",
-                    h2 { "Look" }
+                    h2 { {tr("Look")} }
                     div { class: "player-fields",
-                        for (label , key) in [("Brand colour", "primary"), ("Background", "background"), ("Panels and bars", "surface"), ("Text", "text")] {
+                        for (label , key) in [(mark("Brand colour"), "primary"), (mark("Background"), "background"), (mark("Panels and bars"), "surface"), (mark("Text"), "text")] {
                             label { key: "{key}", class: "player-field",
-                                span { "{label}" }
+                                span { {tr(label)} }
                                 input {
                                     r#type: "color",
                                     value: match key {
@@ -156,7 +160,7 @@ pub fn PlayerPage() -> Element {
                                         "surface" => hex_or(&color_field(&layout, |l| &l.surface), "#ffffff"),
                                         _ => hex_or(&color_field(&layout, |l| &l.text), "#152033"),
                                     },
-                                    "aria-label": "{label}",
+                                    "aria-label": tr(label),
                                     onchange: move |e| {
                                         if let Ok(c) = Color::try_from(e.value()) {
                                             update(doc, message, |l| match key {
@@ -173,25 +177,25 @@ pub fn PlayerPage() -> Element {
                         button {
                             r#type: "button",
                             class: "studio-button small ghost",
-                            title: "Use the theme's colours again",
+                            title: tr("Use the theme's colours again"),
                             onclick: move |_| update(doc, message, |l| {
                                 l.look.primary = None;
                                 l.look.background = None;
                                 l.look.surface = None;
                                 l.look.text = None;
                             }),
-                            "Reset colours"
+                            {tr("Reset colours")}
                         }
                     }
                     label { class: "player-field",
-                        span { "Corner radius: {resolved.look.radius.unwrap_or(8.0)} px" }
+                        span { {trf!("Corner radius: {n} px", n = resolved.look.radius.unwrap_or(8.0))} }
                         input {
                             r#type: "range",
                             min: "0",
                             max: "40",
                             step: "1",
                             value: "{resolved.look.radius.unwrap_or(8.0)}",
-                            "aria-label": "Corner radius",
+                            "aria-label": tr("Corner radius"),
                             oninput: move |e| if let Ok(v) = e.value().parse::<f64>() {
                                 update(doc, message, |l| l.look.radius = Some(v));
                             },
@@ -199,37 +203,37 @@ pub fn PlayerPage() -> Element {
                     }
                     div { class: "player-fields",
                         label { class: "player-field",
-                            span { "Density" }
+                            span { {tr("Density")} }
                             select {
-                                "aria-label": "Density",
+                                "aria-label": tr("Density"),
                                 onchange: move |e| update(doc, message, |l| l.look.density = Some(if e.value() == "compact" { Density::Compact } else { Density::Comfortable })),
-                                option { value: "comfortable", selected: resolved.look.density != Some(Density::Compact), "Comfortable" }
-                                option { value: "compact", selected: resolved.look.density == Some(Density::Compact), "Compact" }
+                                option { value: "comfortable", selected: resolved.look.density != Some(Density::Compact), {tr("Comfortable")} }
+                                option { value: "compact", selected: resolved.look.density == Some(Density::Compact), {tr("Compact")} }
                             }
                         }
                         label { class: "player-field",
-                            span { "Light or dark" }
+                            span { {tr("Light or dark")} }
                             select {
-                                "aria-label": "Light or dark",
+                                "aria-label": tr("Light or dark"),
                                 onchange: move |e| update(doc, message, |l| l.look.scheme = Some(match e.value().as_str() {
                                     "light" => ChromeScheme::Light,
                                     "dark" => ChromeScheme::Dark,
                                     _ => ChromeScheme::Auto,
                                 })),
-                                option { value: "auto", selected: resolved.look.scheme.unwrap_or_default() == ChromeScheme::Auto, "Follow the learner" }
-                                option { value: "light", selected: resolved.look.scheme == Some(ChromeScheme::Light), "Light" }
-                                option { value: "dark", selected: resolved.look.scheme == Some(ChromeScheme::Dark), "Dark" }
+                                option { value: "auto", selected: resolved.look.scheme.unwrap_or_default() == ChromeScheme::Auto, {tr("Follow the learner")} }
+                                option { value: "light", selected: resolved.look.scheme == Some(ChromeScheme::Light), {tr("Light")} }
+                                option { value: "dark", selected: resolved.look.scheme == Some(ChromeScheme::Dark), {tr("Dark")} }
                             }
                         }
                         label { class: "player-field",
-                            span { "Font" }
+                            span { {tr("Font")} }
                             select {
-                                "aria-label": "Font",
+                                "aria-label": tr("Font"),
                                 onchange: move |e| {
                                     let v = e.value();
                                     update(doc, message, |l| l.look.font = (!v.is_empty()).then(|| format!("'{v}'")));
                                 },
-                                option { value: "", "System font" }
+                                option { value: "", {tr("System font")} }
                                 for f in FONTS {
                                     option { key: "{f}", value: f, selected: resolved.look.font.as_deref() == Some(&format!("'{f}'")), "{f}" }
                                 }
@@ -237,33 +241,37 @@ pub fn PlayerPage() -> Element {
                         }
                     }
                 }
+                QuestionsCard { message }
+                SubtitlesCard { message }
+                GlossaryCard { message }
+                ResourcesCard { message }
                 for (name , title) in REGIONS {
                     RegionEditor { key: "{title}", name, title, layout: layout.clone(), message }
                 }
                 div { class: "backstage-card",
-                    h2 { "On a phone" }
+                    h2 { {tr("On a phone")} }
                     div { class: "player-fields",
                         label { class: "player-field",
-                            span { "Phone layout below {resolved.breakpoint} px" }
+                            span { {trf!("Phone layout below {n} px", n = resolved.breakpoint)} }
                             input {
                                 r#type: "range",
                                 min: "320",
                                 max: "1200",
                                 step: "10",
                                 value: "{resolved.breakpoint}",
-                                "aria-label": "Phone breakpoint in pixels",
+                                "aria-label": tr("Phone breakpoint in pixels"),
                                 oninput: move |e| if let Ok(v) = e.value().parse::<f64>() {
                                     update(doc, message, |l| l.phone.breakpoint = Some(v));
                                 },
                             }
                         }
                         label { class: "player-field",
-                            span { "Side panels become" }
+                            span { {tr("Side panels become")} }
                             select {
-                                "aria-label": "Side panels on a phone",
+                                "aria-label": tr("Side panels on a phone"),
                                 onchange: move |e| update(doc, message, |l| l.phone.panels = Some(if e.value() == "sheet" { PhonePanels::Sheet } else { PhonePanels::Drawer })),
-                                option { value: "drawer", selected: resolved.phone_panels == PhonePanels::Drawer, "A drawer from the left" }
-                                option { value: "sheet", selected: resolved.phone_panels == PhonePanels::Sheet, "A sheet from the bottom" }
+                                option { value: "drawer", selected: resolved.phone_panels == PhonePanels::Drawer, {tr("A drawer from the left")} }
+                                option { value: "sheet", selected: resolved.phone_panels == PhonePanels::Sheet, {tr("A sheet from the bottom")} }
                             }
                         }
                         label { class: "player-check",
@@ -272,17 +280,17 @@ pub fn PlayerPage() -> Element {
                                 checked: resolved.phone_bottom_bar,
                                 onchange: move |e| update(doc, message, |l| l.phone.bottom_bar = Some(e.checked())),
                             }
-                            "Controls move to a bar along the bottom"
+                            {tr("Controls move to a bar along the bottom")}
                         }
                     }
                 }
             }
             div { class: "player-preview-col",
                 div { class: "player-preview-head",
-                    strong { "Preview" }
-                    div { class: "player-segmented", role: "group", "aria-label": "Preview size",
-                        button { r#type: "button", "aria-pressed": "{!phone_preview()}", onclick: move |_| phone_preview.set(false), "Computer" }
-                        button { r#type: "button", "aria-pressed": "{phone_preview()}", onclick: move |_| phone_preview.set(true), "Phone" }
+                    strong { {tr("Preview")} }
+                    div { class: "player-segmented", role: "group", "aria-label": tr("Preview size"),
+                        button { r#type: "button", "aria-pressed": "{!phone_preview()}", onclick: move |_| phone_preview.set(false), {tr("Computer")} }
+                        button { r#type: "button", "aria-pressed": "{phone_preview()}", onclick: move |_| phone_preview.set(true), {tr("Phone")} }
                     }
                 }
                 Preview { phone: phone_preview() }
@@ -296,22 +304,146 @@ fn hex_or(value: &str, fallback: &str) -> String {
     if value.len() == 7 && value.starts_with('#') { value.to_owned() } else { fallback.to_owned() }
 }
 
+/// Apply `change` to the course's player settings, if the result is valid;
+/// false when it isn't.
+pub(super) fn update_config(doc: Doc, mut message: Signal<Option<String>>, change: impl FnOnce(&mut PlayerConfig)) -> bool {
+    let mut config = doc.course.peek().player.clone().unwrap_or_default();
+    change(&mut config);
+    if let Err(e) = config.check() {
+        message.set(Some(e.0.first().map(|i| i.message.clone()).unwrap_or_default()));
+        return false;
+    }
+    message.set(None);
+    doc.edit(Op::SetPlayer { player: Some(config) }, Some("player"));
+    true
+}
+
+/// How the subtitles of a slide's voiceover look, and whether they start on.
+/// A learner can still make them larger or pick other colours.
+#[component]
+fn SubtitlesCard(message: Signal<Option<String>>) -> Element {
+    let doc = use_context::<Doc>();
+    let config = doc.course.read().player.clone().unwrap_or_default();
+    let style = config.caption_style.clone();
+    let opacity = (style.background_opacity * 100.0).round();
+    let sample = format!(
+        "padding:0.2em 0.6em;border-radius:0.25em;font-size:{}px;color:{};background:color-mix(in srgb, {} {opacity}%, transparent);",
+        style.font_size_px.min(40), style.color, style.background_color
+    );
+    rsx! {
+        div { class: "backstage-card",
+            h2 { {tr("Subtitles")} }
+            p { class: "studio-muted", {tr("How a voiceover's subtitles look. Learners can change the size and colours for themselves.")} }
+            div { class: "player-caption-sample", "aria-hidden": "true",
+                span { style: "{sample}", {tr("Subtitles will look like this")} }
+            }
+            label { class: "player-check",
+                input {
+                    r#type: "checkbox",
+                    checked: config.show_captions,
+                    onchange: move |e| { update_config(doc, message, |c| c.show_captions = e.checked()); },
+                }
+                {tr("Show subtitles from the start")}
+            }
+            div { class: "player-fields",
+                label { class: "player-field",
+                    span { {trf!("Subtitle size: {n} px", n = style.font_size_px)} }
+                    input {
+                        r#type: "range",
+                        min: "10",
+                        max: "72",
+                        step: "1",
+                        value: "{style.font_size_px}",
+                        "aria-label": tr("Subtitle size"),
+                        oninput: move |e| if let Ok(v) = e.value().parse::<u32>() {
+                            update_config(doc, message, |c| c.caption_style.font_size_px = v);
+                        },
+                    }
+                }
+                label { class: "player-field",
+                    span { {trf!("Background strength: {n}%", n = opacity)} }
+                    input {
+                        r#type: "range",
+                        min: "0",
+                        max: "100",
+                        step: "5",
+                        value: "{opacity}",
+                        "aria-label": tr("Background strength"),
+                        oninput: move |e| if let Ok(v) = e.value().parse::<f64>() {
+                            update_config(doc, message, |c| c.caption_style.background_opacity = v / 100.0);
+                        },
+                    }
+                }
+                label { class: "player-field",
+                    span { {tr("Subtitle text")} }
+                    input {
+                        r#type: "color",
+                        value: hex_or(style.color.as_ref(), "#ffffff"),
+                        "aria-label": tr("Subtitle text"),
+                        onchange: move |e| if let Ok(v) = Color::try_from(e.value()) {
+                            update_config(doc, message, |c| c.caption_style.color = v);
+                        },
+                    }
+                }
+                label { class: "player-field",
+                    span { {tr("Subtitle background")} }
+                    input {
+                        r#type: "color",
+                        value: hex_or(style.background_color.as_ref(), "#000000"),
+                        "aria-label": tr("Subtitle background"),
+                        onchange: move |e| if let Ok(v) = Color::try_from(e.value()) {
+                            update_config(doc, message, |c| c.caption_style.background_color = v);
+                        },
+                    }
+                }
+                label { class: "player-field",
+                    span { {tr("Place on the slide")} }
+                    select {
+                        "aria-label": tr("Place on the slide"),
+                        onchange: move |e| {
+                            let to = if e.value() == "top" { CaptionPosition::Top } else { CaptionPosition::Bottom };
+                            update_config(doc, message, |c| c.caption_style.position = to);
+                        },
+                        option { value: "bottom", selected: style.position == CaptionPosition::Bottom, {tr("Bottom")} }
+                        option { value: "top", selected: style.position == CaptionPosition::Top, {tr("Top")} }
+                    }
+                }
+                button {
+                    r#type: "button",
+                    class: "studio-button small ghost",
+                    disabled: style == CaptionStyle::default(),
+                    onclick: move |_| { update_config(doc, message, |c| c.caption_style = CaptionStyle::default()); },
+                    {tr("Reset subtitles")}
+                }
+            }
+        }
+    }
+}
+
 /// The real player, playing the course as edited. It restarts when the
-/// layout changes, so each change is seen from the start.
+/// course's player settings change, so each change is seen from the start.
 #[component]
 fn Preview(phone: bool) -> Element {
     let doc = use_context::<Doc>();
     let course = doc.course.read().clone();
-    let key = serde_json::to_string(&course.theme).unwrap_or_default();
+    // A new theme, subtitle style or language restarts the preview.
+    let key = format!(
+        "{}-{}-{}",
+        serde_json::to_string(&course.theme).unwrap_or_default(),
+        serde_json::to_string(&course.player).unwrap_or_default(),
+        course.metadata.language
+    );
     let start_at = doc.slide.read().clone();
     let base = crate::api::media_base(&doc.tenant.read());
     let mut shown = (*course).clone();
-    // Any slide can be shown, whatever the course's navigation rules say.
-    shown.navigation.mode = scormcraft_core::schema::NavigationMode::Free;
+    super::preview::open_every_slide(&mut shown);
     let class = if phone { "player-preview phone" } else { "player-preview" };
     rsx! {
-        div { class: "{class}", "aria-label": "Player preview",
-            scormcraft_player_ui::Player { key: "{key}-{phone}", course: Arc::new(shown), base, start_at: Some(start_at) }
+        div { class: "{class}", "aria-label": tr("Player preview"),
+            // In a list of one: a key only replaces a component inside a list.
+            for key in [format!("{key}-{phone}")] {
+                scormcraft_player_ui::Player { key: "{key}", course: Arc::new(shown.clone()), base: base.clone(), start_at: Some(start_at.clone()) }
+            }
         }
     }
 }
@@ -330,9 +462,9 @@ fn RegionEditor(name: RegionName, title: &'static str, layout: PlayerLayout, mes
 
     rsx! {
         div { class: "backstage-card",
-            h2 { "{title}" }
+            h2 { {tr(title)} }
             if region.widgets.is_empty() {
-                p { class: "studio-muted", "Nothing here." }
+                p { class: "studio-muted", {tr("Nothing here.")} }
             }
             ol { class: "player-widgets",
                 for (i , w) in region.widgets.iter().cloned().enumerate() {
@@ -341,21 +473,21 @@ fn RegionEditor(name: RegionName, title: &'static str, layout: PlayerLayout, mes
                         span { class: "player-widget-actions",
                             button {
                                 r#type: "button",
-                                "aria-label": "Move {widget_label(&w)} earlier",
+                                "aria-label": trf!("Move {name} earlier", name = widget_label(&w)),
                                 disabled: i == 0,
                                 onclick: move |_| update(doc, message, |l| edit_list(l, name, |list| { move_item(list, i, -1); })),
                                 "↑"
                             }
                             button {
                                 r#type: "button",
-                                "aria-label": "Move {widget_label(&w)} later",
+                                "aria-label": trf!("Move {name} later", name = widget_label(&w)),
                                 disabled: i + 1 == count,
                                 onclick: move |_| update(doc, message, |l| edit_list(l, name, |list| { move_item(list, i, 1); })),
                                 "↓"
                             }
                             button {
                                 r#type: "button",
-                                "aria-label": "Remove {widget_label(&w)}",
+                                "aria-label": trf!("Remove {name}", name = widget_label(&w)),
                                 onclick: move |_| update(doc, message, |l| edit_list(l, name, |list| { list.remove(i); })),
                                 "✕"
                             }
@@ -366,7 +498,7 @@ fn RegionEditor(name: RegionName, title: &'static str, layout: PlayerLayout, mes
             div { class: "player-add",
                 select {
                     id: "add-{slug}",
-                    "aria-label": "Add to {title}",
+                    "aria-label": trf!("Add to {region}", region = tr(title)),
                     disabled: count >= MAX_WIDGETS,
                     onchange: move |e| {
                         let wanted = e.value();
@@ -374,7 +506,7 @@ fn RegionEditor(name: RegionName, title: &'static str, layout: PlayerLayout, mes
                             update(doc, message, |l| edit_list(l, name, |list| list.push(w)));
                         }
                     },
-                    option { value: "", "Add…" }
+                    option { value: "", {tr("Add…")} }
                     for w in options {
                         option { key: "{w.name()}", value: "{w.name()}", "{widget_label(&w)}" }
                     }
@@ -388,7 +520,7 @@ fn RegionEditor(name: RegionName, title: &'static str, layout: PlayerLayout, mes
                                 r.widgets = None;
                             }
                         }),
-                        "Back to the preset's list"
+                        {tr("Back to the preset's list")}
                     }
                 }
             }
@@ -400,7 +532,7 @@ fn RegionEditor(name: RegionName, title: &'static str, layout: PlayerLayout, mes
                             checked: region.open,
                             onchange: move |e| update(doc, message, |l| region_mut(l, name).open = Some(e.checked())),
                         }
-                        "Open when the course starts"
+                        {tr("Open when the course starts")}
                     }
                     label { class: "player-check",
                         input {
@@ -408,17 +540,17 @@ fn RegionEditor(name: RegionName, title: &'static str, layout: PlayerLayout, mes
                             checked: region.collapsible,
                             onchange: move |e| update(doc, message, |l| region_mut(l, name).collapsible = Some(e.checked())),
                         }
-                        "Learner can close it"
+                        {tr("Learner can close it")}
                     }
                     label { class: "player-field",
-                        span { "Width: {region.width} px" }
+                        span { {trf!("Width: {n} px", n = region.width)} }
                         input {
                             r#type: "range",
                             min: "200",
                             max: "640",
                             step: "10",
                             value: "{region.width}",
-                            "aria-label": "{title} width",
+                            "aria-label": trf!("{region} width", region = tr(title)),
                             oninput: move |e| if let Ok(v) = e.value().parse::<f64>() {
                                 update(doc, message, |l| region_mut(l, name).width = Some(v));
                             },

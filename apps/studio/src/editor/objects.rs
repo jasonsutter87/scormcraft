@@ -14,6 +14,8 @@ use super::icons::Icon;
 use super::layers;
 use super::thumbnails::RenameField;
 use super::Doc;
+use crate::i18n::tr;
+use crate::trf;
 
 /// One row: a block, where it sits, and how deep it is.
 #[derive(Debug, Clone, PartialEq)]
@@ -69,11 +71,11 @@ pub fn ObjectsList() -> Element {
     rows(layers::edit_blocks(&slide, active.as_ref()), &parent, 0, &mut list);
     let selection = doc.selection.read().clone();
     rsx! {
-        div { class: "pane-subtitle", "Objects" }
+        div { class: "pane-subtitle", {tr("Objects")} }
         if list.is_empty() {
-            p { class: "layers-hint", "Nothing on this layer yet." }
+            p { class: "layers-hint", {tr("Nothing on this layer yet.")} }
         }
-        ol { class: "layers-list objects-list", "aria-label": "Objects, front first",
+        ol { class: "layers-list objects-list", "aria-label": tr("Objects, front first"),
             for row in list {
                 ObjectRow { key: "{row.block.id()}", selected: selection.contains(row.block.id()), row, dragging }
             }
@@ -131,8 +133,8 @@ fn ObjectRow(row: Row, selected: bool, dragging: Signal<Option<(Id, Parent)>>) -
             button {
                 r#type: "button",
                 class: if visible { "layer-eye on" } else { "layer-eye" },
-                title: if visible { "Shown when the slide plays. Click to hide it" } else { "Hidden when the slide plays. Click to show it" },
-                "aria-label": "Show {label}",
+                title: if visible { tr("Shown when the slide plays. Click to hide it") } else { tr("Hidden when the slide plays. Click to show it") },
+                "aria-label": trf!("Show {label}", label = label),
                 "aria-pressed": if visible { "true" } else { "false" },
                 onclick: move |_| patch(doc, &eye_id, |b| b.base.visible = !visible),
                 Icon { name: if visible { "eye" } else { "eye-off" }, size: 16 }
@@ -152,7 +154,7 @@ fn ObjectRow(row: Row, selected: bool, dragging: Signal<Option<(Id, Parent)>>) -
                 button {
                     r#type: "button",
                     class: "layer-name",
-                    title: "Click to select, drag to restack, double-click or press F2 to rename",
+                    title: tr("Click to select, drag to restack, double-click or press F2 to rename"),
                     "aria-pressed": if selected { "true" } else { "false" },
                     onclick: move |e| {
                         let m = e.modifiers();
@@ -192,8 +194,8 @@ fn ObjectRow(row: Row, selected: bool, dragging: Signal<Option<(Id, Parent)>>) -
             button {
                 r#type: "button",
                 class: if locked { "layer-eye on" } else { "layer-eye" },
-                title: if locked { "Unlock" } else { "Lock" },
-                "aria-label": "Lock {label}",
+                title: if locked { tr("Unlock") } else { tr("Lock") },
+                "aria-label": trf!("Lock {label}", label = label),
                 "aria-pressed": if locked { "true" } else { "false" },
                 onclick: move |_| patch(doc, &lock_id, |b| b.base.locked = !locked),
                 Icon { name: if locked { "lock" } else { "unlock" }, size: 16 }

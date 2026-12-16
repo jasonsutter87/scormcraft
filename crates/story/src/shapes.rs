@@ -12,7 +12,7 @@ use std::collections::{HashMap, HashSet};
 use scormcraft_core::schema::{
     AnimationType, Block, BlockKind, Border, BorderStyle, ClipPath, Cursor, Easing, Fill, FontStyle, FontWeight, GeneratedVoice, HotspotShape, ImageBlockFit, ImageCrop, MarkerIcon, PopupPosition,
     GradientStop, ObjectState, Position, ShapeKind, Sides, Size, SlideAudio, TextAlign, TextOverflow, TextStyle, TimelineEntry, TimelineMode, VerticalAlign, VideoProvider,
-    MAX_AUDIO_MS, MAX_TIMELINE_SEC,
+    StateExtras, MAX_AUDIO_MS, MAX_STATE_EXTRAS, MAX_TIMELINE_SEC, STATE_EXTRAS,
 };
 use scormcraft_core::{CaptionSrc, Color, LocaleKey, MediaSrc};
 use roxmltree::Node;
@@ -330,7 +330,7 @@ fn decorate<'d>(
     if let Some(name) = attr(node, "name").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty()) {
         block.base.name = Some(name.chars().take(scormcraft_core::limits::MAX_NAME).collect());
     }
-    let (states, initial) = states_of(sh, node, &block.kind);
+    let (states, initial) = states_of(sh, node, block);
     if !states.is_empty() {
         sc.states.insert(block.base.id.clone(), states.iter().map(|s| s.name.clone()).collect());
     }
@@ -976,6 +976,7 @@ fn normal_face<'d>(node: Node<'d, 'd>) -> Option<Node<'d, 'd>> {
 /// The first solid fill of what a state draws besides the object itself.
 fn drawn_fill(face: Node) -> Option<String> {
     face.next_siblings()
+        .skip(1)
         .filter(|n| n.is_element())
         .flat_map(|n| n.descendants().filter(|d| d.is_element() && d.tag_name().name() == "bG"))
         .find_map(|bg| child(bg, "solidFill").and_then(|_| paint(bg.parent()?).fill))
@@ -1005,40 +1006,66 @@ pub fn state_name(raw: &str) -> String {
 
 /// The states other than Normal, with how each differs from Normal, and the
 /// state the object starts in.
-fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>, Option<String>) {
+fn states_of(sh: &mut Shared, node: Node, block: &Block) -> (Vec<ObjectState>, Option<String>) {
     let faces = state_faces(node);
     let initial = attr(node, "initState").map(state_name);
     if faces.is_empty() {
         return (Vec::new(), initial);
     }
     let base = faces.iter().find(|(n, _)| n.eq_ignore_ascii_case("normal")).map_or_else(|| Face::of(node), |(_, f)| Face::of(*f));
+    let kind = &block.kind;
     let mut out: Vec<ObjectState> = Vec::new();
     for (name, face) in &faces {
         let name = state_name(name);
-        if name == "normal" || out.iter().any(|s| s.name == name) {
+        // Normal is the block itself; only what it adds is worth a state.
+        if name == "normal" {
+            if let Some(x) = state_extras(sh, node, *face, false) {
+                out.push(ObjectState { name, overrides: Some([(STATE_EXTRAS.to_owned(), x)].into()), enter_animation: None, exit_animation: None });
+            }
+            continue;
+        }
+        if out.iter().any(|s| s.name == name) {
             continue;
         }
         if out.len() >= 49 {
             sh.notes.count("objects with more than 49 states kept only the first 49");
             break;
         }
-        let mut f = Face::of(*face);
+        let f = Face::of(*face);
         let mut o: std::collections::BTreeMap<String, Value> = Default::default();
-        // A state drawn as a picture filling the object (a menu tile that
-        // shows a photo on hover) shows the picture as the object's background.
         let picture = state_picture(sh, node, *face);
-        if let Some(src) = &picture {
-            o.insert("background".into(), json!({ "kind": "image", "src": src, "fit": "cover", "position": "center" }));
-        } else if f.fill.as_deref() == Some("transparent") {
-            // A state that empties the object and draws a picture over it (a
-            // hollow dot with a tick or a cross on it) can't bring the picture:
-            // the object takes the picture's colour instead of vanishing.
-            if let Some(c) = drawn_fill(*face) {
-                f.fill = Some(c);
+        match (&picture, kind) {
+            // A picture that changes to another picture, perhaps elsewhere.
+            (Some((src, covers)), BlockKind::Image { src: own, .. }) => {
+                if src.as_str() != own.as_str() {
+                    o.insert("src".into(), json!(src));
+                    if let (false, Some(at), of) = (*covers, geometry(*face, (0.0, 0.0)), block.base.position) {
+                        o.extend([("x", round2(of.x + at.x)), ("y", round2(of.y + at.y)), ("width", at.w), ("height", at.h)].map(|(k, v)| (k.to_owned(), json!(v))));
+                    }
+                }
             }
+            // A state drawn as a picture filling the object (a menu tile that
+            // shows a photo on hover) shows it as the object's background.
+            (Some((src, true)), _) => {
+                o.insert("background".into(), json!({ "kind": "image", "src": src, "fit": "cover", "position": "center" }));
+            }
+            _ if f.fill != base.fill => {
+                if let Some(c) = f.fill.as_deref().and_then(color_of) {
+                    o.insert("fill".into(), json!(c.as_str()));
+                }
+            }
+            _ => {}
         }
-        if picture.is_none() && f.fill != base.fill {
-            if let Some(c) = f.fill.as_deref().and_then(color_of) {
+        // Anything else is drawn over the object: a picture over part of it
+        // included, unless the object is a picture and became that one.
+        let over_part = !matches!(kind, BlockKind::Image { .. }) && matches!(picture, Some((_, false)));
+        if let Some(x) = state_extras(sh, node, *face, over_part) {
+            o.insert(STATE_EXTRAS.into(), x);
+        } else if f.fill.as_deref() == Some("transparent") {
+            // A state that empties the object and draws over it something that
+            // can't be brought (a tick with no path): the object takes its
+            // colour instead of vanishing.
+            if let Some(c) = drawn_fill(*face).as_deref().and_then(color_of) {
                 o.insert("fill".into(), json!(c.as_str()));
             }
         }
@@ -1070,12 +1097,10 @@ fn states_of(sh: &mut Shared, node: Node, kind: &BlockKind) -> (Vec<ObjectState>
     (out, initial)
 }
 
-/// The picture a state is drawn as, when it fills the object: a state face
-/// that is a picture covering the whole object (its `loc` counts from the
-/// object's corner). A picture that covers only part of the object can't
-/// be shown by the state, and is noted.
-fn state_picture(sh: &mut Shared, node: Node, face: Node) -> Option<String> {
-    if !matches!(face.tag_name().name(), "pic" | "svgimage") {
+/// The picture a state is drawn as, when its face is one, and whether it
+/// fills the object (a face's `loc` counts from the object's corner).
+fn state_picture(sh: &mut Shared, node: Node, face: Node) -> Option<(String, bool)> {
+    if !matches!(face.tag_name().name(), "pic" | "svgimage" | "char") {
         return None;
     }
     let size = |n: Node| child(n, "loc").and_then(|l| Some((num(l, "l")?, num(l, "t")?, num(l, "r")?, num(l, "b")?)));
@@ -1084,15 +1109,66 @@ fn state_picture(sh: &mut Shared, node: Node, face: Node) -> Option<String> {
     // A pixel or two of slack, for pictures drawn to the object's edges.
     let slack = |extent: f64| (extent * 0.02).max(2.0);
     let covers = l.min(r) <= slack(w) && t.min(b) <= slack(h) && l.max(r) >= w - slack(w) && t.max(b) >= h - slack(h);
-    if !covers {
-        sh.notes.count("pictures a state draws over part of its object were skipped");
-        return None;
-    }
     let Some((src, _)) = guid(face, "assetG").and_then(|g| sh.asset(g)) else {
         sh.notes.count("pictures whose file is not in the Storyline file were skipped");
         return None;
     };
-    Some(src)
+    Some((src, covers))
+}
+
+/// Most objects of one state looked at: ones that can't be kept cost time too.
+const MAX_STATE_OBJECTS: usize = 200;
+
+/// The objects a state draws over its own, as blocks placed from the object's
+/// corner. `face` is the state's first object, which is the object itself
+/// unless `with_face`: a picture over part of it.
+fn state_extras(sh: &mut Shared, node: Node, face: Node, with_face: bool) -> Option<Value> {
+    let size = geometry(node, (0.0, 0.0))?;
+    let drawn = with_face.then_some(face).into_iter().chain(face.next_siblings().skip(1).filter(|n| n.is_element())).take(MAX_STATE_OBJECTS);
+    let mut blocks: Vec<Block> = Vec::new();
+    for n in drawn {
+        if blocks.len() >= MAX_STATE_EXTRAS {
+            sh.notes.count(format!("states that add more than {MAX_STATE_EXTRAS} objects kept only the first {MAX_STATE_EXTRAS}"));
+            break;
+        }
+        let tag = n.tag_name().name();
+        let Some(geo) = geometry(n, (0.0, 0.0)) else { continue };
+        let links = LinkMap::of(sh, n);
+        let made = match tag {
+            "line" => text_or_shape(sh, n, &line_geometry(n, &geo), &links, None),
+            "pic" | "svgimage" | "char" => image(sh, n, &geo),
+            t if matches!(t, "textBox" | "rect" | "roundRect" | "oval" | "ellipse" | "triangle" | "rightTriangle") || crate::preset::is_preset(t) => {
+                text_or_shape(sh, n, &geo, &links, None)
+            }
+            "importedVector" => freeform(n, &geo),
+            // A path drawn on a state moves nothing and can't be seen; what is
+            // in a group is listed beside it.
+            "group" => None,
+            t if crate::path::is_path(t) => None,
+            other => {
+                sh.notes.count(format!("{other} objects a state adds were skipped"));
+                None
+            }
+        };
+        let Some(b) = made else { continue };
+        let parts = match b.kind {
+            // A lined shape with words is a group of the two: put them side by side.
+            BlockKind::Group { children } if b.base.rotation == 0.0 => {
+                let at = b.base.position;
+                children.into_iter().map(|mut c| { c.base.position.x += at.x; c.base.position.y += at.y; c }).collect()
+            }
+            _ => vec![b],
+        };
+        if blocks.len() + parts.len() > MAX_STATE_EXTRAS || !parts.iter().all(|b| StateExtras::takes(&b.kind) && scormcraft_core::Validate::check(b).is_ok()) {
+            sh.notes.count(format!("{tag} objects a state adds were skipped"));
+            continue;
+        }
+        for mut b in parts {
+            b.base.layer_order = blocks.len() as u32;
+            blocks.push(b);
+        }
+    }
+    (!blocks.is_empty()).then(|| json!(StateExtras { width: size.w, height: size.h, blocks }))
 }
 
 // ---------------------------------------------------------------------------

@@ -9,8 +9,8 @@
 # The app is the studio with the SCORMCraft server inside it (see
 # apps/studio/src/desktop). It keeps its data in
 # ~/Library/Application Support/SCORMCraft. --with-voice puts the Kokoro speech
-# model (models/kokoro, ~340 MB) inside it for voiceover generation, which
-# also needs espeak-ng (brew install espeak-ng). The app is signed ad hoc,
+# model (models/kokoro, ~340 MB) inside it; without it the app offers to
+# download it. The app is signed ad hoc,
 # for this Mac; sharing it needs a Developer ID signature and notarization.
 set -e
 cd "$(dirname "$0")/../../.."
@@ -30,10 +30,10 @@ export PATH="$HOME/.cargo/bin:$PATH"
 # The player that exported packages ship. Built first, so the program embeds it
 # (build.rs), and a build without it is refused: it could not export.
 PLAYER=target/dx/scormcraft-player-web/release/web/public
-(cd apps/player-web && dx build --platform web --profile player --locked)
+(cd apps/player-web && dx build --platform web --profile player --debug-symbols false --locked)
 if [ ! -f "$PLAYER/index.html" ]; then
   echo "error: the course player was not built ($PLAYER/index.html is missing)." >&2
-  echo "A SCORMCraft without its player cannot export. Fix the player build (cd apps/player-web && dx build --platform web --profile player --locked) and run this again." >&2
+  echo "A SCORMCraft without its player cannot export. Fix the player build (cd apps/player-web && dx build --platform web --profile player --debug-symbols false --locked) and run this again." >&2
   exit 1
 fi
 cargo build --release --locked -p scormcraft-studio --no-default-features --features desktop

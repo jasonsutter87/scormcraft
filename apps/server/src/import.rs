@@ -22,7 +22,7 @@ use serde_json::Value;
 use crate::auth::Authed;
 use crate::courses::response;
 use crate::limit::ImportSlot;
-use crate::error::{ApiError, ApiPath as Path, ApiResult};
+use crate::error::{ApiError, ApiPath as Path, ApiQuery, ApiResult};
 use crate::{created, tenant_path, AppState};
 
 /// What an importer produced, ready to be saved.
@@ -34,8 +34,27 @@ struct Converted {
     format: String,
 }
 
-pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Result<Bytes, BytesRejection>) -> ApiResult<Response> {
+/// Optional course language for an imported file. `language` is the author's
+/// choice and always applies; `default_language` only fills in when the file
+/// declares none (Rise packages especially). A SCORMCraft course keeps its
+/// own, as a JSON file or inside a package SCORMCraft exported.
+#[derive(serde::Deserialize)]
+pub struct ImportQuery {
+    language: Option<String>,
+    default_language: Option<String>,
+}
+
+/// A tag the player has a catalog for, in its canonical spelling.
+fn player_language(tag: &str) -> ApiResult<scormcraft_core::LocaleKey> {
+    scormcraft_i18n::Lang::from_tag(tag)
+        .and_then(|l| scormcraft_core::LocaleKey::try_from(l.tag()).ok())
+        .ok_or_else(|| ApiError::Malformed(format!("unsupported language `{tag}`")))
+}
+
+pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, ApiQuery(q): ApiQuery<ImportQuery>, body: Result<Bytes, BytesRejection>) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::CreateCourses).await?;
+    let chosen = q.language.as_deref().map(player_language).transpose()?;
+    let fallback = q.default_language.as_deref().map(player_language).transpose()?;
     // Over `max_import_bytes`, axum's own message ("length limit exceeded")
     // is replaced by one that says what the limit is.
     let body = body.map_err(|e| match e.status() {
@@ -58,8 +77,17 @@ pub async fn import_file(State(s): State<AppState>, authed: Authed, Path(tenant)
     } else if scormcraft_story::looks_like_story(&body) {
         storyline(&s, &slot, &tenant, &authed, &body).await?
     } else {
-        scorm(&s, &slot, &tenant, &authed, &body).await?
+        scorm(&s, &slot, &tenant, &authed, &body, chosen.as_ref().map(|l| l.as_str().to_owned()), fallback.as_ref().map(|l| l.as_str().to_owned())).await?
     };
+    // The SCORM importer has applied the default itself: it knows whether the
+    // package declared a language. The other two fall back to a bare `en`
+    // (Office and Storyline write a region, as in `en-US`).
+    let target = chosen.or_else(|| fallback.filter(|_| matches!(out.format.as_str(), "pptx" | "storyline") && out.course.metadata.language.as_str() == "en"));
+    if let Some(to) = target {
+        if let Some(c) = out.course.with_language(to) {
+            out.course = c;
+        }
+    }
     // A course is JSON of at most `max_json_bytes` everywhere else; one that
     // converts to more is refused rather than stored, and counts against the
     // organisation's room as the size it will take.
@@ -108,11 +136,11 @@ fn json(body: &[u8]) -> ApiResult<Converted> {
 }
 
 /// Convert a SCORM package, upload its files, and point the course at them.
-async fn scorm(s: &AppState, slot: &ImportSlot, tenant: &Id, authed: &Authed, body: &Bytes) -> ApiResult<Converted> {
+async fn scorm(s: &AppState, slot: &ImportSlot, tenant: &Id, authed: &Authed, body: &Bytes, language: Option<String>, default_language: Option<String>) -> ApiResult<Converted> {
     authed.require(s, tenant, Permission::UploadAssets).await?;
     let bytes = body.clone();
     let cap = expanded_cap(s);
-    let imported = slot.run(move || scormcraft_scorm::import_limited(&bytes, cap))
+    let imported = slot.run(move || scormcraft_scorm::import_with_language(&bytes, cap, language.as_deref(), default_language.as_deref()))
         .await?
         .map_err(scorm_error)?;
     let format = match imported.scorm_version {
@@ -217,6 +245,13 @@ async fn upload(
         )
     {
         return Err(format!("{} is not a {} file", a.name, mime.as_str()));
+    }
+    if mime.as_str().eq_ignore_ascii_case("image/svg+xml") {
+        let bytes = a.bytes.clone();
+        let heavy = scormcraft_store::cpu(move || scormcraft_core::media::too_heavy("image/svg+xml", &bytes)).await.map_err(|e| e.to_string())?;
+        if heavy {
+            return Err(format!("{} is too much to draw", a.name));
+        }
     }
     let new = scormcraft_store::NewAsset {
         name: a.name.clone(),

@@ -430,6 +430,9 @@ fn media_add(args: &Value) -> Result<String, String> {
     if !looks_like(mime, &bytes) {
         return Err(format!("{} isn't really a {} file", src.display(), mime.split('/').next().unwrap_or("media")));
     }
+    if scormcraft_core::media::too_heavy(mime, &bytes) {
+        return Err(format!("{} is too much to draw: it repeats its parts too many times, or can't be read", src.display()));
+    }
     f.add_media(&wanted, &bytes)
 }
 
@@ -552,10 +555,11 @@ fn kokoro_dir() -> Option<PathBuf> {
         c.push(exe.join("../Resources/models/kokoro"));
     }
     c.push(PathBuf::from("/Applications/SCORMCraft.app/Contents/Resources/models/kokoro"));
-    c.into_iter().find(|d| d.is_dir())
+    c.push(crate::app::data_dir().join("models/kokoro"));
+    c.into_iter().find(|d| d.join("model.onnx").is_file())
 }
 
-const NO_KOKORO: &str = "the speech model isn't installed: install the SCORMCraft app, or set SCORMCRAFT_KOKORO_DIR to a Kokoro model folder";
+const NO_KOKORO: &str = "the speech model isn't installed: choose Download voices in the SCORMCraft app (Voiceover, or File > Settings), run `scormcraft voices <folder>`, or set SCORMCRAFT_KOKORO_DIR to a Kokoro model folder";
 
 fn voices_list() -> Result<String, String> {
     let dir = kokoro_dir().ok_or(NO_KOKORO)?;
