@@ -9,9 +9,9 @@
 
 use std::borrow::Cow;
 
-use scormcraft_core::schema::{Block, BlockKind, Border, Fill, TextStyle};
+use scormcraft_core::schema::{Block, BlockKind, Border, Fill, StateExtras, TextStyle};
 use scormcraft_core::Validate;
-use scormcraft_core::{Color, LocaleKey};
+use scormcraft_core::{Color, LocaleKey, MediaSrc};
 use serde_json::Value;
 
 /// Largest position or size an override may set, in stage pixels.
@@ -43,6 +43,28 @@ pub fn resolve<'a>(block: &'a Block, state: &str, locale: &str) -> Cow<'a, Block
     Cow::Owned(b)
 }
 
+/// What `state` draws over the block: each object with the CSS that places it.
+/// Places are shares of the block's box, so they hold at any size of it.
+pub fn extras(block: &Block, state: &str, assets: &dyn crate::css::Assets) -> Vec<(Block, String)> {
+    let Some(x) = block.base.states.iter().find(|s| s.name == state).and_then(StateExtras::of) else { return Vec::new() };
+    x.blocks
+        .into_iter()
+        .map(|b| {
+            let mut css = crate::css::block_box_in(&b, assets, None, false);
+            let pct = |v: f64, of: f64| (v / of * 1e4).round() / 100.0;
+            let (p, s) = (b.base.position, b.base.size);
+            css.push_str(&format!(
+                "left:{}%;top:{}%;width:{}%;height:{}%;",
+                pct(p.x, x.width),
+                pct(p.y, x.height),
+                pct(s.width, x.width),
+                pct(s.height, x.height)
+            ));
+            (b, css)
+        })
+        .collect()
+}
+
 fn apply(b: &mut Block, key: &str, value: &Value, locale: &str) {
     match key {
         "fill" => {
@@ -56,6 +78,13 @@ fn apply(b: &mut Block, key: &str, value: &Value, locale: &str) {
         "background" => {
             if let Some(fill) = serde_json::from_value::<Fill>(value.clone()).ok().filter(|f| f.check().is_ok()) {
                 b.base.background = Some(fill);
+            }
+        }
+        // Another picture in a picture's place, whole: the crop was the first one's.
+        "src" => {
+            if let (BlockKind::Image { src, crop, .. }, Some(s)) = (&mut b.kind, value.as_str().and_then(|s| MediaSrc::try_from(s).ok())) {
+                *src = s;
+                *crop = None;
             }
         }
         "opacity" => b.base.opacity = number(value, 0.0, 1.0).unwrap_or(b.base.opacity),
@@ -145,6 +174,22 @@ mod tests {
         assert!(matches!(resolve(&b, "normal", "en"), Cow::Borrowed(_)));
         assert!(matches!(resolve(&b, "missing", "en"), Cow::Borrowed(_)));
         assert!(matches!(resolve(&block(json!({ "type": "shape", "shape": "star" }), json!([{ "name": "hover" }])), "hover", "en"), Cow::Borrowed(_)));
+    }
+
+    #[test]
+    fn extras_keep_their_place_at_any_size_and_bad_ones_are_dropped() {
+        let assets = crate::css::BaseUrl(String::new());
+        let bar = json!({ "id": id(2), "type": "shape", "shape": "rectangle", "position": { "x": 0, "y": 25 }, "size": { "width": 10, "height": 25 } });
+        let mut embed = bar.clone();
+        embed["type"] = json!("embed");
+        embed["html"] = json!("<b>no</b>");
+        let of = |blocks: Value| block(json!({ "type": "shape", "shape": "rectangle" }), hover(json!({ "extras": { "width": 100, "height": 50, "blocks": blocks } })));
+        let got = extras(&of(json!([bar, embed])), "hover", &assets);
+        assert_eq!(got.len(), 1, "only looks are drawn");
+        assert!(got[0].1.ends_with("left:0%;top:50%;width:10%;height:50%;"), "{}", got[0].1);
+        assert!(extras(&of(json!([bar])), "normal", &assets).is_empty());
+        assert!(extras(&of(json!("nonsense")), "hover", &assets).is_empty());
+        assert_eq!(extras(&of(json!(vec![bar; 50])), "hover", &assets).len(), scormcraft_core::schema::MAX_STATE_EXTRAS);
     }
 
     #[test]

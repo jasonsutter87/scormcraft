@@ -2,6 +2,7 @@
 
 use std::collections::BTreeMap;
 
+use scormcraft_core::schema::StateExtras;
 use scormcraft_core::schema::{
     AnimationType, Block, BlockKind, ComparisonOperator, Course, Easing, LinkTarget, QuestionKind, ScalarValue, Slide, SlideKind, SlideMaster, SlideRevisit, TimelineMode,
     TriggerAction, TriggerEvent, VariableType,
@@ -1119,10 +1120,32 @@ fn a_state_drawn_as_a_picture_shows_it_as_the_background() {
     assert_eq!((bg["kind"].as_str(), bg["fit"].as_str()), (Some("image"), Some("cover")));
     assert!(bg["src"].as_str().is_some_and(|s| !s.is_empty()), "{bg}");
     assert!(!full.contains_key("fill"), "the photo, not the band's colour: {full:?}");
-    // A picture over a corner can't be the state's look.
-    assert!(hover("Corner").overrides.is_none_or(|o| !o.contains_key("background")));
-    assert!(has_note(&got, "pictures a state draws over part of its object were skipped"), "{:?}", got.notes);
+    // The band is drawn over it, placed from the tile's corner.
+    let band = StateExtras::of(&hover("Full")).expect("the band");
+    assert_eq!((band.width, band.height, band.blocks.len()), (256.0, 720.0, 1));
+    let b = &band.blocks[0].base;
+    assert_eq!((b.position.x, b.position.y, b.size.width, b.size.height), (22.0, 332.0, 211.0, 55.0));
+    // A picture over a corner isn't the tile's look: it is drawn there.
+    let corner = hover("Corner");
+    assert!(!corner.overrides.as_ref().unwrap().contains_key("background"));
+    let drawn = StateExtras::of(&corner).expect("the photo and the band").blocks;
+    assert!(matches!(drawn[0].kind, BlockKind::Image { .. }), "{drawn:?}");
+    assert_eq!((drawn.len(), drawn[0].base.size.width), (2, 100.0));
     assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn what_normal_adds_is_kept_and_the_same_picture_changes_nothing() {
+    let got = with_objects(
+        r#"<pic g="Prize" name="Prize" assetG="m-pic" initState="Normal"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst>
+<state name="Normal"><shapeLst><pic name="Prize" assetG="m-pic"><loc l="0" t="0" r="80" b="60"/></pic><rect name="Tag"><bG><solidFill><clr><srgbClr val="000000"/></clr></solidFill></bG><loc l="0" t="0" r="4" b="60"/></rect></shapeLst></state>
+<state name="Puppy"><shapeLst><pic name="Puppy" assetG="m-pic"><loc l="10" t="0" r="50" b="30"/></pic></shapeLst></state>
+</stateLst><loc l="100" t="200" r="180" b="260"/></pic>"#,
+    );
+    let b = block(slide(&got.course, "Second"), "Prize");
+    let state = |n: &str| b.base.states.iter().find(|s| s.name == n).cloned().unwrap_or_else(|| panic!("no {n}: {:?}", b.base.states));
+    assert_eq!(StateExtras::of(&state("normal")).expect("the tag").blocks.len(), 1);
+    assert_eq!(state("Puppy").overrides, None);
 }
 
 #[test]

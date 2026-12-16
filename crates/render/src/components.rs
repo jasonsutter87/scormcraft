@@ -512,6 +512,8 @@ pub fn BlockView(
     drop(view);
     // The studio can show a block in one of its states while it is being edited.
     let state = preview.and_then(|p| p.state_of(block.id())).unwrap_or(state);
+    // What its state draws over it.
+    let extras = states::extras(&block, &state, &env.assets);
     // The block as it looks in its state: the state's overrides applied.
     let block = states::resolve(&block, &state, &env.locale).into_owned();
     if !at_rest && !motion::block_visible(&block, &state, t_ms) {
@@ -695,6 +697,14 @@ pub fn BlockView(
             onmousedown: move |_| env.emit.call(BlockEvent::Down(down_id.clone())),
             onmouseup: move |_| env.emit.call(BlockEvent::Up(up_id.clone())),
             BlockContent { block: block.clone(), t_ms, typed, parts: (!frame.parts.is_empty()).then(|| frame.clone()) }
+            for (i, (extra, css)) in extras.into_iter().enumerate() {
+                div {
+                    key: "{state}-{i}",
+                    class: "scormcraft-block scormcraft-block-{extra.kind.type_name()}",
+                    style: "{theme::resolve_colors(&css, &env.course())}pointer-events:none;",
+                    BlockContent { block: extra.clone(), t_ms }
+                }
+            }
         }
     }
 }

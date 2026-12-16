@@ -4,6 +4,7 @@
 //! the "change state" triggers that point at it, because the course
 //! doesn't validate with a trigger naming a state its block lacks.
 
+use scormcraft_core::schema::STATE_EXTRAS;
 use scormcraft_core::schema::{
     Block, BlockKind, ObjectState, Slide, Trigger, TriggerAction, TriggerEvent, BUILTIN_STATES,
 };
@@ -71,6 +72,8 @@ pub enum FieldKind {
     /// A picture the state is drawn with (from an import): shown, and can be
     /// switched off, but not chosen here.
     Picture,
+    /// Objects the state draws over this one (from an import), likewise.
+    Extras,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -112,11 +115,17 @@ pub fn fields_for(block: &Block) -> Vec<OverrideField> {
 }
 
 /// What `state` can change on `block`: [`fields_for`], and the picture the
-/// state is drawn with when it has one.
+/// state is drawn with and the objects it adds when it has them.
 pub fn fields_for_state(block: &Block, state: &ObjectState) -> Vec<OverrideField> {
     let mut out = fields_for(block);
-    if state.overrides.as_ref().is_some_and(|o| o.contains_key("background")) {
-        out.insert(0, field("background", mark("Picture"), FieldKind::Picture));
+    let has = |key: &str| state.overrides.as_ref().is_some_and(|o| o.contains_key(key));
+    for key in ["src", "background"] {
+        if has(key) {
+            out.insert(0, field(key, mark("Picture"), FieldKind::Picture));
+        }
+    }
+    if has(STATE_EXTRAS) {
+        out.insert(0, field(STATE_EXTRAS, mark("Added objects"), FieldKind::Extras));
     }
     out
 }

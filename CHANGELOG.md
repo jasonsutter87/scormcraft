@@ -8,6 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- **Storyline states keep what they add** (#91). A bar beside a menu item, a label over a tile, a tick on a dot: objects that a Storyline state draws over its object now come over and show in that state, and a picture that changes to another picture does too. Both can be switched off in the Format pane, under States.
 - **Arrange the panels your way** (#148). Drag a panel by its name to either side of the slide, above or below it, onto another panel to share its place as a tab, or over the slide to let it float. Drag the edges to resize. The menu beside each name does the same without dragging, and opens a panel in its own window: Triggers and Animations can now have one too. Slides can be closed for more room, thumbnails grow with their panel, and the layout is remembered on your computer. View > Reset Panels puts everything back.
 - **AI assistants can see their slides** (#53). The new `slide_picture` tool gives an assistant a picture of a slide, its question panel included, as a desktop or a phone shows it, or a numbered sheet of the whole course. It can then fix text that is cut off, overlaps or is hard to read. It uses the Chrome, Edge, Brave or Chromium already on the computer, offline and without opening a window.
 - **Download voices** (#74). The app can fetch the voices that read a script aloud: press Download voices in the Voiceover panel or under File > Settings (360 MB, once), and take them out again there. Every file is checked, and a download that breaks off carries on. English voices no longer need espeak-ng, on Mac, Windows or Linux; other languages still do. `scormcraft voices <folder>` does the same for a server.
@@ -58,6 +59,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- A text box grows as you type on the slide, so the last lines are no longer cut off. Words in a theme colour keep that colour while you edit them, and light ones are typed on dark paper, where they can be read.
 - The waveform in the Voiceover panel shows through its subtitles again; they covered the part they are timed to.
 - An object that has not come in yet, or has faded out, can no longer be clicked, tabbed to or read by a screen reader.
 - New text on a dark slide is written in a light colour, not black.

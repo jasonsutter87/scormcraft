@@ -8,7 +8,7 @@
 //! `docs/development.md`): colours, `px` lengths and a font-family list from a
 //! fixed pattern, and nothing that could load or run anything.
 
-mod color;
+pub(crate) mod color;
 pub mod dialog;
 pub mod files;
 pub mod store;
