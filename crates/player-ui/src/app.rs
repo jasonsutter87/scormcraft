@@ -64,8 +64,10 @@ pub struct Ctl {
     pub last_grade: Signal<Option<Graded>>,
     /// Whether the feedback dialog for `last_grade` is up.
     pub feedback_open: Signal<bool>,
-    /// Counts "Try again", so the answer inputs start over.
-    pub retry_epoch: Signal<u32>,
+    /// The last answer checked to each of this slide's questions.
+    pub grades: Signal<BTreeMap<Id, Graded>>,
+    /// Counts "Try again" by question, so its answer inputs start over.
+    pub retries: Signal<BTreeMap<Id, u32>>,
     /// The answers the learner has entered and not yet submitted.
     pub drafts: Signal<BTreeMap<Id, Answer>>,
     /// Playback speed of the slide clock and the media.
@@ -223,9 +225,10 @@ impl Ctl {
 
     /// Submit the answers entered on this slide, from one button outside the
     /// questions. Questions already answered right are left alone.
-    pub fn submit_all(self) {
+    pub fn submit_all(mut self) {
         let questions: Vec<_> = self.engine.read().slide_questions().into_iter().cloned().collect();
         let mut sent = false;
+        let mut wrong = None;
         for q in questions {
             let id = q.base.id.clone();
             if self.engine.read().state().answers.get(&id).is_some_and(|r| r.grade.correct) {
@@ -235,10 +238,16 @@ impl Ctl {
             match answer {
                 Some(answer) => {
                     sent = true;
-                    self.send(Input::Submit { id, answer });
+                    self.send(Input::Submit { id: id.clone(), answer });
+                    let graded = self.grades.peek().get(&id).filter(|g| !g.grade.correct).cloned();
+                    wrong = wrong.or(graded);
                 }
                 None => self.info(rejected_text(true)),
             }
+        }
+        // One message for all of them: the first that needs another look.
+        if wrong.is_some() {
+            self.last_grade.set(wrong);
         }
         if !sent && self.toast.peek().is_none() {
             self.info(tr("Nothing left to submit."));
@@ -299,6 +308,7 @@ impl Ctl {
         match effect {
             Effect::SlideEntered { .. } => {
                 self.last_grade.set(None);
+                self.grades.write().clear();
                 self.feedback_open.set(false);
                 self.drafts.write().clear();
                 self.toast.set(None);
@@ -334,7 +344,9 @@ impl Ctl {
                 self.toast.set(Some(Toast { text, style }));
             }
             Effect::Graded { id, grade, attempts, attempts_left } => {
-                self.last_grade.set(Some(Graded { id, grade, attempts, left: attempts_left }));
+                let graded = Graded { id, grade, attempts, left: attempts_left };
+                self.grades.write().insert(graded.id.clone(), graded.clone());
+                self.last_grade.set(Some(graded));
                 self.feedback_open.set(true);
             }
             Effect::AnswerRejected { incomplete, .. } => self.info(rejected_text(incomplete)),
@@ -614,7 +626,8 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
         term: use_signal(|| None),
         last_grade: use_signal(|| None),
         feedback_open: use_signal(|| false),
-        retry_epoch: use_signal(|| 0),
+        grades: use_signal(BTreeMap::new),
+        retries: use_signal(BTreeMap::new),
         drafts: use_signal(BTreeMap::new),
         speed: use_signal(|| liked.speed.unwrap_or(1.0)),
         volume: use_signal(|| liked.volume.unwrap_or(1.0)),

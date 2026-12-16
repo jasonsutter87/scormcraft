@@ -298,6 +298,10 @@ pub struct QuestionPool {
     pub questions: Vec<Question>,
     /// How many questions to draw per attempt.
     pub draw_count: u32,
+    /// Ask the drawn questions in the order they have here, not shuffled.
+    /// Drawing all of them makes a fixed set: several questions on a slide.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub in_order: bool,
 }
 
 impl Validate for QuestionPool {

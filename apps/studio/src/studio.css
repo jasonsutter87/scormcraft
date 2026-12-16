@@ -1010,6 +1010,7 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .question-file-how legend { padding: 0 0 4px; font-weight: 600; }
 .pool-pick .review-check { align-items: flex-start; line-height: 1.4; }
 .pool-questions { margin: 8px 0 0; padding-left: 20px; display: flex; flex-direction: column; gap: 8px; }
+.pool-move { display: flex; gap: 4px; }
 .pool-questions li { display: flex; flex-direction: column; gap: 2px; }
 
 /* File > Info: accessibility findings, each with a way to it. */

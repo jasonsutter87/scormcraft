@@ -4,8 +4,10 @@
 //! Authors write questions as ordinary quiz slides, then gather them: **Quiz →
 //! Question pool from slides…** moves the chosen slides' questions into a new
 //! pool and leaves one draw slide where the first of them was. On the draw
-//! slide, the Format pane sets how many are drawn, and a question can go
-//! back to a slide of its own to be edited. Each is one undoable edit.
+//! slide, the Format pane sets how many are drawn and whether they keep their
+//! order (all of them in order is a fixed set: several questions on a slide),
+//! more questions can join, and one can go back to a slide of its own to be
+//! edited. Each is one undoable edit.
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{Course, Question, QuestionPool, Slide, SlideKind};
@@ -26,7 +28,7 @@ fn place(course: &Course, slide: &Id) -> Option<(Id, usize)> {
 /// Gather the questions of the quiz slides `ids` (in course order) into a
 /// new pool drawing `draw` of them; the first slide becomes the draw slide
 /// and the others go. `None` if fewer than two are quiz slides.
-pub fn pool_from_slides(course: &Course, ids: &[Id], draw: u32, name: &str) -> Option<Op> {
+pub fn pool_from_slides(course: &Course, ids: &[Id], draw: u32, in_order: bool, name: &str) -> Option<Op> {
     let quizzes: Vec<&Slide> = course.slides().filter(|s| ids.contains(s.id()) && matches!(s.kind, SlideKind::Quiz { .. })).collect();
     if quizzes.len() < 2 {
         return None;
@@ -42,6 +44,7 @@ pub fn pool_from_slides(course: &Course, ids: &[Id], draw: u32, name: &str) -> O
         id: Id::new(),
         name: name.trim().to_owned(),
         draw_count: draw.clamp(1, questions.len() as u32),
+        in_order,
         questions,
     };
     let mut first = quizzes[0].clone();
@@ -86,6 +89,31 @@ pub fn back_to_slide(course: &Course, slide: &Id, question: &Id) -> Option<Op> {
     Some(Op::Batch { ops: vec![Op::SetQuestionPools { pools }, Op::InsertSlide { scene, index: index + 1, slide: quiz }] })
 }
 
+/// Move the question of the quiz slide `quiz` to the end of `pool`. A pool
+/// that drew every question still does.
+pub fn add_to_pool(course: &Course, pool: &Id, quiz: &Id) -> Option<Op> {
+    let SlideKind::Quiz { question } = &course.find_slide(quiz)?.kind else { return None };
+    let mut pools = course.question_pools.clone();
+    let p = pools.iter_mut().find(|p| &p.id == pool)?;
+    if p.draw_count as usize == p.questions.len() {
+        p.draw_count += 1;
+    }
+    p.questions.push(question.clone());
+    Some(Op::Batch { ops: vec![Op::RemoveSlide { id: quiz.clone() }, Op::SetQuestionPools { pools }] })
+}
+
+/// Every quiz slide, with its name and what it asks.
+fn quiz_slides(course: &Course) -> Vec<(Id, String)> {
+    let locale = course.metadata.language.as_str();
+    course
+        .slides()
+        .filter_map(|s| match &s.kind {
+            SlideKind::Quiz { question } => Some((s.id().clone(), format!("{} — {}", s.base.name, question.base.prompt.get(locale).unwrap_or_default()))),
+            _ => None,
+        })
+        .collect()
+}
+
 /// Change the pool a draw slide uses with `f`.
 pub fn edit_pool(course: &Course, pool: &Id, f: impl FnOnce(&mut QuestionPool)) -> Option<Op> {
     let mut pools = course.question_pools.clone();
@@ -96,22 +124,14 @@ pub fn edit_pool(course: &Course, pool: &Id, f: impl FnOnce(&mut QuestionPool)) 
 /// The dialog that gathers quiz slides into a pool.
 #[component]
 pub fn PoolDialog() -> Element {
-    let doc = use_context::<Doc>();
+    let mut doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let mut chosen = use_signal(Vec::<Id>::new);
     let mut draw = use_signal(|| 1u32);
+    let mut fixed = use_signal(|| false);
     let mut name = use_signal(|| tr("Question pool").to_owned());
     let course = doc.course.read().clone();
-    let locale = course.metadata.language.to_string();
-    let quizzes: Vec<(Id, String)> = course
-        .slides()
-        .filter_map(|s| match &s.kind {
-            SlideKind::Quiz { question } => {
-                Some((s.id().clone(), format!("{} — {}", s.base.name, question.base.prompt.get(&locale).unwrap_or_default())))
-            }
-            _ => None,
-        })
-        .collect();
+    let quizzes = quiz_slides(&course);
     let picked = chosen.read().len();
     let close = move |_| ui.pool_dialog.set(false);
     rsx! {
@@ -119,7 +139,7 @@ pub fn PoolDialog() -> Element {
             if quizzes.len() < 2 {
                 p { class: "studio-muted", {tr("A pool needs at least two quiz slides. Add questions from Quiz in the toolbar first.")} }
             } else {
-                p { class: "studio-muted", {tr("The chosen questions move into a pool, and one slide in their place shows a random draw of them each attempt.")} }
+                p { class: "studio-muted", {tr("The chosen questions move into a pool, and one slide in their place shows them: a random draw each attempt, or all of them.")} }
                 ul { class: "pool-pick",
                     for (id, label) in quizzes {
                         li { key: "{id}",
@@ -148,10 +168,16 @@ pub fn PoolDialog() -> Element {
                         input { r#type: "text", value: "{name}", oninput: move |e| name.set(e.value()), onkeydown: move |e: KeyboardEvent| e.stop_propagation() }
                     }
                     label { class: "studio-field", {tr("Questions drawn each attempt")}
-                        input { r#type: "number", min: "1", max: "{picked.max(1)}", value: "{draw}",
+                        input { r#type: "number", min: "1", max: "{picked.max(1)}", disabled: fixed(),
+                            value: if fixed() { "{picked}" } else { "{draw}" },
                             oninput: move |e| draw.set(e.value().parse::<u32>().unwrap_or(1).max(1)),
                             onkeydown: move |e: KeyboardEvent| e.stop_propagation() }
                     }
+                }
+                super::inspector::fields::Check {
+                    label: tr("Ask all of them, in this order"),
+                    value: fixed(),
+                    on_change: move |v| fixed.set(v),
                 }
                 div { class: "dialog-actions",
                     button { r#type: "button", class: "studio-button ghost", onclick: move |_| ui.pool_dialog.set(false), {tr("Cancel")} }
@@ -160,10 +186,17 @@ pub fn PoolDialog() -> Element {
                         class: "studio-button",
                         disabled: picked < 2,
                         onclick: move |_| {
-                            let op = pool_from_slides(&doc.course.peek(), &chosen.peek(), *draw.peek(), &name.peek());
+                            let all = *fixed.peek();
+                            let count = if all { chosen.peek().len() as u32 } else { *draw.peek() };
+                            let op = pool_from_slides(&doc.course.peek(), &chosen.peek(), count, all, &name.peek());
                             if let Some(op) = op {
+                                // The first of them, which the questions now share.
+                                let first = doc.course.peek().slides().map(|s| s.id()).find(|id| chosen.peek().contains(id)).cloned();
                                 if doc.edit(op, None) {
                                     doc.seal();
+                                    if let Some(id) = first {
+                                        doc.slide.set(id);
+                                    }
                                     ui.pool_dialog.set(false);
                                 }
                             }
@@ -187,7 +220,10 @@ pub fn PoolPanel(slide: Slide, pool_id: Id) -> Element {
         return rsx! { p { class: "studio-error", {tr("This slide draws from a pool the course doesn't have.")} } };
     };
     let total = pool.questions.len() as u32;
-    let (pid, pid2) = (pool_id.clone(), pool_id.clone());
+    let (pid, pid2, pid3, pid4) = (pool_id.clone(), pool_id.clone(), pool_id.clone(), pool_id.clone());
+    let others = quiz_slides(&course);
+    let in_order = pool.in_order;
+    let last = pool.questions.len().saturating_sub(1);
     rsx! {
         section { class: "studio-section",
             h3 { {tr("Question pool")} }
@@ -210,10 +246,46 @@ pub fn PoolPanel(slide: Slide, pool_id: Id) -> Element {
                 },
                 on_done: move |_| doc.seal(),
             }
+            super::inspector::fields::Check {
+                label: tr("Ask them in this order"),
+                value: in_order,
+                on_change: move |v| {
+                    let op = edit_pool(&doc.course.peek(), &pid3, |p| p.in_order = v);
+                    if let Some(op) = op {
+                        doc.edit(op, None);
+                        doc.seal();
+                    }
+                },
+            }
             ol { class: "pool-questions",
-                for q in pool.questions {
+                for (i , q) in pool.questions.into_iter().enumerate() {
                     li { key: "{q.base.id}",
                         span { "{q.base.prompt.get(&locale).unwrap_or_default()}" }
+                        if in_order {
+                            span { class: "pool-move",
+                                for (delta , label , glyph , off) in [(-1i32, trf!("Move question {n} up", n = i + 1), "↑", i == 0), (1, trf!("Move question {n} down", n = i + 1), "↓", i == last)] {
+                                    button {
+                                        key: "{delta}",
+                                        r#type: "button",
+                                        class: "studio-button small ghost",
+                                        "aria-label": "{label}",
+                                        title: "{label}",
+                                        disabled: off,
+                                        onclick: {
+                                            let pool = pool_id.clone();
+                                            move |_| {
+                                                let op = edit_pool(&doc.course.peek(), &pool, |p| { super::player_page::move_item(&mut p.questions, i, delta); });
+                                                if let Some(op) = op {
+                                                    doc.edit(op, None);
+                                                    doc.seal();
+                                                }
+                                            }
+                                        },
+                                        "{glyph}"
+                                    }
+                                }
+                            }
+                        }
                         button {
                             r#type: "button",
                             class: "review-link-button",
@@ -229,6 +301,26 @@ pub fn PoolPanel(slide: Slide, pool_id: Id) -> Element {
                                 }
                             },
                             {tr("Back to a slide")}
+                        }
+                    }
+                }
+            }
+            if !others.is_empty() {
+                label { class: "studio-field",
+                    {tr("Add a question")}
+                    select {
+                        value: "",
+                        onchange: move |e| {
+                            let Ok(quiz) = Id::try_from(e.value()) else { return };
+                            let op = add_to_pool(&doc.course.peek(), &pid4, &quiz);
+                            if let Some(op) = op {
+                                doc.edit(op, None);
+                                doc.seal();
+                            }
+                        },
+                        option { value: "", {tr("Choose a quiz slide…")} }
+                        for (id , label) in others {
+                            option { key: "{id}", value: "{id}", "{label}" }
                         }
                     }
                 }
@@ -264,7 +356,7 @@ mod tests {
     fn quiz_slides_become_one_draw_slide_and_back() {
         let mut c = course();
         let before = c.clone();
-        let op = pool_from_slides(&c, &[iid(11), iid(10), iid(12)], 2, "Safety questions").unwrap();
+        let op = pool_from_slides(&c, &[iid(11), iid(10), iid(12)], 2, false, "Safety questions").unwrap();
         let undo = scormcraft_edit::apply(&mut c, op).unwrap();
         assert!(c.check().is_ok(), "{:?}", c.check().err());
         assert_eq!(c.slides().count(), 2, "intro and the draw slide");
@@ -281,7 +373,7 @@ mod tests {
 
         // One undo puts the slides back as they were.
         let mut c2 = before.clone();
-        let op = pool_from_slides(&c2, &[iid(10), iid(11)], 5, "P").unwrap();
+        let op = pool_from_slides(&c2, &[iid(10), iid(11)], 5, false, "P").unwrap();
         let undo2 = scormcraft_edit::apply(&mut c2, op).unwrap();
         assert_eq!(c2.question_pools[0].draw_count, 2, "can't draw more than there are");
         scormcraft_edit::apply(&mut c2, undo2).unwrap();
@@ -290,9 +382,26 @@ mod tests {
     }
 
     #[test]
+    fn a_fixed_set_takes_more_questions_and_still_asks_them_all() {
+        let mut c = course();
+        let op = pool_from_slides(&c, &[iid(10), iid(11)], 2, true, "Set").unwrap();
+        scormcraft_edit::apply(&mut c, op).unwrap();
+        let before = c.clone();
+        let pool = c.question_pools[0].id.clone();
+        let undo = scormcraft_edit::apply(&mut c, add_to_pool(&before, &pool, &iid(12)).unwrap()).unwrap();
+        assert!(c.check().is_ok(), "{:?}", c.check().err());
+        let p = &c.question_pools[0];
+        assert_eq!((p.in_order, p.draw_count, p.questions.len(), c.slides().count()), (true, 3, 3, 2));
+        assert_eq!(p.questions[2].base.id, iid(112));
+        assert!(add_to_pool(&c, &pool, &iid(3)).is_none(), "not a quiz slide");
+        scormcraft_edit::apply(&mut c, undo).unwrap();
+        assert_eq!(c, before);
+    }
+
+    #[test]
     fn the_last_question_back_turns_the_draw_slide_into_a_quiz() {
         let mut c = course();
-        let op = pool_from_slides(&c, &[iid(10), iid(11)], 1, "P").unwrap();
+        let op = pool_from_slides(&c, &[iid(10), iid(11)], 1, false, "P").unwrap();
         scormcraft_edit::apply(&mut c, op).unwrap();
         let op = back_to_slide(&c, &iid(10), &iid(110)).unwrap();
         scormcraft_edit::apply(&mut c, op).unwrap();

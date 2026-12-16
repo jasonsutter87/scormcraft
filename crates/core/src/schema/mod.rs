@@ -57,6 +57,8 @@
 //!   instance's `changes` replace the words, picture, fill or visibility of
 //!   the component's blocks, by block id, in that copy. An id the component
 //!   no longer has is ignored. (Added in 1.7.0.)
+//! - **Questions in a fixed order.** A question pool's `inOrder` (absent means
+//!   false) asks the drawn questions in the pool's order. (Added in 1.7.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.

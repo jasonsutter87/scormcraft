@@ -1845,6 +1845,9 @@ impl Player {
                 ids.swap(i, j);
             }
             ids.truncate(pool.draw_count as usize);
+            if pool.in_order {
+                ids = pool.questions.iter().map(|q| q.base.id.clone()).filter(|id| ids.contains(id)).collect();
+            }
             self.state.draws.insert(slide.id().clone(), ids);
         }
     }

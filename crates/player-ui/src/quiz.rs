@@ -23,7 +23,8 @@ pub fn QuizPanel(all: bool) -> Element {
     let ctl = use_context::<Ctl>();
     let questions: Vec<Question> =
         ctl.engine.read().slide_questions().into_iter().filter(|q| all || q.base.placement.is_none()).cloned().collect();
-    let epoch = *ctl.retry_epoch.read();
+    let retries = ctl.retries.read().clone();
+    let epoch = |q: &Question| retries.get(&q.base.id).copied().unwrap_or(0);
     let base = scormcraft_render::css::BaseUrl(ctl.base.read().clone());
     let style = crate::look::question_look(ctl.engine.read().course(), &base);
     let art = ctl.engine.read().course().theme.question_chrome.as_ref().and_then(|q| q.decoration.clone());
@@ -36,7 +37,7 @@ pub fn QuizPanel(all: bool) -> Element {
                     img { class: "scormcraft-quiz-art", "data-at": art_place(d.position), style: art_style(&d), src: base.url(&d.src), alt: "", draggable: "false" }
                 }
                 for q in questions {
-                    QuestionView { key: "{q.base.id}-{epoch}", question: q.clone() }
+                    div { key: "{q.base.id}-{epoch(&q)}", class: "scormcraft-asked", QuestionView { question: q.clone() } }
                 }
             }
         }
@@ -65,10 +66,11 @@ fn art_style(d: &QuestionDecoration) -> String {
 pub fn PlacedQuestions() -> Element {
     let ctl = use_context::<Ctl>();
     let questions: Vec<Question> = ctl.engine.read().slide_questions().into_iter().filter(|q| q.base.placement.is_some()).cloned().collect();
-    let epoch = *ctl.retry_epoch.read();
+    let retries = ctl.retries.read().clone();
+    let epoch = |q: &Question| retries.get(&q.base.id).copied().unwrap_or(0);
     rsx! {
         for q in questions {
-            PlacedQuestion { key: "{q.base.id}-{epoch}", question: q.clone() }
+            PlacedQuestion { key: "{q.base.id}-{epoch(&q)}", question: q.clone() }
         }
     }
 }
@@ -82,7 +84,7 @@ fn PlacedQuestion(question: Question) -> Element {
         return rsx! {};
     };
     let qid = question.base.id.clone();
-    let reveal = ctl.last_grade.read().as_ref().is_some_and(|g| g.id == qid && !g.grade.correct && g.left == Some(0));
+    let reveal = ctl.grades.read().get(&qid).is_some_and(|g| !g.grade.correct && g.left == Some(0));
     let multiple = *allow_multiple;
     let kind = if multiple { "checkbox" } else { "radio" };
     let font = place.style.as_ref().map(scormcraft_render::css::font).unwrap_or_default();
@@ -149,7 +151,9 @@ fn QuestionView(question: Question) -> Element {
     let mut drafts = ctl.drafts;
     let record = ctl.engine.read().state().answers.get(&qid).cloned();
     // After the last try, the right answer is shown.
-    let reveal = ctl.last_grade.read().as_ref().is_some_and(|g| g.id == qid && !g.grade.correct && g.left == Some(0));
+    let reveal = ctl.grades.read().get(&qid).is_some_and(|g| !g.grade.correct && g.left == Some(0));
+    // With other questions beside it, each says how it went.
+    let verdict = ctl.grades.read().get(&qid).map(|g| g.grade.correct).filter(|_| ctl.engine.read().slide_questions().len() > 1);
     let prompt = ctl.text(&question.base.prompt);
     let name = format!("q-{qid}");
     let on_answer = {
@@ -195,6 +199,12 @@ fn QuestionView(question: Question) -> Element {
             div { class: "scormcraft-question-footer",
                 if !outside {
                     button { r#type: "button", class: "scormcraft-button", onclick: submit, "{submit_label}" }
+                }
+                if let Some(correct) = verdict {
+                    span { class: if correct { "scormcraft-verdict good" } else { "scormcraft-verdict" },
+                        Icon { path: if correct { icons::CHECK } else { icons::ALERT }, size: 18, stroke: 2.6 }
+                        if correct { {tr("Correct")} } else { {tr("Not quite")} }
+                    }
                 }
                 if let Some(r) = record {
                     span { class: "scormcraft-attempts", {trf!("Attempt {n}", n = r.attempts)} }
@@ -402,7 +412,8 @@ pub fn FeedbackDialog() -> Element {
                                 move |_| {
                                     let mut ctl = ctl;
                                     ctl.drafts.write().remove(&id);
-                                    ctl.retry_epoch += 1;
+                                    *ctl.retries.write().entry(id.clone()).or_default() += 1;
+                                    ctl.grades.write().remove(&id);
                                     close();
                                 }
                             },
@@ -416,7 +427,9 @@ pub fn FeedbackDialog() -> Element {
                                 close();
                                 // On to the next slide, when this one's work is done.
                                 let engine = ctl.engine.read();
-                                let done = engine.slide_complete(engine.current_slide());
+                                let answers = &engine.state().answers;
+                                let left = engine.slide_questions().iter().any(|q| !answers.contains_key(&q.base.id));
+                                let done = !left && engine.slide_complete(engine.current_slide());
                                 drop(engine);
                                 if done {
                                     ctl.send(Input::Next);
