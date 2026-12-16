@@ -14,13 +14,14 @@ use crate::ctx::{Layout, Layouts, Notes, Shared};
 use crate::error::ImportError;
 use crate::media::MediaFiles;
 use crate::slide;
-use crate::story::{Story, VarType};
+use crate::story::{Story, VarType, MAX_SCENES, MAX_SLIDES};
 use crate::text::{self, Scheme};
 use crate::xml::{self, attr, child, children, descendants};
 use crate::Imported;
 
-/// Most scenes a course may hold.
-const MAX_SCENES: usize = 100;
+/// Most XML nodes of all slides, layouts and masters together: they are all
+/// kept parsed until the import is done. Real courses have a few thousand a slide.
+const MAX_TOTAL_NODES: usize = 4_000_000;
 /// Most bytes of JSON the converted course may take.
 pub(crate) const MAX_COURSE_BYTES: usize = 64 * 1024 * 1024;
 /// Most resources the player lists.
@@ -36,11 +37,18 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     let texts: Vec<Vec<String>> =
         story.scenes.iter().map(|s| s.slides.iter().map(|p| pkg.get(p).map(xml::text).unwrap_or_default()).collect()).collect();
     let mut docs: Vec<Vec<Option<Document>>> = Vec::new();
+    let mut nodes = 0usize;
     for scene in &texts {
         let mut parsed = Vec::new();
         for t in scene {
             match crate::xml::parse(t) {
-                Ok(d) => parsed.push(Some(d)),
+                Ok(d) => {
+                    nodes += d.root().descendants().len();
+                    if nodes > MAX_TOTAL_NODES {
+                        return Err(ImportError::Limit("number of objects in the project"));
+                    }
+                    parsed.push(Some(d));
+                }
                 Err(roxmltree::Error::NodesLimitReached) => return Err(ImportError::Limit("slide size or nesting")),
                 Err(_) => parsed.push(None),
             }
@@ -129,6 +137,8 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         neighbours,
         lightbox_slides: Default::default(),
         layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
+        layout_work: crate::ctx::MAX_LAYOUT_WORK,
+        layout_weights: Default::default(),
         layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
         layout_sizes: Default::default(),
         behind: Default::default(),
@@ -172,9 +182,11 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     if scenes.is_empty() {
         return Err(ImportError::Empty);
     }
-    if scenes.len() > MAX_SCENES {
-        sh.notes.add(format!("Only the first {MAX_SCENES} scenes were imported."));
-        scenes.truncate(MAX_SCENES);
+    if story.cut {
+        sh.notes.add(format!("This project is very large: only its first {MAX_SCENES} scenes and {MAX_SLIDES} slides were imported."));
+    }
+    if story.repeated_slides > 0 {
+        sh.notes.add(format!("{} slides are listed more than once in the project and were imported once.", story.repeated_slides));
     }
 
     // A slide that only shows in a lightbox isn't a stop in the menu.

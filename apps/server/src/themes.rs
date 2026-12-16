@@ -24,7 +24,7 @@ use axum::Json;
 use scormcraft_api::{Page, ThemePackResponse};
 use scormcraft_auth::Permission;
 use scormcraft_core::{Id, MimeType};
-use scormcraft_store::{AssetStore, NewAsset, StoreError, ThemePackRecord, ThemePackStore};
+use scormcraft_store::{AssetStore, NewAsset, ThemePackRecord, ThemePackStore};
 use scormcraft_theme_packs::{is_newer, PackError, Package};
 
 use crate::auth::Authed;
@@ -53,22 +53,14 @@ pub fn shipped() -> Vec<Package> {
 
 pub async fn import(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Bytes) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
-    let _slot = s.limits.import(authed.user.id.as_str()).await?;
-    let bytes = body.clone();
-    let package = tokio::task::spawn_blocking(move || Package::from_zip(&bytes))
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?
-        .map_err(pack_error)?;
+    let slot = s.limits.import(authed.user.id.as_str()).await?;
+    let package = slot.run(move || Package::from_zip(&body)).await?.map_err(pack_error)?;
     let id = package.pack.id.clone();
     // A pack with a built-in's id replaces the built-in, whatever its version,
     // and is the organisation's own from then on.
-    match s.db.get_theme_pack(&tenant, &id).await {
-        Ok(existing) if existing.builtin => {}
-        Ok(existing) if !is_newer(&package.pack.version, &existing.pack.version) => {
-            return Err(ApiError::AlreadyExists("this version of the pack, or a newer one, is already installed"))
-        }
-        Ok(_) | Err(StoreError::NotFound) => {}
-        Err(e) => return Err(e.into()),
+    let existing = s.db.theme_pack_versions(&tenant).await?.into_iter().find(|v| v.id == id);
+    if existing.is_some_and(|e| !e.builtin && !is_newer(&package.pack.version, &e.version)) {
+        return Err(ApiError::AlreadyExists("this version of the pack, or a newer one, is already installed"));
     }
     let record = install(&s, &tenant, Some(&authed.user.id), package, false).await?;
     created(tenant_path(&tenant, &format!("themes/{id}")), response(record))
@@ -125,12 +117,12 @@ async fn ensure_builtins(s: &AppState, tenant: &Id) -> ApiResult<()> {
     }
     // One at a time, so two requests can't both upload the same pack's files.
     let _one_at_a_time = s.theme_seeding.lock().await;
-    let have = s.db.list_theme_packs(tenant).await?;
+    let have = s.db.theme_pack_versions(tenant).await?;
     let removed = s.db.removed_builtin_packs(tenant).await?;
     for package in wanted.iter() {
-        let stale = match have.iter().find(|r| r.pack.id == package.pack.id) {
+        let stale = match have.iter().find(|r| r.id == package.pack.id) {
             None => !removed.contains(&package.pack.id),
-            Some(r) => r.builtin && is_newer(&package.pack.version, &r.pack.version),
+            Some(r) => r.builtin && is_newer(&package.pack.version, &r.version),
         };
         if stale {
             install(s, tenant, None, package.clone(), true).await?;

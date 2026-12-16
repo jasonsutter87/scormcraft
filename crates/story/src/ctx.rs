@@ -70,6 +70,10 @@ pub struct Shared<'p> {
     pub lightbox_slides: HashSet<Id>,
     /// How many more layout objects may be copied onto slides and layers.
     pub layout_budget: usize,
+    /// How much more reading of layouts may be done for slides and layers (see [`MAX_LAYOUT_WORK`]).
+    pub layout_work: usize,
+    /// What reading one copy of a layout costs (by layout and master flag).
+    pub layout_weights: HashMap<(usize, bool), usize>,
     /// How many more bytes of converted layout objects may be copied onto slides and layers.
     pub layout_bytes: usize,
     /// The converted size of one copy of a layout's objects, once one is built (by layout and master flag).
@@ -90,6 +94,17 @@ pub const MAX_LAYOUT_COPIES: usize = 50_000;
 /// being built and then refused.
 pub const MAX_LAYOUT_BYTES: usize = 12 * 1024 * 1024;
 
+/// Most work the whole import spends reading layouts: a layout is read again
+/// for every slide and layer built on it, and what is in it costs time even
+/// when nothing comes out. One unit is an XML node, or 16 bytes of its
+/// attributes and text. Real courses use a small fraction of this.
+pub const MAX_LAYOUT_WORK: usize = 20_000_000;
+
+/// What reading everything under `node` costs, in units of [`MAX_LAYOUT_WORK`].
+fn weight(node: Node) -> usize {
+    node.descendants().map(|n| 1 + (n.attributes().map(|a| a.value().len()).sum::<usize>() + n.text().map_or(0, str::len)) / 16).sum()
+}
+
 /// Counts the bytes a value serialises to without keeping them.
 struct Counter(usize);
 
@@ -104,16 +119,18 @@ impl std::io::Write for Counter {
 }
 
 impl<'p> Shared<'p> {
-    /// Take `n` layout objects from the budget; false (and a note) when it is
-    /// spent, or when a copy of the layout (`key`) is known to be more than
-    /// what is left of the byte budget.
-    pub fn spend_layout(&mut self, key: (usize, bool), n: usize) -> bool {
+    /// Take one copy of `layout` (`key`), which draws `n` objects, from the
+    /// budgets; false (and a note) when one is spent, or when a copy of the
+    /// layout is known to be more than what is left of the byte budget.
+    pub fn spend_layout(&mut self, key: (usize, bool), n: usize, layout: &Layout) -> bool {
+        let work = *self.layout_weights.entry(key).or_insert_with(|| weight(layout.node) + layout.master.filter(|_| key.1).map_or(0, weight));
         let heavy = self.layout_sizes.get(&key).is_some_and(|size| *size > self.layout_bytes);
-        if n > self.layout_budget || heavy || self.layout_bytes == 0 {
+        if n > self.layout_budget || work > self.layout_work || heavy || self.layout_bytes == 0 {
             self.notes.count("slides and layers beyond the import's limit for objects copied from layouts did not show them");
             return false;
         }
         self.layout_budget -= n;
+        self.layout_work -= work;
         true
     }
 

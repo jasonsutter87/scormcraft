@@ -1347,3 +1347,54 @@ fn triggers_on_the_quiz_score_come_over_with_only_the_variables_they_test() {
     assert!(got.course.variables.iter().all(|v| !v.system));
     assert!(has_note(&got, "changes to Storyline's own variables"));
 }
+
+#[test]
+fn a_slide_listed_many_times_is_read_once() {
+    let objects = "<a/>".repeat(150_000);
+    let before = with_files(|_| {}).unwrap().course.slides().count();
+    let start = std::time::Instant::now();
+    let got = with_files(|f| {
+        replace(f, "story/slides/slide.xml", "</sld>", &format!("<other>{objects}</other></sld>"));
+        let story = f.iter_mut().find(|(p, _)| p == "story/story.xml").unwrap();
+        let text = String::from_utf8(story.1.clone()).unwrap();
+        let at = text.find("<sldId>").expect("a slide");
+        let end = at + text[at..].find("</sldId>").unwrap() + "</sldId>".len();
+        story.1 = format!("{}{}{}", &text[..end], text[at..end].repeat(1_000), &text[end..]).into_bytes();
+    })
+    .unwrap();
+    assert_eq!(got.course.slides().count(), before);
+    assert!(has_note(&got, "listed more than once"), "{:?}", got.notes);
+    assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
+}
+
+#[test]
+fn a_layout_that_is_slow_to_read_is_not_read_for_every_layer() {
+    // One object whose state lists 150,000 things that can't be kept: nothing comes out, and it takes time.
+    let junk = "<unknown/>".repeat(150_000);
+    let layout = format!(
+        r#"<layout g="lay-g" internalG="lay1"><shapeLst><rect g="lo" name="Slow"><trigLst/><stateLst><state name="Hover"><shapeLst><rect g="f"/>{junk}</shapeLst></state></stateLst><loc l="0" t="0" r="10" b="10"/></rect></shapeLst></layout>"#
+    );
+    let layers: String = (0..2_000).map(|i| format!(r#"<sldLayer g="ly{i}" name="L{i}" layoutG="lay1"><shapeLst/></sldLayer>"#)).collect();
+    let got = with_files(|f| {
+        f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes();
+        for p in ["story/slides/slide.xml", "story/slides/slide2.xml", "story/slides/slide3.xml", "story/slides/slide4.xml"] {
+            let f = f.iter_mut().find(|(n, _)| n == p).unwrap();
+            f.1 = String::from_utf8(f.1.clone()).unwrap().replace("</sldLayerLst>", &format!("{layers}</sldLayerLst>")).into_bytes();
+        }
+    })
+    .unwrap();
+    assert!(has_note(&got, "limit for objects copied from layouts"), "{:?}", got.notes);
+}
+
+#[test]
+fn a_state_can_add_a_drawn_shape() {
+    let got = with_objects(
+        r#"<rect g="Tile" name="Tile" initState="Normal"><tmCtxLst><tmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst>
+<state name="Normal"><shapeLst><rect name="Tile"><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="0" t="0" r="200" b="100"/></rect></shapeLst></state>
+<state name="Hover"><shapeLst><rect name="Tile"><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="0" t="0" r="200" b="100"/></rect><star name="Star"><bG><solidFill><clr><srgbClr val="FFCC00"/></clr></solidFill></bG><loc l="10" t="20" r="50" b="60"/></star></shapeLst></state>
+</stateLst><bG><solidFill><clr><srgbClr val="6F5FB0"/></clr></solidFill></bG><loc l="100" t="200" r="300" b="300"/></rect>"#,
+    );
+    let hover = block(slide(&got.course, "Second"), "Tile").base.states.iter().find(|s| s.name == "hover").cloned().expect("hover");
+    let drawn = StateExtras::of(&hover).expect("the star").blocks;
+    assert!(matches!(&drawn[..], [b] if matches!(b.kind, BlockKind::Svg { .. }) && b.base.position.x == 10.0), "{drawn:?}");
+}

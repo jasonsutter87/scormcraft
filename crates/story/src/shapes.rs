@@ -1116,12 +1116,15 @@ fn state_picture(sh: &mut Shared, node: Node, face: Node) -> Option<(String, boo
     Some((src, covers))
 }
 
+/// Most objects of one state looked at: ones that can't be kept cost time too.
+const MAX_STATE_OBJECTS: usize = 200;
+
 /// The objects a state draws over its own, as blocks placed from the object's
 /// corner. `face` is the state's first object, which is the object itself
 /// unless `with_face`: a picture over part of it.
 fn state_extras(sh: &mut Shared, node: Node, face: Node, with_face: bool) -> Option<Value> {
     let size = geometry(node, (0.0, 0.0))?;
-    let drawn = with_face.then_some(face).into_iter().chain(face.next_siblings().skip(1).filter(|n| n.is_element()));
+    let drawn = with_face.then_some(face).into_iter().chain(face.next_siblings().skip(1).filter(|n| n.is_element())).take(MAX_STATE_OBJECTS);
     let mut blocks: Vec<Block> = Vec::new();
     for n in drawn {
         if blocks.len() >= MAX_STATE_EXTRAS {
@@ -1147,9 +1150,23 @@ fn state_extras(sh: &mut Shared, node: Node, face: Node, with_face: bool) -> Opt
                 None
             }
         };
-        let Some(mut b) = made else { continue };
-        b.base.layer_order = blocks.len() as u32;
-        blocks.push(b);
+        let Some(b) = made else { continue };
+        let parts = match b.kind {
+            // A lined shape with words is a group of the two: put them side by side.
+            BlockKind::Group { children } if b.base.rotation == 0.0 => {
+                let at = b.base.position;
+                children.into_iter().map(|mut c| { c.base.position.x += at.x; c.base.position.y += at.y; c }).collect()
+            }
+            _ => vec![b],
+        };
+        if blocks.len() + parts.len() > MAX_STATE_EXTRAS || !parts.iter().all(|b| StateExtras::takes(&b.kind) && scormcraft_core::Validate::check(b).is_ok()) {
+            sh.notes.count(format!("{tag} objects a state adds were skipped"));
+            continue;
+        }
+        for mut b in parts {
+            b.base.layer_order = blocks.len() as u32;
+            blocks.push(b);
+        }
     }
     (!blocks.is_empty()).then(|| json!(StateExtras { width: size.w, height: size.h, blocks }))
 }

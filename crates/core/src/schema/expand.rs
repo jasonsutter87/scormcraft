@@ -9,7 +9,7 @@
 
 use std::collections::HashMap;
 
-use super::blocks::{Block, BlockKind, Component, SlotFill};
+use super::blocks::{Block, BlockKind, Component, SlotFill, MAX_STATE_EXTRAS, STATE_EXTRAS};
 use super::course::Course;
 use crate::limits::{MAX_COMPONENT_DEPTH, MAX_SLIDE_BLOCKS};
 use crate::types::Id;
@@ -49,13 +49,20 @@ thread_local! {
     pub(crate) static VISITS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
 }
 
-/// Blocks in `blocks`, instances counted as one object each, and the ids of
+/// The most objects any one of the block's states draws over it: a state's
+/// extras are drawn while it lasts, and one state shows at a time.
+fn state_extras(b: &Block) -> u64 {
+    let count = |s: &super::blocks::ObjectState| s.overrides.as_ref()?.get(STATE_EXTRAS)?.get("blocks")?.as_array().map(|a| a.len().min(MAX_STATE_EXTRAS));
+    b.base.states.iter().filter_map(count).max().unwrap_or(0) as u64
+}
+
+/// Blocks in `blocks`, with the most their states add, instances counted as one object each, and the ids of
 /// the components the instances name (once per instance).
 fn own(blocks: &[Block]) -> (u64, Vec<&Id>) {
     let (mut n, mut uses) = (0u64, Vec::new());
     for top in blocks {
         top.walk(&mut |b| {
-            n += 1;
+            n += 1 + state_extras(b);
             #[cfg(test)]
             VISITS.with(|v| v.set(v.get() + 1));
             if let BlockKind::ComponentInstance { component_id, .. } = &b.kind {

@@ -184,7 +184,7 @@ impl Ctx<'_> {
             return slides;
         }
         if let Some(res) = item.resource_ref.as_deref().and_then(|r| self.manifest.resource(r)) {
-            let own = self.resource_slides(&item.title, res);
+            let own = self.resource_slides(&item.title, res, MAX_IMPORT_SLIDES - *produced);
             *produced += own.len();
             slides.extend(own);
         }
@@ -203,18 +203,21 @@ impl Ctx<'_> {
         self.pkg.resolve_key(href).map(str::to_owned)
     }
 
-    /// One quiz slide per QTI question in the resource.
-    fn qti_slides(&mut self, title: &str, res: &Resource) -> Vec<Value> {
+    /// One quiz slide per QTI question in the resource, at most `room`.
+    fn qti_slides(&mut self, title: &str, res: &Resource, room: usize) -> Vec<Value> {
         let Some(href) = res.href.as_deref() else {
             self.notes.push(format!("QTI resource {} has no launch file.", res.identifier));
             return Vec::new();
         };
-        let parsed = qti::load(self.pkg, href, &self.locale);
+        // What the files it lists take comes out of the same budget as the pages.
+        let parsed = qti::load(self.pkg, href, &self.locale, MAX_CONVERT_BYTES.saturating_sub(self.work));
+        self.work = self.work.saturating_add(parsed.bytes);
         self.notes.extend(parsed.notes);
         let many = parsed.questions.len() > 1;
         let slides: Vec<Value> = parsed
             .questions
             .iter()
+            .take(room)
             .enumerate()
             .map(|(i, q)| {
                 let name = if many && q.name == "Question" { format!("{title} {}", i + 1) } else { q.name.clone() };
@@ -238,21 +241,21 @@ impl Ctx<'_> {
         true
     }
 
-    /// Slides for one launchable resource.
-    fn resource_slides(&mut self, title: &str, res: &Resource) -> Vec<Value> {
+    /// Slides for one launchable resource, at most `room` of them.
+    fn resource_slides(&mut self, title: &str, res: &Resource, room: usize) -> Vec<Value> {
         let kind = classify(res);
         let over = matches!(kind, Kind::Html | Kind::Qti) && self.launch_path(res).is_some_and(|p| self.over_budget(&p));
         let slides = match (kind, self.launch_path(res)) {
             _ if over => Vec::new(),
             (Kind::Qti, _) => {
-                let slides = self.qti_slides(title, res);
+                let slides = self.qti_slides(title, res, room);
                 match (slides.is_empty(), self.launch_path(res)) {
                     (true, Some(path)) => preserve::unsupported_file(self, title, &path),
                     _ => slides,
                 }
             }
             (Kind::Html, Some(_)) if preserve::is_storyline_output(self.pkg) => preserve::storyline_output(self, title),
-            (Kind::Html, Some(path)) => match html::convert(self, title, &path) {
+            (Kind::Html, Some(path)) => match html::convert(self, title, &path, room) {
                 Outcome::Slides(slides) => slides,
                 Outcome::Preserve(why) => {
                     self.notes.push(format!("\"{}\" could not be converted natively: {why}.", model::clip(title, 60)));
@@ -422,6 +425,36 @@ pub(crate) mod tests {
         assert_eq!(slides.len(), 1);
         assert_eq!(cx.parses, 0);
         assert!(cx.notes.iter().any(|n| n.contains("titles only")));
+    }
+
+    /// Imports, with the time it took; far above what it needs, so a slow machine passes.
+    fn quick(z: &[u8]) -> crate::Imported {
+        let start = std::time::Instant::now();
+        let got = crate::import(z).unwrap();
+        assert!(start.elapsed().as_secs() < 10, "took {:?}", start.elapsed());
+        got
+    }
+
+    #[test]
+    fn one_page_makes_no_more_slides_than_an_import_may_have() {
+        let z = package(&[("a.html", format!("<body>{}</body>", "<img src=i.png>".repeat(50_000)).as_bytes()), ("b.html", b"<p>b</p>"), ("i.png", b"p")]);
+        let got = quick(&z);
+        assert!(got.course.slides().count() <= super::MAX_IMPORT_SLIDES);
+        assert!(got.notes.iter().any(|n| n.contains("a.html is very long")), "{:?}", got.notes);
+    }
+
+    #[test]
+    fn a_page_that_names_many_missing_files_adds_few_notes() {
+        let page: String = (0..20_000).map(|i| format!("<img src=gone{i}.png>")).collect();
+        let got = quick(&package(&[("a.html", format!("<p>x</p>{page}").as_bytes()), ("b.html", b"<p>b</p>")]));
+        assert!(got.notes.len() < 200, "{}", got.notes.len());
+    }
+
+    #[test]
+    fn a_tag_with_an_endless_list_of_attributes_is_not_parsed() {
+        let attrs: String = (0..200_000).map(|i| format!(" a{i}")).collect();
+        let got = quick(&package(&[("a.html", format!("<p{attrs}>x</p>").as_bytes()), ("b.html", b"<p>b</p>")]));
+        assert!(got.notes.iter().any(|n| n.contains("a.html")), "{:?}", got.notes);
     }
 
     #[test]

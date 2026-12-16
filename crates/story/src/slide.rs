@@ -103,11 +103,13 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
 
     let frame = Frame { origin: (0.0, 0.0), layer: None, depth: 0, flattened: 0, len_ms: len };
     let mut entries: Vec<TimelineEntry> = Vec::new();
+    let mut layout_read = false;
     let mut blocks = match layout {
         Some(l) => {
             let show = root.attribute("showMasterSp") != Some("false");
             let (key, b) = ((std::ptr::from_ref(l.node.document()) as usize, show), behind(l, show));
-            if sh.spend_layout(key, b.len()) {
+            if sh.spend_layout(key, b.len(), l) {
+                layout_read = true;
                 let made = shapes::convert_list(sh, &mut sc, &b, &frame, &mut entries);
                 sh.charge_layout(key, made)
             } else {
@@ -155,8 +157,8 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
     // The layout's own triggers run on every slide built on it ("when the
     // timeline starts, show Q1's dot as correct if Q1 was right"); its
     // objects are on the slide, so what they act on is there too.
-    if let Some(list) = layout.and_then(|l| child(l.node, "trigLst")) {
-        sc.pending.extend(children(list, "trig").map(|trig| Pending { owner: Owner::Slide, trig }));
+    if let Some(list) = layout.filter(|_| layout_read).and_then(|l| child(l.node, "trigLst")) {
+        sc.pending.extend(children(list, "trig").take(MAX_TRIGGERS).map(|trig| Pending { owner: Owner::Slide, trig }));
     }
     let pending = std::mem::take(&mut sc.pending);
     let mut triggers = Vec::new();
@@ -210,7 +212,7 @@ fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, nu
         Some(l) => {
             let show = node.attribute("showMasterSp") != Some("false");
             let (key, b) = ((std::ptr::from_ref(l.node.document()) as usize, show), behind(l, show));
-            if sh.spend_layout(key, b.len()) {
+            if sh.spend_layout(key, b.len(), l) {
                 let made = shapes::convert_list(sh, sc, &b, &frame, &mut entries);
                 sh.charge_layout(key, made)
             } else {
