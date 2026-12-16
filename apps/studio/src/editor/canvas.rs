@@ -528,7 +528,7 @@ fn HitBox(
                         let mut editing = editing;
                         editing.set(Some(key_id.clone()));
                     } else {
-                        ui.format_pane.set(true);
+                        ui.show(crate::editor::dock::PanelId::Format);
                     }
                 }
             },
@@ -573,7 +573,7 @@ fn HitBox(
                 } else if let (BlockKind::ComponentInstance { component_id, .. }, None) = (&block.kind, doc.source) {
                     ui.source.set(Some(Source::Component(component_id.clone())));
                 } else {
-                    ui.format_pane.set(true);
+                    ui.show(crate::editor::dock::PanelId::Format);
                 }
             },
             oncontextmenu: move |e: MouseEvent| {
@@ -660,7 +660,7 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
                 hr {}
             }
             button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| if let [b] = actions::selected_blocks(doc).as_slice() { crate::page::copy_text(&styles::css(&doc.course.peek(), b)) }), {tr("Copy as CSS")} }
-            button { r#type: "button", role: "menuitem", onclick: move |_| { ui.format_pane.set(true); on_close.call(()); }, {tr("Format…")} }
+            button { r#type: "button", role: "menuitem", onclick: move |_| { ui.show(crate::editor::dock::PanelId::Format); on_close.call(()); }, {tr("Format…")} }
         }
     }
 }

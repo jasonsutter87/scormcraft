@@ -1,4 +1,4 @@
-import { test, expect, openCourse, savedCourse, waitSaved } from './helpers';
+import { test, expect, openCourse, panelMenu, savedCourse, waitSaved } from './helpers';
 
 test('a new layer is added, holds a block, and is saved', async ({ page }) => {
   const id = await openCourse(page, 'phishing-awareness');
@@ -19,6 +19,8 @@ test('a new layer is added, holds a block, and is saved', async ({ page }) => {
 test('the Objects list selects, restacks, hides and renames blocks', async ({ page }) => {
   const id = await openCourse(page, 'phishing-awareness');
   await page.getByRole('button', { name: 'Layers', exact: true }).first().click();
+  // A side to itself, so the whole list shows while dragging in it.
+  await panelMenu(page, 'Layers', 'Move to the right');
   const list = page.getByRole('list', { name: 'Objects, front first' });
   const top = list.locator('li[data-depth="0"]');
   expect(await top.count()).toBeGreaterThan(1);

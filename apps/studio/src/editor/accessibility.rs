@@ -108,7 +108,7 @@ pub fn AccessibilityCard() -> Element {
                                     doc.slide.set(f.slide.clone());
                                     doc.select(f.block.clone().into_iter().collect());
                                     ui.backstage.set(false);
-                                    ui.format_pane.set(true);
+                                    ui.show(crate::editor::dock::PanelId::Format);
                                 },
                                 {tr("Go to it")}
                             }

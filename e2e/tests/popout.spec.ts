@@ -1,4 +1,4 @@
-import { test, expect, openCourse, savedCourse, waitSaved } from './helpers';
+import { test, expect, openCourse, panelMenu, savedCourse, waitSaved } from './helpers';
 
 test('Notes pops out into its own window, stays in step with the editor, and docks again on close', async ({ page }) => {
   const id = await openCourse(page, 'phishing-awareness');
@@ -7,7 +7,7 @@ test('Notes pops out into its own window, stays in step with the editor, and doc
 
   const [win] = await Promise.all([
     page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Open Notes in a new window' }).click(),
+    panelMenu(page, 'Notes', 'Open in a new window'),
   ]);
   const errors: string[] = [];
   win.on('pageerror', (e) => errors.push(e.message));
@@ -38,14 +38,14 @@ test('Format pops out and follows the selection', async ({ page }) => {
   await page.getByRole('button', { name: 'Format', exact: true }).last().click();
   const [win] = await Promise.all([
     page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Open Format in a new window' }).click(),
+    panelMenu(page, 'Format', 'Open in a new window'),
   ]);
   await expect(win.getByRole('complementary', { name: 'Format' })).toBeVisible();
   await expect(page.getByRole('complementary', { name: 'Format' })).toBeHidden();
   await page.locator('.canvas-overlay [aria-label="Title"], .canvas-overlay [title="Title"]').first().click();
   await expect(win.getByRole('spinbutton', { name: 'Size' })).toBeVisible();
   // Its close button closes the window and the pane stays closed.
-  await win.getByRole('button', { name: 'Close the Format pane' }).click();
+  await win.getByRole('button', { name: 'Close Format' }).click();
   await expect.poll(() => win.isClosed()).toBe(true);
   await expect(page.getByRole('complementary', { name: 'Format' })).toBeHidden();
 });
@@ -55,7 +55,7 @@ test('Layers and Timeline pop out; picking an object in the window selects it in
   await page.getByRole('button', { name: 'Layers', exact: true }).first().click();
   const [layers] = await Promise.all([
     page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Open Layers in a new window' }).click(),
+    panelMenu(page, 'Layers', 'Open in a new window'),
   ]);
   const objects = layers.getByRole('list', { name: 'Objects, front first' });
   await expect(objects).toBeVisible();
@@ -66,7 +66,7 @@ test('Layers and Timeline pop out; picking an object in the window selects it in
   await page.getByRole('button', { name: 'Timeline', exact: true }).last().click();
   const [timeline] = await Promise.all([
     page.waitForEvent('popup'),
-    page.getByRole('button', { name: 'Open Timeline in a new window' }).click(),
+    panelMenu(page, 'Timeline', 'Open in a new window'),
   ]);
   await expect(timeline.getByRole('region', { name: 'Timeline' })).toBeVisible();
   await expect(page.getByRole('region', { name: 'Timeline' })).toBeHidden();

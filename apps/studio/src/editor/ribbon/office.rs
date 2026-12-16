@@ -14,10 +14,10 @@ use dioxus::prelude::*;
 use super::commands::{self, Btn, Cmd, Content, Entry, Item, Menu, State, TabId, Widget};
 use super::{design, format, gallery, home, insert, topbar, transitions, Group};
 use crate::editor::icons::Icon;
-use crate::editor::interface::{self, Pane};
+use crate::editor::interface;
 use crate::editor::statusbar::SaveText;
 use crate::editor::ui::{Ui, Zoom};
-use crate::editor::{actions, animation_pane, designs, inspector, review, thumbnails, triggers, Doc, MenuItem, PopoverMenu};
+use crate::editor::{actions, designs, review, thumbnails, triggers, Doc, MenuItem, PopoverMenu};
 use crate::Route;
 use crate::i18n::tr;
 use crate::trf;
@@ -36,6 +36,7 @@ fn state(doc: Doc, ui: Ui) -> State {
         can_paste: !ui.clipboard.read().is_empty(),
         can_undo: h.can_undo(),
         can_redo: h.can_redo(),
+        slides: (ui.slides_pane)(),
         notes: (ui.notes)(),
         timeline: (ui.timeline)(),
         layers: (ui.layers_pane)(),
@@ -111,13 +112,15 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
         Cmd::NormalView => ui.story.set(false),
         Cmd::StoryView => ui.story.set(true),
         Cmd::PhoneView(on) => ui.phone_view.set(on),
-        Cmd::ToggleNotes => ui.notes.toggle(),
-        Cmd::ToggleTimeline => ui.timeline.toggle(),
-        Cmd::ToggleLayers => ui.layers_pane.toggle(),
-        Cmd::ToggleProperties => ui.format_pane.toggle(),
+        Cmd::ToggleSlides => ui.toggle(crate::editor::dock::PanelId::Slides),
+        Cmd::ResetPanels => ui.reset_panels(),
+        Cmd::ToggleNotes => ui.toggle(crate::editor::dock::PanelId::Notes),
+        Cmd::ToggleTimeline => ui.toggle(crate::editor::dock::PanelId::Timeline),
+        Cmd::ToggleLayers => ui.toggle(crate::editor::dock::PanelId::Layers),
+        Cmd::ToggleProperties => ui.toggle(crate::editor::dock::PanelId::Format),
         Cmd::ToggleTriggers => triggers::toggle_pane(ui),
-        Cmd::ToggleAnimations => ui.animation_pane.toggle(),
-        Cmd::ToggleReview => ui.review_pane.toggle(),
+        Cmd::ToggleAnimations => ui.toggle(crate::editor::dock::PanelId::Animation),
+        Cmd::ToggleReview => ui.toggle(crate::editor::dock::PanelId::Review),
         Cmd::ToggleSnapGuides => ui.snap_guides.toggle(),
         Cmd::ToggleRulers => ui.rulers.toggle(),
         Cmd::ToggleGrid => ui.grid_show.toggle(),
@@ -575,91 +578,3 @@ pub fn DocTabs() -> Element {
 // The docked side panel
 // ---------------------------------------------------------------------------
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum DockTab {
-    Slide,
-    Animations,
-    Review,
-}
-
-/// The right-hand panel, docked: a tab for the slide (Triggers and
-/// Properties, in sections that fold) and tabs for the Animation and Review
-/// panes while they are open.
-#[component]
-pub fn Dock() -> Element {
-    let doc = use_context::<Doc>();
-    let ui = use_context::<Ui>();
-    let mut chosen = use_signal(|| DockTab::Slide);
-    // Opening one of the other panes brings its tab forward.
-    use_effect(move || {
-        if (ui.animation_pane)() {
-            chosen.set(DockTab::Animations);
-        }
-    });
-    use_effect(move || {
-        if (ui.review_pane)() {
-            chosen.set(DockTab::Review);
-        }
-    });
-    let mut tabs = vec![(DockTab::Slide, tr("Slide"))];
-    let simple = interface::simple();
-    if interface::pane_visible(Pane::Animation, simple) && (ui.animation_pane)() {
-        tabs.push((DockTab::Animations, tr("Animations")));
-    }
-    if (ui.review_pane)() {
-        tabs.push((DockTab::Review, tr("Review")));
-    }
-    let active = if tabs.iter().any(|(t, _)| *t == chosen()) { chosen() } else { DockTab::Slide };
-    let one_block = doc.selection.read().len() == 1;
-    rsx! {
-        div { class: "dock", role: "complementary", "aria-label": tr("Side panel"),
-            div { class: "dock-tabs", role: "tablist", "aria-label": tr("Side panel"),
-                for (t, label) in tabs.iter().copied() {
-                    button {
-                        key: "{label}",
-                        r#type: "button",
-                        role: "tab",
-                        class: if t == active { "dock-tab on" } else { "dock-tab" },
-                        "aria-selected": if t == active { "true" } else { "false" },
-                        onclick: move |_| chosen.set(t),
-                        "{label}"
-                    }
-                }
-            }
-            div { class: "dock-body",
-                match active {
-                    DockTab::Slide => rsx! {
-                        if interface::pane_visible(Pane::Triggers, simple) {
-                            DockSection { title: tr("Triggers"), open: ui.triggers_pane, triggers::TriggersPane {} }
-                        }
-                        DockSection { title: if one_block { tr("Properties") } else { tr("Slide Properties") }, open: ui.format_pane, inspector::Inspector {} }
-                    },
-                    DockTab::Animations => rsx! { animation_pane::AnimationPane {} },
-                    DockTab::Review => rsx! { review::ReviewPane {} },
-                }
-            }
-        }
-    }
-}
-
-/// A section of the dock with a grey header band that folds it.
-#[component]
-fn DockSection(title: String, open: Signal<bool>, children: Element) -> Element {
-    let mut open = open;
-    let on = open();
-    rsx! {
-        section { class: "dock-section",
-            button {
-                r#type: "button",
-                class: "dock-band",
-                "aria-expanded": if on { "true" } else { "false" },
-                onclick: move |_| open.toggle(),
-                Icon { name: "chevron-down", size: 12 }
-                span { "{title}" }
-            }
-            if on {
-                div { class: "dock-section-body", {children} }
-            }
-        }
-    }
-}

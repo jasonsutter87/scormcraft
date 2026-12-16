@@ -27,7 +27,7 @@ enum Pick {
 #[component]
 pub fn AnimationPane() -> Element {
     let doc = use_context::<Doc>();
-    let mut ui = use_context::<Ui>();
+    let ui = use_context::<Ui>();
     let pick = use_signal(|| Pick::Effects(Category::Entrance));
     let chosen = use_signal(|| None::<String>);
     let Some(slide) = doc.current_slide() else { return rsx! {} };
@@ -45,18 +45,12 @@ pub fn AnimationPane() -> Element {
 
     rsx! {
         aside { class: "studio-inspector animation-pane", "aria-label": tr("Animations"),
-            div { class: "pane-title",
-                span { {tr("Animations")} }
-                div { class: "pane-actions",
+            super::dock::PaneTitle { panel: super::dock::PanelId::Animation, tools: rsx! {
                     button { r#type: "button", class: "tool", title: if playing { tr("Stop") } else { tr("Play the slide") }, "aria-label": if playing { tr("Stop") } else { tr("Play the slide") },
                         onclick: move |_| if playing { ui.stop_scrubbing() } else { playback::play(ui, 0.0, None) },
                         Icon { name: if playing { "pause" } else { "play" } }
                     }
-                    button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: move |_| ui.animation_pane.set(false),
-                        Icon { name: "close" }
-                    }
-                }
-            }
+            } }
             Picker { pick, chosen, selected: !selection.is_empty() }
             super::timing::Together {}
             div { class: "anim-list-head",

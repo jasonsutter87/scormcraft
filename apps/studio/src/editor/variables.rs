@@ -292,7 +292,7 @@ fn VariableRow(var: Variable, usage: Usage) -> Element {
                                     current.set(slide.clone());
                                     // Uses in triggers are read in the Triggers pane.
                                     if here.triggers > 0 {
-                                        ui.triggers_pane.set(true);
+                                        ui.show(crate::editor::dock::PanelId::Triggers);
                                     }
                                     ui.variables_dialog.set(false);
                                 },

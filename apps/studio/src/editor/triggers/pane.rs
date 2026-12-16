@@ -94,10 +94,7 @@ pub fn TriggersPane() -> Element {
 
     rsx! {
         aside { class: "studio-inspector triggers-pane", "aria-label": tr("Triggers"),
-            div { class: "pane-title",
-                span { {tr("Triggers")} }
-                button { r#type: "button", "aria-label": tr("Close the Triggers pane"), onclick: move |_| ui.triggers_pane.set(false), "✕" }
-            }
+            crate::editor::dock::PaneTitle { panel: crate::editor::dock::PanelId::Triggers }
             div { class: "triggers-actions",
                 button { r#type: "button", class: "studio-button small", onclick: new_trigger, {tr("+ New trigger")} }
                 QuickAdd { slide: slide_id.clone(), selected: selected.clone() }

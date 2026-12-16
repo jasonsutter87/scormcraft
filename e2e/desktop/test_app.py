@@ -107,7 +107,8 @@ def test_pop_out_a_pane(app):
     app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Spotting Phishing Emails")
     app.wait("return !!document.querySelector('[aria-label=\"Slide notes\"]')", what="docked notes")
-    app.click("Open Notes in a new window")
+    app.click("Move or float Notes")
+    app.click("Open in a new window", role="[role=menuitem]")
     deadline = time.time() + 20
     while time.time() < deadline and not any("Notes" in w for w in app.windows()):
         time.sleep(0.3)

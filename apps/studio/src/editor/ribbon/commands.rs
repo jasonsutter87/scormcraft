@@ -80,6 +80,8 @@ pub enum Cmd {
     NormalView,
     StoryView,
     PhoneView(bool),
+    ToggleSlides,
+    ResetPanels,
     ToggleNotes,
     ToggleTimeline,
     ToggleLayers,
@@ -148,6 +150,8 @@ impl Cmd {
             Cmd::StoryView,
             Cmd::PhoneView(false),
             Cmd::PhoneView(true),
+            Cmd::ToggleSlides,
+            Cmd::ResetPanels,
             Cmd::ToggleNotes,
             Cmd::ToggleTimeline,
             Cmd::ToggleLayers,
@@ -473,12 +477,17 @@ const VIEW: &[Group] = &[
         name: mark("Show"),
         items: &[
             Stack(&[
+                btn(ToggleSlides, mark("Slides"), mark("Slides: the list of slides"), "slide"),
+                btn(ToggleAnimations, mark("Animations"), mark("Animation pane: effects, timing and motion paths"), "animation"),
+                btn(ResetPanels, mark("Reset Panels"), mark("Reset panels: put every panel back where it started"), "undo"),
+            ]),
+            Stack(&[
                 btn(ToggleNotes, mark("Notes"), mark("Notes: show the notes under the slide"), "notes"),
                 btn(ToggleTimeline, mark("Timeline"), mark("Timeline"), "timeline"),
                 btn(ToggleLayers, mark("Layers"), mark("Layers"), "layers"),
             ]),
             Stack(&[
-                btn(ToggleProperties, mark("Properties"), mark("Properties: show the properties section of the side panel"), "format-pane"),
+                btn(ToggleProperties, mark("Properties"), mark("Properties: every setting for the selection or the slide"), "format-pane"),
                 btn(ToggleTriggers, mark("Triggers"), mark("Triggers: make the slide react (⌘⇧T)"), "trigger"),
                 btn(ToggleReview, mark("Review"), mark("Review: comments and review links"), "comment"),
             ]),
@@ -598,6 +607,7 @@ pub struct State {
     pub can_paste: bool,
     pub can_undo: bool,
     pub can_redo: bool,
+    pub slides: bool,
     pub notes: bool,
     pub timeline: bool,
     pub layers: bool,
@@ -630,6 +640,7 @@ impl Cmd {
     /// For a switch, whether it is on; `None` for a command that isn't one.
     pub fn pressed(self, s: &State) -> Option<bool> {
         Some(match self {
+            Cmd::ToggleSlides => s.slides,
             Cmd::ToggleNotes => s.notes,
             Cmd::ToggleTimeline => s.timeline,
             Cmd::ToggleLayers => s.layers,
