@@ -74,6 +74,7 @@ pub mod slides;
 pub mod player_layout;
 pub mod course;
 mod drawing;
+pub use drawing::weight as drawing_weight;
 pub mod expand;
 
 pub use a11y::*;

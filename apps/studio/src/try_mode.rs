@@ -700,6 +700,9 @@ async fn upload(req: &Req) -> Resp {
     if !bytes.is_empty() && scormcraft_core::media::recognises(kind) && !scormcraft_core::media::looks_like(kind, bytes) {
         return invalid(vec![Issue { path: "/file".into(), message: trf!("{name} is not really {kind}: its contents are something else", name = name, kind = kind) }], vec![]);
     }
+    if scormcraft_core::media::too_heavy(kind, bytes) {
+        return invalid(vec![Issue { path: "/file".into(), message: trf!("{name} is too much to draw: it repeats its parts too many times, or can't be read", name = name) }], vec![]);
+    }
     let tenant = with_store(|s| s.tenant.id.clone());
     match keep_file(&tenant, &name, &mime, vec![], bytes).await {
         Ok(asset) => {
@@ -771,6 +774,9 @@ fn convert(body: &[u8]) -> Result<Converted, Resp> {
 fn disguised(a: &scormcraft_scorm::ImportAsset) -> Option<String> {
     let mime = a.mime_type.split(';').next().unwrap_or_default().trim().to_ascii_lowercase();
     let head = &a.bytes[..a.bytes.len().min(scormcraft_core::media::HEAD_BYTES)];
+    if scormcraft_core::media::too_heavy(&mime, &a.bytes) {
+        return Some(trf!("{name} is too much to draw: it repeats its parts too many times, or can't be read", name = a.name));
+    }
     (scormcraft_core::media::recognises(&mime) && !scormcraft_core::media::looks_like(&mime, head)).then(|| trf!("{name} is not a {mime} file", name = a.name, mime = mime))
 }
 

@@ -412,6 +412,7 @@ pub fn FeedbackDialog() -> Element {
                                 move |_| {
                                     let mut ctl = ctl;
                                     ctl.drafts.write().remove(&id);
+                                    ctl.checked.write().remove(&id);
                                     *ctl.retries.write().entry(id.clone()).or_default() += 1;
                                     ctl.grades.write().remove(&id);
                                     close();

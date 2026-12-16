@@ -134,12 +134,6 @@ fn heaviest<const N: usize>(t: &Localized<N>, added: Added) -> u64 {
     t.0.values().map(|s| extra(s, added)).max().unwrap_or(0)
 }
 
-/// What a drawing costs on top of its length, when it shows parts of itself again.
-fn drawing(markup: &str) -> u64 {
-    let (drawn, written) = super::drawing::drawn(markup);
-    drawn.saturating_sub(written).saturating_mul(60)
-}
-
 /// The same for what a state changes, which is kept as JSON, and how many
 /// blurs it sets.
 fn state_extra(v: &serde_json::Value, added: Added) -> (u64, u64) {
@@ -148,11 +142,12 @@ fn state_extra(v: &serde_json::Value, added: Added) -> (u64, u64) {
         serde_json::Value::String(s) => (extra(s, added), 0),
         serde_json::Value::Array(a) => sum(&mut a.iter().map(|v| state_extra(v, added))),
         serde_json::Value::Object(o) => sum(&mut o.iter().map(|(k, v)| match (k.as_str(), v) {
-            ("markup", serde_json::Value::String(s)) => (drawing(s), 0),
+            ("markup", serde_json::Value::String(s)) => (super::drawing::weight(s), 0),
             ("backdropFilter", v) if !v.is_null() => (0, 1),
             _ => state_extra(v, added),
         })),
-        _ => (0, 0),
+        // Little to write, and many times that to hold.
+        _ => (15, 0),
     }
 }
 
@@ -179,13 +174,15 @@ fn weight(b: &Block, added: Added) -> Cost {
     const EMBED: u64 = 40_000;
     const VIDEO: u64 = 20_000;
     const CHAPTER: u64 = 150;
+    const AUDIO: u64 = 8_000;
     let own = match &b.kind {
         BlockKind::Text { content, .. } => heaviest(content, added),
         BlockKind::Button { label, .. } => heaviest(label, Added::default()),
         BlockKind::Marker { label, content, .. } => heaviest(label, Added::default()) + heaviest(content, Added::default()),
         BlockKind::Embed { .. } => EMBED,
         BlockKind::Video { chapters, .. } => VIDEO + CHAPTER * chapters.len() as u64,
-        BlockKind::Svg { markup: Some(m), .. } => drawing(m),
+        BlockKind::Audio { show_on_canvas: Some(true), .. } => AUDIO,
+        BlockKind::Svg { markup: Some(m), .. } => super::drawing::weight(m),
         BlockKind::ComponentInstance { changes, .. } => {
             changes.values().map(|c| [&c.content, &c.label].into_iter().flatten().map(|t| heaviest(t, added)).sum::<u64>()).sum()
         }

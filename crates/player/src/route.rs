@@ -82,11 +82,12 @@ pub fn route(course: &Course, outline: &Outline, vars: &Variables) -> Vec<usize>
             out.push(p);
         }
     };
+    let mut whole = vec![false; course.scenes.len()];
     for step in &path.steps {
         match &step.slide_id {
             Some(slide) => outline.position(slide).into_iter().for_each(&mut add),
             None => {
-                if let Some(&si) = scene_index.get(&step.scene_id) {
+                if let Some(&si) = scene_index.get(&step.scene_id).filter(|&&si| !std::mem::replace(&mut whole[si], true)) {
                     outline.scene_positions(si).for_each(&mut add);
                 }
             }

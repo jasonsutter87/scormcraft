@@ -693,6 +693,8 @@ fn trim_cover(slide: &mut Slide) {
     let base = &mut slide.base;
     base.layers.clear();
     base.triggers.clear();
+    // A card shows the slide at rest.
+    base.timeline = None;
     base.notes = None;
     base.audio = None;
     base.screen_recording = None;
@@ -1694,6 +1696,9 @@ mod tests {
             (500, json!({ "a11y": { "altText": { "en": "'".repeat(20_000) } } })),
             (500, json!({ "type": "embed", "html": "x" })),
             (500, json!({ "type": "svg", "src": "", "markup": format!("<svg><g id='a'>{}</g>{}</svg>", "<g/>".repeat(100), "<use href='#a'/>".repeat(50)) })),
+            (4_900, json!({ "type": "audio", "src": "media/a.mp3", "showOnCanvas": true })),
+            (200, json!({ "type": "svg", "src": "", "markup": format!("<svg><filter id='f'/>{}</svg>", "<rect filter='url(#f)'/>".repeat(100)) })),
+            (3_600, json!({ "states": [{ "name": "hover", "overrides": { "x": vec![0; 550] } }] })),
         ] {
             assert!(heavy(holding(copies, what.clone())), "{}", &what.to_string()[..80.min(what.to_string().len())]);
         }
@@ -1758,6 +1763,16 @@ mod tests {
         let ex = Expansion::of(&c);
         assert_eq!(ex.problem(&c.components[0].id), Some(Problem::Cycle));
         assert_eq!(ex.blocks_size(&c.slides().next().unwrap().base.blocks), 1);
+    }
+
+    #[test]
+    fn a_cover_leaves_out_the_timeline() {
+        let mut v = minimal();
+        v["scenes"][0]["slides"][0]["triggers"] = json!([]);
+        v["scenes"][0]["slides"][0]["timeline"] = json!({ "duration": 1000, "entries": [{ "objectId": id(1), "startTime": 0, "duration": 100 }] });
+        let c = Course::decode(v).unwrap();
+        assert!(c.slides().next().unwrap().base.timeline.is_some());
+        assert!(c.into_cover().slides().next().unwrap().base.timeline.is_none());
     }
 
     #[test]

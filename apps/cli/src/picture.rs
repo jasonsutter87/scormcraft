@@ -103,6 +103,9 @@ fn run(args: &Value) -> Result<(String, Picture), String> {
     };
     let (shots, about) = pick(&course, opt(args, "slide"), opt(args, "layer"), args.get("page").and_then(Value::as_u64).unwrap_or(1))?;
     let media = target.media(&only(course.clone(), &shots), is_drawn)?;
+    if let Some((src, _)) = media.iter().find(|(src, b)| scormcraft_core::media::too_heavy(scormcraft_scorm::mime_for(src.as_str()), b)) {
+        return Err(format!("the drawing {} is too much to draw: it repeats its parts too many times, or can't be read", src.as_str()));
+    }
     let stage = course.stage_size;
     let sheet = shots[0].caption.is_some();
     let stage_w = f64::from(stage.width);

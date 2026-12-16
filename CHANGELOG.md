@@ -61,7 +61,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 - **Several questions on one slide are graded together.** A trigger that left the slide when the first one was answered right made the player drop the other answers, so a learner could score too low. The LMS is also told about an answer whose trigger leaves the slide.
 - A trigger that submits again after a wrong answer no longer stops the player.
-- A button that submits all answers leaves out those already checked and not changed since, so they no longer use up attempts.
+- A button that submits all answers leaves out those already checked and not changed since, so they no longer use up attempts. After "Try again" the same answer can be sent again.
 - A branching path that comes to the same slide twice plays it, and counts its questions, once.
 - Find no longer slows down when a long text has thousands of matches.
 - `slide_picture` works when the temporary folder's name has an accent or a quote in it, as it can on Windows.
@@ -97,6 +97,8 @@ What changed in each SCORMCraft release, newest first. The format follows
 - `slide_picture` talks to the browser it opens over a private connection, so no other program on the computer can use that browser, and it refuses slides whose pictures are too large to draw together.
 - A long glossary no longer slows the player down. A text marks up to 100 terms, and a definition of more than 500 characters is shortened in its tooltip and whole when the term is pressed.
 - What a slide holds is weighed as well as its objects counted, with every component copy expanded: texts, drawings, states, embeds and everything else. The limit is far above real slides: the heaviest in our sample imports uses about 2% of it. Values of variables add at most 10,000 characters to one text, and at most 40 objects on a slide may blur what is behind them. In the library, a course whose first slide is too heavy shows its first letter.
+- An SVG drawing is read the way a browser reads it, and one that shows its own parts again thousands of times, or uses filters on hundreds of them, is refused when it is added, imported or drawn by `slide_picture`. Drawings exported from Illustrator and Inkscape are not affected.
+- Slides with many objects and many animations no longer slow the player and the library down, and audio players shown on a slide count towards what it may hold.
 - Courses with many slides on one question pool, and Check Spelling on very long texts, no longer slow the player and the studio down. Check Spelling lists up to 1,000 words at a time.
 
 ## [0.2.1] - 2026-12-03
