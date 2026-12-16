@@ -61,7 +61,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 - **Several questions on one slide are graded together.** A trigger that left the slide when the first one was answered right made the player drop the other answers, so a learner could score too low. The LMS is also told about an answer whose trigger leaves the slide.
 - A trigger that submits again after a wrong answer no longer stops the player.
-- A button that submits all answers leaves out those already checked and not changed since, so they no longer use up attempts.
+- A button that submits all answers leaves out those already checked and not changed since, so they no longer use up attempts. After "Try again" the same answer can be sent again.
 - A branching path that comes to the same slide twice plays it, and counts its questions, once.
 - Find no longer slows down when a long text has thousands of matches.
 - `slide_picture` works when the temporary folder's name has an accent or a quote in it, as it can on Windows.
