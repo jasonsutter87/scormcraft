@@ -53,6 +53,10 @@
 //!   were stored but ignored), `byParagraph` plays an effect on each paragraph
 //!   in turn, and `transition.reverseOnBack` turns a slide's transition round
 //!   when the learner goes back. (Added in 1.7.0.)
+//! - **Copies of a component with changes of their own.** A component
+//!   instance's `changes` replace the words, picture, fill or visibility of
+//!   the component's blocks, by block id, in that copy. An id the component
+//!   no longer has is ignored. (Added in 1.7.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.

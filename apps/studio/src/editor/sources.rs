@@ -96,8 +96,10 @@ fn scratch(course: &Course, source: &Source, on: Option<&Slide>) -> Option<(Cour
 /// and keeps its scale, now that the component is `new` and its corner has
 /// moved by `dx`, `dy`.
 fn refit(course: &mut Course, old: &Component, new: &Component, dx: f64, dy: f64) {
+    let mut kept = std::collections::HashSet::new();
+    new.blocks.iter().for_each(|b| b.walk(&mut |b| { kept.insert(b.id()); }));
     let fit = |b: &mut Block| {
-        if !matches!(&b.kind, BlockKind::ComponentInstance { component_id } if component_id == &old.id) {
+        if !matches!(&b.kind, BlockKind::ComponentInstance { component_id, .. } if component_id == &old.id) {
             return;
         }
         let (sx, sy) = (b.base.size.width / old.width, b.base.size.height / old.height);
@@ -105,6 +107,9 @@ fn refit(course: &mut Course, old: &Component, new: &Component, dx: f64, dy: f64
         b.base.position.y += dy * sy;
         b.base.size.width = (new.width * sx).max(1.0);
         b.base.size.height = (new.height * sy).max(1.0);
+        if let BlockKind::ComponentInstance { changes, .. } = &mut b.kind {
+            changes.retain(|id, _| kept.contains(id));
+        }
     };
     scormcraft_edit::for_each_block_mut(course, &mut |b| fit(b));
 }

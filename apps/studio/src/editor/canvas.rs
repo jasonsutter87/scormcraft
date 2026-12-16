@@ -570,7 +570,7 @@ fn HitBox(
                 if is_text && !locked {
                     let mut editing = editing;
                     editing.set(Some(block.id().clone()));
-                } else if let (BlockKind::ComponentInstance { component_id }, None) = (&block.kind, doc.source) {
+                } else if let (BlockKind::ComponentInstance { component_id, .. }, None) = (&block.kind, doc.source) {
                     ui.source.set(Some(Source::Component(component_id.clone())));
                 } else {
                     ui.format_pane.set(true);
@@ -603,7 +603,7 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
     let fixes = use_hook(|| spelling::Fixes::for_selection(doc, ui));
     let tall = 470 + 33 * (layers.len() + fixes.rows());
     let component = match actions::selected_blocks(doc).as_slice() {
-        [Block { kind: BlockKind::ComponentInstance { component_id }, .. }] if doc.source.is_none() => Some(component_id.clone()),
+        [Block { kind: BlockKind::ComponentInstance { component_id, .. }, .. }] if doc.source.is_none() => Some(component_id.clone()),
         _ => None,
     };
     let run = move |f: &dyn Fn()| {

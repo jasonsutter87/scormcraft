@@ -1110,6 +1110,10 @@ pub enum BlockKind {
     ComponentInstance {
         #[serde(rename = "componentId")]
         component_id: Id,
+        /// What this copy has of its own, by the id of the component's block.
+        /// (Every block's `overrides` are its layouts on smaller screens.)
+        #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+        changes: BTreeMap<Id, CopyOverride>,
     },
     Container {
         #[serde(default)]
@@ -1354,7 +1358,18 @@ impl Validate for Block {
                 v.opt_max_len("markup", markup, MAX_BLOCK_BLOB);
             }
             BlockKind::Group { children } => validate_blocks(v, "children", children),
-            BlockKind::ComponentInstance { .. } => {}
+            BlockKind::ComponentInstance { changes, .. } => {
+                v.count("changes", changes.len(), 0, MAX_ITEMS);
+                v.at("changes", |v| {
+                    for (id, o) in changes {
+                        v.at(id, |v| {
+                            v.nested("content", &o.content);
+                            v.nested("label", &o.label);
+                            v.nested("alt", &o.alt);
+                        });
+                    }
+                });
+            }
             BlockKind::Container { cols, gutter, padding, children, gap, row_gap, column_gap, padding_sides, columns, .. } => {
                 v.range("cols", (*cols).into(), 1.0, 24.0);
                 v.range("gutter", *gutter, 0.0, 200.0);
@@ -1499,6 +1514,84 @@ pub struct Component {
     pub height: f64,
     #[serde(default)]
     pub blocks: Vec<Block>,
+}
+
+/// What one copy of a component changes in one of the component's blocks. A
+/// field that is absent, or that the block has no use for, changes nothing.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct CopyOverride {
+    /// The words of a text block or marker (HTML).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub content: Option<BlockLocalizedString>,
+    /// The words on a button, or a marker's name.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub label: Option<BlockLocalizedString>,
+    /// A picture's file.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub src: Option<MediaSrc>,
+    /// What a picture shows, in words.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub alt: Option<BlockLocalizedString>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub fill: Option<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visible: Option<bool>,
+}
+
+impl CopyOverride {
+    fn apply(&self, b: &mut Block) {
+        if let Some(fill) = &self.fill {
+            // A background is drawn in place of the fill.
+            b.base.background = None;
+            b.base.fill = Some(fill.clone());
+        }
+        if let Some(visible) = self.visible {
+            b.base.visible = visible;
+        }
+        fn put<T: Clone>(to: &mut T, from: &Option<T>) {
+            if let Some(v) = from {
+                to.clone_from(v);
+            }
+        }
+        match &mut b.kind {
+            BlockKind::Text { content, .. } => put(content, &self.content),
+            BlockKind::Button { label, .. } => put(label, &self.label),
+            BlockKind::Marker { label, content, .. } => {
+                put(label, &self.label);
+                put(content, &self.content);
+            }
+            BlockKind::Image { src, alt, .. } => {
+                put(src, &self.src);
+                put(alt, &self.alt);
+            }
+            _ => {}
+        }
+    }
+}
+
+impl Component {
+    /// The blocks a copy with `overrides` draws.
+    pub fn drawn(&self, overrides: &BTreeMap<Id, CopyOverride>) -> Vec<Block> {
+        fn change(blocks: &mut [Block], overrides: &BTreeMap<Id, CopyOverride>) {
+            for b in blocks {
+                if let Some(o) = overrides.get(b.id()) {
+                    o.apply(b);
+                }
+                match &mut b.kind {
+                    BlockKind::Group { children } | BlockKind::Container { children, .. } => change(children, overrides),
+                    BlockKind::ScrollPanel { inner_blocks, .. } => change(inner_blocks, overrides),
+                    _ => {}
+                }
+            }
+        }
+        let mut blocks = self.blocks.clone();
+        if !overrides.is_empty() {
+            change(&mut blocks, overrides);
+        }
+        blocks
+    }
 }
 
 impl Validate for Component {

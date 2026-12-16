@@ -8,6 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- **One copy of a component can differ** (#59). Select a copy and the Format pane lists what is in it: change the words, picture, fill or visibility there for that copy only. Everything else keeps following the component, and Same as the component puts it back.
 - **Edit a component or slide master** (#59). Double-click a copy of a component, or use Edit in the Components menu, to open the original on its own; Done changes every copy as one undo step, and copies keep their place and scale when it grows. Slides > Slide Master lists the course's masters: make one from the slide or from nothing, edit it, and put it behind one slide or all of them.
 - **Finer animation** (#60):
   - **One paragraph or bullet at a time:** any effect but Typewriter can go through a text's paragraphs in turn.

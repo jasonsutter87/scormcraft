@@ -138,3 +138,29 @@ test('editing a component changes every copy, as one undo step', async ({ page }
   expect(c.components[0].name).toBe('Component 1');
   expect(c.components[0].blocks.length).toBe(1);
 });
+
+test('one copy of a component has its own words, and the rest follow the component', async ({ page }) => {
+  const id = await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: 'Add a text box' }).click();
+  await page.getByRole('button', { name: 'Arrange' }).click();
+  await page.getByRole('menuitem', { name: 'Make a component' }).click();
+  await page.getByRole('button', { name: 'Add one of the course\'s components' }).click();
+  await page.getByRole('menuitem', { name: /^Component 1/ }).click();
+  const stage = page.locator('.canvas-stage');
+  await expect(stage.getByText('New text')).toHaveCount(2);
+
+  await page.getByRole('button', { name: 'Format', exact: true }).first().click();
+  // The new copy is selected: give it words of its own.
+  await page.getByRole('group', { name: 'text' }).getByRole('textbox', { name: 'Content (HTML)' }).fill('Only here');
+  await expect(stage.getByText('Only here')).toHaveCount(1);
+  await expect(stage.getByText('New text')).toHaveCount(1);
+  await waitSaved(page);
+  const copies = (await savedCourse(id)).course.scenes[0].slides[0].blocks.filter((b: any) => b.type === 'component-instance');
+  expect(copies.map((c: any) => Object.keys(c.changes ?? {}).length)).toEqual([0, 1]);
+
+  await page.getByRole('button', { name: 'Same as the component' }).click();
+  await expect(stage.getByText('New text')).toHaveCount(2);
+  await waitSaved(page);
+  const after = (await savedCourse(id)).course.scenes[0].slides[0].blocks.filter((b: any) => b.type === 'component-instance');
+  expect(after.every((c: any) => !c.changes)).toBe(true);
+});

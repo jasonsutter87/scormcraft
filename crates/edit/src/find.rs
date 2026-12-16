@@ -169,7 +169,9 @@ fn walk(v: &Value, path: &mut String, list: &str, at: &At, number: &mut usize, o
                 (_, id @ Some(_)) if map.contains_key("position") && map.contains_key("size") && map.contains_key("type") => at.block = id,
                 _ => {}
             }
-            let rich = matches!(map.get("type").and_then(Value::as_str), Some("text" | "marker"));
+            let rich = matches!(map.get("type").and_then(Value::as_str), Some("text" | "marker"))
+                // A component copy's own words for one of its blocks.
+                || path.rsplit('/').nth(1) == Some("changes");
             for (key, child) in map {
                 path.push('/');
                 path.push_str(&key.replace('~', "~0").replace('/', "~1"));
