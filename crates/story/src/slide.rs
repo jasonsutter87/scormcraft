@@ -62,7 +62,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
     let name: String = name.unwrap_or_else(|| format!("Slide {number}")).chars().take(scormcraft_core::limits::MAX_NAME).collect();
     let len = child(root, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
     let shapes: Vec<Node> = child(root, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
-    let layer_nodes: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "sldLayer").collect()).unwrap_or_default();
+    let mut layer_nodes: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "sldLayer").collect()).unwrap_or_default();
     let feedback: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "feedBackLayer").collect()).unwrap_or_default();
 
     let (previous_slide, next_slide) = attr(root, "g").and_then(|g| sh.neighbours.get(g)).cloned().unwrap_or_default();
@@ -80,7 +80,18 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
 
     let mut kind = SlideKind::Content;
     if let Some(intr) = shapes.iter().copied().find(|n| n.tag_name().name() == "multiChoiceIntr") {
-        if let Some(b) = question::build(sh, &shapes, intr, &feedback, &name) {
+        // Its feedback layers come over as layers, after the slide's own.
+        // One that draws nothing (a script read aloud, say) stays a message.
+        let drawn = |l: &Node<'d, 'd>| {
+            let own = child(*l, "shapeLst").is_some_and(|s| s.children().any(|c| c.is_element() && !matches!(c.tag_name().name(), "sound" | "aisound")));
+            own || attr(*l, "layoutG").and_then(|g| layouts.get(g)).is_some_and(|o| !behind(o, l.attribute("showMasterSp") != Some("false")).is_empty())
+        };
+        let mut shown = question::feedback_shown(&shapes, intr, &feedback);
+        shown.retain(drawn);
+        let ids = shown.iter().filter_map(|l| Some((attr(*l, "g")?.to_owned(), Id::with_prefix("layer")))).collect();
+        if let Some(b) = question::build(sh, &shapes, intr, &feedback, &ids, &name) {
+            sc.layers.extend(ids);
+            layer_nodes.extend(shown);
             sc.exclude = b.exclude;
             kind = SlideKind::Quiz { question: b.question };
         }
@@ -149,6 +160,10 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
         };
         layers.push(made);
     }
+    if let SlideKind::Quiz { question } = &mut kind {
+        question.drop_feedback_layers(|id| layers.iter().all(|l| &l.id != id));
+        question::name_choice_layers(question, &mut layers);
+    }
     path::attach(sh, &mut sc, &mut blocks, &mut layers);
 
     if let Some(list) = child(root, "trigLst") {
@@ -202,7 +217,8 @@ fn truncate<T>(sh: &mut Shared, list: &mut Vec<T>, what: &str) {
 }
 
 fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, number: usize, layout: Option<&Layout<'d>>) -> SlideLayer {
-    let name = attr(node, "name").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
+    // A feedback layer nobody renamed is called what it is for ("Incorrect").
+    let name = attr(node, "name").filter(|n| !n.trim().is_empty()).or_else(|| attr(node, "defaultName")).map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
     let name: String = name.unwrap_or_else(|| format!("Layer {number}")).chars().take(scormcraft_core::limits::MAX_NAME).collect();
     let len = child(node, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
     let shapes: Vec<Node> = child(node, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();

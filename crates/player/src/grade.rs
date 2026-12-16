@@ -51,7 +51,7 @@ pub enum GradeError {
 pub const FREEFORM_POINTS: f64 = 10.0;
 
 pub fn grade_question(q: &Question, answer: &Answer) -> Result<Grade, GradeError> {
-    let marks = Marks { possible: q.base.points, wrong: q.base.incorrect_points, feedback: q.base.feedback.as_ref() };
+    let marks = Marks { possible: q.base.points, wrong: q.base.incorrect_points, feedback: q.base.feedback.as_deref() };
     match (&q.kind, answer) {
         (QuestionKind::MultipleChoice { choices, allow_multiple }, Answer::Choices(selected)) => {
             grade_multiple_choice(&marks, choices, *allow_multiple, selected)

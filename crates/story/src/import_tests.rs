@@ -360,7 +360,12 @@ fn a_question_slide_becomes_a_quiz_placed_where_its_choices_were() {
     assert_eq!(s.base.blocks.len(), 2);
     let submit = s.base.blocks.iter().find(|b| matches!(b.kind, BlockKind::Button { .. })).expect("Submit");
     assert!(s.base.triggers.iter().any(|t| matches!(&t.event, TriggerEvent::Click { target_id } if target_id == submit.id()) && t.actions == [TriggerAction::SubmitResults]));
-    assert!(s.base.layers.is_empty(), "feedback layers became the question's feedback");
+    // A feedback layer that only reads its message aloud is the message; one
+    // that draws something is a layer of the slide, shown by the question.
+    let feedback = question.base.feedback.as_ref().unwrap();
+    assert_eq!(s.base.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Incorrect"]);
+    assert_eq!((&feedback.correct_layer, &feedback.incorrect_layer, &feedback.try_again_layer), (&None, &Some(s.base.layers[0].id.clone()), &None));
+    assert_eq!(s.base.layers[0].blocks.len(), 1);
 }
 
 #[test]

@@ -59,6 +59,9 @@
 //!   no longer has is ignored. (Added in 1.7.0.)
 //! - **Questions in a fixed order.** A question pool's `inOrder` (absent means
 //!   false) asks the drawn questions in the pool's order. (Added in 1.7.0.)
+//! - **Feedback on a layer.** A question's `feedback` can name layers of its
+//!   slide (`correctLayer`, `incorrectLayer`, `tryAgainLayer`), and so can
+//!   a choice (`feedbackLayer`), that show in place of the player's message. (Added in 1.8.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.

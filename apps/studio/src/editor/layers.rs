@@ -15,7 +15,7 @@ use std::collections::{BTreeSet, HashSet};
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
-    Anchor, Block, Course, LayerRevisit, Slide, SlideLayer, Timeline,
+    Anchor, Block, Course, LayerRevisit, Slide, SlideKind, SlideLayer, Timeline,
 };
 use scormcraft_core::Id;
 use scormcraft_edit::{slide_with_fresh_ids, Parent};
@@ -231,6 +231,10 @@ pub fn LayersPane() -> Element {
     let active = doc.active_layer();
     let eyes = (ui.layer_eyes)();
     let count = slide.base.layers.len();
+    let feedback: Vec<Id> = match &slide.kind {
+        SlideKind::Quiz { question } => question.feedback_layers().cloned().collect(),
+        _ => Vec::new(),
+    };
     rsx! {
         aside { class: "layers-pane", "aria-label": tr("Layers"),
             super::dock::PaneTitle { panel: super::dock::PanelId::Layers, tools: rsx! {
@@ -244,6 +248,7 @@ pub fn LayersPane() -> Element {
                     LayerRow {
                         key: "{layer.id}",
                         layer: layer.clone(),
+                        feedback: feedback.contains(&layer.id),
                         active: active.as_ref() == Some(&layer.id),
                         shown: eyes.contains(&layer.id),
                         can_up: i + 1 < count,
@@ -267,7 +272,7 @@ pub fn LayersPane() -> Element {
 }
 
 #[component]
-fn LayerRow(layer: SlideLayer, active: bool, shown: bool, can_up: bool, can_down: bool) -> Element {
+fn LayerRow(layer: SlideLayer, feedback: bool, active: bool, shown: bool, can_up: bool, can_down: bool) -> Element {
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let mut renaming = use_signal(|| false);
@@ -329,6 +334,7 @@ fn LayerRow(layer: SlideLayer, active: bool, shown: bool, can_up: bool, can_down
                     },
                     Icon { name: "layers", size: 16 }
                     span { "{layer.name}" }
+                    if feedback { em { title: tr("Shown by the question when it is answered"), {tr("Feedback")} } }
                     if layer.is_dialog { em { title: tr("Modal: dims the slide behind it"), {tr("Modal")} } }
                 }
             }

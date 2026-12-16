@@ -209,7 +209,7 @@ fn ChoicesEditor(slide: Slide, choices: Vec<AnswerChoice>, allow_multiple: bool,
             class: "studio-button small ghost",
             disabled: choices.len() >= MAX_CHOICES,
             onclick: { let loc = locale.clone(); question_setter(doc, &slide, "question.choices.add", move |q, _: MouseEvent| if let Some(cs) = choices_of(q) {
-                cs.push(AnswerChoice { id: Id::new(), text: Localized::single(&loc, "New choice"), correct: false, feedback: None })
+                cs.push(AnswerChoice { id: Id::new(), text: Localized::single(&loc, "New choice"), correct: false, feedback: None, feedback_layer: None })
             }) },
             {tr("+ Choice")}
         }

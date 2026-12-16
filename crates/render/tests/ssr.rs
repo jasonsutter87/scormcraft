@@ -660,6 +660,9 @@ fn a_dialog_layer_gets_a_close_button_unless_the_course_closes_it() {
     };
     let open = html(c(json!([])));
     assert!(open.contains(r#"role="dialog""#) && open.contains(r#"aria-modal="true""#) && open.contains("scormcraft-layer-close"), "{open}");
+    // Slide and layer each stack their own objects, so the slide's never
+    // show through the layer.
+    assert_eq!(open.matches("isolation:isolate").count(), 2, "{open}");
     let own = html(c(json!([{ "id": id(6), "event": { "type": "slideStart" }, "actions": [{ "type": "hideLayer", "layerId": id(5) }] }])));
     assert!(own.contains(r#"role="dialog""#) && !own.contains("scormcraft-layer-close"), "{own}");
 }

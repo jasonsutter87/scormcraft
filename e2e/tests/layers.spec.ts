@@ -1,4 +1,4 @@
-import { test, expect, openCourse, panelMenu, savedCourse, waitSaved } from './helpers';
+import { test, expect, importCourse, openCourse, panelMenu, savedCourse, waitSaved } from './helpers';
 
 test('a new layer is added, holds a block, and is saved', async ({ page }) => {
   const id = await openCourse(page, 'phishing-awareness');
@@ -193,4 +193,37 @@ test('a slide and a component go into a new theme, and come back out of it', asy
   expect(c.scenes[0].slides.length).toBe(before + 1);
   expect(c.components.length).toBe(1);
   await expect(page.locator('.canvas-stage').getByText('New text')).toHaveCount(1);
+});
+
+test('a layer covers its slide, which can be used again once it closes', async ({ page }) => {
+  const ids = [1, 2, 3, 4, 5, 6, 7].map((n) => `0000000${n}-0000-4000-8000-000000000000`);
+  const button = (id: string, label: string, x: number) => ({ id, type: 'button', label: { en: label }, position: { x, y: 500 }, size: { width: 180, height: 48 } });
+  const on = (id: string, targetId: string, type: string) => ({ id, event: { type: 'click', targetId }, actions: [{ type, layerId: ids[5] }] });
+  const id = await importCourse({
+    id: ids[0], metadata: { title: { en: 'Layers' } },
+    scenes: [{ id: ids[1], name: 'S', slides: [{
+      id: ids[2], name: 'One', type: 'content', blocks: [{ ...button(ids[3], 'Open it', 40), layerOrder: 9 }],
+      layers: [{ id: ids[5], name: 'Over', preventBaseInteraction: true, blocks: [button(ids[4], 'Close it', 500), { id: '00000009-0000-4000-8000-000000000000', type: 'shape', shape: 'rectangle', position: { x: 0, y: 480 }, size: { width: 300, height: 100 }, fill: '#ffffff' }] }],
+      triggers: [on(ids[6], ids[3], 'showLayer'), on('00000008-0000-4000-8000-000000000000', ids[4], 'hideLayer')],
+    }] }],
+  });
+  await page.goto(`/courses/${id}`);
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const player = page.locator('.scormcraft-player');
+  for (let i = 0; i < 2; i++) {
+    await player.getByRole('button', { name: 'Open it' }).click();
+    // The layer's white box covers it, however high it is in the slide's stack.
+    const over = await player.getByRole('button', { name: 'Open it' }).evaluate((b) => {
+      const r = b.getBoundingClientRect();
+      const layer = document.querySelector('.scormcraft-layer')!;
+      const base = b.closest<HTMLElement>('.scormcraft-block')!.parentElement!;
+      base.style.pointerEvents = 'auto';
+      const hit = layer.contains(document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2));
+      base.style.pointerEvents = 'none';
+      return hit;
+    });
+    expect(over).toBe(true);
+    await player.getByRole('button', { name: 'Close it' }).click();
+    await expect(player.locator('.scormcraft-layer')).toHaveCount(0);
+  }
 });

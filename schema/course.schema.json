@@ -134,6 +134,17 @@
             }
           ]
         },
+        "feedbackLayer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A layer of the question's slide shown when the learner picks this, in\nplace of any message or layer of the question's own."
+        },
         "id": {
           "$ref": "#/$defs/Id"
         },
@@ -4679,6 +4690,17 @@
             }
           ]
         },
+        "correctLayer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A layer of the question's slide shown after a right answer, in place\nof the player's message. Closing it goes on, as Continue does."
+        },
         "incorrect": {
           "anyOf": [
             {
@@ -4688,6 +4710,28 @@
               "type": "null"
             }
           ]
+        },
+        "incorrectLayer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same after a wrong answer with no tries left."
+        },
+        "tryAgainLayer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same after a wrong answer that can be tried again. Closing it\nclears the answer for the next try."
         }
       },
       "type": "object"
@@ -8147,7 +8191,7 @@
       ]
     }
   },
-  "$id": "urn:scormcraft:course:1.7.0",
+  "$id": "urn:scormcraft:course:1.8.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "a11y": {
@@ -8241,7 +8285,7 @@
       "type": "array"
     },
     "schemaVersion": {
-      "default": "1.7.0",
+      "default": "1.8.0",
       "description": "Format version the document was written in. A document without one\nis read as the current version, which is only right while there has\nnever been a second version.",
       "type": "string"
     },
@@ -8307,6 +8351,6 @@
     "metadata",
     "scenes"
   ],
-  "title": "SCORMCraft course, format 1.7.0",
+  "title": "SCORMCraft course, format 1.8.0",
   "type": "object"
 }
