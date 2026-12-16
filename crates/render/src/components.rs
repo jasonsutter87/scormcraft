@@ -229,8 +229,6 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let hide_base = layers.iter().any(|l| l.hide_base_objects);
     // A question placed on the slide is drawn over its blocks.
     let placed = matches!(&slide.kind, SlideKind::Quiz { question } if question.base.placement.is_some());
-    // Above every block of the slide's own.
-    let top = slide.base.blocks.iter().map(|b| b.base.layer_order).max().unwrap_or(0) + 1;
     let block_base = layers.iter().any(|l| l.prevent_base_interaction || l.is_dialog);
     // The author's focus ring, for the player's stylesheet to draw.
     let at_rest = env.editing && !env.view.read().timed;
@@ -265,7 +263,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
             Background { slide: slide.clone() }
             // Not reflowed: a phone's column has no room for a frame.
             if let (Some(m), None, false) = (&master, reflow, hide_base) {
-                div { class: "scormcraft-master", style: "position:absolute;inset:0;pointer-events:none;",
+                div { class: "scormcraft-master", style: "position:absolute;inset:0;pointer-events:none;isolation:isolate;",
                     for block in m.blocks.iter() {
                         BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: None }
                     }
@@ -273,7 +271,12 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
             }
             if !hide_base {
                 div {
-                    style: if block_base { "{blocks_box}pointer-events:none;" } else { "{blocks_box}" },
+                    // Isolated, as the master and each layer are: a block's
+                    // place in the stack is among its own, so nothing on the
+                    // slide shows through a layer over it.
+                    // `pointer-events` both ways, always: a style that stops
+                    // naming a property keeps its old value on the page.
+                    style: if block_base { "{blocks_box}isolation:isolate;pointer-events:none;" } else { "{blocks_box}isolation:isolate;pointer-events:inherit;" },
                     for block in slide.base.blocks.iter() {
                         BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: effects.remove(block.id()) }
                     }
@@ -281,7 +284,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
                 // The player asks a placed question with its own inputs;
                 // the studio shows where they go.
                 if reflow.is_none() && placed {
-                    div { style: "position:absolute;inset:0;pointer-events:none;z-index:{top};",
+                    div { style: "position:absolute;inset:0;pointer-events:none;isolation:isolate;",
                         if env.editing {
                             PlacedChoices { slide: slide.clone() }
                         }
@@ -422,7 +425,7 @@ fn LayerView(layer: SlideLayer) -> Element {
             "aria-modal": if layer.is_dialog { Some("true") } else { None },
             "aria-label": "{layer.name}",
             tabindex: "-1",
-            style: "{outer}outline:none;{dialog_look}",
+            style: "{outer}isolation:isolate;outline:none;{dialog_look}",
             div {
                 style: "{inner}",
                 for block in layer.blocks.iter() {

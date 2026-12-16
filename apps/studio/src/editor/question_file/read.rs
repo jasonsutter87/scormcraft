@@ -227,7 +227,7 @@ fn question(row: &[String], columns: &[Option<Column>], locale: &str) -> Result<
                 .iter()
                 .enumerate()
                 .filter(|(_, a)| !a.is_empty())
-                .map(|(i, a)| AnswerChoice { id: Id::new(), text: text(a), correct: right.contains(&i), feedback: None })
+                .map(|(i, a)| AnswerChoice { id: Id::new(), text: text(a), correct: right.contains(&i), feedback: None, feedback_layer: None })
                 .collect();
             QuestionKind::MultipleChoice { allow_multiple: right.len() > 1, choices }
         }
@@ -237,7 +237,7 @@ fn question(row: &[String], columns: &[Option<Column>], locale: &str) -> Result<
         p => p.replace(',', ".").parse::<f64>().ok().filter(|p| (0.0..=10_000.0).contains(p)).ok_or_else(|| trf!("“{points}” isn't a number of points.", points = p))?,
     };
     let told = |c: Column| Some(cell(c)).filter(|t| !t.is_empty()).map(text);
-    let feedback = QuestionFeedback { correct: told(Column::Right), incorrect: told(Column::Wrong) };
+    let feedback = QuestionFeedback { correct: told(Column::Right), incorrect: told(Column::Wrong), ..Default::default() };
     let q = Question {
         base: QuestionBase {
             id: Id::new(),
@@ -245,7 +245,7 @@ fn question(row: &[String], columns: &[Option<Column>], locale: &str) -> Result<
             points,
             max_attempts: None,
             incorrect_points: 0.0,
-            feedback: (feedback != QuestionFeedback::default()).then_some(feedback),
+            feedback: (feedback != QuestionFeedback::default()).then(|| Box::new(feedback)),
             remediation: None,
             placement: None,
         },

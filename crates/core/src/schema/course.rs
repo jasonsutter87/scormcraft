@@ -32,7 +32,7 @@ use crate::validate::{Validate, ValidationErrors, Validator};
 /// misread. Nothing reads it back yet: every stored document is 1.0.0, and
 /// the first major bump needs an upgrade step that runs before decoding (see
 /// `docs/decisions/0001-course-format-stability.md`).
-pub const SCHEMA_VERSION: &str = "1.7.0";
+pub const SCHEMA_VERSION: &str = "1.8.0";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -1133,6 +1133,11 @@ fn check_slide_refs(at: &str, slide: &Slide, course: &CourseIds, v: &mut Validat
     if let SlideKind::QuizPool { pool_id } = &slide.kind {
         if !course.pools.contains(pool_id) {
             missing(v, &format!("{at}/poolId"), "question pool", pool_id);
+        }
+    }
+    if let SlideKind::Quiz { question } = &slide.kind {
+        for layer in question.feedback_layers().filter(|l| !local.layers.contains(l)) {
+            missing(v, &format!("{at}/question/feedback"), "layer on this slide", layer);
         }
     }
     if let Some(m) = &slide.base.slide_master_id {

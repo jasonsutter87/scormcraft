@@ -116,3 +116,32 @@ test('several questions on one slide: asked in the order set, each says how it w
   // On to the next slide, which asks one question.
   await expect(asked).toHaveCount(1);
 });
+
+test('feedback can be a layer of the slide: it has the slide to itself, then gives the question back', async ({ page }) => {
+  const id = await openCourse(page, 'customer-service');
+  await page.getByRole('button', { name: 'Add a question slide' }).click();
+  await page.getByRole('menuitem', { name: 'Multiple choice' }).click();
+  await page.getByRole('button', { name: 'Format', exact: true }).last().click();
+  await page.getByRole('combobox', { name: 'Tries' }).selectOption({ label: '2 tries' });
+  const told = page.getByText('What learners are told');
+  await told.click();
+  await page.getByRole('combobox', { name: 'After a wrong answer with tries left, show' }).selectOption({ label: 'A new layer\u2026' });
+  await waitSaved(page);
+  const slide = allSlides(await savedCourse(id)).find((s: any) => s.question?.feedback?.tryAgainLayer);
+  expect(slide.layers.map((l: any) => l.id)).toEqual([slide.question.feedback.tryAgainLayer]);
+  const wrong = slide.question.choices.findIndex((c: any) => !c.correct);
+
+  await page.getByRole('button', { name: 'Preview', exact: true }).click();
+  const player = page.locator('.scormcraft-player');
+  const answers = player.locator('.scormcraft-quiz input');
+  await answers.nth(wrong).check({ force: true });
+  await player.getByRole('button', { name: 'Submit' }).click();
+  const layer = player.locator('.scormcraft-layer');
+  await expect(layer).toContainText('Not quite');
+  await expect(player.getByRole('alertdialog')).toHaveCount(0);
+  await expect(player.locator('.scormcraft-quiz')).toBeHidden();
+  await layer.getByRole('button', { name: 'Try again' }).click();
+  await expect(layer).toHaveCount(0);
+  await expect(answers.nth(wrong)).not.toBeChecked();
+  await expect(answers.first()).toBeFocused();
+});

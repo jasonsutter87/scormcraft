@@ -84,6 +84,11 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     if let Some(main) = &main_scheme {
         for scheme in schemes.values_mut() {
             scheme.link = scheme.colors == main.colors;
+            // Storyline's own feedback master can come without text styles:
+            // its layouts' texts then use the project's.
+            if scheme.styles.is_empty() {
+                scheme.styles.clone_from(&main.styles);
+            }
         }
     }
     let mut layouts: Layouts = HashMap::new();

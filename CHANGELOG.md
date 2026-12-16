@@ -6,6 +6,17 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Feedback designed like the rest of the course** (#122). What a question shows after a right answer, a wrong one with tries left, the last wrong one, or one answer in particular can be a layer of its slide in place of the player's message. Pick a layer in the Format pane, under What learners are told, or start from a new one in the course's colours, then edit it like any other layer. It has the slide to itself while it shows, is announced to screen readers and takes focus; closing it goes on to another try or the next slide, unless its button goes somewhere itself.
+- **Storyline feedback layers come in as layers** (#122), with their objects, timing and audio, including feedback by choice, where each answer has its own.
+
+### Fixed
+
+- A slide's buttons work again after a layer that blocked them, such as a pop-up, closes. Until now they stayed dead until the learner left the slide.
+- Layers are drawn over everything on their slide. An object high in the slide's stack, or an answer placed on it, could show through a layer.
+- Storyline import: text on a layer whose master has no text styles takes the project's, not small plain text, and a question's number of tries comes over when Storyline writes it as a word ("one").
+
 ## [0.2.2] - 2026-12-16
 
 The editor grows up: dockable panels, slide masters and components you can edit, find and replace, rulers, saved styles, finer animation and spell check. The studio also speaks Italian, Spanish and Brazilian Portuguese, the player speaks the course's language, and Rise 360 courses import as editable ones.

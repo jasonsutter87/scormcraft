@@ -10,7 +10,7 @@ use scormcraft_core::Id;
 use scormcraft_player::{Answer, Input};
 use scormcraft_render::css::Assets as _;
 
-use crate::app::Ctl;
+use crate::app::{Ctl, Graded};
 use crate::dialog::Dialog;
 use crate::icons::{self, Icon};
 use crate::board::{Board, Place, Placed, Tile};
@@ -28,16 +28,18 @@ pub fn QuizPanel(all: bool) -> Element {
     let base = scormcraft_render::css::BaseUrl(ctl.base.read().clone());
     let style = crate::look::question_look(ctl.engine.read().course(), &base);
     let art = ctl.engine.read().course().theme.question_chrome.as_ref().and_then(|q| q.decoration.clone());
+    // A feedback layer has the slide to itself.
+    let waits = ctl.engine.read().feedback_layer().is_some();
     rsx! {
         // Keys typed here belong to the question: arrows move between choices
         // and text is an answer, not a key press or a slide change.
-        section { class: "scormcraft-quiz", style, "aria-label": tr("Questions"), onkeydown: move |e| e.stop_propagation(),
+        section { class: "scormcraft-quiz", "data-waits": if waits && !all { "true" }, "inert": waits.then_some("true"), style, "aria-label": tr("Questions"), onkeydown: move |e| e.stop_propagation(),
             div { class: "scormcraft-quiz-body",
                 if let Some(d) = art {
                     img { class: "scormcraft-quiz-art", "data-at": art_place(d.position), style: art_style(&d), src: base.url(&d.src), alt: "", draggable: "false" }
                 }
                 for q in questions {
-                    div { key: "{q.base.id}-{epoch(&q)}", class: "scormcraft-asked", QuestionView { question: q.clone() } }
+                    div { key: "{q.base.id}-{epoch(&q)}", class: "scormcraft-asked", "data-question": "{q.base.id}", QuestionView { question: q.clone() } }
                 }
             }
         }
@@ -90,8 +92,9 @@ fn PlacedQuestion(question: Question) -> Element {
     let font = place.style.as_ref().map(scormcraft_render::css::font).unwrap_or_default();
     let accent = place.accent.as_ref().map(|c| format!("--scormcraft-accent:{c};")).unwrap_or_default();
     let prompt = ctl.text(&question.base.prompt);
+    let waits = ctl.engine.read().feedback_layer().is_some();
     rsx! {
-        fieldset { class: "scormcraft-placed-question", style: "{accent}",
+        fieldset { class: "scormcraft-placed-question", "data-question": "{question.base.id}", "inert": waits.then_some("true"), style: "{accent}",
             legend { class: "scormcraft-placed-prompt", "{prompt}" }
             for (c, b) in choices.iter().zip(place.choices.iter()) {
                 label {
@@ -345,6 +348,19 @@ fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, reveal: bool, on_
     }
 }
 
+fn tries_left(g: &Graded) -> Option<String> {
+    g.left.map(|n| if n == 1 { tr("1 try left").to_owned() } else { trf!("{count} tries left", count = n) })
+}
+
+/// How an answer went, in a few words: "Not quite. 1 try left".
+pub(crate) fn verdict(g: &Graded) -> String {
+    let title = if g.grade.correct { tr("Correct") } else { tr("Not quite") };
+    match tries_left(g).filter(|_| !g.grade.correct && g.left != Some(0)) {
+        Some(tries) => format!("{title}. {tries}"),
+        None => title.to_owned(),
+    }
+}
+
 /// The verdict on an answer, over the page: correct or not quite, what the
 /// author said about it, and the way on.
 #[component]
@@ -363,7 +379,7 @@ pub fn FeedbackDialog() -> Element {
         None if retry => tr("That isn't right. Take another look and try again.").to_owned(),
         None => tr("That isn't right. The correct answer is now marked.").to_owned(),
     };
-    let tries = g.left.map(|n| if n == 1 { tr("1 try left").to_owned() } else { trf!("{count} tries left", count = n) });
+    let tries = tries_left(&g);
     let close = move || {
         let mut open = ctl.feedback_open;
         open.set(false);
@@ -410,11 +426,7 @@ pub fn FeedbackDialog() -> Element {
                             onclick: {
                                 let id = g.id.clone();
                                 move |_| {
-                                    let mut ctl = ctl;
-                                    ctl.drafts.write().remove(&id);
-                                    ctl.checked.write().remove(&id);
-                                    *ctl.retries.write().entry(id.clone()).or_default() += 1;
-                                    ctl.grades.write().remove(&id);
+                                    ctl.try_again(&id);
                                     close();
                                 }
                             },
@@ -426,15 +438,7 @@ pub fn FeedbackDialog() -> Element {
                             class: "scormcraft-button",
                             onclick: move |_| {
                                 close();
-                                // On to the next slide, when this one's work is done.
-                                let engine = ctl.engine.read();
-                                let answers = &engine.state().answers;
-                                let left = engine.slide_questions().iter().any(|q| !answers.contains_key(&q.base.id));
-                                let done = !left && engine.slide_complete(engine.current_slide());
-                                drop(engine);
-                                if done {
-                                    ctl.send(Input::Next);
-                                }
+                                ctl.move_on();
                             },
                             {tr("Continue")}
                         }

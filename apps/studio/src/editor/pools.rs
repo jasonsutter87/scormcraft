@@ -25,6 +25,14 @@ fn place(course: &Course, slide: &Id) -> Option<(Id, usize)> {
     course.scenes.iter().find_map(|sc| sc.slides.iter().position(|s| s.id() == slide).map(|i| (sc.id.clone(), i)))
 }
 
+/// `question` as a pool holds it: its slide's layers stay behind, so its
+/// feedback is the player's message again.
+fn for_pool(question: &Question) -> Question {
+    let mut q = question.clone();
+    q.drop_feedback_layers(|_| true);
+    q
+}
+
 /// Gather the questions of the quiz slides `ids` (in course order) into a
 /// new pool drawing `draw` of them; the first slide becomes the draw slide
 /// and the others go. `None` if fewer than two are quiz slides.
@@ -36,7 +44,7 @@ pub fn pool_from_slides(course: &Course, ids: &[Id], draw: u32, in_order: bool, 
     let questions: Vec<Question> = quizzes
         .iter()
         .filter_map(|s| match &s.kind {
-            SlideKind::Quiz { question } => Some(question.clone()),
+            SlideKind::Quiz { question } => Some(for_pool(question)),
             _ => None,
         })
         .collect();
@@ -98,7 +106,7 @@ pub fn add_to_pool(course: &Course, pool: &Id, quiz: &Id) -> Option<Op> {
     if p.draw_count as usize == p.questions.len() {
         p.draw_count += 1;
     }
-    p.questions.push(question.clone());
+    p.questions.push(for_pool(question));
     Some(Op::Batch { ops: vec![Op::RemoveSlide { id: quiz.clone() }, Op::SetQuestionPools { pools }] })
 }
 

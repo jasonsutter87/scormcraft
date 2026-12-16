@@ -90,7 +90,7 @@ pub(super) fn QuestionSettings(slide: Slide, question: Question, locale: String)
             patch_question(doc, &slide, if right { "question.feedback.correct" } else { "question.feedback.incorrect" }, |q| {
                 let mut f = q.base.feedback.take().unwrap_or_default();
                 set_feedback(if right { &mut f.correct } else { &mut f.incorrect }, &loc, v);
-                q.base.feedback = (f != QuestionFeedback::default()).then_some(f);
+                q.base.feedback = (*f != QuestionFeedback::default()).then_some(f);
             });
         }
     };
@@ -137,6 +137,7 @@ pub(super) fn QuestionSettings(slide: Slide, question: Question, locale: String)
                     }
                 }
             }
+            super::feedback_layers::FeedbackLayers { slide: slide.clone(), question: question.clone() }
         }
     }
 }

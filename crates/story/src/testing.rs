@@ -163,7 +163,7 @@ fn slide_three() -> String {
         r#"<btn g="sub"><loc l="20" t="470" r="170" b="510"/><trigLst><trig><data event="OnClick" action="submitInteraction"/><condLst/></trig></trigLst><plain>Submit</plain></btn>"#.to_owned(),
     ]
     .concat();
-    let layers = r#"<feedBackLayer g="fb1"><shapeLst><aisound assetG="m-aud"/></shapeLst></feedBackLayer><feedBackLayer g="fb2"><shapeLst/></feedBackLayer>"#;
+    let layers = r#"<feedBackLayer g="fb1"><shapeLst><aisound assetG="m-aud"/></shapeLst></feedBackLayer><feedBackLayer g="fb2" name="" defaultName="Incorrect"><shapeLst><textBox g="fbt" name="Told"><loc l="100" t="100" r="500" b="200"/><plain>Have another look</plain></textBox></shapeLst><trigLst><trig g="fbx"><data enabled="true" event="OnClick" action="hideSubSlide" actSubType="me"><sldLayer/></data><condLst/></trig></trigLst></feedBackLayer>"#;
     slide("s3", "Question 1", 3000, &body, layers, "")
 }
 

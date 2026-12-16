@@ -251,3 +251,23 @@ fn deleting_what_the_storyline_style_triggers_name_removes_them() {
     assert_eq!(left(&after(&c, remove_blocks(&c, &[iid(13)]))), vec![iid(47), iid(48), iid(50)]);
     assert_eq!(left(&after(&c, remove_slide(&c, &iid(4)))), vec![iid(47), iid(48), iid(49)]);
 }
+
+#[test]
+fn deleting_a_feedback_layer_gives_the_question_its_message_back() {
+    let c = Course::from_value(json!({ "id": id(1), "metadata": { "title": { "en": "T" } }, "scenes": [{ "id": id(2), "name": "S", "slides": [{
+        "id": id(3), "name": "Q", "type": "quiz", "layers": [{ "id": id(20), "name": "Right" }, { "id": id(21), "name": "Wrong" }],
+        "question": { "id": id(4), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true,
+            "feedback": { "incorrect": { "en": "No" }, "correctLayer": id(20), "incorrectLayer": id(21) } } }] }] }))
+    .unwrap();
+    let feedback = |c: &Course| match &c.slides().next().unwrap().kind {
+        scormcraft_core::schema::SlideKind::Quiz { question } => question.base.feedback.clone().unwrap(),
+        _ => panic!("not a quiz"),
+    };
+    let now = feedback(&after(&c, remove_layer(&c, &iid(3), &iid(21))));
+    assert_eq!((now.correct_layer, now.incorrect_layer), (Some(iid(20)), None));
+    assert!(now.incorrect.is_some(), "the words stay");
+    // A copy of the slide shows its own layers.
+    let copy = scormcraft_edit::slide_with_fresh_ids(c.slides().next().unwrap());
+    let scormcraft_core::schema::SlideKind::Quiz { question } = &copy.kind else { panic!() };
+    assert_eq!(question.base.feedback.as_ref().unwrap().correct_layer, Some(copy.base.layers[0].id.clone()));
+}
