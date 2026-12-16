@@ -54,7 +54,8 @@ impl Outline {
 
     /// Flat positions of every slide in a scene.
     pub fn scene_positions(&self, scene_index: usize) -> impl Iterator<Item = usize> + '_ {
-        self.slots.iter().enumerate().filter(move |(_, (s, _))| *s == scene_index).map(|(p, _)| p)
+        let at = |i: usize| self.scene_first.get(i).copied().unwrap_or(self.slots.len());
+        at(scene_index)..at(scene_index + 1)
     }
 }
 
@@ -69,17 +70,24 @@ pub fn active_path<'c>(course: &'c Course, vars: &Variables) -> Option<&'c Branc
         .or_else(|| course.branching_paths.iter().find(|p| p.is_default))
 }
 
-/// Flat positions in play order.
+/// Flat positions in play order. A slide the path comes to again is left out:
+/// it plays, and counts, once.
 pub fn route(course: &Course, outline: &Outline, vars: &Variables) -> Vec<usize> {
     let Some(path) = active_path(course, vars) else { return (0..outline.len()).collect() };
     let scene_index: HashMap<&Id, usize> = course.scenes.iter().enumerate().map(|(i, s)| (&s.id, i)).collect();
     let mut out = Vec::new();
+    let mut seen = vec![false; outline.len()];
+    let mut add = |p: usize| {
+        if !std::mem::replace(&mut seen[p], true) {
+            out.push(p);
+        }
+    };
     for step in &path.steps {
         match &step.slide_id {
-            Some(slide) => out.extend(outline.position(slide)),
+            Some(slide) => outline.position(slide).into_iter().for_each(&mut add),
             None => {
                 if let Some(&si) = scene_index.get(&step.scene_id) {
-                    out.extend(outline.scene_positions(si));
+                    outline.scene_positions(si).for_each(&mut add);
                 }
             }
         }
@@ -129,6 +137,14 @@ mod tests {
         let v = Variables::new(&c.variables);
         assert_eq!(route(&c, &o, &v), [0, 1, 2, 3, 4]);
         assert_eq!(next_position(&route(&c, &o, &v), &o, 4), None);
+    }
+
+    #[test]
+    fn a_slide_on_a_path_twice_plays_once() {
+        let steps: Vec<_> = (0..500).map(|_| json!({ "sceneId": id(20) })).chain([json!({ "sceneId": id(10), "slideId": id(12) }), json!({ "sceneId": id(10) })]).collect();
+        let c = course(json!([{ "id": id(80), "name": "again", "isDefault": true, "steps": steps }]));
+        let o = Outline::new(&c);
+        assert_eq!(route(&c, &o, &Variables::new(&c.variables)), [2, 3, 1, 0]);
     }
 
     #[test]

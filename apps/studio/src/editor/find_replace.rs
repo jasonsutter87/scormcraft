@@ -76,7 +76,7 @@ pub fn FindReplace() -> Element {
     let texts = use_memo(move || find::texts(&doc.course.read()));
     let found = use_memo(move || {
         let q = terms.read().query.clone();
-        texts.read().iter().filter_map(|t| Some((t.clone(), find::find_in(t, &q))).filter(|(_, h)| !h.is_empty())).collect::<Vec<(CourseText, Vec<Hit>)>>()
+        texts.read().iter().filter_map(|t| find::first_in(t, &q).map(|(first, n)| (t.clone(), first, n))).collect::<Vec<(CourseText, Hit, usize)>>()
     });
     let mut search = move |f: &dyn Fn(&mut Query)| {
         f(&mut terms.write().query);
@@ -85,12 +85,12 @@ pub fn FindReplace() -> Element {
     };
     let Terms { query, with } = terms();
     let rows = found.read();
-    let total: usize = rows.iter().map(|(_, h)| h.len()).sum();
-    let chosen: usize = rows.iter().filter(|(t, _)| !skipped.read().contains(&t.path)).map(|(_, h)| h.len()).sum();
+    let total: usize = rows.iter().map(|(_, _, n)| n).sum();
+    let chosen: usize = rows.iter().filter(|(t, _, _)| !skipped.read().contains(&t.path)).map(|(_, _, n)| n).sum();
 
     let replace = move |_| {
         let Terms { query, with } = terms.peek().clone();
-        let picked: Vec<CourseText> = found.peek().iter().map(|(t, _)| t.clone()).filter(|t| !skipped.peek().contains(&t.path)).collect();
+        let picked: Vec<CourseText> = found.peek().iter().map(|(t, _, _)| t.clone()).filter(|t| !skipped.peek().contains(&t.path)).collect();
         let result = find::replace(&doc.course.peek(), &picked, &query, &with);
         said.set(Some(match result {
             Ok((course, n)) => {
@@ -147,19 +147,20 @@ pub fn FindReplace() -> Element {
                         r#type: "button",
                         class: "studio-button small ghost",
                         onclick: move |_| {
-                            let all = found.peek().iter().map(|(t, _)| t.path.clone()).collect();
+                            let all = found.peek().iter().map(|(t, _, _)| t.path.clone()).collect();
                             skipped.set(all);
                         },
                         {tr("Untick all")}
                     }
                 }
                 ul { class: "find-results", "aria-label": tr("Matches"),
-                    for (t , hits) in rows.iter().take(SHOWN).cloned() {
+                    for (t , first , count) in rows.iter().take(SHOWN).cloned() {
                         Found {
                             key: "{t.path}",
                             on: !skipped.read().contains(&t.path),
                             text: t.clone(),
-                            hits,
+                            first,
+                            count,
                             on_toggle: { let path = t.path.clone(); move |on: bool| { if on { skipped.write().remove(&path); } else { skipped.write().insert(path.clone()); } } },
                             on_go: move |_| go_to(doc, ui, &t),
                         }
@@ -179,10 +180,9 @@ pub fn FindReplace() -> Element {
 
 /// One text with its matches: the first in context, and how many more.
 #[component]
-fn Found(text: CourseText, hits: Vec<Hit>, on: bool, on_toggle: EventHandler<bool>, on_go: EventHandler<()>) -> Element {
+fn Found(text: CourseText, first: Hit, count: usize, on: bool, on_toggle: EventHandler<bool>, on_go: EventHandler<()>) -> Element {
     let place = place_name(&text.place);
     let on_slide = matches!(text.place, Place::Slide { .. });
-    let Some(first) = hits.first() else { return rsx! {} };
     let label = trf!("Replace in {place}", place = place);
     rsx! {
         li { class: "find-result",
@@ -191,7 +191,7 @@ fn Found(text: CourseText, hits: Vec<Hit>, on: bool, on_toggle: EventHandler<boo
                 p { "{first.before}" mark { "{first.found}" } "{first.after}" }
                 small { class: "studio-muted",
                     "{place} · {kind_name(text.kind)}"
-                    if hits.len() > 1 { " · " {trf!("{count} matches", count = hits.len())} }
+                    if count > 1 { " · " {trf!("{count} matches", count = count)} }
                 }
             }
             if on_slide {

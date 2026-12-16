@@ -42,7 +42,7 @@ const TIMEOUT: Duration = Duration::from_secs(45);
 /// Most bytes of pictures and fonts one page holds, each counted every time
 /// it is shown: the page carries a copy for each.
 const MAX_INLINE: usize = 128 * 1024 * 1024;
-/// Most one page may draw, as [`Expansion::slide_weight`] counts it, and most
+/// Most one page may draw, as [`Expansion::slide_cost`] counts it, and most
 /// bytes of markup it may come to before pictures are put in.
 const MAX_PAGE_WEIGHT: u64 = 2 * MAX_SLIDE_WEIGHT;
 const MAX_BODY: usize = 48 * 1024 * 1024;
@@ -197,7 +197,7 @@ fn page(course: Course, shots: Vec<Shot>, view: StillView, scale: f64, media: &[
     let sheet = shots.first().is_some_and(|s| s.caption.is_some());
     let too_much = || format!("there is too much here to draw together: {}", if sheet { "look at the slides one at a time" } else { "split the slide's text and drawings over more slides" });
     let sizes = Expansion::of(&course);
-    let weight = course.slides().filter(|x| shots.iter().any(|s| &s.slide == x.id())).fold(0u64, |n, x| n.saturating_add(sizes.slide_weight(&course, x)));
+    let weight = course.slides().filter(|x| shots.iter().any(|s| &s.slide == x.id())).fold(0u64, |n, x| n.saturating_add(sizes.slide_cost(&course, x).weight));
     if weight > MAX_PAGE_WEIGHT {
         return Err(too_much());
     }

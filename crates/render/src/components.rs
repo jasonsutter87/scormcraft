@@ -10,7 +10,7 @@ use scormcraft_core::schema::{
     BackgroundLayer, Block, BlockKind, Course, Localized, QuestionKind, ScalarValue, Slide, SlideKind, SlideLayer, TriggerEvent,
 };
 use scormcraft_core::schema::expand::{drop_instances, Expansion};
-use scormcraft_core::limits::{MAX_EXPANDED_BLOCKS, MAX_SLIDE_BLOCKS, MAX_SLIDE_WEIGHT};
+use scormcraft_core::limits::MAX_SLIDE_BLOCKS;
 use scormcraft_core::{Id, MediaSrc};
 
 use crate::css::{self, Assets, BaseUrl};
@@ -199,16 +199,19 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
                 m.blocks.clear();
             }
         }
-        let (total, weight) = std::iter::once(&slide.base.blocks)
-            .chain(slide.base.layers.iter().map(|l| &l.blocks))
-            .chain(master.as_ref().map(|m| &m.blocks))
-            .map(|blocks| sizes.blocks_cost(blocks))
-            .fold((0u64, 0u64), |(n, w), (a, b)| (n.saturating_add(a), w.saturating_add(b)));
-        if total > MAX_EXPANDED_BLOCKS as u64 || weight > MAX_SLIDE_WEIGHT {
+        if sizes.parts_cost(&slide, master.as_ref().map(|m| m.blocks.as_slice())).over_a_slide() {
             drop_instances(&mut slide.base.blocks);
             slide.base.layers.iter_mut().for_each(|l| drop_instances(&mut l.blocks));
             if let Some(m) = &mut master {
                 drop_instances(&mut m.blocks);
+            }
+            // Nothing is copied now, so what is still too much is one block
+            // that is too much alone: it is left out.
+            let light = |b: &Block| !sizes.blocks_cost(std::slice::from_ref(b)).over_a_slide();
+            slide.base.blocks.retain(light);
+            slide.base.layers.iter_mut().for_each(|l| l.blocks.retain(light));
+            if let Some(m) = &mut master {
+                m.blocks.retain(light);
             }
         }
     }

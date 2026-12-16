@@ -1214,7 +1214,7 @@ fn a_heavy_layout_on_many_layers_is_refused_in_words() {
     // What is copied stops at the limit, and a slide that still holds more
     // than anyone could read is refused in words.
     let error = got.expect_err("too heavy").to_string();
-    assert!(error.contains("too much text and drawing"), "{error}");
+    assert!(error.contains("holds too much to show"), "{error}");
     assert!(started.elapsed().as_secs() < 30, "{:?}", started.elapsed());
 }
 

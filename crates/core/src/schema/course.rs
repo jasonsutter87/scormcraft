@@ -12,7 +12,7 @@ use super::a11y::A11yConfig;
 use super::blocks::{
     Block, BlockKind, ButtonActionType, Character, Component, HotspotActionType, SlideMaster, BUILTIN_STATES,
 };
-use super::expand::{drop_instances, Expansion, Problem};
+use super::expand::{drop_instances, Cost, Expansion, Problem};
 use super::interactions::{
     BranchingPath, CompletionConfig, QuestionPool, Trigger, TriggerAction, TriggerEvent, Variable,
 };
@@ -847,11 +847,8 @@ impl Course {
     fn bound_cover(mut self) -> Course {
         // A slide that expands past the budget is drawn without its instances.
         let ex = Expansion::of(&self);
-        let master = self.scenes.first().and_then(|s| s.slides.first()).and_then(|s| s.base.slide_master_id.clone());
-        let mut size = self.scenes.iter().flat_map(|s| &s.slides).map(|s| ex.blocks_size(&s.base.blocks)).sum::<u64>();
-        size = size.saturating_add(self.slide_masters.iter().filter(|m| Some(&m.id) == master.as_ref()).map(|m| ex.blocks_size(&m.blocks)).sum::<u64>());
-        let weight = self.scenes.iter().flat_map(|s| &s.slides).fold(0u64, |n, s| n.saturating_add(ex.slide_weight(&self, s)));
-        if size > MAX_EXPANDED_BLOCKS as u64 || weight > MAX_SLIDE_WEIGHT || self.components.iter().any(|c| ex.problem(&c.id).is_some()) {
+        let over = |c: &Course, ex: &Expansion| c.slides().any(|s| ex.slide_cost(c, s).over_a_thumbnail());
+        if over(&self, &ex) || self.components.iter().any(|c| ex.problem(&c.id).is_some()) {
             for slide in self.scenes.iter_mut().flat_map(|s| &mut s.slides) {
                 drop_instances(&mut slide.base.blocks);
             }
@@ -859,6 +856,12 @@ impl Course {
                 drop_instances(&mut m.blocks);
             }
             self.components.clear();
+            // Still too much: the library draws many cards at once, so one
+            // heavy course must not take the others with it.
+            if over(&self, &Expansion::of(&self)) {
+                self.scenes.clear();
+                self.slide_masters.clear();
+            }
         }
         // A card shows the slide: the title is for the letter, so a few
         // locales and a few hundred characters of it are plenty.
@@ -980,17 +983,18 @@ fn check_expansion(c: &Course, v: &mut Validator) {
                 ),
             ),
             Some(Problem::TooHeavy) => {
-                v.error(&at, format!("component \"{}\" holds too much text and drawing to show, components inside it included", comp.name))
+                v.error(&at, format!("component \"{}\" holds too much to show, components inside it included", comp.name))
             }
             None => {}
         }
     }
     // Each master is sized once, however many slides use it. A slide names
     // the first master with its id, like the renderer.
-    let mut master_sizes: HashMap<&Id, (u64, u64)> = HashMap::with_capacity(c.slide_masters.len());
+    let mut master_sizes: HashMap<&Id, Cost> = HashMap::with_capacity(c.slide_masters.len());
     for (i, m) in c.slide_masters.iter().enumerate() {
-        let (n, weight) = ex.blocks_cost(&m.blocks);
-        master_sizes.entry(&m.id).or_insert((n, weight));
+        let cost = ex.blocks_cost(&m.blocks);
+        let n = cost.objects;
+        master_sizes.entry(&m.id).or_insert(cost);
         if n > MAX_SLIDE_BLOCKS as u64 {
             v.error(
                 &format!("slideMasters/{i}"),
@@ -1003,16 +1007,14 @@ fn check_expansion(c: &Course, v: &mut Validator) {
         for (li, slide) in scene.slides.iter().enumerate() {
             let base = &slide.base;
             let master = base.slide_master_id.as_ref().and_then(|id| master_sizes.get(id)).copied();
-            let (n, weight) = std::iter::once(&base.blocks)
-                .chain(base.layers.iter().map(|l| &l.blocks))
-                .map(|blocks| ex.blocks_cost(blocks))
-                .chain(master)
-                .fold((0u64, 0u64), |(n, w), (a, b)| (n.saturating_add(a), w.saturating_add(b)));
-            if weight > MAX_SLIDE_WEIGHT {
-                v.error(
-                    &format!("scenes/{si}/slides/{li}"),
-                    format!("slide \"{}\" holds too much text and drawing to show, its master and component instances included", base.name),
-                );
+            let cost = ex.parts_cost(slide, None).plus(master.unwrap_or_default());
+            let n = cost.objects;
+            let at = format!("scenes/{si}/slides/{li}");
+            if cost.weight > MAX_SLIDE_WEIGHT {
+                v.error(&at, format!("slide \"{}\" holds too much to show, its master and component instances included", base.name));
+            }
+            if cost.blurs > MAX_SLIDE_BLURS {
+                v.error(&at, format!("slide \"{}\" blurs what is behind {} objects; at most {MAX_SLIDE_BLURS} are allowed", base.name, cost.blurs));
             }
             course_total = course_total.saturating_add(n);
             if n > MAX_EXPANDED_BLOCKS as u64 {
@@ -1453,17 +1455,21 @@ mod tests {
         v["scenes"][0]["slides"][0]["layers"] = json!([]);
         let c = Course::from_value(v).unwrap();
         assert!(!c.slides().next().unwrap().base.triggers.is_empty());
+        // A card that would take long to draw shows the course's letter.
+        let cover = c.clone().into_cover();
+        assert!(cover.slides().next().is_none() && serde_json::to_vec(&cover).unwrap().len() < 64 * 1024);
+        let mut c = c;
+        c.scenes[0].slides[0].base.blocks.truncate(50);
         let cover = c.into_cover();
         let slide = cover.slides().next().unwrap();
-        assert!(!slide.base.blocks.is_empty() && slide.base.blocks.len() < 400);
+        assert_eq!(slide.base.blocks.len(), 50);
         assert!(slide.base.layers.is_empty() && slide.base.triggers.is_empty());
-        assert!(serde_json::to_vec(&cover).unwrap().len() < COVER_MAX_BYTES + 64 * 1024);
     }
 
     #[test]
     fn a_cover_keeps_only_the_master_and_components_its_slide_uses() {
         let mut v = minimal();
-        let text = "x".repeat(4_900);
+        let text = "x".repeat(400);
         let heavy = |n: u32| {
             (0..200)
                 .map(|k| json!({ "id": id(100_000 + n * 1000 + k), "type": "text", "content": { "en": text },
@@ -1479,7 +1485,7 @@ mod tests {
         v["scenes"][0]["slides"][0]["blocks"] = json!([{ "id": id(900), "type": "component-instance", "componentId": id(3002),
             "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } }]);
         let c = Course::from_value(v).unwrap();
-        assert!(serde_json::to_vec(&c).unwrap().len() > 5_000_000);
+        assert!(serde_json::to_vec(&c).unwrap().len() > 2_000_000);
         let cover = c.into_cover();
         assert_eq!(cover.slide_masters.iter().map(|m| m.id.to_string()).collect::<Vec<_>>(), [id(2003)]);
         assert_eq!(cover.components.iter().map(|m| m.id.to_string()).collect::<Vec<_>>(), [id(3002)]);
@@ -1505,8 +1511,8 @@ mod tests {
     }
 
     #[test]
-    fn a_cover_keeps_a_component_that_passes_the_budget() {
-        let text = "x".repeat(4_900);
+    fn a_cover_keeps_a_large_component_its_slide_shows() {
+        let text = "x".repeat(900);
         let heavy = |n: u32| {
             (0..300)
                 .map(|k| json!({ "id": id(100_000 + n * 1000 + k), "type": "text", "content": { "en": text },
@@ -1670,12 +1676,40 @@ mod tests {
             v["components"][0]["blocks"][0]["content"]["en"] = json!(text);
             messages(v)
         };
-        let heavy = |m: Vec<String>| m.iter().any(|m| m.contains("too much text and drawing"));
+        let heavy = |m: Vec<String>| m.iter().any(|m| m.contains("holds too much to show"));
         let breaks = "x<br>".repeat(999);
         assert!(heavy(with(breaks.clone(), 4_000)));
         assert!(heavy(with("%V%".repeat(1_600), 400)), "names of variables count for what they show");
         assert!(with(breaks, 20).is_empty());
         assert!(with("<p>An ordinary sentence of text, %Name%.</p>".into(), 250).is_empty());
+        // Everything an object holds counts, not only its words.
+        let holding = |copies: u32, what: serde_json::Value| {
+            let mut v = with_instances(minimal(), 3000, copies);
+            v["components"] = nested_components(&[]);
+            v["components"][0]["blocks"][0].as_object_mut().unwrap().extend(what.as_object().unwrap().clone());
+            messages(v)
+        };
+        for (copies, what) in [
+            (500, json!({ "states": [{ "name": "hover", "overrides": { "x": vec![0; 50_000] } }] })),
+            (500, json!({ "a11y": { "altText": { "en": "'".repeat(20_000) } } })),
+            (500, json!({ "type": "embed", "html": "x" })),
+            (500, json!({ "type": "svg", "src": "", "markup": format!("<svg><g id='a'>{}</g>{}</svg>", "<g/>".repeat(100), "<use href='#a'/>".repeat(50)) })),
+        ] {
+            assert!(heavy(holding(copies, what.clone())), "{}", &what.to_string()[..80.min(what.to_string().len())]);
+        }
+        let m = holding(60, json!({ "backdropFilter": { "blur": 10 } }));
+        assert!(m.iter().any(|m| m.contains("blurs what is behind 60 objects")), "{m:?}");
+        assert!(holding(30, json!({ "backdropFilter": { "blur": 10 } })).is_empty());
+        // Glossary words are marked; percentages are not variables.
+        let mut v = with_instances(minimal(), 3000, 450);
+        v["components"] = nested_components(&[]);
+        v["components"][0]["blocks"][0]["content"]["en"] = json!("安".repeat(100));
+        assert!(messages(v.clone()).is_empty());
+        v["player"] = json!({ "glossary": (0..100).map(|n| json!({ "term": format!("t{n}"), "definition": "d" })).collect::<Vec<_>>() });
+        assert!(heavy(messages(v)));
+        let c = Course::from_value(minimal()).unwrap();
+        let ranges: Vec<Block> = (0..100).map(|n| serde_json::from_value(json!({ "id": id(n), "type": "text", "content": { "en": "10% to 20%" }, "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 } })).unwrap()).collect();
+        assert!(Expansion::of(&c).blocks_cost(&ranges).weight < 40_000);
         // A component that is too heavy alone says so.
         let mut v = with_instances(minimal(), 3001, 1);
         v["components"] = nested_components(&[400]);

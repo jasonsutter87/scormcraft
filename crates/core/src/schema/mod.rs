@@ -73,6 +73,7 @@ pub mod interactions;
 pub mod slides;
 pub mod player_layout;
 pub mod course;
+mod drawing;
 pub mod expand;
 
 pub use a11y::*;

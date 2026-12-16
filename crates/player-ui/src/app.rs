@@ -70,6 +70,8 @@ pub struct Ctl {
     pub retries: Signal<BTreeMap<Id, u32>>,
     /// The answers the learner has entered and not yet submitted.
     pub drafts: Signal<BTreeMap<Id, Answer>>,
+    /// The answers last checked on this slide, right or wrong.
+    checked: Signal<BTreeMap<Id, Answer>>,
     /// Playback speed of the slide clock and the media.
     pub speed: Signal<f64>,
     /// Volume, 0 to 1.
@@ -105,7 +107,7 @@ impl Ctl {
             let questions = if answers.is_empty() { Vec::new() } else { engine.slide_questions() };
             answers.into_iter().filter_map(|(id, a)| Some(((*questions.iter().find(|q| &q.base.id == id)?).clone(), a.clone()))).collect()
         };
-        let answering = matches!(input, Input::Submit { .. } | Input::SubmitSet { .. });
+        let whole = matches!(input, Input::SubmitSet { .. });
         let effects = {
             let mut engine = self.engine.write();
             // The video guard's timers run on the wall clock.
@@ -117,6 +119,13 @@ impl Ctl {
             self.guard_open.set(false);
         }
         self.sync();
+        for e in &effects {
+            if let Effect::Graded { id, .. } = e {
+                if let Some((_, answer)) = submitted.iter().find(|(q, _)| &q.base.id == id) {
+                    self.checked.write().insert(id.clone(), answer.clone());
+                }
+            }
+        }
         // A graded answer goes to the LMS as it is given.
         if let Some(lms) = self.lms.peek().clone() {
             for e in &effects {
@@ -129,8 +138,9 @@ impl Ctl {
         }
         let changed = effects.iter().any(|e| matches!(e, Effect::SlideEntered { .. } | Effect::Status { .. } | Effect::Graded { .. }));
         for e in effects {
-            // "When the answer is wrong, submit" would answer for ever.
-            if answering && matches!(e, Effect::SubmitAnswers) {
+            // "When the answer is wrong, submit" would answer for ever. One
+            // question may still send the others.
+            if whole && matches!(e, Effect::SubmitAnswers) {
                 continue;
             }
             self.apply(e);
@@ -233,7 +243,9 @@ impl Ctl {
     }
 
     /// Submit the answers entered on this slide, from one button outside the
-    /// questions. Questions already answered right are left alone.
+    /// questions. Questions already answered right are left alone, and so are
+    /// answers that were checked and not changed since: trying again with the
+    /// same one would only cost an attempt.
     pub fn submit_all(mut self) {
         let questions: Vec<_> = self.engine.read().slide_questions().into_iter().cloned().collect();
         let mut answers = Vec::new();
@@ -245,6 +257,7 @@ impl Ctl {
             }
             let answer = self.drafts.peek().get(&id).cloned().or_else(|| unanswered(&q.kind));
             match answer {
+                Some(answer) if self.checked.peek().get(&id) == Some(&answer) => {}
                 Some(answer) => answers.push((id, answer)),
                 None => open = true,
             }
@@ -263,7 +276,7 @@ impl Ctl {
         if wrong.is_some() {
             self.last_grade.set(wrong);
         }
-        if !sent && self.toast.peek().is_none() {
+        if !sent && !open {
             self.info(tr("Nothing left to submit."));
         }
     }
@@ -325,6 +338,7 @@ impl Ctl {
                 self.grades.write().clear();
                 self.feedback_open.set(false);
                 self.drafts.write().clear();
+                self.checked.write().clear();
                 self.toast.set(None);
                 self.term.set(None);
                 // The new slide's media start at the learner's speed and volume.
@@ -643,6 +657,7 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
         grades: use_signal(BTreeMap::new),
         retries: use_signal(BTreeMap::new),
         drafts: use_signal(BTreeMap::new),
+        checked: use_signal(BTreeMap::new),
         speed: use_signal(|| liked.speed.unwrap_or(1.0)),
         volume: use_signal(|| liked.volume.unwrap_or(1.0)),
         muted: use_signal(|| false),
