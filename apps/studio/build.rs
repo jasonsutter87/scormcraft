@@ -13,6 +13,12 @@ use std::process::Command;
 #[path = "src/contributors_parse.rs"]
 mod contributors_parse;
 
+#[path = "../../crates/theme-packs/pack_json.rs"]
+mod pack_json;
+
+/// The sample courses built into the studio, from examples/courses.
+const SAMPLES: &[&str] = &["workplace-safety", "phishing-awareness", "customer-service", "hiking-safety"];
+
 /// Run git in the repository root; `None` when git is missing or the command fails.
 fn git(root: &Path, args: &[&str]) -> Option<String> {
     let out = Command::new("git").arg("-C").arg(root).args(args).output().ok()?;
@@ -57,6 +63,12 @@ fn contributors(manifest: &Path) -> String {
 fn main() {
     let manifest_dir = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());
     std::fs::write(PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("contributors.rs"), contributors(&manifest_dir)).unwrap();
+    for name in SAMPLES {
+        let from = manifest_dir.join(format!("../../examples/courses/{name}.json"));
+        println!("cargo:rerun-if-changed={}", from.display());
+        let json = std::fs::read_to_string(&from).unwrap_or_else(|e| panic!("{}: {e}", from.display()));
+        std::fs::write(PathBuf::from(std::env::var("OUT_DIR").unwrap()).join(format!("{name}.json")), pack_json::pack(&json)).unwrap();
+    }
     println!("cargo:rerun-if-env-changed=SCORMCRAFT_EMBED_PLAYER");
     let out = PathBuf::from(std::env::var("OUT_DIR").unwrap()).join("embedded_player.rs");
     let manifest = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").unwrap());

@@ -15,7 +15,7 @@ cargo build --locked --workspace
 cargo test --locked --workspace
 
 # The player that exported courses ship (needed to export or run the app):
-(cd apps/player-web && dx build --platform web --profile player --locked)
+(cd apps/player-web && dx build --platform web --profile player --debug-symbols false --locked)
 
 # The Mac app: target/mac/SCORMCraft.app (add --dmg for SCORMCraft.dmg)
 sh apps/studio/macos/bundle.sh

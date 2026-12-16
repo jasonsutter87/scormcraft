@@ -49,7 +49,7 @@ claude mcp add scormcraft -- /path/to/scormcraft mcp
 
 Exporting a course folder needs the course player. With the SCORMCraft app installed
 on a Mac it is found on its own; anywhere else, set `SCORMCRAFT_PLAYER_DIR` to a built
-player (`cd apps/player-web && dx build --platform web --profile player`). Courses in
+player (`cd apps/player-web && dx build --platform web --profile player --debug-symbols false`). Courses in
 the app are exported by the app.
 
 ## Tools
