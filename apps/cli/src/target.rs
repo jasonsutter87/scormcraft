@@ -5,7 +5,7 @@ use std::cell::{Cell, RefCell};
 use std::collections::HashSet;
 
 use scormcraft_core::schema::Course;
-use scormcraft_core::Validate;
+use scormcraft_core::{MediaSrc, Validate};
 
 use crate::app::App;
 use crate::folder::{self, Folder, MEDIA_DIR};
@@ -180,6 +180,17 @@ impl Target {
                 Ok(format!("{MEDIA_DIR}{name}"))
             }
             Target::App { app, .. } => app.upload(name, scormcraft_scorm::mime_for(name), bytes),
+        }
+    }
+
+    /// The bytes of the files `course` refers to that `want` picks. One that
+    /// can't be read is left out.
+    pub fn media(&self, course: &Course, want: impl Fn(&MediaSrc) -> bool) -> Result<Vec<(MediaSrc, Vec<u8>)>, String> {
+        match self {
+            Target::Folder(f, _) => Ok(f.media_where(course, want)?.into_iter().collect()),
+            Target::App { app, .. } => {
+                Ok(scormcraft_export::media_refs(course).into_iter().filter(|s| want(s)).filter_map(|s| app.media(s.as_str()).ok().map(|b| (s, b))).collect())
+            }
         }
     }
 

@@ -20,12 +20,14 @@ mod panels;
 mod prefs;
 mod quiz;
 mod shell;
+mod still;
 mod transition;
 mod xapi;
 
-pub use app::{Player, STYLES};
+pub use app::{Player, PHONE_WIDTH, STYLES};
 pub use i18n::lang_for;
 pub use look::question_look;
+pub use still::{Still, StillView};
 /// An audio element in the Mac app's window, driven from Rust.
 #[cfg(not(target_arch = "wasm32"))]
 pub use native::Audio as NativeAudio;

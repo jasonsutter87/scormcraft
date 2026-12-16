@@ -5562,6 +5562,9 @@ dependencies = [
 name = "scormcraft-cli"
 version = "0.2.1"
 dependencies = [
+ "base64 0.23.1",
+ "dioxus",
+ "dioxus-ssr",
  "roxmltree",
  "scormcraft-a11y",
  "scormcraft-api",
@@ -5570,7 +5573,9 @@ dependencies = [
  "scormcraft-designs",
  "scormcraft-edit",
  "scormcraft-export",
+ "scormcraft-player-ui",
  "scormcraft-pptx",
+ "scormcraft-render",
  "scormcraft-scorm",
  "scormcraft-story",
  "scormcraft-theme-packs",
@@ -5578,6 +5583,7 @@ dependencies = [
  "serde",
  "serde_json",
  "serde_path_to_error",
+ "tungstenite 0.28.0",
  "ureq",
  "zip",
 ]

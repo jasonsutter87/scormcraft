@@ -599,6 +599,37 @@ fn prefers_reduced_motion() -> bool {
         .is_some_and(|m| m.matches())
 }
 
+/// The player's handle, for a component that provides it: the engine `start`
+/// makes, at rest.
+pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: String, liked: &Prefs, remember: bool, session: Option<Lms>) -> Ctl {
+    let engine = use_signal(start);
+    let view = use_signal(View::default);
+    let locale = use_signal(|| language);
+    let base = use_signal(|| base);
+    let narration = use_hook(Narration::new);
+    Ctl {
+        engine,
+        view,
+        toast: use_signal(|| None),
+        term: use_signal(|| None),
+        last_grade: use_signal(|| None),
+        feedback_open: use_signal(|| false),
+        retry_epoch: use_signal(|| 0),
+        drafts: use_signal(BTreeMap::new),
+        speed: use_signal(|| liked.speed.unwrap_or(1.0)),
+        volume: use_signal(|| liked.volume.unwrap_or(1.0)),
+        muted: use_signal(|| false),
+        locale,
+        caption: use_signal(|| liked.caption),
+        remember,
+        base,
+        narration,
+        layer_focus: use_signal(Vec::new),
+        lms: use_signal(|| session),
+        guard_open: use_signal(|| false),
+    }
+}
+
 /// Play `course`. `start_at` opens a particular slide first; whether the
 /// learner may jump there follows the course's navigation rules.
 ///
@@ -650,7 +681,7 @@ pub fn Player(
     });
     let layout = course.theme.player.clone().unwrap_or_default().resolve();
     let liked = use_hook(|| if remember { prefs::load().for_layout(&layout) } else { Prefs::default() });
-    let engine = use_signal(|| {
+    let start = || {
         let mut engine = match resume.state.clone() {
             Some(saved) => Engine::resume(course.clone(), saved),
             None => Engine::new(course.clone(), seed),
@@ -660,32 +691,9 @@ pub fn Player(
             engine.handle(Input::SetCaptions { on });
         }
         engine
-    });
-    let view = use_signal(View::default);
-    let locale = use_signal(|| course.metadata.language.to_string());
-    let base_url = use_signal(|| base.clone());
-    let narration = use_hook(Narration::new);
-    let ctl = Ctl {
-        engine,
-        view,
-        toast: use_signal(|| None),
-        term: use_signal(|| None),
-        last_grade: use_signal(|| None),
-        feedback_open: use_signal(|| false),
-        retry_epoch: use_signal(|| 0),
-        drafts: use_signal(BTreeMap::new),
-        speed: use_signal(|| liked.speed.unwrap_or(1.0)),
-        volume: use_signal(|| liked.volume.unwrap_or(1.0)),
-        muted: use_signal(|| false),
-        locale,
-        caption: use_signal(|| liked.caption),
-        remember,
-        base: base_url,
-        narration,
-        layer_focus: use_signal(Vec::new),
-        lms: use_signal(|| session.clone()),
-        guard_open: use_signal(|| false),
     };
+    let ctl = use_ctl(start, base.clone(), course.metadata.language.to_string(), &liked, remember, session.clone());
+    let Ctl { engine, view, narration, locale, .. } = ctl;
     use_hook(move || {
         if ctl.lms.peek().is_some() {
             lms::on_exit(move || ctl.track(true));
@@ -1094,7 +1102,7 @@ fn morph_from(ctl: &Ctl, leaving: Option<&Leaving>, slide_id: &Id) -> Option<Mor
 /// How wide a slide is laid out on a phone held upright, in stage pixels.
 /// The page is scaled from this to the screen's width, so text designed for
 /// the stage stays readable.
-const PHONE_WIDTH: f64 = 480.0;
+pub const PHONE_WIDTH: f64 = 480.0;
 
 /// Below this, a measured size is a layout still settling, not a screen.
 const MIN_PHONE_SIDE: f64 = 200.0;
@@ -1302,7 +1310,7 @@ fn ToastView() -> Element {
 }
 
 #[component]
-fn ResultsPanel() -> Element {
+pub(crate) fn ResultsPanel() -> Element {
     let ctl = use_context::<Ctl>();
     let engine = ctl.engine.read();
     let scormcraft_core::schema::SlideKind::Results { show_score, show_pass_fail, retry_allowed, max_retries, .. } =

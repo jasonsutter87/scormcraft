@@ -218,7 +218,7 @@ impl App {
 
     /// Upload a file; returns the path a course uses for it.
     pub fn upload(&self, name: &str, mime: &str, bytes: &[u8]) -> Result<String, String> {
-        let q = name.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect::<String>();
+        let q = percent(name);
         let a = self.call("POST", &self.tenant_path(&format!("assets?name={q}")), Some(bytes), Some(mime))?;
         if a.status != 201 && a.status != 200 {
             return Err(format!("{name}: {}", a.problem()));
@@ -246,6 +246,16 @@ impl App {
             .collect())
     }
 
+    /// One of the library's files, by the `media/…` path a course uses.
+    pub fn media(&self, path: &str) -> Result<Vec<u8>, String> {
+        let name = path.strip_prefix(crate::folder::MEDIA_DIR).ok_or_else(|| format!("{path} isn't in the library"))?;
+        let a = self.call("GET", &self.tenant_path(&format!("media/{}", percent(name))), None, None)?;
+        if a.status != 200 {
+            return Err(format!("{path}: {}", a.problem()));
+        }
+        Ok(a.body)
+    }
+
     /// The course packaged by the app (`scorm12`, `scorm2004`, `xapi`, `web`).
     pub fn export(&self, id: &str, format: &str) -> Result<Vec<u8>, String> {
         let a = self.call("GET", &self.tenant_path(&format!("courses/{id}/export?format={format}")), None, None)?;
@@ -254,6 +264,11 @@ impl App {
         }
         Ok(a.body)
     }
+}
+
+/// `s` as one part of an address.
+fn percent(s: &str) -> String {
+    s.bytes().map(|b| if b.is_ascii_alphanumeric() || b"-._".contains(&b) { (b as char).to_string() } else { format!("%{b:02X}") }).collect()
 }
 
 /// (course, revision) from a course record (`{ id, revision, course }`).
