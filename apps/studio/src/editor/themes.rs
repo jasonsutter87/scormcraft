@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use scormcraft_api::ThemePackResponse;
-use scormcraft_core::schema::{Course, FontRegistry, Slide, StageSize, Theme};
+use scormcraft_core::schema::{Component, Course, FontRegistry, Slide, StageSize, Theme};
 use scormcraft_core::Id;
 use scormcraft_edit::Op;
 use scormcraft_render::components::{Env, Stage, View};
@@ -110,18 +110,22 @@ impl Packs {
 
     pub fn load(mut self, tenant: Signal<Id>) {
         self.0.set(PackState::Loading);
-        spawn(async move {
-            let id = tenant.peek().clone();
-            let next = match api::list_theme_packs(&id).await {
-                Ok(mut list) => {
-                    // Built-in packs first, then by name.
-                    list.sort_by(|a, b| b.builtin.cmp(&a.builtin).then_with(|| a.pack.name.cmp(&b.pack.name)));
-                    PackState::Ready(Arc::new(list))
-                }
-                Err(e) => PackState::Failed(e.describe()),
-            };
-            self.0.set(next);
-        });
+        spawn(self.refresh(tenant));
+    }
+
+    /// Fetch the list again, showing the old one until it arrives. The caller
+    /// awaits it: a task of a dialog that closes ends with the dialog.
+    pub async fn refresh(mut self, tenant: Signal<Id>) {
+        let id = tenant.peek().clone();
+        let next = match api::list_theme_packs(&id).await {
+            Ok(mut list) => {
+                // Built-in packs first, then by name.
+                list.sort_by(|a, b| b.builtin.cmp(&a.builtin).then_with(|| a.pack.name.cmp(&b.pack.name)));
+                PackState::Ready(Arc::new(list))
+            }
+            Err(e) => PackState::Failed(e.describe()),
+        };
+        self.0.set(next);
     }
 
     /// The pack with this id, once loaded.
@@ -157,11 +161,11 @@ fn Swatch(way: Colorway) -> Element {
 /// slides, in the given theme and fonts. Make the element's `key` change
 /// with the theme, or it keeps showing the old one.
 #[component]
-pub(crate) fn TemplateThumb(slide: Slide, theme: Theme, fonts: FontRegistry, stage: StageSize, width: f64) -> Element {
+pub(crate) fn TemplateThumb(slide: Slide, theme: Theme, fonts: FontRegistry, components: Vec<Component>, stage: StageSize, width: f64) -> Element {
     let doc = use_context::<Doc>();
     let tenant = doc.tenant.read().clone();
     let id = slide.id().clone();
-    let course = use_signal(|| Arc::new(preview_course(&slide, &theme, &fonts, stage)));
+    let course = use_signal(|| Arc::new(preview_course(&slide, &theme, &fonts, components.clone(), stage)));
     let view = use_signal(View::default);
     use_context_provider(|| Env {
         course,
@@ -213,13 +217,13 @@ pub fn TemplateMenu() -> Element {
     rsx! {
         hr {}
         for category in TemplateCategory::ALL {
-            TemplateGroup { key: "{category.label()}", category, templates: pack.templates.iter().filter(|t| t.category == category).cloned().collect::<Vec<_>>(), pack_name: pack.name.clone() }
+            TemplateGroup { key: "{category.label()}", category, templates: pack.templates.iter().filter(|t| t.category == category).map(|t| (t.clone(), pack.components_of(&t.slide))).collect::<Vec<_>>(), pack_name: pack.name.clone() }
         }
     }
 }
 
 #[component]
-fn TemplateGroup(category: TemplateCategory, templates: Vec<PackTemplate>, pack_name: String) -> Element {
+fn TemplateGroup(category: TemplateCategory, templates: Vec<(PackTemplate, Vec<Component>)>, pack_name: String) -> Element {
     let doc = use_context::<Doc>();
     if templates.is_empty() {
         return rsx! {};
@@ -228,7 +232,7 @@ fn TemplateGroup(category: TemplateCategory, templates: Vec<PackTemplate>, pack_
     rsx! {
         div { class: "popover-title", {trf!("{pack} · {category}", pack = pack_name, category = tr(category.label()))} }
         div { class: "template-grid",
-            for t in templates {
+            for (t , components) in templates {
                 button {
                     key: "{t.id}",
                     r#type: "button",
@@ -237,14 +241,15 @@ fn TemplateGroup(category: TemplateCategory, templates: Vec<PackTemplate>, pack_
                     title: "{t.description}",
                     "aria-label": trf!("{name}, {category} template", name = t.name, category = tr(category.label())),
                     onclick: {
-                        let slide = t.slide.clone();
-                        move |_| actions::insert_template(doc, &slide)
+                        let (slide, components) = (t.slide.clone(), components.clone());
+                        move |_| actions::insert_template(doc, &slide, &components)
                     },
                     TemplateThumb {
                         key: "{t.id}-{course.theme.pack.as_ref().and_then(|p| p.colorway.clone()).unwrap_or_default()}",
                         slide: t.slide.clone(),
                         theme: course.theme.clone(),
                         fonts: course.fonts.clone(),
+                        components: components.clone(),
                         stage: course.stage_size,
                         width: MENU_THUMB,
                     }
@@ -373,6 +378,7 @@ fn PackCard(pack: ThemePackResponse) -> Element {
                     slide: t.slide.clone(),
                     theme: theme.clone(),
                     fonts,
+                    components: p.components_of(&t.slide),
                     stage: course.stage_size,
                     width: CARD_THUMB,
                 }

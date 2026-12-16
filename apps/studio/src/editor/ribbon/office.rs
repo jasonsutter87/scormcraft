@@ -495,6 +495,8 @@ fn MenuBody(menu: Menu) -> Element {
                 Entry::Rule => rsx! { hr { key: "{i}" } },
                 Entry::Templates => rsx! {
                     if uses_pack { crate::editor::themes::TemplateMenu { key: "{i}" } }
+                    hr {}
+                    MenuItem { icon: "upload", label: tr("Save this slide to a theme…"), onclick: move |_| { let mut ui = ui; ui.save_theme.set(true) } }
                 },
             }
         }

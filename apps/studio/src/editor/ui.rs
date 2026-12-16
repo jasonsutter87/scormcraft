@@ -66,6 +66,8 @@ pub struct Ui {
     pub variables_dialog: Signal<bool>,
     /// Help > About SCORMCraft is open.
     pub about_dialog: Signal<bool>,
+    /// Saving a slide and components to a theme.
+    pub save_theme: Signal<bool>,
     /// The list of slide masters is open.
     pub masters_dialog: Signal<bool>,
     /// The component or master open on its own, in place of the course.
@@ -164,6 +166,7 @@ impl Ui {
             trigger_editor: Signal::new(None),
             variables_dialog: Signal::new(false),
             about_dialog: Signal::new(false),
+            save_theme: Signal::new(false),
             masters_dialog: Signal::new(false),
             source: Signal::new(None),
             focus_canvas: Signal::new(false),
