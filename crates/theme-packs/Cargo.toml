@@ -8,7 +8,7 @@ publish.workspace = true
 
 [features]
 default = ["archive", "builtin"]
-# Reading and checking a `.scormcrafttheme` zip. The studio needs only the types.
+# Reading, checking and writing a `.scormcrafttheme` zip.
 archive = ["dep:zip"]
 # The packs shipped in `packs/`, embedded in the binary.
 builtin = ["archive"]

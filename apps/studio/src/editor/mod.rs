@@ -28,6 +28,7 @@ mod designs;
 mod dialog;
 mod effects;
 mod find_replace;
+mod save_theme;
 mod sources;
 mod spelling;
 mod flow;
@@ -439,6 +440,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             }
             if (ui.find_dialog)() {
                 find_replace::FindReplace {}
+            }
+            if (ui.save_theme)() {
+                save_theme::SaveThemeDialog {}
             }
             if (ui.masters_dialog)() {
                 sources::MastersDialog {}

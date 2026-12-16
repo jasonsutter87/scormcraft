@@ -164,3 +164,31 @@ test('one copy of a component has its own words, and the rest follow the compone
   const after = (await savedCourse(id)).course.scenes[0].slides[0].blocks.filter((b: any) => b.type === 'component-instance');
   expect(after.every((c: any) => !c.changes)).toBe(true);
 });
+
+test('a slide and a component go into a new theme, and come back out of it', async ({ page }) => {
+  const id = await openCourse(page, 'phishing-awareness');
+  await page.getByRole('button', { name: 'Add a text box' }).click();
+  await page.getByRole('button', { name: 'Arrange' }).click();
+  await page.getByRole('menuitem', { name: 'Make a component' }).click();
+  await waitSaved(page);
+
+  await page.getByRole('button', { name: 'New slide from a layout or template' }).click();
+  await page.getByRole('menuitem', { name: 'Save this slide to a theme…' }).click();
+  const dialog = page.getByRole('dialog', { name: 'Save to a theme' });
+  await dialog.getByLabel('Theme name').fill('House style');
+  await dialog.getByLabel('Name', { exact: true }).fill('Opening');
+  await dialog.getByRole('button', { name: 'Save' }).click();
+  await expect(dialog.getByRole('status')).toContainText('Saved to House style');
+  await dialog.getByRole('button', { name: 'Close' }).last().click();
+
+  // The course uses the new theme, so its slide is offered here.
+  const before = (await savedCourse(id)).course.scenes[0].slides.length;
+  await page.getByRole('button', { name: 'New slide from a layout or template' }).click();
+  await page.getByRole('menuitem', { name: /^Opening,/ }).click();
+  await waitSaved(page);
+  const c = (await savedCourse(id)).course;
+  expect(c.theme.pack.id).toBe('house-style');
+  expect(c.scenes[0].slides.length).toBe(before + 1);
+  expect(c.components.length).toBe(1);
+  await expect(page.locator('.canvas-stage').getByText('New text')).toHaveCount(1);
+});

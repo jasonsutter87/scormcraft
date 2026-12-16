@@ -138,7 +138,17 @@ pub(super) fn ComponentsMenu() -> Element {
         let course = doc.course.read();
         course.components.iter().map(|c| (c.id.clone(), c.name.clone(), crate::editor::components::uses(&course, &c.id))).collect()
     };
-    if list.is_empty() {
+    // The components of the theme the course uses, until the course has them.
+    let packs = use_context::<crate::editor::themes::Packs>();
+    let tenant = doc.tenant;
+    use_effect(move || {
+        if doc.course.read().theme.pack.is_some() {
+            packs.ensure(tenant);
+        }
+    });
+    let used = doc.course.read().theme.pack.clone().and_then(|p| packs.find(&p.id)).map(|p| p.pack);
+    let offered: Vec<(scormcraft_core::Id, String)> = used.iter().flat_map(|p| &p.components).filter(|c| list.iter().all(|(id, ..)| id != &c.id)).map(|c| (c.id.clone(), c.name.clone())).collect();
+    if list.is_empty() && offered.is_empty() {
         return rsx! {};
     }
     rsx! {
@@ -150,6 +160,12 @@ pub(super) fn ComponentsMenu() -> Element {
                 }
                 if uses == 0 {
                     MenuItem { key: "del-{id}", icon: "delete", label: trf!("Delete {name}", name = name), onclick: { let id = id.clone(); move |_| actions::delete_component(doc, &id) } }
+                }
+            }
+            if let Some(pack) = used.filter(|_| !offered.is_empty()) {
+                div { class: "popover-title", "{pack.name}" }
+                for (id , name) in offered {
+                    MenuItem { key: "{id}", icon: "duplicate", label: "{name}", onclick: { let pack = pack.clone(); move |_| actions::insert_pack_component(doc, &pack, &id) } }
                 }
             }
         }

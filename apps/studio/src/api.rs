@@ -234,6 +234,13 @@ pub async fn import_theme_pack(tenant: &Id, bytes: Vec<u8>) -> ApiResult<ThemePa
     finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/themes")).header("content-type", "application/zip").body(bytes)).await
 }
 
+/// One of the organisation's files, by its path in a course or a stored
+/// theme (`media/<file>`).
+pub async fn media_bytes(tenant: &Id, path: &str) -> ApiResult<Vec<u8>> {
+    let res = crate::http::send(req("GET", format!("{API_PREFIX}/tenants/{tenant}/{path}"))).await.map_err(ApiError::network)?;
+    if (200..300).contains(&res.status) { Ok(res.body) } else { Err(failure(&res)) }
+}
+
 pub async fn list_assets(tenant: &Id) -> ApiResult<Vec<AssetInfo>> {
     get_all(&format!("{API_PREFIX}/tenants/{tenant}/assets")).await
 }

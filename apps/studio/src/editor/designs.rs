@@ -79,6 +79,7 @@ pub fn DesignGallery() -> Element {
                                     slide: redesigned.clone(),
                                     theme: course.theme.clone(),
                                     fonts: course.fonts.clone(),
+                                    components: course.components.clone(),
                                     stage: course.stage_size,
                                     width: THUMB,
                                 }

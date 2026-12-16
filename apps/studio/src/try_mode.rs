@@ -402,6 +402,13 @@ pub async fn send(req: Req) -> Result<Resp, String> {
             ("POST", ["assets"]) => return Ok(upload(&req).await),
             ("POST", ["import"]) => return Ok(import(&req).await),
             ("POST", ["themes"]) => return Ok(import_theme(&req).await),
+            ("GET", ["media", file]) => {
+                let Ok(t) = Id::try_from(tenant.clone()) else { return Ok(not_found()) };
+                return Ok(match keep::get(&file_key(&t, &format!("media/{file}"))).await {
+                    Some(body) => Resp { status: 200, headers: vec![], body },
+                    None => not_found(),
+                });
+            }
             ("GET", ["courses", id, "export"]) => return Ok(export(id, &req).await),
             _ => {}
         }

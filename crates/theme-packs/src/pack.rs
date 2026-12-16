@@ -10,8 +10,9 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use scormcraft_core::limits::{MAX_NAME, MAX_TEXT};
-use scormcraft_core::schema::{is_pack_id, Course, FontEntry, FontRegistry, FontSource, Slide, SlideKind, StageSize, Theme};
+use scormcraft_core::limits::{MAX_NAME, MAX_SLIDE_BLOCKS, MAX_TEXT};
+use scormcraft_core::schema::expand::Expansion;
+use scormcraft_core::schema::{is_pack_id, Block, BlockKind, Component, Course, FontEntry, FontRegistry, FontSource, Slide, SlideKind, StageSize, Theme};
 use scormcraft_core::{is_safe_asset_path, is_theme_color_key, Color, Id, SafeKey, Validate, Validator};
 use serde::{Deserialize, Serialize};
 use serde_json::{json, Value};
@@ -22,6 +23,7 @@ pub const FORMAT_VERSION: u32 = 1;
 pub const MAX_COLORWAYS: usize = 24;
 pub const MAX_FONTS: usize = 16;
 pub const MAX_TEMPLATES: usize = 100;
+pub const MAX_COMPONENTS: usize = 100;
 /// Longest `$schema` URL.
 pub const MAX_SCHEMA_URL: usize = 2048;
 /// Most colours in a colourway; the same bound as a theme palette.
@@ -137,6 +139,10 @@ pub struct ThemePack {
     pub fonts: Vec<FontEntry>,
     #[serde(default)]
     pub templates: Vec<PackTemplate>,
+    /// Objects saved once and placed anywhere. Templates may use them; a
+    /// course gets the ones it uses. Added in SCORMCraft 0.2.2.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub components: Vec<Component>,
 }
 
 impl ThemePack {
@@ -167,6 +173,29 @@ impl ThemePack {
 
     pub fn template(&self, id: &str) -> Option<&PackTemplate> {
         self.templates.iter().find(|t| t.id == id)
+    }
+
+    /// The pack's components that `blocks` draw, the ones inside those
+    /// included.
+    pub fn components_in<'a>(&'a self, blocks: impl IntoIterator<Item = &'a Block>) -> Vec<Component> {
+        let mut used: BTreeSet<&Id> = BTreeSet::new();
+        let mut next: Vec<&Block> = blocks.into_iter().collect();
+        while let Some(top) = next.pop() {
+            top.walk(&mut |b| {
+                let BlockKind::ComponentInstance { component_id, .. } = &b.kind else { return };
+                if let Some(c) = self.components.iter().find(|c| &c.id == component_id) {
+                    if used.insert(&c.id) {
+                        next.extend(&c.blocks);
+                    }
+                }
+            });
+        }
+        self.components.iter().filter(|c| used.contains(&c.id)).cloned().collect()
+    }
+
+    /// The components a template's slide draws.
+    pub fn components_of(&self, slide: &Slide) -> Vec<Component> {
+        self.components_in(slide.all_blocks())
     }
 
     /// The pack's theme with a colourway applied: its palette merged over the
@@ -213,8 +242,8 @@ impl ThemePack {
 pub const TEMPLATE_LOCALE: &str = "en";
 
 /// A one-slide course for drawing `slide` as it would look in a course with
-/// this `theme`, `fonts` and stage size: a template's thumbnail.
-pub fn preview_course(slide: &Slide, theme: &Theme, fonts: &FontRegistry, stage: StageSize) -> Course {
+/// this `theme`, `fonts`, `components` and stage size: a template's thumbnail.
+pub fn preview_course(slide: &Slide, theme: &Theme, fonts: &FontRegistry, components: Vec<Component>, stage: StageSize) -> Course {
     let doc = json!({
         "id": Id::new(),
         "metadata": { "title": { "en": "Preview" } },
@@ -223,6 +252,7 @@ pub fn preview_course(slide: &Slide, theme: &Theme, fonts: &FontRegistry, stage:
     let mut course: Course = serde_json::from_value(doc).expect("a checked template slide decodes");
     course.theme = theme.clone();
     course.fonts = fonts.clone();
+    course.components = components;
     course.stage_size = stage;
     course
 }
@@ -232,30 +262,40 @@ pub fn font_registry(fonts: &[FontEntry]) -> FontRegistry {
     fonts.iter().filter_map(|f| Some((SafeKey::try_from(f.id.to_string()).ok()?, f.clone()))).collect()
 }
 
-/// `slide` with its English text filed under `locale` instead, for a course
-/// written in another language. A slide that already has text for `locale`,
-/// or a course in English, is returned as it is.
-pub fn in_locale(slide: &Slide, locale: &str) -> Slide {
-    fn rekey(v: &mut Value, locale: &str) {
+/// A template's slide or a component with its English text filed under
+/// `locale` instead, for a course written in another language. Text that is
+/// already there for `locale` stays, and a course in English changes nothing.
+pub fn in_locale<T: Clone + Serialize + serde::de::DeserializeOwned>(item: &T, locale: &str) -> T {
+    moved_locale(item, TEMPLATE_LOCALE, locale)
+}
+
+/// The other way round: text in `locale` filed as English, for putting part
+/// of a course into a pack.
+pub fn from_locale<T: Clone + Serialize + serde::de::DeserializeOwned>(item: &T, locale: &str) -> T {
+    moved_locale(item, locale, TEMPLATE_LOCALE)
+}
+
+fn moved_locale<T: Clone + Serialize + serde::de::DeserializeOwned>(item: &T, from: &str, to: &str) -> T {
+    fn rekey(v: &mut Value, from: &str, to: &str) {
         match v {
             Value::Object(m) => {
-                if !m.contains_key(locale) {
-                    if let Some(text) = m.remove(TEMPLATE_LOCALE) {
-                        m.insert(locale.to_owned(), text);
+                if !m.contains_key(to) {
+                    if let Some(text) = m.remove(from) {
+                        m.insert(to.to_owned(), text);
                     }
                 }
-                m.values_mut().for_each(|v| rekey(v, locale));
+                m.values_mut().for_each(|v| rekey(v, from, to));
             }
-            Value::Array(a) => a.iter_mut().for_each(|v| rekey(v, locale)),
+            Value::Array(a) => a.iter_mut().for_each(|v| rekey(v, from, to)),
             _ => {}
         }
     }
-    if locale == TEMPLATE_LOCALE {
-        return slide.clone();
+    if from == to {
+        return item.clone();
     }
-    let mut v = serde_json::to_value(slide).expect("a slide serializes");
-    rekey(&mut v, locale);
-    serde_json::from_value(v).expect("a re-keyed slide decodes")
+    let mut v = serde_json::to_value(item).expect("part of a course serializes");
+    rekey(&mut v, from, to);
+    serde_json::from_value(v).expect("a re-keyed part decodes")
 }
 
 /// `theme.json` isn't a theme pack: where, and why.
@@ -330,8 +370,10 @@ impl Validate for Colorway {
     }
 }
 
-impl Validate for PackTemplate {
-    fn validate(&self, v: &mut Validator) {
+impl PackTemplate {
+    /// `stubs` are the pack's components without their blocks, so a template
+    /// may use one and checking many templates stays cheap.
+    fn validate_in(&self, stubs: &[Component], sizes: &Expansion, v: &mut Validator) {
         if !is_pack_id(&self.id) {
             v.error("id", "must be 1-64 lowercase letters, digits or hyphens");
         }
@@ -347,7 +389,14 @@ impl Validate for PackTemplate {
             "id": Id::new(),
             "metadata": { "title": { "en": "Template" } },
             "scenes": [{ "id": Id::new(), "name": "Template", "slides": [self.slide.clone()] }],
+            "components": stubs,
         });
+        let base = &self.slide.base;
+        let layers = base.layers.iter().map(|l| sizes.blocks_size(&l.blocks));
+        let drawn = layers.fold(sizes.blocks_size(&base.blocks), u64::saturating_add);
+        if drawn > MAX_SLIDE_BLOCKS as u64 {
+            v.error("slide/blocks", format!("draws more than {MAX_SLIDE_BLOCKS} objects with its components"));
+        }
         crate::layout::check(&self.slide, self.category, v);
         if let Err(e) = Course::from_value(course) {
             match e {
@@ -423,8 +472,42 @@ impl ThemePack {
         });
         v.unique_by("fonts", &self.fonts, |f| f.id.clone(), "font id");
 
-        v.each("templates", &self.templates, MAX_TEMPLATES);
+        self.validate_components(v);
+        let stubs: Vec<Component> = self.components.iter().map(|c| Component { blocks: vec![], ..c.clone() }).collect();
+        let sizes = Expansion::from_components(&self.components);
+        v.count("templates", self.templates.len(), 0, MAX_TEMPLATES);
+        v.at("templates", |v| {
+            for (i, t) in self.templates.iter().enumerate() {
+                v.at(i, |v| t.validate_in(&stubs, &sizes, v));
+            }
+        });
         v.unique_by("templates", &self.templates, |t| t.id.clone(), "template id");
+    }
+}
+
+impl ThemePack {
+    /// The components in a throwaway course, so everything a course checks
+    /// about them (ids, sizes, one inside itself) is checked too.
+    fn validate_components(&self, v: &mut Validator) {
+        if self.components.is_empty() {
+            return;
+        }
+        v.count("components", self.components.len(), 0, MAX_COMPONENTS);
+        let course = json!({
+            "id": Id::new(),
+            "metadata": { "title": { "en": "Components" } },
+            "scenes": [{ "id": Id::new(), "name": "Components", "slides": [{ "id": Id::new(), "name": "Empty", "type": "content" }] }],
+            "components": self.components,
+        });
+        match Course::from_value(course) {
+            Ok(_) => {}
+            Err(scormcraft_core::schema::CourseError::Invalid(errs)) => {
+                for issue in errs.0 {
+                    v.error(issue.path.trim_start_matches('/'), issue.message);
+                }
+            }
+            Err(other) => v.error("components", other.to_string()),
+        }
     }
 }
 
