@@ -5,7 +5,7 @@ use std::collections::{HashMap, HashSet};
 
 use scormcraft_core::schema::GlossaryEntry;
 
-use crate::html::chars;
+use crate::html::{chars, Kept};
 
 /// Most terms marked in one text.
 const MAX_MARKS: usize = 100;
@@ -30,6 +30,8 @@ pub struct TermIndex {
     next: HashMap<(u32, u32), u32>,
     /// The entry whose term ends at a place.
     ends: HashMap<u32, usize>,
+    /// Texts marked lately.
+    kept: Kept,
 }
 
 impl TermIndex {
@@ -68,6 +70,10 @@ impl TermIndex {
         if self.is_empty() {
             return html.to_owned();
         }
+        self.kept.get_or(html, || self.marked(html))
+    }
+
+    fn marked(&self, html: &str) -> String {
         let mut out = String::with_capacity(html.len() + 128);
         let mut done = HashSet::new();
         let mut links = 0usize;

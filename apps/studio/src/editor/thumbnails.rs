@@ -5,7 +5,6 @@
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use scormcraft_core::limits::{MAX_THUMBNAIL_OBJECTS, MAX_THUMBNAIL_WEIGHT};
 use scormcraft_core::schema::expand::Expansion;
 use scormcraft_core::schema::{Scene, Slide, SlideKind};
 use scormcraft_core::Id;
@@ -36,11 +35,10 @@ struct Width(Signal<f64>);
 pub(super) const DRAWN_AT_FIRST: usize = 8;
 
 /// Whether a slide is too big to draw as a thumbnail: it expands to more
-/// objects, or more text and drawing, than any real slide. It is shown as a placeholder instead; the open
+/// objects, or holds more, than any real slide. It is shown as a placeholder instead; the open
 /// slide still draws in full on the canvas.
 pub(super) fn is_heavy(sizes: Memo<Arc<Expansion>>, course: Signal<Arc<scormcraft_core::schema::Course>>, slide: &Slide) -> bool {
-    let (objects, weight) = sizes.read().slide_cost(&course.read(), slide);
-    objects > MAX_THUMBNAIL_OBJECTS as u64 || weight > MAX_THUMBNAIL_WEIGHT
+    sizes.read().slide_cost(&course.read(), slide).over_a_thumbnail()
 }
 
 pub(super) fn new_slide(name: &str) -> Slide {

@@ -47,30 +47,53 @@ pub fn sanitize(html: &str) -> String {
     // Copies of a component show the same text, and it is drawn again at every
     // tick of the clock, so texts cleaned lately are kept.
     thread_local! {
-        static KEPT: RefCell<(usize, HashMap<String, String>)> = RefCell::default();
+        static KEPT: Kept = Kept::default();
     }
-    /// Shorter texts are as quick to clean again, and bytes kept in all.
-    const WORTH_KEEPING: usize = 64;
-    const KEPT_BYTES: usize = 1_000_000;
-    if html.len() < WORTH_KEEPING {
-        return SANITIZER.clean(html).to_string();
-    }
-    if let Some(clean) = KEPT.with_borrow(|(_, kept)| kept.get(html).cloned()) {
-        return clean;
-    }
-    let clean = SANITIZER.clean(html).to_string();
-    let bytes = html.len() + clean.len();
-    if bytes <= KEPT_BYTES / 10 {
-        KEPT.with_borrow_mut(|(held, kept)| {
+    KEPT.with(|kept| kept.get_or(html, || SANITIZER.clean(html).to_string()))
+}
+
+/// What texts became, kept while there is room: working the same one out
+/// again at every tick is most of what drawing it costs.
+#[derive(Debug, Default)]
+pub(crate) struct Kept(RefCell<(usize, HashMap<String, String>)>);
+
+impl Kept {
+    pub(crate) fn get_or(&self, html: &str, make: impl FnOnce() -> String) -> String {
+        /// Shorter texts are as quick to make again, and bytes kept in all.
+        const WORTH_KEEPING: usize = 64;
+        const KEPT_BYTES: usize = 1_000_000;
+        if html.len() < WORTH_KEEPING {
+            return make();
+        }
+        if let Some(done) = self.0.borrow().1.get(html) {
+            return done.clone();
+        }
+        let made = make();
+        let bytes = html.len() + made.len();
+        if bytes <= KEPT_BYTES / 10 {
+            let (held, kept) = &mut *self.0.borrow_mut();
             if *held + bytes > KEPT_BYTES {
                 kept.clear();
                 *held = 0;
             }
             *held += bytes;
-            kept.insert(html.to_owned(), clean.clone());
-        });
+            kept.insert(html.to_owned(), made.clone());
+        }
+        made
     }
-    clean
+}
+
+/// A copy starts empty, and two are the same: what is kept can always be made again.
+impl Clone for Kept {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+impl PartialEq for Kept {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
 }
 
 /// Most characters the values of variables add to one text.

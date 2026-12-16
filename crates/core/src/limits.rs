@@ -23,16 +23,19 @@ pub const MAX_SLIDE_BLOCKS: usize = 5_000;
 /// Blocks a slide draws once its master and every component instance are
 /// expanded. A master or a component is held to [`MAX_SLIDE_BLOCKS`] itself.
 pub const MAX_EXPANDED_BLOCKS: usize = 10_000;
-/// What a slide's texts and drawings may weigh, its master and every component
-/// instance expanded, as `Expansion` counts it: about a point for each
-/// character and 15 for each word or tag. A component is held to it as well. A
-/// page dense with text weighs under 200,000 and the largest drawing 50,000,
-/// so real slides use a small part; one at the limit takes about a third of a second
-/// to draw.
+/// What a slide may weigh, its master and every component instance expanded,
+/// as `Expansion` counts it: a point for each
+/// byte its objects hold, 15
+/// for each word or tag, and more for embeds, videos, marked glossary words
+/// and drawings that repeat their parts. A component is held to it as well.
+/// Real slides weigh under 200,000; one at the limit takes about a third of a
+/// second to draw.
 pub const MAX_SLIDE_WEIGHT: u64 = 4_000_000;
 /// A slide heavier than this is shown as a placeholder in the slide list and
 /// the story view, like one over [`MAX_THUMBNAIL_OBJECTS`].
 pub const MAX_THUMBNAIL_WEIGHT: u64 = 400_000;
+/// Objects on a slide that may blur what is behind them.
+pub const MAX_SLIDE_BLURS: u64 = 40;
 /// Objects drawn across the whole course, every slide counted with its
 /// master, layers and component instances expanded. The heaviest slide in the
 /// sample courses and Storyline imports draws 107 objects, so 500 slides of

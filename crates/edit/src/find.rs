@@ -308,6 +308,13 @@ pub fn find_in(text: &CourseText, q: &Query) -> Vec<Hit> {
     matches(&units, q).into_iter().map(|r| hit(&units, r)).collect()
 }
 
+/// The first match for `q` in `text`, and how many there are.
+pub fn first_in(text: &CourseText, q: &Query) -> Option<(Hit, usize)> {
+    let units = units(&text.text, text.html);
+    let found = matches(&units, q);
+    Some((hit(&units, found.first()?.clone()), found.len()))
+}
+
 /// The text at `r`, with a little on either side.
 fn hit(units: &[Unit], r: std::ops::Range<usize>) -> Hit {
     let read = |r: &[Unit]| r.iter().map(|u| u.ch.filter(|c| !c.is_whitespace()).unwrap_or(' ')).collect::<String>();
