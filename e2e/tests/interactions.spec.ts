@@ -6,6 +6,7 @@ async function play(page: Page, name: string) {
   await openCourse(page, 'customer-service');
   await page.getByRole('button', { name: /Add a slider, dial/ }).click();
   await page.getByRole('menuitem', { name }).click();
+  if (/Button|Carousel/.test(name)) await expect(page.getByText(/^Editing layer/)).toBeVisible();
   await shot(page, `${name} editor`);
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   return page.locator('.scormcraft-player');

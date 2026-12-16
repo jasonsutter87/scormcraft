@@ -137,7 +137,7 @@ fn starter(course: &Course, slide: &Slide, question: &Question, verdict: Verdict
             "style": { "fontSize": size, "fontWeight": weight, "color": color } })
     };
     let blocks = json!([
-        { "id": Id::new(), "type": "shape", "shape": "rectangle", "position": { "x": x, "y": y }, "size": { "width": w, "height": h }, "fill": "var(--pd-surface)", "borderRadius": 12 },
+        { "id": Id::new(), "type": "shape", "shape": "rectangle", "position": { "x": x, "y": y }, "size": { "width": w, "height": h }, "fill": "var(--pd-surface)", "border": { "width": 0, "radius": 12 } },
         text(pad, 48.0, format!("<p>{title}</p>"), 32.0, "700", "var(--pd-text)"),
         text(pad + 60.0, h - 2.0 * pad - 60.0 - 64.0, format!("<p>{body}</p>"), 20.0, "400", "var(--pd-text)"),
         { "id": close, "type": "button", "label": { locale: button }, "position": { "x": x + w - pad - 180.0, "y": y + h - pad - 48.0 }, "size": { "width": 180, "height": 48 } },

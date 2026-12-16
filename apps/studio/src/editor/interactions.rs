@@ -49,8 +49,8 @@ impl Maker<'_> {
     }
 
     fn text(&self, name: &str, html: &str, size: f64, bold: bool, place: Place) -> Value {
-        let weight = if bold { "700" } else { "400" };
-        self.block(name, place, json!({ "type": "text", "content": { (self.locale): html }, "style": { "fontSize": size, "fontWeight": weight, "color": "var(--pd-text)" } }))
+        let (weight, font) = if bold { ("700", "var(--pd-font-heading)") } else { ("400", "var(--pd-font-body)") };
+        self.block(name, place, json!({ "type": "text", "content": { (self.locale): html }, "style": { "fontFamily": font, "fontSize": size, "fontWeight": weight, "color": "var(--pd-text)" } }))
     }
 
     fn title(&self, text: &str) -> Value {
@@ -58,7 +58,7 @@ impl Maker<'_> {
     }
 
     fn panel(&self, name: &str, place: Place) -> Value {
-        self.block(name, place, json!({ "type": "shape", "shape": "rectangle", "fill": "var(--pd-surface)", "borderRadius": 12, "border": { "width": 1, "style": "solid", "color": "var(--pd-text-light)" } }))
+        self.block(name, place, json!({ "type": "shape", "shape": "rectangle", "fill": "var(--pd-surface)", "border": { "width": 1, "color": "var(--pd-text-light)", "radius": 12 } }))
     }
 
     /// A button that shows whether it is the chosen one. The two looks are the
@@ -67,10 +67,9 @@ impl Maker<'_> {
         self.block(label, place, json!({
             "type": "button",
             "label": { (self.locale): label },
-            "style": { "fontSize": 18, "fontWeight": "700", "color": "var(--pd-text)" },
+            "style": { "fontFamily": "var(--pd-font-body)", "fontSize": 18, "fontWeight": "700", "color": "var(--pd-text)", "textAlign": "center", "verticalAlign": "center" },
             "fill": "var(--pd-background)",
-            "borderRadius": 8,
-            "border": { "width": 2, "style": "solid", "color": "var(--pd-text)" },
+            "border": { "width": 2, "color": "var(--pd-text)", "radius": 8 },
             "states": [{ "name": "selected", "overrides": { "fill": "var(--pd-text)", "textColor": "var(--pd-background)" } }],
         }))
     }

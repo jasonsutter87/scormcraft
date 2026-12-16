@@ -527,9 +527,12 @@ pub fn new_slide(mut doc: Doc, layout: Layout) {
     let slide = layout_slide(layout, &locale, stage);
     let Some((scene, index)) = after_current(doc) else { return };
     let id = slide.id().clone();
+    // A slide that starts with a layer showing opens on it: what there is to
+    // fill in is there.
+    let first = slide.base.layers.iter().find(|l| l.visible).map(|l| l.id.clone());
     if doc.edit(Op::InsertSlide { scene, index, slide }, None) {
         doc.slide.set(id);
-        doc.select(vec![]);
+        doc.edit_layer(first);
     }
 }
 
