@@ -208,6 +208,7 @@ pub fn block_label(b: &Block) -> String {
         BlockKind::Button { label, .. } => first(label),
         BlockKind::Image { alt, .. } => first(alt),
         BlockKind::Marker { label, .. } => first(label),
+        BlockKind::Chart { title: Some(title), .. } => first(title),
         _ => None,
     }
     .filter(|s| !s.is_empty());
@@ -238,6 +239,7 @@ pub fn block_icon(b: &Block) -> &'static str {
         "audio" => "audio",
         "button" => "button",
         "hotspot" => "hotspot",
+        "chart" => "chart",
         _ => "shape",
     }
 }

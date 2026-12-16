@@ -59,6 +59,7 @@ fn body(name: &str) -> &'static str {
         "animation" => r#"<path d="M9.9 2.6 11.7 8a1 1 0 0 0 .6.6l5.4 1.8a.5.5 0 0 1 0 1l-5.4 1.8a1 1 0 0 0-.6.6L9.9 19.2a.5.5 0 0 1-1 0L7.1 13.8a1 1 0 0 0-.6-.6L1.1 11.4a.5.5 0 0 1 0-1l5.4-1.8a1 1 0 0 0 .6-.6L8.9 2.6a.5.5 0 0 1 1 0M19 2v4M21 4h-4M19 17v4M21 19h-4"/>"#,
         "exit" => r#"<path d="M10 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h5M16 17l5-5-5-5M21 12H9"/>"#,
         "none" => r#"<circle cx="12" cy="12" r="9"/><path d="m5.7 5.7 12.6 12.6"/>"#,
+        "chart" => r#"<path d="M3 21h18"/><rect x="5" y="11" width="3" height="7" rx="1"/><rect x="10.5" y="5" width="3" height="13" rx="1"/><rect x="16" y="8" width="3" height="10" rx="1"/>"#,
         "timeline" => r#"<path d="M3 5h8M3 12h13M3 19h6"/><rect x="11" y="3" width="8" height="4" rx="1"/><rect x="16" y="10" width="5" height="4" rx="1"/><rect x="9" y="17" width="9" height="4" rx="1"/>"#,
         "notes" => r#"<path d="M14 3H6a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V9z"/><path d="M14 3v6h6M8 13h8M8 17h5"/>"#,
         "format-pane" => r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M15 3v18M18 7.5h-.01M18 11h-.01"/>"#,

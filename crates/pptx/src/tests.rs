@@ -601,6 +601,41 @@ fn tables_become_text_and_charts_a_note() {
     assert!(notes_have(&got, "chart \"Sales by region\" was not imported"));
 }
 
+#[test]
+fn charts_come_in_with_their_numbers() {
+    let frame = "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"3\" name=\"Chart\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"0\" y=\"914400\"/><a:ext cx=\"3657600\" cy=\"914400\"/></p:xfrm>\
+        <a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"rIdC\"/></a:graphicData></a:graphic></p:graphicFrame>";
+    let pts = |v: &[&str]| v.iter().enumerate().filter(|(_, v)| !v.is_empty()).map(|(i, v)| format!("<c:pt idx=\"{i}\"><c:v>{v}</c:v></c:pt>")).collect::<String>();
+    let ser = |name: &str, vals: &[&str]| {
+        format!(
+            "<c:ser><c:tx><c:strRef><c:strCache>{}</c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:strCache>{}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:formatCode>0%</c:formatCode>{}</c:numCache></c:numRef></c:val></c:ser>",
+            pts(&[name]), pts(&["North", "R&amp;D", "West"]), pts(vals)
+        )
+    };
+    let import = |inner: &str| {
+        let xml = format!("<c:chartSpace xmlns:c=\"c\" xmlns:a=\"a\"><c:chart><c:title/><c:plotArea>{inner}<c:valAx><c:title><a:t>Axis</a:t></c:title></c:valAx></c:plotArea></c:chart></c:chartSpace>");
+        run(&DeckSpec::new(vec![SlideSpec::shapes(frame).rel("rIdC", "chart", "../charts/chart1.xml")]).file("ppt/charts/chart1.xml", xml.as_bytes()))
+    };
+    let got = import(&format!("<c:barChart><c:barDir val=\"bar\"/>{}</c:barChart>", ser("Share", &["0.07", "", "0.5"])));
+    got.course.check().unwrap();
+    let BlockKind::Chart { chart, title, rows, suffix, .. } = &blocks(&got.course, 0)[0].kind else { panic!("not a chart") };
+    assert_eq!((*chart, suffix.as_str()), (scormcraft_core::schema::ChartKind::Bar, "%"));
+    assert_eq!(title.as_ref().unwrap().get("en"), Some("Share"), "the only series names it, not the axis");
+    assert_eq!(rows.iter().map(|r| r.values[0]).collect::<Vec<_>>(), [Some(7.0), None, Some(50.0)]);
+    assert_eq!(rows[1].label.get("en"), Some("R&D"));
+    assert!(!notes_have(&got, "chart"));
+
+    let many: String = (0..12).map(|i| ser(&format!("S{i}"), &["1", "2", "nan"])).collect();
+    let got = import(&format!("<c:areaChart>{many}</c:areaChart>"));
+    got.course.check().unwrap();
+    let BlockKind::Chart { series, rows, .. } = &blocks(&got.course, 0)[0].kind else { panic!("not a chart") };
+    assert_eq!((series.len(), rows[2].values[0]), (8, None));
+    assert!(notes_have(&got, "a chart was simplified"));
+
+    let got = import("<c:scatterChart/>");
+    assert!(notes_have(&got, "a chart was not imported"));
+}
+
 // -- robustness -------------------------------------------------------------------------
 
 #[test]

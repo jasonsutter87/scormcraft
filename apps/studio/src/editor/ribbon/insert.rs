@@ -67,6 +67,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                         MenuItem { icon: "layout-grid", label: tr("Grid"), onclick: move |_| actions::insert_container(doc, ContainerLayout::Grid) }
                         MenuItem { icon: "layout-row", label: tr("Wrap selection in row"), disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Row) }
                         MenuItem { icon: "layout-column", label: tr("Wrap selection in column"), disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Column) }
+                        MenuItem { icon: "chart", label: tr("Chart"), onclick: move |_| actions::insert_block(doc, actions::new_chart(&doc.course.peek().metadata.language.to_string()), actions::CHART_SIZE) }
                         MenuItem { icon: "add", label: tr("Slider"), onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
                         MenuItem { icon: "circle", label: tr("Dial"), onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
                         MenuItem { icon: "question", label: tr("Info marker"), onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }
@@ -114,6 +115,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                 Tool { icon: "hotspot", title: tr("Add a hotspot: a clickable area for triggers"), onclick: move |_| actions::insert_block(doc, actions::new_hotspot(), actions::HOTSPOT_SIZE) }
             }
             Popover { icon: "add", label: tr("Interactive"), title: tr("Add a slider, dial, info marker, embed or ready-made slide"),
+                MenuItem { icon: "chart", label: tr("Chart"), onclick: move |_| actions::insert_block(doc, actions::new_chart(&doc.course.peek().metadata.language.to_string()), actions::CHART_SIZE) }
                 MenuItem { icon: "add", label: tr("Slider"), onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
                 MenuItem { icon: "circle", label: tr("Dial"), onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
                 MenuItem { icon: "question", label: tr("Info marker"), onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }

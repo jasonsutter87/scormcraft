@@ -455,6 +455,35 @@ pub fn font_family(name: &str) -> String {
     if clean.is_empty() { "sans-serif".into() } else { format!("\"{clean}\", sans-serif") }
 }
 
+/// WCAG contrast ratio of two relative luminances.
+pub fn contrast(a: f64, b: f64) -> f64 {
+    let (hi, lo) = if a > b { (a, b) } else { (b, a) };
+    (hi + 0.05) / (lo + 0.05)
+}
+
+/// Relative luminance of a `#hex` or `rgb()` colour.
+pub fn luminance(c: &str) -> Option<f64> {
+    let [r, g, b] = rgb(c)?;
+    let lin = |v: f64| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
+    Some(0.2126 * lin(r / 255.0) + 0.7152 * lin(g / 255.0) + 0.0722 * lin(b / 255.0))
+}
+
+fn rgb(c: &str) -> Option<[f64; 3]> {
+    if let Some(h) = c.strip_prefix('#') {
+        let h: Vec<u8> = match h.len() {
+            3 | 4 => h.bytes().take(3).flat_map(|b| [b, b]).collect(),
+            6 | 8 => h.bytes().take(6).collect(),
+            _ => return None,
+        };
+        let v = |i: usize| u8::from_str_radix(std::str::from_utf8(&h[i..i + 2]).ok()?, 16).ok().map(f64::from);
+        return Some([v(0)?, v(2)?, v(4)?]);
+    }
+    let inner = c.strip_prefix("rgb")?.trim_start_matches('a').trim_start_matches('(').trim_end_matches(')');
+    let mut parts = inner.split(|ch: char| ch == ',' || ch == '/' || ch.is_whitespace()).filter(|p| !p.is_empty());
+    let mut next = || parts.next()?.trim_end_matches('%').parse::<f64>().ok();
+    Some([next()?, next()?, next()?])
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

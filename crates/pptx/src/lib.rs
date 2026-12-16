@@ -30,6 +30,7 @@
 
 mod archive;
 mod assets;
+mod chart;
 mod color;
 mod deck;
 mod error;

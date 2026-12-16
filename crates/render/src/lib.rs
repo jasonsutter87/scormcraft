@@ -1,5 +1,6 @@
 //! Rendering for SCORMCraft courses, shared by the player and the studio canvas.
 
+pub mod chart;
 pub mod components;
 pub mod css;
 pub mod flow;

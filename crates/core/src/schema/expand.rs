@@ -175,6 +175,8 @@ fn weight(b: &Block, added: Added) -> Cost {
     const VIDEO: u64 = 20_000;
     const CHAPTER: u64 = 150;
     const AUDIO: u64 = 8_000;
+    /// One value of a chart: its mark, what pointing at it says, and its cell.
+    const VALUE: u64 = 500;
     let own = match &b.kind {
         BlockKind::Text { content, .. } => heaviest(content, added),
         BlockKind::Button { label, .. } => heaviest(label, Added::default()),
@@ -182,6 +184,7 @@ fn weight(b: &Block, added: Added) -> Cost {
         BlockKind::Embed { .. } => EMBED,
         BlockKind::Video { chapters, .. } => VIDEO + CHAPTER * chapters.len() as u64,
         BlockKind::Audio { show_on_canvas: Some(true), .. } => AUDIO,
+        BlockKind::Chart { series, rows, .. } => VALUE * (series.len() * rows.len()) as u64,
         BlockKind::Svg { markup: Some(m), .. } => super::drawing::weight(m),
         BlockKind::ComponentInstance { changes, .. } => {
             changes.values().map(|c| [&c.content, &c.label].into_iter().flatten().map(|t| heaviest(t, added)).sum::<u64>()).sum()
