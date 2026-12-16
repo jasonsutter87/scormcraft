@@ -6,6 +6,7 @@
 //! down to a few typography properties whose values are re-validated.
 
 use std::borrow::Cow;
+use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};
 use std::sync::LazyLock;
 
@@ -43,8 +44,37 @@ pub fn sanitize(html: &str) -> String {
     if scormcraft_core::html_nests_too_deeply(html) {
         return ammonia::clean_text(html);
     }
-    SANITIZER.clean(html).to_string()
+    // Copies of a component show the same text, and it is drawn again at every
+    // tick of the clock, so texts cleaned lately are kept.
+    thread_local! {
+        static KEPT: RefCell<(usize, HashMap<String, String>)> = RefCell::default();
+    }
+    /// Shorter texts are as quick to clean again, and bytes kept in all.
+    const WORTH_KEEPING: usize = 64;
+    const KEPT_BYTES: usize = 1_000_000;
+    if html.len() < WORTH_KEEPING {
+        return SANITIZER.clean(html).to_string();
+    }
+    if let Some(clean) = KEPT.with_borrow(|(_, kept)| kept.get(html).cloned()) {
+        return clean;
+    }
+    let clean = SANITIZER.clean(html).to_string();
+    let bytes = html.len() + clean.len();
+    if bytes <= KEPT_BYTES / 10 {
+        KEPT.with_borrow_mut(|(held, kept)| {
+            if *held + bytes > KEPT_BYTES {
+                kept.clear();
+                *held = 0;
+            }
+            *held += bytes;
+            kept.insert(html.to_owned(), clean.clone());
+        });
+    }
+    clean
 }
+
+/// Most characters the values of variables add to one text.
+const MAX_VALUES: usize = 10_000;
 
 static LENGTH: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^\d{1,4}(?:\.\d{1,3})?(?:px|em|rem|%)$").unwrap());
 static KEYWORD: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"^[a-z-]{1,20}$").unwrap());
@@ -80,19 +110,26 @@ fn clean_style(style: &str) -> String {
 /// shows a variable in its text this way, as Storyline does. A dotted name
 /// the course has no variable for falls back to `*.<last part>`, so
 /// `%Quiz1.ScorePoints%` is the score whatever the quiz is called. Anything
-/// else (`100%`, a name nobody set) stays as written.
+/// else (`100%`, a name nobody set) stays as written, as do names past
+/// [`MAX_VALUES`] characters of values.
 pub fn with_values(html: &str, values: &std::collections::BTreeMap<String, String>) -> String {
     static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"%([A-Za-z][A-Za-z0-9_.]{0,63})%").expect("valid"));
     if values.is_empty() || !html.contains('%') {
         return html.to_owned();
     }
+    let mut room = MAX_VALUES;
     NAME.replace_all(html, |c: &regex::Captures| {
         let name = &c[1];
         let found = values.get(name).or_else(|| name.rsplit_once('.').and_then(|(_, last)| values.get(&format!("*.{last}"))));
         match found {
             // Escaped for any place a name can sit, an attribute too (a
             // link's address): a value never ends the attribute it is in.
-            Some(v) => v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;"),
+            Some(v) if v.len() > room => c[0].to_owned(),
+            Some(v) => {
+                let v = v.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;");
+                room = room.saturating_sub(v.len());
+                v
+            }
             None => c[0].to_owned(),
         }
     })
@@ -396,5 +433,21 @@ mod tests {
         assert_eq!(part_count("plain words"), 0);
         assert_eq!(in_parts("plain", |_, _| "a:b;".into()), r#"<div style="a:b;">plain</div>"#);
         assert_eq!(part_count("<p>cut off"), 0);
+    }
+
+    #[test]
+    fn values_add_only_so_much_to_a_text() {
+        let values = [("V".to_owned(), "'".repeat(5_000)), ("W".to_owned(), "ok".to_owned())].into();
+        let out = with_values(&"%V%".repeat(1_666), &values);
+        assert!(out.len() < 60_000 && out.ends_with("%V%"), "{}", out.len());
+        assert_eq!(with_values(&"%W% ".repeat(1_000), &values), "ok ".repeat(1_000));
+    }
+
+    #[test]
+    fn a_text_cleaned_before_comes_out_the_same() {
+        let html = format!("<p onclick=\"x()\">{}</p><script>alert(1)</script>", "word ".repeat(40));
+        let first = sanitize(&html);
+        assert!(!first.contains("script") && !first.contains("onclick"));
+        assert_eq!(sanitize(&html), first);
     }
 }

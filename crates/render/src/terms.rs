@@ -11,6 +11,9 @@ use crate::html::chars;
 const MAX_MARKS: usize = 100;
 /// Longest definition in a term's tooltip; pressing the term shows it whole.
 const MAX_TITLE: usize = 500;
+/// Longest the tooltips of one text may be together. Terms past it are still
+/// marked, and say what they mean when pressed.
+const MAX_TITLES: usize = 10_000;
 /// How many characters of terms may be compared for each character of a text.
 /// Real text needs two or three; past it the rest of the text has no marks.
 const MAX_STEPS: usize = 20;
@@ -68,6 +71,7 @@ impl TermIndex {
         let mut out = String::with_capacity(html.len() + 128);
         let mut done = HashSet::new();
         let mut links = 0usize;
+        let mut titles = MAX_TITLES;
         let mut steps = html.len().saturating_mul(MAX_STEPS);
         let mut rest = html;
         while !rest.is_empty() {
@@ -89,15 +93,15 @@ impl TermIndex {
             if links > 0 {
                 out.push_str(&rest[..end]);
             } else {
-                self.mark_run(&rest[..end], &mut done, &mut steps, &mut out);
+                self.mark_run(&rest[..end], &mut done, (&mut steps, &mut titles), &mut out);
             }
             rest = &rest[end..];
         }
         out
     }
 
-    /// `steps` is what is left of the work this text may take.
-    fn mark_run(&self, run: &str, done: &mut HashSet<usize>, steps: &mut usize, out: &mut String) {
+    /// `steps` is what is left of the work this text may take, `titles` of its tooltips.
+    fn mark_run(&self, run: &str, done: &mut HashSet<usize>, (steps, titles): (&mut usize, &mut usize), out: &mut String) {
         let text: Vec<&str> = chars(run).collect();
         // A character in no term is 0, where every walk ends.
         let ids: Vec<u32> = text.iter().map(|c| self.ids.get(c.to_lowercase().as_str()).copied().unwrap_or(0)).collect();
@@ -122,9 +126,10 @@ impl TermIndex {
                 continue;
             };
             done.insert(i);
+            let title = Some(self.titles[i].as_str()).filter(|t| t.len() <= *titles).unwrap_or_default();
+            *titles -= title.len();
             out.push_str(&format!(
-                "<span class=\"scormcraft-term\" role=\"button\" tabindex=\"0\" data-term=\"{i}\" title=\"{}\">{}</span>",
-                self.titles[i],
+                "<span class=\"scormcraft-term\" role=\"button\" tabindex=\"0\" data-term=\"{i}\" title=\"{title}\">{}</span>",
                 text[at..end].concat()
             ));
             at = end;
@@ -226,5 +231,16 @@ mod tests {
         let i = index(&[("安全", "No harm"), ("안전", "No harm")]);
         assert_eq!(marked(&i, "职业安全第一"), ["0:安全"]);
         assert_eq!(marked(&i, "안전은 중요합니다"), ["1:안전"]);
+    }
+
+    #[test]
+    fn the_tooltips_of_one_text_are_held_to_a_length() {
+        let long = "d".repeat(MAX_TITLE);
+        let words: Vec<String> = (0..80).map(|n| format!("word{n}x")).collect();
+        let entries: Vec<(&str, &str)> = words.iter().map(|w| (w.as_str(), long.as_str())).collect();
+        let i = index(&entries);
+        let html = words.join(" ");
+        assert!(i.mark(&html).len() < 25_000);
+        assert_eq!(marked(&i, &html).len(), 80, "all are marked");
     }
 }

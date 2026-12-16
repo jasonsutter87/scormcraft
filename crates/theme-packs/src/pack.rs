@@ -10,7 +10,7 @@
 
 use std::collections::{BTreeMap, BTreeSet};
 
-use scormcraft_core::limits::{MAX_NAME, MAX_SLIDE_BLOCKS, MAX_TEXT};
+use scormcraft_core::limits::{MAX_NAME, MAX_SLIDE_BLOCKS, MAX_SLIDE_WEIGHT, MAX_TEXT};
 use scormcraft_core::schema::expand::Expansion;
 use scormcraft_core::schema::{is_pack_id, Block, BlockKind, Component, Course, FontEntry, FontRegistry, FontSource, Slide, SlideKind, StageSize, Theme};
 use scormcraft_core::{is_safe_asset_path, is_theme_color_key, Color, Id, LocaleKey, SafeKey, Validate, Validator};
@@ -394,8 +394,11 @@ impl PackTemplate {
             "components": stubs,
         });
         let base = &self.slide.base;
-        let layers = base.layers.iter().map(|l| sizes.blocks_size(&l.blocks));
-        let drawn = layers.fold(sizes.blocks_size(&base.blocks), u64::saturating_add);
+        let layers = base.layers.iter().map(|l| sizes.blocks_cost(&l.blocks));
+        let (drawn, weight) = layers.fold(sizes.blocks_cost(&base.blocks), |(n, w), (a, b)| (n.saturating_add(a), w.saturating_add(b)));
+        if weight > MAX_SLIDE_WEIGHT {
+            v.error("slide/blocks", "holds too much text and drawing to show, its components included");
+        }
         if drawn > MAX_SLIDE_BLOCKS as u64 {
             v.error("slide/blocks", format!("draws more than {MAX_SLIDE_BLOCKS} objects with its components"));
         }

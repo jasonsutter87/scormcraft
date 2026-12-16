@@ -850,7 +850,8 @@ impl Course {
         let master = self.scenes.first().and_then(|s| s.slides.first()).and_then(|s| s.base.slide_master_id.clone());
         let mut size = self.scenes.iter().flat_map(|s| &s.slides).map(|s| ex.blocks_size(&s.base.blocks)).sum::<u64>();
         size = size.saturating_add(self.slide_masters.iter().filter(|m| Some(&m.id) == master.as_ref()).map(|m| ex.blocks_size(&m.blocks)).sum::<u64>());
-        if size > MAX_EXPANDED_BLOCKS as u64 || self.components.iter().any(|c| ex.problem(&c.id).is_some()) {
+        let weight = self.scenes.iter().flat_map(|s| &s.slides).fold(0u64, |n, s| n.saturating_add(ex.slide_weight(&self, s)));
+        if size > MAX_EXPANDED_BLOCKS as u64 || weight > MAX_SLIDE_WEIGHT || self.components.iter().any(|c| ex.problem(&c.id).is_some()) {
             for slide in self.scenes.iter_mut().flat_map(|s| &mut s.slides) {
                 drop_instances(&mut slide.base.blocks);
             }
@@ -978,15 +979,18 @@ fn check_expansion(c: &Course, v: &mut Validator) {
                     ex.size(&comp.id).unwrap_or(0)
                 ),
             ),
+            Some(Problem::TooHeavy) => {
+                v.error(&at, format!("component \"{}\" holds too much text and drawing to show, components inside it included", comp.name))
+            }
             None => {}
         }
     }
     // Each master is sized once, however many slides use it. A slide names
     // the first master with its id, like the renderer.
-    let mut master_sizes: HashMap<&Id, u64> = HashMap::with_capacity(c.slide_masters.len());
+    let mut master_sizes: HashMap<&Id, (u64, u64)> = HashMap::with_capacity(c.slide_masters.len());
     for (i, m) in c.slide_masters.iter().enumerate() {
-        let n = ex.blocks_size(&m.blocks);
-        master_sizes.entry(&m.id).or_insert(n);
+        let (n, weight) = ex.blocks_cost(&m.blocks);
+        master_sizes.entry(&m.id).or_insert((n, weight));
         if n > MAX_SLIDE_BLOCKS as u64 {
             v.error(
                 &format!("slideMasters/{i}"),
@@ -998,12 +1002,17 @@ fn check_expansion(c: &Course, v: &mut Validator) {
     for (si, scene) in c.scenes.iter().enumerate() {
         for (li, slide) in scene.slides.iter().enumerate() {
             let base = &slide.base;
-            let mut n = ex.blocks_size(&base.blocks);
-            for l in &base.layers {
-                n = n.saturating_add(ex.blocks_size(&l.blocks));
-            }
-            if let Some(m) = base.slide_master_id.as_ref().and_then(|id| master_sizes.get(id)) {
-                n = n.saturating_add(*m);
+            let master = base.slide_master_id.as_ref().and_then(|id| master_sizes.get(id)).copied();
+            let (n, weight) = std::iter::once(&base.blocks)
+                .chain(base.layers.iter().map(|l| &l.blocks))
+                .map(|blocks| ex.blocks_cost(blocks))
+                .chain(master)
+                .fold((0u64, 0u64), |(n, w), (a, b)| (n.saturating_add(a), w.saturating_add(b)));
+            if weight > MAX_SLIDE_WEIGHT {
+                v.error(
+                    &format!("scenes/{si}/slides/{li}"),
+                    format!("slide \"{}\" holds too much text and drawing to show, its master and component instances included", base.name),
+                );
             }
             course_total = course_total.saturating_add(n);
             if n > MAX_EXPANDED_BLOCKS as u64 {
@@ -1651,6 +1660,28 @@ mod tests {
         assert!(messages(course(6)).is_empty());
         let m = messages(course(7));
         assert!(m.iter().any(|m| m.contains("the course would draw") && m.contains("at most 60000")), "{m:?}");
+    }
+
+    #[test]
+    fn what_a_slide_holds_is_weighed_through_its_components() {
+        let with = |text: String, copies: u32| {
+            let mut v = with_instances(minimal(), 3000, copies);
+            v["components"] = nested_components(&[]);
+            v["components"][0]["blocks"][0]["content"]["en"] = json!(text);
+            messages(v)
+        };
+        let heavy = |m: Vec<String>| m.iter().any(|m| m.contains("too much text and drawing"));
+        let breaks = "x<br>".repeat(999);
+        assert!(heavy(with(breaks.clone(), 4_000)));
+        assert!(heavy(with("%V%".repeat(1_600), 400)), "names of variables count for what they show");
+        assert!(with(breaks, 20).is_empty());
+        assert!(with("<p>An ordinary sentence of text, %Name%.</p>".into(), 250).is_empty());
+        // A component that is too heavy alone says so.
+        let mut v = with_instances(minimal(), 3001, 1);
+        v["components"] = nested_components(&[400]);
+        v["components"][0]["blocks"][0]["content"]["en"] = json!("x<br>".repeat(999));
+        let m = messages(v);
+        assert!(m.iter().any(|m| m.starts_with("component \"L1\" holds too much")), "{m:?}");
     }
 
     #[test]

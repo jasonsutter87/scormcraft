@@ -47,6 +47,7 @@
 //!   `course.scoring` is authoritative for pass/fail.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
+use std::cell::RefCell;
 use std::sync::Arc;
 
 use scormcraft_core::schema::{
@@ -110,6 +111,10 @@ pub enum Input {
     /// Answer a question (by question id) or the slide's freeform
     /// interaction (by slide id).
     Submit { id: Id, answer: Answer },
+    /// Answer several of the slide's questions at once. All of them are
+    /// graded before any trigger runs, so one that leaves the slide on the
+    /// first right answer doesn't lose the rest.
+    SubmitSet { answers: Vec<(Id, Answer)> },
     /// A control bound to a variable (slider, dial) changed.
     SetVariable { variable_id: Id, value: ScalarValue },
     /// Retake the assessment from the results slide.
@@ -327,6 +332,11 @@ pub struct Player {
     /// An answer or a branch may have changed the score since the score
     /// variables were last worked out.
     score_stale: bool,
+    /// Where each question pool is, and each of its questions in it.
+    pools: HashMap<Id, (usize, HashMap<Id, usize>)>,
+    /// The score, worked out once for the route it was worked out on. Cleared
+    /// when an answer or a draw changes; every tick asks for it.
+    scored: RefCell<Option<Scored>>,
     /// The video guard's timers, and the videos that ended before theirs did.
     /// Not saved: a resumed slide's videos time again.
     timers: guard::Timers,
@@ -346,6 +356,16 @@ pub struct Player {
     mobile: bool,
 }
 
+/// What the questions on a route add up to.
+#[derive(Debug, Clone)]
+struct Scored {
+    route: Vec<usize>,
+    possible: f64,
+    earned: f64,
+    /// Any of them has been answered.
+    answered: bool,
+}
+
 /// A pending trigger event plus the cascade depth it was raised at.
 type Queue = VecDeque<(TriggerEvent, usize)>;
 
@@ -362,8 +382,21 @@ impl Player {
             .filter(|s| s.all_blocks().iter().any(|b| matches!(b.kind, BlockKind::Video { .. })))
             .map(|s| s.id().clone())
             .collect();
+        // The first of two with one id wins, as everywhere else.
+        let mut pools = HashMap::new();
+        for (i, pool) in course.question_pools.iter().enumerate() {
+            pools.entry(pool.id.clone()).or_insert_with(|| {
+                let mut at = HashMap::new();
+                for (j, q) in pool.questions.iter().enumerate() {
+                    at.entry(q.base.id.clone()).or_insert(j);
+                }
+                (i, at)
+            });
+        }
         let mut p = Self {
             course,
+            pools,
+            scored: RefCell::new(None),
             outline,
             state,
             pointer: BTreeMap::new(),
@@ -399,6 +432,7 @@ impl Player {
         for (slide, drawn) in fresh_draws {
             p.state.draws.entry(slide).or_insert(drawn);
         }
+        p.scored.take();
         // xorshift never leaves 0, so a missing or zeroed seed must not stick.
         p.state.rng |= 1;
         if p.state.position >= p.outline.len() {
@@ -579,9 +613,10 @@ impl Player {
         match &slide.kind {
             SlideKind::Quiz { question } => vec![question],
             SlideKind::QuizPool { pool_id } => {
-                let Some(pool) = self.course.question_pools.iter().find(|p| &p.id == pool_id) else { return vec![] };
-                let drawn = self.state.draws.get(slide.id()).cloned().unwrap_or_default();
-                drawn.iter().filter_map(|q| pool.questions.iter().find(|x| &x.base.id == q)).collect()
+                let Some((pool, at)) = self.pools.get(pool_id) else { return vec![] };
+                let questions = &self.course.question_pools[*pool].questions;
+                let drawn = self.state.draws.get(slide.id()).map(Vec::as_slice).unwrap_or_default();
+                drawn.iter().filter_map(|q| at.get(q)).map(|&i| &questions[i]).collect()
             }
             _ => vec![],
         }
@@ -697,6 +732,11 @@ impl Player {
             Input::Swipe { direction } => queue.push_back((TriggerEvent::Swipe { direction }, 0)),
             Input::Tick { ms } => self.tick(ms.max(0.0), &mut fx, &mut queue),
             Input::Submit { id, answer } => self.submit(id, answer, &mut fx, &mut queue),
+            Input::SubmitSet { answers } => {
+                for (id, answer) in answers {
+                    self.submit(id, answer, &mut fx, &mut queue);
+                }
+            }
             Input::SetVariable { variable_id, value } => {
                 if self.state.variables.set(&variable_id, value.clone()) {
                     self.score_stale = true;
@@ -933,6 +973,7 @@ impl Player {
                 s.classes.remove(b.id());
             }
             s.answers.remove(slide.id());
+            self.scored.take();
             self.score_stale = true;
         }
         for v in self.course.variables.iter().filter(|v| v.scope == VariableScope::Slide) {
@@ -1696,6 +1737,7 @@ impl Player {
         };
         let attempts = attempts + 1;
         self.state.answers.insert(id.clone(), AnswerRecord { attempts, grade: grade.clone() });
+        self.scored.take();
         self.score_stale = true;
         let attempts_left = limit.map(|l| l - attempts);
         let correct = grade.correct;
@@ -1722,9 +1764,32 @@ impl Player {
         out
     }
 
+    /// What the route's questions are worth, and what was earned on them.
+    fn scored(&self) -> Scored {
+        let route = self.route();
+        if let Some(s) = self.scored.borrow().as_ref().filter(|s| s.route == route) {
+            return s.clone();
+        }
+        let (mut possible, mut earned, mut answered) = (0.0, 0.0, false);
+        for &pos in &route {
+            let slide = self.slide_at(pos);
+            let freeform = slide.base.freeform_interaction.as_ref().map(|_| (slide.id(), crate::grade::FREEFORM_POINTS));
+            for (key, points) in self.questions_on(slide).into_iter().map(|q| (&q.base.id, q.base.points)).chain(freeform) {
+                possible += points;
+                if let Some(r) = self.state.answers.get(key) {
+                    earned += r.grade.earned;
+                    answered = true;
+                }
+            }
+        }
+        let s = Scored { route, possible, earned, answered };
+        *self.scored.borrow_mut() = Some(s.clone());
+        s
+    }
+
     /// Whether the learner has answered anything that is scored.
     pub fn has_scored_answers(&self) -> bool {
-        self.assessable().iter().any(|(k, _)| self.state.answers.contains_key(k))
+        self.scored().answered
     }
 
     /// What text shows for `%Name%`: every variable's value by its name, and
@@ -1755,9 +1820,7 @@ impl Player {
     /// What each score variable is worth now. The percentage isn't rounded,
     /// so a condition on it agrees with the pass mark the LMS is told about.
     fn score_values(&self) -> [(ScoreVariable, f64); 5] {
-        let items = self.assessable();
-        let possible: f64 = items.iter().map(|(_, p)| p).sum();
-        let earned: f64 = items.iter().filter_map(|(k, _)| self.state.answers.get(k)).map(|r| r.grade.earned).fold(0.0, |a, b| a + b);
+        let Scored { possible, earned, .. } = self.scored();
         let pass = self.course.scoring.passing_score;
         let percent = if possible > 0.0 { (earned / possible * 100.0).clamp(0.0, 100.0) } else { 0.0 };
         [
@@ -1788,13 +1851,10 @@ impl Player {
 
     /// Score as a percentage, if the route assesses anything.
     pub fn score(&self) -> Option<f64> {
-        let items = self.assessable();
-        let possible: f64 = items.iter().map(|(_, p)| p).sum();
+        let Scored { possible, earned, .. } = self.scored();
         if possible <= 0.0 {
             return None;
         }
-        // A float sum of nothing is -0.0, which an LMS reads as "-0".
-        let earned = items.iter().filter_map(|(k, _)| self.state.answers.get(k)).map(|r| r.grade.earned).fold(0.0, |a, b| a + b);
         Some((earned / possible * 100.0).clamp(0.0, 100.0))
     }
 
@@ -1838,18 +1898,20 @@ impl Player {
         let course = self.course.clone();
         for slide in course.slides() {
             let SlideKind::QuizPool { pool_id } = &slide.kind else { continue };
-            let Some(pool) = course.question_pools.iter().find(|p| &p.id == pool_id) else { continue };
-            let mut ids: Vec<Id> = pool.questions.iter().map(|q| q.base.id.clone()).collect();
-            for i in (1..ids.len()).rev() {
+            let Some(pool) = self.pools.get(pool_id).map(|(i, _)| &course.question_pools[*i]) else { continue };
+            let mut drawn: Vec<usize> = (0..pool.questions.len()).collect();
+            for i in (1..drawn.len()).rev() {
                 let j = (self.next_random() % (i as u64 + 1)) as usize;
-                ids.swap(i, j);
+                drawn.swap(i, j);
             }
-            ids.truncate(pool.draw_count as usize);
+            drawn.truncate(pool.draw_count as usize);
             if pool.in_order {
-                ids = pool.questions.iter().map(|q| q.base.id.clone()).filter(|id| ids.contains(id)).collect();
+                drawn.sort_unstable();
             }
+            let ids = drawn.into_iter().map(|i| pool.questions[i].base.id.clone()).collect();
             self.state.draws.insert(slide.id().clone(), ids);
         }
+        self.scored.take();
     }
 
     // -----------------------------------------------------------------------
@@ -1860,12 +1922,7 @@ impl Player {
     /// current slide for time and media rules.
     pub fn slide_complete(&self, slide: &Slide) -> bool {
         let answered = |k: &Id| self.state.answers.contains_key(k);
-        let keys: Vec<Id> = self
-            .questions_on(slide)
-            .iter()
-            .map(|q| q.base.id.clone())
-            .chain(slide.base.freeform_interaction.as_ref().map(|_| slide.id().clone()))
-            .collect();
+        let keys = || self.questions_on(slide).into_iter().map(|q| &q.base.id).chain(slide.base.freeform_interaction.as_ref().map(|_| slide.id()));
         match &slide.base.completion_rule {
             None | Some(SlideCompletionRule::Visited) => self.state.visited.contains(slide.id()),
             Some(SlideCompletionRule::Duration { minimum_ms }) => {
@@ -1875,11 +1932,10 @@ impl Player {
             Some(SlideCompletionRule::MediaComplete { object_id }) => {
                 self.state.completed_slides.contains(slide.id()) || self.state.media_done.contains(object_id)
             }
-            Some(SlideCompletionRule::InteractionAttempted) => keys.iter().any(answered),
-            Some(SlideCompletionRule::AllInteractions) => keys.iter().all(answered),
+            Some(SlideCompletionRule::InteractionAttempted) => keys().any(answered),
+            Some(SlideCompletionRule::AllInteractions) => keys().all(answered),
             Some(SlideCompletionRule::ScoreAtLeast { minimum }) => {
-                let (earned, possible) = keys
-                    .iter()
+                let (earned, possible) = keys()
                     .filter_map(|k| self.state.answers.get(k))
                     .fold((0.0, 0.0), |(e, p), r| (e + r.grade.earned, p + r.grade.possible));
                 possible > 0.0 && earned / possible * 100.0 >= *minimum

@@ -1918,3 +1918,43 @@ fn a_trigger_can_branch_on_the_score_reaching_the_pass_mark() {
     answer(&mut p, 111, true);
     assert_eq!(p.state().variables.get(&iid(60)), Some(&ScalarValue::Bool(true)));
 }
+
+#[test]
+fn a_trigger_that_leaves_the_slide_keeps_the_other_answers_of_a_set() {
+    let q = |n: u32| json!({ "id": id(n), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true });
+    let c = course(
+        vec![
+            json!({ "id": id(10), "name": "Pool", "type": "quiz-pool", "poolId": id(90),
+                "triggers": [{ "id": id(50), "event": { "type": "quizPass" }, "actions": [{ "type": "nextSlide" }] }] }),
+            slide(11, json!({})),
+        ],
+        json!({ "questionPools": [{ "id": id(90), "name": "P", "drawCount": 3, "inOrder": true, "questions": [q(91), q(92), q(93)] }] }),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    let fx = p.handle(Input::SubmitSet { answers: (91..94).map(|n| (iid(n), Answer::TrueFalse(true))).collect() });
+    assert_eq!(fx.iter().filter(|e| matches!(e, Effect::Graded { .. })).count(), 3);
+    assert_eq!(p.score(), Some(100.0));
+    assert_eq!(entered(&fx).first(), Some(&iid(11)));
+}
+
+#[test]
+fn many_slides_on_one_large_pool_dont_slow_the_clock() {
+    let q = |n: u32| json!({ "id": id(n), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true });
+    let slides = (0..500).map(|n| json!({ "id": id(1_000 + n), "name": "Pool", "type": "quiz-pool", "poolId": id(90) })).collect();
+    let c = course_unchecked(slides, json!({ "questionPools": [{ "id": id(90), "name": "P", "drawCount": 500, "questions": (0..500).map(|n| q(5_000 + n)).collect::<Vec<_>>() }] }));
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    let from = std::time::Instant::now();
+    for _ in 0..200 {
+        p.handle(Input::Tick { ms: 16.0 });
+        p.text_values();
+    }
+    // Searching the pool again each time took over a minute in a debug build.
+    assert!(from.elapsed().as_secs() < 5, "{:?}", from.elapsed());
+    // The kept score follows the answers.
+    let first = p.slide_questions()[0].base.id.clone();
+    assert!(!p.has_scored_answers());
+    p.handle(Input::Submit { id: first, answer: Answer::TrueFalse(true) });
+    assert!(p.has_scored_answers() && p.score() == Some(0.2), "{:?}", p.score());
+}
