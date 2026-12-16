@@ -36,21 +36,24 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
             }
             span { class: "studio-spacer" }
             super::interface::InterfaceSwitch {}
-            button { r#type: "button", class: if (ui.notes)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.notes)() { "true" } else { "false" }, onclick: move |_| ui.notes.toggle(),
+            button { r#type: "button", class: if (ui.slides_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.slides_pane)() { "true" } else { "false" }, onclick: move |_| ui.toggle(super::dock::PanelId::Slides),
+                Icon { name: "slide" } span { {tr("Slides")} }
+            }
+            button { r#type: "button", class: if (ui.notes)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.notes)() { "true" } else { "false" }, onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Notes),
                 Icon { name: "notes" } span { {tr("Notes")} }
             }
             if !simple {
                 button { r#type: "button", class: if (ui.story)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.story)() { "true" } else { "false" }, title: tr("Story View"), onclick: move |_| ui.story.toggle(),
                     Icon { name: "story" } span { {tr("Story")} }
                 }
-                button { r#type: "button", class: if (ui.layers_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.layers_pane)() { "true" } else { "false" }, onclick: move |_| ui.layers_pane.toggle(),
+                button { r#type: "button", class: if (ui.layers_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.layers_pane)() { "true" } else { "false" }, onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Layers),
                     Icon { name: "layers" } span { {tr("Layers")} }
                 }
-                button { r#type: "button", class: if (ui.timeline)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.timeline)() { "true" } else { "false" }, onclick: move |_| ui.timeline.toggle(),
+                button { r#type: "button", class: if (ui.timeline)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.timeline)() { "true" } else { "false" }, onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Timeline),
                     Icon { name: "timeline" } span { {tr("Timeline")} }
                 }
             }
-            button { r#type: "button", class: if (ui.format_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.format_pane)() { "true" } else { "false" }, onclick: move |_| ui.format_pane.toggle(),
+            button { r#type: "button", class: if (ui.format_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.format_pane)() { "true" } else { "false" }, onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Format),
                 Icon { name: "format-pane" } span { {tr("Format")} }
             }
             // The Classic layout also has icons beside the view tabs.

@@ -12,12 +12,11 @@ test('Classic is a ribbon app: File, tabs, groups, open views and a docked panel
   await expect(tabs).toHaveText(['Home', 'Insert', 'Slides', 'Design', 'Transitions', 'Animations', 'View', 'Help']);
   await expect(page.getByRole('group', { name: 'Clipboard' })).toBeVisible();
   await expect(page.getByRole('tablist', { name: 'Open views' })).toBeVisible();
-  // The side panel is docked, with Triggers and Slide Properties in sections.
-  const dock = page.getByRole('complementary', { name: 'Side panel' });
-  await expect(dock.getByRole('button', { name: 'Triggers', exact: true })).toHaveAttribute('aria-expanded', 'true');
-  await expect(dock.getByRole('button', { name: 'Slide Properties' })).toHaveAttribute('aria-expanded', 'true');
-  await dock.getByRole('button', { name: 'Triggers', exact: true }).click();
-  await expect(dock.getByRole('button', { name: 'Triggers', exact: true })).toHaveAttribute('aria-expanded', 'false');
+  // Triggers and Format are docked on the right, one above the other.
+  const right = page.getByRole('group', { name: 'Panels on the right' });
+  await expect(right.getByRole('tab')).toHaveText(['Triggers', 'Format']);
+  await right.getByRole('button', { name: 'Close Triggers' }).click();
+  await expect(right.getByRole('tab')).toHaveText(['Format']);
 });
 
 test('the arrow keys move between tabs, and a button on a tab does its job', async ({ page }) => {
@@ -55,7 +54,7 @@ for (const width of [1600, 1280, 1100]) {
     await page.setViewportSize({ width, height: 800 });
     await openCourse(page, 'workplace-safety');
     for (const name of ['Home', 'Insert', 'Slides', 'Design', 'Transitions', 'Animations', 'View', 'Help']) {
-      await page.getByRole('tab', { name, exact: true }).click();
+      await page.getByRole('tablist', { name: 'Ribbon' }).getByRole('tab', { name, exact: true }).click();
       const body = page.locator('#ribbon-panel');
       await expect(body).toBeVisible();
       // Let the groups measure themselves and fold.
@@ -127,7 +126,7 @@ test('the status bar keeps the labelled Desktop and Phone toggle in the Classic 
 
 test('the inspector shows a theme colour by name, never as var(--pd-…)', async ({ page }) => {
   await openCourse(page, 'workplace-safety');
-  const dock = page.getByRole('complementary', { name: 'Side panel' });
+  const dock = page.getByRole('complementary', { name: 'Format' });
   await expect(dock.getByText('Background', { exact: true })).toBeVisible();
   const values = await dock.locator('input[type=text]').evaluateAll((els) => els.map((e) => (e as HTMLInputElement).value));
   expect(values).toContain('Theme text');

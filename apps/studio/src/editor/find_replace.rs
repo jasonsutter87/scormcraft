@@ -59,8 +59,8 @@ pub(super) fn go_to(mut doc: Doc, mut ui: Ui, t: &CourseText) {
     let block = t.block.clone().filter(|b| find_block(&doc.course.peek(), b).is_some());
     doc.select(block.into_iter().collect());
     match t.kind {
-        TextKind::Notes => ui.notes.set(true),
-        _ => ui.format_pane.set(true),
+        TextKind::Notes => ui.show(crate::editor::dock::PanelId::Notes),
+        _ => ui.show(crate::editor::dock::PanelId::Format),
     }
     ui.find_dialog.set(false);
 }

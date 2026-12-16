@@ -16,7 +16,7 @@ mod transitions;
 pub(super) use commands::TabId;
 pub(super) use home::SHAPES;
 pub(super) use insert::upload_and_insert as insert_picture;
-pub(super) use office::{is_office, Dock, DocTabs, OfficeTop};
+pub(super) use office::{is_office, DocTabs, OfficeTop};
 
 use dioxus::prelude::*;
 

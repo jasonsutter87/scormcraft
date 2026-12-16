@@ -1,6 +1,6 @@
 //! The course editor, laid out like PowerPoint: the ribbon on top, slide
 //! thumbnails on the left, the canvas with notes and timeline below it, an
-//! optional Format pane on the right, and the status bar along the bottom.
+//! panels docked around the slide (see `dock`), and the status bar along the bottom.
 //! All of it works on one shared document.
 //!
 //! Every change goes through [`Doc::edit`] as a `scormcraft_edit::Op`, so undo,
@@ -26,6 +26,7 @@ pub(crate) mod color_fixes;
 mod cues;
 mod designs;
 mod dialog;
+mod dock;
 mod effects;
 mod find_replace;
 mod save_theme;
@@ -49,7 +50,6 @@ mod review;
 mod review_file;
 mod ribbon;
 mod slide_props;
-mod splitter;
 mod styles;
 mod statusbar;
 mod story;
@@ -355,8 +355,10 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     // Pop-out windows go with the editor.
     use_drop(move || popout::dock_all(ui));
 
-    // The Classic skin lays the editor out like an Office app (ribbon, docked
-    // side panel); the others float their panels over the canvas.
+    dock::use_layout(ui);
+
+    // The Classic skin lays the editor out like an Office app, with a ribbon;
+    // the others have a floating toolbar.
     let office = ribbon::is_office();
     let simple = interface::simple();
     let show = move |p| interface::pane_visible(p, simple);
@@ -373,44 +375,26 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             } else {
                 ribbon::Ribbon {}
             }
-            div { class: "editor-main",
-                thumbnails::Thumbnails {}
-                if show(interface::Pane::Layers) && (ui.layers_pane)() && !popout::is_out(ui, ui::Popout::Layers) {
-                    layers::LayersPane {}
-                }
+            div { id: dock::MAIN_ID, class: "editor-main",
+                onpointermove: move |e| dock::follow(ui, &e),
+                onpointerup: move |_| dock::release(ui),
+                onpointercancel: move |_| { dock::cancel_drag(ui); },
+                dock::DockArea { side: dock::Side::Left }
                 div { class: "editor-center",
+                    dock::DockArea { side: dock::Side::Top }
                     interface::AdvancedNotice {}
                     if (ui.phone_view)() {
                         phone_view::PhoneCanvas {}
                     } else {
                         canvas::Canvas {}
                     }
-                    if (ui.notes)() && !popout::is_out(ui, ui::Popout::Notes) {
-                        notes::NotesPane {}
-                    }
-                    if show(interface::Pane::Timeline) && (ui.timeline)() && !popout::is_out(ui, ui::Popout::Timeline) {
-                        timeline::TimelinePane {}
-                    }
+                    dock::DockArea { side: dock::Side::Bottom }
                 }
-                if office {
-                    ribbon::Dock {}
-                    if show(interface::Pane::Story) && (ui.story)() {
-                        story::StoryView {}
-                    }
-                } else {
-                    if (ui.format_pane)() && !popout::is_out(ui, ui::Popout::Format) {
-                        inspector::Inspector {}
-                    }
-                    if show(interface::Pane::Animation) && (ui.animation_pane)() {
-                        animation_pane::AnimationPane {}
-                    }
-                    if show(interface::Pane::Triggers) && (ui.triggers_pane)() {
-                        triggers::TriggersPane {}
-                    }
-                    if (ui.review_pane)() {
-                        review::ReviewPane {}
-                    }
+                dock::DockArea { side: dock::Side::Right }
+                if office && show(interface::Pane::Story) && (ui.story)() {
+                    story::StoryView {}
                 }
+                dock::Floats {}
             }
             statusbar::StatusBar { on_issues: move |_| { let mut b = ui.backstage; b.set(true); } }
             if (ui.backstage)() {
@@ -465,6 +449,7 @@ fn shortcuts(mut doc: Doc, mut ui: ui::Ui, e: KeyboardEvent) {
             ui.preview_from.set(e.modifiers().shift().then(|| doc.slide.peek().clone()));
             doc.previewing.set(true);
         }
+        Key::Escape if dock::cancel_drag(ui) => {}
         // The innermost thing open closes first: the slide show, dialogs, then Story View.
         Key::Escape if *doc.previewing.peek() => doc.previewing.set(false),
         Key::Escape if *ui.voiceover.peek() => ui.voiceover.set(false),

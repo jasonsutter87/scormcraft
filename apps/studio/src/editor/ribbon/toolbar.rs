@@ -61,13 +61,13 @@ pub fn Toolbar() -> Element {
                 Tool { icon: "transition", label: tr("Transitions"), title: tr("How this slide comes in"),
                     active: panel == Some(Panel::Transitions), onclick: move |_| ui.toggle_panel(Panel::Transitions) }
                 Tool { icon: "animation", label: tr("Animate"), title: tr("Effects, timing and motion paths"),
-                    active: (ui.animation_pane)(), onclick: move |_| ui.animation_pane.toggle() }
+                    active: (ui.animation_pane)(), onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Animation) }
             }
             Tool { icon: "mic", label: tr("Voiceover"), title: tr("Narration and subtitles for this slide"),
                 active: (ui.voiceover)(), onclick: move |_| ui.voiceover.set(true) }
             if !simple {
-                Tool { icon: "timeline", title: tr("Timeline"), active: timeline, onclick: move |_| ui.timeline.toggle() }
-                Tool { icon: "layers", title: tr("Layers"), active: (ui.layers_pane)(), onclick: move |_| ui.layers_pane.toggle() }
+                Tool { icon: "timeline", title: tr("Timeline"), active: timeline, onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Timeline) }
+                Tool { icon: "layers", title: tr("Layers"), active: (ui.layers_pane)(), onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Layers) }
                 Tool { icon: "story", label: tr("Story"), title: tr("Story View: every scene and where it leads"), onclick: move |_| ui.story.set(true) }
                 Tool { icon: "trigger", label: tr("Triggers"), title: tr("Triggers: make the slide react (⌘⇧T)"),
                     active: (ui.triggers_pane)(), onclick: move |_| triggers::toggle_pane(ui) }
@@ -103,14 +103,16 @@ fn MoreMenu() -> Element {
             }
             MenuItem { icon: "mic", label: tr("Voiceover and subtitles…"), onclick: move |_| ui.voiceover.set(true) }
             hr {}
-            MenuItem { icon: "notes", label: if (ui.notes)() { tr("Hide notes") } else { tr("Show notes") }, onclick: move |_| ui.notes.toggle() }
+            MenuItem { icon: "slide", label: if (ui.slides_pane)() { tr("Hide slides") } else { tr("Show slides") }, onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Slides) }
+            MenuItem { icon: "notes", label: if (ui.notes)() { tr("Hide notes") } else { tr("Show notes") }, onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Notes) }
             if !interface::simple() {
                 MenuItem { icon: "variable", label: tr("Variables…"), onclick: move |_| ui.variables_dialog.set(true) }
                 MenuItem { icon: "trigger", label: tr("All triggers…"), onclick: move |_| ui.trigger_list.set(true) }
             }
             MenuItem { icon: "settings", label: tr("Appearance…"), onclick: move |_| crate::skin::store::open_appearance() }
             MenuItem { icon: "info", label: tr("About SCORMCraft…"), onclick: move |_| ui.about_dialog.set(true) }
-            MenuItem { icon: "format-pane", label: if (ui.format_pane)() { tr("Hide format pane") } else { tr("Show format pane") }, onclick: move |_| ui.format_pane.toggle() }
+            MenuItem { icon: "format-pane", label: if (ui.format_pane)() { tr("Hide format pane") } else { tr("Show format pane") }, onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Format) }
+            MenuItem { icon: "undo", label: tr("Reset panels"), onclick: move |_| ui.reset_panels() }
             hr {}
             GridMenuItems {}
         }

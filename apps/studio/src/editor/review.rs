@@ -99,7 +99,7 @@ fn can_share() -> bool {
 /// The top bar's Review button, with the unseen count.
 #[component]
 pub fn ReviewButton() -> Element {
-    let mut ui = use_context::<Ui>();
+    let ui = use_context::<Ui>();
     let review = use_context::<Review>();
     let unseen = (review.unseen)();
     let open = review.open();
@@ -115,16 +115,7 @@ pub fn ReviewButton() -> Element {
             class: if active { "studio-button ghost review-button active" } else { "studio-button ghost review-button" },
             title: "{title}",
             "aria-pressed": if active { "true" } else { "false" },
-            onclick: move |_| {
-                let now = !*ui.review_pane.peek();
-                ui.review_pane.set(now);
-                if now && crate::skin::store::layout() != crate::skin::Layout::Ribbon {
-                    // The Review pane takes the right side.
-                    ui.format_pane.set(false);
-                    ui.animation_pane.set(false);
-                    ui.triggers_pane.set(false);
-                }
-            },
+            onclick: move |_| ui.toggle(super::dock::PanelId::Review),
             Icon { name: "comment" }
             span { {tr("Review")} }
             if unseen > 0 {
@@ -145,7 +136,6 @@ enum Tab {
 #[component]
 pub fn ReviewPane() -> Element {
     let doc = use_context::<Doc>();
-    let mut ui = use_context::<Ui>();
     let review = use_context::<Review>();
     let mut tab = use_signal(|| Tab::Comments);
     let share = can_share();
@@ -166,12 +156,7 @@ pub fn ReviewPane() -> Element {
     let link_count = review.links.read().iter().filter(|l| l.live).count();
     rsx! {
         aside { class: "studio-inspector review-pane", "aria-label": tr("Review"),
-            div { class: "pane-title",
-                span { {tr("Review")} }
-                button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: move |_| ui.review_pane.set(false),
-                    Icon { name: "close" }
-                }
-            }
+            super::dock::PaneTitle { panel: super::dock::PanelId::Review }
             div { class: "review-tabs", role: "tablist",
                 button { r#type: "button", role: "tab", "aria-selected": if tab() == Tab::Comments { "true" } else { "false" },
                     onclick: move |_| tab.set(Tab::Comments),

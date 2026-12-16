@@ -8,6 +8,7 @@ use scormcraft_core::schema::Block;
 use scormcraft_core::Id;
 
 use crate::i18n::tr;
+use super::dock::{Layout, PanelId};
 use super::ribbon::TabId;
 use super::triggers::TriggerDraft;
 
@@ -39,19 +40,20 @@ pub enum Zoom {
 /// Zoom steps offered by the status bar's − and + buttons.
 pub const ZOOM_STEPS: [u32; 9] = [25, 33, 50, 66, 75, 100, 125, 150, 200];
 
-/// A pane that can be popped out into a window of its own.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum Popout {
-    Notes,
-    Layers,
-    Timeline,
-    Format,
-}
-
 #[derive(Clone, Copy)]
 pub struct Ui {
     /// Panes out in windows of their own (see `popout.rs`).
-    pub popped: Signal<BTreeSet<Popout>>,
+    pub popped: Signal<BTreeSet<PanelId>>,
+    /// Where the panels are (see `dock`).
+    pub docks: Signal<Layout>,
+    /// The panel being dragged by its tab.
+    pub dock_drag: Signal<Option<super::dock::Drag>>,
+    /// The panel whose tab takes the keyboard when it next appears.
+    pub dock_focus: Signal<Option<PanelId>>,
+    /// Where a panel went, said to a screen reader.
+    pub dock_said: Signal<String>,
+    /// The list of slides is open.
+    pub slides_pane: Signal<bool>,
     /// The floating panel under the toolbar, if one is open.
     pub panel: Signal<Option<Panel>>,
     /// Simple interface in use; the pop-out windows redraw on it (see `interface.rs`).
@@ -105,8 +107,6 @@ pub struct Ui {
     pub story: Signal<bool>,
     /// The Layers panel beside the canvas.
     pub layers_pane: Signal<bool>,
-    /// The timeline's height in px, set by dragging the handle above it.
-    pub timeline_height: Signal<f64>,
     /// Layers painted on the canvas besides the one being edited (which is
     /// `Doc::active_layer`). A view setting, not saved.
     pub layer_eyes: Signal<BTreeSet<Id>>,
@@ -156,11 +156,15 @@ impl Ui {
         let docked = crate::skin::store::layout() == crate::skin::Layout::Ribbon;
         Self {
             popped: Signal::new(BTreeSet::new()),
+            docks: Signal::new(Layout::first(docked)),
+            dock_drag: Signal::new(None),
+            dock_focus: Signal::new(None),
+            dock_said: Signal::new(String::new()),
+            slides_pane: Signal::new(true),
             panel: Signal::new(None),
             interface: Signal::new(super::interface::simple_now()),
             backstage: Signal::new(false),
-            // In the Classic layout these are the docked panel's sections,
-            // open from the start.
+            // The Classic skin begins with these two open (see `dock::first_open`).
             format_pane: Signal::new(docked),
             triggers_pane: Signal::new(docked),
             trigger_editor: Signal::new(None),
@@ -188,7 +192,6 @@ impl Ui {
             preview_from: Signal::new(None),
             story: Signal::new(false),
             layers_pane: Signal::new(false),
-            timeline_height: Signal::new(220.0),
             layer_eyes: Signal::new(BTreeSet::new()),
             slide_props: Signal::new(None),
             layer_props: Signal::new(None),

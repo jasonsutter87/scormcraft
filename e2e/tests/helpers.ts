@@ -104,6 +104,12 @@ export async function waitSaved(page: Page) {
 }
 
 /** Every slide's id in course order, from the saved course. */
+/** A panel's own menu: move it, float it, or open it in a window. */
+export async function panelMenu(page: Page, panel: string, item: string) {
+  await page.getByRole('button', { name: `Move or float ${panel}`, exact: true }).click();
+  await page.getByRole('menuitem', { name: item, exact: true }).click();
+}
+
 export function slideIds(course: any): string[] {
   return course.course.scenes.flatMap((s: any) => s.slides.map((x: any) => x.id));
 }
