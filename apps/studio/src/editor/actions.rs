@@ -100,7 +100,7 @@ pub fn insert_block(doc: Doc, mut kind: BlockKind, size: Size) {
     let Some(slide) = doc.current_slide() else { return };
     // Black words on a dark slide can't be seen.
     if let BlockKind::Text { style, .. } = &mut kind {
-        if let Some(color) = scormcraft_a11y::text_color_on(&slide, &doc.course.peek().theme, &style.color) {
+        if let Some(color) = scormcraft_a11y::text_color_on(&doc.course.peek(), &slide, &style.color) {
             style.color = color;
         }
     }
