@@ -375,10 +375,11 @@ struct OpenFeedback {
 }
 
 /// The first picked choice with feedback of its own.
-fn own_feedback<'a>(q: &'a Question, answer: &Answer) -> Option<&'a AnswerChoice> {
+fn own_feedback<'a>(q: &'a Question, answer: &Answer, correct: bool) -> Option<&'a AnswerChoice> {
     match (&q.kind, answer) {
         (QuestionKind::MultipleChoice { choices, .. }, Answer::Choices(picked)) => {
-            choices.iter().find(|c| picked.contains(&c.id) && (c.feedback.is_some() || c.feedback_layer.is_some()))
+            // Of several, one that says what the verdict does.
+            choices.iter().find(|c| picked.contains(&c.id) && (picked.len() == 1 || c.correct == correct) && (c.feedback.is_some() || c.feedback_layer.is_some()))
         }
         _ => None,
     }
@@ -1820,7 +1821,7 @@ impl Player {
         let attempts_left = limit.map(|l| l - attempts);
         let correct = grade.correct;
         let retry = !correct && attempts_left != Some(0);
-        let layer = match question.as_ref().and_then(|q| own_feedback(q, &answer)) {
+        let layer = match question.as_ref().and_then(|q| own_feedback(q, &answer, correct)) {
             // The answer has feedback of its own: its layer, or its words in
             // the player's message.
             Some(choice) => choice.feedback_layer.as_ref(),

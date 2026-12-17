@@ -303,8 +303,9 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
                 .take(MAX_STEPS + 1)
                 .collect();
             let steps: Vec<String> = decl.correct.iter().take(MAX_STEPS + 1).filter_map(|v| choices.iter().find(|(id, _)| id == v).map(|(_, t)| t.clone())).collect();
+            let distinct = decl.correct.iter().take(MAX_STEPS + 1).collect::<HashSet<_>>().len();
             // Only some of them in order, or a key that misses one, is another question.
-            ((2..=MAX_STEPS).contains(&steps.len()) && steps.len() == choices.len() && steps.len() == decl.correct.len()).then(|| model::sequence(&stem, &steps))
+            (distinct == steps.len() && (2..=MAX_STEPS).contains(&steps.len()) && steps.len() == choices.len() && steps.len() == decl.correct.len()).then(|| model::sequence(&stem, &steps))
         }
         other => {
             out.notes.push(format!("QTI item \"{}\" uses <{other}>, which is not supported.", model::clip(&name, 60)));
@@ -451,6 +452,9 @@ mod tests {
         assert_eq!(steps.iter().filter_map(|s| s.text.get("en")).collect::<Vec<_>>(), ["Pull", "Aim", "Sweep"]);
         // A key that leaves a step out can't be graded.
         let p = parse(&[("o.xml", &item("<value>B</value><value>A</value>"))], "o.xml");
+        assert!(p.questions.is_empty() && p.notes.len() == 1);
+        // Nor can one that names a step twice.
+        let p = parse(&[("o.xml", &item("<value>B</value><value>B</value><value>C</value>"))], "o.xml");
         assert!(p.questions.is_empty() && p.notes.len() == 1);
     }
 

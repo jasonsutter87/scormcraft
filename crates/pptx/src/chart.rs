@@ -2,10 +2,11 @@
 //! `c:numCache`), so the embedded workbook is never opened.
 
 use roxmltree::Node;
-use scormcraft_core::schema::{ChartKind, MAX_CHART_ROWS, MAX_CHART_SERIES};
+use scormcraft_core::schema::{ChartKind, MAX_CHART_LABEL, MAX_CHART_ROWS, MAX_CHART_SERIES};
 
 use crate::xml;
 
+#[derive(Clone)]
 pub struct Found {
     pub kind: ChartKind,
     pub title: Option<String>,
@@ -60,7 +61,7 @@ pub fn read(root: Node) -> Option<Found> {
             format = xml::find(val, "formatCode").map(xml::text_of).unwrap_or_default();
         }
         columns.push(points(val));
-        names.push(xml::child(*s, "tx").and_then(|t| xml::find(t, "v")).map(xml::text_of).unwrap_or_default().trim().chars().take(200).collect());
+        names.push(xml::child(*s, "tx").and_then(|t| xml::find(t, "v")).map(xml::text_of).unwrap_or_default().trim().chars().take(MAX_CHART_LABEL).collect());
     }
     let count = columns.iter().chain([&labels]).flatten().map(|(i, _)| i + 1).max()?;
     simplified |= count > MAX_CHART_ROWS;
@@ -72,7 +73,7 @@ pub fn read(root: Node) -> Option<Found> {
                 .iter()
                 .map(|c| at(c, i)?.parse::<f64>().ok().map(|v| if percent { (v * 1e8).round() / 1e6 } else { v }).filter(|v| v.is_finite() && v.abs() <= 1e12))
                 .collect();
-            (at(&labels, i).unwrap_or_else(|| (i + 1).to_string()).chars().take(200).collect(), values)
+            (at(&labels, i).unwrap_or_else(|| (i + 1).to_string()).chars().take(MAX_CHART_LABEL).collect(), values)
         })
         .collect();
     if !rows.iter().any(|r| r.1.iter().any(Option::is_some)) {

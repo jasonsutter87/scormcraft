@@ -64,7 +64,9 @@ pub async fn upload(
         return Err(ApiError::invalid("file", format!("{name} is not really {mime}: its contents are something else")));
     }
     // A drawing is read whole: a small one can take minutes to draw.
-    let drawing = mime.as_str().eq_ignore_ascii_case("image/svg+xml");
+    // Whatever it is said to be: a web host goes by the name.
+    let svg = "image/svg+xml";
+    let drawing = mime.as_str().eq_ignore_ascii_case(svg) || name.trim().to_ascii_lowercase().ends_with(".svg") || scormcraft_core::media::looks_like(svg, &head);
     if drawing {
         (&mut data).take(scormcraft_core::media::MAX_SVG as u64).read_to_end(&mut head).await.map_err(|e| ApiError::invalid("file", e.to_string()))?;
         let (whole, heavy) = scormcraft_store::cpu(move || {

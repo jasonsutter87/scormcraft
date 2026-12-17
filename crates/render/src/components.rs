@@ -409,7 +409,8 @@ fn LayerView(layer: SlideLayer) -> Element {
         _ => (0.0, 0.0),
     };
     // A dialog gets a close button, unless the course already closes it.
-    let closable = layer.is_dialog && !closes_layer(&env.course(), &layer.id);
+    // So does a question's feedback, which the question waits behind.
+    let closable = (layer.is_dialog || is_feedback(&env.course(), &layer)) && !closes_layer(&env.course(), &layer.id);
     let close_id = layer.id.clone();
     let mut effects = motion::by_object(layer.timeline.as_ref());
     let dialog_look = if layer.is_dialog { "border-radius:8px;box-shadow:0 24px 64px rgba(15,20,30,0.35);" } else { "" };
@@ -480,6 +481,27 @@ fn layer_boxes(layer: &SlideLayer, stage_w: f64, stage_h: f64, place: (f64, f64,
             format!("position:absolute;left:{}px;top:{}px;width:{stage_w}px;height:{stage_h}px;", -lx, -ty),
         ),
     }
+}
+
+/// Whether `layer` shows how a question on its slide went, with no button of
+/// its own that goes on from there.
+fn is_feedback(course: &Course, layer: &SlideLayer) -> bool {
+    use scormcraft_core::schema::{SlideKind, TriggerAction, TriggerEvent};
+    fn holds(b: &Block, id: &Id) -> bool {
+        b.id() == id || b.kind.children().into_iter().any(|c| holds(c, id))
+    }
+    let goes_on = |a: &TriggerAction| {
+        matches!(a, TriggerAction::GoToSlide { .. } | TriggerAction::GoToScene { .. } | TriggerAction::NextSlide | TriggerAction::PrevSlide | TriggerAction::ExitCourse)
+    };
+    let slide = course.slides().find(|s| matches!(&s.kind, SlideKind::Quiz { question } if question.feedback_layers().any(|l| l == &layer.id)));
+    slide.is_some_and(|s| {
+        !s.base.triggers.iter().any(|t| {
+            t.enabled
+                && t.conditions.is_empty()
+                && t.actions.iter().any(goes_on)
+                && matches!(&t.event, TriggerEvent::Click { target_id } if layer.blocks.iter().any(|b| holds(b, target_id)))
+        })
+    })
 }
 
 /// Whether a trigger anywhere hides or toggles `layer`, so the author has

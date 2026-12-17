@@ -1038,6 +1038,10 @@ pub enum ChartKind {
 
 pub const MAX_CHART_SERIES: usize = 8;
 pub const MAX_CHART_ROWS: usize = 30;
+/// Longest label of a row or series, and longest title, in characters. Each
+/// mark names its row and series, and a chart is drawn again for every frame.
+pub const MAX_CHART_LABEL: usize = 200;
+pub const MAX_CHART_TITLE: usize = 500;
 /// What goes before or after a chart's values, in characters.
 pub const MAX_CHART_UNIT: usize = 12;
 
@@ -1498,7 +1502,13 @@ impl Validate for Block {
                 }
             }
             BlockKind::Chart { title, series, rows, prefix, suffix, font_size, .. } => {
-                v.nested("title", title);
+                let words = |v: &mut Validator, field: &str, text: &BlockLocalizedString, max: usize| {
+                    v.nested(field, text);
+                    v.at(field, |v| text.0.iter().for_each(|(lang, s)| v.max_len(lang.as_str(), s, max)));
+                };
+                if let Some(t) = title {
+                    words(v, "title", t, MAX_CHART_TITLE);
+                }
                 v.count("series", series.len(), 1, MAX_CHART_SERIES);
                 v.count("rows", rows.len(), 1, MAX_CHART_ROWS);
                 v.max_len("prefix", prefix, MAX_CHART_UNIT);
@@ -1506,13 +1516,13 @@ impl Validate for Block {
                 v.range("fontSize", *font_size, 6.0, 200.0);
                 v.at("series", |v| {
                     for (i, s) in series.iter().enumerate() {
-                        v.at(i, |v| v.nested("label", &s.label));
+                        v.at(i, |v| words(v, "label", &s.label, MAX_CHART_LABEL));
                     }
                 });
                 v.at("rows", |v| {
                     for (i, r) in rows.iter().enumerate() {
                         v.at(i, |v| {
-                            v.nested("label", &r.label);
+                            words(v, "label", &r.label, MAX_CHART_LABEL);
                             if r.values.len() != series.len() {
                                 v.error("values", "must have one value per series");
                             }
@@ -2109,5 +2119,18 @@ mod tests {
         assert!(with_extras(1, own).check().is_err(), "no states of its own");
         let sizes = crate::schema::expand::Expansion::from_components(&[]);
         assert_eq!(sizes.blocks_size(&[with_extras(7, shape)]), 8, "the object and the seven its state draws");
+    }
+
+    #[test]
+    fn a_charts_words_have_a_limit_of_their_own() {
+        let chart = |label: usize, title: usize| {
+            let raw = json!({ "id": uuid(1), "type": "chart", "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 }, "title": { "en": "t".repeat(title) }, "series": [{ "label": { "en": "s".repeat(label) } }],
+                "rows": [{ "label": { "en": "r".repeat(label) }, "values": [1] }] });
+            let mut v = Validator::default();
+            v.nested("", &serde_json::from_value::<Block>(raw).unwrap());
+            v.issues().iter().filter(|i| i.to_string().contains("must be at most")).count()
+        };
+        assert_eq!(chart(MAX_CHART_LABEL, MAX_CHART_TITLE), 0);
+        assert_eq!(chart(MAX_CHART_LABEL + 1, MAX_CHART_TITLE + 1), 3);
     }
 }

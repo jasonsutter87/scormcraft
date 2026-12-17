@@ -18,10 +18,10 @@ pub(crate) fn worker(course: &Course, files: &[(String, Vec<u8>)]) -> Result<Vec
     // from one build of SCORMCraft to the next: it only costs a fresh copy.
     let mut hash = std::collections::hash_map::DefaultHasher::new();
     files.hash(&mut hash);
-    let names: Vec<&str> = files.iter().map(|(p, _)| p.as_str()).collect();
+    let sizes: std::collections::BTreeMap<&str, usize> = files.iter().map(|(p, b)| (p.as_str(), b.len())).collect();
     let js = WORKER
         .replacen("/*COURSE*/ \"\"", &serde_json::to_string(course.id.as_str())?, 1)
         .replacen("/*VERSION*/ \"\"", &format!("\"{:016x}\"", hash.finish()), 1)
-        .replacen("/*FILES*/ []", &serde_json::to_string(&names)?, 1);
+        .replacen("/*FILES*/ {}", &serde_json::to_string(&sizes)?, 1);
     Ok(js.into_bytes())
 }

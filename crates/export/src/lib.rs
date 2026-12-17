@@ -455,8 +455,9 @@ mod tests {
         assert!(String::from_utf8_lossy(&files["index.html"]).contains(r#"<meta name="scormcraft-offline" content="scormcraft-offline.js"></head>"#));
         let js = String::from_utf8_lossy(&files[offline::PATH]).into_owned();
         let line = |start: &str| js.lines().find_map(|l| l.strip_prefix(start)).unwrap().trim_end_matches(';').to_owned();
-        let mut listed: Vec<String> = serde_json::from_str(&line("const FILES = ")).unwrap();
-        listed.sort();
+        let sizes: std::collections::BTreeMap<String, usize> = serde_json::from_str(&line("const FILES = ")).unwrap();
+        assert!(sizes.iter().all(|(p, n)| files[p].len() == *n));
+        let listed: Vec<String> = sizes.into_keys().collect();
         let there: Vec<&String> = files.keys().filter(|p| *p != offline::PATH && *p != manifest::PATH).collect();
         assert_eq!(listed.iter().collect::<Vec<_>>(), there);
         assert!(line("const COURSE = ").contains(c.id.as_str()));
