@@ -10,10 +10,11 @@
 "use strict";
 const COURSE = "scormcraft-offline:" + /*COURSE*/ "" + ":";
 const CACHE = COURSE + /*VERSION*/ "";
-const FILES = /*FILES*/ [];
+// Each file and its size in bytes.
+const FILES = /*FILES*/ {};
 
 const HOME = new URL(self.registration.scope);
-const known = new Set(FILES);
+const known = new Set(Object.keys(FILES));
 
 /** The listed file a URL names, or null. */
 function fileAt(url) {
@@ -39,15 +40,19 @@ async function keep(cache, file) {
   // hosts do send index.html to the folder itself.
   const moved = res.redirected && !(file === "index.html" && new URL(res.url).pathname === HOME.pathname);
   if (res.status !== 200 || moved) throw new Error(file + ": " + res.status);
+  const body = await res.blob();
+  // Some say so with a plain 200. A host may add to the page, not to the rest.
+  const ours = file === "index.html" ? (await body.text()).includes("scormcraft-offline") : body.size === FILES[file];
+  if (!ours) throw new Error(file + ": not the file that was exported");
   const headers = new Headers(res.headers);
   for (const h of ["content-encoding", "content-length", "transfer-encoding"]) headers.delete(h);
-  await cache.put(key(file), new Response(await res.blob(), { headers }));
+  await cache.put(key(file), new Response(body, { headers }));
 }
 
 let keeping = null;
 async function keepAll() {
   const cache = await caches.open(CACHE);
-  for (const file of FILES) await keep(cache, file);
+  for (const file of known) await keep(cache, file);
   // This version is whole, so older ones of the course can go.
   for (const name of await caches.keys()) {
     if (name.startsWith(COURSE) && name !== CACHE) await caches.delete(name);

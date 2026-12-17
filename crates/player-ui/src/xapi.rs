@@ -16,6 +16,8 @@ use scormcraft_player::xapi::{self, Launch, Now, Object, Outcome, Sent, Verb};
 use web_sys::wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Headers, RequestInit, Response};
 
+use crate::lms::Delivery;
+
 /// An xAPI launch and the learner's saved place, read before the player
 /// starts, so it can open where they left off.
 #[derive(Clone, PartialEq)]
@@ -62,6 +64,11 @@ struct Queue {
     /// The newest resume state, and whether the LRS is known not to have it.
     state: RefCell<String>,
     state_unsaved: Cell<bool>,
+    /// Requests on their way.
+    busy: Cell<usize>,
+    /// The LRS won't take the newest state, or a statement.
+    state_lost: Cell<bool>,
+    lost: Cell<bool>,
 }
 
 impl Queue {
@@ -76,14 +83,25 @@ impl Queue {
             // One of them did arrive the last time, though its answer didn't:
             // the LRS refuses the lot. On their own, only that one is refused.
             Sending::Refused(409) if batch.len() > 1 => {
-                for (i, one) in batch.iter().enumerate() {
-                    if matches!(self.post(std::slice::from_ref(one)).await, Sending::Later) {
-                        self.put_back(batch[i..].to_vec());
-                        return;
-                    }
-                }
+                self.one_by_one(batch).await;
             }
-            Sending::Done | Sending::Refused(_) => {}
+            // So is one that the LRS finds fault with.
+            Sending::Refused(_) if batch.len() > 1 => self.one_by_one(batch).await,
+            Sending::Refused(409) | Sending::Done => {}
+            Sending::Refused(_) => self.lost.set(true),
+        }
+    }
+
+    async fn one_by_one(&self, batch: Vec<serde_json::Value>) {
+        for (i, one) in batch.iter().enumerate() {
+            match self.post(std::slice::from_ref(one)).await {
+                Sending::Later => {
+                    self.put_back(batch[i..].to_vec());
+                    return;
+                }
+                Sending::Refused(409) | Sending::Done => {}
+                Sending::Refused(_) => self.lost.set(true),
+            }
         }
     }
 
@@ -95,15 +113,21 @@ impl Queue {
     fn put_last(&self, due: impl Iterator<Item = serde_json::Value>) {
         let mut waiting = self.waiting.borrow_mut();
         waiting.extend(due);
-        waiting.truncate(MAX_WAITING);
+        Self::cut(&mut waiting);
     }
 
     /// Back in front of anything said since.
     fn put_back(&self, mut batch: Vec<serde_json::Value>) {
         let mut waiting = self.waiting.borrow_mut();
         batch.append(&mut waiting);
-        batch.truncate(MAX_WAITING);
+        Self::cut(&mut batch);
         *waiting = batch;
+    }
+
+    /// The oldest go first: the newest say how the course ended.
+    fn cut(list: &mut Vec<serde_json::Value>) {
+        let over = list.len().saturating_sub(MAX_WAITING);
+        list.drain(..over);
     }
 
     async fn save_state(&self, state: String) {
@@ -113,6 +137,7 @@ impl Queue {
         // An older save that comes back late says nothing about the newest.
         if *self.state.borrow() == state {
             self.state_unsaved.set(matches!(sending, Sending::Later));
+            self.state_lost.set(matches!(sending, Sending::Refused(_)));
         }
     }
 }
@@ -134,6 +159,9 @@ impl Link {
             waiting: RefCell::default(),
             state: RefCell::default(),
             state_unsaved: Cell::new(false),
+            busy: Cell::new(0),
+            state_lost: Cell::new(false),
+            lost: Cell::new(false),
         });
         let link = Rc::new(Link { launch: start.launch, course, sent: RefCell::new(Sent::default()), queue });
         let title = link.title();
@@ -175,10 +203,23 @@ impl Link {
         self.queue.state_unsaved.get() || !self.queue.waiting.borrow().is_empty()
     }
 
+    /// How what was reported stands.
+    pub(crate) fn delivery(&self) -> Delivery {
+        let q = &self.queue;
+        if q.busy.get() > 0 {
+            Delivery::Sending
+        } else if q.state_unsaved.get() || !q.waiting.borrow().is_empty() {
+            Delivery::Waiting
+        } else if q.lost.get() || q.state_lost.get() {
+            Delivery::Lost
+        } else {
+            Delivery::Saved
+        }
+    }
+
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn send_again(&self) {
-        let queue = self.queue.clone();
-        wasm_bindgen_futures::spawn_local(async move {
+        self.run(|queue| async move {
             queue.send().await;
             if queue.state_unsaved.get() {
                 let state = queue.state.borrow().clone();
@@ -202,8 +243,7 @@ impl Link {
         let due = self.sent.borrow_mut().next(&now, &title);
         self.send(due);
         let state = progress.suspend_data.to_owned();
-        let queue = self.queue.clone();
-        wasm_bindgen_futures::spawn_local(async move { queue.save_state(state).await });
+        self.run(|queue| async move { queue.save_state(state).await });
     }
 
     /// The session is over.
@@ -225,8 +265,18 @@ impl Link {
         let lang = self.lang();
         let stamp = js_sys::Date::new_0().to_iso_string().as_string().unwrap_or_default();
         self.queue.put_last(due.iter().map(|(verb, object, outcome)| xapi::statement(&self.launch, *verb, object, outcome, &uuid(), &stamp, &lang)));
+        self.run(|queue| async move { queue.send().await });
+    }
+
+    /// Do `work` in the background, counted as on its way until it is done.
+    fn run<F: std::future::Future<Output = ()> + 'static>(&self, work: impl FnOnce(Rc<Queue>) -> F) {
         let queue = self.queue.clone();
-        wasm_bindgen_futures::spawn_local(async move { queue.send().await });
+        queue.busy.set(queue.busy.get() + 1);
+        let work = work(queue.clone());
+        wasm_bindgen_futures::spawn_local(async move {
+            work.await;
+            queue.busy.set(queue.busy.get() - 1);
+        });
     }
 }
 
@@ -273,7 +323,9 @@ async fn fetch(launch: &Launch, method: &str, url: &str, body: Option<(&str, &st
             if status != 404 {
                 web_sys::console::warn_1(&format!("scormcraft: the LRS answered {status} to {method}").into());
             }
-            Err(if matches!(status, 408 | 429 | 500..) { Sending::Later } else { Sending::Refused(status) })
+            // A launch that has run out can be renewed where it came from, so
+            // 401 and 403 are tried again too.
+            Err(if matches!(status, 401 | 403 | 408 | 429 | 500..) { Sending::Later } else { Sending::Refused(status) })
         }
         None => {
             web_sys::console::warn_1(&"scormcraft: could not reach the LRS".into());

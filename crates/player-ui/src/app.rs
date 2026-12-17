@@ -23,7 +23,7 @@ use crate::focus;
 use crate::prefs::{self, CaptionLook, CaptionPrefs, Prefs};
 use crate::icons::{self, Icon};
 use crate::guard::{mobile_device, use_video_guard, GuardDialog};
-use crate::lms::{self, Lms};
+use crate::lms::{self, Delivery, Lms};
 use crate::look::look;
 use crate::narration::{Narration, Want};
 use crate::panels::{available, Popup, SideContent, SidePanel};
@@ -95,6 +95,8 @@ pub struct Ctl {
     layer_focus: Signal<Vec<Option<crate::focus::Focusable>>>,
     /// The LMS the course runs in, if any.
     lms: Signal<Option<Lms>>,
+    /// What became of the learner's progress, once they have left.
+    pub(crate) left: Signal<Option<Delivery>>,
     /// Whether the video guard's "Please wait" dialog is up.
     pub guard_open: Signal<bool>,
 }
@@ -341,13 +343,32 @@ impl Ctl {
         }
         self.track(true);
         self.narration.stop();
-        #[cfg(target_arch = "wasm32")]
-        if let Some(w) = web_sys::window() {
-            let _ = w.close();
+        if self.in_lms() {
+            self.settle();
+        } else {
+            close_window();
+            // Still here: the browser keeps a window it didn't open by script.
+            self.info(tr("You can close this window now."));
         }
-        // Still here: the browser keeps a window it didn't open by script.
-        self.info(if self.in_lms() { tr("Your progress is saved. You can close this window now.") } else { tr("You can close this window now.") });
         true
+    }
+
+    /// After the learner has left: see what became of their progress, say
+    /// so, and close the window once it has all arrived. Called until then.
+    pub(crate) fn settle(mut self) {
+        let Some(now) = self.lms.peek().as_ref().filter(|l| l.finished()).map(Lms::delivery) else { return };
+        if *self.left.peek() == Some(now) {
+            return;
+        }
+        // Between two tries it is still waiting.
+        if now == Delivery::Sending && self.left.peek().is_some() {
+            return;
+        }
+        self.left.set(Some(now));
+        self.info(left_text(now));
+        if now == Delivery::Saved {
+            close_window();
+        }
     }
 
     /// Whether the LMS can't be reached. Ending the session then would lose
@@ -357,6 +378,11 @@ impl Ctl {
         return self.in_lms() && !crate::offline::online();
         #[cfg(not(target_arch = "wasm32"))]
         false
+    }
+
+    /// Whether the LMS hasn't taken what it was last told.
+    fn behind(&self) -> bool {
+        self.lms.peek().as_ref().is_some_and(|l| matches!(l.delivery(), Delivery::Waiting | Delivery::Lost))
     }
 
     /// The connection dropped or came back. `kept`: every file of the course
@@ -775,6 +801,7 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
         narration,
         layer_focus: use_signal(Vec::new),
         lms: use_signal(|| session),
+        left: use_signal(|| None),
         guard_open: use_signal(|| false),
     }
 }
@@ -954,7 +981,8 @@ pub fn Player(
                 }
             },
             onkeydown: move |e| {
-                // Escape closes the lightbox, else the layer on top if it is a dialog.
+                // Escape closes the lightbox, else the layer on top if it is a
+                // dialog or shows how a question went.
                 // Escape the player used goes no further: a page around it
                 // (the studio's slide show) would close on it too.
                 if e.key() == Key::Escape && ctl.term.read().is_some() {
@@ -967,7 +995,7 @@ pub fn Player(
                     let top = {
                         let eng = ctl.engine.read();
                         let slide = eng.current_slide();
-                        eng.state().layers.iter().rev().find(|id| slide.base.layers.iter().any(|l| &l.id == *id && l.is_dialog)).cloned()
+                        eng.state().layers.iter().rev().find(|id| slide.base.layers.iter().any(|l| &l.id == *id && l.is_dialog) || eng.feedback_layer() == Some(*id)).cloned()
                     };
                     if let Some(layer_id) = top {
                         e.stop_propagation();
@@ -1100,6 +1128,8 @@ fn ExitDialog() -> Element {
             p {
                 if ctl.cut_off() {
                     {tr("You're offline, so your progress can't be sent yet. Keep this window open until you're back online.")}
+                } else if ctl.behind() {
+                    {left_text(Delivery::Waiting)}
                 } else {
                     {tr("Your progress is saved. Next time you'll pick up right where you left off.")}
                 }
@@ -1119,6 +1149,24 @@ fn ExitDialog() -> Element {
     }
 }
 
+/// What a learner who has left is told about their progress.
+fn left_text(now: Delivery) -> &'static str {
+    match now {
+        Delivery::Sending => tr("Your progress is being saved. Keep this window open for a moment."),
+        Delivery::Saved => tr("Your progress is saved. You can close this window now."),
+        Delivery::Waiting => tr("Your progress hasn't reached the LMS yet. Keep this window open: it is sent again until it arrives."),
+        Delivery::Lost => tr("The LMS didn't accept some of your progress. Tell the person who gave you this course."),
+    }
+}
+
+/// Close the window, which a browser only does for one a script opened.
+fn close_window() {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(w) = web_sys::window() {
+        let _ = w.close();
+    }
+}
+
 /// What shows once the learner has left.
 #[component]
 fn ExitedView() -> Element {
@@ -1128,7 +1176,7 @@ fn ExitedView() -> Element {
         div { class: "scormcraft-message", role: "status",
             div { class: "scormcraft-exited",
                 h1 { {tr("You have left the course")} }
-                p { {tr("Your progress is saved. You can close this window.")} }
+                p { {ctl.left.read().map_or_else(|| tr("Your progress is saved. You can close this window."), left_text)} }
                 // An LMS session ends for good; a course on its own can go on.
                 if !ctl.in_lms() {
                     button { r#type: "button", class: "scormcraft-button", onclick: move |_| shell.exit.set(Exit::Closed), {tr("Return to the course")} }

@@ -18,7 +18,7 @@ use crate::xml::{attr, child, children, duration_ms, flag, guid, num};
 /// Most triggers SCORMCraft keeps on one slide.
 const MAX_TRIGGERS: usize = 200;
 /// Most layers SCORMCraft keeps on one slide.
-const MAX_LAYERS: usize = 50;
+pub(crate) const MAX_LAYERS: usize = 50;
 /// Longest slide SCORMCraft keeps, in ms.
 const MAX_SLIDE_MS: f64 = 3_600_000.0;
 

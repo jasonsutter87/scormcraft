@@ -2202,6 +2202,17 @@ async fn assets_say_which_courses_use_them_and_a_used_one_cannot_be_deleted() {
 }
 
 #[tokio::test]
+async fn a_drawing_too_heavy_to_draw_is_refused_whatever_it_is_called() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let heavy = format!("<svg xmlns='http://www.w3.org/2000/svg'><filter id='f'><feGaussianBlur/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(200));
+    for (name, mime) in [("a.svg", "image/svg+xml"), ("a.svg", "application/octet-stream"), ("a.SVG", "text/plain"), ("a.bin", "application/octet-stream")] {
+        let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name={name}"), &token, Some(mime), heavy.clone())).await;
+        assert!(up.status.is_client_error(), "{name} as {mime}: {}", up.status);
+    }
+}
+
+#[tokio::test]
 async fn a_theme_packs_files_are_in_use_by_the_theme() {
     let c = client_with_builtin("1.0.0").await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;

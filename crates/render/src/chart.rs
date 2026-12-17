@@ -167,7 +167,12 @@ fn lines(s: &str, room: f64, f: f64) -> Vec<String> {
         return vec![s.to_owned()];
     }
     let words: Vec<&str> = s.split_whitespace().collect();
-    let fits = (1..words.len()).rev().find(|n| width(&words[..*n].join(" "), f) <= room);
+    let mut so_far = 0.0;
+    let ends = words.iter().enumerate().map(|(i, w)| {
+        so_far += width(w, f) + if i > 0 { width(" ", f) } else { 0.0 };
+        so_far
+    });
+    let fits = Some(ends.take_while(|w| *w <= room).count().min(words.len() - usize::from(!words.is_empty()))).filter(|n| *n > 0);
     match fits {
         Some(n) => vec![words[..n].join(" "), clip(&words[n..].join(" "), room, f)],
         None => vec![clip(s, room, f)],

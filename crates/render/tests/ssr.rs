@@ -667,6 +667,19 @@ fn a_dialog_layer_gets_a_close_button_unless_the_course_closes_it() {
     assert_eq!(open.matches("isolation:isolate").count(), 2, "{open}");
     let own = html(c(json!([{ "id": id(6), "event": { "type": "slideStart" }, "actions": [{ "type": "hideLayer", "layerId": id(5) }] }])));
     assert!(own.contains(r#"role="dialog""#) && !own.contains("scormcraft-layer-close"), "{own}");
+    // A question waits behind its feedback, so that can always be closed too.
+    let feedback = |triggers: serde_json::Value| {
+        let mut c = serde_json::to_value(c(triggers)).unwrap();
+        let slide = &mut c["scenes"][0]["slides"][0];
+        slide["type"] = json!("quiz");
+        slide["question"] = json!({ "id": id(30), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true, "feedback": { "correctLayer": id(5) } });
+        slide["layers"][0]["isDialog"] = json!(false);
+        slide["layers"][0]["blocks"] = json!([{ "id": id(31), "type": "button", "label": { "en": "On" }, "position": { "x": 0, "y": 0 }, "size": { "width": 90, "height": 40 } }]);
+        html(serde_json::from_value(c).unwrap())
+    };
+    assert!(feedback(json!([])).contains("scormcraft-layer-close"));
+    let goes = json!([{ "id": id(6), "event": { "type": "click", "targetId": id(31) }, "actions": [{ "type": "nextSlide" }] }]);
+    assert!(!feedback(goes).contains("scormcraft-layer-close"));
 }
 
 #[component]

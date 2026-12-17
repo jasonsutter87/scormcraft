@@ -1,5 +1,6 @@
 //! State shared by every slide of one import.
 
+use std::cell::RefCell;
 use std::collections::HashMap;
 
 use scormcraft_core::Id;
@@ -26,14 +27,19 @@ pub struct Deck<'p> {
     pub slide_order: Vec<Id>,
     /// `ppt/presentation.xml`, for its default text style.
     pub presentation: String,
+    /// Charts read so far, by part: many frames can show the same one.
+    charts: RefCell<HashMap<String, FoundChart>>,
 }
+
+/// A chart's title and the chart (see [`Deck::chart`]).
+type FoundChart = (Option<String>, Option<chart::Found>);
 
 impl<'p> Deck<'p> {
     pub fn new(pkg: &'p Package, slide_width_emu: f64, locale: String, presentation: String) -> Deck<'p> {
         let k = STAGE_WIDTH / slide_width_emu;
         // 96 dpi: a point is 4/3 of a CSS pixel, before scaling to the stage.
         let px_per_pt = (96.0 / 72.0) * k * EMU_PER_PX;
-        Deck { pkg, k, px_per_pt, assets: AssetSink::default(), notes: Notes::default(), locale, slide_ids: HashMap::new(), slide_order: Vec::new(), presentation }
+        Deck { pkg, k, px_per_pt, assets: AssetSink::default(), notes: Notes::default(), locale, slide_ids: HashMap::new(), slide_order: Vec::new(), presentation, charts: RefCell::default() }
     }
 
     /// Register a package file as an asset; its placeholder path.
@@ -48,7 +54,16 @@ impl<'p> Deck<'p> {
 
     /// A chart part's title, if it has one, and the chart, if it is of a kind
     /// SCORMCraft draws.
-    pub fn chart(&self, path: &str) -> (Option<String>, Option<chart::Found>) {
+    pub fn chart(&self, path: &str) -> FoundChart {
+        if let Some(found) = self.charts.borrow().get(path) {
+            return found.clone();
+        }
+        let found = self.read_chart(path);
+        self.charts.borrow_mut().insert(path.to_owned(), found.clone());
+        found
+    }
+
+    fn read_chart(&self, path: &str) -> FoundChart {
         let Some(bytes) = self.pkg.get(path) else { return (None, None) };
         let text = xml::decode(bytes);
         let Ok(doc) = xml::parse(&text) else { return (None, None) };

@@ -43,10 +43,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         for t in scene {
             match crate::xml::parse(t) {
                 Ok(d) => {
-                    nodes += d.root().descendants().len();
-                    if nodes > MAX_TOTAL_NODES {
-                        return Err(ImportError::Limit("number of objects in the project"));
-                    }
+                    count_nodes(&mut nodes, &d)?;
                     parsed.push(Some(d));
                 }
                 Err(roxmltree::Error::NodesLimitReached) => return Err(ImportError::Limit("slide size or nesting")),
@@ -57,15 +54,16 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     }
 
     // Slide layouts, whose objects show behind every slide that uses one, and
-    // the colour scheme of the master each belongs to.
-    let mut schemes = master_schemes(pkg);
-    let layout_masters = layout_masters(pkg);
+    // the colour scheme of the master each belongs to. They are counted with
+    // the slides, before anything else reads them.
     let master_texts: Vec<(&str, String)> =
         pkg.paths_under("story/slideMasters/").filter(|p| p.ends_with(".xml")).filter_map(|p| Some((p, xml::text(pkg.get(p)?)))).collect();
-    let master_docs: HashMap<&str, Document> = master_texts.iter().filter_map(|(p, t)| Some((*p, crate::xml::parse(t).ok()?))).collect();
+    let master_docs: HashMap<&str, Document> = parse_counted(&master_texts, &mut nodes)?.into_iter().collect();
     let layout_texts: Vec<(&str, String)> =
         pkg.paths_under("story/slideLayouts/").filter(|p| p.ends_with(".xml")).filter_map(|p| Some((p, xml::text(pkg.get(p)?)))).collect();
-    let layout_docs: Vec<(&str, Document)> = layout_texts.iter().filter_map(|(p, t)| Some((*p, crate::xml::parse(t).ok()?))).collect();
+    let layout_docs: Vec<(&str, Document)> = parse_counted(&layout_texts, &mut nodes)?;
+    let mut schemes = master_schemes(pkg);
+    let layout_masters = layout_masters(pkg);
     let mut layout_paths: HashMap<String, &str> = HashMap::new();
     for (path, doc) in &layout_docs {
         let root = doc.root_element();
@@ -355,6 +353,26 @@ fn core_properties(pkg: &Package) -> CoreProps {
     props.created = read("created");
     props.modified = read("modified");
     props
+}
+
+/// Adds a parsed file to the count of nodes kept for the whole import.
+fn count_nodes(nodes: &mut usize, doc: &Document) -> Result<(), ImportError> {
+    *nodes += doc.root().descendants().len();
+    if *nodes > MAX_TOTAL_NODES {
+        return Err(ImportError::Limit("number of objects in the project"));
+    }
+    Ok(())
+}
+
+/// Parses layouts or masters, stopping at the limit; a file that can't be read is left out.
+fn parse_counted<'a>(texts: &'a [(&'a str, String)], nodes: &mut usize) -> Result<Vec<(&'a str, Document<'a>)>, ImportError> {
+    let mut out = Vec::new();
+    for (path, text) in texts {
+        let Ok(doc) = crate::xml::parse(text) else { continue };
+        count_nodes(nodes, &doc)?;
+        out.push((*path, doc));
+    }
+    Ok(out)
 }
 
 /// Slide background colours by layout guid. A layout that paints none has

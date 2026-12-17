@@ -24,6 +24,9 @@ Ready-made interactions, sequence questions and charts, feedback you can design,
 
 ### Fixed
 
+- **The player only says your progress is saved when it is.** In a course launched through xAPI, a learner who leaves while the LMS is busy, out of reach or asking for a new sign-in is told to keep the window open, and everything is sent again until it arrives. Before, the player said "saved" either way, and some of it could be lost.
+- With several answers picked, the feedback of one answer no longer contradicts the verdict.
+- Hardening for 0.2.3. Importing Storyline, SCORM and PowerPoint files, drawings with filters, and looking up which courses use a file take a bounded amount of time and memory.
 - A slide's buttons work again after a layer that blocked them, such as a pop-up, closes. Until now they stayed dead until the learner left the slide.
 - Layers are drawn over everything on their slide. An object high in the slide's stack, or an answer placed on it, could show through a layer.
 - Storyline import: text on a layer whose master has no text styles takes the project's, not small plain text, and a question's number of tries comes over when Storyline writes it as a word ("one").

@@ -330,6 +330,10 @@ impl Validate for Question {
             QuestionKind::Sequence { steps } => {
                 v.count("steps", steps.len(), 2, 50);
                 v.each("steps", steps, 50);
+                let mut seen = std::collections::HashSet::new();
+                if let Some(s) = steps.iter().find(|s| !seen.insert(&s.id)) {
+                    v.error("steps", format!("two steps have the id \"{}\"", s.id));
+                }
             }
         }
         if self.base.placement.is_some() && !matches!(self.kind, QuestionKind::MultipleChoice { .. }) {
@@ -1476,5 +1480,16 @@ mod tests {
         }))
         .unwrap();
         assert!(var.check().is_err());
+    }
+
+    #[test]
+    fn the_steps_of_a_sequence_have_ids_of_their_own() {
+        let id = |n: u8| format!("00000000-0000-4000-8000-0000000000{n:02}");
+        let question = |ids: [u8; 3]| {
+            let steps: Vec<_> = ids.iter().map(|n| serde_json::json!({ "id": id(*n), "text": { "en": "x" } })).collect();
+            serde_json::from_value::<Question>(serde_json::json!({ "id": id(9), "type": "sequence", "prompt": { "en": "?" }, "steps": steps })).unwrap()
+        };
+        assert!(question([1, 2, 3]).check().is_ok());
+        assert!(question([1, 1, 2]).check().unwrap_err().to_string().contains("two steps"));
     }
 }

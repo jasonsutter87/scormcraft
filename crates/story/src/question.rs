@@ -48,12 +48,14 @@ fn choice_feedback<'a>(choice: Node<'a, '_>) -> Option<&'a str> {
 /// tries left. Storyline files hold more (thanks for a survey, the review).
 pub fn feedback_shown<'d>(shapes: &[Node<'d, 'd>], intr: Node<'d, 'd>, layers: &[Node<'d, 'd>]) -> Vec<Node<'d, 'd>> {
     let Some(props) = child(intr, "intrProps") else { return Vec::new() };
-    let wanted: Vec<&str> = if by_choice(props) {
+    let wanted: HashSet<&str> = if by_choice(props) {
         shapes.iter().filter(|n| CHOICE_TAGS.contains(&n.tag_name().name())).filter_map(|n| choice_feedback(*n)).collect()
     } else {
         ["corFbG", "incFbG", "tryFbG"].into_iter().filter(|k| *k != "tryFbG" || attempts(props) != Some(1)).filter_map(|k| guid(props, k)).collect()
     };
-    layers.iter().copied().filter(|l| attr(*l, "g").is_some_and(|g| wanted.contains(&g))).collect()
+    // Each once, and no more than a slide may have: a file can list one any number of times.
+    let mut seen = HashSet::new();
+    layers.iter().copied().filter(|l| attr(*l, "g").is_some_and(|g| wanted.contains(&g) && seen.insert(g))).take(crate::slide::MAX_LAYERS).collect()
 }
 
 pub fn build<'d>(sh: &mut Shared, shapes: &[Node<'d, 'd>], intr: Node<'d, 'd>, feedback_layers: &[Node<'d, 'd>], layer_ids: &HashMap<String, Id>, slide: &str) -> Option<Built> {

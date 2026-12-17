@@ -3,7 +3,7 @@
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
-    Block, BlockKind, BlockLocalizedString, ChartKind, ChartRow, ChartSeries, Localized, MAX_CHART_ROWS, MAX_CHART_SERIES, MAX_CHART_UNIT,
+    Block, BlockKind, BlockLocalizedString, ChartKind, ChartRow, ChartSeries, Localized, MAX_CHART_LABEL, MAX_CHART_ROWS, MAX_CHART_SERIES, MAX_CHART_TITLE, MAX_CHART_UNIT,
 };
 use scormcraft_core::Color;
 
@@ -45,6 +45,10 @@ fn parse(text: &str) -> Option<f64> {
     plain.parse::<f64>().ok().filter(|v| v.is_finite() && v.abs() <= 1e12)
 }
 
+fn cut(s: String, max: usize) -> String {
+    s.chars().take(max).collect()
+}
+
 /// Series and rows from cells copied out of a spreadsheet: labels in the
 /// first column, a series in each of the others, named by the first row when
 /// it has words, nothing above the labels, or years over values that aren't. `None` when there are no numbers in it.
@@ -56,7 +60,7 @@ fn from_cells(text: &str, locale: &str) -> Option<(Vec<ChartSeries>, Vec<ChartRo
     let head = first[0].is_empty() || first.iter().skip(1).any(|c| !c.is_empty() && parse(c).is_none()) || (years(first) && !cells[1..].iter().all(|r| years(r)));
     let names = if head { Some(cells.remove(0)) } else { None };
     let n = (cells.iter().map(Vec::len).max()?.checked_sub(1)?).min(MAX_CHART_SERIES);
-    let text = |s: &str| -> BlockLocalizedString { Localized::single(locale, s.chars().take(200).collect::<String>()) };
+    let text = |s: &str| -> BlockLocalizedString { Localized::single(locale, s.chars().take(MAX_CHART_LABEL).collect::<String>()) };
     let rows: Vec<ChartRow> = cells
         .iter()
         .take(MAX_CHART_ROWS)
@@ -147,7 +151,7 @@ pub(super) fn ChartSection(block: Block, locale: String) -> Element {
                 value: title.as_ref().map(said).unwrap_or_default(),
                 on_change: setter(doc, &block, "title", move |x, v: String| if let BlockKind::Chart { title, .. } = &mut x.kind {
                     let mut t = title.take().unwrap_or_default();
-                    set_text(&mut t, &loc, v);
+                    set_text(&mut t, &loc, cut(v, MAX_CHART_TITLE));
                     t.0.retain(|_, s| !s.is_empty());
                     *title = (!t.0.is_empty()).then_some(t);
                 }),
@@ -163,7 +167,7 @@ pub(super) fn ChartSection(block: Block, locale: String) -> Element {
                                     WordCell {
                                         label: trf!("Name of series {n}", n = s + 1),
                                         value: said(&one.label),
-                                        on_change: { let (b, loc) = (block.clone(), locale.clone()); move |v: String| super::block::patch(doc, &b, &format!("series.{s}.label"), |x| if let Some((ss, _)) = data(x) { set_text(&mut ss[s].label, &loc, v) }) },
+                                        on_change: { let (b, loc) = (block.clone(), locale.clone()); move |v: String| super::block::patch(doc, &b, &format!("series.{s}.label"), |x| if let Some((ss, _)) = data(x) { set_text(&mut ss[s].label, &loc, cut(v, MAX_CHART_LABEL)) }) },
                                         on_done: done,
                                     }
                                 }
@@ -178,7 +182,7 @@ pub(super) fn ChartSection(block: Block, locale: String) -> Element {
                                     WordCell {
                                         label: trf!("Label of row {n}", n = i + 1),
                                         value: said(&r.label),
-                                        on_change: { let (b, loc) = (block.clone(), locale.clone()); move |v: String| super::block::patch(doc, &b, &format!("rows.{i}.label"), |x| if let Some((_, rs)) = data(x) { set_text(&mut rs[i].label, &loc, v) }) },
+                                        on_change: { let (b, loc) = (block.clone(), locale.clone()); move |v: String| super::block::patch(doc, &b, &format!("rows.{i}.label"), |x| if let Some((_, rs)) = data(x) { set_text(&mut rs[i].label, &loc, cut(v, MAX_CHART_LABEL)) }) },
                                         on_done: done,
                                     }
                                 }
