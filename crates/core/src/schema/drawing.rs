@@ -9,11 +9,17 @@ use std::collections::HashMap;
 
 use roxmltree::{Document, Node, ParsingOptions};
 
+use super::drawing_area::Areas;
+
 /// What each element past those written costs, in the units of
 /// [`crate::limits::MAX_SLIDE_WEIGHT`].
 const ELEMENT: u64 = 60;
-/// Elements one use of a filter counts as: it works on every pixel it covers.
-const FILTER: u64 = 500;
+/// Elements one use of a filter counts as when it isn't known what it does:
+/// it works on every pixel it covers, so this is a wide blur of the whole
+/// drawing. Filters are weighed by how long a browser takes over them without
+/// a graphics card, at about 16 elements a millisecond: the heaviest drawing
+/// allowed takes some seconds.
+const FILTER: u64 = 2_200;
 /// Most elements read in one file.
 const MAX_NODES: u32 = 1_000_000;
 
@@ -190,13 +196,29 @@ fn count(doc: &Document) -> Option<u64> {
             uses[p] |= uses[i];
         }
     }
-    // Sizes are only worth reading when nothing scales them.
-    let scaled = nodes.iter().any(|n| ["transform", "style"].iter().filter_map(|a| n.attribute(*a)).any(|t| t.contains("scale") || t.contains("matrix"))) || !sheets.is_empty();
-    let filters: HashMap<usize, u64> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, filter_cost(*n, &doc.root_element(), scaled))).collect();
-    let dearest = filters.values().copied().max().unwrap_or(0).max(FILTER);
+    let areas = Areas::of(&nodes, &parents, &sheets);
+    let filters: HashMap<usize, Vec<Step>> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, steps(*n))).collect();
+    let dearest = filters.values().map(|s| s.iter().map(|s| s.cost(1.0)).sum::<u64>()).max().unwrap_or(0).max(FILTER);
+    // Each use looks at the filter's steps again.
+    let mut read = 0usize;
     for (i, how, id) in &refs {
         if *how == By::Filter {
-            draws[*i].extra += ids.get(id.as_str()).and_then(|t| filters.get(t)).copied().unwrap_or(FILTER);
+            let cost = match ids.get(id.as_str()).and_then(|t| Some((*t, filters.get(t)?))) {
+                Some((t, steps)) => {
+                    read += steps.len();
+                    if read > MAX_NODES as usize {
+                        return None;
+                    }
+                    let region = areas.region(*i, nodes[*i], nodes[t]);
+                    let cost = |s: &Step| {
+                        let reach = areas.reach(*i, s.reach);
+                        s.cost(reach) as f64 * areas.share(region, if s.around { reach } else { 0.0 })
+                    };
+                    steps.iter().map(cost).sum::<f64>().ceil() as u64
+                }
+                None => FILTER,
+            };
+            draws[*i].extra = draws[*i].extra.saturating_add(cost.max(LEAST));
         }
         let Some(t) = target(id) else { continue };
         match how {
@@ -239,35 +261,64 @@ fn count(doc: &Document) -> Option<u64> {
     Some(anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1))))
 }
 
-/// Elements one use of this filter counts as, by the steps in it.
-fn filter_cost(filter: Node, svg: &Node, scaled: bool) -> u64 {
-    // The drawing's shorter side in its own units, to see how far a radius goes.
-    let side = svg.attribute("viewBox").and_then(|v| {
-        let n: Vec<f64> = v.split([' ', ',', '\n', '\t']).filter(|p| !p.is_empty()).filter_map(|p| p.parse().ok()).collect();
-        (n.len() == 4).then(|| n[2].min(n[3]))
-    });
-    let numbers = |n: &Node, a: &str| -> Vec<f64> { n.attribute(a).unwrap_or_default().split([' ', ',']).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap_or(f64::INFINITY)).collect() };
+/// Elements a use of a filter counts as, however little it covers.
+const LEAST: u64 = 20;
+
+/// One step of a filter: what it counts as when it covers the whole drawing,
+/// and what that grows by when it looks as far as `reach` (a length) goes.
+struct Step {
+    flat: u64,
+    far: f64,
+    /// Where that growing stops.
+    cap: f64,
+    reach: f64,
+    /// It works on what is around the shape too, as far as it reaches.
+    around: bool,
+}
+
+impl Step {
+    /// `reach` is a share of the drawing's shorter side.
+    fn cost(&self, reach: f64) -> u64 {
+        (self.flat as f64 + (self.far * reach).min(self.cap)) as u64
+    }
+}
+
+fn steps(filter: Node) -> Vec<Step> {
+    let numbers = |n: &Node, a: &str| -> Vec<f64> {
+        let moving = n.children().any(|c| c.is_element() && (c.tag_name().name().starts_with("animate") || c.tag_name().name() == "set"));
+        let read = |p: &str| p.parse::<f64>().ok().filter(|v| v.is_finite() && !moving).unwrap_or(f64::INFINITY);
+        n.attribute(a).unwrap_or_default().split([' ', ',', '\n', '\t', '\r']).filter(|p| !p.is_empty()).map(read).collect()
+    };
     let most = |v: Vec<f64>| v.into_iter().fold(0.0, f64::max);
-    let steps = filter.descendants().filter(|n| n.is_element() && n.id() != filter.id()).map(|n| match n.tag_name().name() {
-        // Looks at every pixel within its radius, for every pixel.
-        "feMorphology" => {
-            let near = !scaled
-                && filter.attribute("primitiveUnits") != Some("objectBoundingBox")
-                && !n.children().any(|c| c.is_element())
-                && side.is_some_and(|s| most(numbers(&n, "radius")) <= s * 0.01);
-            if near { 200 } else { 20_000 }
-        }
-        "feConvolveMatrix" => {
-            let order = numbers(&n, "order");
-            let area = order.first().copied().unwrap_or(3.0) * order.get(1).or(order.first()).copied().unwrap_or(3.0);
-            200 + (area.clamp(0.0, 1_000.0) * 20.0) as u64
-        }
-        "feTurbulence" => 200 + (most(numbers(&n, "numOctaves")).clamp(1.0, 10.0) * 100.0) as u64,
-        "feGaussianBlur" | "feDropShadow" | "feDiffuseLighting" | "feSpecularLighting" | "feDisplacementMap" => 150,
-        name if name.starts_with("fe") => 50,
-        _ => 0,
-    });
-    steps.sum::<u64>().max(FILTER)
+    // Lengths may be given in shares of the shape, which is at most the whole.
+    let shares = filter.attribute("primitiveUnits") == Some("objectBoundingBox");
+    let length = |n: &Node, a: &str| {
+        let l = most(numbers(n, a));
+        if shares && l > 0.0 { f64::INFINITY } else { l }
+    };
+    let step = |flat, far, cap, reach| Some(Step { flat, far, cap, reach, around: false });
+    filter
+        .descendants()
+        .filter(|n| n.is_element() && n.id() != filter.id())
+        .filter_map(|n| match n.tag_name().name() {
+            // Looks at every pixel within its radius, for every pixel.
+            "feMorphology" => Some(Step { flat: 2_000, far: 180_000.0, cap: f64::INFINITY, reach: length(&n, "radius"), around: true }),
+            "feConvolveMatrix" => {
+                let order = numbers(&n, "order");
+                let area = order.first().copied().unwrap_or(3.0) * order.get(1).or(order.first()).copied().unwrap_or(3.0);
+                step(300 + (area.clamp(0.0, 10_000.0) * 250.0) as u64, 0.0, 0.0, 0.0)
+            }
+            "feTurbulence" => step(300 + (most(numbers(&n, "numOctaves")).clamp(1.0, 10.0) * 60.0) as u64, 0.0, 0.0, 0.0),
+            "feGaussianBlur" => step(200, 40_000.0, 2_000.0, length(&n, "stdDeviation")),
+            "feDropShadow" => step(400, 40_000.0, 2_000.0, length(&n, "stdDeviation")),
+            "feDiffuseLighting" | "feSpecularLighting" => step(1_100, 0.0, 0.0, 0.0),
+            "feDisplacementMap" | "feImage" => step(300, 0.0, 0.0, 0.0),
+            "feComposite" if n.attribute("operator") == Some("arithmetic") => step(450, 0.0, 0.0, 0.0),
+            name if name.starts_with("fe") => step(150, 0.0, 0.0, 0.0),
+            _ => None,
+        })
+        .map(|s| Step { reach: s.reach.min(1e12), ..s })
+        .collect()
 }
 
 /// A drawing, or a style sheet, written out inside this one.
@@ -535,14 +586,14 @@ mod tests {
         assert!(weight(&ink) < 2_000, "{}", weight(&ink));
         let shadows = format!("{SVG}<filter id='f'><feGaussianBlur/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(10));
         assert!(weight(&shadows) < crate::limits::MAX_THUMBNAIL_WEIGHT, "{}", weight(&shadows));
-        let many = format!("{SVG}<filter id='f'><feGaussianBlur/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(200));
+        let many = format!("{SVG}<filter id='f'><feGaussianBlur stdDeviation='9'/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(200));
         assert!(weight(&many) > crate::limits::MAX_SLIDE_WEIGHT);
         // By what is in it: an outline drawn far from its shape takes seconds.
         let outline = |radius: &str, uses: usize| format!("{SVG}<filter id='f'><feMorphology radius='{radius}'/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(uses)).replace("<svg ", "<svg viewBox='0 0 400 300' ");
         assert!(weight(&outline("300", 10)) > crate::limits::MAX_SLIDE_WEIGHT);
         assert!(weight(&outline("2", 10)) < crate::limits::MAX_SLIDE_WEIGHT);
         let design = "<feFlood/><feColorMatrix/><feOffset/><feGaussianBlur/><feComposite/><feColorMatrix/><feBlend/><feBlend/>";
-        assert!(weight(&format!("{SVG}<filter id='f'>{design}</filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(60))) < crate::limits::MAX_SLIDE_WEIGHT);
+        assert!(filtered("", design, "<rect width='200' height='100' filter='url(#f)'/>", 60) < crate::limits::MAX_SLIDE_WEIGHT);
         // However a filter is given.
         for given in ["<rect filter='blur(9px)'/>", "<rect style='FILTER:blur(9px)'/>", "<rect class='b'/>"] {
             let many = format!("{SVG}<style>/* ' */.b{{filter:blur(9px)}}</style>{}</svg>", given.repeat(200));
@@ -551,5 +602,63 @@ mod tests {
         assert!(weight(&format!("{SVG}<style>*{{filter:blur(9px)}}</style>{}</svg>", "<rect/>".repeat(200))) > crate::limits::MAX_SLIDE_WEIGHT);
         // Colours and a font's name with an escape in it hide nothing.
         assert_eq!(weight(&format!("{SVG}<style>.a{{fill:#fff;font-family:'\\5FAE'}}</style><text class='a'/></svg>")), 0);
+    }
+
+    /// A drawing of 1000 by 800 whose filter `f` has these steps.
+    fn filtered(attributes: &str, steps: &str, uses: &str, n: usize) -> u64 {
+        weight(&format!("{SVG}<filter id='f' {attributes}>{steps}</filter>{}</svg>", uses.repeat(n)).replace("<svg ", "<svg viewBox='0 0 1000 800' "))
+    }
+
+    #[test]
+    fn a_filter_weighs_what_it_covers_and_how_far_it_reaches() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let all = "<rect width='1000' height='800' filter='url(#f)'/>";
+        let small = "<rect x='5' y='5' width='100' height='80' filter='url(#f)'/>";
+        let blur = "<feGaussianBlur stdDeviation='200'/>";
+        // These took from 8 seconds to more than a minute to draw.
+        let light = "<feSpecularLighting><feDistantLight/></feSpecularLighting>";
+        assert!(filtered("", blur, all, 100) > limit);
+        assert!(filtered("", &blur.repeat(3), all, 40) > limit);
+        assert!(filtered("", "<feMorphology radius='8'/>", all, 40) > limit);
+        assert!(filtered("", &light.repeat(3), all, 40) > limit);
+        assert!(filtered("", "<feConvolveMatrix order='9'/>", all, 10) > limit);
+        // A spread works on what is around a shape, however small that is.
+        assert!(filtered("", "<feMorphology radius='30'/>", "<rect width='60' height='40' filter='url(#f)'/>", 2_000) > limit);
+        // The same small, or few, are nothing.
+        assert!(filtered("", blur, small, 300) < limit);
+        assert!(filtered("", blur, all, 5) < limit);
+        // A region given in the drawing's own units is taken at its word.
+        assert!(filtered("filterUnits='userSpaceOnUse' x='0' y='0' width='1000' height='800'", blur, small, 100) > limit);
+        assert!(filtered("filterUnits='userSpaceOnUse' width='100' height='80'", blur, "<g filter='url(#f)'><path d='M0 0'/></g>", 300) < limit);
+        // What hides its size counts as the whole drawing.
+        for hidden in [
+            "<g transform='scale(10)'><rect width='100' height='80' filter='url(#f)'/></g>",
+            "<g style='transform:scale(10)'><rect width='100' height='80' filter='url(#f)'/></g>",
+            "<rect width='100' height='80' filter='url(#f)'><animate attributeName='width' to='1000'/></rect>",
+            "<rect width='100' height='80' style='width:1000px;height:800px' filter='url(#f)'/>",
+            "<symbol><rect width='100' height='80' filter='url(#f)'/></symbol>",
+            "<g transform='scale(10)'><use href='#x'/></g><rect width='100' height='80' filter='url(#f)'/>",
+            "<text filter='url(#f)'>x</text>",
+        ] {
+            assert!(filtered("", blur, hidden, 100) > limit, "{hidden}");
+        }
+        assert!(filtered("", &format!("{blur}<style>rect{{height:800px}}</style>"), small, 5_000) > limit);
+    }
+
+    #[test]
+    fn shadows_from_drawing_programs_are_allowed() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let shadow = "<feFlood/><feColorMatrix/><feMorphology radius='3'/><feOffset dy='4'/><feGaussianBlur stdDeviation='6'/><feComposite/><feColorMatrix/><feBlend/><feBlend/>";
+        // Figma: a group, with a region of its own, and a picture fill elsewhere.
+        let card = "<g filter='url(#f)'><rect width='60' height='90'/></g><use transform='scale(1.0)'/>";
+        assert!(filtered("filterUnits='userSpaceOnUse' x='1' y='1' width='80' height='110'", shadow, card, 12) < limit);
+        let icon = format!("{SVG}<filter id='f'><feMorphology radius='1'/><feGaussianBlur stdDeviation='1'/></filter>{}</svg>", "<path d='M2 2h8v8h-8z' filter='url(#f)'/>".repeat(4)).replace("<svg ", "<svg viewBox='0 0 24 24' ");
+        assert!(weight(&icon) < limit);
+        // Illustrator: many shapes, each moved by a matrix.
+        let shape = "<path transform='matrix(1 0 0 1 20 30)' d='M10,10h90v60h-90z' filter='url(#f)'/>";
+        assert!(filtered("", "<feOffset/><feGaussianBlur stdDeviation='5'/><feFlood/><feComposite/><feComposite/>", shape, 150) < limit);
+        // Inkscape: a scaled layer with outlines.
+        let layer = format!("<g transform='matrix(0.99 0 0 0.99 1 2)'>{}</g>", "<path d='m 10,10 c 5,5 60,5 90,60 z' style='filter:url(#f);fill:#333'/>".repeat(10));
+        assert!(filtered("x='-.012' width='1.024' y='-.012' height='1.024'", "<feMorphology radius='1.5'/><feGaussianBlur stdDeviation='2'/>", &layer, 4) < limit);
     }
 }

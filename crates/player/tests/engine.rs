@@ -2054,11 +2054,16 @@ fn of_several_picked_answers_the_one_that_agrees_with_the_verdict_speaks() {
         vec![slide(10, json!({ "type": "quiz",
             "layers": [{ "id": id(20), "name": "Right" }, { "id": id(21), "name": "Wrong" }],
             "question": { "id": id(30), "type": "multiple-choice", "prompt": { "en": "?" }, "allowMultiple": true, "maxAttempts": 5,
-                "choices": [choice(40, true), choice(41, false)] } }))],
+                "choices": [choice(40, true), choice(41, false), json!({ "id": id(42), "text": { "en": "y" }, "correct": true })] } }))],
         json!({}),
     );
-    let mut p = Player::new(c, 1);
+    let mut p = Player::new(c.clone(), 1);
     p.handle(Input::Start);
     p.handle(Input::Submit { id: iid(30), answer: Answer::Choices([iid(40), iid(41)].into_iter().collect()) });
     assert_eq!(p.state().layers, [iid(21)]);
+    // A right one alone isn't the whole answer, so it doesn't say "Right".
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Submit { id: iid(30), answer: Answer::Choices([iid(40)].into_iter().collect()) });
+    assert!(p.state().layers.is_empty());
 }

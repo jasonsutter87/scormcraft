@@ -380,9 +380,15 @@ impl Ctl {
         false
     }
 
-    /// Whether the LMS hasn't taken what it was last told.
-    fn behind(&self) -> bool {
-        self.lms.peek().as_ref().is_some_and(|l| matches!(l.delivery(), Delivery::Waiting | Delivery::Lost))
+    /// How what the LMS was last told stands; a course on its own saves nothing.
+    fn delivery(&self) -> Delivery {
+        self.lms.peek().as_ref().map_or(Delivery::Saved, Lms::delivery)
+    }
+
+    /// Whether a report to the LMS is on its way.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn busy(&self) -> bool {
+        self.lms.peek().as_ref().is_some_and(Lms::busy)
     }
 
     /// The connection dropped or came back. `kept`: every file of the course
@@ -941,7 +947,9 @@ pub fn Player(
     let caption = *ctl.caption.read();
     let mut shell_phone = shell.phone;
 
-    if exit == Exit::Left {
+    // A trigger that ends an LMS session leaves the course as well: nothing
+    // done after it would count.
+    if exit == Exit::Left || ctl.left.read().is_some() {
         return rsx! {
             div { class: "scormcraft-player", style: "{look.style}", "data-scheme": look.scheme, "data-density": look.density,
                 ExitedView {}
@@ -1121,6 +1129,17 @@ fn DrawerView(region: RegionName, sheet: bool) -> Element {
 fn ExitDialog() -> Element {
     let ctl = use_context::<Ctl>();
     let mut shell = use_context::<Shell>();
+    // It may arrive, or fail to, while the learner reads this.
+    let mut now = use_signal(|| ctl.delivery());
+    use_future(move || async move {
+        while ctl.in_lms() {
+            scormcraft_platform::sleep(500).await;
+            let latest = ctl.delivery();
+            if *now.peek() != latest {
+                now.set(latest);
+            }
+        }
+    });
     rsx! {
         div { class: "scormcraft-scrim", onclick: move |_| shell.exit.set(Exit::Closed) }
         Dialog { label: tr("Leave the course?"), class: "scormcraft-modal", on_close: move |_| shell.exit.set(Exit::Closed),
@@ -1128,8 +1147,8 @@ fn ExitDialog() -> Element {
             p {
                 if ctl.cut_off() {
                     {tr("You're offline, so your progress can't be sent yet. Keep this window open until you're back online.")}
-                } else if ctl.behind() {
-                    {left_text(Delivery::Waiting)}
+                } else if *now.read() != Delivery::Saved {
+                    {left_text(*now.read())}
                 } else {
                     {tr("Your progress is saved. Next time you'll pick up right where you left off.")}
                 }
