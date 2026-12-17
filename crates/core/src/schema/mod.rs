@@ -66,6 +66,9 @@
 //!   in the right order; the player shuffles them. (Added in 1.8.0.)
 //! - **Charts.** A block of type `chart` draws its `rows`, each with one value
 //!   per entry in `series`. (Added in 1.8.0.)
+//! - **Works offline.** `player.worksOffline` (absent means false): an export
+//!   carries a service worker that keeps the course's files in the learner's
+//!   browser. (Added in 1.8.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.

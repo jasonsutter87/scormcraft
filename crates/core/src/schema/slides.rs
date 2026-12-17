@@ -137,7 +137,7 @@ impl Validate for GlossaryEntry {
 /// The chrome around every slide.
 ///
 /// The player reads `showCaptions`, `captionStyle`, `resources`, `glossary`
-/// and `glossaryInText`. The rest are stored only, and each needs its
+/// and `glossaryInText`, and an export acts on `worksOffline`. The rest are stored only, and each needs its
 /// behaviour defined when it is implemented.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -170,6 +170,10 @@ pub struct PlayerConfig {
     pub glossary: Vec<GlossaryEntry>,
     /// Glossary words are marked in slide text, for the learner to look up.
     pub glossary_in_text: bool,
+    /// The exported course is kept in the learner's browser, to go on working
+    /// when the connection drops.
+    #[serde(skip_serializing_if = "std::ops::Not::not")]
+    pub works_offline: bool,
 }
 
 impl Default for PlayerConfig {
@@ -195,6 +199,7 @@ impl Default for PlayerConfig {
             resources: Vec::new(),
             glossary: Vec::new(),
             glossary_in_text: true,
+            works_offline: false,
         }
     }
 }

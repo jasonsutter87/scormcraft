@@ -16,6 +16,8 @@ mod look;
 mod narration;
 #[cfg(not(target_arch = "wasm32"))]
 mod native;
+#[cfg(target_arch = "wasm32")]
+mod offline;
 mod panels;
 mod prefs;
 mod quiz;

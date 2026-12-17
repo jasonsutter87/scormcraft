@@ -334,6 +334,12 @@ impl Ctl {
     /// The learner chose to leave: end the LMS session, and try to close
     /// the window (a browser only allows it for a window a script opened).
     pub fn leave(self) {
+        // Ending the session now would lose what the LMS hasn't been told.
+        #[cfg(target_arch = "wasm32")]
+        if self.in_lms() && !crate::offline::online() {
+            self.info(tr("You're offline, so your progress can't be sent yet. Keep this window open until you're back online."));
+            return;
+        }
         self.track(true);
         self.narration.stop();
         #[cfg(target_arch = "wasm32")]
@@ -342,6 +348,42 @@ impl Ctl {
         }
         // Still here: the browser keeps a window it didn't open by script.
         self.info(if self.in_lms() { tr("Your progress is saved. You can close this window now.") } else { tr("You can close this window now.") });
+    }
+
+    /// The connection dropped or came back. `kept`: every file of the course
+    /// is in this browser.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn connection_changed(self, online: bool, kept: bool) {
+        // They have left, and there is nothing to wait for.
+        if self.lms.peek().as_ref().is_some_and(|l| l.finished() && !l.unsent()) {
+            return;
+        }
+        if online {
+            self.info(tr("You're back online."));
+            self.send_again();
+            return;
+        }
+        self.info(match (self.in_lms(), kept) {
+            (true, true) => tr("You're offline, but you can carry on. Keep this window open: your progress will be sent when you're back online."),
+            (true, false) => tr("You're offline, so parts of the course may not load. Keep this window open: your progress will be sent when you're back online."),
+            (false, true) => tr("You're offline, but you can carry on."),
+            (false, false) => tr("You're offline, so parts of the course may not load."),
+        });
+    }
+
+    /// Whether the LMS is still to be told something.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn unsent(&self) -> bool {
+        self.lms.peek().as_ref().is_some_and(Lms::unsent)
+    }
+
+    /// Tell the LMS again where the learner stands, and what it missed.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn send_again(self) {
+        let sent = self.lms.peek().as_ref().is_some_and(Lms::send_again);
+        if !sent {
+            self.track(false);
+        }
     }
 
     /// The learner chose to hear the narration.
@@ -829,6 +871,8 @@ pub fn Player(
     let restore = resume.location.and_then(|l| Id::try_from(l).ok()).filter(|l| l != engine.read().current_slide().id());
     use_engine_clock(ctl, start_at.or(restore));
     use_video_guard(ctl);
+    #[cfg(target_arch = "wasm32")]
+    crate::offline::use_connection(ctl);
     use_effect(move || {
         let Some(mut showing) = showing else { return };
         let id = engine.read().current_slide().id().clone();

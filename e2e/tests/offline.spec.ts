@@ -1,0 +1,192 @@
+import { test, expect, openCourse, savedCourse, waitSaved, importCourse, sample, uploadAsset, fixture } from './helpers';
+import { request } from '@playwright/test';
+import { execFileSync } from 'child_process';
+import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
+import { createServer, Server } from 'http';
+import { AddressInfo } from 'net';
+import { tmpdir } from 'os';
+import { extname, join } from 'path';
+import { BASE } from '../playwright.config';
+
+const TYPES: Record<string, string> = {
+  '.html': 'text/html', '.js': 'text/javascript', '.wasm': 'application/wasm', '.json': 'application/json', '.wav': 'audio/wav',
+};
+
+async function exported(id: string, format: string): Promise<string> {
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
+  const r = await api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=${format}`);
+  expect(r.ok(), await r.text()).toBeTruthy();
+  const dir = mkdtempSync(join(tmpdir(), 'scormcraft-offline-'));
+  writeFileSync(join(dir, 'pkg.zip'), await r.body());
+  execFileSync('unzip', ['-q', join(dir, 'pkg.zip'), '-d', join(dir, 'pkg')]);
+  await api.dispose();
+  return join(dir, 'pkg');
+}
+
+/** A web host for the package, and an LRS at /xapi/. `stop` cuts both off. */
+class Host {
+  server!: Server;
+  port = 0;
+  statements: any[] = [];
+  /** Statement ids it has, as an LRS refuses a second one. */
+  ids = new Set<string>();
+  state: string | null = null;
+  /** Take the next statements, but never answer. */
+  swallow = false;
+  constructor(private pkg: string) {}
+  async start() {
+    this.server = createServer((req, res) => {
+      const url = new URL(req.url!, 'http://x');
+      if (url.pathname.startsWith('/xapi/')) {
+        let body = '';
+        req.on('data', (d) => (body += d));
+        req.on('end', () => {
+          if (url.pathname.endsWith('/statements')) {
+            const sent = JSON.parse(body);
+            if (sent.some((s: any) => this.ids.has(s.id))) return res.writeHead(409).end();
+            sent.forEach((s: any) => this.ids.add(s.id));
+            this.statements.push(...sent);
+            if (this.swallow) return req.socket.destroy();
+            return res.writeHead(200).end('[]');
+          }
+          if (req.method === 'GET') return this.state === null ? res.writeHead(404).end() : res.writeHead(200).end(this.state);
+          this.state = body;
+          return res.writeHead(204).end();
+        });
+        return;
+      }
+      const file = join(this.pkg, decodeURIComponent(url.pathname.replace(/^\/pkg\/(\d+\/)?/, '')) || 'index.html');
+      if (!existsSync(file)) return res.writeHead(404).end();
+      res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
+    });
+    await new Promise<void>((ok) => this.server.listen(this.port, '127.0.0.1', ok));
+    this.port = (this.server.address() as AddressInfo).port;
+  }
+  async stop() {
+    this.server.closeAllConnections();
+    await new Promise((ok) => this.server.close(ok));
+  }
+  get url() {
+    return `http://127.0.0.1:${this.port}`;
+  }
+}
+
+/** Two seconds of a quiet tone. */
+function tone(): Buffer {
+  const rate = 8000, n = rate * 2;
+  const b = Buffer.alloc(44 + n * 2);
+  b.write('RIFF', 0); b.writeUInt32LE(36 + n * 2, 4); b.write('WAVEfmt ', 8); b.writeUInt32LE(16, 16); b.writeUInt16LE(1, 20); b.writeUInt16LE(1, 22);
+  b.writeUInt32LE(rate, 24); b.writeUInt32LE(rate * 2, 28); b.writeUInt16LE(2, 32); b.writeUInt16LE(16, 34); b.write('data', 36); b.writeUInt32LE(n * 2, 40);
+  for (let i = 0; i < n; i++) b.writeInt16LE(Math.round(Math.sin(i / 5) * 800), 44 + i * 2);
+  return b;
+}
+
+const kept = (page: any) =>
+  page.evaluate(async () => {
+    const names = (await caches.keys()).filter((n) => n.startsWith('scormcraft-offline:'));
+    return names.length === 1 ? (await (await caches.open(names[0])).keys()).length : 0;
+  });
+
+test('Works offline is a setting of the course', async ({ page }) => {
+  const id = await openCourse(page, 'customer-service');
+  await page.getByRole('button', { name: 'File' }).click();
+  await page.getByRole('button', { name: 'Player' }).click();
+  await page.getByRole('checkbox', { name: 'Works offline' }).check();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/Offline setting.png` });
+  await waitSaved(page);
+  expect((await savedCourse(id)).course.player?.worksOffline).toBe(true);
+});
+
+test('a course that works offline goes on without its host, reloads, and plays its sound', async ({ page, context }) => {
+  const c = sample('customer-service');
+  c.navigation.mode = 'free';
+  c.player = { ...(c.player ?? {}), worksOffline: true };
+  const wav = await uploadAsset('tone.wav', 'audio/wav', tone());
+  c.scenes[0].slides[1].audio = { en: wav.path };
+  const pkg = await exported(await importCourse(c), 'web');
+  const files: string[] = JSON.parse(readFileSync(join(pkg, 'scormcraft-offline.js'), 'utf8').match(/^const FILES = (.*);$/m)![1]);
+  const sound = files.find((f) => f.endsWith('.wav'))!;
+  const host = new Host(pkg);
+  await host.start();
+
+  await page.goto(`${host.url}/pkg/1/?launch=secret-token`);
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  await expect.poll(() => kept(page), { timeout: 30_000 }).toBe(files.length);
+  // The launch address isn't kept: only the files are.
+  expect(await page.evaluate(async () => {
+    const all = await Promise.all((await caches.keys()).map(async (n) => (await (await caches.open(n)).keys()).map((r) => r.url)));
+    return all.flat().some((u) => u.includes('secret-token'));
+  })).toBe(false);
+
+  await host.stop();
+  await context.setOffline(true);
+  await expect(page.getByText("You're offline, but you can carry on.", { exact: true })).toBeVisible();
+  if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/Offline player.png` });
+  await page.getByRole('button', { name: /^Next/ }).click();
+  await expect(page.getByText('2 / 12')).toBeVisible();
+
+  await page.reload();
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  // A part of a sound, as a browser asks for it, and the sound itself.
+  const part = await page.evaluate(async (f) => {
+    const r = await fetch(f, { headers: { range: 'bytes=4-11' } });
+    return [r.status, r.headers.get('content-range'), (await r.arrayBuffer()).byteLength];
+  }, sound);
+  expect(part).toEqual([206, 'bytes 4-11/32044', 8]);
+  expect(await page.evaluate((f) => new Promise((ok) => {
+    const a = new Audio(f);
+    a.onloadedmetadata = () => { a.currentTime = 1.5; };
+    a.onseeked = () => ok([a.duration, a.currentTime]);
+    a.onerror = () => ok(a.error!.message);
+  }), sound)).toEqual([2, 1.5]);
+
+  // The connection is back, and the course has been changed since.
+  const course = join(pkg, 'scormcraft/course.json');
+  writeFileSync(course, readFileSync(course, 'utf8').replaceAll('Customer Service Basics', 'Customer Service Again'));
+  await host.start();
+  await context.setOffline(false);
+  await page.reload();
+  await expect(page.getByText('Customer Service Again').first()).toBeVisible();
+  await host.stop();
+});
+
+test('what an LRS missed while the learner was offline reaches it once, in order', async ({ page, context }) => {
+  const c = sample('customer-service');
+  c.navigation.mode = 'free';
+  const host = new Host(await exported(await importCourse(c), 'xapi'));
+  await host.start();
+  const q = new URLSearchParams({
+    endpoint: `${host.url}/xapi/`, auth: 'Basic dGVzdDp0ZXN0',
+    actor: JSON.stringify({ mbox: 'mailto:tess@example.com' }), activity_id: 'urn:scormcraft:course:test',
+  });
+  await page.goto(`${host.url}/pkg/1/index.html?${q}`);
+  const seen = () => host.statements.filter((s) => s.verb.display['en-US'] === 'experienced').length;
+  await expect.poll(seen).toBe(1);
+  const next = async (n: number) => {
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await expect(page.getByText(`${n} / 12`)).toBeVisible();
+  };
+  // This one arrives, but its answer is lost on the way back.
+  host.swallow = true;
+  await next(2);
+  await expect.poll(seen).toBe(2);
+  const before = host.state;
+  await host.stop();
+  host.swallow = false;
+  await context.setOffline(true);
+  await expect(page.getByText(/parts of the course may not load. Keep this window open/)).toBeVisible();
+  await next(3);
+  await next(4);
+
+  await host.start();
+  await context.setOffline(false);
+  await expect(page.getByText("You're back online.")).toBeVisible();
+  await expect.poll(seen).toBe(4);
+  await expect.poll(() => host.state !== before).toBe(true);
+  const times = host.statements.map((s) => s.timestamp);
+  expect(times).toEqual([...times].sort());
+  // Nothing about the learner is left on the device.
+  expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('tess');
+  await host.stop();
+});
