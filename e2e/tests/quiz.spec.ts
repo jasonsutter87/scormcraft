@@ -191,6 +191,8 @@ test('a sequence question: written in order, answered shuffled, by mouse and by 
     await player.getByRole('button', { name: `Put “${name}” in “Step ${i + 1}”` }).focus();
     await page.keyboard.press('Enter');
     await expect(place(i + 1).locator('.scormcraft-tile')).toHaveText(name);
+    // The focus follows it, a moment later.
+    await expect(tile(name)).toBeFocused();
     if (i === 2 && process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/Sequence.png` });
   }
   await player.getByRole('button', { name: 'Submit' }).click();

@@ -416,7 +416,7 @@ mod tests {
             { "id": id(3), "text": { "en": "C" }, "feedback": { "en": "Not C" } }
         ] }));
         for (n, correct) in [(1, true), (2, true), (3, false)] {
-            let g = grade_question(&m, &Answer::Choices(vec![Id::try_from(id(n)).unwrap()])).unwrap();
+            let g = grade_question(&m, &Answer::Choices(vec![id(n)])).unwrap();
             assert_eq!(g.correct, correct, "{n}");
         }
     }
