@@ -12,30 +12,57 @@ use crate::archive::Package;
 use crate::media::{AssetSink, MediaFiles};
 use crate::story::{MediaItem, MediaKind, VarType};
 
+/// Most different messages kept of each kind; a file can name any number of
+/// things that can't be imported.
+const MAX_NOTES: usize = 200;
+/// Longest message, in characters.
+const MAX_NOTE_CHARS: usize = 600;
+
 /// Messages for the author, with repeats folded: `count` adds one to a
 /// tally that is written out as "N x message" at the end.
 #[derive(Debug, Default)]
 pub struct Notes {
     lines: Vec<String>,
     counts: BTreeMap<String, usize>,
+    more: usize,
+}
+
+fn short(note: String) -> String {
+    match note.char_indices().nth(MAX_NOTE_CHARS) {
+        Some((at, _)) => format!("{}…", &note[..at]),
+        None => note,
+    }
 }
 
 impl Notes {
     pub fn add(&mut self, note: impl Into<String>) {
-        let note = note.into();
-        if !self.lines.contains(&note) {
-            self.lines.push(note);
+        let note = short(note.into());
+        if self.lines.contains(&note) {
+            return;
         }
+        if self.lines.len() >= MAX_NOTES {
+            self.more += 1;
+            return;
+        }
+        self.lines.push(note);
     }
 
     /// One more occurrence of something that could not be imported.
     pub fn count(&mut self, what: impl Into<String>) {
-        *self.counts.entry(what.into()).or_default() += 1;
+        let what = short(what.into());
+        if let Some(n) = self.counts.get_mut(&what) {
+            *n += 1;
+        } else if self.counts.len() >= MAX_NOTES {
+            self.more += 1;
+        } else {
+            self.counts.insert(what, 1);
+        }
     }
 
     pub fn finish(self) -> Vec<String> {
         let tallies = self.counts.into_iter().map(|(what, n)| if n == 1 { what } else { format!("{what} (x{n})") });
-        self.lines.into_iter().chain(tallies).collect()
+        let more = (self.more > 0).then(|| format!("{} more notes are not shown.", self.more));
+        self.lines.into_iter().chain(tallies).chain(more).collect()
     }
 }
 
@@ -72,8 +99,8 @@ pub struct Shared<'p> {
     pub layout_budget: usize,
     /// How much more reading of layouts may be done for slides and layers (see [`MAX_LAYOUT_WORK`]).
     pub layout_work: usize,
-    /// What reading one copy of a layout costs (by layout and master flag).
-    pub layout_weights: HashMap<(usize, bool), usize>,
+    /// How many objects each layout and master file draws, and what reading it once costs.
+    pub layout_costs: HashMap<usize, (usize, usize)>,
     /// How many more bytes of converted layout objects may be copied onto slides and layers.
     pub layout_bytes: usize,
     /// The converted size of one copy of a layout's objects, once one is built (by layout and master flag).
@@ -105,6 +132,11 @@ fn weight(node: Node) -> usize {
     node.descendants().map(|n| 1 + (n.attributes().map(|a| a.value().len()).sum::<usize>() + n.text().map_or(0, str::len)) / 16).sum()
 }
 
+/// Which parsed file a node is in.
+fn file_key(node: Node) -> usize {
+    std::ptr::from_ref(node.document()) as usize
+}
+
 /// Counts the bytes a value serialises to without keeping them.
 struct Counter(usize);
 
@@ -119,19 +151,29 @@ impl std::io::Write for Counter {
 }
 
 impl<'p> Shared<'p> {
-    /// Take one copy of `layout` (`key`), which draws `n` objects, from the
-    /// budgets; false (and a note) when one is spent, or when a copy of the
-    /// layout is known to be more than what is left of the byte budget.
-    pub fn spend_layout(&mut self, key: (usize, bool), n: usize, layout: &Layout) -> bool {
-        let work = *self.layout_weights.entry(key).or_insert_with(|| weight(layout.node) + layout.master.filter(|_| key.1).map_or(0, weight));
+    /// How many objects a copy of `layout` draws, and what reading it costs.
+    /// Each file is looked through once, however many slides and layers use it.
+    pub fn layout_cost(&mut self, layout: &Layout, show_master: bool) -> (usize, usize) {
+        [layout.shown_master(show_master), Some(layout.node)].into_iter().flatten().fold((0, 0), |(objects, work), n| {
+            let cost = self.layout_costs.entry(file_key(n)).or_insert_with(|| (crate::slide::layout_objects(n).len(), weight(n)));
+            (objects + cost.0, work + cost.1)
+        })
+    }
+
+    /// Take one copy of `layout` from the budgets, and the key to charge it
+    /// by; none (and a note) when one is spent, or when a copy of the layout
+    /// is known to be more than what is left of the byte budget.
+    pub fn spend_layout(&mut self, layout: &Layout, show_master: bool) -> Option<(usize, bool)> {
+        let key = (file_key(layout.node), show_master);
+        let (n, work) = self.layout_cost(layout, show_master);
         let heavy = self.layout_sizes.get(&key).is_some_and(|size| *size > self.layout_bytes);
         if n > self.layout_budget || work > self.layout_work || heavy || self.layout_bytes == 0 {
             self.notes.count("slides and layers beyond the import's limit for objects copied from layouts did not show them");
-            return false;
+            return None;
         }
         self.layout_budget -= n;
         self.layout_work -= work;
-        true
+        Some(key)
     }
 
     /// Charge the converted `blocks` (one copy of layout `key`) to the byte
@@ -283,11 +325,18 @@ pub struct Frame {
 pub struct Layout<'d> {
     pub node: Node<'d, 'd>,
     /// The colours and fonts of the layout's master.
-    pub scheme: Option<&'d crate::text::Scheme>,
+    pub scheme: Option<Rc<crate::text::Scheme>>,
     /// The layout's master, when the layout shows the master's objects.
     pub master: Option<Node<'d, 'd>>,
     /// The layout's placeholders by guid, found once for every slide and layer built on it.
     pub placeholders: Rc<HashMap<String, Node<'d, 'd>>>,
+}
+
+impl<'d> Layout<'d> {
+    /// The master, when both the layout and what is built on it show its objects.
+    pub fn shown_master(&self, show: bool) -> Option<Node<'d, 'd>> {
+        self.master.filter(|_| show && self.node.attribute("showMasterSp") == Some("true"))
+    }
 }
 
 /// Layouts by either guid slides and layers name them by.

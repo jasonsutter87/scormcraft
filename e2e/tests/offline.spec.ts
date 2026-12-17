@@ -36,6 +36,12 @@ class Host {
   swallow = false;
   /** Answer the LRS's addresses with this status, and take nothing. */
   refuse = 0;
+  /** Find fault with any batch that holds this verb. */
+  fault = '';
+  /** Leave the LRS's requests without an answer. */
+  hang = false;
+  /** How many times statements were sent. */
+  posts = 0;
   /** Answer every file with a sign-in page. */
   signIn = false;
   constructor(private pkg: string) {}
@@ -46,9 +52,12 @@ class Host {
         let body = '';
         req.on('data', (d) => (body += d));
         req.on('end', () => {
+          if (this.hang) return;
+          if (url.pathname.endsWith('/statements')) this.posts++;
           if (this.refuse) return res.writeHead(this.refuse).end();
           if (url.pathname.endsWith('/statements')) {
             const sent = JSON.parse(body);
+            if (sent.some((s: any) => s.verb.display['en-US'] === this.fault)) return res.writeHead(400).end();
             if (sent.some((s: any) => this.ids.has(s.id))) return res.writeHead(409).end();
             sent.forEach((s: any) => this.ids.add(s.id));
             this.statements.push(...sent);
@@ -305,11 +314,80 @@ test('a sign-in page is not kept as the course, and switching Works offline off 
   await page.reload();
   await expect.poll(() => kept(page), { timeout: 30_000 }).toBe(files);
 
-  // The next version has no worker.
+  // Another course's folder, and one above both, with workers of their own.
+  await page.goto(`${host.url}/pkg/2/`);
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  await page.goto(`${host.url}/pkg/`);
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  const workers = () => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).map((r) => new URL(r.scope).pathname).sort().join(' '));
+  await expect.poll(workers).toBe('/pkg/ /pkg/1/ /pkg/2/');
+
+  // The next version has no worker: each folder clears its own, the last one the copy.
   const html = join(pkg, 'index.html');
   writeFileSync(html, readFileSync(html, 'utf8').replace('<meta name="scormcraft-offline" content="scormcraft-offline.js">', ''));
-  await page.reload();
+  await page.goto(`${host.url}/pkg/1/`);
+  await expect.poll(workers).toBe('/pkg/ /pkg/2/');
+  await page.goto(`${host.url}/pkg/3/`);
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  await page.waitForTimeout(1500);
+  expect(await workers()).toBe('/pkg/ /pkg/2/');
+  expect(await kept(page)).toBe(files);
+  await page.goto(`${host.url}/pkg/2/`);
+  await expect.poll(workers).toBe('/pkg/');
+  await page.goto(`${host.url}/pkg/`);
+  await expect.poll(workers).toBe('');
   await expect.poll(() => kept(page)).toBe(0);
-  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
+  await host.stop();
+});
+
+test('one statement the LRS finds fault with does not cost the others, nor their order', async ({ page }) => {
+  const c = sample('customer-service');
+  c.navigation.mode = 'free';
+  const host = new Host(await exported(await importCourse(c), 'xapi'));
+  await host.start();
+  await page.goto(launch(host));
+  await expect.poll(() => host.statements.length).toBeGreaterThan(0);
+  host.refuse = 500;
+  for (let i = 2; i <= 7; i++) {
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await expect(page.getByText(`${i} / 12`)).toBeVisible();
+  }
+  await page.getByRole('button', { name: 'Exit' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Exit course' }).click();
+  const left = page.locator('.scormcraft-exited');
+  await expect(left).toContainText("hasn't reached the LMS yet");
+  const before = host.statements.length;
+  host.posts = 0;
+  host.fault = 'suspended';
+  host.refuse = 0;
+  await expect(left).toContainText("The LMS didn't accept some of your progress.", { timeout: 45_000 });
+  const verbs = host.statements.map((s) => s.verb.display['en-US']);
+  expect(verbs.at(-1)).toBe('terminated');
+  const late = host.statements.slice(before).map((s) => s.timestamp);
+  expect(late.length).toBeGreaterThan(5);
+  expect(late).toEqual([...late].sort());
+  // In halves: one by one, it would be all of them and the first try.
+  expect(host.posts).toBeLessThan(late.length + 2);
+  await host.stop();
+});
+
+test('a trigger that leaves the course shows that it is over, and an LRS that never answers is asked again', async ({ page }) => {
+  test.setTimeout(120_000);
+  const c = sample('customer-service');
+  c.navigation.mode = 'free';
+  c.scenes[0].slides[1].triggers = [{ id: 'trigger-00000000-0000-4000-8000-0000000000e1', event: { type: 'slideStart' }, conditions: [], actions: [{ type: 'exitCourse' }], once: false, enabled: true }];
+  const host = new Host(await exported(await importCourse(c), 'xapi'));
+  await host.start();
+  await page.goto(launch(host));
+  await expect.poll(() => host.statements.length).toBeGreaterThan(0);
+  host.hang = true;
+  await page.getByRole('button', { name: /^Next/ }).click();
+  const left = page.locator('.scormcraft-exited');
+  await expect(left).toContainText('Your progress is being saved.');
+  await expect(page.getByRole('button', { name: /^Next/ })).toHaveCount(0);
+  await expect(left).toContainText("hasn't reached the LMS yet", { timeout: 45_000 });
+  host.hang = false;
+  await expect(left).toContainText('Your progress is saved', { timeout: 45_000 });
+  expect(host.statements.map((s) => s.verb.display['en-US'])).toContain('terminated');
   await host.stop();
 });

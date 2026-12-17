@@ -84,6 +84,7 @@ pub mod slides;
 pub mod player_layout;
 pub mod course;
 mod drawing;
+mod drawing_area;
 pub use drawing::weight as drawing_weight;
 pub mod expand;
 

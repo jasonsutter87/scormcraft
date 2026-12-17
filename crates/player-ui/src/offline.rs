@@ -43,8 +43,12 @@ fn workers() -> Option<web_sys::ServiceWorkerContainer> {
 async fn start(path: &str) -> Option<()> {
     let workers = workers()?;
     let heard = Closure::<dyn FnMut(MessageEvent)>::new(|e: MessageEvent| {
-        if e.data().as_string().as_deref() == Some("scormcraft-kept") {
-            KEPT.set(true);
+        match e.data().as_string().as_deref() {
+            Some("scormcraft-kept") => KEPT.set(true),
+            Some("scormcraft-not-kept") => {
+                web_sys::console::warn_1(&"scormcraft: not every file could be kept for offline use; the host may be changing the course's files".into());
+            }
+            _ => {}
         }
     });
     workers.add_event_listener_with_callback("message", heard.as_ref().unchecked_ref()).ok()?;
@@ -69,14 +73,26 @@ async fn keep() -> Option<()> {
 /// The course no longer works offline: an earlier version may have, and its
 /// worker and copy would stay in this browser for good.
 async fn forget(course: &str) -> Option<()> {
-    let found = wasm_bindgen_futures::JsFuture::from(workers()?.get_registration()).await.ok()?;
-    let registration: web_sys::ServiceWorkerRegistration = found.dyn_into().ok()?;
-    let ours = |w: Option<web_sys::ServiceWorker>| w.is_some_and(|w| w.script_url().ends_with("/scormcraft-offline.js"));
-    if !ours(registration.active()) && !ours(registration.waiting()) {
-        return None;
-    }
+    let found = wasm_bindgen_futures::JsFuture::from(workers()?.get_registrations()).await.ok()?;
+    let is_ours = |w: Option<web_sys::ServiceWorker>| w.is_some_and(|w| w.script_url().ends_with("/scormcraft-offline.js"));
+    let found = js_sys::Array::from(&found);
+    let ours = found
+        .iter()
+        .filter_map(|r| r.dyn_into::<web_sys::ServiceWorkerRegistration>().ok())
+        .filter(|r| is_ours(r.active()) || is_ours(r.waiting()) || is_ours(r.installing()));
+    // Only the one for this page's own folder: a course in a folder above, or
+    // beside this one, looks after itself.
+    let page = web_sys::window()?.location();
+    let (origin, path) = (page.origin().ok()?, page.pathname().ok()?);
+    let home = format!("{origin}{}", &path[..=path.rfind('/')?]);
+    let (here, elsewhere): (Vec<_>, Vec<_>) = ours.partition(|r| r.scope() == home);
+    let registration = here.into_iter().next()?;
     if let Ok(gone) = registration.unregister() {
         let _ = wasm_bindgen_futures::JsFuture::from(gone).await;
+    }
+    // The same course in another folder shares the copy.
+    if !elsewhere.is_empty() {
+        return Some(());
     }
     let caches = web_sys::window()?.caches().ok()?;
     let names = wasm_bindgen_futures::JsFuture::from(caches.keys()).await.ok()?;
@@ -116,6 +132,10 @@ pub fn use_connection(ctl: Ctl) {
                 if now && started && !KEPT.get() {
                     keep().await;
                 }
+                continue;
+            }
+            // A try that takes its time is neither over nor a success.
+            if now && ctl.busy() {
                 continue;
             }
             if !now || !ctl.unsent() {

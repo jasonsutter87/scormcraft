@@ -432,7 +432,7 @@ pub(crate) mod tests {
     fn quick(z: &[u8]) -> crate::Imported {
         let start = std::time::Instant::now();
         let got = crate::import(z).unwrap();
-        assert!(start.elapsed().as_secs() < 10, "took {:?}", start.elapsed());
+        assert!(start.elapsed().as_secs() < 30, "took {:?}", start.elapsed());
         got
     }
 

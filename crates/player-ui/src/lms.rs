@@ -125,7 +125,7 @@ impl Lms {
                         web_sys::console::warn_1(&format!("scormcraft: the LMS did not accept {element}").into());
                     }
                 }
-                self.unsaved.set(self.call(commit, &[""]).as_deref() == Some("false"));
+                self.unsaved.set(self.agreed(commit) == Some(false));
             }
             Backend::Xapi(link) => link.report(progress),
         }
@@ -147,6 +147,12 @@ impl Lms {
             Backend::Scorm { .. } => self.unsaved.get() && !self.finished.get(),
             Backend::Xapi(link) => link.unsent(),
         }
+    }
+
+    /// Whether a report is on its way, with no answer yet.
+    #[cfg(target_arch = "wasm32")]
+    pub fn busy(&self) -> bool {
+        matches!(&self.backend, Backend::Xapi(link) if link.busy())
     }
 
     pub fn finished(&self) -> bool {
@@ -184,8 +190,8 @@ impl Lms {
                 self.finished.set(true);
                 let [_, finish, ..] = lms::api_calls(*api);
                 // Ending the session saves as well.
-                if self.call(finish, &[""]).as_deref() == Some("true") {
-                    self.unsaved.set(false);
+                if let Some(saved) = self.agreed(finish) {
+                    self.unsaved.set(!saved);
                 }
             }
             Backend::Xapi(link) => {
@@ -195,16 +201,33 @@ impl Lms {
         }
     }
 
+    /// Whether the LMS says that `name` (a commit, or the end) went well.
+    /// `None` when it doesn't say: some answer nothing and save all the same.
+    fn agreed(&self, name: &str) -> Option<bool> {
+        match self.ask(name, &[""])? {
+            Err(_) => Some(false),
+            Ok(v) => v.as_bool().or_else(|| match v.as_string()?.as_str() {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            }),
+        }
+    }
+
     /// Call a SCORM API function with string arguments; its string result.
     fn call(&self, name: &str, args: &[&str]) -> Option<String> {
+        self.ask(name, args)?.ok()?.as_string()
+    }
+
+    /// What a SCORM API function returns or throws, if the LMS has it.
+    fn ask(&self, name: &str, args: &[&str]) -> Option<Result<JsValue, JsValue>> {
         let Backend::Scorm { object, .. } = &self.backend else { return None };
         let function = Reflect::get(object, &name.into()).ok()?.dyn_into::<Function>().ok()?;
-        let result = match args {
+        Some(match args {
             [a] => function.call1(object, &(*a).into()),
             [a, b] => function.call2(object, &(*a).into(), &(*b).into()),
             _ => function.call0(object),
-        };
-        result.ok()?.as_string()
+        })
     }
 }
 

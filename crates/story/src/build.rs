@@ -24,6 +24,8 @@ use crate::Imported;
 const MAX_TOTAL_NODES: usize = 4_000_000;
 /// Most bytes of JSON the converted course may take.
 pub(crate) const MAX_COURSE_BYTES: usize = 64 * 1024 * 1024;
+/// Most relationships of one kind read from one file.
+const MAX_RELATED: usize = 5_000;
 /// Most resources the player lists.
 const MAX_RESOURCES: usize = 100;
 
@@ -43,7 +45,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         for t in scene {
             match crate::xml::parse(t) {
                 Ok(d) => {
-                    count_nodes(&mut nodes, &d)?;
+                    count_nodes(&mut nodes, &d, t)?;
                     parsed.push(Some(d));
                 }
                 Err(roxmltree::Error::NodesLimitReached) => return Err(ImportError::Limit("slide size or nesting")),
@@ -62,7 +64,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     let layout_texts: Vec<(&str, String)> =
         pkg.paths_under("story/slideLayouts/").filter(|p| p.ends_with(".xml")).filter_map(|p| Some((p, xml::text(pkg.get(p)?)))).collect();
     let layout_docs: Vec<(&str, Document)> = parse_counted(&layout_texts, &mut nodes)?;
-    let mut schemes = master_schemes(pkg);
+    let mut schemes = master_schemes(&master_docs);
     let layout_masters = layout_masters(pkg);
     let mut layout_paths: HashMap<String, &str> = HashMap::new();
     for (path, doc) in &layout_docs {
@@ -77,8 +79,8 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     // The course theme is the master most slides are built on; its colours
     // are the theme's palette, and any other master with the same colours
     // writes them as the theme's too.
-    let main_master = main_master(&docs, &layout_paths, &schemes);
-    let main_scheme = main_master.as_ref().and_then(|m| schemes.get(m)).or_else(|| schemes.values().min_by_key(|s| s.master.clone())).cloned();
+    let main_master = main_master(&docs, &layout_paths, &layout_masters, &schemes);
+    let main_scheme = main_master.as_ref().and_then(|m| schemes.get(m)).or_else(|| schemes.values().min_by(|a, b| a.master.cmp(&b.master))).cloned();
     if let Some(main) = &main_scheme {
         for scheme in schemes.values_mut() {
             scheme.link = scheme.colors == main.colors;
@@ -89,6 +91,10 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
             }
         }
     }
+    let main_scheme = main_scheme.map(std::rc::Rc::new);
+    let schemes: HashMap<String, std::rc::Rc<Scheme>> = schemes.into_iter().map(|(p, s)| (p, s.into())).collect();
+    // A layout's scheme is its master's, shared rather than copied.
+    let scheme_of = |path: &str| schemes.get(path).or_else(|| schemes.get(layout_masters.get(path)?));
     let mut layouts: Layouts = HashMap::new();
     for (path, doc) in &layout_docs {
         let root = doc.root_element();
@@ -98,7 +104,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         let master = layout_masters.get(*path).and_then(|m| master_docs.get(m.as_str())).map(|d| d.root_element());
         let placeholders = std::rc::Rc::new(crate::slide::placeholders_of(root));
         for g in ["g", "internalG"].iter().filter_map(|k| xml::guid(root, k)) {
-            layouts.insert(g.to_owned(), Layout { node: root, scheme: schemes.get(*path), master, placeholders: placeholders.clone() });
+            layouts.insert(g.to_owned(), Layout { node: root, scheme: scheme_of(path).cloned(), master, placeholders: placeholders.clone() });
         }
     }
 
@@ -132,7 +138,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         vars: story.vars.iter().filter(|v| !v.score).map(|v| (v.guid.clone(), (Id::with_prefix("var"), v.kind))).collect(),
         score_vars: story.vars.iter().filter(|v| v.score).map(|v| (v.guid.clone(), Id::with_prefix("var"))).collect(),
         slides: slide_ids,
-        backgrounds: layout_backgrounds(pkg, &schemes, &layouts),
+        backgrounds: layout_backgrounds(layout_docs.iter().map(|(p, d)| (*p, d)).chain(master_docs.iter().map(|(p, d)| (*p, d))), scheme_of, &layouts),
         pass_score: story.pass_score,
         slide_names: summary_names(pkg),
         slide_media: Vec::new(),
@@ -141,7 +147,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
         lightbox_slides: Default::default(),
         layout_budget: crate::ctx::MAX_LAYOUT_COPIES,
         layout_work: crate::ctx::MAX_LAYOUT_WORK,
-        layout_weights: Default::default(),
+        layout_costs: Default::default(),
         layout_bytes: crate::ctx::MAX_LAYOUT_BYTES,
         layout_sizes: Default::default(),
         behind: Default::default(),
@@ -165,7 +171,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
             let root = doc.root_element();
             let layout = attr(root, "layoutG").and_then(|g| layouts.get(g));
             // Theme colours and fonts are the slide's master's.
-            slides.extend(text::with_scheme(layout.and_then(|l| l.scheme).or(main_scheme.as_ref()), || slide::convert(&mut sh, root, layout, &layouts, number)));
+            slides.extend(text::with_scheme(layout.and_then(|l| l.scheme.as_ref()).or(main_scheme.as_ref()), || slide::convert(&mut sh, root, layout, &layouts, number)));
         }
         if slides.is_empty() {
             continue;
@@ -198,7 +204,7 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     }
 
     let masters = crate::masters::make(&mut scenes, &std::mem::take(&mut sh.behind));
-    general_notes(&mut sh, &story, pkg, &texts, &scenes);
+    general_notes(&mut sh, &story, pkg, &texts, &scenes, !schemes.is_empty());
     let mut variables = story.vars.iter().filter_map(|v| variable(&sh, v)).collect::<Vec<_>>();
     // Every quiz course has the score variables; keep the ones a trigger tests.
     let tested = tested_variables(&scenes);
@@ -309,7 +315,7 @@ fn summary_names(pkg: &Package) -> HashMap<String, String> {
 }
 
 /// Notes about the file as a whole.
-fn general_notes(sh: &mut Shared, story: &Story, pkg: &Package, texts: &[Vec<String>], scenes: &[Scene]) {
+fn general_notes(sh: &mut Shared, story: &Story, pkg: &Package, texts: &[Vec<String>], scenes: &[Scene], schemed: bool) {
     if story.bank_slides > 0 {
         sh.notes.add(format!("{} slides in question banks were not imported.", story.bank_slides));
     }
@@ -317,7 +323,7 @@ fn general_notes(sh: &mut Shared, story: &Story, pkg: &Package, texts: &[Vec<Str
         sh.notes.add("Slide masters: a layout that several slides share became a master (Slides > Slide Master), so changing it changes all of them. Layers, and slides alone on their layout, show its objects as locked copies; so do all slides for objects that do something, such as buttons and what triggers act on.");
     }
     let themed = texts.iter().flatten().any(|t| t.contains("schemeClr") || t.contains("=&quot;dk") || t.contains("=&quot;lt") || t.contains("=&quot;accent"));
-    if themed && master_schemes(pkg).is_empty() {
+    if themed && !schemed {
         sh.notes.add("Colours Storyline takes from the theme were replaced with approximate fixed colours.");
     } else if themed {
         sh.notes.add("Colours Storyline takes from the theme became the course theme's colours, so they follow it; lighter and darker variants, and the colours of other masters, are fixed colours.");
@@ -355,9 +361,10 @@ fn core_properties(pkg: &Package) -> CoreProps {
     props
 }
 
-/// Adds a parsed file to the count of nodes kept for the whole import.
-fn count_nodes(nodes: &mut usize, doc: &Document) -> Result<(), ImportError> {
-    *nodes += doc.root().descendants().len();
+/// Adds a parsed file to the count of nodes (and attributes, which take as
+/// much) kept for the whole import.
+fn count_nodes(nodes: &mut usize, doc: &Document, text: &str) -> Result<(), ImportError> {
+    *nodes = nodes.saturating_add(doc.root().descendants().len()).saturating_add(scormcraft_core::xml_guard::xml_extra(text));
     if *nodes > MAX_TOTAL_NODES {
         return Err(ImportError::Limit("number of objects in the project"));
     }
@@ -369,7 +376,7 @@ fn parse_counted<'a>(texts: &'a [(&'a str, String)], nodes: &mut usize) -> Resul
     let mut out = Vec::new();
     for (path, text) in texts {
         let Ok(doc) = crate::xml::parse(text) else { continue };
-        count_nodes(nodes, &doc)?;
+        count_nodes(nodes, &doc, text)?;
         out.push((*path, doc));
     }
     Ok(out)
@@ -377,14 +384,10 @@ fn parse_counted<'a>(texts: &'a [(&'a str, String)], nodes: &mut usize) -> Resul
 
 /// Slide background colours by layout guid. A layout that paints none has
 /// its master's.
-fn layout_backgrounds(pkg: &Package, schemes: &HashMap<String, Scheme>, layouts: &Layouts) -> HashMap<String, String> {
+fn layout_backgrounds<'a>(docs: impl Iterator<Item = (&'a str, &'a Document<'a>)>, scheme_of: impl Fn(&str) -> Option<&'a std::rc::Rc<Scheme>>, layouts: &Layouts) -> HashMap<String, String> {
     let mut out = HashMap::new();
-    let paths: Vec<&str> = pkg.paths_under("story/slideLayouts/").chain(pkg.paths_under("story/slideMasters/")).filter(|p| p.ends_with(".xml")).collect();
-    for path in paths {
-        let Some(bytes) = pkg.get(path) else { continue };
-        let text = xml::text(bytes);
-        let Ok(doc) = crate::xml::parse(&text) else { continue };
-        text::with_scheme(schemes.get(path), || {
+    for (path, doc) in docs {
+        text::with_scheme(scheme_of(path), || {
             for n in doc.descendants().filter(|n| n.is_element() && matches!(n.tag_name().name(), "layout" | "master")) {
                 out.extend(slide::layout_background(n));
             }
@@ -402,23 +405,10 @@ fn layout_backgrounds(pkg: &Package, schemes: &HashMap<String, Scheme>, layouts:
     out
 }
 
-/// Each master's colour scheme, by the path of the master and of each of its
-/// layouts (from the master's relationships).
-fn master_schemes(pkg: &Package) -> HashMap<String, Scheme> {
-    let mut out = HashMap::new();
-    let masters: Vec<&str> = pkg.paths_under("story/slideMasters/").filter(|p| p.ends_with(".xml")).collect();
-    for path in masters {
-        let Some(bytes) = pkg.get(path) else { continue };
-        let text = xml::text(bytes);
-        let Ok(doc) = crate::xml::parse(&text) else { continue };
-        let Some(scheme) = doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "master").and_then(Scheme::of_master) else { continue };
-        let scheme = Scheme { master: path.to_owned(), ..scheme };
-        for layout in related(pkg, path, "slideLayout") {
-            out.insert(layout, scheme.clone());
-        }
-        out.insert(path.to_owned(), scheme);
-    }
-    out
+/// Each master's colour scheme, by the master's path.
+fn master_schemes(masters: &HashMap<&str, Document>) -> HashMap<String, Scheme> {
+    let scheme = |doc: &Document| doc.descendants().find(|n| n.is_element() && n.tag_name().name() == "master").and_then(Scheme::of_master);
+    masters.iter().filter_map(|(path, doc)| Some(((*path).to_owned(), Scheme { master: (*path).to_owned(), ..scheme(doc)? }))).collect()
 }
 
 /// The master each layout belongs to, by the paths of both.
@@ -428,10 +418,10 @@ fn layout_masters(pkg: &Package) -> HashMap<String, String> {
 }
 
 /// The master the most slides are built on (the first, when they tie).
-fn main_master(docs: &[Vec<Option<Document>>], layout_paths: &HashMap<String, &str>, schemes: &HashMap<String, Scheme>) -> Option<String> {
+fn main_master(docs: &[Vec<Option<Document>>], layout_paths: &HashMap<String, &str>, masters: &HashMap<String, String>, schemes: &HashMap<String, Scheme>) -> Option<String> {
     let mut count: HashMap<&str, usize> = HashMap::new();
     for doc in docs.iter().flatten().flatten() {
-        let scheme = attr(doc.root_element(), "layoutG").and_then(|g| layout_paths.get(g)).and_then(|p| schemes.get(*p));
+        let scheme = attr(doc.root_element(), "layoutG").and_then(|g| layout_paths.get(g)).and_then(|p| schemes.get(masters.get(*p)?));
         if let Some(s) = scheme {
             *count.entry(s.master.as_str()).or_default() += 1;
         }
@@ -503,6 +493,7 @@ fn related(pkg: &Package, part: &str, kind: &str) -> Vec<String> {
     let Ok(doc) = crate::xml::parse(&text) else { return Vec::new() };
     descendants(doc.root_element(), "Relationship")
         .filter(|r| r.attribute("Type") == Some(kind))
+        .take(MAX_RELATED)
         .filter_map(|r| resolve_target(part, r.attribute("Target")?))
         .collect()
 }

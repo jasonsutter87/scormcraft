@@ -43,7 +43,7 @@ async function keep(cache, file) {
   const body = await res.blob();
   // Some say so with a plain 200. A host may add to the page, not to the rest.
   const ours = file === "index.html" ? (await body.text()).includes("scormcraft-offline") : body.size === FILES[file];
-  if (!ours) throw new Error(file + ": not the file that was exported");
+  if (!ours) throw Object.assign(new Error(file + ": not the file that was exported"), { changed: true });
   const headers = new Headers(res.headers);
   for (const h of ["content-encoding", "content-length", "transfer-encoding"]) headers.delete(h);
   await cache.put(key(file), new Response(body, { headers }));
@@ -52,7 +52,12 @@ async function keep(cache, file) {
 let keeping = null;
 async function keepAll() {
   const cache = await caches.open(CACHE);
-  for (const file of known) await keep(cache, file);
+  let changed = null;
+  for (const file of known) {
+    // One file the host changes doesn't keep the others from being saved.
+    try { await keep(cache, file); } catch (e) { if (!e.changed) throw e; changed = e; }
+  }
+  if (changed) throw changed;
   // This version is whole, so older ones of the course can go.
   for (const name of await caches.keys()) {
     if (name.startsWith(COURSE) && name !== CACHE) await caches.delete(name);
