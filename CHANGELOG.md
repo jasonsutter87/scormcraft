@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-16
+
+Ready-made interactions, sequence questions and charts, feedback you can design, and courses that go on working when the connection drops.
+
 ### Added
 
 - **Ready-made interactions** (#63). Insert > Interactive, and the New Slide menu, add four slides that already work: cards to reveal, one at a time or several open; a button bar, with a panel for each button; and a carousel with Back and Next. They are ordinary buttons, texts, layers, states and triggers in the course's colours, so every part can be changed, and they work from the keyboard.
