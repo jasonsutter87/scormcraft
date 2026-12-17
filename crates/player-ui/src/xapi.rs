@@ -53,6 +53,13 @@ pub(crate) struct Link {
 
 /// The most statements kept while the LRS can't be reached.
 const MAX_WAITING: usize = 5000;
+/// The most sent at once, so a slow connection gets them across in time.
+const MAX_BATCH: usize = 500;
+/// After this many refusals in one go, what is left is tried once as it is:
+/// the LRS finds fault with more than a statement.
+const MAX_REFUSALS: usize = 16;
+/// The most unanswered batches remembered.
+const MAX_UNANSWERED: usize = 50;
 /// A browser refuses a `keepalive` request with more than 64 KB in it.
 const MAX_KEEPALIVE: usize = 60_000;
 
@@ -63,6 +70,13 @@ struct Queue {
     /// can overlap, and what comes back goes in its old place.
     waiting: RefCell<Vec<(u64, serde_json::Value)>>,
     made: Cell<u64>,
+    /// The first and last number of each batch that was sent and not
+    /// answered: the LRS has all of it, or nothing.
+    unanswered: RefCell<Vec<(u64, u64)>>,
+    /// Statements from before are being sent again: newer ones wait for them.
+    mending: Cell<bool>,
+    /// The session is over, and the page may close at any moment.
+    leaving: Cell<bool>,
     /// The newest resume state, and whether the LRS is known not to have it.
     state: RefCell<String>,
     state_unsaved: Cell<bool>,
@@ -74,30 +88,82 @@ struct Queue {
 }
 
 impl Queue {
-    /// Send every waiting statement, in order. When the LRS refuses a batch,
-    /// each half is tried, down to the statement it finds fault with: that
-    /// one is lost, or did arrive the last time, though its answer didn't (409).
-    async fn send(&self) {
-        let mut batches = vec![self.waiting.take()];
+    /// Send every waiting statement, in order; `again` when some were sent
+    /// before. Those made while older ones are sent again go after them,
+    /// unless the page may close first.
+    async fn send(&self, again: bool) {
+        if self.mending.get() && !self.leaving.get() {
+            return;
+        }
+        let mut mine = again && !self.mending.replace(true);
+        while self.deliver(&mut mine).await && mine && !self.waiting.borrow().is_empty() {}
+        if mine {
+            self.mending.set(false);
+        }
+    }
+
+    /// Send what is waiting now; false when the rest has to wait. When the LRS
+    /// refuses a batch, each half is tried, down to the statement it finds
+    /// fault with: that one is lost, or did arrive the last time, though its
+    /// answer didn't (409). `mine` is set when this starts sending again.
+    async fn deliver(&self, mine: &mut bool) -> bool {
+        let mut batches = self.batches();
+        let mut refusals = 0;
         while let Some(mut batch) = batches.pop() {
-            if batch.is_empty() {
-                continue;
-            }
+            let (Some(first), Some(last)) = (batch.first().map(|s| s.0), batch.last().map(|s| s.0)) else { continue };
             match self.post(&batch).await {
                 Sending::Done => {}
-                Sending::Later => {
+                how @ (Sending::Later | Sending::Unanswered) => {
+                    if matches!(how, Sending::Unanswered) {
+                        self.remember(first, last);
+                    }
                     batches.push(batch);
                     self.put(batches.into_iter().flatten());
-                    return;
+                    return false;
                 }
-                Sending::Refused(_) if batch.len() > 1 => {
+                Sending::Refused(409) if self.unanswered.borrow().iter().any(|(a, b)| *a <= first && last <= *b) => {}
+                Sending::Refused(_) if batch.len() > 1 && refusals < MAX_REFUSALS => {
+                    refusals += 1;
+                    *mine |= !self.mending.replace(true);
                     let second = batch.split_off(batch.len() / 2);
                     batches.extend([second, batch]);
                 }
-                Sending::Refused(409) => {}
+                Sending::Refused(409) if batch.len() == 1 => {}
                 Sending::Refused(_) => self.lost.set(true),
             }
         }
+        true
+    }
+
+    /// The waiting statements in batches, the first to send last. One never
+    /// holds a part of an unanswered batch and something else.
+    fn batches(&self) -> Vec<Vec<(u64, serde_json::Value)>> {
+        let waiting = self.waiting.take();
+        let mut unanswered = self.unanswered.borrow_mut();
+        let oldest = waiting.first().map_or(u64::MAX, |s| s.0);
+        unanswered.retain(|(_, last)| *last >= oldest);
+        let mut out: Vec<Vec<(u64, serde_json::Value)>> = Vec::new();
+        for s in waiting {
+            let parts = |before: u64| unanswered.iter().any(|(a, b)| (*a <= before && before <= *b) != (*a <= s.0 && s.0 <= *b));
+            match out.last_mut() {
+                Some(batch) if batch.len() < MAX_BATCH && !batch.last().is_some_and(|b| parts(b.0)) => batch.push(s),
+                _ => out.push(vec![s]),
+            }
+        }
+        out.reverse();
+        out
+    }
+
+    fn remember(&self, first: u64, last: u64) {
+        let mut unanswered = self.unanswered.borrow_mut();
+        if unanswered.contains(&(first, last)) {
+            return;
+        }
+        // Without all of them, none can be relied on.
+        if unanswered.len() >= MAX_UNANSWERED {
+            unanswered.clear();
+        }
+        unanswered.push((first, last));
     }
 
     async fn post(&self, batch: &[(u64, serde_json::Value)]) -> Sending {
@@ -121,7 +187,7 @@ impl Queue {
         let sending = fetch_body(&self.launch, "PUT", &url, "application/octet-stream", &state).await;
         // An older save that comes back late says nothing about the newest.
         if *self.state.borrow() == state {
-            self.state_unsaved.set(matches!(sending, Sending::Later));
+            self.state_unsaved.set(matches!(sending, Sending::Later | Sending::Unanswered));
             self.state_lost.set(matches!(sending, Sending::Refused(_)));
         }
     }
@@ -132,8 +198,10 @@ enum Sending {
     Done,
     /// The LRS answered, and won't take it.
     Refused(u16),
-    /// The LRS couldn't be reached or is busy: try again.
+    /// The LRS is busy, or wants a new sign-in: try again.
     Later,
+    /// The same, but it may have taken what was sent.
+    Unanswered,
 }
 
 impl Link {
@@ -143,6 +211,9 @@ impl Link {
             launch: start.launch.clone(),
             waiting: RefCell::default(),
             made: Cell::new(0),
+            unanswered: RefCell::default(),
+            mending: Cell::new(false),
+            leaving: Cell::new(false),
             state: RefCell::default(),
             state_unsaved: Cell::new(false),
             busy: Cell::new(0),
@@ -212,7 +283,7 @@ impl Link {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn send_again(&self) {
         self.run(|queue| async move {
-            queue.send().await;
+            queue.send(true).await;
             if queue.state_unsaved.get() {
                 let state = queue.state.borrow().clone();
                 queue.save_state(state).await;
@@ -240,6 +311,7 @@ impl Link {
 
     /// The session is over.
     pub(crate) fn finish(&self, progress: &scormcraft_player::lms::Progress) {
+        self.queue.leaving.set(true);
         self.report(progress);
         let title = self.title();
         let outcome = Outcome { session_ms: Some(progress.session_ms), ..Outcome::default() };
@@ -260,7 +332,7 @@ impl Link {
             let n = self.queue.made.replace(self.queue.made.get() + 1);
             (n, xapi::statement(&self.launch, *verb, object, outcome, &uuid(), &stamp, &lang))
         }));
-        self.run(|queue| async move { queue.send().await });
+        self.run(|queue| async move { queue.send(false).await });
     }
 
     /// Do `work` in the background, counted as on its way until it is done.
@@ -333,11 +405,16 @@ async fn fetch(launch: &Launch, method: &str, url: &str, body: Option<(&str, &st
             }
             // A launch that has run out can be renewed where it came from, so
             // 401 and 403 are tried again too.
-            Err(if matches!(status, 401 | 403 | 408 | 429 | 500..) { Sending::Later } else { Sending::Refused(status) })
+            Err(match status {
+                // Said on the way, when the LRS itself didn't answer.
+                408 | 502 | 504 => Sending::Unanswered,
+                401 | 403 | 429 | 500.. => Sending::Later,
+                _ => Sending::Refused(status),
+            })
         }
         None => {
             web_sys::console::warn_1(&"scormcraft: could not reach the LRS".into());
-            Err(Sending::Later)
+            Err(Sending::Unanswered)
         }
     }
 }

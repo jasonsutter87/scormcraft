@@ -20,6 +20,13 @@ const ELEMENT: u64 = 60;
 /// a graphics card, at about 16 elements a millisecond: the heaviest drawing
 /// allowed takes some seconds.
 const FILTER: u64 = 2_200;
+/// Elements a use of a mask counts as over the whole drawing, on top of what
+/// is in the mask, and one of `opacity` or a blend: each is drawn apart first.
+const MASK: u64 = 100;
+const LAYER: u64 = 10;
+/// A drawing with fewer elements than this, and no references, is light
+/// however see-through they are.
+const FEW: usize = 2_000;
 /// Most elements read in one file.
 const MAX_NODES: u32 = 1_000_000;
 
@@ -28,7 +35,8 @@ const MAX_NODES: u32 = 1_000_000;
 pub fn weight(markup: &str) -> u64 {
     if !markup.contains(['#', '&', '\\']) {
         let lower = markup.to_ascii_lowercase();
-        if !lower.contains("data:") && !lower.contains("filter") {
+        let apart = ["opacity", "mix-blend", "mask"].iter().any(|w| lower.contains(w)) && markup.matches('<').count() > FEW;
+        if !lower.contains("data:") && !lower.contains("filter") && !apart {
             return 0;
         }
     }
@@ -40,10 +48,14 @@ pub fn weight(markup: &str) -> u64 {
 }
 
 /// What one element refers to, and how.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum By {
-    /// Once: `href`, a mask, a clip.
+    /// Once: `href`, a clip.
     Once,
+    /// Once, and the shape is drawn apart.
+    Mask,
+    /// The shape is drawn apart: `opacity`, a blend.
+    Layer,
     /// Once for each shape inside it: fill and stroke pass on to them.
     Each,
     /// Once for each corner of each shape inside it.
@@ -55,6 +67,8 @@ fn by(property: &str) -> By {
     match property {
         "fill" | "stroke" => By::Each,
         "filter" | "backdrop-filter" => By::Filter,
+        "opacity" | "mix-blend-mode" => By::Layer,
+        p if p.starts_with("mask") || p.starts_with("-webkit-mask") => By::Mask,
         p if p.starts_with("marker") => By::Corner,
         // A CSS variable may be used for anything.
         p if p.starts_with("--") => By::Corner,
@@ -99,7 +113,7 @@ fn count(doc: &Document) -> Option<u64> {
         if name.eq_ignore_ascii_case("style") {
             sheets.push(n.descendants().filter(|t| t.is_text()).filter_map(|t| t.text()).collect());
         }
-        let moving = name.starts_with("animate") || name == "set";
+        let moving = moves(n);
         for a in n.attributes() {
             let value = a.value();
             if hides_a_drawing(value) {
@@ -127,6 +141,9 @@ fn count(doc: &Document) -> Option<u64> {
                     if what.ends_with("href") || !urls(value)?.is_empty() {
                         return None;
                     }
+                    if matches!(by(what), By::Filter | By::Layer) {
+                        refs.push((i, by(what), String::new()));
+                    }
                 }
                 (None, property) => {
                     for id in shown(property, value)? {
@@ -139,17 +156,17 @@ fn count(doc: &Document) -> Option<u64> {
     }
     // References a style sheet gives, by the elements it gives them to; those
     // it could give to any go to `anywhere`.
-    let mut anywhere: Vec<(bool, String)> = Vec::new();
+    let mut anywhere: Vec<(By, String)> = Vec::new();
     for sheet in &sheets {
         if hides_a_drawing(sheet) {
             return None;
         }
         for (selectors, property, id) in rules(sheet)? {
-            for s in selectors.split(',') {
+            for s in without_brackets(&selectors).split(',') {
                 let s = s.trim();
                 let last = s.rsplit(|c: char| c.is_whitespace() || matches!(c, '>' | '+' | '~')).next().unwrap_or_default();
-                let simple = last.split([':', '[']).next().unwrap_or_default();
-                let to: Option<Vec<usize>> = if s.starts_with('@') || s.contains(['(', '&', '*']) || simple.is_empty() {
+                let simple = last.split(':').next().unwrap_or_default();
+                let to: Option<Vec<usize>> = if s.starts_with('@') || s.contains(['(', '&', '*', '|', '[', ']', '"', '\'']) || simple.is_empty() {
                     None
                 } else if let Some((_, class)) = simple.split_once('.') {
                     Some(classes.get(class.split(['.', '#']).next().unwrap_or_default()).cloned().unwrap_or_default())
@@ -167,7 +184,7 @@ fn count(doc: &Document) -> Option<u64> {
                         }
                         refs.extend(to.into_iter().map(|i| (i, by(&property), id.clone())));
                     }
-                    None => anywhere.push((by(&property) == By::Filter, id.clone())),
+                    None => anywhere.push((by(&property), id.clone())),
                 }
             }
         }
@@ -196,8 +213,19 @@ fn count(doc: &Document) -> Option<u64> {
             uses[p] |= uses[i];
         }
     }
-    let areas = Areas::of(&nodes, &parents, &sheets);
-    let filters: HashMap<usize, Vec<Step>> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, steps(*n))).collect();
+    // What holds something whose size matters, or shows a part that could.
+    let mut sized = uses.clone();
+    refs.iter().filter(|(_, how, _)| matches!(how, By::Filter | By::Mask | By::Layer)).for_each(|(i, ..)| sized[*i] = true);
+    for i in (0..nodes.len()).rev() {
+        if let Some(p) = parents[i] {
+            sized[p] |= sized[i];
+        }
+    }
+    let again: Vec<usize> = refs.iter().filter(|(i, how, id)| *how == By::Once && nodes[*i].tag_name().name() == "use" && ids.get(id.as_str()).is_some_and(|t| sized[*t])).map(|r| r.0).collect();
+    let areas = Areas::of(&nodes, &parents, &sheets, &again);
+    // An animation may change a filter's step from anywhere in the drawing.
+    let aimed = nodes.iter().any(|n| moves(n) && n.attributes().any(|a| a.name() == "href"));
+    let filters: HashMap<usize, Vec<Step>> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, steps(*n, aimed))).collect();
     let dearest = filters.values().map(|s| s.iter().map(|s| s.cost(1.0)).sum::<u64>()).max().unwrap_or(0).max(FILTER);
     // Each use looks at the filter's steps again.
     let mut read = 0usize;
@@ -209,7 +237,7 @@ fn count(doc: &Document) -> Option<u64> {
                     if read > MAX_NODES as usize {
                         return None;
                     }
-                    let region = areas.region(*i, nodes[*i], nodes[t]);
+                    let region = areas.region(*i, nodes[*i], nodes[t], "filterUnits");
                     let cost = |s: &Step| {
                         let reach = areas.reach(*i, s.reach);
                         s.cost(reach) as f64 * areas.share(region, if s.around { reach } else { 0.0 })
@@ -222,11 +250,26 @@ fn count(doc: &Document) -> Option<u64> {
         }
         let Some(t) = target(id) else { continue };
         match how {
-            By::Once | By::Filter => draws[*i].adds.push(t),
+            By::Layer => {}
+            By::Once | By::Mask | By::Filter => draws[*i].adds.push(t),
             By::Each => draws[*i].times.push((t, 1)),
             // A `use` brings corners from elsewhere.
             By::Corner => draws[*i].times.push((t, if uses[*i] { all_corners } else { corners[*i] })),
         }
+    }
+    // After the filters, which need what may be read of the sizes more.
+    for (i, how, id) in &refs {
+        let cost = match how {
+            By::Mask => match target(id) {
+                // A mask made of a gradient.
+                None if id.is_empty() => MASK as f64,
+                Some(t) => MASK as f64 * areas.share(areas.region(*i, nodes[*i], nodes[t], "maskUnits"), 0.0),
+                None => continue,
+            },
+            By::Layer => LAYER as f64 * areas.share(areas.covered(*i, nodes[*i]), 0.0),
+            _ => continue,
+        };
+        draws[*i].extra = draws[*i].extra.saturating_add(cost.ceil() as u64);
     }
     // Worked out from the ends, so a loop is what is left over.
     let mut users: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
@@ -256,8 +299,9 @@ fn count(doc: &Document) -> Option<u64> {
     }
     anywhere.sort_unstable();
     anywhere.dedup();
-    let spread = anywhere.iter().filter(|(filter, _)| *filter).count() as u64;
-    let whole = cost.first().copied().unwrap_or(0).saturating_mul(1 + spread * dearest);
+    let spread = |how: By, each: u64| (anywhere.iter().filter(|(h, _)| *h == how).count() as u64).saturating_mul(each);
+    let each = 1 + spread(By::Filter, dearest).saturating_add(spread(By::Mask, MASK)).saturating_add(spread(By::Layer, LAYER));
+    let whole = cost.first().copied().unwrap_or(0).saturating_mul(each);
     Some(anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1))))
 }
 
@@ -283,10 +327,18 @@ impl Step {
     }
 }
 
-fn steps(filter: Node) -> Vec<Step> {
+/// An element that changes an attribute over time.
+fn moves(n: &Node) -> bool {
+    n.tag_name().name().starts_with("animate") || n.tag_name().name() == "set"
+}
+
+/// `aimed`: an animation elsewhere may change what is written here.
+fn steps(filter: Node, aimed: bool) -> Vec<Step> {
     let numbers = |n: &Node, a: &str| -> Vec<f64> {
-        let moving = n.children().any(|c| c.is_element() && (c.tag_name().name().starts_with("animate") || c.tag_name().name() == "set"));
-        let read = |p: &str| p.parse::<f64>().ok().filter(|v| v.is_finite() && !moving).unwrap_or(f64::INFINITY);
+        if aimed || n.children().any(|c| moves(&c)) {
+            return vec![f64::INFINITY];
+        }
+        let read = |p: &str| p.parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(f64::INFINITY);
         n.attribute(a).unwrap_or_default().split([' ', ',', '\n', '\t', '\r']).filter(|p| !p.is_empty()).map(read).collect()
     };
     let most = |v: Vec<f64>| v.into_iter().fold(0.0, f64::max);
@@ -379,14 +431,48 @@ fn urls(value: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
-/// The ids a property's value shows. A filter that names none (`blur(9px)`)
-/// is there as an empty one.
+/// The ids a property's value shows. A filter that names none (`blur(9px)`),
+/// and what is drawn apart, is there as an empty one.
 fn shown(property: &str, value: &str) -> Option<Vec<String>> {
     let mut ids = urls(value)?;
-    if by(property) == By::Filter && ids.is_empty() && value.contains('(') {
+    if matches!(by(property), By::Filter | By::Mask) && ids.is_empty() && value.contains('(') || by(property) == By::Layer && apart(value) {
         ids.push(String::new());
     }
     Some(ids)
+}
+
+/// Whether an `opacity` or a blend has an effect.
+fn apart(value: &str) -> bool {
+    let value = value.trim().trim_end_matches("!important").trim();
+    let part = value.strip_suffix('%').map_or_else(|| value.parse::<f64>(), |v| v.trim().parse::<f64>().map(|v| v / 100.0));
+    part.map_or(value != "normal", |v| v > 0.0 && v < 1.0)
+}
+
+/// Selectors without their `[attribute=value]` parts, which only narrow what
+/// they name. One left open stays, and is then not read further.
+fn without_brackets(selectors: &str) -> String {
+    let mut out = String::with_capacity(selectors.len());
+    let mut rest = selectors;
+    while let Some(open) = rest.find('[') {
+        let mut quote = None;
+        let close = rest[open..].char_indices().find(|&(_, c)| match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                }
+                false
+            }
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                false
+            }
+            None => c == ']',
+        });
+        let Some((close, _)) = close else { break };
+        out.push_str(&rest[..open]);
+        rest = &rest[open + close + 1..];
+    }
+    out + rest
 }
 
 /// A style without its comments. `None` when a quote is left open: what
@@ -454,7 +540,7 @@ fn pieces<'a>(s: &'a str, separators: &[u8]) -> Vec<(&'a str, u8)> {
 /// Could this style show anything, or hide that it does?
 fn plain(css: &str) -> bool {
     let lower = css.to_ascii_lowercase();
-    !lower.contains("url") && !lower.contains("filter") && !(css.contains('\\') && css.contains('('))
+    !["url", "filter", "opacity", "mix-blend", "mask"].iter().any(|w| lower.contains(w)) && !(css.contains('\\') && css.contains('('))
 }
 
 /// The property and id of each reference in a list of declarations.
@@ -580,7 +666,7 @@ mod tests {
             body += &format!("<mask id='mask-{n}'><rect class='cls-1'/></mask><pattern id='pattern-{n}'>{dots}</pattern><clipPath id='clip-{n}'><rect/></clipPath><g class='cls-{n}'><path class='cls-{n}0' d='M0 0'/><path class='cls-{n}1'/></g>");
         }
         let art = format!("<?xml version=\"1.0\"?><!DOCTYPE svg [<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">]><svg xmlns=\"&ns_svg;\"><style>{css}</style>{body}</svg>");
-        assert!(weight(&art) < 50_000, "{}", weight(&art));
+        assert!(weight(&art) < crate::limits::MAX_THUMBNAIL_WEIGHT, "{}", weight(&art));
         // Inkscape: labels that name the element, and prefixes of its own.
         let ink = format!("{SVG}<g id='rect3004' inkscape:label='#rect3004'><rect/></g><a href='#rect3004'/><marker id='m'><path/></marker><path d='M0 0 L10 10' marker-end='url(#m)'/></svg>");
         assert!(weight(&ink) < 2_000, "{}", weight(&ink));
@@ -637,12 +723,50 @@ mod tests {
             "<rect width='100' height='80' filter='url(#f)'><animate attributeName='width' to='1000'/></rect>",
             "<rect width='100' height='80' style='width:1000px;height:800px' filter='url(#f)'/>",
             "<symbol><rect width='100' height='80' filter='url(#f)'/></symbol>",
-            "<g transform='scale(10)'><use href='#x'/></g><rect width='100' height='80' filter='url(#f)'/>",
+            "<g transform='scale(10)'><use href='#x'/></g><rect id='x' width='100' height='80' filter='url(#f)'/>",
             "<text filter='url(#f)'>x</text>",
         ] {
             assert!(filtered("", blur, hidden, 100) > limit, "{hidden}");
         }
         assert!(filtered("", &format!("{blur}<style>rect{{height:800px}}</style>"), small, 5_000) > limit);
+    }
+
+    #[test]
+    fn a_filter_finds_its_shapes_however_they_are_named() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        for s in ["[class = \"a\"]", "[class=\"A\" i]", "[ class ~= a ]", "[class\t=a]", "[class\n=\na]", "[class ]", "[title=\">\"]", "rect[title=\"],g\"]", "svg|rect", "g , rect [x] , .a[ y ]", "[class"] {
+            let css = format!("<style>@namespace svg url(http://www.w3.org/2000/svg);{s}{{filter:url(#f)}}</style>");
+            assert!(filtered("", &format!("<feGaussianBlur stdDeviation='200'/></filter>{css}<filter>"), "<rect width='1000' height='800' class='a'/>", 100) > limit, "{s}");
+        }
+        // An attribute narrows a class, and a name nothing has gives it to nothing.
+        let few = "<style>.gone,.b[x = y]{filter:url(#f)}</style>";
+        assert!(filtered("", &format!("<feGaussianBlur/></filter>{few}<rect class='b'/><filter>"), "<rect width='1000' height='800' class='a'/>", 5_000) < limit);
+    }
+
+    #[test]
+    fn what_is_drawn_apart_is_weighed() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let mask = "</filter><mask id='m'><rect width='1000' height='800'/></mask><filter>";
+        assert!(filtered("", mask, "<rect width='1000' height='800' mask='url(#m)'/>", 5_000) > limit);
+        assert!(filtered("", mask, "<rect width='80' height='60' mask='url(#m)'/>", 1_000) < limit);
+        for (given, css) in [("opacity='.5'", ""), ("style='mix-blend-mode:multiply'", ""), ("class='a'", ".a{opacity:50%}"), ("style='-webkit-mask-image:linear-gradient(red,blue)'", "")] {
+            let of = |size: &str, n: usize| weight(&format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 800'><style>{css}</style>{}</svg>", format!("<rect {size} {given}/>").repeat(n)));
+            assert!(of("width='1000' height='800'", 20_000) > limit, "{given}");
+            assert!(given.contains("mask") || of("width='20' height='10'", 20_000) < limit, "{given}: {}", of("width='20' height='10'", 20_000));
+            assert!(of("", 600) < limit, "{given}");
+        }
+        // A wide line covers more than its ends do; these change nothing.
+        let wide = "<path d='M0 0H1000' stroke-width='800' opacity='.5'/>".repeat(20_000);
+        assert!(weight(&format!("<svg viewBox='0 0 1000 800'>{wide}</svg>")) > limit);
+        assert_eq!(weight(&format!("<svg>{}</svg>", "<rect opacity='1' fill-opacity='.5' style='mix-blend-mode:normal'/>".repeat(9_000))), 0);
+    }
+
+    #[test]
+    fn an_animation_may_change_a_filter_from_elsewhere() {
+        let steps = "<feGaussianBlur id='b' stdDeviation='0'/></filter><set href='#b' attributeName='stdDeviation' to='300'/><filter>";
+        assert!(filtered("", steps, "<rect width='1000' height='800' filter='url(#f)'/>", 40) > crate::limits::MAX_SLIDE_WEIGHT);
+        let inside = "<feMorphology><set attributeName='radius' to='300'/></feMorphology>";
+        assert!(filtered("", inside, "<rect width='1000' height='800' filter='url(#f)'/>", 5) > crate::limits::MAX_SLIDE_WEIGHT);
     }
 
     #[test]
@@ -652,6 +776,12 @@ mod tests {
         // Figma: a group, with a region of its own, and a picture fill elsewhere.
         let card = "<g filter='url(#f)'><rect width='60' height='90'/></g><use transform='scale(1.0)'/>";
         assert!(filtered("filterUnits='userSpaceOnUse' x='1' y='1' width='80' height='110'", shadow, card, 12) < limit);
+        // Its picture fills and Illustrator's clips show parts that have no filter.
+        let fill = "</filter><pattern id='p' patternContentUnits='objectBoundingBox' width='1' height='1'><use href='#i' transform='scale(0.0007 0.0011)'/></pattern><image id='i' width='1400' height='900'/><clipPath id='c'><use href='#s' style='overflow:visible'/></clipPath><path id='s' d='M0 0h9v9z'/><filter>";
+        assert!(filtered("filterUnits='userSpaceOnUse' x='1' y='1' width='80' height='110'", &format!("{shadow}{fill}"), "<g filter='url(#f)'><rect width='60' height='90' fill='url(#p)'/></g>", 24) < limit);
+        // But one shown larger, that has one, could be any size.
+        let hidden = "<feGaussianBlur stdDeviation='9'/></filter><pattern id='p'><use href='#s'/></pattern><rect id='s' width='10' height='10' filter='url(#f)'/><filter>";
+        assert!(filtered("", hidden, "<rect width='10' height='10' filter='url(#f)'/>", 100) > limit);
         let icon = format!("{SVG}<filter id='f'><feMorphology radius='1'/><feGaussianBlur stdDeviation='1'/></filter>{}</svg>", "<path d='M2 2h8v8h-8z' filter='url(#f)'/>".repeat(4)).replace("<svg ", "<svg viewBox='0 0 24 24' ");
         assert!(weight(&icon) < limit);
         // Illustrator: many shapes, each moved by a matrix.

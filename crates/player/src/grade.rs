@@ -117,8 +117,10 @@ fn grade_multiple_choice(marks: &Marks, choices: &[AnswerChoice], allow_multiple
         return Err(GradeError::WrongShape);
     }
     let right: HashSet<&Id> = choices.iter().filter(|c| c.correct).map(|c| &c.id).collect();
-    let specific = choices.iter().find(|c| picked.contains(&c.id) && c.feedback.is_some()).and_then(|c| c.feedback.clone());
-    Ok(marks.all_or_nothing(picked == right, specific))
+    let correct = picked == right;
+    // Where several may be picked, "that's right" belongs to one of them, not to the whole.
+    let speaks = |c: &&AnswerChoice| picked.contains(&c.id) && c.feedback.is_some() && (!allow_multiple || c.correct == correct);
+    Ok(marks.all_or_nothing(correct, choices.iter().find(speaks).and_then(|c| c.feedback.clone())))
 }
 
 /// Both sides are trimmed; unless `case_sensitive`, case is ignored.
@@ -336,6 +338,19 @@ mod tests {
         assert!(!g.correct);
         assert_eq!(g.feedback.unwrap().get("en"), Some("Overall"));
         assert!(grade_question(&mc, &Answer::Choices(vec![id(2), id(1)])).unwrap().correct);
+    }
+
+    #[test]
+    fn of_several_answers_one_does_not_speak_against_the_verdict() {
+        let m = q(json!({ "type": "multiple-choice", "allowMultiple": true, "feedback": { "incorrect": { "en": "Overall" } }, "choices": [
+            { "id": id(1).to_string(), "text": { "en": "A" }, "correct": true, "feedback": { "en": "A is right" } },
+            { "id": id(2).to_string(), "text": { "en": "B" }, "correct": true },
+            { "id": id(3).to_string(), "text": { "en": "C" }, "feedback": { "en": "C is wrong" } }
+        ] }));
+        let said = |picked: &[_]| grade_question(&m, &Answer::Choices(picked.iter().map(|n| id(*n)).collect())).unwrap().feedback.unwrap().get("en").unwrap().to_owned();
+        assert_eq!(said(&[1]), "Overall");
+        assert_eq!(said(&[1, 2]), "A is right");
+        assert_eq!(said(&[1, 3]), "C is wrong");
     }
 
     #[test]

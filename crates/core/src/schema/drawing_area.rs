@@ -13,6 +13,20 @@ pub(super) struct Areas {
     /// How much larger each element is drawn than it is written, at most.
     scales: Vec<Option<f64>>,
     left: std::cell::Cell<usize>,
+    /// The widest line of the drawing, as written.
+    line: f64,
+}
+
+/// The widest `stroke-width` in an attribute or a style; endless when one
+/// can't be read.
+fn widest_line(nodes: &[Node], sheets: &[String]) -> f64 {
+    let width = |v: &str| {
+        let v = v.split([';', '}', '!']).next().unwrap_or_default().trim().trim_end_matches("px");
+        v.parse::<f64>().ok().filter(|w| w.is_finite()).map_or(f64::INFINITY, f64::abs)
+    };
+    let in_css = |css: &str| css.to_ascii_lowercase().split("stroke-width").skip(1).map(|v| width(v.trim_start().strip_prefix(':').unwrap_or(v))).fold(1.0, f64::max);
+    let of = |n: &Node| n.attribute("stroke-width").map_or(1.0, width).max(n.attribute("style").map_or(1.0, in_css));
+    nodes.iter().map(of).chain(sheets.iter().map(|s| in_css(s))).fold(1.0, f64::max)
 }
 
 /// Properties that move or size things from a style sheet.
@@ -52,8 +66,9 @@ fn growth(transform: &str) -> Option<f64> {
 }
 
 impl Areas {
-    /// `nodes` are the drawing's elements, parents first.
-    pub(super) fn of(nodes: &[Node], parents: &[Option<usize>], sheets: &[String]) -> Self {
+    /// `nodes` are the drawing's elements, parents first; `again` are those
+    /// that show another part, in which something's size matters.
+    pub(super) fn of(nodes: &[Node], parents: &[Option<usize>], sheets: &[String], again: &[usize]) -> Self {
         let root = nodes[0];
         let length = |a: &str| root.attribute(a).and_then(|v| v.trim().trim_end_matches("px").parse::<f64>().ok());
         let size = match root.attribute("viewBox") {
@@ -74,14 +89,15 @@ impl Areas {
             // What these hold is drawn at a size given elsewhere.
             let elsewhere = i > 0 && matches!(name, "svg" | "symbol" | "marker" | "pattern" | "mask" | "clipPath" | "foreignObject");
             let scale = around.zip(own(n)).map(|(a, b)| a * b).filter(|_| !elsewhere);
-            // Something that moves, or draws a part again at another size.
-            known &= !(name.starts_with("animate") || name == "set" || (name == "use" && scale != Some(1.0)));
+            known &= !(name.starts_with("animate") || name == "set");
             scales.push(scale);
         }
+        // A part drawn again at another size.
+        known &= again.iter().all(|&i| scales[i] == Some(1.0));
         if !known {
             scales.fill(None);
         }
-        Self { size, scales, left: std::cell::Cell::new(MAX_READ) }
+        Self { size, scales, left: std::cell::Cell::new(MAX_READ), line: widest_line(nodes, sheets) }
     }
 
     /// How far `length` reaches from element `i`, as a share of the drawing's
@@ -96,12 +112,22 @@ impl Areas {
         }
     }
 
+    /// The width and height element `i` covers with its lines.
+    pub(super) fn covered(&self, i: usize, node: Node) -> Option<(f64, f64)> {
+        let scale = self.scales[i]?;
+        let (w, h) = self.shape(node)?;
+        // A corner reaches further than half the line.
+        let line = 2.0 * self.line;
+        Some(((w + line) * scale, (h + line) * scale)).filter(|(w, h)| w.is_finite() && h.is_finite())
+    }
+
     /// The width and height `filter` works on when element `i` uses it, in
-    /// the drawing's units.
-    pub(super) fn region(&self, i: usize, node: Node, filter: Node) -> Option<(f64, f64)> {
+    /// the drawing's units. A mask has its region too, with its own name for
+    /// the `units`.
+    pub(super) fn region(&self, i: usize, node: Node, filter: Node, units: &str) -> Option<(f64, f64)> {
         let scale = self.scales[i]?;
         // Given in shares of the shape, unless it says otherwise.
-        let of_shape = filter.attribute("filterUnits") != Some("userSpaceOnUse");
+        let of_shape = filter.attribute(units) != Some("userSpaceOnUse");
         let side = |a: &str| match filter.attribute(a).map(str::trim) {
             None => of_shape.then_some(1.2),
             Some(v) => match v.strip_suffix('%') {

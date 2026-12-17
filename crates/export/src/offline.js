@@ -4,7 +4,7 @@
  * keep the course, and it saves a copy of each file listed below in this
  * browser. The network always comes first, so a learner who is online gets
  * what the host has now; a saved copy is used only when the host can't be
- * reached. Addresses outside the list are left alone, and the launch address's
+ * reached. Addresses outside the list are never saved, and the launch address's
  * query (which can hold an LMS's credentials) is never saved.
  */
 "use strict";
@@ -16,15 +16,14 @@ const FILES = /*FILES*/ {};
 const HOME = new URL(self.registration.scope);
 const known = new Set(Object.keys(FILES));
 
-/** The listed file a URL names, or null. */
+/** The file of this folder a URL names, or null. */
 function fileAt(url) {
   const u = new URL(url);
   if (u.origin !== HOME.origin) return null;
   let path, home;
   try { path = decodeURIComponent(u.pathname); home = decodeURIComponent(HOME.pathname); } catch (e) { return null; }
   if (!path.startsWith(home)) return null;
-  const file = path.slice(home.length) || "index.html";
-  return known.has(file) ? file : null;
+  return path.slice(home.length) || "index.html";
 }
 
 const address = (file) => new URL(file.split("/").map(encodeURIComponent).join("/"), HOME).href;
@@ -49,6 +48,9 @@ async function keep(cache, file) {
   await cache.put(key(file), new Response(body, { headers }));
 }
 
+// Is in a copy once every file of it is.
+const WHOLE = new URL("/scormcraft-offline//whole", HOME).href;
+
 let keeping = null;
 async function keepAll() {
   const cache = await caches.open(CACHE);
@@ -58,16 +60,33 @@ async function keepAll() {
     try { await keep(cache, file); } catch (e) { if (!e.changed) throw e; changed = e; }
   }
   if (changed) throw changed;
+  await cache.put(WHOLE, new Response(""));
+  // An older worker may still be asked, while its successor fills its copy.
+  if (self.registration.installing || self.registration.waiting || (self.serviceWorker && self.serviceWorker.state === "redundant")) return;
   // This version is whole, so older ones of the course can go.
   for (const name of await caches.keys()) {
     if (name.startsWith(COURSE) && name !== CACHE) await caches.delete(name);
   }
 }
 
+/** The file from this version's copy. Until that is whole, one of an earlier
+ * version that is comes first: files of two versions don't work together. */
+async function copy(file) {
+  const cache = await caches.open(CACHE);
+  if (!(await cache.match(WHOLE))) {
+    for (const name of await caches.keys()) {
+      if (!name.startsWith(COURSE) || name === CACHE) continue;
+      const older = await caches.open(name);
+      const res = (await older.match(WHOLE)) && (await older.match(key(file)));
+      if (res) return res;
+    }
+  }
+  return cache.match(key(file));
+}
+
 /** The saved copy, whole or the part a video or sound asked for. */
 async function saved(file, request) {
-  const cache = await caches.open(CACHE);
-  const res = await cache.match(key(file));
+  const res = await copy(file);
   const range = /^bytes=(\d*)-(\d*)$/.exec(request.headers.get("range") || "");
   if (!res || !range || (!range[1] && !range[2])) return res;
   const blob = await res.blob();
