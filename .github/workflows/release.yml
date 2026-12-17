@@ -47,6 +47,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
           TAG: ${{ github.ref_name }}
+          SHA: ${{ github.sha }}
           ACTOR: ${{ github.actor }}
           TRIGGERED_BY: ${{ github.triggering_actor }}
         run: |
@@ -186,8 +187,6 @@ jobs:
     env:
       GH_TOKEN: ${{ github.token }}
       TAG: ${{ github.ref_name }}
-      UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
-      UPDATE_SIGNING_KEY_PASSPHRASE: ${{ secrets.UPDATE_SIGNING_KEY_PASSPHRASE }}
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
@@ -200,6 +199,9 @@ jobs:
       # Nothing is published unsigned: the app only installs updates signed with this key, and a
       # release without them would leave every installed copy unable to update.
       - name: The update signing key is set
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_PASSPHRASE: ${{ secrets.UPDATE_SIGNING_KEY_PASSPHRASE }}
         run: |
           key_id=$(awk '$1=="signing"{print $2}' crates/updater/update-keys.txt)
           if [ -z "$key_id" ] || [ "$key_id" = placeholder ]; then
@@ -213,6 +215,9 @@ jobs:
           echo "KEY_ID=$key_id" >> "$GITHUB_ENV"
 
       - name: Sign the update files and write latest.json
+        env:
+          UPDATE_SIGNING_KEY: ${{ secrets.UPDATE_SIGNING_KEY }}
+          UPDATE_SIGNING_KEY_PASSPHRASE: ${{ secrets.UPDATE_SIGNING_KEY_PASSPHRASE }}
         run: |
           umask 077
           key="$RUNNER_TEMP/update-signing-key.pem"

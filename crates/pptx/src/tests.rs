@@ -806,3 +806,35 @@ fn a_slide_listed_twice_is_imported_once() {
     let got = import(&crate::archive::testing::zip_of(&refs)).unwrap();
     assert_eq!(got.course.slides().count(), 1);
 }
+
+#[test]
+fn a_theme_many_masters_share_is_read_once() {
+    let zip = DeckSpec::new((0..60).map(|_| SlideSpec::shapes("")).collect()).zip();
+    let pkg = crate::archive::Package::read(&zip).unwrap();
+    let text = |p: &str| String::from_utf8(pkg.get(p).unwrap().to_vec()).unwrap();
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for p in pkg.paths() {
+        let mut body = text(p);
+        if let Some(n) = p.strip_prefix("ppt/slides/_rels/slide").and_then(|r| r.strip_suffix(".xml.rels")) {
+            body = body.replace("slideLayout1.xml", &format!("slideLayout1{n}.xml"));
+            for (dir, name) in [("slideLayouts", "slideLayout"), ("slideMasters", "slideMaster")] {
+                files.push((format!("ppt/{dir}/{name}1{n}.xml"), text(&format!("ppt/{dir}/{name}1.xml")).into_bytes()));
+                let rels = text(&format!("ppt/{dir}/_rels/{name}1.xml.rels"));
+                files.push((format!("ppt/{dir}/_rels/{name}1{n}.xml.rels"), rels.replace("slideMaster1.xml", &format!("slideMaster1{n}.xml")).into_bytes()));
+            }
+        }
+        if p.starts_with("ppt/theme/") {
+            body = body.replacen("</a:theme>", &format!("{}</a:theme>", "<a:x/>".repeat(400_000)), 1);
+            assert!(body.len() > 2_000_000);
+        }
+        files.push((p.to_owned(), body.into_bytes()));
+    }
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+    let zip = crate::archive::testing::zip_of(&refs);
+    let start = std::time::Instant::now();
+    let got = import(&zip).unwrap();
+    assert_eq!(got.course.slides().count(), 60);
+    assert!(got.notes.is_empty(), "{:?}", got.notes);
+    // Sixty times over, it takes more than a minute in a debug build.
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
+}

@@ -2201,6 +2201,47 @@ async fn assets_say_which_courses_use_them_and_a_used_one_cannot_be_deleted() {
     assert_eq!(deleted.status, StatusCode::NO_CONTENT);
 }
 
+/// What a course uses is remembered until it is saved, or a file is added.
+#[tokio::test]
+async fn files_in_use_follow_what_changes() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let upload = |n: u8| c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=a.png"), &token, Some("image/png"), png_of(64, n)));
+    let used = || async {
+        let r = c.get(&format!("/api/v1/tenants/{t}/assets/usage"), &token).await;
+        assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+        let mut used: Vec<String> = r.body.as_array().unwrap().iter().map(|u| u["assetId"].as_str().unwrap().to_owned()).collect();
+        used.sort();
+        used
+    };
+    let sorted = |ids: &[&Value]| { let mut v: Vec<String> = ids.iter().map(|a| a["id"].as_str().unwrap().to_owned()).collect(); v.sort(); v };
+    let with = |pictures: &[&Value]| {
+        let mut course = course();
+        let named: Vec<&str> = pictures.iter().map(|p| p["id"].as_str().unwrap()).collect();
+        course["metadata"]["description"] = json!({ "en": named.join(" ") });
+        course
+    };
+    let (a, b) = (upload(1).await.body, upload(2).await.body);
+    let uri = format!("/api/v1/tenants/{t}/courses");
+    let made = c.send(authed("POST", &uri, &token, Some("application/json"), with(&[&a]).to_string())).await;
+    assert_eq!(made.status, StatusCode::CREATED, "{:?}", made.body);
+    assert_eq!(used().await, sorted(&[&a]));
+    assert_eq!(used().await, sorted(&[&a]), "the same again");
+    // A file added later, then a course saved with other files.
+    let new = upload(3).await.body;
+    let saved = c.send(authed("PUT", &format!("{uri}/{}", id(1)), &token, Some("application/json"), json!({ "revision": 1, "course": with(&[&new, &b]) }).to_string())).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.body);
+    assert_eq!(used().await, sorted(&[&new, &b]));
+    let delete = |uri: String| c.send(authed("DELETE", Box::leak(uri.into_boxed_str()), &token, None, ""));
+    let asset = |a: &Value| format!("/api/v1/tenants/{t}/assets/{}", a["id"].as_str().unwrap());
+    assert_eq!(delete(asset(&a)).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(delete(asset(&b)).await.status, StatusCode::CONFLICT);
+    assert_eq!(used().await, sorted(&[&new, &b]), "with one file fewer");
+    assert_eq!(delete(format!("{uri}/{}", id(1))).await.status, StatusCode::NO_CONTENT);
+    assert!(used().await.is_empty());
+    assert_eq!(delete(asset(&b)).await.status, StatusCode::NO_CONTENT);
+}
+
 #[tokio::test]
 async fn a_drawing_too_heavy_to_draw_is_refused_whatever_it_is_called() {
     let c = Client::new().await;

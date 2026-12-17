@@ -5,6 +5,8 @@
 //! store as it arrives and stops at `Config::max_upload_bytes`, and a
 //! download is read from the store as it is sent.
 
+use std::collections::{HashMap, HashSet};
+
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE};
@@ -235,14 +237,14 @@ pub async fn delete(
     Path((tenant, id)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
-    let asset = s.assets.get_asset(&tenant, &id).await?;
-    let _turn = s.limits.look(tenant.as_str()).await?;
-    let mut looked = Looked::new();
+    s.limits.usage(authed.user.id.as_str())?;
+    s.assets.get_asset(&tenant, &id).await?;
+    let mut seen = s.limits.look(tenant.as_str()).await?;
     // A course saved while the others were read may use it by now: look at
     // what changed, and delete only if nothing did since.
     for _ in 0..5 {
         let version = s.assets.courses_version(&tenant).await?;
-        if let Some(u) = usage_of(&s, &tenant, vec![asset.clone()], &mut looked).await?.pop() {
+        if let Some(u) = usage_of(&s, &tenant, &mut seen).await?.into_iter().find(|u| u.asset_id == id) {
             let mut users: Vec<String> = u.courses.iter().map(|c| format!("the course “{}”", c.title)).collect();
             users.extend(u.themes.iter().map(|t| format!("the theme “{t}”")));
             return Err(ApiError::InUse(format!("used by {}; take it out of those first", users.join(", "))));
@@ -262,43 +264,67 @@ pub async fn usage(
 ) -> ApiResult<Json<Vec<AssetUsage>>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     s.limits.usage(authed.user.id.as_str())?;
-    let _turn = s.limits.look(tenant.as_str()).await?;
-    let assets = s.assets.list_assets(&tenant).await?;
-    Ok(Json(usage_of(&s, &tenant, assets, &mut Looked::new()).await?))
+    let mut seen = s.limits.look(tenant.as_str()).await?;
+    Ok(Json(usage_of(&s, &tenant, &mut seen).await?))
 }
 
-/// The courses looked at, as they were then.
-type Looked = std::collections::HashSet<(Id, u64)>;
+/// What an organisation's courses were last found to use, so that only those
+/// saved since are read again.
+#[derive(Debug, Default)]
+pub struct Seen {
+    /// The assets looked for, and what finds them in a text.
+    assets: HashMap<Id, usize>,
+    names: Option<Names>,
+    /// The revision of each course that was read, and the assets it uses.
+    courses: HashMap<Id, (u64, Vec<u32>)>,
+}
 
-/// Every asset of `assets` a course or theme pack uses, with what uses it. A document
+/// Every asset a course or theme pack uses, with what uses it. A document
 /// uses an asset when it names the asset's path (`media/…`) or its id
 /// anywhere: a course's pictures and sounds, the fonts a theme brought in,
 /// a pack's own fonts and pictures.
 ///
 /// Each document is read once for all assets, on the blocking pool, and only
 /// a few at a time on the whole server: a course can be many megabytes.
-/// Courses in `looked` are passed over, and those read are added to it.
-async fn usage_of(s: &AppState, tenant: &Id, assets: Vec<AssetInfo>, looked: &mut Looked) -> ApiResult<Vec<AssetUsage>> {
+async fn usage_of(s: &AppState, tenant: &Id, seen: &mut Seen) -> ApiResult<Vec<AssetUsage>> {
+    let assets = s.assets.list_assets(tenant).await?;
+    if assets.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut out: Vec<AssetUsage> =
         assets.iter().map(|a| AssetUsage { asset_id: a.id.clone(), courses: Vec::new(), themes: Vec::new() }).collect();
-    if assets.is_empty() {
-        return Ok(out);
-    }
-    let names = on_cpu(move || Names::of(&assets)).await??;
-    for summary in s.db.list_courses(tenant).await? {
-        if looked.contains(&(summary.id.clone(), summary.revision)) {
-            continue;
+    // A new file may be in courses that were read before it was looked for.
+    let names = match &seen.names {
+        Some(names) if assets.iter().all(|a| seen.assets.contains_key(&a.id)) => names.clone(),
+        _ => {
+            let places = assets.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
+            let names = on_cpu(move || Names::of(&assets)).await??;
+            *seen = Seen { assets: places, names: Some(names.clone()), courses: HashMap::new() };
+            names
         }
-        let _turn = SEARCHES.acquire().await.expect("the semaphore is never closed");
-        let record = match s.db.get_course(tenant, &summary.id).await {
-            Ok(r) => r,
-            // Deleted since the list was read.
-            Err(StoreError::NotFound) => continue,
-            Err(e) => return Err(e.into()),
-        };
-        looked.insert((summary.id.clone(), record.revision));
-        let names = names.clone();
-        for i in on_cpu(move || Ok::<_, ApiError>(names.in_text(&to_json(&record.course)?))).await?? {
+    };
+    // From a place in `seen` to one in `out`; a deleted file has none.
+    let mut place = vec![None; seen.assets.len()];
+    for (i, u) in out.iter().enumerate() {
+        place[seen.assets[&u.asset_id]] = Some(i);
+    }
+    let courses = s.db.list_courses(tenant).await?;
+    let there: HashSet<&Id> = courses.iter().map(|c| &c.id).collect();
+    seen.courses.retain(|id, _| there.contains(id));
+    for summary in &courses {
+        if seen.courses.get(&summary.id).is_none_or(|(revision, _)| *revision != summary.revision) {
+            let _turn = SEARCHES.acquire().await.expect("the semaphore is never closed");
+            let record = match s.db.get_course(tenant, &summary.id).await {
+                Ok(r) => r,
+                // Deleted since the list was read.
+                Err(StoreError::NotFound) => continue,
+                Err(e) => return Err(e.into()),
+            };
+            let (revision, names) = (record.revision, names.clone());
+            let used = on_cpu(move || Ok::<_, ApiError>(names.in_text(&to_json(&record.course)?))).await??;
+            seen.courses.insert(summary.id.clone(), (revision, used.into_iter().map(|i| i as u32).collect()));
+        }
+        for i in seen.courses[&summary.id].1.iter().filter_map(|&i| place[i as usize]) {
             out[i].courses.push(AssetUser { id: summary.id.clone(), title: summary.title.clone() });
         }
     }
@@ -308,7 +334,7 @@ async fn usage_of(s: &AppState, tenant: &Id, assets: Vec<AssetInfo>, looked: &mu
         packs.iter().map(|r| Ok((r.pack.name.clone(), names.in_text(&to_json(&r.pack)?)))).collect::<ApiResult<Vec<_>>>()
     });
     for (name, used) in found.await?? {
-        for i in used {
+        for i in used.into_iter().filter_map(|i| place[i]) {
             out[i].themes.push(name.clone());
         }
     }
@@ -324,7 +350,7 @@ async fn on_cpu<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) ->
 }
 
 /// The paths (in quotes) and ids of a list of assets, found in one pass over a text.
-#[derive(Clone)]
+#[derive(Debug, Clone)]
 struct Names(aho_corasick::AhoCorasick);
 
 impl Names {
