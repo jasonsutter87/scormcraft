@@ -5,6 +5,10 @@
 /// Elements may nest this deep in any imported XML file.
 pub const MAX_XML_DEPTH: usize = 100;
 
+/// The same for a drawing: programs nest groups a few dozen deep, and a
+/// browser stops at 512 in a page.
+const MAX_DRAWING_DEPTH: usize = 256;
+
 /// Most attributes one tag may carry. A parser compares each with all before
 /// it, so a tag with a hundred thousand takes minutes to read.
 pub const MAX_TAG_ATTRIBUTES: usize = 128;
@@ -32,11 +36,11 @@ pub fn xml_depth_within(text: &str, max: usize) -> bool {
     scan(text, max, false).is_some()
 }
 
-/// The same limits for a drawing, which may nest as deep as it likes and
+/// The same limits for a drawing, which may nest deeper and
 /// declare entities, as long as those hold no elements or other entities and
 /// don't make it much longer.
 pub fn drawing_within(text: &str) -> bool {
-    scan(text, usize::MAX, true).is_some()
+    scan(text, MAX_DRAWING_DEPTH, true).is_some()
 }
 
 /// What a file that passes costs to keep parsed on top of its elements, in
@@ -284,6 +288,8 @@ mod tests {
 
     #[test]
     fn a_huge_nest_is_refused_without_recursion() {
+        assert!(drawing_within(&format!("{}{}", "<g>".repeat(200), "</g>".repeat(200))));
+        assert!(!drawing_within(&"<g>".repeat(300)));
         assert!(!xml_depth_within(&"<a>".repeat(5_000_000), MAX_XML_DEPTH));
     }
 }
