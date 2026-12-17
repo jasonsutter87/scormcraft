@@ -1958,3 +1958,112 @@ fn many_slides_on_one_large_pool_dont_slow_the_clock() {
     p.handle(Input::Submit { id: first, answer: Answer::TrueFalse(true) });
     assert!(p.has_scored_answers() && p.score() == Some(0.2), "{:?}", p.score());
 }
+
+/// A question whose three verdicts each have a layer, and a slide after it.
+fn with_feedback_layers(triggers: Value) -> Arc<Course> {
+    let layer = |n: u32| json!({ "id": id(n), "name": "Feedback", "hideOtherLayers": true, "blocks": [button(n + 100)] });
+    course(
+        vec![
+            slide(10, json!({ "type": "quiz", "layers": [layer(20), layer(21), layer(22), layer(23)], "triggers": triggers,
+                "question": { "id": id(30), "type": "true-false", "prompt": { "en": "?" }, "correctAnswer": true, "maxAttempts": 2,
+                    "feedback": { "correctLayer": id(20), "incorrectLayer": id(21), "tryAgainLayer": id(22) } } })),
+            slide(11, json!({})),
+        ],
+        json!({}),
+    )
+}
+
+fn closed(fx: &[Effect]) -> Vec<(bool, bool)> {
+    fx.iter().filter_map(|e| if let Effect::FeedbackClosed { retry, covered, .. } = e { Some((*retry, *covered)) } else { None }).collect()
+}
+
+#[test]
+fn a_questions_feedback_can_be_layers_of_its_slide() {
+    let mut p = Player::new(with_feedback_layers(json!([])), 1);
+    p.handle(Input::Start);
+    let say = |p: &mut Player, right: bool| p.handle(Input::Submit { id: iid(30), answer: Answer::TrueFalse(right) });
+    // Wrong with a try left, then wrong for good.
+    let fx = say(&mut p, false);
+    assert!(fx.iter().any(|e| matches!(e, Effect::Graded { layer: Some(l), attempts_left: Some(1), .. } if *l == iid(22))), "{fx:?}");
+    assert_eq!(p.state().layers, [iid(22)]);
+    assert!(closed(&p.handle(Input::Tick { ms: 50.0 })).is_empty());
+    assert_eq!(closed(&p.handle(Input::CloseLayer { layer_id: iid(22) })), [(true, false)]);
+    say(&mut p, false);
+    assert_eq!(p.state().layers, [iid(21)]);
+    assert_eq!(closed(&p.handle(Input::CloseLayer { layer_id: iid(21) })), [(false, false)]);
+    assert!(closed(&p.handle(Input::CloseLayer { layer_id: iid(21) })).is_empty(), "told once");
+    assert_eq!(p.score(), Some(0.0));
+
+    let mut p = Player::new(with_feedback_layers(json!([])), 1);
+    p.handle(Input::Start);
+    // Answering again with the layer still up changes the message, and nothing has been closed.
+    say(&mut p, false);
+    let fx = say(&mut p, true);
+    assert_eq!(p.state().layers, [iid(20)]);
+    assert!(closed(&fx).is_empty(), "{fx:?}");
+    assert_eq!(p.score(), Some(100.0));
+}
+
+#[test]
+fn a_feedback_layer_that_goes_somewhere_itself_is_not_followed_by_another_step() {
+    let on = |n: u32, actions: Value| json!({ "id": id(50 + n), "event": { "type": "click", "targetId": id(n + 100) }, "actions": actions });
+    let triggers = json!([
+        on(20, json!([{ "type": "hideLayer", "layerId": id(20) }, { "type": "nextSlide" }])),
+        on(22, json!([{ "type": "showLayer", "layerId": id(23) }])),
+    ]);
+    let mut p = Player::new(with_feedback_layers(triggers), 1);
+    p.handle(Input::Start);
+    // "More about this" in place of the feedback: the try counts as begun, but nothing moves on.
+    p.handle(Input::Submit { id: iid(30), answer: Answer::TrueFalse(false) });
+    assert_eq!(closed(&p.handle(Input::Click { block_id: iid(122) })), [(true, true)]);
+    p.handle(Input::Submit { id: iid(30), answer: Answer::TrueFalse(true) });
+    let fx = p.handle(Input::Click { block_id: iid(120) });
+    assert_eq!(entered(&fx), [iid(11)]);
+    assert!(closed(&fx).is_empty(), "{fx:?}");
+}
+
+#[test]
+fn an_answers_own_feedback_comes_before_the_questions() {
+    let mut c = serde_json::to_value(&*with_feedback_layers(json!([]))).unwrap();
+    let q = &mut c["scenes"][0]["slides"][0]["question"];
+    q.as_object_mut().unwrap().remove("correctAnswer");
+    q["type"] = json!("multiple-choice");
+    q["choices"] = json!([
+        { "id": id(61), "text": { "en": "A" }, "correct": true },
+        { "id": id(62), "text": { "en": "B" }, "feedbackLayer": id(23) },
+        { "id": id(63), "text": { "en": "C" }, "feedback": { "en": "Not C" } },
+        { "id": id(64), "text": { "en": "D" } },
+    ]);
+    let course = Arc::new(Course::from_value(c).unwrap());
+    let shown = |n: u32| {
+        let mut p = Player::new(course.clone(), 1);
+        p.handle(Input::Start);
+        p.handle(Input::Submit { id: iid(30), answer: Answer::Choices([iid(n)].into_iter().collect()) });
+        p.state().layers.clone()
+    };
+    assert_eq!(shown(61), [iid(20)]);
+    assert_eq!(shown(62), [iid(23)], "its layer");
+    assert!(shown(63).is_empty(), "its words, in the player's message");
+    assert_eq!(shown(64), [iid(22)]);
+}
+
+#[test]
+fn of_several_picked_answers_the_one_that_agrees_with_the_verdict_speaks() {
+    let choice = |n: u32, right: bool| json!({ "id": id(n), "text": { "en": "x" }, "correct": right, "feedbackLayer": id(n - 20) });
+    let c = course(
+        vec![slide(10, json!({ "type": "quiz",
+            "layers": [{ "id": id(20), "name": "Right" }, { "id": id(21), "name": "Wrong" }],
+            "question": { "id": id(30), "type": "multiple-choice", "prompt": { "en": "?" }, "allowMultiple": true, "maxAttempts": 5,
+                "choices": [choice(40, true), choice(41, false), json!({ "id": id(42), "text": { "en": "y" }, "correct": true })] } }))],
+        json!({}),
+    );
+    let mut p = Player::new(c.clone(), 1);
+    p.handle(Input::Start);
+    p.handle(Input::Submit { id: iid(30), answer: Answer::Choices([iid(40), iid(41)].into_iter().collect()) });
+    assert_eq!(p.state().layers, [iid(21)]);
+    // A right one alone isn't the whole answer, so it doesn't say "Right".
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Submit { id: iid(30), answer: Answer::Choices([iid(40)].into_iter().collect()) });
+    assert!(p.state().layers.is_empty());
+}

@@ -51,8 +51,8 @@ use std::cell::RefCell;
 use std::sync::Arc;
 
 use scormcraft_core::schema::{
-    Block, BlockKind, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
-    CaptionCue, NavDirection, NavigationMode, Question, RuleCombinator, ScalarValue, ScoreVariable, ScoringMode, Slide,
+    AnswerChoice, Block, BlockKind, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
+    CaptionCue, NavDirection, NavigationMode, Question, QuestionKind, RuleCombinator, ScalarValue, ScoreVariable, ScoringMode, Slide,
     LayerRevisit, PathRun, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, StateCondition, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
     VariableScope,
 };
@@ -184,7 +184,13 @@ pub enum Effect {
     TimelinePaused,
     TimelineResumed,
     TimelineRestarted,
-    Graded { id: Id, grade: Grade, attempts: u32, attempts_left: Option<u32> },
+    /// `layer` is the layer of the slide that says how it went, if the author
+    /// made one; without it the host shows its own message.
+    Graded { id: Id, grade: Grade, attempts: u32, attempts_left: Option<u32>, layer: Option<Id> },
+    /// The learner closed a question's feedback layer. The host goes on as it
+    /// does when its own message closes: another try, or the next slide
+    /// (unless `covered`, when the course showed something else instead).
+    FeedbackClosed { id: Id, retry: bool, covered: bool },
     /// The answer couldn't be graded (nothing selected, wrong shape).
     AnswerRejected { id: Id, incomplete: bool },
     /// Course status changed. `score` is 0..=100, if anything is assessed.
@@ -354,6 +360,38 @@ pub struct Player {
     /// The guard's timers and grace of the slide a lightbox opened over.
     away_guard: Option<(guard::Timers, BTreeSet<Id>, f64)>,
     mobile: bool,
+    /// The feedback layer the learner is reading. Not saved: a resumed
+    /// player shows the layer, and closing it only closes it.
+    feedback: Option<OpenFeedback>,
+}
+
+/// A question's feedback layer while it shows.
+#[derive(Debug, Clone)]
+struct OpenFeedback {
+    slide: Id,
+    layer: Id,
+    question: Id,
+    retry: bool,
+}
+
+/// The first picked choice with feedback of its own.
+fn own_feedback<'a>(q: &'a Question, answer: &Answer, correct: bool) -> Option<&'a AnswerChoice> {
+    match (&q.kind, answer) {
+        (QuestionKind::MultipleChoice { choices, .. }, Answer::Choices(picked)) => {
+            // One that says what the verdict does:
+            // a right one on its own can still be the wrong answer.
+            choices.iter().find(|c| picked.contains(&c.id) && c.correct == correct && (c.feedback.is_some() || c.feedback_layer.is_some()))
+        }
+        _ => None,
+    }
+}
+
+/// How one answer went, for choosing the feedback to show.
+struct Verdict {
+    question: Id,
+    correct: bool,
+    retry: bool,
+    layer: Option<Id>,
 }
 
 /// What the questions on a route add up to.
@@ -413,6 +451,7 @@ impl Player {
             video_slides,
             away_guard: None,
             mobile: false,
+            feedback: None,
         };
         p.draw_pools();
         p.update_score_variables();
@@ -731,11 +770,13 @@ impl Player {
             Input::KeyPress { key } => queue.push_back((TriggerEvent::KeyPress { key }, 0)),
             Input::Swipe { direction } => queue.push_back((TriggerEvent::Swipe { direction }, 0)),
             Input::Tick { ms } => self.tick(ms.max(0.0), &mut fx, &mut queue),
-            Input::Submit { id, answer } => self.submit(id, answer, &mut fx, &mut queue),
+            Input::Submit { id, answer } => {
+                let verdict = self.submit(id, answer, &mut fx, &mut queue);
+                self.show_feedback(verdict.into_iter().collect(), &mut fx, &mut queue);
+            }
             Input::SubmitSet { answers } => {
-                for (id, answer) in answers {
-                    self.submit(id, answer, &mut fx, &mut queue);
-                }
+                let verdicts = answers.into_iter().filter_map(|(id, answer)| self.submit(id, answer, &mut fx, &mut queue)).collect();
+                self.show_feedback(verdicts, &mut fx, &mut queue);
             }
             Input::SetVariable { variable_id, value } => {
                 if self.state.variables.set(&variable_id, value.clone()) {
@@ -754,6 +795,7 @@ impl Player {
             Input::CloseLightbox => self.close_lightbox(&mut fx),
         }
         self.run_triggers(&mut queue, &mut fx);
+        self.notice_closed_feedback(&mut fx);
         self.update_slide_completion();
         self.update_status(&mut fx);
         fx
@@ -1711,7 +1753,45 @@ impl Player {
         (!record.grade.correct && self.outline.position(target).is_some()).then_some(target)
     }
 
-    fn submit(&mut self, id: Id, answer: Answer, fx: &mut Vec<Effect>, queue: &mut Queue) {
+    /// The layer saying how an answer went, while it shows on this slide. The
+    /// questions wait until it closes.
+    pub fn feedback_layer(&self) -> Option<&Id> {
+        self.feedback.as_ref().filter(|f| self.current_slide().id() == &f.slide && self.state.layers.contains(&f.layer)).map(|f| &f.layer)
+    }
+
+    /// One message for a set of answers: the first wrong one's, or the last
+    /// right one's. When that is a layer, show it.
+    fn show_feedback(&mut self, verdicts: Vec<Verdict>, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let Some(v) = verdicts.iter().find(|v| !v.correct).or(verdicts.last()) else { return };
+        // The message before it has been answered.
+        if let Some(before) = self.feedback.take() {
+            if v.layer.as_ref() != Some(&before.layer) {
+                self.hide_layer(&before.layer, fx);
+            }
+        }
+        let Some(layer) = v.layer.clone() else { return };
+        self.feedback = Some(OpenFeedback { slide: self.current_slide().id().clone(), layer: layer.clone(), question: v.question.clone(), retry: v.retry });
+        self.show_layer(&layer, 0, fx, queue);
+    }
+
+    /// Tell the host when the feedback layer has closed with the learner still
+    /// on its slide. One whose button goes somewhere has already gone on.
+    fn notice_closed_feedback(&mut self, fx: &mut Vec<Effect>) {
+        let Some(f) = &self.feedback else { return };
+        // Behind a lightbox it waits, as the slide does.
+        if self.state.lightbox.is_some() || (self.current_slide().id() == &f.slide && self.state.layers.contains(&f.layer)) {
+            return;
+        }
+        let Some(f) = self.feedback.take() else { return };
+        if self.current_slide().id() != &f.slide || fx.iter().any(|e| matches!(e, Effect::SlideEntered { .. })) {
+            return;
+        }
+        let closed = fx.iter().rposition(|e| matches!(e, Effect::LayerHidden { layer_id } if layer_id == &f.layer)).unwrap_or(0);
+        let covered = fx.iter().skip(closed).any(|e| matches!(e, Effect::LayerShown { .. })) || self.state.layers.iter().any(|l| self.layer_hides_others(l) == Some(true));
+        fx.push(Effect::FeedbackClosed { id: f.question, retry: f.retry, covered });
+    }
+
+    fn submit(&mut self, id: Id, answer: Answer, fx: &mut Vec<Effect>, queue: &mut Queue) -> Option<Verdict> {
         let slide = self.current_slide().clone();
         let question = self.questions_on(&slide).into_iter().find(|q| q.base.id == id).cloned();
         let result = match (&question, &slide.base.freeform_interaction) {
@@ -1719,20 +1799,20 @@ impl Player {
             (None, Some(f)) if slide.id() == &id => grade_freeform(f, &answer),
             _ => {
                 fx.push(Effect::Refused { reason: Refusal::UnknownTarget });
-                return;
+                return None;
             }
         };
         let limit = self.max_attempts(question.as_ref());
         let attempts = self.state.answers.get(&id).map(|r| r.attempts).unwrap_or(0);
         if limit.is_some_and(|l| attempts >= l) {
             fx.push(Effect::Refused { reason: Refusal::NoAttemptsLeft });
-            return;
+            return None;
         }
         let grade = match result {
             Ok(g) => g,
             Err(e) => {
                 fx.push(Effect::AnswerRejected { id, incomplete: e == GradeError::Incomplete });
-                return;
+                return None;
             }
         };
         let attempts = attempts + 1;
@@ -1741,12 +1821,26 @@ impl Player {
         self.score_stale = true;
         let attempts_left = limit.map(|l| l - attempts);
         let correct = grade.correct;
-        fx.push(Effect::Graded { id: id.clone(), grade, attempts, attempts_left });
+        let retry = !correct && attempts_left != Some(0);
+        let layer = match question.as_ref().and_then(|q| own_feedback(q, &answer, correct)) {
+            // The answer has feedback of its own: its layer, or its words in
+            // the player's message.
+            Some(choice) => choice.feedback_layer.as_ref(),
+            None => question
+                .as_ref()
+                .and_then(|q| q.base.feedback.as_ref())
+                .and_then(|f| if correct { f.correct_layer.as_ref() } else if retry { f.try_again_layer.as_ref() } else { f.incorrect_layer.as_ref() }),
+        };
+        let layer = layer
+            .filter(|l| slide.base.layers.iter().any(|x| &x.id == *l))
+            .cloned();
+        fx.push(Effect::Graded { id: id.clone(), grade, attempts, attempts_left, layer: layer.clone() });
         let question_id = question.map(|q| q.base.id);
         queue.push_back((
             if correct { TriggerEvent::QuizPass { question_id } } else { TriggerEvent::QuizFail { question_id } },
             0,
         ));
+        Some(Verdict { question: id, correct, retry, layer })
     }
 
     /// Every assessable item on the route: (answer key, points possible).

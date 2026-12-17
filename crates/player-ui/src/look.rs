@@ -6,7 +6,7 @@
 
 use scormcraft_core::schema::{is_font_stack, ChromeScheme, Course, Density, Fill, ResolvedPlayer};
 use scormcraft_core::Color;
-use scormcraft_render::css::{self, Assets};
+use scormcraft_render::css::{self, contrast, luminance, Assets};
 
 /// Default corner radius, in pixels.
 const DEFAULT_RADIUS: f64 = 8.0;
@@ -157,35 +157,6 @@ pub fn on_color(color: &Color) -> String {
         Some(l) if contrast(l, 0.0) > contrast(l, 1.0) => "#000000".into(),
         _ => "#ffffff".into(),
     }
-}
-
-/// WCAG contrast ratio of two relative luminances.
-fn contrast(a: f64, b: f64) -> f64 {
-    let (hi, lo) = if a > b { (a, b) } else { (b, a) };
-    (hi + 0.05) / (lo + 0.05)
-}
-
-/// Relative luminance of a `#hex` or `rgb()` colour.
-fn luminance(c: &str) -> Option<f64> {
-    let [r, g, b] = rgb(c)?;
-    let lin = |v: f64| if v <= 0.03928 { v / 12.92 } else { ((v + 0.055) / 1.055).powf(2.4) };
-    Some(0.2126 * lin(r / 255.0) + 0.7152 * lin(g / 255.0) + 0.0722 * lin(b / 255.0))
-}
-
-fn rgb(c: &str) -> Option<[f64; 3]> {
-    if let Some(h) = c.strip_prefix('#') {
-        let h: Vec<u8> = match h.len() {
-            3 | 4 => h.bytes().take(3).flat_map(|b| [b, b]).collect(),
-            6 | 8 => h.bytes().take(6).collect(),
-            _ => return None,
-        };
-        let v = |i: usize| u8::from_str_radix(std::str::from_utf8(&h[i..i + 2]).ok()?, 16).ok().map(f64::from);
-        return Some([v(0)?, v(2)?, v(4)?]);
-    }
-    let inner = c.strip_prefix("rgb")?.trim_start_matches('a').trim_start_matches('(').trim_end_matches(')');
-    let mut parts = inner.split(|ch: char| ch == ',' || ch == '/' || ch.is_whitespace()).filter(|p| !p.is_empty());
-    let mut next = || parts.next()?.trim_end_matches('%').parse::<f64>().ok();
-    Some([next()?, next()?, next()?])
 }
 
 #[cfg(test)]

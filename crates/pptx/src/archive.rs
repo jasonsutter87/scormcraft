@@ -6,7 +6,7 @@
 //! the package root is refused outright rather than skipped. Relationship
 //! targets are resolved here too, and never leave the package.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, HashMap};
 use std::io::{Cursor, Read};
 
 use crate::error::ImportError;
@@ -30,6 +30,8 @@ pub const MAX_ENTRY_BYTES: u64 = 1024 * 1024 * 1024;
 #[derive(Debug, Default)]
 pub struct Package {
     files: BTreeMap<String, Vec<u8>>,
+    /// The first path for each lower-case form.
+    folded: HashMap<String, String>,
 }
 
 impl Package {
@@ -71,6 +73,9 @@ impl Package {
             total += data.len() as u64;
             pkg.files.insert(path, data);
         }
+        for k in pkg.files.keys() {
+            pkg.folded.entry(k.to_ascii_lowercase()).or_insert_with(|| k.clone());
+        }
         Ok(pkg)
     }
 
@@ -85,10 +90,15 @@ impl Package {
         if let Some((k, _)) = self.files.get_key_value(path) {
             return Some(k);
         }
-        self.files.keys().find(|k| k.eq_ignore_ascii_case(path)).map(String::as_str)
+        self.folded.get(&path.to_ascii_lowercase()).map(String::as_str)
     }
 
-    /// Package paths in order, for tests and diagnostics.
+    #[cfg(test)]
+    pub fn paths(&self) -> impl Iterator<Item = &str> {
+        self.files.keys().map(String::as_str)
+    }
+
+    /// How many parts there are, for tests and diagnostics.
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.files.len()

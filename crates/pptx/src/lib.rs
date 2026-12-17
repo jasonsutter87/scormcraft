@@ -30,6 +30,7 @@
 
 mod archive;
 mod assets;
+mod chart;
 mod color;
 mod deck;
 mod error;
@@ -43,7 +44,10 @@ mod text;
 mod timing;
 mod xml;
 
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::io::Cursor;
+
+use roxmltree::Document;
 
 use scormcraft_core::limits::MAX_ITEMS;
 use scormcraft_core::schema::Course;
@@ -65,6 +69,9 @@ pub const MAX_INPUT_BYTES: usize = 1024 * 1024 * 1024;
 const PRESENTATION: &str = "ppt/presentation.xml";
 /// Slide size when `p:sldSz` is missing: 13.33in x 7.5in.
 const DEFAULT_SLIDE: (f64, f64) = (12_192_000.0, 6_858_000.0);
+
+/// Most elements of layouts and masters kept for the whole import.
+const MAX_SHARED: usize = 1_000_000;
 
 /// A finished import.
 #[derive(Debug)]
@@ -124,26 +131,65 @@ pub fn import_limited(bytes: &[u8], max_expanded: u64) -> Result<Imported, Impor
 
     let props = Properties::read(&pkg);
     let locale = props.language.clone().or_else(|| first_language(&pkg, &slide_paths[0])).map_or_else(|| "en".to_owned(), |l| locale_or_en(&l));
-    let mut deck = Deck::new(&pkg, width, locale.clone(), presentation.clone());
+    let mut deck = Deck::new(&pkg, width, locale.clone());
 
     let mut notes = Notes::default();
     let total = slide_paths.len();
-    let kept: Vec<&String> = slide_paths.iter().take(MAX_ITEMS).collect();
-    if total > kept.len() {
+    // A slide listed twice is imported once: two slides can't share an id.
+    let mut listed: HashSet<&String> = HashSet::new();
+    let unique: Vec<&String> = slide_paths.iter().filter(|p| listed.insert(p)).collect();
+    let kept: Vec<&String> = unique.iter().copied().take(MAX_ITEMS).collect();
+    if unique.len() > kept.len() {
         notes.add(format!("Only the first {MAX_ITEMS} of {total} slides were imported."));
     }
     for p in &kept {
         let id = Id::with_prefix("slide");
         deck.slide_order.push(id.clone());
-        deck.slide_ids.entry((*p).clone()).or_insert(id);
+        deck.slide_ids.insert((*p).clone(), id);
     }
-    // A slide listed twice keeps the first id; the order list follows suit.
-    deck.slide_order = kept.iter().filter_map(|p| deck.slide_ids.get(*p).cloned()).collect();
+
+    let parts = shared_parts(&deck, &kept);
+    let mut size = 0;
+    let docs: HashMap<&str, Document> = parts
+        .iter()
+        .filter_map(|(path, part)| {
+            let doc = xml::parse(&part.text).ok()?;
+            size += xml::cost(&doc, &part.text);
+            if size > MAX_SHARED {
+                notes.add("Some slide layouts were left out: the deck's layouts and masters are very large.");
+                return None;
+            }
+            Some((path.as_str(), doc))
+        })
+        .collect();
+    // Many masters may name one theme: it is read once.
+    let mut themes: HashMap<String, color::Theme> = HashMap::new();
+    let mut theme_of = |part: &slide::Loaded| {
+        let path = pkg.resolve_key(&part.rels.first_of("theme")?)?;
+        if !themes.contains_key(path) {
+            let text = xml::decode(pkg.get(path)?);
+            let theme = color::Theme::parse(deck.spend(xml::reading(&text)).then_some(text.as_ref()));
+            themes.insert(path.to_owned(), theme);
+        }
+        themes.get(path).cloned()
+    };
+    let shared = slide::Shared {
+        presentation: &pres_doc,
+        sheets: parts.iter().map(|(path, part)| (path.as_str(), slide::Sheet::new(part, docs.get(path.as_str())))).collect(),
+        themes: parts
+            .iter()
+            .filter_map(|(path, part)| Some((path.as_str(), theme_of(part)?)))
+            .collect(),
+    };
 
     let mut slides: Vec<Value> = Vec::new();
     for (i, path) in kept.iter().enumerate() {
-        if let Some(s) = slide::convert(&mut deck, i, path) {
+        if let Some(s) = slide::convert(&mut deck, i, path, &shared) {
             slides.push(s);
+        }
+        if deck.spent() {
+            notes.add(format!("Slide {} and what follows it may be incomplete or left out: the deck is very large.", i + 1));
+            break;
         }
     }
     if slides.is_empty() {
@@ -179,6 +225,28 @@ pub fn import_limited(bytes: &[u8], max_expanded: u64) -> Result<Imported, Impor
             Err(ImportError::Invalid { error, notes: all_notes })
         }
     }
+}
+
+/// The layouts and masters `slides` use, by path, each read once.
+fn shared_parts(deck: &Deck, slides: &[&String]) -> BTreeMap<String, slide::Loaded> {
+    let mut parts: BTreeMap<String, slide::Loaded> = BTreeMap::new();
+    let mut add = |path: Option<String>| -> Option<String> {
+        let key = deck.pkg.resolve_key(&path?)?.to_owned();
+        if !parts.contains_key(&key) {
+            let part = slide::load(deck.pkg, &key).filter(|p| deck.spend(p.rels.cost))?;
+            parts.insert(key.clone(), part);
+        }
+        parts[&key].rels.first_of("slideMaster")
+    };
+    for path in slides {
+        let rels = Rels::load(deck.pkg, path);
+        if !deck.spend(rels.cost) {
+            break;
+        }
+        let master = add(rels.first_of("slideLayout"));
+        add(master);
+    }
+    parts
 }
 
 fn clip(s: &str, max: usize) -> String {

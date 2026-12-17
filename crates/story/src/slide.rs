@@ -18,7 +18,7 @@ use crate::xml::{attr, child, children, duration_ms, flag, guid, num};
 /// Most triggers SCORMCraft keeps on one slide.
 const MAX_TRIGGERS: usize = 200;
 /// Most layers SCORMCraft keeps on one slide.
-const MAX_LAYERS: usize = 50;
+pub(crate) const MAX_LAYERS: usize = 50;
 /// Longest slide SCORMCraft keeps, in ms.
 const MAX_SLIDE_MS: f64 = 3_600_000.0;
 
@@ -30,7 +30,7 @@ fn other_interaction(tag: &str) -> bool {
 
 /// Objects of a slide layout that a slide shows: not its placeholders (the
 /// slide fills those itself) and not its sounds.
-fn layout_objects<'d>(layout: Node<'d, 'd>) -> Vec<Node<'d, 'd>> {
+pub fn layout_objects<'d>(layout: Node<'d, 'd>) -> Vec<Node<'d, 'd>> {
     child(layout, "shapeLst")
         .map(|l| l.children().filter(|c| c.is_element() && !matches!(c.tag_name().name(), "ph" | "btnPh" | "sound" | "aisound")).collect())
         .unwrap_or_default()
@@ -39,7 +39,7 @@ fn layout_objects<'d>(layout: Node<'d, 'd>) -> Vec<Node<'d, 'd>> {
 /// What a layout draws behind the objects built on it: its master's objects
 /// when both the object and the layout show them, then its own.
 fn behind<'d>(layout: &Layout<'d>, show_master: bool) -> Vec<Node<'d, 'd>> {
-    let master = layout.master.filter(|_| show_master && layout.node.attribute("showMasterSp") == Some("true")).map(layout_objects).unwrap_or_default();
+    let master = layout.shown_master(show_master).map(layout_objects).unwrap_or_default();
     master.into_iter().chain(layout_objects(layout.node)).collect()
 }
 
@@ -62,7 +62,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
     let name: String = name.unwrap_or_else(|| format!("Slide {number}")).chars().take(scormcraft_core::limits::MAX_NAME).collect();
     let len = child(root, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
     let shapes: Vec<Node> = child(root, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
-    let layer_nodes: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "sldLayer").collect()).unwrap_or_default();
+    let mut layer_nodes: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "sldLayer").collect()).unwrap_or_default();
     let feedback: Vec<Node> = child(root, "sldLayerLst").map(|l| children(l, "feedBackLayer").collect()).unwrap_or_default();
 
     let (previous_slide, next_slide) = attr(root, "g").and_then(|g| sh.neighbours.get(g)).cloned().unwrap_or_default();
@@ -80,7 +80,18 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
 
     let mut kind = SlideKind::Content;
     if let Some(intr) = shapes.iter().copied().find(|n| n.tag_name().name() == "multiChoiceIntr") {
-        if let Some(b) = question::build(sh, &shapes, intr, &feedback, &name) {
+        // Its feedback layers come over as layers, after the slide's own.
+        // One that draws nothing (a script read aloud, say) stays a message.
+        let drawn = |l: &Node<'d, 'd>| {
+            let own = child(*l, "shapeLst").is_some_and(|s| s.children().any(|c| c.is_element() && !matches!(c.tag_name().name(), "sound" | "aisound")));
+            own || attr(*l, "layoutG").and_then(|g| layouts.get(g)).is_some_and(|o| sh.layout_cost(o, l.attribute("showMasterSp") != Some("false")).0 > 0)
+        };
+        let mut shown = question::feedback_shown(&shapes, intr, &feedback);
+        shown.retain(drawn);
+        let ids = shown.iter().filter_map(|l| Some((attr(*l, "g")?.to_owned(), Id::with_prefix("layer")))).collect();
+        if let Some(b) = question::build(sh, &shapes, intr, &feedback, &ids, &name) {
+            sc.layers.extend(ids);
+            layer_nodes.extend(shown);
             sc.exclude = b.exclude;
             kind = SlideKind::Quiz { question: b.question };
         }
@@ -107,8 +118,8 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
     let mut blocks = match layout {
         Some(l) => {
             let show = root.attribute("showMasterSp") != Some("false");
-            let (key, b) = ((std::ptr::from_ref(l.node.document()) as usize, show), behind(l, show));
-            if sh.spend_layout(key, b.len(), l) {
+            if let Some(key) = sh.spend_layout(l, show) {
+                let b = behind(l, show);
                 layout_read = true;
                 let made = shapes::convert_list(sh, &mut sc, &b, &frame, &mut entries);
                 sh.charge_layout(key, made)
@@ -143,11 +154,15 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
         // A layer is built on a layout of its own, whose master may have another theme.
         let own = attr(*l, "layoutG").and_then(|g| layouts.get(g));
         sc.placeholders = own.map(|o| o.placeholders.clone()).unwrap_or_else(|| slide_placeholders.clone());
-        let made = match own.and_then(|o| o.scheme) {
+        let made = match own.and_then(|o| o.scheme.as_ref()) {
             Some(scheme) => text::with_scheme(Some(scheme), || layer(sh, &mut sc, *l, layer_id, i + 1, own)),
             None => layer(sh, &mut sc, *l, layer_id, i + 1, own),
         };
         layers.push(made);
+    }
+    if let SlideKind::Quiz { question } = &mut kind {
+        question.drop_feedback_layers(|id| layers.iter().all(|l| &l.id != id));
+        question::name_choice_layers(question, &mut layers);
     }
     path::attach(sh, &mut sc, &mut blocks, &mut layers);
 
@@ -202,7 +217,8 @@ fn truncate<T>(sh: &mut Shared, list: &mut Vec<T>, what: &str) {
 }
 
 fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, number: usize, layout: Option<&Layout<'d>>) -> SlideLayer {
-    let name = attr(node, "name").map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
+    // A feedback layer nobody renamed is called what it is for ("Incorrect").
+    let name = attr(node, "name").filter(|n| !n.trim().is_empty()).or_else(|| attr(node, "defaultName")).map(|n| n.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|n| !n.is_empty());
     let name: String = name.unwrap_or_else(|| format!("Layer {number}")).chars().take(scormcraft_core::limits::MAX_NAME).collect();
     let len = child(node, "tmProps").and_then(|t| num(t, "min")).unwrap_or(0.0).max(0.0);
     let shapes: Vec<Node> = child(node, "shapeLst").map(|l| l.children().filter(|c| c.is_element()).collect()).unwrap_or_default();
@@ -211,8 +227,8 @@ fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, nu
     let mut blocks = match layout {
         Some(l) => {
             let show = node.attribute("showMasterSp") != Some("false");
-            let (key, b) = ((std::ptr::from_ref(l.node.document()) as usize, show), behind(l, show));
-            if sh.spend_layout(key, b.len(), l) {
+            if let Some(key) = sh.spend_layout(l, show) {
+                let b = behind(l, show);
                 let made = shapes::convert_list(sh, sc, &b, &frame, &mut entries);
                 sh.charge_layout(key, made)
             } else {

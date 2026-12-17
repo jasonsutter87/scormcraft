@@ -15,6 +15,7 @@ mod members;
 mod middleware;
 mod openapi;
 mod page;
+mod receive;
 mod review;
 mod review_file;
 mod serve;
@@ -241,8 +242,9 @@ fn logged_path(path: &str) -> std::borrow::Cow<'_, str> {
 pub fn app(state: AppState) -> Router {
     let tenant = Router::new()
         .route("/courses", get(courses::list).post(courses::create))
-        // A SCORM package or Storyline file may be as large as an upload.
-        .route("/import", post(import::import_file).layer(DefaultBodyLimit::max(state.config.max_import_bytes)))
+        // These take the raw body too (see `receive`): a SCORM package or
+        // Storyline file may be as large as an upload.
+        .route("/import", post(import::import_file))
         .route("/courses/{course}", get(courses::get).put(courses::update).delete(courses::delete))
         .route("/courses/{course}/export", get(export::export))
         .route("/courses/{course}/cover", get(courses::cover))
@@ -257,7 +259,7 @@ pub fn app(state: AppState) -> Router {
         .route("/assets/{asset}/content", get(assets::content))
         .route("/media/{file}", get(assets::media))
         // A `.scormcrafttheme` zip, like an import, so it may be as large as an upload.
-        .route("/themes", get(themes::list).post(themes::import).layer(DefaultBodyLimit::max(state.config.max_upload_bytes)))
+        .route("/themes", get(themes::list).post(themes::import))
         .route("/themes/{theme}", get(themes::get).delete(themes::delete))
         .route("/voiceover/voices", get(voiceover::voices))
         .route("/voiceover/generate", post(voiceover::generate))

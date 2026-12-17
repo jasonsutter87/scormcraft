@@ -326,9 +326,11 @@ pub fn interaction(q: &Question, lang: &str, text: &dyn Fn(&LocalizedString) -> 
         "description": { lang: prompt },
     });
     let (kind, patterns) = match &q.kind {
-        QuestionKind::MultipleChoice { choices, .. } => {
+        QuestionKind::MultipleChoice { choices, allow_multiple } => {
             d["choices"] = choices.iter().map(|c| part(c.id.as_str(), text(&c.text))).collect();
-            ("choice", vec![choices.iter().filter(|c| c.correct).map(|c| c.id.to_string()).collect::<Vec<_>>().join("[,]")])
+            let right: Vec<String> = choices.iter().filter(|c| c.correct).map(|c| c.id.to_string()).collect();
+            // All of them together, or each a right answer of its own.
+            ("choice", if *allow_multiple { vec![right.join("[,]")] } else { right })
         }
         QuestionKind::TrueFalse { correct_answer } => ("true-false", vec![correct_answer.to_string()]),
         QuestionKind::FillInBlank { accepted_answers, case_sensitive } => {
@@ -344,6 +346,10 @@ pub fn interaction(q: &Question, lang: &str, text: &dyn Fn(&LocalizedString) -> 
             d["source"] = items.iter().map(|i| part(i.id.as_str(), text(&i.label))).collect();
             d["target"] = zones.iter().map(|z| part(&z.id, text(&z.label))).collect();
             ("matching", vec![items.iter().map(|i| format!("{}[.]{}", i.id, i.zone)).collect::<Vec<_>>().join("[,]")])
+        }
+        QuestionKind::Sequence { steps } => {
+            d["choices"] = steps.iter().map(|s| part(s.id.as_str(), text(&s.text))).collect();
+            ("sequencing", vec![steps.iter().map(|s| s.id.to_string()).collect::<Vec<_>>().join("[,]")])
         }
     };
     d["interactionType"] = kind.into();
@@ -524,6 +530,10 @@ mod tests {
         let p = "00000120-0000-4000-8000-000000000000";
         let m = interaction(&question(json!({ "type": "matching", "pairs": [{ "id": p, "prompt": { "en": "North" }, "match": { "en": "Dark" } }] })), "en", &en);
         assert_eq!((m["interactionType"].as_str(), m["target"][0]["description"]["en"].as_str()), (Some("matching"), Some("Dark")));
+        let other = "00000000-0000-4000-8000-0000000000ff";
+        let s = interaction(&question(json!({ "type": "sequence", "steps": [{ "id": p, "text": { "en": "Pull" } }, { "id": other, "text": { "en": "Aim" } }] })), "en", &en);
+        assert_eq!((s["interactionType"].as_str(), s["choices"][1]["description"]["en"].as_str()), (Some("sequencing"), Some("Aim")));
+        assert_eq!(s["correctResponsesPattern"], json!([format!("{p}[,]{other}")]));
         assert_eq!(m["correctResponsesPattern"][0], format!("{p}[.]{p}"));
     }
 

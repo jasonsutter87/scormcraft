@@ -2,7 +2,7 @@
 //! question if it is a quiz slide, and the course settings.
 
 use dioxus::prelude::*;
-use scormcraft_core::schema::{AcceptedAnswer, AnswerChoice, Background, DragItem, DropZone, MatchPair, Localized, NavigationMode, VideoGuard, Question, QuestionKind, Remediation, ScoringConfig, ScoringMode, Slide, SlideKind};
+use scormcraft_core::schema::{AcceptedAnswer, AnswerChoice, Background, DragItem, DropZone, MatchPair, Localized, NavigationMode, VideoGuard, Question, QuestionKind, Remediation, ScoringConfig, ScoringMode, SequenceStep, Slide, SlideKind};
 use scormcraft_core::{Color, Id};
 use scormcraft_edit::Op;
 
@@ -143,6 +143,9 @@ fn QuestionPanel(slide: Slide, question_kind: QuestionKind, prompt: String, poin
                 QuestionKind::DragDrop { items, zones } => rsx! {
                     DragDropEditor { slide: slide.clone(), items, zones, locale: locale.clone() }
                 },
+                QuestionKind::Sequence { steps } => rsx! {
+                    StepsEditor { slide: slide.clone(), steps, locale: locale.clone() }
+                },
             }
             if let SlideKind::Quiz { question } = slide.kind.clone() {
                 super::question_settings::QuestionSettings { slide: slide.clone(), question, locale }
@@ -209,7 +212,7 @@ fn ChoicesEditor(slide: Slide, choices: Vec<AnswerChoice>, allow_multiple: bool,
             class: "studio-button small ghost",
             disabled: choices.len() >= MAX_CHOICES,
             onclick: { let loc = locale.clone(); question_setter(doc, &slide, "question.choices.add", move |q, _: MouseEvent| if let Some(cs) = choices_of(q) {
-                cs.push(AnswerChoice { id: Id::new(), text: Localized::single(&loc, "New choice"), correct: false, feedback: None })
+                cs.push(AnswerChoice { id: Id::new(), text: Localized::single(&loc, "New choice"), correct: false, feedback: None, feedback_layer: None })
             }) },
             {tr("+ Choice")}
         }
@@ -219,6 +222,8 @@ fn ChoicesEditor(slide: Slide, choices: Vec<AnswerChoice>, allow_multiple: bool,
 /// Question part bounds, as `scormcraft-core` validates them.
 const MIN_PAIRS: usize = 2;
 const MAX_PAIRS: usize = 50;
+const MIN_STEPS: usize = 2;
+const MAX_STEPS: usize = 50;
 const MAX_ANSWERS: usize = 50;
 const MAX_ITEMS: usize = 50;
 const MAX_ZONES: usize = 20;
@@ -240,6 +245,13 @@ fn answers_of(q: &mut Question) -> Option<&mut Vec<AcceptedAnswer>> {
 fn drag_drop_of(q: &mut Question) -> Option<(&mut Vec<DragItem>, &mut Vec<DropZone>)> {
     match &mut q.kind {
         QuestionKind::DragDrop { items, zones } => Some((items, zones)),
+        _ => None,
+    }
+}
+
+fn steps_of(q: &mut Question) -> Option<&mut Vec<SequenceStep>> {
+    match &mut q.kind {
+        QuestionKind::Sequence { steps } => Some(steps),
         _ => None,
     }
 }
@@ -300,6 +312,57 @@ fn PairsEditor(slide: Slide, pairs: Vec<MatchPair>, locale: String) -> Element {
                 ps.push(MatchPair { id: Id::new(), prompt: Localized::single(&loc, "New term"), matches: Localized::single(&loc, "Its match"), feedback: None })
             }) },
             {tr("+ Pair")}
+        }
+    }
+}
+
+/// A sequence question's steps, in the right order. The player shuffles them.
+#[component]
+fn StepsEditor(slide: Slide, steps: Vec<SequenceStep>, locale: String) -> Element {
+    let doc = use_context::<Doc>();
+    let last = steps.len().saturating_sub(1);
+    rsx! {
+        p { class: "studio-muted", {tr("The steps in the right order. Learners see them shuffled.")} }
+        ol { class: "studio-choices",
+            for (i, s) in steps.iter().enumerate() {
+                li { key: "{s.id}",
+                    PartText {
+                        label: trf!("Step {n}", n = i + 1),
+                        value: s.text.get(&locale).unwrap_or_default().to_owned(),
+                        on_input: { let s = slide.clone(); let loc = locale.clone(); move |v: String| patch_question(doc, &s, &format!("question.steps.{i}"), |q| if let Some(xs) = steps_of(q) { set_text(&mut xs[i].text, &loc, v) }) },
+                    }
+                    button {
+                        r#type: "button",
+                        "aria-label": trf!("Move step {n} up", n = i + 1),
+                        disabled: i == 0,
+                        onclick: question_setter(doc, &slide, "question.steps.move", move |q, _: MouseEvent| if let Some(xs) = steps_of(q) { xs.swap(i, i - 1); }),
+                        "↑"
+                    }
+                    button {
+                        r#type: "button",
+                        "aria-label": trf!("Move step {n} down", n = i + 1),
+                        disabled: i == last,
+                        onclick: question_setter(doc, &slide, "question.steps.move", move |q, _: MouseEvent| if let Some(xs) = steps_of(q) { xs.swap(i, i + 1); }),
+                        "↓"
+                    }
+                    button {
+                        r#type: "button",
+                        "aria-label": trf!("Remove step {n}", n = i + 1),
+                        disabled: steps.len() <= MIN_STEPS,
+                        onclick: question_setter(doc, &slide, "question.steps.remove", move |q, _: MouseEvent| if let Some(xs) = steps_of(q) { xs.remove(i); }),
+                        "✕"
+                    }
+                }
+            }
+        }
+        button {
+            r#type: "button",
+            class: "studio-button small ghost",
+            disabled: steps.len() >= MAX_STEPS,
+            onclick: { let loc = locale.clone(); question_setter(doc, &slide, "question.steps.add", move |q, _: MouseEvent| if let Some(xs) = steps_of(q) {
+                xs.push(SequenceStep { id: Id::new(), text: Localized::single(&loc, "New step") })
+            }) },
+            {tr("+ Step")}
         }
     }
 }

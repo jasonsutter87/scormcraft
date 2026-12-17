@@ -11,6 +11,8 @@
 //! colour and weight go to the block's own text style, so runs only carry
 //! what differs from it.
 
+use std::rc::Rc;
+
 use roxmltree::Node;
 
 use crate::xml::{attr, child, children, descendants};
@@ -256,6 +258,10 @@ fn run(span: Node, text: String, link: &dyn Fn(&str) -> Option<String>) -> Run {
     r
 }
 
+/// Most colours and text styles read from one master; Storyline writes a dozen or two of each.
+const MAX_SCHEME_COLORS: usize = 200;
+const MAX_SCHEME_STYLES: usize = 500;
+
 /// A slide master's colour scheme and theme fonts: what `dk2`, `accent1`
 /// and `+minor` mean on the slides built on it.
 #[derive(Debug, Clone, Default)]
@@ -266,7 +272,7 @@ pub struct Scheme {
     pub minor: Option<String>,
     /// Named text styles (`Heading 1` is also `H1`), as a paragraph's
     /// `StyleKey` names them.
-    pub styles: std::collections::HashMap<String, Look>,
+    pub styles: std::rc::Rc<std::collections::HashMap<String, Look>>,
     /// The master the scheme belongs to, by path in the package.
     pub master: String,
     /// The scheme is the course theme's: its colours are written as the
@@ -281,6 +287,7 @@ impl Scheme {
         let colors = list
             .children()
             .filter(|n| n.is_element())
+            .take(MAX_SCHEME_COLORS)
             .filter_map(|n| {
                 let val = child(n, "srgbClr")?.attribute("val")?;
                 (val.len() == 6 && val.bytes().all(|b| b.is_ascii_hexdigit())).then(|| (n.tag_name().name().to_owned(), format!("#{}", val.to_ascii_lowercase())))
@@ -290,17 +297,19 @@ impl Scheme {
         let font = |k| fonts.and_then(|f| f.attribute(k)).and_then(family);
         let mut scheme = Scheme { colors, major: font("major"), minor: font("minor"), styles: Default::default(), master: String::new(), link: false };
         let styles: Vec<(String, Option<String>, Look)> = child(master, "textStyles")
-            .map(|l| children(l, "textStyle").filter_map(|s| scheme.style(s)).collect())
+            .map(|l| children(l, "textStyle").take(MAX_SCHEME_STYLES).filter_map(|s| scheme.style(s)).collect())
             .unwrap_or_default();
         // Names first, so a custom style never loses to a built-in's level.
+        let mut named = std::collections::HashMap::new();
         for (name, _, look) in &styles {
-            scheme.styles.insert(name.clone(), look.clone());
+            named.insert(name.clone(), look.clone());
         }
         for (_, level, look) in styles {
             if let Some(level) = level {
-                scheme.styles.entry(level).or_insert(look);
+                named.entry(level).or_insert(look);
             }
         }
+        scheme.styles = named.into();
         Some(scheme)
     }
 
@@ -343,12 +352,12 @@ impl Scheme {
 }
 
 thread_local! {
-    static SCHEME: std::cell::RefCell<Option<Scheme>> = const { std::cell::RefCell::new(None) };
+    static SCHEME: std::cell::RefCell<Option<Rc<Scheme>>> = const { std::cell::RefCell::new(None) };
 }
 
 /// Run `f` with `scheme` as the one theme colours and fonts resolve against.
-pub fn with_scheme<T>(scheme: Option<&Scheme>, f: impl FnOnce() -> T) -> T {
-    struct Restore(Option<Scheme>);
+pub fn with_scheme<T>(scheme: Option<&Rc<Scheme>>, f: impl FnOnce() -> T) -> T {
+    struct Restore(Option<Rc<Scheme>>);
     impl Drop for Restore {
         fn drop(&mut self) {
             SCHEME.with(|s| *s.borrow_mut() = self.0.take());
@@ -359,7 +368,7 @@ pub fn with_scheme<T>(scheme: Option<&Scheme>, f: impl FnOnce() -> T) -> T {
 }
 
 fn from_scheme<T>(f: impl FnOnce(&Scheme) -> Option<T>) -> Option<T> {
-    SCHEME.with(|s| s.borrow().as_ref().and_then(f))
+    SCHEME.with(|s| s.borrow().as_deref().and_then(f))
 }
 
 /// The font a name asks for. A theme font (`+minor`, `+major`) is the
@@ -733,7 +742,7 @@ mod tests {
         assert_eq!(color("accent1").as_deref(), Some("#4472c4"));
         assert_eq!(color("mystery"), None);
         let doc = Document::parse(r#"<master><clrLst><dk2><srgbClr val="000033"/></dk2><accent1><srgbClr val="29B494"/></accent1></clrLst><fonts major="Montserrat Medium" minor="Montserrat"/></master>"#).unwrap();
-        let scheme = Scheme::of_master(doc.root_element()).unwrap();
+        let scheme = Rc::new(Scheme::of_master(doc.root_element()).unwrap());
         with_scheme(Some(&scheme), || {
             assert_eq!(color("tx2").as_deref(), Some("#000033"));
             assert_eq!(color("accent1").as_deref(), Some("#29b494"));
@@ -748,7 +757,7 @@ mod tests {
             <textStyle name="Heading 1" lev="H1" typ="ModifiedBuiltIn"><bStyle just="Left" lsRule="Exactly" lineSp="38"><baseSpStl fFam="Montserrat" fSize="38" bold="true"><foreCol><srgbClr val="FFFFFF"/></foreCol></baseSpStl></bStyle></textStyle>
             <textStyle name="H5" lev="P" typ="ModifiedCustom"><bStyle><baseSpStl fFam="+minor" fSize="16" bold="true"><foreCol><schemeClr val="dk2"/></foreCol></baseSpStl></bStyle></textStyle>
         </textStyles></master>"#).unwrap();
-        let scheme = Scheme::of_master(doc.root_element()).unwrap();
+        let scheme = Rc::new(Scheme::of_master(doc.root_element()).unwrap());
         let raw = r#"<Document><Content><Block><Style StyleKey="H1"/><Span Text="Introduction to Safety"/></Block></Content></Document>"#;
         let stale = r##"<Document><Content><Block><Span Text="Old words"><Style FontFamily="Montserrat" FontSize="12" ForegroundColor="#171717"/></Span></Block></Content></Document>"##;
         let t = with_scheme(Some(&scheme), || convert(&Sources { raw, fmt: stale, plain: "Introduction to Safety" }, None, &|_| None, 10_000)).unwrap();

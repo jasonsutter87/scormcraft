@@ -324,6 +324,9 @@ impl Ctx<'_> {
                     self.add(Rule::Name, WcagLevel::A, Some(b), format!("A {what} has no label, so a screen reader can't say what it is."));
                 }
             }
+            BlockKind::Chart { title, .. } if !decorative && !described(b) && title.as_ref().is_none_or(|t| t.0.values().all(|v| v.trim().is_empty())) => {
+                self.add(Rule::Name, WcagLevel::A, Some(b), "A chart has no title, so a screen reader can't say what its numbers are.".into())
+            }
             BlockKind::Button { label, .. } if label.0.values().all(|v| plain(v).is_empty()) && !described(b) => {
                 self.add(Rule::Name, WcagLevel::A, Some(b), "A button has no text.".into())
             }

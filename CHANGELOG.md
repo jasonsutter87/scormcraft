@@ -6,6 +6,38 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.3] - 2026-12-17
+
+Ready-made interactions, sequence questions and charts, feedback you can design, and courses that go on working when the connection drops.
+
+### Added
+
+- **Ready-made interactions** (#63). Insert > Interactive, and the New Slide menu, add four slides that already work: cards to reveal, one at a time or several open; a button bar, with a panel for each button; and a carousel with Back and Next. They are ordinary buttons, texts, layers, states and triggers in the course's colours, so every part can be changed, and they work from the keyboard.
+- **Sequence questions** (#63). Learners put steps in order by dragging them, or by picking a step and then its place, which also works from the keyboard. Scored, reported to an LRS and shown with the right order after the last try, like the other questions. Add one from the Quiz menu, from a spreadsheet (type `Sequence`, with the steps as its answers) or with the `quiz_add` tool, and ordering questions in QTI 2 files now come in as these.
+- **Charts** (#63). Insert > Interactive > Chart adds columns, bars, lines or a pie. Type the numbers in the Format pane or paste the cells from a spreadsheet. One series takes the theme's colour, several take colours chosen to stay apart for colour-blind learners, and any of them can be changed. Screen readers get the numbers as a table, and the accessibility check asks for a title.
+- **PowerPoint charts come in as charts**, with their numbers to edit. Column, bar, line, area, pie and doughnut charts are read; stacked, 3D and combined ones are simplified, and the import says so.
+- **Courses that work offline** (#57). File > Player > Works offline makes an exported course keep its files in the learner's browser when it opens, so it goes on working if the connection drops. It is off unless you turn it on, and needs an https address.
+- **Progress made while offline is sent later.** In an LMS, the player says when the connection drops, and sends what was missed when it is back, as long as the window stays open. Before, xAPI statements that couldn't be delivered were lost.
+- A button with a Selected state tells screen readers whether it is the chosen one.
+- **Feedback designed like the rest of the course** (#122). What a question shows after a right answer, a wrong one with tries left, the last wrong one, or one answer in particular can be a layer of its slide in place of the player's message. Pick a layer in the Format pane, under What learners are told, or start from a new one in the course's colours, then edit it like any other layer. It has the slide to itself while it shows, is announced to screen readers and takes focus; closing it goes on to another try or the next slide, unless its button goes somewhere itself.
+- **Storyline feedback layers come in as layers** (#122), with their objects, timing and audio, including feedback by choice, where each answer has its own.
+
+### Fixed
+
+- **The player only says your progress is saved when it is.** In a course launched through xAPI, a learner who leaves while the LMS is busy, out of reach or asking for a new sign-in is told to keep the window open, and everything is sent again until it arrives. Before, the player said "saved" either way, and some of it could be lost.
+- The feedback of one answer no longer contradicts the verdict, in words or in a layer. Where one answer may be picked and several are marked correct, any of them is right; before, none was.
+- Statements reach an LRS in the order they were made, also when one has to be sent again.
+- A trigger that leaves the course now shows that the learner has left when an LMS is listening. Before, the course stayed open, and nothing done after that was reported.
+- Drawings with filters, such as shadows from Figma, Illustrator and Inkscape, are judged by how much they cover, so more of them are accepted, also beside picture fills and clip paths.
+- Hardening for 0.2.3. Importing Storyline, SCORM and PowerPoint files, drawings with filters, and looking up which courses use a file take a bounded amount of time and memory. On a server, files to import wait on disk rather than in memory while they arrive, at most two at a time for each person.
+- An SVG drawing with thousands of elements inside each other is refused. Before, it could stop the app or a server.
+- Pasting or changing hundreds of objects at once in a very large course no longer takes longer with each one.
+- An import with hundreds of notes shows the last ones too, and a file named `.svg` that isn't a drawing is refused with the right reason.
+- A PowerPoint file that lists the same slide twice is imported, with that slide once. Before, the import failed.
+- A slide's buttons work again after a layer that blocked them, such as a pop-up, closes. Until now they stayed dead until the learner left the slide.
+- Layers are drawn over everything on their slide. An object high in the slide's stack, or an answer placed on it, could show through a layer.
+- Storyline import: text on a layer whose master has no text styles takes the project's, not small plain text, and a question's number of tries comes over when Storyline writes it as a word ("one").
+
 ## [0.2.2] - 2026-12-16
 
 The editor grows up: dockable panels, slide masters and components you can edit, find and replace, rulers, saved styles, finer animation and spell check. The studio also speaks Italian, Spanish and Brazilian Portuguese, the player speaks the course's language, and Rise 360 courses import as editable ones.

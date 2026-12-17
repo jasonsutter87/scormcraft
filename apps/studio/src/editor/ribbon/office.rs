@@ -92,6 +92,7 @@ pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
         Cmd::InsertSlider => actions::insert_block(doc, actions::new_slider(&locale), actions::SLIDER_SIZE),
         Cmd::InsertDial => actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE),
         Cmd::InsertMarker => actions::insert_block(doc, actions::new_marker(&locale), actions::MARKER_SIZE),
+        Cmd::InsertChart => actions::insert_block(doc, actions::new_chart(&locale), actions::CHART_SIZE),
         Cmd::InsertEmbed => actions::insert_block(doc, actions::new_embed(), actions::EMBED_SIZE),
         Cmd::InsertContainer(layout) => actions::insert_container(doc, layout),
         Cmd::WrapSelection(layout) => actions::wrap_selection(doc, layout),

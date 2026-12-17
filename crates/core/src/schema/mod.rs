@@ -59,6 +59,16 @@
 //!   no longer has is ignored. (Added in 1.7.0.)
 //! - **Questions in a fixed order.** A question pool's `inOrder` (absent means
 //!   false) asks the drawn questions in the pool's order. (Added in 1.7.0.)
+//! - **Feedback on a layer.** A question's `feedback` can name layers of its
+//!   slide (`correctLayer`, `incorrectLayer`, `tryAgainLayer`), and so can
+//!   a choice (`feedbackLayer`), that show in place of the player's message. (Added in 1.8.0.)
+//! - **Sequence questions.** A question of type `sequence` lists its `steps`
+//!   in the right order; the player shuffles them. (Added in 1.8.0.)
+//! - **Charts.** A block of type `chart` draws its `rows`, each with one value
+//!   per entry in `series`. (Added in 1.8.0.)
+//! - **Works offline.** `player.worksOffline` (absent means false): an export
+//!   carries a service worker that keeps the course's files in the learner's
+//!   browser. (Added in 1.8.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.
@@ -74,6 +84,7 @@ pub mod slides;
 pub mod player_layout;
 pub mod course;
 mod drawing;
+mod drawing_area;
 pub use drawing::weight as drawing_weight;
 pub mod expand;
 

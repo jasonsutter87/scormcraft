@@ -380,3 +380,28 @@ async fn maintenance_prunes_old_revisions_of_every_course() {
     // Restoring a kept revision still works.
     assert!(c.state.db.get_revision(&tenant, &course_id, 9).await.is_ok());
 }
+
+/// Files to import are kept on disk while they arrive: slow ones take
+/// neither an import slot nor, past two, anyone's room.
+#[tokio::test]
+async fn files_to_import_that_never_finish_do_not_stop_others() {
+    let c = Client::new(Config { signup: Signup::Open, ..Config::default() }).await;
+    let (ada, t1) = c.signup("ada@example.com", "Acme").await;
+    let (bob, t2) = c.signup("bob@example.com", "Bolt").await;
+    let import = |token: &str, t: &str, body: Body| {
+        c.send(Request::post(format!("/api/v1/tenants/{t}/import")).header("authorization", format!("Bearer {token}")).body(body).unwrap())
+    };
+    let never = || {
+        let some = futures_util::stream::iter([Ok::<_, std::io::Error>(vec![0u8; 1 << 20])]);
+        Body::from_stream(futures_util::StreamExt::chain(some, futures_util::stream::pending()))
+    };
+    let mut first = std::pin::pin!(import(&ada, &t1, never()));
+    let mut second = std::pin::pin!(import(&ada, &t1, never()));
+    for sending in [&mut first, &mut second] {
+        assert!(tokio::time::timeout(Duration::from_millis(300), sending).await.is_err());
+    }
+    assert_eq!(import(&ada, &t1, never()).await.status, StatusCode::TOO_MANY_REQUESTS);
+    // Bob's is read, and refused only for what it is.
+    let r = import(&bob, &t2, Body::from("not a course")).await;
+    assert_eq!(r.status, StatusCode::BAD_REQUEST, "{:?}", r.body);
+}

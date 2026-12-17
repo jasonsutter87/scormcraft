@@ -13,6 +13,9 @@ use roxmltree::Node;
 
 use crate::xml;
 
+/// Most kinds of effect named in the notes.
+const MAX_UNSUPPORTED: usize = 50;
+
 /// What a slide's transition element asked for.
 #[derive(Debug, Default, PartialEq)]
 pub struct Transition {
@@ -143,7 +146,7 @@ pub fn read_animations(root: Node) -> Animations {
                 match map_effect(class, id, sub_type) {
                     Ok(animation) => out.effects.push(Effect { spid: spid as u32, animation, start_ms: start, duration_ms: if animation_is_instant(id) { 0.0 } else { dur } }),
                     Err(why) => {
-                        if !out.unsupported.contains(&why) {
+                        if out.unsupported.len() < MAX_UNSUPPORTED && !out.unsupported.contains(&why) {
                             out.unsupported.push(why);
                         }
                     }

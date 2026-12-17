@@ -92,6 +92,7 @@ pub fn prune_course(course: &mut Course, removed: &Removed) {
 pub fn prune_slide(slide: &mut Slide, removed: &Removed) {
     if let SlideKind::Quiz { question } = &mut slide.kind {
         clear_remediation(&mut question.base, removed);
+        question.drop_feedback_layers(|l| removed.layers.contains(l));
     }
     let base = &mut slide.base;
     let timelines = base.timeline.iter_mut().chain(base.layers.iter_mut().filter_map(|l| l.timeline.as_mut()));

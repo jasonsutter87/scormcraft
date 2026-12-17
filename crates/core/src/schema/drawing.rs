@@ -5,15 +5,50 @@
 //! The file is read with an XML reader, so names mean what they mean to a
 //! browser. What can't be read, or hides a name, counts as endless.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use roxmltree::{Document, Node, ParsingOptions};
+
+use super::drawing_area::{growth, number, numbers_in, views, Areas, Looks, SIZES};
 
 /// What each element past those written costs, in the units of
 /// [`crate::limits::MAX_SLIDE_WEIGHT`].
 const ELEMENT: u64 = 60;
-/// Elements one use of a filter counts as: it works on every pixel it covers.
-const FILTER: u64 = 500;
+/// Elements one use of a filter counts as when it isn't known what it does:
+/// it works on every pixel it covers, so this is a wide blur of the whole
+/// drawing. Filters are weighed by how long a browser takes over them without
+/// a graphics card, at about 16 elements a millisecond: the heaviest drawing
+/// allowed takes some seconds.
+const FILTER: u64 = 2_200;
+/// Elements a use of a mask counts as over the whole drawing, on top of what
+/// is in the mask, and one of `opacity` or a blend: each is drawn apart first.
+const MASK: u64 = 100;
+const LAYER: u64 = 10;
+/// How long a line (in widths and heights of the drawing), how many letters,
+/// and how many colours of a gradient take as long as one element, as timed
+/// in Chrome.
+const LINES: f64 = 3.0;
+const LETTERS: f64 = 50.0;
+const COLOURS: usize = 100;
+/// What painting the whole drawing once counts as, in a colour and with a
+/// gradient.
+const PAINT: f64 = 3.0;
+const SHADED: f64 = 12.0;
+/// What a shadow, or a gradient of a style sheet's own, counts as.
+const SHADOW: u64 = 12;
+/// Pixels across a large screen, for lines measured in those.
+const SCREEN: f64 = 4_000.0;
+/// A line that crosses itself is dearer the longer it is: this many times
+/// its length squared.
+const CROSSINGS: f64 = 1.0 / 3_300.0;
+/// A browser draws a line with more dashes than this whole.
+const MAX_DASHES: f64 = 1_000_000.0;
+/// A drawing with fewer elements than this, and no references, is light
+/// however large or see-through they are, if it is not long either.
+const FEW: usize = 2_000;
+const SHORT: usize = 100_000;
 /// Most elements read in one file.
 const MAX_NODES: u32 = 1_000_000;
 
@@ -22,33 +57,48 @@ const MAX_NODES: u32 = 1_000_000;
 pub fn weight(markup: &str) -> u64 {
     if !markup.contains(['#', '&', '\\']) {
         let lower = markup.to_ascii_lowercase();
-        if !lower.contains("data:") && !lower.contains("filter") {
+        if !lower.contains("data:") && !lower.contains("filter") && !lower.contains("dasharray")
+            && !lower.contains("shadow") && !lower.contains("gradient(") && !lower.contains("path(")
+            // Letters with a very wide line take long however few they are.
+            && !(lower.contains("text") && lower.contains("stroke"))
+            && markup.len() <= SHORT && markup.matches('<').count() <= FEW {
             return 0;
         }
     }
-    let written = markup.matches('<').count() as u64;
-    match read(markup) {
-        Some(n) if n < u64::MAX => n.saturating_sub(written).saturating_mul(ELEMENT),
-        _ => u64::MAX,
-    }
+    read(markup).map_or(u64::MAX, |n| n.saturating_mul(ELEMENT))
 }
 
 /// What one element refers to, and how.
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
 enum By {
-    /// Once: `href`, a mask, a clip.
+    /// Once: `href`, a clip.
     Once,
+    /// Once, and the shape is drawn apart.
+    Mask,
+    /// The shape is drawn apart: `opacity`, a blend.
+    Layer,
     /// Once for each shape inside it: fill and stroke pass on to them.
     Each,
     /// Once for each corner of each shape inside it.
     Corner,
     Filter,
+    /// Not a reference: the dashes of a line, as written.
+    Dash,
+    /// A shadow, or a gradient written in a style.
+    Shadow,
+    /// A shadow of every text inside.
+    TextShadow,
 }
 
 fn by(property: &str) -> By {
     match property {
         "fill" | "stroke" => By::Each,
         "filter" | "backdrop-filter" => By::Filter,
+        "opacity" | "mix-blend-mode" => By::Layer,
+        "stroke-dasharray" => By::Dash,
+        "text-shadow" => By::TextShadow,
+        "box-shadow" | "-webkit-box-shadow" | "shadow" => By::Shadow,
+        p if p.starts_with("mask") || p.starts_with("-webkit-mask") => By::Mask,
         p if p.starts_with("marker") => By::Corner,
         // A CSS variable may be used for anything.
         p if p.starts_with("--") => By::Corner,
@@ -56,9 +106,12 @@ fn by(property: &str) -> By {
     }
 }
 
-/// The file's elements drawn; `None` when that can't be told.
+/// The elements drawn past those written; `None` when that can't be told.
 fn read(markup: &str) -> Option<u64> {
-    let mut text = std::borrow::Cow::Borrowed(markup);
+    if !crate::xml_guard::drawing_within(markup) {
+        return None;
+    }
+    let mut text = Cow::Borrowed(markup);
     // Browsers forgive a prefix nobody declared; some programs leave them.
     for _ in 0..8 {
         match Document::parse_with_options(&text, ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES, ..Default::default() }) {
@@ -80,17 +133,19 @@ fn count(doc: &Document) -> Option<u64> {
     }
     let index: HashMap<_, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id(), i)).collect();
     let mut ids: HashMap<&str, usize> = HashMap::new();
+    let mut all_ids: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut classes: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut kinds: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut refs: Vec<(usize, By, String)> = Vec::new();
+    let mut refs: Vec<(usize, By, Rc<str>)> = Vec::new();
     let mut sheets: Vec<String> = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
         let name = n.tag_name().name();
         kinds.entry(name).or_default().push(i);
         if name.eq_ignore_ascii_case("style") {
-            sheets.push(n.descendants().filter(|t| t.is_text()).filter_map(|t| t.text()).collect());
+            let text: String = n.descendants().filter(|t| t.is_text()).filter_map(|t| t.text()).collect();
+            sheets.push(spelt_out(&text)?.into_owned());
         }
-        let moving = name.starts_with("animate") || name == "set";
+        let moving = moves(n);
         for a in n.attributes() {
             let value = a.value();
             if hides_a_drawing(value) {
@@ -99,72 +154,170 @@ fn count(doc: &Document) -> Option<u64> {
             match (a.namespace(), a.name()) {
                 (None, "id") => {
                     ids.entry(value).or_insert(i);
+                    all_ids.entry(value).or_default().push(i);
                 }
                 (None, "class") => value.split_whitespace().for_each(|c| classes.entry(c).or_default().push(i)),
                 (_, "href") if !matches!(name, "a" | "mpath") && !moving => {
                     let target: String = value.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
                     if let Some(id) = target.trim().strip_prefix('#') {
-                        refs.push((i, By::Once, unescaped(id)?));
+                        refs.push((i, By::Once, unescaped(id)?.into()));
                     }
                 }
                 (None, "style") => {
-                    for (property, id) in declared(value)? {
-                        refs.push((i, by(&property), id));
+                    let value = spelt_out(value)?;
+                    if hides_a_drawing(&value) {
+                        return None;
+                    }
+                    for (property, id) in declared(&value)? {
+                        refs.push((i, how(&property, &id), id.into()));
                     }
                 }
                 // A reference that changes over time.
                 (None, "to" | "from" | "by" | "values") if moving => {
                     let what = n.attribute("attributeName").unwrap_or_default();
-                    if what.ends_with("href") || !urls(value)?.is_empty() {
+                    // With another class, name or style it may become anything.
+                    if what.ends_with("href") || matches!(what, "class" | "id" | "style" | "pathLength" | "vector-effect") || !urls(value)?.is_empty() {
                         return None;
+                    }
+                    if by(what) == By::Dash {
+                        refs.extend(value.split(';').map(|v| (i, By::Dash, v.into())));
+                    }
+                    if matches!(by(what), By::Filter | By::Layer) {
+                        refs.push((i, by(what), "".into()));
                     }
                 }
                 (None, property) => {
                     for id in shown(property, value)? {
-                        refs.push((i, by(property), id));
+                        refs.push((i, how(property, &id), id.into()));
                     }
                 }
                 _ => {}
             }
         }
+        if refs.len() > MAX_NODES as usize {
+            return None;
+        }
     }
     // References a style sheet gives, by the elements it gives them to; those
     // it could give to any go to `anywhere`.
-    let mut anywhere: Vec<(bool, String)> = Vec::new();
+    let mut anywhere: Vec<(By, Rc<str>)> = Vec::new();
+    let mut named = 0usize;
+    // The elements a rule is for, and whether it could be for any.
+    let mut chosen = |selectors: &str| -> Option<(Vec<usize>, bool)> {
+        let (mut to, mut any) = (Vec::new(), false);
+        for s in without_brackets(selectors).split(',') {
+            let s = s.trim();
+            let last = s.rsplit(|c: char| c.is_whitespace() || matches!(c, '>' | '+' | '~')).next().unwrap_or_default();
+            let simple = last.split(':').next().unwrap_or_default();
+            let found = if s.starts_with('@') || s.contains(['(', '&', '*', '|', '[', ']', '"', '\'', ODD]) || simple.is_empty() {
+                any = true;
+                None
+            } else if let Some((_, class)) = simple.split_once('.') {
+                classes.get(class.split(['.', '#']).next().unwrap_or_default())
+            } else if let Some((_, name)) = simple.split_once('#') {
+                all_ids.get(name)
+            } else {
+                kinds.get(simple)
+            };
+            if let Some(found) = found {
+                named += found.len();
+                if named > MAX_NODES as usize {
+                    return None;
+                }
+                to.extend_from_slice(found);
+            }
+        }
+        to.sort_unstable();
+        to.dedup();
+        Some((to, any))
+    };
+    let mut looks = Looks::new(nodes.len());
+    // What the steps of an animation make larger, for all that are animated.
+    let (mut moving, mut steps_grow, mut steps_turn) = (vec![false; nodes.len()], Some(1.0f64), false);
+    let styles = || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style")));
+    // How far past its steps an animation goes.
+    let past = styles().try_fold(1.0, |most: f64, css| overshoot(css).map(|o| most.max(o)));
+    if past != Some(1.0) && styles().any(|css| css.to_ascii_lowercase().contains("dasharray") && css.to_ascii_lowercase().contains("@keyframes")) {
+        return None;
+    }
     for sheet in &sheets {
         if hides_a_drawing(sheet) {
             return None;
         }
-        for (selectors, property, id) in rules(sheet)? {
-            for s in selectors.split(',') {
-                let s = s.trim();
-                let last = s.rsplit(|c: char| c.is_whitespace() || matches!(c, '>' | '+' | '~')).next().unwrap_or_default();
-                let simple = last.split([':', '[']).next().unwrap_or_default();
-                let to: Option<Vec<usize>> = if s.starts_with('@') || s.contains(['(', '&', '*']) || simple.is_empty() {
-                    None
-                } else if let Some((_, class)) = simple.split_once('.') {
-                    Some(classes.get(class.split(['.', '#']).next().unwrap_or_default()).cloned().unwrap_or_default())
-                } else if let Some((_, name)) = simple.split_once('#') {
-                    Some(nodes.iter().enumerate().filter(|(_, n)| n.attribute("id") == Some(name)).map(|(i, _)| i).collect())
-                } else if matches!(simple, "from" | "to") || simple.ends_with('%') {
-                    None
-                } else {
-                    Some(kinds.get(simple).cloned().unwrap_or_default())
-                };
-                match to {
-                    Some(to) => {
-                        if refs.len() + to.len() > MAX_NODES as usize {
-                            return None;
-                        }
-                        refs.extend(to.into_iter().map(|i| (i, by(&property), id.clone())));
-                    }
-                    None => anywhere.push((by(&property) == By::Filter, id.clone())),
+        for (selectors, step, given) in rules(sheet)? {
+            let (to, any) = if step { (Vec::new(), true) } else { chosen(&selectors)? };
+            for (property, id) in given {
+                let (how, id): (By, Rc<str>) = (how(&property, &id), id.into());
+                if refs.len() + to.len() > MAX_NODES as usize {
+                    return None;
+                }
+                refs.extend(to.iter().map(|&i| (i, how, id.clone())));
+                if any {
+                    anywhere.push((how, id));
                 }
             }
         }
+        for (selectors, step, given) in sizes(sheet)? {
+            let (to, any) = if step { (Vec::new(), true) } else { chosen(&selectors)? };
+            // All a rule does, then once for each element.
+            let Does { size, by, turns, strokes, animates } = summed(&given, past, &mut looks);
+            if step {
+                steps_turn |= turns;
+                looks.all_stroked |= strokes;
+                steps_grow = steps_grow.zip(by).map(|(a, b)| a.max(b));
+                looks.any_size |= size;
+                continue;
+            }
+            if any {
+                looks.any_size |= size;
+                looks.all_turned |= turns;
+                looks.all_stroked |= strokes;
+                if animates {
+                    moving.fill(true);
+                }
+                if animates || by != Some(1.0) {
+                    looks.all = None;
+                }
+            }
+            for &i in &to {
+                looks.sized[i] |= size;
+                looks.turned[i] |= turns;
+                looks.stroked[i] |= strokes;
+                moving[i] |= animates;
+                looks.grow(i, by);
+            }
+        }
+    }
+    let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent_element().and_then(|p| index.get(&p.id()).copied())).collect();
+    for (i, n) in nodes.iter().enumerate() {
+        if let Some(css) = n.attribute("style") {
+            let Does { size, by, turns, strokes, animates } = summed(&settings(&spelt_out(css)?)?, past, &mut looks);
+            looks.sized[i] |= size;
+            looks.turned[i] |= turns;
+            looks.stroked[i] |= strokes;
+            moving[i] |= animates;
+            looks.grow(i, by);
+        }
+        if moves(n) {
+            // Each round may go on from the last, so its dashes are unknown.
+            if goes_on(n) && n.attribute("attributeName").is_some_and(|a| a.trim() == "stroke-dasharray") {
+                return None;
+            }
+            looks.animated(n, parents[i].map(|p| (p, nodes[p])));
+        }
+    }
+    for (i, _) in moving.iter().enumerate().filter(|(_, m)| **m) {
+        looks.grow(i, steps_grow);
+        looks.turned[i] |= steps_turn;
     }
     // Colours from a gradient are looked up, not drawn again.
-    let target = |id: &str| ids.get(id).copied().filter(|&t| !matches!(nodes[t].tag_name().name(), "linearGradient" | "radialGradient"));
+    let gradient = |t: usize| nodes[t].tag_name().name().ends_with("Gradient");
+    let target = |id: &str| ids.get(id).copied().filter(|&t| !gradient(t));
+    // Except that many colours take longer. One without its own may have
+    // another's, so it counts as the one with most.
+    let stops: HashMap<usize, u64> = nodes.iter().enumerate().filter(|(i, _)| gradient(*i)).map(|(i, n)| (i, (n.children().filter(Node::is_element).count() / COLOURS) as u64)).collect();
+    let most_stops = stops.values().copied().max().unwrap_or(0);
+    let colours = |id: &str| ids.get(id).and_then(|t| stops.get(t)).map_or(0, |&own| if own == 0 { most_stops } else { own });
 
     /// What an element draws: itself and `adds`, then all of it again for `times`.
     #[derive(Default)]
@@ -172,12 +325,17 @@ fn count(doc: &Document) -> Option<u64> {
         extra: u64,
         adds: Vec<usize>,
         times: Vec<(usize, u64)>,
+        /// What each shape inside costs more.
+        each: u64,
     }
     // Corners a marker could be drawn at, in each element and what is inside it.
     let mut corners: Vec<u64> = nodes.iter().map(|n| ["d", "points"].iter().filter_map(|a| n.attribute(*a)).map(|v| v.len() as u64 / 4).sum::<u64>() + 2).collect();
     let all_corners: u64 = corners.iter().sum();
-    let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent_element().and_then(|p| index.get(&p.id()).copied())).collect();
     let mut draws: Vec<Draws> = nodes.iter().map(|_| Draws::default()).collect();
+    // Each thing that moves is looked at again for every picture.
+    for (i, n) in nodes.iter().enumerate() {
+        draws[i].extra = u64::from(moving[i]) + u64::from(moves(n));
+    }
     let mut uses: Vec<bool> = nodes.iter().map(|n| n.tag_name().name() == "use").collect();
     // Children come after their parents.
     for i in (0..nodes.len()).rev() {
@@ -187,17 +345,189 @@ fn count(doc: &Document) -> Option<u64> {
             uses[p] |= uses[i];
         }
     }
+    // What holds something whose size matters, or shows a part that could.
+    let mut sized = uses.clone();
+    refs.iter().filter(|(_, how, _)| matches!(how, By::Filter | By::Mask | By::Layer)).for_each(|(i, ..)| sized[*i] = true);
+    for i in (0..nodes.len()).rev() {
+        if let Some(p) = parents[i] {
+            sized[p] |= sized[i];
+        }
+    }
+    let again: Vec<usize> = refs.iter().filter(|(i, how, id)| *how == By::Once && nodes[*i].tag_name().name() == "use" && ids.get(&**id).is_some_and(|t| sized[*t])).map(|r| r.0).collect();
+    // A `use` gives a nested drawing a size of its own.
+    for (i, how, id) in &refs {
+        if let Some(&t) = ids.get(&**id).filter(|&&t| *how == By::Once && nodes[*i].tag_name().name() == "use" && nodes[t].tag_name().name() == "svg") {
+            looks.grow(t, None);
+        }
+    }
+    // Letters with a line around them, their own or that of something around.
+    let mut stroked = std::mem::take(&mut looks.stroked);
+    for (i, n) in nodes.iter().enumerate() {
+        stroked[i] |= parents[i].is_some_and(|p| stroked[p]) || n.attribute("stroke").is_some_and(|s| !matches!(s.trim(), "none" | "transparent"));
+        // What a `use` shows takes its line.
+        looks.all_stroked |= stroked[i] && uses[i];
+    }
+    let all_stroked = looks.all_stroked || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style"))).any(|s| s.to_ascii_lowercase().contains("text-stroke"));
+    let areas = Areas::of(&nodes, &parents, &sheets, &again, looks);
+    // An animation may change a filter's step from anywhere in the drawing.
+    let aimed = nodes.iter().any(|n| moves(n) && n.attributes().any(|a| a.name() == "href"));
+    let filters: HashMap<usize, Vec<Step>> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, filter_steps(*n, aimed))).collect();
+    let dearest = filters.values().map(|s| s.iter().map(|s| s.cost(1.0)).sum::<u64>()).max().unwrap_or(0).max(FILTER);
+    // Each use looks at the filter's steps again.
+    let mut read = 0usize;
     for (i, how, id) in &refs {
         if *how == By::Filter {
-            draws[*i].extra += FILTER;
+            let cost = match ids.get(&**id).and_then(|t| Some((*t, filters.get(t)?))) {
+                Some((t, steps)) => {
+                    read += steps.len();
+                    if read > MAX_NODES as usize {
+                        return None;
+                    }
+                    let region = areas.region(*i, nodes[*i], nodes[t], "filterUnits");
+                    let cost = |s: &Step| {
+                        let reach = areas.reach(*i, s.reach);
+                        s.cost(reach) as f64 * areas.share(region, if s.around { reach } else { 0.0 })
+                    };
+                    steps.iter().map(cost).sum::<f64>().ceil() as u64
+                }
+                None => FILTER,
+            };
+            draws[*i].extra = draws[*i].extra.saturating_add(cost.max(LEAST));
+        }
+        match how {
+            By::Shadow => draws[*i].extra = draws[*i].extra.saturating_add(SHADOW),
+            By::TextShadow => draws[*i].each = draws[*i].each.saturating_add(SHADOW),
+            By::Each => draws[*i].each = draws[*i].each.saturating_add(colours(id)),
+            _ => {}
         }
         let Some(t) = target(id) else { continue };
         match how {
-            By::Once | By::Filter => draws[*i].adds.push(t),
+            By::Layer | By::Dash | By::Shadow | By::TextShadow => {}
+            By::Once | By::Mask | By::Filter => draws[*i].adds.push(t),
             By::Each => draws[*i].times.push((t, 1)),
             // A `use` brings corners from elsewhere.
             By::Corner => draws[*i].times.push((t, if uses[*i] { all_corners } else { corners[*i] })),
         }
+    }
+    // After the filters, which need what may be read of the sizes more.
+    for (i, how, id) in &refs {
+        let cost = match how {
+            By::Mask => match target(id) {
+                // A mask made of a gradient.
+                None if id.is_empty() => MASK as f64,
+                Some(t) => MASK as f64 * areas.share(areas.region(*i, nodes[*i], nodes[t], "maskUnits"), 0.0),
+                None => continue,
+            },
+            By::Layer => LAYER as f64 * areas.share(areas.covered(*i, nodes[*i]), 0.0),
+            _ => continue,
+        };
+        draws[*i].extra = draws[*i].extra.saturating_add(cost.ceil() as u64);
+    }
+    // Dashes pass on to what is inside, and an animation's are its parent's.
+    let share = views(&nodes).map(|(least, _)| least / 100.0);
+    let mut dashes: Vec<Option<Dash>> = vec![None; nodes.len()];
+    let mut any_dash: Option<Dash> = None;
+    for (how, value) in &anywhere {
+        if *how == By::Dash {
+            any_dash = Dash::closer(any_dash, Dash::read(value, share)?);
+        }
+    }
+    for (i, how, value) in &refs {
+        if *how == By::Dash {
+            let of = if moves(&nodes[*i]) { parents[*i].unwrap_or(0) } else { *i };
+            dashes[of] = Dash::closer(dashes[of], Dash::read(value, share)?);
+            // An animation may change it from anywhere, and what a `use`
+            // shows takes the dashes of the `use`.
+            if aimed && moves(&nodes[*i]) || uses[of] {
+                any_dash = Dash::closer(any_dash, dashes[of]);
+            }
+        }
+    }
+    // Measured on screen, whatever the drawing's own units are.
+    let on_screen = doc.input_text().to_ascii_lowercase().contains("vector-effect") || doc.input_text().contains(['&', '\\']);
+    // Parts shown again where something may make them larger.
+    let larger = nodes.iter().enumerate().any(|(i, n)| n.tag_name().name() == "use" && areas.larger(i));
+    let mut free = vec![false; nodes.len()];
+    if larger {
+        refs.iter().filter_map(|(.., id)| target(id)).for_each(|t| free[t] = true);
+    }
+    // Shapes an animation gives another outline may take any of them.
+    let mut moved: HashMap<usize, f64> = HashMap::new();
+    for (i, n) in nodes.iter().enumerate().filter(|(_, n)| moves(n)) {
+        if !n.attribute("attributeName").is_some_and(|a| matches!(a.trim(), "d" | "points")) {
+            continue;
+        }
+        let longest = ["values", "to", "from", "by"].iter().filter_map(|a| n.attribute(*a)).flat_map(|v| v.split(';')).map(numbers_in).max().unwrap_or(0);
+        let of = match n.attributes().find(|a| a.name() == "href") {
+            Some(a) => ids.get(unescaped(a.value().trim().strip_prefix('#')?)?.as_str()).copied(),
+            None => parents[i],
+        };
+        if let Some(of) = of {
+            let most = moved.entry(of).or_default();
+            *most = most.max(longest as f64);
+        }
+    }
+    // What shapes cover and how long their lines are, and long texts: parts
+    // of an element add up.
+    // Painted with a gradient, its own or that of something around it.
+    let mut shaded: Vec<bool> = vec![false; nodes.len()];
+    let is_gradient = |id: &str| ids.get(id).is_some_and(|&t| gradient(t));
+    let mut all_shaded = anywhere.iter().any(|(_, id)| is_gradient(id));
+    for (i, how, _) in refs.iter().filter(|(_, how, id)| matches!(how, By::Each | By::Corner) && is_gradient(id)) {
+        shaded[*i] = true;
+        all_shaded |= uses[*i] || *how == By::Corner;
+    }
+    let mut part = 0.0;
+    for (i, n) in nodes.iter().enumerate() {
+        dashes[i] = Dash::closer(dashes[i].or(any_dash), parents[i].and_then(|p| dashes[p]));
+        free[i] |= parents[i].is_some_and(|p| free[p]);
+        shaded[i] |= all_shaded || parents[i].is_some_and(|p| shaded[p]);
+        let name = n.tag_name().name();
+        let letters = match name {
+            "text" | "tspan" | "textPath" | "a" => n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).map(str::len).sum::<usize>() as f64,
+            // Letters of a page inside the drawing may be as large as it is.
+            _ => match n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).map(|t| t.trim().len()).sum::<usize>() {
+                l if l > 0 && n.tag_name().namespace() == Some("http://www.w3.org/1999/xhtml") && !name.eq_ignore_ascii_case("style") => {
+                    part += PAINT;
+                    l as f64
+                }
+                _ => 0.0,
+            },
+        };
+        part += letters / LETTERS;
+        if letters > 0.0 && (all_stroked || stroked[i]) {
+            part += letters * areas.outlined(i, free[i], on_screen);
+        }
+        if matches!(name, "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image" | "text") {
+            let drawn = areas.drawn(i, *n, moved.get(&i).copied(), free[i]);
+            part += drawn.covers * if shaded[i] { SHADED } else { PAINT } + drawn.line / LINES + drawn.line * drawn.line * CROSSINGS;
+            if let Some(dash) = dashes[i].filter(|_| name != "text") {
+                let (length, small) = match n.attribute("pathLength").map(number) {
+                    None => (drawn.length, Some(dash.small)),
+                    // As long as it says it is.
+                    Some(Some(l)) if l > 0.0 => (l, None),
+                    Some(_) => return None,
+                };
+                let length = if on_screen { length.max(areas.on_screen(i, free[i], &drawn, SCREEN)) } else { length };
+                let n = dash.number(length);
+                part += n * areas.dash(i, free[i], on_screen, small, n);
+            }
+        }
+        // Letters in a part of a text have the dashes of that part.
+        if let Some(dash) = dashes[i].filter(|_| matches!(name, "text" | "tspan" | "textPath" | "a")) {
+            let letters = n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).flat_map(str::chars).filter(|c| !c.is_whitespace()).count() as f64;
+            let length = if on_screen { f64::MAX } else { areas.letters(1.0) };
+            let n = dash.number(length);
+            if letters > 0.0 {
+                part += letters * n * areas.dash(i, free[i], on_screen, Some(dash.small), n);
+            }
+        }
+        // Nothing to add up, or more than can be.
+        if !part.is_finite() {
+            return None;
+        }
+        draws[i].extra = draws[i].extra.saturating_add(part as u64);
+        part -= part.floor();
     }
     // Worked out from the ends, so a loop is what is left over.
     let mut users: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
@@ -212,8 +542,8 @@ fn count(doc: &Document) -> Option<u64> {
     while let Some(i) = ready.pop() {
         done += 1;
         let d = &draws[i];
-        let once = d.adds.iter().fold(1 + d.extra, |n, &a| n.saturating_add(cost[a]));
-        let again = d.times.iter().fold(1u64, |n, &(t, each)| n.saturating_add(cost[t].saturating_mul(each)));
+        let once = d.adds.iter().fold(d.extra.saturating_add(1), |n, &a| n.saturating_add(cost[a]));
+        let again = d.times.iter().fold(1u64.saturating_add(d.each), |n, &(t, each)| n.saturating_add(cost[t].saturating_mul(each)));
         cost[i] = once.saturating_mul(again);
         for &u in &users[i] {
             pending[u] -= 1;
@@ -225,11 +555,150 @@ fn count(doc: &Document) -> Option<u64> {
     if done < nodes.len() {
         return None;
     }
+    // A list of shadows is all of them.
+    let shadows = anywhere.iter().filter(|(h, _)| matches!(h, By::Shadow | By::TextShadow)).count() as u64;
     anywhere.sort_unstable();
     anywhere.dedup();
-    let filters = anywhere.iter().filter(|(filter, _)| *filter).count() as u64;
-    let whole = cost.first().copied().unwrap_or(0).saturating_mul(1 + filters * FILTER);
-    Some(anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1))))
+    let spread = |how: By, each: u64| (anywhere.iter().filter(|(h, _)| *h == how).count() as u64).saturating_mul(each);
+    let each = 1 + spread(By::Filter, dearest).saturating_add(spread(By::Mask, MASK)).saturating_add(spread(By::Layer, LAYER)).saturating_add(shadows.saturating_mul(SHADOW));
+    // What a variable holds may be used for anything.
+    let painted = anywhere.iter().map(|(_, id)| id).chain(refs.iter().filter(|(_, how, _)| *how == By::Corner).map(|(.., id)| id)).map(|id| colours(id)).max().unwrap_or(0);
+    let each = each.saturating_mul(1 + painted);
+    let whole = cost.first().copied().unwrap_or(0).saturating_mul(each);
+    let drawn = anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1)));
+    Some(drawn).filter(|&n| n < u64::MAX).map(|n| n.saturating_sub(nodes.len() as u64))
+}
+
+/// Elements a use of a filter counts as, however little it covers.
+const LEAST: u64 = 20;
+
+/// One step of a filter: what it counts as when it covers the whole drawing,
+/// and what that grows by when it looks as far as `reach` (a length) goes.
+struct Step {
+    flat: u64,
+    far: f64,
+    /// Where that growing stops.
+    cap: f64,
+    reach: f64,
+    /// It works on what is around the shape too, as far as it reaches.
+    around: bool,
+}
+
+impl Step {
+    /// `reach` is a share of the drawing's shorter side.
+    fn cost(&self, reach: f64) -> u64 {
+        (self.flat as f64 + (self.far * reach).min(self.cap)) as u64
+    }
+}
+
+/// The dashes of a line, with the gaps between them.
+#[derive(Clone, Copy)]
+struct Dash {
+    /// How many there are in a length of 1.
+    dense: f64,
+    /// How many are in the list.
+    parts: f64,
+    /// How long the shortest are.
+    small: f64,
+}
+
+impl Dash {
+    /// The dashes in a list of lengths, if it makes any; `share` is what 1 %
+    /// is at least. The outer `None` is a list that can't be read.
+    #[allow(clippy::option_option)]
+    fn read(value: &str, share: Option<f64>) -> Option<Option<Dash>> {
+        let value = value.trim().trim_end_matches("!important").trim();
+        if value.is_empty() || ["none", "inherit", "initial", "unset"].iter().any(|w| value.eq_ignore_ascii_case(w)) {
+            return Some(None);
+        }
+        let mut lengths = Vec::new();
+        for p in value.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty()) {
+            let length = match p.strip_suffix('%') {
+                Some(p) => number(p)? * share?,
+                None => number(p.strip_suffix("px").unwrap_or(p))?,
+            };
+            if length < 0.0 {
+                return None;
+            }
+            lengths.push(length);
+        }
+        let (every, parts) = (lengths.iter().sum::<f64>(), lengths.len() as f64);
+        if every <= 0.0 {
+            return Some(None);
+        }
+        // A dot has no length, but the gap after it has.
+        let pairs = lengths.iter().zip(lengths.iter().cycle().skip(1)).map(|(a, b)| (a + b) / 2.0);
+        let small = pairs.filter(|l| *l > 0.0).fold(every / parts, f64::min);
+        Some(Some(Dash { dense: parts / every, parts, small }).filter(|d| d.dense.is_finite()))
+    }
+
+    /// How many a line has, if that isn't so many that a browser draws it whole.
+    fn number(&self, length: f64) -> f64 {
+        // The list starts again with every line.
+        (length * self.dense + self.parts).min(MAX_DASHES)
+    }
+
+    /// What has the more dashes of both, and what is between them: the list
+    /// of an animation has as many parts as both go into.
+    fn closer(a: Option<Dash>, b: Option<Dash>) -> Option<Dash> {
+        let (Some(a), Some(b)) = (a, b) else { return a.or(b) };
+        let (mut x, mut y) = (a.parts, b.parts);
+        while y > 0.0 {
+            (x, y) = (y, x % y);
+        }
+        Some(Dash { dense: a.dense.max(b.dense), parts: (a.parts / x * b.parts).min(MAX_DASHES), small: a.small.min(b.small) })
+    }
+}
+
+/// An animation that adds to what is there, or to its last round.
+pub(super) fn goes_on(n: &Node) -> bool {
+    n.has_attribute("accumulate") || n.has_attribute("additive")
+}
+
+/// An element that changes an attribute over time.
+fn moves(n: &Node) -> bool {
+    n.tag_name().name().starts_with("animate") || n.tag_name().name() == "set"
+}
+
+/// `aimed`: an animation elsewhere may change what is written here.
+fn filter_steps(filter: Node, aimed: bool) -> Vec<Step> {
+    let numbers = |n: &Node, a: &str| -> Vec<f64> {
+        if aimed || n.children().any(|c| moves(&c)) {
+            return vec![f64::INFINITY];
+        }
+        let read = |p: &str| p.parse::<f64>().ok().filter(|v| v.is_finite()).unwrap_or(f64::INFINITY);
+        n.attribute(a).unwrap_or_default().split([' ', ',', '\n', '\t', '\r']).filter(|p| !p.is_empty()).map(read).collect()
+    };
+    let most = |v: Vec<f64>| v.into_iter().fold(0.0, f64::max);
+    // Lengths may be given in shares of the shape, which is at most the whole.
+    let shares = filter.attribute("primitiveUnits") == Some("objectBoundingBox");
+    let length = |n: &Node, a: &str| {
+        let l = most(numbers(n, a));
+        if shares && l > 0.0 { f64::INFINITY } else { l }
+    };
+    let step = |flat, far, cap, reach| Some(Step { flat, far, cap, reach, around: false });
+    filter
+        .descendants()
+        .filter(|n| n.is_element() && n.id() != filter.id())
+        .filter_map(|n| match n.tag_name().name() {
+            // Looks at every pixel within its radius, for every pixel.
+            "feMorphology" => Some(Step { flat: 2_000, far: 180_000.0, cap: f64::INFINITY, reach: length(&n, "radius"), around: true }),
+            "feConvolveMatrix" => {
+                let order = numbers(&n, "order");
+                let area = order.first().copied().unwrap_or(3.0) * order.get(1).or(order.first()).copied().unwrap_or(3.0);
+                step(300 + (area.clamp(0.0, 10_000.0) * 250.0) as u64, 0.0, 0.0, 0.0)
+            }
+            "feTurbulence" => step(300 + (most(numbers(&n, "numOctaves")).clamp(1.0, 10.0) * 60.0) as u64, 0.0, 0.0, 0.0),
+            "feGaussianBlur" => step(200, 40_000.0, 2_000.0, length(&n, "stdDeviation")),
+            "feDropShadow" => step(400, 40_000.0, 2_000.0, length(&n, "stdDeviation")),
+            "feDiffuseLighting" | "feSpecularLighting" => step(1_100, 0.0, 0.0, 0.0),
+            "feDisplacementMap" | "feImage" => step(300, 0.0, 0.0, 0.0),
+            "feComposite" if n.attribute("operator") == Some("arithmetic") => step(450, 0.0, 0.0, 0.0),
+            name if name.starts_with("fe") => step(150, 0.0, 0.0, 0.0),
+            _ => None,
+        })
+        .map(|s| Step { reach: s.reach.min(1e12), ..s })
+        .collect()
 }
 
 /// A drawing, or a style sheet, written out inside this one.
@@ -270,7 +739,7 @@ fn urls(value: &str) -> Option<Vec<String>> {
     if !lower.contains("url") {
         return Some(Vec::new());
     }
-    if value.contains('\\') {
+    if value.contains(['\\', ODD]) {
         return None;
     }
     let mut out = Vec::new();
@@ -281,23 +750,269 @@ fn urls(value: &str) -> Option<Vec<String>> {
             Some(q) => (&inside[1..], q),
             None => (inside, ')'),
         };
+        // Only names of the drawing's own parts are read.
+        if !inside.trim_start().starts_with('#') {
+            from = i;
+            continue;
+        }
         let len = inside.find(end).unwrap_or(inside.len());
         if let Some(id) = inside[..len].trim().strip_prefix('#') {
             out.push(unescaped(id)?);
+            // Nothing in a name is an address of its own.
+            from = value.len() - inside.len() + len;
         }
-        from = i;
     }
     Some(out)
 }
 
-/// The ids a property's value shows. A filter that names none (`blur(9px)`)
-/// is there as an empty one.
+/// A shadow that has no blur: two lengths, or a third of nothing.
+fn sharp(shadow: &str) -> bool {
+    let bare = pieces(shadow.trim(), b" \t\n\r").into_iter().map(|p| p.0).filter(|p| !p.is_empty());
+    let lengths: Vec<&str> = bare.filter(|p| p.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '+'))).collect();
+    !["var(", "calc(", "env(", "min(", "max(", "clamp("].iter().any(|f| shadow.contains(f)) && (lengths.len() == 2 || lengths.len() > 2 && matches!(lengths[2], "0" | "0px"))
+}
+
+/// Most parts of a list in a CSS variable.
+const VARIED: usize = 12;
+
+/// How a property refers to `id`; without one it is a gradient of its own.
+fn how(property: &str, id: &str) -> By {
+    match by(property) {
+        By::Once if id.is_empty() => By::Shadow,
+        how => how,
+    }
+}
+
+/// Stands for a character that an escape keeps from having its meaning.
+const ODD: char = '\u{1}';
+
+/// A style with its `\\` escapes read as a browser reads them. `None` when
+/// there are brackets too: what is in those could then be read in two ways.
+fn spelt_out(css: &str) -> Option<Cow<'_, str>> {
+    if !css.contains('\\') {
+        return Some(Cow::Borrowed(css));
+    }
+    if css.contains('(') {
+        return None;
+    }
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css.chars().peekable();
+    while let Some(c) = rest.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let (mut code, mut digits) = (0, 0);
+        while let Some(d) = rest.peek().and_then(|c| c.to_digit(16)).filter(|_| digits < 6) {
+            code = code * 16 + d;
+            digits += 1;
+            rest.next();
+        }
+        let c = if digits == 0 {
+            match rest.next() {
+                // A string that goes on in the next line.
+                Some('\n') => continue,
+                c => c,
+            }
+        } else {
+            rest.next_if(|c| c.is_whitespace());
+            char::from_u32(code)
+        };
+        out.push(c.filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_')).unwrap_or(ODD));
+    }
+    Some(Cow::Owned(out))
+}
+
+/// What a property does to the size of things.
+enum Look {
+    /// Gives a shape another size or outline.
+    Size,
+    /// Makes it at most this much larger; `None` when that can't be told.
+    Grows(Option<f64>),
+    /// Gives it a line around it.
+    Stroke,
+    /// Has the steps of an animation do any of these.
+    Animated,
+}
+
+fn look(property: &str, value: &str) -> Look {
+    let value = value.trim().trim_end_matches("!important").trim();
+    match property {
+        "transform" | "-webkit-transform" => Look::Grows(if value == "none" { Some(1.0) } else { growth(value) }),
+        "scale" => Look::Grows(if value == "none" { Some(1.0) } else { growth(&format!("scale({value})")) }),
+        "zoom" => Look::Grows(None),
+        "stroke" => Look::Stroke,
+        p if SIZES.contains(&p) => Look::Size,
+        _ => Look::Animated,
+    }
+}
+
+/// What a list of declarations does: gives another size, makes larger by at
+/// most this much, takes the place of a `transform`, has a line, and animates.
+struct Does {
+    size: bool,
+    by: Option<f64>,
+    turns: bool,
+    strokes: bool,
+    animates: bool,
+}
+
+/// `past` is how far animations overshoot.
+fn summed(given: &[(String, String)], past: Option<f64>, looks: &mut Looks) -> Does {
+    let mut does = Does { size: false, by: Some(1.0), turns: false, strokes: false, animates: false };
+    for (property, value) in given {
+        match look(property, value) {
+            Look::Size => {
+                does.size = true;
+                looks.give(property, if past == Some(1.0) { value.trim().trim_end_matches("!important") } else { "?" });
+            }
+            Look::Grows(more) => {
+                does.turns = true;
+                does.by = does.by.zip(more).zip(past).map(|((a, b), past): ((f64, f64), f64)| a * b.max(1.0) * past);
+            }
+            Look::Stroke => does.strokes |= !matches!(value.trim().trim_end_matches("!important").trim(), "none" | "transparent"),
+            Look::Animated => does.animates = true,
+        }
+    }
+    does
+}
+
+/// How much further than its steps an animation of this style goes: some
+/// spring back. `None` when that can't be told.
+fn overshoot(css: &str) -> Option<f64> {
+    let css = css.to_ascii_lowercase();
+    if css.contains("linear(") && css.replace("-linear(", "").contains("linear(") || css.contains("composition") || css.contains("composite:") {
+        return None;
+    }
+    css.split("cubic-bezier(").skip(1).try_fold(1.0, |most: f64, v| {
+        let given = v.split(')').next()?;
+        let numbers: Option<Vec<f64>> = given.split(',').map(|n| n.trim().parse().ok()).collect();
+        let far = numbers?.into_iter().fold(0.0, |m: f64, n| m.max(n.abs()));
+        // Below its start by as much as past its end.
+        Some(if far > 1.0 { most.max(2.0 * far + 1.0) } else { most })
+    })
+}
+
+/// The properties in a list of declarations that [`look`] is for.
+fn settings(css: &str) -> Option<Vec<(String, String)>> {
+    let lower = css.to_ascii_lowercase();
+    // Most styles only give colours.
+    if !["transform", "scale", "zoom", "animation"].iter().any(|w| lower.contains(w)) && !lower.split([';', '{']).any(|d| d.split_once(':').is_some_and(|(p, _)| p.contains("/*") || p.trim() == "stroke" || SIZES.contains(&p.trim()))) {
+        return Some(Vec::new());
+    }
+    let lower = without_comments(&lower)?;
+    Some(pieces(&lower, b";").into_iter().filter_map(|(d, _)| setting(d)).collect())
+}
+
+fn setting(declaration: &str) -> Option<(String, String)> {
+    let (p, v) = declaration.split_once(':')?;
+    let p = p.trim().to_ascii_lowercase();
+    let is = matches!(p.as_str(), "transform" | "-webkit-transform" | "scale" | "zoom" | "stroke" | "animation" | "animation-name" | "-webkit-animation" | "-webkit-animation-name") || SIZES.contains(&p.as_str());
+    is.then(|| (p, v.to_owned()))
+}
+
+/// Whether what this opens is, or is in, the steps of an animation.
+fn steps(opens: &str, inside: bool) -> bool {
+    let name = opens.trim().to_ascii_lowercase();
+    inside || name.starts_with('@') && name.split(char::is_whitespace).next().is_some_and(|n| n.ends_with("keyframes"))
+}
+
+/// The same for a style sheet, by rule: its selectors, and whether it is a
+/// step of an animation.
+#[allow(clippy::type_complexity)]
+fn sizes(sheet: &str) -> Option<Vec<(String, bool, Vec<(String, String)>)>> {
+    let sheet = without_comments(sheet)?;
+    let mut out: Vec<(String, bool, Vec<(String, String)>)> = Vec::new();
+    let mut open: Vec<(&str, bool, Option<usize>)> = Vec::new();
+    for (piece, end) in pieces(&sheet, b"{};") {
+        if end == b'{' {
+            open.push((piece.trim(), steps(piece, open.last().is_some_and(|o| o.1)), None));
+            continue;
+        }
+        if let Some(given) = setting(piece) {
+            let rule = open.last().copied().unwrap_or(("@", false, None));
+            let at = rule.2.unwrap_or_else(|| {
+                out.push((rule.0.to_owned(), rule.1, Vec::new()));
+                out.len() - 1
+            });
+            if let Some(o) = open.last_mut() {
+                o.2 = Some(at);
+            }
+            out[at].2.push(given);
+        }
+        if end == b'}' {
+            open.pop();
+        }
+    }
+    Some(out)
+}
+
+/// The ids a property's value shows. A filter that names none (`blur(9px)`),
+/// and what is drawn apart, is there as an empty one.
 fn shown(property: &str, value: &str) -> Option<Vec<String>> {
     let mut ids = urls(value)?;
-    if by(property) == By::Filter && ids.is_empty() && value.contains('(') {
+    if by(property) == By::Dash {
+        ids.push(value.to_owned());
+    }
+    // One for each shadow or gradient in the list.
+    let lower = value.to_ascii_lowercase();
+    let gradients = lower.matches("gradient(").count();
+    let parts = || pieces(value, b",").len();
+    if property.starts_with("--") {
+        // Used in a list, or in one another, a variable makes it longer.
+        if gradients > 0 || lower.matches("var(").count() > 1 || parts() > VARIED {
+            return None;
+        }
+    } else if gradients > 0 {
+        ids.extend(std::iter::repeat_n(String::new(), gradients));
+    } else if matches!(by(property), By::Shadow | By::TextShadow) && lower.trim() != "none" {
+        // One without a blur is little more than the letters again.
+        let all = pieces(&lower, b",");
+        let sharp = all.iter().filter(|(one, _)| sharp(one)).count();
+        let n = all.len() - sharp + sharp.div_ceil(6) + lower.matches("var(").count() * VARIED;
+        if n > MAX_NODES as usize {
+            return None;
+        }
+        ids.extend(std::iter::repeat_n(String::new(), n));
+    }
+    if matches!(by(property), By::Filter | By::Mask) && ids.is_empty() && value.contains('(') || by(property) == By::Layer && apart(value) {
         ids.push(String::new());
     }
     Some(ids)
+}
+
+/// Whether an `opacity` or a blend has an effect.
+fn apart(value: &str) -> bool {
+    let value = value.trim().trim_end_matches("!important").trim();
+    let part = value.strip_suffix('%').map_or_else(|| value.parse::<f64>(), |v| v.trim().parse::<f64>().map(|v| v / 100.0));
+    part.map_or(value != "normal", |v| v > 0.0 && v < 1.0)
+}
+
+/// Selectors without their `[attribute=value]` parts, which only narrow what
+/// they name. One left open stays, and is then not read further.
+fn without_brackets(selectors: &str) -> String {
+    let mut out = String::with_capacity(selectors.len());
+    let mut rest = selectors;
+    while let Some(open) = rest.find('[') {
+        let mut quote = None;
+        let close = rest[open..].char_indices().find(|&(_, c)| match quote {
+            Some(q) => {
+                if c == q {
+                    quote = None;
+                }
+                false
+            }
+            None if c == '"' || c == '\'' => {
+                quote = Some(c);
+                false
+            }
+            None => c == ']',
+        });
+        let Some((close, _)) = close else { break };
+        out.push_str(&rest[..open]);
+        rest = &rest[open + close + 1..];
+    }
+    out + rest
 }
 
 /// A style without its comments. `None` when a quote is left open: what
@@ -362,10 +1077,13 @@ fn pieces<'a>(s: &'a str, separators: &[u8]) -> Vec<(&'a str, u8)> {
     out
 }
 
+/// What a style that shows something, or is slow to draw, has in it.
+const WORDS: [&str; 9] = ["url", "filter", "opacity", "mix-blend", "mask", "dasharray", "shadow", "gradient(", "--"];
+
 /// Could this style show anything, or hide that it does?
 fn plain(css: &str) -> bool {
     let lower = css.to_ascii_lowercase();
-    !lower.contains("url") && !lower.contains("filter") && !(css.contains('\\') && css.contains('('))
+    !WORDS.iter().any(|w| lower.contains(w))
 }
 
 /// The property and id of each reference in a list of declarations.
@@ -373,37 +1091,50 @@ fn declared(css: &str) -> Option<Vec<(String, String)>> {
     if plain(css) {
         return Some(Vec::new());
     }
-    if css.contains('\\') && css.contains('(') {
-        return None;
-    }
     let css = without_comments(css)?;
     let mut out = Vec::new();
     for (d, _) in pieces(&css, b";") {
         let (property, value) = d.split_once(':').unwrap_or(("", d));
         let property = property.trim().to_ascii_lowercase();
         out.extend(shown(&property, value)?.into_iter().map(|id| (property.clone(), id)));
+        if out.len() > MAX_NODES as usize {
+            return None;
+        }
     }
     Some(out)
 }
 
-/// The selectors, property and id of each reference in a style sheet.
-fn rules(sheet: &str) -> Option<Vec<(String, String, String)>> {
+/// The references in a style sheet by rule: its selectors, whether it is a
+/// step of an animation, and the property and id of each.
+#[allow(clippy::type_complexity)]
+fn rules(sheet: &str) -> Option<Vec<(String, bool, Vec<(String, String)>)>> {
     if plain(sheet) {
         return Some(Vec::new());
     }
-    if sheet.contains('\\') && sheet.contains('(') {
-        return None;
-    }
     let sheet = without_comments(sheet)?;
-    let mut out = Vec::new();
-    let mut open: Vec<&str> = Vec::new();
+    let mut out: Vec<(String, bool, Vec<(String, String)>)> = Vec::new();
+    let mut open: Vec<(&str, bool, Option<usize>)> = Vec::new();
+    let mut total = 0;
     for (piece, end) in pieces(&sheet, b"{};") {
         if end == b'{' {
-            open.push(piece.trim());
+            open.push((piece.trim(), steps(piece, open.last().is_some_and(|o| o.1)), None));
             continue;
         }
-        for (property, id) in declared(piece)? {
-            out.push((open.last().copied().unwrap_or("@").to_owned(), property, id));
+        let given = declared(piece)?;
+        if !given.is_empty() {
+            total += given.len();
+            if total > MAX_NODES as usize {
+                return None;
+            }
+            let rule = open.last().copied().unwrap_or(("@", false, None));
+            let at = rule.2.unwrap_or_else(|| {
+                out.push((rule.0.to_owned(), rule.1, Vec::new()));
+                out.len() - 1
+            });
+            if let Some(o) = open.last_mut() {
+                o.2 = Some(at);
+            }
+            out[at].2.extend(given);
         }
         if end == b'}' {
             open.pop();
@@ -430,11 +1161,186 @@ mod tests {
     #[test]
     fn parts_shown_again_are_counted_each_time() {
         let plain = |levels| nested(levels, |n| format!("id='a{n}'"), |n| format!("<use href='#a{n}'/>"));
-        assert!(weight(&plain(1)) < 2_000);
+        assert!(weight(&plain(1)) < 4_000);
         assert!(weight(&plain(5)) > crate::limits::MAX_SLIDE_WEIGHT);
         assert_eq!(weight(&format!("{SVG}<g id='a'><use href='#a'/></g></svg>")), u64::MAX, "a loop");
         assert_eq!(weight("<svg><rect/><path d=\"M0 0\"/></svg>"), 0);
-        assert_eq!(weight(&format!("{SVG}<rect fill=\"#ff0000\"/></svg>")), 0);
+        assert_eq!(weight(&format!("{SVG}<rect fill=\"#ff0000\"/></svg>")), 240, "a shape without a size");
+    }
+
+    #[test]
+    fn shapes_on_top_of_each_other_are_weighed_by_what_they_cover() {
+        let many = |n: usize, shape: &str| weight(&format!("<svg viewBox='0 0 1000 1000'>{}</svg>", shape.repeat(n)));
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        assert!(many(100_000, "<rect width='1000' height='1000'/>") > limit);
+        assert!(many(200_000, "<path d='M0 0H700V700H0'/>") > limit, "half of it, twice as often");
+        assert!(many(100_000, "<g transform='skewX(9)'><circle r='9'/></g>") > limit, "a size that can't be told");
+        // A detailed map, and any drawing of a few thousand shapes.
+        assert!(many(150_000, "<path d='M5 5L40 60 80 20Z'/>") < limit / 6);
+        assert!(many(5_000, "<rect width='1000' height='1000'/>") < limit / 3);
+        assert_eq!(many(1_000, "<rect width='1000' height='1000'/>"), 0);
+    }
+
+    #[test]
+    fn long_lines_dashes_texts_and_gradients_are_weighed() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        let ring = |dash: &str, n: usize| format!("<circle cx='640' cy='400' r='390' fill='none' {dash}/>").repeat(n);
+        for dash in ["stroke-dasharray='0.01 0.01'", "style='stroke-dasharray:.01px,.01px'", "stroke-dasharray='1' pathLength='900000'", "class='d'"] {
+            let css = "<style>.d{stroke-dasharray:0.01}</style>";
+            assert!(of(&format!("{css}{}", ring(dash, 50))) > limit, "{dash}");
+        }
+        assert!(of(&format!("<g stroke-dasharray='.01'>{}</g>", ring("", 50))) > limit, "passed on");
+        assert!(of(&format!("<defs><g id='a'>{}</g></defs><use href='#a' stroke-dasharray='.01'/>", ring("", 50))) > limit, "passed on to what is shown");
+        let moved = "<circle r='390'><animate attributeName='stroke-dasharray' values='9;0.01 0.01'/></circle>";
+        assert!(of(&moved.repeat(50)) > limit);
+        assert_eq!(of("<rect stroke-dasharray='calc(1px)'/>"), u64::MAX);
+        // A dashed border on a map, a chart's guides, a line that draws itself.
+        assert!(of(&"<path stroke-dasharray='4 2' d='M0 0l90 40 60 70 80-20'/>".repeat(5_000)) < limit / 4);
+        assert!(of(&ring("stroke-dasharray='none'", 1_000)) < limit / 10);
+        assert!(of("<path pathLength='1' stroke-dasharray='1' d='M0 0H9'><animate attributeName='stroke-dashoffset' values='1;0'/></path>") < 1_000);
+
+        let wide = |n: usize| format!("<path d='M0 0{}'/>", "c400-900 800 900 1200 0s-900 700-1200 0".repeat(n));
+        assert!(of(&wide(20_000)) > limit, "a line back and forth");
+        assert!(of(&wide(1_000)) < limit / 4);
+        assert!(of(&format!("<path d='M0 0{}'/>", "l.02.01.01-.02".repeat(60_000))) < limit / 10, "a coast in full detail");
+        assert!(of(&format!("<text>{}</text>", "a ".repeat(2_000_000))) > limit);
+        assert!(of(&format!("<text>{}</text>", "a ".repeat(60_000))) < limit / 4);
+        let colours = format!("<linearGradient id='g'>{}</linearGradient>", "<stop/>".repeat(20_000));
+        assert!(of(&format!("{colours}{}", "<rect width='9' height='9' fill='url(#g)'/>".repeat(2_000))) > limit);
+    }
+
+    #[test]
+    fn what_cannot_be_measured_counts_as_the_most_it_could_be() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        let wide = |n: usize| format!("M0 0{}", "c400-900 800 900 1200 0s-900 700-1200 0".repeat(n));
+        let stops = |id: &str, n: usize| format!("<linearGradient id='{id}'>{}</linearGradient>", "<stop/>".repeat(n));
+        let rects = "<rect width='1200' height='700'/>".repeat(3_000);
+        let ring = "<circle cx='.64' cy='.4' r='.39' vector-effect='non-scaling-stroke' stroke-dasharray='.01 .01'/>";
+        let shadows = vec!["0 0 90px red"; 200].join(",");
+        let tiny = format!("<path d='M0 0{}'/>", "h1h-1".repeat(1_000)).repeat(200);
+        for (what, body) in [
+            ("a gradient given to a group", format!("{}<g fill='url(#g)'>{rects}</g>", stops("g", 5_000))),
+            ("large shapes with a gradient", format!("{}<g fill='url(#g)'>{}</g>", stops("g", 2), rects.repeat(3))),
+            ("a gradient with another's colours", format!("{}<linearGradient id='h' href='#g'/><g stroke='url(#h)'>{rects}</g>", stops("g", 5_000))),
+            ("a gradient from a style sheet", format!("{}<style>*{{fill:url(#g)}}</style>{rects}", stops("g", 5_000))),
+            ("a long line shown again", format!("<path id='p' d='{}'/>{}", wide(1_000), "<use href='#p'/>".repeat(1_000))),
+            ("a line shown again larger", format!("<path id='p' d='M0 0{}'/>{}", "h1h-1".repeat(1_000), "<use href='#p' transform='scale(1200)'/>".repeat(1_000))),
+            ("an outline with a mistake", format!("<path d='{} X'/>", wide(20_000))),
+            ("an outline an animation gives", format!("<path d='M0 0h1'><set attributeName='d' to='{}'/></path>", wide(20_000))),
+            ("outlines a style sheet gives", format!("<style>path{{d:path(\"{}\")}}</style>{}", wide(1_000), "<path/>".repeat(1_000))),
+            ("dashes measured on screen", format!("<g transform='scale(1000)'>{}</g>", ring.repeat(200))),
+            ("a dashed shape of another size", format!("<style>rect{{width:9999999px}}</style>{}", "<rect stroke-dasharray='.01'/>".repeat(50))),
+            ("dashes spelt otherwise", format!("<style>circle{{stroke-d\\61sharray:.01}}</style>{}", "<circle r='390'/>".repeat(50))),
+            ("dashes given to a class spelt otherwise", format!("<style>.\\64 ash{{stroke-dasharray:.01}}</style>{}", "<circle class='dash' r='390'/>".repeat(50))),
+            ("dashes with a decoy", "<circle r='390' style='stroke-\\64 asharray:.01;\\dasharray:0'/>".repeat(50)),
+            ("an outline in a variable", format!("<style>path{{d:path(var(--s))}}</style><g style='--s:\"{}\"'><path/></g>", wide(20_000))),
+            ("a shape an animation makes larger", format!("<style>@keyframes k{{to{{transform:scale(1200)}}}}.k{{animation:k 1s}}</style>{}", format!("<path class='k' d='M0 0{}'/>", "h1h-1".repeat(1_000)).repeat(200))),
+            ("a symbol shown larger", format!("<symbol id='s' viewBox='0 0 1 1'><path d='M0 0{}'/></symbol>{}", "h1h-1".repeat(1_000), "<use href='#s'/>".repeat(200))),
+            ("a transform undone by another rule", format!("<style>:not(.x){{transform:scale(.001)}}:not(.y){{transform:scale(1000)}}</style>{tiny}")),
+            ("many transforms", format!("<style>{}</style><g>{tiny}</g>", "g{transform:scale(1000)}".repeat(5))),
+            ("a step of an animation to anywhere", format!("<style>@keyframes k{{to{{transform:scale(1e15)}}}}path{{animation:k}}</style>{tiny}")),
+            ("a step between", format!("<style>@keyframes k{{12.5%{{stroke-dasharray:.01 .01}}}}circle{{animation:k}}</style>{}", "<circle r='390'/>".repeat(100))),
+            ("an animation that adds up", format!("<g><animateTransform type='scale' by='1' accumulate='sum' repeatCount='2000'/>{tiny}</g>")),
+            ("an animation that overshoots", format!("<style>@keyframes k{{to{{transform:scale(2)}}}}path{{animation:k 1s cubic-bezier(.5,500,.5,500)}}</style>{tiny}")),
+            ("a nested drawing shown larger", format!("<defs><svg id='n' viewBox='0 0 1 1' width='1' height='1'>{tiny}</svg></defs><use href='#n' width='1280' height='800'/>")),
+            ("a transform a rule takes the place of", format!("<style>circle{{transform:scale(1000)}}</style>{}", ring.replace("/>", " transform='scale(.001)'/>").repeat(100))),
+            ("a transform undone", format!("<style>circle{{transform:none}}</style>{}", "<circle cx='640' cy='400' r='390' transform='scale(.001)' vector-effect='non-scaling-stroke' stroke-dasharray='.01'/>".repeat(100))),
+            ("a transform an animation takes the place of", ring.replace("/>", " transform='scale(.001)'><animateTransform type='scale' from='1000' to='1001'/></circle>").repeat(100)),
+            ("a transform of a symbol", format!("<symbol id='s' viewBox='0 0 1 1' transform='scale(.001)'>{ring}</symbol>{}", "<use href='#s' width='1280' height='800'/>".repeat(100))),
+            ("a transform a browser ignores", format!("<g transform='translate(1px) scale(.001)'>{}</g>", "<circle cx='640' cy='400' r='390' vector-effect='non-scaling-stroke' stroke-dasharray='.01'/>".repeat(100))),
+            ("a length a browser ignores", "<circle r='390' pathLength='1.' stroke-dasharray='.01'/>".repeat(50)),
+            ("dashes of a part of a text", "<text font-size='600'>W<tspan stroke-dasharray='.01'>WWW</tspan></text>".repeat(100)),
+            ("dashes of a class in a text", format!("<style>.d{{stroke-dasharray:.01}}</style>{}", "<text font-size='600'><textPath class='d'>WWW</textPath></text>".repeat(100))),
+            ("dashes of large letters", format!("<style>@font-face{{size-adjust:9999%}}</style>{}", "<text stroke-dasharray='.1'>W</text>".repeat(100))),
+            ("dashes in shares of a small drawing", format!("<symbol viewBox='0 0 1 1'/>{}", "<circle r='390' stroke-dasharray='.1%'/>".repeat(200))),
+            ("dashes much shorter than a pixel", "<circle r='.39' stroke-width='3' stroke-dasharray='.0001'/>".repeat(30)),
+            ("dashes of a wide line", "<path d='M0 0L1280 800' stroke-width='1280' stroke-dasharray='.1'/>".repeat(20)),
+            ("dashes given before a long gap", format!("<g stroke-width='30' stroke-dasharray='{} 99999'>{}</g>", ".01 ".repeat(1_001), "<circle r='390'/>".repeat(2_000))),
+            ("dashes shown much larger", format!("<circle id='c' r='1' vector-effect='non-scaling-stroke' stroke-dasharray='10 10'/>{}", "<use href='#c' transform='scale(100000)'/>".repeat(500))),
+            ("letters with a very wide line", "<text font-size='60' stroke='red' stroke-width='3000'>WWW</text>".repeat(10)),
+            ("letters with a wide line made smaller", format!("<g stroke='red' stroke-width='150000' transform='scale(.01)'>{}</g>", "<text font-size='60000'>WWW</text>".repeat(10))),
+            ("letters of a page with a wide line", format!("<style>p{{-webkit-text-stroke:3000px red}}</style><foreignObject>{}</foreignObject>", "<p xmlns='http://www.w3.org/1999/xhtml'>WWW</p>".repeat(10))),
+            ("letters a style gives a wide line", format!("<style>g{{stroke:red;stroke-width:50em}}</style><g>{}</g>", "<text font-size='60'>WWW</text>".repeat(10))),
+            ("many things that move", format!("<style>@keyframes k{{to{{stroke-width:2}}}}path{{animation:k 8s}}</style>{}", "<path d='M1 1h9'/>".repeat(70_000))),
+            ("many animations", "<path d='M1 1h9'><animate attributeName='stroke-width' to='2'/></path>".repeat(70_000)),
+            ("shadows of texts", format!("<style>text{{text-shadow:{shadows}}}</style>{}", "<text>W</text>".repeat(200))),
+            ("shadows passed on", format!("<g style='text-shadow:{shadows}'>{}</g>", "<text>W</text>".repeat(200))),
+            ("gradients in a style", format!("<style>div{{background:{}}}</style><foreignObject>{}</foreignObject>", vec!["linear-gradient(red,blue)"; 200].join(","), "<div/>".repeat(200))),
+        ] {
+            assert!(of(&body) > limit, "{what}: {}", of(&body));
+        }
+        assert!(weight(&format!("<svg><path d='{}'/></svg>", wide(20_000))) > limit, "a drawing without a size");
+        assert!(weight(&format!("<svg viewBox='0 0 1280 .001' preserveAspectRatio='none'><path d='M0 0{}'/></svg>", "v.001v-.001".repeat(60_000))) > limit, "stretched");
+        // What people draw.
+        let spin = "<style>.s{animation:s 1s infinite;transform-origin:50% 50%}@keyframes s{to{transform:rotate(360deg)}}</style>";
+        let circle = "<circle class='s' cx='25' cy='25' r='20' fill='none' stroke='red' stroke-dasharray='90 150'/>";
+        for (what, body) in [
+            ("a spinner", format!("{spin}{}", circle.repeat(5))),
+            ("an icon that morphs", format!("<path d='M0 0h9'><animate attributeName='d' values='M0 0{0};M9 9{0}'/></path>", "l9 9".repeat(50))),
+            ("icons from one sheet", format!("<symbol id='i' viewBox='0 0 24 24'><path d='M0 0{}'/></symbol>{}", "l9 9".repeat(20), "<use href='#i' width='99'/>".repeat(200))),
+            ("cards with a shadow", "<foreignObject width='9' height='9'><div style='box-shadow:0 1px 2px rgba(0,0,0,.3);background:linear-gradient(red,blue)'/></foreignObject>".repeat(20)),
+            ("a chart's dashed guides", "<line x1='0' x2='100%' y1='9' y2='9' stroke-dasharray='4 2' vector-effect='non-scaling-stroke'/>".repeat(20)),
+            ("a diagram with pages inside", format!("<style>div{{width:99px;height:9px}}</style>{}", "<path d='M9 9H900V700' stroke-dasharray='3 3'/><foreignObject width='99' height='9'><div style='width:90px'>Step</div></foreignObject>".repeat(60))),
+            ("a drawing that fills its place", format!("<style>svg{{width:100%;height:auto}}</style>{}", "<path d='M9 9H900' stroke-dasharray='3 3'/>".repeat(200))),
+            ("a map to point at", format!("<style>.p:hover{{transform:scale(1.05)}}</style>{}<g><animateTransform type='rotate' values='0;360'/></g>", format!("<path class='p' d='M9 9{}'/>", "l1 2".repeat(30)).repeat(3_200))),
+            ("an icon sheet", (0..1_500).map(|i| format!("<symbol id='i{i}' viewBox='0 0 24 24'><path d='M0 0{}'/></symbol>", "l1 1l-1-1".repeat(37))).collect::<String>()),
+            ("an icon that springs", format!("<style>@keyframes k{{0%{{transform:scale(.5) translate3d(0,0,0)}}62.5%{{transform:scale(1.2)}}}}.i{{animation:k 1s cubic-bezier(.34,1.56,.64,1)}}</style>{}", "<path class='i' d='M0 0l9 9 9 9 9-9'/>".repeat(200))),
+            ("labels with a halo", format!("<style>text{{text-shadow:0 1px 0 #fff,1px 0 0 #fff,0 -1px 0 #fff,-1px 0 0 #fff}}</style>{}", "<text>Name</text>".repeat(100))),
+            ("a spinner sized by its style", format!("{spin}<style>circle{{r:20px;stroke-width:4px;stroke-dasharray:90 150}}</style>{}", "<circle class='s' cx='25' cy='25'/>".repeat(5))),
+            ("a dotted route", "<path d='M0 0l90 40 60 70 80-20' stroke-width='4' stroke-linecap='round' stroke-dasharray='0 8'/>".repeat(500)),
+            ("a part of a chart", "<circle r='90' pathLength='100' stroke-width='60' stroke-dasharray='25 75'/>".repeat(500)),
+            ("an outlined title", "<text font-size='40' stroke-dasharray='4 2'>Welcome to the course</text>".repeat(5)),
+            ("labels with an outline", format!("<style>text{{stroke:#fff;stroke-width:.3em;font-size:.8em;paint-order:stroke}}</style>{}", "<text>A place</text>".repeat(500))),
+            ("outlined letters of a page", format!("<foreignObject>{}</foreignObject>", "<p xmlns='http://www.w3.org/1999/xhtml' style='-webkit-text-stroke:1px #000'>A title</p>".repeat(50))),
+            ("texts beside a wide line", format!("<path stroke='red' stroke-width='900' d='M0 0h9'/>{}", "<text>A place</text>".repeat(500))),
+            ("a wave", "<path d='M0 0C9 9 9 9 99 99'/>".into()),
+        ] {
+            assert!(of(&body) < limit / 4, "{what}: {}", of(&body));
+        }
+    }
+
+    #[test]
+    fn names_and_rules_are_read_once() {
+        let start = std::time::Instant::now();
+        for s in [
+            format!("<svg><path fill='{}'/></svg>", "url(".repeat(500_000)),
+            format!("<svg><path fill='{}'/></svg>", "url(#".repeat(500_000)),
+            format!("<svg><style>{}{{fill:url(#{})}}</style><rect/></svg>", vec!["*"; 20_000].join(","), "a".repeat(120_000)),
+            format!("<svg><style>{}{{{}}}</style><rect/></svg>", vec!["rect"; 45_000].join(","), "opacity:.5;".repeat(100_000)),
+            format!("<svg><style>a{{{}}}b{{{}}}</style>{}</svg>", "animation:k;".repeat(100_000), "transform:scale(1);".repeat(100_000), "<a/><b/>".repeat(20_000)),
+            format!("<svg><style>{}</style>{}</svg>", "rect{width:9px;transform:scale(2)}".repeat(20_000), "<rect/>".repeat(20_000)),
+        ] {
+            weight(&s);
+        }
+        assert!(start.elapsed().as_secs() < 25, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn shapes_inside_shapes_are_read_once() {
+        let s = format!("<svg viewBox='0 0 9 9'>{}{}{}</svg>", "<rect width='1' height='1'>".repeat(250), "<g/>".repeat(900_000), "</rect>".repeat(250));
+        assert_eq!(weight(&format!("<svg>{}<a href='#x'/>", "<g>".repeat(50_000))), u64::MAX, "too deep to read");
+        let start = std::time::Instant::now();
+        weight(&s);
+        assert!(start.elapsed().as_secs() < 25, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn an_animation_that_gives_a_class_is_refused() {
+        for what in ["class", "style", "id"] {
+            let s = format!("{SVG}<style>.a{{filter:url(#f)}}</style><filter id='f'/><rect><set attributeName='{what}' to='a'/></rect></svg>");
+            assert_eq!(weight(&s), u64::MAX, "{what}");
+        }
+    }
+
+    #[test]
+    fn many_rules_for_names_are_looked_up() {
+        let rules: String = (0..20_000).map(|i| format!("#x{i}{{opacity:.5}}")).collect();
+        let s = format!("<svg><style>{rules}</style>{}</svg>", "<rect width='1' height='1'/>".repeat(200_000));
+        let start = std::time::Instant::now();
+        weight(&s);
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     }
 
     #[test]
@@ -491,14 +1397,20 @@ mod tests {
             body += &format!("<mask id='mask-{n}'><rect class='cls-1'/></mask><pattern id='pattern-{n}'>{dots}</pattern><clipPath id='clip-{n}'><rect/></clipPath><g class='cls-{n}'><path class='cls-{n}0' d='M0 0'/><path class='cls-{n}1'/></g>");
         }
         let art = format!("<?xml version=\"1.0\"?><!DOCTYPE svg [<!ENTITY ns_svg \"http://www.w3.org/2000/svg\">]><svg xmlns=\"&ns_svg;\"><style>{css}</style>{body}</svg>");
-        assert!(weight(&art) < 50_000, "{}", weight(&art));
+        assert!(weight(&art) < crate::limits::MAX_THUMBNAIL_WEIGHT, "{}", weight(&art));
         // Inkscape: labels that name the element, and prefixes of its own.
         let ink = format!("{SVG}<g id='rect3004' inkscape:label='#rect3004'><rect/></g><a href='#rect3004'/><marker id='m'><path/></marker><path d='M0 0 L10 10' marker-end='url(#m)'/></svg>");
-        assert!(weight(&ink) < 2_000, "{}", weight(&ink));
+        assert!(weight(&ink) < 10_000, "{}", weight(&ink));
         let shadows = format!("{SVG}<filter id='f'><feGaussianBlur/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(10));
         assert!(weight(&shadows) < crate::limits::MAX_THUMBNAIL_WEIGHT, "{}", weight(&shadows));
-        let many = format!("{SVG}<filter id='f'><feGaussianBlur/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(200));
+        let many = format!("{SVG}<filter id='f'><feGaussianBlur stdDeviation='9'/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(200));
         assert!(weight(&many) > crate::limits::MAX_SLIDE_WEIGHT);
+        // By what is in it: an outline drawn far from its shape takes seconds.
+        let outline = |radius: &str, uses: usize| format!("{SVG}<filter id='f'><feMorphology radius='{radius}'/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(uses)).replace("<svg ", "<svg viewBox='0 0 400 300' ");
+        assert!(weight(&outline("300", 10)) > crate::limits::MAX_SLIDE_WEIGHT);
+        assert!(weight(&outline("2", 10)) < crate::limits::MAX_SLIDE_WEIGHT);
+        let design = "<feFlood/><feColorMatrix/><feOffset/><feGaussianBlur/><feComposite/><feColorMatrix/><feBlend/><feBlend/>";
+        assert!(filtered("", design, "<rect width='200' height='100' filter='url(#f)'/>", 60) < crate::limits::MAX_SLIDE_WEIGHT);
         // However a filter is given.
         for given in ["<rect filter='blur(9px)'/>", "<rect style='FILTER:blur(9px)'/>", "<rect class='b'/>"] {
             let many = format!("{SVG}<style>/* ' */.b{{filter:blur(9px)}}</style>{}</svg>", given.repeat(200));
@@ -506,6 +1418,108 @@ mod tests {
         }
         assert!(weight(&format!("{SVG}<style>*{{filter:blur(9px)}}</style>{}</svg>", "<rect/>".repeat(200))) > crate::limits::MAX_SLIDE_WEIGHT);
         // Colours and a font's name with an escape in it hide nothing.
-        assert_eq!(weight(&format!("{SVG}<style>.a{{fill:#fff;font-family:'\\5FAE'}}</style><text class='a'/></svg>")), 0);
+        assert_eq!(weight(&format!("{SVG}<style>.a{{fill:#fff;font-family:'\\5FAE'}}</style><text class='a'/></svg>")), 240, "a text without a size");
+    }
+
+    /// A drawing of 1000 by 800 whose filter `f` has these steps.
+    fn filtered(attributes: &str, steps: &str, uses: &str, n: usize) -> u64 {
+        weight(&format!("{SVG}<filter id='f' {attributes}>{steps}</filter>{}</svg>", uses.repeat(n)).replace("<svg ", "<svg viewBox='0 0 1000 800' "))
+    }
+
+    #[test]
+    fn a_filter_weighs_what_it_covers_and_how_far_it_reaches() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let all = "<rect width='1000' height='800' filter='url(#f)'/>";
+        let small = "<rect x='5' y='5' width='100' height='80' filter='url(#f)'/>";
+        let blur = "<feGaussianBlur stdDeviation='200'/>";
+        // These took from 8 seconds to more than a minute to draw.
+        let light = "<feSpecularLighting><feDistantLight/></feSpecularLighting>";
+        assert!(filtered("", blur, all, 100) > limit);
+        assert!(filtered("", &blur.repeat(3), all, 40) > limit);
+        assert!(filtered("", "<feMorphology radius='8'/>", all, 40) > limit);
+        assert!(filtered("", &light.repeat(3), all, 40) > limit);
+        assert!(filtered("", "<feConvolveMatrix order='9'/>", all, 10) > limit);
+        // A spread works on what is around a shape, however small that is.
+        assert!(filtered("", "<feMorphology radius='30'/>", "<rect width='60' height='40' filter='url(#f)'/>", 2_000) > limit);
+        // The same small, or few, are nothing.
+        assert!(filtered("", blur, small, 300) < limit);
+        assert!(filtered("", blur, all, 5) < limit);
+        // A region given in the drawing's own units is taken at its word.
+        assert!(filtered("filterUnits='userSpaceOnUse' x='0' y='0' width='1000' height='800'", blur, small, 100) > limit);
+        assert!(filtered("filterUnits='userSpaceOnUse' width='100' height='80'", blur, "<g filter='url(#f)'><path d='M0 0'/></g>", 300) < limit);
+        // What hides its size counts as the whole drawing.
+        for hidden in [
+            "<g transform='scale(10)'><rect width='100' height='80' filter='url(#f)'/></g>",
+            "<g style='transform:scale(10)'><rect width='100' height='80' filter='url(#f)'/></g>",
+            "<rect width='100' height='80' filter='url(#f)'><animate attributeName='width' to='1000'/></rect>",
+            "<rect width='100' height='80' style='width:1000px;height:800px' filter='url(#f)'/>",
+            "<symbol viewBox='0 0 100 80'><rect width='100' height='80' filter='url(#f)'/></symbol><use/>",
+            "<g transform='scale(10)'><use href='#x'/></g><rect id='x' width='100' height='80' filter='url(#f)'/>",
+            "<text filter='url(#f)'>x</text>",
+        ] {
+            assert!(filtered("", blur, hidden, 100) > limit, "{hidden}");
+        }
+        assert!(filtered("", &format!("{blur}<style>rect{{height:800px}}</style>"), small, 5_000) > limit);
+    }
+
+    #[test]
+    fn a_filter_finds_its_shapes_however_they_are_named() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        for s in ["[class = \"a\"]", "[class=\"A\" i]", "[ class ~= a ]", "[class\t=a]", "[class\n=\na]", "[class ]", "[title=\">\"]", "rect[title=\"],g\"]", "svg|rect", "g , rect [x] , .a[ y ]", "[class"] {
+            let css = format!("<style>@namespace svg url(http://www.w3.org/2000/svg);{s}{{filter:url(#f)}}</style>");
+            assert!(filtered("", &format!("<feGaussianBlur stdDeviation='200'/></filter>{css}<filter>"), "<rect width='1000' height='800' class='a'/>", 100) > limit, "{s}");
+        }
+        // An attribute narrows a class, and a name nothing has gives it to nothing.
+        let few = "<style>.gone,.b[x = y]{filter:url(#f)}</style>";
+        assert!(filtered("", &format!("<feGaussianBlur/></filter>{few}<rect class='b'/><filter>"), "<rect width='1000' height='800' class='a'/>", 5_000) < limit);
+    }
+
+    #[test]
+    fn what_is_drawn_apart_is_weighed() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let mask = "</filter><mask id='m'><rect width='1000' height='800'/></mask><filter>";
+        assert!(filtered("", mask, "<rect width='1000' height='800' mask='url(#m)'/>", 5_000) > limit);
+        assert!(filtered("", mask, "<rect width='80' height='60' mask='url(#m)'/>", 1_000) < limit);
+        for (given, css) in [("opacity='.5'", ""), ("style='mix-blend-mode:multiply'", ""), ("class='a'", ".a{opacity:50%}"), ("style='-webkit-mask-image:linear-gradient(red,blue)'", "")] {
+            let of = |size: &str, n: usize| weight(&format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1000 800'><style>{css}</style>{}</svg>", format!("<rect {size} {given}/>").repeat(n)));
+            assert!(of("width='1000' height='800'", 20_000) > limit, "{given}");
+            assert!(given.contains("mask") || of("width='20' height='10'", 20_000) < limit, "{given}: {}", of("width='20' height='10'", 20_000));
+            assert!(of("", 600) < limit, "{given}");
+        }
+        // A wide line covers more than its ends do; these change nothing.
+        let wide = "<path d='M0 0H1000' stroke-width='800' opacity='.5'/>".repeat(20_000);
+        assert!(weight(&format!("<svg viewBox='0 0 1000 800'>{wide}</svg>")) > limit);
+        assert!(weight(&format!("<svg>#{}</svg>", "<rect opacity='1' fill-opacity='.5' style='mix-blend-mode:normal'/>".repeat(1_000))) < limit / 10);
+    }
+
+    #[test]
+    fn an_animation_may_change_a_filter_from_elsewhere() {
+        let steps = "<feGaussianBlur id='b' stdDeviation='0'/></filter><set href='#b' attributeName='stdDeviation' to='300'/><filter>";
+        assert!(filtered("", steps, "<rect width='1000' height='800' filter='url(#f)'/>", 40) > crate::limits::MAX_SLIDE_WEIGHT);
+        let inside = "<feMorphology><set attributeName='radius' to='300'/></feMorphology>";
+        assert!(filtered("", inside, "<rect width='1000' height='800' filter='url(#f)'/>", 5) > crate::limits::MAX_SLIDE_WEIGHT);
+    }
+
+    #[test]
+    fn shadows_from_drawing_programs_are_allowed() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let shadow = "<feFlood/><feColorMatrix/><feMorphology radius='3'/><feOffset dy='4'/><feGaussianBlur stdDeviation='6'/><feComposite/><feColorMatrix/><feBlend/><feBlend/>";
+        // Figma: a group, with a region of its own, and a picture fill elsewhere.
+        let card = "<g filter='url(#f)'><rect width='60' height='90'/></g><use transform='scale(1.0)'/>";
+        assert!(filtered("filterUnits='userSpaceOnUse' x='1' y='1' width='80' height='110'", shadow, card, 12) < limit);
+        // Its picture fills and Illustrator's clips show parts that have no filter.
+        let fill = "</filter><pattern id='p' patternContentUnits='objectBoundingBox' width='1' height='1'><use href='#i' transform='scale(0.0007 0.0011)'/></pattern><image id='i' width='1400' height='900'/><clipPath id='c'><use href='#s' style='overflow:visible'/></clipPath><path id='s' d='M0 0h9v9z'/><filter>";
+        assert!(filtered("filterUnits='userSpaceOnUse' x='1' y='1' width='80' height='110'", &format!("{shadow}{fill}"), "<g filter='url(#f)'><rect width='60' height='90' fill='url(#p)'/></g>", 24) < limit);
+        // But one shown larger, that has one, could be any size.
+        let hidden = "<feGaussianBlur stdDeviation='9'/></filter><pattern id='p'><use href='#s'/></pattern><rect id='s' width='10' height='10' filter='url(#f)'/><filter>";
+        assert!(filtered("", hidden, "<rect width='10' height='10' filter='url(#f)'/>", 100) > limit);
+        let icon = format!("{SVG}<filter id='f'><feMorphology radius='1'/><feGaussianBlur stdDeviation='1'/></filter>{}</svg>", "<path d='M2 2h8v8h-8z' filter='url(#f)'/>".repeat(4)).replace("<svg ", "<svg viewBox='0 0 24 24' ");
+        assert!(weight(&icon) < limit);
+        // Illustrator: many shapes, each moved by a matrix.
+        let shape = "<path transform='matrix(1 0 0 1 20 30)' d='M10,10h90v60h-90z' filter='url(#f)'/>";
+        assert!(filtered("", "<feOffset/><feGaussianBlur stdDeviation='5'/><feFlood/><feComposite/><feComposite/>", shape, 150) < limit);
+        // Inkscape: a scaled layer with outlines.
+        let layer = format!("<g transform='matrix(0.99 0 0 0.99 1 2)'>{}</g>", "<path d='m 10,10 c 5,5 60,5 90,60 z' style='filter:url(#f);fill:#333'/>".repeat(10));
+        assert!(filtered("x='-.012' width='1.024' y='-.012' height='1.024'", "<feMorphology radius='1.5'/><feGaussianBlur stdDeviation='2'/>", &layer, 4) < limit);
     }
 }

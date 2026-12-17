@@ -1,7 +1,7 @@
 //! Grading for questions and freeform interactions.
 //!
-//! Multiple choice, true/false and fill-in-blank are all-or-nothing, with
-//! `incorrectPoints` awarded on a wrong answer. Matching and drag-drop give
+//! Multiple choice, true/false, fill-in-blank and sequence are
+//! all-or-nothing, with `incorrectPoints` awarded on a wrong answer. Matching and drag-drop give
 //! proportional credit. An incomplete answer is an error, not a wrong
 //! answer, so it never uses up an attempt.
 
@@ -9,7 +9,7 @@ use std::collections::{BTreeMap, HashSet};
 
 use scormcraft_core::schema::{
     AcceptedAnswer, AnswerChoice, DragItem, DropZone, FreeformInteraction, LocalizedString, MatchPair, Question,
-    QuestionFeedback, QuestionKind,
+    QuestionFeedback, QuestionKind, SequenceStep,
 };
 use scormcraft_core::Id;
 use serde::{Deserialize, Serialize};
@@ -18,7 +18,7 @@ use serde::{Deserialize, Serialize};
 #[serde(tag = "type", content = "value", rename_all = "camelCase")]
 pub enum Answer {
     /// Selected choice ids (multiple choice), block ids (pick-one/many,
-    /// hotspot) or block ids in order (sequence).
+    /// hotspot), or step or block ids in order (sequence).
     Choices(Vec<Id>),
     TrueFalse(bool),
     Text(String),
@@ -51,7 +51,7 @@ pub enum GradeError {
 pub const FREEFORM_POINTS: f64 = 10.0;
 
 pub fn grade_question(q: &Question, answer: &Answer) -> Result<Grade, GradeError> {
-    let marks = Marks { possible: q.base.points, wrong: q.base.incorrect_points, feedback: q.base.feedback.as_ref() };
+    let marks = Marks { possible: q.base.points, wrong: q.base.incorrect_points, feedback: q.base.feedback.as_deref() };
     match (&q.kind, answer) {
         (QuestionKind::MultipleChoice { choices, allow_multiple }, Answer::Choices(selected)) => {
             grade_multiple_choice(&marks, choices, *allow_multiple, selected)
@@ -62,6 +62,7 @@ pub fn grade_question(q: &Question, answer: &Answer) -> Result<Grade, GradeError
         }
         (QuestionKind::Matching { pairs }, Answer::Pairs(chosen)) => grade_matching(&marks, pairs, chosen),
         (QuestionKind::DragDrop { items, zones }, Answer::Placement(placed)) => grade_drag_drop(&marks, items, zones, placed),
+        (QuestionKind::Sequence { steps }, Answer::Choices(order)) => grade_sequence(&marks, steps, order),
         _ => Err(GradeError::WrongShape),
     }
 }
@@ -116,8 +117,11 @@ fn grade_multiple_choice(marks: &Marks, choices: &[AnswerChoice], allow_multiple
         return Err(GradeError::WrongShape);
     }
     let right: HashSet<&Id> = choices.iter().filter(|c| c.correct).map(|c| &c.id).collect();
-    let specific = choices.iter().find(|c| picked.contains(&c.id) && c.feedback.is_some()).and_then(|c| c.feedback.clone());
-    Ok(marks.all_or_nothing(picked == right, specific))
+    // Where one may be picked, any right one will do.
+    let correct = if allow_multiple { picked == right } else { picked.is_subset(&right) };
+    // A choice that says "that's right" may be part of a wrong answer.
+    let speaks = |c: &&AnswerChoice| picked.contains(&c.id) && c.feedback.is_some() && c.correct == correct;
+    Ok(marks.all_or_nothing(correct, choices.iter().find(speaks).and_then(|c| c.feedback.clone())))
 }
 
 /// Both sides are trimmed; unless `case_sensitive`, case is ignored.
@@ -161,6 +165,19 @@ fn grade_drag_drop(marks: &Marks, items: &[DragItem], zones: &[DropZone], placed
         .find(|i| placed.get(&i.id) != Some(&i.zone))
         .and_then(|i| zones.iter().find(|z| Some(&z.id) == placed.get(&i.id)));
     Ok(marks.proportional(right, items.len(), wrong_zone.and_then(|z| z.feedback.clone())))
+}
+
+/// Two steps can say the same, and a learner can't tell them apart.
+fn grade_sequence(marks: &Marks, steps: &[SequenceStep], order: &[Id]) -> Result<Grade, GradeError> {
+    if order.len() < steps.len() {
+        return Err(GradeError::Incomplete);
+    }
+    let used: HashSet<&Id> = order.iter().collect();
+    if order.len() > steps.len() || used.len() != steps.len() || steps.iter().any(|s| !used.contains(&s.id)) {
+        return Err(GradeError::WrongShape);
+    }
+    let text = |id: &Id| steps.iter().find(|s| &s.id == id).map(|s| &s.text);
+    Ok(marks.all_or_nothing(steps.iter().zip(order).all(|(s, id)| s.id == *id || Some(&s.text) == text(id)), None))
 }
 
 /// Grade a slide's freeform interaction. All-or-nothing, out of
@@ -280,6 +297,25 @@ mod tests {
     }
 
     #[test]
+    fn a_sequence_is_right_only_in_order_and_equal_steps_swap() {
+        let s = q(json!({ "type": "sequence", "incorrectPoints": -1, "feedback": { "incorrect": { "en": "Pull first" } }, "steps": [
+            { "id": id(1).to_string(), "text": { "en": "Pull" } },
+            { "id": id(2).to_string(), "text": { "en": "Wait" } },
+            { "id": id(3).to_string(), "text": { "en": "Aim" } },
+            { "id": id(4).to_string(), "text": { "en": "Wait" } }
+        ]}));
+        let grade = |order: &[u32]| grade_question(&s, &Answer::Choices(order.iter().map(|n| id(*n)).collect()));
+        assert!(grade(&[1, 2, 3, 4]).unwrap().correct);
+        assert!(grade(&[1, 4, 3, 2]).unwrap().correct);
+        let wrong = grade(&[2, 1, 3, 4]).unwrap();
+        assert_eq!((wrong.correct, wrong.earned), (false, -1.0));
+        assert_eq!(wrong.feedback.unwrap().get("en"), Some("Pull first"));
+        assert_eq!(grade(&[1, 2]), Err(GradeError::Incomplete));
+        assert_eq!(grade(&[1, 2, 3, 3]), Err(GradeError::WrongShape));
+        assert_eq!(grade(&[1, 2, 3, 9]), Err(GradeError::WrongShape));
+    }
+
+    #[test]
     fn true_false_and_overall_feedback() {
         let tf = q(json!({ "type": "true-false", "correctAnswer": false, "points": 4,
             "feedback": { "correct": { "en": "Yes" }, "incorrect": { "en": "No" } } }));
@@ -303,6 +339,19 @@ mod tests {
         assert!(!g.correct);
         assert_eq!(g.feedback.unwrap().get("en"), Some("Overall"));
         assert!(grade_question(&mc, &Answer::Choices(vec![id(2), id(1)])).unwrap().correct);
+    }
+
+    #[test]
+    fn of_several_answers_one_does_not_speak_against_the_verdict() {
+        let m = q(json!({ "type": "multiple-choice", "allowMultiple": true, "feedback": { "incorrect": { "en": "Overall" } }, "choices": [
+            { "id": id(1).to_string(), "text": { "en": "A" }, "correct": true, "feedback": { "en": "A is right" } },
+            { "id": id(2).to_string(), "text": { "en": "B" }, "correct": true },
+            { "id": id(3).to_string(), "text": { "en": "C" }, "feedback": { "en": "C is wrong" } }
+        ] }));
+        let said = |picked: &[_]| grade_question(&m, &Answer::Choices(picked.iter().map(|n| id(*n)).collect())).unwrap().feedback.unwrap().get("en").unwrap().to_owned();
+        assert_eq!(said(&[1]), "Overall");
+        assert_eq!(said(&[1, 2]), "A is right");
+        assert_eq!(said(&[1, 3]), "C is wrong");
     }
 
     #[test]
@@ -357,5 +406,18 @@ mod tests {
         ]})).unwrap();
         assert!(grade_freeform(&pick, &Answer::Choices(vec![id(2), id(1)])).unwrap().correct);
         assert!(!grade_freeform(&pick, &Answer::Choices(vec![id(1)])).unwrap().correct);
+    }
+
+    #[test]
+    fn any_right_choice_will_do_where_one_may_be_picked() {
+        let m = q(json!({ "type": "multiple-choice", "choices": [
+            { "id": id(1), "text": { "en": "A" }, "correct": true, "feedback": { "en": "Yes, A" } },
+            { "id": id(2), "text": { "en": "B" }, "correct": true },
+            { "id": id(3), "text": { "en": "C" }, "feedback": { "en": "Not C" } }
+        ] }));
+        for (n, correct) in [(1, true), (2, true), (3, false)] {
+            let g = grade_question(&m, &Answer::Choices(vec![id(n)])).unwrap();
+            assert_eq!(g.correct, correct, "{n}");
+        }
     }
 }

@@ -4,7 +4,7 @@
 //! them, and the others are read all the same.
 
 use scormcraft_core::limits::{MAX_ITEMS, MAX_NAME};
-use scormcraft_core::schema::{AcceptedAnswer, AnswerChoice, Localized, LocalizedString, MatchPair, Question, QuestionBase, QuestionFeedback, QuestionKind};
+use scormcraft_core::schema::{AcceptedAnswer, AnswerChoice, Localized, LocalizedString, MatchPair, Question, QuestionBase, QuestionFeedback, QuestionKind, SequenceStep};
 use scormcraft_core::{Id, Validate};
 
 use crate::i18n::tr;
@@ -17,7 +17,8 @@ What should you do first in a fire?,Multiple choice,2,Finish your work,Raise the
 Which of these are personal protective equipment?,Multiple choice,\"1, 3\",Safety glasses,A coffee mug,Gloves,A desk lamp,10,,\r\n\
 Wet floors should be marked with a sign.,True or false,True,,,,,5,,\r\n\
 What does PASS start with?,Fill in the blank,,Pull,Pull the pin,,,10,,\r\n\
-Match each sign to its meaning.,Matching,,Yellow triangle = Warning,Blue circle = You must,Red circle = You must not,,15,,\r\n";
+Match each sign to its meaning.,Matching,,Yellow triangle = Warning,Blue circle = You must,Red circle = You must not,,15,,\r\n\
+Put the steps for using a fire extinguisher in order.,Sequence,,Pull the pin,Aim at the base,Squeeze the handle,Sweep from side to side,10,,\r\n";
 
 #[derive(Debug, Default, PartialEq)]
 pub struct Read {
@@ -143,6 +144,7 @@ enum Kind {
     TrueFalse,
     Blank,
     Matching,
+    Sequence,
 }
 
 /// What kind of question the Type cell asks for.
@@ -153,6 +155,7 @@ fn kind(text: &str) -> Option<Kind> {
         "trueorfalse" | "truefalse" | "tf" => Kind::TrueFalse,
         "fillintheblank" | "fillinblank" | "blank" | "text" | "shortanswer" => Kind::Blank,
         "matching" | "match" => Kind::Matching,
+        "sequence" | "sequencing" | "ordering" | "order" | "ranking" => Kind::Sequence,
         _ => return None,
     })
 }
@@ -218,6 +221,12 @@ fn question(row: &[String], columns: &[Option<Column>], locale: &str) -> Result<
                 _ => return Err(tr("a matching question needs at least two answers written as “term = its match”.").to_owned()),
             }
         }
+        Kind::Sequence => {
+            if given.len() < 2 {
+                return Err(tr("a sequence question needs at least two steps, in the right order.").to_owned());
+            }
+            QuestionKind::Sequence { steps: given.iter().map(|a| SequenceStep { id: Id::new(), text: text(a) }).collect() }
+        }
         Kind::Choice => {
             if given.len() < 2 {
                 return Err(tr("a multiple-choice question needs at least two answers.").to_owned());
@@ -227,7 +236,7 @@ fn question(row: &[String], columns: &[Option<Column>], locale: &str) -> Result<
                 .iter()
                 .enumerate()
                 .filter(|(_, a)| !a.is_empty())
-                .map(|(i, a)| AnswerChoice { id: Id::new(), text: text(a), correct: right.contains(&i), feedback: None })
+                .map(|(i, a)| AnswerChoice { id: Id::new(), text: text(a), correct: right.contains(&i), feedback: None, feedback_layer: None })
                 .collect();
             QuestionKind::MultipleChoice { allow_multiple: right.len() > 1, choices }
         }
@@ -237,7 +246,7 @@ fn question(row: &[String], columns: &[Option<Column>], locale: &str) -> Result<
         p => p.replace(',', ".").parse::<f64>().ok().filter(|p| (0.0..=10_000.0).contains(p)).ok_or_else(|| trf!("“{points}” isn't a number of points.", points = p))?,
     };
     let told = |c: Column| Some(cell(c)).filter(|t| !t.is_empty()).map(text);
-    let feedback = QuestionFeedback { correct: told(Column::Right), incorrect: told(Column::Wrong) };
+    let feedback = QuestionFeedback { correct: told(Column::Right), incorrect: told(Column::Wrong), ..Default::default() };
     let q = Question {
         base: QuestionBase {
             id: Id::new(),
@@ -245,7 +254,7 @@ fn question(row: &[String], columns: &[Option<Column>], locale: &str) -> Result<
             points,
             max_attempts: None,
             incorrect_points: 0.0,
-            feedback: (feedback != QuestionFeedback::default()).then_some(feedback),
+            feedback: (feedback != QuestionFeedback::default()).then(|| Box::new(feedback)),
             remediation: None,
             placement: None,
         },
@@ -313,7 +322,7 @@ mod tests {
     fn the_example_reads_whole() {
         let r = read(EXAMPLE, "en");
         assert_eq!(r.problems, Vec::<String>::new());
-        assert_eq!(r.questions.len(), 5);
+        assert_eq!(r.questions.len(), 6);
         assert_eq!(right(&r.questions[0]), [false, true, false]);
         assert_eq!(right(&r.questions[1]), [true, false, true, false]);
         assert!(matches!(r.questions[1].kind, QuestionKind::MultipleChoice { allow_multiple: true, .. }));
@@ -323,6 +332,9 @@ mod tests {
         assert_eq!(accepted_answers.len(), 2);
         let QuestionKind::Matching { pairs } = &r.questions[4].kind else { panic!() };
         assert_eq!((pairs.len(), pairs[0].matches.get("en")), (3, Some("Warning")));
+        let QuestionKind::Sequence { steps } = &r.questions[5].kind else { panic!() };
+        assert_eq!((steps.len(), steps[0].text.get("en")), (4, Some("Pull the pin")));
+        assert!(one("Order these,sequence,,only one,,").is_err());
         let told = r.questions[0].base.feedback.as_ref().unwrap();
         assert_eq!(told.correct.as_ref().unwrap().get("en"), Some("Yes: people first, then everything else."));
     }

@@ -601,6 +601,41 @@ fn tables_become_text_and_charts_a_note() {
     assert!(notes_have(&got, "chart \"Sales by region\" was not imported"));
 }
 
+#[test]
+fn charts_come_in_with_their_numbers() {
+    let frame = "<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id=\"3\" name=\"Chart\"/><p:cNvGraphicFramePr/><p:nvPr/></p:nvGraphicFramePr><p:xfrm><a:off x=\"0\" y=\"914400\"/><a:ext cx=\"3657600\" cy=\"914400\"/></p:xfrm>\
+        <a:graphic><a:graphicData uri=\"http://schemas.openxmlformats.org/drawingml/2006/chart\"><c:chart xmlns:c=\"http://schemas.openxmlformats.org/drawingml/2006/chart\" r:id=\"rIdC\"/></a:graphicData></a:graphic></p:graphicFrame>";
+    let pts = |v: &[&str]| v.iter().enumerate().filter(|(_, v)| !v.is_empty()).map(|(i, v)| format!("<c:pt idx=\"{i}\"><c:v>{v}</c:v></c:pt>")).collect::<String>();
+    let ser = |name: &str, vals: &[&str]| {
+        format!(
+            "<c:ser><c:tx><c:strRef><c:strCache>{}</c:strCache></c:strRef></c:tx><c:cat><c:strRef><c:strCache>{}</c:strCache></c:strRef></c:cat><c:val><c:numRef><c:numCache><c:formatCode>0%</c:formatCode>{}</c:numCache></c:numRef></c:val></c:ser>",
+            pts(&[name]), pts(&["North", "R&amp;D", "West"]), pts(vals)
+        )
+    };
+    let import = |inner: &str| {
+        let xml = format!("<c:chartSpace xmlns:c=\"c\" xmlns:a=\"a\"><c:chart><c:title/><c:plotArea>{inner}<c:valAx><c:title><a:t>Axis</a:t></c:title></c:valAx></c:plotArea></c:chart></c:chartSpace>");
+        run(&DeckSpec::new(vec![SlideSpec::shapes(frame).rel("rIdC", "chart", "../charts/chart1.xml")]).file("ppt/charts/chart1.xml", xml.as_bytes()))
+    };
+    let got = import(&format!("<c:barChart><c:barDir val=\"bar\"/>{}</c:barChart>", ser("Share", &["0.07", "", "0.5"])));
+    got.course.check().unwrap();
+    let BlockKind::Chart { chart, title, rows, suffix, .. } = &blocks(&got.course, 0)[0].kind else { panic!("not a chart") };
+    assert_eq!((*chart, suffix.as_str()), (scormcraft_core::schema::ChartKind::Bar, "%"));
+    assert_eq!(title.as_ref().unwrap().get("en"), Some("Share"), "the only series names it, not the axis");
+    assert_eq!(rows.iter().map(|r| r.values[0]).collect::<Vec<_>>(), [Some(7.0), None, Some(50.0)]);
+    assert_eq!(rows[1].label.get("en"), Some("R&D"));
+    assert!(!notes_have(&got, "chart"));
+
+    let many: String = (0..12).map(|i| ser(&format!("S{i}"), &["1", "2", "nan"])).collect();
+    let got = import(&format!("<c:areaChart>{many}</c:areaChart>"));
+    got.course.check().unwrap();
+    let BlockKind::Chart { series, rows, .. } = &blocks(&got.course, 0)[0].kind else { panic!("not a chart") };
+    assert_eq!((series.len(), rows[2].values[0]), (8, None));
+    assert!(notes_have(&got, "a chart was simplified"));
+
+    let got = import("<c:scatterChart/>");
+    assert!(notes_have(&got, "a chart was not imported"));
+}
+
 // -- robustness -------------------------------------------------------------------------
 
 #[test]
@@ -711,4 +746,95 @@ fn deep_alternate_content_and_unscaled_groups_are_bounded_too() {
     };
     let got = on_small_stack(move || import(&zip));
     assert!(got.is_ok() || matches!(got, Err(ImportError::Empty | ImportError::Invalid { .. })), "{got:?}");
+}
+
+// -- shared parts ------------------------------------------------------------------------
+
+#[test]
+fn a_big_master_is_read_once_for_all_its_slides() {
+    let mut deck = DeckSpec::new(vec![SlideSpec { titled: true, ..SlideSpec::shapes(&shape(5, "Box", "rect", 0, 0, IN, IN, &solid("00FF00"))) }; 200]);
+    deck.master_shapes = "<p:sp/>".repeat(70_000);
+    let zip = deck.zip();
+    let start = std::time::Instant::now();
+    let got = import(&zip).unwrap();
+    assert_eq!(got.course.slides().count(), 200, "{:?}", got.notes);
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+}
+
+#[test]
+fn an_import_stops_when_its_slides_look_through_too_much() {
+    // Every slide is the same small file: only what they share is big.
+    let mut deck = DeckSpec::new(vec![SlideSpec::shapes(""); 400]);
+    deck.master_shapes = "<p:sp/>".repeat(200_000);
+    let got = import(&deck.zip()).unwrap();
+    assert!((100..400).contains(&got.course.slides().count()), "{}", got.course.slides().count());
+    assert!(notes_have(&got, "the deck is very large"), "{:?}", got.notes);
+}
+
+#[test]
+fn layouts_past_the_limit_are_left_out_with_a_note() {
+    let mut deck = DeckSpec::new(vec![SlideSpec::shapes(&shape(5, "Box", "rect", 0, 0, IN, IN, &solid("00FF00"))), SlideSpec { titled: true, ..SlideSpec::shapes("") }]);
+    deck.layout_shapes = "<p:sp/>".repeat(480_000);
+    deck.master_shapes = "<p:sp/>".repeat(100_000);
+    let got = import(&deck.zip()).unwrap();
+    assert!(notes_have(&got, "Some slide layouts were left out"), "{:?}", got.notes);
+    assert_eq!(got.course.slides().next().unwrap().base.blocks.len(), 1);
+}
+
+#[test]
+fn shapes_that_share_an_id_do_not_multiply_its_animations() {
+    let effect = "<p:par><p:cTn presetClass=\"entr\" presetID=\"10\"><p:childTnLst><p:animEffect><p:cBhvr><p:cTn dur=\"500\"/><p:tgtEl><p:spTgt spid=\"5\"/></p:tgtEl></p:cBhvr></p:animEffect></p:childTnLst></p:cTn></p:par>".repeat(5_000);
+    let after = format!("<p:timing><p:tnLst><p:par><p:cTn><p:childTnLst><p:seq><p:cTn nodeType=\"mainSeq\"><p:childTnLst><p:par><p:cTn><p:childTnLst><p:par><p:cTn><p:childTnLst>{effect}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>");
+    let slide = SlideSpec { after, ..SlideSpec::shapes(&shape(5, "Box", "rect", 0, 0, IN, IN, &solid("00FF00")).repeat(400)) };
+    let start = std::time::Instant::now();
+    let _ = import(&DeckSpec::new(vec![slide]).zip());
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_slide_listed_twice_is_imported_once() {
+    let zip = DeckSpec::new(vec![SlideSpec::shapes(""), SlideSpec::shapes("")]).zip();
+    let pkg = crate::archive::Package::read(&zip).unwrap();
+    let files: Vec<(String, Vec<u8>)> = pkg
+        .paths()
+        .map(|p| {
+            let bytes = pkg.get(p).unwrap().to_vec();
+            (p.to_owned(), if p == "ppt/_rels/presentation.xml.rels" { String::from_utf8(bytes).unwrap().replace("slides/slide2.xml", "slides/slide1.xml").into_bytes() } else { bytes })
+        })
+        .collect();
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+    let got = import(&crate::archive::testing::zip_of(&refs)).unwrap();
+    assert_eq!(got.course.slides().count(), 1);
+}
+
+#[test]
+fn a_theme_many_masters_share_is_read_once() {
+    let zip = DeckSpec::new((0..60).map(|_| SlideSpec::shapes("")).collect()).zip();
+    let pkg = crate::archive::Package::read(&zip).unwrap();
+    let text = |p: &str| String::from_utf8(pkg.get(p).unwrap().to_vec()).unwrap();
+    let mut files: Vec<(String, Vec<u8>)> = Vec::new();
+    for p in pkg.paths() {
+        let mut body = text(p);
+        if let Some(n) = p.strip_prefix("ppt/slides/_rels/slide").and_then(|r| r.strip_suffix(".xml.rels")) {
+            body = body.replace("slideLayout1.xml", &format!("slideLayout1{n}.xml"));
+            for (dir, name) in [("slideLayouts", "slideLayout"), ("slideMasters", "slideMaster")] {
+                files.push((format!("ppt/{dir}/{name}1{n}.xml"), text(&format!("ppt/{dir}/{name}1.xml")).into_bytes()));
+                let rels = text(&format!("ppt/{dir}/_rels/{name}1.xml.rels"));
+                files.push((format!("ppt/{dir}/_rels/{name}1{n}.xml.rels"), rels.replace("slideMaster1.xml", &format!("slideMaster1{n}.xml")).into_bytes()));
+            }
+        }
+        if p.starts_with("ppt/theme/") {
+            body = body.replacen("</a:theme>", &format!("{}</a:theme>", "<a:x/>".repeat(400_000)), 1);
+            assert!(body.len() > 2_000_000);
+        }
+        files.push((p.to_owned(), body.into_bytes()));
+    }
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+    let zip = crate::archive::testing::zip_of(&refs);
+    let start = std::time::Instant::now();
+    let got = import(&zip).unwrap();
+    assert_eq!(got.course.slides().count(), 60);
+    assert!(got.notes.is_empty(), "{:?}", got.notes);
+    // Sixty times over, it takes more than a minute in a debug build.
+    assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }

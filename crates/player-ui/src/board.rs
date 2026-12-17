@@ -13,7 +13,8 @@ use crate::i18n::tr;
 
 /// How far a pointer moves before a press is a drag, in px.
 const DRAG_FROM: f64 = 5.0;
-/// A click this soon after a drop is the end of the drag, not a pick.
+/// A click on a tile this soon after it was dropped is the end of the drag,
+/// not a pick.
 const DROP_CLICK_MS: f64 = 250.0;
 
 #[derive(Debug, Clone, PartialEq)]
@@ -83,7 +84,7 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
     let mut placed = use_signal(Placed::new);
     let mut picked = use_signal(|| None::<String>);
     let mut drag = use_signal(|| None::<Drag>);
-    let mut dropped_at = use_signal(|| 0.0f64);
+    let mut dropped = use_signal(|| (String::new(), 0.0f64));
     let mut said = use_signal(String::new);
     // Where the places are on screen, measured as a drag starts.
     let mut boxes = use_signal(Vec::<(Option<String>, Box2)>::new);
@@ -126,7 +127,11 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
     let click = {
         let names = names.clone();
         use_callback(move |tile: String| {
-            if scormcraft_platform::epoch_ms() - *dropped_at.peek() < DROP_CLICK_MS {
+            let just_dropped = {
+                let d = dropped.peek();
+                d.0 == tile && scormcraft_platform::epoch_ms() - d.1 < DROP_CLICK_MS
+            };
+            if just_dropped {
                 return;
             }
             let now = picked.peek().clone();
@@ -186,7 +191,7 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
                     return;
                 }
                 e.stop_propagation();
-                dropped_at.set(scormcraft_platform::epoch_ms());
+                dropped.set((d.tile.clone(), scormcraft_platform::epoch_ms()));
                 let p = e.client_coordinates();
                 let target = hit(&boxes.peek(), p.x, p.y);
                 if let Some(place) = target {

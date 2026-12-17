@@ -1021,6 +1021,50 @@ fn accent_blue() -> Color {
     Color::hex("#0066cc")
 }
 
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "lowercase")]
+pub enum ChartKind {
+    /// Upright bars.
+    #[default]
+    Column,
+    /// Bars that lie down, with their labels beside them.
+    Bar,
+    Line,
+    /// The first series only, as parts of a whole. Values at or below zero
+    /// have no slice.
+    Pie,
+}
+
+pub const MAX_CHART_SERIES: usize = 8;
+pub const MAX_CHART_ROWS: usize = 30;
+/// Longest label of a row or series, and longest title, in characters. Each
+/// mark names its row and series, and a chart is drawn again for every frame.
+pub const MAX_CHART_LABEL: usize = 200;
+pub const MAX_CHART_TITLE: usize = 500;
+/// What goes before or after a chart's values, in characters.
+pub const MAX_CHART_UNIT: usize = 12;
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChartSeries {
+    pub label: BlockLocalizedString,
+    /// Picked by the player when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct ChartRow {
+    pub label: BlockLocalizedString,
+    /// One per series, in their order; null where there is none.
+    pub values: Vec<Option<f64>>,
+    /// The colour of its slice in a pie; picked by the player when unset.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<Color>,
+}
+
 /// `rename_all` here renames the variants (the `type` tag) only. Fields keep
 /// their Rust names unless renamed, so every multi-word field needs an
 /// explicit camelCase `rename`; a forgotten one ships as snake_case for good.
@@ -1174,6 +1218,29 @@ pub enum BlockKind {
         #[serde(default, skip_serializing_if = "Option::is_none")]
         markup: Option<String>,
     },
+    /// Numbers as a picture, with the same numbers as a table for screen readers.
+    Chart {
+        #[serde(default)]
+        chart: ChartKind,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        title: Option<BlockLocalizedString>,
+        series: Vec<ChartSeries>,
+        rows: Vec<ChartRow>,
+        /// Write the values on the chart where they fit.
+        #[serde(default = "d::t", rename = "showValues")]
+        show_values: bool,
+        /// Before each value, such as `$`.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        prefix: String,
+        /// After each value, such as `%`.
+        #[serde(default, skip_serializing_if = "String::is_empty")]
+        suffix: String,
+        #[serde(default = "sixteen", rename = "fontSize")]
+        font_size: f64,
+        /// The colour of its words; the theme's text colour when unset.
+        #[serde(default, rename = "textColor", skip_serializing_if = "Option::is_none")]
+        text_color: Option<Color>,
+    },
     /// Children use coordinates relative to the group origin.
     Group {
         #[serde(default)]
@@ -1259,6 +1326,7 @@ impl BlockKind {
             BlockKind::ScrollPanel { .. } => "scroll-panel",
             BlockKind::Character { .. } => "character",
             BlockKind::Svg { .. } => "svg",
+            BlockKind::Chart { .. } => "chart",
             BlockKind::Group { .. } => "group",
             BlockKind::ComponentInstance { .. } => "component-instance",
             BlockKind::Container { .. } => "container",
@@ -1432,6 +1500,38 @@ impl Validate for Block {
                 if markup.as_ref().is_some_and(|m| super::drawing::weight(m) > MAX_SLIDE_WEIGHT) {
                     v.error("markup", "this drawing repeats its parts too many times, uses too many filters, or can't be read");
                 }
+            }
+            BlockKind::Chart { title, series, rows, prefix, suffix, font_size, .. } => {
+                let words = |v: &mut Validator, field: &str, text: &BlockLocalizedString, max: usize| {
+                    v.nested(field, text);
+                    v.at(field, |v| text.0.iter().for_each(|(lang, s)| v.max_len(lang.as_str(), s, max)));
+                };
+                if let Some(t) = title {
+                    words(v, "title", t, MAX_CHART_TITLE);
+                }
+                v.count("series", series.len(), 1, MAX_CHART_SERIES);
+                v.count("rows", rows.len(), 1, MAX_CHART_ROWS);
+                v.max_len("prefix", prefix, MAX_CHART_UNIT);
+                v.max_len("suffix", suffix, MAX_CHART_UNIT);
+                v.range("fontSize", *font_size, 6.0, 200.0);
+                v.at("series", |v| {
+                    for (i, s) in series.iter().enumerate() {
+                        v.at(i, |v| words(v, "label", &s.label, MAX_CHART_LABEL));
+                    }
+                });
+                v.at("rows", |v| {
+                    for (i, r) in rows.iter().enumerate() {
+                        v.at(i, |v| {
+                            words(v, "label", &r.label, MAX_CHART_LABEL);
+                            if r.values.len() != series.len() {
+                                v.error("values", "must have one value per series");
+                            }
+                            for x in r.values.iter().flatten() {
+                                v.range("values", *x, -1e12, 1e12);
+                            }
+                        });
+                    }
+                });
             }
             BlockKind::Group { children } => validate_blocks(v, "children", children),
             BlockKind::ComponentInstance { changes, .. } => {
@@ -1757,6 +1857,9 @@ mod tests {
             json!({ "type": "scroll-panel", "innerBlocks": [child], "scrollDirection": "both" }),
             json!({ "type": "character", "characterId": uuid(51), "pose": "standing" }),
             json!({ "type": "svg", "src": "a.svg", "markup": "<svg/>" }),
+            json!({ "type": "chart", "chart": "line", "title": en, "series": [{ "label": en, "color": "#fff" }],
+                "rows": [{ "label": en, "values": [1.5], "color": "#fff" }, { "label": en, "values": [null] }],
+                "showValues": false, "prefix": "$", "suffix": "k", "fontSize": 20, "textColor": "#000" }),
             json!({ "type": "group", "children": [child] }),
             json!({ "type": "component-instance", "componentId": uuid(52) }),
             json!({ "type": "container", "layout": "grid", "children": [child] }),
@@ -1793,7 +1896,7 @@ mod tests {
     #[test]
     fn wire_names_are_camel_case_and_match_type_name() {
         let samples = every_kind();
-        assert_eq!(samples.len(), 18, "add the new block kind to every_kind()");
+        assert_eq!(samples.len(), 19, "add the new block kind to every_kind()");
         for raw in samples {
             let b: Block = serde_json::from_value(raw.clone()).unwrap_or_else(|e| panic!("{raw}: {e}"));
             assert_eq!(b.kind.type_name(), raw["type"], "type_name() disagrees with the serde tag");
@@ -1832,6 +1935,7 @@ mod tests {
             json!({ "type": "container", "cols": 0, "gutter": -1, "padding": 501, "children": [bad_child] }),
             json!({ "type": "template-instance", "templateId": "Bad", "templateVersion": "1",
                 "slots": { "one": bad_child, "many": [bad_child] } }),
+            json!({ "type": "chart", "series": [{ "label": {} }], "rows": [{ "label": {}, "values": [1, 2] }, { "label": {}, "values": [1e13] }], "prefix": "p".repeat(13), "fontSize": 1 }),
         ];
         let mut got = Vec::new();
         for (i, raw) in samples.into_iter().enumerate() {
@@ -1863,6 +1967,10 @@ mod tests {
             "/11/templateVersion: must be semver, e.g. 1.0.0".to_string(),
             format!("/11/slots/many/0/iconId: {kebab}"),
             format!("/11/slots/one/iconId: {kebab}"),
+            "/12/prefix: must be at most 12 characters (got 13)".to_string(),
+            "/12/fontSize: must be between 6 and 200 (got 1)".to_string(),
+            "/12/rows/0/values: must have one value per series".to_string(),
+            "/12/rows/1/values: must be between -1000000000000 and 1000000000000 (got 10000000000000)".to_string(),
         ];
         assert_eq!(got, want);
     }
@@ -2011,5 +2119,18 @@ mod tests {
         assert!(with_extras(1, own).check().is_err(), "no states of its own");
         let sizes = crate::schema::expand::Expansion::from_components(&[]);
         assert_eq!(sizes.blocks_size(&[with_extras(7, shape)]), 8, "the object and the seven its state draws");
+    }
+
+    #[test]
+    fn a_charts_words_have_a_limit_of_their_own() {
+        let chart = |label: usize, title: usize| {
+            let raw = json!({ "id": uuid(1), "type": "chart", "position": { "x": 0, "y": 0 }, "size": { "width": 1, "height": 1 }, "title": { "en": "t".repeat(title) }, "series": [{ "label": { "en": "s".repeat(label) } }],
+                "rows": [{ "label": { "en": "r".repeat(label) }, "values": [1] }] });
+            let mut v = Validator::default();
+            v.nested("", &serde_json::from_value::<Block>(raw).unwrap());
+            v.issues().iter().filter(|i| i.to_string().contains("must be at most")).count()
+        };
+        assert_eq!(chart(MAX_CHART_LABEL, MAX_CHART_TITLE), 0);
+        assert_eq!(chart(MAX_CHART_LABEL + 1, MAX_CHART_TITLE + 1), 3);
     }
 }

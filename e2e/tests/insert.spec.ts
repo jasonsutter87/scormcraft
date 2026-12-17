@@ -18,16 +18,16 @@ test('every insert tool adds its block, and undo takes it away', async ({ page }
   await page.getByRole('button', { name: /Add a hotspot/ }).click();
   await page.getByRole('button', { name: 'Add a shape' }).click();
   await page.getByRole('menuitem', { name: /Oval|Rectangle/ }).first().click();
-  for (const item of ['Slider', 'Dial', 'Info marker', 'Embed']) {
-    await page.getByRole('button', { name: /Add a slider, dial/ }).click();
-    await page.getByRole('menuitem', { name: item }).click();
+  for (const item of ['Chart', 'Slider', 'Dial', 'Info marker', 'Embed']) {
+    await page.getByRole('button', { name: /Add a chart, slider/ }).click();
+    await page.getByRole('menuitem', { name: item, exact: true }).click();
   }
   await page.getByRole('button', { name: 'Add a button' }).click();
   await page.getByRole('button', { name: /^Insert text, shapes/ }).click();
   await page.getByRole('menuitem', { name: 'Text box' }).click();
   await waitSaved(page);
   const after = await blockTypes(id);
-  for (const t of ['text', 'button', 'hotspot', 'shape', 'slider', 'dial', 'marker', 'embed']) {
+  for (const t of ['text', 'button', 'hotspot', 'shape', 'slider', 'dial', 'marker', 'embed', 'chart']) {
     expect(after.filter((x) => x === t).length, t).toBeGreaterThan(before.filter((x) => x === t).length);
   }
   await page.keyboard.press('Meta+z');

@@ -229,8 +229,6 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let hide_base = layers.iter().any(|l| l.hide_base_objects);
     // A question placed on the slide is drawn over its blocks.
     let placed = matches!(&slide.kind, SlideKind::Quiz { question } if question.base.placement.is_some());
-    // Above every block of the slide's own.
-    let top = slide.base.blocks.iter().map(|b| b.base.layer_order).max().unwrap_or(0) + 1;
     let block_base = layers.iter().any(|l| l.prevent_base_interaction || l.is_dialog);
     // The author's focus ring, for the player's stylesheet to draw.
     let at_rest = env.editing && !env.view.read().timed;
@@ -265,7 +263,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
             Background { slide: slide.clone() }
             // Not reflowed: a phone's column has no room for a frame.
             if let (Some(m), None, false) = (&master, reflow, hide_base) {
-                div { class: "scormcraft-master", style: "position:absolute;inset:0;pointer-events:none;",
+                div { class: "scormcraft-master", style: "position:absolute;inset:0;pointer-events:none;isolation:isolate;",
                     for block in m.blocks.iter() {
                         BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: None }
                     }
@@ -273,7 +271,12 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
             }
             if !hide_base {
                 div {
-                    style: if block_base { "{blocks_box}pointer-events:none;" } else { "{blocks_box}" },
+                    // Isolated, as the master and each layer are: a block's
+                    // place in the stack is among its own, so nothing on the
+                    // slide shows through a layer over it.
+                    // `pointer-events` both ways, always: a style that stops
+                    // naming a property keeps its old value on the page.
+                    style: if block_base { "{blocks_box}isolation:isolate;pointer-events:none;" } else { "{blocks_box}isolation:isolate;pointer-events:inherit;" },
                     for block in slide.base.blocks.iter() {
                         BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: effects.remove(block.id()) }
                     }
@@ -281,7 +284,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
                 // The player asks a placed question with its own inputs;
                 // the studio shows where they go.
                 if reflow.is_none() && placed {
-                    div { style: "position:absolute;inset:0;pointer-events:none;z-index:{top};",
+                    div { style: "position:absolute;inset:0;pointer-events:none;isolation:isolate;",
                         if env.editing {
                             PlacedChoices { slide: slide.clone() }
                         }
@@ -406,7 +409,8 @@ fn LayerView(layer: SlideLayer) -> Element {
         _ => (0.0, 0.0),
     };
     // A dialog gets a close button, unless the course already closes it.
-    let closable = layer.is_dialog && !closes_layer(&env.course(), &layer.id);
+    // So does a question's feedback, which the question waits behind.
+    let closable = (layer.is_dialog || is_feedback(&env.course(), &layer)) && !closes_layer(&env.course(), &layer.id);
     let close_id = layer.id.clone();
     let mut effects = motion::by_object(layer.timeline.as_ref());
     let dialog_look = if layer.is_dialog { "border-radius:8px;box-shadow:0 24px 64px rgba(15,20,30,0.35);" } else { "" };
@@ -422,7 +426,7 @@ fn LayerView(layer: SlideLayer) -> Element {
             "aria-modal": if layer.is_dialog { Some("true") } else { None },
             "aria-label": "{layer.name}",
             tabindex: "-1",
-            style: "{outer}outline:none;{dialog_look}",
+            style: "{outer}isolation:isolate;outline:none;{dialog_look}",
             div {
                 style: "{inner}",
                 for block in layer.blocks.iter() {
@@ -477,6 +481,27 @@ fn layer_boxes(layer: &SlideLayer, stage_w: f64, stage_h: f64, place: (f64, f64,
             format!("position:absolute;left:{}px;top:{}px;width:{stage_w}px;height:{stage_h}px;", -lx, -ty),
         ),
     }
+}
+
+/// Whether `layer` shows how a question on its slide went, with no button of
+/// its own that goes on from there.
+fn is_feedback(course: &Course, layer: &SlideLayer) -> bool {
+    use scormcraft_core::schema::{SlideKind, TriggerAction, TriggerEvent};
+    fn holds(b: &Block, id: &Id) -> bool {
+        b.id() == id || b.kind.children().into_iter().any(|c| holds(c, id))
+    }
+    let goes_on = |a: &TriggerAction| {
+        matches!(a, TriggerAction::GoToSlide { .. } | TriggerAction::GoToScene { .. } | TriggerAction::NextSlide | TriggerAction::PrevSlide | TriggerAction::ExitCourse)
+    };
+    let slide = course.slides().find(|s| matches!(&s.kind, SlideKind::Quiz { question } if question.feedback_layers().any(|l| l == &layer.id)));
+    slide.is_some_and(|s| {
+        !s.base.triggers.iter().any(|t| {
+            t.enabled
+                && t.conditions.is_empty()
+                && t.actions.iter().any(goes_on)
+                && matches!(&t.event, TriggerEvent::Click { target_id } if layer.blocks.iter().any(|b| holds(b, target_id)))
+        })
+    })
 }
 
 /// Whether a trigger anywhere hides or toggles `layer`, so the author has
@@ -604,6 +629,8 @@ pub fn BlockView(
     let label = label.or_else(|| keyboard.then(|| unnamed(&block)).flatten());
     let key_id = id.clone();
     // Decorative blocks leave the focus order; a disabled block can't be used.
+    // A button that can be the chosen one says whether it is.
+    let pressed = block.base.states.iter().any(|s| s.name == "selected").then_some(state == "selected");
     let inert = !env.editing && (a11y.decorative || state == "disabled");
 
     rsx! {
@@ -702,7 +729,7 @@ pub fn BlockView(
             onmouseleave: move |_| env.emit.call(BlockEvent::Leave(leave_id.clone())),
             onmousedown: move |_| env.emit.call(BlockEvent::Down(down_id.clone())),
             onmouseup: move |_| env.emit.call(BlockEvent::Up(up_id.clone())),
-            BlockContent { block: block.clone(), t_ms, typed, parts: (!frame.parts.is_empty()).then(|| frame.clone()) }
+            BlockContent { block: block.clone(), t_ms, typed, parts: (!frame.parts.is_empty()).then(|| frame.clone()), pressed }
             for (i, (extra, css)) in extras.into_iter().enumerate() {
                 div {
                     key: "{state}-{i}",

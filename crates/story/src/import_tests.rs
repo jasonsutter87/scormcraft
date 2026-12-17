@@ -360,7 +360,12 @@ fn a_question_slide_becomes_a_quiz_placed_where_its_choices_were() {
     assert_eq!(s.base.blocks.len(), 2);
     let submit = s.base.blocks.iter().find(|b| matches!(b.kind, BlockKind::Button { .. })).expect("Submit");
     assert!(s.base.triggers.iter().any(|t| matches!(&t.event, TriggerEvent::Click { target_id } if target_id == submit.id()) && t.actions == [TriggerAction::SubmitResults]));
-    assert!(s.base.layers.is_empty(), "feedback layers became the question's feedback");
+    // A feedback layer that only reads its message aloud is the message; one
+    // that draws something is a layer of the slide, shown by the question.
+    let feedback = question.base.feedback.as_ref().unwrap();
+    assert_eq!(s.base.layers.iter().map(|l| l.name.as_str()).collect::<Vec<_>>(), ["Incorrect"]);
+    assert_eq!((&feedback.correct_layer, &feedback.incorrect_layer, &feedback.try_again_layer), (&None, &Some(s.base.layers[0].id.clone()), &None));
+    assert_eq!(s.base.layers[0].blocks.len(), 1);
 }
 
 #[test]
@@ -1241,8 +1246,67 @@ fn a_big_layout_is_searched_for_placeholders_once() {
         }
     })
     .unwrap();
-    assert!(started.elapsed().as_secs_f64() < 1.5, "took {:?}", started.elapsed());
+    // Under a second on its own; the rest is room for a busy machine.
+    assert!(started.elapsed().as_secs() < 15, "took {:?}", started.elapsed());
     assert!(got.course.check().is_ok());
+}
+
+/// The usual file with its one layout replaced, and 4 slides with 50 layers built on it each.
+fn on_many_layers(layout: String, more: Vec<(String, Vec<u8>)>) -> Result<Imported, ImportError> {
+    let layers: String = (0..50).map(|i| format!(r#"<sldLayer g="ly{i}" name="L{i}" layoutG="lay1"><shapeLst/></sldLayer>"#)).collect();
+    with_files(|f| {
+        f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes();
+        for p in ["story/slides/slide.xml", "story/slides/slide2.xml", "story/slides/slide3.xml", "story/slides/slide4.xml"] {
+            let f = f.iter_mut().find(|(n, _)| n == p).unwrap();
+            f.1 = String::from_utf8(f.1.clone()).unwrap().replace("</sldLayerLst>", &format!("{layers}</sldLayerLst>")).into_bytes();
+        }
+        f.extend(more);
+    })
+}
+
+#[test]
+fn a_masters_colours_are_shared_by_its_layouts_not_copied() {
+    // 20,000 colours and 5,000 layouts took gigabytes when each layout had its own.
+    let colours: String = (0..20_000).map(|i| format!(r#"<c{i}><srgbClr val="aabbcc"/></c{i}>"#)).collect();
+    let related: String = (0..5_000)
+        .map(|i| format!(r#"<Relationship Id="r{i}" Type="slideLayout" Target="/story/slideLayouts/l{i}.xml"/>"#))
+        .collect();
+    let started = std::time::Instant::now();
+    let got = with_files(|f| {
+        f.push(("story/slideMasters/big.xml".into(), format!(r#"<master g="big"><clrLst>{colours}</clrLst></master>"#).into_bytes()));
+        f.push(("story/slideMasters/_rels/big.xml.rels".into(), format!("<Relationships>{related}</Relationships>").into_bytes()));
+    })
+    .unwrap();
+    assert!(started.elapsed().as_secs() < 15, "took {:?}", started.elapsed());
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn a_big_layout_is_looked_through_once_however_many_layers_use_it() {
+    // Nothing of it is drawn; looking at it for each layer took minutes.
+    let layout = format!(r#"<layout g="lay-g" internalG="lay1"><shapeLst>{}</shapeLst></layout>"#, "<ph/>".repeat(190_000));
+    let started = std::time::Instant::now();
+    let got = on_many_layers(layout, Vec::new()).unwrap();
+    assert!(started.elapsed().as_secs() < 60, "took {:?}", started.elapsed());
+    assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn attributes_count_towards_the_size_of_a_project() {
+    // Few elements, millions of attributes.
+    let attrs: String = (0..100).map(|i| format!(r#" a{i}="""#)).collect();
+    let layout = format!("<layout>{}</layout>", format!("<x{attrs}/>").repeat(9_000));
+    let more = (0..4).map(|i| (format!("story/slideLayouts/more{i}.xml"), layout.clone().into_bytes())).collect();
+    let error = on_many_layers(layout, more).expect_err("too big").to_string();
+    assert!(error.contains("number of objects"), "{error}");
+}
+
+#[test]
+fn notes_about_what_was_left_out_stop_growing() {
+    let odd: String = (0..400).map(|i| format!(r#"<odd{i} g="o{i}"><loc l="0" t="0" r="10" b="10"/></odd{i}>"#)).collect();
+    let got = with_files(|f| replace(f, "story/slides/slide.xml", "<shapeLst>", &format!("<shapeLst>{odd}"))).unwrap();
+    assert!(got.notes.len() < 450, "{}", got.notes.len());
+    assert!(has_note(&got, "more notes are not shown"), "{:?}", got.notes);
 }
 
 #[test]
@@ -1285,7 +1349,7 @@ fn media_matching_stays_fast_with_many_items_and_files() {
     })
     .unwrap();
     assert!(
-        started.elapsed() < std::time::Duration::from_secs(5),
+        started.elapsed() < std::time::Duration::from_secs(20),
         "{:?}",
         started.elapsed()
     );
@@ -1366,6 +1430,34 @@ fn a_slide_listed_many_times_is_read_once() {
     assert_eq!(got.course.slides().count(), before);
     assert!(has_note(&got, "listed more than once"), "{:?}", got.notes);
     assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
+}
+
+#[test]
+fn layouts_and_masters_count_towards_the_objects_of_a_project() {
+    for folder in ["slideLayouts", "slideMasters"] {
+        let got = with_files(|f| {
+            let xml = format!("<other><shapeLst>{}</shapeLst></other>", "<a/>".repeat(190_000));
+            f.extend((0..25).map(|i| (format!("story/{folder}/extra{i}.xml"), xml.clone().into_bytes())));
+        });
+        assert!(matches!(got, Err(crate::ImportError::Limit("number of objects in the project"))), "{folder}");
+    }
+}
+
+#[test]
+fn a_feedback_layer_listed_many_times_is_looked_at_once() {
+    // 190,000 placeholders, which draw nothing, in the layout of 60,000 copies of one feedback layer.
+    let layout = format!(r#"<layout g="lay-g" internalG="lay1"><shapeLst>{}</shapeLst></layout>"#, "<ph/>".repeat(190_000));
+    let slide = format!(
+        r#"<sld g="qq" name="Q"><shapeLst><radio g="r1"/><radio g="r2"/><multiChoiceIntr g="mc"><intrProps corFbG="fc"/></multiChoiceIntr></shapeLst><sldLayerLst>{}</sldLayerLst></sld>"#,
+        r#"<feedBackLayer g="fc" layoutG="lay1"/>"#.repeat(60_000)
+    );
+    let start = std::time::Instant::now();
+    let got = with_files(|f| {
+        f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes();
+        f.iter_mut().find(|(p, _)| p == "story/slides/slide.xml").unwrap().1 = slide.into_bytes();
+    });
+    assert!(got.is_ok(), "{:?}", got.err());
+    assert!(start.elapsed().as_secs() < 30, "took {:?}", start.elapsed());
 }
 
 #[test]

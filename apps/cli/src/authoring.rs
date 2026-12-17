@@ -82,13 +82,13 @@ pub fn tools() -> Vec<Value> {
         ),
         tool(
             "quiz_add",
-            "Add a graded question slide: multiple-choice (one or several correct), true-false, fill-in-blank or matching. Scores go to the LMS.",
+            "Add a graded question slide: multiple-choice (one or several correct), true-false, fill-in-blank, matching or sequence (put steps in order). Scores go to the LMS.",
             placement(json!({
                 "path": path,
                 "name": { "type": "string" },
                 "heading": { "type": "string", "description": "The slide's heading beside the question panel. Default: the slide name." },
                 "eyebrow": { "type": "string", "description": "A short label above the heading. Default: Quiz." },
-                "kind": { "type": "string", "enum": ["multiple-choice", "true-false", "fill-in-blank", "matching"] },
+                "kind": { "type": "string", "enum": ["multiple-choice", "true-false", "fill-in-blank", "matching", "sequence"] },
                 "prompt": { "type": "string" },
                 "choices": { "type": "array", "items": { "type": "object", "properties": { "text": { "type": "string" }, "correct": { "type": "boolean" }, "feedback": { "type": "string" } }, "required": ["text"], "additionalProperties": false }, "description": "multiple-choice: 2 to 50, at least one correct." },
                 "allowMultiple": { "type": "boolean", "description": "multiple-choice: more than one answer can be picked." },
@@ -96,6 +96,7 @@ pub fn tools() -> Vec<Value> {
                 "answers": { "type": "array", "items": { "type": "string" }, "description": "fill-in-blank: accepted answers." },
                 "caseSensitive": { "type": "boolean" },
                 "pairs": { "type": "array", "items": { "type": "object", "properties": { "prompt": { "type": "string" }, "match": { "type": "string" } }, "required": ["prompt", "match"], "additionalProperties": false }, "description": "matching: 2 to 50 pairs." },
+                "steps": { "type": "array", "items": { "type": "string" }, "description": "sequence: 2 to 50 steps in the right order. The player shuffles them." },
                 "points": { "type": "number", "minimum": 0, "description": "Default 10." }
             })),
             &["path", "kind", "prompt"],
@@ -392,6 +393,17 @@ fn quiz_add(args: &Value) -> Result<String, String> {
                 .collect();
             q["pairs"] = json!(pairs);
         }
+        "sequence" => {
+            let steps: Vec<Value> = args
+                .get("steps")
+                .and_then(Value::as_array)
+                .ok_or("sequence needs steps")?
+                .iter()
+                .filter_map(Value::as_str)
+                .map(|t| json!({ "id": Id::new().to_string(), "text": loc(l, t) }))
+                .collect();
+            q["steps"] = json!(steps);
+        }
         other => return Err(format!("unknown kind {other:?}")),
     }
     let (scene, index) = placement(&c, args)?;
@@ -403,6 +415,7 @@ fn quiz_add(args: &Value) -> Result<String, String> {
         "multiple-choice" if args.get("allowMultiple").and_then(Value::as_bool).unwrap_or(false) => "Choose every answer that applies, then check it.",
         "multiple-choice" | "true-false" => "Choose your answer, then check it.",
         "fill-in-blank" => "Type your answer, then check it.",
+        "sequence" => "Put the steps in order, then check your answer.",
         _ => "Match each item, then check your answers.",
     };
     let heading = scormcraft_designs::Content {
@@ -838,8 +851,9 @@ mod tests {
         ok("quiz_add", json!({ "path": p, "kind": "true-false", "prompt": "Lifts in a fire?", "correctAnswer": false }));
         ok("quiz_add", json!({ "path": p, "kind": "fill-in-blank", "prompt": "PASS: Pull, Aim, ___, Sweep", "answers": ["Squeeze"] }));
         ok("quiz_add", json!({ "path": p, "kind": "matching", "prompt": "Match", "pairs": [{ "prompt": "Water", "match": "Paper" }, { "prompt": "CO2", "match": "Electrical" }] }));
+        ok("quiz_add", json!({ "path": p, "kind": "sequence", "prompt": "In order", "steps": ["Pull", "Aim", "Squeeze", "Sweep"] }));
         let c = Folder::at(&p).load().unwrap();
-        assert_eq!(c.slides().filter(|s| matches!(s.kind, scormcraft_core::schema::SlideKind::Quiz { .. })).count(), 4);
+        assert_eq!(c.slides().filter(|s| matches!(s.kind, scormcraft_core::schema::SlideKind::Quiz { .. })).count(), 5);
         let bad = call("quiz_add", &json!({ "path": p, "kind": "multiple-choice", "prompt": "?", "choices": [{ "text": "a" }, { "text": "b" }] })).unwrap();
         assert!(bad.is_err(), "no correct choice is refused");
     }

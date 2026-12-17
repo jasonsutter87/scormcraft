@@ -5,6 +5,8 @@
 //! store as it arrives and stops at `Config::max_upload_bytes`, and a
 //! download is read from the store as it is sent.
 
+use std::collections::{HashMap, HashSet};
+
 use axum::body::Body;
 use axum::extract::State;
 use axum::http::header::{ACCEPT_RANGES, CACHE_CONTROL, CONTENT_LENGTH, CONTENT_RANGE, CONTENT_TYPE, ETAG, IF_NONE_MATCH, RANGE};
@@ -15,7 +17,7 @@ use http_body_util::BodyExt;
 use scormcraft_api::{AssetInfo, AssetUsage, AssetUser, Page};
 use scormcraft_auth::Permission;
 use scormcraft_core::{Id, MimeType};
-use scormcraft_store::{AssetStore, BlobReader, CourseStore, NewAsset, ThemePackStore};
+use scormcraft_store::{AssetStore, BlobReader, CourseStore, NewAsset, StoreError, ThemePackStore};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use tokio_util::io::{ReaderStream, StreamReader};
@@ -47,6 +49,7 @@ pub async fn upload(
         .map(|v| v.split(';').next().unwrap_or("").trim().to_owned())
         .and_then(|v| MimeType::try_from(v).ok())
         .ok_or_else(|| ApiError::invalid("contentType", "a valid Content-Type header is required"))?;
+    scormcraft_store::check_kind(&mime)?;
     let limit = s.config.max_upload_bytes as u64;
     // A declared length over the limit is refused before reading anything;
     // the store enforces the limit on the bytes themselves either way.
@@ -64,7 +67,13 @@ pub async fn upload(
         return Err(ApiError::invalid("file", format!("{name} is not really {mime}: its contents are something else")));
     }
     // A drawing is read whole: a small one can take minutes to draw.
-    let drawing = mime.as_str().eq_ignore_ascii_case("image/svg+xml");
+    // Whatever it is said to be: a web host goes by the name.
+    let svg = "image/svg+xml";
+    let looks_drawn = scormcraft_core::media::looks_like(svg, &head);
+    // Anything else by its first bytes can't be drawn, except that UTF-16
+    // text starts as a sound may.
+    let something_else = scormcraft_core::media::recognises(mime.as_str()) && !head.starts_with(b"\xff\xfe");
+    let drawing = mime.as_str().eq_ignore_ascii_case(svg) || looks_drawn || (name.trim().to_ascii_lowercase().ends_with(".svg") && !something_else);
     if drawing {
         (&mut data).take(scormcraft_core::media::MAX_SVG as u64).read_to_end(&mut head).await.map_err(|e| ApiError::invalid("file", e.to_string()))?;
         let (whole, heavy) = scormcraft_store::cpu(move || {
@@ -74,7 +83,8 @@ pub async fn upload(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
         if heavy {
-            return Err(ApiError::invalid("file", format!("{name} is too much to draw: it repeats its parts too many times, or can't be read")));
+            let why = if looks_drawn { "is too much to draw: it repeats its parts too many times, or can't be read" } else { "is not a drawing: its contents are something else" };
+            return Err(ApiError::invalid("file", format!("{name} {why}")));
         }
         head = whole;
     }
@@ -227,13 +237,23 @@ pub async fn delete(
     Path((tenant, id)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
-    if let Some(u) = usage_of(&s, &tenant).await?.into_iter().find(|u| u.asset_id == id) {
-        let mut users: Vec<String> = u.courses.iter().map(|c| format!("the course “{}”", c.title)).collect();
-        users.extend(u.themes.iter().map(|t| format!("the theme “{t}”")));
-        return Err(ApiError::InUse(format!("used by {}; take it out of those first", users.join(", "))));
+    s.limits.usage(authed.user.id.as_str())?;
+    s.assets.get_asset(&tenant, &id).await?;
+    let mut seen = s.limits.look(tenant.as_str()).await?;
+    // A course saved while the others were read may use it by now: look at
+    // what changed, and delete only if nothing did since.
+    for _ in 0..5 {
+        let version = s.assets.courses_version(&tenant).await?;
+        if let Some(u) = usage_of(&s, &tenant, &mut seen).await?.into_iter().find(|u| u.asset_id == id) {
+            let mut users: Vec<String> = u.courses.iter().map(|c| format!("the course “{}”", c.title)).collect();
+            users.extend(u.themes.iter().map(|t| format!("the theme “{t}”")));
+            return Err(ApiError::InUse(format!("used by {}; take it out of those first", users.join(", "))));
+        }
+        if s.assets.delete_asset_at(&tenant, &id, version).await? {
+            return Ok(StatusCode::NO_CONTENT);
+        }
     }
-    s.assets.delete_asset(&tenant, &id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Err(ApiError::InUse("courses are being saved right now; try again in a moment".into()))
 }
 
 /// Which courses use each asset, for the Assets page.
@@ -243,40 +263,125 @@ pub async fn usage(
     Path(tenant): Path<Id>,
 ) -> ApiResult<Json<Vec<AssetUsage>>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
-    Ok(Json(usage_of(&s, &tenant).await?))
+    s.limits.usage(authed.user.id.as_str())?;
+    let mut seen = s.limits.look(tenant.as_str()).await?;
+    Ok(Json(usage_of(&s, &tenant, &mut seen).await?))
+}
+
+/// What an organisation's courses were last found to use, so that only those
+/// saved since are read again.
+#[derive(Debug, Default)]
+pub struct Seen {
+    /// The assets looked for, and what finds them in a text.
+    assets: HashMap<Id, usize>,
+    names: Option<Names>,
+    /// The revision of each course that was read, and the assets it uses.
+    courses: HashMap<Id, (u64, Vec<u32>)>,
 }
 
 /// Every asset a course or theme pack uses, with what uses it. A document
 /// uses an asset when it names the asset's path (`media/…`) or its id
 /// anywhere: a course's pictures and sounds, the fonts a theme brought in,
 /// a pack's own fonts and pictures.
-async fn usage_of(s: &AppState, tenant: &Id) -> ApiResult<Vec<AssetUsage>> {
+///
+/// Each document is read once for all assets, on the blocking pool, and only
+/// a few at a time on the whole server: a course can be many megabytes.
+async fn usage_of(s: &AppState, tenant: &Id, seen: &mut Seen) -> ApiResult<Vec<AssetUsage>> {
     let assets = s.assets.list_assets(tenant).await?;
+    if assets.is_empty() {
+        return Ok(Vec::new());
+    }
     let mut out: Vec<AssetUsage> =
         assets.iter().map(|a| AssetUsage { asset_id: a.id.clone(), courses: Vec::new(), themes: Vec::new() }).collect();
-    let uses = |json: &str, asset: &AssetInfo| json.contains(&format!("\"{}\"", asset.path)) || json.contains(asset.id.as_str());
-    for summary in s.db.list_courses(tenant).await? {
-        let record = s.db.get_course(tenant, &summary.id).await?;
-        let json = to_json(&record.course)?;
-        for (asset, used) in assets.iter().zip(out.iter_mut()) {
-            if uses(&json, asset) {
-                used.courses.push(AssetUser { id: summary.id.clone(), title: summary.title.clone() });
-            }
+    // A new file may be in courses that were read before it was looked for.
+    let names = match &seen.names {
+        Some(names) if assets.iter().all(|a| seen.assets.contains_key(&a.id)) => names.clone(),
+        _ => {
+            let places = assets.iter().enumerate().map(|(i, a)| (a.id.clone(), i)).collect();
+            let names = on_cpu(move || Names::of(&assets)).await??;
+            *seen = Seen { assets: places, names: Some(names.clone()), courses: HashMap::new() };
+            names
+        }
+    };
+    // From a place in `seen` to one in `out`; a deleted file has none.
+    let mut place = vec![None; seen.assets.len()];
+    for (i, u) in out.iter().enumerate() {
+        place[seen.assets[&u.asset_id]] = Some(i);
+    }
+    let courses = s.db.list_courses(tenant).await?;
+    let there: HashSet<&Id> = courses.iter().map(|c| &c.id).collect();
+    seen.courses.retain(|id, _| there.contains(id));
+    for summary in &courses {
+        if seen.courses.get(&summary.id).is_none_or(|(revision, _)| *revision != summary.revision) {
+            let _turn = SEARCHES.acquire().await.expect("the semaphore is never closed");
+            let record = match s.db.get_course(tenant, &summary.id).await {
+                Ok(r) => r,
+                // Deleted since the list was read.
+                Err(StoreError::NotFound) => continue,
+                Err(e) => return Err(e.into()),
+            };
+            let (revision, names) = (record.revision, names.clone());
+            let used = on_cpu(move || Ok::<_, ApiError>(names.in_text(&to_json(&record.course)?))).await??;
+            seen.courses.insert(summary.id.clone(), (revision, used.into_iter().map(|i| i as u32).collect()));
+        }
+        for i in seen.courses[&summary.id].1.iter().filter_map(|&i| place[i as usize]) {
+            out[i].courses.push(AssetUser { id: summary.id.clone(), title: summary.title.clone() });
         }
     }
-    for record in s.db.list_theme_packs(tenant).await? {
-        let json = to_json(&record.pack)?;
-        for (asset, used) in assets.iter().zip(out.iter_mut()) {
-            if uses(&json, asset) {
-                used.themes.push(record.pack.name.clone());
-            }
+    let _turn = SEARCHES.acquire().await.expect("the semaphore is never closed");
+    let packs = s.db.list_theme_packs(tenant).await?;
+    let found = on_cpu(move || {
+        packs.iter().map(|r| Ok((r.pack.name.clone(), names.in_text(&to_json(&r.pack)?)))).collect::<ApiResult<Vec<_>>>()
+    });
+    for (name, used) in found.await?? {
+        for i in used.into_iter().filter_map(|i| place[i]) {
+            out[i].themes.push(name.clone());
         }
     }
     out.retain(|u| !u.courses.is_empty() || !u.themes.is_empty());
     Ok(out)
 }
 
+/// Documents being searched for assets at once, on the whole server.
+static SEARCHES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+async fn on_cpu<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
+    scormcraft_store::cpu(work).await.map_err(|e| ApiError::Internal(e.to_string()))
+}
+
+/// The paths (in quotes) and ids of a list of assets, found in one pass over a text.
+#[derive(Debug, Clone)]
+struct Names(aho_corasick::AhoCorasick);
+
+impl Names {
+    fn of(assets: &[AssetInfo]) -> ApiResult<Self> {
+        let names = assets.iter().flat_map(|a| [format!("\"{}\"", a.path), a.id.as_str().to_owned()]);
+        aho_corasick::AhoCorasick::new(names).map(Self).map_err(|e| ApiError::Internal(e.to_string()))
+    }
+
+    /// Which assets, by their place in the list, `text` names.
+    fn in_text(&self, text: &str) -> std::collections::BTreeSet<usize> {
+        // Overlapping, because an id can be part of a path or of another name.
+        self.0.find_overlapping_iter(text).map(|m| m.pattern().as_usize() / 2).collect()
+    }
+}
+
 /// A stored document as JSON text, to search for an asset's path or id.
 fn to_json(v: &impl serde::Serialize) -> ApiResult<String> {
     serde_json::to_string(v).map_err(|e| ApiError::Internal(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_found_in_one_pass_however_many_there_are() {
+        let names: Vec<String> = (0..5_000).flat_map(|i| [format!("\"media/{i}.png\""), format!("asset-{i:05}")]).collect();
+        let names = Names(aho_corasick::AhoCorasick::new(names).unwrap());
+        let text = format!(r#"{{"a":"media/7.png","b":"x/asset-00042/y","c":"media/9.pngx","d":"{}"}}"#, "media/ asset-".repeat(200_000));
+        let start = std::time::Instant::now();
+        assert_eq!(names.in_text(&text).into_iter().collect::<Vec<_>>(), [7, 42]);
+        assert!(start.elapsed().as_secs() < 10, "took {:?}", start.elapsed());
+    }
 }

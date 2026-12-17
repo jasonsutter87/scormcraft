@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::{ContainerLayout, Size};
 use scormcraft_core::MediaSrc;
 
+use super::commands::INTERACTION_LAYOUTS;
 use super::home::SHAPES;
 use super::{MenuItem, Popover, Tool, ToolUpload};
 use crate::editor::actions::{self, Layout};
@@ -45,7 +46,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
     let doc = use_context::<Doc>();
     let ui = use_context::<crate::editor::ui::Ui>();
     let locale = doc.course.read().metadata.language.to_string();
-    let (l1, l2, l3, l4) = (locale.clone(), locale.clone(), locale.clone(), locale);
+    let (l1, l2, l3, l4, l5) = (locale.clone(), locale.clone(), locale.clone(), locale.clone(), locale);
     // Wrapping needs a selection; the click re-checks that the blocks share a parent.
     let can_wrap = !doc.selection.read().is_empty();
     if compact.unwrap_or(false) {
@@ -66,15 +67,20 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                         MenuItem { icon: "layout-grid", label: tr("Grid"), onclick: move |_| actions::insert_container(doc, ContainerLayout::Grid) }
                         MenuItem { icon: "layout-row", label: tr("Wrap selection in row"), disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Row) }
                         MenuItem { icon: "layout-column", label: tr("Wrap selection in column"), disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Column) }
+                        MenuItem { icon: "chart", label: tr("Chart"), onclick: move |_| actions::insert_block(doc, actions::new_chart(&l5), actions::CHART_SIZE) }
                         MenuItem { icon: "add", label: tr("Slider"), onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
                         MenuItem { icon: "circle", label: tr("Dial"), onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
                         MenuItem { icon: "question", label: tr("Info marker"), onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }
                         MenuItem { icon: "media", label: tr("Embed"), onclick: move |_| actions::insert_block(doc, actions::new_embed(), actions::EMBED_SIZE) }
+                        for layout in INTERACTION_LAYOUTS {
+                            MenuItem { key: "{layout.label()}", icon: layout.icon(), label: tr(layout.label()), onclick: move |_| actions::new_slide(doc, layout) }
+                        }
                         MenuItem { icon: "question", label: tr("Multiple choice slide"), onclick: move |_| actions::new_slide(doc, Layout::MultipleChoice) }
                         MenuItem { icon: "check", label: tr("True or false slide"), onclick: move |_| actions::new_slide(doc, Layout::TrueFalse) }
                         MenuItem { icon: "question", label: tr("Matching slide"), onclick: move |_| actions::new_slide(doc, Layout::Matching) }
                         MenuItem { icon: "text", label: tr("Fill in the blank slide"), onclick: move |_| actions::new_slide(doc, Layout::FillInBlank) }
                         MenuItem { icon: "hotspot", label: tr("Drag and drop slide"), onclick: move |_| actions::new_slide(doc, Layout::DragDrop) }
+                        MenuItem { icon: "arrange", label: tr("Sequence slide"), onclick: move |_| actions::new_slide(doc, Layout::Sequence) }
                         MenuItem { icon: "scene", label: tr("Question pool from slides…"), onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
                         MenuItem { icon: "upload", label: tr("Questions from a spreadsheet…"), onclick: move |_| { let mut ui = ui; ui.question_file.set(true) } }
                     }
@@ -108,11 +114,16 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
             if !crate::editor::interface::simple() {
                 Tool { icon: "hotspot", title: tr("Add a hotspot: a clickable area for triggers"), onclick: move |_| actions::insert_block(doc, actions::new_hotspot(), actions::HOTSPOT_SIZE) }
             }
-            Popover { icon: "add", label: tr("Interactive"), title: tr("Add a slider, dial, info marker or embed"),
+            Popover { icon: "add", label: tr("Interactive"), title: tr("Add a chart, slider, dial, info marker, embed or ready-made slide"),
+                MenuItem { icon: "chart", label: tr("Chart"), onclick: move |_| actions::insert_block(doc, actions::new_chart(&l5), actions::CHART_SIZE) }
                 MenuItem { icon: "add", label: tr("Slider"), onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
                 MenuItem { icon: "circle", label: tr("Dial"), onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
                 MenuItem { icon: "question", label: tr("Info marker"), onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }
                 MenuItem { icon: "media", label: tr("Embed"), onclick: move |_| actions::insert_block(doc, actions::new_embed(), actions::EMBED_SIZE) }
+                div { class: "popover-title", {tr("Ready-made slides")} }
+                for layout in INTERACTION_LAYOUTS {
+                    MenuItem { key: "{layout.label()}", icon: layout.icon(), label: tr(layout.label()), onclick: move |_| actions::new_slide(doc, layout) }
+                }
             }
             Popover { icon: "question", label: tr("Quiz"), title: tr("Add a question slide"),
                 MenuItem { icon: "question", label: tr("Multiple choice"), onclick: move |_| actions::new_slide(doc, Layout::MultipleChoice) }
@@ -120,6 +131,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                 MenuItem { icon: "question", label: tr("Matching"), onclick: move |_| actions::new_slide(doc, Layout::Matching) }
                 MenuItem { icon: "text", label: tr("Fill in the blank"), onclick: move |_| actions::new_slide(doc, Layout::FillInBlank) }
                 MenuItem { icon: "hotspot", label: tr("Drag and drop"), onclick: move |_| actions::new_slide(doc, Layout::DragDrop) }
+                MenuItem { icon: "arrange", label: tr("Sequence"), onclick: move |_| actions::new_slide(doc, Layout::Sequence) }
                 MenuItem { icon: "scene", label: tr("Question pool from slides…"), onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
                 MenuItem { icon: "upload", label: tr("Questions from a spreadsheet…"), onclick: move |_| { let mut ui = ui; ui.question_file.set(true) } }
             }

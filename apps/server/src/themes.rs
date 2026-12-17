@@ -16,9 +16,9 @@
 //! id.
 
 use std::collections::BTreeMap;
-use axum::body::Bytes;
+use axum::body::Body;
 use axum::extract::State;
-use axum::http::StatusCode;
+use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::Json;
 use scormcraft_api::{Page, ThemePackResponse};
@@ -51,9 +51,10 @@ pub fn shipped() -> Vec<Package> {
         .collect()
 }
 
-pub async fn import(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, body: Bytes) -> ApiResult<Response> {
+pub async fn import(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>, headers: HeaderMap, body: Body) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
-    let slot = s.limits.import(authed.user.id.as_str()).await?;
+    let limit = s.config.max_upload_bytes;
+    let (body, slot) = crate::receive::file(&s, authed.user.id.as_str(), &headers, body, limit, || crate::import::too_big(limit)).await?;
     let package = slot.run(move || Package::from_zip(&body)).await?.map_err(pack_error)?;
     let id = package.pack.id.clone();
     // A pack with a built-in's id replaces the built-in, whatever its version,

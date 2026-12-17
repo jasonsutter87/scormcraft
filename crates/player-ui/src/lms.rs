@@ -29,6 +29,8 @@ pub struct Lms {
     backend: Backend,
     started_ms: f64,
     finished: Rc<Cell<bool>>,
+    /// The LMS didn't save the last report.
+    unsaved: Rc<Cell<bool>>,
 }
 
 #[derive(Clone)]
@@ -39,6 +41,18 @@ enum Backend {
 
 fn now_ms() -> f64 {
     scormcraft_platform::now_ms()
+}
+
+/// How what was reported to the LMS stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// On its way.
+    Sending,
+    Saved,
+    /// Not taken yet. It is sent again for as long as the window is open.
+    Waiting,
+    /// The LMS won't take it.
+    Lost,
 }
 
 /// Where the learner was, from an earlier launch.
@@ -58,7 +72,7 @@ impl Lms {
             let opener = window.opener().ok()?.dyn_into::<web_sys::Window>().ok()?;
             find_in(&opener)
         })?;
-        let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::new(Cell::new(false)) };
+        let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
         let [init, ..] = lms::api_calls(api);
         if lms.call(init, &[""]).as_deref() != Some("true") {
             web_sys::console::warn_1(&"scormcraft: the LMS refused to start the session".into());
@@ -71,7 +85,7 @@ impl Lms {
     pub fn from_xapi(start: XapiStart, course: Arc<Course>) -> (Lms, Resume) {
         let state = start.saved_state().and_then(lms::decode_state);
         let link = Link::open(start, course);
-        let lms = Lms { backend: Backend::Xapi(link), started_ms: now_ms(), finished: Rc::new(Cell::new(false)) };
+        let lms = Lms { backend: Backend::Xapi(link), started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
         (lms, Resume { state, location: None })
     }
 
@@ -111,10 +125,47 @@ impl Lms {
                         web_sys::console::warn_1(&format!("scormcraft: the LMS did not accept {element}").into());
                     }
                 }
-                self.call(commit, &[""]);
+                self.unsaved.set(self.agreed(commit) == Some(false));
             }
             Backend::Xapi(link) => link.report(progress),
         }
+    }
+
+    /// How what was reported stands, once the learner has left.
+    pub fn delivery(&self) -> Delivery {
+        match &self.backend {
+            Backend::Scorm { .. } if self.unsaved.get() => Delivery::Lost,
+            Backend::Scorm { .. } => Delivery::Saved,
+            Backend::Xapi(link) => link.delivery(),
+        }
+    }
+
+    /// Whether something reported hasn't arrived, and is worth sending again.
+    #[cfg(target_arch = "wasm32")]
+    pub fn unsent(&self) -> bool {
+        match &self.backend {
+            Backend::Scorm { .. } => self.unsaved.get() && !self.finished.get(),
+            Backend::Xapi(link) => link.unsent(),
+        }
+    }
+
+    /// Whether a report is on its way, with no answer yet.
+    #[cfg(target_arch = "wasm32")]
+    pub fn busy(&self) -> bool {
+        matches!(&self.backend, Backend::Xapi(link) if link.busy())
+    }
+
+    pub fn finished(&self) -> bool {
+        self.finished.get()
+    }
+
+    /// Send again what didn't arrive, even once the session is over. False
+    /// for a SCORM LMS, which keeps no list: a new report tells it all.
+    #[cfg(target_arch = "wasm32")]
+    pub fn send_again(&self) -> bool {
+        let Backend::Xapi(link) = &self.backend else { return false };
+        link.send_again();
+        true
     }
 
     /// A question was answered and graded. An xAPI LRS is told; SCORM
@@ -138,7 +189,10 @@ impl Lms {
                 self.report(progress);
                 self.finished.set(true);
                 let [_, finish, ..] = lms::api_calls(*api);
-                self.call(finish, &[""]);
+                // Ending the session saves as well.
+                if let Some(saved) = self.agreed(finish) {
+                    self.unsaved.set(!saved);
+                }
             }
             Backend::Xapi(link) => {
                 self.finished.set(true);
@@ -147,16 +201,33 @@ impl Lms {
         }
     }
 
+    /// Whether the LMS says that `name` (a commit, or the end) went well.
+    /// `None` when it doesn't say: some answer nothing and save all the same.
+    fn agreed(&self, name: &str) -> Option<bool> {
+        match self.ask(name, &[""])? {
+            Err(_) => Some(false),
+            Ok(v) => v.as_bool().or_else(|| match v.as_string()?.as_str() {
+                "true" => Some(true),
+                "false" => Some(false),
+                _ => None,
+            }),
+        }
+    }
+
     /// Call a SCORM API function with string arguments; its string result.
     fn call(&self, name: &str, args: &[&str]) -> Option<String> {
+        self.ask(name, args)?.ok()?.as_string()
+    }
+
+    /// What a SCORM API function returns or throws, if the LMS has it.
+    fn ask(&self, name: &str, args: &[&str]) -> Option<Result<JsValue, JsValue>> {
         let Backend::Scorm { object, .. } = &self.backend else { return None };
         let function = Reflect::get(object, &name.into()).ok()?.dyn_into::<Function>().ok()?;
-        let result = match args {
+        Some(match args {
             [a] => function.call1(object, &(*a).into()),
             [a, b] => function.call2(object, &(*a).into(), &(*b).into()),
             _ => function.call0(object),
-        };
-        result.ok()?.as_string()
+        })
     }
 }
 

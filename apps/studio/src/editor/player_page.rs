@@ -243,6 +243,7 @@ pub fn PlayerPage() -> Element {
                 }
                 QuestionsCard { message }
                 SubtitlesCard { message }
+                OfflineCard { message }
                 GlossaryCard { message }
                 ResourcesCard { message }
                 for (name , title) in REGIONS {
@@ -316,6 +317,29 @@ pub(super) fn update_config(doc: Doc, mut message: Signal<Option<String>>, chang
     message.set(None);
     doc.edit(Op::SetPlayer { player: Some(config) }, Some("player"));
     true
+}
+
+/// Whether the exported course goes on working without a connection.
+#[component]
+fn OfflineCard(message: Signal<Option<String>>) -> Element {
+    let doc = use_context::<Doc>();
+    let on = doc.course.read().player.as_ref().is_some_and(|p| p.works_offline);
+    rsx! {
+        div { class: "backstage-card",
+            h2 { {tr("Without a connection")} }
+            p { class: "studio-muted",
+                {tr("The exported course is downloaded to the learner's device when they open it, and keeps going if their connection drops. It needs an https address, and a copy stays in their browser. Videos from YouTube or other sites still need a connection.")}
+            }
+            label { class: "player-check",
+                input {
+                    r#type: "checkbox",
+                    checked: on,
+                    onchange: move |e| { update_config(doc, message, |c| c.works_offline = e.checked()); },
+                }
+                {tr("Works offline")}
+            }
+        }
+    }
 }
 
 /// How the subtitles of a slide's voiceover look, and whether they start on.

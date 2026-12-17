@@ -104,7 +104,7 @@ pub fn QuestionFileDialog() -> Element {
     };
     rsx! {
         Dialog { title: tr("Questions from a spreadsheet"), on_close: move |_| ui.question_file.set(false),
-            p { class: "studio-muted", {tr("One question per row, saved from Excel, Numbers or Google Sheets as CSV. The example has every kind it reads: multiple choice, true or false, fill in the blank and matching.")} }
+            p { class: "studio-muted", {tr("One question per row, saved from Excel, Numbers or Google Sheets as CSV. The example has every kind it reads: multiple choice, true or false, fill in the blank, matching and sequence.")} }
             div { class: "question-file-pick",
                 label { class: "studio-button studio-file",
                     {tr("Choose a file…")}
@@ -181,7 +181,7 @@ mod tests {
         let (op, first) = as_slides(&questions, "en", &scene, 1).unwrap();
         let undo = scormcraft_edit::apply(&mut c, op).unwrap();
         c.check().unwrap();
-        assert_eq!(c.scenes[0].slides.len(), slides + 5);
+        assert_eq!(c.scenes[0].slides.len(), slides + 6);
         assert_eq!(c.scenes[0].slides[1].id(), &first);
         assert!(c.scenes[0].slides[5].base.name.contains("Match each sign"));
         scormcraft_edit::apply(&mut c, undo).unwrap();
@@ -190,7 +190,7 @@ mod tests {
         let (op, first) = as_pool(&c, &questions, 99, "Safety", &scene, 1).unwrap();
         let undo = scormcraft_edit::apply(&mut c, op).unwrap();
         c.check().unwrap();
-        assert_eq!((c.question_pools[0].draw_count, c.scenes[0].slides.len()), (5, slides + 1));
+        assert_eq!((c.question_pools[0].draw_count, c.scenes[0].slides.len()), (6, slides + 1));
         assert!(matches!(c.find_slide(&first).unwrap().kind, SlideKind::QuizPool { .. }));
         scormcraft_edit::apply(&mut c, undo).unwrap();
         assert_eq!(c, before);
