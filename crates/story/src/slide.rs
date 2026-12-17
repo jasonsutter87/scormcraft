@@ -30,7 +30,7 @@ fn other_interaction(tag: &str) -> bool {
 
 /// Objects of a slide layout that a slide shows: not its placeholders (the
 /// slide fills those itself) and not its sounds.
-fn layout_objects<'d>(layout: Node<'d, 'd>) -> Vec<Node<'d, 'd>> {
+pub fn layout_objects<'d>(layout: Node<'d, 'd>) -> Vec<Node<'d, 'd>> {
     child(layout, "shapeLst")
         .map(|l| l.children().filter(|c| c.is_element() && !matches!(c.tag_name().name(), "ph" | "btnPh" | "sound" | "aisound")).collect())
         .unwrap_or_default()
@@ -39,7 +39,7 @@ fn layout_objects<'d>(layout: Node<'d, 'd>) -> Vec<Node<'d, 'd>> {
 /// What a layout draws behind the objects built on it: its master's objects
 /// when both the object and the layout show them, then its own.
 fn behind<'d>(layout: &Layout<'d>, show_master: bool) -> Vec<Node<'d, 'd>> {
-    let master = layout.master.filter(|_| show_master && layout.node.attribute("showMasterSp") == Some("true")).map(layout_objects).unwrap_or_default();
+    let master = layout.shown_master(show_master).map(layout_objects).unwrap_or_default();
     master.into_iter().chain(layout_objects(layout.node)).collect()
 }
 
@@ -84,7 +84,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
         // One that draws nothing (a script read aloud, say) stays a message.
         let drawn = |l: &Node<'d, 'd>| {
             let own = child(*l, "shapeLst").is_some_and(|s| s.children().any(|c| c.is_element() && !matches!(c.tag_name().name(), "sound" | "aisound")));
-            own || attr(*l, "layoutG").and_then(|g| layouts.get(g)).is_some_and(|o| !behind(o, l.attribute("showMasterSp") != Some("false")).is_empty())
+            own || attr(*l, "layoutG").and_then(|g| layouts.get(g)).is_some_and(|o| sh.layout_cost(o, l.attribute("showMasterSp") != Some("false")).0 > 0)
         };
         let mut shown = question::feedback_shown(&shapes, intr, &feedback);
         shown.retain(drawn);
@@ -118,8 +118,8 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
     let mut blocks = match layout {
         Some(l) => {
             let show = root.attribute("showMasterSp") != Some("false");
-            let (key, b) = ((std::ptr::from_ref(l.node.document()) as usize, show), behind(l, show));
-            if sh.spend_layout(key, b.len(), l) {
+            if let Some(key) = sh.spend_layout(l, show) {
+                let b = behind(l, show);
                 layout_read = true;
                 let made = shapes::convert_list(sh, &mut sc, &b, &frame, &mut entries);
                 sh.charge_layout(key, made)
@@ -154,7 +154,7 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
         // A layer is built on a layout of its own, whose master may have another theme.
         let own = attr(*l, "layoutG").and_then(|g| layouts.get(g));
         sc.placeholders = own.map(|o| o.placeholders.clone()).unwrap_or_else(|| slide_placeholders.clone());
-        let made = match own.and_then(|o| o.scheme) {
+        let made = match own.and_then(|o| o.scheme.as_ref()) {
             Some(scheme) => text::with_scheme(Some(scheme), || layer(sh, &mut sc, *l, layer_id, i + 1, own)),
             None => layer(sh, &mut sc, *l, layer_id, i + 1, own),
         };
@@ -227,8 +227,8 @@ fn layer<'d>(sh: &mut Shared, sc: &mut Scope<'d>, node: Node<'d, 'd>, id: Id, nu
     let mut blocks = match layout {
         Some(l) => {
             let show = node.attribute("showMasterSp") != Some("false");
-            let (key, b) = ((std::ptr::from_ref(l.node.document()) as usize, show), behind(l, show));
-            if sh.spend_layout(key, b.len(), l) {
+            if let Some(key) = sh.spend_layout(l, show) {
+                let b = behind(l, show);
                 let made = shapes::convert_list(sh, sc, &b, &frame, &mut entries);
                 sh.charge_layout(key, made)
             } else {

@@ -58,6 +58,9 @@ fn by(property: &str) -> By {
 
 /// The file's elements drawn; `None` when that can't be told.
 fn read(markup: &str) -> Option<u64> {
+    if !crate::xml_guard::drawing_within(markup) {
+        return None;
+    }
     let mut text = std::borrow::Cow::Borrowed(markup);
     // Browsers forgive a prefix nobody declared; some programs leave them.
     for _ in 0..8 {
