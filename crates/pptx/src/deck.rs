@@ -6,6 +6,7 @@ use scormcraft_core::Id;
 
 use crate::archive::Package;
 use crate::assets::AssetSink;
+use crate::chart;
 use crate::geom::{EMU_PER_PX, STAGE_WIDTH};
 use crate::notes::Notes;
 use crate::xml;
@@ -45,14 +46,24 @@ impl<'p> Deck<'p> {
         if first { self.slide_order.first() } else { self.slide_order.last() }.cloned()
     }
 
-    /// The title text of a chart part, if it has one.
-    pub fn chart_title(&self, path: &str) -> Option<String> {
-        let text = xml::decode(self.pkg.get(path)?);
-        let doc = xml::parse(&text).ok()?;
-        let title = xml::find(doc.root_element(), "title")?;
-        let t: String = xml::descendants(title, "t").map(xml::text_of).collect();
-        let t = t.split_whitespace().collect::<Vec<_>>().join(" ");
-        (!t.is_empty()).then_some(t)
+    /// A chart part's title, if it has one, and the chart, if it is of a kind
+    /// SCORMCraft draws.
+    pub fn chart(&self, path: &str) -> (Option<String>, Option<chart::Found>) {
+        let Some(bytes) = self.pkg.get(path) else { return (None, None) };
+        let text = xml::decode(bytes);
+        let Ok(doc) = xml::parse(&text) else { return (None, None) };
+        let root = doc.root_element();
+        // An axis can have a title too.
+        let own = xml::find(root, "chart").and_then(|c| xml::child(c, "title"));
+        let title = own.map(|t| xml::descendants(t, "t").map(xml::text_of).collect::<String>());
+        let title = title.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty());
+        let mut found = chart::read(root);
+        if let Some(f) = &mut found {
+            // A title without words of its own shows the name of the only series.
+            let named = || (own.is_some() && f.names.len() == 1).then(|| f.names[0].clone()).filter(|n| !n.is_empty());
+            f.title = title.clone().or_else(named);
+        }
+        (title, found)
     }
 }
 

@@ -110,6 +110,8 @@ fn every_kind_course() -> Course {
         geo(json!({ "type": "character", "characterId": id(90), "pose": "standing" }), 25),
         geo(json!({ "type": "svg", "src": "", "markup": "<svg a=\"1\"/>" }), 26),
         geo(json!({ "type": "svg", "src": "media/s.svg" }), 27),
+        geo(json!({ "type": "chart", "title": en("Sales"), "series": [{ "label": en("2026") }], "rows": [
+            { "label": en("North"), "values": [12.5] }, { "label": en("R&D"), "values": [7] }] }), 34),
         geo(json!({ "type": "group", "children": [child(41), child(42)] }), 28),
         geo(json!({ "type": "component-instance", "componentId": id(91) }), 29),
         geo(json!({ "type": "container", "layout": "grid", "cols": 3, "gutter": 4, "padding": 2,
@@ -660,6 +662,9 @@ fn a_dialog_layer_gets_a_close_button_unless_the_course_closes_it() {
     };
     let open = html(c(json!([])));
     assert!(open.contains(r#"role="dialog""#) && open.contains(r#"aria-modal="true""#) && open.contains("scormcraft-layer-close"), "{open}");
+    // Slide and layer each stack their own objects, so the slide's never
+    // show through the layer.
+    assert_eq!(open.matches("isolation:isolate").count(), 2, "{open}");
     let own = html(c(json!([{ "id": id(6), "event": { "type": "slideStart" }, "actions": [{ "type": "hideLayer", "layerId": id(5) }] }])));
     assert!(own.contains(r#"role="dialog""#) && !own.contains("scormcraft-layer-close"), "{own}");
 }

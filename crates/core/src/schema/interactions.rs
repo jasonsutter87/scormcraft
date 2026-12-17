@@ -26,6 +26,10 @@ pub struct AnswerChoice {
     pub correct: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub feedback: Option<LocalizedString>,
+    /// A layer of the question's slide shown when the learner picks this, in
+    /// place of any message or layer of the question's own.
+    #[serde(default, rename = "feedbackLayer", skip_serializing_if = "Option::is_none")]
+    pub feedback_layer: Option<Id>,
 }
 
 impl Validate for AnswerChoice {
@@ -72,6 +76,20 @@ impl Validate for AcceptedAnswer {
     }
 }
 
+/// One step of a sequence question.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+pub struct SequenceStep {
+    pub id: Id,
+    pub text: LocalizedString,
+}
+
+impl Validate for SequenceStep {
+    fn validate(&self, v: &mut Validator) {
+        v.nested("text", &self.text);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 pub struct DragItem {
@@ -91,12 +109,65 @@ pub struct DropZone {
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
-#[serde(default)]
+#[serde(default, rename_all = "camelCase")]
 pub struct QuestionFeedback {
     #[serde(skip_serializing_if = "Option::is_none")]
     pub correct: Option<LocalizedString>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub incorrect: Option<LocalizedString>,
+    /// A layer of the question's slide shown after a right answer, in place
+    /// of the player's message. Closing it goes on, as Continue does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub correct_layer: Option<Id>,
+    /// The same after a wrong answer with no tries left.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub incorrect_layer: Option<Id>,
+    /// The same after a wrong answer that can be tried again. Closing it
+    /// clears the answer for the next try.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub try_again_layer: Option<Id>,
+}
+
+impl QuestionFeedback {
+    /// The layers it shows.
+    pub fn layers(&self) -> impl Iterator<Item = &Id> {
+        [&self.correct_layer, &self.incorrect_layer, &self.try_again_layer].into_iter().flatten()
+    }
+
+    /// Take out the layers `gone` says are not there.
+    pub fn drop_layers(&mut self, gone: impl Fn(&Id) -> bool) {
+        for slot in [&mut self.correct_layer, &mut self.incorrect_layer, &mut self.try_again_layer] {
+            if slot.as_ref().is_some_and(&gone) {
+                *slot = None;
+            }
+        }
+    }
+}
+
+impl Question {
+    /// Every layer its feedback shows, an answer's own included.
+    pub fn feedback_layers(&self) -> impl Iterator<Item = &Id> {
+        let choices = match &self.kind {
+            QuestionKind::MultipleChoice { choices, .. } => choices.as_slice(),
+            _ => &[],
+        };
+        self.base.feedback.iter().flat_map(|f| f.layers()).chain(choices.iter().filter_map(|c| c.feedback_layer.as_ref()))
+    }
+
+    /// Take out the feedback layers `gone` says are not there.
+    pub fn drop_feedback_layers(&mut self, gone: impl Fn(&Id) -> bool) {
+        if let Some(f) = &mut self.base.feedback {
+            f.drop_layers(&gone);
+            if **f == QuestionFeedback::default() {
+                self.base.feedback = None;
+            }
+        }
+        if let QuestionKind::MultipleChoice { choices, .. } = &mut self.kind {
+            for c in choices.iter_mut().filter(|c| c.feedback_layer.as_ref().is_some_and(&gone)) {
+                c.feedback_layer = None;
+            }
+        }
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -127,7 +198,7 @@ pub struct QuestionBase {
     #[serde(default)]
     pub incorrect_points: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub feedback: Option<QuestionFeedback>,
+    pub feedback: Option<Box<QuestionFeedback>>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub remediation: Option<Remediation>,
     /// Asked on the slide itself rather than in the player's quiz panel.
@@ -216,6 +287,11 @@ pub enum QuestionKind {
         items: Vec<DragItem>,
         zones: Vec<DropZone>,
     },
+    /// Put the steps in order. They are stored in the right order; the
+    /// player shuffles them.
+    Sequence {
+        steps: Vec<SequenceStep>,
+    },
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -251,6 +327,10 @@ impl Validate for Question {
                 v.each("acceptedAnswers", accepted_answers, 50);
             }
             QuestionKind::DragDrop { items, zones } => validate_drag_drop(v, items, zones),
+            QuestionKind::Sequence { steps } => {
+                v.count("steps", steps.len(), 2, 50);
+                v.each("steps", steps, 50);
+            }
         }
         if self.base.placement.is_some() && !matches!(self.kind, QuestionKind::MultipleChoice { .. }) {
             v.error("placement", "only multiple-choice questions can be placed on the slide");
@@ -1362,6 +1442,7 @@ mod tests {
                 "items": [{ "id": ID, "label": {}, "zone": "left" }, { "id": ID, "label": {}, "zone": long },
                           { "id": ID, "label": {}, "zone": "right" }],
                 "zones": [{ "id": "left", "label": {} }, { "id": long, "label": {} }] }),
+            json!({ "type": "sequence", "steps": [{ "id": ID, "text": {} }] }),
         ];
         let mut got = Vec::new();
         for (i, mut raw) in samples.into_iter().enumerate() {
@@ -1383,6 +1464,7 @@ mod tests {
             format!("/4/items/1/zone: {too_long}"),
             "/4/items/2/zone: no drop zone with id \"right\"".to_string(),
             format!("/4/zones/1/id: {too_long}"),
+            "/5/steps: must have 2..=50 items (got 1)".to_string(),
         ];
         assert_eq!(got, want);
     }

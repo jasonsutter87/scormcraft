@@ -51,6 +51,8 @@ pub struct Graded {
     pub attempts: u32,
     /// Tries still allowed, when the question has a limit.
     pub left: Option<u32>,
+    /// The layer of the slide that says so, in place of the dialog.
+    pub layer: Option<Id>,
 }
 
 /// Shared, reactive handle the player's child components use.
@@ -62,6 +64,9 @@ pub struct Ctl {
     /// The glossary entry the learner asked about, and what had focus then.
     term: Signal<Option<(GlossaryEntry, Option<focus::Focusable>)>>,
     pub last_grade: Signal<Option<Graded>>,
+    /// How the last answer went, for screen readers, while a layer of the
+    /// slide shows it.
+    verdict: Signal<String>,
     /// Whether the feedback dialog for `last_grade` is up.
     pub feedback_open: Signal<bool>,
     /// The last answer checked to each of this slide's questions.
@@ -250,7 +255,7 @@ impl Ctl {
     /// questions. Questions already answered right are left alone, and so are
     /// answers that were checked and not changed since: trying again with the
     /// same one would only cost an attempt.
-    pub fn submit_all(mut self) {
+    pub fn submit_all(self) {
         let questions: Vec<_> = self.engine.read().slide_questions().into_iter().cloned().collect();
         let mut answers = Vec::new();
         let mut open = false;
@@ -277,11 +282,47 @@ impl Ctl {
         }
         let wrong = ids.iter().find_map(|id| self.grades.peek().get(id).filter(|g| !g.grade.correct).cloned());
         // One message for all of them: the first that needs another look.
-        if wrong.is_some() {
-            self.last_grade.set(wrong);
+        if let Some(wrong) = wrong {
+            self.tell(wrong);
         }
         if !sent && !open {
             self.info(tr("Nothing left to submit."));
+        }
+    }
+
+    /// Say how an answer went: in the feedback dialog, or, when the slide has
+    /// a layer for it (which the engine shows), in words for screen readers.
+    fn tell(mut self, g: Graded) {
+        let said = if g.layer.is_some() { crate::quiz::verdict(&g) } else { String::new() };
+        self.verdict.set(said);
+        self.feedback_open.set(g.layer.is_none());
+        self.last_grade.set(Some(g));
+    }
+
+    /// Clear a question for another try.
+    pub fn try_again(mut self, id: &Id) {
+        self.drafts.write().remove(id);
+        self.checked.write().remove(id);
+        *self.retries.write().entry(id.clone()).or_default() += 1;
+        self.grades.write().remove(id);
+        // Its inputs start afresh, so what had focus is gone. After the
+        // dialog or layer that asked has given focus back.
+        let sel = ["input", "button", "select", "textarea"].map(|tag| format!("[data-question=\"{id}\"] {tag}")).join(", ");
+        spawn(async move {
+            scormcraft_platform::sleep(50).await;
+            focus::focus_selector(&sel);
+        });
+    }
+
+    /// On to the next slide, when this one's work is done.
+    pub fn move_on(self) {
+        let engine = self.engine.read();
+        let answers = &engine.state().answers;
+        let left = engine.slide_questions().iter().any(|q| !answers.contains_key(&q.base.id));
+        let done = !left && engine.slide_complete(engine.current_slide());
+        drop(engine);
+        if done {
+            self.send(Input::Next);
         }
     }
 
@@ -292,7 +333,12 @@ impl Ctl {
 
     /// The learner chose to leave: end the LMS session, and try to close
     /// the window (a browser only allows it for a window a script opened).
-    pub fn leave(self) {
+    /// False when they have to stay, and are told why.
+    pub fn leave(self) -> bool {
+        if self.cut_off() {
+            self.info(tr("You're offline, so your progress can't be sent yet. Keep this window open until you're back online."));
+            return false;
+        }
         self.track(true);
         self.narration.stop();
         #[cfg(target_arch = "wasm32")]
@@ -301,6 +347,52 @@ impl Ctl {
         }
         // Still here: the browser keeps a window it didn't open by script.
         self.info(if self.in_lms() { tr("Your progress is saved. You can close this window now.") } else { tr("You can close this window now.") });
+        true
+    }
+
+    /// Whether the LMS can't be reached. Ending the session then would lose
+    /// what it hasn't been told.
+    fn cut_off(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return self.in_lms() && !crate::offline::online();
+        #[cfg(not(target_arch = "wasm32"))]
+        false
+    }
+
+    /// The connection dropped or came back. `kept`: every file of the course
+    /// is in this browser.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn connection_changed(self, online: bool, kept: bool) {
+        // They have left, and there is nothing to wait for.
+        if self.lms.peek().as_ref().is_some_and(|l| l.finished() && !l.unsent()) {
+            return;
+        }
+        if online {
+            self.info(tr("You're back online."));
+            self.send_again();
+            return;
+        }
+        self.info(match (self.in_lms(), kept) {
+            (true, true) => tr("You're offline, but you can carry on. Keep this window open: your progress will be sent when you're back online."),
+            (true, false) => tr("You're offline, so parts of the course may not load. Keep this window open: your progress will be sent when you're back online."),
+            (false, true) => tr("You're offline, but you can carry on."),
+            (false, false) => tr("You're offline, so parts of the course may not load."),
+        });
+    }
+
+    /// Whether the LMS is still to be told something.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn unsent(&self) -> bool {
+        self.lms.peek().as_ref().is_some_and(Lms::unsent)
+    }
+
+    /// Tell the LMS again where the learner stands, and what it missed.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn send_again(self) {
+        let sent = self.lms.peek().as_ref().is_some_and(Lms::send_again);
+        if !sent {
+            self.track(false);
+        }
     }
 
     /// The learner chose to hear the narration.
@@ -339,6 +431,7 @@ impl Ctl {
         match effect {
             Effect::SlideEntered { .. } => {
                 self.last_grade.set(None);
+                self.verdict.set(String::new());
                 self.grades.write().clear();
                 self.feedback_open.set(false);
                 self.drafts.write().clear();
@@ -375,11 +468,18 @@ impl Ctl {
                 let text = self.text(&message);
                 self.toast.set(Some(Toast { text, style }));
             }
-            Effect::Graded { id, grade, attempts, attempts_left } => {
-                let graded = Graded { id, grade, attempts, left: attempts_left };
+            Effect::Graded { id, grade, attempts, attempts_left, layer } => {
+                let graded = Graded { id, grade, attempts, left: attempts_left, layer };
                 self.grades.write().insert(graded.id.clone(), graded.clone());
-                self.last_grade.set(Some(graded));
-                self.feedback_open.set(true);
+                self.tell(graded);
+            }
+            Effect::FeedbackClosed { id, retry, covered } => {
+                self.verdict.set(String::new());
+                if retry {
+                    self.try_again(&id);
+                } else if !covered {
+                    self.move_on();
+                }
             }
             Effect::AnswerRejected { incomplete, .. } => self.info(rejected_text(incomplete)),
             Effect::Refused { reason: Refusal::VideoGuard } => self.guard_open.set(true),
@@ -392,7 +492,9 @@ impl Ctl {
                 tracing_status(completed, passed, score);
             }
             Effect::SubmitAnswers => self.submit_all(),
-            Effect::ExitCourse => self.leave(),
+            Effect::ExitCourse => {
+                self.leave();
+            }
             Effect::TriggerLimit { slide_id } => {
                 trigger_limit_log(&slide_id);
                 self.info(tr("Something on this slide kept repeating, so it was stopped."));
@@ -657,6 +759,7 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
         toast: use_signal(|| None),
         term: use_signal(|| None),
         last_grade: use_signal(|| None),
+        verdict: use_signal(String::new),
         feedback_open: use_signal(|| false),
         grades: use_signal(BTreeMap::new),
         retries: use_signal(BTreeMap::new),
@@ -779,6 +882,8 @@ pub fn Player(
     let restore = resume.location.and_then(|l| Id::try_from(l).ok()).filter(|l| l != engine.read().current_slide().id());
     use_engine_clock(ctl, start_at.or(restore));
     use_video_guard(ctl);
+    #[cfg(target_arch = "wasm32")]
+    crate::offline::use_connection(ctl);
     use_effect(move || {
         let Some(mut showing) = showing else { return };
         let id = engine.read().current_slide().id().clone();
@@ -905,6 +1010,7 @@ pub fn Player(
                 }
             }
             ToastView {}
+            div { class: "scormcraft-said", role: "status", "{ctl.verdict}" }
             if phone {
                 if let Some(region) = drawer {
                     DrawerView { region, sheet }
@@ -991,15 +1097,20 @@ fn ExitDialog() -> Element {
         div { class: "scormcraft-scrim", onclick: move |_| shell.exit.set(Exit::Closed) }
         Dialog { label: tr("Leave the course?"), class: "scormcraft-modal", on_close: move |_| shell.exit.set(Exit::Closed),
             h2 { {tr("Leave the course?")} }
-            p { {tr("Your progress is saved. Next time you'll pick up right where you left off.")} }
+            p {
+                if ctl.cut_off() {
+                    {tr("You're offline, so your progress can't be sent yet. Keep this window open until you're back online.")}
+                } else {
+                    {tr("Your progress is saved. Next time you'll pick up right where you left off.")}
+                }
+            }
             div { class: "scormcraft-modal-actions",
                 button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), {tr("Stay")} }
                 button {
                     r#type: "button",
                     class: "scormcraft-button",
                     onclick: move |_| {
-                        ctl.leave();
-                        shell.exit.set(Exit::Left);
+                        shell.exit.set(if ctl.leave() { Exit::Left } else { Exit::Closed });
                     },
                     {tr("Exit course")}
                 }

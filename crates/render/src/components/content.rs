@@ -34,6 +34,9 @@ pub(super) fn BlockContent(
     /// The effects playing a paragraph at a time.
     #[props(default)]
     parts: Option<Frame>,
+    /// For a button that can be the chosen one: whether it is.
+    #[props(default)]
+    pressed: Option<bool>,
 ) -> Element {
     let env = use_context::<Env>();
     let id = block.id().clone();
@@ -52,7 +55,7 @@ pub(super) fn BlockContent(
             audio(env, &block, src, *autoplay, show_on_canvas.unwrap_or(false), captions)
         }
         BlockKind::Shape { shape, .. } => shape_content(*shape),
-        BlockKind::Button { label, style, .. } => button(&env, label, style.as_ref()),
+        BlockKind::Button { label, style, .. } => button(&env, label, style.as_ref(), pressed),
         BlockKind::Hotspot { shape, feedback, .. } => hotspot(&env, &block, *shape, feedback.as_ref()),
         BlockKind::Embed { html } => embed(html),
         BlockKind::Slider { min, max, step, default_value, variable_id, label, show_value, fill_color, .. } => rsx! {
@@ -74,6 +77,7 @@ pub(super) fn BlockContent(
             scroll_panel(inner_blocks, *scroll_direction, *show_scrollbar, t_ms)
         }
         BlockKind::Svg { src, markup } => svg(&env, src, markup.as_deref()),
+        BlockKind::Chart { .. } => chart(&env, &block),
         BlockKind::Group { children } => rsx! { Children { blocks: children.clone(), t_ms } },
         BlockKind::Container { children, .. } => {
             let flow_parent = FlowParent::of(&block.kind).map(|p| p.reflowed(super::reflowing()));
@@ -273,11 +277,12 @@ fn shape_content(_shape: ShapeKind) -> Element {
 const DEFAULT_BUTTON_TEXT: &str =
     "color:#fff;font:600 16px system-ui,sans-serif;display:flex;align-items:center;justify-content:center;width:100%;height:100%;";
 
-fn button(env: &Env, label: &BlockLocalizedString, style: Option<&TextStyle>) -> Element {
+fn button(env: &Env, label: &BlockLocalizedString, style: Option<&TextStyle>, pressed: Option<bool>) -> Element {
     let text_css = style.map(css::text).unwrap_or_else(|| DEFAULT_BUTTON_TEXT.into());
     rsx! {
         button {
             r#type: "button",
+            "aria-pressed": pressed.map(|p| p.to_string()),
             style: "all:unset;box-sizing:border-box;cursor:pointer;width:100%;height:100%;{text_css}",
             "{html::plain(&env.text(label))}"
         }
@@ -347,6 +352,39 @@ fn svg(env: &Env, src: &str, markup: Option<&str>) -> Element {
     rsx! {
         if let Some(u) = url {
             img { src: "{u}", alt: "", style: "width:100%;height:100%;display:block;" }
+        }
+    }
+}
+
+/// A chart, and its numbers as a table for screen readers.
+fn chart(env: &Env, block: &Block) -> Element {
+    let BlockKind::Chart { chart, title, series, rows, show_values, prefix, suffix, font_size, text_color } = &block.kind else { return rsx! {} };
+    let course = env.course();
+    let theme = &course.theme.colors;
+    let color = |c: &scormcraft_core::Color| crate::theme::resolve_colors(c.as_str(), &course);
+    let say = |s: &BlockLocalizedString| env.text(s).trim().to_owned();
+    let surface = crate::chart::surface(&course, block);
+    let c = crate::chart::Chart {
+        kind: *chart,
+        title: title.as_ref().map(say).unwrap_or_default(),
+        rows: rows.iter().map(|r| crate::chart::Row { label: say(&r.label), values: r.values.clone(), color: r.color.as_ref().map(color) }).collect(),
+        series: series.iter().map(|s| crate::chart::Series { label: say(&s.label), color: s.color.as_ref().map(color) }).collect(),
+        show_values: *show_values,
+        prefix: prefix.clone(),
+        suffix: suffix.clone(),
+        font: *font_size,
+        text: text_color.as_ref().map(color).unwrap_or_else(|| crate::chart::readable(color(&theme.text), &surface)),
+        surface,
+        theme: [&theme.primary, &theme.accent, &theme.secondary].into_iter().map(color).collect(),
+        lang: env.locale.to_string(),
+    };
+    let svg = c.svg(block.base.size.width, block.base.size.height);
+    // The editor's canvas and slide list have no use for it.
+    let table = (!env.editing).then(|| c.table());
+    rsx! {
+        div { style: "width:100%;height:100%;", dangerous_inner_html: "{svg}" }
+        if let Some(t) = table {
+            div { style: "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;", dangerous_inner_html: "{t}" }
         }
     }
 }

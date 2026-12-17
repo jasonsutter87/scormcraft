@@ -29,6 +29,8 @@ pub struct Lms {
     backend: Backend,
     started_ms: f64,
     finished: Rc<Cell<bool>>,
+    /// The LMS didn't save the last report.
+    unsaved: Rc<Cell<bool>>,
 }
 
 #[derive(Clone)]
@@ -58,7 +60,7 @@ impl Lms {
             let opener = window.opener().ok()?.dyn_into::<web_sys::Window>().ok()?;
             find_in(&opener)
         })?;
-        let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::new(Cell::new(false)) };
+        let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
         let [init, ..] = lms::api_calls(api);
         if lms.call(init, &[""]).as_deref() != Some("true") {
             web_sys::console::warn_1(&"scormcraft: the LMS refused to start the session".into());
@@ -71,7 +73,7 @@ impl Lms {
     pub fn from_xapi(start: XapiStart, course: Arc<Course>) -> (Lms, Resume) {
         let state = start.saved_state().and_then(lms::decode_state);
         let link = Link::open(start, course);
-        let lms = Lms { backend: Backend::Xapi(link), started_ms: now_ms(), finished: Rc::new(Cell::new(false)) };
+        let lms = Lms { backend: Backend::Xapi(link), started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
         (lms, Resume { state, location: None })
     }
 
@@ -111,10 +113,33 @@ impl Lms {
                         web_sys::console::warn_1(&format!("scormcraft: the LMS did not accept {element}").into());
                     }
                 }
-                self.call(commit, &[""]);
+                self.unsaved.set(self.call(commit, &[""]).as_deref() == Some("false"));
             }
             Backend::Xapi(link) => link.report(progress),
         }
+    }
+
+    /// Whether something reported hasn't arrived, and is worth sending again.
+    #[cfg(target_arch = "wasm32")]
+    pub fn unsent(&self) -> bool {
+        match &self.backend {
+            Backend::Scorm { .. } => self.unsaved.get() && !self.finished.get(),
+            Backend::Xapi(link) => link.unsent(),
+        }
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub fn finished(&self) -> bool {
+        self.finished.get()
+    }
+
+    /// Send again what didn't arrive, even once the session is over. False
+    /// for a SCORM LMS, which keeps no list: a new report tells it all.
+    #[cfg(target_arch = "wasm32")]
+    pub fn send_again(&self) -> bool {
+        let Backend::Xapi(link) = &self.backend else { return false };
+        link.send_again();
+        true
     }
 
     /// A question was answered and graded. An xAPI LRS is told; SCORM

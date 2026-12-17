@@ -104,6 +104,23 @@ opens. They are never sent to the LMS. A choice is only used if the layout has
 the control to change it back; being muted is not kept. The studio's previews
 keep nothing, so an author sees the course as designed.
 
+## When the connection drops
+
+With `player.worksOffline`, an export (SCORM, xAPI or website) carries
+`scormcraft-offline.js`, a service worker for the package's own folder. When the
+course opens, it saves the package's files in the learner's browser. The network
+still comes first; a saved copy is used only when the host can't be reached.
+Browsers run service workers on `https` addresses only, and may refuse in private
+windows or sandboxed frames; the course then plays as usual, without the copy.
+Files on other sites (a YouTube video, a picture by address) are not saved.
+
+In an LMS, with or without that setting, the player says when the connection
+drops and returns. xAPI statements and the saved place wait in the page and are
+sent in order once the LRS answers; they name the learner, so they are never
+written to the device and are lost if the window is closed first. A SCORM LMS is
+given the learner's progress again. Leaving while offline asks the learner to
+keep the window open instead of ending the session.
+
 ## Look
 
 All optional. Colours left out come from the theme and the scheme.

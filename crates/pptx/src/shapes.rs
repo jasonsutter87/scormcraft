@@ -18,7 +18,7 @@
 use std::collections::HashMap;
 
 use scormcraft_core::schema::{
-    Block, BlockKind, ClipPath, ClipPreset, ClipPresetParams, Fill, ImageBlockFit, ImageCrop, ImageFit, Localized, Position, ShapeKind, Size, VideoProvider,
+    Block, BlockKind, ChartRow, ChartSeries, ClipPath, ClipPreset, ClipPresetParams, Fill, ImageBlockFit, ImageCrop, ImageFit, Localized, Position, ShapeKind, Size, VideoProvider,
 };
 use scormcraft_core::{Color, Id, LocaleKey, MediaSrc};
 use roxmltree::Node;
@@ -670,7 +670,28 @@ impl<'w, 'p> Walker<'w, 'p> {
             let block = self.finish(Block::new(pos, size, kind), cnv, 0.0, part);
             out.push(block);
         } else if uri.contains("chart") {
-            let title = xml::child(data, "chart").and_then(|c| xml::rattr(c, "id")).and_then(|id| part.rels.path(id)).and_then(|p| self.deck.chart_title(&p));
+            let path = xml::child(data, "chart").and_then(|c| xml::rattr(c, "id")).and_then(|id| part.rels.path(id));
+            let (title, found) = path.map(|p| self.deck.chart(&p)).unwrap_or_default();
+            if let Some(f) = found {
+                if f.simplified {
+                    self.note("a chart was simplified: some of it was left out, or is drawn as another kind of chart.");
+                }
+                let locale = self.locale().to_owned();
+                let kind = BlockKind::Chart {
+                    chart: f.kind,
+                    title: f.title.map(|t| loc(&locale, t.chars().take(500).collect::<String>())),
+                    series: f.names.into_iter().map(|n| ChartSeries { label: loc(&locale, n), color: None }).collect(),
+                    rows: f.rows.into_iter().map(|(l, values)| ChartRow { label: loc(&locale, l), values, color: None }).collect(),
+                    show_values: true,
+                    prefix: f.prefix.into(),
+                    suffix: f.suffix.into(),
+                    font_size: (12.0 * self.deck.px_per_pt).clamp(8.0, 60.0),
+                    text_color: Color::try_from(self.pal.text_color().css()).ok(),
+                };
+                let block = self.finish(Block::new(pos, size, kind), cnv, 0.0, part);
+                out.push(block);
+                return;
+            }
             self.note(match &title {
                 Some(t) => format!("the chart \"{}\" was not imported; rebuild it in SCORMCraft.", t.chars().take(60).collect::<String>()),
                 None => "a chart was not imported; rebuild it in SCORMCraft.".into(),

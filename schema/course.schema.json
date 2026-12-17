@@ -134,6 +134,17 @@
             }
           ]
         },
+        "feedbackLayer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A layer of the question's slide shown when the learner picks this, in\nplace of any message or layer of the question's own."
+        },
         "id": {
           "$ref": "#/$defs/Id"
         },
@@ -1005,6 +1016,76 @@
           "required": [
             "type",
             "src"
+          ],
+          "type": "object"
+        },
+        {
+          "description": "Numbers as a picture, with the same numbers as a table for screen readers.",
+          "properties": {
+            "chart": {
+              "$ref": "#/$defs/ChartKind",
+              "default": "column"
+            },
+            "fontSize": {
+              "default": 16.0,
+              "format": "double",
+              "type": "number"
+            },
+            "prefix": {
+              "description": "Before each value, such as `$`.",
+              "type": "string"
+            },
+            "rows": {
+              "items": {
+                "$ref": "#/$defs/ChartRow"
+              },
+              "type": "array"
+            },
+            "series": {
+              "items": {
+                "$ref": "#/$defs/ChartSeries"
+              },
+              "type": "array"
+            },
+            "showValues": {
+              "default": true,
+              "description": "Write the values on the chart where they fit.",
+              "type": "boolean"
+            },
+            "suffix": {
+              "description": "After each value, such as `%`.",
+              "type": "string"
+            },
+            "textColor": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Color"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The colour of its words; the theme's text colour when unset."
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Localized"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "chart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "series",
+            "rows"
           ],
           "type": "object"
         },
@@ -1962,6 +2043,87 @@
         "photographic"
       ],
       "type": "string"
+    },
+    "ChartKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "line"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "column",
+          "description": "Upright bars.",
+          "type": "string"
+        },
+        {
+          "const": "bar",
+          "description": "Bars that lie down, with their labels beside them.",
+          "type": "string"
+        },
+        {
+          "const": "pie",
+          "description": "The first series only, as parts of a whole. Values at or below zero\nhave no slice.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChartRow": {
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The colour of its slice in a pie; picked by the player when unset."
+        },
+        "label": {
+          "$ref": "#/$defs/Localized"
+        },
+        "values": {
+          "description": "One per series, in their order; null where there is none.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "values"
+      ],
+      "type": "object"
+    },
+    "ChartSeries": {
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Picked by the player when unset."
+        },
+        "label": {
+          "$ref": "#/$defs/Localized"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
     },
     "ChromeScheme": {
       "oneOf": [
@@ -4041,7 +4203,7 @@
       "type": "object"
     },
     "PlayerConfig": {
-      "description": "The chrome around every slide.\n\nThe player reads `showCaptions`, `captionStyle`, `resources`, `glossary`\nand `glossaryInText`. The rest are stored only, and each needs its\nbehaviour defined when it is implemented.",
+      "description": "The chrome around every slide.\n\nThe player reads `showCaptions`, `captionStyle`, `resources`, `glossary`\nand `glossaryInText`, and an export acts on `worksOffline`. The rest are stored only, and each needs its\nbehaviour defined when it is implemented.",
       "properties": {
         "autoplay": {
           "default": false,
@@ -4148,6 +4310,10 @@
         },
         "touchGestures": {
           "default": true,
+          "type": "boolean"
+        },
+        "worksOffline": {
+          "description": "The exported course is kept in the learner's browser, to go on working\nwhen the connection drops.",
           "type": "boolean"
         }
       },
@@ -4504,6 +4670,26 @@
             "zones"
           ],
           "type": "object"
+        },
+        {
+          "description": "Put the steps in order. They are stored in the right order; the\nplayer shuffles them.",
+          "properties": {
+            "steps": {
+              "items": {
+                "$ref": "#/$defs/SequenceStep"
+              },
+              "type": "array"
+            },
+            "type": {
+              "const": "sequence",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "steps"
+          ],
+          "type": "object"
         }
       ],
       "properties": {
@@ -4679,6 +4865,17 @@
             }
           ]
         },
+        "correctLayer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A layer of the question's slide shown after a right answer, in place\nof the player's message. Closing it goes on, as Continue does."
+        },
         "incorrect": {
           "anyOf": [
             {
@@ -4688,6 +4885,28 @@
               "type": "null"
             }
           ]
+        },
+        "incorrectLayer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same after a wrong answer with no tries left."
+        },
+        "tryAgainLayer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Id"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same after a wrong answer that can be tried again. Closing it\nclears the answer for the next try."
         }
       },
       "type": "object"
@@ -5124,6 +5343,22 @@
         "both"
       ],
       "type": "string"
+    },
+    "SequenceStep": {
+      "description": "One step of a sequence question.",
+      "properties": {
+        "id": {
+          "$ref": "#/$defs/Id"
+        },
+        "text": {
+          "$ref": "#/$defs/Localized"
+        }
+      },
+      "required": [
+        "id",
+        "text"
+      ],
+      "type": "object"
     },
     "SetOperator": {
       "enum": [
@@ -8147,7 +8382,7 @@
       ]
     }
   },
-  "$id": "urn:scormcraft:course:1.7.0",
+  "$id": "urn:scormcraft:course:1.8.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "a11y": {
@@ -8241,7 +8476,7 @@
       "type": "array"
     },
     "schemaVersion": {
-      "default": "1.7.0",
+      "default": "1.8.0",
       "description": "Format version the document was written in. A document without one\nis read as the current version, which is only right while there has\nnever been a second version.",
       "type": "string"
     },
@@ -8307,6 +8542,6 @@
     "metadata",
     "scenes"
   ],
-  "title": "SCORMCraft course, format 1.7.0",
+  "title": "SCORMCraft course, format 1.8.0",
   "type": "object"
 }

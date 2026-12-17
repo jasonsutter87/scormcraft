@@ -9,7 +9,7 @@ use std::collections::BTreeMap;
 
 use scormcraft_core::schema::{
     AcceptedAnswer, AnswerChoice, Block, BlockKind, ButtonAction, ButtonActionType, FontWeight, ImageBlockFit, Localized, MatchPair,
-    PlacedBox, Position, Question, QuestionBase, QuestionFeedback, QuestionKind, QuestionPlacement, Size, TextAlign, TextStyle, VerticalAlign,
+    PlacedBox, Position, Question, QuestionBase, QuestionFeedback, QuestionKind, QuestionPlacement, SequenceStep, Size, TextAlign, TextStyle, VerticalAlign,
 };
 use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use serde_json::{json, Value};
@@ -346,6 +346,7 @@ fn base(s: &Stem) -> QuestionBase {
     let feedback = (s.correct_feedback.is_some() || s.incorrect_feedback.is_some()).then(|| QuestionFeedback {
         correct: s.correct_feedback.as_deref().map(|t| loc(s.locale, clip(t, 5000))),
         incorrect: s.incorrect_feedback.as_deref().map(|t| loc(s.locale, clip(t, 5000))),
+        ..Default::default()
     });
     QuestionBase {
         id: Id::new(),
@@ -353,7 +354,7 @@ fn base(s: &Stem) -> QuestionBase {
         points: 10.0,
         max_attempts: None,
         incorrect_points: 0.0,
-        feedback,
+        feedback: feedback.map(Box::new),
         remediation: None,
         placement: None,
     }
@@ -374,6 +375,7 @@ pub fn multiple_choice(s: &Stem, choices: Vec<Choice>, allow_multiple: bool) -> 
             text: loc(s.locale, clip(&c.text, 2000)),
             correct: c.correct,
             feedback: c.feedback.map(|f| loc(s.locale, clip(&f, 5000))),
+            feedback_layer: None,
         })
         .collect();
     Question { base: base(s), kind: QuestionKind::MultipleChoice { choices, allow_multiple } }
@@ -399,6 +401,12 @@ pub fn matching(s: &Stem, pairs: &[(String, String)]) -> Question {
         })
         .collect();
     Question { base: base(s), kind: QuestionKind::Matching { pairs } }
+}
+
+/// `steps` are in the right order.
+pub fn sequence(s: &Stem, steps: &[String]) -> Question {
+    let steps = steps.iter().map(|t| SequenceStep { id: Id::with_prefix("step"), text: loc(s.locale, clip(t, 2000)) }).collect();
+    Question { base: base(s), kind: QuestionKind::Sequence { steps } }
 }
 
 #[cfg(test)]

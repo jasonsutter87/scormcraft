@@ -47,7 +47,7 @@ fn part_feedback(q: &mut Question, i: usize) -> Option<&mut Option<LocalizedStri
         QuestionKind::Matching { pairs } => pairs.get_mut(i).map(|p| &mut p.feedback),
         QuestionKind::FillInBlank { accepted_answers, .. } => accepted_answers.get_mut(i).map(|a| &mut a.feedback),
         QuestionKind::DragDrop { zones, .. } => zones.get_mut(i).map(|z| &mut z.feedback),
-        QuestionKind::TrueFalse { .. } => None,
+        QuestionKind::TrueFalse { .. } | QuestionKind::Sequence { .. } => None,
     }
 }
 
@@ -68,7 +68,7 @@ fn parts(q: &Question, locale: &str) -> Vec<(String, String)> {
         QuestionKind::DragDrop { zones, .. } => {
             zones.iter().map(|z| (trf!("When an item is wrongly put in “{answer}”", answer = text(&z.label)), said(&z.feedback))).collect()
         }
-        QuestionKind::TrueFalse { .. } => vec![],
+        QuestionKind::TrueFalse { .. } | QuestionKind::Sequence { .. } => vec![],
     }
 }
 
@@ -90,7 +90,7 @@ pub(super) fn QuestionSettings(slide: Slide, question: Question, locale: String)
             patch_question(doc, &slide, if right { "question.feedback.correct" } else { "question.feedback.incorrect" }, |q| {
                 let mut f = q.base.feedback.take().unwrap_or_default();
                 set_feedback(if right { &mut f.correct } else { &mut f.incorrect }, &loc, v);
-                q.base.feedback = (f != QuestionFeedback::default()).then_some(f);
+                q.base.feedback = (*f != QuestionFeedback::default()).then_some(f);
             });
         }
     };
@@ -137,6 +137,7 @@ pub(super) fn QuestionSettings(slide: Slide, question: Question, locale: String)
                     }
                 }
             }
+            super::feedback_layers::FeedbackLayers { slide: slide.clone(), question: question.clone() }
         }
     }
 }

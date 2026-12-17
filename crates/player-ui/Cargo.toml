@@ -8,17 +8,17 @@ publish.workspace = true
 
 [dependencies]
 serde = { version = "1.0.229", features = ["derive"] }
-scormcraft-platform = { version = "0.2.2", path = "../platform" }
+scormcraft-platform = { version = "0.2.3", path = "../platform" }
 dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks", "document"] }
 gloo-timers = { version = "0.4.0", features = ["futures"] }
 js-sys = "0.3.106"
-scormcraft-a11y = { version = "0.2.2", path = "../a11y" }
-scormcraft-core = { version = "0.2.2", path = "../core" }
-scormcraft-i18n = { version = "0.2.2", path = "../i18n" }
-scormcraft-player = { version = "0.2.2", path = "../player" }
-scormcraft-render = { version = "0.2.2", path = "../render" }
+scormcraft-a11y = { version = "0.2.3", path = "../a11y" }
+scormcraft-core = { version = "0.2.3", path = "../core" }
+scormcraft-i18n = { version = "0.2.3", path = "../i18n" }
+scormcraft-player = { version = "0.2.3", path = "../player" }
+scormcraft-render = { version = "0.2.3", path = "../render" }
 serde_json = "1.0.154"
 wasm-bindgen-futures = "0.4.79"
-web-sys = { version = "0.3.106", features = ["Window", "Storage", "Navigator", "Performance", "console", "Document", "Element", "HtmlMediaElement", "MediaError", "HtmlAudioElement", "HtmlElement", "EventTarget", "Event", "Node", "NodeList", "ScrollIntoViewOptions", "ScrollLogicalPosition", "MediaQueryList", "Location", "Headers", "RequestInit", "Response", "Crypto"] }
+web-sys = { version = "0.3.106", features = ["Window", "Storage", "Navigator", "Performance", "console", "Document", "Element", "HtmlMediaElement", "MediaError", "HtmlAudioElement", "HtmlElement", "EventTarget", "Event", "Node", "NodeList", "ScrollIntoViewOptions", "ScrollLogicalPosition", "MediaQueryList", "Location", "Headers", "RequestInit", "Response", "Crypto", "MessageEvent", "ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration"] }
 
 [dev-dependencies]
