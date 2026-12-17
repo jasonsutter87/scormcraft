@@ -121,13 +121,33 @@ impl Areas {
         Some(((w + line) * scale, (h + line) * scale)).filter(|(w, h)| w.is_finite() && h.is_finite())
     }
 
-    /// The same for a shape looked at once in the whole drawing, so what is
-    /// read for it needs no limit.
-    pub(super) fn covered_once(&self, i: usize, node: Node) -> Option<(f64, f64)> {
+    /// The share of the drawing a shape covers, and how long its outline is,
+    /// in widths and heights of the drawing. Looked at once for each shape, so
+    /// what is read for it needs no limit.
+    pub(super) fn drawn(&self, i: usize, node: Node) -> (f64, f64) {
+        self.once(|| {
+            let shape = self.bounds(node);
+            let covers = self.share(self.covered(i, node), 0.0);
+            let line = match (shape, self.size) {
+                (Some(b), Some((w, h))) => b.length * self.scales[i].unwrap_or(1.0) / (w + h),
+                _ => 0.0,
+            };
+            (covers, line)
+        })
+    }
+
+    /// How long a shape's outline is, at most, in its own units. One that
+    /// can't be told is taken to be some twenty times around the drawing.
+    pub(super) fn length(&self, node: Node) -> f64 {
+        let around = || self.size.map_or(100_000.0, |(w, h)| 40.0 * (w + h));
+        self.once(|| self.bounds(node).map_or_else(around, |b| b.length))
+    }
+
+    fn once<T>(&self, look: impl FnOnce() -> T) -> T {
         let left = self.left.replace(usize::MAX);
-        let covered = self.covered(i, node);
+        let found = look();
         self.left.set(left);
-        covered
+        found
     }
 
     /// The width and height `filter` works on when element `i` uses it, in
@@ -164,21 +184,26 @@ impl Areas {
 
     /// The width and height of what `node` draws, in its own units.
     fn shape(&self, node: Node) -> Option<(f64, f64)> {
+        self.bounds(node).map(|b| b.size())
+    }
+
+    fn bounds(&self, node: Node) -> Option<Bounds> {
         let mut all = Bounds::default();
         for n in node.descendants().filter(Node::is_element) {
             self.read(1)?;
             if n != node && (n.has_attribute("transform") || n.has_attribute("style") && resizes(n.attribute("style")?)) {
                 return None;
             }
-            let num = |a: &str| n.attribute(a).map_or(Some(0.0), |v| v.trim().parse::<f64>().ok());
+            let num = |a: &str| n.attribute(a).map_or(Some(0.0), units);
             match n.tag_name().name() {
                 "g" | "a" | "title" | "desc" | "metadata" => {}
                 "rect" | "image" => {
                     let (x, y) = (num("x")?, num("y")?);
                     // A picture without a size has its own.
-                    let (w, h) = (n.attribute("width")?.trim().parse::<f64>().ok()?, n.attribute("height")?.trim().parse::<f64>().ok()?);
+                    let (w, h) = (units(n.attribute("width")?)?, units(n.attribute("height")?)?);
                     all.add(x, y);
                     all.add(x + w, y + h);
+                    all.length += 2.0 * (w.abs() + h.abs());
                 }
                 "circle" | "ellipse" => {
                     let (cx, cy) = (num("cx")?, num("cy")?);
@@ -187,15 +212,24 @@ impl Areas {
                     let (rx, ry) = (if n.has_attribute("rx") || n.has_attribute("r") { rx } else { ry }, if n.has_attribute("ry") || n.has_attribute("r") { ry } else { rx });
                     all.add(cx - rx, cy - ry);
                     all.add(cx + rx, cy + ry);
+                    all.length += std::f64::consts::TAU * rx.abs().max(ry.abs());
                 }
                 "line" => {
-                    all.add(num("x1")?, num("y1")?);
-                    all.add(num("x2")?, num("y2")?);
+                    let (x1, y1, x2, y2) = (num("x1")?, num("y1")?, num("x2")?, num("y2")?);
+                    all.add(x1, y1);
+                    all.add(x2, y2);
+                    all.length += (x2 - x1).hypot(y2 - y1);
                 }
                 "polygon" | "polyline" => {
                     let points = n.attribute("points")?;
                     self.read(points.len())?;
-                    numbers(points)?.as_chunks::<2>().0.iter().for_each(|p| all.add(p[0], p[1]));
+                    let points = numbers(points)?;
+                    let points = points.as_chunks::<2>().0;
+                    points.iter().for_each(|p| all.add(p[0], p[1]));
+                    all.length += points.windows(2).map(|p| (p[1][0] - p[0][0]).hypot(p[1][1] - p[0][1])).sum::<f64>();
+                    if let (Some(a), Some(b), "polygon") = (points.first(), points.last(), n.tag_name().name()) {
+                        all.length += (a[0] - b[0]).hypot(a[1] - b[1]);
+                    }
                 }
                 "path" => {
                     let d = n.attribute("d").unwrap_or_default();
@@ -205,21 +239,31 @@ impl Areas {
                 _ => return None,
             }
         }
-        Some(all.size())
+        Some(all)
     }
 }
 
+/// A length in the drawing's units.
+fn units(v: &str) -> Option<f64> {
+    v.trim().trim_end_matches("px").parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
 #[derive(Default)]
-struct Bounds(Option<[f64; 4]>);
+struct Bounds {
+    /// Left, top, right, bottom.
+    sides: Option<[f64; 4]>,
+    /// Of the lines, at most.
+    length: f64,
+}
 
 impl Bounds {
     fn add(&mut self, x: f64, y: f64) {
-        let b = self.0.get_or_insert([x, y, x, y]);
+        let b = self.sides.get_or_insert([x, y, x, y]);
         *b = [b[0].min(x), b[1].min(y), b[2].max(x), b[3].max(y)];
     }
 
     fn size(&self) -> (f64, f64) {
-        self.0.map_or((0.0, 0.0), |b| (b[2] - b[0], b[3] - b[1]))
+        self.sides.map_or((0.0, 0.0), |b| (b[2] - b[0], b[3] - b[1]))
     }
 }
 
@@ -228,7 +272,7 @@ impl Bounds {
 fn outline(d: &str, all: &mut Bounds) -> Option<()> {
     let b = d.as_bytes();
     let mut i = 0;
-    let (mut x, mut y, mut start) = (0.0, 0.0, (0.0, 0.0));
+    let (mut x, mut y, mut start): (f64, f64, (f64, f64)) = (0.0, 0.0, (0.0, 0.0));
     let mut command = 0u8;
     // The point that pulled the last curve, which S and T mirror.
     let mut pull: Option<(f64, f64)> = None;
@@ -244,6 +288,7 @@ fn outline(d: &str, all: &mut Bounds) -> Option<()> {
             command = c;
             i += 1;
             if c.eq_ignore_ascii_case(&b'z') {
+                all.length += (start.0 - x).hypot(start.1 - y);
                 (x, y) = start;
                 pull = None;
                 command = 0;
@@ -285,6 +330,12 @@ fn outline(d: &str, all: &mut Bounds) -> Option<()> {
         let (ox, oy) = if relative { (x, y) } else { (0.0, 0.0) };
         let mut point = || Some((ox + number(false)?, oy + number(false)?));
         let mut next_pull = None;
+        // Along the points that pull a curve is at least as far as the curve.
+        let (mut along, mut via): (f64, (f64, f64)) = (0.0, (x, y));
+        let mut past = |p: (f64, f64)| {
+            along += (p.0 - via.0).hypot(p.1 - via.1);
+            via = p;
+        };
         let to = match command.to_ascii_lowercase() {
             b'm' | b'l' => point()?,
             b'h' => (ox + number(false)?, y),
@@ -293,6 +344,8 @@ fn outline(d: &str, all: &mut Bounds) -> Option<()> {
                 let (p, q) = (point()?, point()?);
                 all.add(p.0, p.1);
                 all.add(q.0, q.1);
+                past(p);
+                past(q);
                 next_pull = Some(q);
                 point()?
             }
@@ -301,11 +354,13 @@ fn outline(d: &str, all: &mut Bounds) -> Option<()> {
                     let (px, py) = pull.unwrap_or((x, y));
                     let mirrored = (2.0 * x - px, 2.0 * y - py);
                     all.add(mirrored.0, mirrored.1);
+                    past(mirrored);
                     next_pull = Some(mirrored);
                 }
                 if kind != b't' {
                     let q = point()?;
                     all.add(q.0, q.1);
+                    past(q);
                     next_pull = Some(q);
                 }
                 point()?
@@ -321,10 +376,16 @@ fn outline(d: &str, all: &mut Bounds) -> Option<()> {
                 let far = (2.0 * rx.max(ry)).max((to.0 - x).hypot(to.1 - y));
                 all.add(to.0.min(x) - far, to.1.min(y) - far);
                 all.add(to.0.max(x) + far, to.1.max(y) + far);
+                all.length += std::f64::consts::PI * far.max((to.0 - x).hypot(to.1 - y));
                 to
             }
             _ => return None,
         };
+        past(to);
+        // Moving there draws nothing.
+        if !matches!(command, b'M' | b'm') {
+            all.length += along;
+        }
         pull = next_pull;
         (x, y) = to;
         match command {
@@ -359,6 +420,18 @@ mod tests {
         for odd in ["10 10", "M0 0L5", "M0 0X5 5", "M0 0L1 NaN"] {
             assert_eq!(size_of(odd), None, "{odd}");
         }
+    }
+
+    #[test]
+    fn a_path_is_as_long_as_its_lines() {
+        let long = |d: &str| {
+            let mut b = Bounds::default();
+            outline(d, &mut b).map(|()| b.length.round())
+        };
+        assert_eq!(long("M10 10H110V60H10Z"), Some(300.0));
+        assert_eq!(long("M0 0M50 50l30 40m9 9"), Some(50.0));
+        assert_eq!(long("M0 0C0-10 20-10 20 0"), Some(40.0));
+        assert!(long("M0 0A50 50 0 1 1 1 1").is_some_and(|l| l >= 314.0), "nearly the whole circle");
     }
 
     #[test]

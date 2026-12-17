@@ -73,8 +73,9 @@ struct Queue {
     /// The first and last number of each batch that was sent and not
     /// answered: the LRS has all of it, or nothing.
     unanswered: RefCell<Vec<(u64, u64)>>,
-    /// Statements from before are being sent again: newer ones wait for them.
-    mending: Cell<bool>,
+    /// Statements are on their way: newer ones wait for them, as they may
+    /// have to be sent again.
+    sending: Cell<bool>,
     /// The session is over, and the page may close at any moment.
     leaving: Cell<bool>,
     /// The newest resume state, and whether the LRS is known not to have it.
@@ -88,25 +89,24 @@ struct Queue {
 }
 
 impl Queue {
-    /// Send every waiting statement, in order; `again` when some were sent
-    /// before. Those made while older ones are sent again go after them,
-    /// unless the page may close first.
-    async fn send(&self, again: bool) {
-        if self.mending.get() && !self.leaving.get() {
+    /// Send every waiting statement, in order. Those made while older ones
+    /// are on their way go after them, unless the page may close first.
+    async fn send(&self) {
+        if self.sending.get() && !self.leaving.get() {
             return;
         }
-        let mut mine = again && !self.mending.replace(true);
-        while self.deliver(&mut mine).await && mine && !self.waiting.borrow().is_empty() {}
+        let mine = !self.sending.replace(true);
+        while self.deliver().await && mine && !self.waiting.borrow().is_empty() {}
         if mine {
-            self.mending.set(false);
+            self.sending.set(false);
         }
     }
 
     /// Send what is waiting now; false when the rest has to wait. When the LRS
     /// refuses a batch, each half is tried, down to the statement it finds
     /// fault with: that one is lost, or did arrive the last time, though its
-    /// answer didn't (409). `mine` is set when this starts sending again.
-    async fn deliver(&self, mine: &mut bool) -> bool {
+    /// answer didn't (409).
+    async fn deliver(&self) -> bool {
         let mut batches = self.batches();
         let mut refusals = 0;
         while let Some(mut batch) = batches.pop() {
@@ -124,7 +124,6 @@ impl Queue {
                 Sending::Refused(409) if self.unanswered.borrow().iter().any(|(a, b)| *a <= first && last <= *b) => {}
                 Sending::Refused(_) if batch.len() > 1 && refusals < MAX_REFUSALS => {
                     refusals += 1;
-                    *mine |= !self.mending.replace(true);
                     let second = batch.split_off(batch.len() / 2);
                     batches.extend([second, batch]);
                 }
@@ -212,7 +211,7 @@ impl Link {
             waiting: RefCell::default(),
             made: Cell::new(0),
             unanswered: RefCell::default(),
-            mending: Cell::new(false),
+            sending: Cell::new(false),
             leaving: Cell::new(false),
             state: RefCell::default(),
             state_unsaved: Cell::new(false),
@@ -283,7 +282,7 @@ impl Link {
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn send_again(&self) {
         self.run(|queue| async move {
-            queue.send(true).await;
+            queue.send().await;
             if queue.state_unsaved.get() {
                 let state = queue.state.borrow().clone();
                 queue.save_state(state).await;
@@ -332,7 +331,7 @@ impl Link {
             let n = self.queue.made.replace(self.queue.made.get() + 1);
             (n, xapi::statement(&self.launch, *verb, object, outcome, &uuid(), &stamp, &lang))
         }));
-        self.run(|queue| async move { queue.send(false).await });
+        self.run(|queue| async move { queue.send().await });
     }
 
     /// Do `work` in the background, counted as on its way until it is done.

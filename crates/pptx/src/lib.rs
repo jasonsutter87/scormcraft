@@ -162,15 +162,23 @@ pub fn import_limited(bytes: &[u8], max_expanded: u64) -> Result<Imported, Impor
             Some((path.as_str(), doc))
         })
         .collect();
+    // Many masters may name one theme: it is read once.
+    let mut themes: HashMap<String, color::Theme> = HashMap::new();
+    let mut theme_of = |part: &slide::Loaded| {
+        let path = pkg.resolve_key(&part.rels.first_of("theme")?)?;
+        if !themes.contains_key(path) {
+            let text = xml::decode(pkg.get(path)?);
+            let theme = color::Theme::parse(deck.spend(xml::reading(&text)).then_some(text.as_ref()));
+            themes.insert(path.to_owned(), theme);
+        }
+        themes.get(path).cloned()
+    };
     let shared = slide::Shared {
         presentation: &pres_doc,
         sheets: parts.iter().map(|(path, part)| (path.as_str(), slide::Sheet::new(part, docs.get(path.as_str())))).collect(),
         themes: parts
             .iter()
-            .filter_map(|(path, part)| {
-                let text = xml::decode(pkg.get(&part.rels.first_of("theme")?)?);
-                Some((path.as_str(), color::Theme::parse(Some(&text))))
-            })
+            .filter_map(|(path, part)| Some((path.as_str(), theme_of(part)?)))
             .collect(),
     };
 
