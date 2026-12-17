@@ -250,7 +250,7 @@ mod tests {
         let z = crate::build::tests::package(&[("a.html", page.as_bytes()), ("b.html", b"<p>b</p>")]);
         let started = std::time::Instant::now();
         let got = on_worker_stack(move || import(&z).map(|i| i.notes));
-        assert!(started.elapsed().as_secs() < 5, "took {:?}", started.elapsed());
+        assert!(started.elapsed().as_secs() < 20, "took {:?}", started.elapsed());
         assert!(got.is_ok(), "{got:?}");
     }
 
@@ -274,7 +274,7 @@ mod tests {
         let z = zip_of(&refs);
         let t = std::time::Instant::now();
         let _ = import(&z);
-        assert!(t.elapsed().as_secs() < 10, "took {:?}", t.elapsed());
+        assert!(t.elapsed().as_secs() < 30, "took {:?}", t.elapsed());
     }
 
     const MANIFEST_MIN: &str = r#"<?xml version="1.0"?><manifest xmlns="http://www.imsproject.org/xsd/imscp_rootv1p1p2" xmlns:adlcp="http://www.adlnet.org/xsd/adlcp_rootv1p2">

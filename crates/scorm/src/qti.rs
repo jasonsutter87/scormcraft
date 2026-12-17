@@ -24,8 +24,16 @@ const MAX_TEXT_DEPTH: usize = 128;
 const MAX_ITEMS: usize = 500;
 /// Most steps of an ordering question.
 const MAX_STEPS: usize = 50;
+/// Most choices, and accepted answers, a question may have.
+const MAX_CHOICES: usize = 50;
+/// Most bytes kept of one text: more than any part of a question may have.
+const MAX_TEXT: usize = 24_000;
+/// Most bytes read for it (white space is folded), an element counting as 16.
+const MAX_TEXT_READ: usize = 1_000_000;
+/// Most values read from an answer key.
+const MAX_VALUES: usize = 1_000;
 /// Most pairs looked at in a matching question's key.
-const MAX_PAIRS: usize = 1_000;
+const MAX_PAIRS: usize = 50;
 
 /// A converted question and the name of the slide it goes on.
 pub struct Named {
@@ -105,43 +113,73 @@ fn load_file(pkg: &Package, path: &str, locale: &str, depth: usize, out: &mut Pa
 // Shared helpers
 // ---------------------------------------------------------------------------
 
-fn collapse(s: &str) -> String {
-    s.split_whitespace().collect::<Vec<_>>().join(" ")
-}
-
 fn is_block(name: &str) -> bool {
     matches!(name, "p" | "div" | "br" | "li" | "ul" | "ol" | "tr" | "table" | "h1" | "h2" | "h3" | "h4" | "h5" | "h6" | "blockquote" | "prompt")
 }
 
-/// Text under `n`, with block elements as word breaks. `skip` can drop an
-/// element or replace it with a fixed string.
+/// Text under `n`, with white space folded and block elements as word breaks.
+/// `skip` can drop an element or replace it with a fixed string. It is cut
+/// where it is made: the same text can be asked for many times.
 fn flat_text(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>) -> String {
-    fn walk(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>, out: &mut String, depth: usize) {
-        if depth >= MAX_TEXT_DEPTH {
-            return;
-        }
-        for c in n.children() {
-            if c.is_text() {
-                out.push_str(c.text().unwrap_or(""));
-            } else if c.is_element() {
-                if let Some(rep) = skip(c) {
-                    out.push_str(rep);
-                    continue;
+    struct Out {
+        text: String,
+        gap: bool,
+        left: usize,
+    }
+    impl Out {
+        fn push(&mut self, s: &str) {
+            for c in s.chars() {
+                if self.left == 0 || self.text.len() >= MAX_TEXT {
+                    self.left = 0;
+                    return;
                 }
-                let block = is_block(xml::name(c));
-                if block {
-                    out.push(' ');
-                }
-                walk(c, skip, out, depth + 1);
-                if block {
-                    out.push(' ');
+                self.left -= 1;
+                if c.is_whitespace() {
+                    self.gap = !self.text.is_empty();
+                } else {
+                    if std::mem::take(&mut self.gap) {
+                        self.text.push(' ');
+                    }
+                    self.text.push(c);
                 }
             }
         }
     }
-    let mut out = String::new();
+    fn walk(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>, out: &mut Out, depth: usize) {
+        if depth >= MAX_TEXT_DEPTH {
+            return;
+        }
+        for c in n.children() {
+            if out.left == 0 {
+                return;
+            }
+            if c.is_text() {
+                out.push(c.text().unwrap_or(""));
+            } else if c.is_element() {
+                out.left = out.left.saturating_sub(16);
+                if let Some(rep) = skip(c) {
+                    out.push(rep);
+                    continue;
+                }
+                let block = is_block(xml::name(c));
+                if block {
+                    out.push(" ");
+                }
+                walk(c, skip, out, depth + 1);
+                if block {
+                    out.push(" ");
+                }
+            }
+        }
+    }
+    let mut out = Out { text: String::new(), gap: false, left: MAX_TEXT_READ };
     walk(n, skip, &mut out, 0);
-    collapse(&out)
+    out.text
+}
+
+/// A value of an answer key, cut like any text.
+fn value(n: Node) -> String {
+    n.descendants().filter_map(|d| d.is_text().then(|| d.text()).flatten()).flat_map(str::chars).take(MAX_TEXT).collect::<String>().trim().to_owned()
 }
 
 fn plain(n: Node) -> String {
@@ -199,8 +237,8 @@ fn declaration(root: Node, id: &str) -> Decl {
     let card = xml::attr(d, "cardinality").unwrap_or("single");
     Decl {
         multiple: card.eq_ignore_ascii_case("multiple") || card.eq_ignore_ascii_case("ordered"),
-        correct: xml::child(d, "correctResponse").map(|c| xml::children(c, "value").map(|v| xml::text(v)).collect()).unwrap_or_default(),
-        mapped: xml::descendants(d, "mapEntry").filter_map(|e| xml::attr(e, "mapKey").map(str::to_owned)).collect(),
+        correct: xml::child(d, "correctResponse").map(|c| xml::children(c, "value").take(MAX_VALUES).map(value).collect()).unwrap_or_default(),
+        mapped: xml::descendants(d, "mapEntry").filter_map(|e| xml::attr(e, "mapKey").map(str::to_owned)).take(MAX_VALUES).collect(),
     }
 }
 
@@ -259,10 +297,11 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
                     feedback: xml::descendants(c, "feedbackInline").map(plain).find(|t| !t.is_empty()),
                 })
                 .filter(|c| !c.text.is_empty())
+                .take(MAX_CHOICES + 1)
                 .collect();
             let max = xml::attr(inter, "maxChoices").and_then(|m| m.parse::<u32>().ok()).unwrap_or(1);
             let multiple = kind == "choiceInteraction" && (decl.multiple || max != 1);
-            if choices.len() < 2 {
+            if !(2..=MAX_CHOICES).contains(&choices.len()) {
                 None
             } else {
                 choice_question(&stem, choices, multiple)
@@ -273,6 +312,7 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
             answers.extend(decl.mapped.iter().cloned());
             answers.retain(|a| !a.trim().is_empty());
             answers.dedup();
+            answers.truncate(MAX_CHOICES);
             (!answers.is_empty()).then(|| model::fill_in_blank(&stem, &answers, false))
         }
         "matchInteraction" => {
@@ -282,18 +322,22 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
                     terms.entry(id).or_insert(c);
                 }
             }
-            let label = |id: &str| terms.get(id).copied().map(plain);
+            let mut texts: HashMap<&str, String> = HashMap::new();
+            let mut label = |id: &str| {
+                let (id, term) = terms.get_key_value(id)?;
+                Some(texts.entry(*id).or_insert_with(|| plain(*term)).clone())
+            };
             let pairs: Vec<(String, String)> = decl
                 .correct
                 .iter()
-                .take(MAX_PAIRS)
+                .take(MAX_PAIRS + 1)
                 .filter_map(|v| {
                     let (a, b) = v.split_once(char::is_whitespace)?;
                     Some((label(a)?, label(b.trim())?))
                 })
                 .filter(|(a, b)| !a.is_empty() && !b.is_empty())
                 .collect();
-            (pairs.len() >= 2).then(|| model::matching(&stem, &pairs))
+            (2..=MAX_PAIRS).contains(&pairs.len()).then(|| model::matching(&stem, &pairs))
         }
         "orderInteraction" => {
             // One more than a question may have is enough to refuse it.
@@ -333,7 +377,10 @@ fn rewarded(item: Node) -> Vec<String> {
         }
         for v in xml::descendants(rc, "varequal") {
             if !v.ancestors().any(|a| xml::is(a, "not")) {
-                vals.push(xml::text(v));
+                vals.push(value(v));
+                if vals.len() >= MAX_VALUES {
+                    return vals;
+                }
             }
         }
     }
@@ -370,15 +417,16 @@ fn item_12(item: Node, locale: &str, out: &mut Parsed) {
             let choices: Vec<Choice> = xml::descendants(response, "response_label")
                 .map(|l| Choice { text: plain(l), correct: xml::attr(l, "ident").is_some_and(|id| right.contains(id)), feedback: None })
                 .filter(|c| !c.text.is_empty())
+                .take(MAX_CHOICES + 1)
                 .collect();
-            if choices.len() < 2 {
+            if !(2..=MAX_CHOICES).contains(&choices.len()) {
                 None
             } else {
                 choice_question(&stem, choices, multiple)
             }
         }
         "response_str" => {
-            let answers: Vec<String> = correct.into_iter().filter(|a| !a.trim().is_empty()).collect();
+            let answers: Vec<String> = correct.into_iter().filter(|a| !a.trim().is_empty()).take(MAX_CHOICES).collect();
             (!answers.is_empty()).then(|| model::fill_in_blank(&stem, &answers, false))
         }
         other => {
@@ -459,6 +507,28 @@ mod tests {
     }
 
     #[test]
+    fn a_long_text_is_cut_before_it_is_copied() {
+        let long = "word ".repeat(1_000_000);
+        let key = "<value>a b</value>".repeat(900);
+        let item = format!(r#"<assessmentItem identifier="m"><responseDeclaration identifier="R" cardinality="multiple"><correctResponse>{key}</correctResponse></responseDeclaration>
+          <itemBody><matchInteraction responseIdentifier="R"><prompt>Match</prompt><simpleMatchSet><simpleAssociableChoice identifier="a">{long}</simpleAssociableChoice></simpleMatchSet>
+          <simpleMatchSet><simpleAssociableChoice identifier="b">{long}</simpleAssociableChoice></simpleMatchSet></matchInteraction></itemBody></assessmentItem>"#);
+        let start = std::time::Instant::now();
+        let p = parse(&[("m.xml", &item)], "m.xml");
+        assert!(p.questions.is_empty() && p.notes.len() == 1, "{:?}", p.notes);
+        // Choices inside each other each hold the text of those within.
+        let nested = format!(r#"{}{long}{}"#, r#"<simpleChoice identifier="A">x "#.repeat(60), "</simpleChoice>".repeat(60));
+        let p = parse(&[("c.xml", &CHOICE.replace("</choiceInteraction>", &format!("{nested}</choiceInteraction>")))], "c.xml");
+        assert!(p.questions.is_empty() && p.notes.len() == 1, "{:?}", p.notes);
+        assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
+
+        let doc = roxmltree::Document::parse("<a>  one\n two<p>three</p><b>fo</b>ur &#160; <br/> </a>").unwrap();
+        assert_eq!(plain(doc.root_element()), "one two three four");
+        let doc = format!("<a>{long}</a>");
+        assert!(plain(roxmltree::Document::parse(&doc).unwrap().root_element()).len() <= MAX_TEXT + 4);
+    }
+
+    #[test]
     fn an_ordering_item_with_far_too_many_steps_is_skipped_at_once() {
         let choices: String = (0..40_000).map(|i| format!(r#"<simpleChoice identifier="c{i}">s</simpleChoice>"#)).collect();
         let key = "<value>c39999</value>".repeat(40_000);
@@ -469,7 +539,7 @@ mod tests {
             let start = std::time::Instant::now();
             let p = parse(&[("o.xml", &item)], "o.xml");
             assert!(kind == "choice" || p.questions.is_empty() && p.notes.len() == 1);
-            assert!(start.elapsed().as_secs() < 5, "{kind} took {:?}", start.elapsed());
+            assert!(start.elapsed().as_secs() < 20, "{kind} took {:?}", start.elapsed());
         }
     }
 

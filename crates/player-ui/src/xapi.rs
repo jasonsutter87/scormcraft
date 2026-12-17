@@ -59,8 +59,10 @@ const MAX_KEEPALIVE: usize = 60_000;
 /// What the LRS is still to be told.
 struct Queue {
     launch: Launch,
-    /// Statements to send, oldest first.
-    waiting: RefCell<Vec<serde_json::Value>>,
+    /// Statements to send, oldest first, numbered as they were made: tries
+    /// can overlap, and what comes back goes in its old place.
+    waiting: RefCell<Vec<(u64, serde_json::Value)>>,
+    made: Cell<u64>,
     /// The newest resume state, and whether the LRS is known not to have it.
     state: RefCell<String>,
     state_unsaved: Cell<bool>,
@@ -72,62 +74,45 @@ struct Queue {
 }
 
 impl Queue {
-    /// Send every waiting statement, in order.
+    /// Send every waiting statement, in order. When the LRS refuses a batch,
+    /// each half is tried, down to the statement it finds fault with: that
+    /// one is lost, or did arrive the last time, though its answer didn't (409).
     async fn send(&self) {
-        let batch = self.waiting.take();
-        if batch.is_empty() {
-            return;
-        }
-        match self.post(&batch).await {
-            Sending::Later => self.put_back(batch),
-            // One of them did arrive the last time, though its answer didn't:
-            // the LRS refuses the lot. On their own, only that one is refused.
-            Sending::Refused(409) if batch.len() > 1 => {
-                self.one_by_one(batch).await;
+        let mut batches = vec![self.waiting.take()];
+        while let Some(mut batch) = batches.pop() {
+            if batch.is_empty() {
+                continue;
             }
-            // So is one that the LRS finds fault with.
-            Sending::Refused(_) if batch.len() > 1 => self.one_by_one(batch).await,
-            Sending::Refused(409) | Sending::Done => {}
-            Sending::Refused(_) => self.lost.set(true),
-        }
-    }
-
-    async fn one_by_one(&self, batch: Vec<serde_json::Value>) {
-        for (i, one) in batch.iter().enumerate() {
-            match self.post(std::slice::from_ref(one)).await {
+            match self.post(&batch).await {
+                Sending::Done => {}
                 Sending::Later => {
-                    self.put_back(batch[i..].to_vec());
+                    batches.push(batch);
+                    self.put(batches.into_iter().flatten());
                     return;
                 }
-                Sending::Refused(409) | Sending::Done => {}
+                Sending::Refused(_) if batch.len() > 1 => {
+                    let second = batch.split_off(batch.len() / 2);
+                    batches.extend([second, batch]);
+                }
+                Sending::Refused(409) => {}
                 Sending::Refused(_) => self.lost.set(true),
             }
         }
     }
 
-    async fn post(&self, batch: &[serde_json::Value]) -> Sending {
-        let body = serde_json::to_string(batch).unwrap_or_default();
+    async fn post(&self, batch: &[(u64, serde_json::Value)]) -> Sending {
+        let body = serde_json::to_string(&batch.iter().map(|(_, s)| s).collect::<Vec<_>>()).unwrap_or_default();
         fetch_body(&self.launch, "POST", &xapi::statements_url(&self.launch), "application/json", &body).await
     }
 
-    fn put_last(&self, due: impl Iterator<Item = serde_json::Value>) {
+    /// Add statements to the list, each in its place. Over the limit the
+    /// oldest go first: the newest say how the course ended.
+    fn put(&self, more: impl Iterator<Item = (u64, serde_json::Value)>) {
         let mut waiting = self.waiting.borrow_mut();
-        waiting.extend(due);
-        Self::cut(&mut waiting);
-    }
-
-    /// Back in front of anything said since.
-    fn put_back(&self, mut batch: Vec<serde_json::Value>) {
-        let mut waiting = self.waiting.borrow_mut();
-        batch.append(&mut waiting);
-        Self::cut(&mut batch);
-        *waiting = batch;
-    }
-
-    /// The oldest go first: the newest say how the course ended.
-    fn cut(list: &mut Vec<serde_json::Value>) {
-        let over = list.len().saturating_sub(MAX_WAITING);
-        list.drain(..over);
+        waiting.extend(more);
+        waiting.sort_by_key(|(n, _)| *n);
+        let over = waiting.len().saturating_sub(MAX_WAITING);
+        waiting.drain(..over);
     }
 
     async fn save_state(&self, state: String) {
@@ -157,6 +142,7 @@ impl Link {
         let queue = Rc::new(Queue {
             launch: start.launch.clone(),
             waiting: RefCell::default(),
+            made: Cell::new(0),
             state: RefCell::default(),
             state_unsaved: Cell::new(false),
             busy: Cell::new(0),
@@ -196,6 +182,12 @@ impl Link {
     fn title(&self) -> String {
         let lang = self.lang();
         self.course.metadata.title.resolve(&lang, &lang).unwrap_or("Course").to_owned()
+    }
+
+    /// Whether a request is on its way.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn busy(&self) -> bool {
+        self.queue.busy.get() > 0
     }
 
     #[cfg(target_arch = "wasm32")]
@@ -264,7 +256,10 @@ impl Link {
     fn send(&self, due: Vec<(Verb, Object, Outcome)>) {
         let lang = self.lang();
         let stamp = js_sys::Date::new_0().to_iso_string().as_string().unwrap_or_default();
-        self.queue.put_last(due.iter().map(|(verb, object, outcome)| xapi::statement(&self.launch, *verb, object, outcome, &uuid(), &stamp, &lang)));
+        self.queue.put(due.iter().map(|(verb, object, outcome)| {
+            let n = self.queue.made.replace(self.queue.made.get() + 1);
+            (n, xapi::statement(&self.launch, *verb, object, outcome, &uuid(), &stamp, &lang))
+        }));
         self.run(|queue| async move { queue.send().await });
     }
 
@@ -302,12 +297,25 @@ fn headers(launch: &Launch, content_type: Option<&str>) -> Option<Headers> {
     Some(h)
 }
 
+/// How long to wait for the LRS's answer before trying again, in milliseconds.
+const MAX_WAIT: f64 = 30_000.0;
+
+/// What ends a request that is never answered; older browsers have none.
+fn give_up() -> Option<JsValue> {
+    let signals = js_sys::Reflect::get(&js_sys::global(), &"AbortSignal".into()).ok()?;
+    let timeout = js_sys::Reflect::get(&signals, &"timeout".into()).ok()?.dyn_into::<js_sys::Function>().ok()?;
+    timeout.call1(&signals, &MAX_WAIT.into()).ok()
+}
+
 async fn fetch(launch: &Launch, method: &str, url: &str, body: Option<(&str, &str)>) -> Result<Response, Sending> {
     let init = RequestInit::new();
     init.set_method(method);
     // web-sys keeps `keepalive` behind its unstable APIs; it is a plain field.
     if body.is_none_or(|(_, text)| text.len() < MAX_KEEPALIVE) {
         let _ = js_sys::Reflect::set(&init, &"keepalive".into(), &JsValue::TRUE);
+    }
+    if let Some(signal) = give_up() {
+        let _ = js_sys::Reflect::set(&init, &"signal".into(), &signal);
     }
     init.set_headers(&headers(launch, body.map(|b| b.0)).ok_or(Sending::Refused(0))?.into());
     if let Some((_, text)) = body {

@@ -14,14 +14,18 @@ pub struct Notes {
 
 impl Notes {
     pub fn push(&mut self, note: impl Into<String>) {
-        if self.kept.len() >= MAX_NOTES {
-            self.more += 1;
-            return;
-        }
         let mut note = note.into();
         if let Some((at, _)) = note.char_indices().nth(MAX_NOTE_CHARS) {
             note.truncate(at);
             note.push('…');
+        }
+        // Said once is enough, and leaves room for the others.
+        if self.kept.contains(&note) {
+            return;
+        }
+        if self.kept.len() >= MAX_NOTES {
+            self.more += 1;
+            return;
         }
         self.kept.push(note);
     }
@@ -72,7 +76,7 @@ mod tests {
     fn notes_stop_growing_and_say_so() {
         let mut n = Notes::default();
         n.extend((0..1_000).map(|i| format!("note {i}")));
-        let mut all = Notes::from(vec!["é".repeat(5_000)]);
+        let mut all = Notes::from(vec!["é".repeat(5_000); 500]);
         all.append(n);
         let all = all.into_vec();
         assert_eq!(all.len(), MAX_NOTES + 1);
