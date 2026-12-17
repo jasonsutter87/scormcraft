@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use roxmltree::{Document, Node, ParsingOptions};
 
-use super::drawing_area::{growth, numbers_in, Areas, Looks, SIZES};
+use super::drawing_area::{growth, number, numbers_in, views, Areas, Looks, SIZES};
 
 /// What each element past those written costs, in the units of
 /// [`crate::limits::MAX_SLIDE_WEIGHT`].
@@ -26,10 +26,9 @@ const FILTER: u64 = 2_200;
 /// is in the mask, and one of `opacity` or a blend: each is drawn apart first.
 const MASK: u64 = 100;
 const LAYER: u64 = 10;
-/// How many dashes, how long a line (in widths and heights of the drawing),
-/// how many letters, and how many colours of a gradient take as long as one
-/// element, as timed in Chrome.
-const DASHES: f64 = 50.0;
+/// How long a line (in widths and heights of the drawing), how many letters,
+/// and how many colours of a gradient take as long as one element, as timed
+/// in Chrome.
 const LINES: f64 = 3.0;
 const LETTERS: f64 = 50.0;
 const COLOURS: usize = 100;
@@ -39,7 +38,7 @@ const PAINT: f64 = 3.0;
 const SHADED: f64 = 12.0;
 /// What a shadow, or a gradient of a style sheet's own, counts as.
 const SHADOW: u64 = 12;
-/// Pixels across and down a large screen, for lines measured in those.
+/// Pixels across a large screen, for lines measured in those.
 const SCREEN: f64 = 4_000.0;
 /// A line that crosses itself is dearer the longer it is: this many times
 /// its length squared.
@@ -60,6 +59,8 @@ pub fn weight(markup: &str) -> u64 {
         let lower = markup.to_ascii_lowercase();
         if !lower.contains("data:") && !lower.contains("filter") && !lower.contains("dasharray")
             && !lower.contains("shadow") && !lower.contains("gradient(") && !lower.contains("path(")
+            // Letters with a very wide line take long however few they are.
+            && !(lower.contains("text") && lower.contains("stroke"))
             && markup.len() <= SHORT && markup.matches('<').count() <= FEW {
             return 0;
         }
@@ -232,7 +233,7 @@ fn count(doc: &Document) -> Option<u64> {
     };
     let mut looks = Looks::new(nodes.len());
     // What the steps of an animation make larger, for all that are animated.
-    let (mut moving, mut steps_grow) = (vec![false; nodes.len()], Some(1.0f64));
+    let (mut moving, mut steps_grow, mut steps_turn) = (vec![false; nodes.len()], Some(1.0f64), false);
     let styles = || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style")));
     // How far past its steps an animation goes.
     let past = styles().try_fold(1.0, |most: f64, css| overshoot(css).map(|o| most.max(o)));
@@ -259,21 +260,30 @@ fn count(doc: &Document) -> Option<u64> {
         for (selectors, step, given) in sizes(sheet)? {
             let (to, any) = if step { (Vec::new(), true) } else { chosen(&selectors)? };
             // All a rule does, then once for each element.
-            let (size, by, animated) = summed(&given, past);
+            let Does { size, by, turns, strokes, animates } = summed(&given, past, &mut looks);
             if step {
+                steps_turn |= turns;
+                looks.all_stroked |= strokes;
                 steps_grow = steps_grow.zip(by).map(|(a, b)| a.max(b));
                 looks.any_size |= size;
                 continue;
             }
             if any {
                 looks.any_size |= size;
-                if animated || by != Some(1.0) {
+                looks.all_turned |= turns;
+                looks.all_stroked |= strokes;
+                if animates {
+                    moving.fill(true);
+                }
+                if animates || by != Some(1.0) {
                     looks.all = None;
                 }
             }
             for &i in &to {
                 looks.sized[i] |= size;
-                moving[i] |= animated;
+                looks.turned[i] |= turns;
+                looks.stroked[i] |= strokes;
+                moving[i] |= animates;
                 looks.grow(i, by);
             }
         }
@@ -281,9 +291,11 @@ fn count(doc: &Document) -> Option<u64> {
     let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent_element().and_then(|p| index.get(&p.id()).copied())).collect();
     for (i, n) in nodes.iter().enumerate() {
         if let Some(css) = n.attribute("style") {
-            let (size, by, animated) = summed(&settings(&spelt_out(css)?)?, past);
+            let Does { size, by, turns, strokes, animates } = summed(&settings(&spelt_out(css)?)?, past, &mut looks);
             looks.sized[i] |= size;
-            moving[i] |= animated;
+            looks.turned[i] |= turns;
+            looks.stroked[i] |= strokes;
+            moving[i] |= animates;
             looks.grow(i, by);
         }
         if moves(n) {
@@ -294,7 +306,10 @@ fn count(doc: &Document) -> Option<u64> {
             looks.animated(n, parents[i].map(|p| (p, nodes[p])));
         }
     }
-    moving.iter().enumerate().filter(|(_, m)| **m).for_each(|(i, _)| looks.grow(i, steps_grow));
+    for (i, _) in moving.iter().enumerate().filter(|(_, m)| **m) {
+        looks.grow(i, steps_grow);
+        looks.turned[i] |= steps_turn;
+    }
     // Colours from a gradient are looked up, not drawn again.
     let gradient = |t: usize| nodes[t].tag_name().name().ends_with("Gradient");
     let target = |id: &str| ids.get(id).copied().filter(|&t| !gradient(t));
@@ -317,6 +332,10 @@ fn count(doc: &Document) -> Option<u64> {
     let mut corners: Vec<u64> = nodes.iter().map(|n| ["d", "points"].iter().filter_map(|a| n.attribute(*a)).map(|v| v.len() as u64 / 4).sum::<u64>() + 2).collect();
     let all_corners: u64 = corners.iter().sum();
     let mut draws: Vec<Draws> = nodes.iter().map(|_| Draws::default()).collect();
+    // Each thing that moves is looked at again for every picture.
+    for (i, n) in nodes.iter().enumerate() {
+        draws[i].extra = u64::from(moving[i]) + u64::from(moves(n));
+    }
     let mut uses: Vec<bool> = nodes.iter().map(|n| n.tag_name().name() == "use").collect();
     // Children come after their parents.
     for i in (0..nodes.len()).rev() {
@@ -341,6 +360,14 @@ fn count(doc: &Document) -> Option<u64> {
             looks.grow(t, None);
         }
     }
+    // Letters with a line around them, their own or that of something around.
+    let mut stroked = std::mem::take(&mut looks.stroked);
+    for (i, n) in nodes.iter().enumerate() {
+        stroked[i] |= parents[i].is_some_and(|p| stroked[p]) || n.attribute("stroke").is_some_and(|s| !matches!(s.trim(), "none" | "transparent"));
+        // What a `use` shows takes its line.
+        looks.all_stroked |= stroked[i] && uses[i];
+    }
+    let all_stroked = looks.all_stroked || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style"))).any(|s| s.to_ascii_lowercase().contains("text-stroke"));
     let areas = Areas::of(&nodes, &parents, &sheets, &again, looks);
     // An animation may change a filter's step from anywhere in the drawing.
     let aimed = nodes.iter().any(|n| moves(n) && n.attributes().any(|a| a.name() == "href"));
@@ -397,17 +424,18 @@ fn count(doc: &Document) -> Option<u64> {
         draws[*i].extra = draws[*i].extra.saturating_add(cost.ceil() as u64);
     }
     // Dashes pass on to what is inside, and an animation's are its parent's.
+    let share = views(&nodes).map(|(least, _)| least / 100.0);
     let mut dashes: Vec<Option<Dash>> = vec![None; nodes.len()];
     let mut any_dash: Option<Dash> = None;
     for (how, value) in &anywhere {
         if *how == By::Dash {
-            any_dash = Dash::closer(any_dash, Dash::read(value)?);
+            any_dash = Dash::closer(any_dash, Dash::read(value, share)?);
         }
     }
     for (i, how, value) in &refs {
         if *how == By::Dash {
             let of = if moves(&nodes[*i]) { parents[*i].unwrap_or(0) } else { *i };
-            dashes[of] = Dash::closer(dashes[of], Dash::read(value)?);
+            dashes[of] = Dash::closer(dashes[of], Dash::read(value, share)?);
             // An animation may change it from anywhere, and what a `use`
             // shows takes the dashes of the `use`.
             if aimed && moves(&nodes[*i]) || uses[of] {
@@ -467,18 +495,31 @@ fn count(doc: &Document) -> Option<u64> {
             },
         };
         part += letters / LETTERS;
+        if letters > 0.0 && (all_stroked || stroked[i]) {
+            part += letters * areas.outlined(i, free[i], on_screen);
+        }
         if matches!(name, "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image" | "text") {
             let drawn = areas.drawn(i, *n, moved.get(&i).copied(), free[i]);
             part += drawn.covers * if shaded[i] { SHADED } else { PAINT } + drawn.line / LINES + drawn.line * drawn.line * CROSSINGS;
-            if let Some(dash) = dashes[i] {
-                let length = match n.attribute("pathLength").map(|l| l.trim().parse::<f64>()) {
-                    None => drawn.length,
+            if let Some(dash) = dashes[i].filter(|_| name != "text") {
+                let (length, small) = match n.attribute("pathLength").map(number) {
+                    None => (drawn.length, Some(dash.small)),
                     // As long as it says it is.
-                    Some(Ok(l)) if l > 0.0 => l,
+                    Some(Some(l)) if l > 0.0 => (l, None),
                     Some(_) => return None,
                 };
-                let length = if on_screen { length.max(drawn.line * SCREEN) } else { length };
-                part += (length / dash.every * dash.parts).min(MAX_DASHES) / DASHES;
+                let length = if on_screen { length.max(areas.on_screen(i, free[i], &drawn, SCREEN)) } else { length };
+                let n = dash.number(length);
+                part += n * areas.dash(i, free[i], on_screen, small, n);
+            }
+        }
+        // Letters in a part of a text have the dashes of that part.
+        if let Some(dash) = dashes[i].filter(|_| matches!(name, "text" | "tspan" | "textPath" | "a")) {
+            let letters = n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).flat_map(str::chars).filter(|c| !c.is_whitespace()).count() as f64;
+            let length = if on_screen { f64::MAX } else { areas.letters(1.0) };
+            let n = dash.number(length);
+            if letters > 0.0 {
+                part += letters * n * areas.dash(i, free[i], on_screen, Some(dash.small), n);
             }
         }
         // Nothing to add up, or more than can be.
@@ -550,41 +591,62 @@ impl Step {
     }
 }
 
-/// The dashes of a line: a round of them takes `every`, and has `parts`.
+/// The dashes of a line, with the gaps between them.
 #[derive(Clone, Copy)]
 struct Dash {
-    every: f64,
+    /// How many there are in a length of 1.
+    dense: f64,
+    /// How many are in the list.
     parts: f64,
+    /// How long the shortest are.
+    small: f64,
 }
 
 impl Dash {
-    /// The dashes in a list of lengths, if it makes any. The outer `None` is
-    /// a list that can't be read.
+    /// The dashes in a list of lengths, if it makes any; `share` is what 1 %
+    /// is at least. The outer `None` is a list that can't be read.
     #[allow(clippy::option_option)]
-    fn read(value: &str) -> Option<Option<Dash>> {
+    fn read(value: &str, share: Option<f64>) -> Option<Option<Dash>> {
         let value = value.trim().trim_end_matches("!important").trim();
         if value.is_empty() || ["none", "inherit", "initial", "unset"].iter().any(|w| value.eq_ignore_ascii_case(w)) {
             return Some(None);
         }
-        let (mut every, mut parts) = (0.0, 0.0);
+        let mut lengths = Vec::new();
         for p in value.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty()) {
-            // A share of the drawing is at least as many of its units.
-            let length: f64 = p.trim_end_matches("px").trim_end_matches('%').parse().ok()?;
-            every += length;
-            parts += 1.0;
-            if length < 0.0 || !length.is_finite() {
+            let length = match p.strip_suffix('%') {
+                Some(p) => number(p)? * share?,
+                None => number(p.strip_suffix("px").unwrap_or(p))?,
+            };
+            if length < 0.0 {
                 return None;
             }
+            lengths.push(length);
         }
-        Some((every > 0.0).then_some(Dash { every, parts }))
+        let (every, parts) = (lengths.iter().sum::<f64>(), lengths.len() as f64);
+        if every <= 0.0 {
+            return Some(None);
+        }
+        // A dot has no length, but the gap after it has.
+        let pairs = lengths.iter().zip(lengths.iter().cycle().skip(1)).map(|(a, b)| (a + b) / 2.0);
+        let small = pairs.filter(|l| *l > 0.0).fold(every / parts, f64::min);
+        Some(Some(Dash { dense: parts / every, parts, small }).filter(|d| d.dense.is_finite()))
     }
 
-    /// The one that makes more dashes.
+    /// How many a line has, if that isn't so many that a browser draws it whole.
+    fn number(&self, length: f64) -> f64 {
+        // The list starts again with every line.
+        (length * self.dense + self.parts).min(MAX_DASHES)
+    }
+
+    /// What has the more dashes of both, and what is between them: the list
+    /// of an animation has as many parts as both go into.
     fn closer(a: Option<Dash>, b: Option<Dash>) -> Option<Dash> {
-        match (a, b) {
-            (Some(a), Some(b)) => Some(if a.parts / a.every >= b.parts / b.every { a } else { b }),
-            (a, b) => a.or(b),
+        let (Some(a), Some(b)) = (a, b) else { return a.or(b) };
+        let (mut x, mut y) = (a.parts, b.parts);
+        while y > 0.0 {
+            (x, y) = (y, x % y);
         }
+        Some(Dash { dense: a.dense.max(b.dense), parts: (a.parts / x * b.parts).min(MAX_DASHES), small: a.small.min(b.small) })
     }
 }
 
@@ -767,7 +829,9 @@ enum Look {
     Size,
     /// Makes it at most this much larger; `None` when that can't be told.
     Grows(Option<f64>),
-    /// Has the steps of an animation do either.
+    /// Gives it a line around it.
+    Stroke,
+    /// Has the steps of an animation do any of these.
     Animated,
 }
 
@@ -777,23 +841,40 @@ fn look(property: &str, value: &str) -> Look {
         "transform" | "-webkit-transform" => Look::Grows(if value == "none" { Some(1.0) } else { growth(value) }),
         "scale" => Look::Grows(if value == "none" { Some(1.0) } else { growth(&format!("scale({value})")) }),
         "zoom" => Look::Grows(None),
+        "stroke" => Look::Stroke,
         p if SIZES.contains(&p) => Look::Size,
         _ => Look::Animated,
     }
 }
 
 /// What a list of declarations does: gives another size, makes larger by at
-/// most this much, and animates. `past` is how far animations overshoot.
-fn summed(given: &[(String, String)], past: Option<f64>) -> (bool, Option<f64>, bool) {
-    let (mut size, mut by, mut animated) = (false, Some(1.0), false);
+/// most this much, takes the place of a `transform`, has a line, and animates.
+struct Does {
+    size: bool,
+    by: Option<f64>,
+    turns: bool,
+    strokes: bool,
+    animates: bool,
+}
+
+/// `past` is how far animations overshoot.
+fn summed(given: &[(String, String)], past: Option<f64>, looks: &mut Looks) -> Does {
+    let mut does = Does { size: false, by: Some(1.0), turns: false, strokes: false, animates: false };
     for (property, value) in given {
         match look(property, value) {
-            Look::Size => size = true,
-            Look::Grows(more) => by = by.zip(more).zip(past).map(|((a, b), past): ((f64, f64), f64)| a * b.max(1.0) * past),
-            Look::Animated => animated = true,
+            Look::Size => {
+                does.size = true;
+                looks.give(property, if past == Some(1.0) { value.trim().trim_end_matches("!important") } else { "?" });
+            }
+            Look::Grows(more) => {
+                does.turns = true;
+                does.by = does.by.zip(more).zip(past).map(|((a, b), past): ((f64, f64), f64)| a * b.max(1.0) * past);
+            }
+            Look::Stroke => does.strokes |= !matches!(value.trim().trim_end_matches("!important").trim(), "none" | "transparent"),
+            Look::Animated => does.animates = true,
         }
     }
-    (size, by, animated)
+    does
 }
 
 /// How much further than its steps an animation of this style goes: some
@@ -816,7 +897,7 @@ fn overshoot(css: &str) -> Option<f64> {
 fn settings(css: &str) -> Option<Vec<(String, String)>> {
     let lower = css.to_ascii_lowercase();
     // Most styles only give colours.
-    if !["transform", "scale", "zoom", "animation"].iter().any(|w| lower.contains(w)) && !lower.split([';', '{']).any(|d| d.split_once(':').is_some_and(|(p, _)| p.contains("/*") || SIZES.contains(&p.trim()))) {
+    if !["transform", "scale", "zoom", "animation"].iter().any(|w| lower.contains(w)) && !lower.split([';', '{']).any(|d| d.split_once(':').is_some_and(|(p, _)| p.contains("/*") || p.trim() == "stroke" || SIZES.contains(&p.trim()))) {
         return Some(Vec::new());
     }
     let lower = without_comments(&lower)?;
@@ -826,7 +907,7 @@ fn settings(css: &str) -> Option<Vec<(String, String)>> {
 fn setting(declaration: &str) -> Option<(String, String)> {
     let (p, v) = declaration.split_once(':')?;
     let p = p.trim().to_ascii_lowercase();
-    let is = matches!(p.as_str(), "transform" | "-webkit-transform" | "scale" | "zoom" | "animation" | "animation-name" | "-webkit-animation" | "-webkit-animation-name") || SIZES.contains(&p.as_str());
+    let is = matches!(p.as_str(), "transform" | "-webkit-transform" | "scale" | "zoom" | "stroke" | "animation" | "animation-name" | "-webkit-animation" | "-webkit-animation-name") || SIZES.contains(&p.as_str());
     is.then(|| (p, v.to_owned()))
 }
 
@@ -866,7 +947,7 @@ fn sizes(sheet: &str) -> Option<Vec<(String, bool, Vec<(String, String)>)>> {
     Some(out)
 }
 
-/// The ids a property's value shows./// The ids a property's value shows. A filter that names none (`blur(9px)`),
+/// The ids a property's value shows. A filter that names none (`blur(9px)`),
 /// and what is drawn apart, is there as an empty one.
 fn shown(property: &str, value: &str) -> Option<Vec<String>> {
     let mut ids = urls(value)?;
@@ -1164,6 +1245,26 @@ mod tests {
             ("an animation that adds up", format!("<g><animateTransform type='scale' by='1' accumulate='sum' repeatCount='2000'/>{tiny}</g>")),
             ("an animation that overshoots", format!("<style>@keyframes k{{to{{transform:scale(2)}}}}path{{animation:k 1s cubic-bezier(.5,500,.5,500)}}</style>{tiny}")),
             ("a nested drawing shown larger", format!("<defs><svg id='n' viewBox='0 0 1 1' width='1' height='1'>{tiny}</svg></defs><use href='#n' width='1280' height='800'/>")),
+            ("a transform a rule takes the place of", format!("<style>circle{{transform:scale(1000)}}</style>{}", ring.replace("/>", " transform='scale(.001)'/>").repeat(100))),
+            ("a transform undone", format!("<style>circle{{transform:none}}</style>{}", "<circle cx='640' cy='400' r='390' transform='scale(.001)' vector-effect='non-scaling-stroke' stroke-dasharray='.01'/>".repeat(100))),
+            ("a transform an animation takes the place of", ring.replace("/>", " transform='scale(.001)'><animateTransform type='scale' from='1000' to='1001'/></circle>").repeat(100)),
+            ("a transform of a symbol", format!("<symbol id='s' viewBox='0 0 1 1' transform='scale(.001)'>{ring}</symbol>{}", "<use href='#s' width='1280' height='800'/>".repeat(100))),
+            ("a transform a browser ignores", format!("<g transform='translate(1px) scale(.001)'>{}</g>", "<circle cx='640' cy='400' r='390' vector-effect='non-scaling-stroke' stroke-dasharray='.01'/>".repeat(100))),
+            ("a length a browser ignores", "<circle r='390' pathLength='1.' stroke-dasharray='.01'/>".repeat(50)),
+            ("dashes of a part of a text", "<text font-size='600'>W<tspan stroke-dasharray='.01'>WWW</tspan></text>".repeat(100)),
+            ("dashes of a class in a text", format!("<style>.d{{stroke-dasharray:.01}}</style>{}", "<text font-size='600'><textPath class='d'>WWW</textPath></text>".repeat(100))),
+            ("dashes of large letters", format!("<style>@font-face{{size-adjust:9999%}}</style>{}", "<text stroke-dasharray='.1'>W</text>".repeat(100))),
+            ("dashes in shares of a small drawing", format!("<symbol viewBox='0 0 1 1'/>{}", "<circle r='390' stroke-dasharray='.1%'/>".repeat(200))),
+            ("dashes much shorter than a pixel", "<circle r='.39' stroke-width='3' stroke-dasharray='.0001'/>".repeat(30)),
+            ("dashes of a wide line", "<path d='M0 0L1280 800' stroke-width='1280' stroke-dasharray='.1'/>".repeat(20)),
+            ("dashes given before a long gap", format!("<g stroke-width='30' stroke-dasharray='{} 99999'>{}</g>", ".01 ".repeat(1_001), "<circle r='390'/>".repeat(2_000))),
+            ("dashes shown much larger", format!("<circle id='c' r='1' vector-effect='non-scaling-stroke' stroke-dasharray='10 10'/>{}", "<use href='#c' transform='scale(100000)'/>".repeat(500))),
+            ("letters with a very wide line", "<text font-size='60' stroke='red' stroke-width='3000'>WWW</text>".repeat(10)),
+            ("letters with a wide line made smaller", format!("<g stroke='red' stroke-width='150000' transform='scale(.01)'>{}</g>", "<text font-size='60000'>WWW</text>".repeat(10))),
+            ("letters of a page with a wide line", format!("<style>p{{-webkit-text-stroke:3000px red}}</style><foreignObject>{}</foreignObject>", "<p xmlns='http://www.w3.org/1999/xhtml'>WWW</p>".repeat(10))),
+            ("letters a style gives a wide line", format!("<style>g{{stroke:red;stroke-width:50em}}</style><g>{}</g>", "<text font-size='60'>WWW</text>".repeat(10))),
+            ("many things that move", format!("<style>@keyframes k{{to{{stroke-width:2}}}}path{{animation:k 8s}}</style>{}", "<path d='M1 1h9'/>".repeat(70_000))),
+            ("many animations", "<path d='M1 1h9'><animate attributeName='stroke-width' to='2'/></path>".repeat(70_000)),
             ("shadows of texts", format!("<style>text{{text-shadow:{shadows}}}</style>{}", "<text>W</text>".repeat(200))),
             ("shadows passed on", format!("<g style='text-shadow:{shadows}'>{}</g>", "<text>W</text>".repeat(200))),
             ("gradients in a style", format!("<style>div{{background:{}}}</style><foreignObject>{}</foreignObject>", vec!["linear-gradient(red,blue)"; 200].join(","), "<div/>".repeat(200))),
@@ -1187,6 +1288,13 @@ mod tests {
             ("an icon sheet", (0..1_500).map(|i| format!("<symbol id='i{i}' viewBox='0 0 24 24'><path d='M0 0{}'/></symbol>", "l1 1l-1-1".repeat(37))).collect::<String>()),
             ("an icon that springs", format!("<style>@keyframes k{{0%{{transform:scale(.5) translate3d(0,0,0)}}62.5%{{transform:scale(1.2)}}}}.i{{animation:k 1s cubic-bezier(.34,1.56,.64,1)}}</style>{}", "<path class='i' d='M0 0l9 9 9 9 9-9'/>".repeat(200))),
             ("labels with a halo", format!("<style>text{{text-shadow:0 1px 0 #fff,1px 0 0 #fff,0 -1px 0 #fff,-1px 0 0 #fff}}</style>{}", "<text>Name</text>".repeat(100))),
+            ("a spinner sized by its style", format!("{spin}<style>circle{{r:20px;stroke-width:4px;stroke-dasharray:90 150}}</style>{}", "<circle class='s' cx='25' cy='25'/>".repeat(5))),
+            ("a dotted route", "<path d='M0 0l90 40 60 70 80-20' stroke-width='4' stroke-linecap='round' stroke-dasharray='0 8'/>".repeat(500)),
+            ("a part of a chart", "<circle r='90' pathLength='100' stroke-width='60' stroke-dasharray='25 75'/>".repeat(500)),
+            ("an outlined title", "<text font-size='40' stroke-dasharray='4 2'>Welcome to the course</text>".repeat(5)),
+            ("labels with an outline", format!("<style>text{{stroke:#fff;stroke-width:.3em;font-size:.8em;paint-order:stroke}}</style>{}", "<text>A place</text>".repeat(500))),
+            ("outlined letters of a page", format!("<foreignObject>{}</foreignObject>", "<p xmlns='http://www.w3.org/1999/xhtml' style='-webkit-text-stroke:1px #000'>A title</p>".repeat(50))),
+            ("texts beside a wide line", format!("<path stroke='red' stroke-width='900' d='M0 0h9'/>{}", "<text>A place</text>".repeat(500))),
             ("a wave", "<path d='M0 0C9 9 9 9 99 99'/>".into()),
         ] {
             assert!(of(&body) < limit / 4, "{what}: {}", of(&body));
