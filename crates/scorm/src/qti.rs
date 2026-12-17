@@ -6,11 +6,14 @@
 //! guessed at. An item without a recoverable correct answer is skipped too,
 //! since a quiz question that cannot be graded would be worse than none.
 
+use std::collections::{HashMap, HashSet};
+
 use scormcraft_core::schema::Question;
 use roxmltree::Node;
 
 use crate::archive::Package;
 use crate::model::{self, Choice, Stem};
+use crate::notes::Notes;
 use crate::xml;
 
 /// Test files may list item files, but never nest deeper than this.
@@ -19,6 +22,10 @@ const MAX_DEPTH: usize = 2;
 const MAX_TEXT_DEPTH: usize = 128;
 /// Most items read from one resource.
 const MAX_ITEMS: usize = 500;
+/// Most steps of an ordering question.
+const MAX_STEPS: usize = 50;
+/// Most pairs looked at in a matching question's key.
+const MAX_PAIRS: usize = 1_000;
 
 /// A converted question and the name of the slide it goes on.
 pub struct Named {
@@ -29,7 +36,7 @@ pub struct Named {
 #[derive(Default)]
 pub struct Parsed {
     pub questions: Vec<Named>,
-    pub notes: Vec<String>,
+    pub notes: Notes,
     /// Bytes of the files read, counted each time one is.
     pub bytes: u64,
     /// Bytes that may still be read.
@@ -46,6 +53,8 @@ pub fn load(pkg: &Package, href: &str, locale: &str, budget: u64) -> Parsed {
 
 fn load_file(pkg: &Package, path: &str, locale: &str, depth: usize, out: &mut Parsed) {
     let Some(bytes) = pkg.get(path) else {
+        // Looking costs as much as a small file, so a long list of missing ones ends too.
+        out.left = out.left.saturating_sub(1024);
         out.notes.push(format!("QTI file {path} is missing from the package."));
         return;
     };
@@ -79,7 +88,7 @@ fn load_file(pkg: &Package, path: &str, locale: &str, depth: usize, out: &mut Pa
                 }
                 match xml::attr(r, "href").and_then(|h| Package::resolve_ref(path, h)) {
                     Some(p) => load_file(pkg, &p, locale, depth + 1, out),
-                    None => out.notes.push("A QTI item reference could not be resolved.".into()),
+                    None => out.notes.push("A QTI item reference could not be resolved."),
                 }
             }
         }
@@ -241,11 +250,12 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
 
     let question = match kind {
         "choiceInteraction" | "inlineChoiceInteraction" => {
+            let right: HashSet<&str> = decl.correct.iter().map(String::as_str).collect();
             let tag = if kind == "choiceInteraction" { "simpleChoice" } else { "inlineChoice" };
             let choices: Vec<Choice> = xml::descendants(inter, tag)
                 .map(|c| Choice {
                     text: flat_text(c, &|n| (xml::is(n, "feedbackInline") || xml::is(n, "feedbackBlock")).then_some("")),
-                    correct: xml::attr(c, "identifier").is_some_and(|id| decl.correct.iter().any(|v| v == id)),
+                    correct: xml::attr(c, "identifier").is_some_and(|id| right.contains(id)),
                     feedback: xml::descendants(c, "feedbackInline").map(plain).find(|t| !t.is_empty()),
                 })
                 .filter(|c| !c.text.is_empty())
@@ -266,13 +276,17 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
             (!answers.is_empty()).then(|| model::fill_in_blank(&stem, &answers, false))
         }
         "matchInteraction" => {
-            let sets: Vec<Node> = xml::children(inter, "simpleMatchSet").collect();
-            let label = |id: &str| {
-                sets.iter().flat_map(|s| s.children()).find(|c| c.is_element() && xml::attr(*c, "identifier") == Some(id)).map(plain)
-            };
+            let mut terms: HashMap<&str, Node> = HashMap::new();
+            for c in xml::children(inter, "simpleMatchSet").flat_map(|s| s.children()).filter(Node::is_element) {
+                if let Some(id) = xml::attr(c, "identifier") {
+                    terms.entry(id).or_insert(c);
+                }
+            }
+            let label = |id: &str| terms.get(id).copied().map(plain);
             let pairs: Vec<(String, String)> = decl
                 .correct
                 .iter()
+                .take(MAX_PAIRS)
                 .filter_map(|v| {
                     let (a, b) = v.split_once(char::is_whitespace)?;
                     Some((label(a)?, label(b.trim())?))
@@ -282,13 +296,15 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
             (pairs.len() >= 2).then(|| model::matching(&stem, &pairs))
         }
         "orderInteraction" => {
+            // One more than a question may have is enough to refuse it.
             let choices: Vec<(&str, String)> = xml::descendants(inter, "simpleChoice")
                 .filter_map(|c| Some((xml::attr(c, "identifier")?, flat_text(c, &|n| (xml::is(n, "feedbackInline") || xml::is(n, "feedbackBlock")).then_some("")))))
                 .filter(|(_, t)| !t.is_empty())
+                .take(MAX_STEPS + 1)
                 .collect();
-            let steps: Vec<String> = decl.correct.iter().filter_map(|v| choices.iter().find(|(id, _)| id == v).map(|(_, t)| t.clone())).collect();
+            let steps: Vec<String> = decl.correct.iter().take(MAX_STEPS + 1).filter_map(|v| choices.iter().find(|(id, _)| id == v).map(|(_, t)| t.clone())).collect();
             // Only some of them in order, or a key that misses one, is another question.
-            ((2..=50).contains(&steps.len()) && steps.len() == choices.len() && steps.len() == decl.correct.len()).then(|| model::sequence(&stem, &steps))
+            ((2..=MAX_STEPS).contains(&steps.len()) && steps.len() == choices.len() && steps.len() == decl.correct.len()).then(|| model::sequence(&stem, &steps))
         }
         other => {
             out.notes.push(format!("QTI item \"{}\" uses <{other}>, which is not supported.", model::clip(&name, 60)));
@@ -349,8 +365,9 @@ fn item_12(item: Node, locale: &str, out: &mut Parsed) {
     let question = match xml::name(response) {
         "response_lid" => {
             let multiple = xml::attr(response, "rcardinality").is_some_and(|c| c.eq_ignore_ascii_case("multiple"));
+            let right: HashSet<&str> = correct.iter().map(String::as_str).collect();
             let choices: Vec<Choice> = xml::descendants(response, "response_label")
-                .map(|l| Choice { text: plain(l), correct: xml::attr(l, "ident").is_some_and(|id| correct.iter().any(|v| v == id)), feedback: None })
+                .map(|l| Choice { text: plain(l), correct: xml::attr(l, "ident").is_some_and(|id| right.contains(id)), feedback: None })
                 .filter(|c| !c.text.is_empty())
                 .collect();
             if choices.len() < 2 {
@@ -435,6 +452,32 @@ mod tests {
         // A key that leaves a step out can't be graded.
         let p = parse(&[("o.xml", &item("<value>B</value><value>A</value>"))], "o.xml");
         assert!(p.questions.is_empty() && p.notes.len() == 1);
+    }
+
+    #[test]
+    fn an_ordering_item_with_far_too_many_steps_is_skipped_at_once() {
+        let choices: String = (0..40_000).map(|i| format!(r#"<simpleChoice identifier="c{i}">s</simpleChoice>"#)).collect();
+        let key = "<value>c39999</value>".repeat(40_000);
+        let item = format!(r#"<assessmentItem identifier="o"><responseDeclaration identifier="R" cardinality="ordered"><correctResponse>{key}</correctResponse></responseDeclaration>
+          <itemBody><orderInteraction responseIdentifier="R">{choices}</orderInteraction></itemBody></assessmentItem>"#);
+        for kind in ["order", "choice", "match"] {
+            let item = item.replace("orderInteraction", &format!("{kind}Interaction"));
+            let start = std::time::Instant::now();
+            let p = parse(&[("o.xml", &item)], "o.xml");
+            assert!(kind == "choice" || p.questions.is_empty() && p.notes.len() == 1);
+            assert!(start.elapsed().as_secs() < 5, "{kind} took {:?}", start.elapsed());
+        }
+    }
+
+    #[test]
+    fn a_long_list_of_missing_files_ends_and_adds_few_notes() {
+        let refs: String = (0..60_000).map(|i| format!(r#"<assessmentItemRef href="gone{i}.xml"/>"#)).collect();
+        let inner = format!("<assessmentTest>{refs}</assessmentTest>");
+        let outer = format!("<assessmentTest>{}</assessmentTest>", r#"<assessmentItemRef href="in.xml"/>"#.repeat(100));
+        let files: [(&str, &[u8]); 2] = [("t.xml", outer.as_bytes()), ("in.xml", inner.as_bytes())];
+        let p = load(&Package::read(&zip_of(&files)).unwrap(), "t.xml", "en", 4 * 1024 * 1024);
+        assert_eq!(p.left, 0);
+        assert!(p.notes.into_vec().len() < 400);
     }
 
     #[test]

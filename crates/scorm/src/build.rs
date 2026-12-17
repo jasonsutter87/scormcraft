@@ -9,6 +9,7 @@
 use scormcraft_core::limits::MAX_ITEMS;
 use serde_json::Value;
 
+use crate::notes::Notes;
 use crate::archive::Package;
 use crate::assets::{AssetSink, ImportAsset};
 use crate::error::ImportError;
@@ -35,7 +36,7 @@ pub const MAX_CONVERT_BYTES: u64 = 64 * 1024 * 1024;
 pub struct Built {
     pub course: Value,
     pub assets: Vec<ImportAsset>,
-    pub notes: Vec<String>,
+    pub notes: Notes,
 }
 
 /// Conversion state shared by every resource converter.
@@ -44,7 +45,7 @@ pub(crate) struct Ctx<'a> {
     pub manifest: &'a Manifest,
     pub locale: String,
     pub assets: AssetSink,
-    pub notes: Vec<String>,
+    pub notes: Notes,
     pub pools: Vec<Value>,
     pub has_quiz: bool,
     /// Recently parsed launch pages, by path.
@@ -60,7 +61,7 @@ pub(crate) struct Ctx<'a> {
 impl<'a> Ctx<'a> {
     #[cfg(test)]
     pub(crate) fn for_tests(pkg: &'a Package, manifest: &'a Manifest) -> Self {
-        Ctx { pkg, manifest, locale: "en".into(), assets: AssetSink::default(), notes: Vec::new(), pools: Vec::new(), has_quiz: false, parsed: Vec::new(), parses: 0, work: 0, work_said: false }
+        Ctx { pkg, manifest, locale: "en".into(), assets: AssetSink::default(), notes: Notes::default(), pools: Vec::new(), has_quiz: false, parsed: Vec::new(), parses: 0, work: 0, work_said: false }
     }
 }
 
@@ -71,7 +72,7 @@ pub fn build(pkg: &Package, manifest: &Manifest) -> Result<Built, ImportError> {
         manifest,
         locale,
         assets: AssetSink::default(),
-        notes: manifest.notes.clone(),
+        notes: manifest.notes.clone().into(),
         pools: Vec::new(),
         has_quiz: false,
         parsed: Vec::new(),
@@ -131,7 +132,7 @@ fn flush_loose(scenes: &mut Vec<Value>, loose: &mut Vec<Value>, course_title: &s
     }
 }
 
-pub(crate) fn push_scene(notes: &mut Vec<String>, scenes: &mut Vec<Value>, name: &str, slides: Vec<Value>) {
+pub(crate) fn push_scene(notes: &mut Notes, scenes: &mut Vec<Value>, name: &str, slides: Vec<Value>) {
     if slides.is_empty() {
         return;
     }
@@ -212,7 +213,7 @@ impl Ctx<'_> {
         // What the files it lists take comes out of the same budget as the pages.
         let parsed = qti::load(self.pkg, href, &self.locale, MAX_CONVERT_BYTES.saturating_sub(self.work));
         self.work = self.work.saturating_add(parsed.bytes);
-        self.notes.extend(parsed.notes);
+        self.notes.append(parsed.notes);
         let many = parsed.questions.len() > 1;
         let slides: Vec<Value> = parsed
             .questions
@@ -236,7 +237,7 @@ impl Ctx<'_> {
         }
         if !self.work_said {
             self.work_said = true;
-            self.notes.push("This package is very large, so the pages after the first few were kept as titles only.".into());
+            self.notes.push("This package is very large, so the pages after the first few were kept as titles only.");
         }
         true
     }

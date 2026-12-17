@@ -18,6 +18,7 @@ use regex::Regex;
 use scraper::Html;
 use serde_json::Value;
 
+use crate::notes::Notes;
 use crate::archive::Package;
 use crate::assets::AssetSink;
 use crate::build::{self, Built, Ctx, Kind};
@@ -36,7 +37,7 @@ const MAX_RUNTIME_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_TITLE_CHARS: usize = 80;
 
 /// The Rise course data in the package, if it has any: its path and JSON.
-pub(crate) fn detect(pkg: &Package, notes: &mut Vec<String>) -> Option<(String, Value)> {
+pub(crate) fn detect(pkg: &Package, notes: &mut Notes) -> Option<(String, Value)> {
     let rx = Regex::new(r#"(?s)^\s*__jsonp\(\s*"[^"]*"\s*,\s*"([^"]*)""#).expect("static regex");
     for p in pkg.paths().filter(|p| p.rsplit('/').next().is_some_and(|n| n.eq_ignore_ascii_case("runtime-data.js"))) {
         let Some(bytes) = pkg.get(p) else { continue };
@@ -123,7 +124,7 @@ pub(crate) fn build(pkg: &Package, path: &str, data: &Value, manifest: Option<Ma
         manifest: &manifest,
         locale: manifest.language.as_deref().map_or_else(|| "en".into(), model::locale_or_en),
         assets: AssetSink::default(),
-        notes: manifest.notes.clone(),
+        notes: manifest.notes.clone().into(),
         pools: Vec::new(),
         has_quiz: false,
         parsed: Vec::new(),
@@ -132,7 +133,7 @@ pub(crate) fn build(pkg: &Package, path: &str, data: &Value, manifest: Option<Ma
         work_said: false,
     };
     if manifest.language.is_none() {
-        cx.notes.push("Language not detected: set it in the course settings.".into());
+        cx.notes.push("Language not detected: set it in the course settings.");
     }
     let course_title = plain(s(course, "title"));
     let mut scenes = Vec::new();
@@ -179,7 +180,7 @@ pub(crate) fn build(pkg: &Package, path: &str, data: &Value, manifest: Option<Ma
     }
     let look = Look::read(&mut cx, path, data);
     cx.notes.push(
-        "Rise lessons scroll vertically; here each lesson is a set of fixed slides cut at the \"continue\" dividers, so the page rhythm differs. Navigation, \"continue\" gating, completion rules, block animations and per-block backgrounds are not reproduced.".into(),
+        "Rise lessons scroll vertically; here each lesson is a set of fixed slides cut at the \"continue\" dividers, so the page rhythm differs. Navigation, \"continue\" gating, completion rules, block animations and per-block backgrounds are not reproduced.",
     );
     let description = Some(plain(s(course, "description")));
     let mut course = model::course(model::Draft { title: course_title.clone(), description, locale: cx.locale.clone(), scenes, pools: Vec::new(), pass_percent: None, has_quiz: cx.has_quiz });
@@ -328,7 +329,7 @@ impl Look {
             first.insert(0, slide);
         }
         if self.cover.is_none() {
-            cx.notes.push("The course has no cover picture: the cover slide is the plain main colour.".into());
+            cx.notes.push("The course has no cover picture: the cover slide is the plain main colour.");
         }
     }
 }
