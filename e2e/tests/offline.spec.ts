@@ -103,7 +103,7 @@ test('a course that works offline goes on without its host, reloads, and plays i
   c.navigation.mode = 'free';
   c.player = { ...(c.player ?? {}), worksOffline: true };
   const wav = await uploadAsset('tone.wav', 'audio/wav', tone());
-  c.scenes[0].slides[1].audio = { en: wav.path };
+  c.scenes[0].slides[1].audio = { src: { en: wav.path } };
   const pkg = await exported(await importCourse(c), 'web');
   const files: string[] = JSON.parse(readFileSync(join(pkg, 'scormcraft-offline.js'), 'utf8').match(/^const FILES = (.*);$/m)![1]);
   const sound = files.find((f) => f.endsWith('.wav'))!;
@@ -188,5 +188,45 @@ test('what an LRS missed while the learner was offline reaches it once, in order
   expect(times).toEqual([...times].sort());
   // Nothing about the learner is left on the device.
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('tess');
+  await host.stop();
+});
+
+test('a SCORM LMS that could not save gets the progress again, and leaving waits for it', async ({ page, context }) => {
+  const c = sample('customer-service');
+  c.navigation.mode = 'free';
+  const host = new Host(await exported(await importCourse(c), 'scorm12'));
+  await host.start();
+  await page.addInitScript(() => {
+    const w = window as any;
+    w.lms = { values: {}, saved: {}, finished: 0 };
+    w.API = {
+      LMSInitialize: () => 'true', LMSGetValue: () => '', LMSGetLastError: () => '0',
+      LMSSetValue: (k: string, v: string) => { w.lms.values[k] = v; return 'true'; },
+      LMSCommit: () => { if (!navigator.onLine) return 'false'; w.lms.saved = { ...w.lms.values }; return 'true'; },
+      LMSFinish: () => { w.lms.finished += 1; return 'true'; },
+    };
+  });
+  const lms = () => page.evaluate(() => (window as any).lms);
+  await page.goto(`${host.url}/pkg/1/index.html`);
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  await expect.poll(async () => (await lms()).saved['cmi.core.lesson_location']).toBeTruthy();
+  const first = (await lms()).saved['cmi.core.lesson_location'];
+
+  await context.setOffline(true);
+  await expect(page.getByText(/Keep this window open: your progress will be sent/)).toBeVisible();
+  // Leaving now would end the session with the last slide unsaved.
+  await page.getByRole('button', { name: 'Exit' }).click();
+  const dialog = page.getByRole('dialog');
+  await expect(dialog).toContainText("your progress can't be sent yet");
+  await dialog.getByRole('button', { name: 'Exit course' }).click();
+  await expect(dialog).toHaveCount(0);
+  await expect(page.getByText(/your progress can't be sent yet/)).toBeVisible();
+  expect((await lms()).finished).toBe(0);
+  await page.getByRole('button', { name: /^Next/ }).click();
+  await expect(page.getByText('2 / 12')).toBeVisible();
+  expect((await lms()).saved['cmi.core.lesson_location']).toBe(first);
+
+  await context.setOffline(false);
+  await expect.poll(async () => (await lms()).saved['cmi.core.lesson_location']).not.toBe(first);
   await host.stop();
 });

@@ -333,12 +333,11 @@ impl Ctl {
 
     /// The learner chose to leave: end the LMS session, and try to close
     /// the window (a browser only allows it for a window a script opened).
-    pub fn leave(self) {
-        // Ending the session now would lose what the LMS hasn't been told.
-        #[cfg(target_arch = "wasm32")]
-        if self.in_lms() && !crate::offline::online() {
+    /// False when they have to stay, and are told why.
+    pub fn leave(self) -> bool {
+        if self.cut_off() {
             self.info(tr("You're offline, so your progress can't be sent yet. Keep this window open until you're back online."));
-            return;
+            return false;
         }
         self.track(true);
         self.narration.stop();
@@ -348,6 +347,16 @@ impl Ctl {
         }
         // Still here: the browser keeps a window it didn't open by script.
         self.info(if self.in_lms() { tr("Your progress is saved. You can close this window now.") } else { tr("You can close this window now.") });
+        true
+    }
+
+    /// Whether the LMS can't be reached. Ending the session then would lose
+    /// what it hasn't been told.
+    fn cut_off(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return self.in_lms() && !crate::offline::online();
+        #[cfg(not(target_arch = "wasm32"))]
+        false
     }
 
     /// The connection dropped or came back. `kept`: every file of the course
@@ -1086,15 +1095,20 @@ fn ExitDialog() -> Element {
         div { class: "scormcraft-scrim", onclick: move |_| shell.exit.set(Exit::Closed) }
         Dialog { label: tr("Leave the course?"), class: "scormcraft-modal", on_close: move |_| shell.exit.set(Exit::Closed),
             h2 { {tr("Leave the course?")} }
-            p { {tr("Your progress is saved. Next time you'll pick up right where you left off.")} }
+            p {
+                if ctl.cut_off() {
+                    {tr("You're offline, so your progress can't be sent yet. Keep this window open until you're back online.")}
+                } else {
+                    {tr("Your progress is saved. Next time you'll pick up right where you left off.")}
+                }
+            }
             div { class: "scormcraft-modal-actions",
                 button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), {tr("Stay")} }
                 button {
                     r#type: "button",
                     class: "scormcraft-button",
                     onclick: move |_| {
-                        ctl.leave();
-                        shell.exit.set(Exit::Left);
+                        shell.exit.set(if ctl.leave() { Exit::Left } else { Exit::Closed });
                     },
                     {tr("Exit course")}
                 }
