@@ -9,7 +9,7 @@ use std::collections::HashMap;
 
 use roxmltree::{Document, Node, ParsingOptions};
 
-use super::drawing_area::Areas;
+use super::drawing_area::{numbers_in, Areas};
 
 /// What each element past those written costs, in the units of
 /// [`crate::limits::MAX_SLIDE_WEIGHT`].
@@ -31,6 +31,14 @@ const DASHES: f64 = 50.0;
 const LINES: f64 = 3.0;
 const LETTERS: f64 = 50.0;
 const COLOURS: usize = 100;
+/// What painting the whole drawing once counts as, in a colour and with a
+/// gradient.
+const PAINT: f64 = 3.0;
+const SHADED: f64 = 12.0;
+/// What a shadow, or a gradient of a style sheet's own, counts as.
+const SHADOW: u64 = 100;
+/// Pixels across and down a large screen, for lines measured in those.
+const SCREEN: f64 = 4_000.0;
 /// A line that crosses itself is dearer the longer it is: this many times
 /// its length squared.
 const CROSSINGS: f64 = 1.0 / 3_300.0;
@@ -48,7 +56,9 @@ const MAX_NODES: u32 = 1_000_000;
 pub fn weight(markup: &str) -> u64 {
     if !markup.contains(['#', '&', '\\']) {
         let lower = markup.to_ascii_lowercase();
-        if !lower.contains("data:") && !lower.contains("filter") && !lower.contains("dasharray") && markup.len() <= SHORT && markup.matches('<').count() <= FEW {
+        if !lower.contains("data:") && !lower.contains("filter") && !lower.contains("dasharray")
+            && !lower.contains("shadow") && !lower.contains("gradient(") && !lower.contains("path(")
+            && markup.len() <= SHORT && markup.matches('<').count() <= FEW {
             return 0;
         }
     }
@@ -71,6 +81,10 @@ enum By {
     Filter,
     /// Not a reference: the dashes of a line, as written.
     Dash,
+    /// A shadow, or a gradient written in a style.
+    Shadow,
+    /// A shadow of every text inside.
+    TextShadow,
 }
 
 fn by(property: &str) -> By {
@@ -79,6 +93,8 @@ fn by(property: &str) -> By {
         "filter" | "backdrop-filter" => By::Filter,
         "opacity" | "mix-blend-mode" => By::Layer,
         "stroke-dasharray" => By::Dash,
+        "text-shadow" => By::TextShadow,
+        "box-shadow" | "-webkit-box-shadow" | "shadow" => By::Shadow,
         p if p.starts_with("mask") || p.starts_with("-webkit-mask") => By::Mask,
         p if p.starts_with("marker") => By::Corner,
         // A CSS variable may be used for anything.
@@ -145,14 +161,14 @@ fn count(doc: &Document) -> Option<u64> {
                 }
                 (None, "style") => {
                     for (property, id) in declared(value)? {
-                        refs.push((i, by(&property), id));
+                        refs.push((i, how(&property, &id), id));
                     }
                 }
                 // A reference that changes over time.
                 (None, "to" | "from" | "by" | "values") if moving => {
                     let what = n.attribute("attributeName").unwrap_or_default();
                     // With another class, name or style it may become anything.
-                    if what.ends_with("href") || matches!(what, "class" | "id" | "style") || !urls(value)?.is_empty() {
+                    if what.ends_with("href") || matches!(what, "class" | "id" | "style" | "pathLength" | "vector-effect") || !urls(value)?.is_empty() {
                         return None;
                     }
                     if by(what) == By::Dash {
@@ -164,7 +180,7 @@ fn count(doc: &Document) -> Option<u64> {
                 }
                 (None, property) => {
                     for id in shown(property, value)? {
-                        refs.push((i, by(property), id));
+                        refs.push((i, how(property, &id), id));
                     }
                 }
                 _ => {}
@@ -199,15 +215,21 @@ fn count(doc: &Document) -> Option<u64> {
                         if refs.len() + to.len() > MAX_NODES as usize {
                             return None;
                         }
-                        refs.extend(to.into_iter().map(|i| (i, by(&property), id.clone())));
+                        refs.extend(to.into_iter().map(|i| (i, how(&property, &id), id.clone())));
                     }
-                    None => anywhere.push((by(&property), id.clone())),
+                    None => anywhere.push((how(&property, &id), id.clone())),
                 }
             }
         }
     }
     // Colours from a gradient are looked up, not drawn again.
-    let target = |id: &str| ids.get(id).copied().filter(|&t| !matches!(nodes[t].tag_name().name(), "linearGradient" | "radialGradient"));
+    let gradient = |t: usize| nodes[t].tag_name().name().ends_with("Gradient");
+    let target = |id: &str| ids.get(id).copied().filter(|&t| !gradient(t));
+    // Except that many colours take longer. One without its own may have
+    // another's, so it counts as the one with most.
+    let stops: HashMap<usize, u64> = nodes.iter().enumerate().filter(|(i, _)| gradient(*i)).map(|(i, n)| (i, (n.children().filter(Node::is_element).count() / COLOURS) as u64)).collect();
+    let most_stops = stops.values().copied().max().unwrap_or(0);
+    let colours = |id: &str| ids.get(id).and_then(|t| stops.get(t)).map_or(0, |&own| if own == 0 { most_stops } else { own });
 
     /// What an element draws: itself and `adds`, then all of it again for `times`.
     #[derive(Default)]
@@ -215,6 +237,8 @@ fn count(doc: &Document) -> Option<u64> {
         extra: u64,
         adds: Vec<usize>,
         times: Vec<(usize, u64)>,
+        /// What each shape inside costs more.
+        each: u64,
     }
     // Corners a marker could be drawn at, in each element and what is inside it.
     let mut corners: Vec<u64> = nodes.iter().map(|n| ["d", "points"].iter().filter_map(|a| n.attribute(*a)).map(|v| v.len() as u64 / 4).sum::<u64>() + 2).collect();
@@ -265,9 +289,15 @@ fn count(doc: &Document) -> Option<u64> {
             };
             draws[*i].extra = draws[*i].extra.saturating_add(cost.max(LEAST));
         }
+        match how {
+            By::Shadow => draws[*i].extra = draws[*i].extra.saturating_add(SHADOW),
+            By::TextShadow => draws[*i].each = draws[*i].each.saturating_add(SHADOW),
+            By::Each => draws[*i].each = draws[*i].each.saturating_add(colours(id)),
+            _ => {}
+        }
         let Some(t) = target(id) else { continue };
         match how {
-            By::Layer | By::Dash => {}
+            By::Layer | By::Dash | By::Shadow | By::TextShadow => {}
             By::Once | By::Mask | By::Filter => draws[*i].adds.push(t),
             By::Each => draws[*i].times.push((t, 1)),
             // A `use` brings corners from elsewhere.
@@ -307,43 +337,71 @@ fn count(doc: &Document) -> Option<u64> {
             }
         }
     }
-    let dashed = any_dash.is_some() || dashes.iter().any(Option::is_some);
-    // What shapes cover and how long their lines are, long texts, and
-    // gradients of many colours: parts of an element add up.
-    if dashed || nodes.len() > FEW || doc.input_text().len() > SHORT {
-        let colours = nodes.iter().filter(|n| n.tag_name().name() == "stop").count();
-        let mut part = 0.0;
-        for (i, n) in nodes.iter().enumerate() {
-            dashes[i] = Dash::closer(dashes[i].or(any_dash), parents[i].and_then(|p| dashes[p]));
-            match n.tag_name().name() {
-                "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image" | "text" => {
-                    let (covers, line) = areas.drawn(i, *n);
-                    part += covers + line / LINES + line * line * CROSSINGS;
-                    if let Some(dash) = dashes[i] {
-                        let length = match n.attribute("pathLength") {
-                            // As long as it says it is.
-                            Some(l) => l.trim().parse::<f64>().ok()?.abs(),
-                            None => areas.length(*n),
-                        };
-                        part += (length / dash.every * dash.parts).min(MAX_DASHES) / DASHES;
-                    }
-                }
-                _ => {}
-            }
-            if matches!(n.tag_name().name(), "text" | "tspan" | "textPath" | "a") {
-                part += n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).map(str::len).sum::<usize>() as f64 / LETTERS;
-            }
-            // Nothing to add up, or more than can be.
-            if !part.is_finite() {
-                return None;
-            }
-            draws[i].extra = draws[i].extra.saturating_add(part as u64);
-            part -= part.floor();
+    // Measured on screen, whatever the drawing's own units are.
+    let on_screen = doc.input_text().to_ascii_lowercase().contains("vector-effect") || doc.input_text().contains('&');
+    // Parts shown again where something may make them larger.
+    let larger = nodes.iter().enumerate().any(|(i, n)| n.tag_name().name() == "use" && areas.larger(i));
+    let mut free = vec![false; nodes.len()];
+    if larger {
+        refs.iter().filter_map(|(.., id)| target(id)).for_each(|t| free[t] = true);
+    }
+    // Shapes an animation gives another outline may take any of them.
+    let mut moved: HashMap<usize, f64> = HashMap::new();
+    for (i, n) in nodes.iter().enumerate().filter(|(_, n)| moves(n)) {
+        if !n.attribute("attributeName").is_some_and(|a| matches!(a.trim(), "d" | "points")) {
+            continue;
         }
-        if colours > COLOURS {
-            let painted = refs.iter().filter(|(_, how, id)| *how == By::Each && ids.get(id.as_str()).is_some_and(|&t| nodes[t].tag_name().name().ends_with("Gradient")));
-            painted.for_each(|(i, ..)| draws[*i].extra = draws[*i].extra.saturating_add((colours / COLOURS) as u64));
+        let longest = ["values", "to", "from", "by"].iter().filter_map(|a| n.attribute(*a)).flat_map(|v| v.split(';')).map(numbers_in).max().unwrap_or(0);
+        let of = match n.attributes().find(|a| a.name() == "href") {
+            Some(a) => ids.get(unescaped(a.value().trim().strip_prefix('#')?)?.as_str()).copied(),
+            None => parents[i],
+        };
+        if let Some(of) = of {
+            let most = moved.entry(of).or_default();
+            *most = most.max(longest as f64);
         }
+    }
+    // What shapes cover and how long their lines are, and long texts: parts
+    // of an element add up.
+    // Painted with a gradient, its own or that of something around it.
+    let mut shaded: Vec<bool> = vec![false; nodes.len()];
+    let is_gradient = |id: &str| ids.get(id).is_some_and(|&t| gradient(t));
+    let mut all_shaded = anywhere.iter().any(|(_, id)| is_gradient(id));
+    for (i, how, _) in refs.iter().filter(|(_, how, id)| matches!(how, By::Each | By::Corner) && is_gradient(id)) {
+        shaded[*i] = true;
+        all_shaded |= uses[*i] || *how == By::Corner;
+    }
+    let mut part = 0.0;
+    for (i, n) in nodes.iter().enumerate() {
+        dashes[i] = Dash::closer(dashes[i].or(any_dash), parents[i].and_then(|p| dashes[p]));
+        free[i] |= parents[i].is_some_and(|p| free[p]);
+        shaded[i] |= all_shaded || parents[i].is_some_and(|p| shaded[p]);
+        let name = n.tag_name().name();
+        let letters = match name {
+            "text" | "tspan" | "textPath" | "a" => n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).map(str::len).sum::<usize>() as f64,
+            _ => 0.0,
+        };
+        part += letters / LETTERS;
+        if matches!(name, "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image" | "text") {
+            let drawn = areas.drawn(i, *n, moved.get(&i).copied(), free[i]);
+            part += drawn.covers * if shaded[i] { SHADED } else { PAINT } + drawn.line / LINES + drawn.line * drawn.line * CROSSINGS;
+            if let Some(dash) = dashes[i] {
+                let length = match n.attribute("pathLength").map(|l| l.trim().parse::<f64>()) {
+                    None => drawn.length,
+                    // As long as it says it is.
+                    Some(Ok(l)) if l > 0.0 => l,
+                    Some(_) => return None,
+                };
+                let length = if on_screen { length.max(drawn.line * SCREEN) } else { length };
+                part += (length / dash.every * dash.parts).min(MAX_DASHES) / DASHES;
+            }
+        }
+        // Nothing to add up, or more than can be.
+        if !part.is_finite() {
+            return None;
+        }
+        draws[i].extra = draws[i].extra.saturating_add(part as u64);
+        part -= part.floor();
     }
     // Worked out from the ends, so a loop is what is left over.
     let mut users: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
@@ -359,7 +417,7 @@ fn count(doc: &Document) -> Option<u64> {
         done += 1;
         let d = &draws[i];
         let once = d.adds.iter().fold(1 + d.extra, |n, &a| n.saturating_add(cost[a]));
-        let again = d.times.iter().fold(1u64, |n, &(t, each)| n.saturating_add(cost[t].saturating_mul(each)));
+        let again = d.times.iter().fold(1u64.saturating_add(d.each), |n, &(t, each)| n.saturating_add(cost[t].saturating_mul(each)));
         cost[i] = once.saturating_mul(again);
         for &u in &users[i] {
             pending[u] -= 1;
@@ -371,10 +429,15 @@ fn count(doc: &Document) -> Option<u64> {
     if done < nodes.len() {
         return None;
     }
+    // A list of shadows is all of them.
+    let shadows = anywhere.iter().filter(|(h, _)| matches!(h, By::Shadow | By::TextShadow)).count() as u64;
     anywhere.sort_unstable();
     anywhere.dedup();
     let spread = |how: By, each: u64| (anywhere.iter().filter(|(h, _)| *h == how).count() as u64).saturating_mul(each);
-    let each = 1 + spread(By::Filter, dearest).saturating_add(spread(By::Mask, MASK)).saturating_add(spread(By::Layer, LAYER));
+    let each = 1 + spread(By::Filter, dearest).saturating_add(spread(By::Mask, MASK)).saturating_add(spread(By::Layer, LAYER)).saturating_add(shadows.saturating_mul(SHADOW));
+    // What a variable holds may be used for anything.
+    let painted = anywhere.iter().map(|(_, id)| id).chain(refs.iter().filter(|(_, how, _)| *how == By::Corner).map(|(.., id)| id)).map(|id| colours(id)).max().unwrap_or(0);
+    let each = each.saturating_mul(1 + painted);
     let whole = cost.first().copied().unwrap_or(0).saturating_mul(each);
     let drawn = anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1)));
     Some(drawn).filter(|&n| n < u64::MAX).map(|n| n.saturating_sub(nodes.len() as u64))
@@ -544,12 +607,68 @@ fn urls(value: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
+/// Most parts of a list in a CSS variable.
+const VARIED: usize = 12;
+
+/// How a property refers to `id`; without one it is a gradient of its own.
+fn how(property: &str, id: &str) -> By {
+    match by(property) {
+        By::Once if id.is_empty() => By::Shadow,
+        how => how,
+    }
+}
+
+/// Words written in a style with `\\` escapes, which a browser reads as letters.
+fn disguised(css: &str) -> bool {
+    if !css.contains('\\') {
+        return false;
+    }
+    let mut out = String::with_capacity(css.len());
+    let mut rest = css.chars().peekable();
+    while let Some(c) = rest.next() {
+        if c != '\\' {
+            out.push(c);
+            continue;
+        }
+        let mut code = 0;
+        let mut digits = 0;
+        while let Some(d) = rest.peek().and_then(|c| c.to_digit(16)).filter(|_| digits < 6) {
+            code = code * 16 + d;
+            digits += 1;
+            rest.next();
+        }
+        if digits == 0 {
+            out.extend(rest.next());
+        } else {
+            rest.next_if(|c| c.is_whitespace());
+            out.extend(char::from_u32(code));
+        }
+    }
+    let (read, written) = (out.to_ascii_lowercase(), css.to_ascii_lowercase());
+    WORDS.iter().chain(&["vector-effect", "stroke-width"]).any(|w| read.matches(w).count() != written.matches(w).count())
+}
+
 /// The ids a property's value shows. A filter that names none (`blur(9px)`),
 /// and what is drawn apart, is there as an empty one.
 fn shown(property: &str, value: &str) -> Option<Vec<String>> {
     let mut ids = urls(value)?;
     if by(property) == By::Dash {
         ids.push(value.to_owned());
+    }
+    // One for each shadow or gradient in the list.
+    let lower = value.to_ascii_lowercase();
+    let gradients = lower.matches("gradient(").count();
+    let parts = || pieces(value, b",").len();
+    if property.starts_with("--") {
+        // Used in a list, or in one another, a variable makes it longer.
+        if gradients > 0 || lower.matches("var(").count() > 1 || parts() > VARIED {
+            return None;
+        }
+    } else if gradients > 0 {
+        ids.extend(std::iter::repeat_n(String::new(), gradients));
+    } else if matches!(by(property), By::Shadow | By::TextShadow) && lower.trim() != "none" {
+        let n = parts() + lower.matches("var(").count() * VARIED;
+        ids.extend(std::iter::repeat_n(String::new(), n));
     }
     if matches!(by(property), By::Filter | By::Mask) && ids.is_empty() && value.contains('(') || by(property) == By::Layer && apart(value) {
         ids.push(String::new());
@@ -653,10 +772,13 @@ fn pieces<'a>(s: &'a str, separators: &[u8]) -> Vec<(&'a str, u8)> {
     out
 }
 
+/// What a style that shows something, or is slow to draw, has in it.
+const WORDS: [&str; 9] = ["url", "filter", "opacity", "mix-blend", "mask", "dasharray", "shadow", "gradient(", "--"];
+
 /// Could this style show anything, or hide that it does?
 fn plain(css: &str) -> bool {
     let lower = css.to_ascii_lowercase();
-    !["url", "filter", "opacity", "mix-blend", "mask", "dasharray"].iter().any(|w| lower.contains(w)) && !(css.contains('\\') && css.contains('('))
+    !WORDS.iter().any(|w| lower.contains(w)) && !(css.contains('\\') && css.contains('(')) && !disguised(css)
 }
 
 /// The property and id of each reference in a list of declarations.
@@ -664,7 +786,7 @@ fn declared(css: &str) -> Option<Vec<(String, String)>> {
     if plain(css) {
         return Some(Vec::new());
     }
-    if css.contains('\\') && css.contains('(') {
+    if css.contains('\\') && css.contains('(') || disguised(css) {
         return None;
     }
     let css = without_comments(css)?;
@@ -682,7 +804,7 @@ fn rules(sheet: &str) -> Option<Vec<(String, String, String)>> {
     if plain(sheet) {
         return Some(Vec::new());
     }
-    if sheet.contains('\\') && sheet.contains('(') {
+    if sheet.contains('\\') && sheet.contains('(') || disguised(sheet) {
         return None;
     }
     let sheet = without_comments(sheet)?;
@@ -721,11 +843,11 @@ mod tests {
     #[test]
     fn parts_shown_again_are_counted_each_time() {
         let plain = |levels| nested(levels, |n| format!("id='a{n}'"), |n| format!("<use href='#a{n}'/>"));
-        assert!(weight(&plain(1)) < 2_000);
+        assert!(weight(&plain(1)) < 4_000);
         assert!(weight(&plain(5)) > crate::limits::MAX_SLIDE_WEIGHT);
         assert_eq!(weight(&format!("{SVG}<g id='a'><use href='#a'/></g></svg>")), u64::MAX, "a loop");
         assert_eq!(weight("<svg><rect/><path d=\"M0 0\"/></svg>"), 0);
-        assert_eq!(weight(&format!("{SVG}<rect fill=\"#ff0000\"/></svg>")), 0);
+        assert_eq!(weight(&format!("{SVG}<rect fill=\"#ff0000\"/></svg>")), 240, "a shape without a size");
     }
 
     #[test]
@@ -736,8 +858,8 @@ mod tests {
         assert!(many(200_000, "<path d='M0 0H700V700H0'/>") > limit, "half of it, twice as often");
         assert!(many(100_000, "<g transform='skewX(9)'><circle r='9'/></g>") > limit, "a size that can't be told");
         // A detailed map, and any drawing of a few thousand shapes.
-        assert!(many(150_000, "<path d='M5 5L40 60 80 20Z'/>") < limit / 10);
-        assert!(many(5_000, "<rect width='1000' height='1000'/>") < limit / 6);
+        assert!(many(150_000, "<path d='M5 5L40 60 80 20Z'/>") < limit / 6);
+        assert!(many(5_000, "<rect width='1000' height='1000'/>") < limit / 3);
         assert_eq!(many(1_000, "<rect width='1000' height='1000'/>"), 0);
     }
 
@@ -757,7 +879,7 @@ mod tests {
         assert_eq!(of("<rect stroke-dasharray='calc(1px)'/>"), u64::MAX);
         // A dashed border on a map, a chart's guides, a line that draws itself.
         assert!(of(&"<path stroke-dasharray='4 2' d='M0 0l90 40 60 70 80-20'/>".repeat(5_000)) < limit / 4);
-        assert!(of(&ring("stroke-dasharray='none'", 1_000)) == 0);
+        assert!(of(&ring("stroke-dasharray='none'", 1_000)) < limit / 10);
         assert!(of("<path pathLength='1' stroke-dasharray='1' d='M0 0H9'><animate attributeName='stroke-dashoffset' values='1;0'/></path>") < 1_000);
 
         let wide = |n: usize| format!("<path d='M0 0{}'/>", "c400-900 800 900 1200 0s-900 700-1200 0".repeat(n));
@@ -768,6 +890,60 @@ mod tests {
         assert!(of(&format!("<text>{}</text>", "a ".repeat(60_000))) < limit / 4);
         let colours = format!("<linearGradient id='g'>{}</linearGradient>", "<stop/>".repeat(20_000));
         assert!(of(&format!("{colours}{}", "<rect width='9' height='9' fill='url(#g)'/>".repeat(2_000))) > limit);
+    }
+
+    #[test]
+    fn what_cannot_be_measured_counts_as_the_most_it_could_be() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        let wide = |n: usize| format!("M0 0{}", "c400-900 800 900 1200 0s-900 700-1200 0".repeat(n));
+        let stops = |id: &str, n: usize| format!("<linearGradient id='{id}'>{}</linearGradient>", "<stop/>".repeat(n));
+        let rects = "<rect width='1200' height='700'/>".repeat(3_000);
+        let ring = "<circle cx='.64' cy='.4' r='.39' vector-effect='non-scaling-stroke' stroke-dasharray='.01 .01'/>";
+        let shadows = vec!["0 0 90px red"; 200].join(",");
+        for (what, body) in [
+            ("a gradient given to a group", format!("{}<g fill='url(#g)'>{rects}</g>", stops("g", 5_000))),
+            ("large shapes with a gradient", format!("{}<g fill='url(#g)'>{}</g>", stops("g", 2), rects.repeat(3))),
+            ("a gradient with another's colours", format!("{}<linearGradient id='h' href='#g'/><g stroke='url(#h)'>{rects}</g>", stops("g", 5_000))),
+            ("a gradient from a style sheet", format!("{}<style>*{{fill:url(#g)}}</style>{rects}", stops("g", 5_000))),
+            ("a long line shown again", format!("<path id='p' d='{}'/>{}", wide(1_000), "<use href='#p'/>".repeat(1_000))),
+            ("a line shown again larger", format!("<path id='p' d='M0 0{}'/>{}", "h1h-1".repeat(1_000), "<use href='#p' transform='scale(1200)'/>".repeat(1_000))),
+            ("an outline with a mistake", format!("<path d='{} X'/>", wide(20_000))),
+            ("an outline an animation gives", format!("<path d='M0 0h1'><set attributeName='d' to='{}'/></path>", wide(20_000))),
+            ("outlines a style sheet gives", format!("<style>path{{d:path(\"{}\")}}</style>{}", wide(1_000), "<path/>".repeat(1_000))),
+            ("dashes measured on screen", format!("<g transform='scale(1000)'>{}</g>", ring.repeat(200))),
+            ("a dashed shape of another size", format!("<style>rect{{width:9999999px}}</style>{}", "<rect stroke-dasharray='.01'/>".repeat(50))),
+            ("dashes spelt otherwise", format!("<style>circle{{stroke-d\\61sharray:.01}}</style>{}", "<circle r='390'/>".repeat(50))),
+            ("shadows of texts", format!("<style>text{{text-shadow:{shadows}}}</style>{}", "<text>W</text>".repeat(200))),
+            ("shadows passed on", format!("<g style='text-shadow:{shadows}'>{}</g>", "<text>W</text>".repeat(200))),
+            ("gradients in a style", format!("<style>div{{background:{}}}</style><foreignObject>{}</foreignObject>", vec!["linear-gradient(red,blue)"; 200].join(","), "<div/>".repeat(200))),
+        ] {
+            assert!(of(&body) > limit, "{what}: {}", of(&body));
+        }
+        assert!(weight(&format!("<svg><path d='{}'/></svg>", wide(20_000))) > limit, "a drawing without a size");
+        assert!(weight(&format!("<svg viewBox='0 0 1280 .001' preserveAspectRatio='none'><path d='M0 0{}'/></svg>", "v.001v-.001".repeat(60_000))) > limit, "stretched");
+        // What people draw.
+        let spin = "<style>.s{animation:s 1s infinite;transform-origin:50% 50%}@keyframes s{to{transform:rotate(360deg)}}</style>";
+        let circle = "<circle class='s' cx='25' cy='25' r='20' fill='none' stroke='red' stroke-dasharray='90 150'/>";
+        for (what, body) in [
+            ("a spinner", format!("{spin}{}", circle.repeat(5))),
+            ("an icon that morphs", format!("<path d='M0 0h9'><animate attributeName='d' values='M0 0{0};M9 9{0}'/></path>", "l9 9".repeat(50))),
+            ("icons from one sheet", format!("<symbol id='i' viewBox='0 0 24 24'><path d='M0 0{}'/></symbol>{}", "l9 9".repeat(20), "<use href='#i' width='99'/>".repeat(200))),
+            ("cards with a shadow", "<foreignObject width='9' height='9'><div style='box-shadow:0 1px 2px rgba(0,0,0,.3);background:linear-gradient(red,blue)'/></foreignObject>".repeat(20)),
+            ("a chart's dashed guides", "<line x1='0' x2='100%' y1='9' y2='9' stroke-dasharray='4 2' vector-effect='non-scaling-stroke'/>".repeat(20)),
+            ("a wave", "<path d='M0 0C9 9 9 9 99 99'/>".into()),
+        ] {
+            assert!(of(&body) < limit / 4, "{what}: {}", of(&body));
+        }
+    }
+
+    #[test]
+    fn shapes_inside_shapes_are_read_once() {
+        let s = format!("<svg viewBox='0 0 9 9'>{}{}{}</svg>", "<rect width='1' height='1'>".repeat(250), "<g/>".repeat(900_000), "</rect>".repeat(250));
+        assert_eq!(weight(&format!("<svg>{}<a href='#x'/>", "<g>".repeat(50_000))), u64::MAX, "too deep to read");
+        let start = std::time::Instant::now();
+        weight(&s);
+        assert!(start.elapsed().as_secs() < 25, "{:?}", start.elapsed());
     }
 
     #[test]
@@ -844,7 +1020,7 @@ mod tests {
         assert!(weight(&art) < crate::limits::MAX_THUMBNAIL_WEIGHT, "{}", weight(&art));
         // Inkscape: labels that name the element, and prefixes of its own.
         let ink = format!("{SVG}<g id='rect3004' inkscape:label='#rect3004'><rect/></g><a href='#rect3004'/><marker id='m'><path/></marker><path d='M0 0 L10 10' marker-end='url(#m)'/></svg>");
-        assert!(weight(&ink) < 2_000, "{}", weight(&ink));
+        assert!(weight(&ink) < 10_000, "{}", weight(&ink));
         let shadows = format!("{SVG}<filter id='f'><feGaussianBlur/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(10));
         assert!(weight(&shadows) < crate::limits::MAX_THUMBNAIL_WEIGHT, "{}", weight(&shadows));
         let many = format!("{SVG}<filter id='f'><feGaussianBlur stdDeviation='9'/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(200));
@@ -862,7 +1038,7 @@ mod tests {
         }
         assert!(weight(&format!("{SVG}<style>*{{filter:blur(9px)}}</style>{}</svg>", "<rect/>".repeat(200))) > crate::limits::MAX_SLIDE_WEIGHT);
         // Colours and a font's name with an escape in it hide nothing.
-        assert_eq!(weight(&format!("{SVG}<style>.a{{fill:#fff;font-family:'\\5FAE'}}</style><text class='a'/></svg>")), 0);
+        assert_eq!(weight(&format!("{SVG}<style>.a{{fill:#fff;font-family:'\\5FAE'}}</style><text class='a'/></svg>")), 240, "a text without a size");
     }
 
     /// A drawing of 1000 by 800 whose filter `f` has these steps.
@@ -933,7 +1109,7 @@ mod tests {
         // A wide line covers more than its ends do; these change nothing.
         let wide = "<path d='M0 0H1000' stroke-width='800' opacity='.5'/>".repeat(20_000);
         assert!(weight(&format!("<svg viewBox='0 0 1000 800'>{wide}</svg>")) > limit);
-        assert_eq!(weight(&format!("<svg>#{}</svg>", "<rect opacity='1' fill-opacity='.5' style='mix-blend-mode:normal'/>".repeat(1_000))), 0);
+        assert!(weight(&format!("<svg>#{}</svg>", "<rect opacity='1' fill-opacity='.5' style='mix-blend-mode:normal'/>".repeat(1_000))) < limit / 10);
     }
 
     #[test]
