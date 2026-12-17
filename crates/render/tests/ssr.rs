@@ -110,6 +110,8 @@ fn every_kind_course() -> Course {
         geo(json!({ "type": "character", "characterId": id(90), "pose": "standing" }), 25),
         geo(json!({ "type": "svg", "src": "", "markup": "<svg a=\"1\"/>" }), 26),
         geo(json!({ "type": "svg", "src": "media/s.svg" }), 27),
+        geo(json!({ "type": "chart", "title": en("Sales"), "series": [{ "label": en("2026") }], "rows": [
+            { "label": en("North"), "values": [12.5] }, { "label": en("R&D"), "values": [7] }] }), 34),
         geo(json!({ "type": "group", "children": [child(41), child(42)] }), 28),
         geo(json!({ "type": "component-instance", "componentId": id(91) }), 29),
         geo(json!({ "type": "container", "layout": "grid", "cols": 3, "gutter": 4, "padding": 2,

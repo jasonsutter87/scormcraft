@@ -18,7 +18,7 @@ use super::fields::{set_text, Check, ColorField, NumberField, TextField};
 /// Replace the block with `f` applied to its current version. `field` names
 /// the property edited, by its course-JSON name; consecutive edits to the
 /// same block and field merge into one undo step.
-fn patch(doc: Doc, block: &Block, field: &str, f: impl FnOnce(&mut Block)) {
+pub(super) fn patch(doc: Doc, block: &Block, field: &str, f: impl FnOnce(&mut Block)) {
     // Copy the block out and let go of the course before editing: a live
     // reference would make the edit copy the whole document.
     let Some(current) = find_block(&doc.course.peek(), block.id()).cloned() else { return };
@@ -61,6 +61,7 @@ pub(crate) fn type_label(name: &str) -> String {
         "scroll-panel" => tr("scroll panel"),
         "character" => tr("character"),
         "svg" => tr("svg"),
+        "chart" => tr("chart"),
         "group" => tr("group"),
         "component-instance" => tr("component instance"),
         "container" => tr("container"),
@@ -197,6 +198,7 @@ fn KindPanel(block: Block, locale: String) -> Element {
         BlockKind::Slider { min, max, step, variable_id, .. } | BlockKind::Dial { min, max, step, variable_id, .. } => {
             range_section(doc, &block, *min, *max, *step, variable_id.clone())
         }
+        BlockKind::Chart { .. } => rsx! { super::chart::ChartSection { key: "{block.id()}", block: block.clone(), locale } },
         BlockKind::ComponentInstance { component_id, changes } => rsx! { CopySection { block: block.clone(), component: component_id.clone(), changes: changes.clone(), locale } },
         _ => rsx! { p { class: "studio-muted", {tr("More settings for this block type are coming.")} } },
     }

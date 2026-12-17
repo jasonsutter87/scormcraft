@@ -77,6 +77,7 @@ pub(super) fn BlockContent(
             scroll_panel(inner_blocks, *scroll_direction, *show_scrollbar, t_ms)
         }
         BlockKind::Svg { src, markup } => svg(&env, src, markup.as_deref()),
+        BlockKind::Chart { .. } => chart(&env, &block),
         BlockKind::Group { children } => rsx! { Children { blocks: children.clone(), t_ms } },
         BlockKind::Container { children, .. } => {
             let flow_parent = FlowParent::of(&block.kind).map(|p| p.reflowed(super::reflowing()));
@@ -351,6 +352,39 @@ fn svg(env: &Env, src: &str, markup: Option<&str>) -> Element {
     rsx! {
         if let Some(u) = url {
             img { src: "{u}", alt: "", style: "width:100%;height:100%;display:block;" }
+        }
+    }
+}
+
+/// A chart, and its numbers as a table for screen readers.
+fn chart(env: &Env, block: &Block) -> Element {
+    let BlockKind::Chart { chart, title, series, rows, show_values, prefix, suffix, font_size, text_color } = &block.kind else { return rsx! {} };
+    let course = env.course();
+    let theme = &course.theme.colors;
+    let color = |c: &scormcraft_core::Color| crate::theme::resolve_colors(c.as_str(), &course);
+    let say = |s: &BlockLocalizedString| env.text(s).trim().to_owned();
+    let surface = crate::chart::surface(&course, block);
+    let c = crate::chart::Chart {
+        kind: *chart,
+        title: title.as_ref().map(say).unwrap_or_default(),
+        rows: rows.iter().map(|r| crate::chart::Row { label: say(&r.label), values: r.values.clone(), color: r.color.as_ref().map(color) }).collect(),
+        series: series.iter().map(|s| crate::chart::Series { label: say(&s.label), color: s.color.as_ref().map(color) }).collect(),
+        show_values: *show_values,
+        prefix: prefix.clone(),
+        suffix: suffix.clone(),
+        font: *font_size,
+        text: text_color.as_ref().map(color).unwrap_or_else(|| crate::chart::readable(color(&theme.text), &surface)),
+        surface,
+        theme: [&theme.primary, &theme.accent, &theme.secondary].into_iter().map(color).collect(),
+        lang: env.locale.to_string(),
+    };
+    let svg = c.svg(block.base.size.width, block.base.size.height);
+    // The editor's canvas and slide list have no use for it.
+    let table = (!env.editing).then(|| c.table());
+    rsx! {
+        div { style: "width:100%;height:100%;", dangerous_inner_html: "{svg}" }
+        if let Some(t) = table {
+            div { style: "position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;", dangerous_inner_html: "{t}" }
         }
     }
 }

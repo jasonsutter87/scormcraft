@@ -66,6 +66,7 @@ pub enum Cmd {
     InsertDial,
     InsertMarker,
     InsertEmbed,
+    InsertChart,
     InsertContainer(ContainerLayout),
     WrapSelection(ContainerLayout),
     QuestionPool,
@@ -147,6 +148,7 @@ impl Cmd {
             Cmd::InsertDial,
             Cmd::InsertMarker,
             Cmd::InsertEmbed,
+            Cmd::InsertChart,
             Cmd::QuestionPool,
             Cmd::QuestionFile,
             Cmd::FindReplace,
@@ -237,6 +239,7 @@ impl Menu {
             Menu::Shapes => SHAPES.iter().map(|&(k, icon, label)| item(Cmd::InsertShape(k), label, icon)).collect(),
             Menu::Interactive => {
                 let mut v = vec![
+                    item(Cmd::InsertChart, mark("Chart"), "chart"),
                     item(Cmd::InsertSlider, mark("Slider"), "add"),
                     item(Cmd::InsertDial, mark("Dial"), "circle"),
                     item(Cmd::InsertMarker, mark("Info marker"), "question"),

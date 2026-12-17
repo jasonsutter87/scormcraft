@@ -1020,6 +1020,76 @@
           "type": "object"
         },
         {
+          "description": "Numbers as a picture, with the same numbers as a table for screen readers.",
+          "properties": {
+            "chart": {
+              "$ref": "#/$defs/ChartKind",
+              "default": "column"
+            },
+            "fontSize": {
+              "default": 16.0,
+              "format": "double",
+              "type": "number"
+            },
+            "prefix": {
+              "description": "Before each value, such as `$`.",
+              "type": "string"
+            },
+            "rows": {
+              "items": {
+                "$ref": "#/$defs/ChartRow"
+              },
+              "type": "array"
+            },
+            "series": {
+              "items": {
+                "$ref": "#/$defs/ChartSeries"
+              },
+              "type": "array"
+            },
+            "showValues": {
+              "default": true,
+              "description": "Write the values on the chart where they fit.",
+              "type": "boolean"
+            },
+            "suffix": {
+              "description": "After each value, such as `%`.",
+              "type": "string"
+            },
+            "textColor": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Color"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The colour of its words; the theme's text colour when unset."
+            },
+            "title": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Localized"
+                },
+                {
+                  "type": "null"
+                }
+              ]
+            },
+            "type": {
+              "const": "chart",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "series",
+            "rows"
+          ],
+          "type": "object"
+        },
+        {
           "description": "Children use coordinates relative to the group origin.",
           "properties": {
             "children": {
@@ -1973,6 +2043,87 @@
         "photographic"
       ],
       "type": "string"
+    },
+    "ChartKind": {
+      "oneOf": [
+        {
+          "enum": [
+            "line"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "column",
+          "description": "Upright bars.",
+          "type": "string"
+        },
+        {
+          "const": "bar",
+          "description": "Bars that lie down, with their labels beside them.",
+          "type": "string"
+        },
+        {
+          "const": "pie",
+          "description": "The first series only, as parts of a whole. Values at or below zero\nhave no slice.",
+          "type": "string"
+        }
+      ]
+    },
+    "ChartRow": {
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The colour of its slice in a pie; picked by the player when unset."
+        },
+        "label": {
+          "$ref": "#/$defs/Localized"
+        },
+        "values": {
+          "description": "One per series, in their order; null where there is none.",
+          "items": {
+            "format": "double",
+            "type": [
+              "number",
+              "null"
+            ]
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "label",
+        "values"
+      ],
+      "type": "object"
+    },
+    "ChartSeries": {
+      "properties": {
+        "color": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Picked by the player when unset."
+        },
+        "label": {
+          "$ref": "#/$defs/Localized"
+        }
+      },
+      "required": [
+        "label"
+      ],
+      "type": "object"
     },
     "ChromeScheme": {
       "oneOf": [

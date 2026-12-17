@@ -75,6 +75,13 @@ pub fn new_embed() -> BlockKind {
     kind_from(serde_json::json!({ "type": "embed", "html": "<p>Paste the embed code in the Format pane.</p>" }))
 }
 
+/// A chart with numbers to type over.
+pub fn new_chart(locale: &str) -> BlockKind {
+    let row = |n: u32, v: f64| serde_json::json!({ "label": { locale: format!("Row {n}") }, "values": [v] });
+    kind_from(serde_json::json!({ "type": "chart", "title": { locale: "Chart title" }, "series": [{ "label": { locale: "Series 1" } }],
+        "rows": [row(1, 40.0), row(2, 65.0), row(3, 25.0), row(4, 50.0)] }))
+}
+
 /// A block kind from its course JSON, for kinds whose defaults live there.
 fn kind_from(v: serde_json::Value) -> BlockKind {
     serde_json::from_value(v).expect("a valid block kind")
@@ -83,6 +90,7 @@ fn kind_from(v: serde_json::Value) -> BlockKind {
 pub const SLIDER_SIZE: Size = Size { width: 360.0, height: 64.0 };
 pub const DIAL_SIZE: Size = Size { width: 160.0, height: 160.0 };
 pub const MARKER_SIZE: Size = Size { width: 44.0, height: 44.0 };
+pub const CHART_SIZE: Size = Size { width: 560.0, height: 320.0 };
 pub const EMBED_SIZE: Size = Size { width: 560.0, height: 315.0 };
 
 /// The block kind for an uploaded file, by its media type.
@@ -660,6 +668,7 @@ mod tests {
             (new_dial(), DIAL_SIZE),
             (new_marker("en"), MARKER_SIZE),
             (new_embed(), EMBED_SIZE),
+            (new_chart("en"), CHART_SIZE),
         ] {
             c.scenes[0].slides[0].base.blocks.push(Block::new(Position { x: 0.0, y: 0.0 }, size, kind));
         }

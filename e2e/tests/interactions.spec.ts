@@ -4,7 +4,7 @@ import type { Page } from '@playwright/test';
 /** Add a ready-made slide and play it. */
 async function play(page: Page, name: string) {
   await openCourse(page, 'customer-service');
-  await page.getByRole('button', { name: /Add a slider, dial/ }).click();
+  await page.getByRole('button', { name: /Add a chart, slider/ }).click();
   await page.getByRole('menuitem', { name }).click();
   if (/Button|Carousel/.test(name)) await expect(page.getByText(/^Editing layer/)).toBeVisible();
   await shot(page, `${name} editor`);

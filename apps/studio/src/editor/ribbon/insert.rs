@@ -46,7 +46,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
     let doc = use_context::<Doc>();
     let ui = use_context::<crate::editor::ui::Ui>();
     let locale = doc.course.read().metadata.language.to_string();
-    let (l1, l2, l3, l4) = (locale.clone(), locale.clone(), locale.clone(), locale);
+    let (l1, l2, l3, l4, l5) = (locale.clone(), locale.clone(), locale.clone(), locale.clone(), locale);
     // Wrapping needs a selection; the click re-checks that the blocks share a parent.
     let can_wrap = !doc.selection.read().is_empty();
     if compact.unwrap_or(false) {
@@ -67,6 +67,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                         MenuItem { icon: "layout-grid", label: tr("Grid"), onclick: move |_| actions::insert_container(doc, ContainerLayout::Grid) }
                         MenuItem { icon: "layout-row", label: tr("Wrap selection in row"), disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Row) }
                         MenuItem { icon: "layout-column", label: tr("Wrap selection in column"), disabled: !can_wrap, onclick: move |_| actions::wrap_selection(doc, ContainerLayout::Column) }
+                        MenuItem { icon: "chart", label: tr("Chart"), onclick: move |_| actions::insert_block(doc, actions::new_chart(&l5), actions::CHART_SIZE) }
                         MenuItem { icon: "add", label: tr("Slider"), onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
                         MenuItem { icon: "circle", label: tr("Dial"), onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
                         MenuItem { icon: "question", label: tr("Info marker"), onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }
@@ -113,7 +114,8 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
             if !crate::editor::interface::simple() {
                 Tool { icon: "hotspot", title: tr("Add a hotspot: a clickable area for triggers"), onclick: move |_| actions::insert_block(doc, actions::new_hotspot(), actions::HOTSPOT_SIZE) }
             }
-            Popover { icon: "add", label: tr("Interactive"), title: tr("Add a slider, dial, info marker, embed or ready-made slide"),
+            Popover { icon: "add", label: tr("Interactive"), title: tr("Add a chart, slider, dial, info marker, embed or ready-made slide"),
+                MenuItem { icon: "chart", label: tr("Chart"), onclick: move |_| actions::insert_block(doc, actions::new_chart(&l5), actions::CHART_SIZE) }
                 MenuItem { icon: "add", label: tr("Slider"), onclick: move |_| actions::insert_block(doc, actions::new_slider(&l3), actions::SLIDER_SIZE) }
                 MenuItem { icon: "circle", label: tr("Dial"), onclick: move |_| actions::insert_block(doc, actions::new_dial(), actions::DIAL_SIZE) }
                 MenuItem { icon: "question", label: tr("Info marker"), onclick: move |_| actions::insert_block(doc, actions::new_marker(&l4), actions::MARKER_SIZE) }
