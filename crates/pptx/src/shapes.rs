@@ -50,15 +50,21 @@ pub struct Ph<'d> {
     pub kind: &'d str,
     pub idx: Option<&'d str>,
     pub node: Node<'d, 'd>,
+    /// Elements in it, looked through for each shape that inherits from it.
+    size: usize,
 }
+
+/// Most placeholders of one layout or master; real ones have under twenty.
+const MAX_PLACEHOLDERS: usize = 500;
 
 /// Placeholders among the direct children of a shape tree.
 pub fn placeholders<'d>(tree: Node<'d, 'd>) -> Vec<Ph<'d>> {
     xml::children(tree, "sp")
         .filter_map(|sp| {
             let ph = xml::child(sp, "nvSpPr").and_then(|n| xml::child(n, "nvPr")).and_then(|n| xml::child(n, "ph"))?;
-            Some(Ph { kind: xml::attr(ph, "type").unwrap_or("obj"), idx: xml::attr(ph, "idx"), node: sp })
+            Some(Ph { kind: xml::attr(ph, "type").unwrap_or("obj"), idx: xml::attr(ph, "idx"), node: sp, size: sp.descendants().len() })
         })
+        .take(MAX_PLACEHOLDERS)
         .collect()
 }
 
@@ -142,6 +148,12 @@ impl<'w, 'p> Walker<'w, 'p> {
     fn note(&mut self, text: impl AsRef<str>) {
         let line = format!("{}: {}", self.label, text.as_ref());
         self.deck.notes.add(line);
+    }
+
+    /// Pays for finding a shape's placeholders and reading what they hold.
+    fn inherits(&mut self, part: &Part, from: [Option<&Ph>; 2]) -> bool {
+        let found: usize = from.into_iter().flatten().map(|p| p.size).sum();
+        self.deck.spend(found + part.layout_phs.len() + part.master_phs.len())
     }
 
     fn locale(&self) -> &str {
@@ -249,6 +261,9 @@ impl<'w, 'p> Walker<'w, 'p> {
         let ph_kind = ph.map(|p| xml::attr(p, "type").unwrap_or("obj"));
         let layout_ph = ph.and_then(|p| find_ph(part.layout_phs, ph_kind.unwrap_or("obj"), xml::attr(p, "idx"))).copied();
         let master_ph = ph.and_then(|_| find_ph(part.master_phs, layout_ph.map_or(ph_kind.unwrap_or("obj"), |l| l.kind), None)).copied();
+        if ph.is_some() && !self.inherits(part, [layout_ph.as_ref(), master_ph.as_ref()]) {
+            return;
+        }
         let mut chain = Vec::new();
         chain.extend(master_ph.map(|p| p.node));
         chain.extend(layout_ph.map(|p| p.node));
@@ -410,7 +425,8 @@ impl<'w, 'p> Walker<'w, 'p> {
         for unit in t.units {
             let unit = if unit.chars().count() > MAX_TEXT_CHARS {
                 self.note("a very long paragraph was cut short.");
-                let plain: String = text::escape(&t.plain).chars().take(MAX_TEXT_CHARS - 20).collect();
+                let start: String = t.plain.chars().take(MAX_TEXT_CHARS).collect();
+                let plain: String = text::escape(&start).chars().take(MAX_TEXT_CHARS - 20).collect();
                 format!("<p>{}</p>", plain.replace('\n', " "))
             } else {
                 unit
@@ -508,6 +524,9 @@ impl<'w, 'p> Walker<'w, 'p> {
             let kind = xml::attr(p, "type").unwrap_or("obj");
             let layout = find_ph(part.layout_phs, kind, xml::attr(p, "idx"));
             let master = find_ph(part.master_phs, layout.map_or(kind, |l| l.kind), None);
+            if !self.inherits(part, [layout, master]) {
+                return;
+            }
             chain.extend(master.map(|p| p.node));
             chain.extend(layout.map(|p| p.node));
         }

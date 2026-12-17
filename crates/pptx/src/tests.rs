@@ -747,3 +747,62 @@ fn deep_alternate_content_and_unscaled_groups_are_bounded_too() {
     let got = on_small_stack(move || import(&zip));
     assert!(got.is_ok() || matches!(got, Err(ImportError::Empty | ImportError::Invalid { .. })), "{got:?}");
 }
+
+// -- shared parts ------------------------------------------------------------------------
+
+#[test]
+fn a_big_master_is_read_once_for_all_its_slides() {
+    let mut deck = DeckSpec::new(vec![SlideSpec { titled: true, ..SlideSpec::shapes(&shape(5, "Box", "rect", 0, 0, IN, IN, &solid("00FF00"))) }; 200]);
+    deck.master_shapes = "<p:sp/>".repeat(70_000);
+    let zip = deck.zip();
+    let start = std::time::Instant::now();
+    let got = import(&zip).unwrap();
+    assert_eq!(got.course.slides().count(), 200, "{:?}", got.notes);
+    assert!(start.elapsed().as_secs() < 60, "{:?}", start.elapsed());
+}
+
+#[test]
+fn an_import_stops_when_its_slides_look_through_too_much() {
+    // Every slide is the same small file: only what they share is big.
+    let mut deck = DeckSpec::new(vec![SlideSpec::shapes(""); 400]);
+    deck.master_shapes = "<p:sp/>".repeat(200_000);
+    let got = import(&deck.zip()).unwrap();
+    assert!((100..400).contains(&got.course.slides().count()), "{}", got.course.slides().count());
+    assert!(notes_have(&got, "the deck is very large"), "{:?}", got.notes);
+}
+
+#[test]
+fn layouts_past_the_limit_are_left_out_with_a_note() {
+    let mut deck = DeckSpec::new(vec![SlideSpec::shapes(&shape(5, "Box", "rect", 0, 0, IN, IN, &solid("00FF00"))), SlideSpec { titled: true, ..SlideSpec::shapes("") }]);
+    deck.layout_shapes = "<p:sp/>".repeat(480_000);
+    deck.master_shapes = "<p:sp/>".repeat(100_000);
+    let got = import(&deck.zip()).unwrap();
+    assert!(notes_have(&got, "Some slide layouts were left out"), "{:?}", got.notes);
+    assert_eq!(got.course.slides().next().unwrap().base.blocks.len(), 1);
+}
+
+#[test]
+fn shapes_that_share_an_id_do_not_multiply_its_animations() {
+    let effect = "<p:par><p:cTn presetClass=\"entr\" presetID=\"10\"><p:childTnLst><p:animEffect><p:cBhvr><p:cTn dur=\"500\"/><p:tgtEl><p:spTgt spid=\"5\"/></p:tgtEl></p:cBhvr></p:animEffect></p:childTnLst></p:cTn></p:par>".repeat(5_000);
+    let after = format!("<p:timing><p:tnLst><p:par><p:cTn><p:childTnLst><p:seq><p:cTn nodeType=\"mainSeq\"><p:childTnLst><p:par><p:cTn><p:childTnLst><p:par><p:cTn><p:childTnLst>{effect}</p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:par></p:childTnLst></p:cTn></p:seq></p:childTnLst></p:cTn></p:par></p:tnLst></p:timing>");
+    let slide = SlideSpec { after, ..SlideSpec::shapes(&shape(5, "Box", "rect", 0, 0, IN, IN, &solid("00FF00")).repeat(400)) };
+    let start = std::time::Instant::now();
+    let _ = import(&DeckSpec::new(vec![slide]).zip());
+    assert!(start.elapsed().as_secs() < 30, "{:?}", start.elapsed());
+}
+
+#[test]
+fn a_slide_listed_twice_is_imported_once() {
+    let zip = DeckSpec::new(vec![SlideSpec::shapes(""), SlideSpec::shapes("")]).zip();
+    let pkg = crate::archive::Package::read(&zip).unwrap();
+    let files: Vec<(String, Vec<u8>)> = pkg
+        .paths()
+        .map(|p| {
+            let bytes = pkg.get(p).unwrap().to_vec();
+            (p.to_owned(), if p == "ppt/_rels/presentation.xml.rels" { String::from_utf8(bytes).unwrap().replace("slides/slide2.xml", "slides/slide1.xml").into_bytes() } else { bytes })
+        })
+        .collect();
+    let refs: Vec<(&str, &[u8])> = files.iter().map(|(n, b)| (n.as_str(), b.as_slice())).collect();
+    let got = import(&crate::archive::testing::zip_of(&refs)).unwrap();
+    assert_eq!(got.course.slides().count(), 1);
+}

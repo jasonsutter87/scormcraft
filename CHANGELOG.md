@@ -29,6 +29,7 @@ Ready-made interactions, sequence questions and charts, feedback you can design,
 - A trigger that leaves the course now shows that the learner has left when an LMS is listening. Before, the course stayed open, and nothing done after that was reported.
 - Drawings with filters, such as shadows from Figma, Illustrator and Inkscape, are judged by how much they cover, so more of them are accepted.
 - Hardening for 0.2.3. Importing Storyline, SCORM and PowerPoint files, drawings with filters, and looking up which courses use a file take a bounded amount of time and memory.
+- A PowerPoint file that lists the same slide twice is imported, with that slide once. Before, the import failed.
 - A slide's buttons work again after a layer that blocked them, such as a pop-up, closes. Until now they stayed dead until the learner left the slide.
 - Layers are drawn over everything on their slide. An object high in the slide's stack, or an answer placed on it, could show through a layer.
 - Storyline import: text on a layer whose master has no text styles takes the project's, not small plain text, and a question's number of tries comes over when Storyline writes it as a word ("one").

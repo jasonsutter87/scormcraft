@@ -82,6 +82,10 @@ fn load_file(pkg: &Package, path: &str, locale: &str, depth: usize, out: &mut Pa
         out.notes.push(format!("QTI file {path} is not well-formed XML."));
         return;
     };
+    // Attributes and namespaces take time that the size of a file does not show.
+    let extra = (scormcraft_core::xml_guard::xml_extra(&text) as u64).saturating_mul(32);
+    out.left = out.left.saturating_sub(extra);
+    out.bytes = out.bytes.saturating_add(extra);
     let root = doc.root_element();
     match xml::name(root) {
         "assessmentItem" => item_2x(root, locale, out),
@@ -180,6 +184,12 @@ fn flat_text(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>) -> String {
 /// A value of an answer key, cut like any text.
 fn value(n: Node) -> String {
     n.descendants().filter_map(|d| d.is_text().then(|| d.text()).flatten()).flat_map(str::chars).take(MAX_TEXT).collect::<String>().trim().to_owned()
+}
+
+/// The elements of a kind under `n` that are not inside another of it: the
+/// text of those would be read once for each around them.
+fn outermost<'a, 'b>(n: Node<'a, 'b>, wanted: &'a str) -> impl Iterator<Item = Node<'a, 'b>> {
+    xml::descendants(n, wanted).filter(move |c| !c.ancestors().skip(1).take_while(|a| *a != n).any(|a| xml::is(a, wanted)))
 }
 
 fn plain(n: Node) -> String {
@@ -290,11 +300,11 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
         "choiceInteraction" | "inlineChoiceInteraction" => {
             let right: HashSet<&str> = decl.correct.iter().map(String::as_str).collect();
             let tag = if kind == "choiceInteraction" { "simpleChoice" } else { "inlineChoice" };
-            let choices: Vec<Choice> = xml::descendants(inter, tag)
+            let choices: Vec<Choice> = outermost(inter, tag)
                 .map(|c| Choice {
                     text: flat_text(c, &|n| (xml::is(n, "feedbackInline") || xml::is(n, "feedbackBlock")).then_some("")),
                     correct: xml::attr(c, "identifier").is_some_and(|id| right.contains(id)),
-                    feedback: xml::descendants(c, "feedbackInline").map(plain).find(|t| !t.is_empty()),
+                    feedback: outermost(c, "feedbackInline").map(plain).find(|t| !t.is_empty()),
                 })
                 .filter(|c| !c.text.is_empty())
                 .take(MAX_CHOICES + 1)
@@ -341,7 +351,7 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
         }
         "orderInteraction" => {
             // One more than a question may have is enough to refuse it.
-            let choices: Vec<(&str, String)> = xml::descendants(inter, "simpleChoice")
+            let choices: Vec<(&str, String)> = outermost(inter, "simpleChoice")
                 .filter_map(|c| Some((xml::attr(c, "identifier")?, flat_text(c, &|n| (xml::is(n, "feedbackInline") || xml::is(n, "feedbackBlock")).then_some("")))))
                 .filter(|(_, t)| !t.is_empty())
                 .take(MAX_STEPS + 1)
@@ -356,7 +366,7 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
             return;
         }
     };
-    push(out, &name, question, || format!("QTI item \"{}\" has no usable answer key and was skipped.", model::clip(&name, 60)));
+    push(out, &name, question, || format!("QTI item \"{}\" has no usable answer key, or too many choices, and was skipped.", model::clip(&name, 60)));
 }
 
 // ---------------------------------------------------------------------------
@@ -414,7 +424,7 @@ fn item_12(item: Node, locale: &str, out: &mut Parsed) {
         "response_lid" => {
             let multiple = xml::attr(response, "rcardinality").is_some_and(|c| c.eq_ignore_ascii_case("multiple"));
             let right: HashSet<&str> = correct.iter().map(String::as_str).collect();
-            let choices: Vec<Choice> = xml::descendants(response, "response_label")
+            let choices: Vec<Choice> = outermost(response, "response_label")
                 .map(|l| Choice { text: plain(l), correct: xml::attr(l, "ident").is_some_and(|id| right.contains(id)), feedback: None })
                 .filter(|c| !c.text.is_empty())
                 .take(MAX_CHOICES + 1)
@@ -434,7 +444,7 @@ fn item_12(item: Node, locale: &str, out: &mut Parsed) {
             return;
         }
     };
-    push(out, &name, question, || format!("QTI item \"{}\" has no usable answer key and was skipped.", model::clip(&name, 60)));
+    push(out, &name, question, || format!("QTI item \"{}\" has no usable answer key, or too many choices, and was skipped.", model::clip(&name, 60)));
 }
 
 #[cfg(test)]
@@ -519,7 +529,8 @@ mod tests {
         // Choices inside each other each hold the text of those within.
         let nested = format!(r#"{}{long}{}"#, r#"<simpleChoice identifier="A">x "#.repeat(60), "</simpleChoice>".repeat(60));
         let p = parse(&[("c.xml", &CHOICE.replace("</choiceInteraction>", &format!("{nested}</choiceInteraction>")))], "c.xml");
-        assert!(p.questions.is_empty() && p.notes.len() == 1, "{:?}", p.notes);
+        let QuestionKind::MultipleChoice { choices, .. } = &p.questions[0].question.kind else { panic!("expected multiple choice") };
+        assert_eq!(choices.len(), 3, "the outermost of them is one choice");
         assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
 
         let doc = roxmltree::Document::parse("<a>  one\n two<p>three</p><b>fo</b>ur &#160; <br/> </a>").unwrap();

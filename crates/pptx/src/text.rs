@@ -162,9 +162,12 @@ impl LstStyle {
     pub fn read(n: Option<Node>, pal: &Palette) -> LstStyle {
         let mut s = LstStyle::default();
         let Some(n) = n else { return s };
-        for (i, slot) in s.lvl.iter_mut().enumerate() {
-            if let Some(l) = xml::child(n, &format!("lvl{}pPr", i + 1)) {
-                *slot = PProps::read(l, pal);
+        let mut seen = [false; 9];
+        for l in n.children().filter(|c| c.is_element()) {
+            let digit = l.tag_name().name().strip_prefix("lvl").and_then(|r| r.strip_suffix("pPr"));
+            let Some(i) = digit.and_then(|d| d.parse::<usize>().ok()).filter(|i| (1..=9).contains(i)) else { continue };
+            if !std::mem::replace(&mut seen[i - 1], true) {
+                s.lvl[i - 1] = PProps::read(l, pal);
             }
         }
         s

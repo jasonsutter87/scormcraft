@@ -6,6 +6,8 @@ use std::collections::HashMap;
 
 use roxmltree::Node;
 
+use scormcraft_core::limits::MAX_NAME;
+
 use crate::xml;
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -115,15 +117,16 @@ impl Theme {
                     "sysClr" => xml::attr(inner, "lastClr").or_else(|| xml::attr(inner, "val")),
                     _ => None,
                 };
-                if let Some(c) = hex.and_then(Rgba::from_hex) {
-                    theme.colors.insert(slot.tag_name().name().to_owned(), c);
+                // Copied for each slide: only the slots a theme has.
+                if let (Some(c), Some(own)) = (hex.and_then(Rgba::from_hex), theme.colors.get_mut(slot.tag_name().name())) {
+                    *own = c;
                 }
             }
         }
         let font = |which: &str| {
             let f = xml::find(doc.root_element(), which)?;
             let latin = xml::child(f, "latin")?;
-            xml::attr(latin, "typeface").filter(|t| !t.is_empty()).map(str::to_owned)
+            xml::attr(latin, "typeface").filter(|t| !t.is_empty() && t.len() <= MAX_NAME).map(str::to_owned)
         };
         if let Some(f) = font("majorFont") {
             theme.major_font = f;
@@ -171,7 +174,7 @@ impl Palette {
         let mut map: HashMap<String, String> =
             [("bg1", "lt1"), ("tx1", "dk1"), ("bg2", "lt2"), ("tx2", "dk2")].iter().map(|(a, b)| ((*a).to_owned(), (*b).to_owned())).collect();
         if let Some(m) = clr_map {
-            for a in m.attributes() {
+            for a in m.attributes().filter(|a| a.value().len() <= MAX_NAME) {
                 map.insert(a.name().to_owned(), a.value().to_owned());
             }
         }
@@ -195,7 +198,7 @@ impl Palette {
             "+mn-lt" | "+mn-ea" | "+mn-cs" => &self.theme.minor_font,
             t => t,
         };
-        (!name.is_empty()).then(|| name.to_owned())
+        (!name.is_empty() && name.len() <= MAX_NAME).then(|| name.to_owned())
     }
 
     /// The colour of the first colour element under `parent` (a
