@@ -1,5 +1,6 @@
 # SCORMCraft for Mac, Windows and Linux. A tag like v0.2.0 builds the packages and
-# publishes them to this repo's GitHub Release for that tag;
+# publishes them to this repo's GitHub Release for that tag, once `guard` has found that the
+# owner made it, on main, with every check passed;
 # running it by hand (Actions > Release > Run workflow) only builds them, as
 # downloadable artifacts. Tags are made on main (see CONTRIBUTING.md). The Mac app
 # (Apple silicon) is built here too; scripts/release-mac.sh still builds it on a Mac
@@ -22,8 +23,38 @@ permissions:
 env:
   DX_VERSION: 0.7.10
 
+# One release of a tag at a time.
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
 jobs:
+  # May this tag be released? Nobody is asked after this, so it checks all that can be checked.
+  guard:
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        if: startsWith(github.ref, 'refs/tags/v')
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The tag may be released
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          TAG: ${{ github.ref_name }}
+          ACTOR: ${{ github.actor }}
+          TRIGGERED_BY: ${{ github.triggering_actor }}
+        run: |
+          git fetch --no-tags origin +refs/heads/main:refs/remotes/origin/main
+          scripts/check-release.sh
+
   package:
+    needs: guard
     strategy:
       fail-fast: false
       matrix:
@@ -115,6 +146,7 @@ jobs:
   # The studio that runs in the browser at tryscormcraft.com/try, as one file the website
   # fetches when it deploys (its repository keeps the address and checksum, not the build).
   try:
+    needs: guard
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
@@ -144,10 +176,10 @@ jobs:
 
   publish:
     if: startsWith(github.ref, 'refs/tags/v')
-    needs: [package, try]
+    needs: [guard, package, try]
     runs-on: ubuntu-24.04
-    # The protected environment (required reviewer, tags v* only) holds the signing key: the job waits for
-    # approval, and no other job or branch can read UPDATE_SIGNING_KEY / UPDATE_SIGNING_KEY_PASSPHRASE.
+    # The protected environment (tags v* only, which only the owner can make) holds the signing key: no
+    # other job or branch can read UPDATE_SIGNING_KEY / UPDATE_SIGNING_KEY_PASSPHRASE.
     environment: release
     permissions:
       contents: write
@@ -200,9 +232,29 @@ jobs:
           python3 ../scripts/update-manifest.py manifest --tag "$TAG" --key-id "$KEY_ID" --out latest.json platform-*.json
           ls -la
 
-      - name: Publish to this repo's release
+      # A draft until every file is on it: the app looks at the latest published release. A draft made
+      # beforehand, with its notes written, is used; otherwise the notes are the CHANGELOG's.
+      - name: Put the files on a draft release
         run: |
           repo=${{ github.repository }}
-          gh release view "$TAG" -R "$repo" >/dev/null 2>&1 \
-            || gh release create "$TAG" -R "$repo" --title "SCORMCraft ${TAG#v}" --notes "SCORMCraft ${TAG#v} for Mac, Windows and Linux."
+          if ! gh release view "$TAG" -R "$repo" >/dev/null 2>&1; then
+            awk -v head="## [${TAG#v}]" 'index($0, head) == 1 {on=1; next} /^## \[/ {on=0} on' CHANGELOG.md > notes.md
+            gh release create "$TAG" -R "$repo" --verify-tag --draft --title "SCORMCraft ${TAG#v}" --notes-file notes.md
+          fi
           gh release upload "$TAG" -R "$repo" --clobber out/*
+
+      - name: Publish it, with every file there
+        run: |
+          repo=${{ github.repository }}
+          for f in SCORMCraft.dmg SCORMCraft.app.tar.gz SCORMCraft.app.tar.gz.sig \
+              SCORMCraft-windows-x64.msi SCORMCraft-windows-x64.msi.sig \
+              SCORMCraft-linux-x86_64.AppImage SCORMCraft-linux-x86_64.AppImage.sig SCORMCraft-linux-amd64.deb \
+              SCORMCraft-try.tar.gz latest.json latest.json.sig; do
+            [ -s "out/$f" ] || { echo "::error::$f wasn't made; the release stays a draft"; exit 1; }
+          done
+          gh release view "$TAG" -R "$repo" --json assets --jq '.assets[] | select(.state == "uploaded") | "\(.name) \(.size)"' | sort > there.txt
+          (cd out && stat -c '%n %s' -- *) | sort > made.txt
+          if [ -n "$(comm -23 made.txt there.txt)" ]; then
+            echo "::error::these aren't on the release whole, so it stays a draft:"; comm -23 made.txt there.txt; exit 1
+          fi
+          gh release edit "$TAG" -R "$repo" --draft=false --latest
