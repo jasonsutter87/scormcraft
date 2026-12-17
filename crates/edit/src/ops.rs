@@ -7,7 +7,7 @@
 //! becomes one, note that insert and move ops also carry an `index`, which
 //! only means the same thing against the same document revision.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 
 use scormcraft_core::schema::{
     A11yConfig, Block, Component, BlockKind, BranchingPath, Course, CompletionConfig, CourseMetadata, NavigationConfig, PlayerConfig, QuestionPool, Scene,
@@ -86,18 +86,25 @@ pub type Result<T> = std::result::Result<T, EditError>;
 /// Apply `op`, returning the op that undoes it. On error the course is
 /// unchanged.
 pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
+    apply_with(course, op, &mut Ids::default())
+}
+
+fn apply_with(course: &mut Course, op: Op, ids: &mut Ids) -> Result<Op> {
+    if matches!(op, Op::SetVariables { .. } | Op::SetQuestionPools { .. } | Op::SetComponents { .. } | Op::ReplaceCourse { .. }) {
+        ids.forget();
+    }
     match op {
-        Op::InsertScene { index, scene } => insert_scene(course, index, scene),
-        Op::RemoveScene { id } => remove_scene(course, id),
+        Op::InsertScene { index, scene } => insert_scene(course, index, scene, ids),
+        Op::RemoveScene { id } => remove_scene(course, id, ids),
         Op::RenameScene { id, name } => rename_scene(course, id, name),
-        Op::InsertSlide { scene, index, slide } => insert_slide(course, scene, index, slide),
-        Op::RemoveSlide { id } => remove_slide(course, id),
+        Op::InsertSlide { scene, index, slide } => insert_slide(course, scene, index, slide, ids),
+        Op::RemoveSlide { id } => remove_slide(course, id, ids),
         Op::MoveSlide { id, scene, index } => move_slide(course, id, scene, index),
-        Op::ReplaceSlide { slide } => replace_slide(course, slide),
-        Op::InsertBlock { parent, index, block } => insert_block(course, parent, index, block),
-        Op::RemoveBlock { id } => remove_block(course, id),
+        Op::ReplaceSlide { slide } => replace_slide(course, slide, ids),
+        Op::InsertBlock { parent, index, block } => insert_block(course, parent, index, block, ids),
+        Op::RemoveBlock { id } => remove_block(course, id, ids),
         Op::MoveBlock { id, parent, index } => move_block(course, id, parent, index),
-        Op::ReplaceBlock { block } => replace_block(course, block),
+        Op::ReplaceBlock { block } => replace_block(course, block, ids),
         // Course settings are swapped whole; the old value is the inverse.
         Op::SetMetadata { metadata } => Ok(Op::SetMetadata { metadata: std::mem::replace(&mut course.metadata, metadata) }),
         Op::SetTheme { theme } => Ok(Op::SetTheme { theme: std::mem::replace(&mut course.theme, theme) }),
@@ -131,20 +138,21 @@ pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
             new.id = course.id.clone();
             Ok(Op::ReplaceCourse { course: Box::new(std::mem::replace(course, *new)) })
         }
-        Op::Batch { ops } => apply_batch(course, ops),
+        Op::Batch { ops } => apply_batch(course, ops, ids),
     }
 }
 
 /// All or nothing: on the first failure, the steps already applied are
 /// undone in reverse.
-fn apply_batch(course: &mut Course, ops: Vec<Op>) -> Result<Op> {
+fn apply_batch(course: &mut Course, ops: Vec<Op>, ids: &mut Ids) -> Result<Op> {
+    ids.many |= ops.len() > MANY;
     let mut undo = Vec::with_capacity(ops.len());
     for op in ops {
-        match apply(course, op) {
+        match apply_with(course, op, ids) {
             Ok(inv) => undo.push(inv),
             Err(e) => {
                 for inv in undo.into_iter().rev() {
-                    apply(course, inv).expect("inverse of an applied op applies");
+                    apply_with(course, inv, ids).expect("inverse of an applied op applies");
                 }
                 return Err(e);
             }
@@ -158,19 +166,21 @@ fn apply_batch(course: &mut Course, ops: Vec<Op>) -> Result<Op> {
 // Scenes and slides
 // ---------------------------------------------------------------------------
 
-fn insert_scene(course: &mut Course, index: usize, scene: Scene) -> Result<Op> {
-    check_new_ids(course, scene_ids(&scene))?;
+fn insert_scene(course: &mut Course, index: usize, scene: Scene, ids: &mut Ids) -> Result<Op> {
+    ids.check(course, scene_ids(&scene), &HashSet::new())?;
     if index > course.scenes.len() {
         return Err(EditError::BadIndex(index));
     }
     let id = scene.id.clone();
+    ids.add(|| scene_ids(&scene));
     course.scenes.insert(index, scene);
     Ok(Op::RemoveScene { id })
 }
 
-fn remove_scene(course: &mut Course, id: Id) -> Result<Op> {
+fn remove_scene(course: &mut Course, id: Id, ids: &mut Ids) -> Result<Op> {
     let index = scene_index(course, &id)?;
     let scene = course.scenes.remove(index);
+    ids.remove(|| scene_ids(&scene));
     Ok(Op::InsertScene { index, scene })
 }
 
@@ -180,21 +190,23 @@ fn rename_scene(course: &mut Course, id: Id, name: String) -> Result<Op> {
     Ok(Op::RenameScene { id, name: old })
 }
 
-fn insert_slide(course: &mut Course, scene: Id, index: usize, slide: Slide) -> Result<Op> {
-    check_new_ids(course, slide_ids(&slide))?;
+fn insert_slide(course: &mut Course, scene: Id, index: usize, slide: Slide, ids: &mut Ids) -> Result<Op> {
+    ids.check(course, slide_ids(&slide), &HashSet::new())?;
     let si = scene_index(course, &scene)?;
     let slides = &mut course.scenes[si].slides;
     if index > slides.len() {
         return Err(EditError::BadIndex(index));
     }
     let id = slide.id().clone();
+    ids.add(|| slide_ids(&slide));
     slides.insert(index, slide);
     Ok(Op::RemoveSlide { id })
 }
 
-fn remove_slide(course: &mut Course, id: Id) -> Result<Op> {
+fn remove_slide(course: &mut Course, id: Id, ids: &mut Ids) -> Result<Op> {
     let (si, li) = slide_pos(course, &id)?;
     let slide = course.scenes[si].slides.remove(li);
+    ids.remove(|| slide_ids(&slide));
     Ok(Op::InsertSlide { scene: course.scenes[si].id.clone(), index: li, slide })
 }
 
@@ -213,11 +225,13 @@ fn move_slide(course: &mut Course, id: Id, scene: Id, index: usize) -> Result<Op
 }
 
 /// The new slide may reuse the old one's ids, but no other entity's.
-fn replace_slide(course: &mut Course, slide: Slide) -> Result<Op> {
+fn replace_slide(course: &mut Course, slide: Slide, ids: &mut Ids) -> Result<Op> {
     let (si, li) = slide_pos(course, slide.id())?;
     let old_ids: HashSet<Id> = slide_ids(&course.scenes[si].slides[li]).collect();
-    check_new_ids_except(course, slide_ids(&slide), &old_ids)?;
+    ids.check(course, slide_ids(&slide), &old_ids)?;
+    ids.add(|| slide_ids(&slide));
     let old = std::mem::replace(&mut course.scenes[si].slides[li], slide);
+    ids.remove(|| slide_ids(&old));
     Ok(Op::ReplaceSlide { slide: old })
 }
 
@@ -225,20 +239,22 @@ fn replace_slide(course: &mut Course, slide: Slide) -> Result<Op> {
 // Blocks
 // ---------------------------------------------------------------------------
 
-fn insert_block(course: &mut Course, parent: Parent, index: usize, block: Block) -> Result<Op> {
-    check_new_ids(course, block_ids(&block))?;
+fn insert_block(course: &mut Course, parent: Parent, index: usize, block: Block, ids: &mut Ids) -> Result<Op> {
+    ids.check(course, block_ids(&block), &HashSet::new())?;
     let list = parent_list(course, &parent)?;
     if index > list.len() {
         return Err(EditError::BadIndex(index));
     }
     let id = block.id().clone();
+    ids.add(|| block_ids(&block));
     list.insert(index, block);
     Ok(Op::RemoveBlock { id })
 }
 
-fn remove_block(course: &mut Course, id: Id) -> Result<Op> {
+fn remove_block(course: &mut Course, id: Id, ids: &mut Ids) -> Result<Op> {
     let (parent, index) = locate(course, &id).ok_or(EditError::NotFound("block", id.clone()))?;
     let block = parent_list(course, &parent)?.remove(index);
+    ids.remove(|| block_ids(&block));
     Ok(Op::InsertBlock { parent, index, block })
 }
 
@@ -264,13 +280,15 @@ fn move_block(course: &mut Course, id: Id, parent: Parent, index: usize) -> Resu
 
 /// The new block may reuse the old one's ids (its own and its children's),
 /// but no other entity's.
-fn replace_block(course: &mut Course, block: Block) -> Result<Op> {
+fn replace_block(course: &mut Course, block: Block, ids: &mut Ids) -> Result<Op> {
     let id = block.id().clone();
     let old = find_block(course, &id).ok_or(EditError::NotFound("block", id.clone()))?;
     let old_ids: HashSet<Id> = block_ids(old).collect();
-    check_new_ids_except(course, block_ids(&block), &old_ids)?;
+    ids.check(course, block_ids(&block), &old_ids)?;
+    ids.add(|| block_ids(&block));
     let slot = find_block_mut(course, &id).expect("found above");
     let old = std::mem::replace(slot, block);
+    ids.remove(|| block_ids(&old));
     Ok(Op::ReplaceBlock { block: old })
 }
 
@@ -308,29 +326,31 @@ pub(crate) fn children_mut(b: &mut Block) -> Option<&mut Vec<Block>> {
     }
 }
 
-fn top_lists(course: &Course) -> impl Iterator<Item = (Parent, &Vec<Block>)> {
-    course.slides().flat_map(|s| {
-        std::iter::once((Parent::Slide(s.id().clone()), &s.base.blocks))
-            .chain(s.base.layers.iter().map(|l| (Parent::Layer(l.id.clone()), &l.blocks)))
-    })
+fn top_lists(course: &Course) -> impl Iterator<Item = &Vec<Block>> {
+    course.slides().flat_map(|s| std::iter::once(&s.base.blocks).chain(s.base.layers.iter().map(|l| &l.blocks)))
 }
 
 /// Where a block lives: its parent and index.
 pub fn locate(course: &Course, id: &Id) -> Option<(Parent, usize)> {
-    fn search(parent: Parent, list: &[Block], id: &Id) -> Option<(Parent, usize)> {
+    /// The block it is in, when it isn't in `list` itself, and its index.
+    fn search<'a>(list: &'a [Block], id: &Id) -> Option<(Option<&'a Id>, usize)> {
         if let Some(i) = list.iter().position(|b| b.id() == id) {
-            return Some((parent, i));
+            return Some((None, i));
         }
-        list.iter().find_map(|b| children(b).and_then(|c| search(Parent::Block(b.id().clone()), c, id)))
+        list.iter().find_map(|b| search(children(b)?, id).map(|(p, i)| (p.or(Some(b.id())), i)))
     }
-    top_lists(course).find_map(|(p, list)| search(p, list, id))
+    let within = |list: &[Block], top: &dyn Fn() -> Parent| search(list, id).map(|(p, i)| (p.map_or_else(top, |p| Parent::Block(p.clone())), i));
+    course.slides().find_map(|s| {
+        within(&s.base.blocks, &|| Parent::Slide(s.id().clone()))
+            .or_else(|| s.base.layers.iter().find_map(|l| within(&l.blocks, &|| Parent::Layer(l.id.clone()))))
+    })
 }
 
 pub fn find_block<'a>(course: &'a Course, id: &Id) -> Option<&'a Block> {
     fn search<'a>(list: &'a [Block], id: &Id) -> Option<&'a Block> {
         list.iter().find_map(|b| if b.id() == id { Some(b) } else { children(b).and_then(|c| search(c, id)) })
     }
-    top_lists(course).find_map(|(_, list)| search(list, id))
+    top_lists(course).find_map(|list| search(list, id))
 }
 
 /// The block `id` in `list` or anywhere beneath it (inside groups,
@@ -414,17 +434,75 @@ fn scene_ids(s: &Scene) -> impl Iterator<Item = Id> + '_ {
     std::iter::once(s.id.clone()).chain(s.slides.iter().flat_map(|sl| slide_ids(sl).collect::<Vec<_>>()))
 }
 
-/// Every entity id in the course.
-pub fn all_ids(course: &Course) -> HashSet<Id> {
-    let mut ids: HashSet<Id> = course.scenes.iter().flat_map(|s| scene_ids(s).collect::<Vec<_>>()).collect();
-    ids.extend(course.variables.iter().map(|v| v.id.clone()));
-    ids.extend(course.question_pools.iter().flat_map(|p| std::iter::once(p.id.clone()).chain(p.questions.iter().map(|q| q.base.id.clone()))));
-    ids.extend(course.components.iter().map(|c| c.id.clone()));
-    ids
+fn every_id(course: &Course) -> impl Iterator<Item = Id> + '_ {
+    let pools = course.question_pools.iter().flat_map(|p| std::iter::once(&p.id).chain(p.questions.iter().map(|q| &q.base.id)));
+    let rest = course.variables.iter().map(|v| &v.id).chain(pools).chain(course.components.iter().map(|c| &c.id));
+    course.scenes.iter().flat_map(|s| scene_ids(s).collect::<Vec<_>>()).chain(rest.cloned())
 }
 
-fn check_new_ids(course: &Course, new: impl Iterator<Item = Id>) -> Result<()> {
-    check_new_ids_except(course, new, &HashSet::new())
+/// Every entity id in the course.
+pub fn all_ids(course: &Course) -> HashSet<Id> {
+    every_id(course).collect()
+}
+
+/// A batch of more ops than this keeps an index of the course's ids.
+const MANY: usize = 8;
+
+/// The ids in use, for checking new ones against. One op looks through the
+/// course; a batch of many looks once, and then keeps count.
+#[derive(Default)]
+struct Ids {
+    many: bool,
+    /// How many entities have each id: a course may come with some twice.
+    used: Option<HashMap<Id, usize>>,
+}
+
+impl Ids {
+    fn check(&mut self, course: &Course, new: impl Iterator<Item = Id>, replacing: &HashSet<Id>) -> Result<()> {
+        if !self.many {
+            return check_new_ids_except(course, new, replacing);
+        }
+        let mut wanted = HashSet::new();
+        for id in new {
+            if !replacing.contains(&id) {
+                let used = self.used.get_or_insert_with(|| {
+                    let mut used = HashMap::new();
+                    every_id(course).for_each(|id| *used.entry(id).or_default() += 1);
+                    used
+                });
+                if used.contains_key(&id) {
+                    return Err(EditError::DuplicateId(id));
+                }
+            }
+            if let Some(twice) = wanted.replace(id) {
+                return Err(EditError::DuplicateId(twice));
+            }
+        }
+        Ok(())
+    }
+
+    fn add<I: Iterator<Item = Id>>(&mut self, ids: impl FnOnce() -> I) {
+        if let Some(used) = &mut self.used {
+            ids().for_each(|id| *used.entry(id).or_default() += 1);
+        }
+    }
+
+    fn remove<I: Iterator<Item = Id>>(&mut self, ids: impl FnOnce() -> I) {
+        let Some(used) = &mut self.used else { return };
+        for id in ids() {
+            if let Some(n) = used.get_mut(&id) {
+                *n -= 1;
+                if *n == 0 {
+                    used.remove(&id);
+                }
+            }
+        }
+    }
+
+    /// Something else changed the course's ids: look again when needed.
+    fn forget(&mut self) {
+        self.used = None;
+    }
 }
 
 /// New ids must be unique among themselves and against the course, except
@@ -432,8 +510,8 @@ fn check_new_ids(course: &Course, new: impl Iterator<Item = Id>) -> Result<()> {
 ///
 /// This scans the course by reference, stopping at the first clash, and never
 /// builds a set of every id in it, so an edit costs one cheap pass over the
-/// course rather than a pass plus a copy of all its ids. (An id index kept
-/// beside the course would make it constant time; see the 0.1.0 notes.)
+/// course rather than a pass plus a copy of all its ids, and nothing when
+/// there are no new ids.
 fn check_new_ids_except(course: &Course, new: impl Iterator<Item = Id>, replacing: &HashSet<Id>) -> Result<()> {
     let mut wanted: HashSet<Id> = HashSet::new();
     for id in new {
@@ -441,7 +519,7 @@ fn check_new_ids_except(course: &Course, new: impl Iterator<Item = Id>, replacin
             return Err(EditError::DuplicateId(id));
         }
     }
-    if wanted.is_empty() {
+    if wanted.is_subset(replacing) {
         return Ok(());
     }
     let clash = |id: &Id| wanted.contains(id) && !replacing.contains(id);

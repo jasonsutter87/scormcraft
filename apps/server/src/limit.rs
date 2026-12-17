@@ -8,11 +8,12 @@
 
 use std::collections::HashMap;
 use std::net::{IpAddr, SocketAddr};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use axum::extract::{ConnectInfo, FromRequestParts};
 use axum::http::request::Parts;
+use tokio::sync::{OwnedSemaphorePermit, Semaphore};
 
 use crate::error::{ApiError, ApiResult};
 use crate::AppState;
@@ -65,6 +66,12 @@ pub struct Limits {
     /// Imports (courses and theme packs) by one user. Each one unpacks up to
     /// hundreds of megabytes.
     pub import_per_user: Rate,
+    /// Files one user may be sending to import at once. Each one is kept on
+    /// disk until it has arrived.
+    pub sending_per_user: usize,
+    /// Looks by one user for which courses use which files. Each one reads
+    /// every course of the organisation.
+    pub usage_per_user: Rate,
     /// Files uploaded by one user (single files; imports have their own limit).
     pub upload_per_user: Rate,
     /// Requests to one review link's page, media and comments. Each one reads
@@ -98,6 +105,8 @@ impl Default for Limits {
             mail_per_tenant: Rate::new(200, 24 * 60 * MINUTE),
             mail_per_recipient: Rate::new(5, 24 * 60 * MINUTE),
             import_per_user: Rate::new(10, MINUTE),
+            sending_per_user: 2,
+            usage_per_user: Rate::new(60, MINUTE),
             upload_per_user: Rate::new(60, MINUTE),
             review_view_per_link: Rate::new(120, MINUTE),
             review_view_per_ip: Rate::new(240, MINUTE),
@@ -206,9 +215,35 @@ pub struct Limiters {
     mail_tenant: Limiter,
     mail_recipient: Limiter,
     import_user: Limiter,
+    usage_user: Limiter,
+    sending: PerKey,
+    /// Looks for files in use, one at a time in each organisation.
+    looking: PerKey,
     importing: std::sync::Arc<tokio::sync::Semaphore>,
     hashing: std::sync::Arc<tokio::sync::Semaphore>,
     hash_wait: Duration,
+}
+
+/// A few turns at once for each key (a user, an organisation).
+#[derive(Debug)]
+struct PerKey {
+    each: usize,
+    turns: Mutex<HashMap<String, Arc<Semaphore>>>,
+}
+
+impl PerKey {
+    fn new(each: usize) -> Self {
+        Self { each, turns: Mutex::default() }
+    }
+
+    fn of(&self, key: &str) -> Arc<Semaphore> {
+        let mut turns = self.turns.lock().unwrap_or_else(|e| e.into_inner());
+        // Whoever has a turn, or waits for one, holds on to its semaphore.
+        if turns.len() >= 1_000 && !turns.contains_key(key) {
+            turns.retain(|_, t| Arc::strong_count(t) > 1);
+        }
+        turns.entry(key.to_owned()).or_insert_with(|| Arc::new(Semaphore::new(self.each))).clone()
+    }
 }
 
 /// One of the server's import slots. Clones share the slot, which is given
@@ -249,6 +284,9 @@ impl Limiters {
             mail_tenant: Limiter::new(l.mail_per_tenant),
             mail_recipient: Limiter::new(l.mail_per_recipient),
             import_user: Limiter::new(l.import_per_user),
+            usage_user: Limiter::new(l.usage_per_user),
+            sending: PerKey::new(l.sending_per_user),
+            looking: PerKey::new(1),
             importing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_imports)),
             hashing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_hashes)),
             hash_wait: l.hash_wait,
@@ -274,11 +312,25 @@ impl Limiters {
         self.mail_recipient.take(&to.trim().to_ascii_lowercase())
     }
 
-    /// A slot to unpack an import in, for `user`: their rate first, then one
-    /// of the server's few import slots, waited for up to `hash_wait`. Held
-    /// until the import is done.
-    pub async fn import(&self, user: &str) -> ApiResult<ImportSlot> {
+    /// Before `user` sends a file to import. Held until it has arrived.
+    pub fn import(&self, user: &str) -> ApiResult<OwnedSemaphorePermit> {
         self.import_user.take(user)?;
+        self.sending.of(user).try_acquire_owned().map_err(|_| ApiError::RateLimited { retry_after: 5 })
+    }
+
+    /// Before `user` asks which files are in use.
+    pub fn usage(&self, user: &str) -> ApiResult<()> {
+        self.usage_user.take(user)
+    }
+
+    /// `tenant`'s turn to look for files in use.
+    pub async fn look(&self, tenant: &str) -> ApiResult<OwnedSemaphorePermit> {
+        self.looking.of(tenant).acquire_owned().await.map_err(|e| ApiError::Internal(e.to_string()))
+    }
+
+    /// One of the server's few slots to unpack an import in, waited for up to
+    /// `hash_wait`. Held until the import is done.
+    pub async fn import_slot(&self) -> ApiResult<ImportSlot> {
         tokio::time::timeout(self.hash_wait, self.importing.clone().acquire_owned())
             .await
             .map_err(|_| ApiError::RateLimited { retry_after: 5 })?
@@ -346,7 +398,7 @@ mod tests {
     #[tokio::test]
     async fn an_import_slot_is_held_until_the_blocking_work_ends() {
         let l = Limiters::new(&Limits { concurrent_imports: 1, import_per_user: Rate::new(100, MINUTE), hash_wait: Duration::from_millis(50), ..Limits::default() });
-        let slot = l.import("u").await.unwrap();
+        let slot = l.import_slot().await.unwrap();
         let (release, gate) = std::sync::mpsc::channel::<()>();
         let (started, running) = tokio::sync::oneshot::channel::<()>();
         // The request is dropped as soon as the work starts, as when a client disconnects.
@@ -359,11 +411,11 @@ mod tests {
         running.await.unwrap();
         request.abort();
         let _ = request.await;
-        assert!(l.import("u").await.is_err(), "the slot is still taken while the work runs");
+        assert!(l.import_slot().await.is_err(), "the slot is still taken while the work runs");
         release.send(()).unwrap();
         let mut got = false;
         for _ in 0..50 {
-            if l.import("u").await.is_ok() {
+            if l.import_slot().await.is_ok() {
                 got = true;
                 break;
             }
