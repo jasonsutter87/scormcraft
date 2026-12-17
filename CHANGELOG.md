@@ -29,14 +29,17 @@ Ready-made interactions, sequence questions and charts, feedback you can design,
 - Statements reach an LRS in the order they were made, also when one has to be sent again.
 - A trigger that leaves the course now shows that the learner has left when an LMS is listening. Before, the course stayed open, and nothing done after that was reported.
 - Drawings with filters, such as shadows from Figma, Illustrator and Inkscape, are judged by how much they cover, so more of them are accepted, also beside picture fills and clip paths.
-- Hardening for 0.2.3. Importing Storyline, SCORM and PowerPoint files, drawings with filters, and looking up which courses use a file take a bounded amount of time and memory. On a server, files to import wait on disk rather than in memory while they arrive, at most two at a time for each person.
-- An SVG drawing with thousands of elements inside each other is refused. Before, it could stop the app or a server.
 - Pasting or changing hundreds of objects at once in a very large course no longer takes longer with each one.
 - An import with hundreds of notes shows the last ones too, and a file named `.svg` that isn't a drawing is refused with the right reason.
 - A PowerPoint file that lists the same slide twice is imported, with that slide once. Before, the import failed.
 - A slide's buttons work again after a layer that blocked them, such as a pop-up, closes. Until now they stayed dead until the learner left the slide.
 - Layers are drawn over everything on their slide. An object high in the slide's stack, or an answer placed on it, could show through a layer.
 - Storyline import: text on a layer whose master has no text styles takes the project's, not small plain text, and a question's number of tries comes over when Storyline writes it as a word ("one").
+
+### Security
+
+- An SVG drawing with thousands of elements inside each other is refused. Before, it could stop the app or a server.
+- Hardening for 0.2.3. Importing Storyline, SCORM and PowerPoint files, drawings with filters, and looking up which courses use a file take a bounded amount of time and memory. On a server, files to import wait on disk rather than in memory while they arrive, at most two at a time for each person.
 
 ## [0.2.2] - 2026-12-16
 
