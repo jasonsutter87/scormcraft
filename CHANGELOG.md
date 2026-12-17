@@ -6,7 +6,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
-## [0.2.3] - 2026-12-16
+## [0.2.3] - 2026-12-17
 
 Ready-made interactions, sequence questions and charts, feedback you can design, and courses that go on working when the connection drops.
 
@@ -30,6 +30,7 @@ Ready-made interactions, sequence questions and charts, feedback you can design,
 - A trigger that leaves the course now shows that the learner has left when an LMS is listening. Before, the course stayed open, and nothing done after that was reported.
 - Drawings with filters, such as shadows from Figma, Illustrator and Inkscape, are judged by how much they cover, so more of them are accepted, also beside picture fills and clip paths.
 - Hardening for 0.2.3. Importing Storyline, SCORM and PowerPoint files, drawings with filters, and looking up which courses use a file take a bounded amount of time and memory. On a server, files to import wait on disk rather than in memory while they arrive, at most two at a time for each person.
+- An SVG drawing with thousands of elements inside each other is refused. Before, it could stop the app or a server.
 - Pasting or changing hundreds of objects at once in a very large course no longer takes longer with each one.
 - An import with hundreds of notes shows the last ones too, and a file named `.svg` that isn't a drawing is refused with the right reason.
 - A PowerPoint file that lists the same slide twice is imported, with that slide once. Before, the import failed.
