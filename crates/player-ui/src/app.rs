@@ -333,7 +333,12 @@ impl Ctl {
 
     /// The learner chose to leave: end the LMS session, and try to close
     /// the window (a browser only allows it for a window a script opened).
-    pub fn leave(self) {
+    /// False when they have to stay, and are told why.
+    pub fn leave(self) -> bool {
+        if self.cut_off() {
+            self.info(tr("You're offline, so your progress can't be sent yet. Keep this window open until you're back online."));
+            return false;
+        }
         self.track(true);
         self.narration.stop();
         #[cfg(target_arch = "wasm32")]
@@ -342,6 +347,52 @@ impl Ctl {
         }
         // Still here: the browser keeps a window it didn't open by script.
         self.info(if self.in_lms() { tr("Your progress is saved. You can close this window now.") } else { tr("You can close this window now.") });
+        true
+    }
+
+    /// Whether the LMS can't be reached. Ending the session then would lose
+    /// what it hasn't been told.
+    fn cut_off(&self) -> bool {
+        #[cfg(target_arch = "wasm32")]
+        return self.in_lms() && !crate::offline::online();
+        #[cfg(not(target_arch = "wasm32"))]
+        false
+    }
+
+    /// The connection dropped or came back. `kept`: every file of the course
+    /// is in this browser.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn connection_changed(self, online: bool, kept: bool) {
+        // They have left, and there is nothing to wait for.
+        if self.lms.peek().as_ref().is_some_and(|l| l.finished() && !l.unsent()) {
+            return;
+        }
+        if online {
+            self.info(tr("You're back online."));
+            self.send_again();
+            return;
+        }
+        self.info(match (self.in_lms(), kept) {
+            (true, true) => tr("You're offline, but you can carry on. Keep this window open: your progress will be sent when you're back online."),
+            (true, false) => tr("You're offline, so parts of the course may not load. Keep this window open: your progress will be sent when you're back online."),
+            (false, true) => tr("You're offline, but you can carry on."),
+            (false, false) => tr("You're offline, so parts of the course may not load."),
+        });
+    }
+
+    /// Whether the LMS is still to be told something.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn unsent(&self) -> bool {
+        self.lms.peek().as_ref().is_some_and(Lms::unsent)
+    }
+
+    /// Tell the LMS again where the learner stands, and what it missed.
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn send_again(self) {
+        let sent = self.lms.peek().as_ref().is_some_and(Lms::send_again);
+        if !sent {
+            self.track(false);
+        }
     }
 
     /// The learner chose to hear the narration.
@@ -441,7 +492,9 @@ impl Ctl {
                 tracing_status(completed, passed, score);
             }
             Effect::SubmitAnswers => self.submit_all(),
-            Effect::ExitCourse => self.leave(),
+            Effect::ExitCourse => {
+                self.leave();
+            }
             Effect::TriggerLimit { slide_id } => {
                 trigger_limit_log(&slide_id);
                 self.info(tr("Something on this slide kept repeating, so it was stopped."));
@@ -829,6 +882,8 @@ pub fn Player(
     let restore = resume.location.and_then(|l| Id::try_from(l).ok()).filter(|l| l != engine.read().current_slide().id());
     use_engine_clock(ctl, start_at.or(restore));
     use_video_guard(ctl);
+    #[cfg(target_arch = "wasm32")]
+    crate::offline::use_connection(ctl);
     use_effect(move || {
         let Some(mut showing) = showing else { return };
         let id = engine.read().current_slide().id().clone();
@@ -1042,15 +1097,20 @@ fn ExitDialog() -> Element {
         div { class: "scormcraft-scrim", onclick: move |_| shell.exit.set(Exit::Closed) }
         Dialog { label: tr("Leave the course?"), class: "scormcraft-modal", on_close: move |_| shell.exit.set(Exit::Closed),
             h2 { {tr("Leave the course?")} }
-            p { {tr("Your progress is saved. Next time you'll pick up right where you left off.")} }
+            p {
+                if ctl.cut_off() {
+                    {tr("You're offline, so your progress can't be sent yet. Keep this window open until you're back online.")}
+                } else {
+                    {tr("Your progress is saved. Next time you'll pick up right where you left off.")}
+                }
+            }
             div { class: "scormcraft-modal-actions",
                 button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| shell.exit.set(Exit::Closed), {tr("Stay")} }
                 button {
                     r#type: "button",
                     class: "scormcraft-button",
                     onclick: move |_| {
-                        ctl.leave();
-                        shell.exit.set(Exit::Left);
+                        shell.exit.set(if ctl.leave() { Exit::Left } else { Exit::Closed });
                     },
                     {tr("Exit course")}
                 }

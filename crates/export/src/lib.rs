@@ -12,6 +12,7 @@
 //! `scormcraft_player::lms`).
 
 mod manifest;
+mod offline;
 mod review;
 
 use std::collections::HashSet;
@@ -91,7 +92,12 @@ pub fn export_scorm(
     for (path, bytes) in player_files.iter().filter(|(p, _)| p != "index.html" && p != manifest::PATH && p != manifest::XAPI_PATH) {
         files.add(path.clone(), if path.ends_with(".js") { relative_links(bytes) } else { bytes.clone() });
     }
-    files.add("index.html", launch_page(&page.1));
+    let kept = course.player.as_ref().is_some_and(|p| p.works_offline);
+    let mut html = launch_page(&page.1);
+    if kept {
+        html = with_tags(html, &format!("<meta name=\"scormcraft-offline\" content=\"{}\">", offline::PATH));
+    }
+    files.add("index.html", html);
 
     let mut value = serde_json::to_value(course)?;
     let mut media_files = Vec::new();
@@ -99,6 +105,11 @@ pub fn export_scorm(
     files.add(COURSE_PATH, serde_json::to_vec_pretty(&value)?);
     for (path, bytes) in media_files {
         files.add(path, bytes);
+    }
+
+    if kept {
+        let worker = offline::worker(course, &files.0)?;
+        files.add(offline::PATH, worker);
     }
 
     let paths: Vec<&str> = files.0.iter().map(|(p, _)| p.as_str()).collect();
@@ -194,10 +205,13 @@ fn launch_page(built: &[u8]) -> Vec<u8> {
     // The replacement above turned `//host/x` into `.//host/x`; undo it.
     html = html.replace("=\".//", "=\"//");
     let tags = format!("<meta name=\"scormcraft-course\" content=\"{COURSE_PATH}\"><meta name=\"scormcraft-base\" content=\".\">");
-    match html.find("</head>") {
-        Some(at) => html.insert_str(at, &tags),
-        None => html.insert_str(0, &tags),
-    }
+    with_tags(html.into_bytes(), &tags)
+}
+
+/// `html` with `tags` at the end of its head.
+fn with_tags(html: Vec<u8>, tags: &str) -> Vec<u8> {
+    let mut html = String::from_utf8_lossy(&html).into_owned();
+    html.insert_str(html.find("</head>").unwrap_or(0), tags);
     html.into_bytes()
 }
 
@@ -426,6 +440,32 @@ mod tests {
         // It comes back into SCORMCraft whole too.
         let back = scormcraft_scorm::import(&export_scorm(&course_with_media(), media, &player(), Version::Xapi).unwrap()).unwrap();
         assert_eq!(back.kind, ImportKind::Lossless);
+    }
+
+    #[test]
+    fn a_course_that_works_offline_carries_a_worker_that_knows_every_file() {
+        let plain = export(Version::Web);
+        assert!(!plain.contains_key(offline::PATH));
+        assert!(!String::from_utf8_lossy(&plain["index.html"]).contains("scormcraft-offline"));
+
+        let mut c = course_with_media();
+        c.player.get_or_insert_default().works_offline = true;
+        let pack = |c: &Course| unzip(&export_scorm(c, media, &player(), Version::Scorm12).unwrap());
+        let files = pack(&c);
+        assert!(String::from_utf8_lossy(&files["index.html"]).contains(r#"<meta name="scormcraft-offline" content="scormcraft-offline.js"></head>"#));
+        let js = String::from_utf8_lossy(&files[offline::PATH]).into_owned();
+        let line = |start: &str| js.lines().find_map(|l| l.strip_prefix(start)).unwrap().trim_end_matches(';').to_owned();
+        let mut listed: Vec<String> = serde_json::from_str(&line("const FILES = ")).unwrap();
+        listed.sort();
+        let there: Vec<&String> = files.keys().filter(|p| *p != offline::PATH && *p != manifest::PATH).collect();
+        assert_eq!(listed.iter().collect::<Vec<_>>(), there);
+        assert!(line("const COURSE = ").contains(c.id.as_str()));
+        assert!(String::from_utf8_lossy(&files[manifest::PATH]).contains(offline::PATH));
+
+        // The same course is the same version; an edited one isn't.
+        assert_eq!(pack(&c)[offline::PATH], files[offline::PATH]);
+        c.scenes[0].name.push('!');
+        assert_ne!(pack(&c)[offline::PATH], files[offline::PATH]);
     }
 
     #[test]

@@ -3,9 +3,11 @@
 //!
 //! Requests go out with `fetch` and nothing waits on them, except reading
 //! the learner's saved place before the course starts. They are sent with
-//! `keepalive`, so the last ones still go when the page is closing.
+//! `keepalive`, so the last ones still go when the page is closing. What
+//! can't be delivered waits in [`Queue`], in this page only: statements name
+//! the learner, so nothing is left on the device.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -44,12 +46,96 @@ pub(crate) struct Link {
     launch: Launch,
     course: Arc<Course>,
     sent: RefCell<Sent>,
+    queue: Rc<Queue>,
+}
+
+/// The most statements kept while the LRS can't be reached.
+const MAX_WAITING: usize = 5000;
+/// A browser refuses a `keepalive` request with more than 64 KB in it.
+const MAX_KEEPALIVE: usize = 60_000;
+
+/// What the LRS is still to be told.
+struct Queue {
+    launch: Launch,
+    /// Statements to send, oldest first.
+    waiting: RefCell<Vec<serde_json::Value>>,
+    /// The newest resume state, and whether the LRS is known not to have it.
+    state: RefCell<String>,
+    state_unsaved: Cell<bool>,
+}
+
+impl Queue {
+    /// Send every waiting statement, in order.
+    async fn send(&self) {
+        let batch = self.waiting.take();
+        if batch.is_empty() {
+            return;
+        }
+        match self.post(&batch).await {
+            Sending::Later => self.put_back(batch),
+            // One of them did arrive the last time, though its answer didn't:
+            // the LRS refuses the lot. On their own, only that one is refused.
+            Sending::Refused(409) if batch.len() > 1 => {
+                for (i, one) in batch.iter().enumerate() {
+                    if matches!(self.post(std::slice::from_ref(one)).await, Sending::Later) {
+                        self.put_back(batch[i..].to_vec());
+                        return;
+                    }
+                }
+            }
+            Sending::Done | Sending::Refused(_) => {}
+        }
+    }
+
+    async fn post(&self, batch: &[serde_json::Value]) -> Sending {
+        let body = serde_json::to_string(batch).unwrap_or_default();
+        fetch_body(&self.launch, "POST", &xapi::statements_url(&self.launch), "application/json", &body).await
+    }
+
+    fn put_last(&self, due: impl Iterator<Item = serde_json::Value>) {
+        let mut waiting = self.waiting.borrow_mut();
+        waiting.extend(due);
+        waiting.truncate(MAX_WAITING);
+    }
+
+    /// Back in front of anything said since.
+    fn put_back(&self, mut batch: Vec<serde_json::Value>) {
+        let mut waiting = self.waiting.borrow_mut();
+        batch.append(&mut waiting);
+        batch.truncate(MAX_WAITING);
+        *waiting = batch;
+    }
+
+    async fn save_state(&self, state: String) {
+        *self.state.borrow_mut() = state.clone();
+        let url = xapi::state_url(&self.launch);
+        let sending = fetch_body(&self.launch, "PUT", &url, "application/octet-stream", &state).await;
+        // An older save that comes back late says nothing about the newest.
+        if *self.state.borrow() == state {
+            self.state_unsaved.set(matches!(sending, Sending::Later));
+        }
+    }
+}
+
+/// How a request went.
+enum Sending {
+    Done,
+    /// The LRS answered, and won't take it.
+    Refused(u16),
+    /// The LRS couldn't be reached or is busy: try again.
+    Later,
 }
 
 impl Link {
     pub(crate) fn open(start: XapiStart, course: Arc<Course>) -> Rc<Link> {
         let resuming = start.saved_state().is_some();
-        let link = Rc::new(Link { launch: start.launch, course, sent: RefCell::new(Sent::default()) });
+        let queue = Rc::new(Queue {
+            launch: start.launch.clone(),
+            waiting: RefCell::default(),
+            state: RefCell::default(),
+            state_unsaved: Cell::new(false),
+        });
+        let link = Rc::new(Link { launch: start.launch, course, sent: RefCell::new(Sent::default()), queue });
         let title = link.title();
         let mut due = vec![(Verb::Initialized, Object::Course { title: &title }, Outcome::default())];
         if resuming {
@@ -84,6 +170,23 @@ impl Link {
         self.course.metadata.title.resolve(&lang, &lang).unwrap_or("Course").to_owned()
     }
 
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn unsent(&self) -> bool {
+        self.queue.state_unsaved.get() || !self.queue.waiting.borrow().is_empty()
+    }
+
+    #[cfg(target_arch = "wasm32")]
+    pub(crate) fn send_again(&self) {
+        let queue = self.queue.clone();
+        wasm_bindgen_futures::spawn_local(async move {
+            queue.send().await;
+            if queue.state_unsaved.get() {
+                let state = queue.state.borrow().clone();
+                queue.save_state(state).await;
+            }
+        });
+    }
+
     /// Send what has changed since the last report, and save the place.
     pub(crate) fn report(&self, progress: &scormcraft_player::lms::Progress) {
         let title = self.title();
@@ -99,11 +202,8 @@ impl Link {
         let due = self.sent.borrow_mut().next(&now, &title);
         self.send(due);
         let state = progress.suspend_data.to_owned();
-        let url = xapi::state_url(&self.launch);
-        let launch = self.launch.clone();
-        wasm_bindgen_futures::spawn_local(async move {
-            fetch_body(&launch, "PUT", &url, "application/octet-stream", &state).await;
-        });
+        let queue = self.queue.clone();
+        wasm_bindgen_futures::spawn_local(async move { queue.save_state(state).await });
     }
 
     /// The session is over.
@@ -120,19 +220,13 @@ impl Link {
         self.send(due);
     }
 
+    /// Send `due`, after anything still waiting from before.
     fn send(&self, due: Vec<(Verb, Object, Outcome)>) {
-        if due.is_empty() {
-            return;
-        }
         let lang = self.lang();
         let stamp = js_sys::Date::new_0().to_iso_string().as_string().unwrap_or_default();
-        let statements: Vec<_> = due.iter().map(|(verb, object, outcome)| xapi::statement(&self.launch, *verb, object, outcome, &uuid(), &stamp, &lang)).collect();
-        let body = serde_json::to_string(&statements).unwrap_or_default();
-        let url = xapi::statements_url(&self.launch);
-        let launch = self.launch.clone();
-        wasm_bindgen_futures::spawn_local(async move {
-            fetch_body(&launch, "POST", &url, "application/json", &body).await;
-        });
+        self.queue.put_last(due.iter().map(|(verb, object, outcome)| xapi::statement(&self.launch, *verb, object, outcome, &uuid(), &stamp, &lang)));
+        let queue = self.queue.clone();
+        wasm_bindgen_futures::spawn_local(async move { queue.send().await });
     }
 }
 
@@ -158,39 +252,45 @@ fn headers(launch: &Launch, content_type: Option<&str>) -> Option<Headers> {
     Some(h)
 }
 
-async fn fetch(launch: &Launch, method: &str, url: &str, body: Option<(&str, &str)>) -> Option<Response> {
+async fn fetch(launch: &Launch, method: &str, url: &str, body: Option<(&str, &str)>) -> Result<Response, Sending> {
     let init = RequestInit::new();
     init.set_method(method);
     // web-sys keeps `keepalive` behind its unstable APIs; it is a plain field.
-    let _ = js_sys::Reflect::set(&init, &"keepalive".into(), &JsValue::TRUE);
-    init.set_headers(&headers(launch, body.map(|b| b.0))?.into());
+    if body.is_none_or(|(_, text)| text.len() < MAX_KEEPALIVE) {
+        let _ = js_sys::Reflect::set(&init, &"keepalive".into(), &JsValue::TRUE);
+    }
+    init.set_headers(&headers(launch, body.map(|b| b.0)).ok_or(Sending::Refused(0))?.into());
     if let Some((_, text)) = body {
         init.set_body(&JsValue::from_str(text));
     }
-    let promise = web_sys::window()?.fetch_with_str_and_init(url, &init);
+    let promise = web_sys::window().ok_or(Sending::Refused(0))?.fetch_with_str_and_init(url, &init);
     let res = wasm_bindgen_futures::JsFuture::from(promise).await;
     match res.ok().and_then(|r| r.dyn_into::<Response>().ok()) {
-        Some(r) if r.ok() => Some(r),
+        Some(r) if r.ok() => Ok(r),
         Some(r) => {
+            let status = r.status();
             // A missing state document is how a first launch looks.
-            if r.status() != 404 {
-                web_sys::console::warn_1(&format!("scormcraft: the LRS answered {} to {method}", r.status()).into());
+            if status != 404 {
+                web_sys::console::warn_1(&format!("scormcraft: the LRS answered {status} to {method}").into());
             }
-            None
+            Err(if matches!(status, 408 | 429 | 500..) { Sending::Later } else { Sending::Refused(status) })
         }
         None => {
             web_sys::console::warn_1(&"scormcraft: could not reach the LRS".into());
-            None
+            Err(Sending::Later)
         }
     }
 }
 
 async fn fetch_text(launch: &Launch, method: &str, url: &str) -> Option<String> {
-    let res = fetch(launch, method, url, None).await?;
+    let res = fetch(launch, method, url, None).await.ok()?;
     let text = wasm_bindgen_futures::JsFuture::from(res.text().ok()?).await.ok()?;
     text.as_string()
 }
 
-async fn fetch_body(launch: &Launch, method: &str, url: &str, content_type: &str, body: &str) {
-    fetch(launch, method, url, Some((content_type, body))).await;
+async fn fetch_body(launch: &Launch, method: &str, url: &str, content_type: &str, body: &str) -> Sending {
+    match fetch(launch, method, url, Some((content_type, body))).await {
+        Ok(_) => Sending::Done,
+        Err(how) => how,
+    }
 }
