@@ -2213,6 +2213,24 @@ async fn a_drawing_too_heavy_to_draw_is_refused_whatever_it_is_called() {
 }
 
 #[tokio::test]
+async fn a_file_named_like_a_drawing_is_told_what_is_wrong() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let up = |mime: &'static str, bytes: &'static [u8]| c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=plan.svg"), &token, Some(mime), bytes));
+    // It is what it says it is, only named oddly.
+    assert_eq!(up("application/pdf", b"%PDF-1.7\n").await.status, StatusCode::CREATED);
+    for (mime, bytes, why) in [
+        ("image/svg+xml", &b"%PDF-1.7\n"[..], "is not really image/svg+xml"),
+        // UTF-16 starts as a sound may.
+        ("audio/mpeg", &b"\xff\xfe<\0s\0v\0g\0"[..], "is not a drawing"),
+        ("text/plain", &b"hello"[..], "unsupported media type"),
+    ] {
+        let r = up(mime, bytes).await;
+        assert!(r.status.is_client_error() && r.body.to_string().contains(why), "{mime}: {:?}", r.body);
+    }
+}
+
+#[tokio::test]
 async fn a_theme_packs_files_are_in_use_by_the_theme() {
     let c = client_with_builtin("1.0.0").await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;

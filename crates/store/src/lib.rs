@@ -20,7 +20,7 @@ mod usage;
 mod themes;
 mod users;
 
-pub use assets::{AssetStore, Assets, NewAsset};
+pub use assets::{check_kind, AssetStore, Assets, NewAsset};
 pub use blob::{BlobReader, BlobStore, LocalBlobStore};
 pub use cpu::cpu;
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};

@@ -81,6 +81,42 @@ impl Assets {
     pub fn new(db: Database, blobs: Arc<dyn BlobStore>) -> Self {
         Self { db, blobs }
     }
+
+    /// Changes whenever a course of the organisation is made or saved.
+    pub async fn courses_version(&self, tenant: &Id) -> Result<(u64, u64)> {
+        let conn = self.db.conn().await;
+        let mut rows = conn.query(&format!("SELECT {COURSES_VERSION}"), [tenant.as_str()]).await?;
+        let row = rows.next().await?.ok_or(StoreError::NotFound)?;
+        Ok((row.get(0)?, row.get(1)?))
+    }
+
+    /// Delete an asset, unless a course was made or saved since `version`:
+    /// then nothing happens, and the answer is `false`.
+    pub async fn delete_asset_at(&self, tenant: &Id, id: &Id, version: (u64, u64)) -> Result<bool> {
+        let conn = self.db.conn().await;
+        let n = conn
+            .execute(
+                &format!("DELETE FROM assets WHERE tenant_id = ?1 AND id = ?2 AND (?3, ?4) = (SELECT {COURSES_VERSION})"),
+                libsql::params![tenant.as_str(), id.as_str(), version.0, version.1],
+            )
+            .await?;
+        drop(conn);
+        if n > 0 {
+            self.blobs.delete(&blob_key(tenant, id)).await?;
+            return Ok(true);
+        }
+        // Gone already, or is it the courses?
+        self.get_asset(tenant, id).await.map(|_| false)
+    }
+}
+
+/// How many courses the organisation has, with those in the bin, and how
+/// often they were saved: both only grow.
+const COURSES_VERSION: &str = "COUNT(*), COALESCE(SUM(revision), 0) FROM courses WHERE tenant_id = ?1";
+
+/// Is this a kind of file that is kept at all? The same error as storing it.
+pub fn check_kind(mime: &MimeType) -> Result<()> {
+    classify(mime).map(|_| ()).ok_or_else(|| unsupported_type(mime))
 }
 
 fn blob_key(tenant: &Id, id: &Id) -> String {

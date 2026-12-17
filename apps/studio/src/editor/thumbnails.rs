@@ -119,12 +119,12 @@ pub fn Thumbnails() -> Element {
     let current = doc.slide.read().clone();
     // Slides are numbered through the whole course, as in PowerPoint.
     let mut next = 0;
-    let sections: Vec<(Scene, Vec<usize>)> = course
+    let sections: Vec<(&Scene, Vec<usize>)> = course
         .scenes
         .iter()
         .map(|scene| {
             let numbers = scene.slides.iter().map(|_| { next += 1; next }).collect();
-            (scene.clone(), numbers)
+            (scene, numbers)
         })
         .collect();
 
@@ -139,7 +139,7 @@ pub fn Thumbnails() -> Element {
                 }
             },
             for (scene, numbers) in sections {
-                SectionHeader { key: "{scene.id}", scene: scene.clone() }
+                SectionHeader { key: "{scene.id}", id: scene.id.clone(), name: scene.name.clone(), slides: scene.slides.len() }
                 ol { class: "thumbs-list",
                     for (i, (slide, number)) in scene.slides.iter().zip(numbers).enumerate() {
                         Thumb { key: "{slide.id()}", slide: slide.clone(), scene: scene.id.clone(), index: i, last: i + 1 == scene.slides.len(), number, selected: slide.id() == &current }
@@ -153,15 +153,14 @@ pub fn Thumbnails() -> Element {
 
 /// A scene shown as a section: its name and slide count.
 #[component]
-fn SectionHeader(scene: Scene) -> Element {
+fn SectionHeader(id: Id, name: String, slides: usize) -> Element {
     let doc = use_context::<Doc>();
     let mut renaming = use_signal(|| false);
-    let id = scene.id.clone();
     rsx! {
         div { class: "thumbs-section",
             if renaming() {
                 RenameField {
-                    value: scene.name.clone(),
+                    value: name.clone(),
                     on_done: move |name: Option<String>| {
                         if let Some(name) = name { doc.edit(Op::RenameScene { id: id.clone(), name }, None); }
                         renaming.set(false);
@@ -177,9 +176,9 @@ fn SectionHeader(scene: Scene) -> Element {
                         e.prevent_default();
                         renaming.set(true);
                     },
-                    "▾ {scene.name}"
+                    "▾ {name}"
                 }
-                span { class: "thumbs-section-count", "({scene.slides.len()})" }
+                span { class: "thumbs-section-count", "({slides})" }
             }
         }
     }

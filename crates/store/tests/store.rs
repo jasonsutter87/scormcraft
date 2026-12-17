@@ -516,3 +516,22 @@ async fn concurrent_uploads_cannot_overshoot_the_quota() {
     assert!(ok <= 3, "{ok} uploads accepted under a quota of 3 files");
     assert!(db.storage_used(&t.id).await.unwrap() <= 3_000);
 }
+
+#[tokio::test]
+async fn an_asset_is_kept_when_a_course_was_saved_since_it_was_looked_for() {
+    let (db, t) = setup().await;
+    let dir = tempfile::tempdir().unwrap();
+    let assets = Assets::new(db.clone(), Arc::new(LocalBlobStore::new(dir.path())));
+    let up = NewAsset { name: "a.png".into(), mime_type: MimeType::try_from("image/png").unwrap(), alt: None, tags: vec![] };
+    let a = assets.create_asset(&t.id, up, &mut &[9u8; 10][..], 1_000, None).await.unwrap();
+    let before = assets.courses_version(&t.id).await.unwrap();
+    let saved = db.create_course(&t.id, course("One"), None).await.unwrap();
+    assert!(!assets.delete_asset_at(&t.id, &a.id, before).await.unwrap());
+    let made = assets.courses_version(&t.id).await.unwrap();
+    db.update_course(&t.id, &saved.id, 1, saved.course, None).await.unwrap();
+    assert!(!assets.delete_asset_at(&t.id, &a.id, made).await.unwrap());
+    let now = assets.courses_version(&t.id).await.unwrap();
+    db.delete_course(&t.id, &saved.id).await.unwrap();
+    assert!(assets.delete_asset_at(&t.id, &a.id, now).await.unwrap(), "a deleted course uses nothing new");
+    assert!(matches!(assets.delete_asset_at(&t.id, &a.id, now).await, Err(StoreError::NotFound)));
+}
