@@ -20,6 +20,16 @@ pub fn parse(text: &str) -> Result<Document<'_>, roxmltree::Error> {
     Document::parse_with_options(text, ParsingOptions { allow_dtd: true, nodes_limit: 500_000, ..ParsingOptions::default() })
 }
 
+/// What a part costs to decode and parse, whether it is sound or not.
+pub fn reading(text: &str) -> usize {
+    text.len() / 64
+}
+
+/// What a parsed part costs to read through, in elements.
+pub fn cost(doc: &Document, text: &str) -> usize {
+    doc.root().descendants().len().saturating_add(scormcraft_core::xml_guard::xml_extra(text))
+}
+
 pub fn is(n: Node, wanted: &str) -> bool {
     n.is_element() && n.tag_name().name() == wanted
 }

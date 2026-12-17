@@ -3,6 +3,7 @@
 use std::collections::HashMap;
 
 use roxmltree::Node;
+use scormcraft_core::limits::MAX_URL;
 
 use crate::archive::{self, Package};
 use crate::xml;
@@ -21,16 +22,24 @@ pub struct Rels {
     /// Package path of the part these belong to.
     pub part: String,
     by_id: HashMap<String, Rel>,
+    /// What reading them took (see [`xml::cost`]).
+    pub cost: usize,
 }
 
 impl Rels {
     pub fn load(pkg: &Package, part: &str) -> Rels {
-        let mut rels = Rels { part: part.to_owned(), by_id: HashMap::new() };
+        let mut rels = Rels { part: part.to_owned(), by_id: HashMap::new(), cost: 1 };
         let Some(bytes) = pkg.get(&archive::rels_path(part)) else { return rels };
         let text = xml::decode(bytes);
+        rels.cost += xml::reading(&text);
         let Ok(doc) = xml::parse(&text) else { return rels };
+        rels.cost += xml::cost(&doc, &text);
         for r in xml::descendants(doc.root_element(), "Relationship") {
             let (Some(id), Some(ty), Some(target)) = (xml::attr(r, "Id"), xml::attr(r, "Type"), xml::attr(r, "Target")) else { continue };
+            // Copied for every link that uses it; no address that long is kept.
+            if target.len() > MAX_URL || ty.len() > MAX_URL {
+                continue;
+            }
             let kind = ty.rsplit('/').next().unwrap_or(ty).to_owned();
             let external = xml::attr(r, "TargetMode").is_some_and(|m| m.eq_ignore_ascii_case("External"));
             rels.by_id.insert(id.to_owned(), Rel { kind, target: target.to_owned(), external });

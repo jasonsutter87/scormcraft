@@ -14,6 +14,13 @@ pub const MAX_ATTRIBUTES: usize = 2_000_000;
 /// an element that declares one copies all those around it.
 const MAX_NAMESPACES: usize = 256;
 const MAX_NAMESPACE_COPIES: usize = 4_000_000;
+/// Most comparisons of them in a file: each one copied is compared with those
+/// copied before it. A real file of 100,000 elements that all declare one, 20
+/// in scope, makes 20 million.
+const MAX_NAMESPACE_WORK: usize = 50_000_000;
+/// Most bytes a drawing's entities may add where they are used. Programs
+/// declare short names of namespaces and use each a few times.
+const MAX_ENTITY_BYTES: usize = 1_000_000;
 
 /// Whether `text` nests elements no deeper than `max`, carries no more
 /// attributes and namespaces than the limits above, and declares no DTD
@@ -26,13 +33,14 @@ pub fn xml_depth_within(text: &str, max: usize) -> bool {
 }
 
 /// The same limits for a drawing, which may nest as deep as it likes and
-/// declare entities, as long as those hold no elements.
+/// declare entities, as long as those hold no elements or other entities and
+/// don't make it much longer.
 pub fn drawing_within(text: &str) -> bool {
     scan(text, usize::MAX, true).is_some()
 }
 
 /// What a file that passes costs to keep parsed on top of its elements, in
-/// elements: its attributes and its copies of namespaces.
+/// elements: its attributes, its copies of namespaces and the time those take.
 pub fn xml_extra(text: &str) -> usize {
     scan(text, usize::MAX, true).unwrap_or(usize::MAX)
 }
@@ -42,7 +50,8 @@ fn scan(text: &str, max: usize, entities: bool) -> Option<usize> {
     let mut i = 0;
     // For each open element, the namespaces in scope inside it.
     let mut open: Vec<usize> = Vec::new();
-    let (mut attributes, mut copies) = (0usize, 0usize);
+    let (mut attributes, mut copies, mut compared) = (0usize, 0usize, 0usize);
+    let mut longest = 0;
     while let Some(off) = b[i..].iter().position(|&c| c == b'<') {
         i += off;
         let rest = &b[i..];
@@ -53,7 +62,7 @@ fn scan(text: &str, max: usize, entities: bool) -> Option<usize> {
         } else if rest.starts_with(b"<?") {
             after(rest, 2, b"?>")
         } else if rest.starts_with(b"<!") {
-            declaration(rest, entities)?
+            declaration(rest, entities, &mut longest)?
         } else {
             let tag = tag(rest)?;
             if let Some(Tag { end, closing: false, own, empty, namespaces }) = tag {
@@ -62,8 +71,9 @@ fn scan(text: &str, max: usize, entities: bool) -> Option<usize> {
                 if namespaces > 0 {
                     scope += namespaces;
                     copies += scope;
+                    compared += scope * scope / 2;
                 }
-                if attributes > MAX_ATTRIBUTES || scope > MAX_NAMESPACES || copies > MAX_NAMESPACE_COPIES {
+                if attributes > MAX_ATTRIBUTES || scope > MAX_NAMESPACES || copies > MAX_NAMESPACE_COPIES || compared > MAX_NAMESPACE_WORK {
                     return None;
                 }
                 if !empty {
@@ -83,7 +93,10 @@ fn scan(text: &str, max: usize, entities: bool) -> Option<usize> {
             None => break,
         }
     }
-    Some(attributes + copies / 32)
+    if longest > 0 && b.iter().filter(|&&c| c == b'&').count().saturating_mul(longest) > MAX_ENTITY_BYTES {
+        return None;
+    }
+    Some(attributes + copies / 32 + compared / 16)
 }
 
 struct Tag {
@@ -128,8 +141,10 @@ fn tag(rest: &[u8]) -> Option<Option<Tag>> {
 /// Where the declaration `rest` starts with ends, read as `roxmltree` reads
 /// it: `Some(None)` when it never does, `None` when it is refused. Entities
 /// let a small file expand into a tree deeper than its text shows; no
-/// importer needs them, and a drawing's may hold no elements.
-fn declaration(rest: &[u8], entities: bool) -> Option<Option<usize>> {
+/// importer needs them, and a drawing's may hold no elements and no references:
+/// one that names another grows by its every use. `longest` grows to the
+/// longest declared.
+fn declaration(rest: &[u8], entities: bool, longest: &mut usize) -> Option<Option<usize>> {
     // Up to the internal subset, where quotes count.
     let Some((c, mut j)) = unquoted(rest, 2, b"[>") else { return Some(None) };
     if c == b'>' {
@@ -151,8 +166,11 @@ fn declaration(rest: &[u8], entities: bool) -> Option<Option<usize>> {
                 return None;
             }
             let end = unquoted(at, 8, b">").map(|(_, e)| e);
-            if end.is_some_and(|e| at[1..e].contains(&b'<')) {
-                return None;
+            if let Some(e) = end {
+                if at[1..e].iter().any(|c| matches!(c, b'<' | b'&')) {
+                    return None;
+                }
+                *longest = (*longest).max(e);
             }
             end
         } else {
@@ -246,6 +264,9 @@ mod tests {
         assert!(xml_depth_within(&file(1_000), 5));
         assert!(!xml_depth_within(&file(60_000), 5));
         assert!(!xml_depth_within(&format!("<r{around}><r{around}><r{around}/></r></r>"), 5));
+        // With many in scope, comparing them is what takes the time.
+        let many = format!("<r{around}><r{}>{}</r></r>", around.replace(":n", ":m"), "<a xmlns:k='v'/>".repeat(5_000));
+        assert!(!xml_depth_within(&many, 5));
     }
 
     #[test]
@@ -253,6 +274,12 @@ mod tests {
         let svg = |e: &str| format!("<!DOCTYPE svg [<!ENTITY ns \"{e}\">]><svg xmlns=\"&ns;\"/>");
         assert!(drawing_within(&svg("http://www.w3.org/2000/svg")));
         assert!(!drawing_within(&svg("<g/>")));
+        // One that names others, or is used very often, makes a small file huge.
+        assert!(!drawing_within(&svg("&lt;&other;")));
+        let used = |len: usize, times: usize| format!("<!DOCTYPE svg [<!ENTITY e '{}'>]><svg><text>{}</text></svg>", "x".repeat(len), "&e;".repeat(times));
+        assert!(drawing_within(&used(40, 5_000)));
+        assert!(drawing_within(&used(400_000, 2)));
+        assert!(!drawing_within(&used(1_000, 1_001)));
     }
 
     #[test]

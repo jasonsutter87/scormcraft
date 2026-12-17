@@ -44,7 +44,9 @@ class Host {
   posts = 0;
   /** Answer every file with a sign-in page. */
   signIn = false;
-  constructor(private pkg: string) {}
+  /** The worker of another course, at /pkg/9/. */
+  other = '';
+  constructor(public pkg: string) {}
   async start() {
     this.server = createServer((req, res) => {
       const url = new URL(req.url!, 'http://x');
@@ -72,6 +74,7 @@ class Host {
       }
       const file = join(this.pkg, decodeURIComponent(url.pathname.replace(/^\/pkg\/(\d+\/)?/, '')) || 'index.html');
       if (this.signIn) return res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Please sign in</html>');
+      if (url.pathname === '/pkg/9/scormcraft-offline.js') return res.writeHead(200, { 'content-type': TYPES['.js'] }).end(this.other);
       if (!existsSync(file)) return res.writeHead(404).end();
       res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
@@ -100,7 +103,8 @@ function tone(): Buffer {
 const kept = (page: any) =>
   page.evaluate(async () => {
     const names = (await caches.keys()).filter((n) => n.startsWith('scormcraft-offline:'));
-    return names.length === 1 ? (await (await caches.open(names[0])).keys()).length : 0;
+    const files = names.length === 1 ? await (await caches.open(names[0])).keys() : [];
+    return files.filter((r) => !r.url.endsWith('//whole')).length;
   });
 
 test('Works offline is a setting of the course', async ({ page }) => {
@@ -164,6 +168,53 @@ test('a course that works offline goes on without its host, reloads, and plays i
   await page.reload();
   await expect(page.getByText('Customer Service Again').first()).toBeVisible();
   await host.stop();
+});
+
+test('a course that has changed works offline after one visit, and the version before it until then', async ({ page, context }) => {
+  const c = sample('customer-service');
+  c.player = { ...(c.player ?? {}), worksOffline: true };
+  const id = await importCourse(c);
+  const host = new Host(await exported(id, 'web'));
+  await host.start();
+  await page.goto(`${host.url}/pkg/1/`);
+  await expect.poll(() => kept(page), { timeout: 30_000 }).toBeGreaterThan(3);
+  const first = await page.evaluate(() => caches.keys());
+
+  // The same course again, with a new title and so a new worker.
+  const pkg = host.pkg;
+  const course = join(pkg, 'scormcraft/course.json');
+  const worker = join(pkg, 'scormcraft-offline.js');
+  const was = readFileSync(course, 'utf8');
+  const now = was.replaceAll('Customer Service Basics', 'Customer Service Renewed');
+  writeFileSync(course, now);
+  const js = readFileSync(worker, 'utf8');
+  writeFileSync(worker, js
+    .replace(/^const CACHE = COURSE \+ .*;$/m, 'const CACHE = COURSE + "second";')
+    .replace(`"scormcraft/course.json":${Buffer.byteLength(was)}`, `"scormcraft/course.json":${Buffer.byteLength(now)}`));
+  expect(readFileSync(worker, 'utf8')).toContain(`"scormcraft/course.json":${Buffer.byteLength(now)}`);
+  await page.goto(`${host.url}/pkg/1/`);
+  await expect(page.getByText('Customer Service Renewed').first()).toBeVisible();
+  await expect.poll(() => page.evaluate(() => caches.keys()), { timeout: 30_000 }).not.toEqual(expect.arrayContaining(first));
+  await expect.poll(() => kept(page)).toBeGreaterThan(3);
+  await host.stop();
+  await context.setOffline(true);
+  await page.reload();
+  await expect(page.getByText('Customer Service Renewed').first()).toBeVisible();
+
+  // Before this version is whole, the one before it still opens.
+  await page.evaluate(async () => {
+    const [name] = (await caches.keys()).filter((n) => n.startsWith('scormcraft-offline:'));
+    const from = await caches.open(name);
+    const to = await caches.open(name.replace(/second$/, 'first'));
+    for (const r of await from.keys()) {
+      const res = (await from.match(r))!;
+      const isCourse = r.url.endsWith('course.json');
+      await to.put(r, isCourse ? new Response((await res.text()).replaceAll('Customer Service Renewed', 'Customer Service Before')) : res);
+      if (r.url.endsWith('//whole')) await from.delete(r);
+    }
+  });
+  await page.reload();
+  await expect(page.getByText('Customer Service Before').first()).toBeVisible();
 });
 
 test('what an LRS missed while the learner was offline reaches it once, in order', async ({ page, context }) => {
@@ -323,19 +374,23 @@ test('a sign-in page is not kept as the course, and switching Works offline off 
   await expect.poll(workers).toBe('/pkg/ /pkg/1/ /pkg/2/');
 
   // The next version has no worker: each folder clears its own, the last one the copy.
+  // A worker of another course in between is no reason to keep it.
+  host.other = readFileSync(join(pkg, 'scormcraft-offline.js'), 'utf8').replace(/^const COURSE = .*;$/m, 'const COURSE = "scormcraft-offline:other:";');
+  await page.evaluate(() => navigator.serviceWorker.register('/pkg/9/scormcraft-offline.js'));
+  await expect.poll(workers).toBe('/pkg/ /pkg/1/ /pkg/2/ /pkg/9/');
   const html = join(pkg, 'index.html');
   writeFileSync(html, readFileSync(html, 'utf8').replace('<meta name="scormcraft-offline" content="scormcraft-offline.js">', ''));
   await page.goto(`${host.url}/pkg/1/`);
-  await expect.poll(workers).toBe('/pkg/ /pkg/2/');
+  await expect.poll(workers).toBe('/pkg/ /pkg/2/ /pkg/9/');
   await page.goto(`${host.url}/pkg/3/`);
   await expect(page.getByText('1 / 12')).toBeVisible();
   await page.waitForTimeout(1500);
-  expect(await workers()).toBe('/pkg/ /pkg/2/');
+  expect(await workers()).toBe('/pkg/ /pkg/2/ /pkg/9/');
   expect(await kept(page)).toBe(files);
   await page.goto(`${host.url}/pkg/2/`);
-  await expect.poll(workers).toBe('/pkg/');
+  await expect.poll(workers).toBe('/pkg/ /pkg/9/');
   await page.goto(`${host.url}/pkg/`);
-  await expect.poll(workers).toBe('');
+  await expect.poll(workers).toBe('/pkg/9/');
   await expect.poll(() => kept(page)).toBe(0);
   await host.stop();
 });

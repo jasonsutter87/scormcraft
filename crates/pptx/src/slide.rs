@@ -1,6 +1,9 @@
 //! One slide: its layout and master, shapes, background, notes,
 //! transition, animations and links, assembled into a SCORMCraft slide.
 
+use std::collections::HashMap;
+
+use scormcraft_core::limits::MAX_ITEMS;
 use scormcraft_core::schema::{
     is_safe_action_target, Background, BackgroundFit, BackgroundLayer, BackgroundStack, Block, LayerCommon, LinkTarget, Timeline, TimelineEntry, Trigger,
     TriggerAction, TriggerEvent,
@@ -15,7 +18,7 @@ use crate::deck::Deck;
 use crate::geom::Space;
 use crate::paint::{self, Paint};
 use crate::rels::{Link, Rels};
-use crate::shapes::{placeholders, Part, Styles, TitleCandidate, Walker};
+use crate::shapes::{placeholders, Part, Ph, Styles, TitleCandidate, Walker};
 use crate::text::LstStyle;
 use crate::timing;
 use crate::xml;
@@ -26,77 +29,108 @@ const MAX_NAME_CHARS: usize = 100;
 const MAX_NOTES_CHARS: usize = 5_000;
 
 /// A part read from the package: its path, text and relationships.
-struct Loaded {
-    text: String,
-    rels: Rels,
+pub struct Loaded {
+    pub text: String,
+    pub rels: Rels,
 }
 
-fn load(pkg: &Package, path: &str) -> Option<Loaded> {
+/// A layout or master, read once for all the slides that use it.
+pub struct Sheet<'d> {
+    /// `None` when it could not be read.
+    doc: Option<&'d Document<'d>>,
+    rels: &'d Rels,
+    placeholders: Vec<Ph<'d>>,
+    /// Elements in it.
+    size: usize,
+}
+
+impl<'d> Sheet<'d> {
+    pub fn new(part: &'d Loaded, doc: Option<&'d Document<'d>>) -> Sheet<'d> {
+        let placeholders = doc.and_then(tree).map(placeholders).unwrap_or_default();
+        Sheet { doc, rels: &part.rels, placeholders, size: doc.map_or(0, |d| d.root().descendants().len()) }
+    }
+}
+
+/// What the slides of a deck share.
+pub struct Shared<'d> {
+    pub presentation: &'d Document<'d>,
+    /// Layouts and masters by path.
+    pub sheets: HashMap<&'d str, Sheet<'d>>,
+    /// Themes by the path of their master.
+    pub themes: HashMap<&'d str, Theme>,
+}
+
+pub fn load(pkg: &Package, path: &str) -> Option<Loaded> {
     let text = xml::decode(pkg.get(path)?);
     Some(Loaded { rels: Rels::load(pkg, path), text })
 }
 
-fn tree<'a, 'b>(doc: &'a Document<'b>) -> Option<Node<'a, 'b>> {
+fn tree<'a, 'b: 'a>(doc: &'a Document<'b>) -> Option<Node<'a, 'b>> {
     xml::child(doc.root_element(), "cSld").and_then(|c| xml::child(c, "spTree"))
 }
 
 /// Convert the slide at `path` (number `index`, from zero). `None` when the
 /// part cannot be read at all.
-pub fn convert(deck: &mut Deck, index: usize, path: &str) -> Option<Value> {
+pub fn convert(deck: &mut Deck, index: usize, path: &str, shared: &Shared) -> Option<Value> {
     let label = format!("Slide {}", index + 1);
     let pkg = deck.pkg;
     let Some(slide) = load(pkg, path) else {
         deck.notes.add(format!("{label}: its part is missing from the deck."));
         return None;
     };
+    if !deck.spend(xml::reading(&slide.text) + slide.rels.cost) {
+        return None;
+    }
     let Ok(doc) = xml::parse(&slide.text) else {
         deck.notes.add(format!("{label}: its XML could not be read (malformed, or too large or too deeply nested)."));
         return None;
     };
-    let layout = slide.rels.first_of("slideLayout").and_then(|p| load(pkg, &p));
-    let layout_doc = layout.as_ref().and_then(|l| xml::parse(&l.text).ok());
-    let master = layout.as_ref().and_then(|l| l.rels.first_of("slideMaster")).and_then(|p| load(pkg, &p));
-    let master_doc = master.as_ref().and_then(|m| xml::parse(&m.text).ok());
-    let theme_text = master.as_ref().and_then(|m| m.rels.first_of("theme")).and_then(|p| pkg.get(&p)).map(xml::decode);
+    let sheet = |p: String| pkg.resolve_key(&p).and_then(|k| shared.sheets.get_key_value(k));
+    let layout = slide.rels.first_of("slideLayout").and_then(sheet).map(|(_, s)| s);
+    let (master_path, master) = layout.and_then(|l| l.rels.first_of("slideMaster")).and_then(sheet).unzip();
+    let default_style = xml::child(shared.presentation.root_element(), "defaultTextStyle");
+    // The shared parts are read once but looked through for every slide.
+    let looked_at = xml::cost(&doc, &slide.text) + layout.map_or(0, |l| l.size) + master.map_or(0, |m| m.size) + default_style.map_or(0, |d| d.descendants().len());
+    if !deck.spend(looked_at) {
+        return None;
+    }
+    let (layout_doc, master_doc) = (layout.and_then(|l| l.doc), master.and_then(|m| m.doc));
     let empty_rels = Rels::default();
 
     // Colour map: the slide's override, else the layout's, else the master's.
-    let clr_map = [Some(&doc), layout_doc.as_ref()]
+    let clr_map = [Some(&doc), layout_doc]
         .into_iter()
         .flatten()
         .find_map(|d| xml::child(d.root_element(), "clrMapOvr").and_then(|o| xml::child(o, "overrideClrMapping")))
-        .or_else(|| master_doc.as_ref().and_then(|d| xml::child(d.root_element(), "clrMap")));
-    let pal = Palette::new(Theme::parse(theme_text.as_deref()), clr_map);
+        .or_else(|| master_doc.and_then(|d| xml::child(d.root_element(), "clrMap")));
+    let pal = Palette::new(master_path.and_then(|p| shared.themes.get(p)).cloned().unwrap_or_else(Theme::office), clr_map);
 
-    let pres_doc = xml::parse(&deck.presentation).ok();
     let styles = Styles {
-        default: LstStyle::read(pres_doc.as_ref().and_then(|d| xml::child(d.root_element(), "defaultTextStyle")), &pal),
-        title: master_style(master_doc.as_ref(), "titleStyle", &pal),
-        body: master_style(master_doc.as_ref(), "bodyStyle", &pal),
-        other: master_style(master_doc.as_ref(), "otherStyle", &pal),
+        default: LstStyle::read(default_style, &pal),
+        title: master_style(master_doc, "titleStyle", &pal),
+        body: master_style(master_doc, "bodyStyle", &pal),
+        other: master_style(master_doc, "otherStyle", &pal),
     };
 
-    let layout_phs = layout_doc.as_ref().and_then(tree).map(placeholders).unwrap_or_default();
-    let master_phs = master_doc.as_ref().and_then(tree).map(placeholders).unwrap_or_default();
     let space = Space::slide(deck.k);
     let show_master = xml::attr(doc.root_element(), "showMasterSp") != Some("0");
-    let layout_shows_master = layout_doc.as_ref().is_none_or(|d| xml::attr(d.root_element(), "showMasterSp") != Some("0"));
+    let layout_shows_master = layout_doc.is_none_or(|d| xml::attr(d.root_element(), "showMasterSp") != Some("0"));
 
     let mut w = Walker::new(&mut *deck, &pal, &styles, label.clone());
     let mut blocks: Vec<Block> = Vec::new();
     if show_master && layout_shows_master {
-        if let (Some(d), Some(m)) = (master_doc.as_ref().and_then(tree), master.as_ref()) {
-            w.walk(d, &Part { rels: &m.rels, layout_phs: &[], master_phs: &[] }, &space, 0, &mut blocks);
+        if let (Some(d), Some(m)) = (master_doc.and_then(tree), master) {
+            w.walk(d, &Part { rels: m.rels, layout_phs: &[], master_phs: &[] }, &space, 0, &mut blocks);
         }
     }
     if show_master {
-        if let (Some(d), Some(l)) = (layout_doc.as_ref().and_then(tree), layout.as_ref()) {
-            w.walk(d, &Part { rels: &l.rels, layout_phs: &[], master_phs: &[] }, &space, 0, &mut blocks);
+        if let (Some(d), Some(l)) = (layout_doc.and_then(tree), layout) {
+            w.walk(d, &Part { rels: l.rels, layout_phs: &[], master_phs: &[] }, &space, 0, &mut blocks);
         }
     }
     w.on_slide = true;
     if let Some(t) = tree(&doc) {
-        w.walk(t, &Part { rels: &slide.rels, layout_phs: &layout_phs, master_phs: &master_phs }, &space, 0, &mut blocks);
+        w.walk(t, &Part { rels: &slide.rels, layout_phs: layout.map_or(&[], |l| &l.placeholders), master_phs: master.map_or(&[], |m| &m.placeholders) }, &space, 0, &mut blocks);
     }
     let (titles, links, shape_ids) = (std::mem::take(&mut w.titles), std::mem::take(&mut w.links), std::mem::take(&mut w.shape_ids));
     drop(w);
@@ -116,7 +150,7 @@ pub fn convert(deck: &mut Deck, index: usize, path: &str) -> Option<Value> {
     }
 
     // Background: the slide's, else the layout's, else the master's.
-    let bg_sources = [(Some(&doc), &slide.rels), (layout_doc.as_ref(), layout.as_ref().map_or(&empty_rels, |l| &l.rels)), (master_doc.as_ref(), master.as_ref().map_or(&empty_rels, |m| &m.rels))];
+    let bg_sources = [(Some(&doc), &slide.rels), (layout_doc, layout.map_or(&empty_rels, |l| l.rels)), (master_doc, master.map_or(&empty_rels, |m| m.rels))];
     if let Some((bg, stack)) = bg_sources.iter().find_map(|(d, rels)| d.and_then(|d| background(deck, d, rels, &pal, &label))) {
         if let Some(bg) = bg {
             slide_json.insert("background".into(), serde_json::to_value(bg).unwrap_or(Value::Null));
@@ -189,7 +223,13 @@ fn slide_name(titles: &[TitleCandidate], cname: Option<&str>, index: usize) -> S
 fn notes_text(deck: &mut Deck, rels: &Rels, label: &str) -> Option<String> {
     let path = rels.first_of("notesSlide")?;
     let text = xml::decode(deck.pkg.get(&path)?);
+    if !deck.spend(xml::reading(&text)) {
+        return None;
+    }
     let doc = xml::parse(&text).ok()?;
+    if !deck.spend(xml::cost(&doc, &text)) {
+        return None;
+    }
     let mut lines: Vec<String> = Vec::new();
     for sp in xml::descendants(doc.root_element(), "sp") {
         let is_body = xml::find(sp, "ph").is_some_and(|p| xml::attr(p, "type") == Some("body"));
@@ -254,10 +294,11 @@ fn background(deck: &mut Deck, doc: &Document, rels: &Rels, pal: &Palette, label
 }
 
 /// Timeline entries for the mapped effects.
-fn timeline(anim: &timing::Animations, shape_ids: &std::collections::HashMap<u32, Vec<Id>>) -> Option<Timeline> {
+fn timeline(anim: &timing::Animations, shape_ids: &HashMap<u32, Vec<Id>>) -> Option<Timeline> {
     let mut entries = Vec::new();
+    // Shapes may share an id, so one effect can move them all.
     for e in &anim.effects {
-        for id in shape_ids.get(&e.spid).into_iter().flatten() {
+        for id in shape_ids.get(&e.spid).into_iter().flatten().take(MAX_ITEMS + 1 - entries.len()) {
             entries.push(TimelineEntry::new(id.clone(), e.animation, e.start_ms, e.duration_ms));
         }
     }
