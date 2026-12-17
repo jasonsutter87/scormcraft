@@ -54,6 +54,14 @@ async fn start(path: &str) -> Option<()> {
     workers.add_event_listener_with_callback("message", heard.as_ref().unchecked_ref()).ok()?;
     // Lives as long as the page.
     heard.forget();
+    // A new version of the course brings a new worker, with nothing kept yet.
+    let changed = Closure::<dyn FnMut()>::new(|| {
+        wasm_bindgen_futures::spawn_local(async {
+            keep().await;
+        });
+    });
+    workers.add_event_listener_with_callback("controllerchange", changed.as_ref().unchecked_ref()).ok()?;
+    changed.forget();
     // A browser may refuse (private windows, a sandboxed frame): the course
     // then plays as any other does.
     if wasm_bindgen_futures::JsFuture::from(workers.register(path)).await.is_err() {
@@ -68,6 +76,17 @@ async fn keep() -> Option<()> {
     let ready = wasm_bindgen_futures::JsFuture::from(workers()?.ready().ok()?).await.ok()?;
     let registration: web_sys::ServiceWorkerRegistration = ready.dyn_into().ok()?;
     registration.active()?.post_message(&"scormcraft-keep".into()).ok()
+}
+
+/// Whether a worker keeps this course. One that can't be read may.
+async fn serves(registration: &web_sys::ServiceWorkerRegistration, course: &str) -> bool {
+    let script = async {
+        let worker = registration.active().or_else(|| registration.waiting()).or_else(|| registration.installing())?;
+        let res = wasm_bindgen_futures::JsFuture::from(web_sys::window()?.fetch_with_str(&worker.script_url())).await.ok()?;
+        let res = res.dyn_into::<web_sys::Response>().ok().filter(web_sys::Response::ok)?;
+        wasm_bindgen_futures::JsFuture::from(res.text().ok()?).await.ok()?.as_string()
+    };
+    script.await.is_none_or(|s| !s.contains("scormcraft-offline:") || s.contains(course))
 }
 
 /// The course no longer works offline: an earlier version may have, and its
@@ -91,8 +110,10 @@ async fn forget(course: &str) -> Option<()> {
         let _ = wasm_bindgen_futures::JsFuture::from(gone).await;
     }
     // The same course in another folder shares the copy.
-    if !elsewhere.is_empty() {
-        return Some(());
+    for r in elsewhere {
+        if serves(&r, course).await {
+            return Some(());
+        }
     }
     let caches = web_sys::window()?.caches().ok()?;
     let names = wasm_bindgen_futures::JsFuture::from(caches.keys()).await.ok()?;
