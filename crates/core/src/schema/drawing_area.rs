@@ -27,8 +27,13 @@ pub(super) struct Areas {
     line: f64,
     /// How many numbers outlines given by styles have: any path may have them.
     styled: f64,
-    /// A style or an animation gives shapes another size.
-    reshaped: bool,
+    /// Which elements styles and animations give another size, whether that
+    /// may be any, and whether a shape is among them.
+    sized: Vec<bool>,
+    any_size: bool,
+    resized: bool,
+    /// Something is made larger by a style or an animation.
+    grown: bool,
 }
 
 /// How many numbers a text has, at least.
@@ -61,26 +66,74 @@ fn widest_line(nodes: &[Node], sheets: &[String]) -> f64 {
         let v = v.split([';', '}', '!']).next().unwrap_or_default().trim().trim_end_matches("px");
         v.parse::<f64>().ok().filter(|w| w.is_finite()).map_or(f64::INFINITY, f64::abs)
     };
-    let in_css = |css: &str| css.to_ascii_lowercase().split("stroke-width").skip(1).map(|v| width(v.trim_start().strip_prefix(':').unwrap_or(v))).fold(1.0, f64::max);
+    let in_css = |css: &str| if css.contains('\\') { f64::INFINITY } else { css.to_ascii_lowercase().split("stroke-width").skip(1).map(|v| width(v.trim_start().strip_prefix(':').unwrap_or(v))).fold(1.0, f64::max) };
     let of = |n: &Node| n.attribute("stroke-width").map_or(1.0, width).max(n.attribute("style").map_or(1.0, in_css));
     nodes.iter().map(of).chain(sheets.iter().map(|s| in_css(s))).fold(1.0, f64::max)
 }
 
-const SIZES: [&str; 11] = ["width", "height", "x", "y", "r", "rx", "ry", "cx", "cy", "d", "all"];
+/// Properties that give a shape another size or outline.
+pub(super) const SIZES: [&str; 11] = ["width", "height", "x", "y", "r", "rx", "ry", "cx", "cy", "d", "all"];
 
-/// Properties that move or size things from a style sheet.
-fn resizes(css: &str) -> bool {
-    has(css, &["transform", "-webkit-transform", "scale", "rotate", "zoom", "offset", "offset-path", "animation"]) || has(css, &SIZES) || css.to_ascii_lowercase().contains("@keyframes")
+fn is_shape(name: &str) -> bool {
+    matches!(name, "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image")
 }
 
-/// Whether a style sets one of these properties.
-fn has(css: &str, properties: &[&str]) -> bool {
-    let css = css.to_ascii_lowercase();
-    css.contains('\\')
-        || css.split([';', '{', '}']).filter_map(|d| d.split_once(':')).any(|(p, _)| {
-            let p = p.rsplit(|c: char| c.is_whitespace() || c == '/').next().unwrap_or_default();
-            properties.contains(&p)
-        })
+/// What styles and animations do to the size of each element.
+pub(super) struct Looks {
+    /// It has another size than its attributes say.
+    pub sized: Vec<bool>,
+    /// Any element may have.
+    pub any_size: bool,
+    /// How much larger it may be; `None` when that can't be told.
+    grows: Vec<Option<f64>>,
+    /// The same for every element.
+    pub all: Option<f64>,
+    /// The widest line an animation gives.
+    line: f64,
+}
+
+impl Looks {
+    pub(super) fn new(n: usize) -> Self {
+        Self { sized: vec![false; n], any_size: false, grows: vec![Some(1.0); n], all: Some(1.0), line: 1.0 }
+    }
+
+    pub(super) fn grow(&mut self, i: usize, by: Option<f64>) {
+        // Rules replace each other, so this is more than they do together.
+        self.grows[i] = self.grows[i].zip(by).map(|(a, b)| a * b.max(1.0));
+    }
+
+    /// What the animation `n` does to the element it is in.
+    pub(super) fn animated(&mut self, n: &Node, of: Option<(usize, Node)>) {
+        let values = || ["values", "to", "from", "by"].iter().filter_map(|a| n.attribute(*a));
+        let what = n.attribute("attributeName").unwrap_or_default().trim();
+        let elsewhere = n.attributes().any(|a| a.name() == "href");
+        let target = of.filter(|_| !elsewhere);
+        match (n.tag_name().name(), what) {
+            ("animateMotion", _) => {}
+            ("animateTransform", _) => {
+                let by = match n.attribute("type").unwrap_or("translate") {
+                    "translate" | "rotate" => Some(1.0),
+                    // `by` adds to what is there.
+                    "scale" => values().flat_map(|v| v.split(';')).try_fold(1.0, |most, v| Some(numbers(v)?.into_iter().fold(0.0, |m: f64, n| m.max(n.abs())) + most)),
+                    _ => None,
+                };
+                match target {
+                    Some((i, _)) => self.grow(i, by),
+                    None => self.all = self.all.zip(by).map(|(a, b)| a * b.max(1.0)),
+                }
+            }
+            (_, "stroke-width") => self.line = values().flat_map(|v| v.split(';')).map(|v| units(v).map_or(f64::INFINITY, f64::abs)).fold(self.line, f64::max),
+            // These change no sizes, or are read elsewhere.
+            (_, "opacity" | "fill" | "stroke" | "fill-opacity" | "stroke-opacity" | "stroke-dashoffset" | "stroke-dasharray" | "visibility" | "display" | "stop-color" | "stop-opacity" | "offset" | "d" | "points") => {}
+            _ => match target {
+                Some((i, t)) if is_shape(t.tag_name().name()) || t.tag_name().name() == "text" => self.sized[i] = true,
+                _ => {
+                    self.all = None;
+                    self.any_size = true;
+                }
+            },
+        }
+    }
 }
 
 /// Every number in a list; `None` when one has a unit or can't be read.
@@ -89,16 +142,21 @@ fn numbers(v: &str) -> Option<Vec<f64>> {
 }
 
 /// The most a `transform` makes a length grow.
-fn growth(transform: &str) -> Option<f64> {
+pub(super) fn growth(transform: &str) -> Option<f64> {
     let mut by = 1.0;
     let mut rest = transform.trim();
     while !rest.is_empty() {
         let (name, after) = rest.split_once('(')?;
         let (args, after) = after.split_once(')')?;
+        let name = name.trim().trim_start_matches(',').trim();
+        // With any unit, these move and turn.
+        if matches!(name, "translate" | "translateX" | "translateY" | "translatex" | "translatey" | "translate3d" | "rotate" | "rotateZ" | "rotatez") && !args.contains('(') {
+            rest = after.trim();
+            continue;
+        }
         let n = numbers(args)?;
-        by *= match (name.trim().trim_start_matches(',').trim(), n.as_slice()) {
-            ("translate" | "rotate", _) => 1.0,
-            ("scale", [a]) => a.abs(),
+        by *= match (name, n.as_slice()) {
+            ("scale" | "scaleX" | "scaleY" | "scalex" | "scaley", [a]) => a.abs().max(if name == "scale" { 0.0 } else { 1.0 }),
             ("scale", [a, b]) => a.abs().max(b.abs()),
             ("matrix", [a, b, c, d, _, _]) => (a.abs() + c.abs()).max(b.abs() + d.abs()),
             _ => return None,
@@ -111,7 +169,7 @@ fn growth(transform: &str) -> Option<f64> {
 impl Areas {
     /// `nodes` are the drawing's elements, parents first; `again` are those
     /// that show another part, in which something's size matters.
-    pub(super) fn of(nodes: &[Node], parents: &[Option<usize>], sheets: &[String], again: &[usize]) -> Self {
+    pub(super) fn of(nodes: &[Node], parents: &[Option<usize>], sheets: &[String], again: &[usize], looks: Looks) -> Self {
         let root = nodes[0];
         let length = |a: &str| root.attribute(a).and_then(|v| v.trim().trim_end_matches("px").parse::<f64>().ok());
         let size = match root.attribute("viewBox") {
@@ -119,20 +177,41 @@ impl Areas {
             None => length("width").zip(length("height")),
         }
         .filter(|(w, h)| *w > 0.0 && *h > 0.0 && w.is_finite() && h.is_finite());
-        let own = |n: &Node| match (n.attribute("transform"), n.attribute("style")) {
-            (_, Some(css)) if resizes(css) => None,
-            (Some(t), _) => growth(t),
-            _ => Some(1.0),
+        let own = |i: usize| nodes[i].attribute("transform").map_or(Some(1.0), growth).zip(looks.grows[i]).map(|(a, b)| a * b);
+        // What a symbol shows is at most as large as its `use`, which is as
+        // large as the drawing unless it says otherwise.
+        let within = |i: usize, name: &str| nodes[i].attribute(name).map_or_else(|| size.map(|(w, h)| w.max(h)), |v| match v.trim().strip_suffix('%') {
+            Some(v) => units(v).zip(size).map(|(v, (w, h))| v / 100.0 * w.max(h)),
+            None => units(v),
+        });
+        let side = |i: usize| if looks.any_size || looks.sized[i] { None } else { within(i, "width").zip(within(i, "height")).map(|(w, h)| w.max(h)) };
+        let fit = |i: usize, side: Option<f64>| match nodes[i].attribute("viewBox") {
+            Some(v) => numbers(v).filter(|n| n.len() == 4 && n[2] > 0.0 && n[3] > 0.0).zip(side).map(|(n, s)| s / n[2].min(n[3])),
+            None => Some(1.0),
         };
+        // The largest of them all; `None` with one inside such a part.
+        let is_part = |name: &str| matches!(name, "svg" | "symbol" | "marker" | "pattern" | "mask" | "clipPath" | "foreignObject");
+        let mut inside = vec![false; nodes.len()];
+        let mut used: Option<f64> = Some(0.0);
+        for (i, n) in nodes.iter().enumerate().skip(1) {
+            inside[i] = parents[i].is_some_and(|p| inside[p] || p > 0 && is_part(nodes[p].tag_name().name()));
+            if n.tag_name().name() == "use" {
+                used = used.filter(|_| !inside[i]).zip(side(i)).map(|(a, b)| a.max(b));
+            }
+        }
         let mut scales: Vec<Option<f64>> = Vec::with_capacity(nodes.len());
-        let mut known = !sheets.iter().any(|s| resizes(s)) && !root.attribute("preserveAspectRatio").is_some_and(|p| p.contains("slice") || p.contains("none"));
+        let mut known = looks.all == Some(1.0) && !root.attribute("preserveAspectRatio").is_some_and(|p| p.contains("slice") || p.contains("none"));
         for (i, n) in nodes.iter().enumerate() {
             let name = n.tag_name().name();
             let around = parents[i].map_or(Some(1.0), |p| scales[p]);
             // What these hold is drawn at a size given elsewhere.
-            let elsewhere = i > 0 && matches!(name, "svg" | "symbol" | "marker" | "pattern" | "mask" | "clipPath" | "foreignObject");
-            let scale = around.zip(own(n)).map(|(a, b)| a * b).filter(|_| !elsewhere);
-            known &= !(name.starts_with("animate") || name == "set");
+            let fits = match name {
+                _ if i == 0 || !is_part(name) => Some(1.0),
+                "symbol" if !inside[i] => fit(i, used),
+                "svg" if !inside[i] => fit(i, side(i)),
+                _ => None,
+            };
+            let scale = around.zip(own(i)).zip(fits).map(|((a, b), c)| a * b * c);
             scales.push(scale);
         }
         // A part drawn again at another size.
@@ -140,11 +219,10 @@ impl Areas {
         if !known {
             scales.fill(None);
         }
-        let styles = || sheets.iter().map(String::as_str).chain(nodes[1..].iter().filter_map(|n| n.attribute("style")));
-        let styled = styles().filter(|s| s.to_ascii_lowercase().contains("path(")).map(numbers_in).sum::<usize>() as f64;
-        let sized = |n: &Node| (n.tag_name().name().starts_with("animate") || n.tag_name().name() == "set") && n.attribute("attributeName").is_some_and(|a| SIZES.contains(&a.trim()) || a.contains(['1', '2']));
-        let reshaped = styles().any(|s| has(s, &SIZES)) || nodes.iter().any(sized);
-        Self { size, scales, left: std::cell::Cell::new(MAX_READ), line: widest_line(nodes, sheets), styled, reshaped }
+        // An outline in a style may take its numbers from another one.
+        let styles = || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style")));
+        let styled = if styles().any(|s| s.to_ascii_lowercase().contains("path(")) { styles().map(numbers_in).sum::<usize>() as f64 } else { 0.0 };
+        Self { size, scales, left: std::cell::Cell::new(MAX_READ), line: widest_line(nodes, sheets).max(looks.line), styled, resized: looks.sized.iter().zip(nodes).any(|(s, n)| *s && is_shape(n.tag_name().name())) || looks.any_size, sized: looks.sized, any_size: looks.any_size, grown: looks.grows.iter().any(|g| *g != Some(1.0)) }
     }
 
     /// How far `length` reaches from element `i`, as a share of the drawing's
@@ -162,7 +240,7 @@ impl Areas {
     /// The width and height element `i` covers with its lines.
     pub(super) fn covered(&self, i: usize, node: Node) -> Option<(f64, f64)> {
         let scale = self.scales[i]?;
-        let (w, h) = self.shape(node)?;
+        let (w, h) = self.shape(i, node)?;
         // A corner reaches further than half the line.
         let line = 2.0 * self.line;
         Some(((w + line) * scale, (h + line) * scale)).filter(|(w, h)| w.is_finite() && h.is_finite())
@@ -179,7 +257,7 @@ impl Areas {
     /// no limit.
     pub(super) fn drawn(&self, i: usize, node: Node, moved: Option<f64>, free: bool) -> Drawn {
         let left = self.left.replace(usize::MAX);
-        let shape = self.bounds(node);
+        let shape = self.bounds(node).filter(|_| !self.any_size && !self.sized[i]);
         let covers = self.share(self.covered(i, node), 0.0);
         self.left.set(left);
         let outline = matches!(node.tag_name().name(), "path" | "polygon" | "polyline");
@@ -192,7 +270,7 @@ impl Areas {
             _ => most,
         };
         let length = match (shape, self.size) {
-            (Some(b), _) if moved.is_none() && !self.reshaped => b.length,
+            (Some(b), _) if moved.is_none() => b.length,
             // Letters are in no larger a drawing than this one.
             (_, Some((w, h))) if node.tag_name().name() == "text" => 40.0 * (w + h) / self.scales[i].unwrap_or(1.0),
             _ => f64::MAX,
@@ -215,7 +293,7 @@ impl Areas {
             },
         };
         let (w, h) = (side("width")?, side("height")?);
-        let (sw, sh) = if of_shape { self.shape(node)? } else { (1.0, 1.0) };
+        let (sw, sh) = if of_shape { self.shape(i, node)? } else { (1.0, 1.0) };
         Some((w * sw * scale, h * sh * scale)).filter(|(w, h)| w.is_finite() && h.is_finite())
     }
 
@@ -233,17 +311,20 @@ impl Areas {
     }
 
     /// The width and height of what `node` draws, in its own units.
-    fn shape(&self, node: Node) -> Option<(f64, f64)> {
+    fn shape(&self, i: usize, node: Node) -> Option<(f64, f64)> {
+        if self.any_size || self.sized[i] || self.resized && !is_shape(node.tag_name().name()) {
+            return None;
+        }
         self.bounds(node).map(|b| b.size())
     }
 
     fn bounds(&self, node: Node) -> Option<Bounds> {
         let mut all = Bounds::default();
         // Nothing inside a shape is drawn.
-        let shape = matches!(node.tag_name().name(), "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image");
+        let shape = is_shape(node.tag_name().name());
         for n in node.descendants().take(if shape { 1 } else { usize::MAX }).filter(Node::is_element) {
             self.read(1)?;
-            if n != node && (n.has_attribute("transform") || n.has_attribute("style") && resizes(n.attribute("style")?)) {
+            if n != node && (n.has_attribute("transform") || self.grown) {
                 return None;
             }
             let units = |v: &str| match (v.trim().strip_suffix('%'), self.size) {

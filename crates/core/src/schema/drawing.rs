@@ -5,11 +5,13 @@
 //! The file is read with an XML reader, so names mean what they mean to a
 //! browser. What can't be read, or hides a name, counts as endless.
 
+use std::borrow::Cow;
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use roxmltree::{Document, Node, ParsingOptions};
 
-use super::drawing_area::{numbers_in, Areas};
+use super::drawing_area::{growth, numbers_in, Areas, Looks, SIZES};
 
 /// What each element past those written costs, in the units of
 /// [`crate::limits::MAX_SLIDE_WEIGHT`].
@@ -108,7 +110,7 @@ fn read(markup: &str) -> Option<u64> {
     if !crate::xml_guard::drawing_within(markup) {
         return None;
     }
-    let mut text = std::borrow::Cow::Borrowed(markup);
+    let mut text = Cow::Borrowed(markup);
     // Browsers forgive a prefix nobody declared; some programs leave them.
     for _ in 0..8 {
         match Document::parse_with_options(&text, ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES, ..Default::default() }) {
@@ -133,13 +135,14 @@ fn count(doc: &Document) -> Option<u64> {
     let mut all_ids: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut classes: HashMap<&str, Vec<usize>> = HashMap::new();
     let mut kinds: HashMap<&str, Vec<usize>> = HashMap::new();
-    let mut refs: Vec<(usize, By, String)> = Vec::new();
+    let mut refs: Vec<(usize, By, Rc<str>)> = Vec::new();
     let mut sheets: Vec<String> = Vec::new();
     for (i, n) in nodes.iter().enumerate() {
         let name = n.tag_name().name();
         kinds.entry(name).or_default().push(i);
         if name.eq_ignore_ascii_case("style") {
-            sheets.push(n.descendants().filter(|t| t.is_text()).filter_map(|t| t.text()).collect());
+            let text: String = n.descendants().filter(|t| t.is_text()).filter_map(|t| t.text()).collect();
+            sheets.push(spelt_out(&text)?.into_owned());
         }
         let moving = moves(n);
         for a in n.attributes() {
@@ -156,12 +159,16 @@ fn count(doc: &Document) -> Option<u64> {
                 (_, "href") if !matches!(name, "a" | "mpath") && !moving => {
                     let target: String = value.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
                     if let Some(id) = target.trim().strip_prefix('#') {
-                        refs.push((i, By::Once, unescaped(id)?));
+                        refs.push((i, By::Once, unescaped(id)?.into()));
                     }
                 }
                 (None, "style") => {
-                    for (property, id) in declared(value)? {
-                        refs.push((i, how(&property, &id), id));
+                    let value = spelt_out(value)?;
+                    if hides_a_drawing(&value) {
+                        return None;
+                    }
+                    for (property, id) in declared(&value)? {
+                        refs.push((i, how(&property, &id), id.into()));
                     }
                 }
                 // A reference that changes over time.
@@ -172,56 +179,117 @@ fn count(doc: &Document) -> Option<u64> {
                         return None;
                     }
                     if by(what) == By::Dash {
-                        refs.extend(value.split(';').map(|v| (i, By::Dash, v.to_owned())));
+                        refs.extend(value.split(';').map(|v| (i, By::Dash, v.into())));
                     }
                     if matches!(by(what), By::Filter | By::Layer) {
-                        refs.push((i, by(what), String::new()));
+                        refs.push((i, by(what), "".into()));
                     }
                 }
                 (None, property) => {
                     for id in shown(property, value)? {
-                        refs.push((i, how(property, &id), id));
+                        refs.push((i, how(property, &id), id.into()));
                     }
                 }
                 _ => {}
             }
         }
+        if refs.len() > MAX_NODES as usize {
+            return None;
+        }
     }
     // References a style sheet gives, by the elements it gives them to; those
     // it could give to any go to `anywhere`.
-    let mut anywhere: Vec<(By, String)> = Vec::new();
+    let mut anywhere: Vec<(By, Rc<str>)> = Vec::new();
+    let mut named = 0usize;
+    // The elements a rule is for, and whether it could be for any.
+    let mut chosen = |selectors: &str| -> Option<(Vec<usize>, bool)> {
+        let (mut to, mut any) = (Vec::new(), false);
+        for s in without_brackets(selectors).split(',') {
+            let s = s.trim();
+            let last = s.rsplit(|c: char| c.is_whitespace() || matches!(c, '>' | '+' | '~')).next().unwrap_or_default();
+            let simple = last.split(':').next().unwrap_or_default();
+            let found = if s.starts_with('@') || s.contains(['(', '&', '*', '|', '[', ']', '"', '\'', ODD]) || simple.is_empty() {
+                any = true;
+                None
+            } else if let Some((_, class)) = simple.split_once('.') {
+                classes.get(class.split(['.', '#']).next().unwrap_or_default())
+            } else if let Some((_, name)) = simple.split_once('#') {
+                all_ids.get(name)
+            } else if matches!(simple, "from" | "to") || simple.ends_with('%') {
+                any = true;
+                None
+            } else {
+                kinds.get(simple)
+            };
+            if let Some(found) = found {
+                named += found.len();
+                if named > MAX_NODES as usize {
+                    return None;
+                }
+                to.extend_from_slice(found);
+            }
+        }
+        to.sort_unstable();
+        to.dedup();
+        Some((to, any))
+    };
+    let mut looks = Looks::new(nodes.len());
+    // What the steps of an animation make larger, for all that are animated.
+    let (mut moving, mut steps_grow) = (Vec::new(), Some(1.0f64));
     for sheet in &sheets {
         if hides_a_drawing(sheet) {
             return None;
         }
-        for (selectors, property, id) in rules(sheet)? {
-            for s in without_brackets(&selectors).split(',') {
-                let s = s.trim();
-                let last = s.rsplit(|c: char| c.is_whitespace() || matches!(c, '>' | '+' | '~')).next().unwrap_or_default();
-                let simple = last.split(':').next().unwrap_or_default();
-                let to: Option<Vec<usize>> = if s.starts_with('@') || s.contains(['(', '&', '*', '|', '[', ']', '"', '\'']) || simple.is_empty() {
-                    None
-                } else if let Some((_, class)) = simple.split_once('.') {
-                    Some(classes.get(class.split(['.', '#']).next().unwrap_or_default()).cloned().unwrap_or_default())
-                } else if let Some((_, name)) = simple.split_once('#') {
-                    Some(all_ids.get(name).cloned().unwrap_or_default())
-                } else if matches!(simple, "from" | "to") || simple.ends_with('%') {
-                    None
-                } else {
-                    Some(kinds.get(simple).cloned().unwrap_or_default())
-                };
-                match to {
-                    Some(to) => {
-                        if refs.len() + to.len() > MAX_NODES as usize {
-                            return None;
-                        }
-                        refs.extend(to.into_iter().map(|i| (i, how(&property, &id), id.clone())));
-                    }
-                    None => anywhere.push((how(&property, &id), id.clone())),
+        for (selectors, given) in rules(sheet)? {
+            let (to, any) = chosen(&selectors)?;
+            for (property, id) in given {
+                let (how, id): (By, Rc<str>) = (how(&property, &id), id.into());
+                if refs.len() + to.len() > MAX_NODES as usize {
+                    return None;
+                }
+                refs.extend(to.iter().map(|&i| (i, how, id.clone())));
+                if any {
+                    anywhere.push((how, id));
                 }
             }
         }
+        for (selectors, step, given) in sizes(sheet)? {
+            let (to, any) = if step { (Vec::new(), true) } else { chosen(&selectors)? };
+            for (property, value) in given {
+                match look(&property, &value) {
+                    Look::Size if any => looks.any_size = true,
+                    Look::Size => to.iter().for_each(|&i| looks.sized[i] = true),
+                    Look::Grows(by) if step => steps_grow = steps_grow.zip(by).map(|(a, b)| a.max(b)),
+                    Look::Grows(by) if any => looks.all = looks.all.zip(by).map(|(a, b)| a * b),
+                    Look::Grows(by) => to.iter().for_each(|&i| looks.grow(i, by)),
+                    Look::Animated if any => looks.all = None,
+                    Look::Animated => moving.extend_from_slice(&to),
+                }
+            }
+        }
+        // A rule for each of many animated elements.
+        if moving.len() > MAX_NODES as usize {
+            return None;
+        }
     }
+    let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent_element().and_then(|p| index.get(&p.id()).copied())).collect();
+    for (i, n) in nodes.iter().enumerate() {
+        if let Some(css) = n.attribute("style") {
+            for (property, value) in settings(&spelt_out(css)?)? {
+                match look(&property, &value) {
+                    Look::Size => looks.sized[i] = true,
+                    Look::Grows(by) => looks.grow(i, by),
+                    Look::Animated => moving.push(i),
+                }
+            }
+        }
+        if moves(n) {
+            looks.animated(n, parents[i].map(|p| (p, nodes[p])));
+        }
+    }
+    moving.sort_unstable();
+    moving.dedup();
+    moving.into_iter().for_each(|i| looks.grow(i, steps_grow));
     // Colours from a gradient are looked up, not drawn again.
     let gradient = |t: usize| nodes[t].tag_name().name().ends_with("Gradient");
     let target = |id: &str| ids.get(id).copied().filter(|&t| !gradient(t));
@@ -243,7 +311,6 @@ fn count(doc: &Document) -> Option<u64> {
     // Corners a marker could be drawn at, in each element and what is inside it.
     let mut corners: Vec<u64> = nodes.iter().map(|n| ["d", "points"].iter().filter_map(|a| n.attribute(*a)).map(|v| v.len() as u64 / 4).sum::<u64>() + 2).collect();
     let all_corners: u64 = corners.iter().sum();
-    let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent_element().and_then(|p| index.get(&p.id()).copied())).collect();
     let mut draws: Vec<Draws> = nodes.iter().map(|_| Draws::default()).collect();
     let mut uses: Vec<bool> = nodes.iter().map(|n| n.tag_name().name() == "use").collect();
     // Children come after their parents.
@@ -262,8 +329,8 @@ fn count(doc: &Document) -> Option<u64> {
             sized[p] |= sized[i];
         }
     }
-    let again: Vec<usize> = refs.iter().filter(|(i, how, id)| *how == By::Once && nodes[*i].tag_name().name() == "use" && ids.get(id.as_str()).is_some_and(|t| sized[*t])).map(|r| r.0).collect();
-    let areas = Areas::of(&nodes, &parents, &sheets, &again);
+    let again: Vec<usize> = refs.iter().filter(|(i, how, id)| *how == By::Once && nodes[*i].tag_name().name() == "use" && ids.get(&**id).is_some_and(|t| sized[*t])).map(|r| r.0).collect();
+    let areas = Areas::of(&nodes, &parents, &sheets, &again, looks);
     // An animation may change a filter's step from anywhere in the drawing.
     let aimed = nodes.iter().any(|n| moves(n) && n.attributes().any(|a| a.name() == "href"));
     let filters: HashMap<usize, Vec<Step>> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, steps(*n, aimed))).collect();
@@ -272,7 +339,7 @@ fn count(doc: &Document) -> Option<u64> {
     let mut read = 0usize;
     for (i, how, id) in &refs {
         if *how == By::Filter {
-            let cost = match ids.get(id.as_str()).and_then(|t| Some((*t, filters.get(t)?))) {
+            let cost = match ids.get(&**id).and_then(|t| Some((*t, filters.get(t)?))) {
                 Some((t, steps)) => {
                     read += steps.len();
                     if read > MAX_NODES as usize {
@@ -379,7 +446,14 @@ fn count(doc: &Document) -> Option<u64> {
         let name = n.tag_name().name();
         let letters = match name {
             "text" | "tspan" | "textPath" | "a" => n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).map(str::len).sum::<usize>() as f64,
-            _ => 0.0,
+            // Letters of a page inside the drawing may be as large as it is.
+            _ => match n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).map(|t| t.trim().len()).sum::<usize>() {
+                l if l > 0 && n.tag_name().namespace() == Some("http://www.w3.org/1999/xhtml") && !name.eq_ignore_ascii_case("style") => {
+                    part += PAINT;
+                    l as f64
+                }
+                _ => 0.0,
+            },
         };
         part += letters / LETTERS;
         if matches!(name, "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image" | "text") {
@@ -587,7 +661,7 @@ fn urls(value: &str) -> Option<Vec<String>> {
     if !lower.contains("url") {
         return Some(Vec::new());
     }
-    if value.contains('\\') {
+    if value.contains(['\\', ODD]) {
         return None;
     }
     let mut out = Vec::new();
@@ -598,11 +672,17 @@ fn urls(value: &str) -> Option<Vec<String>> {
             Some(q) => (&inside[1..], q),
             None => (inside, ')'),
         };
+        // Only names of the drawing's own parts are read.
+        if !inside.trim_start().starts_with('#') {
+            from = i;
+            continue;
+        }
         let len = inside.find(end).unwrap_or(inside.len());
         if let Some(id) = inside[..len].trim().strip_prefix('#') {
             out.push(unescaped(id)?);
+            // Nothing in a name is an address of its own.
+            from = value.len() - inside.len() + len;
         }
-        from = i;
     }
     Some(out)
 }
@@ -618,10 +698,17 @@ fn how(property: &str, id: &str) -> By {
     }
 }
 
-/// Words written in a style with `\\` escapes, which a browser reads as letters.
-fn disguised(css: &str) -> bool {
+/// Stands for a character that an escape keeps from having its meaning.
+const ODD: char = '\u{1}';
+
+/// A style with its `\\` escapes read as a browser reads them. `None` when
+/// there are brackets too: what is in those could then be read in two ways.
+fn spelt_out(css: &str) -> Option<Cow<'_, str>> {
     if !css.contains('\\') {
-        return false;
+        return Some(Cow::Borrowed(css));
+    }
+    if css.contains('(') {
+        return None;
     }
     let mut out = String::with_capacity(css.len());
     let mut rest = css.chars().peekable();
@@ -630,25 +717,99 @@ fn disguised(css: &str) -> bool {
             out.push(c);
             continue;
         }
-        let mut code = 0;
-        let mut digits = 0;
+        let (mut code, mut digits) = (0, 0);
         while let Some(d) = rest.peek().and_then(|c| c.to_digit(16)).filter(|_| digits < 6) {
             code = code * 16 + d;
             digits += 1;
             rest.next();
         }
-        if digits == 0 {
-            out.extend(rest.next());
+        let c = if digits == 0 {
+            match rest.next() {
+                // A string that goes on in the next line.
+                Some('\n') => continue,
+                c => c,
+            }
         } else {
             rest.next_if(|c| c.is_whitespace());
-            out.extend(char::from_u32(code));
-        }
+            char::from_u32(code)
+        };
+        out.push(c.filter(|c| c.is_alphanumeric() || matches!(c, '-' | '_')).unwrap_or(ODD));
     }
-    let (read, written) = (out.to_ascii_lowercase(), css.to_ascii_lowercase());
-    WORDS.iter().chain(&["vector-effect", "stroke-width"]).any(|w| read.matches(w).count() != written.matches(w).count())
+    Some(Cow::Owned(out))
 }
 
-/// The ids a property's value shows. A filter that names none (`blur(9px)`),
+/// What a property does to the size of things.
+enum Look {
+    /// Gives a shape another size or outline.
+    Size,
+    /// Makes it at most this much larger; `None` when that can't be told.
+    Grows(Option<f64>),
+    /// Has the steps of an animation do either.
+    Animated,
+}
+
+fn look(property: &str, value: &str) -> Look {
+    let value = value.trim().trim_end_matches("!important").trim();
+    match property {
+        "transform" | "-webkit-transform" => Look::Grows(if value == "none" { Some(1.0) } else { growth(value) }),
+        "scale" => Look::Grows(if value == "none" { Some(1.0) } else { growth(&format!("scale({value})")) }),
+        "zoom" => Look::Grows(None),
+        p if SIZES.contains(&p) => Look::Size,
+        _ => Look::Animated,
+    }
+}
+
+/// The properties in a list of declarations that [`look`] is for.
+fn settings(css: &str) -> Option<Vec<(String, String)>> {
+    let lower = css.to_ascii_lowercase();
+    // Most styles only give colours.
+    if !["transform", "scale", "zoom", "animation"].iter().any(|w| lower.contains(w)) && !lower.split([';', '{']).any(|d| d.split_once(':').is_some_and(|(p, _)| p.contains("/*") || SIZES.contains(&p.trim()))) {
+        return Some(Vec::new());
+    }
+    let lower = without_comments(&lower)?;
+    Some(pieces(&lower, b";").into_iter().filter_map(|(d, _)| setting(d)).collect())
+}
+
+fn setting(declaration: &str) -> Option<(String, String)> {
+    let (p, v) = declaration.split_once(':')?;
+    let p = p.trim().to_ascii_lowercase();
+    let is = matches!(p.as_str(), "transform" | "-webkit-transform" | "scale" | "zoom" | "animation" | "animation-name" | "-webkit-animation" | "-webkit-animation-name") || SIZES.contains(&p.as_str());
+    is.then(|| (p, v.to_owned()))
+}
+
+/// The same for a style sheet, by rule: its selectors, and whether it is a
+/// step of an animation.
+#[allow(clippy::type_complexity)]
+fn sizes(sheet: &str) -> Option<Vec<(String, bool, Vec<(String, String)>)>> {
+    let sheet = without_comments(sheet)?;
+    let mut out: Vec<(String, bool, Vec<(String, String)>)> = Vec::new();
+    let mut open: Vec<(&str, bool, Option<usize>)> = Vec::new();
+    for (piece, end) in pieces(&sheet, b"{};") {
+        if end == b'{' {
+            let name = piece.trim();
+            let steps = open.last().is_some_and(|o| o.1) || name.to_ascii_lowercase().starts_with("@keyframes") || name.to_ascii_lowercase().starts_with("@-webkit-keyframes");
+            open.push((name, steps, None));
+            continue;
+        }
+        if let Some(given) = setting(piece) {
+            let rule = open.last().copied().unwrap_or(("@", false, None));
+            let at = rule.2.unwrap_or_else(|| {
+                out.push((rule.0.to_owned(), rule.1, Vec::new()));
+                out.len() - 1
+            });
+            if let Some(o) = open.last_mut() {
+                o.2 = Some(at);
+            }
+            out[at].2.push(given);
+        }
+        if end == b'}' {
+            open.pop();
+        }
+    }
+    Some(out)
+}
+
+/// The ids a property's value shows./// The ids a property's value shows. A filter that names none (`blur(9px)`),
 /// and what is drawn apart, is there as an empty one.
 fn shown(property: &str, value: &str) -> Option<Vec<String>> {
     let mut ids = urls(value)?;
@@ -668,6 +829,9 @@ fn shown(property: &str, value: &str) -> Option<Vec<String>> {
         ids.extend(std::iter::repeat_n(String::new(), gradients));
     } else if matches!(by(property), By::Shadow | By::TextShadow) && lower.trim() != "none" {
         let n = parts() + lower.matches("var(").count() * VARIED;
+        if n > MAX_NODES as usize {
+            return None;
+        }
         ids.extend(std::iter::repeat_n(String::new(), n));
     }
     if matches!(by(property), By::Filter | By::Mask) && ids.is_empty() && value.contains('(') || by(property) == By::Layer && apart(value) {
@@ -778,7 +942,7 @@ const WORDS: [&str; 9] = ["url", "filter", "opacity", "mix-blend", "mask", "dash
 /// Could this style show anything, or hide that it does?
 fn plain(css: &str) -> bool {
     let lower = css.to_ascii_lowercase();
-    !WORDS.iter().any(|w| lower.contains(w)) && !(css.contains('\\') && css.contains('(')) && !disguised(css)
+    !WORDS.iter().any(|w| lower.contains(w))
 }
 
 /// The property and id of each reference in a list of declarations.
@@ -786,37 +950,50 @@ fn declared(css: &str) -> Option<Vec<(String, String)>> {
     if plain(css) {
         return Some(Vec::new());
     }
-    if css.contains('\\') && css.contains('(') || disguised(css) {
-        return None;
-    }
     let css = without_comments(css)?;
     let mut out = Vec::new();
     for (d, _) in pieces(&css, b";") {
         let (property, value) = d.split_once(':').unwrap_or(("", d));
         let property = property.trim().to_ascii_lowercase();
         out.extend(shown(&property, value)?.into_iter().map(|id| (property.clone(), id)));
+        if out.len() > MAX_NODES as usize {
+            return None;
+        }
     }
     Some(out)
 }
 
-/// The selectors, property and id of each reference in a style sheet.
-fn rules(sheet: &str) -> Option<Vec<(String, String, String)>> {
+/// The references in a style sheet by rule: its selectors, and the property
+/// and id of each.
+#[allow(clippy::type_complexity)]
+fn rules(sheet: &str) -> Option<Vec<(String, Vec<(String, String)>)>> {
     if plain(sheet) {
         return Some(Vec::new());
     }
-    if sheet.contains('\\') && sheet.contains('(') || disguised(sheet) {
-        return None;
-    }
     let sheet = without_comments(sheet)?;
-    let mut out = Vec::new();
-    let mut open: Vec<&str> = Vec::new();
+    let mut out: Vec<(String, Vec<(String, String)>)> = Vec::new();
+    let mut open: Vec<(&str, Option<usize>)> = Vec::new();
+    let mut total = 0;
     for (piece, end) in pieces(&sheet, b"{};") {
         if end == b'{' {
-            open.push(piece.trim());
+            open.push((piece.trim(), None));
             continue;
         }
-        for (property, id) in declared(piece)? {
-            out.push((open.last().copied().unwrap_or("@").to_owned(), property, id));
+        let given = declared(piece)?;
+        if !given.is_empty() {
+            total += given.len();
+            if total > MAX_NODES as usize {
+                return None;
+            }
+            let rule = open.last().copied().unwrap_or(("@", None));
+            let at = rule.1.unwrap_or_else(|| {
+                out.push((rule.0.to_owned(), Vec::new()));
+                out.len() - 1
+            });
+            if let Some(o) = open.last_mut() {
+                o.1 = Some(at);
+            }
+            out[at].1.extend(given);
         }
         if end == b'}' {
             open.pop();
@@ -914,6 +1091,11 @@ mod tests {
             ("dashes measured on screen", format!("<g transform='scale(1000)'>{}</g>", ring.repeat(200))),
             ("a dashed shape of another size", format!("<style>rect{{width:9999999px}}</style>{}", "<rect stroke-dasharray='.01'/>".repeat(50))),
             ("dashes spelt otherwise", format!("<style>circle{{stroke-d\\61sharray:.01}}</style>{}", "<circle r='390'/>".repeat(50))),
+            ("dashes given to a class spelt otherwise", format!("<style>.\\64 ash{{stroke-dasharray:.01}}</style>{}", "<circle class='dash' r='390'/>".repeat(50))),
+            ("dashes with a decoy", "<circle r='390' style='stroke-\\64 asharray:.01;\\dasharray:0'/>".repeat(50)),
+            ("an outline in a variable", format!("<style>path{{d:path(var(--s))}}</style><g style='--s:\"{}\"'><path/></g>", wide(20_000))),
+            ("a shape an animation makes larger", format!("<style>@keyframes k{{to{{transform:scale(1200)}}}}.k{{animation:k 1s}}</style>{}", format!("<path class='k' d='M0 0{}'/>", "h1h-1".repeat(1_000)).repeat(200))),
+            ("a symbol shown larger", format!("<symbol id='s' viewBox='0 0 1 1'><path d='M0 0{}'/></symbol>{}", "h1h-1".repeat(1_000), "<use href='#s'/>".repeat(200))),
             ("shadows of texts", format!("<style>text{{text-shadow:{shadows}}}</style>{}", "<text>W</text>".repeat(200))),
             ("shadows passed on", format!("<g style='text-shadow:{shadows}'>{}</g>", "<text>W</text>".repeat(200))),
             ("gradients in a style", format!("<style>div{{background:{}}}</style><foreignObject>{}</foreignObject>", vec!["linear-gradient(red,blue)"; 200].join(","), "<div/>".repeat(200))),
@@ -931,10 +1113,29 @@ mod tests {
             ("icons from one sheet", format!("<symbol id='i' viewBox='0 0 24 24'><path d='M0 0{}'/></symbol>{}", "l9 9".repeat(20), "<use href='#i' width='99'/>".repeat(200))),
             ("cards with a shadow", "<foreignObject width='9' height='9'><div style='box-shadow:0 1px 2px rgba(0,0,0,.3);background:linear-gradient(red,blue)'/></foreignObject>".repeat(20)),
             ("a chart's dashed guides", "<line x1='0' x2='100%' y1='9' y2='9' stroke-dasharray='4 2' vector-effect='non-scaling-stroke'/>".repeat(20)),
+            ("a diagram with pages inside", format!("<style>div{{width:99px;height:9px}}</style>{}", "<path d='M9 9H900V700' stroke-dasharray='3 3'/><foreignObject width='99' height='9'><div style='width:90px'>Step</div></foreignObject>".repeat(60))),
+            ("a drawing that fills its place", format!("<style>svg{{width:100%;height:auto}}</style>{}", "<path d='M9 9H900' stroke-dasharray='3 3'/>".repeat(200))),
+            ("a map to point at", format!("<style>.p:hover{{transform:scale(1.05)}}</style>{}<g><animateTransform type='rotate' values='0;360'/></g>", format!("<path class='p' d='M9 9{}'/>", "l1 2".repeat(30)).repeat(3_200))),
+            ("an icon sheet", (0..1_500).map(|i| format!("<symbol id='i{i}' viewBox='0 0 24 24'><path d='M0 0{}'/></symbol>", "l1 1l-1-1".repeat(37))).collect::<String>()),
             ("a wave", "<path d='M0 0C9 9 9 9 99 99'/>".into()),
         ] {
             assert!(of(&body) < limit / 4, "{what}: {}", of(&body));
         }
+    }
+
+    #[test]
+    fn names_and_rules_are_read_once() {
+        let start = std::time::Instant::now();
+        for s in [
+            format!("<svg><path fill='{}'/></svg>", "url(".repeat(500_000)),
+            format!("<svg><path fill='{}'/></svg>", "url(#".repeat(500_000)),
+            format!("<svg><style>{}{{fill:url(#{})}}</style><rect/></svg>", vec!["*"; 20_000].join(","), "a".repeat(120_000)),
+            format!("<svg><style>{}{{{}}}</style><rect/></svg>", vec!["rect"; 45_000].join(","), "opacity:.5;".repeat(100_000)),
+            format!("<svg><style>{}</style>{}</svg>", "rect{width:9px;transform:scale(2)}".repeat(20_000), "<rect/>".repeat(20_000)),
+        ] {
+            weight(&s);
+        }
+        assert!(start.elapsed().as_secs() < 25, "{:?}", start.elapsed());
     }
 
     #[test]
@@ -1073,7 +1274,7 @@ mod tests {
             "<g style='transform:scale(10)'><rect width='100' height='80' filter='url(#f)'/></g>",
             "<rect width='100' height='80' filter='url(#f)'><animate attributeName='width' to='1000'/></rect>",
             "<rect width='100' height='80' style='width:1000px;height:800px' filter='url(#f)'/>",
-            "<symbol><rect width='100' height='80' filter='url(#f)'/></symbol>",
+            "<symbol viewBox='0 0 100 80'><rect width='100' height='80' filter='url(#f)'/></symbol><use/>",
             "<g transform='scale(10)'><use href='#x'/></g><rect id='x' width='100' height='80' filter='url(#f)'/>",
             "<text filter='url(#f)'>x</text>",
         ] {
