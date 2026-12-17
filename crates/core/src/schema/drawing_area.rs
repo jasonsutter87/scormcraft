@@ -34,6 +34,84 @@ pub(super) struct Areas {
     resized: bool,
     /// Something is made larger by a style or an animation.
     grown: bool,
+    /// How much larger parts shown again may be, at most, with `raw` how much
+    /// larger each is drawn where it is written.
+    boost: Option<f64>,
+    raw: Vec<Option<f64>>,
+    /// The longest side a style or an animation gives a shape.
+    given: Option<f64>,
+    views: Option<(f64, f64)>,
+    /// The largest letters of the drawing, as written.
+    font: f64,
+}
+
+/// Pixels across and down a window, together.
+const WINDOW: f64 = 2_080.0;
+/// No line is wider than this many of them.
+const WIDE: f64 = 1_500.0;
+
+/// A number as browsers read one; they ignore what has any other form.
+pub(super) fn number(v: &str) -> Option<f64> {
+    let v = v.trim_matches(|c: char| c.is_ascii_whitespace());
+    let dot = v.split_once('.').is_none_or(|(_, after)| after.starts_with(|c: char| c.is_ascii_digit()));
+    let known = v.bytes().all(|c| c.is_ascii_digit() || matches!(c, b'.' | b'-' | b'+' | b'e' | b'E'));
+    v.parse().ok().filter(|n: &f64| dot && known && n.is_finite())
+}
+
+/// The shortest and longest side of what `%` may be a share of: the drawing
+/// or one inside it. `None` when that can't be told.
+pub(super) fn views(nodes: &[Node]) -> Option<(f64, f64)> {
+    let (mut least, mut most) = (f64::INFINITY, 0.0f64);
+    for (i, n) in nodes.iter().enumerate() {
+        let sides = match n.attribute("viewBox") {
+            Some(v) => numbers(v).filter(|n| n.len() == 4).map(|n| (n[2], n[3]))?,
+            None if i == 0 || n.tag_name().name() == "svg" => (units(n.attribute("width")?)?, units(n.attribute("height")?)?),
+            None => continue,
+        };
+        if sides.0 <= 0.0 || sides.1 <= 0.0 {
+            return None;
+        }
+        least = least.min(sides.0.min(sides.1));
+        most = most.max(sides.0.max(sides.1));
+    }
+    Some((least, most))
+}
+
+/// The largest letters an attribute or a style gives; endless when that can't
+/// be told.
+fn largest_font(nodes: &[Node], sheets: &[String]) -> f64 {
+    let size = |v: &str, bare: bool| {
+        let v = v.split([';', '}', '!']).next().unwrap_or_default();
+        if v.contains('(') || v.contains("larger") {
+            return f64::INFINITY;
+        }
+        v.split(|c: char| c.is_whitespace() || matches!(c, '/' | ',')).filter(|p| p.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '+'))).map(|p| {
+            let (p, by) = match (p.strip_suffix("px"), p.strip_suffix("pt")) {
+                (Some(p), _) => (p, 1.0),
+                (_, Some(p)) => (p, 1.4),
+                // A share of those around makes nothing larger.
+                _ if ["rem", "em", "%"].iter().find_map(|u| p.strip_suffix(u)).and_then(number).is_some_and(|n| n <= if p.ends_with('%') { 100.0 } else { 1.0 }) => return 0.0,
+                // The weight of the letters, or the height of a line.
+                _ if !bare && number(p).is_some() => return 0.0,
+                _ => (p, 1.0),
+            };
+            number(p).map_or(f64::INFINITY, |n| n * by)
+        }).fold(0.0, f64::max)
+    };
+    let in_css = |css: &str| {
+        let css = css.to_ascii_lowercase();
+        if css.contains('\\') || css.contains("size-adjust") || css.contains("/*") && css.contains("font") {
+            return f64::INFINITY;
+        }
+        css.split("font").skip(1).filter_map(|v| {
+            let bare = v.starts_with("-size");
+            let v = v.strip_prefix("-size").unwrap_or(v).trim_start();
+            v.strip_prefix(':').map(|v| size(v, bare))
+        }).fold(0.0, f64::max)
+    };
+    let of = |n: &Node| n.attribute("font-size").map_or(0.0, |v| size(v, true)).max(n.attribute("style").map_or(0.0, in_css));
+    // The largest that has a name.
+    nodes.iter().map(of).chain(sheets.iter().map(|s| in_css(s))).fold(48.0, f64::max)
 }
 
 /// How many numbers a text has, at least.
@@ -60,13 +138,32 @@ pub(super) fn numbers_in(v: &str) -> usize {
 }
 
 /// The widest `stroke-width` in an attribute or a style; endless when one
-/// can't be read.
-fn widest_line(nodes: &[Node], sheets: &[String]) -> f64 {
+/// can't be read. `font` is the size of the largest letters.
+fn widest_line(nodes: &[Node], sheets: &[String], font: f64, views: Option<(f64, f64)>) -> f64 {
     let width = |v: &str| {
-        let v = v.split([';', '}', '!']).next().unwrap_or_default().trim().trim_end_matches("px");
-        v.parse::<f64>().ok().filter(|w| w.is_finite()).map_or(f64::INFINITY, f64::abs)
+        let v = v.split([';', '}', '!']).next().unwrap_or_default().trim();
+        match (v.strip_suffix("em"), v.strip_suffix('%')) {
+            (Some(v), _) => number(v.strip_suffix('r').unwrap_or(v)).map(|v| v * font),
+            (_, Some(v)) => number(v).zip(views).map(|(v, (_, most))| v / 100.0 * most),
+            _ => units(v),
+        }
+        .map_or(f64::INFINITY, f64::abs)
     };
-    let in_css = |css: &str| if css.contains('\\') { f64::INFINITY } else { css.to_ascii_lowercase().split("stroke-width").skip(1).map(|v| width(v.trim_start().strip_prefix(':').unwrap_or(v))).fold(1.0, f64::max) };
+    let in_css = |css: &str| {
+        if css.contains('\\') {
+            return f64::INFINITY;
+        }
+        let css = css.to_ascii_lowercase();
+        let lines = css.split("stroke-width").skip(1).map(|v| width(v.trim_start().strip_prefix(':').unwrap_or(v)));
+        // The outline of letters, with its colour.
+        let letters = css.split("text-stroke").skip(1).filter_map(|v| v.trim_start().strip_prefix(':')).flat_map(|v| {
+            let v = v.split([';', '}', '!']).next().unwrap_or_default();
+            let odd = ["var(", "calc(", "min(", "max(", "clamp("].iter().any(|f| v.contains(f));
+            let given = v.split_whitespace().filter(|p| p.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '+'))).map(width);
+            given.chain(odd.then_some(f64::INFINITY)).collect::<Vec<_>>()
+        });
+        lines.chain(letters).fold(1.0, f64::max)
+    };
     let of = |n: &Node| n.attribute("stroke-width").map_or(1.0, width).max(n.attribute("style").map_or(1.0, in_css));
     nodes.iter().map(of).chain(sheets.iter().map(|s| in_css(s))).fold(1.0, f64::max)
 }
@@ -91,18 +188,39 @@ pub(super) struct Looks {
     grows: Vec<Option<f64>>,
     /// The same for every element.
     pub all: Option<f64>,
+    /// Something may take the place of what its `transform` says.
+    pub turned: Vec<bool>,
+    pub all_turned: bool,
+    /// It has a line around it, or everything may have.
+    pub stroked: Vec<bool>,
+    pub all_stroked: bool,
+    /// The longest side given to a shape, in units and in shares of 1.
+    given: Option<(f64, f64)>,
     /// The widest line an animation gives.
     line: f64,
+    /// An animation changes the size of letters.
+    letters: bool,
 }
 
 impl Looks {
     pub(super) fn new(n: usize) -> Self {
-        Self { sized: vec![false; n], any_size: false, grows: vec![Some(1.0); n], all: Some(1.0), line: 1.0 }
+        Self { sized: vec![false; n], any_size: false, grows: vec![Some(1.0); n], all: Some(1.0), turned: vec![false; n], all_turned: false, stroked: vec![false; n], all_stroked: false, given: Some((0.0, 0.0)), line: 1.0, letters: false }
     }
 
     pub(super) fn grow(&mut self, i: usize, by: Option<f64>) {
         // Rules replace each other, so this is more than they do together.
         self.grows[i] = self.grows[i].zip(by).map(|(a, b)| a * b.max(1.0)).filter(|g| *g < LARGEST);
+    }
+
+    /// Some shape has this for its `property`.
+    pub(super) fn give(&mut self, property: &str, value: &str) {
+        self.given = self.given.and_then(|(length, share)| match (property, value.trim().strip_suffix('%')) {
+            ("x" | "y" | "cx" | "cy", _) => Some((length, share)),
+            ("d" | "all", _) => None,
+            _ if matches!(value.trim(), "auto" | "0") => Some((length, share)),
+            (_, Some(v)) => Some((length, share.max(number(v)?.abs() / 100.0))),
+            _ => Some((length.max(units(value)?.abs()), share)),
+        });
     }
 
     /// What the animation `n` does to the element it is in.
@@ -123,6 +241,10 @@ impl Looks {
                     _ => None,
                 };
                 match target {
+                    Some((i, _)) => self.turned[i] = true,
+                    None => self.all_turned = true,
+                }
+                match target {
                     Some((i, _)) => self.grow(i, by),
                     None if by == Some(1.0) => {}
                     None => self.all = None,
@@ -130,22 +252,54 @@ impl Looks {
             }
             (_, "stroke-width") if goes_on => self.line = f64::INFINITY,
             (_, "stroke-width") => self.line = values().flat_map(|v| v.split(';')).map(|v| units(v).map_or(f64::INFINITY, f64::abs)).fold(self.line, f64::max),
+            (_, "stroke") => self.all_stroked = true,
             // These change no sizes, or are read elsewhere.
-            (_, "opacity" | "fill" | "stroke" | "fill-opacity" | "stroke-opacity" | "stroke-dashoffset" | "stroke-dasharray" | "visibility" | "display" | "stop-color" | "stop-opacity" | "offset" | "d" | "points") => {}
-            _ => match target {
+            (_, "opacity" | "fill" | "fill-opacity" | "stroke-opacity" | "stroke-dashoffset" | "stroke-dasharray" | "visibility" | "display" | "stop-color" | "stop-opacity" | "offset" | "d" | "points") => {}
+            _ => {
+                self.letters |= what.starts_with("font");
+                if goes_on || n.has_attribute("by") || !SIZES.contains(&what) {
+                    self.given = None;
+                } else {
+                    values().flat_map(|v| v.split(';')).for_each(|v| self.give(what, v));
+                }
+                match target {
                 Some((i, t)) if is_shape(t.tag_name().name()) || t.tag_name().name() == "text" => self.sized[i] = true,
                 _ => {
                     self.all = None;
                     self.any_size = true;
                 }
-            },
+                }
+            }
         }
     }
 }
 
 /// Every number in a list; `None` when one has a unit or can't be read.
 fn numbers(v: &str) -> Option<Vec<f64>> {
-    v.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty()).map(|p| p.parse::<f64>().ok().filter(|n| n.is_finite())).collect()
+    if v.contains(',') && v.split(',').any(|p| p.trim().is_empty()) {
+        return None;
+    }
+    v.split(|c: char| c == ',' || c.is_whitespace()).filter(|p| !p.is_empty()).map(number).collect()
+}
+
+/// [`growth`] of a `transform` attribute. Browsers ignore one that isn't
+/// written as it should be, so that makes nothing smaller.
+fn own_growth(transform: &str) -> Option<f64> {
+    let exact = || {
+        let mut rest = transform.trim();
+        let mut first = true;
+        while let Some((name, after)) = rest.split_once('(') {
+            let name = if first { name } else { name.trim_start().strip_prefix(',').unwrap_or(name) };
+            let (args, after) = after.split_once(')')?;
+            let n = numbers(args)?.len();
+            if !matches!((name.trim(), n), ("translate" | "scale", 1 | 2) | ("rotate", 1 | 3) | ("matrix", 6)) {
+                return None;
+            }
+            (rest, first) = (after, false);
+        }
+        rest.trim().is_empty().then_some(())
+    };
+    growth(transform).map(|g| if g < 1.0 && exact().is_none() { 1.0 } else { g })
 }
 
 /// The most a `transform` makes a length grow.
@@ -182,13 +336,16 @@ impl Areas {
     /// that show another part, in which something's size matters.
     pub(super) fn of(nodes: &[Node], parents: &[Option<usize>], sheets: &[String], again: &[usize], looks: Looks) -> Self {
         let root = nodes[0];
-        let length = |a: &str| root.attribute(a).and_then(|v| v.trim().trim_end_matches("px").parse::<f64>().ok());
+        let length = |a: &str| root.attribute(a).and_then(units);
         let size = match root.attribute("viewBox") {
             Some(v) => numbers(v).filter(|n| n.len() == 4).map(|n| (n[2], n[3])),
             None => length("width").zip(length("height")),
         }
         .filter(|(w, h)| *w > 0.0 && *h > 0.0 && w.is_finite() && h.is_finite());
-        let own = |i: usize| nodes[i].attribute("transform").map_or(Some(1.0), growth).zip(looks.grows[i]).map(|(a, b)| a * b);
+        let is_part = |name: &str| matches!(name, "svg" | "symbol" | "marker" | "pattern" | "mask" | "clipPath" | "foreignObject");
+        // A `transform` that may not be what is used makes nothing smaller.
+        let kept = |i: usize| !looks.all_turned && !looks.turned[i] && !is_part(nodes[i].tag_name().name());
+        let own = |i: usize| nodes[i].attribute("transform").map_or(Some(1.0), own_growth).map(|g| if kept(i) { g } else { g.max(1.0) }).zip(looks.grows[i]).map(|(a, b)| a * b);
         // What a symbol shows is at most as large as its `use`, which is as
         // large as the drawing unless it says otherwise.
         let within = |i: usize, name: &str| nodes[i].attribute(name).map_or_else(|| size.map(|(w, h)| w.max(h)), |v| match v.trim().strip_suffix('%') {
@@ -201,7 +358,6 @@ impl Areas {
             None => Some(1.0),
         };
         // The largest of them all; `None` with one inside such a part.
-        let is_part = |name: &str| matches!(name, "svg" | "symbol" | "marker" | "pattern" | "mask" | "clipPath" | "foreignObject");
         let mut inside = vec![false; nodes.len()];
         let mut used: Option<f64> = Some(0.0);
         for (i, n) in nodes.iter().enumerate().skip(1) {
@@ -210,7 +366,9 @@ impl Areas {
                 used = used.filter(|_| !inside[i]).zip(side(i)).map(|(a, b)| a.max(b));
             }
         }
-        let mut scales: Vec<Option<f64>> = Vec::with_capacity(nodes.len());
+        let (mut scales, mut raw): (Vec<Option<f64>>, Vec<Option<f64>>) = (Vec::with_capacity(nodes.len()), Vec::with_capacity(nodes.len()));
+        // No part is inside itself, so none is made larger twice.
+        let mut boost = Some(1.0f64);
         let mut known = looks.all == Some(1.0) && !root.attribute("preserveAspectRatio").is_some_and(|p| p.contains("slice") || p.contains("none"));
         for (i, n) in nodes.iter().enumerate() {
             let name = n.tag_name().name();
@@ -222,18 +380,29 @@ impl Areas {
                 "svg" if !inside[i] => fit(i, side(i)),
                 _ => None,
             };
-            let scale = around.zip(own(i)).zip(fits).map(|((a, b), c)| a * b * c);
-            scales.push(scale);
+            let own = own(i);
+            scales.push(around.zip(own).zip(fits).map(|((a, b), c)| a * b * c));
+            // A page is as large as it is written, though not what it covers.
+            let own = own.zip(if i > 0 && name == "foreignObject" { Some(1.0) } else { fits }).map(|(a, b)| a * b);
+            boost = boost.zip(own).map(|(a, b)| a * b.max(1.0)).filter(|b| b.is_finite());
+            raw.push(parents[i].map_or(Some(1.0), |p| raw[p]).zip(own).map(|(a, b)| a * b));
         }
+        let sound = known;
         // A part drawn again at another size.
         known &= again.iter().all(|&i| scales[i] == Some(1.0));
+        if !sound {
+            raw.fill(None);
+        }
         if !known {
             scales.fill(None);
         }
+        let views = views(nodes);
+        let given = looks.given.and_then(|(length, share)| if share > 0.0 { Some(length.max(share * views?.1)) } else { Some(length) });
+        let font = if looks.letters { f64::INFINITY } else { largest_font(nodes, sheets) };
         // An outline in a style may take its numbers from another one.
         let styles = || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style")));
         let styled = if styles().any(|s| s.to_ascii_lowercase().contains("path(")) { styles().map(numbers_in).sum::<usize>() as f64 } else { 0.0 };
-        Self { size, scales, left: std::cell::Cell::new(MAX_READ), line: widest_line(nodes, sheets).max(looks.line), styled, resized: looks.sized.iter().zip(nodes).any(|(s, n)| *s && is_shape(n.tag_name().name())) || looks.any_size, sized: looks.sized, any_size: looks.any_size, grown: looks.grows.iter().any(|g| *g != Some(1.0)) }
+        Self { boost, raw, given, views, font, size, scales, left: std::cell::Cell::new(MAX_READ), line: widest_line(nodes, sheets, font, views).max(looks.line), styled, resized: looks.sized.iter().zip(nodes).any(|(s, n)| *s && is_shape(n.tag_name().name())) || looks.any_size, sized: looks.sized, any_size: looks.any_size, grown: looks.grows.iter().any(|g| *g != Some(1.0)) }
     }
 
     /// How far `length` reaches from element `i`, as a share of the drawing's
@@ -280,13 +449,71 @@ impl Areas {
             (Some(b), Some((w, h)), Some(s)) if !free && moved.is_none() => b.length * s / (w + h) + if outline { self.styled } else { 0.0 },
             _ => most,
         };
-        let length = match (shape, self.size) {
-            (Some(b), _) if moved.is_none() => b.length,
-            // Letters are in no larger a drawing than this one.
-            (_, Some((w, h))) if node.tag_name().name() == "text" => 40.0 * (w + h) / self.scales[i].unwrap_or(1.0),
-            _ => f64::MAX,
+        let length = match shape {
+            _ if moved.is_some() => f64::MAX,
+            Some(b) => b.length,
+            None if outline => self.given.and_then(|_| self.bounds(node)).map_or(f64::MAX, |b| b.length),
+            None => self.around(node).unwrap_or(f64::MAX),
         };
         Drawn { covers, line, length }
+    }
+
+    /// At least the length around a plain shape that has another size.
+    fn around(&self, node: Node) -> Option<f64> {
+        let side = |a: &&str| match node.attribute(*a) {
+            None => Some(0.0),
+            Some(v) => match v.trim().strip_suffix('%') {
+                Some(v) => number(v).zip(self.views).map(|(v, (_, most))| v / 100.0 * most),
+                None => units(v),
+            },
+        };
+        let own = ["width", "height", "r", "rx", "ry", "x1", "y1", "x2", "y2"].iter().map(side).try_fold(0.0, |most: f64, v| Some(most.max(v?.abs())))?;
+        Some(8.0 * (own + self.given?))
+    }
+
+    /// At least the length around so many letters.
+    pub(super) fn letters(&self, n: f64) -> f64 {
+        (n * 30.0 * self.font).min(f64::MAX)
+    }
+
+    /// What each of `n` dashes takes, in elements: more the wider the line
+    /// is, and much more when it is thousands of times wider than a dash is
+    /// long. As timed in Chrome for straight and round lines from 1 to 1,280
+    /// pixels wide; drawn smaller, both only take less. `small` is how long
+    /// the dashes are, or `None` when they are shares of the line.
+    pub(super) fn dash(&self, i: usize, free: bool, on_screen: bool, small: Option<f64>, n: f64) -> f64 {
+        let across = self.size.map(|(w, h)| w + h);
+        let wide = self.wide(i, free, on_screen).unwrap_or(WIDE).min(WIDE);
+        let line = if self.line.is_finite() { self.line } else { across.unwrap_or(WIDE).max(WIDE) };
+        let thin = small.map_or(wide * n, |l| line / l);
+        1.0 / 50.0 + wide / 900.0 + thin / 10_000.0
+    }
+
+    /// How much larger element `i` is drawn, here or where it is shown again.
+    fn scale(&self, i: usize, free: bool) -> Option<f64> {
+        if free { self.raw[i].zip(self.boost).map(|(a, b)| a * b) } else { self.raw[i] }
+    }
+
+    /// How wide the widest line is at element `i`, in pixels.
+    fn wide(&self, i: usize, free: bool, on_screen: bool) -> Option<f64> {
+        let (w, h) = self.size?;
+        let wide = self.line * self.scale(i, free)? / (w + h) * WINDOW;
+        Some(if on_screen { wide.max(self.line) } else { wide })
+    }
+
+    /// What the outline of one letter takes, in elements. A wide one is drawn
+    /// as a picture as large as it is, even where that is out of sight.
+    pub(super) fn outlined(&self, i: usize, free: bool, on_screen: bool) -> f64 {
+        let wide = self.wide(i, free, on_screen).unwrap_or(WIDE);
+        if wide < 250.0 { 0.0 } else { (wide * wide / 250.0).min(1e12) }
+    }
+
+    /// How long a line measured on screen is there, at most, in pixels.
+    pub(super) fn on_screen(&self, i: usize, free: bool, drawn: &Drawn, screen: f64) -> f64 {
+        match (self.scale(i, free), self.size) {
+            (Some(s), Some((w, h))) => (drawn.length / (w + h) * s * 2.0 * screen).min(f64::MAX),
+            _ => f64::MAX,
+        }
     }
 
     /// The width and height `filter` works on when element `i` uses it, in
@@ -395,7 +622,8 @@ impl Areas {
 
 /// A length in the drawing's units.
 fn units(v: &str) -> Option<f64> {
-    v.trim().trim_end_matches("px").parse::<f64>().ok().filter(|n| n.is_finite())
+    let v = v.trim();
+    number(v.strip_suffix("px").unwrap_or(v))
 }
 
 #[derive(Default)]
@@ -591,5 +819,22 @@ mod tests {
         assert_eq!(growth("rotate(45)"), Some(1.0));
         assert_eq!(growth("skewX(89)"), None);
         assert_eq!(growth("scale(2em)"), None);
+        // One a browser ignores makes nothing smaller.
+        assert_eq!(own_growth("translate(5, 5) , scale(.5)rotate(9 1 1)"), Some(0.5));
+        for odd in ["scale(.5) translate(5px)", "translateX(5) scale(.5)", ",scale(.5)", "scale(.5),,rotate(9)", "scale(.5) rotate(1 2)"] {
+            assert_eq!(own_growth(odd), Some(1.0), "{odd}");
+        }
+        assert_eq!(own_growth("scale(5.)"), None);
+    }
+
+    #[test]
+    fn only_what_browsers_read_is_a_number() {
+        assert_eq!(number(" -.5e1\n"), Some(-5.0));
+        assert_eq!(units("5px"), Some(5.0));
+        for odd in ["5.", "inf", "nan", "1.e3", "5 px", "", "\u{a0}5"] {
+            assert_eq!(number(odd), None, "{odd}");
+        }
+        assert_eq!(units("5pxpx"), None);
+        assert_eq!(numbers("1,,2"), None);
     }
 }
