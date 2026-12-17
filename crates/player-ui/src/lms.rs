@@ -43,6 +43,18 @@ fn now_ms() -> f64 {
     scormcraft_platform::now_ms()
 }
 
+/// How what was reported to the LMS stands.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Delivery {
+    /// On its way.
+    Sending,
+    Saved,
+    /// Not taken yet. It is sent again for as long as the window is open.
+    Waiting,
+    /// The LMS won't take it.
+    Lost,
+}
+
 /// Where the learner was, from an earlier launch.
 #[derive(Clone, Default)]
 pub struct Resume {
@@ -119,6 +131,15 @@ impl Lms {
         }
     }
 
+    /// How what was reported stands, once the learner has left.
+    pub fn delivery(&self) -> Delivery {
+        match &self.backend {
+            Backend::Scorm { .. } if self.unsaved.get() => Delivery::Lost,
+            Backend::Scorm { .. } => Delivery::Saved,
+            Backend::Xapi(link) => link.delivery(),
+        }
+    }
+
     /// Whether something reported hasn't arrived, and is worth sending again.
     #[cfg(target_arch = "wasm32")]
     pub fn unsent(&self) -> bool {
@@ -128,7 +149,6 @@ impl Lms {
         }
     }
 
-    #[cfg(target_arch = "wasm32")]
     pub fn finished(&self) -> bool {
         self.finished.get()
     }
@@ -163,7 +183,10 @@ impl Lms {
                 self.report(progress);
                 self.finished.set(true);
                 let [_, finish, ..] = lms::api_calls(*api);
-                self.call(finish, &[""]);
+                // Ending the session saves as well.
+                if self.call(finish, &[""]).as_deref() == Some("true") {
+                    self.unsaved.set(false);
+                }
             }
             Backend::Xapi(link) => {
                 self.finished.set(true);

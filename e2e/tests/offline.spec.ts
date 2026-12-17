@@ -34,6 +34,10 @@ class Host {
   state: string | null = null;
   /** Take the next statements, but never answer. */
   swallow = false;
+  /** Answer the LRS's addresses with this status, and take nothing. */
+  refuse = 0;
+  /** Answer every file with a sign-in page. */
+  signIn = false;
   constructor(private pkg: string) {}
   async start() {
     this.server = createServer((req, res) => {
@@ -42,6 +46,7 @@ class Host {
         let body = '';
         req.on('data', (d) => (body += d));
         req.on('end', () => {
+          if (this.refuse) return res.writeHead(this.refuse).end();
           if (url.pathname.endsWith('/statements')) {
             const sent = JSON.parse(body);
             if (sent.some((s: any) => this.ids.has(s.id))) return res.writeHead(409).end();
@@ -57,6 +62,7 @@ class Host {
         return;
       }
       const file = join(this.pkg, decodeURIComponent(url.pathname.replace(/^\/pkg\/(\d+\/)?/, '')) || 'index.html');
+      if (this.signIn) return res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Please sign in</html>');
       if (!existsSync(file)) return res.writeHead(404).end();
       res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
@@ -105,7 +111,7 @@ test('a course that works offline goes on without its host, reloads, and plays i
   const wav = await uploadAsset('tone.wav', 'audio/wav', tone());
   c.scenes[0].slides[1].audio = { src: { en: wav.path } };
   const pkg = await exported(await importCourse(c), 'web');
-  const files: string[] = JSON.parse(readFileSync(join(pkg, 'scormcraft-offline.js'), 'utf8').match(/^const FILES = (.*);$/m)![1]);
+  const files = Object.keys(JSON.parse(readFileSync(join(pkg, 'scormcraft-offline.js'), 'utf8').match(/^const FILES = (.*);$/m)![1]));
   const sound = files.find((f) => f.endsWith('.wav'))!;
   const host = new Host(pkg);
   await host.start();
@@ -228,5 +234,82 @@ test('a SCORM LMS that could not save gets the progress again, and leaving waits
 
   await context.setOffline(false);
   await expect.poll(async () => (await lms()).saved['cmi.core.lesson_location']).not.toBe(first);
+  await host.stop();
+});
+
+const launch = (host: Host) => `${host.url}/pkg/1/index.html?${new URLSearchParams({
+  endpoint: `${host.url}/xapi/`, auth: 'Basic dGVzdDp0ZXN0',
+  actor: JSON.stringify({ mbox: 'mailto:tess@example.com' }), activity_id: 'urn:scormcraft:course:test',
+})}`;
+
+for (const status of [500, 401]) {
+  test(`a learner who leaves while the LRS answers ${status} is told the truth, and it all arrives later`, async ({ page }) => {
+    const c = sample('customer-service');
+    c.navigation.mode = 'free';
+    const host = new Host(await exported(await importCourse(c), 'xapi'));
+    await host.start();
+    await page.goto(launch(host));
+    await expect.poll(() => host.statements.length).toBeGreaterThan(0);
+    host.refuse = status;
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await expect(page.getByText('2 / 12')).toBeVisible();
+    await page.getByRole('button', { name: 'Exit' }).click();
+    await expect(page.getByRole('dialog')).toContainText("hasn't reached the LMS yet");
+    await page.getByRole('dialog').getByRole('button', { name: 'Exit course' }).click();
+    const left = page.locator('.scormcraft-exited');
+    await expect(left).toContainText("Your progress hasn't reached the LMS yet. Keep this window open");
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/Left unsaved ${status}.png` });
+    await expect(left).not.toContainText('is saved');
+
+    host.refuse = 0;
+    await expect(left).toContainText('Your progress is saved', { timeout: 45_000 });
+    expect(host.statements.map((s) => s.verb.display['en-US'])).toContain('terminated');
+    expect(host.state).toBeTruthy();
+    await host.stop();
+  });
+}
+
+test('what an LRS refuses for good is not called saved', async ({ page }) => {
+  const host = new Host(await exported(await importCourse(sample('customer-service')), 'xapi'));
+  await host.start();
+  host.refuse = 400;
+  await page.goto(launch(host));
+  await expect(page.getByText('1 / 12')).toBeVisible();
+  await page.getByRole('button', { name: 'Exit' }).click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Exit course' }).click();
+  await expect(page.locator('.scormcraft-exited')).toContainText("The LMS didn't accept some of your progress.");
+  await host.stop();
+});
+
+test('a sign-in page is not kept as the course, and switching Works offline off clears the copy', async ({ page }) => {
+  const c = sample('customer-service');
+  c.player = { ...(c.player ?? {}), worksOffline: true };
+  const id = await importCourse(c);
+  const pkg = await exported(id, 'web');
+  const files = Object.keys(JSON.parse(readFileSync(join(pkg, 'scormcraft-offline.js'), 'utf8').match(/^const FILES = (.*);$/m)![1])).length;
+  const host = new Host(pkg);
+  await host.start();
+  await page.goto(`${host.url}/pkg/1/`);
+  await expect.poll(() => kept(page), { timeout: 30_000 }).toBe(files);
+  // Start the copy again with the host asking everyone to sign in.
+  host.signIn = true;
+  const said = await page.evaluate(async () => {
+    for (const n of await caches.keys()) await caches.delete(n);
+    const heard = new Promise((ok) => navigator.serviceWorker.addEventListener('message', (e) => ok(e.data), { once: true }));
+    (await navigator.serviceWorker.ready).active!.postMessage('scormcraft-keep');
+    return heard;
+  });
+  expect(said).toBe('scormcraft-not-kept');
+  expect(await kept(page)).toBe(0);
+  host.signIn = false;
+  await page.reload();
+  await expect.poll(() => kept(page), { timeout: 30_000 }).toBe(files);
+
+  // The next version has no worker.
+  const html = join(pkg, 'index.html');
+  writeFileSync(html, readFileSync(html, 'utf8').replace('<meta name="scormcraft-offline" content="scormcraft-offline.js">', ''));
+  await page.reload();
+  await expect.poll(() => kept(page)).toBe(0);
+  await expect.poll(() => page.evaluate(async () => (await navigator.serviceWorker.getRegistrations()).length)).toBe(0);
   await host.stop();
 });

@@ -66,10 +66,36 @@ async fn keep() -> Option<()> {
     registration.active()?.post_message(&"scormcraft-keep".into()).ok()
 }
 
+/// The course no longer works offline: an earlier version may have, and its
+/// worker and copy would stay in this browser for good.
+async fn forget(course: &str) -> Option<()> {
+    let found = wasm_bindgen_futures::JsFuture::from(workers()?.get_registration()).await.ok()?;
+    let registration: web_sys::ServiceWorkerRegistration = found.dyn_into().ok()?;
+    let ours = |w: Option<web_sys::ServiceWorker>| w.is_some_and(|w| w.script_url().ends_with("/scormcraft-offline.js"));
+    if !ours(registration.active()) && !ours(registration.waiting()) {
+        return None;
+    }
+    if let Ok(gone) = registration.unregister() {
+        let _ = wasm_bindgen_futures::JsFuture::from(gone).await;
+    }
+    let caches = web_sys::window()?.caches().ok()?;
+    let names = wasm_bindgen_futures::JsFuture::from(caches.keys()).await.ok()?;
+    for name in js_sys::Array::from(&names).iter().filter_map(|n| n.as_string()) {
+        if name.starts_with(&format!("scormcraft-offline:{course}:")) {
+            let _ = wasm_bindgen_futures::JsFuture::from(caches.delete(&name)).await;
+        }
+    }
+    Some(())
+}
+
 /// Watch the connection for as long as the player is up.
 pub fn use_connection(ctl: Ctl) {
     use_future(move || async move {
         let worker = worker_path();
+        if worker.is_none() {
+            let id = ctl.engine.peek().course().id.to_string();
+            let _ = forget(&id).await;
+        }
         let started = match &worker {
             Some(path) => start(path).await.is_some(),
             None => false,
@@ -81,6 +107,7 @@ pub fn use_connection(ctl: Ctl) {
         let (mut wait, mut ticks) = (FIRST_WAIT, 0);
         loop {
             scormcraft_platform::sleep(TICK_MS).await;
+            ctl.settle();
             let now = online();
             if now != was_online {
                 was_online = now;

@@ -5758,6 +5758,7 @@ dependencies = [
 name = "scormcraft-server"
 version = "0.2.3"
 dependencies = [
+ "aho-corasick",
  "axum",
  "chrono",
  "http-body-util",

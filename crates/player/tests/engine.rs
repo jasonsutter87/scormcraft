@@ -2046,3 +2046,19 @@ fn an_answers_own_feedback_comes_before_the_questions() {
     assert!(shown(63).is_empty(), "its words, in the player's message");
     assert_eq!(shown(64), [iid(22)]);
 }
+
+#[test]
+fn of_several_picked_answers_the_one_that_agrees_with_the_verdict_speaks() {
+    let choice = |n: u32, right: bool| json!({ "id": id(n), "text": { "en": "x" }, "correct": right, "feedbackLayer": id(n - 20) });
+    let c = course(
+        vec![slide(10, json!({ "type": "quiz",
+            "layers": [{ "id": id(20), "name": "Right" }, { "id": id(21), "name": "Wrong" }],
+            "question": { "id": id(30), "type": "multiple-choice", "prompt": { "en": "?" }, "allowMultiple": true, "maxAttempts": 5,
+                "choices": [choice(40, true), choice(41, false)] } }))],
+        json!({}),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Submit { id: iid(30), answer: Answer::Choices([iid(40), iid(41)].into_iter().collect()) });
+    assert_eq!(p.state().layers, [iid(21)]);
+}

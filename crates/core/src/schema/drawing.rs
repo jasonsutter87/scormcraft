@@ -187,9 +187,13 @@ fn count(doc: &Document) -> Option<u64> {
             uses[p] |= uses[i];
         }
     }
+    // Sizes are only worth reading when nothing scales them.
+    let scaled = nodes.iter().any(|n| ["transform", "style"].iter().filter_map(|a| n.attribute(*a)).any(|t| t.contains("scale") || t.contains("matrix"))) || !sheets.is_empty();
+    let filters: HashMap<usize, u64> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, filter_cost(*n, &doc.root_element(), scaled))).collect();
+    let dearest = filters.values().copied().max().unwrap_or(0).max(FILTER);
     for (i, how, id) in &refs {
         if *how == By::Filter {
-            draws[*i].extra += FILTER;
+            draws[*i].extra += ids.get(id.as_str()).and_then(|t| filters.get(t)).copied().unwrap_or(FILTER);
         }
         let Some(t) = target(id) else { continue };
         match how {
@@ -227,9 +231,40 @@ fn count(doc: &Document) -> Option<u64> {
     }
     anywhere.sort_unstable();
     anywhere.dedup();
-    let filters = anywhere.iter().filter(|(filter, _)| *filter).count() as u64;
-    let whole = cost.first().copied().unwrap_or(0).saturating_mul(1 + filters * FILTER);
+    let spread = anywhere.iter().filter(|(filter, _)| *filter).count() as u64;
+    let whole = cost.first().copied().unwrap_or(0).saturating_mul(1 + spread * dearest);
     Some(anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1))))
+}
+
+/// Elements one use of this filter counts as, by the steps in it.
+fn filter_cost(filter: Node, svg: &Node, scaled: bool) -> u64 {
+    // The drawing's shorter side in its own units, to see how far a radius goes.
+    let side = svg.attribute("viewBox").and_then(|v| {
+        let n: Vec<f64> = v.split([' ', ',', '\n', '\t']).filter(|p| !p.is_empty()).filter_map(|p| p.parse().ok()).collect();
+        (n.len() == 4).then(|| n[2].min(n[3]))
+    });
+    let numbers = |n: &Node, a: &str| -> Vec<f64> { n.attribute(a).unwrap_or_default().split([' ', ',']).filter(|p| !p.is_empty()).map(|p| p.parse().unwrap_or(f64::INFINITY)).collect() };
+    let most = |v: Vec<f64>| v.into_iter().fold(0.0, f64::max);
+    let steps = filter.descendants().filter(|n| n.is_element() && n.id() != filter.id()).map(|n| match n.tag_name().name() {
+        // Looks at every pixel within its radius, for every pixel.
+        "feMorphology" => {
+            let near = !scaled
+                && filter.attribute("primitiveUnits") != Some("objectBoundingBox")
+                && !n.children().any(|c| c.is_element())
+                && side.is_some_and(|s| most(numbers(&n, "radius")) <= s * 0.01);
+            if near { 200 } else { 20_000 }
+        }
+        "feConvolveMatrix" => {
+            let order = numbers(&n, "order");
+            let area = order.first().copied().unwrap_or(3.0) * order.get(1).or(order.first()).copied().unwrap_or(3.0);
+            200 + (area.clamp(0.0, 1_000.0) * 20.0) as u64
+        }
+        "feTurbulence" => 200 + (most(numbers(&n, "numOctaves")).clamp(1.0, 10.0) * 100.0) as u64,
+        "feGaussianBlur" | "feDropShadow" | "feDiffuseLighting" | "feSpecularLighting" | "feDisplacementMap" => 150,
+        name if name.starts_with("fe") => 50,
+        _ => 0,
+    });
+    steps.sum::<u64>().max(FILTER)
 }
 
 /// A drawing, or a style sheet, written out inside this one.
@@ -499,6 +534,12 @@ mod tests {
         assert!(weight(&shadows) < crate::limits::MAX_THUMBNAIL_WEIGHT, "{}", weight(&shadows));
         let many = format!("{SVG}<filter id='f'><feGaussianBlur/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(200));
         assert!(weight(&many) > crate::limits::MAX_SLIDE_WEIGHT);
+        // By what is in it: an outline drawn far from its shape takes seconds.
+        let outline = |radius: &str, uses: usize| format!("{SVG}<filter id='f'><feMorphology radius='{radius}'/></filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(uses)).replace("<svg ", "<svg viewBox='0 0 400 300' ");
+        assert!(weight(&outline("300", 10)) > crate::limits::MAX_SLIDE_WEIGHT);
+        assert!(weight(&outline("2", 10)) < crate::limits::MAX_SLIDE_WEIGHT);
+        let design = "<feFlood/><feColorMatrix/><feOffset/><feGaussianBlur/><feComposite/><feColorMatrix/><feBlend/><feBlend/>";
+        assert!(weight(&format!("{SVG}<filter id='f'>{design}</filter>{}</svg>", "<rect filter='url(#f)'/>".repeat(60))) < crate::limits::MAX_SLIDE_WEIGHT);
         // However a filter is given.
         for given in ["<rect filter='blur(9px)'/>", "<rect style='FILTER:blur(9px)'/>", "<rect class='b'/>"] {
             let many = format!("{SVG}<style>/* ' */.b{{filter:blur(9px)}}</style>{}</svg>", given.repeat(200));

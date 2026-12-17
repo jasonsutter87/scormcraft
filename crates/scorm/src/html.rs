@@ -430,7 +430,7 @@ impl Walk<'_, '_> {
 /// The flag is set when a block of text was too long to keep (it is not in the pieces); the caller says so or splits it.
 pub(crate) fn fragment(cx: &mut Ctx, from: &str, src: &str) -> (Vec<Piece>, bool) {
     if scormcraft_core::html_nests_too_deeply(src) {
-        cx.notes.push("A text block nests its elements too deeply and was left out.".into());
+        cx.notes.push("A text block nests its elements too deeply and was left out.");
         return (Vec::new(), false);
     }
     let doc = Html::parse_fragment(src);

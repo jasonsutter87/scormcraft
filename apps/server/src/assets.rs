@@ -15,7 +15,7 @@ use http_body_util::BodyExt;
 use scormcraft_api::{AssetInfo, AssetUsage, AssetUser, Page};
 use scormcraft_auth::Permission;
 use scormcraft_core::{Id, MimeType};
-use scormcraft_store::{AssetStore, BlobReader, CourseStore, NewAsset, ThemePackStore};
+use scormcraft_store::{AssetStore, BlobReader, CourseStore, NewAsset, StoreError, ThemePackStore};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use tokio_util::io::{ReaderStream, StreamReader};
@@ -64,7 +64,9 @@ pub async fn upload(
         return Err(ApiError::invalid("file", format!("{name} is not really {mime}: its contents are something else")));
     }
     // A drawing is read whole: a small one can take minutes to draw.
-    let drawing = mime.as_str().eq_ignore_ascii_case("image/svg+xml");
+    // Whatever it is said to be: a web host goes by the name.
+    let svg = "image/svg+xml";
+    let drawing = mime.as_str().eq_ignore_ascii_case(svg) || name.trim().to_ascii_lowercase().ends_with(".svg") || scormcraft_core::media::looks_like(svg, &head);
     if drawing {
         (&mut data).take(scormcraft_core::media::MAX_SVG as u64).read_to_end(&mut head).await.map_err(|e| ApiError::invalid("file", e.to_string()))?;
         let (whole, heavy) = scormcraft_store::cpu(move || {
@@ -250,33 +252,84 @@ pub async fn usage(
 /// uses an asset when it names the asset's path (`media/…`) or its id
 /// anywhere: a course's pictures and sounds, the fonts a theme brought in,
 /// a pack's own fonts and pictures.
+///
+/// Each document is read once for all assets, on the blocking pool, and only
+/// a few at a time on the whole server: a course can be many megabytes.
 async fn usage_of(s: &AppState, tenant: &Id) -> ApiResult<Vec<AssetUsage>> {
     let assets = s.assets.list_assets(tenant).await?;
     let mut out: Vec<AssetUsage> =
         assets.iter().map(|a| AssetUsage { asset_id: a.id.clone(), courses: Vec::new(), themes: Vec::new() }).collect();
-    let uses = |json: &str, asset: &AssetInfo| json.contains(&format!("\"{}\"", asset.path)) || json.contains(asset.id.as_str());
+    if assets.is_empty() {
+        return Ok(out);
+    }
+    let names = on_cpu(move || Names::of(&assets)).await??;
     for summary in s.db.list_courses(tenant).await? {
-        let record = s.db.get_course(tenant, &summary.id).await?;
-        let json = to_json(&record.course)?;
-        for (asset, used) in assets.iter().zip(out.iter_mut()) {
-            if uses(&json, asset) {
-                used.courses.push(AssetUser { id: summary.id.clone(), title: summary.title.clone() });
-            }
+        let _turn = SEARCHES.acquire().await.expect("the semaphore is never closed");
+        let record = match s.db.get_course(tenant, &summary.id).await {
+            Ok(r) => r,
+            // Deleted since the list was read.
+            Err(StoreError::NotFound) => continue,
+            Err(e) => return Err(e.into()),
+        };
+        let names = names.clone();
+        for i in on_cpu(move || Ok::<_, ApiError>(names.in_text(&to_json(&record.course)?))).await?? {
+            out[i].courses.push(AssetUser { id: summary.id.clone(), title: summary.title.clone() });
         }
     }
-    for record in s.db.list_theme_packs(tenant).await? {
-        let json = to_json(&record.pack)?;
-        for (asset, used) in assets.iter().zip(out.iter_mut()) {
-            if uses(&json, asset) {
-                used.themes.push(record.pack.name.clone());
-            }
+    let _turn = SEARCHES.acquire().await.expect("the semaphore is never closed");
+    let packs = s.db.list_theme_packs(tenant).await?;
+    let found = on_cpu(move || {
+        packs.iter().map(|r| Ok((r.pack.name.clone(), names.in_text(&to_json(&r.pack)?)))).collect::<ApiResult<Vec<_>>>()
+    });
+    for (name, used) in found.await?? {
+        for i in used {
+            out[i].themes.push(name.clone());
         }
     }
     out.retain(|u| !u.courses.is_empty() || !u.themes.is_empty());
     Ok(out)
 }
 
+/// Documents being searched for assets at once, on the whole server.
+static SEARCHES: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
+async fn on_cpu<T: Send + 'static>(work: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
+    scormcraft_store::cpu(work).await.map_err(|e| ApiError::Internal(e.to_string()))
+}
+
+/// The paths (in quotes) and ids of a list of assets, found in one pass over a text.
+#[derive(Clone)]
+struct Names(aho_corasick::AhoCorasick);
+
+impl Names {
+    fn of(assets: &[AssetInfo]) -> ApiResult<Self> {
+        let names = assets.iter().flat_map(|a| [format!("\"{}\"", a.path), a.id.as_str().to_owned()]);
+        aho_corasick::AhoCorasick::new(names).map(Self).map_err(|e| ApiError::Internal(e.to_string()))
+    }
+
+    /// Which assets, by their place in the list, `text` names.
+    fn in_text(&self, text: &str) -> std::collections::BTreeSet<usize> {
+        // Overlapping, because an id can be part of a path or of another name.
+        self.0.find_overlapping_iter(text).map(|m| m.pattern().as_usize() / 2).collect()
+    }
+}
+
 /// A stored document as JSON text, to search for an asset's path or id.
 fn to_json(v: &impl serde::Serialize) -> ApiResult<String> {
     serde_json::to_string(v).map_err(|e| ApiError::Internal(e.to_string()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn names_are_found_in_one_pass_however_many_there_are() {
+        let names: Vec<String> = (0..5_000).flat_map(|i| [format!("\"media/{i}.png\""), format!("asset-{i:05}")]).collect();
+        let names = Names(aho_corasick::AhoCorasick::new(names).unwrap());
+        let text = format!(r#"{{"a":"media/7.png","b":"x/asset-00042/y","c":"media/9.pngx","d":"{}"}}"#, "media/ asset-".repeat(200_000));
+        let start = std::time::Instant::now();
+        assert_eq!(names.in_text(&text).into_iter().collect::<Vec<_>>(), [7, 42]);
+        assert!(start.elapsed().as_secs() < 10, "took {:?}", start.elapsed());
+    }
 }
