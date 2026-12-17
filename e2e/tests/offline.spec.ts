@@ -38,6 +38,8 @@ class Host {
   refuse = 0;
   /** Find fault with any batch that holds this verb. */
   fault = '';
+  /** Answer the next statements with 500 after this many milliseconds. */
+  slowFail = 0;
   /** Leave the LRS's requests without an answer. */
   hang = false;
   /** How many times statements were sent. */
@@ -56,6 +58,11 @@ class Host {
         req.on('end', () => {
           if (this.hang) return;
           if (url.pathname.endsWith('/statements')) this.posts++;
+          if (this.slowFail && url.pathname.endsWith('/statements')) {
+            const wait = this.slowFail;
+            this.slowFail = 0;
+            return setTimeout(() => res.writeHead(500).end(), wait);
+          }
           if (this.refuse) return res.writeHead(this.refuse).end();
           if (url.pathname.endsWith('/statements')) {
             const sent = JSON.parse(body);
@@ -423,6 +430,25 @@ test('one statement the LRS finds fault with does not cost the others, nor their
   expect(late).toEqual([...late].sort());
   // In halves: one by one, it would be all of them and the first try.
   expect(host.posts).toBeLessThan(late.length + 2);
+  await host.stop();
+});
+
+test('statements wait for the ones before them, which may have to be sent again', async ({ page }) => {
+  const c = sample('customer-service');
+  c.navigation.mode = 'free';
+  const host = new Host(await exported(await importCourse(c), 'xapi'));
+  await host.start();
+  await page.goto(launch(host));
+  await expect.poll(() => host.statements.length).toBeGreaterThan(0);
+  const before = host.statements.length;
+  host.slowFail = 1500;
+  for (let i = 2; i <= 4; i++) {
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await expect(page.getByText(`${i} / 12`)).toBeVisible();
+  }
+  await expect.poll(() => host.statements.length, { timeout: 45_000 }).toBeGreaterThanOrEqual(before + 3);
+  const at = host.statements.map((s) => s.timestamp);
+  expect(at).toEqual([...at].sort());
   await host.stop();
 });
 

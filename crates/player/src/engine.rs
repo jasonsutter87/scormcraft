@@ -377,10 +377,10 @@ struct OpenFeedback {
 /// The first picked choice with feedback of its own.
 fn own_feedback<'a>(q: &'a Question, answer: &Answer, correct: bool) -> Option<&'a AnswerChoice> {
     match (&q.kind, answer) {
-        (QuestionKind::MultipleChoice { choices, allow_multiple }, Answer::Choices(picked)) => {
-            // Where several may be picked, one that says what the verdict does:
+        (QuestionKind::MultipleChoice { choices, .. }, Answer::Choices(picked)) => {
+            // One that says what the verdict does:
             // a right one on its own can still be the wrong answer.
-            choices.iter().find(|c| picked.contains(&c.id) && (!allow_multiple || c.correct == correct) && (c.feedback.is_some() || c.feedback_layer.is_some()))
+            choices.iter().find(|c| picked.contains(&c.id) && c.correct == correct && (c.feedback.is_some() || c.feedback_layer.is_some()))
         }
         _ => None,
     }

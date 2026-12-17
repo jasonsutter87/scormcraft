@@ -326,9 +326,11 @@ pub fn interaction(q: &Question, lang: &str, text: &dyn Fn(&LocalizedString) -> 
         "description": { lang: prompt },
     });
     let (kind, patterns) = match &q.kind {
-        QuestionKind::MultipleChoice { choices, .. } => {
+        QuestionKind::MultipleChoice { choices, allow_multiple } => {
             d["choices"] = choices.iter().map(|c| part(c.id.as_str(), text(&c.text))).collect();
-            ("choice", vec![choices.iter().filter(|c| c.correct).map(|c| c.id.to_string()).collect::<Vec<_>>().join("[,]")])
+            let right: Vec<String> = choices.iter().filter(|c| c.correct).map(|c| c.id.to_string()).collect();
+            // All of them together, or each a right answer of its own.
+            ("choice", if *allow_multiple { vec![right.join("[,]")] } else { right })
         }
         QuestionKind::TrueFalse { correct_answer } => ("true-false", vec![correct_answer.to_string()]),
         QuestionKind::FillInBlank { accepted_answers, case_sensitive } => {

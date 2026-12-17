@@ -117,9 +117,10 @@ fn grade_multiple_choice(marks: &Marks, choices: &[AnswerChoice], allow_multiple
         return Err(GradeError::WrongShape);
     }
     let right: HashSet<&Id> = choices.iter().filter(|c| c.correct).map(|c| &c.id).collect();
-    let correct = picked == right;
-    // Where several may be picked, "that's right" belongs to one of them, not to the whole.
-    let speaks = |c: &&AnswerChoice| picked.contains(&c.id) && c.feedback.is_some() && (!allow_multiple || c.correct == correct);
+    // Where one may be picked, any right one will do.
+    let correct = if allow_multiple { picked == right } else { picked.is_subset(&right) };
+    // A choice that says "that's right" may be part of a wrong answer.
+    let speaks = |c: &&AnswerChoice| picked.contains(&c.id) && c.feedback.is_some() && c.correct == correct;
     Ok(marks.all_or_nothing(correct, choices.iter().find(speaks).and_then(|c| c.feedback.clone())))
 }
 
@@ -405,5 +406,18 @@ mod tests {
         ]})).unwrap();
         assert!(grade_freeform(&pick, &Answer::Choices(vec![id(2), id(1)])).unwrap().correct);
         assert!(!grade_freeform(&pick, &Answer::Choices(vec![id(1)])).unwrap().correct);
+    }
+
+    #[test]
+    fn any_right_choice_will_do_where_one_may_be_picked() {
+        let m = q(json!({ "type": "multiple-choice", "choices": [
+            { "id": id(1), "text": { "en": "A" }, "correct": true, "feedback": { "en": "Yes, A" } },
+            { "id": id(2), "text": { "en": "B" }, "correct": true },
+            { "id": id(3), "text": { "en": "C" }, "feedback": { "en": "Not C" } }
+        ] }));
+        for (n, correct) in [(1, true), (2, true), (3, false)] {
+            let g = grade_question(&m, &Answer::Choices(vec![Id::try_from(id(n)).unwrap()])).unwrap();
+            assert_eq!(g.correct, correct, "{n}");
+        }
     }
 }

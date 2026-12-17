@@ -25,7 +25,8 @@ Ready-made interactions, sequence questions and charts, feedback you can design,
 ### Fixed
 
 - **The player only says your progress is saved when it is.** In a course launched through xAPI, a learner who leaves while the LMS is busy, out of reach or asking for a new sign-in is told to keep the window open, and everything is sent again until it arrives. Before, the player said "saved" either way, and some of it could be lost.
-- Where several answers may be picked, the feedback of one answer no longer contradicts the verdict, in words or in a layer.
+- The feedback of one answer no longer contradicts the verdict, in words or in a layer. Where one answer may be picked and several are marked correct, any of them is right; before, none was.
+- Statements reach an LRS in the order they were made, also when one has to be sent again.
 - A trigger that leaves the course now shows that the learner has left when an LMS is listening. Before, the course stayed open, and nothing done after that was reported.
 - Drawings with filters, such as shadows from Figma, Illustrator and Inkscape, are judged by how much they cover, so more of them are accepted, also beside picture fills and clip paths.
 - Hardening for 0.2.3. Importing Storyline, SCORM and PowerPoint files, drawings with filters, and looking up which courses use a file take a bounded amount of time and memory. On a server, files to import wait on disk rather than in memory while they arrive, at most two at a time for each person.
