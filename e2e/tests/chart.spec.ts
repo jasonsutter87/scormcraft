@@ -38,15 +38,15 @@ test('a chart: its numbers are typed or pasted, and learners get them as a pictu
   if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/Chart editor.png` });
 
   // Undo gives back the typed numbers, in the cells too.
-  await page.locator('.studio-panel-title').first().click();
-  await page.keyboard.press('Meta+z');
+  await page.getByRole('button', { name: /^Undo/ }).click();
   await expect(first).toHaveValue('12.5');
-  await page.keyboard.press('Meta+Shift+z');
+  await page.getByRole('button', { name: /^Redo/ }).click();
   await expect(first).toHaveValue('1200');
 
   for (const kind of ['Bars', 'Lines', 'Pie', 'Columns']) {
     await pane.getByRole('combobox', { name: 'Type' }).selectOption({ label: kind });
-    await expect(page.locator('.studio-canvas .scormcraft-block-chart svg, .scormcraft-block-chart svg').first()).toBeVisible();
+    await expect(page.locator('.scormcraft-block-chart svg').first()).toBeVisible();
+    if (process.env.E2E_SHOTS) await page.screenshot({ path: `${process.env.E2E_SHOTS}/Chart ${kind}.png`, clip: { x: 220, y: 180, width: 880, height: 520 } });
   }
   await page.getByRole('button', { name: 'Preview', exact: true }).click();
   const table = page.locator('.scormcraft-player').getByRole('table', { name: 'Calls answered' });
