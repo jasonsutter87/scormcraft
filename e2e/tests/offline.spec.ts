@@ -44,6 +44,8 @@ class Host {
   posts = 0;
   /** Answer every file with a sign-in page. */
   signIn = false;
+  /** The worker of another course, at /pkg/9/. */
+  other = '';
   constructor(public pkg: string) {}
   async start() {
     this.server = createServer((req, res) => {
@@ -72,6 +74,7 @@ class Host {
       }
       const file = join(this.pkg, decodeURIComponent(url.pathname.replace(/^\/pkg\/(\d+\/)?/, '')) || 'index.html');
       if (this.signIn) return res.writeHead(200, { 'content-type': 'text/html' }).end('<html>Please sign in</html>');
+      if (url.pathname === '/pkg/9/scormcraft-offline.js') return res.writeHead(200, { 'content-type': TYPES['.js'] }).end(this.other);
       if (!existsSync(file)) return res.writeHead(404).end();
       res.writeHead(200, { 'content-type': TYPES[extname(file)] ?? 'application/octet-stream' }).end(readFileSync(file));
     });
@@ -372,25 +375,22 @@ test('a sign-in page is not kept as the course, and switching Works offline off 
 
   // The next version has no worker: each folder clears its own, the last one the copy.
   // A worker of another course in between is no reason to keep it.
-  const other = join(pkg, 'scormcraft-offline.js');
-  const worker = readFileSync(other, 'utf8');
-  writeFileSync(other, worker.replace(/^const COURSE = .*;$/m, 'const COURSE = "scormcraft-offline:other:";'));
+  host.other = readFileSync(join(pkg, 'scormcraft-offline.js'), 'utf8').replace(/^const COURSE = .*;$/m, 'const COURSE = "scormcraft-offline:other:";');
   await page.evaluate(() => navigator.serviceWorker.register('/pkg/9/scormcraft-offline.js'));
   await expect.poll(workers).toBe('/pkg/ /pkg/1/ /pkg/2/ /pkg/9/');
-  writeFileSync(other, worker);
   const html = join(pkg, 'index.html');
   writeFileSync(html, readFileSync(html, 'utf8').replace('<meta name="scormcraft-offline" content="scormcraft-offline.js">', ''));
   await page.goto(`${host.url}/pkg/1/`);
-  await expect.poll(workers).toBe('/pkg/ /pkg/2/');
+  await expect.poll(workers).toBe('/pkg/ /pkg/2/ /pkg/9/');
   await page.goto(`${host.url}/pkg/3/`);
   await expect(page.getByText('1 / 12')).toBeVisible();
   await page.waitForTimeout(1500);
-  expect(await workers()).toBe('/pkg/ /pkg/2/');
+  expect(await workers()).toBe('/pkg/ /pkg/2/ /pkg/9/');
   expect(await kept(page)).toBe(files);
   await page.goto(`${host.url}/pkg/2/`);
-  await expect.poll(workers).toBe('/pkg/');
+  await expect.poll(workers).toBe('/pkg/ /pkg/9/');
   await page.goto(`${host.url}/pkg/`);
-  await expect.poll(workers).toBe('');
+  await expect.poll(workers).toBe('/pkg/9/');
   await expect.poll(() => kept(page)).toBe(0);
   await host.stop();
 });
