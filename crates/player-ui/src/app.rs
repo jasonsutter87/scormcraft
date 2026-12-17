@@ -492,7 +492,9 @@ impl Ctl {
                 tracing_status(completed, passed, score);
             }
             Effect::SubmitAnswers => self.submit_all(),
-            Effect::ExitCourse => self.leave(),
+            Effect::ExitCourse => {
+                self.leave();
+            }
             Effect::TriggerLimit { slide_id } => {
                 trigger_limit_log(&slide_id);
                 self.info(tr("Something on this slide kept repeating, so it was stopped."));

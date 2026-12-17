@@ -120,6 +120,7 @@ impl Lms {
     }
 
     /// Whether something reported hasn't arrived, and is worth sending again.
+    #[cfg(target_arch = "wasm32")]
     pub fn unsent(&self) -> bool {
         match &self.backend {
             Backend::Scorm { .. } => self.unsaved.get() && !self.finished.get(),
@@ -127,12 +128,14 @@ impl Lms {
         }
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub fn finished(&self) -> bool {
         self.finished.get()
     }
 
     /// Send again what didn't arrive, even once the session is over. False
     /// for a SCORM LMS, which keeps no list: a new report tells it all.
+    #[cfg(target_arch = "wasm32")]
     pub fn send_again(&self) -> bool {
         let Backend::Xapi(link) = &self.backend else { return false };
         link.send_again();

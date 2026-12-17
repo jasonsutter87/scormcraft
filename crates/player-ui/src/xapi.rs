@@ -170,10 +170,12 @@ impl Link {
         self.course.metadata.title.resolve(&lang, &lang).unwrap_or("Course").to_owned()
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn unsent(&self) -> bool {
         self.queue.state_unsaved.get() || !self.queue.waiting.borrow().is_empty()
     }
 
+    #[cfg(target_arch = "wasm32")]
     pub(crate) fn send_again(&self) {
         let queue = self.queue.clone();
         wasm_bindgen_futures::spawn_local(async move {
