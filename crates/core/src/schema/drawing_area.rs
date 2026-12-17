@@ -78,6 +78,9 @@ fn is_shape(name: &str) -> bool {
     matches!(name, "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image")
 }
 
+/// Growing more than this is taken as unknown.
+const LARGEST: f64 = 1e6;
+
 /// What styles and animations do to the size of each element.
 pub(super) struct Looks {
     /// It has another size than its attributes say.
@@ -99,7 +102,7 @@ impl Looks {
 
     pub(super) fn grow(&mut self, i: usize, by: Option<f64>) {
         // Rules replace each other, so this is more than they do together.
-        self.grows[i] = self.grows[i].zip(by).map(|(a, b)| a * b.max(1.0));
+        self.grows[i] = self.grows[i].zip(by).map(|(a, b)| a * b.max(1.0)).filter(|g| *g < LARGEST);
     }
 
     /// What the animation `n` does to the element it is in.
@@ -108,20 +111,24 @@ impl Looks {
         let what = n.attribute("attributeName").unwrap_or_default().trim();
         let elsewhere = n.attributes().any(|a| a.name() == "href");
         let target = of.filter(|_| !elsewhere);
+        let goes_on = super::drawing::goes_on(n);
         match (n.tag_name().name(), what) {
             ("animateMotion", _) => {}
             ("animateTransform", _) => {
                 let by = match n.attribute("type").unwrap_or("translate") {
                     "translate" | "rotate" => Some(1.0),
+                    _ if goes_on => None,
                     // `by` adds to what is there.
                     "scale" => values().flat_map(|v| v.split(';')).try_fold(1.0, |most, v| Some(numbers(v)?.into_iter().fold(0.0, |m: f64, n| m.max(n.abs())) + most)),
                     _ => None,
                 };
                 match target {
                     Some((i, _)) => self.grow(i, by),
-                    None => self.all = self.all.zip(by).map(|(a, b)| a * b.max(1.0)),
+                    None if by == Some(1.0) => {}
+                    None => self.all = None,
                 }
             }
+            (_, "stroke-width") if goes_on => self.line = f64::INFINITY,
             (_, "stroke-width") => self.line = values().flat_map(|v| v.split(';')).map(|v| units(v).map_or(f64::INFINITY, f64::abs)).fold(self.line, f64::max),
             // These change no sizes, or are read elsewhere.
             (_, "opacity" | "fill" | "stroke" | "fill-opacity" | "stroke-opacity" | "stroke-dashoffset" | "stroke-dasharray" | "visibility" | "display" | "stop-color" | "stop-opacity" | "offset" | "d" | "points") => {}
@@ -150,7 +157,11 @@ pub(super) fn growth(transform: &str) -> Option<f64> {
         let (args, after) = after.split_once(')')?;
         let name = name.trim().trim_start_matches(',').trim();
         // With any unit, these move and turn.
-        if matches!(name, "translate" | "translateX" | "translateY" | "translatex" | "translatey" | "translate3d" | "rotate" | "rotateZ" | "rotatez") && !args.contains('(') {
+        if matches!(name, "translate" | "translateX" | "translateY" | "translatex" | "translatey" | "rotate" | "rotateZ" | "rotatez") && !args.contains('(') {
+            rest = after.trim();
+            continue;
+        }
+        if name == "translate3d" && args.rsplit(',').next().is_some_and(|z| matches!(z.trim(), "0" | "0px")) {
             rest = after.trim();
             continue;
         }
@@ -183,7 +194,7 @@ impl Areas {
         let within = |i: usize, name: &str| nodes[i].attribute(name).map_or_else(|| size.map(|(w, h)| w.max(h)), |v| match v.trim().strip_suffix('%') {
             Some(v) => units(v).zip(size).map(|(v, (w, h))| v / 100.0 * w.max(h)),
             None => units(v),
-        });
+        }.filter(|v| *v >= 0.0));
         let side = |i: usize| if looks.any_size || looks.sized[i] { None } else { within(i, "width").zip(within(i, "height")).map(|(w, h)| w.max(h)) };
         let fit = |i: usize, side: Option<f64>| match nodes[i].attribute("viewBox") {
             Some(v) => numbers(v).filter(|n| n.len() == 4 && n[2] > 0.0 && n[3] > 0.0).zip(side).map(|(n, s)| s / n[2].min(n[3])),

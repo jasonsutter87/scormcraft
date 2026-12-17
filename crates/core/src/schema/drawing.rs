@@ -38,7 +38,7 @@ const COLOURS: usize = 100;
 const PAINT: f64 = 3.0;
 const SHADED: f64 = 12.0;
 /// What a shadow, or a gradient of a style sheet's own, counts as.
-const SHADOW: u64 = 100;
+const SHADOW: u64 = 12;
 /// Pixels across and down a large screen, for lines measured in those.
 const SCREEN: f64 = 4_000.0;
 /// A line that crosses itself is dearer the longer it is: this many times
@@ -215,9 +215,6 @@ fn count(doc: &Document) -> Option<u64> {
                 classes.get(class.split(['.', '#']).next().unwrap_or_default())
             } else if let Some((_, name)) = simple.split_once('#') {
                 all_ids.get(name)
-            } else if matches!(simple, "from" | "to") || simple.ends_with('%') {
-                any = true;
-                None
             } else {
                 kinds.get(simple)
             };
@@ -235,13 +232,19 @@ fn count(doc: &Document) -> Option<u64> {
     };
     let mut looks = Looks::new(nodes.len());
     // What the steps of an animation make larger, for all that are animated.
-    let (mut moving, mut steps_grow) = (Vec::new(), Some(1.0f64));
+    let (mut moving, mut steps_grow) = (vec![false; nodes.len()], Some(1.0f64));
+    let styles = || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style")));
+    // How far past its steps an animation goes.
+    let past = styles().try_fold(1.0, |most: f64, css| overshoot(css).map(|o| most.max(o)));
+    if past != Some(1.0) && styles().any(|css| css.to_ascii_lowercase().contains("dasharray") && css.to_ascii_lowercase().contains("@keyframes")) {
+        return None;
+    }
     for sheet in &sheets {
         if hides_a_drawing(sheet) {
             return None;
         }
-        for (selectors, given) in rules(sheet)? {
-            let (to, any) = chosen(&selectors)?;
+        for (selectors, step, given) in rules(sheet)? {
+            let (to, any) = if step { (Vec::new(), true) } else { chosen(&selectors)? };
             for (property, id) in given {
                 let (how, id): (By, Rc<str>) = (how(&property, &id), id.into());
                 if refs.len() + to.len() > MAX_NODES as usize {
@@ -255,41 +258,43 @@ fn count(doc: &Document) -> Option<u64> {
         }
         for (selectors, step, given) in sizes(sheet)? {
             let (to, any) = if step { (Vec::new(), true) } else { chosen(&selectors)? };
-            for (property, value) in given {
-                match look(&property, &value) {
-                    Look::Size if any => looks.any_size = true,
-                    Look::Size => to.iter().for_each(|&i| looks.sized[i] = true),
-                    Look::Grows(by) if step => steps_grow = steps_grow.zip(by).map(|(a, b)| a.max(b)),
-                    Look::Grows(by) if any => looks.all = looks.all.zip(by).map(|(a, b)| a * b),
-                    Look::Grows(by) => to.iter().for_each(|&i| looks.grow(i, by)),
-                    Look::Animated if any => looks.all = None,
-                    Look::Animated => moving.extend_from_slice(&to),
+            // All a rule does, then once for each element.
+            let (size, by, animated) = summed(&given, past);
+            if step {
+                steps_grow = steps_grow.zip(by).map(|(a, b)| a.max(b));
+                looks.any_size |= size;
+                continue;
+            }
+            if any {
+                looks.any_size |= size;
+                if animated || by != Some(1.0) {
+                    looks.all = None;
                 }
             }
-        }
-        // A rule for each of many animated elements.
-        if moving.len() > MAX_NODES as usize {
-            return None;
+            for &i in &to {
+                looks.sized[i] |= size;
+                moving[i] |= animated;
+                looks.grow(i, by);
+            }
         }
     }
     let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent_element().and_then(|p| index.get(&p.id()).copied())).collect();
     for (i, n) in nodes.iter().enumerate() {
         if let Some(css) = n.attribute("style") {
-            for (property, value) in settings(&spelt_out(css)?)? {
-                match look(&property, &value) {
-                    Look::Size => looks.sized[i] = true,
-                    Look::Grows(by) => looks.grow(i, by),
-                    Look::Animated => moving.push(i),
-                }
-            }
+            let (size, by, animated) = summed(&settings(&spelt_out(css)?)?, past);
+            looks.sized[i] |= size;
+            moving[i] |= animated;
+            looks.grow(i, by);
         }
         if moves(n) {
+            // Each round may go on from the last, so its dashes are unknown.
+            if goes_on(n) && n.attribute("attributeName").is_some_and(|a| a.trim() == "stroke-dasharray") {
+                return None;
+            }
             looks.animated(n, parents[i].map(|p| (p, nodes[p])));
         }
     }
-    moving.sort_unstable();
-    moving.dedup();
-    moving.into_iter().for_each(|i| looks.grow(i, steps_grow));
+    moving.iter().enumerate().filter(|(_, m)| **m).for_each(|(i, _)| looks.grow(i, steps_grow));
     // Colours from a gradient are looked up, not drawn again.
     let gradient = |t: usize| nodes[t].tag_name().name().ends_with("Gradient");
     let target = |id: &str| ids.get(id).copied().filter(|&t| !gradient(t));
@@ -330,10 +335,16 @@ fn count(doc: &Document) -> Option<u64> {
         }
     }
     let again: Vec<usize> = refs.iter().filter(|(i, how, id)| *how == By::Once && nodes[*i].tag_name().name() == "use" && ids.get(&**id).is_some_and(|t| sized[*t])).map(|r| r.0).collect();
+    // A `use` gives a nested drawing a size of its own.
+    for (i, how, id) in &refs {
+        if let Some(&t) = ids.get(&**id).filter(|&&t| *how == By::Once && nodes[*i].tag_name().name() == "use" && nodes[t].tag_name().name() == "svg") {
+            looks.grow(t, None);
+        }
+    }
     let areas = Areas::of(&nodes, &parents, &sheets, &again, looks);
     // An animation may change a filter's step from anywhere in the drawing.
     let aimed = nodes.iter().any(|n| moves(n) && n.attributes().any(|a| a.name() == "href"));
-    let filters: HashMap<usize, Vec<Step>> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, steps(*n, aimed))).collect();
+    let filters: HashMap<usize, Vec<Step>> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, filter_steps(*n, aimed))).collect();
     let dearest = filters.values().map(|s| s.iter().map(|s| s.cost(1.0)).sum::<u64>()).max().unwrap_or(0).max(FILTER);
     // Each use looks at the filter's steps again.
     let mut read = 0usize;
@@ -405,7 +416,7 @@ fn count(doc: &Document) -> Option<u64> {
         }
     }
     // Measured on screen, whatever the drawing's own units are.
-    let on_screen = doc.input_text().to_ascii_lowercase().contains("vector-effect") || doc.input_text().contains('&');
+    let on_screen = doc.input_text().to_ascii_lowercase().contains("vector-effect") || doc.input_text().contains(['&', '\\']);
     // Parts shown again where something may make them larger.
     let larger = nodes.iter().enumerate().any(|(i, n)| n.tag_name().name() == "use" && areas.larger(i));
     let mut free = vec![false; nodes.len()];
@@ -490,7 +501,7 @@ fn count(doc: &Document) -> Option<u64> {
     while let Some(i) = ready.pop() {
         done += 1;
         let d = &draws[i];
-        let once = d.adds.iter().fold(1 + d.extra, |n, &a| n.saturating_add(cost[a]));
+        let once = d.adds.iter().fold(d.extra.saturating_add(1), |n, &a| n.saturating_add(cost[a]));
         let again = d.times.iter().fold(1u64.saturating_add(d.each), |n, &(t, each)| n.saturating_add(cost[t].saturating_mul(each)));
         cost[i] = once.saturating_mul(again);
         for &u in &users[i] {
@@ -577,13 +588,18 @@ impl Dash {
     }
 }
 
+/// An animation that adds to what is there, or to its last round.
+pub(super) fn goes_on(n: &Node) -> bool {
+    n.has_attribute("accumulate") || n.has_attribute("additive")
+}
+
 /// An element that changes an attribute over time.
 fn moves(n: &Node) -> bool {
     n.tag_name().name().starts_with("animate") || n.tag_name().name() == "set"
 }
 
 /// `aimed`: an animation elsewhere may change what is written here.
-fn steps(filter: Node, aimed: bool) -> Vec<Step> {
+fn filter_steps(filter: Node, aimed: bool) -> Vec<Step> {
     let numbers = |n: &Node, a: &str| -> Vec<f64> {
         if aimed || n.children().any(|c| moves(&c)) {
             return vec![f64::INFINITY];
@@ -687,6 +703,13 @@ fn urls(value: &str) -> Option<Vec<String>> {
     Some(out)
 }
 
+/// A shadow that has no blur: two lengths, or a third of nothing.
+fn sharp(shadow: &str) -> bool {
+    let bare = pieces(shadow.trim(), b" \t\n\r").into_iter().map(|p| p.0).filter(|p| !p.is_empty());
+    let lengths: Vec<&str> = bare.filter(|p| p.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '.' | '-' | '+'))).collect();
+    !["var(", "calc(", "env(", "min(", "max(", "clamp("].iter().any(|f| shadow.contains(f)) && (lengths.len() == 2 || lengths.len() > 2 && matches!(lengths[2], "0" | "0px"))
+}
+
 /// Most parts of a list in a CSS variable.
 const VARIED: usize = 12;
 
@@ -759,6 +782,36 @@ fn look(property: &str, value: &str) -> Look {
     }
 }
 
+/// What a list of declarations does: gives another size, makes larger by at
+/// most this much, and animates. `past` is how far animations overshoot.
+fn summed(given: &[(String, String)], past: Option<f64>) -> (bool, Option<f64>, bool) {
+    let (mut size, mut by, mut animated) = (false, Some(1.0), false);
+    for (property, value) in given {
+        match look(property, value) {
+            Look::Size => size = true,
+            Look::Grows(more) => by = by.zip(more).zip(past).map(|((a, b), past): ((f64, f64), f64)| a * b.max(1.0) * past),
+            Look::Animated => animated = true,
+        }
+    }
+    (size, by, animated)
+}
+
+/// How much further than its steps an animation of this style goes: some
+/// spring back. `None` when that can't be told.
+fn overshoot(css: &str) -> Option<f64> {
+    let css = css.to_ascii_lowercase();
+    if css.contains("linear(") && css.replace("-linear(", "").contains("linear(") || css.contains("composition") || css.contains("composite:") {
+        return None;
+    }
+    css.split("cubic-bezier(").skip(1).try_fold(1.0, |most: f64, v| {
+        let given = v.split(')').next()?;
+        let numbers: Option<Vec<f64>> = given.split(',').map(|n| n.trim().parse().ok()).collect();
+        let far = numbers?.into_iter().fold(0.0, |m: f64, n| m.max(n.abs()));
+        // Below its start by as much as past its end.
+        Some(if far > 1.0 { most.max(2.0 * far + 1.0) } else { most })
+    })
+}
+
 /// The properties in a list of declarations that [`look`] is for.
 fn settings(css: &str) -> Option<Vec<(String, String)>> {
     let lower = css.to_ascii_lowercase();
@@ -777,6 +830,12 @@ fn setting(declaration: &str) -> Option<(String, String)> {
     is.then(|| (p, v.to_owned()))
 }
 
+/// Whether what this opens is, or is in, the steps of an animation.
+fn steps(opens: &str, inside: bool) -> bool {
+    let name = opens.trim().to_ascii_lowercase();
+    inside || name.starts_with('@') && name.split(char::is_whitespace).next().is_some_and(|n| n.ends_with("keyframes"))
+}
+
 /// The same for a style sheet, by rule: its selectors, and whether it is a
 /// step of an animation.
 #[allow(clippy::type_complexity)]
@@ -786,9 +845,7 @@ fn sizes(sheet: &str) -> Option<Vec<(String, bool, Vec<(String, String)>)>> {
     let mut open: Vec<(&str, bool, Option<usize>)> = Vec::new();
     for (piece, end) in pieces(&sheet, b"{};") {
         if end == b'{' {
-            let name = piece.trim();
-            let steps = open.last().is_some_and(|o| o.1) || name.to_ascii_lowercase().starts_with("@keyframes") || name.to_ascii_lowercase().starts_with("@-webkit-keyframes");
-            open.push((name, steps, None));
+            open.push((piece.trim(), steps(piece, open.last().is_some_and(|o| o.1)), None));
             continue;
         }
         if let Some(given) = setting(piece) {
@@ -828,7 +885,10 @@ fn shown(property: &str, value: &str) -> Option<Vec<String>> {
     } else if gradients > 0 {
         ids.extend(std::iter::repeat_n(String::new(), gradients));
     } else if matches!(by(property), By::Shadow | By::TextShadow) && lower.trim() != "none" {
-        let n = parts() + lower.matches("var(").count() * VARIED;
+        // One without a blur is little more than the letters again.
+        let all = pieces(&lower, b",");
+        let sharp = all.iter().filter(|(one, _)| sharp(one)).count();
+        let n = all.len() - sharp + sharp.div_ceil(6) + lower.matches("var(").count() * VARIED;
         if n > MAX_NODES as usize {
             return None;
         }
@@ -963,20 +1023,20 @@ fn declared(css: &str) -> Option<Vec<(String, String)>> {
     Some(out)
 }
 
-/// The references in a style sheet by rule: its selectors, and the property
-/// and id of each.
+/// The references in a style sheet by rule: its selectors, whether it is a
+/// step of an animation, and the property and id of each.
 #[allow(clippy::type_complexity)]
-fn rules(sheet: &str) -> Option<Vec<(String, Vec<(String, String)>)>> {
+fn rules(sheet: &str) -> Option<Vec<(String, bool, Vec<(String, String)>)>> {
     if plain(sheet) {
         return Some(Vec::new());
     }
     let sheet = without_comments(sheet)?;
-    let mut out: Vec<(String, Vec<(String, String)>)> = Vec::new();
-    let mut open: Vec<(&str, Option<usize>)> = Vec::new();
+    let mut out: Vec<(String, bool, Vec<(String, String)>)> = Vec::new();
+    let mut open: Vec<(&str, bool, Option<usize>)> = Vec::new();
     let mut total = 0;
     for (piece, end) in pieces(&sheet, b"{};") {
         if end == b'{' {
-            open.push((piece.trim(), None));
+            open.push((piece.trim(), steps(piece, open.last().is_some_and(|o| o.1)), None));
             continue;
         }
         let given = declared(piece)?;
@@ -985,15 +1045,15 @@ fn rules(sheet: &str) -> Option<Vec<(String, Vec<(String, String)>)>> {
             if total > MAX_NODES as usize {
                 return None;
             }
-            let rule = open.last().copied().unwrap_or(("@", None));
-            let at = rule.1.unwrap_or_else(|| {
-                out.push((rule.0.to_owned(), Vec::new()));
+            let rule = open.last().copied().unwrap_or(("@", false, None));
+            let at = rule.2.unwrap_or_else(|| {
+                out.push((rule.0.to_owned(), rule.1, Vec::new()));
                 out.len() - 1
             });
             if let Some(o) = open.last_mut() {
-                o.1 = Some(at);
+                o.2 = Some(at);
             }
-            out[at].1.extend(given);
+            out[at].2.extend(given);
         }
         if end == b'}' {
             open.pop();
@@ -1078,6 +1138,7 @@ mod tests {
         let rects = "<rect width='1200' height='700'/>".repeat(3_000);
         let ring = "<circle cx='.64' cy='.4' r='.39' vector-effect='non-scaling-stroke' stroke-dasharray='.01 .01'/>";
         let shadows = vec!["0 0 90px red"; 200].join(",");
+        let tiny = format!("<path d='M0 0{}'/>", "h1h-1".repeat(1_000)).repeat(200);
         for (what, body) in [
             ("a gradient given to a group", format!("{}<g fill='url(#g)'>{rects}</g>", stops("g", 5_000))),
             ("large shapes with a gradient", format!("{}<g fill='url(#g)'>{}</g>", stops("g", 2), rects.repeat(3))),
@@ -1096,6 +1157,13 @@ mod tests {
             ("an outline in a variable", format!("<style>path{{d:path(var(--s))}}</style><g style='--s:\"{}\"'><path/></g>", wide(20_000))),
             ("a shape an animation makes larger", format!("<style>@keyframes k{{to{{transform:scale(1200)}}}}.k{{animation:k 1s}}</style>{}", format!("<path class='k' d='M0 0{}'/>", "h1h-1".repeat(1_000)).repeat(200))),
             ("a symbol shown larger", format!("<symbol id='s' viewBox='0 0 1 1'><path d='M0 0{}'/></symbol>{}", "h1h-1".repeat(1_000), "<use href='#s'/>".repeat(200))),
+            ("a transform undone by another rule", format!("<style>:not(.x){{transform:scale(.001)}}:not(.y){{transform:scale(1000)}}</style>{tiny}")),
+            ("many transforms", format!("<style>{}</style><g>{tiny}</g>", "g{transform:scale(1000)}".repeat(5))),
+            ("a step of an animation to anywhere", format!("<style>@keyframes k{{to{{transform:scale(1e15)}}}}path{{animation:k}}</style>{tiny}")),
+            ("a step between", format!("<style>@keyframes k{{12.5%{{stroke-dasharray:.01 .01}}}}circle{{animation:k}}</style>{}", "<circle r='390'/>".repeat(100))),
+            ("an animation that adds up", format!("<g><animateTransform type='scale' by='1' accumulate='sum' repeatCount='2000'/>{tiny}</g>")),
+            ("an animation that overshoots", format!("<style>@keyframes k{{to{{transform:scale(2)}}}}path{{animation:k 1s cubic-bezier(.5,500,.5,500)}}</style>{tiny}")),
+            ("a nested drawing shown larger", format!("<defs><svg id='n' viewBox='0 0 1 1' width='1' height='1'>{tiny}</svg></defs><use href='#n' width='1280' height='800'/>")),
             ("shadows of texts", format!("<style>text{{text-shadow:{shadows}}}</style>{}", "<text>W</text>".repeat(200))),
             ("shadows passed on", format!("<g style='text-shadow:{shadows}'>{}</g>", "<text>W</text>".repeat(200))),
             ("gradients in a style", format!("<style>div{{background:{}}}</style><foreignObject>{}</foreignObject>", vec!["linear-gradient(red,blue)"; 200].join(","), "<div/>".repeat(200))),
@@ -1117,6 +1185,8 @@ mod tests {
             ("a drawing that fills its place", format!("<style>svg{{width:100%;height:auto}}</style>{}", "<path d='M9 9H900' stroke-dasharray='3 3'/>".repeat(200))),
             ("a map to point at", format!("<style>.p:hover{{transform:scale(1.05)}}</style>{}<g><animateTransform type='rotate' values='0;360'/></g>", format!("<path class='p' d='M9 9{}'/>", "l1 2".repeat(30)).repeat(3_200))),
             ("an icon sheet", (0..1_500).map(|i| format!("<symbol id='i{i}' viewBox='0 0 24 24'><path d='M0 0{}'/></symbol>", "l1 1l-1-1".repeat(37))).collect::<String>()),
+            ("an icon that springs", format!("<style>@keyframes k{{0%{{transform:scale(.5) translate3d(0,0,0)}}62.5%{{transform:scale(1.2)}}}}.i{{animation:k 1s cubic-bezier(.34,1.56,.64,1)}}</style>{}", "<path class='i' d='M0 0l9 9 9 9 9-9'/>".repeat(200))),
+            ("labels with a halo", format!("<style>text{{text-shadow:0 1px 0 #fff,1px 0 0 #fff,0 -1px 0 #fff,-1px 0 0 #fff}}</style>{}", "<text>Name</text>".repeat(100))),
             ("a wave", "<path d='M0 0C9 9 9 9 99 99'/>".into()),
         ] {
             assert!(of(&body) < limit / 4, "{what}: {}", of(&body));
@@ -1131,6 +1201,7 @@ mod tests {
             format!("<svg><path fill='{}'/></svg>", "url(#".repeat(500_000)),
             format!("<svg><style>{}{{fill:url(#{})}}</style><rect/></svg>", vec!["*"; 20_000].join(","), "a".repeat(120_000)),
             format!("<svg><style>{}{{{}}}</style><rect/></svg>", vec!["rect"; 45_000].join(","), "opacity:.5;".repeat(100_000)),
+            format!("<svg><style>a{{{}}}b{{{}}}</style>{}</svg>", "animation:k;".repeat(100_000), "transform:scale(1);".repeat(100_000), "<a/><b/>".repeat(20_000)),
             format!("<svg><style>{}</style>{}</svg>", "rect{width:9px;transform:scale(2)}".repeat(20_000), "<rect/>".repeat(20_000)),
         ] {
             weight(&s);
