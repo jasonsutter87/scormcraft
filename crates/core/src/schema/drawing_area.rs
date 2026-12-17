@@ -121,6 +121,15 @@ impl Areas {
         Some(((w + line) * scale, (h + line) * scale)).filter(|(w, h)| w.is_finite() && h.is_finite())
     }
 
+    /// The same for a shape looked at once in the whole drawing, so what is
+    /// read for it needs no limit.
+    pub(super) fn covered_once(&self, i: usize, node: Node) -> Option<(f64, f64)> {
+        let left = self.left.replace(usize::MAX);
+        let covered = self.covered(i, node);
+        self.left.set(left);
+        covered
+    }
+
     /// The width and height `filter` works on when element `i` uses it, in
     /// the drawing's units. A mask has its region too, with its own name for
     /// the `units`.

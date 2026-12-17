@@ -25,7 +25,7 @@ const FILTER: u64 = 2_200;
 const MASK: u64 = 100;
 const LAYER: u64 = 10;
 /// A drawing with fewer elements than this, and no references, is light
-/// however see-through they are.
+/// however large or see-through they are.
 const FEW: usize = 2_000;
 /// Most elements read in one file.
 const MAX_NODES: u32 = 1_000_000;
@@ -35,16 +35,11 @@ const MAX_NODES: u32 = 1_000_000;
 pub fn weight(markup: &str) -> u64 {
     if !markup.contains(['#', '&', '\\']) {
         let lower = markup.to_ascii_lowercase();
-        let apart = ["opacity", "mix-blend", "mask"].iter().any(|w| lower.contains(w)) && markup.matches('<').count() > FEW;
-        if !lower.contains("data:") && !lower.contains("filter") && !apart {
+        if !lower.contains("data:") && !lower.contains("filter") && markup.matches('<').count() <= FEW {
             return 0;
         }
     }
-    let written = markup.matches('<').count() as u64;
-    match read(markup) {
-        Some(n) if n < u64::MAX => n.saturating_sub(written).saturating_mul(ELEMENT),
-        _ => u64::MAX,
-    }
+    read(markup).map_or(u64::MAX, |n| n.saturating_mul(ELEMENT))
 }
 
 /// What one element refers to, and how.
@@ -76,7 +71,7 @@ fn by(property: &str) -> By {
     }
 }
 
-/// The file's elements drawn; `None` when that can't be told.
+/// The elements drawn past those written; `None` when that can't be told.
 fn read(markup: &str) -> Option<u64> {
     if !crate::xml_guard::drawing_within(markup) {
         return None;
@@ -271,6 +266,18 @@ fn count(doc: &Document) -> Option<u64> {
         };
         draws[*i].extra = draws[*i].extra.saturating_add(cost.ceil() as u64);
     }
+    // Shapes on top of each other: one as large as the drawing takes about as
+    // long as one more element, and parts of one add up.
+    if nodes.len() > FEW {
+        let mut part = 0.0;
+        for (i, n) in nodes.iter().enumerate() {
+            if matches!(n.tag_name().name(), "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image" | "text") {
+                part += areas.share(areas.covered_once(i, *n), 0.0);
+                draws[i].extra = draws[i].extra.saturating_add(part as u64);
+                part -= part.floor();
+            }
+        }
+    }
     // Worked out from the ends, so a loop is what is left over.
     let mut users: Vec<Vec<usize>> = vec![Vec::new(); nodes.len()];
     let mut pending: Vec<usize> = Vec::with_capacity(nodes.len());
@@ -302,7 +309,8 @@ fn count(doc: &Document) -> Option<u64> {
     let spread = |how: By, each: u64| (anywhere.iter().filter(|(h, _)| *h == how).count() as u64).saturating_mul(each);
     let each = 1 + spread(By::Filter, dearest).saturating_add(spread(By::Mask, MASK)).saturating_add(spread(By::Layer, LAYER));
     let whole = cost.first().copied().unwrap_or(0).saturating_mul(each);
-    Some(anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1))))
+    let drawn = anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1)));
+    Some(drawn).filter(|&n| n < u64::MAX).map(|n| n.saturating_sub(nodes.len() as u64))
 }
 
 /// Elements a use of a filter counts as, however little it covers.
@@ -613,6 +621,19 @@ mod tests {
     }
 
     #[test]
+    fn shapes_on_top_of_each_other_are_weighed_by_what_they_cover() {
+        let many = |n: usize, shape: &str| weight(&format!("<svg viewBox='0 0 1000 1000'>{}</svg>", shape.repeat(n)));
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        assert!(many(100_000, "<rect width='1000' height='1000'/>") > limit);
+        assert!(many(200_000, "<path d='M0 0H700V700H0'/>") > limit, "half of it, twice as often");
+        assert!(many(100_000, "<g transform='skewX(9)'><circle r='9'/></g>") > limit, "a size that can't be told");
+        // A detailed map, and any drawing of a few thousand shapes.
+        assert!(many(150_000, "<path d='M5 5L40 60 80 20Z'/>") < limit / 10);
+        assert!(many(5_000, "<rect width='1000' height='1000'/>") < limit / 10);
+        assert_eq!(many(1_000, "<rect width='1000' height='1000'/>"), 0);
+    }
+
+    #[test]
     fn a_name_is_read_as_a_browser_reads_it() {
         let shown = |n| format!("<use href='#a{n}'/>");
         for (what, s) in [
@@ -758,7 +779,7 @@ mod tests {
         // A wide line covers more than its ends do; these change nothing.
         let wide = "<path d='M0 0H1000' stroke-width='800' opacity='.5'/>".repeat(20_000);
         assert!(weight(&format!("<svg viewBox='0 0 1000 800'>{wide}</svg>")) > limit);
-        assert_eq!(weight(&format!("<svg>{}</svg>", "<rect opacity='1' fill-opacity='.5' style='mix-blend-mode:normal'/>".repeat(9_000))), 0);
+        assert_eq!(weight(&format!("<svg>#{}</svg>", "<rect opacity='1' fill-opacity='.5' style='mix-blend-mode:normal'/>".repeat(1_900))), 0);
     }
 
     #[test]

@@ -1,4 +1,4 @@
-use scormcraft_core::schema::{Block, BlockKind, Course, Position, ShapeKind, Size};
+use scormcraft_core::schema::{Block, BlockKind, Course, Position, ShapeKind, Size, Slide};
 use scormcraft_core::{Id, Validate};
 use scormcraft_edit::{apply, locate, slide_with_fresh_ids, with_fresh_ids, EditError, History, Op, Parent};
 use serde_json::json;
@@ -330,4 +330,34 @@ fn a_whole_new_course_is_one_undoable_step() {
     assert_eq!(doc, mine, "undo restores the author's course exactly");
     assert!(h.redo(&mut doc).unwrap());
     assert_eq!(doc, theirs);
+}
+
+#[test]
+fn many_edits_at_once_look_through_the_course_once() {
+    let mut c = course();
+    let slide = |n: usize| -> Slide { serde_json::from_value(json!({ "id": Id::new().to_string(), "name": format!("{n}"), "type": "content" })).unwrap() };
+    let scene = c.scenes[0].id.clone();
+    for n in 0..20_000 {
+        c.scenes[0].slides.push(slide(n));
+    }
+    let before = c.clone();
+    let new: Vec<Slide> = (0..5_000).map(slide).collect();
+    let insert = |s: &Slide| Op::InsertSlide { scene: scene.clone(), index: 0, slide: s.clone() };
+    let start = std::time::Instant::now();
+    let undo = apply(&mut c, Op::Batch { ops: new.iter().map(insert).collect() }).unwrap();
+    assert!(start.elapsed().as_secs() < 20, "took {:?}", start.elapsed());
+    apply(&mut c, undo).unwrap();
+    assert_eq!(c, before);
+
+    // What the batch itself adds, removes and replaces counts.
+    let batch = |ops: Vec<Op>| Op::Batch { ops: new.iter().skip(1).take(20).map(insert).chain(ops).collect() };
+    let gone = Op::RemoveSlide { id: new[1].id().clone() };
+    for twice in [insert(&new[1]), insert(&before.scenes[0].slides[9])] {
+        assert!(matches!(apply(&mut c, batch(vec![twice])), Err(EditError::DuplicateId(_))));
+        assert_eq!(c, before, "all or nothing");
+    }
+    let again = batch(vec![gone.clone(), insert(&new[1]), Op::ReplaceSlide { slide: new[2].clone() }, gone, insert(&new[1])]);
+    let undo = apply(&mut c, again).unwrap();
+    apply(&mut c, undo).unwrap();
+    assert_eq!(c, before);
 }

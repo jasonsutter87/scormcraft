@@ -63,8 +63,10 @@ The public keys are in `crates/updater/update-keys.txt`; the private key lives e
 encrypted PEM) and `UPDATE_SIGNING_KEY_PASSPHRASE`. Agents and contributors never handle either.
 
 **The `release` environment:** the signing and publishing job of `release.yml` runs in the `release` environment, which
-needs the maintainer's approval before the job starts and only accepts `v*` tags, so no other workflow, branch or pull
-request can read the key. A tag ruleset lets only repository admins create, move or delete `v*` tags. Every action in
+only accepts `v*` tags, so no other workflow, branch or pull request can read the key. A tag ruleset lets only repository
+admins create, move or delete `v*` tags, and `scripts/check-release.sh` stops the run before anything is built unless the
+repository's owner started it and the tagged commit is on `main`, passed its checks there, and carries the tag's version in
+`Cargo.toml` and the CHANGELOG. Nobody is asked to approve after that: pushing the tag is the release. Every action in
 every workflow is pinned to a full commit SHA, `cargo` and `dx` run with `--locked`, and `dioxus-cli` is installed at an
 exact version (`DX_VERSION` in `release.yml`) from its crates.io release; the `pinned-actions` CI job fails if any of that
 slips. To update a pin on purpose: `gh api repos/<owner>/<action>/commits/<tag> --jq .sha`, then put the version in the
@@ -90,10 +92,11 @@ manager: if they are lost, no update can be signed again and everyone must reins
 
 **What a release does:** a `v*` tag on main runs `release.yml`. It builds the Windows `.msi`, the Linux `.deb` and
 AppImage, and the Mac (Apple silicon) DMG and `SCORMCraft.app.tar.gz`. The publish job, in the protected `release`
-environment (it waits for the required reviewer to approve), signs the `.msi`, the AppImage and the Mac update file
+environment, signs the `.msi`, the AppImage and the Mac update file
 (`openssl pkeyutl -sign -rawin`, giving `<file>.sig`, base64), joins them into `latest.json` (`version`, `notes` from
 this CHANGELOG, `pub_date`, `key_id`, and per platform `url`, `signature`, `size`, `sha256`), signs that too
-(`latest.json.sig`), and uploads everything to the tag's release. Nothing has to be built by hand.
+(`latest.json.sig`), and uploads everything to a draft of the tag's release, which it publishes once every file is there. Nothing has to be
+built by hand. To write the notes yourself, make the draft before pushing the tag; otherwise they are the CHANGELOG's.
 `scripts/release-mac.sh` still builds and signs the Mac files on a Mac with the key file, if CI ever can't (or for an
 Intel build); whichever of the two runs second completes `latest.json`. The app reads `latest.json` from the latest GitHub release, so publishing the
 release (taking it out of draft) is what makes an update available. `scripts/update-manifest.py` does the signing and

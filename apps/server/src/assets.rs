@@ -47,6 +47,7 @@ pub async fn upload(
         .map(|v| v.split(';').next().unwrap_or("").trim().to_owned())
         .and_then(|v| MimeType::try_from(v).ok())
         .ok_or_else(|| ApiError::invalid("contentType", "a valid Content-Type header is required"))?;
+    scormcraft_store::check_kind(&mime)?;
     let limit = s.config.max_upload_bytes as u64;
     // A declared length over the limit is refused before reading anything;
     // the store enforces the limit on the bytes themselves either way.
@@ -66,7 +67,11 @@ pub async fn upload(
     // A drawing is read whole: a small one can take minutes to draw.
     // Whatever it is said to be: a web host goes by the name.
     let svg = "image/svg+xml";
-    let drawing = mime.as_str().eq_ignore_ascii_case(svg) || name.trim().to_ascii_lowercase().ends_with(".svg") || scormcraft_core::media::looks_like(svg, &head);
+    let looks_drawn = scormcraft_core::media::looks_like(svg, &head);
+    // Anything else by its first bytes can't be drawn, except that UTF-16
+    // text starts as a sound may.
+    let something_else = scormcraft_core::media::recognises(mime.as_str()) && !head.starts_with(b"\xff\xfe");
+    let drawing = mime.as_str().eq_ignore_ascii_case(svg) || looks_drawn || (name.trim().to_ascii_lowercase().ends_with(".svg") && !something_else);
     if drawing {
         (&mut data).take(scormcraft_core::media::MAX_SVG as u64).read_to_end(&mut head).await.map_err(|e| ApiError::invalid("file", e.to_string()))?;
         let (whole, heavy) = scormcraft_store::cpu(move || {
@@ -76,7 +81,8 @@ pub async fn upload(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
         if heavy {
-            return Err(ApiError::invalid("file", format!("{name} is too much to draw: it repeats its parts too many times, or can't be read")));
+            let why = if looks_drawn { "is too much to draw: it repeats its parts too many times, or can't be read" } else { "is not a drawing: its contents are something else" };
+            return Err(ApiError::invalid("file", format!("{name} {why}")));
         }
         head = whole;
     }
@@ -229,13 +235,23 @@ pub async fn delete(
     Path((tenant, id)): Path<(Id, Id)>,
 ) -> ApiResult<StatusCode> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
-    if let Some(u) = usage_of(&s, &tenant).await?.into_iter().find(|u| u.asset_id == id) {
-        let mut users: Vec<String> = u.courses.iter().map(|c| format!("the course “{}”", c.title)).collect();
-        users.extend(u.themes.iter().map(|t| format!("the theme “{t}”")));
-        return Err(ApiError::InUse(format!("used by {}; take it out of those first", users.join(", "))));
+    let asset = s.assets.get_asset(&tenant, &id).await?;
+    let _turn = s.limits.look(tenant.as_str()).await?;
+    let mut looked = Looked::new();
+    // A course saved while the others were read may use it by now: look at
+    // what changed, and delete only if nothing did since.
+    for _ in 0..5 {
+        let version = s.assets.courses_version(&tenant).await?;
+        if let Some(u) = usage_of(&s, &tenant, vec![asset.clone()], &mut looked).await?.pop() {
+            let mut users: Vec<String> = u.courses.iter().map(|c| format!("the course “{}”", c.title)).collect();
+            users.extend(u.themes.iter().map(|t| format!("the theme “{t}”")));
+            return Err(ApiError::InUse(format!("used by {}; take it out of those first", users.join(", "))));
+        }
+        if s.assets.delete_asset_at(&tenant, &id, version).await? {
+            return Ok(StatusCode::NO_CONTENT);
+        }
     }
-    s.assets.delete_asset(&tenant, &id).await?;
-    Ok(StatusCode::NO_CONTENT)
+    Err(ApiError::InUse("courses are being saved right now; try again in a moment".into()))
 }
 
 /// Which courses use each asset, for the Assets page.
@@ -245,18 +261,24 @@ pub async fn usage(
     Path(tenant): Path<Id>,
 ) -> ApiResult<Json<Vec<AssetUsage>>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
-    Ok(Json(usage_of(&s, &tenant).await?))
+    s.limits.usage(authed.user.id.as_str())?;
+    let _turn = s.limits.look(tenant.as_str()).await?;
+    let assets = s.assets.list_assets(&tenant).await?;
+    Ok(Json(usage_of(&s, &tenant, assets, &mut Looked::new()).await?))
 }
 
-/// Every asset a course or theme pack uses, with what uses it. A document
+/// The courses looked at, as they were then.
+type Looked = std::collections::HashSet<(Id, u64)>;
+
+/// Every asset of `assets` a course or theme pack uses, with what uses it. A document
 /// uses an asset when it names the asset's path (`media/…`) or its id
 /// anywhere: a course's pictures and sounds, the fonts a theme brought in,
 /// a pack's own fonts and pictures.
 ///
 /// Each document is read once for all assets, on the blocking pool, and only
 /// a few at a time on the whole server: a course can be many megabytes.
-async fn usage_of(s: &AppState, tenant: &Id) -> ApiResult<Vec<AssetUsage>> {
-    let assets = s.assets.list_assets(tenant).await?;
+/// Courses in `looked` are passed over, and those read are added to it.
+async fn usage_of(s: &AppState, tenant: &Id, assets: Vec<AssetInfo>, looked: &mut Looked) -> ApiResult<Vec<AssetUsage>> {
     let mut out: Vec<AssetUsage> =
         assets.iter().map(|a| AssetUsage { asset_id: a.id.clone(), courses: Vec::new(), themes: Vec::new() }).collect();
     if assets.is_empty() {
@@ -264,6 +286,9 @@ async fn usage_of(s: &AppState, tenant: &Id) -> ApiResult<Vec<AssetUsage>> {
     }
     let names = on_cpu(move || Names::of(&assets)).await??;
     for summary in s.db.list_courses(tenant).await? {
+        if looked.contains(&(summary.id.clone(), summary.revision)) {
+            continue;
+        }
         let _turn = SEARCHES.acquire().await.expect("the semaphore is never closed");
         let record = match s.db.get_course(tenant, &summary.id).await {
             Ok(r) => r,
@@ -271,6 +296,7 @@ async fn usage_of(s: &AppState, tenant: &Id) -> ApiResult<Vec<AssetUsage>> {
             Err(StoreError::NotFound) => continue,
             Err(e) => return Err(e.into()),
         };
+        looked.insert((summary.id.clone(), record.revision));
         let names = names.clone();
         for i in on_cpu(move || Ok::<_, ApiError>(names.in_text(&to_json(&record.course)?))).await?? {
             out[i].courses.push(AssetUser { id: summary.id.clone(), title: summary.title.clone() });

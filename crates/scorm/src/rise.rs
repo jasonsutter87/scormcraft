@@ -530,7 +530,7 @@ impl Lesson<'_, '_> {
         if s(b, "type") != "interactive" || !matches!(variant, "accordion" | "tabs") || !(2..=8).contains(&items.len()) {
             return false;
         }
-        let (prior, notes) = (std::mem::take(&mut self.cur), self.cx.notes.len());
+        let (prior, notes) = (std::mem::take(&mut self.cur), self.cx.notes.mark());
         let mut tabs = Vec::new();
         for it in items {
             let label = plain(s(it, "title"));
@@ -549,7 +549,7 @@ impl Lesson<'_, '_> {
         self.cur = prior;
         let lesson = model::clip(&self.title, 60);
         let Some(slide) = built else {
-            self.cx.notes.truncate(notes);
+            self.cx.notes.back_to(notes);
             self.cx.notes.push(format!("Rise block \"interactive/{variant}\" in \"{lesson}\" has too much text or labels too long for buttons and layers; it was kept as titled sections."));
             return false;
         };

@@ -90,7 +90,7 @@ pub(crate) fn storyline_output(cx: &mut Ctx, title: &str) -> Vec<Value> {
         note.push_str(&format!(" {skipped} more were left out."));
     }
     // A package whose items all launch the same player says this once.
-    if !cx.notes.iter().any(|n| n.contains("was published from Articulate Storyline")) {
+    if !cx.notes.say("was published from Articulate Storyline") {
         cx.notes.push(note);
     }
     let msg = format!(
