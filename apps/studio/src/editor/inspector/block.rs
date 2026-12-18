@@ -6,7 +6,7 @@ use scormcraft_core::schema::{
     BlendMode, Block, BlockKind, BlockLocalizedString, ClipPath, ClipPreset, ClipPresetParams, CopyOverride, ButtonAction, ButtonActionType,
     Direction, DuotoneFilter, FontWeight, ImageFilter, ShapeKind, TextAlign, TextStyle,
 };
-use scormcraft_core::schema::Shadow;
+use scormcraft_core::schema::{BackdropFilter, Shadow};
 use scormcraft_core::{Color, HexColor, Id, MediaSrc};
 use scormcraft_edit::{find_block, locate, Op};
 
@@ -87,6 +87,7 @@ pub(super) fn BlockPanel(block: Block) -> Element {
         FillSection { block: block.clone() }
         MaskSection { block: block.clone() }
         ShadowSection { block: block.clone() }
+        BackdropSection { block: block.clone() }
         KindPanel { block: block.clone(), locale }
         super::super::accessibility::BlockA11ySection { block: block.clone() }
         if !simple {
@@ -292,6 +293,36 @@ fn MaskSection(block: Block) -> Element {
     }
 }
 
+/// The block's backdrop filter, or an empty one if it has none.
+fn backdrop_of(block: &Block) -> BackdropFilter {
+    block.base.backdrop_filter.clone().unwrap_or_default()
+}
+
+/// Edit the backdrop filter, dropping it once every adjustment is back at its
+/// neutral so a cleared backdrop leaves no trace in the course file.
+fn edit_backdrop(x: &mut Block, f: impl FnOnce(&mut BackdropFilter)) {
+    let mut cur = x.base.backdrop_filter.take().unwrap_or_default();
+    f(&mut cur);
+    x.base.backdrop_filter = (cur != BackdropFilter::default()).then_some(cur);
+}
+
+/// One numeric backdrop adjustment. `bounds` is `(neutral, low, high, step)`.
+fn backdrop_adjust(doc: Doc, block: &Block, key: &'static str, label: &str, value: Option<f64>, bounds: (f64, f64, f64, f64), set: impl Fn(&mut BackdropFilter, Option<f64>) + 'static) -> Element {
+    let (neutral, lo, hi, step) = bounds;
+    rsx! {
+        NumberField {
+            label,
+            value: value.unwrap_or(neutral),
+            step: Some(step),
+            on_change: setter(doc, block, key, move |x, v: f64| {
+                let v = v.clamp(lo, hi);
+                edit_backdrop(x, |f| set(f, (v != neutral).then_some(v)));
+            }),
+            on_done: move |_| doc.seal(),
+        }
+    }
+}
+
 /// Edit the block's drop shadow, when it has one.
 fn edit_shadow(x: &mut Block, f: impl FnOnce(&mut Shadow)) {
     if let Some(s) = x.base.shadow.as_mut() {
@@ -336,6 +367,23 @@ fn ShadowSection(block: Block) -> Element {
                     on_change: setter(doc, &block, "shadow.inset", |x, v: bool| edit_shadow(x, |s| s.inset = v)),
                 }
             }
+        }
+    }
+}
+
+/// A backdrop filter: the frosted-glass effect on whatever shows through the
+/// block, which the player already renders (`css::backdrop`).
+#[component]
+fn BackdropSection(block: Block) -> Element {
+    let doc = use_context::<Doc>();
+    let b = backdrop_of(&block);
+    rsx! {
+        section { class: "studio-section",
+            h3 { {tr("Backdrop")} }
+            {backdrop_adjust(doc, &block, "backdrop.blur", tr("Blur (px)"), b.blur, (0.0, 0.0, 100.0, 1.0), |f, v| f.blur = v)}
+            {backdrop_adjust(doc, &block, "backdrop.saturate", tr("Saturation"), b.saturate, (1.0, 0.0, 5.0, 0.05), |f, v| f.saturate = v)}
+            {backdrop_adjust(doc, &block, "backdrop.contrast", tr("Contrast"), b.contrast, (1.0, 0.0, 5.0, 0.05), |f, v| f.contrast = v)}
+            {backdrop_adjust(doc, &block, "backdrop.brightness", tr("Brightness"), b.brightness, (1.0, 0.0, 5.0, 0.05), |f, v| f.brightness = v)}
         }
     }
 }
@@ -420,6 +468,34 @@ mod shadow_tests {
         let mut b = block();
         edit_shadow(&mut b, |s| s.blur = 99.0);
         assert!(b.base.shadow.is_none());
+    }
+}
+
+#[cfg(test)]
+mod backdrop_tests {
+    use super::{backdrop_of, edit_backdrop};
+    use scormcraft_core::schema::{BackdropFilter, Block};
+
+    fn block() -> Block {
+        serde_json::from_value(serde_json::json!({
+            "id": "00000005-0000-4000-8000-000000000000",
+            "position": { "x": 0, "y": 0 },
+            "size": { "width": 10, "height": 10 },
+            "type": "shape",
+            "shape": "rectangle",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_backdrop_adjustment_sets_then_clears_to_none() {
+        let mut b = block();
+        assert_eq!(backdrop_of(&b), BackdropFilter::default());
+        edit_backdrop(&mut b, |f| f.blur = Some(8.0));
+        assert_eq!(backdrop_of(&b).blur, Some(8.0));
+        assert!(b.base.backdrop_filter.is_some());
+        edit_backdrop(&mut b, |f| f.blur = None);
+        assert!(b.base.backdrop_filter.is_none(), "an empty backdrop should leave no trace");
     }
 }
 
