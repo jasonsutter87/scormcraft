@@ -6,7 +6,7 @@ use scormcraft_core::schema::{
     BlendMode, Block, BlockKind, BlockLocalizedString, ClipPath, ClipPreset, ClipPresetParams, CopyOverride, ButtonAction, ButtonActionType,
     Direction, DuotoneFilter, FontWeight, ImageFilter, ShapeKind, TextAlign, TextStyle,
 };
-use scormcraft_core::schema::{BackdropFilter, Shadow};
+use scormcraft_core::schema::{BackdropFilter, Fill, GradientStop, ImageFit, RadialShape, Shadow};
 use scormcraft_core::{Color, HexColor, Id, MediaSrc};
 use scormcraft_edit::{find_block, locate, Op};
 
@@ -85,6 +85,7 @@ pub(super) fn BlockPanel(block: Block) -> Element {
             super::flow::SizingSection { block: block.clone() }
         }
         FillSection { block: block.clone() }
+        BackgroundFillSection { block: block.clone() }
         MaskSection { block: block.clone() }
         ShadowSection { block: block.clone() }
         BackdropSection { block: block.clone() }
@@ -163,6 +164,143 @@ fn FillSection(block: Block) -> Element {
                 // Clearing the text keeps the current colour: a border always has one.
                 on_change: setter(doc, &block, "border.color", |x, c: Option<Color>| if let Some(c) = c { x.base.border.get_or_insert_with(Default::default).color = c }),
                 on_done: done,
+            }
+        }
+    }
+}
+
+/// The background-paint kinds the picker offers (solid colour stays in the
+/// Fill field above; this is the richer surface paint that supersedes it).
+const BG_KINDS: &[(&str, &str)] = &[
+    ("none", mark("None")),
+    ("linear", mark("Linear gradient")),
+    ("radial", mark("Radial gradient")),
+    ("conic", mark("Conic gradient")),
+    ("image", mark("Picture")),
+];
+
+const RADIAL_SHAPES: &Options<RadialShape> = &[
+    (RadialShape::Ellipse, "ellipse", mark("Ellipse")),
+    (RadialShape::Circle, "circle", mark("Circle")),
+];
+
+const IMAGE_FITS: &Options<ImageFit> = &[
+    (ImageFit::Cover, "cover", mark("Cover")),
+    (ImageFit::Contain, "contain", mark("Contain")),
+    (ImageFit::Fill, "fill", mark("Stretch")),
+    (ImageFit::Tile, "tile", mark("Tile")),
+];
+
+/// A fresh two-stop gradient, light to dark.
+fn two_stops() -> Vec<GradientStop> {
+    vec![
+        GradientStop { color: Color::hex("#ffffff"), offset: 0.0 },
+        GradientStop { color: Color::hex("#2b2b45"), offset: 1.0 },
+    ]
+}
+
+/// The picker tag for a block's background paint. A solid background reads as
+/// "none" here, since a plain colour belongs in the Fill field.
+fn bg_tag(block: &Block) -> &'static str {
+    match &block.base.background {
+        Some(Fill::LinearGradient { .. }) => "linear",
+        Some(Fill::RadialGradient { .. }) => "radial",
+        Some(Fill::ConicGradient { .. }) => "conic",
+        Some(Fill::Image { .. }) => "image",
+        None | Some(Fill::Solid { .. }) => "none",
+    }
+}
+
+/// Edit the gradient stops of whichever gradient is the background.
+fn edit_stops(x: &mut Block, f: impl FnOnce(&mut Vec<GradientStop>)) {
+    if let Some(Fill::LinearGradient { stops, .. } | Fill::RadialGradient { stops, .. } | Fill::ConicGradient { stops, .. }) = &mut x.base.background {
+        f(stops);
+    }
+}
+
+/// A richer background paint for any block: a gradient (linear, radial, conic)
+/// or a picture, which the player already renders (`css::box_paint`).
+#[component]
+fn BackgroundFillSection(block: Block) -> Element {
+    let doc = use_context::<Doc>();
+    let done = move |_| doc.seal();
+    let bg = block.base.background.clone();
+    let tag = bg_tag(&block);
+    let stops = match &bg {
+        Some(Fill::LinearGradient { stops, .. } | Fill::RadialGradient { stops, .. } | Fill::ConicGradient { stops, .. }) => Some(stops.clone()),
+        _ => None,
+    };
+    let start = stops.as_ref().and_then(|s| s.first()).map(|s| s.color.clone());
+    let end = stops.as_ref().and_then(|s| s.last()).map(|s| s.color.clone());
+    let angle = if let Some(Fill::LinearGradient { angle, .. }) = &bg { *angle } else { 180.0 };
+    let from = if let Some(Fill::ConicGradient { from, .. }) = &bg { *from } else { 0.0 };
+    let shape = if let Some(Fill::RadialGradient { shape, .. }) = &bg { *shape } else { RadialShape::Ellipse };
+    let (img_src, img_fit) = if let Some(Fill::Image { src, fit, .. }) = &bg { (src.clone(), *fit) } else { (String::new(), ImageFit::Cover) };
+    let is = |t: &str| tag == t;
+    let gradient = is("linear") || is("radial") || is("conic");
+    rsx! {
+        section { class: "studio-section",
+            h3 { {tr("Background fill")} }
+            label { class: "studio-field",
+                span { {tr("Type")} }
+                select {
+                    onchange: setter(doc, &block, "background", |x, e: FormEvent| {
+                        x.base.background = match e.value().as_str() {
+                            "linear" => Some(Fill::LinearGradient { angle: 180.0, stops: two_stops() }),
+                            "radial" => Some(Fill::RadialGradient { shape: RadialShape::Ellipse, stops: two_stops() }),
+                            "conic" => Some(Fill::ConicGradient { from: 0.0, stops: two_stops() }),
+                            "image" => Some(Fill::Image { src: String::new(), fit: ImageFit::Cover, position: "center".into() }),
+                            _ => None,
+                        };
+                    }),
+                    for (v, l) in BG_KINDS {
+                        option { key: "{v}", value: *v, selected: tag == *v, {tr(l)} }
+                    }
+                }
+            }
+            if gradient {
+                ColorField { label: tr("Start colour"), value: start, on_done: done,
+                    on_change: setter(doc, &block, "background.start", |x, c: Option<Color>| if let Some(c) = c { edit_stops(x, |s| if let Some(st) = s.first_mut() { st.color = c }) }) }
+                ColorField { label: tr("End colour"), value: end, on_done: done,
+                    on_change: setter(doc, &block, "background.end", |x, c: Option<Color>| if let Some(c) = c { edit_stops(x, |s| if let Some(st) = s.last_mut() { st.color = c }) }) }
+            }
+            if is("linear") {
+                NumberField { label: tr("Angle (°)"), value: angle, step: Some(5.0), on_done: done,
+                    on_change: setter(doc, &block, "background.angle", |x, v: f64| if let Some(Fill::LinearGradient { angle, .. }) = &mut x.base.background { *angle = v.rem_euclid(360.0) }) }
+            }
+            if is("radial") {
+                label { class: "studio-field",
+                    span { {tr("Shape")} }
+                    select {
+                        onchange: setter(doc, &block, "background.shape", |x, e: FormEvent| {
+                            let sh = chosen(RADIAL_SHAPES, &e.value());
+                            if let Some(Fill::RadialGradient { shape, .. }) = &mut x.base.background { *shape = sh }
+                        }),
+                        for (s, v, l) in RADIAL_SHAPES {
+                            option { key: "{v}", value: *v, selected: *s == shape, {tr(l)} }
+                        }
+                    }
+                }
+            }
+            if is("conic") {
+                NumberField { label: tr("From (°)"), value: from, step: Some(5.0), on_done: done,
+                    on_change: setter(doc, &block, "background.from", |x, v: f64| if let Some(Fill::ConicGradient { from, .. }) = &mut x.base.background { *from = v.rem_euclid(360.0) }) }
+            }
+            if is("image") {
+                AssetPicker { value: img_src, accept: "image/*",
+                    on_pick: setter(doc, &block, "background.src", |x, p: MediaSrc| if let Some(Fill::Image { src, .. }) = &mut x.base.background { *src = p.to_string() }) }
+                label { class: "studio-field",
+                    span { {tr("Fit")} }
+                    select {
+                        onchange: setter(doc, &block, "background.fit", |x, e: FormEvent| {
+                            let f = chosen(IMAGE_FITS, &e.value());
+                            if let Some(Fill::Image { fit, .. }) = &mut x.base.background { *fit = f }
+                        }),
+                        for (f, v, l) in IMAGE_FITS {
+                            option { key: "{v}", value: *v, selected: *f == img_fit, {tr(l)} }
+                        }
+                    }
+                }
             }
         }
     }
@@ -496,6 +634,50 @@ mod backdrop_tests {
         assert!(b.base.backdrop_filter.is_some());
         edit_backdrop(&mut b, |f| f.blur = None);
         assert!(b.base.backdrop_filter.is_none(), "an empty backdrop should leave no trace");
+    }
+}
+
+#[cfg(test)]
+mod bg_fill_tests {
+    use super::{bg_tag, edit_stops, two_stops};
+    use scormcraft_core::schema::{Block, Fill, ImageFit, RadialShape};
+    use scormcraft_core::Color;
+
+    fn block() -> Block {
+        serde_json::from_value(serde_json::json!({
+            "id": "00000006-0000-4000-8000-000000000000",
+            "position": { "x": 0, "y": 0 },
+            "size": { "width": 10, "height": 10 },
+            "type": "shape",
+            "shape": "rectangle",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn the_tag_reflects_the_background_kind() {
+        let mut b = block();
+        assert_eq!(bg_tag(&b), "none");
+        b.base.background = Some(Fill::LinearGradient { angle: 180.0, stops: two_stops() });
+        assert_eq!(bg_tag(&b), "linear");
+        b.base.background = Some(Fill::Image { src: "media/a.png".into(), fit: ImageFit::Cover, position: "center".into() });
+        assert_eq!(bg_tag(&b), "image");
+        // A solid background reads as "none" (solid belongs in the Fill field).
+        b.base.background = Some(Fill::Solid { color: Color::hex("#ff0000") });
+        assert_eq!(bg_tag(&b), "none");
+    }
+
+    #[test]
+    fn stops_edit_the_first_and_last_colour() {
+        let mut b = block();
+        b.base.background = Some(Fill::RadialGradient { shape: RadialShape::Ellipse, stops: two_stops() });
+        edit_stops(&mut b, |s| {
+            s.first_mut().unwrap().color = Color::hex("#ff0000");
+            s.last_mut().unwrap().color = Color::hex("#00ff00");
+        });
+        let Some(Fill::RadialGradient { stops, .. }) = &b.base.background else { panic!() };
+        assert_eq!(stops.first().unwrap().color.as_str(), "#ff0000");
+        assert_eq!(stops.last().unwrap().color.as_str(), "#00ff00");
     }
 }
 
