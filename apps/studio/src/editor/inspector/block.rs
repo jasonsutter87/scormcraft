@@ -3,10 +3,10 @@
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
-    Block, BlockKind, BlockLocalizedString, CopyOverride, ButtonAction, ButtonActionType, FontWeight, ShapeKind, TextAlign,
-    TextStyle,
+    BlendMode, Block, BlockKind, BlockLocalizedString, CopyOverride, ButtonAction, ButtonActionType, DuotoneFilter, FontWeight,
+    ImageFilter, ShapeKind, TextAlign, TextStyle,
 };
-use scormcraft_core::{Color, Id, MediaSrc};
+use scormcraft_core::{Color, HexColor, Id, MediaSrc};
 use scormcraft_edit::{find_block, locate, Op};
 
 use super::super::styles::StyleTools;
@@ -441,8 +441,69 @@ fn text_section(doc: Doc, block: &Block, locale: &str, content: &BlockLocalizedS
     }
 }
 
+/// The blend modes the renderer draws a picture with (`css::blend`).
+const BLEND_MODES: &Options<BlendMode> = &[
+    (BlendMode::Normal, "normal", mark("normal")),
+    (BlendMode::Multiply, "multiply", mark("multiply")),
+    (BlendMode::Screen, "screen", mark("screen")),
+    (BlendMode::Overlay, "overlay", mark("overlay")),
+    (BlendMode::SoftLight, "soft-light", mark("soft light")),
+    (BlendMode::HardLight, "hard-light", mark("hard light")),
+    (BlendMode::Darken, "darken", mark("darken")),
+    (BlendMode::Lighten, "lighten", mark("lighten")),
+    (BlendMode::ColorDodge, "color-dodge", mark("colour dodge")),
+];
+
+/// A hex-colour literal known to be valid.
+fn hexc(s: &str) -> HexColor {
+    HexColor::try_from(s).expect("valid hex literal")
+}
+
+/// The picture's current filter, or an empty one if it has none (or is not an
+/// image).
+fn image_filter(block: &Block) -> ImageFilter {
+    match &block.kind {
+        BlockKind::Image { filter, .. } => filter.clone().unwrap_or_default(),
+        _ => ImageFilter::default(),
+    }
+}
+
+/// Edit the picture's filter in place, dropping it entirely once every
+/// adjustment is back at its neutral value so a cleared filter leaves no trace
+/// in the course file.
+fn edit_filter(x: &mut Block, f: impl FnOnce(&mut ImageFilter)) {
+    if let BlockKind::Image { filter, .. } = &mut x.kind {
+        let mut cur = filter.take().unwrap_or_default();
+        f(&mut cur);
+        *filter = (cur != ImageFilter::default()).then_some(cur);
+    }
+}
+
+/// One numeric picture-adjustment field. `bounds` is `(neutral, low, high,
+/// step)`: a value at `neutral` clears the adjustment, others are clamped to
+/// `low..=high`. `set` writes the (optional) value into the filter.
+fn adjust(doc: Doc, block: &Block, key: &'static str, label: &str, value: Option<f64>, bounds: (f64, f64, f64, f64), set: impl Fn(&mut ImageFilter, Option<f64>) + 'static) -> Element {
+    let (neutral, lo, hi, step) = bounds;
+    rsx! {
+        NumberField {
+            label,
+            value: value.unwrap_or(neutral),
+            step: Some(step),
+            on_change: setter(doc, block, key, move |x, v: f64| {
+                let v = v.clamp(lo, hi);
+                edit_filter(x, |f| set(f, (v != neutral).then_some(v)));
+            }),
+            on_done: move |_| doc.seal(),
+        }
+    }
+}
+
 fn image_section(doc: Doc, block: &Block, locale: &str, src: &MediaSrc, alt: &BlockLocalizedString) -> Element {
     let loc = locale.to_owned();
+    let simple = crate::editor::interface::simple();
+    let filter = image_filter(block);
+    let blend = filter.blend_mode.unwrap_or_default();
+    let done = move |_| doc.seal();
     rsx! {
         section { class: "studio-section",
             h3 { {tr("Image")} }
@@ -455,7 +516,60 @@ fn image_section(doc: Doc, block: &Block, locale: &str, src: &MediaSrc, alt: &Bl
                 label: tr("Alt text"),
                 value: alt.get(locale).unwrap_or_default().to_owned(),
                 on_change: setter(doc, block, "alt", move |x, v: String| if let BlockKind::Image { alt, .. } = &mut x.kind { set_text(alt, &loc, v) }),
-                on_done: move |_| doc.seal(),
+                on_done: done,
+            }
+        }
+        if !simple {
+            section { class: "studio-section",
+                h3 { {tr("Effects")} }
+                label { class: "studio-field",
+                    span { {tr("Blend")} }
+                    select {
+                        onchange: setter(doc, block, "filter.blendMode", |x, e: FormEvent| {
+                            let bm = chosen(BLEND_MODES, &e.value());
+                            edit_filter(x, |f| f.blend_mode = (bm != BlendMode::Normal).then_some(bm));
+                        }),
+                        for (m, v, l) in BLEND_MODES {
+                            option { key: "{v}", value: *v, selected: *m == blend, {tr(l)} }
+                        }
+                    }
+                }
+                {adjust(doc, block, "filter.grayscale", tr("Grayscale"), filter.grayscale, (0.0, 0.0, 1.0, 0.05), |f, v| f.grayscale = v)}
+                {adjust(doc, block, "filter.brightness", tr("Brightness"), filter.brightness, (1.0, 0.0, 3.0, 0.05), |f, v| f.brightness = v)}
+                {adjust(doc, block, "filter.contrast", tr("Contrast"), filter.contrast, (1.0, 0.0, 3.0, 0.05), |f, v| f.contrast = v)}
+                {adjust(doc, block, "filter.saturate", tr("Saturation"), filter.saturate, (1.0, 0.0, 3.0, 0.05), |f, v| f.saturate = v)}
+                {adjust(doc, block, "filter.blur", tr("Blur (px)"), filter.blur, (0.0, 0.0, 50.0, 1.0), |f, v| f.blur = v)}
+                {adjust(doc, block, "filter.hueRotate", tr("Hue (°)"), filter.hue_rotate, (0.0, -360.0, 360.0, 5.0), |f, v| f.hue_rotate = v)}
+                {adjust(doc, block, "filter.sepia", tr("Sepia"), filter.sepia, (0.0, 0.0, 1.0, 0.05), |f, v| f.sepia = v)}
+                {adjust(doc, block, "filter.invert", tr("Invert"), filter.invert, (0.0, 0.0, 1.0, 0.05), |f, v| f.invert = v)}
+                Check {
+                    label: tr("Duotone"),
+                    value: filter.duotone.is_some(),
+                    on_change: setter(doc, block, "filter.duotone", |x, on: bool| edit_filter(x, |f| {
+                        f.duotone = on.then(|| DuotoneFilter { shadow: hexc("#2b2b45"), highlight: hexc("#f6f3ee"), intensity: 1.0 });
+                    })),
+                }
+                if let Some(duo) = filter.duotone.clone() {
+                    ColorField {
+                        label: tr("Shadow"),
+                        value: Color::try_from(duo.shadow.as_str()).ok(),
+                        on_change: setter(doc, block, "filter.duotone.shadow", |x, c: Option<Color>| edit_filter(x, |f| if let (Some(c), Some(d)) = (c, f.duotone.as_mut()) { if let Ok(h) = HexColor::try_from(c.as_str()) { d.shadow = h } })),
+                        on_done: done,
+                    }
+                    ColorField {
+                        label: tr("Highlight"),
+                        value: Color::try_from(duo.highlight.as_str()).ok(),
+                        on_change: setter(doc, block, "filter.duotone.highlight", |x, c: Option<Color>| edit_filter(x, |f| if let (Some(c), Some(d)) = (c, f.duotone.as_mut()) { if let Ok(h) = HexColor::try_from(c.as_str()) { d.highlight = h } })),
+                        on_done: done,
+                    }
+                    NumberField {
+                        label: tr("Duotone intensity"),
+                        value: duo.intensity,
+                        step: Some(0.05),
+                        on_change: setter(doc, block, "filter.duotone.intensity", |x, v: f64| edit_filter(x, |f| if let Some(d) = f.duotone.as_mut() { d.intensity = v.clamp(0.0, 1.0) })),
+                        on_done: done,
+                    }
+                }
             }
         }
     }
@@ -668,5 +782,69 @@ fn button_section(doc: Doc, block: &Block, locale: &str, label: &BlockLocalizedS
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{edit_filter, image_filter};
+    use scormcraft_core::schema::{BlendMode, Block, BlockKind, ImageFilter};
+
+    fn image() -> Block {
+        serde_json::from_value(serde_json::json!({
+            "id": "00000001-0000-4000-8000-000000000000",
+            "position": { "x": 0, "y": 0 },
+            "size": { "width": 10, "height": 10 },
+            "type": "image",
+            "src": "media/a.png",
+            "alt": {},
+        }))
+        .unwrap()
+    }
+
+    fn has_filter(b: &Block) -> bool {
+        matches!(&b.kind, BlockKind::Image { filter: Some(_), .. })
+    }
+
+    #[test]
+    fn an_adjustment_sets_the_filter_and_clears_it_when_back_to_neutral() {
+        let mut b = image();
+        assert!(image_filter(&b) == ImageFilter::default() && !has_filter(&b));
+
+        edit_filter(&mut b, |f| f.grayscale = Some(0.5));
+        assert_eq!(image_filter(&b).grayscale, Some(0.5));
+        assert!(has_filter(&b));
+
+        // Clearing the only adjustment leaves no filter behind in the file.
+        edit_filter(&mut b, |f| f.grayscale = None);
+        assert!(!has_filter(&b), "an empty filter should leave no trace");
+    }
+
+    #[test]
+    fn adjustments_accumulate_and_a_blend_mode_survives_other_edits() {
+        let mut b = image();
+        edit_filter(&mut b, |f| f.brightness = Some(1.5));
+        edit_filter(&mut b, |f| f.blend_mode = Some(BlendMode::Multiply));
+        let f = image_filter(&b);
+        assert_eq!((f.brightness, f.blend_mode), (Some(1.5), Some(BlendMode::Multiply)));
+
+        // Removing one adjustment keeps the rest.
+        edit_filter(&mut b, |f| f.brightness = None);
+        assert!(has_filter(&b));
+        assert_eq!(image_filter(&b).blend_mode, Some(BlendMode::Multiply));
+    }
+
+    #[test]
+    fn a_filter_is_ignored_on_a_non_image_block() {
+        let mut b: Block = serde_json::from_value(serde_json::json!({
+            "id": "00000002-0000-4000-8000-000000000000",
+            "position": { "x": 0, "y": 0 },
+            "size": { "width": 10, "height": 10 },
+            "type": "shape",
+            "shape": "rectangle",
+        }))
+        .unwrap();
+        edit_filter(&mut b, |f| f.grayscale = Some(1.0));
+        assert_eq!(image_filter(&b), ImageFilter::default());
     }
 }
