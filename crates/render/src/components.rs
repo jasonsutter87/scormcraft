@@ -166,6 +166,16 @@ impl Env {
 /// it to fit. `children` are drawn over the slide's blocks and under its
 /// layers, in its coordinates: the player's inputs for a question placed on
 /// the slide.
+/// Content blocks in the order a keyboard and a screen reader move through
+/// them: those with an explicit `focus_order` first, ascending, then the rest
+/// in document order (a stable sort). Stacking is left alone — that is
+/// `z-index` from `layer_order` — so only tab and reading order change.
+fn focus_ordered(blocks: &[Block]) -> Vec<&Block> {
+    let mut out: Vec<&Block> = blocks.iter().collect();
+    out.sort_by_key(|b| b.base.a11y.as_ref().and_then(|a| a.focus_order).unwrap_or(u32::MAX));
+    out
+}
+
 #[component]
 pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
     let env = use_context::<Env>();
@@ -248,6 +258,11 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
         Some(r) => (format!("width:{}px;min-height:{}px;", r.width, r.min_height), "position:relative;min-height:inherit;display:flex;flex-direction:column;"),
         None => (format!("width:{}px;height:{}px;", size.width, size.height), "position:absolute;inset:0;"),
     };
+    // Content blocks in keyboard/reading focus order, but only where their box
+    // is absolute: a reflowed column's DOM order is its visual order, so leave
+    // that order to the reflow.
+    let base_order: Vec<&Block> =
+        if reflow.is_none() { focus_ordered(&slide.base.blocks) } else { slide.base.blocks.iter().collect() };
 
     rsx! {
         div {
@@ -277,7 +292,7 @@ pub fn Stage(slide_id: Id, #[props(default)] children: Element) -> Element {
                     // `pointer-events` both ways, always: a style that stops
                     // naming a property keeps its old value on the page.
                     style: if block_base { "{blocks_box}isolation:isolate;pointer-events:none;" } else { "{blocks_box}isolation:isolate;pointer-events:inherit;" },
-                    for block in slide.base.blocks.iter() {
+                    for block in base_order {
                         BlockView { key: "{block.id()}", block: block.clone(), t_ms: t, timeline: effects.remove(block.id()) }
                     }
                 }
@@ -906,5 +921,27 @@ mod layer_tests {
         let (outer, inner) = layer_boxes(&layer(json!([root])), 1280.0, 720.0, (0.0, 0.0, 100.0, 100.0), PHONE);
         assert!(outer.contains("width:100%;min-height:100%;") && !outer.contains("overflow:hidden"), "{outer}");
         assert!(inner.contains("display:flex;flex-direction:column;"), "{inner}");
+    }
+
+    fn blk(id: &str, order: Option<u32>) -> Block {
+        let mut v = json!({ "id": id, "type": "shape", "shape": "rectangle",
+                            "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+        if let Some(o) = order {
+            v["a11y"] = json!({ "focusOrder": o });
+        }
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn focus_order_puts_explicit_first_then_keeps_document_order() {
+        let a = "00000001-0000-4000-8000-00000000000a";
+        let b = "00000001-0000-4000-8000-00000000000b";
+        let c = "00000001-0000-4000-8000-00000000000c";
+        let d = "00000001-0000-4000-8000-00000000000d";
+        // Document order a, b, c, d; b asks to be second, d to be first.
+        let blocks = vec![blk(a, None), blk(b, Some(2)), blk(c, None), blk(d, Some(1))];
+        let order: Vec<&str> = focus_ordered(&blocks).iter().map(|x| x.id().as_str()).collect();
+        // d (1) then b (2), then the unordered a, c in document order.
+        assert_eq!(order, vec![d, b, a, c]);
     }
 }
