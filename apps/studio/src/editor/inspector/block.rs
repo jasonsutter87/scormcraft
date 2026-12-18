@@ -6,6 +6,7 @@ use scormcraft_core::schema::{
     BlendMode, Block, BlockKind, BlockLocalizedString, ClipPath, ClipPreset, ClipPresetParams, CopyOverride, ButtonAction, ButtonActionType,
     Direction, DuotoneFilter, FontWeight, ImageFilter, ShapeKind, TextAlign, TextStyle,
 };
+use scormcraft_core::schema::Shadow;
 use scormcraft_core::{Color, HexColor, Id, MediaSrc};
 use scormcraft_edit::{find_block, locate, Op};
 
@@ -85,6 +86,7 @@ pub(super) fn BlockPanel(block: Block) -> Element {
         }
         FillSection { block: block.clone() }
         MaskSection { block: block.clone() }
+        ShadowSection { block: block.clone() }
         KindPanel { block: block.clone(), locale }
         super::super::accessibility::BlockA11ySection { block: block.clone() }
         if !simple {
@@ -290,6 +292,54 @@ fn MaskSection(block: Block) -> Element {
     }
 }
 
+/// Edit the block's drop shadow, when it has one.
+fn edit_shadow(x: &mut Block, f: impl FnOnce(&mut Shadow)) {
+    if let Some(s) = x.base.shadow.as_mut() {
+        f(s);
+    }
+}
+
+/// A drop (or inner) shadow for any block.
+#[component]
+fn ShadowSection(block: Block) -> Element {
+    let doc = use_context::<Doc>();
+    let done = move |_| doc.seal();
+    let shadow = block.base.shadow.clone();
+    rsx! {
+        section { class: "studio-section",
+            h3 { {tr("Shadow")} }
+            Check {
+                label: tr("Add a shadow"),
+                value: shadow.is_some(),
+                on_change: setter(doc, &block, "shadow", |x, on: bool| x.base.shadow = on.then(Shadow::default)),
+            }
+            if let Some(s) = shadow {
+                div { class: "studio-grid",
+                    NumberField { label: tr("Offset X"), value: s.offset_x, step: Some(1.0), on_done: done,
+                        on_change: setter(doc, &block, "shadow.offsetX", |x, v: f64| edit_shadow(x, |s| s.offset_x = v.clamp(-200.0, 200.0))) }
+                    NumberField { label: tr("Offset Y"), value: s.offset_y, step: Some(1.0), on_done: done,
+                        on_change: setter(doc, &block, "shadow.offsetY", |x, v: f64| edit_shadow(x, |s| s.offset_y = v.clamp(-200.0, 200.0))) }
+                    NumberField { label: tr("Blur"), value: s.blur, step: Some(1.0), on_done: done,
+                        on_change: setter(doc, &block, "shadow.blur", |x, v: f64| edit_shadow(x, |s| s.blur = v.clamp(0.0, 200.0))) }
+                    NumberField { label: tr("Spread"), value: s.spread, step: Some(1.0), on_done: done,
+                        on_change: setter(doc, &block, "shadow.spread", |x, v: f64| edit_shadow(x, |s| s.spread = v.clamp(-200.0, 200.0))) }
+                }
+                ColorField {
+                    label: tr("Shadow colour"),
+                    value: Some(s.color.clone()),
+                    on_change: setter(doc, &block, "shadow.color", |x, c: Option<Color>| if let Some(c) = c { edit_shadow(x, |s| s.color = c) }),
+                    on_done: done,
+                }
+                Check {
+                    label: tr("Inner shadow"),
+                    value: s.inset,
+                    on_change: setter(doc, &block, "shadow.inset", |x, v: bool| edit_shadow(x, |s| s.inset = v)),
+                }
+            }
+        }
+    }
+}
+
 #[cfg(test)]
 mod mask_tests {
     use super::{edit_mask_params, mask_preset, mask_tag};
@@ -333,6 +383,43 @@ mod mask_tests {
         b.base.clip = Some(ClipPath::Path { d: "M0 0L10 0L10 10Z".into() });
         assert_eq!(mask_tag(&b), "custom");
         assert!(mask_preset("custom").is_none());
+    }
+}
+
+#[cfg(test)]
+mod shadow_tests {
+    use super::edit_shadow;
+    use scormcraft_core::schema::{Block, Shadow};
+
+    fn block() -> Block {
+        serde_json::from_value(serde_json::json!({
+            "id": "00000004-0000-4000-8000-000000000000",
+            "position": { "x": 0, "y": 0 },
+            "size": { "width": 10, "height": 10 },
+            "type": "shape",
+            "shape": "rectangle",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_shadow_is_enabled_then_edited() {
+        let mut b = block();
+        assert!(b.base.shadow.is_none());
+        b.base.shadow = Some(Shadow::default());
+        edit_shadow(&mut b, |s| {
+            s.blur = 12.0;
+            s.inset = true;
+        });
+        let s = b.base.shadow.as_ref().unwrap();
+        assert_eq!((s.blur, s.inset), (12.0, true));
+    }
+
+    #[test]
+    fn editing_without_a_shadow_is_a_no_op() {
+        let mut b = block();
+        edit_shadow(&mut b, |s| s.blur = 99.0);
+        assert!(b.base.shadow.is_none());
     }
 }
 
