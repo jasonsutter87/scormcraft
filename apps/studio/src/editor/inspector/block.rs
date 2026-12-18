@@ -3,8 +3,8 @@
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
-    BlendMode, Block, BlockKind, BlockLocalizedString, CopyOverride, ButtonAction, ButtonActionType, DuotoneFilter, FontWeight,
-    ImageFilter, ShapeKind, TextAlign, TextStyle,
+    BlendMode, Block, BlockKind, BlockLocalizedString, ClipPath, ClipPreset, ClipPresetParams, CopyOverride, ButtonAction, ButtonActionType,
+    Direction, DuotoneFilter, FontWeight, ImageFilter, ShapeKind, TextAlign, TextStyle,
 };
 use scormcraft_core::{Color, HexColor, Id, MediaSrc};
 use scormcraft_edit::{find_block, locate, Op};
@@ -84,6 +84,7 @@ pub(super) fn BlockPanel(block: Block) -> Element {
             super::flow::SizingSection { block: block.clone() }
         }
         FillSection { block: block.clone() }
+        MaskSection { block: block.clone() }
         KindPanel { block: block.clone(), locale }
         super::super::accessibility::BlockA11ySection { block: block.clone() }
         if !simple {
@@ -161,6 +162,177 @@ fn FillSection(block: Block) -> Element {
                 on_done: done,
             }
         }
+    }
+}
+
+/// The masks the picker offers, each tag with its label.
+const MASKS: &[(&str, &str)] = &[
+    ("none", mark("None")),
+    ("circle", mark("Circle")),
+    ("ellipse", mark("Ellipse")),
+    ("rounded-rect", mark("Rounded rectangle")),
+    ("stadium", mark("Stadium")),
+    ("pill", mark("Pill")),
+    ("arch", mark("Arch")),
+    ("halfmoon", mark("Half-moon")),
+];
+
+/// Which side an arch or half-moon bulges toward.
+const DIRECTIONS: &Options<Direction> = &[
+    (Direction::Up, "up", mark("Up")),
+    (Direction::Down, "down", mark("Down")),
+    (Direction::Left, "left", mark("Left")),
+    (Direction::Right, "right", mark("Right")),
+];
+
+/// The preset a mask tag names, or `None` for "none" (and unknown tags).
+fn mask_preset(tag: &str) -> Option<ClipPreset> {
+    Some(match tag {
+        "circle" => ClipPreset::Circle,
+        "ellipse" => ClipPreset::Ellipse,
+        "rounded-rect" => ClipPreset::RoundedRect,
+        "stadium" => ClipPreset::Stadium,
+        "pill" => ClipPreset::Pill,
+        "arch" => ClipPreset::Arch,
+        "halfmoon" => ClipPreset::Halfmoon,
+        _ => return None,
+    })
+}
+
+/// The tag for a block's current mask: "none", a preset, or "custom" for an
+/// imported path the picker can't name.
+fn mask_tag(block: &Block) -> &'static str {
+    match &block.base.clip {
+        None => "none",
+        Some(ClipPath::Path { .. }) => "custom",
+        Some(ClipPath::Preset { shape, .. }) => match shape {
+            ClipPreset::Circle => "circle",
+            ClipPreset::Ellipse => "ellipse",
+            ClipPreset::RoundedRect => "rounded-rect",
+            ClipPreset::Stadium => "stadium",
+            ClipPreset::Pill => "pill",
+            ClipPreset::Arch => "arch",
+            ClipPreset::Halfmoon => "halfmoon",
+        },
+    }
+}
+
+/// Edit the current preset's parameters, dropping them entirely once every one
+/// is back at its default so a plain preset leaves no params in the file.
+fn edit_mask_params(x: &mut Block, f: impl FnOnce(&mut ClipPresetParams)) {
+    if let Some(ClipPath::Preset { params, .. }) = &mut x.base.clip {
+        let mut p = params.take().unwrap_or_default();
+        f(&mut p);
+        *params = (p != ClipPresetParams::default()).then_some(p);
+    }
+}
+
+/// A clip-path mask for any block: a preset shape and the parameters it reads.
+#[component]
+fn MaskSection(block: Block) -> Element {
+    let doc = use_context::<Doc>();
+    let done = move |_| doc.seal();
+    let tag = mask_tag(&block);
+    let params = match &block.base.clip {
+        Some(ClipPath::Preset { params, .. }) => params.clone().unwrap_or_default(),
+        _ => ClipPresetParams::default(),
+    };
+    let dir = params.direction.unwrap_or(Direction::Up);
+    let is = |t: &str| tag == t;
+    rsx! {
+        section { class: "studio-section",
+            h3 { {tr("Mask")} }
+            label { class: "studio-field",
+                span { {tr("Shape")} }
+                select {
+                    onchange: setter(doc, &block, "clip", |x, e: FormEvent| {
+                        x.base.clip = mask_preset(&e.value()).map(|shape| ClipPath::Preset { shape, params: None });
+                    }),
+                    if tag == "custom" {
+                        option { value: "custom", selected: true, disabled: true, {tr("Custom (imported)")} }
+                    }
+                    for (v, l) in MASKS {
+                        option { key: "{v}", value: *v, selected: tag == *v, {tr(l)} }
+                    }
+                }
+            }
+            if tag != "none" && tag != "custom" {
+                NumberField { label: tr("Inset"), value: params.inset.unwrap_or(0.0), step: Some(0.05), on_done: done,
+                    on_change: setter(doc, &block, "clip.inset", |x, v: f64| edit_mask_params(x, |p| p.inset = (v > 0.0).then_some(v.clamp(0.0, 1.0)))) }
+            }
+            if is("rounded-rect") {
+                NumberField { label: tr("Corner radius (px)"), value: params.tl.unwrap_or(16.0), step: Some(1.0), on_done: done,
+                    on_change: setter(doc, &block, "clip.radius", |x, v: f64| edit_mask_params(x, |p| {
+                        let r = (v != 16.0).then_some(v.clamp(0.0, 10_000.0));
+                        p.tl = r;
+                        p.tr = r;
+                        p.br = r;
+                        p.bl = r;
+                    })) }
+            }
+            if is("arch") || is("halfmoon") {
+                label { class: "studio-field",
+                    span { {tr("Direction")} }
+                    select {
+                        onchange: setter(doc, &block, "clip.direction", |x, e: FormEvent| {
+                            let d = chosen(DIRECTIONS, &e.value());
+                            edit_mask_params(x, |p| p.direction = (d != Direction::Up).then_some(d));
+                        }),
+                        for (d, v, l) in DIRECTIONS {
+                            option { key: "{v}", value: *v, selected: *d == dir, {tr(l)} }
+                        }
+                    }
+                }
+                NumberField { label: tr("Bulge height"), value: params.height.unwrap_or(0.5), step: Some(0.05), on_done: done,
+                    on_change: setter(doc, &block, "clip.height", |x, v: f64| edit_mask_params(x, |p| p.height = (v != 0.5).then_some(v.clamp(0.0, 1.0)))) }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod mask_tests {
+    use super::{edit_mask_params, mask_preset, mask_tag};
+    use scormcraft_core::schema::{Block, ClipPath, ClipPreset};
+
+    fn block() -> Block {
+        serde_json::from_value(serde_json::json!({
+            "id": "00000003-0000-4000-8000-000000000000",
+            "position": { "x": 0, "y": 0 },
+            "size": { "width": 10, "height": 10 },
+            "type": "shape",
+            "shape": "rectangle",
+        }))
+        .unwrap()
+    }
+
+    #[test]
+    fn a_preset_is_chosen_round_tripped_by_tag_and_cleared() {
+        let mut b = block();
+        assert_eq!(mask_tag(&b), "none");
+        b.base.clip = mask_preset("arch").map(|shape| ClipPath::Preset { shape, params: None });
+        assert_eq!(mask_tag(&b), "arch");
+        assert!(matches!(&b.base.clip, Some(ClipPath::Preset { shape: ClipPreset::Arch, .. })));
+        b.base.clip = None;
+        assert_eq!(mask_tag(&b), "none");
+    }
+
+    #[test]
+    fn a_param_edits_then_drops_to_none_but_keeps_the_shape() {
+        let mut b = block();
+        b.base.clip = Some(ClipPath::Preset { shape: ClipPreset::Circle, params: None });
+        edit_mask_params(&mut b, |p| p.inset = Some(0.2));
+        assert!(matches!(&b.base.clip, Some(ClipPath::Preset { params: Some(p), .. }) if p.inset == Some(0.2)));
+        edit_mask_params(&mut b, |p| p.inset = None);
+        assert!(matches!(&b.base.clip, Some(ClipPath::Preset { shape: ClipPreset::Circle, params: None })));
+    }
+
+    #[test]
+    fn an_imported_path_reads_as_custom() {
+        let mut b = block();
+        b.base.clip = Some(ClipPath::Path { d: "M0 0L10 0L10 10Z".into() });
+        assert_eq!(mask_tag(&b), "custom");
+        assert!(mask_preset("custom").is_none());
     }
 }
 
