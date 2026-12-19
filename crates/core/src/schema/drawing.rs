@@ -45,6 +45,17 @@ const SCREEN: f64 = 4_000.0;
 const CROSSINGS: f64 = 1.0 / 3_300.0;
 /// A browser draws a line with more dashes than this whole.
 const MAX_DASHES: f64 = 1_000_000.0;
+/// A dash list no drawing needs; one longer is refused rather than measured.
+const MAX_DASH_PARTS: usize = 1_000;
+/// How many points of a basic-shape clip, given to one element, take as long
+/// as one element: a crossing polygon is dearer, but even a plain one adds up
+/// over many elements.
+const CLIP: f64 = 1.0 / 20.0;
+/// How many numbers of a path an `animateMotion` walks, for each animation
+/// that follows it, take as long as one element.
+const WALK: f64 = 1.0 / 1_500.0;
+/// How many pixels a raster picture decodes to take as long as one element.
+const PIXELS: f64 = 1.0 / 1_000.0;
 /// A drawing with fewer elements than this, and no references, is light
 /// however large or see-through they are, if it is not long either.
 const FEW: usize = 2_000;
@@ -56,9 +67,15 @@ const MAX_NODES: u32 = 1_000_000;
 /// or can't be read.
 pub fn weight(markup: &str) -> u64 {
     if !markup.contains(['#', '&', '\\']) {
-        let lower = markup.to_ascii_lowercase();
+        // A browser strips tabs and returns from a URL, so a trigger word split
+        // by one must still be seen; the file is small here, so this is cheap.
+        let lower: String = markup.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).flat_map(char::to_lowercase).collect();
         if !lower.contains("data:") && !lower.contains("filter") && !lower.contains("dasharray")
             && !lower.contains("shadow") && !lower.contains("gradient(") && !lower.contains("path(")
+            // A clip in the shape of a many-sided polygon, round caps on many
+            // subpaths, and an animation with too short a round are all dear
+            // however small the file is.
+            && !lower.contains("polygon(") && !lower.contains("shape(") && !lower.contains("linecap") && !lower.contains("dur")
             // Letters with a very wide line take long however few they are.
             && !(lower.contains("text") && lower.contains("stroke"))
             && markup.len() <= SHORT && markup.matches('<').count() <= FEW {
@@ -81,9 +98,14 @@ enum By {
     Each,
     /// Once for each corner of each shape inside it.
     Corner,
+    /// Once for each shape inside it, at one end: a start or end marker.
+    End,
     Filter,
     /// Not a reference: the dashes of a line, as written.
     Dash,
+    /// Not a reference: a clip in the shape of a basic shape, whose cost is
+    /// its points on every element it is given to.
+    Clip,
     /// A shadow, or a gradient written in a style.
     Shadow,
     /// A shadow of every text inside.
@@ -99,6 +121,8 @@ fn by(property: &str) -> By {
         "text-shadow" => By::TextShadow,
         "box-shadow" | "-webkit-box-shadow" | "shadow" => By::Shadow,
         p if p.starts_with("mask") || p.starts_with("-webkit-mask") => By::Mask,
+        // A start or end marker is drawn at one vertex of each shape, not all.
+        "marker-start" | "marker-end" => By::End,
         p if p.starts_with("marker") => By::Corner,
         // A CSS variable may be used for anything.
         p if p.starts_with("--") => By::Corner,
@@ -131,6 +155,12 @@ fn count(doc: &Document) -> Option<u64> {
     if doc.root().children().any(|n| n.pi().is_some_and(|p| p.target.eq_ignore_ascii_case("xml-stylesheet"))) {
         return None;
     }
+    // An animation with a round too short to draw, repeated or in a ring that
+    // starts itself, freezes a browser for as long as it takes to catch up a
+    // clock that runs faster than the drawing can; no drawing needs one.
+    if frozen(&nodes) {
+        return None;
+    }
     let index: HashMap<_, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id(), i)).collect();
     let mut ids: HashMap<&str, usize> = HashMap::new();
     let mut all_ids: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -142,7 +172,11 @@ fn count(doc: &Document) -> Option<u64> {
         let name = n.tag_name().name();
         kinds.entry(name).or_default().push(i);
         if name.eq_ignore_ascii_case("style") {
-            let text: String = n.descendants().filter(|t| t.is_text()).filter_map(|t| t.text()).collect();
+            // A sheet's text is its own direct children. Reading descendants
+            // would copy the text of a nested `<style>` once for each one it
+            // sits inside, which a deep nest turns into far more than was
+            // written; a browser reads each sheet's own text once.
+            let text: String = n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).collect();
             sheets.push(spelt_out(&text)?.into_owned());
         }
         let moving = moves(n);
@@ -180,7 +214,10 @@ fn count(doc: &Document) -> Option<u64> {
                         return None;
                     }
                     if by(what) == By::Dash {
-                        refs.extend(value.split(';').map(|v| (i, By::Dash, v.into())));
+                        // Stop at the cap rather than build a ref per step first:
+                        // a value of nothing but separators would otherwise run
+                        // up millions of refs before the check between elements.
+                        refs.extend(value.split(';').take(MAX_NODES as usize).map(|v| (i, By::Dash, v.into())));
                     }
                     if matches!(by(what), By::Filter | By::Layer) {
                         refs.push((i, by(what), "".into()));
@@ -310,14 +347,24 @@ fn count(doc: &Document) -> Option<u64> {
         looks.grow(i, steps_grow);
         looks.turned[i] |= steps_turn;
     }
-    // Colours from a gradient are looked up, not drawn again.
+    // Colours from a gradient are looked up, not drawn again. Each distinct id
+    // text is resolved once, by the pointer that every element of a class
+    // shares, so a rule holding one vast id is hashed once, not once per
+    // element — a lookup that misses is still only one hash. An id longer than
+    // the longest an element has cannot name one, so it is not even hashed.
     let gradient = |t: usize| nodes[t].tag_name().name().ends_with("Gradient");
-    let target = |id: &str| ids.get(id).copied().filter(|&t| !gradient(t));
+    let longest_id = ids.keys().map(|k| k.len()).max().unwrap_or(0);
+    let mut resolved: HashMap<*const u8, Option<usize>> = HashMap::new();
+    for id in refs.iter().map(|(_, _, id)| id).chain(anywhere.iter().map(|(_, id)| id)) {
+        resolved.entry(id.as_ptr()).or_insert_with(|| (id.len() <= longest_id).then(|| ids.get(&**id).copied()).flatten());
+    }
+    let find = |id: &Rc<str>| resolved.get(&id.as_ptr()).copied().flatten();
+    let target = |id: &Rc<str>| find(id).filter(|&t| !gradient(t));
     // Except that many colours take longer. One without its own may have
     // another's, so it counts as the one with most.
     let stops: HashMap<usize, u64> = nodes.iter().enumerate().filter(|(i, _)| gradient(*i)).map(|(i, n)| (i, (n.children().filter(Node::is_element).count() / COLOURS) as u64)).collect();
     let most_stops = stops.values().copied().max().unwrap_or(0);
-    let colours = |id: &str| ids.get(id).and_then(|t| stops.get(t)).map_or(0, |&own| if own == 0 { most_stops } else { own });
+    let colours = |id: &Rc<str>| find(id).and_then(|t| stops.get(&t)).map_or(0, |&own| if own == 0 { most_stops } else { own });
 
     /// What an element draws: itself and `adds`, then all of it again for `times`.
     #[derive(Default)]
@@ -353,10 +400,10 @@ fn count(doc: &Document) -> Option<u64> {
             sized[p] |= sized[i];
         }
     }
-    let again: Vec<usize> = refs.iter().filter(|(i, how, id)| *how == By::Once && nodes[*i].tag_name().name() == "use" && ids.get(&**id).is_some_and(|t| sized[*t])).map(|r| r.0).collect();
+    let again: Vec<usize> = refs.iter().filter(|(i, how, id)| *how == By::Once && nodes[*i].tag_name().name() == "use" && find(id).is_some_and(|t| sized[t])).map(|r| r.0).collect();
     // A `use` gives a nested drawing a size of its own.
     for (i, how, id) in &refs {
-        if let Some(&t) = ids.get(&**id).filter(|&&t| *how == By::Once && nodes[*i].tag_name().name() == "use" && nodes[t].tag_name().name() == "svg") {
+        if let Some(t) = find(id).filter(|&t| *how == By::Once && nodes[*i].tag_name().name() == "use" && nodes[t].tag_name().name() == "svg") {
             looks.grow(t, None);
         }
     }
@@ -373,11 +420,15 @@ fn count(doc: &Document) -> Option<u64> {
     let aimed = nodes.iter().any(|n| moves(n) && n.attributes().any(|a| a.name() == "href"));
     let filters: HashMap<usize, Vec<Step>> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, filter_steps(*n, aimed))).collect();
     let dearest = filters.values().map(|s| s.iter().map(|s| s.cost(1.0)).sum::<u64>()).max().unwrap_or(0).max(FILTER);
+    // A basic-shape clip or a dash list given to many elements by one rule is
+    // the same text each time: it is measured once, by where it is kept.
+    let mut clip_cost: HashMap<*const u8, u64> = HashMap::new();
+    let mut dash_read: HashMap<*const u8, Option<Dash>> = HashMap::new();
     // Each use looks at the filter's steps again.
     let mut read = 0usize;
     for (i, how, id) in &refs {
         if *how == By::Filter {
-            let cost = match ids.get(&**id).and_then(|t| Some((*t, filters.get(t)?))) {
+            let cost = match find(id).and_then(|t| Some((t, filters.get(&t)?))) {
                 Some((t, steps)) => {
                     read += steps.len();
                     if read > MAX_NODES as usize {
@@ -398,15 +449,26 @@ fn count(doc: &Document) -> Option<u64> {
             By::Shadow => draws[*i].extra = draws[*i].extra.saturating_add(SHADOW),
             By::TextShadow => draws[*i].each = draws[*i].each.saturating_add(SHADOW),
             By::Each => draws[*i].each = draws[*i].each.saturating_add(colours(id)),
+            By::Clip => {
+                let cost = *clip_cost.entry(id.as_ptr()).or_insert_with(|| (numbers_in(id) as f64 * CLIP) as u64);
+                draws[*i].extra = draws[*i].extra.saturating_add(cost);
+            }
             _ => {}
+        }
+        // These name no part to draw again; looking one up would hash the whole
+        // value (a dash list, a clip's points) once for each element it is on.
+        if matches!(how, By::Layer | By::Dash | By::Shadow | By::TextShadow | By::Clip) {
+            continue;
         }
         let Some(t) = target(id) else { continue };
         match how {
-            By::Layer | By::Dash | By::Shadow | By::TextShadow => {}
             By::Once | By::Mask | By::Filter => draws[*i].adds.push(t),
             By::Each => draws[*i].times.push((t, 1)),
+            // A start or end marker is drawn at one vertex of each shape.
+            By::End => draws[*i].times.push((t, 1)),
             // A `use` brings corners from elsewhere.
             By::Corner => draws[*i].times.push((t, if uses[*i] { all_corners } else { corners[*i] })),
+            By::Layer | By::Dash | By::Shadow | By::TextShadow | By::Clip => {}
         }
     }
     // After the filters, which need what may be read of the sizes more.
@@ -423,19 +485,49 @@ fn count(doc: &Document) -> Option<u64> {
         };
         draws[*i].extra = draws[*i].extra.saturating_add(cost.ceil() as u64);
     }
+    // An `animateMotion` makes a browser walk its path once for every
+    // animation that follows it, so a long path a thousand of them share is a
+    // thousand walks; the walk is in the path's numbers. Read once per path.
+    let mut walked: HashMap<usize, u64> = HashMap::new();
+    for (i, n) in nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "animateMotion") {
+        // Both `href` and `xlink:href` may name a path; a browser draws one,
+        // so the most either could cost is charged.
+        let walk = |t: usize| *walked.entry(t).or_insert_with(|| nodes[t].attribute("d").map_or(0, numbers_in) as u64);
+        let numbers = n
+            .children()
+            .find(|c| c.tag_name().name() == "mpath")
+            .map(|m| {
+                m.attributes()
+                    .filter(|a| a.name() == "href")
+                    .filter_map(|a| ids.get(unescaped(a.value().trim().strip_prefix('#')?)?.as_str()).copied())
+                    .map(walk)
+                    .max()
+                    .unwrap_or(0)
+            })
+            .unwrap_or_else(|| n.attribute("path").map_or(0, numbers_in) as u64);
+        draws[i].extra = draws[i].extra.saturating_add((numbers as f64 * WALK) as u64);
+    }
     // Dashes pass on to what is inside, and an animation's are its parent's.
     let share = views(&nodes).map(|(least, _)| least / 100.0);
     let mut dashes: Vec<Option<Dash>> = vec![None; nodes.len()];
     let mut any_dash: Option<Dash> = None;
     for (how, value) in &anywhere {
         if *how == By::Dash {
-            any_dash = Dash::closer(any_dash, Dash::read(value, share)?);
+            let d = match dash_read.get(&value.as_ptr()) {
+                Some(d) => *d,
+                None => *dash_read.entry(value.as_ptr()).or_insert(Dash::read(value, share)?),
+            };
+            any_dash = Dash::closer(any_dash, d);
         }
     }
     for (i, how, value) in &refs {
         if *how == By::Dash {
             let of = if moves(&nodes[*i]) { parents[*i].unwrap_or(0) } else { *i };
-            dashes[of] = Dash::closer(dashes[of], Dash::read(value, share)?);
+            let d = match dash_read.get(&value.as_ptr()) {
+                Some(d) => *d,
+                None => *dash_read.entry(value.as_ptr()).or_insert(Dash::read(value, share)?),
+            };
+            dashes[of] = Dash::closer(dashes[of], d);
             // An animation may change it from anywhere, and what a `use`
             // shows takes the dashes of the `use`.
             if aimed && moves(&nodes[*i]) || uses[of] {
@@ -445,6 +537,25 @@ fn count(doc: &Document) -> Option<u64> {
     }
     // Measured on screen, whatever the drawing's own units are.
     let on_screen = doc.input_text().to_ascii_lowercase().contains("vector-effect") || doc.input_text().contains(['&', '\\']);
+    // Raster pictures, wherever a browser loads one: an `image`, an `feImage`,
+    // a page's `<img>`, a CSS `background`. A `data:` URL can unpack to
+    // gigabytes however small the file is, so each is weighed by the pixels its
+    // header says it has. The values are read as the parser gives them, with
+    // entities resolved, so one hidden in an entity is still seen; a browser
+    // strips tabs and returns from a URL, so those are dropped too. In an
+    // attribute the whole value is the URL; in CSS it ends at the first `)`.
+    let image_cost = {
+        let mut px = 0.0;
+        for n in &nodes {
+            for a in n.attributes() {
+                px += scan_images(a.value(), a.name() == "style");
+            }
+        }
+        for sheet in &sheets {
+            px += scan_images(sheet, true);
+        }
+        (px * PIXELS) as u64
+    };
     // Parts shown again where something may make them larger.
     let larger = nodes.iter().enumerate().any(|(i, n)| n.tag_name().name() == "use" && areas.larger(i));
     let mut free = vec![false; nodes.len()];
@@ -453,11 +564,16 @@ fn count(doc: &Document) -> Option<u64> {
     }
     // Shapes an animation gives another outline may take any of them.
     let mut moved: HashMap<usize, f64> = HashMap::new();
+    // The most subpaths an animation gives an outline, for round caps.
+    let mut morphed: HashMap<usize, f64> = HashMap::new();
     for (i, n) in nodes.iter().enumerate().filter(|(_, n)| moves(n)) {
-        if !n.attribute("attributeName").is_some_and(|a| matches!(a.trim(), "d" | "points")) {
+        let what = n.attribute("attributeName").map(str::trim);
+        if !matches!(what, Some("d" | "points")) {
             continue;
         }
-        let longest = ["values", "to", "from", "by"].iter().filter_map(|a| n.attribute(*a)).flat_map(|v| v.split(';')).map(numbers_in).max().unwrap_or(0);
+        let values = || ["values", "to", "from", "by"].iter().filter_map(|a| n.attribute(*a)).flat_map(|v| v.split(';'));
+        let longest = values().map(numbers_in).max().unwrap_or(0);
+        let caps = if what == Some("d") { values().map(subpaths).fold(0.0, f64::max) } else { 0.0 };
         let of = match n.attributes().find(|a| a.name() == "href") {
             Some(a) => ids.get(unescaped(a.value().trim().strip_prefix('#')?)?.as_str()).copied(),
             None => parents[i],
@@ -465,23 +581,66 @@ fn count(doc: &Document) -> Option<u64> {
         if let Some(of) = of {
             let most = moved.entry(of).or_default();
             *most = most.max(longest as f64);
+            let most = morphed.entry(of).or_default();
+            *most = most.max(caps);
         }
     }
     // What shapes cover and how long their lines are, and long texts: parts
     // of an element add up.
     // Painted with a gradient, its own or that of something around it.
     let mut shaded: Vec<bool> = vec![false; nodes.len()];
-    let is_gradient = |id: &str| ids.get(id).is_some_and(|&t| gradient(t));
+    let is_gradient = |id: &Rc<str>| find(id).is_some_and(gradient);
     let mut all_shaded = anywhere.iter().any(|(_, id)| is_gradient(id));
-    for (i, how, _) in refs.iter().filter(|(_, how, id)| matches!(how, By::Each | By::Corner) && is_gradient(id)) {
+    for (i, how, _) in refs.iter().filter(|(_, how, id)| matches!(how, By::Each | By::Corner | By::End) && is_gradient(id)) {
         shaded[*i] = true;
-        all_shaded |= uses[*i] || *how == By::Corner;
+        all_shaded |= uses[*i] || matches!(how, By::Corner | By::End);
     }
+    // A basic-shape clip a rule may give to any element is given to all.
+    let any_clip: f64 = anywhere.iter().filter(|(how, _)| *how == By::Clip).map(|(_, v)| numbers_in(v) as f64 * CLIP).sum();
+    // Round or square caps paint a disc at each subpath's end. A cap may be
+    // set on the element, inherited, carried by a `use`, or given by a rule,
+    // so if any are round or square every path is weighed for them — a path
+    // with a narrow line of its own is then charged almost nothing.
+    // A `var()` cap may resolve to a round one, and an escape in an inline
+    // style (which does not pass through `spelt_out`) can hide the cap from a
+    // plain read though a browser resolves it, so either is taken as a possible
+    // round cap. A sheet is already spelt out, so only its text is read. A
+    // `stroke-linecap` attribute is trusted only when it is exactly `butt`
+    // (the default): any other value, including a `var()` reference, is taken
+    // as a possible round cap, since only `butt` is certainly not round.
+    let round_any = sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style"))).any(|s| {
+        let l = s.to_ascii_lowercase();
+        l.contains("linecap") && (l.contains("round") || l.contains("square") || l.contains("var("))
+    }) || nodes.iter().any(|n| n.attribute("stroke-linecap").is_some_and(|v| !v.trim().eq_ignore_ascii_case("butt")))
+        || nodes.iter().filter_map(|n| n.attribute("style")).any(|s| s.contains('\\'));
+    // When a rule or an animation sets the line width, or a `use` instances a
+    // shape, an element's own attribute cannot be trusted for its width (a rule
+    // overrides it, an animation changes it, and a `use` carries the width of
+    // its own surroundings onto a shape defined elsewhere, out of that shape's
+    // reach); its caps are then weighed at the drawing's widest line. That line
+    // is small unless something really is wide, so this refuses nothing light.
+    let styled_width = sheets.iter().any(|s| s.to_ascii_lowercase().contains("stroke-width"))
+        || nodes.iter().filter(|n| moves(n)).any(|n| n.attribute("attributeName").is_some_and(|a| a.trim() == "stroke-width"))
+        || nodes.iter().any(|n| n.tag_name().name() == "use");
+    // The line width each element draws with, read once and inherited down the
+    // tree (a parent precedes its children here), so round caps cost no walk up
+    // the ancestors per path. `None` where the width is not a plain length.
+    let widths: Vec<Option<f64>> = {
+        let mut w = vec![Some(1.0); nodes.len()];
+        for i in 0..nodes.len() {
+            w[i] = match own_width(&nodes[i]) {
+                Some(set) => set,
+                None => parents[i].map_or(Some(1.0), |p| w[p]),
+            };
+        }
+        w
+    };
     let mut part = 0.0;
     for (i, n) in nodes.iter().enumerate() {
         dashes[i] = Dash::closer(dashes[i].or(any_dash), parents[i].and_then(|p| dashes[p]));
         free[i] |= parents[i].is_some_and(|p| free[p]);
         shaded[i] |= all_shaded || parents[i].is_some_and(|p| shaded[p]);
+        part += any_clip;
         let name = n.tag_name().name();
         let letters = match name {
             "text" | "tspan" | "textPath" | "a" => n.children().filter(|t| t.is_text()).filter_map(|t| t.text()).map(str::len).sum::<usize>() as f64,
@@ -501,6 +660,14 @@ fn count(doc: &Document) -> Option<u64> {
         if matches!(name, "path" | "rect" | "circle" | "ellipse" | "line" | "polygon" | "polyline" | "image" | "text") {
             let drawn = areas.drawn(i, *n, moved.get(&i).copied(), free[i]);
             part += drawn.covers * if shaded[i] { SHADED } else { PAINT } + drawn.line / LINES + drawn.line * drawn.line * CROSSINGS;
+            if name == "path" && round_any {
+                // The geometry may be in the `d` attribute or in a CSS `d`; take
+                // whichever has more subpaths, and any an animation adds.
+                let geom = n.attribute("d").map_or(0.0, subpaths).max(n.attribute("style").map_or(0.0, style_subpaths));
+                let count = geom + morphed.get(&i).copied().unwrap_or(0.0);
+                let width = if styled_width { None } else { widths[i] };
+                part += areas.caps(i, free[i], on_screen, count, width);
+            }
             if let Some(dash) = dashes[i].filter(|_| name != "text") {
                 let (length, small) = match n.attribute("pathLength").map(number) {
                     None => (drawn.length, Some(dash.small)),
@@ -562,10 +729,11 @@ fn count(doc: &Document) -> Option<u64> {
     let spread = |how: By, each: u64| (anywhere.iter().filter(|(h, _)| *h == how).count() as u64).saturating_mul(each);
     let each = 1 + spread(By::Filter, dearest).saturating_add(spread(By::Mask, MASK)).saturating_add(spread(By::Layer, LAYER)).saturating_add(shadows.saturating_mul(SHADOW));
     // What a variable holds may be used for anything.
-    let painted = anywhere.iter().map(|(_, id)| id).chain(refs.iter().filter(|(_, how, _)| *how == By::Corner).map(|(.., id)| id)).map(|id| colours(id)).max().unwrap_or(0);
+    let painted = anywhere.iter().map(|(_, id)| id).chain(refs.iter().filter(|(_, how, _)| matches!(how, By::Corner | By::End)).map(|(.., id)| id)).map(colours).max().unwrap_or(0);
     let each = each.saturating_mul(1 + painted);
     let whole = cost.first().copied().unwrap_or(0).saturating_mul(each);
     let drawn = anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1)));
+    let drawn = drawn.saturating_add(image_cost);
     Some(drawn).filter(|&n| n < u64::MAX).map(|n| n.saturating_sub(nodes.len() as u64))
 }
 
@@ -622,6 +790,10 @@ impl Dash {
             }
             lengths.push(length);
         }
+        // No drawing needs a list this long; one longer is refused, not read.
+        if lengths.len() > MAX_DASH_PARTS {
+            return None;
+        }
         let (every, parts) = (lengths.iter().sum::<f64>(), lengths.len() as f64);
         if every <= 0.0 {
             return Some(None);
@@ -660,6 +832,329 @@ fn moves(n: &Node) -> bool {
     n.tag_name().name().starts_with("animate") || n.tag_name().name() == "set"
 }
 
+/// A SMIL clock value in seconds; `None` for `indefinite`, `media`, or
+/// anything a browser would not read as a time.
+fn seconds(v: &str) -> Option<f64> {
+    let v = v.trim();
+    // A full or partial clock: `hh:mm:ss.frac` or `mm:ss.frac`.
+    if v.contains(':') {
+        let parts: Option<Vec<f64>> = v.split(':').map(number).collect();
+        return match parts?.as_slice() {
+            [m, s] => Some(m * 60.0 + s),
+            [h, m, s] => Some(h * 3_600.0 + m * 60.0 + s),
+            _ => None,
+        };
+    }
+    for (suffix, mult) in [("ms", 0.001), ("min", 60.0), ("h", 3_600.0), ("s", 1.0)] {
+        if let Some(n) = v.strip_suffix(suffix) {
+            return number(n).map(|n| n * mult);
+        }
+    }
+    number(v)
+}
+
+/// An animation whose `begin` or `end` waits on another animation's `.begin`,
+/// `.end` or `.repeat(…)`: a ring of these can make a browser catch up an
+/// endless clock.
+fn syncbase(n: &Node) -> bool {
+    ["begin", "end"].iter().filter_map(|a| n.attribute(*a)).any(|v| {
+        let v = v.to_ascii_lowercase();
+        v.contains(".end") || v.contains(".begin") || v.contains(".repeat")
+    })
+}
+
+/// How many subpaths a path's `d` has: one for each `M`/`m`, and one more
+/// each time a drawing command reopens the pen after a `Z`/`z`. A subpath's
+/// end is where a round or square cap paints its disc.
+fn subpaths(d: &str) -> f64 {
+    let (mut n, mut closed, mut open) = (0u64, false, false);
+    for &c in d.as_bytes() {
+        if !c.is_ascii_alphabetic() {
+            continue;
+        }
+        match c.to_ascii_lowercase() {
+            b'm' => {
+                n += 1;
+                (closed, open) = (false, true);
+            }
+            b'z' => closed = true,
+            _ if closed || !open => {
+                n += 1;
+                (closed, open) = (false, true);
+            }
+            _ => {}
+        }
+    }
+    n as f64
+}
+
+/// The subpaths of a path whose `d` is given by CSS, `d: path("…")`, rather
+/// than the attribute. The geometry inside `path(…)` is counted the same way;
+/// anything that is not a `path()` value has no subpaths to weigh.
+fn style_subpaths(style: &str) -> f64 {
+    let Some(value) = style.split(';').filter_map(|decl| decl.split_once(':').filter(|(p, _)| p.trim().eq_ignore_ascii_case("d")).map(|(_, v)| v)).next_back() else {
+        return 0.0;
+    };
+    let Some(inside) = value.split_once('(').map(|(_, r)| r) else {
+        return 0.0;
+    };
+    subpaths(inside.trim().trim_matches(['\'', '"', ')', ' ']))
+}
+
+/// The `stroke-width` an element sets on itself, in the drawing's own units.
+/// The outer `None` means it sets none (so it inherits); `Some(None)` that it
+/// sets one that is not a plain length (a variable, `calc`, `em`, `%`) and must
+/// be taken as unknown; `Some(Some(w))` a plain width. Read once per element
+/// and handed down the tree, not walked up anew for every path. An inline
+/// `style` beats the presentation attribute, and the last of repeated
+/// declarations wins, as the cascade has it; a property is matched whole, so
+/// `-stroke-width` is not mistaken for it.
+fn own_width(n: &Node) -> Option<Option<f64>> {
+    let plain = |v: &str| {
+        let v = v.split('!').next().unwrap_or_default().trim();
+        number(v.strip_suffix("px").unwrap_or(v)).map(f64::abs)
+    };
+    if let Some(s) = n.attribute("style") {
+        // A comment or an escape can hide the property from a plain read though
+        // a browser resolves both, so such a style is taken as an unknown width
+        // and weighed at the drawing's widest line, which `widest_line` already
+        // over-approximates for exactly these (any `\` makes it unbounded).
+        if s.contains("/*") || s.contains('\\') {
+            return Some(None);
+        }
+        if let Some(v) = s.split(';').filter_map(|decl| decl.split_once(':').filter(|(p, _)| p.trim().eq_ignore_ascii_case("stroke-width")).map(|(_, v)| v)).next_back() {
+            return Some(plain(v));
+        }
+    }
+    n.attribute("stroke-width").map(plain)
+}
+
+/// An animation that runs its course again and again.
+fn repeats(n: &Node) -> bool {
+    n.has_attribute("repeatDur")
+        || n.attribute("repeatCount").is_some_and(|c| c.trim().eq_ignore_ascii_case("indefinite") || c.trim().parse::<f64>().is_ok_and(|n| n > 1.0))
+}
+
+/// A round this short, repeated or started by another animation, freezes a
+/// browser: it makes as many intervals as the page is old over the round, for
+/// every animation in the ring. Longer rounds (a tenth of this is still 1 ms)
+/// stay slow but bounded, so real step-by-step sequences are left alone.
+const FLEETING: f64 = 0.01;
+
+/// Whether an animation with so short a round that it would freeze a browser
+/// is among `nodes`.
+fn frozen(nodes: &[Node]) -> bool {
+    nodes.iter().filter(|n| moves(n)).any(|n| {
+        let round = n.attribute("dur").and_then(seconds).or_else(|| n.attribute("repeatDur").and_then(seconds));
+        round.is_some_and(|d| d < FLEETING && (repeats(n) || syncbase(n)))
+    })
+}
+
+/// Whether `s` carries the text `data:`, reading past tabs and returns as a
+/// browser does and ignoring case, without allocating — the gate before the
+/// costlier read, since almost no value holds one. The media type is not
+/// required to say `image`: a browser draws a picture from the bytes of a
+/// `data:` URL whatever type it claims, so the bytes, not the type, decide.
+fn carries_data(s: &str) -> bool {
+    const NEEDLE: &[u8] = b"data:";
+    let mut k = 0;
+    for &b in s.as_bytes() {
+        if matches!(b, b'\t' | b'\n' | b'\r') {
+            continue;
+        }
+        if b.eq_ignore_ascii_case(&NEEDLE[k]) {
+            k += 1;
+            if k == NEEDLE.len() {
+                return true;
+            }
+        } else {
+            k = usize::from(b.eq_ignore_ascii_case(&NEEDLE[0]));
+        }
+    }
+    false
+}
+
+/// The pixels the `data:` raster pictures in one attribute value or stylesheet
+/// decode to. In CSS (`css`) a URL ends at the first `)`, `"` or `'`; in an
+/// attribute the whole value is the URL and runs to its end. Tabs and returns
+/// are dropped first, as a browser drops them from a URL.
+fn scan_images(text: &str, css: bool) -> f64 {
+    if !carries_data(text) {
+        return 0.0;
+    }
+    let cleaned: String = text.chars().filter(|c| !matches!(c, '\t' | '\n' | '\r')).collect();
+    let lower = cleaned.to_ascii_lowercase();
+    let (mut px, mut from) = (0.0, 0);
+    while let Some(at) = lower[from..].find("data:").map(|i| i + from) {
+        let end = if css { cleaned[at..].find([')', '"', '\'']).map_or(cleaned.len(), |e| at + e) } else { cleaned.len() };
+        px += image_pixels(&cleaned[at..end]).unwrap_or(0.0);
+        from = end.max(at + 1);
+    }
+    px
+}
+
+/// The pixels a `data:` raster picture decodes to, read from its header. A
+/// small file can claim an enormous size in a form that unpacks, so the size
+/// is read, not the file's length. `None` for anything that is not a `data:`
+/// picture a browser unpacks (PNG, GIF, JPEG, WebP, BMP, AVIF), or a header too
+/// broken to read — a browser then draws nothing. `href` has already had its
+/// tabs and returns stripped, as a browser strips them from a URL.
+fn image_pixels(href: &str) -> Option<f64> {
+    if !href.get(..5).is_some_and(|p| p.eq_ignore_ascii_case("data:")) {
+        return None;
+    }
+    let comma = href.find(',')?;
+    let base64 = href[..comma].to_ascii_lowercase().contains(";base64");
+    let payload = &href[comma + 1..];
+    // A browser reads the body of the URL from its percent escapes first, then
+    // from base64. A JPEG's or AVIF's size can sit behind a large block of
+    // other data, so read on.
+    let head = if base64 { from_base64(payload, 131_072) } else { from_percent(payload, 131_072) };
+    let be32 = |i: usize| (0..4).try_fold(0u64, |n, k| head.get(i + k).map(|b| n << 8 | *b as u64));
+    let le32 = |i: usize| (0..4).try_fold(0u64, |n, k| head.get(i + k).map(|b| n | (*b as u64) << (8 * k as u64)));
+    let le16 = |i: usize| head.get(i).zip(head.get(i + 1)).map(|(a, b)| *a as u64 | (*b as u64) << 8);
+    let at = |o: usize, sig: &[u8]| head.len() >= o + sig.len() && &head[o..o + sig.len()] == sig;
+    let pixels = |w: Option<u64>, h: Option<u64>| w.zip(h).map(|(w, h)| w as f64 * h as f64);
+    if at(0, b"\x89PNG\r\n\x1a\n") && at(12, b"IHDR") {
+        return pixels(be32(16), be32(20));
+    }
+    if at(0, b"GIF87a") || at(0, b"GIF89a") {
+        return pixels(le16(6), le16(8));
+    }
+    if at(0, b"RIFF") && at(8, b"WEBP") {
+        return webp_pixels(&head);
+    }
+    if at(0, b"BM") {
+        // Height is signed: negative means the rows run top-down, same size.
+        let abs32 = |v: Option<u64>| v.map(|n| if n >= 0x8000_0000 { 0x1_0000_0000 - n } else { n });
+        return pixels(abs32(le32(18)), abs32(le32(22)));
+    }
+    if at(0, b"\xff\xd8") {
+        return Some(jpeg_pixels(&head));
+    }
+    // AVIF and other ISO base media: the size is in an `ispe` box.
+    if at(4, b"ftyp") {
+        let p = head.windows(4).position(|w| w == b"ispe")?;
+        return pixels(be32(p + 8), be32(p + 12));
+    }
+    None
+}
+
+/// The pixels a JPEG decodes to, from its first start-of-frame; a size read
+/// too far to reach is taken as a bomb.
+fn jpeg_pixels(b: &[u8]) -> f64 {
+    let mut i = 2;
+    while i + 9 < b.len() {
+        if b[i] != 0xff {
+            i += 1;
+            continue;
+        }
+        let marker = b[i + 1];
+        // Fill bytes and markers that carry no length of their own.
+        if marker == 0xff || matches!(marker, 0x00 | 0x01 | 0xd0..=0xd9) {
+            i += 2;
+            continue;
+        }
+        // A start-of-frame carries the size; it is not one of these three.
+        if matches!(marker, 0xc0..=0xcf) && !matches!(marker, 0xc4 | 0xc8 | 0xcc) {
+            let h = (b[i + 5] as f64) * 256.0 + b[i + 6] as f64;
+            let w = (b[i + 7] as f64) * 256.0 + b[i + 8] as f64;
+            return w * h;
+        }
+        let len = (b[i + 2] as usize) << 8 | b[i + 3] as usize;
+        if len < 2 {
+            break;
+        }
+        i += 2 + len;
+    }
+    2e8
+}
+
+/// The pixels a WebP decodes to, by its chunk's kind. `None` when it can't be
+/// read.
+fn webp_pixels(b: &[u8]) -> Option<f64> {
+    match b.get(12..16)? {
+        b"VP8X" => {
+            // Canvas width and height, each a 24-bit little-endian less one.
+            let n = |i: usize| b.get(i).zip(b.get(i + 1)).zip(b.get(i + 2)).map(|((a, b), c)| *a as u64 | (*b as u64) << 8 | (*c as u64) << 16);
+            Some((n(24)? + 1) as f64 * (n(27)? + 1) as f64)
+        }
+        b"VP8L" => {
+            let bits = b.get(21).zip(b.get(22)).zip(b.get(23)).zip(b.get(24)).map(|(((a, b), c), d)| *a as u64 | (*b as u64) << 8 | (*c as u64) << 16 | (*d as u64) << 24)?;
+            Some(((bits & 0x3fff) + 1) as f64 * ((bits >> 14 & 0x3fff) + 1) as f64)
+        }
+        b"VP8 " => {
+            let le = |i: usize| b.get(i).zip(b.get(i + 1)).map(|(a, b)| *a as u64 | (*b as u64) << 8);
+            Some((le(26)? & 0x3fff) as f64 * (le(28)? & 0x3fff) as f64)
+        }
+        _ => None,
+    }
+}
+
+/// The bytes a base64 (or base64url) text stands for, up to `bytes` of them.
+/// A `%XX` escape is read to its character first, as a browser reads a URL.
+fn from_base64(s: &str, bytes: usize) -> Vec<u8> {
+    let val = |c: u8| match c {
+        b'A'..=b'Z' => Some(c - b'A'),
+        b'a'..=b'z' => Some(c - b'a' + 26),
+        b'0'..=b'9' => Some(c - b'0' + 52),
+        b'+' | b'-' => Some(62),
+        b'/' | b'_' => Some(63),
+        _ => None,
+    };
+    let b = s.as_bytes();
+    let hex = |c: u8| char::from(c).to_digit(16);
+    let (mut out, mut acc, mut nbits, mut i) = (Vec::new(), 0u32, 0u32, 0);
+    while i < b.len() {
+        let c = match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(h), Some(l)) => {
+                i += 3;
+                (h * 16 + l) as u8
+            }
+            (c, ..) => {
+                i += 1;
+                c
+            }
+        };
+        let Some(v) = val(c) else {
+            if c == b'=' {
+                break;
+            }
+            continue;
+        };
+        acc = acc << 6 | v as u32;
+        nbits += 6;
+        if nbits >= 8 {
+            nbits -= 8;
+            out.push((acc >> nbits) as u8);
+            if out.len() >= bytes {
+                break;
+            }
+        }
+    }
+    out
+}
+
+/// The bytes a percent-encoded text stands for, up to `bytes` of them.
+fn from_percent(s: &str, bytes: usize) -> Vec<u8> {
+    let b = s.as_bytes();
+    let hex = |c: u8| char::from(c).to_digit(16);
+    let (mut out, mut i) = (Vec::new(), 0);
+    while i < b.len() && out.len() < bytes {
+        match (b[i], b.get(i + 1).copied().and_then(hex), b.get(i + 2).copied().and_then(hex)) {
+            (b'%', Some(h), Some(l)) => {
+                out.push((h * 16 + l) as u8);
+                i += 3;
+            }
+            (c, ..) => {
+                out.push(c);
+                i += 1;
+            }
+        }
+    }
+    out
+}
+
 /// `aimed`: an animation elsewhere may change what is written here.
 fn filter_steps(filter: Node, aimed: bool) -> Vec<Step> {
     let numbers = |n: &Node, a: &str| -> Vec<f64> {
@@ -677,9 +1172,12 @@ fn filter_steps(filter: Node, aimed: bool) -> Vec<Step> {
         if shares && l > 0.0 { f64::INFINITY } else { l }
     };
     let step = |flat, far, cap, reach| Some(Step { flat, far, cap, reach, around: false });
+    // The primitives are the filter's own children. Reading descendants would
+    // count those of a nested `<filter>` once for each filter it sits inside,
+    // which a deep nest multiplies without bound; each filter is read once.
     filter
-        .descendants()
-        .filter(|n| n.is_element() && n.id() != filter.id())
+        .children()
+        .filter(Node::is_element)
         .filter_map(|n| match n.tag_name().name() {
             // Looks at every pixel within its radius, for every pixel.
             "feMorphology" => Some(Step { flat: 2_000, far: 180_000.0, cap: f64::INFINITY, reach: length(&n, "radius"), around: true }),
@@ -779,8 +1277,18 @@ const VARIED: usize = 12;
 fn how(property: &str, id: &str) -> By {
     match by(property) {
         By::Once if id.is_empty() => By::Shadow,
+        // A clip, offset or shape given as a basic shape, not a `url(#…)`.
+        By::Once if is_clip(property) && id.contains('(') => By::Clip,
+        // A variable holding a basic shape, used in a clip from anywhere.
+        By::Corner if property.starts_with("--") && (id.contains("polygon(") || id.contains("path(") || id.contains("shape(")) => By::Clip,
         how => how,
     }
+}
+
+/// A property whose value may be a basic shape (`polygon(…)`, `path(…)`) given
+/// to each element it reaches, not only a `url(#…)`.
+fn is_clip(property: &str) -> bool {
+    matches!(property, "clip-path" | "-webkit-clip-path" | "offset-path" | "shape-outside")
 }
 
 /// Stands for a character that an escape keeps from having its meaning.
@@ -954,6 +1462,14 @@ fn shown(property: &str, value: &str) -> Option<Vec<String>> {
     if by(property) == By::Dash {
         ids.push(value.to_owned());
     }
+    // A basic-shape clip carries its points; a `url(#…)` one is a reference.
+    // A variable may hold the shape and be used in a clip from anywhere.
+    if is_clip(property) || property.starts_with("--") {
+        let lower = value.to_ascii_lowercase();
+        if lower.contains("polygon(") || lower.contains("path(") || lower.contains("shape(") {
+            ids.push(value.to_owned());
+        }
+    }
     // One for each shadow or gradient in the list.
     let lower = value.to_ascii_lowercase();
     let gradients = lower.matches("gradient(").count();
@@ -1078,7 +1594,7 @@ fn pieces<'a>(s: &'a str, separators: &[u8]) -> Vec<(&'a str, u8)> {
 }
 
 /// What a style that shows something, or is slow to draw, has in it.
-const WORDS: [&str; 9] = ["url", "filter", "opacity", "mix-blend", "mask", "dasharray", "shadow", "gradient(", "--"];
+const WORDS: [&str; 12] = ["url", "filter", "opacity", "mix-blend", "mask", "dasharray", "shadow", "gradient(", "--", "clip-path", "offset-path", "shape-outside"];
 
 /// Could this style show anything, or hide that it does?
 fn plain(css: &str) -> bool {
@@ -1521,5 +2037,235 @@ mod tests {
         // Inkscape: a scaled layer with outlines.
         let layer = format!("<g transform='matrix(0.99 0 0 0.99 1 2)'>{}</g>", "<path d='m 10,10 c 5,5 60,5 90,60 z' style='filter:url(#f);fill:#333'/>".repeat(10));
         assert!(filtered("x='-.012' width='1.024' y='-.012' height='1.024'", "<feMorphology radius='1.5'/><feGaussianBlur stdDeviation='2'/>", &layer, 4) < limit);
+    }
+
+    #[test]
+    fn animations_with_a_round_too_short_to_draw_are_refused() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        // SC-353: a ring of animations that start each other with a sub-ms round
+        // freezes a browser. The animations are children of the shape, so the
+        // file has no `#`, `&` or `\` and must not slip past the early exit.
+        let ring: String = (0..100).map(|i| format!("<set attributeName='x' to='0' dur='0.000001s' begin='a{}.end;0s' id='a{i}'/>", (i + 1) % 100)).collect();
+        assert_eq!(of(&format!("<rect width='10' height='10'>{ring}</rect>")), u64::MAX, "a ring, no reference");
+        // SC-354: the same round repeated without end costs quadratic time.
+        let many = "<animate attributeName='x' from='0' to='9' dur='0.000001s' repeatCount='indefinite'/>".repeat(1_000);
+        assert_eq!(of(&format!("<rect width='10' height='10'>{many}</rect>")), u64::MAX, "a fleeting indefinite round");
+        // A clock written with a colon is a time too.
+        let clock = "<animate attributeName='x' dur='00:00.000001' repeatCount='indefinite'/>".repeat(1_000);
+        assert_eq!(of(&format!("<rect width='10' height='10'>{clock}</rect>")), u64::MAX, "a colon clock");
+        // What people write: a spinner's round is a second; a single short round
+        // that neither repeats nor is started by another is harmless; and a real
+        // step-by-step sequence of hundredths of a second is not a freeze.
+        assert!(of("<g><animateTransform attributeName='transform' type='rotate' values='0;360' dur='1s' repeatCount='indefinite'/><rect width='9' height='9'/></g>") < limit);
+        assert!(of(&format!("<rect width='10' height='10'>{}</rect>", "<set attributeName='x' to='1' dur='0.000001s'/>".repeat(1_000))) < limit, "a brief one-shot");
+        let seq: String = (1..20).map(|i| format!("<set id='s{i}' attributeName='x' to='{i}' dur='0.02s' begin='s{}.end'/>", i - 1)).collect();
+        assert!(of(&format!("<rect width='9' height='9'><set id='s0' attributeName='x' to='0' dur='0.02s'/>{seq}</rect>")) < limit, "a short sequence");
+    }
+
+    #[test]
+    fn a_dash_list_given_to_many_elements_is_read_once() {
+        // SC-356: a rule gives one list to every element of a class; it is the
+        // same text each time, so it is measured once, not once per element —
+        // and a list refused for its length is not hashed per element first.
+        let big = |parts: usize, elements: usize| format!("{SVG}<style>.d{{stroke-dasharray:{}}}</style>{}</svg>", "1 ".repeat(parts), "<path class='d' d='M0 0h5' stroke='#000'/>".repeat(elements));
+        let start = std::time::Instant::now();
+        assert_eq!(weight(&big(100_000, 20_000)), u64::MAX, "too many parts");
+        weight(&big(500, 20_000));
+        assert!(start.elapsed().as_secs() < 8, "{:?}", start.elapsed());
+        // Nor may a rule's huge `url(#id)`, shared by every element of a class,
+        // be hashed once per element — not even when a long real id elsewhere
+        // makes the length guard permissive: each id is resolved once, by the
+        // pointer the class shares.
+        let huge = "A".repeat(200_000);
+        let other = "B".repeat(200_000);
+        let shared = format!("{SVG}<style>rect{{fill:url(#{other})}}</style><g id='{huge}'/>{}</svg>", "<rect/>".repeat(20_000));
+        let start = std::time::Instant::now();
+        weight(&shared);
+        assert!(start.elapsed().as_secs() < 8, "a huge id per element: {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn many_tiny_subpaths_with_a_wide_round_line_are_weighed() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        // SC-350: each subpath paints a disc as wide as the line.
+        let d: String = (0..30_000).map(|i| format!("M{} {}z", (i * 37) % 1280, (i * 91) % 800)).collect();
+        let wide = |extra: &str| of(&format!("<path d='{d}' stroke='#000' stroke-width='1000' stroke-linecap='{extra}'/>"));
+        assert!(wide("round") > limit, "{}", wide("round"));
+        // The cap may be in any case, or set on a `use`, or the subpaths may be
+        // implicit, reopened after a `z` without a new `M`.
+        assert!(wide("ROUND") > limit, "an uppercase cap");
+        assert!(of(&format!("<defs><path id='p' d='{d}' stroke='#000' stroke-width='1000'/></defs><use href='#p' stroke-linecap='round'/>")) > limit, "a cap on a use");
+        let implicit: String = std::iter::once(String::from("M0 0")).chain((0..30_000).map(|i| format!("z l{} {}", i % 9 + 1, i % 7 + 1))).collect::<Vec<_>>().join(" ");
+        assert!(of(&format!("<path d='{implicit}' stroke='#000' stroke-width='1000' stroke-linecap='round'/>")) > limit, "implicit subpaths");
+        // The wide line may come from a rule or an animation, not the element's
+        // own attribute; the caps are then weighed at the drawing's widest line.
+        assert!(of(&format!("<style>.w{{stroke-width:1500;stroke-linecap:round}}</style><path class='w' d='{d}' stroke='#000'/>")) > limit, "width from a rule");
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round'><animate attributeName='stroke-width' to='1500' dur='1s'/></path>")) > limit, "width from an animation");
+        assert!(of(&format!("<defs><path id='q' d='{d}' stroke='#000' stroke-linecap='round'/></defs><use href='#q' stroke-width='1500'/>")) > limit, "width from a use");
+        assert!(of(&format!("<defs><path id='q2' d='{d}' stroke='#000' stroke-linecap='round'/></defs><g stroke-width='1500'><use href='#q2'/></g>")) > limit, "width from a use's ancestor");
+        // An inline style beats the attribute, the last declaration wins, and
+        // `-stroke-width` is not the property; a wide width behind any of these
+        // is charged, not the narrow decoy.
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' stroke-width='1' style='stroke-width:1500'/>")) > limit, "style over attribute");
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' style='stroke-width:1;stroke-width:1500'/>")) > limit, "last declaration wins");
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' style='x-stroke-width:1;stroke-width:1500'/>")) > limit, "a look-alike property");
+        // A comment or an escape hiding the width from a plain read is weighed
+        // at the drawing's widest line, which is wide here, not the decoy 1.
+        for style in ["/**/stroke-width:1500", "stroke-width/**/:1500", "stroke\\-width:1500", "stroke-w\\69dth:1500", "stroke-width:1;/*x*/stroke-width:1500"] {
+            assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' stroke-width='1' style='{style}'/>")) > limit, "hidden width: {style}");
+        }
+        // The round cap itself may be hidden by an escape in an inline style or
+        // given through a `var()`, but it still draws, so it is still weighed.
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-width='1500' style='stroke-linec\\61p:round'/>")) > limit, "an escaped cap property");
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-width='1500' style='stroke-linecap:ro\\75nd'/>")) > limit, "an escaped cap value");
+        assert!(of(&format!("<path d='{d}' stroke='#000' style='stroke-width:1500;stroke-linec\\61p:round'/>")) > limit, "a width and escaped cap in one style");
+        assert!(of(&format!("<g style='--c:round'><path d='{d}' stroke='#000' stroke-width='1500' style='stroke-linecap:var(--c)'/></g>")) > limit, "a cap through a var");
+        assert!(of(&format!("<style>svg{{--c:round}}</style><path d='{d}' stroke='#000' stroke-width='1500' style='stroke-linecap:var(--c)'/>")) > limit, "a cap through a var from a sheet");
+        // A `var()`, or any value other than `butt`, in the `stroke-linecap`
+        // ATTRIBUTE (not a style) may still resolve to a round cap, so only
+        // `butt` is trusted there; anything else is weighed as possibly round.
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-width='1500' stroke-linecap='var(--c)'/>")) > limit, "a cap through a var in the attribute");
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-width='1500' stroke-linecap=''/>")) > limit, "an empty cap attribute is not trusted as butt");
+        // The geometry may be given by CSS `d` instead of the attribute.
+        let css_d: String = (0..30_000).map(|i| format!("M{} {}z", (i * 37) % 1280, (i * 91) % 800)).collect();
+        assert!(of(&format!("<path stroke='#000' stroke-width='1000' stroke-linecap='round' style=\"d:path('{css_d}')\"/>")) > limit, "geometry in a CSS d");
+        // Fewer subpaths, a route's narrow line, or a narrow line beside an
+        // unreadable one elsewhere, all stay light.
+        let few: String = (0..10_000).map(|i| format!("M{} {}z", (i * 37) % 1280, (i * 91) % 800)).collect();
+        assert!(of(&format!("<path d='{few}' stroke='#000' stroke-width='1000' stroke-linecap='round'/>")) < limit, "fewer");
+        assert!(of(&"<path d='M0 0l90 40 60 70 80-20' stroke-width='4' stroke-linecap='round' stroke-dasharray='0 8'/>".repeat(500)) < limit / 4, "a dotted route");
+        let map: String = (0..3_000).map(|i| format!("M{} {}z", i % 1280, i % 800)).collect();
+        assert!(of(&format!("<circle r='1' stroke-width='var(--w)'/><path d='{map}' stroke='#000' stroke-width='1' stroke-linecap='round'/>")) < limit, "a narrow line by an unreadable one");
+    }
+
+    #[test]
+    fn a_basic_shape_clip_on_many_elements_is_weighed() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let polygon = (0..2_000).map(|i| format!("{}% {}%", i % 100, (i * 3) % 100)).collect::<Vec<_>>().join(",");
+        let of = |css: &str, n: usize| weight(&format!("<svg viewBox='0 0 1280 800'><style>{css}</style>{}</svg>", "<rect width='1280' height='800' fill='red'/>".repeat(n)));
+        let start = std::time::Instant::now();
+        assert!(of(&format!("rect{{clip-path:polygon({polygon})}}"), 1_000) > limit, "a polygon");
+        assert!(start.elapsed().as_secs() < 8, "not per element: {:?}", start.elapsed());
+        assert!(of(&format!("rect{{clip-path:polygon({polygon})}}"), 1) < limit, "one");
+        // Hidden in a variable, or written as `shape()`: still found.
+        assert!(of(&format!("rect{{--c:polygon({polygon});clip-path:var(--c)}}"), 1_000) > limit, "a variable");
+        let shape = (0..2_000).map(|i| format!("line to {}% {}%", i % 100, (i * 3) % 100)).collect::<Vec<_>>().join(",");
+        assert!(of(&format!("rect{{clip-path:shape(from 0 0,{shape})}}"), 1_000) > limit, "a shape()");
+        // A reference to a real clip is still only read once.
+        let url = format!("{SVG}<clipPath id='c'><rect/></clipPath>{}</svg>", "<rect clip-path='url(#c)'/>".repeat(1_000));
+        assert!(weight(&url) < limit / 4, "{}", weight(&url));
+    }
+
+    #[test]
+    fn a_path_walked_by_many_animations_is_weighed() {
+        // SC-352: each animateMotion makes a browser walk the whole path again.
+        let of = |segments: usize, anims: usize| {
+            let path = format!("<path id='p' d='M0 0{}' fill='none'/>", "l.01 .01".repeat(segments));
+            let moved = "<circle r='3'><animateMotion dur='5s' repeatCount='indefinite'><mpath href='#p'/></animateMotion></circle>".repeat(anims);
+            weight(&format!("<svg viewBox='0 0 1280 800'>{path}{moved}</svg>"))
+        };
+        assert!(of(100_000, 1_000) > crate::limits::MAX_SLIDE_WEIGHT, "{}", of(100_000, 1_000));
+        // A short path, or a plain `path=` on each, stays light.
+        assert!(of(20_000, 1_000) < crate::limits::MAX_SLIDE_WEIGHT, "{}", of(20_000, 1_000));
+        let plain = format!("<svg viewBox='0 0 1280 800'>{}</svg>", "<circle r='3'><animateMotion dur='5s' path='M0 0L100 100'/></circle>".repeat(1_000));
+        assert!(weight(&plain) < crate::limits::MAX_SLIDE_WEIGHT / 4, "{}", weight(&plain));
+    }
+
+    /// Base64 of some bytes, and the header of a `w`×`h` picture of each kind.
+    fn base64(bytes: &[u8]) -> String {
+        let set = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+        let mut out = String::new();
+        for c in bytes.chunks(3) {
+            let n = (c[0] as u32) << 16 | (*c.get(1).unwrap_or(&0) as u32) << 8 | *c.get(2).unwrap_or(&0) as u32;
+            for k in 0..4 {
+                out.push(if k <= c.len() { set[(n >> (18 - 6 * k) & 63) as usize] as char } else { '=' });
+            }
+        }
+        out
+    }
+
+    fn png_bytes(w: u32, h: u32) -> Vec<u8> {
+        let mut b = vec![0x89, b'P', b'N', b'G', b'\r', b'\n', 0x1a, b'\n', 0, 0, 0, 13, b'I', b'H', b'D', b'R'];
+        b.extend_from_slice(&w.to_be_bytes());
+        b.extend_from_slice(&h.to_be_bytes());
+        b.extend_from_slice(&[8, 0, 0, 0, 0]);
+        b
+    }
+
+    fn png(w: u32, h: u32) -> String {
+        base64(&png_bytes(w, h))
+    }
+
+    fn bmp(w: u32, h: u32) -> String {
+        let mut b = vec![b'B', b'M', 0, 0, 0, 0, 0, 0, 0, 0, 54, 0, 0, 0, 40, 0, 0, 0];
+        b.extend_from_slice(&w.to_le_bytes());
+        b.extend_from_slice(&h.to_le_bytes());
+        base64(&b)
+    }
+
+    #[test]
+    fn a_raster_picture_is_weighed_by_the_pixels_it_decodes_to() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 100 100'>{body}</svg>"));
+        let img = |href: &str| of(&format!("<image width='100' height='100' href='{href}'/>"));
+        // SC-355: a bomb unpacks to gigabytes of memory; one is enough to refuse.
+        assert!(img(&format!("data:image/png;base64,{}", png(20_000, 20_000))) > limit, "a png bomb");
+        // A picture people really embed is light.
+        assert!(img(&format!("data:image/png;base64,{}", png(2_000, 2_000))) < limit, "a real png");
+        let bomb = png(20_000, 20_000);
+        // Hidden behind a decoy in another href, in a percent escape, in an
+        // feImage, or as a BMP: all are found.
+        assert!(of(&format!("<image width='100' height='100' xlink:href='data:image/png;base64,{}' href='data:image/png;base64,{bomb}'/>", png(1, 1))) > limit, "a decoy href");
+        assert!(img(&format!("data:image/png;base64,{}", bomb.replacen('i', "%69", 1))) > limit, "a percent escape");
+        assert!(of(&format!("<filter id='f'><feImage href='data:image/png;base64,{bomb}'/></filter><rect filter='url(#f)' width='100' height='100'/>")) > limit, "an feImage");
+        assert!(img(&format!("data:image/bmp;base64,{}", bmp(20_000, 20_000))) > limit, "a bmp bomb");
+        // A browser draws the bytes whatever media type the URL claims, or with
+        // none at all, so the type is not trusted — the magic bytes decide.
+        assert!(img(&format!("data:;base64,{bomb}")) > limit, "no media type");
+        assert!(img(&format!("data:application/octet-stream;base64,{bomb}")) > limit, "a lying media type");
+        // A browser resolves entities before reading the URL, and strips tabs
+        // and returns, so a scheme split by an entity and a payload split by a
+        // newline entity are still read.
+        assert!(img(&format!("d&#97;ta:image/png;base64,{bomb}")) > limit, "an entity in the scheme");
+        assert!(img(&format!("data:image/png;base64,{}&#10;{}", &bomb[..8], &bomb[8..])) > limit, "a newline entity in the payload");
+        // A percent body ends only at the URL's end, not at a `)` byte in it, so
+        // a header whose size bytes are literal `)` (0x29) is read, not cut off.
+        let parens: String = png_bytes(0x2929, 0x2929).iter().map(|&b| if b == 0x29 { String::from(")") } else { format!("%{b:02X}") }).collect();
+        assert!(img(&format!("data:image/png,{parens}")) > limit, "a parenthesis in a percent body");
+    }
+
+    #[test]
+    fn deeply_nested_elements_are_read_in_linear_time() {
+        // A `<style>`, a `<filter>` or an ancestor's style read once each, not
+        // once for every element it encloses: nesting them must not multiply
+        // the work by the depth. Each of these would be seconds and gigabytes
+        // if a nest were walked for every element it wraps; all stay quick.
+        let open = |tag: &str, n: usize| tag.repeat(n);
+        let start = std::time::Instant::now();
+        // A stylesheet inside 250 nested `<style>` is read once, not 250 times.
+        let css = "a{fill:red}".repeat(8_000);
+        weight(&format!("{SVG}{}{css}{}</svg>", open("<style>", 250), open("</style>", 250)));
+        // 250 nested `<filter>` around a crowd of primitives, read once.
+        weight(&format!("{SVG}{}{}{}</svg>", open("<filter>", 250), "<feFlood/>".repeat(200_000), open("</filter>", 250)));
+        // A path's inherited width is not re-walked up 250 deep ancestors each.
+        let groups = open("<g style='fill:red;stroke:none'>", 250);
+        weight(&format!("{SVG}<style>path{{stroke-linecap:round}}</style>{groups}{}{}</svg>", "<path d='M0 0'/>".repeat(8_000), open("</g>", 250)));
+        assert!(start.elapsed().as_secs() < 10, "{:?}", start.elapsed());
+    }
+
+    #[test]
+    fn a_mermaid_flowchart_is_light_and_a_short_dash_is_not_a_free_pass() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        // SC-357: a start or end marker is one vertex, so a flowchart is light.
+        let marker = "<defs><marker id='arr' class='marker' viewBox='0 0 10 10' refX='5' refY='5' markerUnits='userSpaceOnUse' markerWidth='8' markerHeight='8' orient='auto'><path d='M 0 0 L 10 5 L 0 10 z' style='stroke-width: 1; stroke-dasharray: 1, 0;'/></marker></defs>";
+        let edges: String = (0..50).map(|i| format!("<path d='M{i} 0 L100 100 L200 50 L300 150' class='flowchart-link' marker-end='url(#arr)' style='fill:none'/><rect x='{i}' width='40' height='20'/>", i = i * 5)).collect();
+        assert!(of(&format!("{marker}{edges}")) < limit, "a flowchart: {}", of(&format!("{marker}{edges}")));
+        // But a short dash with a zero gap still draws a dash per step, so a tiny
+        // one on a long wide line is not treated as a free solid line.
+        let bypass = of("<path d='M0 0H1280' stroke='#000' stroke-width='40' stroke-dasharray='0.01 0'/>");
+        assert!(bypass > limit, "a zero-gap dash: {bypass}");
     }
 }
