@@ -973,7 +973,11 @@ fn own_width(n: &Node) -> Option<Option<f64>> {
         // A style whose strings or brackets do not close cannot be split the
         // way a browser would, so its width is unknown too.
         let Some(decls) = declarations(s) else { return Some(None) };
-        let mut widths = decls.into_iter().filter(|(p, _)| p.trim().eq_ignore_ascii_case("stroke-width")).map(|(_, v)| v);
+        // The property name is trimmed of ASCII CSS whitespace only: a
+        // non-ASCII space is part of the identifier in CSS, so `\u{a0}stroke-width`
+        // is a different (dropped) property, not a later stroke-width that would
+        // win the cascade over an earlier real one.
+        let mut widths = decls.into_iter().filter(|(p, _)| p.trim_matches(|c: char| c.is_ascii_whitespace()).eq_ignore_ascii_case("stroke-width")).map(|(_, v)| v);
         let last = widths.next_back();
         // An `!important` stroke-width wins the cascade whatever its order, which
         // a plain last-declaration read would miss, so a style with one is taken
@@ -2282,6 +2286,13 @@ mod tests {
         assert!(path("style='stroke-width:2000;stroke-width:\u{a0}1'") > limit, "a non-breaking space before the number");
         assert!(path("style='stroke-width:2000;stroke-width:1\u{2003}'") > limit, "an em space after the number");
         assert!(under("stroke-width='1 px'") > limit, "a space before the unit in an attribute");
+        // SC-367: a non-ASCII space in the property NAME is part of the ident in
+        // CSS, so the declaration is a different (dropped) property, not a later
+        // stroke-width that would win over the earlier real 2000.
+        assert!(path("style='stroke-width:2000;\u{a0}stroke-width:1'") > limit, "a non-breaking space before the property name");
+        assert!(path("style='stroke-width:2000;stroke-width\u{a0}:1'") > limit, "a non-breaking space after the property name");
+        assert!(path("style='stroke-width:2000;\u{2003}stroke-width:1'") > limit, "an em space before the property name");
+        assert!(path("style='stroke-width:2000; stroke-width : 1 '") < limit, "ASCII whitespace around the property still matches, last wins");
         // SC-364 / SC-365: an unquoted `url(...)` ends at its first `)` and does
         // not nest, which hand-written tokenizing kept getting wrong (`url(a(b)`,
         // `#url(`, `@url(`). So any inline style holding `url(`, in any case, is
