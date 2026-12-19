@@ -610,7 +610,7 @@ fn count(doc: &Document) -> Option<u64> {
     // as a possible round cap, since only `butt` is certainly not round.
     let round_any = sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style"))).any(|s| {
         let l = s.to_ascii_lowercase();
-        l.contains("linecap") && (l.contains("round") || l.contains("square") || l.contains("var("))
+        l.contains("linecap") && (l.contains("round") || l.contains("square") || l.contains("var(") || maybe_round_cap(&l))
     }) || nodes.iter().any(|n| n.attribute("stroke-linecap").is_some_and(|v| !v.trim().eq_ignore_ascii_case("butt")))
         || nodes.iter().filter_map(|n| n.attribute("style")).any(|s| s.contains('\\'))
         // An animation may set the cap itself; anything but `butt` may be round.
@@ -643,7 +643,14 @@ fn count(doc: &Document) -> Option<u64> {
     // A rule may give paths a CSS `d`; the most subpaths any sheet gives is
     // taken for every path, as a rule's reach is not worked out here.
     let sheet_d = sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style"))).map(sheet_subpaths).fold(0.0, f64::max);
+    // A CSS `d` that a substitution function (`attr()`, `env()`, `if()`, ...)
+    // supplies from outside the text cannot be counted, so it is the worst case.
+    let css_texts = || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style")));
+    let reads = css_texts().map(d_reads).fold(DReads::default(), DReads::merge);
     let mut part = 0.0;
+    if reads.unknown() && nodes.iter().any(|n| n.tag_name().name() == "path") {
+        part += crate::limits::MAX_SLIDE_WEIGHT as f64 * 2.0;
+    }
     for (i, n) in nodes.iter().enumerate() {
         dashes[i] = Dash::closer(dashes[i].or(any_dash), parents[i].and_then(|p| dashes[p]));
         free[i] |= parents[i].is_some_and(|p| free[p]);
@@ -907,6 +914,89 @@ fn style_subpaths(style: &str) -> f64 {
         return 0.0;
     };
     subpaths(inside.trim().trim_matches(['\'', '"', ')', ' ']))
+}
+
+/// Whether a stylesheet or inline style gives `stroke-linecap` a value that is
+/// not confidently `butt`. Every `linecap` property found is read up to the end
+/// of its declaration; its value must be exactly `butt` (case and `!important`
+/// aside) to be trusted. A substitution function (`attr()`, `env()`, `if()`,
+/// `first-valid()`, `var()`, any `name(`) or any other keyword may be round, so
+/// it is taken as possibly round. Linear: each declaration is read once.
+fn maybe_round_cap(l: &str) -> bool {
+    let mut from = 0;
+    while let Some(at) = l[from..].find("linecap") {
+        let start = from + at + "linecap".len();
+        let end = l[start..].find([';', '}']).map_or(l.len(), |e| start + e);
+        if let Some((_, value)) = l[start..end].split_once(':') {
+            let value = value.split('!').next().unwrap_or("").trim_matches(|c: char| c.is_ascii_whitespace());
+            if value != "butt" {
+                return true;
+            }
+        }
+        from = end.max(start);
+    }
+    false
+}
+
+/// What the declarations of a style or sheet say about a CSS `d`.
+#[derive(Default)]
+struct DReads {
+    /// A `d` whose value holds a function other than `path()` and `var()`, or
+    /// an escape: its geometry comes from outside the text.
+    direct: bool,
+    /// A `d` that reads a `var()`.
+    var: bool,
+    /// A custom property that holds `attr()`, `env()`, `if()` or `first-valid()`.
+    tainted: bool,
+}
+
+impl DReads {
+    fn merge(self, o: DReads) -> DReads {
+        DReads { direct: self.direct || o.direct, var: self.var || o.var, tainted: self.tainted || o.tainted }
+    }
+
+    /// The geometry cannot be counted: a `d` takes a function's result, or a
+    /// variable that may hold one.
+    fn unknown(&self) -> bool {
+        self.direct || self.var && self.tainted
+    }
+}
+
+/// The names of the functions called in a value.
+fn calls_in(value: &str) -> Vec<&str> {
+    value
+        .match_indices('(')
+        .map(|(i, _)| {
+            let head = &value[..i];
+            &head[head.rfind(|c: char| !(c.is_ascii_alphanumeric() || c == '-' || c == '_')).map_or(0, |p| p + 1)..]
+        })
+        .collect()
+}
+
+/// Read `css` (comments removed) declaration by declaration, once.
+fn d_reads(css: &str) -> DReads {
+    let mut out = DReads::default();
+    let mut clean = String::with_capacity(css.len());
+    let mut rest = css;
+    while let Some(at) = rest.find("/*") {
+        clean.push_str(&rest[..at]);
+        clean.push(' ');
+        rest = rest[at + 2..].find("*/").map_or("", |e| &rest[at + 2 + e + 2..]);
+    }
+    clean.push_str(rest);
+    let l = clean.to_ascii_lowercase();
+    for decl in l.split([';', '{', '}']) {
+        let Some((prop, value)) = decl.split_once(':') else { continue };
+        let prop = prop.trim_matches(|c: char| c.is_ascii_whitespace());
+        if prop.starts_with("--") {
+            out.tainted |= calls_in(value).iter().any(|f| matches!(*f, "attr" | "env" | "if" | "first-valid"));
+        } else if prop == "d" || prop.contains('\\') {
+            let calls = calls_in(value);
+            out.var |= calls.contains(&"var");
+            out.direct |= prop.contains('\\') || value.contains('\\') || calls.iter().any(|f| !matches!(*f, "path" | "var"));
+        }
+    }
+    out
 }
 
 /// The most subpaths in any `path("…")` function found anywhere in `css`,
@@ -2348,6 +2438,38 @@ mod tests {
         // Setting it to `butt`, or animating something else, stays light.
         assert!(set("<set attributeName='stroke-linecap' to='butt'/>") < limit, "butt");
         assert!(set("<set attributeName='opacity' to='round'/>") < limit, "another attribute");
+    }
+
+    #[test]
+    fn a_cap_or_geometry_from_a_substitution_function_is_weighed_sc368() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        let d: String = (0..30_000).map(|i| format!("M{} {}z", (i * 37) % 1280, (i * 91) % 800)).collect();
+        // The cap comes from a function, in an inline style or a sheet.
+        for f in ["attr(data-c type(*))", "attr(data-c)", "env(x, round)", "if(style(--a: 1): round; else: butt)", "first-valid(round, butt)", "var(--c)", "ATTR(data-c)"] {
+            assert!(of(&format!("<path data-c='round' d='{d}' stroke='#000' style='stroke-width:2000;stroke-linecap:{f}'/>")) > limit, "inline cap {f}");
+            assert!(of(&format!("<style>path{{stroke-linecap:{f}}}</style><path data-c='round' stroke-width='2000' d='{d}' stroke='#000'/>")) > limit, "sheet cap {f}");
+        }
+        // A variable that reads an attribute.
+        assert!(of(&format!("<path data-c='round' d='{d}' stroke='#000' style='--c:attr(data-c type(*));stroke-width:2000;stroke-linecap:var(--c)'/>")) > limit, "var by attr");
+        // The geometry comes from an attribute or the environment.
+        let big = format!("path('{d}')");
+        for f in ["attr(data-d type(*))", "attr(data-d)", "env(x)", "if(style(--a: 1): none; else: none)", "first-valid(none)", "url(#x)"] {
+            assert!(of(&format!("<path data-d=\"{big}\" stroke='#000' stroke-linecap='round' style='stroke-width:2000;d:{f}'/>")) > limit, "inline d {f}");
+            assert!(of(&format!("<style>path{{d:{f}}}</style><path data-d=\"{big}\" stroke='#000' stroke-linecap='round' stroke-width='2000'/>")) > limit, "sheet d {f}");
+        }
+        assert!(of(&format!("<path data-d=\"{big}\" stroke='#000' stroke-linecap='round' style='--x:attr(data-d type(*));stroke-width:2000;d:var(--x)'/>")) > limit, "d by var by attr");
+        assert!(of(&format!("<path data-d=\"{big}\" stroke='#000' stroke-linecap='round' style='stroke-width:2000;d/**/:attr(data-d type(*))'/>")) > limit, "d hidden by a comment");
+        // Controls: butt stays light, an honest drawing with a function on a
+        // colour stays light, and round or square literals are still charged.
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-width='2000' style='stroke-linecap:butt'/>")) < limit, "butt");
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-width='2000' style='stroke-linecap: BUTT !important'/>")) < limit, "butt, loud");
+        assert!(of(&format!("<style>path{{stroke-linecap:butt}}</style><path d='{d}' stroke='#000' stroke-width='2000'/>")) < limit, "butt in a sheet");
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-width='2000' style='stroke-linecap:round'/>")) > limit, "round");
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-width='2000' style='stroke-linecap:square'/>")) > limit, "square");
+        let honest = "<style>path{fill:var(--c);stroke:attr(data-s type(*));stroke-linecap:butt}svg{--c:red}</style><path data-s='blue' d='M0 0h100v100z' stroke-width='2'/><path d='M5 5h9' style='fill:rgb(1,2,3);stroke:env(x,red);stroke-linecap:butt'/>";
+        assert!(of(honest) < limit / 100, "honest functions on colours");
+        assert!(of("<path d='M0 0h10' stroke-width='2' style='d:path(\"M0 0h5\")'/>") < limit / 100, "a plain css d");
     }
 
     #[test]
