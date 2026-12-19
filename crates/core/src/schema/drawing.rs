@@ -612,7 +612,12 @@ fn count(doc: &Document) -> Option<u64> {
         let l = s.to_ascii_lowercase();
         l.contains("linecap") && (l.contains("round") || l.contains("square") || l.contains("var("))
     }) || nodes.iter().any(|n| n.attribute("stroke-linecap").is_some_and(|v| !v.trim().eq_ignore_ascii_case("butt")))
-        || nodes.iter().filter_map(|n| n.attribute("style")).any(|s| s.contains('\\'));
+        || nodes.iter().filter_map(|n| n.attribute("style")).any(|s| s.contains('\\'))
+        // An animation may set the cap itself; anything but `butt` may be round.
+        || nodes.iter().filter(|n| moves(n)).any(|n| {
+            n.attribute("attributeName").is_some_and(|a| a.trim().eq_ignore_ascii_case("stroke-linecap"))
+                && ["values", "to", "from", "by"].iter().filter_map(|a| n.attribute(*a)).flat_map(|v| v.split(';')).any(|v| !v.trim().eq_ignore_ascii_case("butt"))
+        });
     // When a rule or an animation sets the line width, or a `use` instances a
     // shape, an element's own attribute cannot be trusted for its width (a rule
     // overrides it, an animation changes it, and a `use` carries the width of
@@ -635,6 +640,9 @@ fn count(doc: &Document) -> Option<u64> {
         }
         w
     };
+    // A rule may give paths a CSS `d`; the most subpaths any sheet gives is
+    // taken for every path, as a rule's reach is not worked out here.
+    let sheet_d = sheets.iter().map(|s| sheet_subpaths(s)).fold(0.0, f64::max);
     let mut part = 0.0;
     for (i, n) in nodes.iter().enumerate() {
         dashes[i] = Dash::closer(dashes[i].or(any_dash), parents[i].and_then(|p| dashes[p]));
@@ -663,7 +671,7 @@ fn count(doc: &Document) -> Option<u64> {
             if name == "path" && round_any {
                 // The geometry may be in the `d` attribute or in a CSS `d`; take
                 // whichever has more subpaths, and any an animation adds.
-                let geom = n.attribute("d").map_or(0.0, subpaths).max(n.attribute("style").map_or(0.0, style_subpaths));
+                let geom = n.attribute("d").map_or(0.0, subpaths).max(n.attribute("style").map_or(0.0, style_subpaths)).max(sheet_d);
                 let count = geom + morphed.get(&i).copied().unwrap_or(0.0);
                 let width = if styled_width { None } else { widths[i] };
                 part += areas.caps(i, free[i], on_screen, count, width);
@@ -899,6 +907,14 @@ fn style_subpaths(style: &str) -> f64 {
         return 0.0;
     };
     subpaths(inside.trim().trim_matches(['\'', '"', ')', ' ']))
+}
+
+/// The most subpaths a `d: path("…")` declared anywhere in a style sheet has.
+fn sheet_subpaths(sheet: &str) -> f64 {
+    sheet
+        .split(['{', '}', ';'])
+        .filter_map(|piece| piece.split_once(':').filter(|(p, _)| p.trim().eq_ignore_ascii_case("d")).map(|(_, v)| style_subpaths(&format!("d:{v}"))))
+        .fold(0.0, f64::max)
 }
 
 /// The `stroke-width` an element sets on itself, in the drawing's own units.
@@ -2138,6 +2154,30 @@ mod tests {
         assert!(of(&"<path d='M0 0l90 40 60 70 80-20' stroke-width='4' stroke-linecap='round' stroke-dasharray='0 8'/>".repeat(500)) < limit / 4, "a dotted route");
         let map: String = (0..3_000).map(|i| format!("M{} {}z", i % 1280, i % 800)).collect();
         assert!(of(&format!("<circle r='1' stroke-width='var(--w)'/><path d='{map}' stroke='#000' stroke-width='1' stroke-linecap='round'/>")) < limit, "a narrow line by an unreadable one");
+    }
+
+    #[test]
+    fn a_cap_or_geometry_given_by_a_sheet_or_an_animation_is_weighed() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        // SC-358: a rule's `d: path()` hides the subpaths from the attribute.
+        let dots = "M0 0h0".repeat(100);
+        let bomb = |sheet: &str| of(&format!("<style>{sheet}</style>{}", "<path stroke-width='2000' stroke-linecap='round' d='M0 0'/>".repeat(447)));
+        assert!(bomb(&format!("path{{d:path('{dots}')}}")) > limit, "a rule's d");
+        assert!(bomb(&format!(".a{{d:path(\"{dots}\")}}")) > limit, "a rule's d, double quotes");
+        // The same sheet without the big `d`, and a small one, stay light.
+        assert!(bomb("path{fill:red}") < limit / 4, "no d in the sheet");
+        assert!(bomb("path{d:path('M0 0h0')}") < limit / 4, "a small d in the sheet");
+        // SC-359: an animation sets the cap.
+        let many: String = "M0 0h0".repeat(500);
+        let set = |anim: &str| of(&format!("<g>{anim}{}</g>", format!("<path stroke-width='2000' d='{many}'/>").repeat(16)));
+        assert!(set("<set attributeName='stroke-linecap' to='round'/>") > limit, "set");
+        assert!(set("<animate attributeName='stroke-linecap' values='round;round' dur='1s'/>") > limit, "animate values");
+        assert!(set("<set attributeName='stroke-linecap' to=' SQUARE '/>") > limit, "square");
+        assert!(set("<set attributeName='stroke-linecap' to='var(--c)'/>") > limit, "var");
+        // Setting it to `butt`, or animating something else, stays light.
+        assert!(set("<set attributeName='stroke-linecap' to='butt'/>") < limit, "butt");
+        assert!(set("<set attributeName='opacity' to='round'/>") < limit, "another attribute");
     }
 
     #[test]
