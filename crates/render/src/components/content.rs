@@ -11,11 +11,11 @@ use std::sync::Arc;
 use dioxus::prelude::*;
 use scormcraft_core::schema::{
     Block, BlockKind, BlockLocalizedString, Component, HotspotShape, ImageBlockFit, ImageCrop, ImageFilter,
-    ScalarValue, ScrollDirection, ShapeKind, SlotFill, TextStyle, VideoChapter, VideoProvider,
+    ScalarValue, ScrollDirection, SlotFill, TextStyle, VideoChapter, VideoProvider,
 };
 use scormcraft_core::schema::expand::Expansion;
 use scormcraft_core::schema::CopyOverride;
-use scormcraft_core::{CaptionSrc, Id, LocaleKey, MediaSrc, SafeKey};
+use scormcraft_core::{CaptionSrc, Color, Id, LocaleKey, MediaSrc, SafeKey};
 
 use super::video::{AudioPlayer, VideoPlayer};
 use super::{BlockEvent, BlockView, Env, Glossary, WordMarks};
@@ -54,7 +54,7 @@ pub(super) fn BlockContent(
         BlockKind::Audio { src, autoplay, show_on_canvas, captions, .. } => {
             audio(env, &block, src, *autoplay, show_on_canvas.unwrap_or(false), captions)
         }
-        BlockKind::Shape { shape, .. } => shape_content(*shape),
+        BlockKind::Shape { icon_id, color, .. } => shape_content(icon_id.as_deref(), color.as_ref()),
         BlockKind::Button { label, style, .. } => button(&env, label, style.as_ref(), pressed),
         BlockKind::Hotspot { shape, feedback, .. } => hotspot(&env, &block, *shape, feedback.as_ref()),
         BlockKind::Embed { html } => embed(html),
@@ -268,9 +268,30 @@ fn audio(env: Env, block: &Block, src: &MediaSrc, autoplay: bool, visible: bool,
 }
 
 /// A shape is its box: `css::block_box` paints it and gives it the shape's
-/// outline, so there is nothing to draw inside.
-fn shape_content(_shape: ShapeKind) -> Element {
-    rsx! {}
+/// outline. An `icon_id` draws a bundled icon inside it, centred and scaled to
+/// fit, stroked in the shape's icon colour (or `currentColor` when it has
+/// none). The icon markup is our own bundled data, so it is safe to inline.
+fn shape_content(icon_id: Option<&str>, color: Option<&Color>) -> Element {
+    let Some(inner) = icon_id.and_then(scormcraft_icons::inner_svg) else {
+        return rsx! {};
+    };
+    let stroke = color.map_or_else(|| "currentColor".to_owned(), Color::to_string);
+    rsx! {
+        svg {
+            class: "scormcraft-shape-icon",
+            "viewBox": "0 0 24 24",
+            fill: "none",
+            stroke: "{stroke}",
+            "stroke-width": "2",
+            "stroke-linecap": "round",
+            "stroke-linejoin": "round",
+            "aria-hidden": "true",
+            width: "100%",
+            height: "100%",
+            style: "display:block;overflow:visible;",
+            dangerous_inner_html: "{inner}",
+        }
+    }
 }
 
 /// Text style for a button with no style of its own: centred white label.

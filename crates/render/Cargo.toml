@@ -8,6 +8,7 @@ publish.workspace = true
 
 [dependencies]
 scormcraft-platform = { version = "0.2.3", path = "../platform" }
+scormcraft-icons = { version = "0.2.3", path = "../icons" }
 ammonia = "4.2.5"
 dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks"] }
 scormcraft-core = { version = "0.2.3", path = "../core" }
