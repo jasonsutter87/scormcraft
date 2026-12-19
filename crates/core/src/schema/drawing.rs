@@ -942,8 +942,18 @@ fn own_width(n: &Node) -> Option<Option<f64>> {
     // A width a browser accepts: a non-negative plain number, optionally in
     // `px`. A negative width is invalid CSS, which a browser drops (the element
     // then keeps the width it inherits), so it is unknown here, never its
-    // absolute value; so is anything else that is not a plain length.
-    let plain = |v: &str| number(v.trim().strip_suffix("px").unwrap_or(v.trim())).filter(|w| *w >= 0.0);
+    // absolute value; so is anything else that is not a plain length. Only
+    // ASCII CSS whitespace is trimmed, and none may be left: a browser drops a
+    // width with a non-ASCII space or a space between the number and its unit
+    // (`1 px`), so either is unknown here, not read as the bare number.
+    let plain = |v: &str| {
+        let v = v.trim_matches(|c: char| c.is_ascii_whitespace());
+        let num = v.strip_suffix("px").unwrap_or(v);
+        if num.chars().any(char::is_whitespace) {
+            return None;
+        }
+        number(num).filter(|w| *w >= 0.0)
+    };
     if let Some(s) = n.attribute("style") {
         // A comment or an escape can hide the property from a plain read though
         // a browser resolves both, so such a style is taken as an unknown width
@@ -2264,6 +2274,14 @@ mod tests {
         let under = |attr: &str| of(&format!("<g stroke-width='2000'><path d='{d}' stroke='#000' stroke-linecap='round' {attr}/></g>"));
         assert!(under("stroke-width='-1'") > limit, "a negative attribute under a wide ancestor");
         assert!(under("style='stroke-width:-1px'") > limit, "a negative px width");
+        // SC-366: a space between the number and its unit, or a non-ASCII
+        // space, is invalid; a browser drops it and keeps the width it had, so
+        // it is never read as the bare number.
+        assert!(path("style='stroke-width:2000;stroke-width:1 px'") > limit, "a space before the unit");
+        assert!(path("style='stroke-width:2000;stroke-width:1\tpx'") > limit, "a tab before the unit");
+        assert!(path("style='stroke-width:2000;stroke-width:\u{a0}1'") > limit, "a non-breaking space before the number");
+        assert!(path("style='stroke-width:2000;stroke-width:1\u{2003}'") > limit, "an em space after the number");
+        assert!(under("stroke-width='1 px'") > limit, "a space before the unit in an attribute");
         // SC-364 / SC-365: an unquoted `url(...)` ends at its first `)` and does
         // not nest, which hand-written tokenizing kept getting wrong (`url(a(b)`,
         // `#url(`, `@url(`). So any inline style holding `url(`, in any case, is
