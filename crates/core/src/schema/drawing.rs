@@ -642,7 +642,7 @@ fn count(doc: &Document) -> Option<u64> {
     };
     // A rule may give paths a CSS `d`; the most subpaths any sheet gives is
     // taken for every path, as a rule's reach is not worked out here.
-    let sheet_d = sheets.iter().map(|s| sheet_subpaths(s)).fold(0.0, f64::max);
+    let sheet_d = sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style"))).map(sheet_subpaths).fold(0.0, f64::max);
     let mut part = 0.0;
     for (i, n) in nodes.iter().enumerate() {
         dashes[i] = Dash::closer(dashes[i].or(any_dash), parents[i].and_then(|p| dashes[p]));
@@ -909,12 +909,25 @@ fn style_subpaths(style: &str) -> f64 {
     subpaths(inside.trim().trim_matches(['\'', '"', ')', ' ']))
 }
 
-/// The most subpaths a `d: path("…")` declared anywhere in a style sheet has.
-fn sheet_subpaths(sheet: &str) -> f64 {
-    sheet
-        .split(['{', '}', ';'])
-        .filter_map(|piece| piece.split_once(':').filter(|(p, _)| p.trim().eq_ignore_ascii_case("d")).map(|(_, v)| style_subpaths(&format!("d:{v}"))))
-        .fold(0.0, f64::max)
+/// The most subpaths in any `path("…")` function found anywhere in `css`,
+/// whatever property it is given to. A comment before the colon
+/// (`d/**/:path(…)`) or a `var()` indirection (`--x:path(…)` read by
+/// `d:var(--x)`) hides a CSS `d` from a read that matches the property, so the
+/// geometry is looked for by its function instead, and the most any sheet or
+/// style holds is taken for every path. A `clip-path` or `offset-path` that
+/// uses `path()` is counted too, which only charges them as geometry when
+/// round caps are possible and they hold a great many subpaths.
+fn sheet_subpaths(css: &str) -> f64 {
+    let l = css.to_ascii_lowercase();
+    let mut best = 0.0f64;
+    let mut from = 0;
+    while let Some(at) = l[from..].find("path(") {
+        let start = from + at + "path(".len();
+        let end = l[start..].find(')').map_or(l.len(), |e| start + e);
+        best = best.max(subpaths(css[start..end].trim().trim_matches(['\'', '"'])));
+        from = start;
+    }
+    best
 }
 
 /// The `stroke-width` an element sets on itself, in the drawing's own units.
@@ -2178,6 +2191,25 @@ mod tests {
         // Setting it to `butt`, or animating something else, stays light.
         assert!(set("<set attributeName='stroke-linecap' to='butt'/>") < limit, "butt");
         assert!(set("<set attributeName='opacity' to='round'/>") < limit, "another attribute");
+    }
+
+    #[test]
+    fn a_css_d_hidden_by_a_comment_or_a_variable_is_weighed() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        let paths = |n: usize| "<path stroke-width='2000' stroke-linecap='round' d='M0 0'/>".repeat(n);
+        // SC-360: the property may hide behind a comment, or the geometry in a variable.
+        for (np, ns) in [(447, 100), (200, 200)] {
+            let dots = "M0 0h0".repeat(ns);
+            assert!(of(&format!("<style>path{{d/**/:path('{dots}')}}</style>{}", paths(np))) > limit, "comment before the colon {np}x{ns}");
+            assert!(of(&format!("<style>svg{{--x:path('{dots}')}}path{{d:var(--x)}}</style>{}", paths(np))) > limit, "var in a sheet {np}x{ns}");
+            assert!(of(&format!("<g style=\"--x:path('{dots}')\">{}</g>", "<path stroke-width='2000' stroke-linecap='round' d='M0 0' style='d:var(--x)'/>".repeat(np))) > limit, "inherited var {np}x{ns}");
+        }
+        // Neighbours stay light: small geometry, or no geometry at all.
+        assert!(of(&format!("<style>path{{d/**/:path('M0 0h0')}}</style>{}", paths(447))) < limit / 4, "small d with a comment");
+        assert!(of(&format!("<style>svg{{--x:red}}path{{fill:var(--x)}}</style>{}", paths(447))) < limit / 4, "a plain variable");
+        // A single clip or offset path() is not geometry for many caps.
+        assert!(of(&format!("<style>rect{{clip-path:path('M0 0h10v10z')}}</style>{}", paths(447))) < limit / 4, "a small clip path");
     }
 
     #[test]
