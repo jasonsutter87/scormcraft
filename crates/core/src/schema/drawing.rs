@@ -271,6 +271,9 @@ fn count(doc: &Document) -> Option<u64> {
     let mut looks = Looks::new(nodes.len());
     // What the steps of an animation make larger, for all that are animated.
     let (mut moving, mut steps_grow, mut steps_turn) = (vec![false; nodes.len()], Some(1.0f64), false);
+    // Set once a universal rule animates everything, so a rule repeated many
+    // times is O(1) each and not a fill of every element.
+    let mut moving_all = false;
     let styles = || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style")));
     // How far past its steps an animation goes.
     let past = styles().try_fold(1.0, |most: f64, css| overshoot(css).map(|o| most.max(o)));
@@ -310,7 +313,7 @@ fn count(doc: &Document) -> Option<u64> {
                 looks.all_turned |= turns;
                 looks.all_stroked |= strokes;
                 if animates {
-                    moving.fill(true);
+                    moving_all = true;
                 }
                 if animates || by != Some(1.0) {
                     looks.all = None;
@@ -343,7 +346,7 @@ fn count(doc: &Document) -> Option<u64> {
             looks.animated(n, parents[i].map(|p| (p, nodes[p])));
         }
     }
-    for (i, _) in moving.iter().enumerate().filter(|(_, m)| **m) {
+    for (i, _) in moving.iter().enumerate().filter(|(_, m)| **m || moving_all) {
         looks.grow(i, steps_grow);
         looks.turned[i] |= steps_turn;
     }
@@ -381,7 +384,7 @@ fn count(doc: &Document) -> Option<u64> {
     let mut draws: Vec<Draws> = nodes.iter().map(|_| Draws::default()).collect();
     // Each thing that moves is looked at again for every picture.
     for (i, n) in nodes.iter().enumerate() {
-        draws[i].extra = u64::from(moving[i]) + u64::from(moves(n));
+        draws[i].extra = u64::from(moving[i] || moving_all) + u64::from(moves(n));
     }
     let mut uses: Vec<bool> = nodes.iter().map(|n| n.tag_name().name() == "use").collect();
     // Children come after their parents.
@@ -2489,6 +2492,28 @@ mod tests {
         let honest = "<style>path{fill:var(--c);stroke:attr(data-s type(*));stroke-linecap:butt}svg{--c:red}</style><path data-s='blue' d='M0 0h100v100z' stroke-width='2'/><path d='M5 5h9' style='fill:rgb(1,2,3);stroke:env(x,red);stroke-linecap:butt'/>";
         assert!(of(honest) < limit / 100, "honest functions on colours");
         assert!(of("<path d='M0 0h10' stroke-width='2' style='d:path(\"M0 0h5\")'/>") < limit / 100, "a plain css d");
+    }
+
+    #[test]
+    fn a_repeated_universal_animation_is_weighed_quickly_sc372() {
+        // SC-372: each `*{animation:a}` refilled the whole `moving` vector, so
+        // N elements times R rules was quadratic CPU in the checker.
+        let rules = "*{animation:a 1s}".repeat(60_000);
+        let markup = format!("<svg viewBox='0 0 1280 800'><style>{rules}</style>{}</svg>", "<g/>".repeat(60_000));
+        let start = std::time::Instant::now();
+        let _ = weight(&markup);
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "universal rules must stay linear; took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn many_filter_refs_over_comments_are_weighed_quickly_sc371() {
+        // SC-371: comment nodes did not spend the read budget, so K refs on a
+        // group holding C comments walked K x C nodes for free.
+        let refs = "url(#f) ".repeat(20_000);
+        let markup = format!("<svg viewBox='0 0 1280 800'><filter id='f'/><g filter='{refs}'>{}</g></svg>", "<!---->".repeat(200_000));
+        let start = std::time::Instant::now();
+        let _ = weight(&markup);
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "subtree walks must be bounded; took {:?}", start.elapsed());
     }
 
     #[test]
