@@ -5656,6 +5656,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "scormcraft-icons"
+version = "0.2.3"
+
+[[package]]
 name = "scormcraft-platform"
 version = "0.2.3"
 dependencies = [
@@ -5733,6 +5737,7 @@ dependencies = [
  "js-sys",
  "regex",
  "scormcraft-core",
+ "scormcraft-icons",
  "scormcraft-platform",
  "scormcraft-player",
  "serde",
