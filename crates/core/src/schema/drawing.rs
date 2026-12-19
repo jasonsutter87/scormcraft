@@ -952,6 +952,14 @@ fn own_width(n: &Node) -> Option<Option<f64>> {
         if s.contains("/*") || s.contains('\\') {
             return Some(None);
         }
+        // An unquoted `url(...)` is the one CSS token that does not nest (it
+        // ends at its first `)`), and modelling it by hand has desynced from
+        // browsers again and again (SC-364, SC-365). Any style with `url(` is
+        // therefore deliberately over-approximated as an unknown width, however
+        // it is spelled, rather than tokenized.
+        if s.to_ascii_lowercase().contains("url(") {
+            return Some(None);
+        }
         // A style whose strings or brackets do not close cannot be split the
         // way a browser would, so its width is unknown too.
         let Some(decls) = declarations(s) else { return Some(None) };
@@ -973,20 +981,13 @@ fn own_width(n: &Node) -> Option<Option<f64>> {
 /// The `property:value` declarations of an inline style, split as a browser
 /// splits them: a `;` or `:` inside a string or inside `()`, `[]` or `{}` is
 /// part of a value, not a separator (`--x:"a;stroke-width:1"` is one
-/// declaration). An unquoted `url(...)` is one token that ends at the first
-/// `)` and does not nest, so a `(` or `;` inside it is opaque, as a browser's
-/// CSS tokenizer has it (`url(a(b);stroke-width:1)` does not hide a second
-/// declaration). `None` when a string or bracket is left open or closed
-/// without being opened, or a string runs over a line end, since a browser
-/// then recovers in ways this read does not follow.
+/// declaration). A style holding `url(` never gets here (see `own_width`), as
+/// an unquoted url-token ends at its first `)` and does not nest. `None` when
+/// a string or bracket is left open or closed without being opened, or a
+/// string runs over a line end, since a browser then recovers in ways this
+/// read does not follow.
 fn declarations(style: &str) -> Option<Vec<(&str, &str)>> {
     let b = style.as_bytes();
-    // Whether the `(` at `i` opens an unquoted `url(...)`: the ident right
-    // before it is exactly `url`, so `myurl(` stays an ordinary function. A
-    // `\` can never reach here (the only caller takes an escaped style as
-    // unknown first), so the ident needs no escape handling.
-    let ident = |x: u8| x.is_ascii_alphanumeric() || matches!(x, b'-' | b'_') || x >= 0x80;
-    let url_open = |i: usize| i >= 3 && b[i - 3..i].eq_ignore_ascii_case(b"url") && (i == 3 || !ident(b[i - 4]));
     let (mut out, mut from, mut i) = (Vec::new(), 0usize, 0usize);
     let (mut quote, mut open) = (None::<u8>, Vec::<u8>::new());
     while i < b.len() {
@@ -996,20 +997,6 @@ fn declarations(style: &str) -> Option<Vec<(&str, &str)>> {
             (Some(_), b'\n' | b'\r' | 0x0c) => return None,
             (Some(_), _) => {}
             (None, b'"' | b'\'') => quote = Some(c),
-            (None, b'(') if url_open(i) => {
-                // A `url(` holding a quoted string is an ordinary function and
-                // balances through the quote and bracket logic; an unquoted one
-                // is a url-token consumed whole, up to its first `)`.
-                let mut j = i + 1;
-                while j < b.len() && matches!(b[j], b' ' | b'\t' | b'\n' | b'\r' | 0x0c) {
-                    j += 1;
-                }
-                if j < b.len() && matches!(b[j], b'"' | b'\'') {
-                    open.push(b')');
-                } else {
-                    i += 1 + b[i + 1..].iter().position(|&x| x == b')')?;
-                }
-            }
             (None, b'(') => open.push(b')'),
             (None, b'[') => open.push(b']'),
             (None, b'{') => open.push(b'}'),
@@ -2277,15 +2264,31 @@ mod tests {
         let under = |attr: &str| of(&format!("<g stroke-width='2000'><path d='{d}' stroke='#000' stroke-linecap='round' {attr}/></g>"));
         assert!(under("stroke-width='-1'") > limit, "a negative attribute under a wide ancestor");
         assert!(under("style='stroke-width:-1px'") > limit, "a negative px width");
-        // SC-364: an unquoted `url(...)` ends at its first `)` and does not
-        // nest, so a `(` inside it cannot swallow the declaration that follows.
-        assert!(path("style='stroke-width:1;--x:url(a(b);stroke-width:2000;--y:)'") > limit, "a `(` inside an unquoted url");
-        assert!(path("style='stroke-width:1;--x:url( a b(c);stroke-width:2000;--y:)'") > limit, "whitespace then a `(` inside an unquoted url");
+        // SC-364 / SC-365: an unquoted `url(...)` ends at its first `)` and does
+        // not nest, which hand-written tokenizing kept getting wrong (`url(a(b)`,
+        // `#url(`, `@url(`). So any inline style holding `url(`, in any case, is
+        // intentionally over-approximated: its width is unknown and weighed at
+        // the drawing's widest line, never read declaration by declaration.
+        for style in [
+            "stroke-width:1;--x:url(a(b);stroke-width:2000;--y:)",
+            "stroke-width:1;--x:url( a b(c);stroke-width:2000;--y:)",
+            "stroke-width:2000;--x:#url(a(b);stroke-width:1",
+            "stroke-width:2000;--x:@url(a(b);stroke-width:1",
+            "stroke-width:2000;--x:URL(a(b);stroke-width:1",
+            "fill:url(#g);stroke-width:2000",
+            "stroke-width:2000;fill:url(#g)",
+        ] {
+            assert!(path(&format!("style='{style}'")) > limit, "a url( beside a wide width: {style}");
+        }
+        // A url() style is unknown, so it is charged at the drawing's widest
+        // line: light beside only narrow lines, heavy beside a wide one.
+        let beside = |style: &str, other: &str| of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' style='{style}'/><path d='M0 0' stroke-width='{other}'/>"));
+        assert!(beside("stroke-width:1;fill:url(#g)", "1") < limit, "a url() style beside only narrow lines stays light");
+        assert!(beside("stroke-width:1;fill:url(#g)", "2000") > limit, "a url() style is charged at the widest line");
+        assert!(beside("stroke-width:1;fill:red", "2000") < limit, "the same style without url() keeps its own narrow width");
         // Legitimate neighbours stay light: a custom property with a `;` in a
         // string beside a narrow real width, and ordinary positive widths.
-        assert!(path("style='stroke-width:1;fill:url(#g)'") < limit, "a narrow width beside a real url()");
-        assert!(path("style='fill:url(#g);stroke-width:2000'") > limit, "a wide width after a real url() is charged");
-        assert!(path("style='stroke-width:1;--x:myurl(a;stroke-width:2000)'") < limit, "myurl( is an ordinary function, not a url token");
+        assert!(path("style='stroke-width:1;--x:myurl(a;stroke-width:2000)'") > limit, "any `url(` substring is taken as unknown, even myurl(");
         assert!(path("style='stroke-width:1;--x:\"a;stroke-width:2000;\"'") < limit, "a string with a width in it beside a narrow width");
         assert!(path("style='--font:\"a;b\";stroke-width:1'") < limit, "a custom property before a narrow width");
         assert!(path("style='stroke-width:1px'") < limit, "a px width");
