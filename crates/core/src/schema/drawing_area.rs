@@ -584,8 +584,13 @@ impl Areas {
         let mut all = Bounds::default();
         // Nothing inside a shape is drawn.
         let shape = is_shape(node.tag_name().name());
-        for n in node.descendants().take(if shape { 1 } else { usize::MAX }).filter(Node::is_element) {
+        for n in node.descendants().take(if shape { 1 } else { usize::MAX }) {
+            // Every node is paid for, comments and text too, so a walk over a
+            // subtree is bounded by the budget whatever it holds.
             self.read(1)?;
+            if !n.is_element() {
+                continue;
+            }
             if n != node && (n.has_attribute("transform") || self.grown) {
                 return None;
             }
