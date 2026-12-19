@@ -939,10 +939,11 @@ fn sheet_subpaths(css: &str) -> f64 {
 /// declarations wins, as the cascade has it; a property is matched whole, so
 /// `-stroke-width` is not mistaken for it.
 fn own_width(n: &Node) -> Option<Option<f64>> {
-    let plain = |v: &str| {
-        let v = v.split('!').next().unwrap_or_default().trim();
-        number(v.strip_suffix("px").unwrap_or(v)).map(f64::abs)
-    };
+    // A width a browser accepts: a non-negative plain number, optionally in
+    // `px`. A negative width is invalid CSS, which a browser drops (the element
+    // then keeps the width it inherits), so it is unknown here, never its
+    // absolute value; so is anything else that is not a plain length.
+    let plain = |v: &str| number(v.trim().strip_suffix("px").unwrap_or(v.trim())).filter(|w| *w >= 0.0);
     if let Some(s) = n.attribute("style") {
         // A comment or an escape can hide the property from a plain read though
         // a browser resolves both, so such a style is taken as an unknown width
@@ -951,18 +952,60 @@ fn own_width(n: &Node) -> Option<Option<f64>> {
         if s.contains("/*") || s.contains('\\') {
             return Some(None);
         }
-        let widths = || s.split(';').filter_map(|decl| decl.split_once(':').filter(|(p, _)| p.trim().eq_ignore_ascii_case("stroke-width")).map(|(_, v)| v));
+        // A style whose strings or brackets do not close cannot be split the
+        // way a browser would, so its width is unknown too.
+        let Some(decls) = declarations(s) else { return Some(None) };
+        let mut widths = decls.into_iter().filter(|(p, _)| p.trim().eq_ignore_ascii_case("stroke-width")).map(|(_, v)| v);
+        let last = widths.next_back();
         // An `!important` stroke-width wins the cascade whatever its order, which
         // a plain last-declaration read would miss, so a style with one is taken
         // as an unknown width and weighed at the drawing's widest line.
-        if widths().any(|v| v.contains('!')) {
+        if last.is_some_and(|v| v.contains('!')) || widths.any(|v| v.contains('!')) {
             return Some(None);
         }
-        if let Some(v) = widths().next_back() {
+        if let Some(v) = last {
             return Some(plain(v));
         }
     }
     n.attribute("stroke-width").map(plain)
+}
+
+/// The `property:value` declarations of an inline style, split as a browser
+/// splits them: a `;` or `:` inside a string or inside `()`, `[]` or `{}` is
+/// part of a value, not a separator (`--x:"a;stroke-width:1"` is one
+/// declaration). `None` when a string or bracket is left open or closed
+/// without being opened, or a string runs over a line end, since a browser
+/// then recovers in ways this read does not follow.
+fn declarations(style: &str) -> Option<Vec<(&str, &str)>> {
+    let b = style.as_bytes();
+    let (mut out, mut from) = (Vec::new(), 0);
+    let (mut quote, mut open) = (None::<u8>, Vec::<u8>::new());
+    for (i, &c) in b.iter().enumerate() {
+        match (quote, c) {
+            (Some(q), c) if c == q => quote = None,
+            (Some(_), b'\n' | b'\r' | 0x0c) => return None,
+            (Some(_), _) => {}
+            (None, b'"' | b'\'') => quote = Some(c),
+            (None, b'(') => open.push(b')'),
+            (None, b'[') => open.push(b']'),
+            (None, b'{') => open.push(b'}'),
+            (None, b')' | b']' | b'}') => {
+                if open.pop() != Some(c) {
+                    return None;
+                }
+            }
+            (None, b';') if open.is_empty() => {
+                out.push(&style[from..i]);
+                from = i + 1;
+            }
+            _ => {}
+        }
+    }
+    if quote.is_some() || !open.is_empty() {
+        return None;
+    }
+    out.push(&style[from..]);
+    Some(out.into_iter().filter_map(|d| d.split_once(':')).collect())
 }
 
 /// An animation that runs its course again and again.
@@ -2178,6 +2221,45 @@ mod tests {
         assert!(of(&"<path d='M0 0l90 40 60 70 80-20' stroke-width='4' stroke-linecap='round' stroke-dasharray='0 8'/>".repeat(500)) < limit / 4, "a dotted route");
         let map: String = (0..3_000).map(|i| format!("M{} {}z", i % 1280, i % 800)).collect();
         assert!(of(&format!("<circle r='1' stroke-width='var(--w)'/><path d='{map}' stroke='#000' stroke-width='1' stroke-linecap='round'/>")) < limit, "a narrow line by an unreadable one");
+    }
+
+    #[test]
+    fn a_width_hidden_in_a_string_or_given_negative_is_weighed_as_the_browser_reads_it() {
+        let limit = crate::limits::MAX_SLIDE_WEIGHT;
+        let of = |body: &str| weight(&format!("<svg viewBox='0 0 1280 800'>{body}</svg>"));
+        let d: String = (0..30_000).map(|i| format!("M{} {}z", (i * 37) % 1280, (i * 91) % 800)).collect();
+        let path = |attrs: &str| of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' {attrs}/>"));
+        // SC-362: a `;` inside a string, parentheses or `url()` of another
+        // declaration is not a separator, so the real width is still 2000.
+        for style in [
+            "stroke-width:2000;--x:\"a;stroke-width:1;\"",
+            "stroke-width:2000;--x:'a;stroke-width:1;'",
+            "stroke-width:2000;--x:(;stroke-width:1;)",
+            "stroke-width:2000;--x:[;stroke-width:1;]",
+            "stroke-width:2000;--x:{;stroke-width:1;}",
+            "stroke-width:2000;--x:url(\"a;stroke-width:1;\")",
+            "stroke-width:2000;--x:url(a;stroke-width:1;)",
+        ] {
+            assert!(path(&format!("style='{style}'")) > limit, "hidden in a value: {style}");
+        }
+        // An unclosed string or bracket is not split at all, and is unknown.
+        assert!(path("style='stroke-width:2000;--x:\"a;stroke-width:1'") > limit, "an unclosed string");
+        assert!(path("style='stroke-width:2000;--x:(a;stroke-width:1'") > limit, "an unclosed paren");
+        // SC-363: a negative width is invalid, a browser drops it and keeps the
+        // width it had, so it is never read as its absolute value.
+        assert!(path("style='stroke-width:2000;stroke-width:-1'") > limit, "a negative inline width");
+        assert!(path("stroke-width='2000' style='stroke-width:-1'") > limit, "a negative inline over an attribute");
+        let under = |attr: &str| of(&format!("<g stroke-width='2000'><path d='{d}' stroke='#000' stroke-linecap='round' {attr}/></g>"));
+        assert!(under("stroke-width='-1'") > limit, "a negative attribute under a wide ancestor");
+        assert!(under("style='stroke-width:-1px'") > limit, "a negative px width");
+        // Legitimate neighbours stay light: a custom property with a `;` in a
+        // string beside a narrow real width, and ordinary positive widths.
+        assert!(path("style='stroke-width:1;--x:\"a;stroke-width:2000;\"'") < limit, "a string with a width in it beside a narrow width");
+        assert!(path("style='--font:\"a;b\";stroke-width:1'") < limit, "a custom property before a narrow width");
+        assert!(path("style='stroke-width:1px'") < limit, "a px width");
+        assert!(path("style='stroke-width:2000;stroke-width:1'") < limit, "the last valid width wins");
+        assert!(path("stroke-width='1'") < limit, "a narrow attribute");
+        assert!(path("style='stroke-width:2000'") > limit, "a wide width is still charged");
     }
 
     #[test]
