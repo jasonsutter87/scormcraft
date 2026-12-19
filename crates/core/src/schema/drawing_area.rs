@@ -3,9 +3,60 @@
 //! whole drawing.
 
 use roxmltree::Node;
+use std::cell::Cell;
+use std::rc::Rc;
 
 /// Most elements and bytes of outlines read to find sizes, in one drawing.
 const MAX_READ: usize = 4_000_000;
+
+/// What the analysis of a drawing may spend at most, with no elements and no
+/// bytes: the most that [`MAX_READ`] lets it read, as it always could.
+const WORK_BASE: u64 = MAX_READ as u64;
+/// What it may spend more for each element, and for each byte of the file.
+const WORK_PER_NODE: u64 = 64;
+const WORK_PER_BYTE: u64 = 8;
+
+/// The one budget for the work of weighing a drawing: every pass that does
+/// more than a look at each element or byte once (a walk of a subtree for each
+/// reference, a selector matched to its elements, a sheet read again) spends
+/// from it as it goes, one unit for each element, byte, or match. The ceiling
+/// grows with the size of the file, so no input makes the analysis do more
+/// than a fixed multiple of its length; past it the drawing is refused, not
+/// worked out. This is what keeps the checker itself from being the thing a
+/// crafted upload burns CPU on, whichever pass it aims at.
+pub(super) struct Work {
+    left: Cell<u64>,
+    broke: Cell<bool>,
+}
+
+impl Work {
+    /// The budget for a drawing of `nodes` elements in `bytes` of markup, or
+    /// `tighten` if that is less.
+    pub(super) fn new(nodes: usize, bytes: usize, tighten: u64) -> Rc<Self> {
+        let ceiling = WORK_BASE.saturating_add((nodes as u64).saturating_mul(WORK_PER_NODE)).saturating_add((bytes as u64).saturating_mul(WORK_PER_BYTE)).min(tighten);
+        Rc::new(Self { left: Cell::new(ceiling), broke: Cell::new(false) })
+    }
+
+    /// Pays for `n` units; `None` once there are none left, for good.
+    pub(super) fn spend(&self, n: usize) -> Option<()> {
+        match self.left.get().checked_sub(n as u64) {
+            Some(left) => {
+                self.left.set(left);
+                Some(())
+            }
+            None => {
+                self.left.set(0);
+                self.broke.set(true);
+                None
+            }
+        }
+    }
+
+    /// `None` once the budget has run out, whoever it was that spent it.
+    pub(super) fn check(&self) -> Option<()> {
+        (!self.broke.get()).then_some(())
+    }
+}
 
 /// What [`Areas::drawn`] finds.
 pub(super) struct Drawn {
@@ -22,7 +73,8 @@ pub(super) struct Areas {
     size: Option<(f64, f64)>,
     /// How much larger each element is drawn than it is written, at most.
     scales: Vec<Option<f64>>,
-    left: std::cell::Cell<usize>,
+    left: Cell<usize>,
+    work: Rc<Work>,
     /// The widest line of the drawing, as written.
     line: f64,
     /// How many numbers outlines given by styles have: any path may have them.
@@ -339,7 +391,7 @@ pub(super) fn growth(transform: &str) -> Option<f64> {
 impl Areas {
     /// `nodes` are the drawing's elements, parents first; `again` are those
     /// that show another part, in which something's size matters.
-    pub(super) fn of(nodes: &[Node], parents: &[Option<usize>], sheets: &[String], again: &[usize], looks: Looks) -> Self {
+    pub(super) fn of(nodes: &[Node], parents: &[Option<usize>], sheets: &[String], again: &[usize], looks: Looks, work: Rc<Work>) -> Self {
         let root = nodes[0];
         let length = |a: &str| root.attribute(a).and_then(units);
         let size = match root.attribute("viewBox") {
@@ -407,7 +459,7 @@ impl Areas {
         // An outline in a style may take its numbers from another one.
         let styles = || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style")));
         let styled = if styles().any(|s| s.to_ascii_lowercase().contains("path(")) { styles().map(numbers_in).sum::<usize>() as f64 } else { 0.0 };
-        Self { boost, raw, given, views, font, size, scales, left: std::cell::Cell::new(MAX_READ), line: widest_line(nodes, sheets, font, views).max(looks.line), styled, resized: looks.sized.iter().zip(nodes).any(|(s, n)| *s && is_shape(n.tag_name().name())) || looks.any_size, sized: looks.sized, any_size: looks.any_size, grown: looks.grows.iter().any(|g| *g != Some(1.0)) }
+        Self { boost, raw, given, views, font, size, scales, left: Cell::new(MAX_READ), work, line: widest_line(nodes, sheets, font, views).max(looks.line), styled, resized: looks.sized.iter().zip(nodes).any(|(s, n)| *s && is_shape(n.tag_name().name())) || looks.any_size, sized: looks.sized, any_size: looks.any_size, grown: looks.grows.iter().any(|g| *g != Some(1.0)) }
     }
 
     /// How far `length` reaches from element `i`, as a share of the drawing's
@@ -569,7 +621,8 @@ impl Areas {
 
     fn read(&self, n: usize) -> Option<()> {
         self.left.set(self.left.get().checked_sub(n)?);
-        Some(())
+        // A read that is allowed here still comes out of the whole budget.
+        self.work.spend(n)
     }
 
     /// The width and height of what `node` draws, in its own units.
