@@ -11,7 +11,7 @@ use std::rc::Rc;
 
 use roxmltree::{Document, Node, ParsingOptions};
 
-use super::drawing_area::{growth, number, numbers_in, views, Areas, Looks, SIZES};
+use super::drawing_area::{growth, number, numbers_in, views, Areas, Looks, Work, SIZES};
 
 /// What each element past those written costs, in the units of
 /// [`crate::limits::MAX_SLIDE_WEIGHT`].
@@ -151,6 +151,12 @@ fn read(markup: &str) -> Option<u64> {
 }
 
 fn count(doc: &Document) -> Option<u64> {
+    analyse(doc, u64::MAX)
+}
+
+/// [`count`] with the work budget cut down to `tighten` if that is less: only
+/// a test has a reason to give less.
+fn analyse(doc: &Document, tighten: u64) -> Option<u64> {
     let nodes: Vec<Node> = doc.root_element().descendants().filter(Node::is_element).collect();
     if doc.root().children().any(|n| n.pi().is_some_and(|p| p.target.eq_ignore_ascii_case("xml-stylesheet"))) {
         return None;
@@ -161,6 +167,9 @@ fn count(doc: &Document) -> Option<u64> {
     if frozen(&nodes) {
         return None;
     }
+    // One budget for all the work below that is more than a look at each
+    // element once; past it the drawing is refused, whichever pass ran dry.
+    let work = Work::new(nodes.len(), doc.input_text().len(), tighten);
     let index: HashMap<_, usize> = nodes.iter().enumerate().map(|(i, n)| (n.id(), i)).collect();
     let mut ids: HashMap<&str, usize> = HashMap::new();
     let mut all_ids: HashMap<&str, Vec<usize>> = HashMap::new();
@@ -182,6 +191,7 @@ fn count(doc: &Document) -> Option<u64> {
         let moving = moves(n);
         for a in n.attributes() {
             let value = a.value();
+            work.spend(value.len() + 1)?;
             if hides_a_drawing(value) {
                 return None;
             }
@@ -241,6 +251,7 @@ fn count(doc: &Document) -> Option<u64> {
     let mut named = 0usize;
     // The elements a rule is for, and whether it could be for any.
     let mut chosen = |selectors: &str| -> Option<(Vec<usize>, bool)> {
+        work.spend(selectors.len() + 1)?;
         let (mut to, mut any) = (Vec::new(), false);
         for s in without_brackets(selectors).split(',') {
             let s = s.trim();
@@ -257,6 +268,8 @@ fn count(doc: &Document) -> Option<u64> {
                 kinds.get(simple)
             };
             if let Some(found) = found {
+                // Each element a selector names is one match.
+                work.spend(found.len())?;
                 named += found.len();
                 if named > MAX_NODES as usize {
                     return None;
@@ -284,9 +297,12 @@ fn count(doc: &Document) -> Option<u64> {
         if hides_a_drawing(sheet) {
             return None;
         }
+        // Each pass over a sheet reads all of it again.
+        work.spend(sheet.len())?;
         for (selectors, step, given) in rules(sheet)? {
             let (to, any) = if step { (Vec::new(), true) } else { chosen(&selectors)? };
             for (property, id) in given {
+                work.spend(to.len() + 1)?;
                 let (how, id): (By, Rc<str>) = (how(&property, &id), id.into());
                 if refs.len() + to.len() > MAX_NODES as usize {
                     return None;
@@ -297,8 +313,10 @@ fn count(doc: &Document) -> Option<u64> {
                 }
             }
         }
+        work.spend(sheet.len())?;
         for (selectors, step, given) in sizes(sheet)? {
             let (to, any) = if step { (Vec::new(), true) } else { chosen(&selectors)? };
+            work.spend(to.len() + 1)?;
             // All a rule does, then once for each element.
             let Does { size, by, turns, strokes, animates } = summed(&given, past, &mut looks);
             if step {
@@ -330,6 +348,7 @@ fn count(doc: &Document) -> Option<u64> {
     }
     let parents: Vec<Option<usize>> = nodes.iter().map(|n| n.parent_element().and_then(|p| index.get(&p.id()).copied())).collect();
     for (i, n) in nodes.iter().enumerate() {
+        work.spend(1)?;
         if let Some(css) = n.attribute("style") {
             let Does { size, by, turns, strokes, animates } = summed(&settings(&spelt_out(css)?)?, past, &mut looks);
             looks.sized[i] |= size;
@@ -418,7 +437,7 @@ fn count(doc: &Document) -> Option<u64> {
         looks.all_stroked |= stroked[i] && uses[i];
     }
     let all_stroked = looks.all_stroked || sheets.iter().map(String::as_str).chain(nodes.iter().filter_map(|n| n.attribute("style"))).any(|s| s.to_ascii_lowercase().contains("text-stroke"));
-    let areas = Areas::of(&nodes, &parents, &sheets, &again, looks);
+    let areas = Areas::of(&nodes, &parents, &sheets, &again, looks, work.clone());
     // An animation may change a filter's step from anywhere in the drawing.
     let aimed = nodes.iter().any(|n| moves(n) && n.attributes().any(|a| a.name() == "href"));
     let filters: HashMap<usize, Vec<Step>> = nodes.iter().enumerate().filter(|(_, n)| n.tag_name().name() == "filter").map(|(i, n)| (i, filter_steps(*n, aimed))).collect();
@@ -430,9 +449,12 @@ fn count(doc: &Document) -> Option<u64> {
     // Each use looks at the filter's steps again.
     let mut read = 0usize;
     for (i, how, id) in &refs {
+        // What an earlier reference spent in `areas` may have been the last.
+        work.spend(1)?;
         if *how == By::Filter {
             let cost = match find(id).and_then(|t| Some((t, filters.get(&t)?))) {
                 Some((t, steps)) => {
+                    work.spend(steps.len())?;
                     read += steps.len();
                     if read > MAX_NODES as usize {
                         return None;
@@ -476,6 +498,7 @@ fn count(doc: &Document) -> Option<u64> {
     }
     // After the filters, which need what may be read of the sizes more.
     for (i, how, id) in &refs {
+        work.spend(1)?;
         let cost = match how {
             By::Mask => match target(id) {
                 // A mask made of a gradient.
@@ -655,6 +678,7 @@ fn count(doc: &Document) -> Option<u64> {
         part += crate::limits::MAX_SLIDE_WEIGHT as f64 * 2.0;
     }
     for (i, n) in nodes.iter().enumerate() {
+        work.spend(1)?;
         dashes[i] = Dash::closer(dashes[i].or(any_dash), parents[i].and_then(|p| dashes[p]));
         free[i] |= parents[i].is_some_and(|p| free[p]);
         shaded[i] |= all_shaded || parents[i].is_some_and(|p| shaded[p]);
@@ -752,6 +776,8 @@ fn count(doc: &Document) -> Option<u64> {
     let whole = cost.first().copied().unwrap_or(0).saturating_mul(each);
     let drawn = anywhere.iter().filter_map(|(_, id)| target(id)).fold(whole, |n, t| n.saturating_mul(cost[t].saturating_add(1)));
     let drawn = drawn.saturating_add(image_cost);
+    // A read of `areas` that found nothing left only gave the cautious answer.
+    work.check()?;
     Some(drawn).filter(|&n| n < u64::MAX).map(|n| n.saturating_sub(nodes.len() as u64))
 }
 
@@ -2676,5 +2702,96 @@ mod tests {
         // one on a long wide line is not treated as a free solid line.
         let bypass = of("<path d='M0 0H1280' stroke='#000' stroke-width='40' stroke-dasharray='0.01 0'/>");
         assert!(bypass > limit, "a zero-gap dash: {bypass}");
+    }
+
+    /// The least work budget with which `markup` is still weighed, found by
+    /// halving; it must be weighed with a large one.
+    fn needs(markup: &str) -> u64 {
+        let doc = Document::parse_with_options(markup, ParsingOptions { allow_dtd: true, nodes_limit: MAX_NODES, ..Default::default() }).unwrap();
+        let (mut low, mut high) = (0u64, 1_000_000_000u64);
+        assert!(analyse(&doc, high).is_some(), "weighed with a large budget");
+        assert!(analyse(&doc, 0).is_none(), "refused with none");
+        while low < high {
+            let mid = (low + high) / 2;
+            if analyse(&doc, mid).is_some() { high = mid } else { low = mid + 1 }
+        }
+        low
+    }
+
+    #[test]
+    fn what_the_analysis_does_is_paid_for_from_one_budget() {
+        // Each pass that does more than look at an element once spends from the
+        // budget, so a drawing is refused when that is spent however it got
+        // there. These ceilings are the least that still weighs each drawing:
+        // they must be at least the work the pass is known to do.
+        let wrap = |body: &str| format!("<svg viewBox='0 0 1280 800'><filter id='f'><feGaussianBlur stdDeviation='2'/></filter>{body}</svg>");
+        // A selector's matches: each of 1,000 elements it names, in each pass.
+        let named = wrap(&format!("<style>.a{{filter:url(#f)}}</style>{}", "<rect class='a' width='1' height='1'/>".repeat(1_000)));
+        assert!(needs(&named) >= 2_000, "selector matches: {}", needs(&named));
+        // A sheet is read again for each pass.
+        let sheet = "g{opacity:.5}".repeat(300);
+        assert!(needs(&wrap(&format!("<style>{sheet}</style><g/>"))) >= 2 * sheet.len() as u64, "sheet bytes");
+        // Each reference to a group walks what is inside it.
+        let walked = wrap(&format!("<g filter='{}'>{}</g>", "url(#f) ".repeat(40), "<rect width='1' height='1'/>".repeat(500)));
+        assert!(needs(&walked) >= 20_000, "subtree walks: {}", needs(&walked));
+        // An outline is read for the size it covers.
+        let outline = format!("M0 0{}", " l1 1".repeat(1_000));
+        assert!(needs(&wrap(&format!("<path d='{outline}' filter='url(#f)'/>"))) >= outline.len() as u64, "outline bytes");
+    }
+
+    #[test]
+    fn a_large_honest_drawing_is_weighed_as_it_always_was() {
+        // The budget only adds a way to refuse: this drawing's weight is what
+        // it was before it, and it takes a small share of what is allowed.
+        let mut body = String::new();
+        for i in 0..3000 {
+            body.push_str(&format!("<g opacity='.8' class='c{}'><rect x='{}' y='{}' width='20' height='10' fill='url(#gr)'/><path d='M{} 0 L10 10 C 20 20 30 30 40 {} z' stroke='#000'/></g>", i % 7, i % 60, i / 60, i % 9, i % 50));
+        }
+        for j in 0..5 {
+            body.push_str(&format!("<g filter='url(#f)' id='fg{j}'><circle cx='{}' cy='50' r='20'/><text x='3' y='4'>Hello</text></g>", j * 30));
+        }
+        let markup = format!("<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 1280 800'><defs><linearGradient id='gr'><stop offset='0' stop-color='red'/><stop offset='1' stop-color='blue'/></linearGradient><filter id='f'><feGaussianBlur stdDeviation='3'/></filter></defs><style>.c1{{stroke-width:2}}.c2{{filter:url(#f)}}.c3{{opacity:.5}}</style>{body}</svg>");
+        assert_eq!(weight(&markup), 885_120, "weight measured before the budget was added");
+        let doc = Document::parse(&markup).unwrap();
+        let budget = (markup.len() as u64) * 8 + 64 * doc.descendants().filter(Node::is_element).count() as u64 + 4_000_000;
+        assert!(needs(&markup) < budget / 4, "an honest drawing uses {} of {budget}", needs(&markup));
+    }
+
+    #[test]
+    fn many_references_to_many_matches_are_weighed_quickly_and_refused() {
+        // A rule that names every element, given to each of them as a filter
+        // reference: matches times references, if it were not paid for.
+        let markup = format!("<svg viewBox='0 0 1280 800'><filter id='f'><feGaussianBlur stdDeviation='2'/></filter><style>.a{{filter:url(#f)}}</style>{}</svg>", "<rect class='a' width='1' height='1'/>".repeat(100_000));
+        let start = std::time::Instant::now();
+        assert!(weight(&markup) > crate::limits::MAX_SLIDE_WEIGHT, "refused");
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn a_sheet_nested_deep_in_media_rules_is_read_quickly() {
+        let markup = format!("<svg viewBox='0 0 1280 800'><filter id='f'/><style>{}.a{{filter:url(#f)}}{}</style><rect class='a'/></svg>", "@media a{".repeat(200_000), "}".repeat(200_000));
+        let start = std::time::Instant::now();
+        let _ = weight(&markup);
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn many_selectors_naming_the_same_elements_are_weighed_quickly() {
+        // Each selector in a list is matched to all its elements again.
+        let selectors = ".a,".repeat(50_000) + ".a";
+        let markup = format!("<svg viewBox='0 0 1280 800'><filter id='f'/><style>{selectors}{{filter:url(#f)}}</style>{}</svg>", "<rect class='a' width='1' height='1'/>".repeat(2_000));
+        let start = std::time::Instant::now();
+        assert!(weight(&markup) > crate::limits::MAX_SLIDE_WEIGHT, "refused");
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "took {:?}", start.elapsed());
+    }
+
+    #[test]
+    fn many_walks_of_one_outline_are_weighed_quickly() {
+        // Each of 20,000 references reads the same long outline again.
+        let outline = format!("M0 0{}", " l1 1".repeat(200_000));
+        let markup = format!("<svg viewBox='0 0 1280 800'><filter id='f'/><path d='{outline}' filter='{}'/></svg>", "url(#f) ".repeat(20_000));
+        let start = std::time::Instant::now();
+        let _ = weight(&markup);
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "took {:?}", start.elapsed());
     }
 }
