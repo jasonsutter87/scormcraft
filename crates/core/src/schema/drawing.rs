@@ -923,6 +923,10 @@ fn style_subpaths(style: &str) -> f64 {
 /// `first-valid()`, `var()`, any `name(`) or any other keyword may be round, so
 /// it is taken as possibly round. Linear: each declaration is read once.
 fn maybe_round_cap(l: &str) -> bool {
+    // A comment can hide the colon or the value from this read (`linecap/*;*/:…`),
+    // so drop comments first, exactly as a browser does, before scanning.
+    let l = strip_comments(l);
+    let l = l.as_str();
     let mut from = 0;
     while let Some(at) = l[from..].find("linecap") {
         let start = from + at + "linecap".len();
@@ -973,9 +977,10 @@ fn calls_in(value: &str) -> Vec<&str> {
         .collect()
 }
 
-/// Read `css` (comments removed) declaration by declaration, once.
-fn d_reads(css: &str) -> DReads {
-    let mut out = DReads::default();
+/// `css` with every `/* … */` comment replaced by a space, as a browser drops
+/// comments before reading declarations. An unterminated comment runs to the
+/// end, as in CSS.
+fn strip_comments(css: &str) -> String {
     let mut clean = String::with_capacity(css.len());
     let mut rest = css;
     while let Some(at) = rest.find("/*") {
@@ -984,7 +989,13 @@ fn d_reads(css: &str) -> DReads {
         rest = rest[at + 2..].find("*/").map_or("", |e| &rest[at + 2 + e + 2..]);
     }
     clean.push_str(rest);
-    let l = clean.to_ascii_lowercase();
+    clean
+}
+
+/// Read `css` (comments removed) declaration by declaration, once.
+fn d_reads(css: &str) -> DReads {
+    let mut out = DReads::default();
+    let l = strip_comments(css).to_ascii_lowercase();
     for decl in l.split([';', '{', '}']) {
         let Some((prop, value)) = decl.split_once(':') else { continue };
         let prop = prop.trim_matches(|c: char| c.is_ascii_whitespace());
@@ -1015,7 +1026,9 @@ fn sheet_subpaths(css: &str) -> f64 {
         let start = from + at + "path(".len();
         let end = l[start..].find(')').map_or(l.len(), |e| start + e);
         best = best.max(subpaths(css[start..end].trim().trim_matches(['\'', '"'])));
-        from = start;
+        // Advance past this `path(`; `from = start` rescanned the tail for every
+        // `path(` when one had no `)`, which is quadratic in the sheet (SC-370).
+        from = end;
     }
     best
 }
@@ -2452,6 +2465,12 @@ mod tests {
         }
         // A variable that reads an attribute.
         assert!(of(&format!("<path data-c='round' d='{d}' stroke='#000' style='--c:attr(data-c type(*));stroke-width:2000;stroke-linecap:var(--c)'/>")) > limit, "var by attr");
+        // SC-369: a comment between the property name and the colon must not
+        // hide the cap declaration (the comment's `;` or `}` once ended the
+        // read's slice before the real colon).
+        assert!(of(&format!("<path data-c='round' d='{d}' stroke='#000' style='stroke-width:2000;stroke-linecap/*;*/:attr(data-c type(*))'/>")) > limit, "inline cap behind a semicolon comment");
+        assert!(of(&format!("<path data-c='round' d='{d}' stroke='#000' style='stroke-width:2000;stroke-linecap/*}}*/:attr(data-c type(*))'/>")) > limit, "inline cap behind a brace comment");
+        assert!(of(&format!("<style>path{{stroke-linecap/*;*/:attr(data-c type(*))}}</style><path data-c='round' stroke-width='2000' d='{d}' stroke='#000'/>")) > limit, "sheet cap behind a comment");
         // The geometry comes from an attribute or the environment.
         let big = format!("path('{d}')");
         for f in ["attr(data-d type(*))", "attr(data-d)", "env(x)", "if(style(--a: 1): none; else: none)", "first-valid(none)", "url(#x)"] {
@@ -2470,6 +2489,20 @@ mod tests {
         let honest = "<style>path{fill:var(--c);stroke:attr(data-s type(*));stroke-linecap:butt}svg{--c:red}</style><path data-s='blue' d='M0 0h100v100z' stroke-width='2'/><path d='M5 5h9' style='fill:rgb(1,2,3);stroke:env(x,red);stroke-linecap:butt'/>";
         assert!(of(honest) < limit / 100, "honest functions on colours");
         assert!(of("<path d='M0 0h10' stroke-width='2' style='d:path(\"M0 0h5\")'/>") < limit / 100, "a plain css d");
+    }
+
+    #[test]
+    fn a_malformed_path_sheet_is_weighed_quickly_sc370() {
+        // SC-370: `sheet_subpaths` rescanned the tail for every `path(` when one
+        // had no `)`, which was quadratic in the sheet size and let a crafted
+        // `<style>` burn CPU in the checker itself (weight stayed 0, so nothing
+        // tripped). The scan must stay linear; a quadratic regression would make
+        // this input take many seconds here and far longer at the upload cap.
+        let sheet = "path(".repeat(200_000);
+        let markup = format!("<svg viewBox='0 0 1280 800'><style>{sheet}</style><path stroke-width='2000' stroke-linecap='round' d='M0 0'/></svg>");
+        let start = std::time::Instant::now();
+        let _ = weight(&markup);
+        assert!(start.elapsed() < std::time::Duration::from_secs(10), "sheet_subpaths must stay linear; took {:?}", start.elapsed());
     }
 
     #[test]
