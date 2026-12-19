@@ -121,6 +121,13 @@ fn apply(b: &mut Block, key: &str, value: &Value, locale: &str) {
                 label.0.insert(key, text.to_owned());
             }
         }
+        // The screen-reader text while in this state; an empty one leaves the
+        // block's own (base) alt text in place.
+        "altText" => {
+            if let (Some(text), Ok(key)) = (value.as_str().filter(|s| !s.trim().is_empty()), LocaleKey::try_from(locale)) {
+                b.base.a11y.get_or_insert_with(Default::default).alt_text.get_or_insert_with(Default::default).0.insert(key, text.to_owned());
+            }
+        }
         _ => {}
     }
 }
@@ -225,6 +232,17 @@ mod tests {
         let BlockKind::Button { label, style, .. } = &r.kind else { panic!() };
         assert_eq!(label.get("en"), Some("Going"));
         assert_eq!(style.as_ref().map(|s| s.color.to_string()), Some("#fff".into()));
+    }
+
+    #[test]
+    fn an_alt_text_override_sets_the_state_screen_reader_text() {
+        let b = block(json!({ "type": "shape", "shape": "rectangle" }), hover(json!({ "altText": "Selected tile" })));
+        let r = resolve(&b, "hover", "en");
+        let alt = r.base.a11y.as_ref().and_then(|a| a.alt_text.as_ref()).and_then(|t| t.get("en"));
+        assert_eq!(alt, Some("Selected tile"));
+        // An empty override leaves the block untouched (no a11y invented).
+        let b2 = block(json!({ "type": "shape", "shape": "rectangle" }), hover(json!({ "altText": "  " })));
+        assert!(resolve(&b2, "hover", "en").base.a11y.is_none());
     }
 
     #[test]

@@ -49,6 +49,11 @@ pub(super) struct Areas {
 const WINDOW: f64 = 2_080.0;
 /// No line is wider than this many of them.
 const WIDE: f64 = 1_500.0;
+/// A round or square cap paints a disc as wide as the line at each subpath;
+/// the browser draws every one, so the cost grows with the subpaths and the
+/// square of the width. This many such disc-pixels take as long as one
+/// element, as timed in Chrome.
+const CAPS: f64 = 225_000.0;
 
 /// A number as browsers read one; they ignore what has any other form.
 pub(super) fn number(v: &str) -> Option<f64> {
@@ -489,16 +494,35 @@ impl Areas {
         1.0 / 50.0 + wide / 900.0 + thin / 10_000.0
     }
 
+    /// What the round or square caps of a path's `subpaths` take, in elements.
+    /// Each subpath paints a disc as wide as the line wherever it ends, so a
+    /// wide line over many subpaths is dear even when every subpath is tiny and
+    /// has almost no length or area of its own. `width` is the path's own line
+    /// in the drawing's units, `None` when that can't be read; a line wider
+    /// than the window paints no more per subpath than the window does.
+    pub(super) fn caps(&self, i: usize, free: bool, on_screen: bool, subpaths: f64, width: Option<f64>) -> f64 {
+        // With no readable width of its own — because a rule or an animation,
+        // not the element, sets the stroke — the drawing's widest line is taken.
+        let wide = width.and_then(|w| self.line_px(i, free, on_screen, w)).or_else(|| self.wide(i, free, on_screen)).unwrap_or(WIDE).min(WINDOW);
+        subpaths * wide * wide / CAPS
+    }
+
     /// How much larger element `i` is drawn, here or where it is shown again.
     fn scale(&self, i: usize, free: bool) -> Option<f64> {
         if free { self.raw[i].zip(self.boost).map(|(a, b)| a * b) } else { self.raw[i] }
     }
 
-    /// How wide the widest line is at element `i`, in pixels.
+    /// How wide the widest line of the drawing is at element `i`, in pixels.
     fn wide(&self, i: usize, free: bool, on_screen: bool) -> Option<f64> {
+        self.line_px(i, free, on_screen, self.line)
+    }
+
+    /// How wide a line of `line` of the drawing's units is at element `i`, in
+    /// pixels, where it is drawn largest.
+    fn line_px(&self, i: usize, free: bool, on_screen: bool, line: f64) -> Option<f64> {
         let (w, h) = self.size?;
-        let wide = self.line * self.scale(i, free)? / (w + h) * WINDOW;
-        Some(if on_screen { wide.max(self.line) } else { wide })
+        let wide = line * self.scale(i, free)? / (w + h) * WINDOW;
+        Some(if on_screen { wide.max(line) } else { wide })
     }
 
     /// What the outline of one letter takes, in elements. A wide one is drawn
