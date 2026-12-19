@@ -5859,6 +5859,7 @@ dependencies = [
  "scormcraft-export",
  "scormcraft-fonts",
  "scormcraft-i18n",
+ "scormcraft-icons",
  "scormcraft-platform",
  "scormcraft-player",
  "scormcraft-player-ui",

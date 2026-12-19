@@ -1134,7 +1134,114 @@ fn shape_section(doc: Doc, block: &Block, shape: ShapeKind) -> Element {
                     }
                 }
             }
+            IconPicker { block: block.clone() }
         }
+    }
+}
+
+/// How many matching icons the grid shows at once: enough to browse, few
+/// enough to keep the panel light with 2500 icons in the set.
+const ICON_GRID_CAP: usize = 60;
+
+/// The bundled icons whose name contains `needle` (already lowercased), in
+/// sorted order and capped at `ICON_GRID_CAP`. An empty needle shows the start
+/// of the whole set.
+fn icon_matches(needle: &str) -> Vec<&'static str> {
+    scormcraft_icons::names()
+        .filter(|n| needle.is_empty() || n.contains(needle))
+        .take(ICON_GRID_CAP)
+        .collect()
+}
+
+/// A searchable grid of the bundled Lucide icons for a shape's `icon_id`,
+/// painted over its fill, with a colour for the icon's stroke. Picking "None"
+/// clears it, back to a plain shape.
+#[component]
+fn IconPicker(block: Block) -> Element {
+    let doc = use_context::<Doc>();
+    let BlockKind::Shape { icon_id, color, .. } = &block.kind else {
+        return rsx! {};
+    };
+    let current = icon_id.clone();
+    let colour = color.clone();
+    let mut query = use_signal(String::new);
+    let needle = query().trim().to_lowercase();
+    let matches = icon_matches(&needle);
+    rsx! {
+        label { class: "studio-field",
+            span { {tr("Icon")} }
+            input {
+                r#type: "search",
+                class: "studio-icon-search",
+                placeholder: tr("Search icons…"),
+                value: "{query}",
+                oninput: move |e| query.set(e.value()),
+            }
+        }
+        div { class: "studio-icon-grid",
+            button {
+                r#type: "button",
+                class: if current.is_none() { "studio-icon is-selected" } else { "studio-icon" },
+                title: tr("No icon"),
+                onclick: {
+                    let block = block.clone();
+                    move |_| patch(doc, &block, "icon_id", |x| {
+                        if let BlockKind::Shape { icon_id, .. } = &mut x.kind { *icon_id = None }
+                    })
+                },
+                span { class: "studio-icon-none", "∅" }
+            }
+            for name in matches {
+                button {
+                    key: "{name}",
+                    r#type: "button",
+                    class: if current.as_deref() == Some(name) { "studio-icon is-selected" } else { "studio-icon" },
+                    title: "{name}",
+                    onclick: {
+                        let block = block.clone();
+                        move |_| patch(doc, &block, "icon_id", move |x| {
+                            if let BlockKind::Shape { icon_id, .. } = &mut x.kind { *icon_id = Some(name.to_owned()) }
+                        })
+                    },
+                    svg {
+                        view_box: "0 0 24 24",
+                        fill: "none",
+                        stroke: "currentColor",
+                        stroke_width: "2",
+                        stroke_linecap: "round",
+                        stroke_linejoin: "round",
+                        dangerous_inner_html: scormcraft_icons::inner_svg(name).unwrap_or_default(),
+                    }
+                }
+            }
+        }
+        ColorField {
+            label: tr("Icon colour"),
+            value: colour,
+            on_change: setter(doc, &block, "shape.color", |x, c: Option<Color>| {
+                if let BlockKind::Shape { color, .. } = &mut x.kind { *color = c }
+            }),
+            on_done: move |_| doc.seal(),
+        }
+    }
+}
+
+#[cfg(test)]
+mod icon_picker_tests {
+    use super::{icon_matches, ICON_GRID_CAP};
+
+    #[test]
+    fn search_filters_and_caps_the_grid() {
+        // An empty query shows the start of the set, capped.
+        assert_eq!(icon_matches("").len(), ICON_GRID_CAP);
+        // A needle narrows the grid, and every hit contains it.
+        let arrows = icon_matches("arrow");
+        assert!(!arrows.is_empty());
+        assert!(arrows.iter().all(|n| n.contains("arrow")));
+        // A known icon is reachable by its exact name.
+        assert!(icon_matches("heart").contains(&"heart"));
+        // Nonsense matches nothing.
+        assert!(icon_matches("definitely-not-an-icon").is_empty());
     }
 }
 
