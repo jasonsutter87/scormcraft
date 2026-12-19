@@ -3,9 +3,11 @@
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::{AcceptedAnswer, AnswerChoice, Background, DragItem, DropZone, MatchPair, Localized, NavigationMode, VideoGuard, Question, QuestionKind, Remediation, ScoringConfig, ScoringMode, SequenceStep, Slide, SlideKind};
-use scormcraft_core::{Color, Id};
+use scormcraft_core::schema::{BackgroundLayer, BackgroundStack, Fill, GradientStop, ImageFit, LayerCommon, StackMode};
+use scormcraft_core::{Color, Id, MediaSrc};
 use scormcraft_edit::Op;
 
+use super::asset_picker::AssetPicker;
 use super::super::Doc;
 use super::fields::{set_text, Check, ColorField, NumberField, TextField};
 use crate::i18n::{mark, tr};
@@ -71,6 +73,7 @@ pub(super) fn SlidePanel(slide: Slide) -> Element {
                 on_change: { let s = slide.clone(); move |v| patch_slide(doc, &s, "showInMenu", |x| x.base.show_in_menu = v) },
             }
         }
+        BackgroundLayers { slide: slide.clone() }
         if let SlideKind::QuizPool { pool_id } = &slide.kind {
             super::super::pools::PoolPanel { slide: slide.clone(), pool_id: pool_id.clone() }
         }
@@ -651,5 +654,270 @@ fn CourseLanguage() -> Element {
                 }
             }
         }
+    }
+}
+
+/// Background-layer cap, as `scormcraft-core` validates it (MAX_BG_LAYERS).
+const MAX_LAYERS: usize = 10;
+
+const LAYER_FITS: [(ImageFit, &str, &str); 4] = [
+    (ImageFit::Cover, "cover", mark("Cover")),
+    (ImageFit::Contain, "contain", mark("Contain")),
+    (ImageFit::Fill, "fill", mark("Stretch")),
+    (ImageFit::Tile, "tile", mark("Tile")),
+];
+
+/// The slide's own background stack, created empty if it has none yet.
+fn stack_of(s: &mut Slide) -> &mut BackgroundStack {
+    s.base.background_stack.get_or_insert_with(BackgroundStack::default)
+}
+
+/// The common fields (opacity, blend, visible) shared by every layer kind.
+fn layer_common(l: &mut BackgroundLayer) -> &mut LayerCommon {
+    match l {
+        BackgroundLayer::Color { common, .. }
+        | BackgroundLayer::Gradient { common, .. }
+        | BackgroundLayer::Image { common, .. }
+        | BackgroundLayer::Pattern { common, .. }
+        | BackgroundLayer::Decoration { common, .. } => common,
+    }
+}
+
+fn common_ref(l: &BackgroundLayer) -> &LayerCommon {
+    match l {
+        BackgroundLayer::Color { common, .. }
+        | BackgroundLayer::Gradient { common, .. }
+        | BackgroundLayer::Image { common, .. }
+        | BackgroundLayer::Pattern { common, .. }
+        | BackgroundLayer::Decoration { common, .. } => common,
+    }
+}
+
+/// A short label for a layer's kind, for the layer list.
+fn layer_label(l: &BackgroundLayer) -> &'static str {
+    match l {
+        BackgroundLayer::Color { .. } => mark("Colour"),
+        BackgroundLayer::Gradient { .. } => mark("Gradient"),
+        BackgroundLayer::Image { .. } => mark("Picture"),
+        BackgroundLayer::Pattern { .. } => mark("Pattern"),
+        BackgroundLayer::Decoration { .. } => mark("Decoration"),
+    }
+}
+
+/// A fresh two-stop linear gradient, light to dark.
+fn fresh_gradient() -> Fill {
+    Fill::LinearGradient {
+        angle: 180.0,
+        stops: vec![
+            GradientStop { color: Color::hex("#ffffff"), offset: 0.0 },
+            GradientStop { color: Color::hex("#2b2b45"), offset: 1.0 },
+        ],
+    }
+}
+
+/// Edit the gradient stops of the gradient layer at `i`, if that is what it is.
+fn edit_layer_stops(x: &mut Slide, i: usize, f: impl FnOnce(&mut Vec<GradientStop>)) {
+    if let Some(BackgroundLayer::Gradient { fill: Fill::LinearGradient { stops, .. } | Fill::RadialGradient { stops, .. } | Fill::ConicGradient { stops, .. }, .. }) = stack_of(x).layers.get_mut(i) {
+        f(stops);
+    }
+}
+
+/// Stacked background layers for the slide: colour, gradient, picture, pattern
+/// and decoration layers painted back to front, which the player already
+/// renders (`render::components`). Reorder, show or hide, set opacity, and add
+/// or remove layers; pattern and decoration presets come in through import and
+/// keep their shape here while their colour and opacity stay editable.
+#[component]
+fn BackgroundLayers(slide: Slide) -> Element {
+    let doc = use_context::<Doc>();
+    let done = move |_| doc.seal();
+    let stack = slide.base.background_stack.clone().unwrap_or_default();
+    let layers = stack.layers.clone();
+    let last = layers.len().saturating_sub(1);
+    let over = stack.mode == StackMode::Over;
+    rsx! {
+        section { class: "studio-section",
+            h3 { {tr("Background layers")} }
+            p { class: "studio-muted", {tr("Extra paint over the slide's background, bottom layer first.")} }
+            if !layers.is_empty() {
+                Check {
+                    label: tr("Paint over the theme background"),
+                    value: over,
+                    on_change: { let s = slide.clone(); move |v: bool| patch_slide(doc, &s, "backgroundStack.mode", move |x| stack_of(x).mode = if v { StackMode::Over } else { StackMode::Replace }) },
+                }
+            }
+            ol { class: "studio-choices",
+                for (i, layer) in layers.iter().enumerate() {
+                    li { key: "{i}",
+                        div { class: "studio-field",
+                            strong { {tr(layer_label(layer))} }
+                            Check {
+                                label: tr("Show"),
+                                value: common_ref(layer).visible,
+                                on_change: { let s = slide.clone(); move |v: bool| patch_slide(doc, &s, "backgroundStack.visible", move |x| if let Some(l) = stack_of(x).layers.get_mut(i) { layer_common(l).visible = v }) },
+                            }
+                            button {
+                                r#type: "button",
+                                "aria-label": trf!("Move layer {n} up", n = i + 1),
+                                disabled: i == 0,
+                                onclick: { let s = slide.clone(); move |_: MouseEvent| patch_slide(doc, &s, "backgroundStack.move", move |x| stack_of(x).layers.swap(i, i - 1)) },
+                                "↑"
+                            }
+                            button {
+                                r#type: "button",
+                                "aria-label": trf!("Move layer {n} down", n = i + 1),
+                                disabled: i == last,
+                                onclick: { let s = slide.clone(); move |_: MouseEvent| patch_slide(doc, &s, "backgroundStack.move", move |x| stack_of(x).layers.swap(i, i + 1)) },
+                                "↓"
+                            }
+                            button {
+                                r#type: "button",
+                                "aria-label": trf!("Remove layer {n}", n = i + 1),
+                                onclick: { let s = slide.clone(); move |_: MouseEvent| patch_slide(doc, &s, "backgroundStack.remove", move |x| {
+                                    let empty = if let Some(st) = x.base.background_stack.as_mut() {
+                                        if i < st.layers.len() { st.layers.remove(i); }
+                                        st.layers.is_empty()
+                                    } else { false };
+                                    if empty { x.base.background_stack = None; }
+                                }) },
+                                "✕"
+                            }
+                        }
+                        {match layer {
+                            BackgroundLayer::Color { value, .. } => rsx! {
+                                ColorField {
+                                    label: tr("Colour"),
+                                    value: Some(value.clone()),
+                                    on_change: { let s = slide.clone(); move |c: Option<Color>| if let Some(c) = c { patch_slide(doc, &s, "backgroundStack.colour", move |x| if let Some(BackgroundLayer::Color { value, .. }) = stack_of(x).layers.get_mut(i) { *value = c }) } },
+                                    on_done: done,
+                                }
+                            },
+                            BackgroundLayer::Gradient { fill, .. } => {
+                                let (start, end, angle, linear) = match fill {
+                                    Fill::LinearGradient { angle, stops } => (stops.first().map(|s| s.color.clone()), stops.last().map(|s| s.color.clone()), *angle, true),
+                                    Fill::RadialGradient { stops, .. } | Fill::ConicGradient { stops, .. } => (stops.first().map(|s| s.color.clone()), stops.last().map(|s| s.color.clone()), 0.0, false),
+                                    Fill::Solid { color } => (Some(color.clone()), Some(color.clone()), 0.0, false),
+                                    Fill::Image { .. } => (None, None, 0.0, false),
+                                };
+                                rsx! {
+                                    ColorField {
+                                        label: tr("Start colour"),
+                                        value: start,
+                                        on_change: { let s = slide.clone(); move |c: Option<Color>| if let Some(c) = c { patch_slide(doc, &s, "backgroundStack.start", move |x| edit_layer_stops(x, i, |st| if let Some(f) = st.first_mut() { f.color = c })) } },
+                                        on_done: done,
+                                    }
+                                    ColorField {
+                                        label: tr("End colour"),
+                                        value: end,
+                                        on_change: { let s = slide.clone(); move |c: Option<Color>| if let Some(c) = c { patch_slide(doc, &s, "backgroundStack.end", move |x| edit_layer_stops(x, i, |st| if let Some(f) = st.last_mut() { f.color = c })) } },
+                                        on_done: done,
+                                    }
+                                    if linear {
+                                        NumberField {
+                                            label: tr("Angle (°)"),
+                                            value: angle,
+                                            step: Some(5.0),
+                                            on_change: { let s = slide.clone(); move |v: f64| patch_slide(doc, &s, "backgroundStack.angle", move |x| if let Some(BackgroundLayer::Gradient { fill: Fill::LinearGradient { angle, .. }, .. }) = stack_of(x).layers.get_mut(i) { *angle = v.rem_euclid(360.0) }) },
+                                            on_done: done,
+                                        }
+                                    }
+                                }
+                            },
+                            BackgroundLayer::Image { src, fit, .. } => rsx! {
+                                AssetPicker {
+                                    value: src.clone(),
+                                    accept: "image/*",
+                                    on_pick: { let s = slide.clone(); move |p: MediaSrc| patch_slide(doc, &s, "backgroundStack.src", move |x| if let Some(BackgroundLayer::Image { src, .. }) = stack_of(x).layers.get_mut(i) { *src = p.to_string() }) },
+                                }
+                                label { class: "studio-field wide",
+                                    span { {tr("Fit")} }
+                                    select {
+                                        onchange: { let s = slide.clone(); move |e: FormEvent| patch_slide(doc, &s, "backgroundStack.fit", move |x| if let Some(BackgroundLayer::Image { fit, .. }) = stack_of(x).layers.get_mut(i) { *fit = LAYER_FITS.iter().find(|f| f.1 == e.value()).map_or(ImageFit::Cover, |f| f.0) }) },
+                                        for (f, v, l) in LAYER_FITS {
+                                            option { key: "{v}", value: v, selected: *fit == f, {tr(l)} }
+                                        }
+                                    }
+                                }
+                            },
+                            BackgroundLayer::Pattern { color, scale, .. } => rsx! {
+                                ColorField {
+                                    label: tr("Colour"),
+                                    value: Some(color.clone()),
+                                    on_change: { let s = slide.clone(); move |c: Option<Color>| if let Some(c) = c { patch_slide(doc, &s, "backgroundStack.patternColour", move |x| if let Some(BackgroundLayer::Pattern { color, .. }) = stack_of(x).layers.get_mut(i) { *color = c }) } },
+                                    on_done: done,
+                                }
+                                NumberField {
+                                    label: tr("Scale"),
+                                    value: *scale,
+                                    step: Some(0.1),
+                                    on_change: { let s = slide.clone(); move |v: f64| patch_slide(doc, &s, "backgroundStack.patternScale", move |x| if let Some(BackgroundLayer::Pattern { scale, .. }) = stack_of(x).layers.get_mut(i) { *scale = v.clamp(0.1, 10.0) }) },
+                                    on_done: done,
+                                }
+                            },
+                            BackgroundLayer::Decoration { color, .. } => rsx! {
+                                ColorField {
+                                    label: tr("Colour"),
+                                    value: Some(color.clone()),
+                                    on_change: { let s = slide.clone(); move |c: Option<Color>| if let Some(c) = c { patch_slide(doc, &s, "backgroundStack.decorationColour", move |x| if let Some(BackgroundLayer::Decoration { color, .. }) = stack_of(x).layers.get_mut(i) { *color = c }) } },
+                                    on_done: done,
+                                }
+                            },
+                        }}
+                        NumberField {
+                            label: tr("Opacity"),
+                            value: common_ref(layer).opacity,
+                            step: Some(0.05),
+                            on_change: { let s = slide.clone(); move |v: f64| patch_slide(doc, &s, "backgroundStack.opacity", move |x| if let Some(l) = stack_of(x).layers.get_mut(i) { layer_common(l).opacity = v.clamp(0.0, 1.0) }) },
+                            on_done: done,
+                        }
+                    }
+                }
+            }
+            div { class: "studio-field",
+                button {
+                    r#type: "button",
+                    class: "studio-button small ghost",
+                    disabled: layers.len() >= MAX_LAYERS,
+                    onclick: { let s = slide.clone(); move |_: MouseEvent| patch_slide(doc, &s, "backgroundStack.add", |x| { let st = stack_of(x); if st.layers.len() < MAX_LAYERS { st.layers.push(BackgroundLayer::Color { value: Color::hex("#2b2b45"), common: LayerCommon::default() }) } }) },
+                    {tr("+ Colour")}
+                }
+                button {
+                    r#type: "button",
+                    class: "studio-button small ghost",
+                    disabled: layers.len() >= MAX_LAYERS,
+                    onclick: { let s = slide.clone(); move |_: MouseEvent| patch_slide(doc, &s, "backgroundStack.add", |x| { let st = stack_of(x); if st.layers.len() < MAX_LAYERS { st.layers.push(BackgroundLayer::Gradient { fill: fresh_gradient(), common: LayerCommon::default() }) } }) },
+                    {tr("+ Gradient")}
+                }
+                button {
+                    r#type: "button",
+                    class: "studio-button small ghost",
+                    disabled: layers.len() >= MAX_LAYERS,
+                    onclick: { let s = slide.clone(); move |_: MouseEvent| patch_slide(doc, &s, "backgroundStack.add", |x| { let st = stack_of(x); if st.layers.len() < MAX_LAYERS { st.layers.push(BackgroundLayer::Image { src: String::new(), fit: ImageFit::Cover, position: "center".into(), scale: 1.0, common: LayerCommon::default() }) } }) },
+                    {tr("+ Picture")}
+                }
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod bg_layers_tests {
+    use super::{common_ref, fresh_gradient, layer_common, layer_label};
+    use scormcraft_core::schema::{BackgroundLayer, Fill, LayerCommon};
+    use scormcraft_core::Color;
+
+    #[test]
+    fn common_is_reachable_and_mutable_for_a_layer() {
+        let mut l = BackgroundLayer::Color { value: Color::hex("#ffffff"), common: LayerCommon::default() };
+        layer_common(&mut l).opacity = 0.5;
+        assert_eq!(common_ref(&l).opacity, 0.5);
+        assert_eq!(layer_label(&l), "Colour");
+    }
+
+    #[test]
+    fn a_fresh_gradient_is_a_two_stop_linear() {
+        let Fill::LinearGradient { stops, angle } = fresh_gradient() else { panic!("expected a linear gradient") };
+        assert_eq!(stops.len(), 2);
+        assert_eq!(angle, 180.0);
     }
 }
