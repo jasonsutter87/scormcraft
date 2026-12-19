@@ -6,6 +6,26 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.4] - 2026-12-19
+
+Richer visual authoring — image effects, masks, shadows, backdrops, gradient and picture fills, and stacked backgrounds — together with focus-order control, per-state alt text, a built-in icon library, and hardening of how inline SVG drawings are handled.
+
+### Added
+
+- **Image effects** (#239). Give an image block filters (brightness, contrast, saturation, blur and the like), a blend mode, or a duotone, and adjust them in the Format pane.
+- **Preset masks** (#240). Mask a block to a shape — circle, rounded rectangle and other preset clip paths — without leaving the editor.
+- **Block shadows** (#241). Add a drop shadow or an inner shadow to a block, with colour, offset, blur and spread.
+- **Backdrop filter** (#242). Blur and tint whatever sits behind a block for a frosted-glass effect.
+- **Gradient and picture fills** (#243). Fill a block with a linear or radial gradient, or with a picture, as well as a flat colour.
+- **Stacked slide backgrounds** (#244). Layer more than one background on a slide — a colour, a gradient and an image together — and order them.
+- **Focus order** (#247). Set the order in which the keyboard moves through a slide's objects, per slide; the player follows it.
+- **State-dependent alt text** (#248). Give an object different screen-reader text in different states, so what is announced matches what is shown.
+- **Icon library** (#249). A bundled set of Lucide icons with a searchable picker for shape icons, recoloured to the course.
+
+### Security
+
+- **Hardening** of how inline SVG drawings are checked before export, so an unusually heavy or malformed drawing is turned away rather than slowing a learner's browser or the editor.
+
 ## [0.2.3] - 2026-12-17
 
 Ready-made interactions, sequence questions and charts, feedback you can design, and courses that go on working when the connection drops.
@@ -29,14 +49,17 @@ Ready-made interactions, sequence questions and charts, feedback you can design,
 - Statements reach an LRS in the order they were made, also when one has to be sent again.
 - A trigger that leaves the course now shows that the learner has left when an LMS is listening. Before, the course stayed open, and nothing done after that was reported.
 - Drawings with filters, such as shadows from Figma, Illustrator and Inkscape, are judged by how much they cover, so more of them are accepted, also beside picture fills and clip paths.
-- Hardening for 0.2.3. Importing Storyline, SCORM and PowerPoint files, drawings with filters, and looking up which courses use a file take a bounded amount of time and memory. On a server, files to import wait on disk rather than in memory while they arrive, at most two at a time for each person.
-- An SVG drawing with thousands of elements inside each other is refused. Before, it could stop the app or a server.
 - Pasting or changing hundreds of objects at once in a very large course no longer takes longer with each one.
 - An import with hundreds of notes shows the last ones too, and a file named `.svg` that isn't a drawing is refused with the right reason.
 - A PowerPoint file that lists the same slide twice is imported, with that slide once. Before, the import failed.
 - A slide's buttons work again after a layer that blocked them, such as a pop-up, closes. Until now they stayed dead until the learner left the slide.
 - Layers are drawn over everything on their slide. An object high in the slide's stack, or an answer placed on it, could show through a layer.
 - Storyline import: text on a layer whose master has no text styles takes the project's, not small plain text, and a question's number of tries comes over when Storyline writes it as a word ("one").
+
+### Security
+
+- An SVG drawing with thousands of elements inside each other is refused. Before, it could stop the app or a server.
+- Hardening for 0.2.3. Importing Storyline, SCORM and PowerPoint files, drawings with filters, and looking up which courses use a file take a bounded amount of time and memory. On a server, files to import wait on disk rather than in memory while they arrive, at most two at a time for each person.
 
 ## [0.2.2] - 2026-12-16
 

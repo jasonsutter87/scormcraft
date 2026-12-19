@@ -110,6 +110,7 @@ pub fn fields_for(block: &Block) -> Vec<OverrideField> {
         field("y", mark("Y"), Number),
         field("width", mark("Width"), Number),
         field("height", mark("Height"), Number),
+        field("altText", mark("Screen reader text"), Text),
     ]);
     out
 }
@@ -155,6 +156,7 @@ pub fn seed_value(block: &Block, key: &str, locale: &str) -> Value {
             BlockKind::Text { content, .. } => json!(content.get(locale).unwrap_or_default()),
             _ => json!(""),
         },
+        "altText" => json!(block.base.a11y.as_ref().and_then(|a| a.alt_text.as_ref()).and_then(|t| t.get(locale)).unwrap_or_default()),
         _ => Value::Null,
     }
 }
@@ -308,6 +310,14 @@ mod tests {
 
     fn button() -> Block {
         course().find_slide(&id(3)).unwrap().base.blocks[0].clone()
+    }
+
+    #[test]
+    fn a_state_can_override_the_screen_reader_text() {
+        let b = button();
+        assert!(fields_for(&b).iter().any(|f| f.key == "altText" && f.kind == FieldKind::Text));
+        // With no base alt text, the override seeds empty.
+        assert_eq!(seed_value(&b, "altText", "en"), serde_json::json!(""));
     }
 
     #[test]
