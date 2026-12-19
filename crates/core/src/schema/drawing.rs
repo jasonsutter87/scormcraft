@@ -951,7 +951,14 @@ fn own_width(n: &Node) -> Option<Option<f64>> {
         if s.contains("/*") || s.contains('\\') {
             return Some(None);
         }
-        if let Some(v) = s.split(';').filter_map(|decl| decl.split_once(':').filter(|(p, _)| p.trim().eq_ignore_ascii_case("stroke-width")).map(|(_, v)| v)).next_back() {
+        let widths = || s.split(';').filter_map(|decl| decl.split_once(':').filter(|(p, _)| p.trim().eq_ignore_ascii_case("stroke-width")).map(|(_, v)| v));
+        // An `!important` stroke-width wins the cascade whatever its order, which
+        // a plain last-declaration read would miss, so a style with one is taken
+        // as an unknown width and weighed at the drawing's widest line.
+        if widths().any(|v| v.contains('!')) {
+            return Some(None);
+        }
+        if let Some(v) = widths().next_back() {
             return Some(plain(v));
         }
     }
@@ -2140,6 +2147,10 @@ mod tests {
         assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' stroke-width='1' style='stroke-width:1500'/>")) > limit, "style over attribute");
         assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' style='stroke-width:1;stroke-width:1500'/>")) > limit, "last declaration wins");
         assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' style='x-stroke-width:1;stroke-width:1500'/>")) > limit, "a look-alike property");
+        // An `!important` width wins the cascade whatever its order, so a wide
+        // important width behind a narrow last declaration is still charged.
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' style='stroke-width:1500 !important;stroke-width:1'/>")) > limit, "an !important width wins over a later one");
+        assert!(of(&format!("<path d='{d}' stroke='#000' stroke-linecap='round' style='stroke-width:1500!important;stroke-width:1'/>")) > limit, "!important with no space");
         // A comment or an escape hiding the width from a plain read is weighed
         // at the drawing's widest line, which is wide here, not the decoy 1.
         for style in ["/**/stroke-width:1500", "stroke-width/**/:1500", "stroke\\-width:1500", "stroke-w\\69dth:1500", "stroke-width:1;/*x*/stroke-width:1500"] {
