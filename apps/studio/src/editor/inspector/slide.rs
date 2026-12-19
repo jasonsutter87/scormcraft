@@ -4,6 +4,7 @@
 use dioxus::prelude::*;
 use scormcraft_core::schema::{AcceptedAnswer, AnswerChoice, Background, DragItem, DropZone, MatchPair, Localized, NavigationMode, VideoGuard, Question, QuestionKind, Remediation, ScoringConfig, ScoringMode, SequenceStep, Slide, SlideKind};
 use scormcraft_core::schema::{BackgroundLayer, BackgroundStack, Fill, GradientStop, ImageFit, LayerCommon, StackMode};
+use scormcraft_core::schema::{Block, BlockA11y};
 use scormcraft_core::{Color, Id, MediaSrc};
 use scormcraft_edit::Op;
 
@@ -74,6 +75,9 @@ pub(super) fn SlidePanel(slide: Slide) -> Element {
             }
         }
         BackgroundLayers { slide: slide.clone() }
+        if slide.base.blocks.len() >= 2 {
+            FocusOrder { slide: slide.clone() }
+        }
         if let SlideKind::QuizPool { pool_id } = &slide.kind {
             super::super::pools::PoolPanel { slide: slide.clone(), pool_id: pool_id.clone() }
         }
@@ -657,6 +661,104 @@ fn CourseLanguage() -> Element {
     }
 }
 
+
+/// The slide's top-level blocks in focus order: those with an explicit
+/// `focus_order` first (ascending), then the rest in document order — the same
+/// order the player tabs and reads them in (`render::components`).
+fn blocks_in_focus_order(blocks: &[Block]) -> Vec<Id> {
+    let mut v: Vec<&Block> = blocks.iter().collect();
+    v.sort_by_key(|b| b.base.a11y.as_ref().and_then(|a| a.focus_order).unwrap_or(u32::MAX));
+    v.into_iter().map(|b| b.id().clone()).collect()
+}
+
+/// Make `order` the explicit focus order: each block gets its position in it.
+fn apply_focus_order(blocks: &mut [Block], order: &[Id]) {
+    for b in blocks.iter_mut() {
+        if let Some(pos) = order.iter().position(|id| id == b.id()) {
+            b.base.a11y.get_or_insert_with(BlockA11y::default).focus_order = Some(pos as u32);
+        }
+    }
+}
+
+/// Drop every block's explicit focus order, back to document order.
+fn clear_focus_order(blocks: &mut [Block]) {
+    for b in blocks.iter_mut() {
+        if let Some(a) = b.base.a11y.as_mut() {
+            a.focus_order = None;
+        }
+    }
+}
+
+/// Whether any block carries an explicit focus order.
+fn any_focus_order(blocks: &[Block]) -> bool {
+    blocks.iter().any(|b| b.base.a11y.as_ref().is_some_and(|a| a.focus_order.is_some()))
+}
+
+fn block_label(b: &Block) -> String {
+    match b.base.name.as_deref().map(str::trim).filter(|n| !n.is_empty()) {
+        Some(n) => n.to_owned(),
+        None => b.kind.type_name().to_owned(),
+    }
+}
+
+/// A per-slide focus-order editor: list the slide's objects in the order a
+/// keyboard and a screen reader move through them, and reorder them. Setting
+/// an order here writes `focus_order` on each block, which the player honours.
+#[component]
+fn FocusOrder(slide: Slide) -> Element {
+    let doc = use_context::<Doc>();
+    let order = blocks_in_focus_order(&slide.base.blocks);
+    let named: Vec<(Id, String)> = order
+        .iter()
+        .map(|id| (id.clone(), slide.base.blocks.iter().find(|b| b.id() == id).map(block_label).unwrap_or_default()))
+        .collect();
+    let last = named.len().saturating_sub(1);
+    let customised = any_focus_order(&slide.base.blocks);
+    rsx! {
+        details { class: "studio-section",
+            summary { {tr("Focus order")} }
+            p { class: "studio-muted", {tr("The order the keyboard and screen readers move through this slide's objects.")} }
+            ol { class: "studio-choices",
+                for (i, (id, label)) in named.iter().enumerate() {
+                    li { key: "{id}",
+                        span { "{label}" }
+                        button {
+                            r#type: "button",
+                            "aria-label": trf!("Move {name} earlier", name = label.clone()),
+                            disabled: i == 0,
+                            onclick: { let s = slide.clone(); let order = order.clone(); move |_: MouseEvent| {
+                                let mut next = order.clone();
+                                next.swap(i, i - 1);
+                                patch_slide(doc, &s, "focusOrder", move |x| apply_focus_order(&mut x.base.blocks, &next));
+                            } },
+                            "↑"
+                        }
+                        button {
+                            r#type: "button",
+                            "aria-label": trf!("Move {name} later", name = label.clone()),
+                            disabled: i == last,
+                            onclick: { let s = slide.clone(); let order = order.clone(); move |_: MouseEvent| {
+                                let mut next = order.clone();
+                                next.swap(i, i + 1);
+                                patch_slide(doc, &s, "focusOrder", move |x| apply_focus_order(&mut x.base.blocks, &next));
+                            } },
+                            "↓"
+                        }
+                    }
+                }
+            }
+            if customised {
+                button {
+                    r#type: "button",
+                    class: "studio-button small ghost",
+                    onclick: { let s = slide.clone(); move |_: MouseEvent| { patch_slide(doc, &s, "focusOrder.clear", |x| clear_focus_order(&mut x.base.blocks)); doc.seal(); } },
+                    {tr("Reset to default order")}
+                }
+            }
+        }
+    }
+}
+
 /// Background-layer cap, as `scormcraft-core` validates it (MAX_BG_LAYERS).
 const MAX_LAYERS: usize = 10;
 
@@ -919,5 +1021,45 @@ mod bg_layers_tests {
         let Fill::LinearGradient { stops, angle } = fresh_gradient() else { panic!("expected a linear gradient") };
         assert_eq!(stops.len(), 2);
         assert_eq!(angle, 180.0);
+    }
+}
+
+#[cfg(test)]
+mod focus_order_tests {
+    use super::{any_focus_order, apply_focus_order, blocks_in_focus_order, clear_focus_order};
+    use scormcraft_core::schema::Block;
+
+    fn blk(id: &str, order: Option<u32>) -> Block {
+        let mut v = serde_json::json!({ "id": id, "type": "shape", "shape": "rectangle",
+            "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+        if let Some(o) = order {
+            v["a11y"] = serde_json::json!({ "focusOrder": o });
+        }
+        serde_json::from_value(v).unwrap()
+    }
+
+    #[test]
+    fn explicit_order_sorts_first_then_document_order() {
+        let (a, b, c) = ("00000001-0000-4000-8000-00000000000a", "00000001-0000-4000-8000-00000000000b", "00000001-0000-4000-8000-00000000000c");
+        let blocks = vec![blk(a, None), blk(b, Some(1)), blk(c, None)];
+        let order = blocks_in_focus_order(&blocks);
+        let ids: Vec<&str> = order.iter().map(|id| id.as_str()).collect();
+        assert_eq!(ids, vec![b, a, c]);
+    }
+
+    #[test]
+    fn applying_an_order_sets_sequential_focus_order_then_clears() {
+        let (a, b) = ("00000001-0000-4000-8000-00000000000a", "00000001-0000-4000-8000-00000000000b");
+        let mut blocks = vec![blk(a, None), blk(b, None)];
+        assert!(!any_focus_order(&blocks));
+        let order = blocks_in_focus_order(&blocks); // a, b (both unset, document order)
+        let mut flipped = order.clone();
+        flipped.swap(0, 1); // b, a
+        apply_focus_order(&mut blocks, &flipped);
+        assert_eq!(blocks[0].base.a11y.as_ref().unwrap().focus_order, Some(1)); // a is now second
+        assert_eq!(blocks[1].base.a11y.as_ref().unwrap().focus_order, Some(0)); // b is now first
+        assert!(any_focus_order(&blocks));
+        clear_focus_order(&mut blocks);
+        assert!(!any_focus_order(&blocks));
     }
 }
