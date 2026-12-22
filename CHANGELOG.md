@@ -22,6 +22,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **Dark text on a dark background turns white when a Storyline project is imported** (#91), and the background stays as it is. The import notes list the slides it was done on. Text over a picture or a gradient is left alone.
 - **Storyline's curved motion paths import as curves** (#95) instead of straight pieces, and paths set to play back to the start by themselves do.
 
+### Fixed
+
+- **The studio's icons are back at their full size.** In 0.2.4 the ones in the toolbar, the panels and the status bar were drawn as dots.
+
 ## [0.2.4] - 2026-12-19
 
 Richer visual authoring — image effects, masks, shadows, backdrops, gradient and picture fills, and stacked backgrounds — together with focus-order control, per-state alt text, a built-in icon library, and hardening of how inline SVG drawings are handled.
