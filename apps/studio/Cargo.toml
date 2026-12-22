@@ -65,4 +65,4 @@ default = ["web"]
 web = ["dioxus/web"]
 # The studio with no server: courses are kept in the visitor's browser (`crate::try_mode`).
 try = ["web", "dep:scormcraft-export", "dep:scormcraft-pptx", "dep:scormcraft-scorm", "dep:scormcraft-story", "dep:scormcraft-fonts", "scormcraft-theme-packs/builtin"]
-desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-cli", "dep:scormcraft-auth", "dep:scormcraft-store", "dep:scormcraft-tts", "dep:scormcraft-updater", "dep:rfd", "dep:tokio", "dep:tower"]
+desktop = ["dioxus/desktop", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-cli", "dep:scormcraft-export", "dep:scormcraft-auth", "dep:scormcraft-store", "dep:scormcraft-tts", "dep:scormcraft-updater", "dep:rfd", "dep:tokio", "dep:tower"]

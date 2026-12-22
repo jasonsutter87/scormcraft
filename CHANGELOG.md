@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Review documents as PDF and Word** (#151). Export a handout for reviewers and subject experts: each slide as a picture with its text, notes, narration script, alt text and triggers in plain words, each layer, and the quiz questions with their answers and feedback. Choose which parts go in. The Word file opens with Track Changes on. In the Mac app, File > Export; from the command line, `scormcraft review <course> -o review.pdf` (or `.docx`). Slide pictures are drawn by Chrome, Edge, Brave or Chromium on your computer; the Word file is made without pictures, and says so, if there is none.
+
 ## [0.2.4] - 2026-12-19
 
 Richer visual authoring — image effects, masks, shadows, backdrops, gradient and picture fills, and stacked backgrounds — together with focus-order control, per-state alt text, a built-in icon library, and hardening of how inline SVG drawings are handled.
