@@ -6,6 +6,14 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Motion paths that curve, and that come back** (#95). A custom motion path can curve smoothly through its bend points, and any path can go back to the start once it is done. Both are in the Animation pane.
+
+### Changed
+
+- **Storyline's curved motion paths import as curves** (#95) instead of straight pieces, and paths set to play back to the start by themselves do.
+
 ## [0.2.4] - 2026-12-19
 
 Richer visual authoring — image effects, masks, shadows, backdrops, gradient and picture fills, and stacked backgrounds — together with focus-order control, per-state alt text, a built-in icon library, and hardening of how inline SVG drawings are handled.

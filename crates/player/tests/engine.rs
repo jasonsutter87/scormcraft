@@ -663,8 +663,13 @@ fn slide_length_counts_repeats_and_motion_paths() {
         "startSec": 2,
         "motionPaths": [{ "id": id(11), "objectId": id(10), "type": "line", "duration": 1500 }]
     }).as_object().unwrap().clone());
-    let moving = course(vec![slide(3, json!({ "blocks": [b] }))], json!({}));
+    let moving = course(vec![slide(3, json!({ "blocks": [b.clone()] }))], json!({}));
     assert_eq!(Player::timeline_length(moving.slides().next().unwrap()), 3500.0);
+
+    // A path that plays back takes as long again.
+    b["motionPaths"][0]["autoReverse"] = json!(true);
+    let there_and_back = course(vec![slide(3, json!({ "blocks": [b] }))], json!({}));
+    assert_eq!(Player::timeline_length(there_and_back.slides().next().unwrap()), 5000.0);
 }
 
 // ---------------------------------------------------------------------------
@@ -1171,6 +1176,23 @@ fn a_move_trigger_runs_its_path_and_reports_its_arrival() {
     p.handle(Input::Tick { ms: 5000.0 });
     assert_eq!(count(&p), Some(ScalarValue::Number(1.0)));
     assert_eq!(p.state().path_ms, at);
+}
+
+#[test]
+fn a_path_that_plays_back_arrives_once_it_is_back() {
+    let mut json = serde_json::to_value(mover().course()).unwrap();
+    json["scenes"][0]["slides"][0]["blocks"][0]["motionPaths"][0]["autoReverse"] = json!(true);
+    let mut p = Player::new(std::sync::Arc::new(serde_json::from_value::<Course>(json).unwrap()), 1);
+    p.handle(Input::Start);
+    p.handle(Input::Click { block_id: iid(40) });
+    p.handle(Input::Tick { ms: 1100.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(0.0)), "at the far end, not back yet");
+    p.handle(Input::Tick { ms: 1000.0 });
+    assert_eq!(count(&p), Some(ScalarValue::Number(1.0)));
+    // It is where it began, so another run starts from there.
+    p.handle(Input::Click { block_id: iid(40) });
+    let again = p.state().path_runs[&iid(41)];
+    assert!(again.base_x.abs() < 1e-9 && again.base_y.abs() < 1e-9, "{again:?}");
 }
 
 #[test]
