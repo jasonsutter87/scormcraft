@@ -108,7 +108,7 @@ pub fn ProgressTab() -> Element {
                         SlideRow { key: "{s.slide_id}", slide: s, can_edit, can_review, on_changed: move |_| approvals.restart(), on_error: move |e: String| message.set(Some((false, e))) }
                     }
                 }
-                div { class: "review-compose-row",
+                div { class: "review-reports",
                     button { r#type: "button", class: "studio-button ghost small", onclick: move |_| download("html"), {tr("Download report (HTML)")} }
                     button { r#type: "button", class: "studio-button ghost small", onclick: move |_| download("csv"), {tr("Download report (CSV)")} }
                 }
