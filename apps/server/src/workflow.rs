@@ -80,6 +80,11 @@ pub(crate) fn view(course: &Course, rows: &[SlideApproval]) -> CourseApprovals {
     CourseApprovals { slides, summary }
 }
 
+/// [`view`], off the threads that answer requests: it reads whole slides.
+async fn view_of(course: Course, rows: Vec<SlideApproval>) -> ApiResult<CourseApprovals> {
+    scormcraft_store::cpu(move || view(&course, &rows)).await.map_err(|e| ApiError::Internal(e.to_string()))
+}
+
 pub async fn approvals(
     State(s): State<AppState>,
     authed: Authed,
@@ -88,7 +93,7 @@ pub async fn approvals(
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     let doc = s.db.get_course(&tenant, &course).await?.course;
     let rows = s.db.slide_approvals(&tenant, &course).await?;
-    Ok(Json(view(&doc, &rows)))
+    Ok(Json(view_of(doc, rows).await?))
 }
 
 /// Set one slide's status. Asking for review, or going back to draft, is
@@ -109,7 +114,7 @@ pub async fn set_approval(
     let found = doc.find_slide(&slide).ok_or_else(|| ApiError::invalid("slideId", "is not a slide of this course"))?;
     s.db.set_slide_status(&tenant, &course, &slide, req.status, &fingerprint(found), &authed.user).await?;
     let rows = s.db.slide_approvals(&tenant, &course).await?;
-    Ok(Json(view(&doc, &rows)))
+    Ok(Json(view_of(doc, rows).await?))
 }
 
 /// Courses with slides in review or open comment threads, the ones that
@@ -130,13 +135,14 @@ pub async fn queue(State(s): State<AppState>, authed: Authed, Path(tenant): Path
             Err(scormcraft_store::StoreError::NotFound) => continue,
             Err(e) => return Err(e.into()),
         };
-        let summary = view(&doc, &s.db.slide_approvals(&tenant, &id).await?).summary;
+        let title = title(&doc);
+        let summary = view_of(doc, s.db.slide_approvals(&tenant, &id).await?).await?.summary;
         let open_threads = open.get(&id).copied().unwrap_or(0);
         // Nothing waiting: every slide approved and nothing open.
         if open_threads == 0 && summary.in_review + summary.changes_requested == 0 {
             continue;
         }
-        items.push(ReviewQueueItem { course_id: id, title: title(&doc), summary, open_threads });
+        items.push(ReviewQueueItem { course_id: id, title, summary, open_threads });
     }
     // Changes requested first, then what is waiting on a reviewer, then open threads.
     items.sort_by(|a, b| {

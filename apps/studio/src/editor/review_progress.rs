@@ -10,7 +10,7 @@ use scormcraft_api::{CourseApprovals, SlideApprovalInfo};
 use scormcraft_core::access::Permission;
 use scormcraft_core::review::ApprovalStatus;
 
-use super::Doc;
+use super::{Doc, SaveState};
 use crate::api;
 use crate::i18n::tr;
 use crate::trf;
@@ -126,14 +126,30 @@ fn SlideRow(slide: SlideApprovalInfo, can_edit: bool, can_review: bool, on_chang
     let id = slide.slide_id.clone();
     let go = slide.slide_id.clone();
     let name = if slide.name.trim().is_empty() { tr("Untitled slide").to_owned() } else { slide.name.clone() };
+    // Counts the changes that failed: the list is drawn anew after each, back
+    // on the status the slide still has.
+    let mut refused = use_signal(|| 0u32);
     let change = move |e: FormEvent| {
         let id = id.clone();
         async move {
             let Some(status) = ApprovalStatus::parse(&e.value()) else { return };
             let (tenant, course) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
-            match api::set_approval(&tenant, &course, &id, status).await {
+            // The status is given to the saved slide: with an edit still to be
+            // saved, that would be the slide as it was before it.
+            if matches!(*doc.save.peek(), SaveState::Unsaved | SaveState::Blocked | SaveState::Failed(_)) {
+                doc.save_now().await;
+            }
+            let done = if matches!(*doc.save.peek(), SaveState::Saved) {
+                api::set_approval(&tenant, &course, &id, status).await.map_err(|e| e.describe())
+            } else {
+                Err(tr("The status wasn't changed, because the course isn't saved yet. Save it, then try again.").to_owned())
+            };
+            match done {
                 Ok(_) => on_changed.call(()),
-                Err(e) => on_error.call(e.describe()),
+                Err(e) => {
+                    refused += 1;
+                    on_error.call(e);
+                }
             }
         }
     };
@@ -145,18 +161,21 @@ fn SlideRow(slide: SlideApprovalInfo, can_edit: bool, can_review: bool, on_chang
                     span { class: "studio-muted", {tr("Edited since it was approved")} }
                 }
             }
-            select {
-                class: "review-status {slide.status.as_str()}",
-                "aria-label": trf!("Status of {name}", name = name),
-                disabled: !can_edit && !can_review,
-                onchange: change,
-                for st in ApprovalStatus::ALL {
-                    option {
-                        key: "{st.as_str()}",
-                        value: st.as_str(),
-                        selected: slide.status == st,
-                        disabled: !may_set(st, can_edit, can_review) && slide.status != st,
-                        {status_label(st)}
+            for n in [refused()] {
+                select {
+                    key: "{n}",
+                    class: "review-status {slide.status.as_str()}",
+                    "aria-label": trf!("Status of {name}", name = name),
+                    disabled: !can_edit && !can_review,
+                    onchange: change.clone(),
+                    for st in ApprovalStatus::ALL {
+                        option {
+                            key: "{st.as_str()}",
+                            value: st.as_str(),
+                            selected: slide.status == st,
+                            disabled: !may_set(st, can_edit, can_review) && slide.status != st,
+                            {status_label(st)}
+                        }
                     }
                 }
             }

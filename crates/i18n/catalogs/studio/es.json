@@ -1752,6 +1752,7 @@
   "The slide ends": "La diapositiva termina",
   "The slide notes.": "Las notas de la diapositiva.",
   "The slide starts": "La diapositiva comienza",
+  "The status wasn't changed, because the course isn't saved yet. Save it, then try again.": "El estado no se cambió porque el curso aún no está guardado. Guárdalo e inténtalo de nuevo.",
   "The steps in the right order. Learners see them shuffled.": "Los pasos en el orden correcto. Los alumnos los ven mezclados.",
   "The theme \"{id}\" isn't in the library, so its colourways can't be listed.": "El tema \"{id}\" no está en la biblioteca, así que no se pueden listar sus variantes de color.",
   "The theme \"{id}\" isn't in the library, so its templates aren't available.": "El tema \"{id}\" no está en la biblioteca, así que sus plantillas no están disponibles.",
