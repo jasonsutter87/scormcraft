@@ -15,6 +15,8 @@ use scormcraft_core::schema::{Course, NavigationMode};
 use scormcraft_core::Id;
 
 use crate::api;
+use crate::reactions::ReactionBar;
+use scormcraft_core::review::Reaction;
 use crate::i18n::tr;
 use crate::trf;
 
@@ -308,6 +310,18 @@ fn ThreadList(token: String, course: Course, mine: Signal<Vec<CommentInfo>>) -> 
     }
 }
 
+/// Give or take back a reaction on one comment, then show what the server now says.
+fn react(token: &str, mut mine: Signal<Vec<CommentInfo>>, comment: Id, reaction: Reaction, on: bool) {
+    let token = token.to_owned();
+    spawn(async move {
+        if let Ok(list) = api::set_review_reaction(&token, &comment, reaction, on).await {
+            if let Some(c) = mine.write().iter_mut().find(|c| c.id == comment) {
+                c.reactions = list;
+            }
+        }
+    });
+}
+
 #[component]
 fn ReviewerThread(token: String, course: Course, first: CommentInfo, replies: Vec<CommentInfo>, mine: Signal<Vec<CommentInfo>>) -> Element {
     let mut replying = use_signal(|| false);
@@ -315,6 +329,7 @@ fn ReviewerThread(token: String, course: Course, first: CommentInfo, replies: Ve
     let mut error = use_signal(|| None::<String>);
     let on = slide_name(&course, first.slide_id.as_ref());
     let thread = first.id.clone();
+    let reaction_token = token.clone();
     let send = move |e: FormEvent| {
         e.prevent_default();
         let (token, thread) = (token.clone(), thread.clone());
@@ -344,6 +359,10 @@ fn ReviewerThread(token: String, course: Course, first: CommentInfo, replies: Ve
                 span { class: "studio-muted", "{when(&first.created_at)}" }
             }
             p { class: "review-text", "{first.body}" }
+            {
+                let (id, token) = (first.id.clone(), reaction_token.clone());
+                rsx! { ReactionBar { reactions: first.reactions.clone(), can_react: true, on_toggle: move |(r, on)| react(&token, mine, id.clone(), r, on) } }
+            }
             for r in replies {
                 div { key: "{r.id}", class: if r.from_reviewer { "review-reply" } else { "review-reply team" },
                     div { class: "review-thread-meta",
@@ -352,6 +371,10 @@ fn ReviewerThread(token: String, course: Course, first: CommentInfo, replies: Ve
                         span { class: "studio-muted", "{when(&r.created_at)}" }
                     }
                     p { class: "review-text", "{r.body}" }
+                    {
+                        let (id, token) = (r.id.clone(), reaction_token.clone());
+                        rsx! { ReactionBar { reactions: r.reactions.clone(), can_react: true, on_toggle: move |(rx, on)| react(&token, mine, id.clone(), rx, on) } }
+                    }
                 }
             }
             if replying() {

@@ -2,6 +2,7 @@
 //! and its clients (studio, CLI). Depends only on `scormcraft-core`, so it builds
 //! for WebAssembly.
 
+use scormcraft_core::review::{ApprovalStatus, Reaction};
 use scormcraft_core::schema::{Asset, Course};
 use scormcraft_core::{Id, Issue, Timestamp};
 use serde::{Deserialize, Serialize};
@@ -465,6 +466,27 @@ pub struct CommentInfo {
     pub created_at: Timestamp,
     /// On a thread's first comment, when it was resolved.
     pub resolved_at: Option<Timestamp>,
+    /// Who reacted and how, one entry per kind of reaction that was given.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reactions: Vec<ReactionInfo>,
+}
+
+/// One kind of reaction on a comment.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReactionInfo {
+    pub reaction: Reaction,
+    pub count: u64,
+    /// The caller gave this one.
+    pub mine: bool,
+}
+
+/// Add or take back a reaction.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetReactionRequest {
+    pub reaction: Reaction,
+    pub on: bool,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -499,6 +521,90 @@ pub struct CommentCountsInfo {
     pub open: u64,
     /// Comments by others since the member last opened the course's comments.
     pub unseen: u64,
+}
+
+/// How many slides are in each state. `total` is every slide of the course.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApprovalSummary {
+    pub total: u64,
+    pub draft: u64,
+    pub in_review: u64,
+    pub approved: u64,
+    pub changes_requested: u64,
+}
+
+/// One slide's approval, as it stands now.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlideApprovalInfo {
+    pub slide_id: Id,
+    pub name: String,
+    pub status: ApprovalStatus,
+    /// The slide was approved, then edited, so it is back in review.
+    pub reset_by_edit: bool,
+    /// Who set the status, and when; absent for a draft nobody has touched.
+    pub set_by: Option<String>,
+    pub set_at: Option<Timestamp>,
+}
+
+/// A course's slides in review order, and the totals for its progress bar.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CourseApprovals {
+    pub slides: Vec<SlideApprovalInfo>,
+    pub summary: ApprovalSummary,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SetApprovalRequest {
+    pub status: ApprovalStatus,
+}
+
+/// A course that has something waiting on review.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ReviewQueueItem {
+    pub course_id: Id,
+    pub title: String,
+    pub summary: ApprovalSummary,
+    /// Comment threads not yet resolved.
+    pub open_threads: u64,
+}
+
+/// What changed in one slide between two revisions.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum SlideChangeKind {
+    Added,
+    Removed,
+    Changed,
+    Moved,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SlideChange {
+    pub slide_id: Id,
+    /// Its name in the later revision (the earlier one for a removed slide).
+    pub name: String,
+    pub change: SlideChangeKind,
+    /// For a changed slide: which of its settings differ, by field name.
+    pub fields: Vec<String>,
+}
+
+/// Two revisions of a course, compared slide by slide.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct RevisionDiff {
+    pub from: u64,
+    pub to: u64,
+    /// Which course-level settings (title, language, theme...) differ.
+    pub course_fields: Vec<String>,
+    pub slides: Vec<SlideChange>,
+    /// Slides that are the same in both.
+    pub unchanged: u64,
 }
 
 /// What a reviewer's page needs: the course as shared, and who they are.

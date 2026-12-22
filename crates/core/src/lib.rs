@@ -6,6 +6,7 @@ pub mod compat;
 pub mod language;
 pub mod limits;
 pub mod media;
+pub mod review;
 pub mod schema;
 pub mod text;
 pub use text::html_nests_too_deeply;

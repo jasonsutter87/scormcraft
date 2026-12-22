@@ -94,6 +94,7 @@ async fn documented_methods_are_exactly_the_routers() {
             .replace("{asset}", uuid)
             .replace("{theme}", "x")
             .replace("{link}", uuid)
+            .replace("{slide}", uuid)
             .replace("{comment}", uuid)
             .replace("{user}", uuid)
             .replace("{token}", &"0".repeat(64));

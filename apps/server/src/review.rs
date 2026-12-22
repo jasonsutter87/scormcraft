@@ -17,7 +17,7 @@ use axum::http::{HeaderMap, StatusCode};
 use axum::response::Response;
 use axum::Json;
 use scormcraft_api::{
-    CommentCountsInfo, CommentInfo, CreateReviewLinkRequest, NewCommentRequest, Page, RenewReviewLinkRequest,
+    CommentCountsInfo, CommentInfo, CreateReviewLinkRequest, NewCommentRequest, Page, ReactionInfo, RenewReviewLinkRequest, SetReactionRequest,
     ReviewLinkCreated, ReviewLinkInfo, ReviewSession, SetResolvedRequest, MAX_REVIEW_LINK_DAYS, REVIEW_LINK_DAYS,
     REVIEW_PATH,
 };
@@ -25,7 +25,7 @@ use scormcraft_auth::Permission;
 use scormcraft_core::schema::Course;
 use scormcraft_core::{now, Id, Timestamp};
 use scormcraft_store::{
-    Author, Comment, CourseStore, NewComment, NewReviewLink, ReviewLink, ReviewStore, StoreError, TenantStore, UserStore,
+    Author, Comment, CourseStore, NewComment, NewReviewLink, ReactionTally, ReviewLink, ReviewStore, StoreError, TenantStore, UserStore,
 };
 
 use crate::auth::Authed;
@@ -65,7 +65,22 @@ fn comment_info(c: Comment, for_member: bool) -> CommentInfo {
         body: c.body,
         created_at: c.created_at,
         resolved_at: c.resolved_at,
+        reactions: Vec::new(),
     }
+}
+
+/// `comment`'s reactions out of a course's tallies.
+fn reactions_for(tallies: &[ReactionTally], comment: &Id) -> Vec<ReactionInfo> {
+    tallies
+        .iter()
+        .filter(|t| &t.comment_id == comment)
+        .map(|t| ReactionInfo { reaction: t.reaction, count: t.count, mine: t.mine })
+        .collect()
+}
+
+fn with_reactions(c: Comment, for_member: bool, tallies: &[ReactionTally]) -> CommentInfo {
+    let reactions = reactions_for(tallies, &c.id);
+    CommentInfo { reactions, ..comment_info(c, for_member) }
 }
 
 fn expiry(days: Option<u32>) -> ApiResult<Timestamp> {
@@ -76,7 +91,7 @@ fn expiry(days: Option<u32>) -> ApiResult<Timestamp> {
     Ok(now() + chrono::Duration::days(days.into()))
 }
 
-fn title(course: &Course) -> String {
+pub(crate) fn title(course: &Course) -> String {
     course.metadata.title.resolve(course.metadata.language.as_str(), "en").unwrap_or("Untitled").to_owned()
 }
 
@@ -299,7 +314,8 @@ pub async fn comments(
     Path((tenant, course)): Path<(Id, Id)>,
 ) -> ApiResult<Json<Page<CommentInfo>>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
-    let items = s.db.comments(&tenant, &course).await?.into_iter().map(|c| comment_info(c, true)).collect();
+    let tallies = s.db.reactions(&tenant, &course, Author::Member(&authed.user)).await?;
+    let items = s.db.comments(&tenant, &course).await?.into_iter().map(|c| with_reactions(c, true, &tallies)).collect();
     Ok(Json(Page { items, next_cursor: None }))
 }
 
@@ -344,6 +360,20 @@ pub async fn set_resolved(
 ) -> ApiResult<Json<CommentInfo>> {
     authed.require(&s, &tenant, Permission::Comment).await?;
     Ok(Json(comment_info(s.db.set_resolved(&tenant, &course, &comment, req.resolved).await?, true)))
+}
+
+/// A member adds or takes back a reaction. Answers with the comment's
+/// reactions as they now are.
+pub async fn set_reaction(
+    State(s): State<AppState>,
+    authed: Authed,
+    Path((tenant, course, comment)): Path<(Id, Id, Id)>,
+    JsonBody(req): JsonBody<SetReactionRequest>,
+) -> ApiResult<Json<Vec<ReactionInfo>>> {
+    authed.require(&s, &tenant, Permission::Comment).await?;
+    let who = Author::Member(&authed.user);
+    s.db.set_reaction(&tenant, &course, &comment, who, req.reaction, req.on).await?;
+    Ok(Json(reactions_for(&s.db.reactions(&tenant, &course, who).await?, &comment)))
 }
 
 /// The member has read the course's comments: they stop counting as unseen.
@@ -430,7 +460,8 @@ pub async fn media(
 pub async fn reviewer_comments(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(token): Path<String>) -> ApiResult<Json<Page<CommentInfo>>> {
     let link = live(&s, &token).await?;
     throttle(&s, &link, &ip)?;
-    let items = s.db.link_threads(&link).await?.into_iter().map(|c| comment_info(c, false)).collect();
+    let tallies = s.db.reactions(&link.tenant_id, &link.course_id, Author::Reviewer(&link)).await?;
+    let items = s.db.link_threads(&link).await?.into_iter().map(|c| with_reactions(c, false, &tallies)).collect();
     Ok(Json(Page { items, next_cursor: None }))
 }
 
@@ -451,4 +482,19 @@ pub async fn reviewer_comment(
     let c = s.db.add_comment(&link.tenant_id, &link.course_id, Author::Reviewer(&link), new).await?;
     tell_builders(&s, &link, &course, &c).await?;
     created(format!("{}{REVIEW_PATH}{token}/comments", scormcraft_api::API_PREFIX), comment_info(c, false))
+}
+
+/// A reviewer's reaction, inside their own threads only.
+pub async fn reviewer_reaction(
+    State(s): State<AppState>,
+    ClientIp(ip): ClientIp,
+    Path((token, comment)): Path<(String, Id)>,
+    JsonBody(req): JsonBody<SetReactionRequest>,
+) -> ApiResult<Json<Vec<ReactionInfo>>> {
+    let link = live(&s, &token).await?;
+    throttle(&s, &link, &ip)?;
+    s.limits.review_comment.take(link.id.as_str())?;
+    let who = Author::Reviewer(&link);
+    s.db.set_reaction(&link.tenant_id, &link.course_id, &comment, who, req.reaction, req.on).await?;
+    Ok(Json(reactions_for(&s.db.reactions(&link.tenant_id, &link.course_id, who).await?, &comment)))
 }

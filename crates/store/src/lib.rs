@@ -7,6 +7,7 @@
 //! Every write is validated with `scormcraft-core` before it is stored, so the
 //! database never holds a course the player can't load.
 
+mod approvals;
 mod assets;
 mod blob;
 mod courses;
@@ -20,13 +21,14 @@ mod usage;
 mod themes;
 mod users;
 
+pub use approvals::{ApprovalStore, SlideApproval};
 pub use assets::{check_kind, AssetStore, Assets, NewAsset};
 pub use blob::{BlobReader, BlobStore, LocalBlobStore};
 pub use cpu::cpu;
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;
 pub use retention::{RetentionPolicy, RevisionMeta};
-pub use reviews::{Author, Comment, CommentCounts, NewComment, NewReviewLink, ReviewLink, ReviewStore};
+pub use reviews::{Author, Comment, CommentCounts, NewComment, NewReviewLink, ReactionTally, ReviewLink, MAX_REACTIONS_PER_COURSE, ReviewStore};
 pub use tenants::{Tenant, TenantStore};
 pub use usage::Reservation;
 pub use themes::{ThemePackRecord, ThemePackStore, ThemePackVersion, MAX_TENANT_PACKS, MAX_TENANT_PACK_BYTES};
