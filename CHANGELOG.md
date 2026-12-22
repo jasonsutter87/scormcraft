@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Review workflow** (#64). Threaded replies on review comments already existed; this adds the rest of the review ideas. Anyone who can comment, and reviewers on their own threads, can react to a comment with one of six reactions. Each slide has a review status (draft, in review, approved, changes requested) with a progress bar in the Review pane's new Progress tab; editing an approved slide puts it back in review. The library lists courses waiting on review, a course's review report downloads as HTML or CSV, and History can compare any saved version with the current one, slide by slide. None of this is written into the course or its exports.
+
 ## [0.2.4] - 2026-12-19
 
 Richer visual authoring — image effects, masks, shadows, backdrops, gradient and picture fills, and stacked backgrounds — together with focus-order control, per-state alt text, a built-in icon library, and hardening of how inline SVG drawings are handled.

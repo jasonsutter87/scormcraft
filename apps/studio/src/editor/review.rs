@@ -14,6 +14,7 @@
 use dioxus::prelude::*;
 use scormcraft_api::{CommentInfo, CreateReviewLinkRequest, NewCommentRequest, ReviewLinkCreated, ReviewLinkInfo};
 use scormcraft_core::access::Permission;
+use scormcraft_core::review::Reaction;
 use scormcraft_core::Id;
 
 use super::icons::Icon;
@@ -22,6 +23,7 @@ use super::{Doc, SaveState};
 use crate::api;
 use crate::i18n::tr;
 use crate::trf;
+use crate::reactions::ReactionBar;
 use crate::review::{slide_name, threads, when};
 use crate::Session;
 
@@ -130,6 +132,7 @@ pub fn ReviewButton() -> Element {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Tab {
     Comments,
+    Progress,
     Reviewers,
 }
 
@@ -163,6 +166,10 @@ pub fn ReviewPane() -> Element {
                     {tr("Comments")}
                     if open > 0 { span { class: "review-badge", "{open}" } }
                 }
+                button { r#type: "button", role: "tab", "aria-selected": if tab() == Tab::Progress { "true" } else { "false" },
+                    onclick: move |_| tab.set(Tab::Progress),
+                    {tr("Progress")}
+                }
                 button { r#type: "button", role: "tab", "aria-selected": if tab() == Tab::Reviewers { "true" } else { "false" },
                     onclick: move |_| tab.set(Tab::Reviewers),
                     if cfg!(feature = "desktop") { {tr("Review file")} } else { {tr("Reviewers")} }
@@ -171,6 +178,7 @@ pub fn ReviewPane() -> Element {
             }
             match tab() {
                 Tab::Comments => rsx! { Comments {} },
+                Tab::Progress => rsx! { super::review_progress::ProgressTab {} },
                 Tab::Reviewers => rsx! { ReviewersTab { share } },
             }
         }
@@ -326,6 +334,18 @@ mod tests {
     }
 }
 
+/// Give or take back a reaction on one comment, then show what the server now says.
+fn react(doc: Doc, mut review: Review, comment: Id, reaction: Reaction, on: bool) {
+    spawn(async move {
+        let (tenant, course) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
+        if let Ok(list) = api::set_reaction(&tenant, &course, &comment, reaction, on).await {
+            if let Some(c) = review.comments.write().iter_mut().find(|c| c.id == comment) {
+                c.reactions = list;
+            }
+        }
+    });
+}
+
 #[component]
 fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gone: bool) -> Element {
     let mut doc = use_context::<Doc>();
@@ -415,6 +435,10 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
                 if first.revision != revision { span { class: "studio-muted", {trf!("on version {revision}", revision = first.revision)} } }
             }
             CommentText { body: first.body.clone() }
+            {
+                let id = first.id.clone();
+                rsx! { ReactionBar { reactions: first.reactions.clone(), can_react: can_comment, on_toggle: move |(r, on)| react(doc, review, id.clone(), r, on) } }
+            }
             for r in replies {
                 div { key: "{r.id}", class: if r.from_reviewer { "review-reply" } else { "review-reply team" },
                     div { class: "review-thread-meta",
@@ -424,6 +448,10 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
                         span { class: "studio-muted", "{when(&r.created_at)}" }
                     }
                     CommentText { body: r.body.clone() }
+                    {
+                        let id = r.id.clone();
+                        rsx! { ReactionBar { reactions: r.reactions.clone(), can_react: can_comment, on_toggle: move |(rx, on)| react(doc, review, id.clone(), rx, on) } }
+                    }
                 }
             }
             if replying() {

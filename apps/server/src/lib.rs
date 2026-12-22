@@ -18,6 +18,8 @@ mod page;
 mod receive;
 mod review;
 mod review_file;
+mod review_report;
+mod workflow;
 mod serve;
 mod themes;
 mod voiceover;
@@ -273,6 +275,12 @@ pub fn app(state: AppState) -> Router {
         .route("/courses/{course}/comments", get(review::comments).post(review::add_comment))
         .route("/courses/{course}/comments/seen", post(review::mark_seen))
         .route("/courses/{course}/comments/{comment}/resolved", axum::routing::put(review::set_resolved))
+        .route("/courses/{course}/comments/{comment}/reactions", axum::routing::put(review::set_reaction))
+        .route("/courses/{course}/approvals", get(workflow::approvals))
+        .route("/courses/{course}/slides/{slide}/approval", axum::routing::put(workflow::set_approval))
+        .route("/courses/{course}/review-report", get(review_report::report))
+        .route("/courses/{course}/compare", get(workflow::compare))
+        .route("/review-queue", get(workflow::queue))
         .route("/comments", get(review::counts));
 
     let studio = state.config.studio_dir.clone();
@@ -291,6 +299,7 @@ pub fn app(state: AppState) -> Router {
         .route("/review/{token}", get(review::session))
         .route("/review/{token}/media/{file}", get(review::media))
         .route("/review/{token}/comments", get(review::reviewer_comments).post(review::reviewer_comment))
+        .route("/review/{token}/comments/{comment}/reactions", axum::routing::put(review::reviewer_reaction))
         .nest("/tenants/{tenant}", tenant);
     let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))

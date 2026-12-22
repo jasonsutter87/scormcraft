@@ -11,6 +11,7 @@
 //! its first comment.
 
 use async_trait::async_trait;
+use scormcraft_core::review::Reaction;
 use scormcraft_core::{now, Id, Timestamp, Validator};
 use serde::{Deserialize, Serialize};
 
@@ -114,6 +115,27 @@ pub struct CommentCounts {
     pub unseen: u64,
 }
 
+/// The most reactions one course holds.
+pub const MAX_REACTIONS_PER_COURSE: u64 = 10_000;
+
+/// How many people gave one reaction to one comment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ReactionTally {
+    pub comment_id: Id,
+    pub reaction: Reaction,
+    pub count: u64,
+    /// The person asking is one of them.
+    pub mine: bool,
+}
+
+/// Who a reaction belongs to, as stored.
+fn reactor(author: Author<'_>) -> String {
+    match author {
+        Author::Reviewer(l) => format!("l:{}", l.id),
+        Author::Member(u) => format!("u:{}", u.id),
+    }
+}
+
 /// Scoped to a tenant like [`crate::CourseStore`]: another tenant's course,
 /// link or comment is indistinguishable from a missing one.
 #[async_trait]
@@ -140,6 +162,15 @@ pub trait ReviewStore: Send + Sync {
     async fn link_threads(&self, link: &ReviewLink) -> Result<Vec<Comment>>;
     /// Resolve or reopen a thread, by its top-level comment.
     async fn set_resolved(&self, tenant: &Id, course: &Id, id: &Id, resolved: bool) -> Result<Comment>;
+
+    /// Add (`on`) or take back one reaction of a person's on a comment. Giving
+    /// the same reaction twice is the same as once. A reviewer can only react
+    /// inside the threads they started; any other comment is `NotFound`.
+    async fn set_reaction(&self, tenant: &Id, course: &Id, comment: &Id, who: Author<'_>, reaction: Reaction, on: bool)
+        -> Result<()>;
+    /// Every reaction on a course's comments, counted, and whether `viewer`
+    /// gave each one.
+    async fn reactions(&self, tenant: &Id, course: &Id, viewer: Author<'_>) -> Result<Vec<ReactionTally>>;
 
     /// The member has now seen the course's comments.
     async fn mark_seen(&self, tenant: &Id, course: &Id, user: &Id) -> Result<()>;
@@ -482,6 +513,73 @@ impl ReviewStore for Database {
         )
         .await?;
         comment_by_id(&conn, tenant, course, id).await
+    }
+
+    async fn set_reaction(&self, tenant: &Id, course: &Id, comment: &Id, who: Author<'_>, reaction: Reaction, on: bool) -> Result<()> {
+        let conn = self.conn().await;
+        course_exists(&conn, tenant, course).await?;
+        if let Author::Reviewer(link) = who {
+            if (&link.tenant_id, &link.course_id) != (tenant, course) {
+                return Err(StoreError::NotFound);
+            }
+        }
+        let c = comment_by_id(&conn, tenant, course, comment).await?;
+        if let Author::Reviewer(link) = who {
+            let root = match &c.parent_id {
+                Some(p) => comment_by_id(&conn, tenant, course, p).await?,
+                None => c.clone(),
+            };
+            if root.link_id.as_ref() != Some(&link.id) {
+                return Err(StoreError::NotFound);
+            }
+        }
+        if on {
+            // Bounded, so a link or a script can't grow a course's reactions without end.
+            let mut rows = conn
+                .query(
+                    "SELECT COUNT(*) FROM review_reactions WHERE tenant_id = ?1 AND course_id = ?2",
+                    [tenant.as_str(), course.as_str()],
+                )
+                .await?;
+            let held: u64 = rows.next().await?.map_or(Ok(0), |r| r.get(0))?;
+            drop(rows);
+            if held >= MAX_REACTIONS_PER_COURSE {
+                let mut v = Validator::default();
+                v.error("reaction", "this course has as many reactions as it can hold");
+                v.finish()?;
+            }
+            conn.execute(
+                "INSERT OR IGNORE INTO review_reactions (tenant_id, course_id, comment_id, reactor, reaction, created_at)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                libsql::params![tenant.as_str(), course.as_str(), comment.as_str(), reactor(who), reaction.as_str(), db_time(now())],
+            )
+            .await?;
+        } else {
+            conn.execute(
+                "DELETE FROM review_reactions WHERE tenant_id = ?1 AND course_id = ?2 AND comment_id = ?3 AND reactor = ?4 AND reaction = ?5",
+                libsql::params![tenant.as_str(), course.as_str(), comment.as_str(), reactor(who), reaction.as_str()],
+            )
+            .await?;
+        }
+        Ok(())
+    }
+
+    async fn reactions(&self, tenant: &Id, course: &Id, viewer: Author<'_>) -> Result<Vec<ReactionTally>> {
+        let conn = self.conn().await;
+        course_exists(&conn, tenant, course).await?;
+        let rows = conn
+            .query(
+                "SELECT comment_id, reaction, COUNT(*), SUM(reactor = ?3) FROM review_reactions
+                 WHERE tenant_id = ?1 AND course_id = ?2 GROUP BY comment_id, reaction ORDER BY comment_id, reaction",
+                libsql::params![tenant.as_str(), course.as_str(), reactor(viewer)],
+            )
+            .await?;
+        let all = collect(rows, |r| Ok((parse_id(r.get(0)?)?, r.get::<String>(1)?, r.get::<u64>(2)?, r.get::<u64>(3)? > 0))).await?;
+        // A name this build doesn't know (written by a newer one) is skipped.
+        Ok(all
+            .into_iter()
+            .filter_map(|(comment_id, name, count, mine)| Reaction::parse(&name).map(|reaction| ReactionTally { comment_id, reaction, count, mine }))
+            .collect())
     }
 
     async fn mark_seen(&self, tenant: &Id, course: &Id, user: &Id) -> Result<()> {
