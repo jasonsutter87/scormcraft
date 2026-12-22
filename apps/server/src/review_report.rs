@@ -120,7 +120,7 @@ fn slide_label(course: &Course, id: Option<&Id>) -> String {
 
 pub(crate) fn to_html(course: &Course, approvals: &CourseApprovals, comments: &[Comment], tallies: &[ReactionTally]) -> String {
     let sum = &approvals.summary;
-    let percent = if sum.total == 0 { 0 } else { sum.approved * 100 / sum.total };
+    let percent = (sum.approved * 100).checked_div(sum.total).unwrap_or(0);
     let mut h = String::new();
     h.push_str("<!DOCTYPE html>\n<html lang=\"en\"><head><meta charset=\"utf-8\">");
     h.push_str("<meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'\">");

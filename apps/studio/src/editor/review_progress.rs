@@ -16,7 +16,7 @@ use crate::i18n::tr;
 use crate::trf;
 use crate::Session;
 
-pub fn status_label(s: ApprovalStatus) -> &'static str {
+fn status_label(s: ApprovalStatus) -> &'static str {
     match s {
         ApprovalStatus::Draft => tr("Draft"),
         ApprovalStatus::InReview => tr("In review"),
@@ -47,7 +47,7 @@ fn may_set(status: ApprovalStatus, can_edit: bool, can_review: bool) -> bool {
 
 /// The share of slides approved, as a whole percent.
 pub fn percent(approved: u64, total: u64) -> u64 {
-    if total == 0 { 0 } else { approved * 100 / total }
+    (approved * 100).checked_div(total).unwrap_or(0)
 }
 
 #[component]

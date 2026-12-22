@@ -74,7 +74,7 @@ use scormcraft_edit::{History, Op};
 pub(crate) use inspector::UploadButton;
 pub(crate) use ribbon::{MenuItem, PopoverMenu};
 pub(crate) use dialog::Dialog;
-pub(crate) use review_progress::{percent, status_label, ProgressBar};
+pub(crate) use review_progress::{percent, ProgressBar};
 pub(crate) use icons::Icon;
 
 use crate::i18n::tr;

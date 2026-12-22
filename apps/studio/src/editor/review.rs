@@ -359,6 +359,7 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
     let resolved = first.resolved_at.is_some();
     let revision = *doc.revision.read();
     let thread = first.id.clone();
+    let reaction_thread = first.id.clone();
     let slide = first.slide_id.clone();
 
     let reply = {
@@ -436,7 +437,7 @@ fn Thread(first: CommentInfo, replies: Vec<CommentInfo>, on: Option<String>, gon
             }
             CommentText { body: first.body.clone() }
             {
-                let id = first.id.clone();
+                let id = reaction_thread.clone();
                 rsx! { ReactionBar { reactions: first.reactions.clone(), can_react: can_comment, on_toggle: move |(r, on)| react(doc, review, id.clone(), r, on) } }
             }
             for r in replies {
