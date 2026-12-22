@@ -79,7 +79,8 @@ fn a_text_box_keeps_its_words_look_position_and_timing() {
     assert_eq!(content.get("en-US"), Some("<p style=\"margin-top:0px;margin-bottom:0px\">Big bold</p>"));
     assert_eq!(style.font_family, "Montserrat");
     assert_eq!(style.font_size, 32.0);
-    assert_eq!(style.color.as_str(), "#112233");
+    // Written in #112233, on a slide that is nearly black.
+    assert_eq!(style.color.as_str(), "#ffffff");
     assert_eq!(style.font_weight, scormcraft_core::schema::FontWeight::W700);
     assert_eq!(style.text_align, scormcraft_core::schema::TextAlign::Center);
     assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Center);
@@ -233,6 +234,25 @@ fn layout_objects_with_states_stay_on_each_slide_with_what_is_in_front_of_them()
     assert!(block(w, "Live").base.layer_order < block(w, "Front").base.layer_order);
     assert!(got.course.slides().filter(|s| s.base.slide_master_id.is_some()).count() > 1, "shared");
     assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn dark_text_on_a_dark_slide_turns_white_and_the_slide_stays_dark() {
+    let with_background = |hex: &str| {
+        let layout = format!(r#"<layout g="lay-g" internalG="lay1"><bg><solidFill><clr><srgbClr val="{hex}"/></clr></solidFill></bg><shapeLst/></layout>"#);
+        with_files(|f| f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes()).unwrap()
+    };
+    let color = |i: &Imported| match &block(welcome(&i.course), "Text Box").kind {
+        BlockKind::Text { style, .. } => style.color.to_string(),
+        _ => panic!("not text"),
+    };
+    let (light, dark) = (with_background("FFFFFF"), with_background("000132"));
+    assert_eq!((color(&light).as_str(), color(&dark).as_str()), ("#112233", "#ffffff"));
+    assert!(has_note(&dark, "Dark text on a dark background was made white"));
+    assert!(!has_note(&light, "was made white"));
+    let background = master(&dark.course, welcome(&dark.course)).background.as_ref().and_then(|b| b.color.as_ref());
+    assert_eq!(background.map(|c| c.as_str()), Some("#000132"));
+    assert!(dark.course.check().is_ok());
 }
 
 #[test]

@@ -5840,6 +5840,7 @@ dependencies = [
  "base64 0.23.1",
  "chrono",
  "roxmltree",
+ "scormcraft-a11y",
  "scormcraft-core",
  "scormcraft-fonts",
  "scormcraft-scorm",
