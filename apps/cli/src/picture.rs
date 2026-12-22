@@ -75,6 +75,9 @@ pub fn call(name: &str, args: &Value) -> Option<Result<(String, Picture), String
 pub struct Picture {
     pub mime: &'static str,
     pub bytes: Vec<u8>,
+    /// Size in pixels.
+    pub width: u32,
+    pub height: u32,
 }
 
 impl Picture {
@@ -174,6 +177,57 @@ fn is_drawn(src: &MediaSrc) -> bool {
     mime.starts_with("image/") || mime.starts_with("font/")
 }
 
+/// A slide, and the layer shown over it if any.
+pub type SlideView = (Id, Option<Id>);
+/// What [`slide_pictures`] drew, and a note for each slide it couldn't.
+pub type Drawn = (Vec<(SlideView, Picture)>, Vec<String>);
+
+/// Files a still picture of a slide shows, for [`slide_pictures`]'s `media`.
+pub fn drawn_media(src: &MediaSrc) -> bool {
+    is_drawn(src)
+}
+
+/// Pictures of slides, each as a learner sees it (animations finished), for
+/// a document: `wanted` is each slide, and the layer shown over it if any.
+/// `width` is how wide a picture is at most. One browser draws them all.
+///
+/// A slide that can't be drawn (too heavy, or the browser failed on it) is
+/// left out and counted in the second part of the answer; the first error
+/// that ended the whole job (no browser, one that won't start) is `Err`.
+pub fn slide_pictures(browser: &Path, course: &Course, media: &[(MediaSrc, Vec<u8>)], wanted: &[SlideView], width: f64) -> Result<Drawn, String> {
+    let mut session = Session::open(browser)?;
+    let mut done = Vec::new();
+    let mut problems = Vec::new();
+    let stage_w = f64::from(course.stage_size.width);
+    let scale = (width / stage_w).min(1.0);
+    for (slide, layer) in wanted {
+        let shot = Shot { slide: slide.clone(), layer: layer.clone(), caption: None };
+        let name = course.find_slide(slide).map_or_else(|| slide.to_string(), |s| s.base.name.clone());
+        let mut drew = || -> Result<Picture, String> {
+            let part = only(course.clone(), std::slice::from_ref(&shot));
+            let refs: std::collections::HashSet<MediaSrc> = scormcraft_export::media_refs(&part).into_iter().collect();
+            let used: Vec<(MediaSrc, Vec<u8>)> = media.iter().filter(|(src, _)| refs.contains(src) && is_drawn(src)).cloned().collect();
+            if used.iter().any(|(src, b)| scormcraft_core::media::too_heavy(scormcraft_scorm::mime_for(src.as_str()), b)) {
+                return Err("a drawing on it is too much to draw".into());
+            }
+            let html = page(course.clone(), vec![shot.clone()], StillView::Desktop, scale, &used)?;
+            session.shoot(&html, (stage_w * scale).round() as u32, MAX_HEIGHT)
+        };
+        match drew() {
+            Ok(p) => done.push(((slide.clone(), layer.clone()), p)),
+            Err(e) => problems.push(format!("slide \"{name}\": {e}")),
+        }
+    }
+    Ok((done, problems))
+}
+
+/// A PDF of a page, printed by the browser. The page must hold everything it
+/// shows and allow nothing to load (its own policy; see
+/// `scormcraft_export::review_document_html`).
+pub fn print_pdf(browser: &Path, html: &str) -> Result<Vec<u8>, String> {
+    Session::open(browser)?.print_pdf(html)
+}
+
 #[component]
 fn Page(course: Arc<Course>, shots: Vec<Shot>, view: StillView, scale: f64) -> Element {
     let (w, h) = (f64::from(course.stage_size.width), f64::from(course.stage_size.height));
@@ -263,7 +317,7 @@ fn addresses(src: &MediaSrc) -> Vec<String> {
 }
 
 /// A Chromium browser on this computer.
-fn browser() -> Option<PathBuf> {
+pub fn browser() -> Option<PathBuf> {
     if let Some(p) = std::env::var_os("SCORMCRAFT_BROWSER").filter(|p| !p.is_empty()) {
         return Some(p.into()).filter(|p: &PathBuf| p.is_file());
     }
@@ -360,50 +414,108 @@ fn file_url(path: &Path) -> String {
 /// Open `html` in `browser`, `width` wide, and take the whole page, down to
 /// `max_height`.
 fn photograph(browser: &Path, html: &str, width: u32, max_height: u32) -> Result<Picture, String> {
-    let dir = Scratch::new()?;
-    let until = Instant::now() + TIMEOUT;
-    let page = dir.0.join("slide.html");
-    std::fs::write(&page, html).map_err(|e| format!("{}: {e}", page.display()))?;
-    let profile = dir.0.join("profile");
-    let mut command = Command::new(browser);
-    command
-        .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio"])
-        // Nothing leaves the computer, the browser's own errands included.
-        .args(["--disable-background-networking", "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND"])
-        // Don't ask for the keychain: this profile has nothing to keep.
-        .args(["--use-mock-keychain", "--password-store=basic", "--force-prefers-reduced-motion"])
-        .arg(format!("--user-data-dir={}", profile.display()))
-        .arg("about:blank");
-    let (_child, mut devtools) = Devtools::start(command, until).map_err(|e| format!("couldn't start {}: {e}", browser.display()))?;
-    let url = file_url(&page);
-    let tab = devtools.ask("Target.createTarget", json!({ "url": url }))?;
-    let tab = devtools.ask("Target.attachToTarget", json!({ "targetId": tab["targetId"], "flatten": true }))?;
-    devtools.session = tab["sessionId"].as_str().map(str::to_owned);
-    devtools.ask("Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": 100, "deviceScaleFactor": 1, "mobile": false }))?;
-    // Loaded, with its fonts.
-    let ready = format!("new Promise(done => {{ const go = () => document.fonts.ready.then(() => done(1)); location.href !== {} ? done(0) : document.readyState === 'complete' ? go() : addEventListener('load', go) }})", json!(url));
-    while devtools.ask("Runtime.evaluate", json!({ "expression": ready, "awaitPromise": true, "returnByValue": true }))?.pointer("/result/value") != Some(&json!(1)) {
-        if Instant::now() > until {
-            return Err(format!("{} took too long to open the slide", browser.display()));
+    Session::open(browser)?.shoot(html, width, max_height)
+}
+
+/// A browser started for a few pages, and the folder it works in. Each page
+/// is its own tab, closed when its picture is taken, so one browser draws
+/// every slide of a document.
+pub struct Session {
+    // Fields drop in this order: the connection first (which closes the
+    // browser's pipes), then the browser is stopped, then its folder goes.
+    devtools: Devtools,
+    _running: Running,
+    dir: Scratch,
+    browser: PathBuf,
+    pages: u64,
+}
+
+impl Session {
+    pub fn open(browser: &Path) -> Result<Self, String> {
+        let dir = Scratch::new()?;
+        let profile = dir.0.join("profile");
+        let mut command = Command::new(browser);
+        command
+            .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio"])
+            // Nothing leaves the computer, the browser's own errands included.
+            .args(["--disable-background-networking", "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND"])
+            // Don't ask for the keychain: this profile has nothing to keep.
+            .args(["--use-mock-keychain", "--password-store=basic", "--force-prefers-reduced-motion"])
+            .arg(format!("--user-data-dir={}", profile.display()))
+            .arg("about:blank");
+        let (running, devtools) = Devtools::start(command, Instant::now() + TIMEOUT).map_err(|e| format!("couldn't start {}: {e}", browser.display()))?;
+        Ok(Self { browser: browser.to_owned(), dir, devtools, _running: running, pages: 0 })
+    }
+
+    /// Show `html` in a new tab, with its fonts loaded, and attach to it.
+    /// Returns the tab.
+    fn show(&mut self, html: &str) -> Result<Value, String> {
+        let until = Instant::now() + TIMEOUT;
+        self.devtools.until = until;
+        self.devtools.session = None;
+        self.pages += 1;
+        let page = self.dir.0.join(format!("page-{}.html", self.pages));
+        std::fs::write(&page, html).map_err(|e| format!("{}: {e}", page.display()))?;
+        let url = file_url(&page);
+        let tab = self.devtools.ask("Target.createTarget", json!({ "url": url }))?;
+        let target = tab["targetId"].clone();
+        let attached = self.devtools.ask("Target.attachToTarget", json!({ "targetId": target, "flatten": true }))?;
+        self.devtools.session = attached["sessionId"].as_str().map(str::to_owned);
+        let ready = format!("new Promise(done => {{ const go = () => document.fonts.ready.then(() => done(1)); location.href !== {} ? done(0) : document.readyState === 'complete' ? go() : addEventListener('load', go) }})", json!(url));
+        while self.devtools.ask("Runtime.evaluate", json!({ "expression": ready, "awaitPromise": true, "returnByValue": true }))?.pointer("/result/value") != Some(&json!(1)) {
+            if Instant::now() > until {
+                return Err(format!("{} took too long to open the slide", self.browser.display()));
+            }
+            std::thread::sleep(Duration::from_millis(30));
         }
-        std::thread::sleep(Duration::from_millis(30));
+        Ok(target)
     }
-    let measured = devtools.ask("Runtime.evaluate", json!({ "expression": "document.body.getBoundingClientRect().height", "returnByValue": true }))?;
-    let height = measured.pointer("/result/value").and_then(Value::as_f64).unwrap_or(0.0).ceil().clamp(0.0, f64::from(max_height));
-    if height < 1.0 {
-        return Err("the slide came out empty".into());
+
+    /// Close the tab `show` opened.
+    fn close(&mut self, target: Value) {
+        self.devtools.session = None;
+        let _ = self.devtools.ask("Target.closeTarget", json!({ "targetId": target }));
     }
-    let clip = json!({ "x": 0, "y": 0, "width": width, "height": height, "scale": 1 });
-    let mut take = |format: &str| -> Result<Vec<u8>, String> {
-        let shot = devtools.ask("Page.captureScreenshot", json!({ "format": format, "quality": 85, "clip": clip, "captureBeyondViewport": true }))?;
-        let data = shot["data"].as_str().ok_or("the browser sent no picture")?;
-        base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("the picture arrived damaged: {e}"))
-    };
-    let png = take("png")?;
-    if png.len() <= MAX_PNG {
-        return Ok(Picture { mime: "image/png", bytes: png });
+
+    /// A picture of `html`, `width` wide and as tall as it comes, down to `max_height`.
+    pub fn shoot(&mut self, html: &str, width: u32, max_height: u32) -> Result<Picture, String> {
+        let tab = self.show(html)?;
+        let result = self.capture(width, max_height);
+        self.close(tab);
+        result
     }
-    Ok(Picture { mime: "image/jpeg", bytes: take("jpeg")? })
+
+    fn capture(&mut self, width: u32, max_height: u32) -> Result<Picture, String> {
+        let devtools = &mut self.devtools;
+        devtools.ask("Emulation.setDeviceMetricsOverride", json!({ "width": width, "height": 100, "deviceScaleFactor": 1, "mobile": false }))?;
+        let measured = devtools.ask("Runtime.evaluate", json!({ "expression": "document.body.getBoundingClientRect().height", "returnByValue": true }))?;
+        let height = measured.pointer("/result/value").and_then(Value::as_f64).unwrap_or(0.0).ceil().clamp(0.0, f64::from(max_height));
+        if height < 1.0 {
+            return Err("the slide came out empty".into());
+        }
+        let clip = json!({ "x": 0, "y": 0, "width": width, "height": height, "scale": 1 });
+        let mut take = |format: &str| -> Result<Vec<u8>, String> {
+            let shot = devtools.ask("Page.captureScreenshot", json!({ "format": format, "quality": 85, "clip": clip, "captureBeyondViewport": true }))?;
+            let data = shot["data"].as_str().ok_or("the browser sent no picture")?;
+            base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("the picture arrived damaged: {e}"))
+        };
+        let (width, height) = (width, height as u32);
+        let png = take("png")?;
+        if png.len() <= MAX_PNG {
+            return Ok(Picture { mime: "image/png", bytes: png, width, height });
+        }
+        Ok(Picture { mime: "image/jpeg", bytes: take("jpeg")?, width, height })
+    }
+
+    /// `html` printed to a PDF. The page sets its own paper size and margins.
+    pub fn print_pdf(&mut self, html: &str) -> Result<Vec<u8>, String> {
+        let tab = self.show(html)?;
+        let printed = self.devtools.ask("Page.printToPDF", json!({ "printBackground": true, "preferCSSPageSize": true, "displayHeaderFooter": false, "transferMode": "ReturnAsBase64" }));
+        self.close(tab);
+        let data = printed?;
+        let data = data["data"].as_str().ok_or("the browser sent no PDF")?;
+        base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| format!("the PDF arrived damaged: {e}"))
+    }
 }
 
 /// Longest message read from the browser: a picture as base64.
@@ -418,6 +530,7 @@ struct Devtools {
     answers: Receiver<std::io::Result<Vec<u8>>>,
     session: Option<String>,
     next: u64,
+    /// When to give up on the answer being waited for.
     until: Instant,
 }
 

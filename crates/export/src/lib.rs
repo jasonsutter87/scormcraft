@@ -14,6 +14,7 @@
 mod manifest;
 mod offline;
 mod review;
+mod review_doc;
 
 use std::collections::HashSet;
 use std::io::{Cursor, Write};
@@ -25,6 +26,10 @@ use zip::write::SimpleFileOptions;
 use zip::ZipWriter;
 
 pub use manifest::Version;
+pub use review_doc::{
+    build as review_document, clean as xml_safe_text, escape_html, is_xml_char, rich_text, to_html as review_document_html, Block as DocBlock, Labels, Parts, PictureData,
+    PictureKey, ReviewDocument, Run,
+};
 pub use review::{
     clean_text, parse_review_file, review_copy, zip_files, ReviewComment, ReviewCopy, ReviewFile, ReviewFileError, FILE_FORMAT, FILE_VERSION,
     MAX_COMMENTS, MAX_FILE_BYTES,

@@ -12,6 +12,7 @@ scormcraft-api = { version = "0.2.3", path = "../../crates/api" }
 scormcraft-auth = { version = "0.2.3", path = "../../crates/auth" }
 scormcraft-core = { version = "0.2.3", path = "../../crates/core" }
 scormcraft-designs = { version = "0.2.3", path = "../../crates/designs" }
+scormcraft-docx = { version = "0.2.3", path = "../../crates/docx" }
 scormcraft-edit = { version = "0.2.3", path = "../../crates/edit" }
 scormcraft-export = { version = "0.2.3", path = "../../crates/export" }
 scormcraft-pptx = { version = "0.2.3", path = "../../crates/pptx" }

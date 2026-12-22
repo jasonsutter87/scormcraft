@@ -10,5 +10,6 @@ pub mod mcp;
 pub mod narrate;
 pub mod pack;
 pub mod picture;
+pub mod review_doc;
 pub mod target;
 pub mod theme;
