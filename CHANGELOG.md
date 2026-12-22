@@ -9,6 +9,8 @@ What changed in each SCORMCraft release, newest first. The format follows
 ### Added
 
 - **Motion paths that curve, and that come back** (#95). A custom motion path can curve smoothly through its bend points, and any path can go back to the start once it is done. Both are in the Animation pane.
+- **Pattern and decoration backgrounds** (#61). Add dots, a grid, lines, stripes or checks to a slide's background layers, or a corner circle, rings, a wedge, a band or a glow, in any colour. The player draws them now too: before, such a layer in an imported course showed nothing.
+- **Several shadows on one object, and corners rounded one by one** (#61), in the Format pane.
 
 ### Changed
 
