@@ -95,7 +95,7 @@ fn choices(q: &Question) -> &[AnswerChoice] {
 
 /// A choice's words, short enough for a label.
 fn choice_text(q: &Question, i: usize, locale: &str) -> String {
-    let text = choices(q).get(i).and_then(|c| c.text.get(locale)).unwrap_or_default().trim();
+    let text = choices(q).get(i).and_then(|c| c.text.resolve(locale, locale)).unwrap_or_default().trim();
     if text.chars().count() > 40 {
         return format!("{}\u{2026}", text.chars().take(39).collect::<String>().trim_end());
     }

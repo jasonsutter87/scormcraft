@@ -22,6 +22,10 @@ pub fn with_text(block: &Block, locale: &str, html: &str) -> Option<Block> {
     if content.get(locale) == Some(clean.as_str()) {
         return None;
     }
+    // Not translated yet, and left as another language's words: still not.
+    if content.get(locale).is_none() && content.0.values().any(|v| sanitize(v) == clean) {
+        return None;
+    }
     let key = LocaleKey::try_from(locale).ok()?;
     let mut next = block.clone();
     if let BlockKind::Text { content, .. } = &mut next.kind {
@@ -167,5 +171,24 @@ mod tests {
     fn other_blocks_are_left_alone() {
         let shape = Block::new(Position { x: 0.0, y: 0.0 }, Size { width: 1.0, height: 1.0 }, crate::editor::actions::new_shape(scormcraft_core::schema::ShapeKind::Circle));
         assert!(with_text(&shape, "en", "<p>x</p>").is_none());
+    }
+}
+
+#[cfg(test)]
+mod untranslated_tests {
+    use super::*;
+
+    #[test]
+    fn a_text_left_as_it_was_is_not_taken_for_a_translation() {
+        let block: Block = serde_json::from_value(serde_json::json!({
+            "id": "00000001-0000-4000-8000-000000000000", "type": "text", "content": { "en": "<p>Hello</p>" },
+            "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 40 } }))
+        .unwrap();
+        assert!(with_text(&block, "es", "<p>Hello</p>").is_none());
+        let done = with_text(&block, "es", "<p>Hola</p>").unwrap();
+        let BlockKind::Text { content, .. } = &done.kind else { panic!() };
+        assert_eq!((content.get("en"), content.get("es")), (Some("<p>Hello</p>"), Some("<p>Hola</p>")));
+        // Once translated, the same words as the original can be chosen.
+        assert!(with_text(&done, "es", "<p>Hello</p>").is_some());
     }
 }

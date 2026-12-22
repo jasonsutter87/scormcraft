@@ -373,6 +373,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
 
     dock::use_layout(ui);
 
+    // The canvas and the like take the language once, when made: they are made
+    // anew when another is picked.
+    let locale = use_memo(move || doc.locale());
     // The Classic skin lays the editor out like an Office app, with a ribbon;
     // the others have a floating toolbar.
     let office = ribbon::is_office();
@@ -400,15 +403,15 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                     dock::DockArea { side: dock::Side::Top }
                     interface::AdvancedNotice {}
                     if (ui.phone_view)() {
-                        phone_view::PhoneCanvas {}
+                        for l in [locale()] { phone_view::PhoneCanvas { key: "{l}" } }
                     } else {
-                        canvas::Canvas {}
+                        for l in [locale()] { canvas::Canvas { key: "{l}" } }
                     }
                     dock::DockArea { side: dock::Side::Bottom }
                 }
                 dock::DockArea { side: dock::Side::Right }
                 if office && show(interface::Pane::Story) && (ui.story)() {
-                    story::StoryView {}
+                    for l in [locale()] { story::StoryView { key: "{l}" } }
                 }
                 dock::Floats {}
             }
@@ -417,7 +420,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                 backstage::Backstage {}
             }
             if !office && show(interface::Pane::Story) && (ui.story)() {
-                story::StoryView {}
+                for l in [locale()] { story::StoryView { key: "{l}" } }
             }
             slide_props::SlideProps {}
             layers::LayerProps {}

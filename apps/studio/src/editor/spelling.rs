@@ -165,21 +165,22 @@ struct Issue {
     hit: Hit,
 }
 
-/// Whether a text is one to check: in the course's language, and not a list
-/// of answers to accept, which may hold misspellings on purpose.
-fn checked(t: &CourseText, language: &str) -> bool {
-    t.locale.as_deref().is_none_or(|l| l == language) && !t.path.contains("/acceptedAnswers/")
+/// Whether a text is one to check: in `language`, and not a list of answers
+/// to accept, which may hold misspellings on purpose. Texts with only one
+/// version (names, notes) are in the course's `own` language.
+fn checked(t: &CourseText, language: &str, own: &str) -> bool {
+    t.locale.as_deref().unwrap_or(own) == language && !t.path.contains("/acceptedAnswers/")
 }
 
 /// Most misspelt words listed at once; the rest follow as these are dealt with.
 const LISTED: usize = 1_000;
 
-/// The misspelt words of the texts `wanted` picks, found as they are asked for.
-fn issues(course: &Course, wanted: impl Fn(&CourseText) -> bool, bad: impl Fn(&str) -> bool + Clone) -> impl Iterator<Item = Issue> {
-    let language = course.metadata.language.to_string();
+/// The misspelt words in `language` of the texts `wanted` picks, found as they are asked for.
+fn issues(course: &Course, language: &str, wanted: impl Fn(&CourseText) -> bool, bad: impl Fn(&str) -> bool + Clone) -> impl Iterator<Item = Issue> {
+    let own = course.metadata.language.as_str();
     find::texts(course)
         .into_iter()
-        .filter(|t| checked(t, &language) && wanted(t))
+        .filter(|t| checked(t, language, own) && wanted(t))
         .collect::<Vec<_>>()
         .into_iter()
         .flat_map(move |t| {
@@ -211,7 +212,7 @@ pub fn CheckSpelling() -> Element {
     let left = use_memo(move || {
         let bad = spelling.checker()?;
         let passed = passed.read();
-        Some(issues(&doc.course.read(), |_| true, bad).filter(|i| !passed.contains(&(i.text.path.clone(), i.nth))).take(LISTED).collect::<Vec<_>>())
+        Some(issues(&doc.course.read(), &doc.locale(), |_| true, bad).filter(|i| !passed.contains(&(i.text.path.clone(), i.nth))).take(LISTED).collect::<Vec<_>>())
     });
     let now = use_memo(move || left.read().as_ref().and_then(|l| l.first().cloned()));
     let options = use_memo(move || now.read().as_ref().map(|i| spelling.suggest(&i.hit.found)).unwrap_or_default());
@@ -345,7 +346,7 @@ impl Fixes {
         }
         let Some(bad) = (*spelling.marks.peek()).then(|| spelling.checker()).flatten() else { return Self(Vec::new()) };
         let mut seen = BTreeSet::new();
-        let found = issues(&doc.course.peek(), |t| t.block.as_ref() == Some(block.id()), bad)
+        let found = issues(&doc.course.peek(), &doc.locale(), |t| t.block.as_ref() == Some(block.id()), bad)
             .filter(|i| seen.insert(i.hit.found.clone()))
             .take(IN_MENU)
             .map(|i| {
@@ -409,8 +410,11 @@ mod tests {
                     "acceptedAnswers": [{ "value": "Pariss" }] } }] }]
         })).unwrap();
         let speller = Speller::new(lists("en").iter().map(|l| scormcraft_spell::built_in(*l))).unwrap();
-        let found: Vec<String> = issues(&course, |_| true, |w: &str| !speller.knows(w)).map(|i| i.hit.found).collect();
+        let found: Vec<String> = issues(&course, "en", |_| true, |w: &str| !speller.knows(w)).map(|i| i.hit.found).collect();
         assert_eq!(found, ["Saftey", "Recieve", "Teh"]);
+        // Editing the French: its own texts only, not the notes, which are English.
+        let french: Vec<String> = issues(&course, "fr", |_| true, |_: &str| true).map(|i| i.hit.found).collect();
+        assert_eq!(french, ["La", "capitale"]);
     }
 
     #[test]
@@ -421,9 +425,9 @@ mod tests {
             "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "Quiz", "type": "quiz",
                 "question": { "id": id(4), "type": "true-false", "prompt": { "en": "qzx ".repeat(5_000) }, "correctAnswer": true } }] }]
         })).unwrap();
-        let found: Vec<Issue> = issues(&course, |_| true, |w: &str| w == "qzx").take(LISTED).collect();
+        let found: Vec<Issue> = issues(&course, "en", |_| true, |w: &str| w == "qzx").take(LISTED).collect();
         assert_eq!(found.len(), LISTED);
         assert!(found.iter().all(|i| Rc::ptr_eq(&i.text, &found[0].text)));
-        assert_eq!(issues(&course, |_| false, |_: &str| true).count(), 0);
+        assert_eq!(issues(&course, "en", |_| false, |_: &str| true).count(), 0);
     }
 }
