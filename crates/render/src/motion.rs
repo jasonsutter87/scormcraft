@@ -350,12 +350,17 @@ fn motion_paths(block: &Block, t_ms: f64, f: &mut Frame, path_ms: f64, runs: &BT
         if t_ms < start {
             continue;
         }
-        let raw = if m.duration <= 0.0 { 1.0 } else { ((t_ms - start) / m.duration).min(1.0) };
-        let p = ease(m.easing, if m.reverse { 1.0 - raw } else { raw });
+        let raw = if m.duration <= 0.0 { 1.0 } else { ((t_ms - start) / m.total_duration()).min(1.0) };
+        let p = m.progress(raw);
         let (x, y) = m.point(at, p);
         dx += x;
         dy += y;
-        if m.orient_to_path {
+        if m.orient_to_path && m.auto_reverse {
+            // Facing the way it is going, there and back.
+            let (x2, y2) = m.point(at, m.progress(raw + 0.01));
+            let (x1, y1) = m.point(at, m.progress(raw - 0.01));
+            heading((x2 - x1, y2 - y1));
+        } else if m.orient_to_path {
             let (x2, y2) = m.point(at, (p + 0.01).min(1.0));
             let (x1, y1) = m.point(at, (p - 0.01).max(0.0));
             heading((x2 - x1, y2 - y1));
@@ -370,7 +375,7 @@ fn motion_paths(block: &Block, t_ms: f64, f: &mut Frame, path_ms: f64, runs: &BT
         .filter_map(|m| runs.get(&m.id).filter(|r| path_ms >= r.start_ms).map(|r| (m, r)))
         .max_by(|a, b| a.1.start_ms.total_cmp(&b.1.start_ms));
     if let Some((m, run)) = latest {
-        let raw = if m.duration <= 0.0 { 1.0 } else { ((path_ms - run.start_ms) / m.duration).min(1.0) };
+        let raw = if m.duration <= 0.0 { 1.0 } else { ((path_ms - run.start_ms) / m.total_duration()).min(1.0) };
         let base = (run.base_x, run.base_y);
         let (x, y) = m.run_offset(at, base, raw);
         dx += x;
@@ -622,6 +627,59 @@ mod tests {
         assert!(frame(&later, None, 1000.0).transform.is_empty());
         let back = path("line", json!({ "reverse": true }));
         assert_eq!(frame(&back, None, 0.0).transform, vec!["translate(200.00px, 0.00px)".to_owned()]);
+    }
+
+    #[test]
+    fn a_smooth_path_curves_through_its_points() {
+        let points = json!([{ "x": 50, "y": 80 }, { "x": 150, "y": -80 }]);
+        let bent = path("custom", json!({ "points": points }));
+        let smooth = path("custom", json!({ "points": points, "smooth": true }));
+        let walk = |b: &Block| (0..=2000).map(|i| path_point(&b.base.motion_paths[0], b, i as f64 / 2000.0)).collect::<Vec<_>>();
+        let (bent, smooth) = (walk(&bent), walk(&smooth));
+        // Same ends, and still through every point.
+        assert!(close(smooth[0], (0.0, 0.0)) && close(smooth[2000], (200.0, 0.0)));
+        for q in [(50.0, 80.0), (150.0, -80.0)] {
+            assert!(smooth.iter().any(|p| (p.0 - q.0).hypot(p.1 - q.1) < 1.0), "misses {q:?}");
+        }
+        // No corner: the direction never changes by much from step to step.
+        let sharpest = |w: &[(f64, f64)]| {
+            let dirs: Vec<f64> = w.windows(2).map(|w| (w[1].1 - w[0].1).atan2(w[1].0 - w[0].0)).collect();
+            dirs.windows(2).map(|d| (d[1] - d[0]).sin().abs()).fold(0.0, f64::max)
+        };
+        assert!(sharpest(&bent) > 0.8, "the straight one turns corners");
+        assert!(sharpest(&smooth) < 0.5, "a corner is left: {}", sharpest(&smooth));
+        // With no points between its ends there is nothing to curve.
+        let straight = path("custom", json!({ "smooth": true }));
+        assert!(close(path_point(&straight.base.motion_paths[0], &straight, 0.5), (100.0, 0.0)));
+    }
+
+    #[test]
+    fn a_path_that_plays_back_returns_to_where_it_began() {
+        let at = |b: &Block, ms| frame(b, None, ms).transform;
+        let b = path("line", json!({ "autoReverse": true }));
+        assert_eq!(at(&b, 500.0), ["translate(100.00px, 0.00px)"]);
+        assert_eq!(at(&b, 1000.0), ["translate(200.00px, 0.00px)"]);
+        assert_eq!(at(&b, 1500.0), ["translate(100.00px, 0.00px)"]);
+        assert!(at(&b, 2000.0).is_empty() && at(&b, 9000.0).is_empty());
+        // Run backwards, it ends at the path's end, where it began.
+        let back = path("line", json!({ "autoReverse": true, "reverse": true }));
+        assert_eq!(at(&back, 0.0), ["translate(200.00px, 0.00px)"]);
+        assert!(at(&back, 1000.0).is_empty());
+        assert_eq!(at(&back, 9000.0), ["translate(200.00px, 0.00px)"]);
+        // Turning to follow it, the object faces the way it is going.
+        let turns = path("line", json!({ "autoReverse": true, "orientToPath": true }));
+        assert_eq!(at(&turns, 500.0)[1], "rotate(0.00deg)");
+        assert_eq!(at(&turns, 1500.0)[1], "rotate(180.00deg)");
+    }
+
+    #[test]
+    fn a_run_that_plays_back_leaves_the_block_where_it_was() {
+        let b = triggered(json!({ "autoReverse": true }));
+        let runs = run(PATH_ID, 0.0, (30.0, 0.0));
+        let at = |ms| frame_runs(&b, None, 0.0, false, ms, &runs).transform;
+        assert_eq!(at(1000.0), ["translate(230.00px, 0.00px)"]);
+        assert_eq!(at(1500.0), ["translate(130.00px, 0.00px)"]);
+        assert_eq!(at(9000.0), ["translate(30.00px, 0.00px)"]);
     }
 
     fn triggered(extra: serde_json::Value) -> Block {

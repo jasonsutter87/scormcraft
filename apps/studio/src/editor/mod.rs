@@ -48,6 +48,8 @@ mod question_file;
 mod preview;
 mod review;
 #[cfg(feature = "desktop")]
+mod review_document;
+#[cfg(feature = "desktop")]
 mod review_file;
 mod review_progress;
 mod ribbon;

@@ -37,7 +37,7 @@ use tower_http::trace::TraceLayer;
 
 pub use error::ApiError;
 pub use limit::{Limits, Rate};
-pub use review_file::{import_review_file, MAX_IMPORTED_REVIEWERS, review_copy, ImportReport, ReviewCopyFiles, IMPORTED_EMAIL};
+pub use review_file::{import_review_file, MAX_IMPORTED_REVIEWERS, review_copy, saved_course, SavedCourse, ImportReport, ReviewCopyFiles, IMPORTED_EMAIL};
 pub use local::{ensure_profile, session_ttl as local_session_ttl, LocalError, LocalProfile, LOCAL_EMAIL, LOCAL_NAME, LOCAL_ORGANIZATION};
 pub use mail::{Email, MailConfig, Outbox};
 pub use scormcraft_store::RetentionPolicy;

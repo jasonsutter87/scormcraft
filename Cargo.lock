@@ -5571,6 +5571,7 @@ dependencies = [
  "scormcraft-auth",
  "scormcraft-core",
  "scormcraft-designs",
+ "scormcraft-docx",
  "scormcraft-edit",
  "scormcraft-export",
  "scormcraft-player-ui",
@@ -5617,6 +5618,13 @@ dependencies = [
 [[package]]
 name = "scormcraft-docx"
 version = "0.2.4"
+dependencies = [
+ "roxmltree",
+ "scormcraft-core",
+ "scormcraft-export",
+ "thiserror 2.0.21",
+ "zip",
+]
 
 [[package]]
 name = "scormcraft-edit"
@@ -5632,9 +5640,12 @@ dependencies = [
 name = "scormcraft-export"
 version = "0.2.4"
 dependencies = [
+ "base64 0.23.1",
+ "ego-tree",
  "roxmltree",
  "scormcraft-core",
  "scormcraft-scorm",
+ "scraper",
  "serde",
  "serde_json",
  "thiserror 2.0.21",

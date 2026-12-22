@@ -109,13 +109,19 @@ pub(crate) async fn checked(course: scormcraft_core::schema::Course) -> ApiResul
 /// The files `course` refers to, read from the tenant's asset store. A
 /// reference to a file the tenant doesn't have is left out.
 pub(crate) async fn collect_media(s: &AppState, tenant: &Id, course: &scormcraft_core::schema::Course) -> ApiResult<HashMap<MediaSrc, Vec<u8>>> {
+    collect_media_where(s, tenant, course, |_| true).await
+}
+
+/// The same, for the files `want` picks only (a document of slide pictures
+/// has no use for the course's sound and video).
+pub(crate) async fn collect_media_where(s: &AppState, tenant: &Id, course: &scormcraft_core::schema::Course, want: impl Fn(&MediaSrc) -> bool) -> ApiResult<HashMap<MediaSrc, Vec<u8>>> {
     let mut media = HashMap::new();
     let mut total = 0u64;
     // Collecting the references walks the whole course, so it runs off the
     // async runtime.
     let snapshot = course.clone();
     let refs = tokio::task::spawn_blocking(move || media_refs(&snapshot)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-    for src in refs {
+    for src in refs.into_iter().filter(|s| want(s)) {
         let Ok((_, mut reader, len)) = s.assets.open_asset_by_path(tenant, src.as_str()).await else { continue };
         total += len;
         if total > MAX_MEDIA_BYTES {
