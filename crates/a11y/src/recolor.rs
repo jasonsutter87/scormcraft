@@ -114,14 +114,49 @@ pub fn recolor(course: &mut Course, problem: &ColorProblem, color: &Color) -> us
     for p in &problem.places {
         wanted.entry(&p.block).or_default().push(&p.written);
     }
+    change(course, &wanted, color)
+}
+
+fn change(course: &mut Course, wanted: &Wanted, color: &Color) -> usize {
     let mut changed = 0;
     for slide in course.scenes.iter_mut().flat_map(|s| &mut s.slides) {
-        walk(&mut slide.base.blocks, &wanted, color, &mut changed);
+        walk(&mut slide.base.blocks, wanted, color, &mut changed);
         for layer in &mut slide.base.layers {
-            walk(&mut layer.blocks, &wanted, color, &mut changed);
+            walk(&mut layer.blocks, wanted, color, &mut changed);
         }
     }
     changed
+}
+
+/// The most colours changed in one text; a real one has a handful.
+const MAX_COLORS: usize = 32;
+
+/// Turn dark text that can't be read on the dark background behind it white,
+/// and leave the background as it is. Text that is light already, and text
+/// on a picture or a gradient, stays. Returns the numbers of the slides
+/// changed, from 1, in course order.
+pub fn whiten_dark_text(course: &mut Course) -> Vec<usize> {
+    const WHITE: Rgb = [255.0; 3];
+    const READS: f64 = 4.5;
+    let mut wanted: HashMap<Id, (Id, Vec<String>)> = HashMap::new();
+    for f in check(course) {
+        let (Some(c), Some(block)) = (f.colors, f.block) else { continue };
+        // Dark on dark: white reads on what is behind, and wouldn't on the text's own colour.
+        if contrast(WHITE, c.behind) >= READS && contrast(WHITE, c.text) >= READS {
+            let colors = &mut wanted.entry(block).or_insert_with(|| (f.slide, Vec::new())).1;
+            if colors.len() < MAX_COLORS {
+                colors.push(c.written);
+            }
+        }
+    }
+    if wanted.is_empty() {
+        return Vec::new();
+    }
+    let slides: std::collections::HashSet<&Id> = wanted.values().map(|(s, _)| s).collect();
+    let numbers = course.slides().enumerate().filter(|(_, s)| slides.contains(s.id())).map(|(i, _)| i + 1).collect();
+    let by_block: Wanted = wanted.iter().map(|(b, (_, colors))| (b, colors.iter().map(String::as_str).collect())).collect();
+    change(course, &by_block, &Color::hex("#ffffff"));
+    numbers
 }
 
 /// The texts to change, and which of their colours.
@@ -278,6 +313,26 @@ mod tests {
             ] }]
         }))
         .unwrap()
+    }
+
+    #[test]
+    fn dark_text_on_dark_turns_white_and_nothing_else_changes() {
+        let mut c = course();
+        // A mid grey is hard to read there too, but it isn't dark: it stays.
+        c.scenes[0].slides[0].base.blocks.push(serde_json::from_value(text(15, "<p>Grey</p>", "#787878", 16)).unwrap());
+        let before = serde_json::to_value(&c).unwrap();
+        assert_eq!(whiten_dark_text(&mut c), [1, 2]);
+        let after = serde_json::to_value(&c).unwrap();
+        let slide = |v: &serde_json::Value, n: usize| v["scenes"][0]["slides"][n].clone();
+        let (one, two) = (slide(&after, 0), slide(&after, 1));
+        assert_eq!(one["background"], slide(&before, 0)["background"]);
+        assert_eq!(one["blocks"][0]["style"]["color"], "#ffffff");
+        assert_eq!(one["blocks"][1]["content"]["en"], "<p>Light <span style=\"font-weight:bold;color:#ffffff\">dark word</span></p>");
+        assert_eq!(one["blocks"][2], slide(&before, 0)["blocks"][2]);
+        assert_eq!(two["blocks"][0]["style"]["color"], "#ffffff");
+        // Readable where it is: on white.
+        assert_eq!(two["blocks"][1], slide(&before, 1)["blocks"][1]);
+        assert!(whiten_dark_text(&mut c).is_empty(), "once is enough");
     }
 
     #[test]

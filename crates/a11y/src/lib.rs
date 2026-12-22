@@ -28,7 +28,7 @@ use scormcraft_core::schema::{
 use scormcraft_core::Id;
 
 mod recolor;
-pub use recolor::{color_problems, hex, recolor, ColorProblem, ProblemText};
+pub use recolor::{color_problems, hex, recolor, whiten_dark_text, ColorProblem, ProblemText};
 
 /// The kind of problem.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]

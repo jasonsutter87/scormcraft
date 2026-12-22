@@ -5,7 +5,7 @@ use std::collections::HashMap;
 
 use scormcraft_core::schema::{Course, GlossaryEntry, PlayerConfig, Resource, ResourceType, Scene, Slide, Variable, VariableScope, VariableType};
 use scormcraft_core::schema::ScalarValue;
-use scormcraft_core::{Id, LocaleKey, MediaSrc};
+use scormcraft_core::{Id, LocaleKey, MediaSrc, Validate};
 use roxmltree::Document;
 use serde_json::json;
 
@@ -264,10 +264,13 @@ pub fn build(mut package: Package) -> Result<Imported, ImportError> {
     {
         return Err(ImportError::Limit("converted course size"));
     }
-    let notes = std::mem::take(&mut sh.notes);
+    let mut notes = std::mem::take(&mut sh.notes);
     let assets = std::mem::take(&mut sh.assets);
     match Course::from_value(course) {
-        Ok(course) => Ok(Imported { course, assets: assets.into_assets_from(&mut package), notes: notes.finish() }),
+        Ok(course) => {
+            let course = readable_text(course, &mut notes);
+            Ok(Imported { course, assets: assets.into_assets_from(&mut package), notes: notes.finish() })
+        }
         Err(error) => {
             let mut notes = notes.finish();
             notes.push("The converted course failed validation.".into());
@@ -312,6 +315,27 @@ fn summary_names(pkg: &Package) -> HashMap<String, String> {
     let text = xml::text(bytes);
     let Ok(doc) = crate::xml::parse(&text) else { return HashMap::new() };
     descendants(doc.root_element(), "slide").filter_map(|s| Some((attr(s, "g")?.to_owned(), attr(s, "name")?.to_owned()))).collect()
+}
+
+/// Dark text on a dark background turned white, and which slides that was
+/// on. Some projects count on Storyline's player or theme to keep such text
+/// readable. The backgrounds stay as they are.
+fn readable_text(course: Course, notes: &mut Notes) -> Course {
+    /// The most slide numbers a note lists.
+    const LISTED: usize = 20;
+    let mut white = course.clone();
+    let slides = scormcraft_a11y::whiten_dark_text(&mut white);
+    // Never at the price of a course that can't be opened (a text at its
+    // longest has no room for a longer colour).
+    if slides.is_empty() || white.check().is_err() {
+        return course;
+    }
+    let mut list = slides.iter().take(LISTED).map(usize::to_string).collect::<Vec<_>>().join(", ");
+    if slides.len() > LISTED {
+        list.push_str(&format!(" and {} more", slides.len() - LISTED));
+    }
+    notes.add(format!("Dark text on a dark background was made white so it can be read (slides: {list}). The backgrounds were kept."));
+    white
 }
 
 /// Notes about the file as a whole.
