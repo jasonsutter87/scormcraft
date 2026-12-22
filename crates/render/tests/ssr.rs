@@ -876,3 +876,30 @@ fn ordinary_components_are_drawn() {
     let (html, _) = render(component_course(&[3], 4, false));
     assert_eq!(html.matches("leaf").count(), 12);
 }
+
+#[component]
+fn Arabic(course: Arc<Course>, slide: Id, locale: String) -> Element {
+    let view = use_signal(View::default);
+    let course = use_signal(|| course.clone());
+    use_context_provider(|| Env {
+        course,
+        assets: BaseUrl("https://cdn.example.com/c1".into()),
+        locale,
+        view,
+        emit: Callback::new(|_| {}),
+        editing: false,
+    });
+    rsx! { Stage { slide_id: slide } }
+}
+
+#[test]
+fn text_in_a_right_to_left_language_reads_from_the_right() {
+    let draw = |locale: &str| {
+        let mut dom = VirtualDom::new_with_props(Arabic, ArabicProps { course: Arc::new(course()), slide: Id::try_from(id(3)).unwrap(), locale: locale.into() });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    };
+    assert!(draw("ar").contains(r#"dir="rtl""#));
+    assert!(draw("he-IL").contains(r#"dir="rtl""#));
+    assert!(!draw("en").contains("dir="), "a left-to-right course is drawn as before");
+}

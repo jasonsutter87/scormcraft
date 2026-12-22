@@ -16,6 +16,7 @@ scormcraft-api = { version = "0.2.3", path = "../../crates/api" }
 scormcraft-core = { version = "0.2.3", path = "../../crates/core" }
 scormcraft-designs = { version = "0.2.3", path = "../../crates/designs" }
 scormcraft-edit = { version = "0.2.3", path = "../../crates/edit" }
+scormcraft-translate = { version = "0.2.3", path = "../../crates/translate" }
 scormcraft-icons = { version = "0.2.3", path = "../../crates/icons" }
 scormcraft-i18n = { version = "0.2.3", path = "../../crates/i18n" }
 scormcraft-player = { version = "0.2.3", path = "../../crates/player" }

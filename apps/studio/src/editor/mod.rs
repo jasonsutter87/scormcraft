@@ -55,6 +55,7 @@ mod ribbon;
 mod slide_props;
 mod styles;
 mod statusbar;
+mod translate;
 mod story;
 mod themes;
 mod thumbnails;
@@ -119,6 +120,9 @@ pub struct Doc {
     pub tenant: Signal<Id>,
     pub last_error: Signal<Option<String>>,
     pub previewing: Signal<bool>,
+    /// The language being edited, when not the course's own. Read it
+    /// through `Doc::locale`, which checks the course still has it.
+    pub edit_locale: Signal<Option<String>>,
     /// Set while this is a component or master being edited on its own (see
     /// `sources.rs`), not a course: it is never saved.
     pub source: Option<sources::SourceKind>,
@@ -207,6 +211,16 @@ impl Doc {
         self.selection.set(ids);
     }
 
+    /// The language text is read and written in: the one picked in the
+    /// status bar, or the course's own.
+    pub fn locale(&self) -> String {
+        let course = self.course.read();
+        match &*self.edit_locale.read() {
+            Some(l) if course.metadata.supported_locales.iter().any(|s| s.as_str() == l) => l.clone(),
+            _ => course.metadata.language.to_string(),
+        }
+    }
+
     pub fn issues(&self) -> Vec<Issue> {
         self.course.read().check().err().map(|e| e.0).unwrap_or_default()
     }
@@ -283,6 +297,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
         tenant: use_signal(|| tenant.clone()),
         last_error: use_signal(|| None),
         previewing: use_signal(|| false),
+        edit_locale: use_signal(|| None),
         source: None,
     };
     use_context_provider(|| doc);
@@ -360,6 +375,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
 
     dock::use_layout(ui);
 
+    // The canvas and the like take the language once, when made: they are made
+    // anew when another is picked.
+    let locale = use_memo(move || doc.locale());
     // The Classic skin lays the editor out like an Office app, with a ribbon;
     // the others have a floating toolbar.
     let office = ribbon::is_office();
@@ -387,15 +405,15 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                     dock::DockArea { side: dock::Side::Top }
                     interface::AdvancedNotice {}
                     if (ui.phone_view)() {
-                        phone_view::PhoneCanvas {}
+                        for l in [locale()] { phone_view::PhoneCanvas { key: "{l}" } }
                     } else {
-                        canvas::Canvas {}
+                        for l in [locale()] { canvas::Canvas { key: "{l}" } }
                     }
                     dock::DockArea { side: dock::Side::Bottom }
                 }
                 dock::DockArea { side: dock::Side::Right }
                 if office && show(interface::Pane::Story) && (ui.story)() {
-                    story::StoryView {}
+                    for l in [locale()] { story::StoryView { key: "{l}" } }
                 }
                 dock::Floats {}
             }
@@ -404,7 +422,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
                 backstage::Backstage {}
             }
             if !office && show(interface::Pane::Story) && (ui.story)() {
-                story::StoryView {}
+                for l in [locale()] { story::StoryView { key: "{l}" } }
             }
             slide_props::SlideProps {}
             layers::LayerProps {}

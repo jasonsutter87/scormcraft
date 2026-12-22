@@ -76,7 +76,7 @@ pub(crate) fn type_label(name: &str) -> String {
 #[component]
 pub(super) fn BlockPanel(block: Block) -> Element {
     let doc = use_context::<Doc>();
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     let simple = crate::editor::interface::simple();
     rsx! {
         h2 { class: "studio-panel-title", {type_label(block.kind.type_name())} }

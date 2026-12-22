@@ -439,3 +439,26 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
   .scormcraft-leaving { display: none; }
   .scormcraft-block { animation: none !important; }
 }
+
+/* Languages written right to left (Arabic, Hebrew, ...): the player sets
+   dir="rtl" on its root. Rows of controls, the side panel and the order of
+   the bars turn around by themselves; what is placed with a physical side is
+   mirrored here, and so are the arrows that point on or back. */
+/* The slide itself is laid out as it was in the studio: it is scaled from its
+   left corner, and would be cut off if it hung from the right one. Its words
+   still read the way their language does. */
+[dir="rtl"] .scormcraft-scaler { direction: ltr; }
+[dir="rtl"] .scormcraft-scaler :not(.scormcraft-scaler [dir], .scormcraft-scaler [dir] *) { unicode-bidi: plaintext; }
+[dir="rtl"] .scormcraft-next svg, [dir="rtl"] .scormcraft-back svg { transform: scaleX(-1); }
+[dir="rtl"] .scormcraft-back { margin-left: 0; margin-right: auto; }
+[dir="rtl"] .scormcraft-overlay { right: auto; left: 12px; }
+[dir="rtl"] .scormcraft-lightbox-close { right: auto; left: 0.75rem; }
+[dir="rtl"] .scormcraft-quiz, [dir="rtl"] .scormcraft-results { right: auto; left: 16px; }
+[dir="rtl"][data-phone="true"] .scormcraft-quiz, [dir="rtl"][data-phone="true"] .scormcraft-results { right: auto; left: 8px; }
+[dir="rtl"] .scormcraft-drawer { left: auto; right: 0; box-shadow: -16px 0 48px rgba(15,20,30,.25); }
+[dir="rtl"] .scormcraft-drawer.sheet { left: 0; right: 0; box-shadow: 0 -16px 48px rgba(15,20,30,.25); }
+.scormcraft-player[dir="rtl"][data-density="compact"] .scormcraft-side { border-width: 0 0 0 1px; }
+.scormcraft-player[dir="rtl"][data-density="compact"] .scormcraft-side-right { border-width: 0 1px 0 0; }
+[dir="rtl"] .scormcraft-outline-item, [dir="rtl"] .scormcraft-line { text-align: right; }
+[dir="rtl"] .scormcraft-side-head { padding: 10px 16px 10px 10px; }
+[dir="rtl"] .scormcraft-range::-webkit-slider-runnable-track { background: linear-gradient(to left, var(--scormcraft-accent) var(--scormcraft-fill, 100%), var(--scormcraft-border) var(--scormcraft-fill, 100%)); }

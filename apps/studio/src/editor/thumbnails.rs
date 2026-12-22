@@ -102,7 +102,7 @@ pub fn Thumbnails() -> Element {
     use_context_provider(|| Env {
         course: doc.course,
         assets: BaseUrl(crate::api::media_base(&tenant)),
-        locale: doc.course.peek().metadata.language.to_string(),
+        locale: doc.locale(),
         view,
         emit: Callback::new(|_| {}),
         editing: true,
