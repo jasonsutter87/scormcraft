@@ -430,8 +430,8 @@ fn Track(block: Block, timeline: Option<Timeline>, length: f64, visible_ms: f64,
                     div {
                         key: "p{m.id}",
                         class: "timeline-anim path",
-                        style: "left:{px(m.start_time.unwrap_or(start)) - px(start)}px;width:{px(m.duration).max(2.0)}px;",
-                        title: trf!("{kind} path, {length}", kind = path_name(m.kind), length = seconds(m.duration)),
+                        style: "left:{px(m.start_time.unwrap_or(start)) - px(start)}px;width:{px(m.total_duration()).max(2.0)}px;",
+                        title: trf!("{kind} path, {length}", kind = path_name(m.kind), length = seconds(m.total_duration())),
                     }
                 }
                 div { class: "timeline-edge start", onpointerdown: move |e| b_start(e, Grab::StartEdge) }
