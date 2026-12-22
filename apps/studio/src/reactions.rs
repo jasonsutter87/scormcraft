@@ -82,28 +82,29 @@ pub fn ReactionBar(reactions: Vec<ReactionInfo>, can_react: bool, on_toggle: Eve
 mod tests {
     use super::*;
 
+    /// The bar, inside a runtime (an `EventHandler` needs one to be made).
+    #[component]
+    fn Bar(reactions: Vec<ReactionInfo>, can_react: bool) -> Element {
+        rsx! { ReactionBar { reactions, can_react, on_toggle: |_| {} } }
+    }
+
+    fn render(reactions: Vec<ReactionInfo>, can_react: bool) -> String {
+        let mut dom = VirtualDom::new_with_props(Bar, BarProps { reactions, can_react });
+        dom.rebuild_in_place();
+        dioxus_ssr::render(&dom)
+    }
+
     #[test]
     fn a_bar_shows_counts_and_who_pressed() {
-        let mut dom = VirtualDom::new_with_props(
-            ReactionBar,
-            ReactionBarProps {
-                reactions: vec![ReactionInfo { reaction: Reaction::Heart, count: 3, mine: true }],
-                can_react: true,
-                on_toggle: EventHandler::new(|_| {}),
-            },
-        );
-        dom.rebuild_in_place();
-        let html = dioxus_ssr::render(&dom);
+        let html = render(vec![ReactionInfo { reaction: Reaction::Heart, count: 3, mine: true }], true);
         assert!(html.contains("aria-pressed=\"true\"") && html.contains(">3<"), "{html}");
     }
 
     #[test]
     fn nobody_who_cannot_react_sees_an_empty_bar() {
-        let mut dom = VirtualDom::new_with_props(
-            ReactionBar,
-            ReactionBarProps { reactions: vec![], can_react: false, on_toggle: EventHandler::new(|_| {}) },
-        );
-        dom.rebuild_in_place();
-        assert!(!dioxus_ssr::render(&dom).contains("review-reactions"));
+        assert!(!render(vec![], false).contains("review-reactions"));
+        // But what others gave is still shown, without anything to press.
+        let html = render(vec![ReactionInfo { reaction: Reaction::Eyes, count: 1, mine: false }], false);
+        assert!(html.contains("disabled") && !html.contains("Add a reaction"), "{html}");
     }
 }
