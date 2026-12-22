@@ -1320,6 +1320,13 @@ a.studio-button { text-decoration: none; display: inline-flex; align-items: cent
 .editor-main > :has(.dialog-backdrop, .context-menu, .popover-backdrop),
 .editor-center > :not(main):has(.dialog-backdrop, .context-menu, .popover-backdrop) { z-index: 35; }
 
+/* Which language is being edited, beside the other view controls. */
+.statusbar-language { display: flex; align-items: center; gap: 6px; margin-right: 8px; }
+.statusbar-language select { height: 24px; }
+.backstage-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 8px 0; }
+.translation-report h3 { font-size: 13.5px; margin: 10px 0 4px; }
+.translation-report ul { margin: 0; padding-left: 18px; font-size: 12.5px; max-height: 160px; overflow: auto; }
+
 /* Classic ribbon layout: the editor laid out like an Office app. Every rule
    below is scoped to `.office` (set on the editor only while the active skin
    uses the ribbon layout), so the floating skins keep their own look. Corners

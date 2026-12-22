@@ -671,11 +671,15 @@ fn block_input(e: BlockEvent) -> Input {
     }
 }
 
-/// Arrow keys navigate; characters and Enter go to keyPress triggers.
-fn key_input(key: Key) -> Option<Input> {
+/// Arrow keys navigate (the right one goes on, except in a language written
+/// right to left, where the left one does); characters and Enter go to
+/// keyPress triggers.
+fn key_input(key: Key, rtl: bool) -> Option<Input> {
     match key {
-        Key::ArrowRight => Some(Input::Next),
-        Key::ArrowLeft => Some(Input::Prev),
+        Key::ArrowRight if !rtl => Some(Input::Next),
+        Key::ArrowLeft if !rtl => Some(Input::Prev),
+        Key::ArrowLeft => Some(Input::Next),
+        Key::ArrowRight => Some(Input::Prev),
         Key::Character(c) => Some(Input::KeyPress { key: c }),
         Key::Enter => Some(Input::KeyPress { key: "Enter".into() }),
         _ => None,
@@ -765,6 +769,14 @@ mod swipe_tests {
         assert_eq!(swipe(-120.0, 0.0, 900.0, true), None, "slow");
         assert_eq!(swipe(-30.0, 0.0, 100.0, true), None, "short");
     }
+
+    #[test]
+    fn arrow_keys_turn_around_in_a_right_to_left_course() {
+        assert!(matches!(key_input(Key::ArrowRight, false), Some(Input::Next)));
+        assert!(matches!(key_input(Key::ArrowLeft, false), Some(Input::Prev)));
+        assert!(matches!(key_input(Key::ArrowLeft, true), Some(Input::Next)));
+        assert!(matches!(key_input(Key::ArrowRight, true), Some(Input::Prev)));
+    }
 }
 
 /// Whether the learner's system asks for reduced motion.
@@ -846,6 +858,9 @@ pub fn Player(
         }
         None => course,
     });
+    // Arabic, Hebrew and the like: the page runs right to left and the
+    // chrome is mirrored (see `[dir="rtl"]` in player.css).
+    let rtl = scormcraft_core::language::is_rtl(course.metadata.language.as_str());
     let contrast = if course.a11y.as_ref().is_some_and(|a| a.high_contrast) { "more" } else { "normal" };
     let seed = (scormcraft_platform::random() * u32::MAX as f64) as u64;
     // An xAPI launch read its saved place before the player started; a
@@ -961,6 +976,8 @@ pub fn Player(
         div {
             id: ROOT_ID,
             class: "scormcraft-player",
+            dir: rtl.then_some("rtl"),
+            lang: rtl.then(|| course.metadata.language.to_string()),
             style: "{look.style}",
             "data-scheme": look.scheme,
             "data-density": look.density,
@@ -1009,7 +1026,7 @@ pub fn Player(
                         e.stop_propagation();
                         ctl.send(Input::CloseLayer { layer_id });
                     }
-                } else if let Some(input) = key_input(e.key()) {
+                } else if let Some(input) = key_input(e.key(), rtl) {
                     ctl.send(input)
                 }
             },

@@ -5882,6 +5882,7 @@ dependencies = [
  "scormcraft-store",
  "scormcraft-story",
  "scormcraft-theme-packs",
+ "scormcraft-translate",
  "scormcraft-tts",
  "scormcraft-updater",
  "serde",
@@ -5910,6 +5911,17 @@ dependencies = [
  "serde_path_to_error",
  "thiserror 2.0.21",
  "zip",
+]
+
+[[package]]
+name = "scormcraft-translate"
+version = "0.2.4"
+dependencies = [
+ "roxmltree",
+ "scormcraft-core",
+ "scormcraft-render",
+ "serde_json",
+ "thiserror 2.0.21",
 ]
 
 [[package]]
