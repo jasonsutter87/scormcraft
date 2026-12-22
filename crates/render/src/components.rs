@@ -389,6 +389,11 @@ fn Background(slide: Slide) -> Element {
     }
 }
 
+/// `paint` with the layer's opacity and blend mode, unless it is hidden.
+fn shown(common: &scormcraft_core::schema::LayerCommon, paint: String) -> Option<String> {
+    common.visible.then(|| format!("{paint}opacity:{};mix-blend-mode:{};", common.opacity, css::blend(common.blend_mode)))
+}
+
 fn background_layer_css(layer: &BackgroundLayer, assets: &BaseUrl) -> Option<String> {
     let (paint, common) = match layer {
         BackgroundLayer::Color { value, common } => (value.to_string(), common),
@@ -401,8 +406,12 @@ fn background_layer_css(layer: &BackgroundLayer, assets: &BaseUrl) -> Option<Str
                 format!("background:{paint};opacity:{};mix-blend-mode:{};{zoom}", common.opacity, css::blend(common.blend_mode))
             });
         }
-        // Pattern and decoration presets need the preset library (not yet ported).
-        BackgroundLayer::Pattern { .. } | BackgroundLayer::Decoration { .. } => return None,
+        BackgroundLayer::Pattern { preset, color, scale, rotation, common } => {
+            return shown(common, crate::patterns::pattern(preset, color, *scale, *rotation)?);
+        }
+        BackgroundLayer::Decoration { preset, color, position, size, common } => {
+            return shown(common, crate::patterns::decoration(preset, color, *position, *size)?);
+        }
     };
     common
         .visible
@@ -895,6 +904,16 @@ mod layer_tests {
     fn text_at(x: f64) -> serde_json::Value {
         json!({ "id": "00000002-0000-4000-8000-000000000000", "type": "text", "content": { "en": "Well done" },
                 "position": { "x": x, "y": 500 }, "size": { "width": 400, "height": 60 } })
+    }
+
+    #[test]
+    fn pattern_and_decoration_layers_are_painted_unless_hidden() {
+        let css = |v: serde_json::Value| background_layer_css(&serde_json::from_value(v).unwrap(), &BaseUrl(String::new()));
+        let dots = css(json!({ "kind": "pattern", "preset": "dots", "color": "#112233", "opacity": 0.2 })).unwrap();
+        assert!(dots.contains("radial-gradient") && dots.contains("#112233") && dots.contains("opacity:0.2;"), "{dots}");
+        assert!(css(json!({ "kind": "decoration", "preset": "rings" })).unwrap().contains("radial-gradient"));
+        assert_eq!(css(json!({ "kind": "pattern", "preset": "dots", "visible": false })), None);
+        assert_eq!(css(json!({ "kind": "pattern", "preset": "unheard-of" })), None);
     }
 
     const PHONE: Option<Reflow> = Some(Reflow { width: 480.0, min_height: 900.0 });
