@@ -8,10 +8,18 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- **Motion paths that curve, and that come back** (#95). A custom motion path can curve smoothly through its bend points, and any path can go back to the start once it is done. Both are in the Animation pane.
+- **Pattern and decoration backgrounds** (#61). Add dots, a grid, lines, stripes or checks to a slide's background layers, or a corner circle, rings, a wedge, a band or a glow, in any colour. The player draws them now too: before, such a layer in an imported course showed nothing.
+- **Several shadows on one object, and corners rounded one by one** (#61), in the Format pane.
+- **Review documents as PDF and Word** (#151). Export a handout for reviewers and subject experts: each slide as a picture with its text, notes, narration script, alt text and triggers in plain words, each layer, and the quiz questions with their answers and feedback. Choose which parts go in. The Word file opens with Track Changes on. In the Mac app, File > Export; from the command line, `scormcraft review <course> -o review.pdf` (or `.docx`). Slide pictures are drawn by Chrome, Edge, Brave or Chromium on your computer; the Word file is made without pictures, and says so, if there is none.
 - **Translate a course** (#157). Export every text of a course as XLIFF 1.2, XLIFF 2.0 or a spreadsheet (CSV) for a translator, and import the translation back as another language of the same course. Each text keeps a stable id, so a file still matches after slides are moved or other text is edited. Bold, links and line breaks in rich text come back exactly as they were. The import says which texts have no translation, which were translated from older wording, and which were left out; it is one undo step. Files are size-limited, DTDs and external entities are refused, and imported text is cleaned the way course text is.
 - **Edit in any language of the course.** Once a course has a second language, the status bar picks the language you are editing, and the canvas, the Format pane and the inline editor read and write that language. Add languages from Export, under Translation.
 - **One package per language.** Export a SCORM, xAPI or website package of a single language of the course.
 - **Right-to-left languages.** For Arabic, Hebrew, Persian and Urdu courses the player runs right to left: the chrome is mirrored, the arrows point the other way, the left arrow key goes on, and text blocks read from the right. The editor shows and edits those texts right to left.
+
+### Changed
+
+- **Storyline's curved motion paths import as curves** (#95) instead of straight pieces, and paths set to play back to the start by themselves do.
 
 ## [0.2.4] - 2026-12-19
 

@@ -153,9 +153,13 @@ pub struct MotionPath {
     pub object_id: Id,
     #[serde(rename = "type")]
     pub kind: MotionPathType,
-    /// Bezier points for custom paths.
+    /// The points a custom path goes through, between its start and end.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub points: Option<Vec<Position>>,
+    /// A custom path curves through its points instead of turning a corner
+    /// at each.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub smooth: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_position: Option<Position>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -163,13 +167,16 @@ pub struct MotionPath {
     /// Milliseconds from slide start; unset starts when the block appears.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub start_time: Option<f64>,
-    /// Milliseconds.
+    /// Milliseconds, one way (see `auto_reverse`).
     #[serde(default = "default_motion_ms")]
     pub duration: f64,
     #[serde(default = "ease")]
     pub easing: Easing,
     #[serde(default)]
     pub reverse: bool,
+    /// Go back along the path once it is done, taking `duration` again.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub auto_reverse: bool,
     /// Relative to the object's current position.
     #[serde(default = "d::t")]
     pub relative: bool,
@@ -200,6 +207,20 @@ pub struct PathRun {
 }
 
 impl MotionPath {
+    /// How long the path plays for, there and back when it does both, in ms.
+    pub fn total_duration(&self) -> f64 {
+        if self.auto_reverse { self.duration * 2.0 } else { self.duration }
+    }
+
+    /// The eased progress along the path when a fraction `raw` (`0..=1`) of
+    /// its [`total_duration`](Self::total_duration) has gone by.
+    pub fn progress(&self, raw: f64) -> f64 {
+        let raw = raw.clamp(0.0, 1.0);
+        // There by halfway, and back again by the end.
+        let there = if self.auto_reverse { 1.0 - (2.0 * raw - 1.0).abs() } else { raw };
+        self.easing.apply(if self.reverse { 1.0 - there } else { there })
+    }
+
     /// The path's offset from the block's own position at eased progress
     /// `p`.
     ///
@@ -212,7 +233,8 @@ impl MotionPath {
     /// - `arc`: a half circle over the top of the line between them.
     /// - `circle`: a full turn whose diameter is that line, back to the start.
     /// - `loop`: straight there with a loop-the-loop halfway.
-    /// - `custom`: through `points` in order, at even speed.
+    /// - `custom`: through `points` in order, at even speed, curving through
+    ///   them when `smooth`.
     pub fn point(&self, block_at: &Position, p: f64) -> (f64, f64) {
         let origin = if self.relative { (0.0, 0.0) } else { (block_at.x, block_at.y) };
         let at = |q: &Position| (q.x - origin.0, q.y - origin.1);
@@ -246,6 +268,9 @@ impl MotionPath {
                 let mut pts = vec![a];
                 pts.extend(self.points.iter().flatten().map(at));
                 pts.push(b);
+                if self.smooth && pts.len() > 2 {
+                    pts = curve(&pts);
+                }
                 along(&pts, p)
             }
         }
@@ -256,16 +281,39 @@ impl MotionPath {
     /// (`0..=1`, before easing). A path run backwards goes from its end back
     /// to its start.
     pub fn run_offset(&self, block_at: &Position, base: (f64, f64), raw: f64) -> (f64, f64) {
-        let raw = raw.clamp(0.0, 1.0);
+        let now = self.point(block_at, self.progress(raw));
         let (x, y) = if self.reverse {
             let end = self.point(block_at, 1.0);
-            let now = self.point(block_at, self.easing.apply(1.0 - raw));
             (now.0 - end.0, now.1 - end.1)
         } else {
-            self.point(block_at, self.easing.apply(raw))
+            now
         };
         if self.relative { (base.0 + x, base.1 + y) } else { (x, y) }
     }
+}
+
+/// How many straight pieces draw each leg of a smooth path.
+const CURVE_STEPS: usize = 16;
+
+/// A smooth curve through every one of `pts` (a Catmull-Rom spline), as a
+/// polyline fine enough to look like one.
+fn curve(pts: &[(f64, f64)]) -> Vec<(f64, f64)> {
+    let last = pts.len() - 1;
+    let mut out = Vec::with_capacity(last * CURVE_STEPS + 1);
+    out.push(pts[0]);
+    for i in 0..last {
+        let (p0, p1, p2, p3) = (pts[i.saturating_sub(1)], pts[i], pts[i + 1], pts[(i + 2).min(last)]);
+        let axis = |a: f64, b: f64, c: f64, d: f64, t: f64| {
+            b + 0.5 * t * ((c - a) + t * ((2.0 * a - 5.0 * b + 4.0 * c - d) + t * (3.0 * (b - c) + d - a)))
+        };
+        for step in 1..CURVE_STEPS {
+            let t = step as f64 / CURVE_STEPS as f64;
+            out.push((axis(p0.0, p1.0, p2.0, p3.0, t), axis(p0.1, p1.1, p2.1, p3.1, t)));
+        }
+        // Exactly through the point, whatever the arithmetic rounds to.
+        out.push(p2);
+    }
+    out
 }
 
 /// The point a fraction `p` of the way along the polyline `pts`, by length.

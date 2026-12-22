@@ -259,7 +259,19 @@ fn ExportPage() -> Element {
             }
         }
         super::translate::TranslationCard {}
+        // A handout for reviewers (PDF or Word); it needs this computer's browser to draw the slides.
+        {review_document_card()}
     }
+}
+
+#[cfg(feature = "desktop")]
+fn review_document_card() -> Element {
+    rsx! { super::review_document::ReviewDocumentCard {} }
+}
+
+#[cfg(not(feature = "desktop"))]
+fn review_document_card() -> Element {
+    rsx! {}
 }
 
 /// Save the course if it needs it, so what is shared or packaged is the

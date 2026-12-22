@@ -769,6 +769,59 @@ const LAYER_FITS: [(ImageFit, &str, &str); 4] = [
     (ImageFit::Tile, "tile", mark("Tile")),
 ];
 
+/// The pattern presets the player draws (`scormcraft_render::patterns`), and
+/// their names.
+const PATTERNS: [(&str, &str); 5] =
+    [("dots", mark("Dots")), ("grid", mark("Grid")), ("lines", mark("Lines")), ("diagonal", mark("Diagonal stripes")), ("checks", mark("Checks"))];
+/// The decoration presets the player draws, and their names.
+const DECORATIONS: [(&str, &str); 5] = [
+    ("corner", mark("Corner circle")),
+    ("rings", mark("Rings")),
+    ("wedge", mark("Corner wedge")),
+    ("band", mark("Side band")),
+    ("glow", mark("Glow from the top")),
+];
+
+/// A quiet pattern to start from: light enough to read words over.
+fn fresh_pattern() -> BackgroundLayer {
+    BackgroundLayer::Pattern { preset: "dots".into(), color: Color::hex("#2b2b45"), scale: 1.0, rotation: 0.0, common: LayerCommon { opacity: 0.15, ..Default::default() } }
+}
+
+fn fresh_decoration() -> BackgroundLayer {
+    BackgroundLayer::Decoration { preset: "corner".into(), color: Color::hex("#2b2b45"), position: None, size: None, common: LayerCommon { opacity: 0.15, ..Default::default() } }
+}
+
+/// Choose which preset the pattern or decoration layer `i` draws.
+#[component]
+fn PresetPicker(slide: Slide, index: usize, value: String, decoration: bool) -> Element {
+    let doc = use_context::<Doc>();
+    let options = if decoration { DECORATIONS } else { PATTERNS };
+    let known = options.iter().any(|o| o.0 == value);
+    rsx! {
+        label { class: "studio-field wide",
+            span { if decoration { {tr("Decoration")} } else { {tr("Pattern")} } }
+            select {
+                onchange: move |e: FormEvent| {
+                    let Some(id) = options.iter().find(|o| o.0 == e.value()).map(|o| o.0) else { return };
+                    patch_slide(doc, &slide, "backgroundStack.preset", |x| {
+                        if let Some(BackgroundLayer::Pattern { preset, .. } | BackgroundLayer::Decoration { preset, .. }) = stack_of(x).layers.get_mut(index) {
+                            *preset = id.to_owned();
+                        }
+                    });
+                    doc.seal();
+                },
+                // One from another tool, which draws nothing here.
+                if !known {
+                    option { value: "{value}", selected: true, "{value}" }
+                }
+                for (id, name) in options {
+                    option { key: "{id}", value: id, selected: id == value, {tr(name)} }
+                }
+            }
+        }
+    }
+}
+
 /// The slide's own background stack, created empty if it has none yet.
 fn stack_of(s: &mut Slide) -> &mut BackgroundStack {
     s.base.background_stack.get_or_insert_with(BackgroundStack::default)
@@ -827,8 +880,7 @@ fn edit_layer_stops(x: &mut Slide, i: usize, f: impl FnOnce(&mut Vec<GradientSto
 /// Stacked background layers for the slide: colour, gradient, picture, pattern
 /// and decoration layers painted back to front, which the player already
 /// renders (`render::components`). Reorder, show or hide, set opacity, and add
-/// or remove layers; pattern and decoration presets come in through import and
-/// keep their shape here while their colour and opacity stay editable.
+/// or remove layers.
 #[component]
 fn BackgroundLayers(slide: Slide) -> Element {
     let doc = use_context::<Doc>();
@@ -941,7 +993,8 @@ fn BackgroundLayers(slide: Slide) -> Element {
                                     }
                                 }
                             },
-                            BackgroundLayer::Pattern { color, scale, .. } => rsx! {
+                            BackgroundLayer::Pattern { preset, color, scale, rotation, .. } => rsx! {
+                                PresetPicker { slide: slide.clone(), index: i, value: preset.clone(), decoration: false }
                                 ColorField {
                                     label: tr("Colour"),
                                     value: Some(color.clone()),
@@ -955,8 +1008,16 @@ fn BackgroundLayers(slide: Slide) -> Element {
                                     on_change: { let s = slide.clone(); move |v: f64| patch_slide(doc, &s, "backgroundStack.patternScale", move |x| if let Some(BackgroundLayer::Pattern { scale, .. }) = stack_of(x).layers.get_mut(i) { *scale = v.clamp(0.1, 10.0) }) },
                                     on_done: done,
                                 }
+                                NumberField {
+                                    label: tr("Angle (°)"),
+                                    value: *rotation,
+                                    step: Some(5.0),
+                                    on_change: { let s = slide.clone(); move |v: f64| patch_slide(doc, &s, "backgroundStack.patternAngle", move |x| if let Some(BackgroundLayer::Pattern { rotation, .. }) = stack_of(x).layers.get_mut(i) { *rotation = v.rem_euclid(360.0) }) },
+                                    on_done: done,
+                                }
                             },
-                            BackgroundLayer::Decoration { color, .. } => rsx! {
+                            BackgroundLayer::Decoration { preset, color, .. } => rsx! {
+                                PresetPicker { slide: slide.clone(), index: i, value: preset.clone(), decoration: true }
                                 ColorField {
                                     label: tr("Colour"),
                                     value: Some(color.clone()),
@@ -997,6 +1058,20 @@ fn BackgroundLayers(slide: Slide) -> Element {
                     onclick: { let s = slide.clone(); move |_: MouseEvent| patch_slide(doc, &s, "backgroundStack.add", |x| { let st = stack_of(x); if st.layers.len() < MAX_LAYERS { st.layers.push(BackgroundLayer::Image { src: String::new(), fit: ImageFit::Cover, position: "center".into(), scale: 1.0, common: LayerCommon::default() }) } }) },
                     {tr("+ Picture")}
                 }
+                button {
+                    r#type: "button",
+                    class: "studio-button small ghost",
+                    disabled: layers.len() >= MAX_LAYERS,
+                    onclick: { let s = slide.clone(); move |_: MouseEvent| patch_slide(doc, &s, "backgroundStack.add", |x| { let st = stack_of(x); if st.layers.len() < MAX_LAYERS { st.layers.push(fresh_pattern()) } }) },
+                    {tr("+ Pattern")}
+                }
+                button {
+                    r#type: "button",
+                    class: "studio-button small ghost",
+                    disabled: layers.len() >= MAX_LAYERS,
+                    onclick: { let s = slide.clone(); move |_: MouseEvent| patch_slide(doc, &s, "backgroundStack.add", |x| { let st = stack_of(x); if st.layers.len() < MAX_LAYERS { st.layers.push(fresh_decoration()) } }) },
+                    {tr("+ Decoration")}
+                }
             }
         }
     }
@@ -1004,7 +1079,7 @@ fn BackgroundLayers(slide: Slide) -> Element {
 
 #[cfg(test)]
 mod bg_layers_tests {
-    use super::{common_ref, fresh_gradient, layer_common, layer_label};
+    use super::{common_ref, fresh_decoration, fresh_gradient, fresh_pattern, layer_common, layer_label, DECORATIONS, PATTERNS};
     use scormcraft_core::schema::{BackgroundLayer, Fill, LayerCommon};
     use scormcraft_core::Color;
 
@@ -1014,6 +1089,17 @@ mod bg_layers_tests {
         layer_common(&mut l).opacity = 0.5;
         assert_eq!(common_ref(&l).opacity, 0.5);
         assert_eq!(layer_label(&l), "Colour");
+    }
+
+    #[test]
+    fn the_presets_offered_are_the_ones_the_player_draws() {
+        use scormcraft_render::patterns;
+        assert_eq!(PATTERNS.map(|p| p.0), patterns::PATTERNS);
+        assert_eq!(DECORATIONS.map(|d| d.0), patterns::DECORATIONS);
+        let BackgroundLayer::Pattern { preset, color, .. } = fresh_pattern() else { panic!() };
+        assert!(patterns::pattern(&preset, &color, 1.0, 0.0).is_some());
+        let BackgroundLayer::Decoration { preset, color, .. } = fresh_decoration() else { panic!() };
+        assert!(patterns::decoration(&preset, &color, None, None).is_some());
     }
 
     #[test]

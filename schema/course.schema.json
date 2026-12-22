@@ -3712,9 +3712,13 @@
     },
     "MotionPath": {
       "properties": {
+        "autoReverse": {
+          "description": "Go back along the path once it is done, taking `duration` again.",
+          "type": "boolean"
+        },
         "duration": {
           "default": 1000.0,
-          "description": "Milliseconds.",
+          "description": "Milliseconds, one way (see `auto_reverse`).",
           "format": "double",
           "type": "number"
         },
@@ -3769,7 +3773,7 @@
           ]
         },
         "points": {
-          "description": "Bezier points for custom paths.",
+          "description": "The points a custom path goes through, between its start and end.",
           "items": {
             "$ref": "#/$defs/Position"
           },
@@ -3785,6 +3789,10 @@
         },
         "reverse": {
           "default": false,
+          "type": "boolean"
+        },
+        "smooth": {
+          "description": "A custom path curves through its points instead of turning a corner\nat each.",
           "type": "boolean"
         },
         "startPosition": {
