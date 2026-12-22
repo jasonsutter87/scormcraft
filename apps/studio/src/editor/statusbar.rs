@@ -35,6 +35,7 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
                 span { class: "statusbar-error", title: "{e}", {tr("Couldn't apply that change")} }
             }
             span { class: "studio-spacer" }
+            super::translate::LanguageSwitch {}
             super::interface::InterfaceSwitch {}
             button { r#type: "button", class: if (ui.slides_pane)() { "statusbar-toggle on" } else { "statusbar-toggle" }, "aria-pressed": if (ui.slides_pane)() { "true" } else { "false" }, onclick: move |_| ui.toggle(super::dock::PanelId::Slides),
                 Icon { name: "slide" } span { {tr("Slides")} }

@@ -32,7 +32,7 @@ pub fn PhoneCanvas() -> Element {
     use_context_provider(|| Env {
         course: doc.course,
         assets: BaseUrl(crate::api::media_base(&tenant)),
-        locale: doc.course.peek().metadata.language.to_string(),
+        locale: doc.locale(),
         view: Signal::new(View::default()),
         emit: Callback::new(|_| {}),
         editing: true,

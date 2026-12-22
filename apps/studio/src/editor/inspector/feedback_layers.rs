@@ -95,7 +95,7 @@ fn choices(q: &Question) -> &[AnswerChoice] {
 
 /// A choice's words, short enough for a label.
 fn choice_text(q: &Question, i: usize, locale: &str) -> String {
-    let text = choices(q).get(i).and_then(|c| c.text.get(locale)).unwrap_or_default().trim();
+    let text = choices(q).get(i).and_then(|c| c.text.resolve(locale, locale)).unwrap_or_default().trim();
     if text.chars().count() > 40 {
         return format!("{}\u{2026}", text.chars().take(39).collect::<String>().trim_end());
     }
@@ -171,7 +171,7 @@ fn add_starter(course: &Course, slide: &mut Slide, verdict: Verdict) -> Option<I
 #[component]
 pub(super) fn FeedbackLayers(slide: Slide, question: Question) -> Element {
     let doc = use_context::<Doc>();
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     let mut options = vec![Opt::new("", tr("The player's message"))];
     options.extend(slide.base.layers.iter().map(|l| Opt::new(l.id.clone(), l.name.clone())));
     options.push(Opt::new(NEW, tr("A new layer\u{2026}")));

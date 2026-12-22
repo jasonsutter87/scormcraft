@@ -193,6 +193,7 @@ fn SourceCanvas(source: Source, course: Arc<Course>, name: String) -> Element {
         tenant: outer.tenant,
         last_error: use_signal(|| None),
         previewing: use_signal(|| false),
+        edit_locale: use_signal(|| None),
         source: Some(kind),
     };
     use_context_provider(|| doc);

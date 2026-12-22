@@ -169,7 +169,7 @@ pub(super) fn StatesSection(block: Block) -> Element {
 fn StateItem(block: Block, state: ObjectState, index: usize) -> Element {
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     let mut renaming = use_signal(|| state.name.clone());
     let mut rename_problem = use_signal(|| None::<String>);
     let mut confirm_remove = use_signal(|| false);

@@ -124,8 +124,10 @@ fn text(env: &Env, content: &BlockLocalizedString, style: &TextStyle, typed: Opt
         None => html,
     };
     let html = html::in_one_flow(&html);
+    // Arabic, Hebrew and the like read from the right.
+    let dir = scormcraft_core::language::is_rtl(&env.locale).then_some("rtl");
     let Some(Glossary { show, .. }) = glossary else {
-        return rsx! { div { style: "{css::text(style)}", dangerous_inner_html: "{html}" } };
+        return rsx! { div { dir, style: "{css::text(style)}", dangerous_inner_html: "{html}" } };
     };
     let look_up = move |at: Option<(f64, f64)>| {
         spawn(async move {
@@ -136,6 +138,7 @@ fn text(env: &Env, content: &BlockLocalizedString, style: &TextStyle, typed: Opt
     };
     rsx! {
         div {
+            dir,
             style: "{css::text(style)}",
             dangerous_inner_html: "{html}",
             onclick: move |e| {
