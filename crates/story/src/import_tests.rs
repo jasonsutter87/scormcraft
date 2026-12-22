@@ -615,6 +615,7 @@ fn a_curved_path_keeps_its_points_across_its_box() {
     let got = with_paths(custom, "", "");
     let m = block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].clone();
     assert_eq!(m.kind, scormcraft_core::schema::MotionPathType::Custom);
+    assert!(m.smooth, "Storyline's curve tool draws a smooth curve");
     assert_eq!(m.easing, Easing::EaseOut);
     assert_eq!(m.duration, 1500.0);
     let at = |p: &scormcraft_core::schema::Position| (p.x, p.y);
@@ -622,6 +623,35 @@ fn a_curved_path_keeps_its_points_across_its_box() {
     assert_eq!(at(&m.points.as_ref().unwrap()[0]), (0.0, 150.0));
     assert_eq!(at(m.end_position.as_ref().unwrap()), (200.0, 250.0));
     assert!(!has_note(&got, "customPath"));
+}
+
+#[test]
+fn a_custom_path_that_is_not_a_curve_keeps_its_corners() {
+    let square = r#"<customPath g="pa" shapeG="b2" aniDur="PT1S" relativeStart="true" pathType="square"><loc l="0" t="0" r="100" b="100"/>
+      <pts><pt x="0" y="0"/><pt x="1" y="0"/><pt x="1" y="1"/></pts></customPath>"#;
+    let got = with_paths(square, "", "");
+    assert!(!block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].smooth);
+}
+
+#[test]
+fn a_path_that_plays_back_by_itself_comes_over() {
+    let got = with_paths(&LINE.replace(r#"autoReverse="false""#, r#"autoReverse="true""#), MOVE_ON_CLICK, WHEN_DONE);
+    let m = block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].clone();
+    assert!(m.auto_reverse && !m.reverse);
+    assert_eq!((m.duration, m.total_duration()), (2000.0, 4000.0));
+    assert!(!has_note(&got, "play once"), "{:?}", got.notes);
+}
+
+#[test]
+fn arc_circle_and_loop_paths_keep_their_kind_and_ends() {
+    use scormcraft_core::schema::MotionPathType::{Arc, Circle, Loop};
+    for (tag, kind) in [("arcPath", Arc), ("circlePath", Circle), ("loopPath", Loop)] {
+        let got = with_paths(&LINE.replace("linePath", tag), "", "");
+        let m = block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].clone();
+        assert_eq!((m.kind, m.smooth), (kind, false), "{tag}");
+        assert_eq!((m.end_position.as_ref().unwrap().x, m.end_position.as_ref().unwrap().y), (120.0, 176.0), "{tag}");
+        assert!(got.course.check().is_ok(), "{tag}");
+    }
 }
 
 #[test]
