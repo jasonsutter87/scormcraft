@@ -6,6 +6,14 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.5] - 2026-12-22
+
+One fix, for a fault in 0.2.4.
+
+### Fixed
+
+- **The studio's icons are back at their full size.** In 0.2.4 the ones in the toolbar, the panels and the status bar were drawn as dots.
+
 ## [0.2.4] - 2026-12-19
 
 Richer visual authoring — image effects, masks, shadows, backdrops, gradient and picture fills, and stacked backgrounds — together with focus-order control, per-state alt text, a built-in icon library, and hardening of how inline SVG drawings are handled.

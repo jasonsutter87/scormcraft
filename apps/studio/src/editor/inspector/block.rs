@@ -1181,7 +1181,7 @@ fn IconPicker(block: Block) -> Element {
         div { class: "studio-icon-grid",
             button {
                 r#type: "button",
-                class: if current.is_none() { "studio-icon is-selected" } else { "studio-icon" },
+                class: if current.is_none() { "studio-icon-choice is-selected" } else { "studio-icon-choice" },
                 title: tr("No icon"),
                 onclick: {
                     let block = block.clone();
@@ -1195,7 +1195,7 @@ fn IconPicker(block: Block) -> Element {
                 button {
                     key: "{name}",
                     r#type: "button",
-                    class: if current.as_deref() == Some(name) { "studio-icon is-selected" } else { "studio-icon" },
+                    class: if current.as_deref() == Some(name) { "studio-icon-choice is-selected" } else { "studio-icon-choice" },
                     title: "{name}",
                     onclick: {
                         let block = block.clone();
