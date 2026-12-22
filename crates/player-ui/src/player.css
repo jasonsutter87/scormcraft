@@ -443,8 +443,12 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 /* Languages written right to left (Arabic, Hebrew, ...): the player sets
    dir="rtl" on its root. Rows of controls, the side panel and the order of
    the bars turn around by themselves; what is placed with a physical side is
-   mirrored here, and so are the arrows that point on or back. A slide's own
-   objects keep the places the author gave them. */
+   mirrored here, and so are the arrows that point on or back. */
+/* The slide itself is laid out as it was in the studio: it is scaled from its
+   left corner, and would be cut off if it hung from the right one. Its words
+   still read the way their language does. */
+[dir="rtl"] .scormcraft-scaler { direction: ltr; }
+[dir="rtl"] .scormcraft-scaler :not(.scormcraft-scaler [dir], .scormcraft-scaler [dir] *) { unicode-bidi: plaintext; }
 [dir="rtl"] .scormcraft-next svg, [dir="rtl"] .scormcraft-back svg { transform: scaleX(-1); }
 [dir="rtl"] .scormcraft-back { margin-left: 0; margin-right: auto; }
 [dir="rtl"] .scormcraft-overlay { right: auto; left: 12px; }

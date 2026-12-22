@@ -107,5 +107,10 @@ test('a course in Arabic plays right to left', async ({ page }) => {
   const next = (await player.locator('.scormcraft-next').boundingBox())!;
   const back = (await player.locator('.scormcraft-back').boundingBox())!;
   expect(next.x, 'Next is on the left of Back').toBeLessThan(back.x);
-  await page.screenshot({ path: 'test-results/rtl-player.png' });
+  // The slide keeps to its place: scaled down, it isn't cut off at one side.
+  const cut = await player.locator('.scormcraft-scaler').evaluate((frame) => {
+    const [f, s] = [frame.getBoundingClientRect(), frame.firstElementChild!.getBoundingClientRect()];
+    return [Math.abs(f.left - s.left), Math.abs(f.right - s.right)];
+  });
+  expect(Math.max(...cut), 'the slide fills its frame').toBeLessThan(2);
 });
