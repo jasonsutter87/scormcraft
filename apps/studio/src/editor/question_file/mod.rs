@@ -62,7 +62,7 @@ pub fn QuestionFileDialog() -> Element {
     let mut failed = use_signal(|| false);
     let mut pool = use_signal(|| false);
     let mut draw = use_signal(|| 5u32);
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     let pick = {
         let locale = locale.clone();
         move |e: FormEvent| {

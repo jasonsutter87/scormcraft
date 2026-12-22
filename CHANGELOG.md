@@ -6,6 +6,13 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Translate a course** (#157). Export every text of a course as XLIFF 1.2, XLIFF 2.0 or a spreadsheet (CSV) for a translator, and import the translation back as another language of the same course. Each text keeps a stable id, so a file still matches after slides are moved or other text is edited. Bold, links and line breaks in rich text come back exactly as they were. The import says which texts have no translation, which were translated from older wording, and which were left out; it is one undo step. Files are size-limited, DTDs and external entities are refused, and imported text is cleaned the way course text is.
+- **Edit in any language of the course.** Once a course has a second language, the status bar picks the language you are editing, and the canvas, the Format pane and the inline editor read and write that language. Add languages from Export, under Translation.
+- **One package per language.** Export a SCORM, xAPI or website package of a single language of the course.
+- **Right-to-left languages.** For Arabic, Hebrew, Persian and Urdu courses the player runs right to left: the chrome is mirrored, the arrows point the other way, the left arrow key goes on, and text blocks read from the right. The editor shows and edits those texts right to left.
+
 ## [0.2.4] - 2026-12-19
 
 Richer visual authoring — image effects, masks, shadows, backdrops, gradient and picture fills, and stacked backgrounds — together with focus-order control, per-state alt text, a built-in icon library, and hardening of how inline SVG drawings are handled.

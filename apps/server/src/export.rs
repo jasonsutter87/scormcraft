@@ -48,6 +48,9 @@ pub(crate) fn player_unavailable(desktop: bool, detail: &str) -> ApiError {
 #[derive(Deserialize)]
 pub struct ExportQuery {
     format: Option<String>,
+    /// One language of a course that has several: the package holds only
+    /// that one, as if the course were written in it.
+    language: Option<String>,
 }
 
 pub async fn export(
@@ -71,6 +74,18 @@ pub async fn export(
     // A course stored before a rule existed is refused here, with the reason,
     // not packaged into something the player then refuses to open.
     let course = checked(record.course).await?;
+    let (course, suffix) = match q.language.as_deref() {
+        None => (course, String::new()),
+        Some(code) => {
+            let locale = scormcraft_core::LocaleKey::try_from(code).map_err(|_| ApiError::invalid("language", "?language= must be a language code such as es or pt-BR"))?;
+            if !course.metadata.supported_locales.contains(&locale) {
+                return Err(ApiError::invalid("language", "the course has no such language"));
+            }
+            let suffix = format!("-{}", file_stem(locale.as_str()));
+            let packed = scormcraft_store::cpu(move || course.for_language(&locale)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+            (packed.ok_or_else(|| ApiError::Internal("the course could not be cut down to one language".into()))?, suffix)
+        }
+    };
 
     let media = collect_media(&s, &tenant, &course).await?;
 
@@ -85,7 +100,7 @@ pub async fn export(
     .await
     .map_err(|e| ApiError::Internal(e.to_string()))??;
 
-    let name = format!("{}-{}.zip", file_stem(&title), version.name());
+    let name = format!("{}{suffix}-{}.zip", file_stem(&title), version.name());
     let len = zip.len();
     let mut res = zip.into_response();
     let h = res.headers_mut();

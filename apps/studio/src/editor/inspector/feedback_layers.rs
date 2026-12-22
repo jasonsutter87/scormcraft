@@ -171,7 +171,7 @@ fn add_starter(course: &Course, slide: &mut Slide, verdict: Verdict) -> Option<I
 #[component]
 pub(super) fn FeedbackLayers(slide: Slide, question: Question) -> Element {
     let doc = use_context::<Doc>();
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     let mut options = vec![Opt::new("", tr("The player's message"))];
     options.extend(slide.base.layers.iter().map(|l| Opt::new(l.id.clone(), l.name.clone())));
     options.push(Opt::new(NEW, tr("A new layer\u{2026}")));

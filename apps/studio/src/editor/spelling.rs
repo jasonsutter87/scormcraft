@@ -124,7 +124,7 @@ pub fn use_language(doc: Doc, ui: Ui) {
             marks.set(crate::page::storage_get(MARKS).await.as_deref() != Some("off"));
         });
     });
-    let language = use_memo(move || doc.course.read().metadata.language.to_string());
+    let language = use_memo(move || doc.locale());
     let mut speller = ui.spelling.speller;
     use_resource(move || {
         let wanted = lists(&language.read());

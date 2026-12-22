@@ -45,7 +45,7 @@ pub async fn upload_and_insert(doc: Doc, e: FormEvent) {
 pub fn InsertTools(compact: Option<bool>) -> Element {
     let doc = use_context::<Doc>();
     let ui = use_context::<crate::editor::ui::Ui>();
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     let (l1, l2, l3, l4, l5) = (locale.clone(), locale.clone(), locale.clone(), locale.clone(), locale);
     // Wrapping needs a selection; the click re-checks that the blocks share a parent.
     let can_wrap = !doc.selection.read().is_empty();

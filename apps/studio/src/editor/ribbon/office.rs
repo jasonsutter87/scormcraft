@@ -58,7 +58,7 @@ fn state(doc: Doc, ui: Ui) -> State {
 /// Run a command. Every [`Cmd`] is handled here (the match has no catch-all,
 /// so a new command can't be added without a behaviour).
 pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
-    let locale = doc.course.peek().metadata.language.to_string();
+    let locale = doc.locale();
     match cmd {
         Cmd::Save => {
             spawn(doc.save_now());

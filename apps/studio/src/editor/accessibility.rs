@@ -164,7 +164,7 @@ fn spoken(block: &Block, locale: &str) -> String {
 #[component]
 pub fn BlockA11ySection(block: Block) -> Element {
     let doc = use_context::<Doc>();
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     let decorative = block.base.a11y.as_ref().is_some_and(|a| a.decorative);
     let text = spoken(&block, &locale);
     let id: Id = block.id().clone();

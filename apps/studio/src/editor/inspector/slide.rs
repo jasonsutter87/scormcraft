@@ -45,7 +45,7 @@ pub(super) fn question_setter<T: 'static>(doc: Doc, slide: &Slide, field: &'stat
 pub(super) fn SlidePanel(slide: Slide) -> Element {
     let doc = use_context::<Doc>();
     let done = move |_| doc.seal();
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     rsx! {
         h2 { class: "studio-panel-title", {tr("Slide")} }
         section { class: "studio-section",

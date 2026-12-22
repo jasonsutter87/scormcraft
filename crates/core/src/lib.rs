@@ -3,6 +3,7 @@
 
 pub mod access;
 pub mod compat;
+pub mod language;
 pub mod limits;
 pub mod media;
 pub mod schema;

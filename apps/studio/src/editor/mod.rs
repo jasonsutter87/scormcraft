@@ -53,6 +53,7 @@ mod ribbon;
 mod slide_props;
 mod styles;
 mod statusbar;
+mod translate;
 mod story;
 mod themes;
 mod thumbnails;
@@ -117,6 +118,9 @@ pub struct Doc {
     pub tenant: Signal<Id>,
     pub last_error: Signal<Option<String>>,
     pub previewing: Signal<bool>,
+    /// The language being edited, when not the course's own. Read it
+    /// through `Doc::locale`, which checks the course still has it.
+    pub edit_locale: Signal<Option<String>>,
     /// Set while this is a component or master being edited on its own (see
     /// `sources.rs`), not a course: it is never saved.
     pub source: Option<sources::SourceKind>,
@@ -205,6 +209,16 @@ impl Doc {
         self.selection.set(ids);
     }
 
+    /// The language text is read and written in: the one picked in the
+    /// status bar, or the course's own.
+    pub fn locale(&self) -> String {
+        let course = self.course.read();
+        match &*self.edit_locale.read() {
+            Some(l) if course.metadata.supported_locales.iter().any(|s| s.as_str() == l) => l.clone(),
+            _ => course.metadata.language.to_string(),
+        }
+    }
+
     pub fn issues(&self) -> Vec<Issue> {
         self.course.read().check().err().map(|e| e.0).unwrap_or_default()
     }
@@ -281,6 +295,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
         tenant: use_signal(|| tenant.clone()),
         last_error: use_signal(|| None),
         previewing: use_signal(|| false),
+        edit_locale: use_signal(|| None),
         source: None,
     };
     use_context_provider(|| doc);

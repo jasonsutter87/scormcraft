@@ -1476,3 +1476,10 @@ a.studio-button { text-decoration: none; display: inline-flex; align-items: cent
 .office .gallery-tile.theme { width: 108px; height: 64px; }
 .office .gallery-tile.icon { height: 64px; }
 .office .pack-panel { max-width: none; }
+
+/* Which language is being edited, beside the other view controls. */
+.statusbar-language { display: flex; align-items: center; gap: 6px; margin-right: 8px; }
+.statusbar-language select { height: 24px; }
+.backstage-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 8px 0; }
+.translation-report h3 { font-size: 13.5px; margin: 10px 0 4px; }
+.translation-report ul { margin: 0; padding-left: 18px; font-size: 12.5px; max-height: 160px; overflow: auto; }

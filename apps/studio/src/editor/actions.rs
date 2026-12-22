@@ -558,7 +558,7 @@ pub fn new_slide(mut doc: Doc, layout: Layout) {
 /// following; its English text is filed under the course's language.
 pub fn insert_template(mut doc: Doc, template: &Slide, components: &[Component]) {
     let Some((scene, index)) = after_current(doc) else { return };
-    let locale = doc.course.peek().metadata.language.to_string();
+    let locale = doc.locale();
     let copy = slide_with_fresh_ids(&scormcraft_theme_packs::in_locale(template, &locale));
     let id = copy.id().clone();
     let insert = Op::InsertSlide { scene, index, slide: copy };

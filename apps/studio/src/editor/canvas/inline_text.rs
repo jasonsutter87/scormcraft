@@ -68,7 +68,7 @@ async fn save(doc: Doc, block: Id, locale: String, on_done: EventHandler<()>) {
 #[component]
 pub fn InlineText(block: Block, on_done: EventHandler<()>) -> Element {
     let doc = use_context::<Doc>();
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     let fallback = locale.clone();
     let BlockKind::Text { content, style } = &block.kind else { return rsx! {} };
     let html = sanitize(content.resolve(&locale, &fallback).unwrap_or_default());
@@ -103,6 +103,8 @@ pub fn InlineText(block: Block, on_done: EventHandler<()>) -> Element {
                 contenteditable: "true",
                 spellcheck: "true",
                 lang: "{locale}",
+                // Arabic and Hebrew: the caret and selection run from the right.
+                dir: scormcraft_translate::is_rtl(&locale).then_some("rtl"),
                 dangerous_inner_html: "{html}",
                 onmounted: move |_| a11y::focus_and_select_all(&focus_id),
                 // Typing never reaches the canvas's shortcuts; Escape ends the edit.
