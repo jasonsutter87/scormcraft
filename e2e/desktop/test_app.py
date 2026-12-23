@@ -31,12 +31,15 @@ def tenant(app):
     return me["data"]["tenants"][0]["id"]
 
 
-def import_sample(app, name, slides=None):
-    """Import an example course, or only the first `slides` of its first scene."""
+def import_sample(app, name, slides=None, question=False):
+    """Import an example course, or only the first `slides` of its first scene, then its first question if asked."""
     course = json.loads((ROOT / f"examples/courses/{name}.json").read_text())
     if slides:
+        asked = next(s for scene in course["scenes"] for s in scene["slides"] if s["type"] == "quiz") if question else None
         del course["scenes"][1:]
         del course["scenes"][0]["slides"][slides:]
+        if asked:
+            course["scenes"][0]["slides"].append(asked)
     # Free to move between slides, as the web tests have it.
     course["navigation"]["mode"] = "free"
     for scene in course["scenes"]:
@@ -150,7 +153,7 @@ def test_export_a_package(app):
 def test_export_a_video(app):
     """File > Export makes an MP4 of the course, and Cancel stops it. Needs the built player and a Chromium browser."""
     sign_up(app)
-    import_sample(app, "phishing-awareness", slides=1)
+    import_sample(app, "phishing-awareness", slides=1, question=True)
     app.run("scormcraft:reload")
     app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Spotting Phishing Emails")
@@ -165,6 +168,13 @@ def test_export_a_video(app):
     if list(app.saved.iterdir()):
         raise Failed(f"something was left behind: {list(app.saved.iterdir())}")
     app.click("720p", role="label")
+    app.click("Answered wrong", role="label")
+    app.run("""
+        document.querySelector('.video-choices summary').click();
+        const picks = [...document.querySelectorAll('.video-choices select')];
+        if (!picks.length) throw new Error('no answers to choose');
+        setTimeout(() => { picks[0].value = picks[0].options[1].value; picks[0].dispatchEvent(new Event('change', {bubbles: true})); }, 0);""")
+    app.shot("video-choices")
     app.run("""
         const s = [...document.querySelectorAll('label.studio-field')].find(l => l.textContent.includes('Slides without narration')).querySelector('select');
         setTimeout(() => { s.value = '3'; s.dispatchEvent(new Event('change', {bubbles: true})); }, 0);""")

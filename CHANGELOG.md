@@ -6,8 +6,14 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Videos can answer the questions** (#150). When you export a course as a video, have its questions answered right or wrong: the feedback shows, triggers on the answer do what they do, and the score slide shows the score. You can also pick the answer to any multiple-choice question, and the button to press on a slide with more than one way on. From the command line: `--answers right`, `--choices` to list what can be picked, and `--pick`.
+- **A video's subtitles include those of the videos and sounds on its slides** (#150), not only the narration's. "On the picture" shows them on the videos.
+
 ### Fixed
 
+- **A course no longer freezes when an answer sends the learner to another slide.** With a "when answered right" or "when answered wrong" trigger that goes to a slide, pressing the question's Submit button stopped the course. This was in every version so far: export courses that use such a trigger again.
 - **Background layer settings have room.** In the Format pane, a layer's pattern, colour, scale, angle and opacity were squeezed onto one line; each now has its own labelled field.
 - **Copy buttons copy in the Windows app** (#51). The AI assistants setup, review links and Copy as CSS said "Copied" and copied nothing. They now use the system's clipboard, and say so when a copy doesn't work.
 - **A review document stops adding slide pictures at 256 MB** and says how many it left out, so a course with thousands of picture-filled layers can't use up the computer's memory.

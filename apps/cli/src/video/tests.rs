@@ -159,3 +159,79 @@ fn a_course_becomes_a_video() {
         eprintln!("kept {}", out.display());
     }
 }
+
+/// One question of every type, each before a slide seen only after a right
+/// answer; then a fork, and the score.
+fn quiz() -> Course {
+    let t = |s: &str| json!({ "en": s });
+    let kinds = [
+        json!({ "type": "multiple-choice", "allowMultiple": true, "choices": [{ "id": id(1), "text": t("One"), "correct": true }, { "id": id(2), "text": t("Two"), "correct": true }, { "id": id(3), "text": t("Three") }] }),
+        json!({ "type": "true-false", "correctAnswer": false }),
+        json!({ "type": "fill-in-blank", "acceptedAnswers": [{ "value": "Paris" }] }),
+        json!({ "type": "matching", "pairs": [{ "id": id(4), "prompt": t("Cat"), "match": t("Meow") }, { "id": id(5), "prompt": t("Dog"), "match": t("Woof") }] }),
+        json!({ "type": "sequence", "steps": [{ "id": id(6), "text": t("Wash") }, { "id": id(7), "text": t("Rinse") }, { "id": id(8), "text": t("Dry") }] }),
+        json!({ "type": "drag-drop", "items": [{ "id": id(9), "label": t("Apple"), "zone": "f" }, { "id": id(10), "label": t("Carrot"), "zone": "v" }], "zones": [{ "id": "f", "label": t("Fruit") }, { "id": "v", "label": t("Veg") }] }),
+    ];
+    let mut slides = Vec::new();
+    for (n, kind) in (0u8..).zip(kinds) {
+        let mut q = json!({ "id": id(20 + n), "prompt": t("Which?") });
+        q.as_object_mut().unwrap().extend(kind.as_object().unwrap().clone());
+        let after = if n == 5 { 60 } else { 31 + n };
+        slides.push(json!({ "id": id(30 + n), "name": format!("Q{n}"), "type": "quiz", "question": q,
+            "triggers": [{ "id": id(70 + n), "event": { "type": "quizFail" }, "actions": [{ "type": "goToSlide", "slideId": id(after) }] }] }));
+        slides.push(json!({ "id": id(40 + n), "name": format!("Right {n}"), "type": "content" }));
+    }
+    let button = |n: u8, label: &str, to: u8| json!({ "id": id(n), "type": "button", "label": t(label), "action": { "type": "goToSlide", "target": id(to) }, "position": { "x": 100 + u32::from(n % 2) * 400, "y": 300 }, "size": { "width": 300, "height": 80 } });
+    slides.push(json!({ "id": id(60), "name": "Fork", "type": "content", "blocks": [button(80, "Left", 61), button(81, "Right", 62)] }));
+    slides.push(json!({ "id": id(61), "name": "Left", "type": "content" }));
+    slides.push(json!({ "id": id(62), "name": "Right", "type": "content", "blocks": [
+        { "id": id(82), "type": "audio", "src": "media/a.wav", "showOnCanvas": true, "captions": { "en": "media/a.vtt" }, "position": { "x": 100, "y": 100 }, "size": { "width": 400, "height": 60 } }
+    ] }));
+    slides.push(json!({ "id": id(63), "name": "Score", "type": "results" }));
+    let c = json!({ "id": id(90), "metadata": { "title": t("T"), "language": "en" }, "stageSize": { "width": 1280, "height": 720 }, "scenes": [{ "id": id(91), "name": "S", "slides": slides }] });
+    Course::from_json(&c.to_string()).unwrap()
+}
+
+/// Film [`quiz`] answered one way, taking the right-hand way at the fork.
+fn film(answers: answers::Answers) -> Option<Made> {
+    let player = std::env::var_os("SCORMCRAFT_PLAYER_DIR").map(PathBuf::from).unwrap_or_else(|| Path::new(env!("CARGO_MANIFEST_DIR")).join("../../target/dx/scormcraft-player-web/release/web/public"));
+    if picture::browser().is_none() || !player.join("index.html").is_file() {
+        eprintln!("skipping: needs a Chromium browser and a built web player");
+        return None;
+    }
+    let player = folder::read_player(&player).unwrap();
+    let dir = std::env::temp_dir().join(format!("scormcraft-video-{}", Id::new()));
+    std::fs::create_dir(&dir).unwrap();
+    let out = dir.join("course.mp4");
+    let vtt = b"WEBVTT\n\n00:00.500 --> 00:01.000\nA tone\n".to_vec();
+    let media = vec![(MediaSrc::try_from("media/a.wav").unwrap(), tone(440.0, 2.0)), (MediaSrc::try_from("media/a.vtt").unwrap(), vtt)];
+    let picks = HashMap::from([(Id::try_from(id(60)).unwrap(), Id::try_from(id(81)).unwrap())]);
+    let options = Options { size: Size::Hd720, seconds: Some(1.0), choices: Choices { answers, picks }, ..Options::default() };
+    let mut made = make(&quiz(), media, &player, &options, &out, &mut |_| true).unwrap();
+    let captions = std::fs::read_to_string(made.captions.as_ref().unwrap()).unwrap();
+    assert!(captions.starts_with("1\n") && captions.contains("A tone") && !captions.contains("\n2\n"), "{captions}");
+    if std::env::var_os("SCORMCRAFT_KEEP_VIDEO").is_none() {
+        std::fs::remove_dir_all(&dir).unwrap();
+    } else {
+        eprintln!("kept {}", out.display());
+    }
+    made.warnings.retain(|w| !w.contains("only goes there when a learner chooses to"));
+    assert!(made.warnings.is_empty(), "{:?}", made.warnings);
+    Some(made)
+}
+
+fn ids(list: &[u8]) -> Vec<Id> {
+    list.iter().map(|n| Id::try_from(id(*n)).unwrap()).collect()
+}
+
+#[test]
+fn questions_are_answered_right_in_the_real_player() {
+    let Some(made) = film(answers::Answers::Right) else { return };
+    assert_eq!(made.slides, ids(&[30, 40, 31, 41, 32, 42, 33, 43, 34, 44, 35, 45, 60, 62, 63]));
+}
+
+#[test]
+fn questions_are_answered_wrong_in_the_real_player() {
+    let Some(made) = film(answers::Answers::Wrong) else { return };
+    assert_eq!(made.slides, ids(&[30, 31, 32, 33, 34, 35, 60, 62, 63]));
+}
