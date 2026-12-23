@@ -4,7 +4,7 @@
 use dioxus::prelude::*;
 use scormcraft_core::LocaleKey;
 use scormcraft_edit::Op;
-use scormcraft_translate::{ImportReport, Format, LANGUAGES};
+use scormcraft_translate::{Format, ImportReport, Unit, LANGUAGES};
 
 use super::Doc;
 use crate::i18n::tr;
@@ -173,6 +173,163 @@ pub fn TranslationCard() -> Element {
             }
             if let Some(r) = report() {
                 ReportView { report: r }
+            }
+        }
+    }
+}
+
+/// Texts shown at once in the side-by-side view.
+const ROWS: usize = 25;
+
+/// Each text of the course beside its translation, to read and write them
+/// together. Shown once the course has a second language.
+#[component]
+pub fn SideBySide() -> Element {
+    let doc = use_context::<Doc>();
+    let mut open = use_signal(|| false);
+    let others: Vec<String> = {
+        let m = &doc.course.read().metadata;
+        m.supported_locales.iter().filter(|l| **l != m.language).map(|l| l.to_string()).collect()
+    };
+    if others.is_empty() {
+        return rsx! {};
+    }
+    rsx! {
+        div { class: "backstage-card translate-card",
+            h2 { {tr("Translate side by side")} }
+            p { {tr("Every text of the course beside its translation. Type a translation here, or check one that came back from a translator.")} }
+            if open() {
+                Table { others }
+            } else {
+                button { r#type: "button", class: "studio-button", onclick: move |_| open.set(true), {tr("Show the texts")} }
+            }
+        }
+    }
+}
+
+#[component]
+fn Table(others: Vec<String>) -> Element {
+    let doc = use_context::<Doc>();
+    let mut picked = use_signal(|| doc.edit_locale.peek().clone().unwrap_or_default());
+    let mut missing = use_signal(|| false);
+    let mut search = use_signal(String::new);
+    let mut page = use_signal(|| 0usize);
+    let target = if others.contains(&picked()) { picked() } else { others.first().cloned().unwrap_or_default() };
+    let locale = LocaleKey::try_from(target.as_str()).ok();
+    let units = scormcraft_translate::units(&doc.course.read(), locale.as_ref());
+    let has = |u: &Unit| u.target.as_deref().is_some_and(|t| !t.trim().is_empty());
+    let done = units.iter().filter(|u| has(u)).count();
+
+    // What the list holds is settled when it is asked for: a text that has
+    // just been translated stays where it is until then.
+    let wanted = (target.clone(), missing(), search().trim().to_lowercase());
+    let mut kept = use_signal(|| (None, Vec::<String>::new()));
+    if kept.peek().0.as_ref() != Some(&wanted) {
+        let (_, only, words) = &wanted;
+        let ids = units
+            .iter()
+            .filter(|u| !(*only && has(u)))
+            .filter(|u| words.is_empty() || [&u.source, &u.context].into_iter().chain(&u.target).any(|t| t.to_lowercase().contains(words.as_str())))
+            .map(|u| u.id.clone())
+            .collect();
+        kept.set((Some(wanted), ids));
+    }
+    let ids = kept.read().1.clone();
+    let pages = ids.len().div_ceil(ROWS).max(1);
+    let at = page().min(pages - 1);
+    let by_id: std::collections::HashMap<&str, &Unit> = units.iter().map(|u| (u.id.as_str(), u)).collect();
+    let rows: Vec<Unit> = ids.iter().skip(at * ROWS).take(ROWS).filter_map(|id| by_id.get(id.as_str()).map(|u| (*u).clone())).collect();
+    let own = doc.course.read().metadata.language.to_string();
+
+    rsx! {
+        div { class: "translate-tools",
+            label { class: "studio-field",
+                span { {tr("Translation")} }
+                select { "aria-label": tr("Language to translate side by side"), onchange: move |e| { picked.set(e.value()); page.set(0); },
+                    for l in others { option { key: "{l}", value: "{l}", lang: "{l}", selected: l == target, {label(&l)} } }
+                }
+            }
+            label { class: "studio-field",
+                span { {tr("Find")} }
+                input { r#type: "search", value: "{search}", oninput: move |e| { search.set(e.value()); page.set(0); } }
+            }
+            label { class: "studio-check",
+                input { r#type: "checkbox", checked: missing(), onchange: move |e| { missing.set(e.checked()); page.set(0); } }
+                {tr("Only what isn't translated")}
+            }
+        }
+        p { class: "backstage-note", role: "status", {trf!("{done} of {total} texts translated", done = done, total = units.len())} }
+        if rows.is_empty() {
+            p { {tr("No texts to show.")} }
+        }
+        div { class: "translate-rows",
+            for u in rows {
+                Row { key: "{target}-{u.id}", unit: u, own: own.clone(), target: target.clone() }
+            }
+        }
+        if pages > 1 {
+            div { class: "translate-pages",
+                button { r#type: "button", class: "studio-button ghost", disabled: at == 0, onclick: move |_| page.set(at.saturating_sub(1)), {tr("Previous")} }
+                span { {trf!("Page {n} of {total}", n = at + 1, total = pages)} }
+                button { r#type: "button", class: "studio-button ghost", disabled: at + 1 >= pages, onclick: move |_| page.set(at + 1), {tr("Next")} }
+            }
+        }
+    }
+}
+
+#[component]
+fn Row(unit: Unit, own: String, target: String) -> Element {
+    let doc = use_context::<Doc>();
+    let mut error = use_signal(|| None::<String>);
+    let draft = scormcraft_translate::draft(&unit);
+    // What the box holds: a text that was refused stays, to be put right.
+    let mut typed = use_signal(|| None::<String>);
+    let shown = typed().unwrap_or_else(|| draft.text.clone());
+    let before = draft.text.clone();
+    let dir = |l: &str| if scormcraft_translate::is_rtl(l) { "rtl" } else { "ltr" };
+    let (id, lang) = (unit.id.clone(), target.clone());
+    let save = move |e: FormEvent| {
+        let text = e.value();
+        if text == before {
+            typed.set(None);
+            error.set(None);
+            return;
+        }
+        let Ok(locale) = LocaleKey::try_from(lang.as_str()) else { return };
+        let result = scormcraft_translate::set_text(&doc.course.peek(), &locale, &id, &text);
+        match result {
+            Ok(course) => {
+                doc.edit(Op::ReplaceCourse { course: Box::new(course) }, None);
+                typed.set(None);
+                error.set(None);
+            }
+            Err(why) => {
+                typed.set(Some(text));
+                error.set(Some(why.to_string()));
+            }
+        }
+    };
+    let rows = (shown.chars().count().max(unit.source.chars().count()) / 45 + 1).clamp(1, 8);
+    rsx! {
+        div { class: "translate-row",
+            small { class: "translate-where", "{unit.context}" }
+            if unit.html {
+                div { class: "translate-source", lang: "{own}", dir: dir(&own), dangerous_inner_html: scormcraft_render::html::sanitize(&unit.source) }
+            } else {
+                div { class: "translate-source", lang: "{own}", dir: dir(&own), "{unit.source}" }
+            }
+            div { class: "translate-target",
+                textarea { rows: "{rows}", lang: "{target}", dir: dir(&target), "aria-label": trf!("Translation of: {place}", place = unit.context), "aria-invalid": error().is_some(),
+                    placeholder: tr("Not translated"), value: "{shown}", onchange: save,
+                    onkeydown: move |e: KeyboardEvent| if e.key() != Key::Escape { e.stop_propagation() },
+                }
+                if draft.tags {
+                    small { class: "studio-muted", {tr("This text has formatting inside it: keep the tags, such as <strong>, around the right words.")} }
+                    code { class: "translate-tags", "{unit.source}" }
+                }
+                if let Some(why) = error() {
+                    p { class: "backstage-result bad", role: "alert", {trf!("Not saved: {reason}", reason = why)} }
+                }
             }
         }
     }

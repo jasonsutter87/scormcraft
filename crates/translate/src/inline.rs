@@ -308,6 +308,28 @@ pub(crate) fn with_tags_of(html: &str, sources: &[&str]) -> Result<String, Strin
     Ok(out)
 }
 
+/// `html` that is one run of text inside its tags, as `(tags before, text, tags
+/// after)`: `<p>Hello</p>` is, `<p>Hello <b>you</b></p>` isn't.
+pub(crate) fn one_run(html: &str) -> Option<(String, String, String)> {
+    let (mut before, mut text, mut after) = (String::new(), String::new(), String::new());
+    for seg in &parse_html(html) {
+        match (seg, raw_tag(seg)) {
+            (Seg::Text(t), _) if after.is_empty() || t.trim().is_empty() => text.push_str(t),
+            (Seg::Lone { name, raw, .. }, _) if name == "entity" && raw == "&nbsp;" && after.is_empty() => text.push('\u{a0}'),
+            (Seg::Lone { .. }, _) => return None,
+            (_, Some(raw)) if text.trim().is_empty() => before.push_str(raw),
+            (_, Some(raw)) => after.push_str(raw),
+            _ => return None,
+        }
+    }
+    (!text.trim().is_empty()).then(|| (before, text.trim().to_owned(), after))
+}
+
+/// `text`, words with no tags in them, as the text inside `before` and `after`.
+pub(crate) fn in_tags(before: &str, text: &str, after: &str) -> String {
+    format!("{before}{}{after}", escape_html(text))
+}
+
 fn raw_tag(seg: &Seg) -> Option<&str> {
     match seg {
         Seg::Text(_) => None,
