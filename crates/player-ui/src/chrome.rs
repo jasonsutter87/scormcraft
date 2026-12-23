@@ -7,7 +7,7 @@ use scormcraft_core::MediaSrc;
 use scormcraft_player::Input;
 use scormcraft_render::css::{Assets, BaseUrl};
 
-use crate::app::Ctl;
+use crate::app::{Ctl, Languages};
 use crate::icons::{self, Icon, PauseIcon, PlayIcon};
 use crate::panels;
 use crate::shell::{Exit, Panel, Shell};
@@ -37,7 +37,7 @@ fn speed_label(speed: f64) -> String {
 /// A row of widgets: a top or bottom bar, or the overlay. A progress strip
 /// goes under the row, across its whole width.
 #[component]
-pub fn Bar(region: RegionName, widgets: Vec<Widget>) -> Element {
+pub fn Bar(region: RegionName, widgets: Vec<Widget>, #[props(default)] languages: bool) -> Element {
     let phone = *use_context::<Shell>().phone.read();
     // On a phone a progress bar has no room beside the title: it is a strip.
     let is_strip = |w: &Widget| match w {
@@ -55,6 +55,9 @@ pub fn Bar(region: RegionName, widgets: Vec<Widget>) -> Element {
         div { class: "scormcraft-row",
             for (i , w) in row.into_iter().enumerate() {
                 WidgetView { key: "{i}", widget: w, region }
+            }
+            if languages {
+                LanguagePicker {}
             }
         }
         for (i , w) in strips.into_iter().enumerate() {
@@ -365,6 +368,30 @@ fn VolumeControl() -> Element {
                         ctl.set_volume(v / 100.0);
                     }
                 },
+            }
+        }
+    }
+}
+
+/// The languages the course is in, each by its own name.
+#[component]
+fn LanguagePicker() -> Element {
+    let ctl = use_context::<Ctl>();
+    let languages = use_context::<Languages>();
+    let now = languages.now.read().clone();
+    rsx! {
+        select {
+            class: "scormcraft-language",
+            "aria-label": tr("Language"),
+            title: tr("Language"),
+            onchange: move |e: FormEvent| {
+                let to = languages.all.peek().iter().find(|l| l.as_str() == e.value()).cloned();
+                if let Some(to) = to {
+                    languages.change(ctl, to);
+                }
+            },
+            for l in languages.all.read().iter() {
+                option { key: "{l}", value: "{l}", lang: "{l}", selected: *l == now, {scormcraft_core::language::name(l.as_str()).unwrap_or(l.as_str())} }
             }
         }
     }
