@@ -345,7 +345,7 @@ pub fn browser() -> Option<PathBuf> {
 }
 
 /// A folder of our own, gone when dropped.
-struct Scratch(PathBuf);
+pub(crate) struct Scratch(pub(crate) PathBuf);
 
 impl Scratch {
     fn new() -> Result<Self, String> {
@@ -423,15 +423,25 @@ fn photograph(browser: &Path, html: &str, width: u32, max_height: u32) -> Result
 pub struct Session {
     // Fields drop in this order: the connection first (which closes the
     // browser's pipes), then the browser is stopped, then its folder goes.
-    devtools: Devtools,
+    pub(crate) devtools: Devtools,
     _running: Running,
-    dir: Scratch,
+    pub(crate) dir: Scratch,
     browser: PathBuf,
     pages: u64,
 }
 
 impl Session {
+    /// A browser for still pictures: everything is drawn where it ends up.
     pub fn open(browser: &Path) -> Result<Self, String> {
+        Self::start(browser, &["--force-prefers-reduced-motion"])
+    }
+
+    /// A browser for a course that plays, with its movement.
+    pub(crate) fn open_moving(browser: &Path) -> Result<Self, String> {
+        Self::start(browser, &[])
+    }
+
+    fn start(browser: &Path, more: &[&str]) -> Result<Self, String> {
         let dir = Scratch::new()?;
         let profile = dir.0.join("profile");
         let mut command = Command::new(browser);
@@ -440,7 +450,8 @@ impl Session {
             // Nothing leaves the computer, the browser's own errands included.
             .args(["--disable-background-networking", "--disable-component-update", "--host-resolver-rules=MAP * ~NOTFOUND"])
             // Don't ask for the keychain: this profile has nothing to keep.
-            .args(["--use-mock-keychain", "--password-store=basic", "--force-prefers-reduced-motion"])
+            .args(["--use-mock-keychain", "--password-store=basic"])
+            .args(more)
             .arg(format!("--user-data-dir={}", profile.display()))
             .arg("about:blank");
         let (running, devtools) = Devtools::start(command, Instant::now() + TIMEOUT).map_err(|e| format!("couldn't start {}: {e}", browser.display()))?;
@@ -525,14 +536,21 @@ const MAX_MESSAGE: u64 = 256 * 1024 * 1024;
 /// program hold. (A port on the computer would answer any other program, and
 /// this browser can read the user's files.) The browser closes by itself when
 /// they close, however this program ends.
-struct Devtools {
+pub(crate) struct Devtools {
     ask: PipeWriter,
     answers: Receiver<std::io::Result<Vec<u8>>>,
-    session: Option<String>,
+    pub(crate) session: Option<String>,
     next: u64,
     /// When to give up on the answer being waited for.
-    until: Instant,
+    pub(crate) until: Instant,
+    /// Answers the page's requests for files (`Fetch.requestPaused`), while
+    /// something else is being waited for.
+    pub(crate) site: Option<Site>,
 }
+
+/// What a paused request, as the browser describes it, is answered with: a
+/// command and its parameters.
+pub(crate) type Site = Box<dyn FnMut(&Value) -> (&'static str, Value)>;
 
 impl Devtools {
     /// Start `command`, a browser with its own switches but not the one for
@@ -561,20 +579,27 @@ impl Devtools {
                 }
             }
         });
-        Ok((child, Self { ask, answers: receive, session: None, next: 0, until }))
+        Ok((child, Self { ask, answers: receive, session: None, next: 0, until, site: None }))
     }
 
-    /// Send a command and wait for its answer, passing over events.
-    fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
+    /// Send a command, and return the number its answer will have.
+    fn send(&mut self, method: &str, params: Value) -> std::io::Result<u64> {
         self.next += 1;
         let mut message = json!({ "id": self.next, "method": method, "params": params });
         if let Some(s) = &self.session {
             message["sessionId"] = json!(s);
         }
-        let failed = |e: &dyn std::fmt::Display| format!("the browser stopped answering ({method}): {e}");
         let mut bytes = message.to_string().into_bytes();
         bytes.push(0);
-        self.ask.write_all(&bytes).map_err(|e| failed(&e))?;
+        self.ask.write_all(&bytes)?;
+        Ok(self.next)
+    }
+
+    /// Send a command and wait for its answer, passing over events other than
+    /// requests for files.
+    pub(crate) fn ask(&mut self, method: &str, params: Value) -> Result<Value, String> {
+        let failed = |e: &dyn std::fmt::Display| format!("the browser stopped answering ({method}): {e}");
+        let id = self.send(method, params).map_err(|e| failed(&e))?;
         loop {
             let answer = match self.answers.recv_timeout(self.until.saturating_duration_since(Instant::now())) {
                 Ok(a) => a.map_err(|e| failed(&e))?,
@@ -582,7 +607,14 @@ impl Devtools {
                 Err(e @ RecvTimeoutError::Disconnected) => return Err(failed(&e)),
             };
             let Ok(mut answer) = serde_json::from_slice::<Value>(&answer) else { continue };
-            if answer["id"] != json!(self.next) {
+            if answer["method"] == "Fetch.requestPaused" {
+                if let Some(site) = &mut self.site {
+                    let (method, params) = site(&answer["params"]);
+                    self.send(method, params).map_err(|e| failed(&e))?;
+                }
+                continue;
+            }
+            if answer["id"] != json!(id) {
                 continue;
             }
             return match answer.pointer("/error/message").and_then(Value::as_str) {

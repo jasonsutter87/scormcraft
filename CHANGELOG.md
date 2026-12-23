@@ -8,6 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- **Export a course as a video** (#150). File > Export in the desktop app makes an MP4 (H.264 and AAC, 720p or 1080p) that plays the course from start to finish, with its animations, transitions, narration, sound and video. Slides without narration stay long enough to read, or as long as you say. Subtitles go in a separate `.srt` file or on the picture, and a course in several languages is made in the one you pick. There is a progress bar, and it can be stopped. From the command line, `scormcraft video <course> -o course.mp4`. The course is played by Chrome, Edge, Brave or Chromium on your computer, and nothing is sent anywhere. Questions are shown but not answered, score slides are left out, and it says which slides only a click would have reached.
 - **Motion paths that curve, and that come back** (#95). A custom motion path can curve smoothly through its bend points, and any path can go back to the start once it is done. Both are in the Animation pane.
 - **Pattern and decoration backgrounds** (#61). Add dots, a grid, lines, stripes or checks to a slide's background layers, or a corner circle, rings, a wedge, a band or a glow, in any colour. The player draws them now too: before, such a layer in an imported course showed nothing.
 - **Several shadows on one object, and corners rounded one by one** (#61), in the Format pane.

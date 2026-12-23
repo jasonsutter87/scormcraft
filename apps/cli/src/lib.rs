@@ -13,3 +13,4 @@ pub mod picture;
 pub mod review_doc;
 pub mod target;
 pub mod theme;
+pub mod video;
