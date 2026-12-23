@@ -6,6 +6,15 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **Background layer settings have room.** In the Format pane, a layer's pattern, colour, scale, angle and opacity were squeezed onto one line; each now has its own labelled field.
+- **A review document stops adding slide pictures at 256 MB** and says how many it left out, so a course with thousands of picture-filled layers can't use up the computer's memory.
+
+### Security
+
+- **ammonia 4.2.7** (RUSTSEC-2026-0716). SCORMCraft was not affected: course text never allowed the tags involved.
+
 ## [0.2.6] - 2026-12-22
 
 Courses go further: out as a video, into other languages, and round to reviewers as a document, with a review status for every slide. Slides get curved motion paths, patterned backgrounds and more ways to shape an object.

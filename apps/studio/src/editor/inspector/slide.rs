@@ -900,10 +900,10 @@ fn BackgroundLayers(slide: Slide) -> Element {
                     on_change: { let s = slide.clone(); move |v: bool| patch_slide(doc, &s, "backgroundStack.mode", move |x| stack_of(x).mode = if v { StackMode::Over } else { StackMode::Replace }) },
                 }
             }
-            ol { class: "studio-choices",
+            ol { class: "studio-choices background-layers",
                 for (i, layer) in layers.iter().enumerate() {
                     li { key: "{i}",
-                        div { class: "studio-field",
+                        div { class: "background-layer-head",
                             strong { {tr(layer_label(layer))} }
                             Check {
                                 label: tr("Show"),
@@ -1036,7 +1036,7 @@ fn BackgroundLayers(slide: Slide) -> Element {
                     }
                 }
             }
-            div { class: "studio-field",
+            div { class: "background-layer-add",
                 button {
                     r#type: "button",
                     class: "studio-button small ghost",
