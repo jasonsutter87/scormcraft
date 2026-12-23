@@ -841,7 +841,7 @@ pub(crate) struct Languages {
 /// What the next player takes over from the one it replaces.
 #[derive(Clone)]
 struct Carried {
-    state: PlayerState,
+    state: scormcraft_player::PlayerState,
     session: Option<Lms>,
     speed: f64,
     volume: f64,
@@ -897,15 +897,19 @@ pub fn Player(
 ) -> Element {
     let all = use_signal(|| course.languages());
     let now = use_signal(|| {
-        // The one they picked last time, if this course has it.
-        let liked = if remember { prefs::load().language } else { None };
+        // The one they picked last time, if this course has it, and a bar
+        // for the picker to change it back.
+        let layout = course.theme.player.clone().unwrap_or_default().resolve();
+        let barred = !layout.top.widgets.is_empty() || !layout.bottom.widgets.is_empty();
+        let liked = if remember && barred { prefs::load().language } else { None };
         liked.and_then(|l| all.peek().iter().find(|a| a.as_str() == l).cloned()).unwrap_or_else(|| course.metadata.language.clone())
     });
     let carried = use_signal(|| None::<Carried>);
     let live = use_signal(|| None::<Ctl>);
     use_context_provider(|| Languages { all, now, carried, live });
+    let tracked = lms || xapi.is_some();
     use_hook(move || {
-        if lms || xapi.is_some() {
+        if tracked {
             lms::on_exit(move || {
                 if let Some(ctl) = live.try_peek().ok().and_then(|l| *l) {
                     ctl.track(true);

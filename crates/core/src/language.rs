@@ -71,8 +71,15 @@ fn written(v: &Value, among: &[LocaleKey], found: &mut BTreeSet<LocaleKey>) {
         match v {
             Value::Array(items) => stack.extend(items),
             Value::Object(map) => {
+                // A number isn't text: a grid column of one share is `{"fr": 1}`.
+                let says = |v: &Value| match v {
+                    Value::String(s) => !s.trim().is_empty(),
+                    Value::Array(a) => !a.is_empty(),
+                    Value::Object(_) => true,
+                    _ => false,
+                };
                 if !map.is_empty() && map.keys().all(|k| LocaleKey::try_from(k.as_str()).is_ok()) {
-                    found.extend(among.iter().filter(|l| map.get(l.as_str()).is_some_and(|v| v.as_str() != Some(""))).cloned());
+                    found.extend(among.iter().filter(|l| map.get(l.as_str()).is_some_and(says)).cloned());
                 }
                 stack.extend(map.values());
             }
@@ -173,6 +180,9 @@ mod tests {
         };
         assert_eq!(course(serde_json::json!({ "en": "Go", "es": "Ir" })), ["en", "es"], "a title alone isn't a translation");
         assert_eq!(course(serde_json::json!({ "en": "Go", "es": "" })), ["en"]);
+        let mut found = BTreeSet::new();
+        written(&serde_json::json!({ "columns": [{ "fr": 1 }] }), &[LocaleKey::try_from("fr").unwrap()], &mut found);
+        assert!(found.is_empty(), "a share of a grid isn't French");
     }
 
     #[test]
