@@ -85,7 +85,7 @@ pub fn StoryView() -> Element {
     use_context_provider(|| Env {
         course: doc.course,
         assets: BaseUrl(crate::api::media_base(&tenant)),
-        locale: doc.course.peek().metadata.language.to_string(),
+        locale: doc.locale(),
         view,
         emit: Callback::new(|_| {}),
         editing: true,
@@ -174,7 +174,7 @@ pub fn StoryView() -> Element {
                 class: if panning().is_some() { "story-view panning" } else { "story-view" },
                 style: "top:{HEADER_H}px;",
                 onresize: move |e| {
-                    if let Ok(s) = e.get_content_box_size() {
+                    if let Some(s) = e.get_content_box_size().ok().filter(|s| !s.is_empty()) {
                         size.set((s.width, s.height));
                         if !fitted() {
                             fitted.set(true);

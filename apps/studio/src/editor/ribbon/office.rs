@@ -58,6 +58,7 @@ fn state(doc: Doc, ui: Ui) -> State {
 /// Run a command. Every [`Cmd`] is handled here (the match has no catch-all,
 /// so a new command can't be added without a behaviour).
 pub fn run(cmd: Cmd, mut doc: Doc, mut ui: Ui) {
+    // New objects start in the course's own language (see `InsertTools`).
     let locale = doc.course.peek().metadata.language.to_string();
     match cmd {
         Cmd::Save => {
@@ -315,7 +316,7 @@ fn RibbonPanel(current: TabId) -> Element {
             "aria-labelledby": "ribbon-tab-{current:?}",
             onresize: move |e: ResizeEvent| {
                 if let Ok(size) = e.get_content_box_size() {
-                    if (size.width - avail()).abs() > 0.5 {
+                    if size.width > 0.0 && (size.width - avail()).abs() > 0.5 {
                         avail.set(size.width);
                     }
                 }

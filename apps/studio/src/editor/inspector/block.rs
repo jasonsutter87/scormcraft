@@ -6,13 +6,14 @@ use scormcraft_core::schema::{
     BlendMode, Block, BlockKind, BlockLocalizedString, ClipPath, ClipPreset, ClipPresetParams, CopyOverride, ButtonAction, ButtonActionType,
     Direction, DuotoneFilter, FontWeight, ImageFilter, ShapeKind, TextAlign, TextStyle,
 };
-use scormcraft_core::schema::{BackdropFilter, Fill, GradientStop, ImageFit, RadialShape, Shadow};
+use scormcraft_core::schema::{BackdropFilter, CornerRadii, Fill, GradientStop, ImageFit, RadialShape, Shadow};
 use scormcraft_core::{Color, HexColor, Id, MediaSrc};
 use scormcraft_edit::{find_block, locate, Op};
 
 use super::super::styles::StyleTools;
 use super::super::Doc;
 use crate::i18n::{mark, tr};
+use crate::trf;
 use super::asset_picker::AssetPicker;
 use super::fields::{set_text, Check, ColorField, NumberField, TextField};
 
@@ -75,7 +76,7 @@ pub(crate) fn type_label(name: &str) -> String {
 #[component]
 pub(super) fn BlockPanel(block: Block) -> Element {
     let doc = use_context::<Doc>();
-    let locale = doc.course.read().metadata.language.to_string();
+    let locale = doc.locale();
     let simple = crate::editor::interface::simple();
     rsx! {
         h2 { class: "studio-panel-title", {type_label(block.kind.type_name())} }
@@ -138,11 +139,34 @@ fn ArrangeSection(block: Block) -> Element {
 const MAX_BORDER_WIDTH: f64 = 100.0;
 const MAX_BORDER_RADIUS: f64 = 1000.0;
 
+/// Give each corner a radius of its own, starting from the one they share, or
+/// go back to sharing it.
+fn split_corners(x: &mut Block, on: bool) {
+    if on {
+        let b = x.base.border.get_or_insert_with(Default::default);
+        let r = b.radius;
+        b.radii = Some(CornerRadii { tl: r, tr: r, br: r, bl: r });
+    } else if let Some(b) = x.base.border.as_mut() {
+        b.radii = None;
+    }
+}
+
+/// Edit the separate corners, when the block has them.
+fn edit_corners(x: &mut Block, f: impl FnOnce(&mut CornerRadii)) {
+    if let Some(r) = x.base.border.as_mut().and_then(|b| b.radii.as_mut()) {
+        f(r);
+        for v in [&mut r.tl, &mut r.tr, &mut r.br, &mut r.bl] {
+            *v = v.clamp(0.0, MAX_BORDER_RADIUS);
+        }
+    }
+}
+
 #[component]
 fn FillSection(block: Block) -> Element {
     let doc = use_context::<Doc>();
     let done = move |_| doc.seal();
     let border = block.base.border.clone();
+    let radii = border.as_ref().and_then(|x| x.radii);
     rsx! {
         section { class: "studio-section",
             h3 { {tr("Fill and border")} }
@@ -155,8 +179,27 @@ fn FillSection(block: Block) -> Element {
             div { class: "studio-grid",
                 NumberField { label: tr("Border"), value: border.as_ref().map(|x| x.width).unwrap_or(0.0), on_done: done,
                     on_change: setter(doc, &block, "border.width", |x, v: f64| x.base.border.get_or_insert_with(Default::default).width = v.clamp(0.0, MAX_BORDER_WIDTH)) }
-                NumberField { label: tr("Radius"), value: border.as_ref().map(|x| x.radius).unwrap_or(0.0), on_done: done,
-                    on_change: setter(doc, &block, "border.radius", |x, v: f64| x.base.border.get_or_insert_with(Default::default).radius = v.clamp(0.0, MAX_BORDER_RADIUS)) }
+                if radii.is_none() {
+                    NumberField { label: tr("Radius"), value: border.as_ref().map(|x| x.radius).unwrap_or(0.0), on_done: done,
+                        on_change: setter(doc, &block, "border.radius", |x, v: f64| x.base.border.get_or_insert_with(Default::default).radius = v.clamp(0.0, MAX_BORDER_RADIUS)) }
+                }
+            }
+            Check {
+                label: tr("Round each corner separately"),
+                value: radii.is_some(),
+                on_change: setter(doc, &block, "border.radii", split_corners),
+            }
+            if let Some(r) = radii {
+                div { class: "studio-grid",
+                    NumberField { label: tr("Top left"), value: r.tl, on_done: done,
+                        on_change: setter(doc, &block, "border.radii.tl", |x, v: f64| edit_corners(x, |r| r.tl = v)) }
+                    NumberField { label: tr("Top right"), value: r.tr, on_done: done,
+                        on_change: setter(doc, &block, "border.radii.tr", |x, v: f64| edit_corners(x, |r| r.tr = v)) }
+                    NumberField { label: tr("Bottom left"), value: r.bl, on_done: done,
+                        on_change: setter(doc, &block, "border.radii.bl", |x, v: f64| edit_corners(x, |r| r.bl = v)) }
+                    NumberField { label: tr("Bottom right"), value: r.br, on_done: done,
+                        on_change: setter(doc, &block, "border.radii.br", |x, v: f64| edit_corners(x, |r| r.br = v)) }
+                }
             }
             ColorField {
                 label: tr("Border colour"),
@@ -461,50 +504,116 @@ fn backdrop_adjust(doc: Doc, block: &Block, key: &'static str, label: &str, valu
     }
 }
 
-/// Edit the block's drop shadow, when it has one.
-fn edit_shadow(x: &mut Block, f: impl FnOnce(&mut Shadow)) {
-    if let Some(s) = x.base.shadow.as_mut() {
+/// The most shadows besides the first, as `scormcraft-core` validates them.
+const MAX_MORE_SHADOWS: usize = 5;
+
+/// Every shadow of the block, the first one first.
+fn shadows_of(x: &Block) -> Vec<Shadow> {
+    x.base.shadow.iter().chain(&x.base.shadows).cloned().collect()
+}
+
+/// Edit the block's shadow number `i`, counting as [`shadows_of`] does, when
+/// it has that many.
+fn edit_shadow(x: &mut Block, i: usize, f: impl FnOnce(&mut Shadow)) {
+    if let Some(s) = x.base.shadow.iter_mut().chain(&mut x.base.shadows).nth(i) {
         f(s);
     }
 }
 
-/// A drop (or inner) shadow for any block.
+/// Turn shadows on, with one to start from, or take them all away.
+fn set_shadows(x: &mut Block, on: bool) {
+    x.base.shadow = on.then(Shadow::default);
+    x.base.shadows.clear();
+}
+
+/// Add a shadow after the ones the block has.
+fn add_shadow(x: &mut Block) {
+    if x.base.shadow.is_none() && x.base.shadows.is_empty() {
+        x.base.shadow = Some(Shadow::default());
+    } else if x.base.shadows.len() < MAX_MORE_SHADOWS {
+        x.base.shadows.push(Shadow::default());
+    }
+}
+
+/// Take away shadow number `i`; the next one moves up.
+fn remove_shadow(x: &mut Block, i: usize) {
+    let mut all = shadows_of(x);
+    if i < all.len() {
+        all.remove(i);
+        let mut rest = all.into_iter();
+        x.base.shadow = rest.next();
+        x.base.shadows = rest.collect();
+    }
+}
+
+/// Drop and inner shadows for any block, painted one over the other.
 #[component]
 fn ShadowSection(block: Block) -> Element {
     let doc = use_context::<Doc>();
-    let done = move |_| doc.seal();
-    let shadow = block.base.shadow.clone();
+    let shadows = shadows_of(&block);
+    let count = shadows.len();
     rsx! {
         section { class: "studio-section",
             h3 { {tr("Shadow")} }
             Check {
                 label: tr("Add a shadow"),
-                value: shadow.is_some(),
-                on_change: setter(doc, &block, "shadow", |x, on: bool| x.base.shadow = on.then(Shadow::default)),
+                value: count > 0,
+                on_change: setter(doc, &block, "shadow", set_shadows),
             }
-            if let Some(s) = shadow {
-                div { class: "studio-grid",
-                    NumberField { label: tr("Offset X"), value: s.offset_x, step: Some(1.0), on_done: done,
-                        on_change: setter(doc, &block, "shadow.offsetX", |x, v: f64| edit_shadow(x, |s| s.offset_x = v.clamp(-200.0, 200.0))) }
-                    NumberField { label: tr("Offset Y"), value: s.offset_y, step: Some(1.0), on_done: done,
-                        on_change: setter(doc, &block, "shadow.offsetY", |x, v: f64| edit_shadow(x, |s| s.offset_y = v.clamp(-200.0, 200.0))) }
-                    NumberField { label: tr("Blur"), value: s.blur, step: Some(1.0), on_done: done,
-                        on_change: setter(doc, &block, "shadow.blur", |x, v: f64| edit_shadow(x, |s| s.blur = v.clamp(0.0, 200.0))) }
-                    NumberField { label: tr("Spread"), value: s.spread, step: Some(1.0), on_done: done,
-                        on_change: setter(doc, &block, "shadow.spread", |x, v: f64| edit_shadow(x, |s| s.spread = v.clamp(-200.0, 200.0))) }
-                }
-                ColorField {
-                    label: tr("Shadow colour"),
-                    value: Some(s.color.clone()),
-                    on_change: setter(doc, &block, "shadow.color", |x, c: Option<Color>| if let Some(c) = c { edit_shadow(x, |s| s.color = c) }),
-                    on_done: done,
-                }
-                Check {
-                    label: tr("Inner shadow"),
-                    value: s.inset,
-                    on_change: setter(doc, &block, "shadow.inset", |x, v: bool| edit_shadow(x, |s| s.inset = v)),
+            for (i, s) in shadows.into_iter().enumerate() {
+                ShadowFields { key: "{i}", block: block.clone(), index: i, shadow: s, several: count > 1 }
+            }
+            if count > 0 {
+                button {
+                    r#type: "button",
+                    class: "studio-button small ghost",
+                    disabled: block.base.shadows.len() >= MAX_MORE_SHADOWS,
+                    onclick: { let b = block.clone(); move |_: MouseEvent| { patch(doc, &b, "shadow.add", add_shadow); doc.seal(); } },
+                    {tr("Add another shadow")}
                 }
             }
+        }
+    }
+}
+
+/// One shadow's settings; one of `several` can be removed on its own.
+#[component]
+fn ShadowFields(block: Block, index: usize, shadow: Shadow, several: bool) -> Element {
+    let doc = use_context::<Doc>();
+    let done = move |_| doc.seal();
+    let (i, s) = (index, shadow);
+    rsx! {
+        if several {
+            div { class: "studio-field",
+                strong { {trf!("Shadow {n}", n = i + 1)} }
+                button {
+                    r#type: "button",
+                    "aria-label": trf!("Remove shadow {n}", n = i + 1),
+                    onclick: { let b = block.clone(); move |_: MouseEvent| { patch(doc, &b, "shadow.remove", |x| remove_shadow(x, i)); doc.seal(); } },
+                    "✕"
+                }
+            }
+        }
+        div { class: "studio-grid",
+            NumberField { label: tr("Offset X"), value: s.offset_x, step: Some(1.0), on_done: done,
+                on_change: setter(doc, &block, "shadow.offsetX", move |x, v: f64| edit_shadow(x, i, |s| s.offset_x = v.clamp(-200.0, 200.0))) }
+            NumberField { label: tr("Offset Y"), value: s.offset_y, step: Some(1.0), on_done: done,
+                on_change: setter(doc, &block, "shadow.offsetY", move |x, v: f64| edit_shadow(x, i, |s| s.offset_y = v.clamp(-200.0, 200.0))) }
+            NumberField { label: tr("Blur"), value: s.blur, step: Some(1.0), on_done: done,
+                on_change: setter(doc, &block, "shadow.blur", move |x, v: f64| edit_shadow(x, i, |s| s.blur = v.clamp(0.0, 200.0))) }
+            NumberField { label: tr("Spread"), value: s.spread, step: Some(1.0), on_done: done,
+                on_change: setter(doc, &block, "shadow.spread", move |x, v: f64| edit_shadow(x, i, |s| s.spread = v.clamp(-200.0, 200.0))) }
+        }
+        ColorField {
+            label: tr("Shadow colour"),
+            value: Some(s.color.clone()),
+            on_change: setter(doc, &block, "shadow.color", move |x, c: Option<Color>| if let Some(c) = c { edit_shadow(x, i, |s| s.color = c) }),
+            on_done: done,
+        }
+        Check {
+            label: tr("Inner shadow"),
+            value: s.inset,
+            on_change: setter(doc, &block, "shadow.inset", move |x, v: bool| edit_shadow(x, i, |s| s.inset = v)),
         }
     }
 }
@@ -574,7 +683,7 @@ mod mask_tests {
 
 #[cfg(test)]
 mod shadow_tests {
-    use super::edit_shadow;
+    use super::{add_shadow, edit_corners, edit_shadow, remove_shadow, set_shadows, shadows_of, split_corners, MAX_MORE_SHADOWS};
     use scormcraft_core::schema::{Block, Shadow};
 
     fn block() -> Block {
@@ -593,7 +702,7 @@ mod shadow_tests {
         let mut b = block();
         assert!(b.base.shadow.is_none());
         b.base.shadow = Some(Shadow::default());
-        edit_shadow(&mut b, |s| {
+        edit_shadow(&mut b, 0, |s| {
             s.blur = 12.0;
             s.inset = true;
         });
@@ -604,8 +713,38 @@ mod shadow_tests {
     #[test]
     fn editing_without_a_shadow_is_a_no_op() {
         let mut b = block();
-        edit_shadow(&mut b, |s| s.blur = 99.0);
+        edit_shadow(&mut b, 0, |s| s.blur = 99.0);
         assert!(b.base.shadow.is_none());
+    }
+
+    #[test]
+    fn shadows_are_added_edited_and_removed_one_by_one() {
+        let mut b = block();
+        for _ in 0..MAX_MORE_SHADOWS + 3 {
+            add_shadow(&mut b);
+        }
+        assert_eq!(shadows_of(&b).len(), MAX_MORE_SHADOWS + 1, "no more than the course format takes");
+        edit_shadow(&mut b, 0, |s| s.blur = 1.0);
+        edit_shadow(&mut b, 1, |s| s.blur = 2.0);
+        remove_shadow(&mut b, 0);
+        // The second one is the first now.
+        assert_eq!(b.base.shadow.as_ref().unwrap().blur, 2.0);
+        assert_eq!(b.base.shadows.len(), MAX_MORE_SHADOWS - 1);
+        set_shadows(&mut b, false);
+        assert!(shadows_of(&b).is_empty());
+        remove_shadow(&mut b, 0);
+    }
+
+    #[test]
+    fn corners_split_from_the_shared_radius_and_join_again() {
+        let mut b = block();
+        b.base.border.get_or_insert_with(Default::default).radius = 12.0;
+        split_corners(&mut b, true);
+        edit_corners(&mut b, |r| r.tr = 5000.0);
+        let r = b.base.border.as_ref().unwrap().radii.unwrap();
+        assert_eq!((r.tl, r.tr, r.br, r.bl), (12.0, 1000.0, 12.0, 12.0));
+        split_corners(&mut b, false);
+        assert_eq!((b.base.border.as_ref().unwrap().radii, b.base.border.as_ref().unwrap().radius), (None, 12.0));
     }
 }
 

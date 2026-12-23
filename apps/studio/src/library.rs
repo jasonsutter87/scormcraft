@@ -431,6 +431,7 @@ pub fn LibraryPage() -> Element {
                                 }
                             }
                         }
+                        crate::review_queue::ReviewQueue { tenant: tenant.id.clone() }
                         if shown.is_empty() {
                             p { class: "studio-muted", {trf!("No course matches \u{201c}{query}\u{201d}.", query = query())} }
                         }

@@ -21,7 +21,7 @@ use model::{drop_at, Float, Group, Place, Shown, MIN_FLOAT, MIN_HEIGHT};
 use super::interface::{self, Pane};
 use super::ribbon::{is_office, MenuItem, PopoverMenu};
 use super::ui::Ui;
-use super::{a11y, animation_pane, icons::Icon, inspector, layers, notes, popout, review, thumbnails, timeline, triggers};
+use super::{a11y, animation_pane, icons::Icon, inspector, layers, notes, popout, review, thumbnails, timeline, triggers, Doc};
 use crate::i18n::tr;
 use crate::page::{self, Rect};
 use crate::trf;
@@ -554,12 +554,15 @@ fn Between(side: Side, above: PanelId, below: PanelId, split: f64) -> Element {
 #[component]
 fn DockGroup(tabs: Vec<PanelId>, front: PanelId, style: String, side: Option<Side>, alone: bool) -> Element {
     use_context_provider(|| Docked);
+    let doc = use_context::<Doc>();
+    // The slides are drawn anew when another language is picked.
+    let locale = use_memo(move || doc.locale());
     rsx! {
         section { class: if side.is_some() { "dock-group" } else { "dock-group floating" }, "data-panel": side.map(|_| front.key()), style: "{style}",
             Head { tabs, front, side, alone }
             div { class: "dock-panel", role: "tabpanel", id: "dock-panel-{front.key()}", "aria-labelledby": "dock-tab-{front.key()}",
                 match front {
-                    PanelId::Slides => rsx! { thumbnails::Thumbnails {} },
+                    PanelId::Slides => rsx! { for l in [locale()] { thumbnails::Thumbnails { key: "{l}" } } },
                     PanelId::Layers => rsx! { layers::LayersPane {} },
                     PanelId::Notes => rsx! { notes::NotesPane {} },
                     PanelId::Timeline => rsx! { timeline::TimelinePane {} },

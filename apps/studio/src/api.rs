@@ -8,11 +8,12 @@
 use crate::http::{Req, Resp};
 use crate::trf;
 use scormcraft_api::{
-    AddMemberRequest, AssetInfo, ChangePasswordRequest, UpdateAccountRequest, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
+    AddMemberRequest, CourseApprovals, ReactionInfo, ReviewQueueItem, RevisionDiff, SetApprovalRequest, SetReactionRequest, AssetInfo, ChangePasswordRequest, UpdateAccountRequest, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
     GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
     ReviewLinkInfo, ReviewSession, SessionResponse, SetResolvedRequest, SignupRequest, ThemePackResponse, UpdateCourseRequest,
     VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE, REVIEW_PATH,
 };
+use scormcraft_core::review::{ApprovalStatus, Reaction};
 use scormcraft_core::schema::Course;
 use scormcraft_core::Id;
 use serde::de::DeserializeOwned;
@@ -203,8 +204,10 @@ pub async fn import_course(tenant: &Id, bytes: Vec<u8>, language: Option<&str>) 
 
 /// The course's last saved revision as an LMS package: its file name and
 /// bytes. `format` is `scorm12` or `scorm2004`.
-pub async fn export_course(tenant: &Id, id: &Id, format: &str) -> ApiResult<(String, Vec<u8>)> {
-    let res = crate::http::send(req("GET", format!("{}/{id}/export?format={format}", courses(tenant)))).await.map_err(ApiError::network)?;
+/// `language` makes a package of just that language of the course.
+pub async fn export_course(tenant: &Id, id: &Id, format: &str, language: Option<&str>) -> ApiResult<(String, Vec<u8>)> {
+    let lang = language.map(|l| format!("&language={l}")).unwrap_or_default();
+    let res = crate::http::send(req("GET", format!("{}/{id}/export?format={format}{lang}", courses(tenant)))).await.map_err(ApiError::network)?;
     if !(200..300).contains(&res.status) {
         return Err(failure(&res));
     }
@@ -317,6 +320,44 @@ pub async fn mark_comments_seen(tenant: &Id, course: &Id) -> ApiResult<()> {
 /// Open and unseen comment counts, per course.
 pub async fn comment_counts(tenant: &Id) -> ApiResult<Vec<CommentCountsInfo>> {
     get_all(&format!("{API_PREFIX}/tenants/{tenant}/comments")).await
+}
+
+pub async fn set_reaction(tenant: &Id, course: &Id, comment: &Id, reaction: Reaction, on: bool) -> ApiResult<Vec<ReactionInfo>> {
+    let url = format!("{}/{course}/comments/{comment}/reactions", courses(tenant));
+    send_json("PUT", url, &SetReactionRequest { reaction, on }).await
+}
+
+pub async fn set_review_reaction(token: &str, comment: &Id, reaction: Reaction, on: bool) -> ApiResult<Vec<ReactionInfo>> {
+    send_json("PUT", format!("{}/comments/{comment}/reactions", review(token)), &SetReactionRequest { reaction, on }).await
+}
+
+/// Where each slide of the course stands in review.
+pub async fn approvals(tenant: &Id, course: &Id) -> ApiResult<CourseApprovals> {
+    get(&format!("{}/{course}/approvals", courses(tenant))).await
+}
+
+pub async fn set_approval(tenant: &Id, course: &Id, slide: &Id, status: ApprovalStatus, revision: u64) -> ApiResult<CourseApprovals> {
+    send_json("PUT", format!("{}/{course}/slides/{slide}/approval", courses(tenant)), &SetApprovalRequest { status, revision }).await
+}
+
+/// Courses waiting on review, most urgent first.
+pub async fn review_queue(tenant: &Id) -> ApiResult<Vec<ReviewQueueItem>> {
+    get_all(&format!("{API_PREFIX}/tenants/{tenant}/review-queue")).await
+}
+
+/// The review report as a file: its name and bytes. `format` is `html` or `csv`.
+pub async fn review_report(tenant: &Id, course: &Id, format: &str) -> ApiResult<(String, Vec<u8>)> {
+    let res = crate::http::send(req("GET", format!("{}/{course}/review-report?format={format}", courses(tenant)))).await.map_err(ApiError::network)?;
+    if !(200..300).contains(&res.status) {
+        return Err(failure(&res));
+    }
+    let name = res.header("content-disposition").and_then(attachment_name).unwrap_or_else(|| format!("review-report.{format}"));
+    Ok((name, res.body))
+}
+
+/// What changed between two saved versions of a course.
+pub async fn compare_revisions(tenant: &Id, course: &Id, from: u64, to: u64) -> ApiResult<RevisionDiff> {
+    get(&format!("{}/{course}/compare?from={from}&to={to}", courses(tenant))).await
 }
 
 // The organisation's people.

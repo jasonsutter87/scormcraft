@@ -9,6 +9,7 @@ publish.workspace = true
 [dependencies]
 base64 = "0.23.1"
 chrono = "0.4.45"
+scormcraft-a11y = { version = "0.2.3", path = "../a11y" }
 scormcraft-core = { version = "0.2.3", path = "../core" }
 scormcraft-fonts = { version = "0.2.3", path = "../fonts" }
 scormcraft-scorm = { version = "0.2.3", path = "../scorm" }

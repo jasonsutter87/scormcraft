@@ -351,11 +351,21 @@ fn PathOptions(block: Id, path: MotionPath) -> Element {
                 {tr("Run backwards")}
             }
             label { class: "studio-check",
+                input { r#type: "checkbox", checked: path.auto_reverse,
+                    onchange: move |e: FormEvent| { let on = e.checked(); edit("autoReverse", Box::new(move |p| p.auto_reverse = on)); doc.seal(); } }
+                {tr("Then go back to the start")}
+            }
+            label { class: "studio-check",
                 input { r#type: "checkbox", checked: path.orient_to_path,
                     onchange: move |e: FormEvent| { let on = e.checked(); edit("orient", Box::new(move |p| p.orient_to_path = on)); doc.seal(); } }
                 {tr("Turn to follow the path")}
             }
             if path.kind == MotionPathType::Custom {
+                label { class: "studio-check",
+                    input { r#type: "checkbox", checked: path.smooth,
+                        onchange: move |e: FormEvent| { let on = e.checked(); edit("smooth", Box::new(move |p| p.smooth = on)); doc.seal(); } }
+                    {tr("Curve smoothly through the bends")}
+                }
                 div { class: "anim-bends",
                     span { class: "studio-muted", {trf!("{bends} bend point(s) · drag them on the slide", bends = bends)} }
                     button { r#type: "button", class: "studio-button ghost small",

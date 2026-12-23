@@ -210,6 +210,8 @@ fn ExportPage() -> Element {
     let mut format = use_signal(|| FORMATS[0].0);
     let mut busy = use_signal(|| false);
     let mut message = use_signal(|| None::<(bool, String)>);
+    // One package per language: empty is the whole course, every language.
+    let mut language = use_signal(String::new);
 
     let export = move |_| {
         if busy() {
@@ -218,7 +220,7 @@ fn ExportPage() -> Element {
         busy.set(true);
         message.set(None);
         spawn(async move {
-            message.set(Some(run_export(doc, format()).await));
+            message.set(Some(run_export(doc, format(), Some(language()).filter(|l| !l.is_empty()).as_deref()).await));
             busy.set(false);
         });
     };
@@ -237,6 +239,17 @@ fn ExportPage() -> Element {
                     }
                 }
             }
+            if doc.course.read().metadata.supported_locales.len() > 1 {
+                label { class: "studio-field",
+                    span { {tr("Language")} }
+                    select { "aria-label": tr("Language of the package"), onchange: move |e| language.set(e.value()),
+                        option { value: "", {tr("All languages in one package")} }
+                        for l in doc.course.read().metadata.supported_locales.iter().map(|l| l.to_string()) {
+                            option { key: "{l}", value: "{l}", lang: "{l}", {scormcraft_translate::language_name(&l).map_or_else(|| l.clone(), |n| format!("{n} ({l})"))} }
+                        }
+                    }
+                }
+            }
             p { class: "backstage-note", {tr("Unsaved changes are saved first, so the package is always the course as shown here.")} }
             button { r#type: "button", class: "studio-button", disabled: busy(), "aria-busy": busy(), onclick: export,
                 if busy() { {tr("Preparing…")} } else { {tr("Download package")} }
@@ -245,7 +258,23 @@ fn ExportPage() -> Element {
                 p { class: if ok { "backstage-result" } else { "backstage-result bad" }, role: "status", "{text}" }
             }
         }
+        super::translate::TranslationCard {}
+        // A video, and a handout for reviewers (PDF or Word); they need this computer's browser to draw the slides.
+        {desktop_cards()}
     }
+}
+
+#[cfg(feature = "desktop")]
+fn desktop_cards() -> Element {
+    rsx! {
+        super::video::VideoCard {}
+        super::review_document::ReviewDocumentCard {}
+    }
+}
+
+#[cfg(not(feature = "desktop"))]
+fn desktop_cards() -> Element {
+    rsx! {}
 }
 
 /// Save the course if it needs it, so what is shared or packaged is the
@@ -271,12 +300,12 @@ pub(super) async fn save_first(doc: Doc, what: &str) -> Result<(), String> {
 
 /// Save if needed, fetch the package and hand it to the browser. The
 /// message says what happened, and whether that went well.
-async fn run_export(doc: Doc, format: &str) -> (bool, String) {
+async fn run_export(doc: Doc, format: &str, language: Option<&str>) -> (bool, String) {
     if let Err(e) = save_first(doc, tr("the package")).await {
         return (false, e);
     }
     let (tenant, id) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
-    match api::export_course(&tenant, &id, format).await {
+    match api::export_course(&tenant, &id, format, language).await {
         Ok((name, bytes)) => {
             match (crate::page::save_file(&name, "application/zip", bytes).await, cfg!(feature = "desktop")) {
                 (true, true) => (true, trf!("Saved {name}.", name = name)),

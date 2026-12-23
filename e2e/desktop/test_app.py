@@ -30,8 +30,12 @@ def tenant(app):
     return me["data"]["tenants"][0]["id"]
 
 
-def import_sample(app, name):
+def import_sample(app, name, slides=None):
+    """Import an example course, or only the first `slides` of its first scene."""
     course = json.loads((ROOT / f"examples/courses/{name}.json").read_text())
+    if slides:
+        del course["scenes"][1:]
+        del course["scenes"][0]["slides"][slides:]
     # Free to move between slides, as the web tests have it.
     course["navigation"]["mode"] = "free"
     for scene in course["scenes"]:
@@ -77,10 +81,13 @@ def test_import_edit_and_present(app):
     app.run("scormcraft:reload")
     app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Customer Service Basics")
+    app.wait("return document.querySelector('main[aria-label=\"Slide canvas\"] .scormcraft-stage').getBoundingClientRect().width > 300", what="the slide to fill the canvas")
     app.shot("import-editor")
     # Pictures come from the server inside the app.
     app.wait("return [...document.querySelectorAll('.slide-thumb img, main img')].some(i => i.complete && i.naturalWidth > 0) || document.querySelectorAll('main img').length === 0", timeout=30, what="pictures to load")
 
+    # The app remembers which pane was in front, also from an earlier run.
+    app.run("document.getElementById('dock-tab-slides').click();")
     app.click("Slide 2:", role="button")
     before = app.count("main[aria-label=\"Slide canvas\"] .scormcraft-stage [data-id]")
     # The Classic ribbon keeps the text box on Insert and Present on Home.
@@ -137,6 +144,39 @@ def test_export_a_package(app):
     if not files or files[0].stat().st_size < 10_000:
         raise Failed(f"no package saved: {list(app.saved.iterdir())}")
     app.text_visible(f"Saved {files[0].name}.")
+
+
+def test_export_a_video(app):
+    """File > Export makes an MP4 of the course, and Cancel stops it. Needs the built player and a Chromium browser."""
+    sign_up(app)
+    import_sample(app, "phishing-awareness", slides=1)
+    app.run("scormcraft:reload")
+    app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
+    open_course(app, "Spotting Phishing Emails")
+    app.click("File")
+    app.click("Export / Publish")
+    app.click("Make the video")
+    app.wait("return !!document.querySelector('.video-making progress')", what="the progress bar")
+    app.run("document.querySelector('.video-making').scrollIntoView({block: 'center'});")
+    app.shot("video-making")
+    app.click("Cancel")
+    app.text_visible("Stopped. No video was saved.", timeout=60)
+    if list(app.saved.iterdir()):
+        raise Failed(f"something was left behind: {list(app.saved.iterdir())}")
+    app.click("720p", role="label")
+    app.run("""
+        const s = [...document.querySelectorAll('label.studio-field')].find(l => l.textContent.includes('Slides without narration')).querySelector('select');
+        setTimeout(() => { s.value = '3'; s.dispatchEvent(new Event('change', {bubbles: true})); }, 0);""")
+    app.click("Make the video")
+    # The example has no subtitles, so there is no file of them.
+    app.text_visible("Saved Spotting-Phishing-Emails.mp4.", timeout=120)
+    app.shot("video-made")
+    files = list(app.saved.iterdir())
+    if [f.name for f in files] != ["Spotting-Phishing-Emails.mp4"]:
+        raise Failed(f"saved {files}")
+    data = files[0].read_bytes()
+    if data[4:8] != b"ftyp" or b"avc1" not in data or len(data) < 10_000:
+        raise Failed(f"not a video: {len(data)} bytes")
 
 
 def focused_label(app):
@@ -212,7 +252,7 @@ def test_search_and_sort(app):
     app.shot("library-sorted")
 
 
-TESTS = [test_welcome_rename_and_delete, test_search_and_sort, test_signed_in_after_a_restart, test_import_edit_and_present, test_pop_out_a_pane, test_export_a_package]
+TESTS = [test_welcome_rename_and_delete, test_search_and_sort, test_signed_in_after_a_restart, test_import_edit_and_present, test_pop_out_a_pane, test_export_a_package, test_export_a_video]
 
 
 def before_export():
@@ -223,7 +263,7 @@ def before_export():
     os.environ["SCORMCRAFT_PLAYER_DIR"] = player
 
 
-BEFORE = {"test_export_a_package": before_export}
+BEFORE = {"test_export_a_package": before_export, "test_export_a_video": before_export}
 
 
 def main(names):

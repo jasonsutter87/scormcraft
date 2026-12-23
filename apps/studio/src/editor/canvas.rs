@@ -95,7 +95,7 @@ pub fn Canvas() -> Element {
     use_context_provider(|| Env {
         course: doc.course,
         assets: BaseUrl(crate::api::media_base(&tenant)),
-        locale: doc.course.peek().metadata.language.to_string(),
+        locale: doc.locale(),
         view,
         emit: Callback::new(|_| {}),
         editing: true,
@@ -283,7 +283,9 @@ pub fn Canvas() -> Element {
             },
             onkeydown: move |e: KeyboardEvent| canvas_keys(ui, doc, bend, measured, e),
             onresize: move |e| {
-                if let Ok(size) = e.get_content_box_size() {
+                // Something just taken off the page reports 0 x 0, and in the
+                // desktop app that can land here: the slide would go tiny.
+                if let Some(size) = e.get_content_box_size().ok().filter(|s| !s.is_empty()) {
                     area.set((size.width, size.height));
                 }
             },

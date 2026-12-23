@@ -14,7 +14,7 @@ use scormcraft_store::{
 };
 
 use crate::error::ApiError;
-use crate::export::{checked, collect_media, file_stem, player_missing_message, read_player};
+use crate::export::{checked, collect_media, collect_media_where, file_stem, player_missing_message, read_player};
 use crate::AppState;
 
 /// The reviewer address on links made for imported comments. Not a real
@@ -73,6 +73,27 @@ pub async fn review_copy(s: &AppState, tenant: &Id, course: &Id) -> Result<Revie
     .await
     .map_err(|e| e.to_string())??;
     Ok(ReviewCopyFiles { name: format!("{}-review", file_stem(&title)), files })
+}
+
+/// A course as last saved, with the files that slide pictures show, for a
+/// review document made in the desktop app.
+pub struct SavedCourse {
+    /// A name for the document, without an extension (`Safety-101-review`).
+    pub name: String,
+    pub course: scormcraft_core::schema::Course,
+    pub media: Vec<(scormcraft_core::MediaSrc, Vec<u8>)>,
+}
+
+/// The course as last saved, and the files of it that `want` picks.
+pub async fn saved_course(s: &AppState, tenant: &Id, course: &Id, want: impl Fn(&scormcraft_core::MediaSrc) -> bool) -> Result<SavedCourse, String> {
+    let record = s.db.get_course(tenant, course).await.map_err(|e| e.to_string())?;
+    let course = checked(record.course).await.map_err(message)?;
+    let media = collect_media_where(s, tenant, &course, want).await.map_err(message)?.into_iter().collect();
+    let title = {
+        let language = course.metadata.language.as_str();
+        course.metadata.title.resolve(language, language).unwrap_or_default().to_owned()
+    };
+    Ok(SavedCourse { name: format!("{}-review", file_stem(&title)), course, media })
 }
 
 /// What an import did.

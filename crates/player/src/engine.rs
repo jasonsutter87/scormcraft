@@ -1100,7 +1100,7 @@ impl Player {
         let blocks = slide.all_blocks();
         let mut arrived = Vec::new();
         for (id, run) in self.state.path_runs.iter_mut().filter(|(_, r)| !r.done) {
-            let duration = blocks.iter().flat_map(|b| &b.base.motion_paths).find(|m| &m.id == id).map_or(0.0, |m| m.duration);
+            let duration = blocks.iter().flat_map(|b| &b.base.motion_paths).find(|m| &m.id == id).map_or(0.0, |m| m.total_duration());
             if now >= run.start_ms + duration {
                 run.done = true;
                 arrived.push(id.clone());
@@ -1119,7 +1119,7 @@ impl Player {
             .filter_map(|m| self.state.path_runs.get(&m.id).filter(|r| self.state.path_ms >= r.start_ms).map(|r| (m, r)))
             .max_by(|a, b| a.1.start_ms.total_cmp(&b.1.start_ms));
         let Some((m, run)) = latest else { return (0.0, 0.0) };
-        let raw = if m.duration <= 0.0 { 1.0 } else { (self.state.path_ms - run.start_ms) / m.duration };
+        let raw = if m.duration <= 0.0 { 1.0 } else { (self.state.path_ms - run.start_ms) / m.total_duration() };
         m.run_offset(&block.base.position, (run.base_x, run.base_y), raw)
     }
 
@@ -2122,7 +2122,7 @@ fn content_length<'a>(timeline: Option<&Timeline>, blocks: impl Iterator<Item = 
                 _ => 0.0,
             };
             // Motion paths start when the block appears unless they say.
-            let paths = b.base.motion_paths.iter().filter(|m| !m.on_trigger).map(|m| m.start_time.unwrap_or(appears) + m.duration).fold(0.0, f64::max);
+            let paths = b.base.motion_paths.iter().filter(|m| !m.on_trigger).map(|m| m.start_time.unwrap_or(appears) + m.total_duration()).fold(0.0, f64::max);
             window.max(paths)
         })
         .fold(0.0, f64::max);

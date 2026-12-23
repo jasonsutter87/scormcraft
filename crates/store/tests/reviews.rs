@@ -174,3 +174,98 @@ async fn builders_are_the_members_who_worked_on_the_course() {
     s.db.update_course(&s.tenant.id, &s.course, 2, rec.course, Some(&bob.id)).await.unwrap();
     assert_eq!(names(s.db.course_builders(&s.tenant.id, &s.course).await.unwrap()), ["ada@example.com", "cy@example.com"]);
 }
+
+#[tokio::test]
+async fn reactions_toggle_count_and_stay_inside_a_reviewers_own_threads() {
+    use scormcraft_core::review::Reaction;
+    let s = setup().await;
+    let grace = s.link("hash-1").await;
+    let hugo = s.link("hash-2").await;
+    let t = &s.tenant.id;
+    let thread =
+        s.db.add_comment(t, &s.course, Author::Reviewer(&grace), s.says("Typo")).await.unwrap();
+    let own = s.db.add_comment(t, &s.course, Author::Member(&s.owner), s.says("Note to team")).await.unwrap();
+
+    // A member and the reviewer react; twice is once.
+    let member = Author::Member(&s.owner);
+    s.db.set_reaction(t, &s.course, &thread.id, member, Reaction::ThumbsUp, true).await.unwrap();
+    s.db.set_reaction(t, &s.course, &thread.id, member, Reaction::ThumbsUp, true).await.unwrap();
+    s.db.set_reaction(t, &s.course, &thread.id, Author::Reviewer(&grace), Reaction::ThumbsUp, true).await.unwrap();
+    s.db.set_reaction(t, &s.course, &thread.id, Author::Reviewer(&grace), Reaction::Eyes, true).await.unwrap();
+    let mine = s.db.reactions(t, &s.course, member).await.unwrap();
+    let up = mine.iter().find(|r| r.reaction == Reaction::ThumbsUp).unwrap();
+    assert_eq!((up.count, up.mine), (2, true));
+    let eyes = mine.iter().find(|r| r.reaction == Reaction::Eyes).unwrap();
+    assert_eq!((eyes.count, eyes.mine), (1, false));
+
+    // Taking one back.
+    s.db.set_reaction(t, &s.course, &thread.id, member, Reaction::ThumbsUp, false).await.unwrap();
+    let after = s.db.reactions(t, &s.course, member).await.unwrap();
+    assert_eq!(after.iter().find(|r| r.reaction == Reaction::ThumbsUp).unwrap().count, 1);
+
+    // A reviewer reaches neither a member's note nor another reviewer's thread.
+    for (who, id) in [(&grace, &own.id), (&hugo, &thread.id)] {
+        let e = s.db.set_reaction(t, &s.course, id, Author::Reviewer(who), Reaction::Heart, true).await;
+        assert!(matches!(e, Err(StoreError::NotFound)), "{e:?}");
+    }
+    // A reply is part of its thread.
+    let reply = s
+        .db
+        .add_comment(t, &s.course, Author::Member(&s.owner), NewComment { parent_id: Some(thread.id.clone()), ..s.says("Fixed") })
+        .await
+        .unwrap();
+    s.db.set_reaction(t, &s.course, &reply.id, Author::Reviewer(&grace), Reaction::Celebrate, true).await.unwrap();
+
+    // Another organisation sees nothing and can't react.
+    let (_, other) = s.db.create_account("eve@example.com", "Eve", "x", "Eve's", &["eves".into()]).await.unwrap();
+    assert!(matches!(s.db.reactions(&other.id, &s.course, member).await, Err(StoreError::NotFound)));
+    let e = s.db.set_reaction(&other.id, &s.course, &thread.id, member, Reaction::Heart, true).await;
+    assert!(matches!(e, Err(StoreError::NotFound)));
+}
+
+#[tokio::test]
+async fn slide_approvals_are_kept_per_slide_and_draft_clears_them() {
+    use scormcraft_core::review::ApprovalStatus::*;
+    let s = setup().await;
+    let t = &s.tenant.id;
+    let slide = Id::try_from("00000003-0000-4000-8000-000000000000".to_owned()).unwrap();
+    assert!(s.db.slide_approvals(t, &s.course).await.unwrap().is_empty());
+    s.db.set_slide_status(t, &s.course, &slide, InReview, "f1", &s.owner).await.unwrap();
+    s.db.set_slide_status(t, &s.course, &slide, Approved, "f2", &s.owner).await.unwrap();
+    let rows = s.db.slide_approvals(t, &s.course).await.unwrap();
+    assert_eq!((rows.len(), rows[0].status, rows[0].fingerprint.as_str()), (1, Approved, "f2"));
+    assert_eq!(s.db.courses_in_review(t, 10).await.unwrap(), vec![s.course.clone()]);
+
+    // Another organisation can't set or read it.
+    let (other_owner, other) = s.db.create_account("eve@example.com", "Eve", "x", "Eve's", &["eves".into()]).await.unwrap();
+    assert!(matches!(s.db.set_slide_status(&other.id, &s.course, &slide, Approved, "f", &other_owner).await, Err(StoreError::NotFound)));
+    assert!(s.db.slide_approvals(&other.id, &s.course).await.unwrap().is_empty());
+    assert!(s.db.courses_in_review(&other.id, 10).await.unwrap().is_empty());
+
+    s.db.set_slide_status(t, &s.course, &slide, Draft, "f3", &s.owner).await.unwrap();
+    assert!(s.db.slide_approvals(t, &s.course).await.unwrap().is_empty());
+    assert!(s.db.courses_in_review(t, 10).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn one_person_cannot_use_up_a_courses_reactions() {
+    use scormcraft_core::review::Reaction;
+    let s = setup().await;
+    let t = &s.tenant.id;
+    let (bob, _) = s.db.create_account("bob@example.com", "Bob", "x", "Bob's", &["bobs".into()]).await.unwrap();
+    let member = Author::Member(&s.owner);
+    let mut added = 0;
+    let last = 'all: loop {
+        let c = s.db.add_comment(t, &s.course, member, s.says("x")).await.unwrap();
+        for r in Reaction::ALL {
+            if let Err(e) = s.db.set_reaction(t, &s.course, &c.id, member, r, true).await {
+                assert!(matches!(e, StoreError::Invalid(_)), "{e:?}");
+                break 'all c.id;
+            }
+            added += 1;
+        }
+    };
+    assert_eq!(added, scormcraft_store::MAX_REACTIONS_PER_PERSON);
+    // Everyone else still can.
+    s.db.set_reaction(t, &s.course, &last, Author::Member(&bob), Reaction::Heart, true).await.unwrap();
+}

@@ -1,6 +1,6 @@
 //! `scormcraft` command-line tool.
 
-use scormcraft_cli::{mcp, narrate, pack, theme};
+use scormcraft_cli::{mcp, narrate, pack, review_doc, theme, video};
 
 use std::process::ExitCode;
 
@@ -13,6 +13,11 @@ const USAGE: &str = "usage:
   scormcraft theme <course.json> <pack/theme.json> [--colorway <id>] -o <out.json>
   scormcraft theme check <pack.scormcrafttheme | pack-folder>...
   scormcraft theme pack <pack-folder> [-o <out.scormcrafttheme>]
+  scormcraft review <course folder | course.json> -o <review.pdf | review.docx> [--parts <list>] [--language <locale>]
+      (a handout for reviewers; parts: pictures,text,notes,narration,alt-text,triggers,layers,questions; default all)
+  scormcraft video <course folder | course.json> -o <course.mp4> [--size 720|1080] [--captions file|burnt|none]
+                   [--language <locale>] [--seconds <n>]
+      (plays the course start to finish into a video; --seconds is how long a slide without narration stays)
   scormcraft mcp      (a Model Context Protocol server on stdin/stdout, for AI assistants)";
 
 fn main() -> ExitCode {
@@ -20,6 +25,8 @@ fn main() -> ExitCode {
     let args: Vec<String> = std::env::args().skip(1).collect();
     match args.split_first() {
         Some((cmd, files)) if cmd == "validate" && !files.is_empty() => validate(files),
+        Some((cmd, rest)) if cmd == "review" => review(rest),
+        Some((cmd, rest)) if cmd == "video" => record(rest),
         Some((cmd, rest)) if cmd == "mcp" && rest.is_empty() => mcp::run(),
         Some((cmd, rest)) if cmd == "narrate" => match rest {
             [course, script, flag, out] if flag == "-o" => match narrate::run(course, script, out) {
@@ -74,6 +81,77 @@ fn main() -> ExitCode {
             }
         }
         _ => usage(),
+    }
+}
+
+/// `review <course> -o <file> [--parts a,b] [--language xx]`.
+fn review(args: &[String]) -> ExitCode {
+    let (mut course, mut out, mut parts, mut language) = (None, None, None, None);
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        match arg.as_str() {
+            "-o" => out = it.next(),
+            "--parts" => parts = it.next(),
+            "--language" => language = it.next(),
+            a if !a.starts_with('-') && course.is_none() => course = Some(a),
+            _ => return usage(),
+        }
+    }
+    let (Some(course), Some(out)) = (course, out) else { return usage() };
+    let parts = match parts.map_or(Ok(scormcraft_export::Parts::default()), |p| scormcraft_export::Parts::parse(p)) {
+        Ok(p) => p,
+        Err(e) => {
+            eprintln!("error: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    match review_doc::run(course, out, &parts, language.map(String::as_str)) {
+        Ok(said) => {
+            println!("{said}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
+    }
+}
+
+/// `video <course> -o <file.mp4> [--size n] [--captions how] [--language xx] [--seconds n]`.
+fn record(args: &[String]) -> ExitCode {
+    let (mut course, mut out) = (None, None);
+    let mut options = video::Options::default();
+    let mut it = args.iter();
+    while let Some(arg) = it.next() {
+        let ok = match arg.as_str() {
+            "-o" => {
+                out = it.next();
+                out.is_some()
+            }
+            "--size" => it.next().and_then(|s| video::Size::parse(s)).map(|s| options.size = s).is_some(),
+            "--captions" => it.next().and_then(|s| video::Captions::parse(s)).map(|c| options.captions = c).is_some(),
+            "--language" => it.next().map(|l| options.language = Some(l.clone())).is_some(),
+            "--seconds" => it.next().and_then(|s| s.parse().ok()).map(|s| options.seconds = Some(s)).is_some(),
+            a if !a.starts_with('-') && course.is_none() => {
+                course = Some(a);
+                true
+            }
+            _ => false,
+        };
+        if !ok {
+            return usage();
+        }
+    }
+    let (Some(course), Some(out)) = (course, out) else { return usage() };
+    match video::run(course, out, &options) {
+        Ok(said) => {
+            println!("{said}");
+            ExitCode::SUCCESS
+        }
+        Err(e) => {
+            eprintln!("error: {e}");
+            ExitCode::FAILURE
+        }
     }
 }
 
