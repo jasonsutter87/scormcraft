@@ -2,8 +2,13 @@
 //! to finish in a browser on this computer, and every frame is kept (see
 //! `scormcraft_cli::video`).
 
+use std::collections::HashMap;
+
 use dioxus::prelude::*;
+use scormcraft_cli::video::answers::{decisions, Answers, Choices};
 use scormcraft_cli::video::{Captions, Options, Size, CANCELLED};
+use scormcraft_core::schema::SlideKind;
+use scormcraft_core::Id;
 
 use super::Doc;
 use crate::desktop::server::{self, VideoJob};
@@ -21,6 +26,10 @@ pub fn VideoCard() -> Element {
     let mut size = use_signal(Size::default);
     let mut captions = use_signal(Captions::default);
     let mut stay = use_signal(|| 0u32);
+    let mut answers = use_signal(Answers::default);
+    let mut picks = use_signal(HashMap::<Id, Id>::new);
+    let choices = use_memo(move || decisions(&doc.course.read()));
+    let asks = use_memo(move || doc.course.read().slides().any(|s| matches!(s.kind, SlideKind::Quiz { .. } | SlideKind::QuizPool { .. })));
     let locales: Vec<String> = doc.course.read().metadata.supported_locales.iter().map(|l| l.to_string()).collect();
     let mut language = use_signal(|| doc.course.peek().metadata.language.to_string());
     let mut job = use_signal(|| None::<VideoJob>);
@@ -41,7 +50,7 @@ pub fn VideoCard() -> Element {
         job.set(Some(mine.clone()));
         percent.set(0);
         message.set(None);
-        let options = Options { size: size(), captions: captions(), language: None, seconds: (stay() > 0).then(|| f64::from(stay())) };
+        let options = Options { size: size(), captions: captions(), language: None, seconds: (stay() > 0).then(|| f64::from(stay())), choices: Choices { answers: answers(), picks: picks() } };
         let watched = mine.clone();
         spawn(async move {
             while job.peek().is_some() {
@@ -62,7 +71,7 @@ pub fn VideoCard() -> Element {
     rsx! {
         div { class: "backstage-card",
             h2 { {tr("Video (MP4)")} }
-            p { {tr("Play the course from start to finish and keep it as a video, for YouTube, an intranet or an email. Slides, animations, narration, sound and video are all in it. Questions are shown but not answered, and what a click would open stays closed.")} }
+            p { {tr("Play the course from start to finish and keep it as a video, for YouTube, an intranet or an email. Slides, animations, narration, sound and video are all in it. What a click would open stays closed.")} }
             fieldset { class: "backstage-formats",
                 legend { {tr("Size")} }
                 label {
@@ -87,6 +96,49 @@ pub fn VideoCard() -> Element {
                 label {
                     input { r#type: "radio", name: "video-captions", checked: captions() == Captions::Off, onchange: move |_| captions.set(Captions::Off) }
                     span { strong { {tr("None")} } }
+                }
+            }
+            if asks() {
+                fieldset { class: "backstage-formats",
+                    legend { {tr("Questions")} }
+                    label {
+                        input { r#type: "radio", name: "video-answers", checked: answers() == Answers::Shown, onchange: move |_| answers.set(Answers::Shown) }
+                        span { strong { {tr("Shown, not answered")} } small { {tr("Each stays long enough to read, and the score is left out.")} } }
+                    }
+                    label {
+                        input { r#type: "radio", name: "video-answers", checked: answers() == Answers::Right, onchange: move |_| answers.set(Answers::Right) }
+                        span { strong { {tr("Answered right")} } small { {tr("With the feedback a learner gets, and the score at the end.")} } }
+                    }
+                    label {
+                        input { r#type: "radio", name: "video-answers", checked: answers() == Answers::Wrong, onchange: move |_| answers.set(Answers::Wrong) }
+                        span { strong { {tr("Answered wrong")} } small { {tr("To show what happens then.")} } }
+                    }
+                }
+            }
+            if !choices.read().is_empty() {
+                details { class: "video-choices",
+                    summary { {tr("Choose the answers and the way through")} }
+                    p { class: "backstage-note", {tr("Where the course divides, the video takes one way. Slides on the others are left out.")} }
+                    for d in choices() {
+                        label { key: "{d.id}", class: "studio-field",
+                            span { strong { "{d.slide}" } if let Some(q) = &d.question { " {q}" } }
+                            select {
+                                onchange: {
+                                    let id = d.id.clone();
+                                    move |e: FormEvent| match Id::try_from(e.value()) {
+                                        Ok(to) => { picks.write().insert(id.clone(), to); }
+                                        Err(_) => { picks.write().remove(&id); }
+                                    }
+                                },
+                                option { value: "", selected: !picks.read().contains_key(&d.id),
+                                    if d.question.is_some() { {tr("As chosen above")} } else { {tr("Nothing clicked")} }
+                                }
+                                for (id, label) in d.options.clone() {
+                                    option { key: "{id}", value: "{id}", selected: picks.read().get(&d.id) == Some(&id), "{label}" }
+                                }
+                            }
+                        }
+                    }
                 }
             }
             label { class: "studio-field",

@@ -462,6 +462,9 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .player-preview { height: min(720px, 78vh); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); background: #fff; position: relative; }
 .player-preview.phone { width: 390px; max-width: 100%; height: min(844px, 78vh); margin: 0 auto; }
 @media (max-width: 1100px) { .player-page { grid-template-columns: 1fr; } .player-preview-col { position: static; } }
+.video-choices { margin: 0 0 16px; }
+.video-choices summary { font-weight: 600; cursor: pointer; }
+.video-choices .studio-field { margin-top: 10px; }
 .backstage-note { color: var(--muted); font-size: 12.5px; }
 .backstage-result { margin: 14px 0 0; }
 .backstage-result.bad { color: var(--bad); }

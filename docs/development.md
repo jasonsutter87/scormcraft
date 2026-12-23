@@ -388,8 +388,12 @@ to an MP4. It needs a built player (`SCORMCRAFT_PLAYER_DIR`, or the installed
 app). How it works is at the top of `apps/cli/src/video/mod.rs`; in short, the
 real player runs with a clock that only the recorder moves, so no frame is
 dropped however slow the computer is. Its end-to-end test is skipped when there
-is no browser or no built player. Subtitles of a video block, as opposed to the
-slide's narration, aren't put in the captions file.
+is no browser or no built player.
+
+`--answers right|wrong` has the questions answered and the score shown, and
+`--pick <id>=<id>` takes one choice of a question or one way on from a slide;
+`video <course> --choices` lists the ids. `answers.rs` works out beforehand what
+to press and when, and `clock.js` presses it in the player as a learner would.
 
 ## API
 
