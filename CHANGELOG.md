@@ -6,6 +6,32 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Export a course as a video** (#150). File > Export in the desktop app makes an MP4 (H.264 and AAC, 720p or 1080p) that plays the course from start to finish, with its animations, transitions, narration, sound and video. Slides without narration stay long enough to read, or as long as you say. Subtitles go in a separate `.srt` file or on the picture, and a course in several languages is made in the one you pick. There is a progress bar, and it can be stopped. From the command line, `scormcraft video <course> -o course.mp4`. The course is played by Chrome, Edge, Brave or Chromium on your computer, and nothing is sent anywhere. Questions are shown but not answered, score slides are left out, and it says which slides only a click would have reached.
+- **Motion paths that curve, and that come back** (#95). A custom motion path can curve smoothly through its bend points, and any path can go back to the start once it is done. Both are in the Animation pane.
+- **Pattern and decoration backgrounds** (#61). Add dots, a grid, lines, stripes or checks to a slide's background layers, or a corner circle, rings, a wedge, a band or a glow, in any colour. The player draws them now too: before, such a layer in an imported course showed nothing.
+- **Several shadows on one object, and corners rounded one by one** (#61), in the Format pane.
+- **Review documents as PDF and Word** (#151). Export a handout for reviewers and subject experts: each slide as a picture with its text, notes, narration script, alt text and triggers in plain words, each layer, and the quiz questions with their answers and feedback. Choose which parts go in. The Word file opens with Track Changes on. In the Mac app, File > Export; from the command line, `scormcraft review <course> -o review.pdf` (or `.docx`). Slide pictures are drawn by Chrome, Edge, Brave or Chromium on your computer; the Word file is made without pictures, and says so, if there is none.
+- **Review workflow** (#64). Threaded replies on review comments already existed; this adds the rest of the review ideas. Anyone who can comment, and reviewers on their own threads, can react to a comment with one of six reactions. Each slide has a review status (draft, in review, approved, changes requested) with a progress bar in the Review pane's new Progress tab; editing an approved slide puts it back in review. The library lists courses waiting on review, a course's review report downloads as HTML or CSV, and History can compare any saved version with the current one, slide by slide. None of this is written into the course or its exports.
+- **Translate a course** (#157). Export every text of a course as XLIFF 1.2, XLIFF 2.0 or a spreadsheet (CSV) for a translator, and import the translation back as another language of the same course. Each text keeps a stable id, so a file still matches after slides are moved or other text is edited. Bold, links and line breaks in rich text come back exactly as they were. The import says which texts have no translation, which were translated from older wording, and which were left out; it is one undo step. Files are size-limited, DTDs and external entities are refused, and imported text is cleaned the way course text is.
+- **Edit in any language of the course.** Once a course has a second language, the status bar picks the language you are editing, and the canvas, the Format pane and the inline editor read and write that language. Add languages from Export, under Translation.
+- **One package per language.** Export a SCORM, xAPI or website package of a single language of the course.
+- **Right-to-left languages.** For Arabic, Hebrew, Persian and Urdu courses the player runs right to left: the chrome is mirrored, the arrows point the other way, the left arrow key goes on, and text blocks read from the right. The editor shows and edits those texts right to left.
+
+### Changed
+
+- **Dark text on a dark background turns white when a Storyline project is imported** (#91), and the background stays as it is. The import notes list the slides it was done on. Text over a picture or a gradient is left alone.
+- **Storyline's curved motion paths import as curves** (#95) instead of straight pieces, and paths set to play back to the start by themselves do.
+
+## [0.2.5] - 2026-12-22
+
+One fix, for a fault in 0.2.4.
+
+### Fixed
+
+- **The studio's icons are back at their full size.** In 0.2.4 the ones in the toolbar, the panels and the status bar were drawn as dots.
+
 ## [0.2.4] - 2026-12-19
 
 Richer visual authoring — image effects, masks, shadows, backdrops, gradient and picture fills, and stacked backgrounds — together with focus-order control, per-state alt text, a built-in icon library, and hardening of how inline SVG drawings are handled.

@@ -383,6 +383,79 @@ pub async fn review_copy(tenant: scormcraft_core::Id, course: scormcraft_core::I
     s.runtime.spawn(async move { scormcraft_server::review_copy(&state, &tenant, &course).await }).await.map_err(|e| e.to_string())?
 }
 
+/// A review document (PDF or Word) of the course as saved, made in-process.
+/// Returns a file name and the document. Slide pictures are drawn by a
+/// browser on this computer, which takes a while, so this runs off the
+/// window's thread.
+pub async fn review_document(
+    tenant: scormcraft_core::Id,
+    course: scormcraft_core::Id,
+    parts: scormcraft_cli::review_doc::Parts,
+    language: Option<String>,
+    format: scormcraft_cli::review_doc::Format,
+) -> Result<(String, scormcraft_cli::review_doc::Made), String> {
+    use scormcraft_cli::review_doc;
+    let s = SERVER.get().ok_or("the server isn't running")?;
+    let state = s.state.clone();
+    s.runtime
+        .spawn(async move {
+            let want = |src: &scormcraft_core::MediaSrc| parts.pictures && scormcraft_cli::picture::drawn_media(src);
+            let saved = scormcraft_server::saved_course(&state, &tenant, &course, want).await?;
+            let made = tokio::task::spawn_blocking(move || review_doc::make(&saved.course, &saved.media, &parts, language.as_deref(), format).map(|m| (saved.name, m)))
+                .await
+                .map_err(|e| e.to_string())??;
+            Ok((format!("{}.{}", made.0, format.extension()), made.1))
+        })
+        .await
+        .map_err(|e| e.to_string())?
+}
+
+/// How far a video is, and the way to stop it: shared by the window and the
+/// thread that makes it.
+#[derive(Clone, Default)]
+pub struct VideoJob(Arc<VideoState>);
+
+#[derive(Default)]
+struct VideoState {
+    percent: std::sync::atomic::AtomicU32,
+    stop: std::sync::atomic::AtomicBool,
+}
+
+impl VideoJob {
+    pub fn percent(&self) -> u32 {
+        self.0.percent.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    pub fn stop(&self) {
+        self.0.stop.store(true, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+/// A video of the course as saved, made in-process and written to `out`. A
+/// browser on this computer plays the course, which takes minutes for a long
+/// one, so this runs off the window's thread.
+pub async fn course_video(tenant: scormcraft_core::Id, course: scormcraft_core::Id, options: scormcraft_cli::video::Options, out: PathBuf, job: VideoJob) -> Result<scormcraft_cli::video::Made, String> {
+    use std::sync::atomic::Ordering::Relaxed;
+    let s = SERVER.get().ok_or("the server isn't running")?;
+    let state = s.state.clone();
+    s.runtime
+        .spawn(async move {
+            let player = state.config.player_dir.clone().ok_or("this copy of SCORMCraft is missing its course player. Download SCORMCraft again from tryscormcraft.com")?;
+            let saved = scormcraft_server::saved_course(&state, &tenant, &course, |_| true).await?;
+            tokio::task::spawn_blocking(move || {
+                let player = scormcraft_cli::folder::read_player(&player)?;
+                scormcraft_cli::video::make(&saved.course, saved.media, &player, &options, &out, &mut |p| {
+                    job.0.percent.store((p.done * 100.0) as u32, Relaxed);
+                    !job.0.stop.load(Relaxed)
+                })
+            })
+            .await
+            .map_err(|e| e.to_string())?
+        })
+        .await
+        .map_err(|e| e.to_string())?
+}
+
 /// Import a reviewer's comments file into the course, in-process.
 pub async fn import_review(tenant: scormcraft_core::Id, course: scormcraft_core::Id, bytes: Vec<u8>) -> Result<scormcraft_server::ImportReport, String> {
     use scormcraft_store::UserStore;

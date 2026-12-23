@@ -4428,6 +4428,629 @@
         },
         "security": []
       }
+    },
+    "/tenants/{tenant}/courses/{course}/comments/{comment}/reactions": {
+      "put": {
+        "summary": "Add or take back a reaction on a comment",
+        "tags": [
+          "review"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "comment",
+            "in": "path",
+            "required": true,
+            "description": "Comment id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetReactionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReactionInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (bad_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/review/{token}/comments/{comment}/reactions": {
+      "put": {
+        "summary": "Add or take back a reaction on a comment in the reviewer's own threads",
+        "tags": [
+          "review"
+        ],
+        "parameters": [
+          {
+            "name": "token",
+            "in": "path",
+            "required": true,
+            "description": "The review link's token, as handed to the reviewer.",
+            "schema": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{64}$"
+            }
+          },
+          {
+            "name": "comment",
+            "in": "path",
+            "required": true,
+            "description": "Comment id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetReactionRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/ReactionInfo"
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (bad_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "The review link is unknown, expired or withdrawn (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "Too many requests through this link (rate_limited).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/courses/{course}/approvals": {
+      "get": {
+        "summary": "Where each slide stands in review, with totals for a progress bar",
+        "tags": [
+          "review"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseApprovals"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/courses/{course}/slides/{slide}/approval": {
+      "put": {
+        "summary": "Set a slide's review status. Approving or requesting changes needs the comment permission; draft and in_review need edit.",
+        "tags": [
+          "review"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "slide",
+            "in": "path",
+            "required": true,
+            "description": "Slide id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetApprovalRequest"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CourseApprovals"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (bad_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/courses/{course}/review-report": {
+      "get": {
+        "summary": "Download a review report: slide statuses, comment threads, replies and reactions",
+        "tags": [
+          "review"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "format",
+            "in": "query",
+            "description": "html (the default) or csv",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "html",
+                "csv"
+              ]
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "text/html": {
+                "schema": {
+                  "type": "string"
+                }
+              },
+              "text/csv": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/courses/{course}/compare": {
+      "get": {
+        "summary": "Compare two saved revisions of a course, slide by slide",
+        "tags": [
+          "review"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "from",
+            "in": "query",
+            "required": true,
+            "description": "The earlier revision",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          },
+          {
+            "name": "to",
+            "in": "query",
+            "required": true,
+            "description": "The later revision",
+            "schema": {
+              "type": "integer",
+              "minimum": 1
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RevisionDiff"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Malformed request (bad_request).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/review-queue": {
+      "get": {
+        "summary": "Courses with slides in review, changes requested, or open comment threads",
+        "tags": [
+          "review"
+        ],
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ReviewQueuePage"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        }
+      }
     }
   },
   "components": {
@@ -5504,6 +6127,13 @@
               "null"
             ],
             "description": "On a thread's first comment, when it was resolved."
+          },
+          "reactions": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReactionInfo"
+            },
+            "description": "One entry per kind of reaction given. Left out when there are none."
           }
         },
         "required": [
@@ -5736,6 +6366,268 @@
         "required": [
           "currentPassword",
           "newPassword"
+        ]
+      },
+      "Reaction": {
+        "type": "string",
+        "enum": [
+          "thumbs_up",
+          "thumbs_down",
+          "heart",
+          "celebrate",
+          "eyes",
+          "question"
+        ]
+      },
+      "ApprovalStatus": {
+        "type": "string",
+        "enum": [
+          "draft",
+          "in_review",
+          "approved",
+          "changes_requested"
+        ]
+      },
+      "ReactionInfo": {
+        "type": "object",
+        "properties": {
+          "reaction": {
+            "$ref": "#/components/schemas/Reaction"
+          },
+          "count": {
+            "type": "integer"
+          },
+          "mine": {
+            "type": "boolean",
+            "description": "The caller gave this one."
+          }
+        },
+        "required": [
+          "reaction",
+          "count",
+          "mine"
+        ]
+      },
+      "SetReactionRequest": {
+        "type": "object",
+        "properties": {
+          "reaction": {
+            "$ref": "#/components/schemas/Reaction"
+          },
+          "on": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "reaction",
+          "on"
+        ]
+      },
+      "SetApprovalRequest": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStatus"
+          }
+        },
+        "required": [
+          "status"
+        ]
+      },
+      "ApprovalSummary": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "integer"
+          },
+          "draft": {
+            "type": "integer"
+          },
+          "inReview": {
+            "type": "integer"
+          },
+          "approved": {
+            "type": "integer"
+          },
+          "changesRequested": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "draft",
+          "inReview",
+          "approved",
+          "changesRequested"
+        ],
+        "description": "How many slides are in each state; total is every slide."
+      },
+      "SlideApprovalInfo": {
+        "type": "object",
+        "properties": {
+          "slideId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "$ref": "#/components/schemas/ApprovalStatus"
+          },
+          "resetByEdit": {
+            "type": "boolean",
+            "description": "The slide was approved, then edited, so it is back in review."
+          },
+          "setBy": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "setAt": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "slideId",
+          "name",
+          "status",
+          "resetByEdit",
+          "setBy",
+          "setAt"
+        ]
+      },
+      "CourseApprovals": {
+        "type": "object",
+        "properties": {
+          "slides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlideApprovalInfo"
+            }
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ApprovalSummary"
+          }
+        },
+        "required": [
+          "slides",
+          "summary"
+        ]
+      },
+      "ReviewQueueItem": {
+        "type": "object",
+        "properties": {
+          "courseId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "title": {
+            "type": "string"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/ApprovalSummary"
+          },
+          "openThreads": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "courseId",
+          "title",
+          "summary",
+          "openThreads"
+        ]
+      },
+      "ReviewQueuePage": {
+        "type": "object",
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ReviewQueueItem"
+            }
+          },
+          "nextCursor": {
+            "type": [
+              "string",
+              "null"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor"
+        ],
+        "description": "Changes requested first. Not paginated: nextCursor is always null."
+      },
+      "SlideChange": {
+        "type": "object",
+        "properties": {
+          "slideId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "name": {
+            "type": "string"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "added",
+              "removed",
+              "changed",
+              "moved"
+            ]
+          },
+          "fields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "For a changed slide, the settings that differ."
+          }
+        },
+        "required": [
+          "slideId",
+          "name",
+          "change",
+          "fields"
+        ]
+      },
+      "RevisionDiff": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "integer"
+          },
+          "to": {
+            "type": "integer"
+          },
+          "courseFields": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "slides": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SlideChange"
+            }
+          },
+          "unchanged": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "courseFields",
+          "slides",
+          "unchanged"
         ]
       }
     }

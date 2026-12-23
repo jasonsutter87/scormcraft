@@ -136,9 +136,6 @@ pub fn convert(sh: &mut Shared, node: Node, id: &Id, object: &Id, at: &Position,
         (pos(l, t), pos(r, b), None)
     };
 
-    if flag(node, "autoReverse") == Some(true) {
-        sh.notes.count("motion paths that play back to the start by themselves play once");
-    }
     let duration = attr(node, "aniDur").and_then(duration_ms).unwrap_or(DEFAULT_PATH_MS).clamp(0.0, MAX_PATH_MS);
     let easing = match node.attribute("easingDir") {
         Some("none") => Easing::Linear,
@@ -153,12 +150,16 @@ pub fn convert(sh: &mut Shared, node: Node, id: &Id, object: &Id, at: &Position,
         object_id: object.clone(),
         kind,
         points,
+        // Storyline draws its curve tool's path smoothly through the points;
+        // its other custom paths (a square, say) keep their corners.
+        smooth: kind == MotionPathType::Custom && node.attribute("pathType") == Some("curve"),
         start_position: Some(start),
         end_position: Some(end),
         start_time,
         duration,
         easing,
         reverse: flag(node, "reverse") == Some(true),
+        auto_reverse: flag(node, "autoReverse") == Some(true),
         relative,
         orient_to_path: flag(node, "orientShape") == Some(true),
         on_trigger: triggered,

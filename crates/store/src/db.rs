@@ -316,6 +316,37 @@ const MIGRATIONS: &[&str] = &[
     UPDATE theme_packs SET bytes = length(CAST(document AS BLOB));
     CREATE INDEX theme_packs_summary ON theme_packs (tenant_id, builtin, bytes, id, version);
     "#,
+    // 14: review workflow. A reaction is one person's (`reactor`: `u:` and a
+    // member's id, or `l:` and a review link's id) pick from a fixed set on
+    // one comment. A slide's approval is where it stands in review, with a
+    // fingerprint of the slide as it was then, so an edit after approval can
+    // be told from the slide that was approved. Neither is part of a course
+    // document, so neither reaches an export.
+    r#"
+    CREATE TABLE review_reactions (
+        tenant_id   TEXT NOT NULL,
+        course_id   TEXT NOT NULL,
+        comment_id  TEXT NOT NULL REFERENCES review_comments(id),
+        reactor     TEXT NOT NULL,
+        reaction    TEXT NOT NULL,
+        created_at  TEXT NOT NULL,
+        PRIMARY KEY (comment_id, reactor, reaction)
+    );
+    CREATE INDEX review_reactions_by_course ON review_reactions(tenant_id, course_id);
+
+    CREATE TABLE slide_approvals (
+        tenant_id    TEXT NOT NULL,
+        course_id    TEXT NOT NULL,
+        slide_id     TEXT NOT NULL,
+        status       TEXT NOT NULL,
+        fingerprint  TEXT NOT NULL,
+        set_by       TEXT REFERENCES users(id),
+        set_by_name  TEXT NOT NULL,
+        set_at       TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, course_id, slide_id),
+        FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
+    );
+    "#,
 ];
 
 /// A libSQL database with SCORMCraft's schema applied.

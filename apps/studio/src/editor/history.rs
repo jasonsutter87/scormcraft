@@ -34,6 +34,18 @@ pub fn HistoryPage() -> Element {
         async move { api::revisions(&tenant, &course).await.map_err(|e| e.describe()) }
     });
     let mut confirm = use_signal(|| None::<u64>);
+    // The version being compared with the current one.
+    let mut comparing = use_signal(|| None::<u64>);
+    let diff = use_resource(move || {
+        let (tenant, course) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
+        let (from, to) = (comparing(), *doc.revision.peek());
+        async move {
+            match from {
+                None => None,
+                Some(from) => Some(api::compare_revisions(&tenant, &course, from, to).await.map_err(|e| e.describe())),
+            }
+        }
+    });
     let mut message = use_signal(|| None::<(bool, String)>);
 
     let restore = move |revision: u64| async move {
@@ -75,6 +87,16 @@ pub fn HistoryPage() -> Element {
                                     strong { {trf!("Version {revision}", revision = r.revision)} }
                                     span { class: "studio-muted", "{saved(&r)}" }
                                 }
+                                if r.revision != current {
+                                    button {
+                                        r#type: "button",
+                                        class: "studio-button ghost small",
+                                        "aria-label": trf!("Compare version {revision} with the current version", revision = r.revision),
+                                        "aria-pressed": if comparing() == Some(r.revision) { "true" } else { "false" },
+                                        onclick: move |_| comparing.set(if comparing() == Some(r.revision) { None } else { Some(r.revision) }),
+                                        {tr("Compare")}
+                                    }
+                                }
                                 if r.revision == current {
                                     span { class: "history-current", {tr("Current")} }
                                 } else if confirm() == Some(r.revision) {
@@ -93,6 +115,50 @@ pub fn HistoryPage() -> Element {
                         }
                     }
                 },
+            }
+            if comparing().is_some() {
+                match &*diff.read_unchecked() {
+                    Some(Some(Ok(d))) => rsx! { DiffView { diff: d.clone() } },
+                    Some(Some(Err(e))) => rsx! { p { class: "studio-error", role: "alert", "{e}" } },
+                    _ => rsx! { p { class: "studio-muted", {tr("Loading…")} } },
+                }
+            }
+        }
+    }
+}
+
+/// What changed between a saved version and the current saved version.
+#[component]
+fn DiffView(diff: scormcraft_api::RevisionDiff) -> Element {
+    use scormcraft_api::SlideChangeKind::*;
+    let none = diff.slides.is_empty() && diff.course_fields.is_empty();
+    rsx! {
+        div { class: "diff", role: "region", "aria-label": tr("Changes between versions"),
+            h2 { {trf!("Version {from} compared with version {to}", from = diff.from, to = diff.to)} }
+            p { class: "studio-muted", {tr("Only saved versions are compared; changes you haven't saved yet aren't included.")} }
+            if none {
+                p { {tr("Nothing changed.")} }
+            }
+            if !diff.course_fields.is_empty() {
+                p { {trf!("Course settings changed: {fields}", fields = diff.course_fields.join(", "))} }
+            }
+            ul { class: "diff-list",
+                for c in diff.slides.iter() {
+                    li { key: "{c.slide_id}:{c.name}",
+                        strong { "{c.name}" }
+                        span { class: "studio-muted",
+                            match c.change {
+                                Added => tr("Added").to_owned(),
+                                Removed => tr("Removed").to_owned(),
+                                Moved => tr("Moved").to_owned(),
+                                Changed => trf!("Changed: {fields}", fields = c.fields.join(", ")),
+                            }
+                        }
+                    }
+                }
+            }
+            if diff.unchanged > 0 {
+                p { class: "studio-muted", {trf!("{count} slides unchanged", count = diff.unchanged)} }
             }
         }
     }

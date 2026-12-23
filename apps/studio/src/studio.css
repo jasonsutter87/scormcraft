@@ -340,10 +340,10 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .studio-color { display: flex; gap: 6px; }
 .studio-color input[type=color] { width: 32px; padding: 2px; height: 32px; flex: none; border-radius: var(--r); }
 .studio-icon-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(34px, 1fr)); gap: 4px; max-height: 240px; overflow-y: auto; padding: 4px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); }
-.studio-icon { appearance: none; display: grid; place-items: center; aspect-ratio: 1; padding: 6px; border: 1px solid transparent; border-radius: var(--r); background: none; color: var(--ink); cursor: pointer; }
-.studio-icon:hover { background: var(--hover); }
-.studio-icon.is-selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
-.studio-icon svg { width: 100%; height: 100%; }
+.studio-icon-choice { appearance: none; display: grid; place-items: center; aspect-ratio: 1; padding: 6px; border: 1px solid transparent; border-radius: var(--r); background: none; color: var(--ink); cursor: pointer; }
+.studio-icon-choice:hover { background: var(--hover); }
+.studio-icon-choice.is-selected { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }
+.studio-icon-choice svg { width: 100%; height: 100%; }
 .studio-icon-none { font-size: 16px; color: var(--muted); }
 .studio-icon-search { margin-bottom: 0; }
 .question-feedback > summary { cursor: pointer; font-size: 12px; color: var(--ink); padding: 4px 0; }
@@ -804,6 +804,8 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .vo-busy { font-size: 12.5px; color: var(--accent-text); }
 .vo-download { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .vo-download p { flex: 1 1 100%; margin: 0; font-size: 12.5px; }
+.video-making { display: flex; align-items: center; gap: 12px; }
+.video-making progress { flex: 1 1 160px; max-width: 320px; accent-color: var(--accent); }
 .vo-download progress { flex: 1 1 160px; max-width: 320px; accent-color: var(--accent); }
 .vo-note { margin: 0; font-size: 12.5px; color: var(--warn); }
 .vo-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px; border: 1.5px dashed var(--line); border-radius: var(--r-lg); color: var(--muted); cursor: pointer; text-align: center; transition: border-color .12s, background .12s; }
@@ -942,6 +944,30 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .review-thread-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; font-size: 12px; min-width: 0; }
 .review-text { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; line-height: 1.5; }
 .review-reply { margin-left: 10px; padding: 8px 0 0 10px; border-left: 2px solid var(--line); display: flex; flex-direction: column; gap: 4px; }
+.review-reactions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-top: 4px; }
+.review-reaction { appearance: none; display: inline-flex; align-items: center; gap: 4px; min-width: 28px; height: 24px; padding: 0 8px; border: 1px solid var(--line); border-radius: 12px; background: var(--surface); color: var(--ink); font-size: 12px; cursor: pointer; }
+.review-reaction:disabled { cursor: default; opacity: .8; }
+.review-reaction.mine { background: var(--accent-soft); border-color: var(--accent-soft-strong); color: var(--accent-text); }
+.review-reaction.add { color: var(--muted); }
+.review-reaction-count { font-weight: 600; font-variant-numeric: tabular-nums; }
+.review-progress { height: 10px; border-radius: 5px; background: var(--bg); overflow: hidden; }
+.review-progress-fill { height: 100%; background: var(--good); transition: width .2s; }
+.review-summary { display: flex; flex-direction: column; gap: 4px; }
+.review-progress-text { margin: 0; font-weight: 600; }
+.review-progress-detail { margin: 0; font-size: 12px; }
+.review-slides { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.review-slide { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 6px 0; border-bottom: 1px solid var(--line); }
+.review-slide-name { display: flex; flex-direction: column; min-width: 0; font-size: 12px; }
+.review-slide-name .review-link-button { text-align: start; }
+.review-status { max-width: 150px; }
+.review-reports { display: flex; flex-wrap: wrap; gap: 8px; }
+.review-queue { margin: 0 0 16px; }
+.review-queue h2 { font-size: 15px; margin: 0 0 8px; }
+.review-queue ul { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); }
+.review-queue-item { display: flex; flex-direction: column; gap: 6px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: inherit; text-decoration: none; }
+.review-queue-item:hover { border-color: var(--accent-soft-strong); }
+.diff-list { list-style: none; margin: 8px 0 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.diff-list .studio-muted { margin-left: 6px; }
 .review-reply.team { border-left-color: var(--accent-soft-strong); }
 .review-chip { display: inline-flex; align-items: center; max-width: 100%; height: 20px; padding: 0 8px; border-radius: 10px; background: var(--bg); color: var(--muted); font-size: 11px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .review-chip.reviewer { background: var(--accent-soft); color: var(--accent-text); }
@@ -1297,6 +1323,13 @@ a.studio-button { text-decoration: none; display: inline-flex; align-items: cent
 .editor > :is(.ribbon, .doctabs, .statusbar):has(.dialog-backdrop, .context-menu, .popover-backdrop),
 .editor-main > :has(.dialog-backdrop, .context-menu, .popover-backdrop),
 .editor-center > :not(main):has(.dialog-backdrop, .context-menu, .popover-backdrop) { z-index: 35; }
+
+/* Which language is being edited, beside the other view controls. */
+.statusbar-language { display: flex; align-items: center; gap: 6px; margin-right: 8px; }
+.statusbar-language select { height: 24px; }
+.backstage-row { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 10px; margin: 8px 0; }
+.translation-report h3 { font-size: 13.5px; margin: 10px 0 4px; }
+.translation-report ul { margin: 0; padding-left: 18px; font-size: 12.5px; max-height: 160px; overflow: auto; }
 
 /* Classic ribbon layout: the editor laid out like an Office app. Every rule
    below is scoped to `.office` (set on the editor only while the active skin

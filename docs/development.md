@@ -380,7 +380,16 @@ reviewer needs no account, and comments arrive live.
 
 ```sh
 cargo run -p scormcraft-cli -- validate course.json
+cargo run -p scormcraft-cli -- video course-folder -o course.mp4 --size 720 --captions burnt
 ```
+
+`video` plays the course in a Chromium browser on this computer and records it
+to an MP4. It needs a built player (`SCORMCRAFT_PLAYER_DIR`, or the installed
+app). How it works is at the top of `apps/cli/src/video/mod.rs`; in short, the
+real player runs with a clock that only the recorder moves, so no frame is
+dropped however slow the computer is. Its end-to-end test is skipped when there
+is no browser or no built player. Subtitles of a video block, as opposed to the
+slide's narration, aren't put in the captions file.
 
 ## API
 

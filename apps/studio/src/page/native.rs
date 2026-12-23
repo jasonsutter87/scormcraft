@@ -63,25 +63,32 @@ pub fn copy_text(text: &str) {
     run(&format!("navigator.clipboard.writeText({}).catch(() => {{}});", js_str(text)));
 }
 
+/// Ask where to save a file called `name` that is still to be made; `None`
+/// when the person changed their mind.
+#[cfg(feature = "desktop")]
+pub async fn save_path(name: &str) -> Option<std::path::PathBuf> {
+    // Development builds under test save without asking.
+    #[cfg(debug_assertions)]
+    if let Some(dir) = std::env::var_os("SCORMCRAFT_SAVE_DIR") {
+        let safe: String = name.chars().filter(|c| !matches!(c, '/' | '\\')).collect();
+        return Some(std::path::Path::new(&dir).join(safe));
+    }
+    let ext = name.rsplit_once('.').map(|(_, e)| e.to_owned());
+    let mut dialog = rfd::AsyncFileDialog::new().set_file_name(name);
+    if let Some(ext) = &ext {
+        dialog = dialog.add_filter(ext.to_uppercase(), &[ext.as_str()]);
+    }
+    dialog.save_file().await.map(|f| f.path().to_path_buf())
+}
+
 /// Ask where to save `bytes` as `name`, and save it there; whether it was
 /// saved.
 pub async fn save_file(name: &str, mime: &str, bytes: Vec<u8>) -> bool {
     let _ = mime;
     #[cfg(feature = "desktop")]
     {
-        // Development builds under test save without asking.
-        #[cfg(debug_assertions)]
-        if let Some(dir) = std::env::var_os("SCORMCRAFT_SAVE_DIR") {
-            let safe: String = name.chars().filter(|c| !matches!(c, '/' | '\\')).collect();
-            return std::fs::write(std::path::Path::new(&dir).join(safe), &bytes).is_ok();
-        }
-        let ext = name.rsplit_once('.').map(|(_, e)| e.to_owned());
-        let mut dialog = rfd::AsyncFileDialog::new().set_file_name(name);
-        if let Some(ext) = &ext {
-            dialog = dialog.add_filter(ext.to_uppercase(), &[ext.as_str()]);
-        }
-        match dialog.save_file().await {
-            Some(file) => file.write(&bytes).await.is_ok(),
+        match save_path(name).await {
+            Some(path) => std::fs::write(path, &bytes).is_ok(),
             None => false,
         }
     }

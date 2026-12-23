@@ -48,6 +48,9 @@ pub(crate) fn player_unavailable(desktop: bool, detail: &str) -> ApiError {
 #[derive(Deserialize)]
 pub struct ExportQuery {
     format: Option<String>,
+    /// One language of a course that has several: the package holds only
+    /// that one, as if the course were written in it.
+    language: Option<String>,
 }
 
 pub async fn export(
@@ -71,6 +74,18 @@ pub async fn export(
     // A course stored before a rule existed is refused here, with the reason,
     // not packaged into something the player then refuses to open.
     let course = checked(record.course).await?;
+    let (course, suffix) = match q.language.as_deref() {
+        None => (course, String::new()),
+        Some(code) => {
+            let locale = scormcraft_core::LocaleKey::try_from(code).map_err(|_| ApiError::invalid("language", "?language= must be a language code such as es or pt-BR"))?;
+            if !course.metadata.supported_locales.contains(&locale) {
+                return Err(ApiError::invalid("language", "the course has no such language"));
+            }
+            let suffix = format!("-{}", file_stem(locale.as_str()));
+            let packed = scormcraft_store::cpu(move || course.for_language(&locale)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+            (packed.ok_or_else(|| ApiError::Internal("the course could not be cut down to one language".into()))?, suffix)
+        }
+    };
 
     let media = collect_media(&s, &tenant, &course).await?;
 
@@ -85,7 +100,7 @@ pub async fn export(
     .await
     .map_err(|e| ApiError::Internal(e.to_string()))??;
 
-    let name = format!("{}-{}.zip", file_stem(&title), version.name());
+    let name = format!("{}{suffix}-{}.zip", file_stem(&title), version.name());
     let len = zip.len();
     let mut res = zip.into_response();
     let h = res.headers_mut();
@@ -109,13 +124,19 @@ pub(crate) async fn checked(course: scormcraft_core::schema::Course) -> ApiResul
 /// The files `course` refers to, read from the tenant's asset store. A
 /// reference to a file the tenant doesn't have is left out.
 pub(crate) async fn collect_media(s: &AppState, tenant: &Id, course: &scormcraft_core::schema::Course) -> ApiResult<HashMap<MediaSrc, Vec<u8>>> {
+    collect_media_where(s, tenant, course, |_| true).await
+}
+
+/// The same, for the files `want` picks only (a document of slide pictures
+/// has no use for the course's sound and video).
+pub(crate) async fn collect_media_where(s: &AppState, tenant: &Id, course: &scormcraft_core::schema::Course, want: impl Fn(&MediaSrc) -> bool) -> ApiResult<HashMap<MediaSrc, Vec<u8>>> {
     let mut media = HashMap::new();
     let mut total = 0u64;
     // Collecting the references walks the whole course, so it runs off the
     // async runtime.
     let snapshot = course.clone();
     let refs = tokio::task::spawn_blocking(move || media_refs(&snapshot)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
-    for src in refs {
+    for src in refs.into_iter().filter(|s| want(s)) {
         let Ok((_, mut reader, len)) = s.assets.open_asset_by_path(tenant, src.as_str()).await else { continue };
         total += len;
         if total > MAX_MEDIA_BYTES {

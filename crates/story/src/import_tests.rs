@@ -79,7 +79,8 @@ fn a_text_box_keeps_its_words_look_position_and_timing() {
     assert_eq!(content.get("en-US"), Some("<p style=\"margin-top:0px;margin-bottom:0px\">Big bold</p>"));
     assert_eq!(style.font_family, "Montserrat");
     assert_eq!(style.font_size, 32.0);
-    assert_eq!(style.color.as_str(), "#112233");
+    // Written in #112233, on a slide that is nearly black.
+    assert_eq!(style.color.as_str(), "#ffffff");
     assert_eq!(style.font_weight, scormcraft_core::schema::FontWeight::W700);
     assert_eq!(style.text_align, scormcraft_core::schema::TextAlign::Center);
     assert_eq!(style.vertical_align, scormcraft_core::schema::VerticalAlign::Center);
@@ -233,6 +234,25 @@ fn layout_objects_with_states_stay_on_each_slide_with_what_is_in_front_of_them()
     assert!(block(w, "Live").base.layer_order < block(w, "Front").base.layer_order);
     assert!(got.course.slides().filter(|s| s.base.slide_master_id.is_some()).count() > 1, "shared");
     assert!(got.course.check().is_ok());
+}
+
+#[test]
+fn dark_text_on_a_dark_slide_turns_white_and_the_slide_stays_dark() {
+    let with_background = |hex: &str| {
+        let layout = format!(r#"<layout g="lay-g" internalG="lay1"><bg><solidFill><clr><srgbClr val="{hex}"/></clr></solidFill></bg><shapeLst/></layout>"#);
+        with_files(|f| f.iter_mut().find(|(p, _)| p == "story/slideLayouts/slideLayout.xml").unwrap().1 = layout.into_bytes()).unwrap()
+    };
+    let color = |i: &Imported| match &block(welcome(&i.course), "Text Box").kind {
+        BlockKind::Text { style, .. } => style.color.to_string(),
+        _ => panic!("not text"),
+    };
+    let (light, dark) = (with_background("FFFFFF"), with_background("000132"));
+    assert_eq!((color(&light).as_str(), color(&dark).as_str()), ("#112233", "#ffffff"));
+    assert!(has_note(&dark, "Dark text on a dark background was made white"));
+    assert!(!has_note(&light, "was made white"));
+    let background = master(&dark.course, welcome(&dark.course)).background.as_ref().and_then(|b| b.color.as_ref());
+    assert_eq!(background.map(|c| c.as_str()), Some("#000132"));
+    assert!(dark.course.check().is_ok());
 }
 
 #[test]
@@ -615,6 +635,7 @@ fn a_curved_path_keeps_its_points_across_its_box() {
     let got = with_paths(custom, "", "");
     let m = block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].clone();
     assert_eq!(m.kind, scormcraft_core::schema::MotionPathType::Custom);
+    assert!(m.smooth, "Storyline's curve tool draws a smooth curve");
     assert_eq!(m.easing, Easing::EaseOut);
     assert_eq!(m.duration, 1500.0);
     let at = |p: &scormcraft_core::schema::Position| (p.x, p.y);
@@ -622,6 +643,35 @@ fn a_curved_path_keeps_its_points_across_its_box() {
     assert_eq!(at(&m.points.as_ref().unwrap()[0]), (0.0, 150.0));
     assert_eq!(at(m.end_position.as_ref().unwrap()), (200.0, 250.0));
     assert!(!has_note(&got, "customPath"));
+}
+
+#[test]
+fn a_custom_path_that_is_not_a_curve_keeps_its_corners() {
+    let square = r#"<customPath g="pa" shapeG="b2" aniDur="PT1S" relativeStart="true" pathType="square"><loc l="0" t="0" r="100" b="100"/>
+      <pts><pt x="0" y="0"/><pt x="1" y="0"/><pt x="1" y="1"/></pts></customPath>"#;
+    let got = with_paths(square, "", "");
+    assert!(!block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].smooth);
+}
+
+#[test]
+fn a_path_that_plays_back_by_itself_comes_over() {
+    let got = with_paths(&LINE.replace(r#"autoReverse="false""#, r#"autoReverse="true""#), MOVE_ON_CLICK, WHEN_DONE);
+    let m = block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].clone();
+    assert!(m.auto_reverse && !m.reverse);
+    assert_eq!((m.duration, m.total_duration()), (2000.0, 4000.0));
+    assert!(!has_note(&got, "play once"), "{:?}", got.notes);
+}
+
+#[test]
+fn arc_circle_and_loop_paths_keep_their_kind_and_ends() {
+    use scormcraft_core::schema::MotionPathType::{Arc, Circle, Loop};
+    for (tag, kind) in [("arcPath", Arc), ("circlePath", Circle), ("loopPath", Loop)] {
+        let got = with_paths(&LINE.replace("linePath", tag), "", "");
+        let m = block(slide(&got.course, "Second"), "Mover").base.motion_paths[0].clone();
+        assert_eq!((m.kind, m.smooth), (kind, false), "{tag}");
+        assert_eq!((m.end_position.as_ref().unwrap().x, m.end_position.as_ref().unwrap().y), (120.0, 176.0), "{tag}");
+        assert!(got.course.check().is_ok(), "{tag}");
+    }
 }
 
 #[test]
