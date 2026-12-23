@@ -592,6 +592,17 @@ fn HitBox(
     }
 }
 
+/// Copy how `block` looks, as CSS. The menu closes before the copy is done.
+fn copy_css(doc: Doc, block: &Block) {
+    let copying = crate::page::copy_text(&styles::css(&doc.course.peek(), block));
+    dioxus::core::spawn_forever(async move {
+        if !copying.await {
+            let mut error = doc.last_error;
+            error.set(Some(tr("Couldn't copy").into()));
+        }
+    });
+}
+
 /// Right-click commands for the selection.
 #[component]
 fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
@@ -661,7 +672,7 @@ fn BlockMenu(x: f64, y: f64, on_close: EventHandler<()>) -> Element {
                 }
                 hr {}
             }
-            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| if let [b] = actions::selected_blocks(doc).as_slice() { crate::page::copy_text(&styles::css(&doc.course.peek(), b)) }), {tr("Copy as CSS")} }
+            button { r#type: "button", role: "menuitem", disabled: !one, onclick: move |_| run(&|| if let [b] = actions::selected_blocks(doc).as_slice() { copy_css(doc, b) }), {tr("Copy as CSS")} }
             button { r#type: "button", role: "menuitem", onclick: move |_| { ui.show(crate::editor::dock::PanelId::Format); on_close.call(()); }, {tr("Format…")} }
         }
     }

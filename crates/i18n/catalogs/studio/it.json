@@ -423,6 +423,7 @@
   "Couldn't apply that change": "Impossibile applicare la modifica",
   "Couldn't change it: {reason}": "Impossibile modificarlo: {reason}",
   "Couldn't check for updates. Try again later.": "Impossibile cercare aggiornamenti. Riprova più tardi.",
+  "Couldn't copy": "Impossibile copiare",
   "Couldn't delete: {error}": "Impossibile eliminare: {error}",
   "Couldn't import {file}: {reason}": "Impossibile importare {file}: {reason}",
   "Couldn't keep {file}: {why}": "Impossibile conservare {file}: {why}",
