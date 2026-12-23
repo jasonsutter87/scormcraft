@@ -268,7 +268,10 @@ fn save_captions(out: &Path, captions: &str) -> Result<PathBuf, String> {
                 return Ok(path);
             }
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
-                if std::fs::read_to_string(&path).is_ok_and(|there| there == captions) {
+                // Only an ordinary file of the same length is worth reading:
+                // a link or a pipe with this name could go on for ever.
+                let same_size = std::fs::symlink_metadata(&path).is_ok_and(|m| m.is_file() && m.len() == captions.len() as u64);
+                if same_size && std::fs::read_to_string(&path).is_ok_and(|there| there == captions) {
                     return Ok(path);
                 }
                 let stem = out.file_stem().unwrap_or_default().to_string_lossy();

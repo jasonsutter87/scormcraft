@@ -31,6 +31,8 @@ const MAX_PLAYER_BYTES: u64 = 256 * 1024 * 1024;
 /// Where the studio's own course packages keep the course and its files.
 const PACKAGE_COURSE: &str = "scormcraft/course.json";
 const PACKAGE_MEDIA: &str = "scormcraft/media/";
+/// The same, in packages made when the app was called Podium.
+const LEGACY_PACKAGE_MEDIA: &str = "podium/media/";
 
 /// A course folder, or a course file given directly (its folder is then the
 /// file's own).
@@ -55,7 +57,14 @@ impl Folder {
     pub fn load(&self) -> Result<Course, String> {
         let json = read_capped(&self.file, MAX_COURSE_BYTES)?;
         let json = String::from_utf8(json).map_err(|_| format!("{}: not UTF-8 text", self.file.display()))?;
-        Course::from_json(&json).map_err(|e| format!("{} is not a valid course:\n{}", self.file.display(), describe(&e)))
+        let course = Course::from_json(&json).map_err(|e| format!("{} is not a valid course:\n{}", self.file.display(), describe(&e)))?;
+        // In a package that was unzipped, the files are beside the course all
+        // the same, but it refers to them from the top of the package.
+        let mut value = serde_json::to_value(&course).map_err(|e| e.to_string())?;
+        if !unpackage(&mut value) {
+            return Ok(course);
+        }
+        Course::from_value(value).map_err(|e| format!("{} is not a valid course:\n{}", self.file.display(), describe(&e)))
     }
 
     /// Check `course` and write it, replacing the file in one step.
@@ -412,6 +421,22 @@ fn repoint(v: &mut serde_json::Value, present: &HashSet<&str>) {
     }
 }
 
+/// `scormcraft/media/x` → `media/x`: [`repoint`] undone. Whether there was any.
+fn unpackage(v: &mut serde_json::Value) -> bool {
+    match v {
+        serde_json::Value::String(s) => match s.strip_prefix(PACKAGE_MEDIA).or_else(|| s.strip_prefix(LEGACY_PACKAGE_MEDIA)) {
+            Some(rest) => {
+                *s = format!("{MEDIA_DIR}{rest}");
+                true
+            }
+            None => false,
+        },
+        serde_json::Value::Array(a) => a.iter_mut().map(unpackage).filter(|found| *found).count() > 0,
+        serde_json::Value::Object(o) => o.values_mut().map(unpackage).filter(|found| *found).count() > 0,
+        _ => false,
+    }
+}
+
 /// Write `bytes` to `out` (checked with [`check_output`]) in one step.
 pub fn write_new(out: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
@@ -493,6 +518,24 @@ mod tests {
         std::fs::write(d.join("big"), vec![0u8; 100]).unwrap();
         assert!(read_capped(&d.join("big"), 10).unwrap_err().contains("too large"));
         assert_eq!(read_capped(&d.join("big"), 100).unwrap().len(), 100);
+    }
+
+    #[test]
+    fn an_unzipped_package_finds_its_files() {
+        let d = scratch("unzipped");
+        let mut v: serde_json::Value = serde_json::from_str(include_str!("../../../examples/courses/phishing-awareness.json")).unwrap();
+        for (i, prefix) in ["", "scormcraft/", "podium/"].iter().enumerate() {
+            v["scenes"][0]["slides"][i]["audio"] = serde_json::json!({ "src": { "en": format!("{prefix}media/{i}.wav") } });
+        }
+        std::fs::write(d.join(COURSE_FILE), v.to_string()).unwrap();
+        std::fs::create_dir(d.join("media")).unwrap();
+        for i in 0..3 {
+            std::fs::write(d.join(format!("media/{i}.wav")), b"x").unwrap();
+        }
+        let f = Folder::at(d.to_str().unwrap());
+        let mut found: Vec<String> = f.media(&f.load().unwrap()).unwrap().keys().map(|k| k.to_string()).collect();
+        found.sort();
+        assert_eq!(found, ["media/0.wav", "media/1.wav", "media/2.wav"]);
     }
 
     #[test]

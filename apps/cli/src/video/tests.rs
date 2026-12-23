@@ -70,6 +70,11 @@ fn captions_are_never_written_through_a_link() {
     let path = save_captions(&dir.join("a.mp4"), "one").unwrap();
     assert_eq!(path, dir.join("a-2.srt"));
     assert!(!elsewhere.exists());
+    // Nor read through one, or from a pipe nobody writes to.
+    std::fs::remove_file(dir.join("a-2.srt")).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", dir.join("a-2.srt")).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(dir.join("a-3.srt")).status().unwrap().success());
+    assert_eq!(save_captions(&dir.join("a.mp4"), "one").unwrap(), dir.join("a-4.srt"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
