@@ -560,6 +560,9 @@ pub struct CourseApprovals {
 #[serde(rename_all = "camelCase")]
 pub struct SetApprovalRequest {
     pub status: ApprovalStatus,
+    /// The revision being looked at. If the slide has changed since, the
+    /// status is refused (409): it would be about a slide nobody looked at.
+    pub revision: u64,
 }
 
 /// A course that has something waiting on review.

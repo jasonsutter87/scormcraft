@@ -411,6 +411,16 @@ fn file_url(path: &Path) -> String {
     url
 }
 
+/// Set up a new browser profile so that WebRTC may only go through a proxy or
+/// TCP. It is the one way out that asks neither `--host-resolver-rules` nor a
+/// page's policy: a script in a course could send UDP to any address with it.
+/// The setting holds for every page and frame, whatever process it runs in.
+fn offline_calls(profile: &Path) -> std::io::Result<()> {
+    let dir = profile.join("Default");
+    std::fs::create_dir_all(&dir)?;
+    std::fs::write(dir.join("Preferences"), json!({ "webrtc": { "ip_handling_policy": "disable_non_proxied_udp" } }).to_string())
+}
+
 /// Open `html` in `browser`, `width` wide, and take the whole page, down to
 /// `max_height`.
 fn photograph(browser: &Path, html: &str, width: u32, max_height: u32) -> Result<Picture, String> {
@@ -444,6 +454,7 @@ impl Session {
     fn start(browser: &Path, more: &[&str]) -> Result<Self, String> {
         let dir = Scratch::new()?;
         let profile = dir.0.join("profile");
+        offline_calls(&profile).map_err(|e| format!("{}: {e}", profile.display()))?;
         let mut command = Command::new(browser);
         command
             .args(["--headless=new", "--disable-gpu", "--hide-scrollbars", "--no-first-run", "--no-default-browser-check", "--disable-extensions", "--disable-sync", "--mute-audio"])
@@ -675,6 +686,31 @@ mod tests {
     fn html(course: &Course, slide: &str, view: StillView) -> String {
         let (shots, _) = pick(course, Some(slide), None, 1).unwrap();
         page(course.clone(), shots, view, 1.0, &[]).unwrap()
+    }
+
+    /// WebRTC asks neither the browser's address rules nor a page's policy.
+    #[test]
+    fn a_script_in_an_embed_reaches_nothing_over_udp() {
+        let Some(browser) = browser() else { return };
+        let ear = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
+        ear.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+        let port = ear.local_addr().unwrap().port();
+        let call = format!(
+            "<script>const c = new RTCPeerConnection({{ iceServers: [{{ urls: 'stun:127.0.0.1:{port}' }}, {{ urls: 'turn:127.0.0.1:{port}?transport=udp', username: 'u', credential: 'p' }}] }}); \
+             c.createDataChannel('a'); c.createOffer().then((o) => c.setLocalDescription(o)).then(() => {{ document.title = 'called'; parent.postMessage('called', '*'); }})</script>"
+        );
+        // In a frame of its own, as an embed is, and in the page itself.
+        let html = format!(
+            "<!DOCTYPE html><script>window.calls = 0; addEventListener('message', () => window.calls++)</script><iframe sandbox='allow-scripts' srcdoc=\"{}\"></iframe>{}",
+            call.replace('&', "&amp;").replace('"', "&quot;"),
+            call.replace("parent.postMessage('called', '*')", "window.calls++")
+        );
+        let mut session = Session::open_moving(&browser).unwrap();
+        session.show(&html).unwrap();
+        let heard = ear.recv(&mut [0; 2000]);
+        let calls = session.devtools.ask("Runtime.evaluate", json!({ "expression": "window.calls", "returnByValue": true })).unwrap();
+        assert_eq!(calls["result"]["value"], 2, "both scripts tried");
+        assert!(heard.is_err(), "something was sent");
     }
 
     #[test]

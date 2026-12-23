@@ -110,9 +110,23 @@ pub async fn set_approval(
         ApprovalStatus::Draft | ApprovalStatus::InReview => Permission::EditCourses,
     };
     authed.require(&s, &tenant, needed).await?;
-    let doc = s.db.get_course(&tenant, &course).await?.course;
+    let rec = s.db.get_course(&tenant, &course).await?;
+    let (current, doc) = (rec.revision, rec.course);
     let found = doc.find_slide(&slide).ok_or_else(|| ApiError::invalid("slideId", "is not a slide of this course"))?;
-    s.db.set_slide_status(&tenant, &course, &slide, req.status, &fingerprint(found), &authed.user).await?;
+    let print = fingerprint(found);
+    if req.revision != current {
+        // Saved since they opened it. That is fine if this slide is the same;
+        // a revision no longer kept can't show that it is.
+        let seen = match s.db.get_revision(&tenant, &course, req.revision).await {
+            Ok(c) => c.find_slide(&slide).map(fingerprint),
+            Err(scormcraft_store::StoreError::NotFound) => None,
+            Err(e) => return Err(e.into()),
+        };
+        if seen.as_ref() != Some(&print) {
+            return Err(ApiError::Conflict { current });
+        }
+    }
+    s.db.set_slide_status(&tenant, &course, &slide, req.status, &print, &authed.user).await?;
     let rows = s.db.slide_approvals(&tenant, &course).await?;
     Ok(Json(view_of(doc, rows).await?))
 }
@@ -121,6 +135,7 @@ pub async fn set_approval(
 /// need something first.
 pub async fn queue(State(s): State<AppState>, authed: Authed, Path(tenant): Path<Id>) -> ApiResult<Json<Page<ReviewQueueItem>>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
+    s.limits.review_read.take(authed.user.id.as_str())?;
     let mut ids: Vec<Id> = s.db.courses_in_review(&tenant, MAX_QUEUE_COURSES as u32).await?;
     let open: HashMap<Id, u64> = s.db.comment_counts(&tenant, &authed.user.id).await?.into_iter().map(|c| (c.course_id, c.open)).collect();
     for (id, n) in &open {
@@ -169,6 +184,7 @@ pub async fn compare(
     ApiQuery(q): ApiQuery<CompareQuery>,
 ) -> ApiResult<Json<RevisionDiff>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
+    s.limits.review_read.take(authed.user.id.as_str())?;
     let from = s.db.get_revision(&tenant, &course, q.from).await?;
     let to = s.db.get_revision(&tenant, &course, q.to).await?;
     let diff = scormcraft_store::cpu(move || diff(&from, &to, q.from, q.to)).await.map_err(|e| ApiError::Internal(e.to_string()))?;

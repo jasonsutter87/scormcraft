@@ -56,6 +56,11 @@ pub struct Limits {
     pub export_per_user: Rate,
     /// Comments written through one review link, which needs no account.
     pub review_comment_per_link: Rate,
+    /// Comments and reactions by one signed-in user.
+    pub comment_per_user: Rate,
+    /// Looks at the review queue, a review report or a comparison by one
+    /// user. The queue reads and parses up to a hundred courses.
+    pub review_read_per_user: Rate,
     /// Emails SCORMCraft sends on one user's say (review links, invitations):
     /// anyone can sign up, so SCORMCraft must not become a free mail relay.
     pub mail_per_user: Rate,
@@ -101,6 +106,8 @@ impl Default for Limits {
             voiceover_per_user: Rate::new(10, MINUTE),
             export_per_user: Rate::new(10, MINUTE),
             review_comment_per_link: Rate::new(30, 10 * MINUTE),
+            comment_per_user: Rate::new(120, MINUTE),
+            review_read_per_user: Rate::new(30, MINUTE),
             mail_per_user: Rate::new(20, 60 * MINUTE),
             mail_per_tenant: Rate::new(200, 24 * 60 * MINUTE),
             mail_per_recipient: Rate::new(5, 24 * 60 * MINUTE),
@@ -208,6 +215,8 @@ pub struct Limiters {
     pub voiceover: Limiter,
     pub export: Limiter,
     pub review_comment: Limiter,
+    pub comment: Limiter,
+    pub review_read: Limiter,
     review_view_link: Limiter,
     review_view_ip: Limiter,
     upload_user: Limiter,
@@ -284,6 +293,8 @@ impl Limiters {
             voiceover: Limiter::new(l.voiceover_per_user),
             export: Limiter::new(l.export_per_user),
             review_comment: Limiter::new(l.review_comment_per_link),
+            comment: Limiter::new(l.comment_per_user),
+            review_read: Limiter::new(l.review_read_per_user),
             review_view_link: Limiter::new(l.review_view_per_link),
             review_view_ip: Limiter::new(l.review_view_per_ip),
             upload_user: Limiter::new(l.upload_per_user),

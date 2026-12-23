@@ -336,8 +336,8 @@ pub async fn approvals(tenant: &Id, course: &Id) -> ApiResult<CourseApprovals> {
     get(&format!("{}/{course}/approvals", courses(tenant))).await
 }
 
-pub async fn set_approval(tenant: &Id, course: &Id, slide: &Id, status: ApprovalStatus) -> ApiResult<CourseApprovals> {
-    send_json("PUT", format!("{}/{course}/slides/{slide}/approval", courses(tenant)), &SetApprovalRequest { status }).await
+pub async fn set_approval(tenant: &Id, course: &Id, slide: &Id, status: ApprovalStatus, revision: u64) -> ApiResult<CourseApprovals> {
+    send_json("PUT", format!("{}/{course}/slides/{slide}/approval", courses(tenant)), &SetApprovalRequest { status, revision }).await
 }
 
 /// Courses waiting on review, most urgent first.

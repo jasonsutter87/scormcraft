@@ -256,17 +256,28 @@ fn save(out: &Path, mut tracks: Vec<mp4::Track>) -> Result<(), String> {
 
 /// Write the captions beside `out`, under its name. A file that is there and
 /// says something else stays (someone may have corrected it by hand), and
-/// these get a number.
+/// these get a number. Always a new file: a link with that name, even one
+/// that leads nowhere, is passed over and not written through.
 fn save_captions(out: &Path, captions: &str) -> Result<PathBuf, String> {
     let mut path = out.with_extension("srt");
     let mut n = 2;
-    while path.exists() && std::fs::read_to_string(&path).ok().as_deref() != Some(captions) {
-        let stem = out.file_stem().unwrap_or_default().to_string_lossy();
-        path = out.with_file_name(format!("{stem}-{n}.srt"));
-        n += 1;
+    loop {
+        match File::options().write(true).create_new(true).open(&path) {
+            Ok(mut f) => {
+                f.write_all(captions.as_bytes()).map_err(|e| format!("{}: {e}", path.display()))?;
+                return Ok(path);
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {
+                if std::fs::read_to_string(&path).is_ok_and(|there| there == captions) {
+                    return Ok(path);
+                }
+                let stem = out.file_stem().unwrap_or_default().to_string_lossy();
+                path = out.with_file_name(format!("{stem}-{n}.srt"));
+                n += 1;
+            }
+            Err(e) => return Err(format!("{}: {e}", path.display())),
+        }
     }
-    std::fs::write(&path, captions).map_err(|e| format!("{}: {e}", path.display()))?;
-    Ok(path)
 }
 
 // ---------------------------------------------------------------------------
@@ -285,8 +296,10 @@ impl<'a> Tab<'a> {
         let attached = tab.ask("Target.attachToTarget", json!({ "targetId": made["targetId"], "flatten": true }))?;
         tab.session.devtools.session = attached["sessionId"].as_str().map(str::to_owned);
         tab.ask("Page.enable", json!({}))?;
-        // Every request stops here: the course's files are answered, and
-        // anything else is refused.
+        // The page's requests stop here: the course's files are answered, and
+        // anything else is refused. An embedded page can run in a process of
+        // its own, whose requests aren't seen here; `Session::start` is what
+        // keeps those from leaving the computer.
         tab.ask("Fetch.enable", json!({ "patterns": [{ "urlPattern": "*" }] }))?;
         Ok(tab)
     }
@@ -725,7 +738,7 @@ fn captions(course: &Course, taped: &Taped) -> String {
         for c in cues.into_iter().flatten() {
             let (a, b) = (from + c.start, (from + c.end).min(end));
             // An empty line ends a caption, so it can't have one inside.
-            let text = c.text.lines().map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+            let text = c.text.split(['\n', '\r']).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
             if a >= b || text.is_empty() {
                 continue;
             }
