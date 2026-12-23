@@ -353,6 +353,15 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .studio-choices input[type=text] { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r); }
 .studio-choices button { appearance: none; border: 0; background: none; border-radius: var(--r-sm); cursor: pointer; color: var(--muted); }
 .studio-choices button:hover { background: var(--hover); }
+/* A background layer: its name and buttons on one line, its settings two to a row below. */
+.studio-choices.background-layers { padding: 0; list-style: none; gap: 10px; }
+.background-layers li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; padding: 8px; border: 1px solid var(--line-soft); border-radius: var(--r); }
+.background-layers li > .wide, .background-layer-head { grid-column: 1 / -1; }
+.background-layers li > .studio-field select { max-width: none; }
+.background-layer-head { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.background-layer-head strong { flex: 1; min-width: 0; }
+.background-layer-head button { width: 24px; height: 24px; flex: none; }
+.background-layer-add { display: flex; flex-wrap: wrap; gap: 4px; }
 .studio-rename { width: 100%; height: 26px; padding: 0 6px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-ring); }
 
 /* Status bar */
