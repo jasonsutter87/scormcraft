@@ -57,11 +57,16 @@ pub fn select_text(selector: &str) {
     }
 }
 
-/// Put `text` on the clipboard.
-#[cfg_attr(feature = "try", allow(dead_code))] // only the review link's Copy button uses it
-pub fn copy_text(text: &str) {
-    if let Some(w) = web_sys::window() {
-        let _ = w.navigator().clipboard().write_text(text);
+/// Put `text` on the clipboard; whether it got there. The browser is asked
+/// at once, while the click that wants it still counts.
+pub fn copy_text(text: &str) -> impl std::future::Future<Output = bool> + 'static {
+    // Over plain HTTP a page has no clipboard at all.
+    let asked = web_sys::window().filter(|w| w.is_secure_context()).map(|w| w.navigator().clipboard().write_text(text));
+    async move {
+        match asked {
+            Some(p) => wasm_bindgen_futures::JsFuture::from(p).await.is_ok(),
+            None => false,
+        }
     }
 }
 

@@ -605,15 +605,7 @@ fn Reviewers() -> Element {
 #[component]
 fn NewLink(created: ReviewLinkCreated, on_close: EventHandler<()>) -> Element {
     let url = api::review_url(&created.path);
-    let mut copied = use_signal(|| false);
     let who = created.link.reviewer_name.clone();
-    let copy = {
-        let url = url.clone();
-        move |_| {
-            crate::page::copy_text(&url);
-            copied.set(true);
-        }
-    };
     rsx! {
         div { class: "review-made", role: "status",
             if created.emailed {
@@ -623,7 +615,7 @@ fn NewLink(created: ReviewLinkCreated, on_close: EventHandler<()>) -> Element {
             }
             div { class: "review-url",
                 input { r#type: "text", readonly: true, value: "{url}", "aria-label": tr("Review link"), onfocus: move |_| select_review_url() }
-                button { r#type: "button", class: "studio-button small", onclick: copy, if copied() { {tr("Copied")} } else { {tr("Copy")} } }
+                crate::copy_button::CopyButton { text: url.clone(), class: "studio-button small" }
             }
             p { class: "studio-muted", {tr("It's shown only now. If it's lost, make a new one below.")} }
             button { r#type: "button", class: "review-link-button", onclick: move |_| on_close.call(()), {tr("Done")} }

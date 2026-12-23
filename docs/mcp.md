@@ -37,7 +37,9 @@ SCORMCraft open while the assistant works.
 
 On **Windows** and **Linux** the program is wherever SCORMCraft is installed: the
 AI assistants dialog shows the exact path and command for your computer, ready to
-copy. For the Linux AppImage it is the `.AppImage` file itself, so keep it where it
+copy. On Windows that is usually
+`C:\Program Files\ScormcraftStudio\scormcraft-studio.exe`, and the Start menu lists
+the app as *ScormcraftStudio*. For the Linux AppImage it is the `.AppImage` file itself, so keep it where it
 is (or update the config if you move it).
 
 ### From source

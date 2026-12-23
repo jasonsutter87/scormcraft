@@ -57,10 +57,31 @@ pub fn select_text(selector: &str) {
     run(&format!("const el = document.querySelector({}); if (el) {{ el.focus(); if (el.select) el.select(); }}", js_str(selector)));
 }
 
-/// Put `text` on the clipboard.
-#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // only the review link's Copy button uses it
-pub fn copy_text(text: &str) {
-    run(&format!("navigator.clipboard.writeText({}).catch(() => {{}});", js_str(text)));
+/// Put `text` on the clipboard; whether it got there. The system is asked, not
+/// the web view, which has no clipboard where the app's page doesn't count as
+/// a secure one (Windows).
+pub fn copy_text(text: &str) -> impl std::future::Future<Output = bool> + 'static {
+    std::future::ready(copy(text))
+}
+
+#[cfg(feature = "desktop")]
+fn copy(text: &str) -> bool {
+    // Kept open: on Linux the program that copied is asked for the text when
+    // it is pasted.
+    thread_local! {
+        static CLIPBOARD: std::cell::RefCell<Option<arboard::Clipboard>> = const { std::cell::RefCell::new(None) };
+    }
+    CLIPBOARD.with_borrow_mut(|c| {
+        if c.is_none() {
+            *c = arboard::Clipboard::new().ok();
+        }
+        c.as_mut().is_some_and(|c| c.set_text(text).is_ok())
+    })
+}
+
+#[cfg(not(feature = "desktop"))]
+fn copy(_: &str) -> bool {
+    false
 }
 
 /// Ask where to save a file called `name` that is still to be made; `None`

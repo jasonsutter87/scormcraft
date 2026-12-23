@@ -9,6 +9,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 ### Fixed
 
 - **Background layer settings have room.** In the Format pane, a layer's pattern, colour, scale, angle and opacity were squeezed onto one line; each now has its own labelled field.
+- **Copy buttons copy in the Windows app** (#51). The AI assistants setup, review links and Copy as CSS said "Copied" and copied nothing. They now use the system's clipboard, and say so when a copy doesn't work.
 - **A review document stops adding slide pictures at 256 MB** and says how many it left out, so a course with thousands of picture-filled layers can't use up the computer's memory.
 
 ### Security
