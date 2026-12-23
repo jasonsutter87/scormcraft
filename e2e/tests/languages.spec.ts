@@ -1,4 +1,4 @@
-import { test, expect, fixture, importCourse, sample } from './helpers';
+import { test, expect, fixture, importCourse, sample, savedCourse, waitSaved } from './helpers';
 import { request } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
@@ -114,4 +114,48 @@ test('in an LMS the session goes on in the new language, and is finished once', 
   await expect(page.getByRole('combobox', { name: 'Idioma' })).toHaveValue('es');
   await expect(page.getByText('¿Puede ser phishing?')).toBeVisible();
   await expect(page.getByText('Intento 1')).toBeVisible();
+});
+
+/** A quiet recording, `seconds` long. */
+function recording(seconds: number): Buffer {
+  const rate = 8000, data = Buffer.alloc(rate * seconds * 2);
+  for (let i = 0; i < data.length / 2; i++) data.writeInt16LE(Math.round(Math.sin(i / 5) * 3000), i * 2);
+  const head = Buffer.alloc(44);
+  head.write('RIFF', 0); head.writeUInt32LE(36 + data.length, 4); head.write('WAVEfmt ', 8); head.writeUInt32LE(16, 16);
+  head.writeUInt16LE(1, 20); head.writeUInt16LE(1, 22); head.writeUInt32LE(rate, 24); head.writeUInt32LE(rate * 2, 28);
+  head.writeUInt16LE(2, 32); head.writeUInt16LE(16, 34); head.write('data', 36); head.writeUInt32LE(data.length, 40);
+  return Buffer.concat([head, data]);
+}
+
+test('each language has its own voiceover, and removing one leaves the other', async ({ page }) => {
+  const id = await importCourse(translated());
+  await page.goto(`/courses/${id}`);
+  await page.getByRole('button', { name: /^Slide 1:/ }).click();
+  await page.getByRole('button', { name: /Narration and subtitles for this slide/ }).click();
+  const vo = page.getByRole('dialog', { name: 'Voiceover' });
+  const language = vo.getByRole('combobox', { name: 'Language of the voiceover' });
+  const upload = async (seconds: number) => {
+    await vo.getByRole('tab', { name: 'Upload a recording' }).click();
+    await vo.getByLabel('Choose a recording').setInputFiles({ name: `take-${seconds}.wav`, mimeType: 'audio/wav', buffer: recording(seconds) });
+  };
+  await expect(language).toHaveValue('en');
+  await upload(2);
+  await expect(vo.getByText(/^Recording · /)).toBeVisible();
+  await language.selectOption('es');
+  await expect(vo.getByText(/No recording in this language yet, so learners hear the one in English/)).toBeVisible();
+  await upload(5);
+  await expect(vo.getByText(/No recording in this language yet/)).toHaveCount(0);
+  await waitSaved(page);
+  const audio = async () => (await savedCourse(id)).course.scenes[0].slides[0].audio;
+  const both = await audio();
+  expect(Object.keys(both.src)).toEqual(['en', 'es']);
+  expect(both.src.en).not.toBe(both.src.es);
+  expect([Math.round(both.durationMs / 1000), Math.round(both.lengths.es / 1000)]).toEqual([2, 5]);
+  if (process.env.LANG_SHOT) await page.screenshot({ path: process.env.LANG_SHOT.replace('.png', '-voice.png') });
+
+  await vo.getByRole('button', { name: 'Remove' }).click();
+  await expect(vo.getByText(/learners hear the one in English/)).toBeVisible();
+  await waitSaved(page);
+  await expect.poll(async () => Object.keys((await audio()).src)).toEqual(['en']);
+  expect((await audio()).lengths).toBeUndefined();
 });

@@ -25,6 +25,7 @@ use super::icons::Icon;
 use super::ui::Ui;
 use super::Doc;
 use crate::i18n::tr;
+use crate::trf;
 
 /// How often the playhead follows the recording while it plays, in ms.
 const TICK_MS: u32 = 33;
@@ -100,9 +101,9 @@ impl Vo {
     }
 }
 
-/// The recording for `locale`, else any.
-fn recording(audio: &SlideAudio, locale: &LocaleKey) -> Option<MediaSrc> {
-    audio.src.get(locale).or_else(|| audio.src.values().next()).cloned()
+/// The recording for `locale`, else the course's own language's, else any.
+fn recording(audio: &SlideAudio, locale: &LocaleKey, own: &LocaleKey) -> Option<MediaSrc> {
+    audio.src.get(locale).or_else(|| audio.src.get(own)).or_else(|| audio.src.values().next()).cloned()
 }
 
 fn media_url(doc: Doc, src: &MediaSrc) -> String {
@@ -149,13 +150,11 @@ fn VoiceoverWindow() -> Element {
     let doc = use_context::<Doc>();
     let mut ui = use_context::<Ui>();
     let course_locale = doc.course.peek().metadata.language.clone();
-    let initial_script = use_hook(|| {
-        let slide = doc.current_slide();
-        let generated = slide.as_ref().and_then(|s| s.base.audio.as_ref()).and_then(|a| a.generated.get(&course_locale).map(|g| g.text.clone()));
-        generated.or_else(|| slide.and_then(|s| s.base.notes).map(|n| strip_tags(&n))).unwrap_or_default()
-    });
+    // It opens in the language being edited.
+    let first = use_hook(|| LocaleKey::try_from(doc.locale()).unwrap_or_else(|_| course_locale.clone()));
+    let initial_script = use_hook(|| script_for(doc, &first));
     let vo = use_context_provider(|| Vo {
-        locale: Signal::new(course_locale),
+        locale: Signal::new(first),
         peaks: Signal::new(None),
         decoded: Signal::new(None),
         narration: Signal::new(None),
@@ -173,7 +172,7 @@ fn VoiceoverWindow() -> Element {
     let slide = doc.current_slide();
     let audio = slide.as_ref().and_then(|s| s.base.audio.clone());
     let locale = (vo.locale)();
-    let src = audio.as_ref().and_then(|a| recording(a, &locale));
+    let src = audio.as_ref().and_then(|a| recording(a, &locale, &course_locale));
     let url = src.as_ref().map(|s| media_url(doc, s));
 
     // Load the recording whenever it changes, and stop the old one.
@@ -243,12 +242,18 @@ fn VoiceoverWindow() -> Element {
         ui.voiceover.set(false);
         doc.seal();
     };
-    let duration = audio.as_ref().and_then(|a| a.duration_ms).or_else(|| match &*vo.peaks.read() {
+    let duration = audio.as_ref().and_then(|a| a.length_in(&locale, &course_locale)).or_else(|| match &*vo.peaks.read() {
         Some(Ok(p)) => Some(p.duration_ms()),
         _ => None,
     });
     let cues = audio.as_ref().and_then(|a| a.captions.get(&locale).cloned()).unwrap_or_default();
     let title = slide.as_ref().map(|s| s.base.name.clone()).unwrap_or_default();
+    let locales = doc.course.read().metadata.supported_locales.clone();
+    // The language whose recording is heard, when this one has none.
+    let borrowed = audio.as_ref().filter(|a| locales.len() > 1 && !a.src.contains_key(&locale)).and_then(|a| {
+        let l = Some(&course_locale).filter(|l| a.src.contains_key(l)).or_else(|| a.src.keys().next())?;
+        Some(scormcraft_translate::language_name(l.as_str()).map_or_else(|| l.to_string(), str::to_owned))
+    });
 
     rsx! {
         div { class: "dialog-backdrop", onclick: close,
@@ -280,12 +285,38 @@ fn VoiceoverWindow() -> Element {
                         {tr("Voiceover")}
                         span { class: "vo-title-slide", "{title}" }
                     }
+                    if locales.len() > 1 {
+                        label { class: "vo-language",
+                            span { {tr("Language")} }
+                            select { "aria-label": tr("Language of the voiceover"), disabled: (vo.busy)().is_some(),
+                                onchange: move |e: FormEvent| {
+                                    let Ok(to) = LocaleKey::try_from(e.value()) else { return };
+                                    let mut vo = vo;
+                                    vo.pause();
+                                    doc.seal();
+                                    vo.selection.set(None);
+                                    vo.chosen.set(None);
+                                    vo.error.set(None);
+                                    vo.script.set(script_for(doc, &to));
+                                    vo.locale.set(to);
+                                },
+                                for l in locales.iter() {
+                                    option { key: "{l}", value: "{l}", lang: "{l}", selected: *l == locale, {scormcraft_translate::language_name(l.as_str()).map_or_else(|| l.to_string(), |n| format!("{n} ({l})"))} }
+                                }
+                            }
+                        }
+                    }
                     button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: close,
                         Icon { name: "close", size: 18 }
                     }
                 }
                 div { class: "vo-body",
-                    source::Source { audio: audio.clone() }
+                    for key in [locale.to_string()] {
+                        source::Source { key: "{key}", audio: audio.clone() }
+                    }
+                    if let Some(l) = &borrowed {
+                        p { class: "studio-muted", role: "status", {trf!("No recording in this language yet, so learners hear the one in {language}. Subtitles you add here are in this language.", language = l)} }
+                    }
                     if let Some(msg) = (vo.error)() {
                         div { class: "vo-error", role: "alert",
                             Icon { name: "warning", size: 16 }
@@ -312,6 +343,15 @@ fn VoiceoverWindow() -> Element {
             }
         }
     }
+}
+
+/// What the narrator says in `locale`: the script its recording was made from,
+/// else the slide's notes, which are in the course's own language.
+fn script_for(doc: Doc, locale: &LocaleKey) -> String {
+    let slide = doc.current_slide();
+    let generated = slide.as_ref().and_then(|s| s.base.audio.as_ref()).and_then(|a| a.generated.get(locale).map(|g| g.text.clone()));
+    let notes = || slide.and_then(|s| s.base.notes).filter(|_| *locale == doc.course.peek().metadata.language);
+    generated.or_else(|| notes().map(|n| strip_tags(&n))).unwrap_or_default()
 }
 
 /// Slide notes may hold markup; the script is plain text.
