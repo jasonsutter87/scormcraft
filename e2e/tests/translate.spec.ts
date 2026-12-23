@@ -73,7 +73,7 @@ test('a new text box starts in the course\'s own language, so it can be sent for
   expect(Object.keys(added.content)).toEqual(['en']);
 });
 
-test('text goes out to a translator as a spreadsheet, and comes back without any script', async ({ page }) => {
+test('text goes out to a translator as a spreadsheet, and only its own markup comes back', async ({ page }) => {
   const id = await openTwoLanguages(page, 'es', 'Buenos días');
   await page.getByRole('button', { name: 'File' }).click();
   await page.getByRole('button', { name: 'Export', exact: true }).click();
@@ -87,11 +87,16 @@ test('text goes out to a translator as a spreadsheet, and comes back without any
   const table = Buffer.concat(chunks).toString('utf8');
   const row = `${UNTRANSLATED}.content,<p>Only English</p>,,`;
   expect(table).toContain(row);
-  const back = table.replace(row, `${UNTRANSLATED}.content,<p>Only English</p>,<p>Solo inglés<script>alert(1)</script></p>,`);
-  await page.locator('input[type=file][accept*=".xlf"]').setInputFiles({ name: 'back.csv', mimeType: 'text/csv', buffer: Buffer.from(back) });
-  await expect(page.getByText(/^Imported \d+ text\(s\) in es\.$/)).toBeVisible();
-  await expect.poll(async () => (await firstBlocks(id))[1].content.es, { timeout: 20_000 }).toContain('Solo inglés');
-  expect((await firstBlocks(id))[1].content.es).not.toContain('script');
+  const send = (target: string) => page.locator('input[type=file][accept*=".xlf"]').setInputFiles({
+    name: 'back.csv', mimeType: 'text/csv', buffer: Buffer.from(table.replace(row, `${UNTRANSLATED}.content,<p>Only English</p>,${target},`)),
+  });
+  // Markup the text doesn't have is left out, and the report says so.
+  await send('<p>Solo inglés<script>alert(1)</script></p>');
+  await expect(page.getByText('1 text(s) were left out')).toBeVisible();
+  await expect(page.getByText(/the translation uses <script>, which the text does not have/)).toBeVisible();
+  expect((await firstBlocks(id))[1].content.es).toBeUndefined();
+  await send('<p>Solo inglés</p>');
+  await expect.poll(async () => (await firstBlocks(id))[1].content.es, { timeout: 20_000 }).toBe('<p>Solo inglés</p>');
 });
 
 test('a course in Arabic plays right to left', async ({ page }) => {
