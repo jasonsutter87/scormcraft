@@ -1,4 +1,4 @@
-import { test, expect, openCourse, savedCourse, waitSaved } from './helpers';
+import { test, expect, importCourse, openCourse, sample, savedCourse, waitSaved } from './helpers';
 
 const allSlides = (c: any) => c.course.scenes.flatMap((s: any) => s.slides);
 
@@ -197,4 +197,20 @@ test('a sequence question: written in order, answered shuffled, by mouse and by 
   }
   await player.getByRole('button', { name: 'Submit' }).click();
   await expect(player.getByRole('alertdialog')).toContainText('Correct');
+});
+
+// The question's own Submit button used to stop the player here.
+test('an answer can send the learner to another slide', async ({ page }) => {
+  const c = sample('phishing-awareness');
+  const slides = allSlides({ course: c });
+  slides[8].triggers = [{ id: '0000aaaa-0000-4000-8000-000000000002', event: { type: 'quizFail' }, actions: [{ type: 'goToSlide', slideId: slides[3].id }] }];
+  const id = await importCourse(c);
+  await page.goto(`/courses/${id}`);
+  await page.getByRole('button', { name: /^Slide 9:/ }).click();
+  await page.keyboard.press('Shift+F5');
+  const show = page.getByRole('dialog', { name: 'Slide show' });
+  await expect(show.getByText('9 / 12')).toBeVisible();
+  await show.getByText(/^Click the link quickly/).click();
+  await show.getByRole('button', { name: /^Submit/ }).click();
+  await expect(show.getByText('4 / 12')).toBeVisible();
 });

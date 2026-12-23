@@ -185,14 +185,19 @@ fn QuestionView(question: Question) -> Element {
     };
 
     let kind = question.kind.clone();
-    let submit = move |_| match drafts.peek().get(&qid).cloned().or_else(|| unanswered(&kind)) {
-        Some(answer) => ctl.send(Input::Submit { id: qid.clone(), answer }),
-        None => {
-            let mut toast = ctl.toast;
-            toast.set(Some(crate::app::Toast {
-                text: tr("Please answer before submitting.").into(),
-                style: scormcraft_core::schema::FeedbackStyle::Info,
-            }));
+    let submit = move |_| {
+        // Let go of the drafts first: a trigger on the answer can leave the
+        // slide, which clears them.
+        let draft = drafts.peek().get(&qid).cloned();
+        match draft.or_else(|| unanswered(&kind)) {
+            Some(answer) => ctl.send(Input::Submit { id: qid.clone(), answer }),
+            None => {
+                let mut toast = ctl.toast;
+                toast.set(Some(crate::app::Toast {
+                    text: tr("Please answer before submitting.").into(),
+                    style: scormcraft_core::schema::FeedbackStyle::Info,
+                }));
+            }
         }
     };
 
