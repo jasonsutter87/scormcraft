@@ -804,6 +804,8 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .vo-busy { font-size: 12.5px; color: var(--accent-text); }
 .vo-download { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
 .vo-download p { flex: 1 1 100%; margin: 0; font-size: 12.5px; }
+.video-making { display: flex; align-items: center; gap: 12px; }
+.video-making progress { flex: 1 1 160px; max-width: 320px; accent-color: var(--accent); }
 .vo-download progress { flex: 1 1 160px; max-width: 320px; accent-color: var(--accent); }
 .vo-note { margin: 0; font-size: 12.5px; color: var(--warn); }
 .vo-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px; border: 1.5px dashed var(--line); border-radius: var(--r-lg); color: var(--muted); cursor: pointer; text-align: center; transition: border-color .12s, background .12s; }

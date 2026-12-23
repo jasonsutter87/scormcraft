@@ -5574,6 +5574,7 @@ dependencies = [
  "scormcraft-docx",
  "scormcraft-edit",
  "scormcraft-export",
+ "scormcraft-player",
  "scormcraft-player-ui",
  "scormcraft-pptx",
  "scormcraft-render",

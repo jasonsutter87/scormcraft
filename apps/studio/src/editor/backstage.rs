@@ -259,18 +259,21 @@ fn ExportPage() -> Element {
             }
         }
         super::translate::TranslationCard {}
-        // A handout for reviewers (PDF or Word); it needs this computer's browser to draw the slides.
-        {review_document_card()}
+        // A video, and a handout for reviewers (PDF or Word); they need this computer's browser to draw the slides.
+        {desktop_cards()}
     }
 }
 
 #[cfg(feature = "desktop")]
-fn review_document_card() -> Element {
-    rsx! { super::review_document::ReviewDocumentCard {} }
+fn desktop_cards() -> Element {
+    rsx! {
+        super::video::VideoCard {}
+        super::review_document::ReviewDocumentCard {}
+    }
 }
 
 #[cfg(not(feature = "desktop"))]
-fn review_document_card() -> Element {
+fn desktop_cards() -> Element {
     rsx! {}
 }
 
