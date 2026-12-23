@@ -106,8 +106,8 @@ jobs:
           fi
 
   # Changes move one way: feature/*, hotfix/* or release/* -> develop -> staging -> main. A PR into develop must
-  # come from a feature/, hotfix/ or release/ branch (release/x.y.z is the freeze PR), a PR into staging from develop, and a PR into main from staging,
-  # both in this repository. (Rulesets require this check on all three branches.)
+  # come from a feature/, hotfix/ or release/ branch (release/x.y.z is the freeze PR), a PR into staging from develop, and a PR into main from staging
+  # or, for an urgent fix, from release/x.y.z, all in this repository. (Rulesets require this check on all three branches.)
   flow:
     if: github.event_name == 'pull_request'
     runs-on: ubuntu-24.04
@@ -127,7 +127,12 @@ jobs:
               echo "::error::A PR into develop has to come from a feature/<name>, hotfix/<name> or release/<x.y.z> branch (this one is $HEAD)."
               exit 1 ;;
             staging) want=develop ;;
-            main) want=staging ;;
+            main)
+              want=staging
+              # An urgent fix to a released version: that release plus the fix, without what develop holds.
+              if [[ "$HEAD" =~ ^release/[0-9]+\.[0-9]+\.[0-9]+$ ]] && [ "$HEAD_REPO" = "$GITHUB_REPOSITORY" ]; then
+                echo "ok: $HEAD -> main"; exit 0
+              fi ;;
             *) echo "ok: PR into $BASE"; exit 0 ;;
           esac
           if [ "$HEAD" != "$want" ] || [ "$HEAD_REPO" != "$GITHUB_REPOSITORY" ]; then
