@@ -6,6 +6,19 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.7] - 2026-12-23
+
+Two fixes: courses that stopped when an answer changed slide, and Copy buttons that copied nothing on Windows.
+
+### Fixed
+
+- **A course no longer freezes when an answer sends the learner to another slide.** With a "when answered right" or "when answered wrong" trigger that goes to a slide, pressing the question's Submit button stopped the course. This was in every version so far. A course you have already exported keeps the player it was exported with, so export courses that use such a trigger again.
+- **Copy buttons copy in the Windows app** (#51). The AI assistants setup, review links and Copy as CSS said "Copied" and copied nothing. They now use the system's clipboard, and say so when a copy doesn't work.
+
+### Security
+
+- **ammonia 4.2.7** (RUSTSEC-2026-0716). SCORMCraft was not affected: course text never allowed the tags involved.
+
 ## [0.2.6] - 2026-12-22
 
 Courses go further: out as a video, into other languages, and round to reviewers as a document, with a review status for every slide. Slides get curved motion paths, patterned backgrounds and more ways to shape an object.

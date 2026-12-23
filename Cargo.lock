@@ -57,9 +57,9 @@ checksum = "683d7910e743518b0e34f1186f92494becacb047c7b6bf616c96772180fef923"
 
 [[package]]
 name = "ammonia"
-version = "4.2.5"
+version = "4.2.7"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "b34ca49e407c06daac53f0c4debe8ff5df9cc2a4e9369d164a5d86ef8c219319"
+checksum = "46e8e86c5554732f3adf61fa85d9e5acd628c3399fce7211147b32a724532156"
 dependencies = [
  "cssparser 0.38.0",
  "html5ever 0.40.1",
@@ -87,6 +87,23 @@ name = "arbitrary"
 version = "1.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "3bc62ac97cc33321f50863d514c3bc38a453947a8f9e781137e47c7401020aed"
+
+[[package]]
+name = "arboard"
+version = "3.7.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "aeb9553e62312c8756a5979254fc6d7da8bbeb5986a1e17037fab932f7037917"
+dependencies = [
+ "clipboard-win",
+ "log",
+ "objc2",
+ "objc2-app-kit",
+ "objc2-foundation",
+ "parking_lot",
+ "percent-encoding",
+ "windows-sys 0.61.2",
+ "x11rb",
+]
 
 [[package]]
 name = "arg_enum_proc_macro"
@@ -656,6 +673,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "clipboard-win"
+version = "5.5.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "9b76efc7832e7f5d7c01ab24ca5cd8041a47dd58e2f6054bfb53a815a2b4bf6f"
+dependencies = [
+ "error-code",
+]
+
+[[package]]
 name = "cmake"
 version = "0.1.58"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -1038,7 +1064,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
 dependencies = [
  "quote",
- "syn 2.0.119",
+ "syn 3.0.9",
 ]
 
 [[package]]
@@ -1723,7 +1749,7 @@ dependencies = [
  "libc",
  "option-ext",
  "redox_users",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1913,8 +1939,14 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "39cab71617ae0d63f51a36d69f866391735b51691dbda63cf6f96d042b63efeb"
 dependencies = [
  "libc",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
+
+[[package]]
+name = "error-code"
+version = "3.4.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "0b5343afd4a8365a643ac588dab4cf234a190c7f6c88c9f6dd6ffe00837661b7"
 
 [[package]]
 name = "euclid"
@@ -3993,7 +4025,7 @@ version = "0.50.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "7957b9740744892f114936ab4a57b3f487491bbeafaf8083688b16841a4240e5"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -4143,6 +4175,7 @@ dependencies = [
  "block2",
  "objc2",
  "objc2-core-foundation",
+ "objc2-core-graphics",
  "objc2-foundation",
 ]
 
@@ -4164,7 +4197,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
 dependencies = [
  "bitflags 2.13.2",
+ "dispatch2",
+ "objc2",
  "objc2-core-foundation",
+ "objc2-io-surface",
 ]
 
 [[package]]
@@ -4190,6 +4226,17 @@ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
 dependencies = [
  "bitflags 2.13.2",
  "block2",
+ "objc2",
+ "objc2-core-foundation",
+]
+
+[[package]]
+name = "objc2-io-surface"
+version = "0.3.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
+dependencies = [
+ "bitflags 2.13.2",
  "objc2",
  "objc2-core-foundation",
 ]
@@ -4910,7 +4957,7 @@ dependencies = [
  "once_cell",
  "socket2",
  "tracing",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5426,7 +5473,7 @@ dependencies = [
  "errno",
  "libc",
  "linux-raw-sys 0.12.1",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -5529,7 +5576,7 @@ checksum = "94143f37725109f92c262ed2cf5e59bce7498c01bcc1502d7b9afe439a4e9f49"
 
 [[package]]
 name = "scormcraft-a11y"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "scormcraft-core",
  "serde_json",
@@ -5537,7 +5584,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-api"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "chrono",
  "scormcraft-core",
@@ -5547,7 +5594,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-auth"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "argon2",
  "hex",
@@ -5560,7 +5607,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-cli"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64 0.23.1",
  "dioxus",
@@ -5592,7 +5639,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-core"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "chrono",
  "jsonschema",
@@ -5609,7 +5656,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-designs"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "scormcraft-core",
  "scormcraft-theme-packs",
@@ -5618,7 +5665,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-docx"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "roxmltree",
  "scormcraft-core",
@@ -5629,7 +5676,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-edit"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "scormcraft-core",
  "serde",
@@ -5639,7 +5686,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-export"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64 0.23.1",
  "ego-tree",
@@ -5655,25 +5702,25 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-fonts"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "manganis",
 ]
 
 [[package]]
 name = "scormcraft-i18n"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "serde_json",
 ]
 
 [[package]]
 name = "scormcraft-icons"
-version = "0.2.6"
+version = "0.2.7"
 
 [[package]]
 name = "scormcraft-platform"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "dioxus",
  "gloo-timers 0.4.0",
@@ -5685,7 +5732,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-player"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64 0.23.1",
  "flate2",
@@ -5696,7 +5743,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-player-ui"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "dioxus",
  "gloo-timers 0.4.0",
@@ -5715,7 +5762,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-player-web"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "dioxus",
  "gloo-net 0.7.0",
@@ -5728,7 +5775,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-pptx"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "roxmltree",
  "scormcraft-core",
@@ -5740,7 +5787,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-render"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "ammonia",
  "dioxus",
@@ -5759,7 +5806,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-scorm"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64 0.23.1",
  "regex",
@@ -5773,7 +5820,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-server"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "aho-corasick",
  "axum",
@@ -5811,7 +5858,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-spell"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "manganis",
  "spellbook",
@@ -5819,7 +5866,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-store"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "async-trait",
  "chrono",
@@ -5836,7 +5883,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-story"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "base64 0.23.1",
  "chrono",
@@ -5852,8 +5899,9 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-studio"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
+ "arboard",
  "axum",
  "dioxus",
  "dioxus-ssr",
@@ -5900,11 +5948,11 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-templates"
-version = "0.2.6"
+version = "0.2.7"
 
 [[package]]
 name = "scormcraft-theme-packs"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "regex",
  "scormcraft-core",
@@ -5917,7 +5965,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-translate"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "roxmltree",
  "scormcraft-core",
@@ -5928,7 +5976,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-tts"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "ort",
  "ring",
@@ -5940,7 +5988,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-updater"
-version = "0.2.6"
+version = "0.2.7"
 dependencies = [
  "ring",
  "serde",
@@ -5950,7 +5998,7 @@ dependencies = [
 
 [[package]]
 name = "scormcraft-xapi"
-version = "0.2.6"
+version = "0.2.7"
 
 [[package]]
 name = "scraper"
@@ -6352,7 +6400,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c3d1e2c7f27f8d4cb10542a02c49005dbd6e93095799d6f3be745fae9f8fedd4"
 dependencies = [
  "libc",
- "windows-sys 0.60.2",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -6783,10 +6831,10 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "32497e9a4c7b38532efcdebeef879707aa9f794296a4f0244f6f69e9bc8574bd"
 dependencies = [
  "fastrand",
- "getrandom 0.3.4",
+ "getrandom 0.4.3",
  "once_cell",
  "rustix 1.1.6",
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -7750,7 +7798,7 @@ version = "0.1.11"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "c2a7b1c03c876122aa43f3020e6c3c3ee5c05081c9a00739faf7503aeba10d22"
 dependencies = [
- "windows-sys 0.59.0",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
