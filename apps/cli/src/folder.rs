@@ -61,7 +61,7 @@ impl Folder {
         // In a package that was unzipped, the files are beside the course all
         // the same, but it refers to them from the top of the package.
         let mut value = serde_json::to_value(&course).map_err(|e| e.to_string())?;
-        if !unpackage(&mut value) {
+        if !unpackage(&mut value, &self.dir) {
             return Ok(course);
         }
         Course::from_value(value).map_err(|e| format!("{} is not a valid course:\n{}", self.file.display(), describe(&e)))
@@ -421,18 +421,23 @@ fn repoint(v: &mut serde_json::Value, present: &HashSet<&str>) {
     }
 }
 
-/// `scormcraft/media/x` → `media/x`: [`repoint`] undone. Whether there was any.
-fn unpackage(v: &mut serde_json::Value) -> bool {
+/// `scormcraft/media/x` → `media/x`: [`repoint`] undone, where the folder has
+/// that file. Anything else that starts so is only text. Whether there was any.
+fn unpackage(v: &mut serde_json::Value, dir: &Path) -> bool {
     match v {
         serde_json::Value::String(s) => match s.strip_prefix(PACKAGE_MEDIA).or_else(|| s.strip_prefix(LEGACY_PACKAGE_MEDIA)) {
             Some(rest) => {
-                *s = format!("{MEDIA_DIR}{rest}");
-                true
+                let here = format!("{MEDIA_DIR}{rest}");
+                let found = safe_media_path(&here).is_some_and(|p| dir.join(p).is_file());
+                if found {
+                    *s = here;
+                }
+                found
             }
             None => false,
         },
-        serde_json::Value::Array(a) => a.iter_mut().map(unpackage).filter(|found| *found).count() > 0,
-        serde_json::Value::Object(o) => o.values_mut().map(unpackage).filter(|found| *found).count() > 0,
+        serde_json::Value::Array(a) => a.iter_mut().map(|x| unpackage(x, dir)).filter(|found| *found).count() > 0,
+        serde_json::Value::Object(o) => o.values_mut().map(|x| unpackage(x, dir)).filter(|found| *found).count() > 0,
         _ => false,
     }
 }
@@ -527,6 +532,7 @@ mod tests {
         for (i, prefix) in ["", "scormcraft/", "podium/"].iter().enumerate() {
             v["scenes"][0]["slides"][i]["audio"] = serde_json::json!({ "src": { "en": format!("{prefix}media/{i}.wav") } });
         }
+        v["scenes"][0]["slides"][0]["notes"] = "podium/media/ is where the files were".into();
         std::fs::write(d.join(COURSE_FILE), v.to_string()).unwrap();
         std::fs::create_dir(d.join("media")).unwrap();
         for i in 0..3 {
@@ -536,6 +542,8 @@ mod tests {
         let mut found: Vec<String> = f.media(&f.load().unwrap()).unwrap().keys().map(|k| k.to_string()).collect();
         found.sort();
         assert_eq!(found, ["media/0.wav", "media/1.wav", "media/2.wav"]);
+        // Words are left as they are.
+        assert_eq!(f.load().unwrap().scenes[0].slides[0].base.notes.as_deref(), Some("podium/media/ is where the files were"));
     }
 
     #[test]

@@ -153,6 +153,19 @@ pub enum Block {
     List { ordered: bool, items: Vec<Vec<Run>> },
 }
 
+impl Block {
+    /// About how much it holds, in characters.
+    fn length(&self) -> usize {
+        let runs = |r: &[Run]| r.iter().map(|r| PER_COPY + r.text.len()).sum::<usize>();
+        PER_COPY
+            + match self {
+                Block::Title(t) | Block::Label(t) | Block::Heading { text: t, .. } | Block::Picture { caption: t, .. } => t.len(),
+                Block::Paragraph(r) => runs(r),
+                Block::List { items, .. } => items.iter().map(|i| runs(i)).sum(),
+            }
+    }
+}
+
 /// The document.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ReviewDocument {
@@ -181,11 +194,14 @@ impl ReviewDocument {
 /// course that repeats a component thousands of times can't make a huge page.
 const MAX_WALK: usize = 5_000;
 /// Most that the copies of components may add up to in the whole document,
-/// in characters, with [`PER_COPY`] for each object. Everything else in a
-/// course is written once, so the document is about as long as the course;
-/// copies are the one thing a small file can hold a huge number of.
+/// in characters, with [`PER_COPY`] for each object: a small file can hold a
+/// huge number of copies.
 const MAX_COPIED: usize = 20_000_000;
 const PER_COPY: usize = 20;
+/// Most characters the whole document holds, whatever they come from. No
+/// real course is near it. It is looked at after each slide, so what one
+/// slide writes still has to be about as long as the slide.
+const MAX_DOCUMENT: usize = 40_000_000;
 /// Longest a name for an object may be, in characters, when it is quoted.
 const NAME_LEN: usize = 60;
 /// Deepest the HTML of a text block is followed.
@@ -204,11 +220,19 @@ pub fn build(course: &Course, parts: &Parts, language: Option<&str>, labels: &La
     cx.copies.set(MAX_COPIED);
     let mut blocks = vec![Block::Title(if title.is_empty() { "Untitled course".into() } else { title.clone() })];
     let mut number = 0usize;
-    for scene in &course.scenes {
+    let mut written = 0usize;
+    'course: for scene in &course.scenes {
         blocks.push(Block::Heading { level: 1, text: clean(&scene.name), new_page: false });
         for slide in &scene.slides {
+            if written > MAX_DOCUMENT {
+                let note = "This course is too long for one document, which stops here.";
+                blocks.push(Block::Paragraph(vec![Run::italic_note(note)]));
+                break 'course;
+            }
             number += 1;
+            let from = blocks.len();
             cx.slide(&mut blocks, slide, number, parts);
+            written += blocks[from..].iter().map(Block::length).sum::<usize>();
         }
     }
     if cx.copies.get() == 0 {
@@ -318,8 +342,15 @@ impl<'a> Cx<'a> {
         fn of<const N: usize>(cx: &Cx, t: Option<&scormcraft_core::schema::Localized<N>>) -> usize {
             t.and_then(|t| t.resolve(cx.lang, cx.fallback)).map_or(0, str::len)
         }
+        /// What a click does is a sentence: some words, and a name or an address.
+        const SENTENCE: usize = 400;
         let alt = of(self, b.base.a11y.as_ref().and_then(|a| a.alt_text.as_ref()));
-        alt + match &b.kind {
+        let click = match &b.kind {
+            BlockKind::Button { action: Some(a), .. } => SENTENCE + a.target.as_ref().map_or(0, String::len),
+            BlockKind::Hotspot { action: Some(a), .. } => SENTENCE + a.target.as_ref().map_or(0, String::len),
+            _ => 0,
+        };
+        alt + click + b.base.name.as_ref().map_or(0, String::len) + match &b.kind {
             BlockKind::Text { content, .. } => of(self, Some(content)),
             BlockKind::Marker { label, content, .. } => of(self, Some(label)) + of(self, Some(content)),
             BlockKind::Button { label, .. } => of(self, Some(label)),
@@ -633,8 +664,13 @@ impl<'a> Cx<'a> {
                 }
             }
             QuestionKind::DragDrop { items: drags, zones } => {
+                // By zone, each item once: nothing keeps two zones from sharing an id.
+                let mut held: HashMap<&str, Vec<String>> = HashMap::new();
+                for d in drags {
+                    held.entry(d.zone.as_str()).or_default().push(self.text(&d.label));
+                }
                 for z in zones {
-                    let inside: Vec<String> = drags.iter().filter(|d| d.zone == z.id).map(|d| self.text(&d.label)).collect();
+                    let inside = held.remove(z.id.as_str()).unwrap_or_default();
                     items.push(correct(format!("{}: {}", self.text(&z.label), inside.join(", ")), true, fb(&z.feedback)));
                 }
             }
@@ -1310,6 +1346,19 @@ mod tests {
         let many = build(&course(500, 8));
         assert!(many.contains("left out of this document") && many.len() < 2 * MAX_COPIED, "{}", many.len());
         assert!(many.contains("Slide 8: S7"), "the slides themselves are all there");
+    }
+
+    #[test]
+    fn items_are_listed_once_when_zones_share_an_id() {
+        let mut v = example("phishing-awareness");
+        let zones: Vec<Value> = (0..20).map(|i| json!({ "id": "z", "label": { "en": format!("Zone {i}") } })).collect();
+        let items: Vec<Value> = (0..50).map(|i| json!({ "id": Id::new().to_string(), "label": { "en": format!("Item {i}.") }, "zone": "z" })).collect();
+        v["scenes"][0]["slides"][0] = json!({ "id": Id::new().to_string(), "name": "Q", "type": "quiz", "question":
+            { "id": Id::new().to_string(), "type": "drag-drop", "prompt": { "en": "Sort" }, "points": 1, "items": items, "zones": zones } });
+        let c = Course::decode(v).expect("valid");
+        let said = texts(&build(&c, &Parts::default(), None, &Labels::default()));
+        assert_eq!(said.matches("Item 7.").count(), 1);
+        assert!(said.contains("Zone 0: Item 0., Item 1.") && said.contains("Zone 19: "));
     }
 
     #[test]
