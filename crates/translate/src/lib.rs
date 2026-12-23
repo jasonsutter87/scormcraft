@@ -227,6 +227,8 @@ pub fn import(course: &Course, data: &[u8], locale: Option<&LocaleKey>) -> Resul
         };
         let canon_side = |s: &Side| match s {
             Side::Pieces(p) => xliff::canon(p),
+            // Longer than any text can be, so not the source: not worth reading.
+            Side::Raw(r) if r.len() > u.max * 8 => "\u{0}".into(),
             Side::Raw(r) if u.html => inline::canon(&inline::parse_html(r)),
             Side::Raw(r) => inline::squash(r),
         };

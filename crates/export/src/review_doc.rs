@@ -11,6 +11,8 @@
 //! removed), slide text is cut down to paragraphs, lists, bold and italic,
 //! and the writers escape what they write.
 
+use std::borrow::Cow;
+use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 use std::fmt::Write as _;
 
@@ -178,6 +180,12 @@ impl ReviewDocument {
 /// Most blocks of a course walked for one slide, components included, so a
 /// course that repeats a component thousands of times can't make a huge page.
 const MAX_WALK: usize = 5_000;
+/// Most that the copies of components may add up to in the whole document,
+/// in characters, with [`PER_COPY`] for each object. Everything else in a
+/// course is written once, so the document is about as long as the course;
+/// copies are the one thing a small file can hold a huge number of.
+const MAX_COPIED: usize = 20_000_000;
+const PER_COPY: usize = 20;
 /// Longest a name for an object may be, in characters, when it is quoted.
 const NAME_LEN: usize = 60;
 /// Deepest the HTML of a text block is followed.
@@ -192,6 +200,8 @@ pub fn build(course: &Course, parts: &Parts, language: Option<&str>, labels: &La
     let language = language.unwrap_or(course.metadata.language.as_str()).to_owned();
     let cx = Cx::new(course, &language, labels);
     let title = cx.text(&course.metadata.title);
+    // Finding the names walked the copies as well; the document starts afresh.
+    cx.copies.set(MAX_COPIED);
     let mut blocks = vec![Block::Title(if title.is_empty() { "Untitled course".into() } else { title.clone() })];
     let mut number = 0usize;
     for scene in &course.scenes {
@@ -200,6 +210,10 @@ pub fn build(course: &Course, parts: &Parts, language: Option<&str>, labels: &La
             number += 1;
             cx.slide(&mut blocks, slide, number, parts);
         }
+    }
+    if cx.copies.get() == 0 {
+        let note = "This course repeats its components so many times that some of the copies are left out of this document.";
+        blocks.insert(1, Block::Paragraph(vec![Run::italic_note(note)]));
     }
     ReviewDocument { title: if title.is_empty() { "Untitled course".into() } else { title }, language, blocks }
 }
@@ -212,6 +226,10 @@ struct Cx<'a> {
     /// What to call each object, layer, slide and variable when a trigger
     /// refers to it.
     names: Names,
+    /// What is left of [`MAX_COPIED`].
+    copies: Cell<usize>,
+    /// The question pools written so far, and the slide each is under.
+    pools: RefCell<HashMap<Id, usize>>,
 }
 
 #[derive(Default)]
@@ -225,7 +243,7 @@ struct Names {
 
 impl<'a> Cx<'a> {
     fn new(course: &'a Course, lang: &'a str, labels: &'a Labels) -> Self {
-        let mut cx = Cx { course, lang, labels, fallback: course.metadata.language.as_str(), names: Names::default() };
+        let mut cx = Cx { course, lang, labels, fallback: course.metadata.language.as_str(), names: Names::default(), copies: Cell::new(MAX_COPIED), pools: RefCell::default() };
         let mut names = Names::default();
         for scene in &course.scenes {
             names.scenes.insert(scene.id.clone(), clean(&scene.name));
@@ -265,9 +283,17 @@ impl<'a> Cx<'a> {
             return;
         }
         *left -= 1;
-        let mut shown = block.clone();
+        let mut shown = Cow::Borrowed(block);
         if let Some(c) = changes.and_then(|c| c.get(&block.base.id)) {
             apply(&mut shown, c);
+        }
+        if changes.is_some() {
+            // Part of a copy.
+            let after = self.copies.get().saturating_sub(PER_COPY + self.length(&shown));
+            self.copies.set(after);
+            if after == 0 {
+                return;
+            }
         }
         f(&shown, depth);
         match &shown.kind {
@@ -284,6 +310,24 @@ impl<'a> Cx<'a> {
                     self.walk(child, changes, depth + 1, left, f);
                 }
             }
+        }
+    }
+
+    /// How long the words of an object are.
+    fn length(&self, b: &CourseBlock) -> usize {
+        fn of<const N: usize>(cx: &Cx, t: Option<&scormcraft_core::schema::Localized<N>>) -> usize {
+            t.and_then(|t| t.resolve(cx.lang, cx.fallback)).map_or(0, str::len)
+        }
+        let alt = of(self, b.base.a11y.as_ref().and_then(|a| a.alt_text.as_ref()));
+        alt + match &b.kind {
+            BlockKind::Text { content, .. } => of(self, Some(content)),
+            BlockKind::Marker { label, content, .. } => of(self, Some(label)) + of(self, Some(content)),
+            BlockKind::Button { label, .. } => of(self, Some(label)),
+            BlockKind::Image { alt, .. } => of(self, Some(alt)),
+            BlockKind::Hotspot { feedback, .. } => of(self, feedback.as_ref()),
+            BlockKind::Chart { title, .. } => of(self, title.as_ref()),
+            BlockKind::Slider { label, .. } | BlockKind::Dial { label, .. } => of(self, label.as_ref()),
+            _ => 0,
         }
     }
 
@@ -382,8 +426,14 @@ impl<'a> Cx<'a> {
                 SlideKind::QuizPool { pool_id } => {
                     if let Some(pool) = self.course.question_pools.iter().find(|p| &p.id == pool_id) {
                         out.push(Block::Label(format!("{} “{}”: asks {} of {}", pool.name_label(), clean(&pool.name), pool.draw_count, pool.questions.len())));
-                        for (i, q) in pool.questions.iter().enumerate() {
-                            self.question(out, q, Some(i + 1));
+                        // Many slides can ask from one pool; its questions are written once.
+                        let first = *self.pools.borrow_mut().entry(pool.id.clone()).or_insert(number);
+                        if first == number {
+                            for (i, q) in pool.questions.iter().enumerate() {
+                                self.question(out, q, Some(i + 1));
+                            }
+                        } else {
+                            out.push(Block::Paragraph(vec![Run::plain(format!("Its questions are under {} {first}.", l.slide.to_lowercase()))]));
                         }
                     }
                 }
@@ -779,11 +829,12 @@ impl PoolLabel for scormcraft_core::schema::QuestionPool {
     }
 }
 
-fn apply(b: &mut CourseBlock, c: &scormcraft_core::schema::CopyOverride) {
-    if c.visible == Some(false) {
+/// The block as a copy shows it. Only a block whose words change is cloned.
+fn apply(b: &mut Cow<CourseBlock>, c: &scormcraft_core::schema::CopyOverride) {
+    if c.visible == Some(false) || !matches!(b.kind, BlockKind::Text { .. } | BlockKind::Marker { .. } | BlockKind::Button { .. } | BlockKind::Image { .. }) {
         return;
     }
-    match &mut b.kind {
+    match &mut b.to_mut().kind {
         BlockKind::Text { content, .. } => {
             if let Some(x) = &c.content {
                 *content = x.clone();
@@ -1228,6 +1279,37 @@ mod tests {
             out.push('\n');
         }
         out
+    }
+
+    #[test]
+    fn a_small_course_cannot_make_a_huge_document() {
+        let (component, pool) = (Id::new().to_string(), Id::new().to_string());
+        let place = json!({ "x": 0, "y": 0 });
+        let size = json!({ "width": 50, "height": 20 });
+        let text = json!({ "id": format!("text-{}", Id::new()), "type": "text", "position": place, "size": size, "content": { "en": "word ".repeat(980) } });
+        let course = |copies: usize, slides: usize| {
+            let mut v = example("phishing-awareness");
+            v["components"] = json!([{ "id": component, "name": "C", "width": 50, "height": 20, "blocks": [text] }]);
+            v["questionPools"] = json!([{ "id": pool, "name": "P", "drawCount": 1, "questions": [
+                { "id": Id::new().to_string(), "type": "true-false", "prompt": { "en": "Only once?" }, "points": 1, "correctAnswer": true }] }]);
+            v["scenes"].as_array_mut().unwrap().truncate(1);
+            v["scenes"][0]["slides"] = (0..slides)
+                .map(|n| {
+                    let blocks: Vec<Value> = (0..copies).map(|_| json!({ "id": Id::new().to_string(), "type": "component-instance", "componentId": component, "position": place, "size": size })).collect();
+                    json!({ "id": Id::new().to_string(), "name": format!("S{n}"), "type": "quiz-pool", "poolId": pool, "blocks": blocks })
+                })
+                .collect();
+            Course::decode(v).expect("valid")
+        };
+        let build = |c: &Course| texts(&build(c, &Parts::default(), None, &Labels::default()));
+        let few = build(&course(10, 5));
+        assert_eq!(few.matches("word").count(), 10 * 5 * 980, "every copy is there");
+        assert!(!few.contains("left out of this document"));
+        assert_eq!(few.matches("Only once?").count(), 1);
+        assert!(few.contains("Its questions are under slide 1."));
+        let many = build(&course(500, 8));
+        assert!(many.contains("left out of this document") && many.len() < 2 * MAX_COPIED, "{}", many.len());
+        assert!(many.contains("Slide 8: S7"), "the slides themselves are all there");
     }
 
     #[test]
