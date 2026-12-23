@@ -159,3 +159,39 @@ test('each language has its own voiceover, and removing one leaves the other', a
   await expect.poll(async () => Object.keys((await audio()).src)).toEqual(['en']);
   expect((await audio()).lengths).toBeUndefined();
 });
+
+test('texts are translated beside the original', async ({ page }) => {
+  const id = await importCourse(translated());
+  await page.goto(`/courses/${id}`);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  const file = page.getByRole('dialog', { name: 'File' });
+  await file.getByRole('button', { name: 'Export', exact: true }).click();
+  await file.getByRole('button', { name: 'Show the texts' }).click();
+  await file.getByRole('combobox', { name: 'Language to translate side by side' }).selectOption('es');
+  const status = file.getByText(/^\d+ of \d+ texts translated$/);
+  const count = async () => Number((await status.textContent())!.split(' ')[0]);
+  const before = await count();
+  expect(before).toBeGreaterThanOrEqual(2);
+
+  // One that is there already is found by its translation.
+  await file.getByRole('searchbox', { name: 'Find' }).fill('¿Puede ser');
+  const boxes = file.getByRole('textbox', { name: /^Translation of: / });
+  await expect(boxes).toHaveCount(1);
+  await expect(boxes).toHaveValue('¿Puede ser phishing?');
+  await file.getByRole('searchbox', { name: 'Find' }).fill('');
+
+  await file.getByRole('checkbox', { name: "Only what isn't translated" }).check();
+  await expect(boxes.first()).toHaveValue('');
+  await boxes.first().fill('Hola <b>x');
+  await boxes.first().blur();
+  await expect.poll(count).toBe(before + 1);
+  // It stays in the list it was in, and what was typed is words, not markup.
+  await expect(boxes.first()).toHaveValue('Hola <b>x');
+  if (process.env.LANG_SHOT) await page.screenshot({ path: process.env.LANG_SHOT.replace('.png', '-side.png') });
+  await file.getByRole('button', { name: 'Back to the course' }).click();
+  await waitSaved(page);
+  expect(JSON.stringify((await savedCourse(id)).course)).toContain('Hola ');
+  await page.getByRole('button', { name: /^Undo/ }).first().click();
+  await waitSaved(page);
+  await expect.poll(async () => JSON.stringify((await savedCourse(id)).course)).not.toContain('Hola ');
+});

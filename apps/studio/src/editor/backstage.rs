@@ -259,6 +259,7 @@ fn ExportPage() -> Element {
             }
         }
         super::translate::TranslationCard {}
+        super::translate::SideBySide {}
         // A video, and a handout for reviewers (PDF or Word); they need this computer's browser to draw the slides.
         {desktop_cards()}
     }
