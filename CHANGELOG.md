@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.6] - 2026-12-22
+
+Courses go further: out as a video, into other languages, and round to reviewers as a document, with a review status for every slide. Slides get curved motion paths, patterned backgrounds and more ways to shape an object.
+
 ### Added
 
 - **Export a course as a video** (#150). File > Export in the desktop app makes an MP4 (H.264 and AAC, 720p or 1080p) that plays the course from start to finish, with its animations, transitions, narration, sound and video. Slides without narration stay long enough to read, or as long as you say. Subtitles go in a separate `.srt` file or on the picture, and a course in several languages is made in the one you pick. There is a progress bar, and it can be stopped. From the command line, `scormcraft video <course> -o course.mp4`. The course is played by Chrome, Edge, Brave or Chromium on your computer, and nothing is sent anywhere. Questions are shown but not answered, score slides are left out, and it says which slides only a click would have reached.
@@ -28,6 +32,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 - **A slide no longer opens tiny in the desktop app.** The editor could show a slide at 10% until the window or a pane was resized.
 - **The command-line tools find the media of an unzipped package**, so a video made from one has its sound.
+
+### Security
+
+- **Hardening** of the new review, translation, review document and video export features before their first release: limits on how much one person or one file can ask for, stricter checks on imported translations, and no network access for the browser that draws slides and videos.
 
 ## [0.2.5] - 2026-12-22
 
