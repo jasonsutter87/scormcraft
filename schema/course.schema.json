@@ -5855,7 +5855,7 @@
           "type": "object"
         },
         "durationMs": {
-          "description": "Length of the recording, in ms. The slide lasts at least this long.",
+          "description": "Length of the recording in the course's own language, in ms. The slide\nlasts at least this long.",
           "format": "double",
           "type": [
             "number",
@@ -5868,6 +5868,17 @@
           "patternProperties": {
             "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$": {
               "$ref": "#/$defs/GeneratedVoice"
+            }
+          },
+          "type": "object"
+        },
+        "lengths": {
+          "additionalProperties": false,
+          "description": "Length of the recordings in the course's other languages, in ms.",
+          "patternProperties": {
+            "^[a-zA-Z]{2,3}(?:-[a-zA-Z]{2,4})?(?:-[a-zA-Z]{2}|-[0-9]{3})?$": {
+              "format": "double",
+              "type": "number"
             }
           },
           "type": "object"
