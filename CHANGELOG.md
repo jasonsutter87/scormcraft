@@ -24,6 +24,11 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **Dark text on a dark background turns white when a Storyline project is imported** (#91), and the background stays as it is. The import notes list the slides it was done on. Text over a picture or a gradient is left alone.
 - **Storyline's curved motion paths import as curves** (#95) instead of straight pieces, and paths set to play back to the start by themselves do.
 
+### Fixed
+
+- **A slide no longer opens tiny in the desktop app.** The editor could show a slide at 10% until the window or a pane was resized.
+- **The command-line tools find the media of an unzipped package**, so a video made from one has its sound.
+
 ## [0.2.5] - 2026-12-22
 
 One fix, for a fault in 0.2.4.

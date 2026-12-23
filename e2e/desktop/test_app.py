@@ -81,10 +81,13 @@ def test_import_edit_and_present(app):
     app.run("scormcraft:reload")
     app.wait("return !!document.querySelector('main[aria-label=\"Course library\"]')", timeout=30)
     open_course(app, "Customer Service Basics")
+    app.wait("return document.querySelector('main[aria-label=\"Slide canvas\"] .scormcraft-stage').getBoundingClientRect().width > 300", what="the slide to fill the canvas")
     app.shot("import-editor")
     # Pictures come from the server inside the app.
     app.wait("return [...document.querySelectorAll('.slide-thumb img, main img')].some(i => i.complete && i.naturalWidth > 0) || document.querySelectorAll('main img').length === 0", timeout=30, what="pictures to load")
 
+    # The app remembers which pane was in front, also from an earlier run.
+    app.run("document.getElementById('dock-tab-slides').click();")
     app.click("Slide 2:", role="button")
     before = app.count("main[aria-label=\"Slide canvas\"] .scormcraft-stage [data-id]")
     # The Classic ribbon keeps the text box on Insert and Present on Home.

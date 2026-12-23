@@ -65,7 +65,7 @@ pub fn PhoneCanvas() -> Element {
             class: "phone-canvas",
             "aria-label": tr("Slide on a phone"),
             onresize: move |e| {
-                if let Ok(size) = e.get_content_box_size() {
+                if let Some(size) = e.get_content_box_size().ok().filter(|s| !s.is_empty()) {
                     room.set(size.height);
                 }
             },
@@ -113,7 +113,7 @@ fn PhonePage(slide_id: Id, scale: f64, min_height: f64) -> Element {
             div {
                 style: "position:relative;transform:scale({scale});transform-origin:0 0;width:{PHONE_WIDTH}px;",
                 onresize: move |e| {
-                    if let Ok(size) = e.get_border_box_size() {
+                    if let Some(size) = e.get_border_box_size().ok().filter(|s| !s.is_empty()) {
                         page.set(size.height.max(min_height));
                     }
                 },

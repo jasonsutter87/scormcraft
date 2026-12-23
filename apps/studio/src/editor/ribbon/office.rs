@@ -316,7 +316,7 @@ fn RibbonPanel(current: TabId) -> Element {
             "aria-labelledby": "ribbon-tab-{current:?}",
             onresize: move |e: ResizeEvent| {
                 if let Ok(size) = e.get_content_box_size() {
-                    if (size.width - avail()).abs() > 0.5 {
+                    if size.width > 0.0 && (size.width - avail()).abs() > 0.5 {
                         avail.set(size.width);
                     }
                 }
