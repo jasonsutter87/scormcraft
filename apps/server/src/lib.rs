@@ -14,6 +14,7 @@ mod mail;
 mod members;
 mod middleware;
 mod openapi;
+mod publish;
 mod page;
 mod receive;
 mod review;
@@ -147,6 +148,8 @@ pub struct AppState {
     /// The media paths each reviewed revision uses (revisions never change),
     /// so a page of images doesn't parse the course once per image.
     review_media: Arc<review::MediaCache>,
+    /// The course player, as courses shared by link are served with it.
+    player: Arc<publish::PlayerFiles>,
     /// The theme packs every organisation is given: those built into the binary.
     builtin_packs: Arc<Vec<scormcraft_theme_packs::Package>>,
 }
@@ -167,6 +170,7 @@ impl AppState {
             mailer,
             signup_gate: Arc::default(),
             review_media: Arc::default(),
+            player: Arc::default(),
             theme_seeding: Arc::default(),
             builtin_packs: Arc::new(themes::shipped()),
         }
@@ -228,11 +232,11 @@ fn tenant_path(tenant: &scormcraft_core::Id, rest: &str) -> String {
     format!("{}/tenants/{tenant}/{rest}", scormcraft_api::API_PREFIX)
 }
 
-/// A request path as logged: a review token is a credential, so it is cut
-/// out, from the API's paths and from the studio's reviewer page alike.
+/// A request path as logged: the token of a review link or a shared course is
+/// a credential, so it is cut out, from the API's paths and from the pages'.
 fn logged_path(path: &str) -> std::borrow::Cow<'_, str> {
     let api = format!("{}{}", scormcraft_api::API_PREFIX, scormcraft_api::REVIEW_PATH);
-    for review in [api.as_str(), scormcraft_api::REVIEW_PATH] {
+    for review in [api.as_str(), scormcraft_api::REVIEW_PATH, scormcraft_api::PLAY_PATH] {
         if let Some(rest) = path.strip_prefix(review) {
             let after = rest.find('/').map_or("", |i| &rest[i..]);
             return format!("{review}…{after}").into();
@@ -272,6 +276,7 @@ pub fn app(state: AppState) -> Router {
         .route("/courses/{course}/review-links", get(review::links).post(review::create_link))
         .route("/courses/{course}/review-links/{link}", get(review::link).delete(review::revoke_link))
         .route("/courses/{course}/review-links/{link}/renew", post(review::renew_link))
+        .route("/courses/{course}/publication", get(publish::get).put(publish::put).delete(publish::delete))
         .route("/courses/{course}/comments", get(review::comments).post(review::add_comment))
         .route("/courses/{course}/comments/seen", post(review::mark_seen))
         .route("/courses/{course}/comments/{comment}/resolved", axum::routing::put(review::set_resolved))
@@ -303,6 +308,10 @@ pub fn app(state: AppState) -> Router {
         .nest("/tenants/{tenant}", tenant);
     let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
+        // A course shared by link; the token in the path is the credential.
+        .route("/play/{token}", get(publish::redirect))
+        .route("/play/{token}/", get(publish::page))
+        .route("/play/{token}/{*file}", get(publish::file))
         .nest(scormcraft_api::API_PREFIX, v1)
         // Unknown API paths (including an unversioned `/api/me`) are JSON
         // 404s, never the studio page.
@@ -350,6 +359,7 @@ mod tests {
         assert_eq!(logged_path("/api/v1/review/abc123"), "/api/v1/review/…");
         assert_eq!(logged_path("/api/v1/review/abc123/media/x.png"), "/api/v1/review/…/media/x.png");
         assert_eq!(logged_path("/api/v1/me"), "/api/v1/me");
+        assert_eq!(logged_path("/play/abc123/media/x.png"), "/play/…/media/x.png");
         assert_eq!(logged_path("/review/abc123"), "/review/…", "the reviewer's page");
     }
 }

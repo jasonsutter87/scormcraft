@@ -39,6 +39,10 @@ pub const PERMISSIONS_POLICY: &str = "accelerometer=(), autoplay=(self \"https:/
     xr-spatial-tracking=(), clipboard-write=(self), \
     fullscreen=(self \"https://www.youtube-nocookie.com\" \"https://player.vimeo.com\"), picture-in-picture=(self \"https://www.youtube-nocookie.com\" \"https://player.vimeo.com\")";
 
+/// The same for a course shared by link, whose page has an origin of its own.
+pub const PLAY_PERMISSIONS: &str = "accelerometer=(), autoplay=*, camera=(), display-capture=(), geolocation=(), gyroscope=(), hid=(), magnetometer=(), \
+    microphone=(), midi=(), payment=(), publickey-credentials-get=(), serial=(), usb=(), xr-spatial-tracking=(), fullscreen=*, picture-in-picture=*";
+
 /// Two years, every subdomain. Not `preload`: that is a promise to the
 /// browser vendors that is slow to take back, and is the operator's call.
 pub const HSTS: &str = "max-age=63072000; includeSubDomains";
@@ -98,6 +102,9 @@ pub async fn security_headers(policy: Policy, req: Request, next: Next) -> Respo
         (true, Some(studio)) => studio,
         _ => HeaderValue::from_static(API_CSP),
     };
+    // A course shared by link is meant for other sites' frames, and its page
+    // counts as another site itself (see `publish`).
+    let shared = path.starts_with(scormcraft_api::PLAY_PATH);
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     if !h.contains_key(CONTENT_SECURITY_POLICY) {
@@ -111,12 +118,15 @@ pub async fn security_headers(policy: Policy, req: Request, next: Next) -> Respo
         h.insert(STRICT_TRANSPORT_SECURITY, HeaderValue::from_static(HSTS));
     }
     h.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
-    h.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    if !shared {
+        h.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+    }
     h.insert(REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
-    h.insert("permissions-policy", HeaderValue::from_static(PERMISSIONS_POLICY));
+    h.insert("permissions-policy", HeaderValue::from_static(if shared { PLAY_PERMISSIONS } else { PERMISSIONS_POLICY }));
     // Pop-out panels are same-origin, so they keep their opener.
-    h.insert("cross-origin-opener-policy", HeaderValue::from_static("same-origin"));
-    h.insert("cross-origin-resource-policy", HeaderValue::from_static("same-origin"));
+    // Browsers refuse a sandboxed page that asks for an opener policy.
+    h.insert("cross-origin-opener-policy", HeaderValue::from_static(if shared { "unsafe-none" } else { "same-origin" }));
+    h.insert("cross-origin-resource-policy", HeaderValue::from_static(if shared { "cross-origin" } else { "same-origin" }));
     h.insert("x-permitted-cross-domain-policies", HeaderValue::from_static("none"));
     res
 }

@@ -376,6 +376,14 @@ link-based review: an author or admin makes one link per reviewer in the
 Review pane (**Reviewers** tab), emailed if the server can send email. The
 reviewer needs no account, and comments arrive live.
 
+**On a self-hosted server: sharing by link.** File > Export puts a course at
+`/play/{token}/` for anyone who has the address (`apps/server/src/publish.rs`).
+The page shows one saved revision, which is kept as long as it is published.
+Courses may hold scripts, and the page is on the studio's address, so it is
+sent with a `sandbox` policy that has no `allow-same-origin`: it has no
+cookies, storage or access to the API. Never add `allow-same-origin` there.
+The server reads the player once: restart it after rebuilding the player.
+
 ## CLI
 
 ```sh

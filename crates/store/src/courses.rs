@@ -412,7 +412,7 @@ impl CourseStore for Database {
 
 impl Database {
     /// Remove the revisions of one course that the retention policy no longer
-    /// keeps; how many were removed. The current revision, labelled ones and
+    /// keeps; how many were removed. The current revision, the published one, labelled ones and
     /// ones a live review link (not revoked or expired) or an unresolved comment points at stay.
     pub async fn prune_revisions(&self, tenant: &Id, course: &Id) -> Result<usize> {
         let policy = self.retention();
@@ -426,6 +426,7 @@ impl Database {
                         label IS NOT NULL
                         OR revision IN (SELECT revision FROM review_links WHERE tenant_id = ?1 AND course_id = ?2
                                         AND revoked_at IS NULL AND datetime(expires_at) > datetime(?3))
+                        OR revision IN (SELECT revision FROM course_publications WHERE tenant_id = ?1 AND course_id = ?2)
                         OR revision IN (SELECT revision FROM review_comments WHERE tenant_id = ?1 AND course_id = ?2 AND resolved_at IS NULL)
                  FROM course_revisions WHERE tenant_id = ?1 AND course_id = ?2",
                 [tenant.as_str(), course.as_str(), db_time(now()).as_str()],

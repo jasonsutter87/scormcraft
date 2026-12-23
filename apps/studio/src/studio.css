@@ -462,6 +462,10 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .player-preview { height: min(720px, 78vh); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); background: #fff; position: relative; }
 .player-preview.phone { width: 390px; max-width: 100%; height: min(844px, 78vh); margin: 0 auto; }
 @media (max-width: 1100px) { .player-page { grid-template-columns: 1fr; } .player-preview-col { position: static; } }
+.publish-card .publish-copy { display: flex; gap: 8px; align-items: flex-start; }
+.publish-copy :is(input, textarea) { flex: 1; min-width: 0; }
+.publish-copy textarea { font: 12px/1.5 ui-monospace, monospace; resize: vertical; }
+.publish-actions { display: flex; flex-wrap: wrap; gap: 8px; }
 .translate-card { max-width: 1100px; }
 .translate-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
 .translate-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--line); }

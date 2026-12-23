@@ -68,7 +68,7 @@ fn documented_paths_are_exactly_the_routers() {
     for part in src.split(".route(\"").skip(1) {
         in_router.insert(part.split('"').next().unwrap().to_owned());
     }
-    for skipped in ["/healthz", "/api/{*rest}"] {
+    for skipped in ["/healthz", "/api/{*rest}", "/play/{token}", "/play/{token}/", "/play/{token}/{*file}"] {
         assert!(in_router.remove(skipped), "expected route {skipped}");
     }
     let documented: BTreeSet<String> = spec()["paths"]
