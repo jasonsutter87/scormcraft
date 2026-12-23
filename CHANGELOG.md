@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-23
+
+Courses in every language, with a picker for learners and a voice for each, and a link to share any course.
+
 ### Added
 
 - **Learners can change the language** (#157). A course with more than one language, exported as one package, has a language picker in the player's top bar. The learner keeps their place, answers and score, and the choice is remembered on their device. A language is offered once something on the slides is in it; what isn't translated yet shows in the course's own language.
@@ -17,10 +21,18 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
-- **A course no longer freezes when an answer sends the learner to another slide.** With a "when answered right" or "when answered wrong" trigger that goes to a slide, pressing the question's Submit button stopped the course. This was in every version so far: export courses that use such a trigger again.
 - **Background layer settings have room.** In the Format pane, a layer's pattern, colour, scale, angle and opacity were squeezed onto one line; each now has its own labelled field.
-- **Copy buttons copy in the Windows app** (#51). The AI assistants setup, review links and Copy as CSS said "Copied" and copied nothing. They now use the system's clipboard, and say so when a copy doesn't work.
 - **A review document stops adding slide pictures at 256 MB** and says how many it left out, so a course with thousands of picture-filled layers can't use up the computer's memory.
+- **The player works in a sandboxed frame** without an error about offline support.
+
+## [0.2.7] - 2026-12-23
+
+Two fixes: courses that stopped when an answer changed slide, and Copy buttons that copied nothing on Windows.
+
+### Fixed
+
+- **A course no longer freezes when an answer sends the learner to another slide.** With a "when answered right" or "when answered wrong" trigger that goes to a slide, pressing the question's Submit button stopped the course. This was in every version so far. A course you have already exported keeps the player it was exported with, so export courses that use such a trigger again.
+- **Copy buttons copy in the Windows app** (#51). The AI assistants setup, review links and Copy as CSS said "Copied" and copied nothing. They now use the system's clipboard, and say so when a copy doesn't work.
 
 ### Security
 
