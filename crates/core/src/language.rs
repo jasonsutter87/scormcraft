@@ -1,6 +1,8 @@
 //! The languages the studio offers for a course, and which of them are
 //! written right to left, and a course cut down to one of them.
 
+use std::collections::BTreeSet;
+
 use serde_json::Value;
 
 use crate::schema::Course;
@@ -62,7 +64,39 @@ pub fn name(locale: &str) -> Option<&'static str> {
     LANGUAGES.iter().find(|(c, _, _)| c.eq_ignore_ascii_case(locale)).map(|(_, n, _)| *n)
 }
 
+/// The languages, out of `among`, that `v` has text, media or captions in.
+fn written(v: &Value, among: &[LocaleKey], found: &mut BTreeSet<LocaleKey>) {
+    let mut stack = vec![v];
+    while let Some(v) = stack.pop() {
+        match v {
+            Value::Array(items) => stack.extend(items),
+            Value::Object(map) => {
+                if !map.is_empty() && map.keys().all(|k| LocaleKey::try_from(k.as_str()).is_ok()) {
+                    found.extend(among.iter().filter(|l| map.get(l.as_str()).is_some_and(|v| v.as_str() != Some(""))).cloned());
+                }
+                stack.extend(map.values());
+            }
+            _ => {}
+        }
+    }
+}
+
 impl Course {
+    /// The languages a learner can take the course in, its own first: those
+    /// it lists that something on its slides is written or recorded in. One
+    /// that was only added, and not translated yet, isn't offered.
+    pub fn languages(&self) -> Vec<LocaleKey> {
+        let own = self.metadata.language.clone();
+        let others: Vec<LocaleKey> = self.metadata.supported_locales.iter().filter(|l| **l != own).cloned().collect();
+        let mut found = BTreeSet::new();
+        if !others.is_empty() {
+            for part in [serde_json::to_value(&self.scenes), serde_json::to_value(&self.question_pools)].into_iter().flatten() {
+                written(&part, &others, &mut found);
+            }
+        }
+        std::iter::once(own).chain(others.into_iter().filter(|l| found.contains(l))).collect()
+    }
+
     /// The course as a single-language one, for a package of just that language:
     /// every text is the one in `locale`, or the course's own language where
     /// there is no translation yet, and a recording or captions made for other
@@ -115,6 +149,31 @@ impl Course {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_language_is_offered_once_something_is_in_it() {
+        let course = |text: Value| {
+            Course::from_json(
+                &serde_json::json!({
+                    "id": "00000000-0000-4000-8000-000000000001",
+                    "metadata": { "title": { "en": "T", "fr": "T" }, "language": "en", "supportedLocales": ["en", "es", "fr"] },
+                    "scenes": [{ "id": "00000000-0000-4000-8000-000000000002", "name": "S", "slides": [
+                        { "id": "00000000-0000-4000-8000-000000000003", "name": "A", "type": "content", "blocks": [
+                            { "id": "00000000-0000-4000-8000-000000000004", "type": "button", "label": text, "position": { "x": 0, "y": 0 }, "size": { "width": 9, "height": 9 } }
+                        ] }
+                    ] }]
+                })
+                .to_string(),
+            )
+            .unwrap()
+            .languages()
+            .iter()
+            .map(|l| l.to_string())
+            .collect::<Vec<_>>()
+        };
+        assert_eq!(course(serde_json::json!({ "en": "Go", "es": "Ir" })), ["en", "es"], "a title alone isn't a translation");
+        assert_eq!(course(serde_json::json!({ "en": "Go", "es": "" })), ["en"]);
+    }
 
     #[test]
     fn right_to_left() {
