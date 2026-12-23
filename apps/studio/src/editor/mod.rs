@@ -11,6 +11,8 @@
 pub(crate) mod a11y;
 mod accessibility;
 mod history;
+#[cfg(not(any(feature = "desktop", feature = "try")))] // the page is on a server
+mod publish;
 pub(crate) mod group;
 mod masters;
 pub(crate) mod components;

@@ -179,8 +179,20 @@ fn is_drawn(src: &MediaSrc) -> bool {
 
 /// A slide, and the layer shown over it if any.
 pub type SlideView = (Id, Option<Id>);
-/// What [`slide_pictures`] drew, and a note for each slide it couldn't.
-pub type Drawn = (Vec<(SlideView, Picture)>, Vec<String>);
+/// What [`slide_pictures`] drew.
+#[derive(Debug, Default)]
+pub struct Drawn {
+    pub pictures: Vec<(SlideView, Picture)>,
+    /// A note for each slide that couldn't be drawn.
+    pub problems: Vec<String>,
+    /// Pictures not drawn because the ones before came to [`MAX_PICTURES`].
+    pub left_out: usize,
+}
+
+/// Most bytes of pictures one document holds. They are all in memory at once,
+/// and a small course can have thousands of layers that show one large image.
+/// At the usual 100 KB or less a slide, no real course is near it.
+pub const MAX_PICTURES: usize = 256 * 1024 * 1024;
 
 /// Files a still picture of a slide shows, for [`slide_pictures`]'s `media`.
 pub fn drawn_media(src: &MediaSrc) -> bool {
@@ -192,15 +204,20 @@ pub fn drawn_media(src: &MediaSrc) -> bool {
 /// `width` is how wide a picture is at most. One browser draws them all.
 ///
 /// A slide that can't be drawn (too heavy, or the browser failed on it) is
-/// left out and counted in the second part of the answer; the first error
-/// that ended the whole job (no browser, one that won't start) is `Err`.
-pub fn slide_pictures(browser: &Path, course: &Course, media: &[(MediaSrc, Vec<u8>)], wanted: &[SlideView], width: f64) -> Result<Drawn, String> {
+/// left out, with a note in `problems`; the first error that ended the whole
+/// job (no browser, one that won't start) is `Err`. Drawing stops once the
+/// pictures come to `most` bytes.
+pub fn slide_pictures(browser: &Path, course: &Course, media: &[(MediaSrc, Vec<u8>)], wanted: &[SlideView], width: f64, most: usize) -> Result<Drawn, String> {
     let mut session = Session::open(browser)?;
-    let mut done = Vec::new();
-    let mut problems = Vec::new();
+    let mut done = Drawn::default();
+    let mut held = 0usize;
     let stage_w = f64::from(course.stage_size.width);
     let scale = (width / stage_w).min(1.0);
-    for (slide, layer) in wanted {
+    for (i, (slide, layer)) in wanted.iter().enumerate() {
+        if held >= most {
+            done.left_out = wanted.len() - i;
+            break;
+        }
         let shot = Shot { slide: slide.clone(), layer: layer.clone(), caption: None };
         let name = course.find_slide(slide).map_or_else(|| slide.to_string(), |s| s.base.name.clone());
         let mut drew = || -> Result<Picture, String> {
@@ -214,11 +231,14 @@ pub fn slide_pictures(browser: &Path, course: &Course, media: &[(MediaSrc, Vec<u
             session.shoot(&html, (stage_w * scale).round() as u32, MAX_HEIGHT)
         };
         match drew() {
-            Ok(p) => done.push(((slide.clone(), layer.clone()), p)),
-            Err(e) => problems.push(format!("slide \"{name}\": {e}")),
+            Ok(p) => {
+                held += p.bytes.len();
+                done.pictures.push(((slide.clone(), layer.clone()), p));
+            }
+            Err(e) => done.problems.push(format!("slide \"{name}\": {e}")),
         }
     }
-    Ok((done, problems))
+    Ok(done)
 }
 
 /// A PDF of a page, printed by the browser. The page must hold everything it
@@ -711,6 +731,19 @@ mod tests {
         let calls = session.devtools.ask("Runtime.evaluate", json!({ "expression": "window.calls", "returnByValue": true })).unwrap();
         assert_eq!(calls["result"]["value"], 2, "both scripts tried");
         assert!(heard.is_err(), "something was sent");
+    }
+
+    #[test]
+    fn a_document_s_pictures_stop_at_the_most_it_holds() {
+        let Some(browser) = browser() else { return };
+        let c = sample("phishing-awareness");
+        let wanted: Vec<SlideView> = c.slides().take(3).map(|x| (x.id().clone(), None)).collect();
+        let all = slide_pictures(&browser, &c, &[], &wanted, 320.0, MAX_PICTURES).unwrap();
+        assert_eq!((all.pictures.len(), all.left_out), (3, 0), "{:?}", all.problems);
+        // Room for the first only: the second is never drawn.
+        let few = slide_pictures(&browser, &c, &[], &wanted, 320.0, 1).unwrap();
+        assert_eq!((few.pictures.len(), few.left_out), (1, 2));
+        assert!(few.problems.is_empty());
     }
 
     #[test]

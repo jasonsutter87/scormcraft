@@ -172,6 +172,12 @@
       any = true;
       await known(el);
       if (s.broken) continue;
+      if (burn) {
+        // Its subtitles in the video's language, or the first it has.
+        const all = [...el.textTracks];
+        const one = all.find((t) => t.language === burn) ?? all[0];
+        if (one) one.mode = 'showing';
+      }
       const to = Math.max(0, Math.min(s.at, length(el) - 0.05));
       if (Math.abs(real.time.get.call(el) - to) > 0.001) {
         const there = event(el, ['seeked', 'error']);
@@ -184,6 +190,7 @@
 
   // ---- What the page shows ------------------------------------------------
 
+  let burn = null; // the language a video's own subtitles are drawn in, if they are
   let changed = true;
   let added = true;
   const look = new MutationObserver((list) => {
@@ -259,7 +266,65 @@
     await settle();
   };
 
+  // ---- What a learner does ------------------------------------------------
+
+  let acts = {}; // by slide, as answers.rs has them
+  let here = null; // the slide they are for, how long it has been up, and the next
+  let since = 0;
+  let next = 0;
+  const missed = new Set();
+
+  const target = (act) => {
+    const q = act.question && [...document.querySelectorAll('[data-question]')].find((e) => e.dataset.question === act.question);
+    switch (act.do) {
+      case 'check': return q?.querySelectorAll('input')[act.n];
+      case 'type': return q?.querySelector('input[type=text]');
+      case 'lift': return document.getElementById(`scormcraft-tile-${act.tile}`);
+      case 'put': return q?.querySelectorAll('.scormcraft-place')[act.n]?.querySelector('.scormcraft-put');
+      case 'submit': return q?.querySelector('.scormcraft-question-footer button');
+      case 'click': return [...document.querySelectorAll('[data-id]')].find((e) => e.dataset.id === act.block);
+      case 'goOn': return document.querySelector('.scormcraft-feedback-dialog .scormcraft-modal-actions button:last-child');
+    }
+  };
+  const act = (what) => {
+    const el = target(what);
+    if (!el) {
+      if (what.do !== 'goOn') missed.add(here);
+      return;
+    }
+    // A long question scrolls to what is being done.
+    if (what.question) el.scrollIntoView({ block: 'nearest' });
+    if (what.do === 'type') {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(el, what.text);
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+    } else {
+      el.click();
+    }
+  };
+  const live = async () => {
+    const now = slide();
+    if (now !== here) {
+      here = now;
+      since = 0;
+      next = 0;
+      return;
+    }
+    since += FRAME;
+    const due = acts[here] ?? [];
+    while (next < due.length && due[next].at <= since) {
+      act(due[next++]);
+      await settle();
+    }
+  };
+
   window.__scormcraftVideo = {
+    // What to do on each slide, and the language videos show subtitles in.
+    direct(list, language) {
+      acts = list;
+      burn = language;
+    },
+    // The slides where something couldn't be done.
+    missed: () => [...missed],
     // While the course loads: whether its first slide can be drawn.
     async ready(nudge) {
       await run(nudge ? 1 : 0);
@@ -286,6 +351,7 @@
         for (const el of [...playing]) await known(el);
         await run(FRAME);
         play(FRAME);
+        await live();
         await settle();
         const left = skip.includes(slide());
         await drawn();

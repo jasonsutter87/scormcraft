@@ -132,6 +132,7 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-round[aria-pressed="true"] { color: var(--scormcraft-muted); }
 .scormcraft-pill-button { padding: 0 10px; border: 0; border-radius: var(--scormcraft-pill); background: var(--scormcraft-soft); color: var(--scormcraft-accent); font-weight: 700; font-size: 14px; }
 .scormcraft-pill-button[aria-pressed="true"] { background: var(--scormcraft-accent); color: var(--scormcraft-accent-text); }
+.scormcraft-language { font: inherit; font-size: 14px; font-weight: 600; height: var(--scormcraft-control); max-width: 160px; flex: 0 1 auto; min-width: 64px; padding: 0 8px; border: 1px solid var(--scormcraft-border); border-radius: var(--scormcraft-rs); background: var(--scormcraft-surface); color: var(--scormcraft-text); cursor: pointer; text-overflow: ellipsis; }
 .scormcraft-back { margin-left: auto; }
 .scormcraft-volume { display: inline-flex; align-items: center; gap: 4px; }
 .scormcraft-volume .scormcraft-range { width: 72px; }

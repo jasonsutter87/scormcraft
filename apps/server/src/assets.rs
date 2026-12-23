@@ -17,7 +17,7 @@ use http_body_util::BodyExt;
 use scormcraft_api::{AssetInfo, AssetUsage, AssetUser, Page};
 use scormcraft_auth::Permission;
 use scormcraft_core::{Id, MimeType};
-use scormcraft_store::{AssetStore, BlobReader, CourseStore, NewAsset, StoreError, ThemePackStore};
+use scormcraft_store::{PublicationStore, AssetStore, BlobReader, CourseStore, NewAsset, StoreError, ThemePackStore};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
 use tokio_util::io::{ReaderStream, StreamReader};
@@ -238,7 +238,15 @@ pub async fn delete(
 ) -> ApiResult<StatusCode> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
     s.limits.usage(authed.user.id.as_str())?;
-    s.assets.get_asset(&tenant, &id).await?;
+    let asset = s.assets.get_asset(&tenant, &id).await?;
+    // A course shared by link may show an older version than the one that is
+    // looked at below.
+    for p in s.db.publications(&tenant).await? {
+        if crate::review::used_media(&s, &tenant, &p.course_id, p.revision).await?.contains(asset.path.as_str()) {
+            let title = crate::review::title(&s.db.get_revision(&tenant, &p.course_id, p.revision).await?);
+            return Err(ApiError::InUse(format!("used by the published version of the course “{title}”; publish a newer version or stop sharing it first")));
+        }
+    }
     let mut seen = s.limits.look(tenant.as_str()).await?;
     // A course saved while the others were read may use it by now: look at
     // what changed, and delete only if nothing did since.

@@ -134,6 +134,23 @@ pub fn export_scorm(
     Ok(zip.finish()?.into_inner())
 }
 
+/// The built player's files as a server hands them out beside a course: the
+/// course at [`COURSE_PATH`] and its files where it says they are, `media/`,
+/// all counted from the page.
+pub fn hosted_player(player_files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
+    player_files
+        .into_iter()
+        .map(|(path, bytes)| {
+            let bytes = match path.as_str() {
+                "index.html" => launch_page(&bytes),
+                p if p.ends_with(".js") => relative_links(&bytes),
+                _ => bytes,
+            };
+            (path, bytes)
+        })
+        .collect()
+}
+
 /// The files a course refers to (`media/<file>` paths), each once, in the
 /// order they appear. These are the ones `export_scorm` asks `media` for.
 pub fn media_refs(course: &Course) -> Vec<MediaSrc> {

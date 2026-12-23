@@ -304,3 +304,53 @@ fn a_package_per_language() {
     let en = LocaleKey::try_from("en").unwrap();
     assert_eq!(serde_json::to_value(c.for_language(&en).unwrap()).unwrap(), serde_json::to_value(&c).unwrap());
 }
+
+#[test]
+fn one_text_is_translated_at_a_time() {
+    let c = course();
+    let find = |c: &Course, id: &str| units(c, Some(&es())).into_iter().find(|u| u.id == id).unwrap();
+    let label = format!("{}.label", id(5));
+
+    // Plain text, there and back out again.
+    let two = set_text(&c, &es(), &label, " Siguiente ").unwrap();
+    assert_eq!(find(&two, &label).target.as_deref(), Some("Siguiente"));
+    assert!(two.metadata.supported_locales.contains(&es()));
+    assert_eq!(find(&set_text(&two, &es(), &label, "  ").unwrap(), &label).target, None);
+
+    // Rich text with tags inside it keeps the ones it has, and gets no others.
+    let body = units(&c, None).into_iter().find(|u| u.source == BODY).unwrap();
+    assert!(draft(&body).tags);
+    let same = set_text(&c, &es(), &body.id, BODY).unwrap();
+    assert_eq!(draft(&find(&same, &body.id)).text, find(&same, &body.id).target.unwrap());
+    assert!(set_text(&c, &es(), &body.id, "<p>Hola <a href=\"https://evil.example\">aquí</a></p>").is_err());
+
+    // Not the course's own language, nor a text it doesn't have, nor one too long.
+    assert_eq!(set_text(&c, &c.metadata.language, &label, "x").unwrap_err(), TranslateError::SameLanguage);
+    assert!(set_text(&c, &es(), "nothing", "x").is_err());
+    assert!(set_text(&c, &es(), &label, &"x".repeat(200_000)).is_err());
+}
+
+#[test]
+fn a_single_run_is_edited_without_its_tags() {
+    let unit = |source: &str, target: Option<&str>| Unit {
+        id: "u".into(),
+        source: source.into(),
+        target: target.map(Into::into),
+        html: true,
+        context: String::new(),
+        parent: String::new(),
+        max: 1000,
+    };
+    let of = |s: &str, t: Option<&str>| {
+        let d = draft(&unit(s, t));
+        (d.text, d.tags)
+    };
+    assert_eq!(of("<p><b>Hello</b></p>", None), (String::new(), false));
+    assert!(of("<p><b>Hello</b></p>", Some("<p><b>Hola &amp; adi&oacute;s</b></p>")).1, "an entity it can't read is shown as written");
+    assert_eq!(of("<p><b>Hello</b></p>", Some("<p><b>Hola &amp; ya</b></p>")), ("Hola & ya".into(), false));
+    assert_eq!(of("<p>Hello</p>", Some("<h1>Hola</h1>")), ("<h1>Hola</h1>".into(), true));
+    assert!(of("<p>Hello <b>you</b></p>", None).1);
+    assert!(of("<p>One</p><p>Two</p>", None).1);
+    // What is typed is words: a tag in it is shown, not used.
+    assert_eq!(inline::in_tags("<p>", "a < b <script>", "</p>"), "<p>a &lt; b &lt;script&gt;</p>");
+}

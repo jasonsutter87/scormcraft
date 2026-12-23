@@ -4,6 +4,7 @@
 
 use dioxus::prelude::*;
 
+use crate::copy_button::CopyButton;
 use crate::editor::Dialog;
 use crate::i18n::tr;
 use crate::trf;
@@ -36,14 +37,12 @@ pub fn AssistantsHost() -> Element {
 fn AssistantsDialog(on_close: EventHandler<()>) -> Element {
     let mut on = use_signal(super::bridge::enabled);
     let mut error = use_signal(|| None::<String>);
-    let mut copied = use_signal(|| None::<&'static str>);
     let exe = program();
     let desktop_config = format!(
         "\"scormcraft\": {{\n  \"command\": {},\n  \"args\": [\"mcp\"]\n}}",
         serde_json::to_string(&exe).unwrap_or_default()
     );
     let code_command = format!("claude mcp add scormcraft -- {} mcp", shell_quote(&exe));
-    let (cfg_copy, cmd_copy) = (desktop_config.clone(), code_command.clone());
     rsx! {
         Dialog { title: tr("AI assistants"), on_close: move |_| on_close.call(()),
             div { class: "assist",
@@ -79,14 +78,10 @@ fn AssistantsDialog(on_close: EventHandler<()>) -> Element {
                 h3 { "Claude Desktop" }
                 p { class: "studio-muted", {tr("Settings > Developer > Edit Config, and add this inside \"mcpServers\". Then restart Claude Desktop.")} }
                 pre { class: "assist-code", "{desktop_config}" }
-                button { r#type: "button", class: "studio-button ghost small", onclick: move |_| { crate::page::copy_text(&cfg_copy); copied.set(Some("desktop")); },
-                    if copied() == Some("desktop") { {tr("Copied")} } else { {tr("Copy")} }
-                }
+                CopyButton { text: desktop_config, class: "studio-button ghost small" }
                 h3 { "Claude Code" }
                 pre { class: "assist-code", "{code_command}" }
-                button { r#type: "button", class: "studio-button ghost small", onclick: move |_| { crate::page::copy_text(&cmd_copy); copied.set(Some("code")); },
-                    if copied() == Some("code") { {tr("Copied")} } else { {tr("Copy")} }
-                }
+                CopyButton { text: code_command, class: "studio-button ghost small" }
                 p { class: "studio-muted", {tr("Then ask, for example: \"Make a five-minute fire safety course in SCORMCraft with a short quiz, and export it for SCORM 2004.\" Keep this app open while the assistant works.")} }
             }
         }

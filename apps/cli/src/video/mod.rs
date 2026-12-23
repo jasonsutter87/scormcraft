@@ -14,9 +14,11 @@
 //!    known what was heard when, the sound (AAC).
 //! 5. [`mp4`] writes the file.
 //!
-//! What a learner would do is left undone: questions are shown, not answered,
-//! and what a click would open stays closed.
+//! What a learner would do is left undone unless the person says otherwise:
+//! [`answers`] can have questions answered and a way chosen where the course
+//! divides. What any other click would open stays closed.
 
+pub mod answers;
 mod mp4;
 mod prepare;
 
@@ -28,12 +30,13 @@ use std::time::{Duration, Instant};
 
 use base64::engine::general_purpose::STANDARD as BASE64;
 use base64::Engine;
-use scormcraft_core::schema::Course;
+use scormcraft_core::schema::{BlockKind, CaptionCue, Course};
 use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use scormcraft_export::{export_scorm, Version};
 use serde::Deserialize;
 use serde_json::{json, Value};
 
+use self::answers::Choices;
 use crate::folder;
 use crate::picture::{self, Session};
 use crate::target::Target;
@@ -134,6 +137,7 @@ pub struct Options {
     pub language: Option<String>,
     /// How long a slide without narration stays. `None`: long enough to read it.
     pub seconds: Option<f64>,
+    pub choices: Choices,
 }
 
 /// How far the work is.
@@ -156,6 +160,8 @@ pub struct Made {
     pub captions: Option<PathBuf>,
     /// Things the person should know.
     pub warnings: Vec<String>,
+    /// The slides it shows, in order.
+    pub slides: Vec<Id>,
 }
 
 /// The files the page may ask for, by their path.
@@ -175,16 +181,26 @@ pub fn make(course: &Course, media: Vec<(MediaSrc, Vec<u8>)>, player: &[(String,
     let mut tab = Tab::open(&mut session)?;
 
     let lengths = tab.lengths(&prepare::timed_media(&course), &media)?;
-    let plan = prepare::prepare(course, &lengths, options.captions == Captions::Burnt, options.seconds);
+    let plan = prepare::prepare(course, &lengths, options.captions == Captions::Burnt, options.seconds, &options.choices);
     let site = site(&plan.course, &media, player)?;
+    let spoken = if options.captions == Captions::File { spoken(&plan.course, &media) } else { Spoken::new() };
     drop(media);
 
     let stage = (f64::from(plan.course.stage_size.width), f64::from(plan.course.stage_size.height));
     let (width, height) = options.size.fit(stage);
     let mut recorder = Recorder::start(tab, site, stage, (width, height), options.size.bitrate())?;
+    recorder.tab.eval::<Value>(None, &format!("__scormcraftVideo.direct({}, {}), null", json!(plan.acts), json!((options.captions == Captions::Burnt).then_some(&plan.course.metadata.language))))?;
     let taped = recorder.play(&plan, progress)?;
     let mut warnings = plan.notes;
-    let (tracks, silent) = recorder.finish(&taped, progress)?;
+    let missed: Vec<Id> = recorder.tab.eval(None, "__scormcraftVideo.missed()")?;
+    let name = |id: &Id| plan.course.find_slide(id).map_or_else(|| id.to_string(), |s| format!("\"{}\"", s.base.name));
+    if !missed.is_empty() {
+        warnings.push(format!("What you chose couldn't be done on {}, so the course went on without it.", missed.iter().take(3).map(name).collect::<Vec<_>>().join(", ")));
+    }
+    if let Some(id) = &taped.back_at {
+        warnings.push(format!("The video ends where the course goes back to {}, which it had already shown.", name(id)));
+    }
+    let (tracks, silent, heard) = recorder.finish(&taped, progress)?;
     if silent > 0 {
         warnings.push(format!("{silent} sound file{} couldn't be read, so {} missing from the video.", if silent == 1 { "" } else { "s" }, if silent == 1 { "it is" } else { "they are" }));
     }
@@ -202,7 +218,7 @@ pub fn make(course: &Course, media: Vec<(MediaSrc, Vec<u8>)>, player: &[(String,
 
     save(out, tracks)?;
     let captions = match options.captions {
-        Captions::File => captions(&plan.course, &taped),
+        Captions::File => captions(&plan.course, &taped, &spoken, &heard),
         _ => String::new(),
     };
     let beside = if captions.is_empty() {
@@ -211,7 +227,7 @@ pub fn make(course: &Course, media: Vec<(MediaSrc, Vec<u8>)>, player: &[(String,
         Some(save_captions(out, &captions)?)
     };
     progress(Progress { done: 1.0 });
-    Ok(Made { seconds: taped.frames as f64 / f64::from(FPS), width, height, captions: beside, warnings })
+    Ok(Made { seconds: taped.frames as f64 / f64::from(FPS), width, height, captions: beside, warnings, slides: taped.slides.into_iter().map(|(id, _)| id).collect() })
 }
 
 /// The course as written in one language: `language`, or its own.
@@ -487,6 +503,21 @@ struct Taped {
     frames: u64,
     /// Each slide and the frame it began at, in the order they were seen.
     slides: Vec<(Id, u64)>,
+    /// The slide it came back to, which ended it.
+    back_at: Option<Id>,
+}
+
+/// A stretch of a sound or video that was heard, as clock.js wrote it down.
+#[derive(Deserialize, serde::Serialize, Clone)]
+struct Heard {
+    src: String,
+    video: bool,
+    /// From when until when in the video being made, in ms.
+    from: f64,
+    until: f64,
+    /// Where in the file it began, in seconds.
+    at: f64,
+    volume: f64,
 }
 
 struct Recorder<'a> {
@@ -576,7 +607,7 @@ impl<'a> Recorder<'a> {
         let total: f64 = plan.stays.values().sum::<f64>().max(1.0);
         let skip = json!(plan.skip);
         let ms = 1000.0 / f64::from(FPS);
-        let mut taped = Taped { frames: 0, slides: Vec::new() };
+        let mut taped = Taped { frames: 0, slides: Vec::new(), back_at: None };
         let (mut key_at, mut moving) = (0, true);
         // The slide on screen, the frame its time runs out at, and how much
         // of that it has had (a slide left out has frames of its own).
@@ -590,6 +621,7 @@ impl<'a> Recorder<'a> {
                 let id = now.clone().ok_or("no slide")?;
                 if taped.slides.iter().any(|(s, _)| *s == id) {
                     // Back where it has been: the course would go round for ever.
+                    taped.back_at = Some(id);
                     break;
                 }
                 stays = (plan.stays.get(&id).copied().unwrap_or(0.0) / ms).ceil() as u64;
@@ -629,8 +661,8 @@ impl<'a> Recorder<'a> {
     }
 
     /// Finish the pictures, and mix what was heard. Returns the tracks, and
-    /// how many sound files couldn't be read.
-    fn finish(mut self, taped: &Taped, progress: &mut dyn FnMut(Progress) -> bool) -> Result<(Vec<mp4::Track>, usize), String> {
+    /// how many sound files couldn't be read, and what was heard when.
+    fn finish(mut self, taped: &Taped, progress: &mut dyn FnMut(Progress) -> bool) -> Result<(Vec<mp4::Track>, usize, Vec<Heard>), String> {
         let last: LastPictures = self.tab.eval(Some(self.world), "scormcraftEncode.finish()")?;
         self.keep(last.samples)?;
         let format = last.format.ok_or("the browser made no pictures")?;
@@ -647,9 +679,9 @@ impl<'a> Recorder<'a> {
             data: self.pictures,
         }];
 
-        let heard: Vec<Value> = self.tab.eval(None, "__scormcraftVideo.heard()")?;
-        if !heard.iter().any(|l| l["volume"].as_f64().unwrap_or(0.0) > 0.0) {
-            return Ok((tracks, 0));
+        let heard: Vec<Heard> = self.tab.eval(None, "__scormcraftVideo.heard()")?;
+        if !heard.iter().any(|l| l.volume > 0.0) {
+            return Ok((tracks, 0, heard));
         }
         let lines = json!(heard);
         let seconds = taped.frames as f64 / f64::from(FPS);
@@ -676,7 +708,7 @@ impl<'a> Recorder<'a> {
             from = to;
         }
         tracks.push(mp4::Track { kind: kind.ok_or("the browser didn't describe the sound")?, timescale: 48_000, samples, data });
-        Ok((tracks, missing.len()))
+        Ok((tracks, missing.len(), heard))
     }
 }
 
@@ -726,28 +758,64 @@ fn color(c: Color) -> Option<(u16, u16, u16, bool)> {
 // Captions
 // ---------------------------------------------------------------------------
 
-/// The narration's subtitles as a SubRip file, at their times in the video.
-/// Empty when there are none.
-fn captions(course: &Course, taped: &Taped) -> String {
+/// The subtitles of videos and sounds on the slides, by the name of the file
+/// they go with.
+type Spoken = HashMap<String, Vec<CaptionCue>>;
+
+/// The part of a file's address that is its name in the course's media.
+fn media_name(address: &str) -> &str {
+    address.split_once("media/").map_or(address, |(_, name)| name)
+}
+
+fn spoken(course: &Course, media: &HashMap<MediaSrc, Vec<u8>>) -> Spoken {
+    let mut out = Spoken::new();
+    let lang = &course.metadata.language;
+    for block in course.slides().flat_map(|s| s.all_blocks()) {
+        let (BlockKind::Video { src, captions: Some(captions), .. } | BlockKind::Audio { src, captions: Some(captions), .. }) = &block.kind else { continue };
+        let Some(file) = captions.get(lang).or_else(|| captions.values().next()) else { continue };
+        let Some(bytes) = MediaSrc::try_from(file.as_str()).ok().and_then(|f| media.get(&f)) else { continue };
+        let cues = scormcraft_story::caption_cues(&String::from_utf8_lossy(bytes), f64::MAX);
+        if !cues.is_empty() {
+            out.insert(media_name(src.as_str()).to_owned(), cues);
+        }
+    }
+    out
+}
+
+/// The subtitles of the narration, and of what was heard on the slides, as a
+/// SubRip file at their times in the video. Empty when there are none.
+fn captions(course: &Course, taped: &Taped, spoken: &Spoken, heard: &[Heard]) -> String {
     let slides: BTreeMap<&str, _> = course.slides().map(|s| (s.id().as_str(), s)).collect();
     let ms = |frame: u64| frame as f64 * 1000.0 / f64::from(FPS);
-    let mut out = String::new();
-    let mut n = 0;
+    let mut lines: Vec<(f64, f64, &str)> = Vec::new();
     for (i, (id, from)) in taped.slides.iter().enumerate() {
         let from = ms(*from);
         let end = taped.slides.get(i + 1).map_or(ms(taped.frames), |(_, f)| ms(*f));
         let Some(audio) = slides.get(id.as_str()).and_then(|s| s.base.audio.as_ref()) else { continue };
         let cues = audio.captions.get(&course.metadata.language).or_else(|| audio.captions.values().next());
         for c in cues.into_iter().flatten() {
-            let (a, b) = (from + c.start, (from + c.end).min(end));
-            // An empty line ends a caption, so it can't have one inside.
-            let text = c.text.split(['\n', '\r']).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
-            if a >= b || text.is_empty() {
-                continue;
-            }
-            n += 1;
-            out.push_str(&format!("{n}\n{} --> {}\n{text}\n\n", stamp(a), stamp(b)));
+            lines.push((from + c.start, (from + c.end).min(end), &c.text));
         }
+    }
+    let whole = ms(taped.frames);
+    for h in heard {
+        let address = unescape(h.src.split(['?', '#']).next().unwrap_or_default());
+        let start = h.from - h.at * 1000.0;
+        for c in spoken.get(media_name(address.strip_prefix(SITE).unwrap_or(&address))).into_iter().flatten() {
+            lines.push(((start + c.start).max(h.from), (start + c.end).min(h.until).min(whole), &c.text));
+        }
+    }
+    lines.sort_by(|a, b| a.0.total_cmp(&b.0));
+    let mut out = String::new();
+    let mut n = 0;
+    for (a, b, text) in lines {
+        // An empty line ends a caption, so it can't have one inside.
+        let text = text.split(['\n', '\r']).map(str::trim).filter(|l| !l.is_empty()).collect::<Vec<_>>().join("\n");
+        if a >= b || text.is_empty() {
+            continue;
+        }
+        n += 1;
+        out.push_str(&format!("{n}\n{} --> {}\n{text}\n\n", stamp(a), stamp(b)));
     }
     out
 }
@@ -761,6 +829,26 @@ fn stamp(ms: f64) -> String {
 // ---------------------------------------------------------------------------
 // The command
 // ---------------------------------------------------------------------------
+
+/// `scormcraft video <course> --choices`: what can be chosen, with the ids
+/// `--pick` wants.
+pub fn list_choices(path: &str) -> Result<String, String> {
+    let decisions = answers::decisions(&Target::at(path)?.load()?);
+    if decisions.is_empty() {
+        return Ok("nothing to choose: no multiple-choice questions, and no slide with more than one way on".into());
+    }
+    let mut out = String::new();
+    for d in decisions {
+        out.push_str(&match d.question {
+            Some(q) => format!("{} (question on \"{}\"): {q}\n", d.id, d.slide),
+            None => format!("{} (ways on from \"{}\")\n", d.id, d.slide),
+        });
+        for (id, label) in d.options {
+            out.push_str(&format!("    {}={id}  {label}\n", d.id));
+        }
+    }
+    Ok(out.trim_end().into())
+}
 
 /// `scormcraft video`: record the course at `path` to `out`.
 pub fn run(path: &str, out: &str, options: &Options) -> Result<String, String> {

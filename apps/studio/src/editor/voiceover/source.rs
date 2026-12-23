@@ -35,8 +35,11 @@ pub fn Source(audio: Option<SlideAudio>) -> Element {
     let locale = vo.locale.peek().clone();
     let generated = audio.as_ref().and_then(|a| a.generated.get(&locale).cloned());
     let mut tab = use_signal(|| if generated.is_some() || audio.is_none() { Tab::Generate } else { Tab::Record });
-    let has_audio = audio.is_some();
-    let made_by = match (&generated, audio.as_ref().and_then(|a| a.duration_ms)) {
+    let doc = use_context::<Doc>();
+    let own = doc.course.read().metadata.language.clone();
+    // Another language's recording is heard here, not kept here.
+    let has_audio = audio.as_ref().is_some_and(|a| a.src.contains_key(&locale) || a.captions.contains_key(&locale) || locale == own);
+    let made_by = match (&generated, audio.as_ref().and_then(|a| a.length_in(&locale, &own))) {
         (Some(g), Some(d)) => trf!("Generated with Kokoro · {voice} · {time}", voice = voice_label(&g.voice), time = clock(d)),
         (Some(g), None) => trf!("Generated with Kokoro · {voice}", voice = voice_label(&g.voice)),
         (None, Some(d)) => trf!("Recording · {time}", time = clock(d)),
@@ -81,7 +84,16 @@ fn RemoveButton() -> Element {
         button { r#type: "button", class: "studio-button ghost small", title: tr("Take the voiceover and its subtitles off this slide (Undo brings them back)"),
             onclick: move |_| {
                 vo.pause();
-                edit_audio(doc, "remove", |a| *a = None);
+                let locale = vo.locale.peek().clone();
+                edit_audio(doc, "remove", |a| {
+                    // The other languages keep theirs.
+                    if let Some(audio) = a {
+                        audio.forget(&locale);
+                        if audio.src.is_empty() {
+                            *a = None;
+                        }
+                    }
+                });
                 doc.seal();
             },
             Icon { name: "delete", size: 14 } {tr("Remove")}
@@ -126,12 +138,11 @@ fn Upload(has_audio: bool) -> Element {
         vo.decoded.set(Some(media_url(doc, &src)));
         vo.pps.set(fit_pps(duration));
         vo.peaks.set(Some(Ok(peaks)));
-        let locale = vo.locale.peek().clone();
+        let (locale, own) = (vo.locale.peek().clone(), doc.course.peek().metadata.language.clone());
         // A new take keeps the subtitles; they can be refitted from the script.
         edit_audio(doc, "upload", |a| {
             let audio = a.get_or_insert_with(|| SlideAudio::new(BTreeMap::new()));
-            audio.src.insert(locale.clone(), src);
-            audio.duration_ms = Some(duration);
+            audio.record(&locale, &own, src, duration);
             audio.generated.remove(&locale);
         });
         doc.seal();
@@ -185,12 +196,11 @@ fn Generate(generated: Option<GeneratedVoice>) -> Element {
         let Ok(src) = MediaSrc::try_from(made.src.clone()) else {
             return vo.fail(tr("The server gave the recording a path SCORMCraft can't use."));
         };
-        let locale = vo.locale.peek().clone();
+        let (locale, own) = (vo.locale.peek().clone(), doc.course.peek().metadata.language.clone());
         let cues = model::cues_from_timed(made.sentences.iter().map(|s| (s.text.as_str(), s.start_ms as f64, s.end_ms as f64)));
         edit_audio(doc, "generate", |a| {
             let audio = a.get_or_insert_with(|| SlideAudio::new(BTreeMap::new()));
-            audio.src.insert(locale.clone(), src);
-            audio.duration_ms = Some(made.duration_ms as f64);
+            audio.record(&locale, &own, src, made.duration_ms as f64);
             if cues.is_empty() {
                 audio.captions.remove(&locale);
             } else {

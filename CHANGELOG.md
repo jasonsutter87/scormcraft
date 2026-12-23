@@ -6,6 +6,42 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.2.8] - 2026-12-23
+
+Courses in every language, with a picker for learners and a voice for each, and a link to share any course.
+
+### Added
+
+- **Learners can change the language** (#157). A course with more than one language, exported as one package, has a language picker in the player's top bar. The learner keeps their place, answers and score, and the choice is remembered on their device. A language is offered once something on the slides is in it; what isn't translated yet shows in the course's own language.
+- **Voiceover in every language** (#157). The Voiceover window has a language picker once a course has more than one: record or generate narration, and write subtitles, for each. Each recording keeps its own length, so a slide lasts as long as the one being heard. Remove takes out only the language shown. Where a language has none, learners hear the course's own.
+- **Translate side by side** (#157). Under File › Export, a course with more than one language can show every text beside its translation, to type or check them in place. Search the texts, or list only those not translated yet. Undo works on it, and it follows the same rules as an imported translation: no new tags or links.
+- **Share a course by link** (#65). On a SCORMCraft server, File › Export can put a course on a page that anyone with the link can open, with no account, and gives the code to show it inside another website. The page shows the version you published until you publish another, and File › History can publish an older one. It is kept apart from the studio, so nothing in a course can act as the person signed in. For that reason it doesn't remember a learner's place, and YouTube and Vimeo videos may not play there.
+- **Videos can answer the questions** (#150). When you export a course as a video, have its questions answered right or wrong: the feedback shows, triggers on the answer do what they do, and the score slide shows the score. You can also pick the answer to any multiple-choice question, and the button to press on a slide with more than one way on. From the command line: `--answers right`, `--choices` to list what can be picked, and `--pick`.
+- **A video's subtitles include those of the videos and sounds on its slides** (#150), not only the narration's. "On the picture" shows them on the videos.
+
+### Fixed
+
+- **Background layer settings have room.** In the Format pane, a layer's pattern, colour, scale, angle and opacity were squeezed onto one line; each now has its own labelled field.
+- **A review document stops adding slide pictures at 256 MB** and says how many it left out, so a course with thousands of picture-filled layers can't use up the computer's memory.
+- **The player works in a sandboxed frame** without an error about offline support.
+
+## [0.2.7] - 2026-12-23
+
+Two fixes: courses that stopped when an answer changed slide, and Copy buttons that copied nothing on Windows.
+
+### Fixed
+
+- **A course no longer freezes when an answer sends the learner to another slide.** With a "when answered right" or "when answered wrong" trigger that goes to a slide, pressing the question's Submit button stopped the course. This was in every version so far. A course you have already exported keeps the player it was exported with, so export courses that use such a trigger again.
+- **Copy buttons copy in the Windows app** (#51). The AI assistants setup, review links and Copy as CSS said "Copied" and copied nothing. They now use the system's clipboard, and say so when a copy doesn't work.
+
+### Security
+
+- **ammonia 4.2.7** (RUSTSEC-2026-0716). SCORMCraft was not affected: course text never allowed the tags involved.
+
+## [0.2.6] - 2026-12-22
+
+Courses go further: out as a video, into other languages, and round to reviewers as a document, with a review status for every slide. Slides get curved motion paths, patterned backgrounds and more ways to shape an object.
+
 ### Added
 
 - **Export a course as a video** (#150). File > Export in the desktop app makes an MP4 (H.264 and AAC, 720p or 1080p) that plays the course from start to finish, with its animations, transitions, narration, sound and video. Slides without narration stay long enough to read, or as long as you say. Subtitles go in a separate `.srt` file or on the picture, and a course in several languages is made in the one you pick. There is a progress bar, and it can be stopped. From the command line, `scormcraft video <course> -o course.mp4`. The course is played by Chrome, Edge, Brave or Chromium on your computer, and nothing is sent anywhere. Questions are shown but not answered, score slides are left out, and it says which slides only a click would have reached.
@@ -28,6 +64,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 - **A slide no longer opens tiny in the desktop app.** The editor could show a slide at 10% until the window or a pane was resized.
 - **The command-line tools find the media of an unzipped package**, so a video made from one has its sound.
+
+### Security
+
+- **Hardening** of the new review, translation, review document and video export features before their first release: limits on how much one person or one file can ask for, stricter checks on imported translations, and no network access for the browser that draws slides and videos.
 
 ## [0.2.5] - 2026-12-22
 

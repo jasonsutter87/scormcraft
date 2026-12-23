@@ -84,6 +84,11 @@ pub struct Limits {
     pub review_view_per_link: Rate,
     /// The same, from one client address, whatever links it uses.
     pub review_view_per_ip: Rate,
+    /// Files of courses shared by link sent to one client address, which may
+    /// be a whole school's.
+    pub play_per_ip: Rate,
+    /// Courses among them: each one is read and written out anew.
+    pub play_course_per_ip: Rate,
     /// Imports unpacked at once, server-wide. More wait up to `hash_wait`,
     /// then get `429`.
     pub concurrent_imports: usize,
@@ -117,6 +122,8 @@ impl Default for Limits {
             upload_per_user: Rate::new(60, MINUTE),
             review_view_per_link: Rate::new(120, MINUTE),
             review_view_per_ip: Rate::new(240, MINUTE),
+            play_per_ip: Rate::new(3000, MINUTE),
+            play_course_per_ip: Rate::new(200, MINUTE),
             concurrent_imports: 2,
             concurrent_hashes: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4),
             hash_wait: Duration::from_secs(5),
@@ -219,6 +226,8 @@ pub struct Limiters {
     pub review_read: Limiter,
     review_view_link: Limiter,
     review_view_ip: Limiter,
+    play_ip: Limiter,
+    play_course_ip: Limiter,
     upload_user: Limiter,
     mail_user: Limiter,
     mail_tenant: Limiter,
@@ -297,6 +306,8 @@ impl Limiters {
             review_read: Limiter::new(l.review_read_per_user),
             review_view_link: Limiter::new(l.review_view_per_link),
             review_view_ip: Limiter::new(l.review_view_per_ip),
+            play_ip: Limiter::new(l.play_per_ip),
+            play_course_ip: Limiter::new(l.play_course_per_ip),
             upload_user: Limiter::new(l.upload_per_user),
             mail_user: Limiter::new(l.mail_per_user),
             mail_tenant: Limiter::new(l.mail_per_tenant),
@@ -316,6 +327,16 @@ impl Limiters {
     pub fn review_view(&self, link: &str, ip: &str) -> ApiResult<()> {
         self.review_view_ip.take(ip)?;
         self.review_view_link.take(link)
+    }
+
+    /// Before a file of a course shared by link goes to `ip`.
+    pub fn play(&self, ip: &str) -> ApiResult<()> {
+        self.play_ip.take(ip)
+    }
+
+    /// Before the course itself does.
+    pub fn play_course(&self, ip: &str) -> ApiResult<()> {
+        self.play_course_ip.take(ip)
     }
 
     /// Before `user` uploads a file.

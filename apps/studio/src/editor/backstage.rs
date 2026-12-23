@@ -258,10 +258,23 @@ fn ExportPage() -> Element {
                 p { class: if ok { "backstage-result" } else { "backstage-result bad" }, role: "status", "{text}" }
             }
         }
+        {link_card()}
         super::translate::TranslationCard {}
+        super::translate::SideBySide {}
         // A video, and a handout for reviewers (PDF or Word); they need this computer's browser to draw the slides.
         {desktop_cards()}
     }
+}
+
+#[cfg(not(any(feature = "desktop", feature = "try")))]
+fn link_card() -> Element {
+    rsx! { super::publish::PublishCard {} }
+}
+
+/// Sharing by link needs a server that others can reach.
+#[cfg(any(feature = "desktop", feature = "try"))]
+fn link_card() -> Element {
+    rsx! {}
 }
 
 #[cfg(feature = "desktop")]

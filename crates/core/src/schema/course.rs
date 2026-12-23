@@ -740,6 +740,14 @@ impl Course {
         walk(&mut json, &from, &to_str);
         let mut course: Course = serde_json::from_value(json).ok()?;
         course.metadata.language = to.clone();
+        // A recording's length goes by which language is the course's own.
+        for audio in course.scenes.iter_mut().flat_map(|s| &mut s.slides).filter_map(|s| s.base.audio.as_mut()) {
+            if let Some(ms) = audio.lengths.remove(&to) {
+                if let (Some(old), Ok(from)) = (audio.duration_ms.replace(ms), LocaleKey::try_from(from.as_str())) {
+                    audio.lengths.insert(from, old);
+                }
+            }
+        }
         let mut locales: Vec<LocaleKey> = course.metadata.supported_locales.iter().filter(|l| l.as_str() != from).cloned().collect();
         if !locales.contains(&to) {
             locales.insert(0, to);
