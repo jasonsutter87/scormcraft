@@ -172,14 +172,52 @@ fn markup_the_source_never_had_is_refused() {
 }
 
 #[test]
-fn csv_html_is_cleaned() {
+fn csv_brings_no_markup_of_its_own() {
+    let c = course();
+    // A link the text doesn't have: left out, and the report says why.
+    let t = format!("id,source,target\r\n{}.content,x,\"<p>hola <a href=\"\"https://evil.test\"\">aqui</a></p>\"\r\n", id(4));
+    let done = import(&c, t.as_bytes(), Some(&es())).unwrap();
+    assert_eq!((done.report.imported, done.report.rejected_count), (0, 1));
+    assert!(done.report.rejected[0].1.contains("evil.test"), "{:?}", done.report);
+    assert_eq!(done.course, c);
+    // Its own link and formatting are kept.
+    let t = format!("id,source,target\r\n{}.content,x,\"<p><strong>Lea</strong> <a href=\"\"https://x.test/a?b=1&amp;c=2\"\">las reglas</a></p>\"\r\n", id(4));
+    let done = import(&c, t.as_bytes(), Some(&es())).unwrap();
+    assert_eq!((done.report.imported, done.report.rejected_count), (1, 0), "{:?}", done.report);
+    let json = serde_json::to_value(&done.course).unwrap();
+    let text = json["scenes"][0]["slides"][0]["blocks"][0]["content"]["es"].as_str().unwrap();
+    assert!(text.contains("<strong>Lea</strong>") && text.contains("href=\"https://x.test/a?b=1&amp;c=2\""), "{text}");
+}
+
+#[test]
+fn a_translation_styled_in_the_studio_survives_a_table() {
+    let mut json = serde_json::to_value(course()).unwrap();
+    json["scenes"][0]["slides"][0]["blocks"][0]["content"]["es"] = json!("<p>Lea <em>todo</em></p>");
+    let c: Course = serde_json::from_value(json).unwrap();
+    let file = export(&c, Some(&es()), Format::Csv).replace("todo", "esto");
+    let done = import(&c, file.as_bytes(), None).unwrap();
+    assert_eq!(done.report.rejected_count, 0, "{:?}", done.report);
+    let json = serde_json::to_value(&done.course).unwrap();
+    assert_eq!(json["scenes"][0]["slides"][0]["blocks"][0]["content"]["es"], "<p>Lea <em>esto</em></p>");
+}
+
+#[test]
+fn a_small_file_cannot_grow_into_a_huge_text() {
+    let c = course();
+    let file = export(&c, Some(&es()), Format::Xliff12);
+    let link = file.split("ctype=\"link\"").next().and_then(|s| s.rsplit("<g id=\"").next()).and_then(|s| s.split('"').next()).unwrap().to_owned();
+    let back = translate_xliff(&file, |_| format!("a{}", format!("<g id=\"{link}\"/>").repeat(200_000)));
+    let done = import(&c, back.as_bytes(), None).unwrap();
+    assert!(done.report.rejected.iter().any(|(_, why)| why.contains("much longer")), "{:?}", done.report);
+}
+
+#[test]
+fn csv_scripts_are_refused() {
     let c = course();
     let t = format!("id,source,target\r\n{}.content,x,\"<p>hola</p><script>alert(1)</script><img src=x onerror=alert(1)>\"\r\n", id(4));
     let done = import(&c, t.as_bytes(), Some(&es())).unwrap();
-    let json = serde_json::to_value(&done.course).unwrap();
-    let text = json["scenes"][0]["slides"][0]["blocks"][0]["content"]["es"].as_str().unwrap();
-    assert!(text.contains("hola"));
-    assert!(!text.contains("script") && !text.contains("onerror") && !text.contains("alert"), "{text}");
+    assert_eq!((done.report.imported, done.report.rejected_count), (0, 1));
+    assert_eq!(done.course, c);
 }
 
 #[test]

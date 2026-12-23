@@ -6428,10 +6428,16 @@
         "properties": {
           "status": {
             "$ref": "#/components/schemas/ApprovalStatus"
+          },
+          "revision": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "The revision being looked at. 409 if the slide has changed since."
           }
         },
         "required": [
-          "status"
+          "status",
+          "revision"
         ]
       },
       "ApprovalSummary": {

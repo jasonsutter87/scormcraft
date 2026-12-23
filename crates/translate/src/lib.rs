@@ -207,7 +207,7 @@ pub fn import(course: &Course, data: &[u8], locale: Option<&LocaleKey>) -> Resul
     }
 
     let mut json = course_json(course);
-    let list = units::find(&json, course_lang, None);
+    let list = units::find(&json, course_lang, Some(locale.as_str()));
     let mut report = ImportReport { locale: locale.to_string(), other_course: original.is_some_and(|o| o != course.id.to_string()), ..Default::default() };
     let mut seen: HashSet<&str> = HashSet::new();
     let mut applied: Vec<(&Unit, String)> = Vec::new();
@@ -227,6 +227,8 @@ pub fn import(course: &Course, data: &[u8], locale: Option<&LocaleKey>) -> Resul
         };
         let canon_side = |s: &Side| match s {
             Side::Pieces(p) => xliff::canon(p),
+            // Longer than any text can be, so not the source: not worth reading.
+            Side::Raw(r) if r.len() > u.max * 8 => "\u{0}".into(),
             Side::Raw(r) if u.html => inline::canon(&inline::parse_html(r)),
             Side::Raw(r) => inline::squash(r),
         };
@@ -243,8 +245,10 @@ pub fn import(course: &Course, data: &[u8], locale: Option<&LocaleKey>) -> Resul
             continue;
         }
         let built = match target {
-            Side::Pieces(p) if u.html => xliff::rebuild(p, &u.source),
+            Side::Pieces(p) if u.html => xliff::rebuild(p, &u.source, u.max * 8),
             Side::Pieces(p) => Ok(xliff::plain(p)),
+            Side::Raw(r) if u.html && r.chars().count() > u.max => Err(format!("longer than the {} characters this text may have", u.max)),
+            Side::Raw(r) if u.html => inline::with_tags_of(r, &[&u.source, u.target.as_deref().unwrap_or_default()]),
             Side::Raw(r) => Ok(r.clone()),
         };
         let text = match built {
