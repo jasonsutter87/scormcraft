@@ -382,6 +382,35 @@ pub struct VoiceoverResponse {
 // Review
 // ---------------------------------------------------------------------------
 
+/// Where anyone takes a course shared by link: this, the token, then `/`.
+pub const PLAY_PATH: &str = "/play/";
+
+/// Publish a course at its address.
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublishRequest {
+    /// Which saved version; the newest when left out.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub revision: Option<u64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicationState {
+    /// `None` when the course isn't shared by link.
+    pub publication: Option<PublicationInfo>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PublicationInfo {
+    /// The course's page, relative to the server.
+    pub path: String,
+    /// The version learners see.
+    pub revision: u64,
+    pub published_at: Timestamp,
+}
+
 /// Where a reviewer opens a review link: this, then the token.
 pub const REVIEW_PATH: &str = "/review/";
 

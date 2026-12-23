@@ -347,6 +347,19 @@ const MIGRATIONS: &[&str] = &[
         FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
     );
     "#,
+    // Courses shared by link: one address for each, showing one revision.
+    r#"
+    CREATE TABLE course_publications (
+        tenant_id     TEXT NOT NULL,
+        course_id     TEXT NOT NULL,
+        revision      INTEGER NOT NULL,
+        token         TEXT NOT NULL UNIQUE,
+        published_by  TEXT NOT NULL REFERENCES users(id),
+        published_at  TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, course_id),
+        FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
+    );
+    "#,
 ];
 
 /// A libSQL database with SCORMCraft's schema applied.

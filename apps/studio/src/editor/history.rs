@@ -47,6 +47,28 @@ pub fn HistoryPage() -> Element {
         }
     });
     let mut message = use_signal(|| None::<(bool, String)>);
+    // Which version is shared by link, on a server that can.
+    let hosted = !cfg!(any(feature = "desktop", feature = "try"));
+    let mut shared = use_signal(|| None::<u64>);
+    use_future(move || async move {
+        if !hosted {
+            return;
+        }
+        let (tenant, course) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
+        if let Ok(p) = api::publication(&tenant, &course).await {
+            shared.set(p.publication.map(|p| p.revision));
+        }
+    });
+    let publish = move |revision: u64| async move {
+        let (tenant, course) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
+        message.set(Some(match api::publish(&tenant, &course, Some(revision)).await {
+            Ok(p) => {
+                shared.set(p.publication.map(|p| p.revision));
+                (true, trf!("Version {revision} is on the shared page now.", revision = revision))
+            }
+            Err(e) => (false, e.describe()),
+        }));
+    };
 
     let restore = move |revision: u64| async move {
         let (tenant, course) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
@@ -86,6 +108,17 @@ pub fn HistoryPage() -> Element {
                                 div { class: "history-what",
                                     strong { {trf!("Version {revision}", revision = r.revision)} }
                                     span { class: "studio-muted", "{saved(&r)}" }
+                                }
+                                if shared() == Some(r.revision) {
+                                    span { class: "history-current", {tr("Shared by link")} }
+                                } else if shared().is_some() {
+                                    button {
+                                        r#type: "button",
+                                        class: "studio-button ghost small",
+                                        "aria-label": trf!("Publish version {revision} at the course's link", revision = r.revision),
+                                        onclick: move |_| publish(r.revision),
+                                        {tr("Publish")}
+                                    }
                                 }
                                 if r.revision != current {
                                     button {
