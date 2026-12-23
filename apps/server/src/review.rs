@@ -327,6 +327,7 @@ pub async fn add_comment(
     JsonBody(req): JsonBody<NewCommentRequest>,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::Comment).await?;
+    s.limits.comment.take(authed.user.id.as_str())?;
     let thread = match &req.parent_id {
         Some(p) => Some(s.db.get_comment(&tenant, &course, p).await.map_err(|e| match e {
             StoreError::NotFound => ApiError::invalid("parentId", "is not a comment on this course"),
@@ -371,6 +372,7 @@ pub async fn set_reaction(
     JsonBody(req): JsonBody<SetReactionRequest>,
 ) -> ApiResult<Json<Vec<ReactionInfo>>> {
     authed.require(&s, &tenant, Permission::Comment).await?;
+    s.limits.comment.take(authed.user.id.as_str())?;
     let who = Author::Member(&authed.user);
     s.db.set_reaction(&tenant, &course, &comment, who, req.reaction, req.on).await?;
     Ok(Json(reactions_for(&s.db.reactions(&tenant, &course, who).await?, &comment)))

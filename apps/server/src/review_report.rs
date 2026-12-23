@@ -39,6 +39,7 @@ pub async fn report(
     ApiQuery(q): ApiQuery<ReportQuery>,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
+    s.limits.review_read.take(authed.user.id.as_str())?;
     let csv = match q.format.as_deref() {
         None | Some("html") => false,
         Some("csv") => true,

@@ -139,8 +139,9 @@ fn SlideRow(slide: SlideApprovalInfo, can_edit: bool, can_review: bool, on_chang
             if matches!(*doc.save.peek(), SaveState::Unsaved | SaveState::Blocked | SaveState::Failed(_)) {
                 doc.save_now().await;
             }
+            let revision = *doc.revision.peek();
             let done = if matches!(*doc.save.peek(), SaveState::Saved) {
-                api::set_approval(&tenant, &course, &id, status).await.map_err(|e| e.describe())
+                api::set_approval(&tenant, &course, &id, status, revision).await.map_err(|e| e.describe())
             } else {
                 Err(tr("The status wasn't changed, because the course isn't saved yet. Save it, then try again.").to_owned())
             };

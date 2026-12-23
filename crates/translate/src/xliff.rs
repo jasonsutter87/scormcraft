@@ -279,12 +279,16 @@ pub(crate) fn plain(pieces: &[Piece]) -> String {
 
 /// The HTML a translation makes, using the tags of the text it was made
 /// from. A code the source doesn't have, or one used as the wrong kind, is
-/// an error: the file can't bring in tags of its own.
-pub(crate) fn rebuild(pieces: &[Piece], source_html: &str) -> Result<String, String> {
+/// an error: the file can't bring in tags of its own. It stops past `most`
+/// bytes: a few characters in the file can stand for a long tag.
+pub(crate) fn rebuild(pieces: &[Piece], source_html: &str, most: usize) -> Result<String, String> {
     let segs = parse_html(source_html);
     let table = crate::inline::code_table(&segs);
     let mut out = String::new();
     for p in pieces {
+        if out.len() > most {
+            return Err("much longer than this text may be".into());
+        }
         match p {
             Piece::Text(t) => out.push_str(&escape_html(t)),
             Piece::Open(id) => match table.get(id) {

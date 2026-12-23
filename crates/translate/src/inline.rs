@@ -25,7 +25,9 @@ pub(crate) enum Seg {
 /// Tags that never have a closing tag.
 const VOID: &[&str] = &["area", "base", "br", "col", "embed", "hr", "img", "input", "link", "meta", "source", "track", "wbr"];
 
-/// Cut `html` into pieces. Never fails: what isn't a tag is text.
+/// Cut `html` into pieces. Never fails: what isn't a tag is text. The time
+/// taken grows with the length alone, whatever the text: it may come from a
+/// file someone else made.
 pub(crate) fn parse_html(html: &str) -> Vec<Seg> {
     // First pass: tokens, with tags not yet paired.
     enum Tok {
@@ -37,11 +39,12 @@ pub(crate) fn parse_html(html: &str) -> Vec<Seg> {
     let mut toks: Vec<Tok> = Vec::new();
     let mut text = String::new();
     let b = html.as_bytes();
+    let ends = Ends::of(html);
     let mut i = 0;
     while i < b.len() {
         let c = b[i];
         if c == b'<' {
-            if let Some((end, tok)) = tag_at(html, i) {
+            if let Some((end, tok)) = tag_at(html, i, &ends) {
                 if !text.is_empty() {
                     toks.push(Tok::Text(std::mem::take(&mut text)));
                 }
@@ -81,17 +84,27 @@ pub(crate) fn parse_html(html: &str) -> Vec<Seg> {
     // that cross are left as standalone codes so the result stays nested.
     let mut paired: Vec<Option<usize>> = vec![None; toks.len()]; // open index -> close index
     let mut closes: Vec<bool> = vec![false; toks.len()];
-    let mut stack: Vec<usize> = Vec::new();
+    let mut stack: Vec<(usize, &str)> = Vec::new();
+    // How many of each name are on the stack, so an end tag that closes
+    // nothing isn't looked for in all of it.
+    let mut waiting: HashMap<&str, usize> = HashMap::new();
     for (n, t) in toks.iter().enumerate() {
         match t {
-            Tok::Open(..) => stack.push(n),
-            Tok::Close(name, _) => {
-                if let Some(at) = stack.iter().rposition(|&o| matches!(&toks[o], Tok::Open(on, _) if on == name)) {
-                    let open = stack[at];
-                    // Anything opened since this tag was never closed in time.
-                    stack.truncate(at);
-                    paired[open] = Some(n);
-                    closes[n] = true;
+            Tok::Open(name, _) => {
+                stack.push((n, name));
+                *waiting.entry(name).or_default() += 1;
+            }
+            Tok::Close(name, _) if waiting.get(name.as_str()).is_some_and(|&w| w > 0) => {
+                // Anything opened since that tag was never closed in time.
+                while let Some((open, on)) = stack.pop() {
+                    if let Some(w) = waiting.get_mut(on) {
+                        *w -= 1;
+                    }
+                    if on == name {
+                        paired[open] = Some(n);
+                        closes[n] = true;
+                        break;
+                    }
                 }
             }
             _ => {}
@@ -136,11 +149,50 @@ enum TagKind {
     Lone(String),
 }
 
+/// Where tags end, worked out once for a whole text, so that text full of
+/// tags that never end isn't read to its end for each.
+struct Ends {
+    /// For each place, just after the first `>` from there on that isn't in
+    /// quotes; 0 when there is none.
+    tag: Vec<usize>,
+    /// Where the last `-->` starts, and the last `>`.
+    comment: Option<usize>,
+    any: Option<usize>,
+}
+
+impl Ends {
+    fn of(html: &str) -> Self {
+        let b = html.as_bytes();
+        let mut tag = Vec::new();
+        if b.contains(&b'<') {
+            tag = vec![0; b.len() + 1];
+            // The same, for a place inside double or single quotes.
+            let (mut double, mut single) = (0, 0);
+            for p in (0..b.len()).rev() {
+                let after = tag[p + 1];
+                tag[p] = match b[p] {
+                    b'>' => p + 1,
+                    b'"' => double,
+                    b'\'' => single,
+                    _ => after,
+                };
+                match b[p] {
+                    b'"' => double = after,
+                    b'\'' => single = after,
+                    _ => {}
+                }
+            }
+        }
+        Self { tag, comment: html.rfind("-->"), any: html.rfind('>') }
+    }
+}
+
 /// The tag, comment or similar that starts at `i` (a `<`): where it ends and
 /// what it is. `None` when it is not one (a bare `<`, or one never closed).
-fn tag_at(html: &str, i: usize) -> Option<(usize, TagKind)> {
+fn tag_at(html: &str, i: usize, ends: &Ends) -> Option<(usize, TagKind)> {
     let rest = &html[i..];
     if let Some(r) = rest.strip_prefix("<!--") {
+        ends.comment.filter(|&at| at >= i + 4)?;
         let end = i + 4 + r.find("-->")? + 3;
         return Some((end, TagKind::Lone("comment".into())));
     }
@@ -150,32 +202,14 @@ fn tag_at(html: &str, i: usize) -> Option<(usize, TagKind)> {
     if !b.get(start).is_some_and(u8::is_ascii_alphabetic) {
         // `<!doctype>`, `<?php ... ?>` and the like are kept as they are.
         if matches!(b.get(1), Some(b'!' | b'?')) {
+            ends.any.filter(|&at| at > i)?;
             let end = i + rest.find('>')? + 1;
             return Some((end, TagKind::Lone("declaration".into())));
         }
         return None;
     }
     // Find the closing `>`, skipping over quoted attribute values.
-    let mut quote: Option<u8> = None;
-    let mut end = None;
-    for (n, &c) in b.iter().enumerate().skip(start) {
-        match quote {
-            Some(q) => {
-                if c == q {
-                    quote = None;
-                }
-            }
-            None => match c {
-                b'"' | b'\'' => quote = Some(c),
-                b'>' => {
-                    end = Some(n + 1);
-                    break;
-                }
-                _ => {}
-            },
-        }
-    }
-    let end = end?;
+    let end = ends.tag.get(i + start).copied().filter(|&e| e > 0)? - i;
     let name: String = rest[start..].chars().take_while(|c| c.is_ascii_alphanumeric() || *c == '-').collect::<String>().to_ascii_lowercase();
     let selfclosed = rest[..end].ends_with("/>");
     let kind = if closing {
@@ -245,6 +279,51 @@ pub(crate) fn to_html(segs: &[Seg]) -> String {
         }
     }
     out
+}
+
+/// `html`, a translation written as HTML, with only the tags `sources` have
+/// (the text it was made from, and its translation until now).
+/// The rest of it is text: it is written out anew, so a tag that this reader
+/// takes for text can't be one to a browser. A tag they don't have is
+/// an error: a file can't bring in links or styles of its own.
+pub(crate) fn with_tags_of(html: &str, sources: &[&str]) -> Result<String, String> {
+    let sources: Vec<Vec<Seg>> = sources.iter().map(|s| parse_html(s)).collect();
+    let known: HashMap<String, &str> = sources.iter().flatten().filter_map(raw_tag).map(|raw| (same_tag(raw), raw)).collect();
+    let mut out = String::with_capacity(html.len());
+    for seg in &parse_html(html) {
+        match (seg, raw_tag(seg)) {
+            (Seg::Text(t), _) => out.push_str(&escape_html(t)),
+            // `&eacute;` is a letter, whoever wrote it.
+            (Seg::Lone { name, raw, .. }, _) if name == "entity" => out.push_str(raw),
+            (_, Some(raw)) => match known.get(&same_tag(raw)) {
+                Some(theirs) => out.push_str(theirs),
+                None => {
+                    let shown: String = raw.chars().take(60).collect();
+                    return Err(format!("the translation uses {shown}, which the text does not have"));
+                }
+            },
+            _ => {}
+        }
+    }
+    Ok(out)
+}
+
+fn raw_tag(seg: &Seg) -> Option<&str> {
+    match seg {
+        Seg::Text(_) => None,
+        Seg::Open { raw, .. } | Seg::Close { raw, .. } | Seg::Lone { raw, .. } => Some(raw),
+    }
+}
+
+/// A tag to look up: `<BR />` is `<br>`. One with attributes has to be the
+/// same to the letter.
+fn same_tag(raw: &str) -> String {
+    let inner = raw.trim_start_matches('<').trim_end_matches('>').trim_end_matches('/').trim_end();
+    if inner.trim_start_matches('/').bytes().all(|b| b.is_ascii_alphanumeric()) {
+        inner.to_ascii_lowercase()
+    } else {
+        raw.to_owned()
+    }
 }
 
 /// The tags of a text by code id: `(opening, closing)`, the second only for
@@ -327,6 +406,59 @@ mod tests {
         let lone = segs.iter().filter(|s| matches!(s, Seg::Lone { .. })).count();
         assert_eq!(lone, 2);
         assert_eq!(to_html(&segs), "<p>a <b>b</p> c</b>");
+    }
+
+    #[test]
+    fn a_translation_has_only_the_tags_of_its_source() {
+        let source = r#"<p>Hello <a href="https://x.test">there</a><br></p>"#;
+        let ok = |html: &str| with_tags_of(html, &[source]).unwrap();
+        assert_eq!(ok(r#"<p><a href="https://x.test">Hola</a> &eacute; &amp; 1 &lt; 2<BR /></P>"#), r#"<p><a href="https://x.test">Hola</a> &eacute; &amp; 1 &lt; 2<br></p>"#);
+        assert_eq!(ok("Hola"), "Hola");
+        for bad in [r#"<a href="https://evil.test">x</a>"#, r#"<p style="color:red">x</p>"#, "<b>x</b>", "<!-- x -->", r#"<A HREF="https://x.test">x</A>"#] {
+            assert!(with_tags_of(bad, &[source]).is_err(), "{bad}");
+        }
+        // A tag to a browser, but text here because of the stray quote.
+        assert_eq!(ok(r#"<a href=//evil.test '>x"#), "&lt;a href=//evil.test '&gt;x");
+    }
+
+    #[test]
+    fn a_tag_ends_at_the_first_bracket_outside_quotes() {
+        for (html, tags) in [
+            (r#"<a t=">">x"#, 1),
+            (r#"<a t='">'>x"#, 1),
+            (r#"<a "<a ">"#, 1),
+            (r#"<a "'"'>"#, 0),
+            (r#"<a t="<b>"#, 1),
+            ("<", 0),
+            ("<a", 0),
+            ("<!---->", 1),
+            ("<!-->", 0),
+            ("<!x><?y", 1),
+        ] {
+            let segs = parse_html(html);
+            assert_eq!(segs.iter().filter(|s| !matches!(s, Seg::Text(_))).count(), tags, "{html}: {segs:?}");
+            assert_eq!(parse_html(&to_html(&segs)), segs, "{html}");
+        }
+    }
+
+    #[test]
+    fn hostile_text_is_read_in_a_time_that_fits_its_length() {
+        let n = 200_000;
+        let start = std::time::Instant::now();
+        for html in [
+            format!("{}{}", "<b>".repeat(n), "</i>".repeat(n)),
+            format!("{}{}", "<b>".repeat(n), "<i></i>".repeat(n)),
+            "<a \"".repeat(n),
+            format!("{}>", "<a \"'".repeat(n)),
+            "<!--".repeat(n),
+            "<!".repeat(n),
+            "<?x".repeat(n),
+            "</a '".repeat(n),
+            "&".repeat(n),
+        ] {
+            canon(&parse_html(&html));
+        }
+        assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
     }
 
     #[test]

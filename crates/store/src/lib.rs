@@ -28,7 +28,7 @@ pub use cpu::cpu;
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;
 pub use retention::{RetentionPolicy, RevisionMeta};
-pub use reviews::{Author, Comment, CommentCounts, NewComment, NewReviewLink, ReactionTally, ReviewLink, MAX_REACTIONS_PER_COURSE, ReviewStore};
+pub use reviews::{Author, Comment, CommentCounts, NewComment, NewReviewLink, ReactionTally, ReviewLink, MAX_REACTIONS_PER_COURSE, MAX_REACTIONS_PER_PERSON, ReviewStore};
 pub use tenants::{Tenant, TenantStore};
 pub use usage::Reservation;
 pub use themes::{ThemePackRecord, ThemePackStore, ThemePackVersion, MAX_TENANT_PACKS, MAX_TENANT_PACK_BYTES};

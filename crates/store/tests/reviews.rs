@@ -246,3 +246,26 @@ async fn slide_approvals_are_kept_per_slide_and_draft_clears_them() {
     assert!(s.db.slide_approvals(t, &s.course).await.unwrap().is_empty());
     assert!(s.db.courses_in_review(t, 10).await.unwrap().is_empty());
 }
+
+#[tokio::test]
+async fn one_person_cannot_use_up_a_courses_reactions() {
+    use scormcraft_core::review::Reaction;
+    let s = setup().await;
+    let t = &s.tenant.id;
+    let (bob, _) = s.db.create_account("bob@example.com", "Bob", "x", "Bob's", &["bobs".into()]).await.unwrap();
+    let member = Author::Member(&s.owner);
+    let mut added = 0;
+    let last = 'all: loop {
+        let c = s.db.add_comment(t, &s.course, member, s.says("x")).await.unwrap();
+        for r in Reaction::ALL {
+            if let Err(e) = s.db.set_reaction(t, &s.course, &c.id, member, r, true).await {
+                assert!(matches!(e, StoreError::Invalid(_)), "{e:?}");
+                break 'all c.id;
+            }
+            added += 1;
+        }
+    };
+    assert_eq!(added, scormcraft_store::MAX_REACTIONS_PER_PERSON);
+    // Everyone else still can.
+    s.db.set_reaction(t, &s.course, &last, Author::Member(&bob), Reaction::Heart, true).await.unwrap();
+}

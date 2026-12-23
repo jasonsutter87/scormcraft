@@ -59,6 +59,25 @@ fn captions_someone_corrected_are_kept() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A folder from someone else can hold a link under the captions' name.
+#[cfg(unix)]
+#[test]
+fn captions_are_never_written_through_a_link() {
+    let dir = std::env::temp_dir().join(format!("scormcraft-captions-{}", Id::new()));
+    std::fs::create_dir(&dir).unwrap();
+    let elsewhere = dir.join("elsewhere");
+    std::os::unix::fs::symlink(&elsewhere, dir.join("a.srt")).unwrap();
+    let path = save_captions(&dir.join("a.mp4"), "one").unwrap();
+    assert_eq!(path, dir.join("a-2.srt"));
+    assert!(!elsewhere.exists());
+    // Nor read through one, or from a pipe nobody writes to.
+    std::fs::remove_file(dir.join("a-2.srt")).unwrap();
+    std::os::unix::fs::symlink("/dev/zero", dir.join("a-2.srt")).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(dir.join("a-3.srt")).status().unwrap().success());
+    assert_eq!(save_captions(&dir.join("a.mp4"), "one").unwrap(), dir.join("a-4.srt"));
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 fn id(n: u8) -> String {
     format!("00000000-0000-4000-8000-0000000000{n:02}")
 }

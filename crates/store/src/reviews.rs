@@ -117,6 +117,9 @@ pub struct CommentCounts {
 
 /// The most reactions one course holds.
 pub const MAX_REACTIONS_PER_COURSE: u64 = 10_000;
+/// The most of them that are one person's (or one review link's), so nobody
+/// can use up everyone's.
+pub const MAX_REACTIONS_PER_PERSON: u64 = 500;
 
 /// How many people gave one reaction to one comment.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -537,12 +540,20 @@ impl ReviewStore for Database {
             // Bounded, so a link or a script can't grow a course's reactions without end.
             let mut rows = conn
                 .query(
-                    "SELECT COUNT(*) FROM review_reactions WHERE tenant_id = ?1 AND course_id = ?2",
-                    [tenant.as_str(), course.as_str()],
+                    "SELECT COUNT(*), COALESCE(SUM(reactor = ?3), 0) FROM review_reactions WHERE tenant_id = ?1 AND course_id = ?2",
+                    libsql::params![tenant.as_str(), course.as_str(), reactor(who)],
                 )
                 .await?;
-            let held: u64 = rows.next().await?.map_or(Ok(0), |r| r.get(0))?;
+            let (held, theirs): (u64, u64) = match rows.next().await? {
+                Some(r) => (r.get(0)?, r.get(1)?),
+                None => (0, 0),
+            };
             drop(rows);
+            if theirs >= MAX_REACTIONS_PER_PERSON {
+                let mut v = Validator::default();
+                v.error("reaction", "you have added as many reactions to this course as one person can");
+                v.finish()?;
+            }
             if held >= MAX_REACTIONS_PER_COURSE {
                 let mut v = Validator::default();
                 v.error("reaction", "this course has as many reactions as it can hold");

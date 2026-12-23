@@ -210,7 +210,53 @@ async fn a_reviewer_reacts_only_inside_their_own_threads() {
 // ---------------------------------------------------------------------------
 
 async fn set(w: &World, who: &str, slide: u32, status: &str) -> Res {
-    w.c.json("PUT", &w.course_uri(&format!("/slides/{}/approval", id(slide))), Some(who), json!({ "status": status })).await
+    // Looking at the course as it is now.
+    let now = w.c.get(&w.course_uri(""), &w.owner).await.body["revision"].as_u64().unwrap();
+    set_seen(w, who, slide, status, now).await
+}
+
+async fn set_seen(w: &World, who: &str, slide: u32, status: &str, revision: u64) -> Res {
+    w.c.json("PUT", &w.course_uri(&format!("/slides/{}/approval", id(slide))), Some(who), json!({ "status": status, "revision": revision })).await
+}
+
+#[tokio::test]
+async fn an_approval_is_for_the_slide_the_reviewer_saw() {
+    let w = world().await;
+    let mut edited = course();
+    edited["scenes"][0]["slides"][0]["name"] = json!("Swapped");
+    let saved = w.c.json("PUT", &w.course_uri(""), Some(&w.author), json!({ "revision": 1, "course": edited })).await;
+    assert_eq!(saved.status, StatusCode::OK, "{:?}", saved.body);
+
+    // The reviewer still has revision 1 open.
+    let r = set_seen(&w, &w.reviewer, 3, "approved", 1).await;
+    assert_eq!(r.status, StatusCode::CONFLICT, "{:?}", r.body);
+    assert_eq!(r.body["currentRevision"], 2);
+    // A slide that didn't change can be approved from there.
+    assert_eq!(set_seen(&w, &w.reviewer, 4, "approved", 1).await.status, StatusCode::OK);
+    // A revision that never was shows nothing about what they saw.
+    assert_eq!(set_seen(&w, &w.reviewer, 3, "approved", 99).await.status, StatusCode::CONFLICT);
+    assert_eq!(set_seen(&w, &w.reviewer, 3, "approved", 2).await.status, StatusCode::OK);
+    // Not saying which is refused.
+    let r = w.c.json("PUT", &w.course_uri(&format!("/slides/{}/approval", id(3))), Some(&w.reviewer), json!({ "status": "approved" })).await;
+    assert!(r.status.is_client_error());
+}
+
+#[tokio::test]
+async fn reading_the_queue_and_commenting_are_throttled_per_person() {
+    let w = world().await;
+    let queue = format!("/api/v1/tenants/{}/review-queue", w.t);
+    for _ in 0..30 {
+        assert_eq!(w.c.get(&queue, &w.viewer).await.status, StatusCode::OK);
+    }
+    assert_eq!(w.c.get(&queue, &w.viewer).await.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(w.c.get(&w.course_uri("/compare?from=1&to=1"), &w.viewer).await.status, StatusCode::TOO_MANY_REQUESTS);
+    assert_eq!(w.c.get(&queue, &w.owner).await.status, StatusCode::OK, "someone else isn't held up");
+
+    let mut last = StatusCode::OK;
+    for _ in 0..130 {
+        last = w.c.json("POST", &w.course_uri("/comments"), Some(&w.reviewer), json!({ "body": "x" })).await.status;
+    }
+    assert_eq!(last, StatusCode::TOO_MANY_REQUESTS);
 }
 
 #[tokio::test]
@@ -252,7 +298,7 @@ async fn approval_routes_check_role_and_organisation() {
     assert_eq!(w.c.get(&w.course_uri("/approvals"), &w.outsider).await.status, StatusCode::NOT_FOUND);
     assert_eq!(set(&w, &w.outsider, 3, "approved").await.status, StatusCode::NOT_FOUND);
     // No session.
-    let anon = w.c.json("PUT", &w.course_uri(&format!("/slides/{}/approval", id(3))), None, json!({ "status": "approved" })).await;
+    let anon = w.c.json("PUT", &w.course_uri(&format!("/slides/{}/approval", id(3))), None, json!({ "status": "approved", "revision": 1 })).await;
     assert_eq!(anon.status, StatusCode::UNAUTHORIZED);
 }
 
