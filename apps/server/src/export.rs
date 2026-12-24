@@ -64,7 +64,7 @@ pub async fn export(
         .format
         .as_deref()
         .and_then(Version::parse)
-        .ok_or_else(|| ApiError::invalid("format", "?format= must be scorm12, scorm2004, xapi or web"))?;
+        .ok_or_else(|| ApiError::invalid("format", "?format= must be scorm12, scorm2004, xapi, cmi5 or web"))?;
     // Checked before any work, as every request that gets here is expensive.
     let dir = s.config.player_dir.clone().ok_or_else(|| player_unavailable(s.config.desktop, "no player directory configured"))?;
     let desktop = s.config.desktop;

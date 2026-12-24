@@ -696,6 +696,30 @@ pub fn export_check(file: Result<&str, String>) -> Result<String, String> {
             }
             Err(e) => problems.push(format!("tincan.xml isn't valid XML: {e}")),
         }
+    } else if let Some(structure) = read("cmi5.xml") {
+        kind = "cmi5";
+        passed.push("cmi5.xml is at the root of the zip".into());
+        match roxmltree::Document::parse(&structure) {
+            Ok(doc) => {
+                let units: Vec<_> = doc.descendants().filter(|n| n.tag_name().name() == "au").collect();
+                if units.is_empty() {
+                    problems.push("cmi5.xml has no assignable unit (au)".into());
+                }
+                for au in units {
+                    match au.attribute("id") {
+                        Some(id) => passed.push(format!("assignable unit {id}")),
+                        None => problems.push("an assignable unit in cmi5.xml has no id".into()),
+                    }
+                    match au.children().find(|n| n.tag_name().name() == "url").and_then(|n| n.text()).map(str::trim) {
+                        Some(u) if u.contains("://") => passed.push(format!("launch page {u} is on the web")),
+                        Some(u) if set.contains(u.split(['?', '#']).next().unwrap_or_default()) => passed.push(format!("launch page {u} is in the zip")),
+                        Some(u) => problems.push(format!("the launch page {u} isn't in the zip")),
+                        None => problems.push("an assignable unit in cmi5.xml names no launch page".into()),
+                    }
+                }
+            }
+            Err(e) => problems.push(format!("cmi5.xml isn't valid XML: {e}")),
+        }
     } else if set.contains("index.html") {
         kind = "website";
         passed.push("index.html is at the root (a website export: no LMS tracking)".into());
@@ -703,7 +727,7 @@ pub fn export_check(file: Result<&str, String>) -> Result<String, String> {
         let nested = names.iter().find(|n| n.ends_with("/imsmanifest.xml"));
         return Ok(match nested {
             Some(n) => format!("NOT READY: the manifest is inside a folder ({n}). An LMS needs imsmanifest.xml at the root of the zip."),
-            None => "NOT READY: no imsmanifest.xml, tincan.xml or index.html at the root of the zip.".into(),
+            None => "NOT READY: no imsmanifest.xml, tincan.xml, cmi5.xml or index.html at the root of the zip.".into(),
         });
     }
     match scormcraft_scorm::import(&bytes) {
@@ -913,7 +937,7 @@ mod tests {
         let player = d.join("player");
         std::fs::create_dir_all(&player).unwrap();
         std::fs::write(player.join("index.html"), "<html><head></head><body></body></html>").unwrap();
-        for fmt in ["scorm12", "scorm2004", "xapi"] {
+        for fmt in ["scorm12", "scorm2004", "xapi", "cmi5"] {
             let out = d.join(format!("{fmt}.zip"));
             folder::export(&Folder::at(&p), fmt, &out, &player, false).unwrap();
             let r = export_check(Ok(out.to_str().unwrap())).unwrap();

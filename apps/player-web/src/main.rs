@@ -70,7 +70,7 @@ fn Root() -> Element {
         async move {
             let course = load(&url).await.map(Arc::new)?;
             name_page(&course);
-            let xapi = scormcraft_player_ui::xapi_start(&course).await;
+            let xapi = scormcraft_player_ui::xapi_start(&course).await?;
             Ok::<_, String>((course, xapi))
         }
     });

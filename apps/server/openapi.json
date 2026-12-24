@@ -1695,13 +1695,14 @@
             "name": "format",
             "in": "query",
             "required": true,
-            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), xapi (an xAPI package with tincan.xml; the player reports to the Learning Record Store the LMS launches it with), or web (a website for any web host: the same package without imsmanifest.xml, nothing tracked)",
+            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), xapi (an xAPI package with tincan.xml; the player reports to the Learning Record Store the LMS launches it with), cmi5 (a cmi5 package with cmi5.xml), or web (a website for any web host: the same package without imsmanifest.xml, nothing tracked)",
             "schema": {
               "type": "string",
               "enum": [
                 "scorm12",
                 "scorm2004",
                 "xapi",
+                "cmi5",
                 "web"
               ]
             }

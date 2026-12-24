@@ -702,6 +702,7 @@
   "For a set time": "Durante un tiempo fijo",
   "For an LMS or Learning Record Store that uses xAPI. Records each slide the learner reaches, completion, and pass or fail with the score.": "Para un LMS o Learning Record Store que usa xAPI. Registra cada diapositiva a la que llega el alumno, la finalización, y si aprueba o no con la puntuación.",
   "For an LMS that asks for SCORM 2004.": "Para un LMS que pide SCORM 2004.",
+  "For an LMS that asks for cmi5. Records the same as xAPI, by stricter rules: the LMS sets the score to pass, and a course is completed and passed once per enrolment.": "Para un LMS que pide cmi5. Registra lo mismo que xAPI, con reglas más estrictas: el LMS fija la puntuación para aprobar, y un curso se completa y se aprueba una vez por inscripción.",
   "For one answer in particular, in place of the words above:": "Para una respuesta concreta, en lugar de los textos anteriores:",
   "For reviewers who mark it up with tracked changes and comments.": "Para revisores que lo marcan con control de cambios y comentarios.",
   "Format": "Formato",

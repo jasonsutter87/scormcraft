@@ -140,6 +140,14 @@ impl Lms {
         }
     }
 
+    /// Where the LMS wants the learner to go once they have left, if it says.
+    pub fn return_url(&self) -> Option<String> {
+        match &self.backend {
+            Backend::Scorm { .. } => None,
+            Backend::Xapi(link) => link.return_url().map(str::to_owned),
+        }
+    }
+
     /// Whether something reported hasn't arrived, and is worth sending again.
     #[cfg(target_arch = "wasm32")]
     pub fn unsent(&self) -> bool {

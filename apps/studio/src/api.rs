@@ -203,7 +203,7 @@ pub async fn import_course(tenant: &Id, bytes: Vec<u8>, language: Option<&str>) 
 }
 
 /// The course's last saved revision as an LMS package: its file name and
-/// bytes. `format` is `scorm12` or `scorm2004`.
+/// bytes. `format` is one of the export page's.
 /// `language` makes a package of just that language of the course.
 pub async fn export_course(tenant: &Id, id: &Id, format: &str, language: Option<&str>) -> ApiResult<(String, Vec<u8>)> {
     let lang = language.map(|l| format!("&language={l}")).unwrap_or_default();

@@ -107,12 +107,7 @@ fn longest_route(course: &Course, outline: &Outline) -> usize {
 
 /// Whether a slide asks something that is scored.
 fn asks(course: &Course, slide: &Slide) -> bool {
-    slide.base.freeform_interaction.is_some()
-        || match &slide.kind {
-            SlideKind::Quiz { .. } => true,
-            SlideKind::QuizPool { pool_id } => course.question_pools.iter().any(|p| &p.id == pool_id && !p.questions.is_empty()),
-            _ => false,
-        }
+    course.asks(slide)
 }
 
 /// Whether a slide's own rule can never be met.
