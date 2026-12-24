@@ -6,7 +6,7 @@
 use std::sync::Arc;
 
 use scormcraft_core::schema::{
-    BlockKind, BranchingPath, CompletionConfig, Course, CourseCompletionRule, RuleCombinator, Slide, SlideCompletionRule, SlideKind,
+    BlockKind, BranchingPath, CompletionConfig, Course, CourseCompletionRule, RuleCombinator, Slide, SlideCompletionRule,
     TriggerAction, VideoGuard,
 };
 use scormcraft_core::Id;
