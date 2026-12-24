@@ -5,6 +5,7 @@
 //! A pack folder holds `theme.json` with `fonts/` and `media/` beside it;
 //! anything else in it is left out, as the importer ignores it.
 
+use crate::terminal::{one_line, say};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
@@ -44,7 +45,7 @@ pub fn check(paths: &[String]) -> ExitCode {
             }
             Err(e) => {
                 failed = true;
-                println!("FAIL  {path}\n      {e}");
+                say(&format!("FAIL  {path}\n      {e}"));
             }
         }
     }
@@ -117,32 +118,32 @@ fn zip_files(files: &BTreeMap<String, Vec<u8>>) -> Vec<u8> {
 fn print_ok(path: &str, package: &Package) {
     let p = &package.pack;
     let layouts: Vec<TemplateCategory> = p.templates.iter().filter_map(|t| layout_category(&t.slide)).collect();
-    println!(
+    say(&format!(
         "ok    {path} ({} {}: {} colourway(s), {} font(s), {} template(s), {} layout(s))",
-        p.name,
-        p.version,
+        one_line(&p.name),
+        one_line(&p.version.to_string()),
         p.colorways.len(),
         p.fonts.len(),
         p.templates.len(),
         layouts.len()
-    );
+    ));
     if !layouts.is_empty() {
         let missing: Vec<&str> = LAID_OUT.iter().filter(|c| !layouts.contains(c)).map(|c| c.key()).collect();
         if !missing.is_empty() {
-            println!("note  no layout for {}: those slides keep the layout they have", missing.join(", "));
+            say(&format!("note  no layout for {}: those slides keep the layout they have", missing.join(", ")));
         }
     }
     // Fonts and pictures nothing refers to; licence and other files are
     // expected to ride along unused.
     let used = p.referenced_files();
     for file in package.files.keys().filter(|f| !used.contains(*f) && Package::mime_of(f).is_some()) {
-        println!("note  {file} is in the pack but nothing uses it; SCORMCraft leaves it out");
+        say(&format!("note  {} is in the pack but nothing uses it; SCORMCraft leaves it out", one_line(file)));
     }
 }
 
 fn print_fail(path: &str, e: &PackError) {
-    println!("FAIL  {path}");
+    say(&format!("FAIL  {path}"));
     for issue in e.issues() {
-        println!("      {issue}");
+        say(&format!("      {}", one_line(&issue.to_string())));
     }
 }
