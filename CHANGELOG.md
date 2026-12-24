@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Export for cmi5** (#103). For an LMS that uses cmi5, the newer standard built on xAPI. The LMS gets completion, pass or fail and the score, each once per enrolment; it can set its own score to pass, open the course just to look at, and take the learner back to its own page when they leave. The learner's language and sound choices in the LMS are followed. The command line and AI assistants can make one too (`cmi5`), and check it.
+
 ## [0.2.8] - 2026-12-23
 
 Courses in every language, with a picker for learners and a voice for each, and a link to share any course.

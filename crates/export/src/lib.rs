@@ -1,6 +1,7 @@
 //! Export: packages a course as a zip any SCORM 1.2 or SCORM 2004 (4th
 //! edition) LMS can launch and track, as an xAPI package ([`Version::Xapi`],
-//! with `tincan.xml`), or as a website for any web host ([`Version::Web`]:
+//! with `tincan.xml`), as a cmi5 package ([`Version::Cmi5`], with `cmi5.xml`),
+//! or as a website for any web host ([`Version::Web`]:
 //! the same files, no manifest). `scormcraft-scorm` imports
 //! either again without loss.
 //!
@@ -94,7 +95,7 @@ pub fn export_scorm(
     let page = player_files.iter().find(|(p, _)| p == "index.html").ok_or(ExportError::NoPlayerPage)?;
 
     let mut files = Files(Vec::new(), Default::default());
-    for (path, bytes) in player_files.iter().filter(|(p, _)| p != "index.html" && p != manifest::PATH && p != manifest::XAPI_PATH) {
+    for (path, bytes) in player_files.iter().filter(|(p, _)| p != "index.html" && ![manifest::PATH, manifest::XAPI_PATH, manifest::CMI5_PATH].contains(&p.as_str())) {
         files.add(path.clone(), if path.ends_with(".js") { relative_links(bytes) } else { bytes.clone() });
     }
     let kept = course.player.as_ref().is_some_and(|p| p.works_offline);
@@ -465,6 +466,42 @@ mod tests {
     }
 
     #[test]
+    fn a_cmi5_package_says_what_the_lms_has_to_know() {
+        let read = |c: &Course| {
+            let files = unzip(&export_scorm(c, media, &player(), Version::Cmi5).unwrap());
+            assert!(!files.contains_key("imsmanifest.xml") && !files.contains_key("tincan.xml"));
+            assert!(files.contains_key("index.html") && files.contains_key(COURSE_PATH));
+            String::from_utf8(files["cmi5.xml"].clone()).unwrap()
+        };
+        let mut c = course_with_media();
+        c.scoring.passing_score = 66.67;
+        c.metadata.title = serde_json::from_value(serde_json::json!({ "en": "Safety & <you>", "es": "Seguridad" })).unwrap();
+        c.metadata.description = None;
+        let doc = read(&c);
+        let xml = roxmltree::Document::parse(&doc).unwrap();
+        let find = |tag: &str| xml.descendants().find(|n| n.tag_name().name() == tag).unwrap();
+        let id = format!("urn:scormcraft:course:{}", c.id);
+        assert_eq!(xml.root_element().tag_name().namespace(), Some("https://w3id.org/xapi/profiles/cmi5/v1/CourseStructure.xsd"));
+        assert_eq!(find("course").attribute("id"), Some(id.as_str()));
+        let au = find("au");
+        assert_eq!(au.attribute("id"), Some(format!("{id}/au").as_str()));
+        assert_eq!((au.attribute("moveOn"), au.attribute("masteryScore")), (Some("CompletedAndPassed"), Some("0.6667")));
+        assert_eq!(find("url").text(), Some("index.html"));
+        // The title stands in for a missing description; a language nothing
+        // on the slides is in isn't offered.
+        let texts: Vec<_> = au.descendants().filter(|n| n.tag_name().name() == "langstring").map(|n| (n.attribute("lang"), n.text())).collect();
+        assert_eq!(texts, [(Some("en"), Some("Safety & <you>")); 2]);
+
+        // Nothing to pass: completing it is enough.
+        c.scoring.mode = scormcraft_core::schema::ScoringMode::KnowledgeCheck;
+        let doc = read(&c);
+        assert!(doc.contains("moveOn=\"Completed\"") && !doc.contains("masteryScore"));
+
+        let back = scormcraft_scorm::import(&export_scorm(&c, media, &player(), Version::Cmi5).unwrap()).unwrap();
+        assert_eq!(back.kind, ImportKind::Lossless);
+    }
+
+    #[test]
     fn a_course_that_works_offline_carries_a_worker_that_knows_every_file() {
         let plain = export(Version::Web);
         assert!(!plain.contains_key(offline::PATH));
@@ -503,7 +540,7 @@ mod tests {
                 Some(match version {
                     Version::Scorm12 => scormcraft_scorm::ScormVersion::V12,
                     Version::Scorm2004 => scormcraft_scorm::ScormVersion::V2004,
-                    Version::Xapi | Version::Web => unreachable!("only SCORM here"),
+                    Version::Xapi | Version::Cmi5 | Version::Web => unreachable!("only SCORM here"),
                 })
             );
             assert!(got.notes.is_empty(), "{:?}", got.notes);
@@ -575,6 +612,8 @@ mod tests {
         assert_eq!(Version::parse("web"), Some(Version::Web));
         assert_eq!(Version::parse("xapi"), Some(Version::Xapi));
         assert_eq!(Version::Xapi.manifest_path(), Some("tincan.xml"));
+        assert_eq!(Version::parse("cmi5"), Some(Version::Cmi5));
+        assert_eq!((Version::Cmi5.name(), Version::Cmi5.manifest_path()), ("cmi5", Some("cmi5.xml")));
         assert_eq!(Version::parse("scorm"), None);
         assert_eq!(Version::Scorm2004.name(), "scorm2004");
     }

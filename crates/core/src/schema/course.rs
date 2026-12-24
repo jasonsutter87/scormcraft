@@ -763,6 +763,21 @@ impl Course {
         format!("urn:scormcraft:course:{}", self.id)
     }
 
+    /// Whether `slide` asks something that is scored.
+    pub fn asks(&self, slide: &Slide) -> bool {
+        slide.base.freeform_interaction.is_some()
+            || match &slide.kind {
+                SlideKind::Quiz { .. } => true,
+                SlideKind::QuizPool { pool_id } => self.question_pools.iter().any(|p| &p.id == pool_id && !p.questions.is_empty()),
+                _ => false,
+            }
+    }
+
+    /// Whether learners pass or fail this course: it is graded, and asks something.
+    pub fn is_judged(&self) -> bool {
+        self.scoring.mode == ScoringMode::Graded && self.slides().any(|s| self.asks(s))
+    }
+
     /// Parse JSON and run every structural and integrity check.
     pub fn from_json(json: &str) -> Result<Self, CourseError> {
         let de = &mut serde_json::Deserializer::from_str(json);

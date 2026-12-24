@@ -79,10 +79,8 @@ pub fn parse_launch(query: &str, package_activity: Option<&str>) -> Option<Launc
     let mut actor = None;
     let mut activity_id = None;
     let mut registration = None;
-    for pair in query.trim_start_matches('?').split('&') {
-        let (key, value) = pair.split_once('=').unwrap_or((pair, ""));
-        let value = decode(value)?;
-        match key {
+    for (key, value) in query_pairs(query)? {
+        match key.as_str() {
             "endpoint" => endpoint = Some(value),
             "auth" => auth = Some(value),
             "actor" => actor = serde_json::from_str::<Value>(&value).ok(),
@@ -92,10 +90,7 @@ pub fn parse_launch(query: &str, package_activity: Option<&str>) -> Option<Launc
         }
     }
     let mut endpoint = endpoint?;
-    let local = ["http://localhost", "http://127.0.0.1", "http://[::1]"]
-        .iter()
-        .any(|p| endpoint.strip_prefix(p).is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/'])));
-    if !(endpoint.starts_with("https://") || local) {
+    if !safe_address(&endpoint) {
         return None;
     }
     if !endpoint.ends_with('/') {
@@ -111,6 +106,22 @@ pub fn parse_launch(query: &str, package_activity: Option<&str>) -> Option<Launc
     let actor = actor.filter(Value::is_object).and_then(agent)?;
     let activity_id = activity_id.filter(|a| !a.is_empty()).or_else(|| package_activity.map(str::to_owned))?;
     Some(Launch { endpoint, auth, actor, activity_id, registration })
+}
+
+/// The names and decoded values in a URL's `?…` part, in order; `None` when
+/// one is malformed.
+pub(crate) fn query_pairs(query: &str) -> Option<Vec<(String, String)>> {
+    let pairs = query.trim_start_matches('?').split('&').map(|p| p.split_once('=').unwrap_or((p, "")));
+    pairs.map(|(k, v)| Some((k.to_owned(), decode(v)?))).collect()
+}
+
+/// Whether credentials may be sent to `url`: over `https://`, or to this
+/// machine.
+pub(crate) fn safe_address(url: &str) -> bool {
+    let local = ["http://localhost", "http://127.0.0.1", "http://[::1]"]
+        .iter()
+        .any(|p| url.strip_prefix(p).is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/'])));
+    local || url.starts_with("https://")
 }
 
 /// An xAPI Agent from a launch's actor, which may be in Tin Can's older form:
@@ -171,10 +182,15 @@ pub fn encode(s: &str) -> String {
 
 /// The URL of the learner's resume state.
 pub fn state_url(l: &Launch) -> String {
+    document_url(l, STATE_ID)
+}
+
+/// The URL of the state document `id`, for this learner and activity.
+pub(crate) fn document_url(l: &Launch, id: &str) -> String {
     let mut url = format!(
         "{}activities/state?stateId={}&activityId={}&agent={}",
         l.endpoint,
-        STATE_ID,
+        id,
         encode(&l.activity_id),
         encode(&l.actor.to_string())
     );

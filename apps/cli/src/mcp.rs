@@ -235,8 +235,8 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "course_export",
-            "Export a course as a zip for an LMS (scorm12, scorm2004 or xapi) or as a website (web). Needs the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
-            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "web"] }, "output": { "type": "string", "description": "The .zip to write." }, "overwrite": overwrite }),
+            "Export a course as a zip for an LMS (scorm12, scorm2004, xapi or cmi5) or as a website (web). Needs the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
+            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "cmi5", "web"] }, "output": { "type": "string", "description": "The .zip to write." }, "overwrite": overwrite }),
             &["path", "format", "output"],
         ),
         tool(
@@ -369,7 +369,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
                 folder::check_output(Path::new(out), folder::Output::Zip, flag(args, "overwrite"))?;
                 let format = s(args, "format")?;
                 if scormcraft_export::Version::parse(format).is_none() {
-                    return Err(format!("unknown format {format:?}: use scorm12, scorm2004, xapi or web"));
+                    return Err(format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5 or web"));
                 }
                 let zip = app.export(id, format)?;
                 if !zip.starts_with(b"PK\x03\x04") {

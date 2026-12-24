@@ -1,5 +1,6 @@
 //! The player's connection to an xAPI Learning Record Store, when an LMS
-//! launched it that way (see [`scormcraft_player::xapi`] for what is sent).
+//! launched it that way (see [`scormcraft_player::xapi`] for what is sent,
+//! and [`scormcraft_player::cmi5`] for the rules when it is a cmi5 LMS).
 //!
 //! Requests go out with `fetch` and nothing waits on them, except reading
 //! the learner's saved place before the course starts. They are sent with
@@ -12,10 +13,12 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use scormcraft_core::schema::Course;
+use scormcraft_player::cmi5::{self, Preferences, Record, Session};
 use scormcraft_player::xapi::{self, Launch, Now, Object, Outcome, Sent, Verb};
 use web_sys::wasm_bindgen::{JsCast, JsValue};
 use web_sys::{Headers, RequestInit, Response};
 
+use crate::i18n::tr;
 use crate::lms::Delivery;
 
 /// An xAPI launch and the learner's saved place, read before the player
@@ -25,21 +28,78 @@ pub struct XapiStart {
     launch: Launch,
     /// The saved resume state, if the LRS has one.
     state: Option<String>,
+    /// More that a cmi5 LMS says, when it is one.
+    cmi5: Option<Cmi5>,
+}
+
+#[derive(Clone, PartialEq)]
+struct Cmi5 {
+    session: Session,
+    record: Record,
+    preferences: Preferences,
 }
 
 /// The launch in this page's URL and the learner's saved place, or `None`
-/// when the page wasn't launched for xAPI. `course` supplies the activity id
-/// when the launch names none.
-pub async fn xapi_start(course: &scormcraft_core::schema::Course) -> Option<XapiStart> {
-    let query = web_sys::window()?.location().search().ok()?;
-    let launch = xapi::parse_launch(&query, Some(&course.activity_id()))?;
+/// when the page wasn't launched for xAPI or cmi5. `course` supplies the
+/// activity id when the launch names none.
+///
+/// A cmi5 launch that can't be used is an error, in words for the learner:
+/// playing on would look fine and record nothing.
+pub async fn xapi_start(course: &scormcraft_core::schema::Course) -> Result<Option<XapiStart>, String> {
+    let Some(query) = web_sys::window().and_then(|w| w.location().search().ok()) else { return Ok(None) };
+    if let Some(request) = cmi5::parse_launch(&query) {
+        let start = match request {
+            Ok(request) => cmi5_start(request).await,
+            Err(refused) => Err(refused),
+        };
+        return start.map(Some).map_err(|cmi5::Refused| {
+            crate::i18n::set(crate::i18n::lang_for(course.metadata.language.as_str()));
+            tr("This course can't reach your LMS, so your progress wouldn't be saved. Close this window and open the course from your LMS again.").to_owned()
+        });
+    }
+    let Some(launch) = xapi::parse_launch(&query, Some(&course.activity_id())) else { return Ok(None) };
     let state = fetch_text(&launch, "GET", &xapi::state_url(&launch)).await;
-    Some(XapiStart { launch, state })
+    Ok(Some(XapiStart { launch, state, cmi5: None }))
+}
+
+/// Sign in to a cmi5 LMS, and read what it has for this launch.
+async fn cmi5_start(request: cmi5::Request) -> Result<XapiStart, cmi5::Refused> {
+    // The token is given out once, so this isn't tried again.
+    let answer = post_for_token(&request.fetch).await.ok_or(cmi5::Refused)?;
+    let launch = request.signed_in(&answer)?;
+    let data = fetch_text(&launch, "GET", &cmi5::state_url(&launch, cmi5::LAUNCH_DATA)).await.ok_or(cmi5::Refused)?;
+    let session = Session::parse(&data)?;
+    let state = fetch_text(&launch, "GET", &xapi::state_url(&launch)).await;
+    let record = fetch_text(&launch, "GET", &cmi5::state_url(&launch, cmi5::RECORD)).await.map(|d| Record::parse(&d)).unwrap_or_default();
+    let preferences = fetch_text(&launch, "GET", &cmi5::preferences_url(&launch)).await.map(|d| Preferences::parse(&d)).unwrap_or_default();
+    Ok(XapiStart { launch, state, cmi5: Some(Cmi5 { session, record, preferences }) })
+}
+
+/// What a cmi5 `fetch` address answers. It takes a bare POST.
+async fn post_for_token(url: &str) -> Option<String> {
+    let init = RequestInit::new();
+    init.set_method("POST");
+    if let Some(signal) = give_up() {
+        let _ = js_sys::Reflect::set(&init, &"signal".into(), &signal);
+    }
+    let res = wasm_bindgen_futures::JsFuture::from(web_sys::window()?.fetch_with_str_and_init(url, &init)).await.ok()?;
+    let res = res.dyn_into::<Response>().ok().filter(Response::ok)?;
+    wasm_bindgen_futures::JsFuture::from(res.text().ok()?).await.ok()?.as_string()
 }
 
 impl XapiStart {
     pub(crate) fn saved_state(&self) -> Option<&str> {
         self.state.as_deref().filter(|s| !s.is_empty())
+    }
+
+    /// Which of the course's languages the learner asked their LMS for.
+    pub(crate) fn language<'a>(&self, offered: &'a [String]) -> Option<&'a str> {
+        self.cmi5.as_ref()?.preferences.pick(offered)
+    }
+
+    /// Whether the learner asked their LMS for courses to start silent.
+    pub(crate) fn silent(&self) -> bool {
+        self.cmi5.as_ref().is_some_and(|c| c.preferences.audio == Some(false))
     }
 }
 
@@ -49,6 +109,8 @@ pub(crate) struct Link {
     course: Arc<Course>,
     sent: RefCell<Sent>,
     queue: Rc<Queue>,
+    /// The rules of a cmi5 launch, and what this enrolment has been told.
+    cmi5: Option<(Session, Cell<Record>)>,
 }
 
 /// The most statements kept while the LRS can't be reached.
@@ -81,6 +143,9 @@ struct Queue {
     /// The newest resume state, and whether the LRS is known not to have it.
     state: RefCell<String>,
     state_unsaved: Cell<bool>,
+    /// The same for the record a cmi5 enrolment keeps.
+    record: Cell<Record>,
+    record_unsaved: Cell<bool>,
     /// Requests on their way.
     busy: Cell<usize>,
     /// The LRS won't take the newest state, or a statement.
@@ -190,6 +255,20 @@ impl Queue {
             self.state_lost.set(matches!(sending, Sending::Refused(_)));
         }
     }
+
+    async fn save_record(&self, record: Record) {
+        self.record.set(record);
+        let text = serde_json::to_string(&record).unwrap_or_default();
+        let sending = fetch_body(&self.launch, "PUT", &cmi5::state_url(&self.launch, cmi5::RECORD), "application/json", &text).await;
+        if self.record.get() == record {
+            self.record_unsaved.set(matches!(sending, Sending::Later | Sending::Unanswered));
+        }
+    }
+
+    /// Whether the LRS is still to be told something.
+    fn unsent(&self) -> bool {
+        self.state_unsaved.get() || self.record_unsaved.get() || !self.waiting.borrow().is_empty()
+    }
 }
 
 /// How a request went.
@@ -215,14 +294,17 @@ impl Link {
             leaving: Cell::new(false),
             state: RefCell::default(),
             state_unsaved: Cell::new(false),
+            record: Cell::default(),
+            record_unsaved: Cell::new(false),
             busy: Cell::new(0),
             state_lost: Cell::new(false),
             lost: Cell::new(false),
         });
-        let link = Rc::new(Link { launch: start.launch, course, sent: RefCell::new(Sent::default()), queue });
+        let cmi5 = start.cmi5.map(|c| (c.session, Cell::new(c.record)));
+        let link = Rc::new(Link { launch: start.launch, course, sent: RefCell::new(Sent::default()), queue, cmi5 });
         let title = link.title();
         let mut due = vec![(Verb::Initialized, Object::Course { title: &title }, Outcome::default())];
-        if resuming {
+        if resuming && link.counts() {
             due.push((Verb::Resumed, Object::Course { title: &title }, Outcome::default()));
         }
         link.send(due);
@@ -232,6 +314,9 @@ impl Link {
     /// A question was answered: what was asked, what the learner said, and
     /// how it was graded.
     pub(crate) fn answered(&self, question: &scormcraft_core::schema::Question, answer: &scormcraft_player::Answer, grade: &scormcraft_player::Grade, _attempts: u32) {
+        if !self.counts() {
+            return;
+        }
         let lang = self.lang();
         let text = |s: &scormcraft_core::schema::LocalizedString| s.resolve(&lang, &lang).unwrap_or_default().to_owned();
         let definition = xapi::interaction(question, &lang, &text);
@@ -243,6 +328,17 @@ impl Link {
             ..Outcome::default()
         };
         self.send(vec![(Verb::Answered, Object::Question { id: question.base.id.as_str(), definition }, outcome)]);
+    }
+
+    /// Whether what the learner does is recorded: not when a cmi5 LMS opened
+    /// the course only to look at.
+    fn counts(&self) -> bool {
+        self.cmi5.as_ref().is_none_or(|(session, _)| session.counts)
+    }
+
+    /// Where the LMS wants the learner to go once they have left.
+    pub(crate) fn return_url(&self) -> Option<&str> {
+        self.cmi5.as_ref()?.0.return_url.as_deref()
     }
 
     fn lang(&self) -> String {
@@ -262,7 +358,7 @@ impl Link {
 
     #[cfg(target_arch = "wasm32")]
     pub(crate) fn unsent(&self) -> bool {
-        self.queue.state_unsaved.get() || !self.queue.waiting.borrow().is_empty()
+        self.queue.unsent()
     }
 
     /// How what was reported stands.
@@ -270,7 +366,7 @@ impl Link {
         let q = &self.queue;
         if q.busy.get() > 0 {
             Delivery::Sending
-        } else if q.state_unsaved.get() || !q.waiting.borrow().is_empty() {
+        } else if q.unsent() {
             Delivery::Waiting
         } else if q.lost.get() || q.state_lost.get() {
             Delivery::Lost
@@ -287,11 +383,21 @@ impl Link {
                 let state = queue.state.borrow().clone();
                 queue.save_state(state).await;
             }
+            if queue.record_unsaved.get() {
+                queue.save_record(queue.record.get()).await;
+            }
         });
     }
 
     /// Send what has changed since the last report, and save the place.
     pub(crate) fn report(&self, progress: &scormcraft_player::lms::Progress) {
+        self.tell(progress, false);
+    }
+
+    fn tell(&self, progress: &scormcraft_player::lms::Progress, leaving: bool) {
+        if !self.counts() {
+            return;
+        }
         let title = self.title();
         let slide_title = self.course.slides().find(|s| s.id().as_str() == progress.location).map(|s| s.base.name.clone()).unwrap_or_default();
         let now = Now {
@@ -302,8 +408,21 @@ impl Link {
             score: progress.score,
             session_ms: progress.session_ms,
         };
-        let due = self.sent.borrow_mut().next(&now, &title);
+        let mut due = self.sent.borrow_mut().next(&now, &title);
+        let mut record = None;
+        if let Some((session, told)) = &self.cmi5 {
+            // How the learner did goes by cmi5's rules instead.
+            due.retain(|(verb, ..)| *verb == Verb::Experienced);
+            let mut latest = told.get();
+            due.extend(latest.next(session, &now, leaving).into_iter().map(|(verb, outcome)| (verb, Object::Course { title: &title }, outcome)));
+            if told.replace(latest) != latest {
+                record = Some(latest);
+            }
+        }
         self.send(due);
+        if let Some(record) = record {
+            self.run(|queue| async move { queue.save_record(record).await });
+        }
         let state = progress.suspend_data.to_owned();
         self.run(|queue| async move { queue.save_state(state).await });
     }
@@ -311,12 +430,12 @@ impl Link {
     /// The session is over.
     pub(crate) fn finish(&self, progress: &scormcraft_player::lms::Progress) {
         self.queue.leaving.set(true);
-        self.report(progress);
+        self.tell(progress, true);
         let title = self.title();
         let outcome = Outcome { session_ms: Some(progress.session_ms), ..Outcome::default() };
         let mut due = Vec::new();
         // Leaving part-way: the learner can come back to where they were.
-        if !progress.completed {
+        if !progress.completed && self.counts() {
             due.push((Verb::Suspended, Object::Course { title: &title }, outcome.clone()));
         }
         due.push((Verb::Terminated, Object::Course { title: &title }, outcome));
@@ -329,7 +448,11 @@ impl Link {
         let stamp = js_sys::Date::new_0().to_iso_string().as_string().unwrap_or_default();
         self.queue.put(due.iter().map(|(verb, object, outcome)| {
             let n = self.queue.made.replace(self.queue.made.get() + 1);
-            (n, xapi::statement(&self.launch, *verb, object, outcome, &uuid(), &stamp, &lang))
+            let mut statement = xapi::statement(&self.launch, *verb, object, outcome, &uuid(), &stamp, &lang);
+            if let Some((session, _)) = &self.cmi5 {
+                session.dress(&mut statement, *verb, matches!(object, Object::Course { .. }));
+            }
+            (n, statement)
         }));
         self.run(|queue| async move { queue.send().await });
     }

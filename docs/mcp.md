@@ -93,7 +93,7 @@ the app are exported by the app.
 | `a11y_check` | The accessibility check (alt text, names, captions, contrast, text size), and a fix for text that's too small. |
 | `review_copy`, `review_comments` | A copy reviewers comment on in a browser, and reading their comments file. |
 | `course_import` | Storyline `.story`, PowerPoint `.pptx`, a SCORM zip or a SCORMCraft `.json`, into a new course folder or the app (`path: "app:"`), with a list of anything that didn't carry over. |
-| `course_export` | A zip for an LMS (`scorm12`, `scorm2004`, `xapi`) or a website (`web`). |
+| `course_export` | A zip for an LMS (`scorm12`, `scorm2004`, `xapi`, `cmi5`) or a website (`web`). |
 | `export_check` | Is the zip ready to upload (to SCORM Cloud or any LMS)? Manifest at the root, identifier, schema version, launch page and every listed file present, safe paths, and it reads back. |
 | `course_package` | One zip the app opens with File > Import course. |
 

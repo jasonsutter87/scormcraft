@@ -5,6 +5,7 @@
 //! layer, play media, report completion). The browser player, the studio's
 //! preview and LMS tracking all drive the same engine.
 
+pub mod cmi5;
 pub mod completion;
 pub mod engine;
 pub mod grade;

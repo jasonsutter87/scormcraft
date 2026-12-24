@@ -375,7 +375,7 @@ pub fn read_player(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
 
 /// Package the course for an LMS (or as a website) and write the zip.
 pub fn export(folder: &Folder, format: &str, out: &Path, player: &Path, overwrite: bool) -> Result<(Course, Version, usize, u64), String> {
-    let version = Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi or web"))?;
+    let version = Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5 or web"))?;
     check_output(out, Output::Zip, overwrite)?;
     let course = folder.load()?;
     let media = folder.media(&course)?;

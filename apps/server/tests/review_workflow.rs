@@ -480,7 +480,7 @@ async fn review_data_does_not_reach_any_export() {
     set(&w, &w.owner, 3, "approved").await;
     set(&w, &w.owner, 4, "changes_requested").await;
 
-    for format in ["scorm12", "scorm2004", "xapi", "web"] {
+    for format in ["scorm12", "scorm2004", "xapi", "cmi5", "web"] {
         let r = w.c.get(&w.course_uri(&format!("/export?format={format}")), &w.owner).await;
         assert_eq!(r.status, StatusCode::OK, "{format}");
         let mut zip = zip::ZipArchive::new(std::io::Cursor::new(r.bytes)).unwrap();

@@ -195,12 +195,13 @@ fn InfoPage() -> Element {
     }
 }
 
-/// Packages to export: SCORM or xAPI for an LMS, or a website. The API's
+/// Packages to export: SCORM, xAPI or cmi5 for an LMS, or a website. The API's
 /// `format`, and what to call it.
-const FORMATS: [(&str, &str, &str); 4] = [
+const FORMATS: [(&str, &str, &str); 5] = [
     ("scorm12", "SCORM 1.2", mark("The most widely supported. Choose this if you are not sure.")),
     ("scorm2004", mark("SCORM 2004 (4th edition)"), mark("For an LMS that asks for SCORM 2004.")),
     ("xapi", "xAPI (Tin Can)", mark("For an LMS or Learning Record Store that uses xAPI. Records each slide the learner reaches, completion, and pass or fail with the score.")),
+    ("cmi5", "cmi5", mark("For an LMS that asks for cmi5. Records the same as xAPI, by stricter rules: the LMS sets the score to pass, and a course is completed and passed once per enrolment.")),
     ("web", mark("Website (HTML)"), mark("Unzip onto any web host to share the course with a link. No LMS, so nothing is tracked.")),
 ];
 
