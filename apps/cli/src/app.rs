@@ -256,7 +256,7 @@ impl App {
         Ok(a.body)
     }
 
-    /// The course packaged by the app (`scorm12`, `scorm2004`, `xapi`, `cmi5`, `web`).
+    /// The course packaged by the app (`scorm12`, `scorm2004`, `xapi`, `cmi5`, `imscc`, `web`).
     pub fn export(&self, id: &str, format: &str) -> Result<Vec<u8>, String> {
         let a = self.call("GET", &self.tenant_path(&format!("courses/{id}/export?format={format}")), None, None)?;
         if a.status != 200 {

@@ -195,13 +195,14 @@ fn InfoPage() -> Element {
     }
 }
 
-/// Packages to export: SCORM, xAPI or cmi5 for an LMS, or a website. The API's
+/// Packages to export: SCORM, xAPI, cmi5 or a cartridge for an LMS, or a website. The API's
 /// `format`, and what to call it.
-const FORMATS: [(&str, &str, &str); 5] = [
+const FORMATS: [(&str, &str, &str); 6] = [
     ("scorm12", "SCORM 1.2", mark("The most widely supported. Choose this if you are not sure.")),
     ("scorm2004", mark("SCORM 2004 (4th edition)"), mark("For an LMS that asks for SCORM 2004.")),
     ("xapi", "xAPI (Tin Can)", mark("For an LMS or Learning Record Store that uses xAPI. Records each slide the learner reaches, completion, and pass or fail with the score.")),
     ("cmi5", "cmi5", mark("For an LMS that asks for cmi5. Records the same as xAPI, by stricter rules: the LMS sets the score to pass, and a course is completed and passed once per enrolment.")),
+    ("imscc", "Common Cartridge", mark("For bringing the course into Canvas, Moodle, Blackboard and others as pages and quizzes of their own. Animations, triggers, branching and questions built on the slide itself are left out, and every question of a pool is asked. It holds one language: the course's own, unless you pick another.")),
     ("web", mark("Website (HTML)"), mark("Unzip onto any web host to share the course with a link. No LMS, so nothing is tracked.")),
 ];
 
@@ -230,7 +231,7 @@ fn ExportPage() -> Element {
         h1 { {tr("Export")} }
         div { class: "backstage-card",
             h2 { {tr("Package")} }
-            p { {tr("Make a package your LMS can play and track, or a website to put on any web host. Either holds this course, so SCORMCraft can import it again.")} }
+            p { {tr("Make a package your LMS can play and track, or a website to put on any web host. Each holds this course, so SCORMCraft can import it again; only a Common Cartridge doesn't.")} }
             fieldset { class: "backstage-formats",
                 legend { {tr("Format")} }
                 for (value, label, hint) in FORMATS {

@@ -29,7 +29,8 @@ No subscription, no account, no lock-in.
   assistant) for a course and it builds it in the app, live.
 - **Add a voice.** Upload a recording or have a voice read your script, all
   on your own computer, with captions timed on its waveform.
-- **Publish anywhere.** SCORM 1.2, SCORM 2004, xAPI, cmi5, or a plain website.
+- **Publish anywhere.** SCORM 1.2, SCORM 2004, xAPI, cmi5, Common
+  Cartridge, or a plain website.
 - **Get feedback.** Share a review copy; reviewers comment in their browser,
   with no account needed.
 - **Make it yours.** Pick a skin for the app itself; the default, Classic, will
@@ -68,7 +69,7 @@ SCORMCraft includes a [Model Context Protocol](https://modelcontextprotocol.io)
 server, so Claude Desktop, Claude Code or any MCP client can build courses for
 you: designed slides from plain words, quizzes, layers, triggers and variables,
 theme packs, accessibility checks, Storyline/PowerPoint/SCORM import, and SCORM
-1.2/2004, xAPI, cmi5 or web export, with a check that the zip is ready for SCORM Cloud
+1.2/2004, xAPI, cmi5, Common Cartridge or web export, with a check that the zip is ready for SCORM Cloud
 or any LMS.
 
 1. In SCORMCraft, open **AI assistants…** (course library › **…**) and turn it on.

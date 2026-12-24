@@ -5688,10 +5688,12 @@ dependencies = [
 name = "scormcraft-export"
 version = "0.2.8"
 dependencies = [
+ "ammonia",
  "base64 0.23.1",
  "ego-tree",
  "roxmltree",
  "scormcraft-core",
+ "scormcraft-i18n",
  "scormcraft-scorm",
  "scraper",
  "serde",

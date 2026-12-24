@@ -9,6 +9,11 @@ What changed in each SCORMCraft release, newest first. The format follows
 ### Added
 
 - **Export for cmi5** (#103). For an LMS that uses cmi5, the newer standard built on xAPI. The LMS gets completion, pass or fail and the score, each once per enrolment; it can set its own score to pass, open the course just to look at, and take the learner back to its own page when they leave. The learner's language and sound choices in the LMS are followed. The command line and AI assistants can make one too (`cmi5`), and check it.
+- **Export as a Common Cartridge** (#104). An `.imscc` file brings a course into an LMS as content of its own: a module for each scene, a page for each slide, and a quiz for each scene's questions, with their feedback. Pages keep the slide's words, links, pictures, sound, video and narration, with its transcript; what a layer shows is on the page too, and a chart becomes a table. Matching, drag-and-drop and ordering questions are asked as several multiple-choice questions, as the format has nothing like them. It has no random draw either, so every question of a pool is asked. Animations, triggers, branching and questions built on the slide itself are left out. The command line and AI assistants can make one too (`imscc`), and check it.
+
+### Fixed
+
+- **Quizzes in a Common Cartridge are imported** (#104). They were skipped, as a cartridge names a quiz's file in a way the import didn't look at.
 
 ## [0.2.8] - 2026-12-23
 
