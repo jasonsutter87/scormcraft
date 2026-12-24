@@ -2,13 +2,13 @@
 
 Learners open your published courses from a link in their LMS. The LMS signs
 them in, so they need no SCORMCraft account, and this server keeps their place
-for the next visit.
+for the next visit. Their score goes to the LMS's gradebook, and you can see who
+in a class has finished.
 
 It needs a SCORMCraft server that learners can reach over HTTPS, with
 `SCORMCRAFT_PUBLIC_URL` set to its address. The desktop app can't do it.
 
-What it doesn't do yet: send grades back (#101), or let a teacher pick a course
-from inside the LMS (#102).
+What it doesn't do yet: let a teacher pick a course from inside the LMS (#102).
 
 > SCORMCraft has been tested with a stand-in LMS, **not yet with any of these**.
 > The addresses given for Canvas and Schoology are from their developer
@@ -27,14 +27,38 @@ from inside the LMS (#102).
    | Redirect URL | Redirection URI, launch URL, callback |
    | Public keyset URL | JWK URL, keyset URL, JWKS |
 
-   The keyset is empty for now: SCORMCraft sends nothing to the LMS that would
-   need a key.
+   The keyset holds the public key SCORMCraft signs its own requests with, to
+   send grades and read class lists.
 3. Copy back what the LMS gives you: its issuer, a client ID, its
    authentication request URL, its public keyset URL and a deployment ID.
-   Save, and the connection says **Ready**.
+   For grades and class lists, also fill in its access token URL. Save, and the
+   connection says **Ready**.
 4. Publish a course under **File › Export › Share by link**, and copy its
    **Link for your LMS**. That is the address (target link URI, tool URL) of the
    link you make in the LMS, one for each course.
+
+## Grades and class lists
+
+These are the *Advantage* services of LTI 1.3. They need the access token URL,
+and the LMS has to allow them, by these names:
+
+| For | Service | Scope |
+| --- | --- | --- |
+| Grades | Assignment and Grade Services | `https://purl.imsglobal.org/spec/lti-ags/scope/score` |
+| Class lists | Names and Role Provisioning Services | `https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly` |
+
+- **When a learner finishes**, their score out of 100 is sent. If they take the
+  course again, the gradebook keeps their best. A course that scores nothing is
+  sent as completed, without a score.
+- **A teacher's own attempts** are never sent.
+- **The link needs a column in the gradebook.** SCORMCraft doesn't make one: in
+  the LMS, make the link an assignment or a graded activity.
+- **When the LMS can't be reached**, a grade is tried again for about four days.
+  After that, saving the connection tries again.
+- **To see a class**, open **Account › LMS connections** and choose the count
+  beside it. The LMS's list is read each time and isn't kept here.
+- **Scores come from the learner's browser**, as with SCORM. Someone who knows
+  how can send a false one, so don't use them alone for a high-stakes exam.
 
 ## Canvas
 
@@ -49,6 +73,9 @@ from inside the LMS (#102).
    - Issuer: `https://canvas.instructure.com`
    - Authentication request URL: `https://sso.canvaslms.com/api/lti/authorize_redirect`
    - Public keyset URL: `https://sso.canvaslms.com/api/lti/security/jwks`
+   - Access token URL: your Canvas address, then `/login/oauth2/token`
+4. For grades, turn on the two scopes above on the LTI key, and add the course
+   as an **assignment** with the submission type *External Tool*.
 
 Canvas's beta and test sites use `sso.beta.` and `sso.test.` addresses.
 
@@ -60,7 +87,10 @@ Canvas's beta and test sites use `sso.beta.` and `sso.test.` addresses.
    the three addresses, and a course link as the tool URL.
 2. Save, then open **View configuration details** on the tool. It lists the
    platform ID (the issuer), client ID, deployment ID, public keyset URL and
-   authentication request URL.
+   authentication request URL, and the access token URL.
+3. For grades and class lists, allow **IMS LTI Assignment and Grade Services**
+   and **IMS LTI Names and Role Provisioning** under the tool's services, and
+   let it accept grades.
 
 ## Blackboard
 
@@ -74,7 +104,8 @@ Canvas's beta and test sites use `sso.beta.` and `sso.test.` addresses.
 
 1. In **Manage Extensibility › LTI Advantage**, register a tool (*Standard*)
    with the three addresses. Brightspace shows the client ID, issuer (your
-   site's address), OpenID Connect authentication endpoint and keyset URL.
+   site's address), OpenID Connect authentication endpoint and keyset URL. It also
+   shows an OAuth2 access token URL and an OAuth2 audience: fill in both.
 2. Add a deployment for it, which gives the deployment ID, and a link with the
    course's address.
 
@@ -98,6 +129,8 @@ Canvas's beta and test sites use `sso.beta.` and `sso.test.` addresses.
 - **Disconnecting an LMS** deletes its learners' progress from this server.
 - **What is kept:** the LMS's own ID for the learner, their name if the LMS
   sends it, whether they teach the class, the class, and their place and score.
+- **The signing key** is kept in the server's database. Look after its backups:
+  whoever has it could send grades to your LMS as this server.
 - **An LMS on a private network, or without HTTPS**, is refused unless the
   server runs with `SCORMCRAFT_LTI_PRIVATE=1`. Set it only where everyone who
   manages the organisation may also reach that network.

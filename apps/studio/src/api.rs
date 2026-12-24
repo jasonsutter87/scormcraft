@@ -408,6 +408,16 @@ pub async fn remove_lms(tenant: &Id, id: &Id) -> ApiResult<()> {
     finish(req("DELETE", format!("{}/{id}", lti(tenant)))).await
 }
 
+/// The classes that have opened a course from an LMS.
+pub async fn lms_classes(tenant: &Id, id: &Id) -> ApiResult<Vec<scormcraft_api::LtiClassInfo>> {
+    get(&format!("{}/{id}/classes", lti(tenant))).await
+}
+
+/// Who is in a class, and how far they are.
+pub async fn lms_class(tenant: &Id, id: &Id, class: &Id) -> ApiResult<scormcraft_api::LtiClassLearners> {
+    get(&format!("{}/{id}/classes/{class}", lti(tenant))).await
+}
+
 /// Join the organisation an invitation's link is for, as the signed-in user.
 pub async fn accept_invitation(token: &str) -> ApiResult<scormcraft_api::TenantInfo> {
     send_json("POST", format!("{API_PREFIX}/invitations/accept"), &scormcraft_api::AcceptInvitationRequest { token: token.to_owned() }).await
