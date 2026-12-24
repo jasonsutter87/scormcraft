@@ -6,6 +6,7 @@
 //! A narration script is JSON: `{ "voice", "speed", "slides": { id: text } }`.
 //! Slides without a script are left as they are.
 
+use crate::terminal::{one_line, say};
 use std::collections::BTreeMap;
 use std::io::Write;
 use std::path::Path;
@@ -93,12 +94,12 @@ pub fn download_voices(dir: &str) -> Result<(), String> {
     download::download(Path::new(dir), &std::sync::atomic::AtomicBool::new(false), &mut |done| {
         let mb = done / 1_000_000;
         if mb / 10 != last / 10 {
-            println!("{mb} of {total} MB");
+            say(&format!("{mb} of {total} MB"));
             last = mb;
         }
     })
     .map_err(|e| e.to_string())?;
-    println!("the voices are in {dir}");
+    say(&format!("the voices are in {dir}"));
     Ok(())
 }
 
@@ -122,7 +123,7 @@ pub fn run(course_path: &str, script_path: &str, out: &str) -> Result<(), String
     for slide in course.scenes.iter_mut().flat_map(|s| s.slides.iter_mut()) {
         let Some(text) = script.slides.get(slide.id()) else { continue };
         n += 1;
-        let speech = kokoro.speak(text, &script.voice, script.speed as f32).map_err(|e| format!("{}: {e}", slide.base.name))?;
+        let speech = kokoro.speak(text, &script.voice, script.speed as f32).map_err(|e| format!("{}: {e}", one_line(&slide.base.name)))?;
         let name = format!("{MEDIA_DIR}vo-{n:02}.wav");
         let src = MediaSrc::try_from(name.clone()).map_err(|e| e.to_string())?;
         let spoken = Spoken {
@@ -130,13 +131,13 @@ pub fn run(course_path: &str, script_path: &str, out: &str) -> Result<(), String
             sentences: speech.sentences.iter().map(|s| (s.text.clone(), s.start_ms, s.end_ms)).collect(),
         };
         apply(slide, &locale, src, &spoken, &script.voice, script.speed, text);
-        println!("voice {:>2}  {:<28} {:>5.1}s  {} subtitles", n, slide.base.name, spoken.duration_ms as f64 / 1000.0, spoken.sentences.len());
+        say(&format!("voice {:>2}  {:<28} {:>5.1}s  {} subtitles", n, one_line(&slide.base.name), spoken.duration_ms as f64 / 1000.0, spoken.sentences.len()));
         files.push((name, speech.to_wav()));
     }
     course.check().map_err(|e| format!("the narrated course is invalid: {e}"))?;
     let zip = package(&course, &files)?;
     std::fs::write(out, &zip).map_err(|e| format!("{out}: {e}"))?;
-    println!("wrote {out} ({} recordings, {:.1} MB)", files.len(), zip.len() as f64 / 1e6);
+    say(&format!("wrote {out} ({} recordings, {:.1} MB)", files.len(), zip.len() as f64 / 1e6));
     Ok(())
 }
 

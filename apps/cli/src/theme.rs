@@ -5,6 +5,7 @@
 //! (`fonts/…`), so a pack that brings fonts needs them uploaded with the
 //! course; importing the pack into SCORMCraft does that.
 
+use crate::terminal::{one_line, say};
 use scormcraft_core::schema::Course;
 use scormcraft_core::Validate;
 use scormcraft_theme_packs::ThemePack;
@@ -31,6 +32,6 @@ pub fn run(course: &str, pack: &str, colorway: Option<&str>, out: &str) -> Resul
     let json = serde_json::to_string_pretty(&c).map_err(|e| e.to_string())?;
     std::fs::write(out, json + "\n").map_err(|e| format!("{out}: {e}"))?;
     let laid = if p.has_layouts() { "laid out and restyled" } else { "restyled (the pack has no layouts)" };
-    println!("{out}: {} applied; {changed} slide(s) {laid}; {} kept their layout", p.name, applied.kept);
+    say(&format!("{out}: {} applied; {changed} slide(s) {laid}; {} kept their layout", one_line(&p.name), applied.kept));
     Ok(())
 }
