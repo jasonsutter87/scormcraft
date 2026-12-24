@@ -39,13 +39,22 @@ const PAGE_CSP: &str = "sandbox allow-scripts allow-forms allow-popups allow-pop
 /// The built player as this page serves it, read once.
 pub type PlayerFiles = tokio::sync::OnceCell<HashMap<String, Bytes>>;
 
+/// The address an LMS opens a course at: only one that is published, by an
+/// organisation that has connected an LMS.
+pub async fn lms_url(s: &AppState, tenant: &Id, course: &Id) -> ApiResult<Option<String>> {
+    if s.db.publication(tenant, course).await?.is_none() || s.db.lti_platforms(tenant).await?.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(format!("{}{}{course}", s.config.public_url, scormcraft_api::LTI_COURSE_PATH)))
+}
+
 async fn info(s: &AppState, p: Publication) -> ApiResult<PublicationInfo> {
-    let lms = !s.db.lti_platforms(&p.tenant_id).await?.is_empty();
+    let lms_url = lms_url(s, &p.tenant_id, &p.course_id).await?;
     Ok(PublicationInfo {
         path: format!("{PLAY_PATH}{}/", p.token),
         revision: p.revision,
         published_at: p.published_at,
-        lms_url: lms.then(|| format!("{}{}{}", s.config.public_url, scormcraft_api::LTI_COURSE_PATH, p.course_id)),
+        lms_url,
     })
 }
 

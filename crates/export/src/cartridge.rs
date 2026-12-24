@@ -27,8 +27,9 @@ const UP: &str = "../";
 /// The most a question can weigh in a cartridge, which takes whole numbers.
 const MAX_WEIGHT: f64 = 99.0;
 
-/// The cartridge's files, the manifest among them.
-pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>>) -> Vec<(String, Vec<u8>)> {
+/// The cartridge's files, the manifest among them. `link` is where an LMS
+/// opens the course itself by LTI, if it can.
+pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>>, link: Option<&str>) -> Vec<(String, Vec<u8>)> {
     let labels = Labels::default();
     let language = course.metadata.language.as_str();
     let mut c = Cartridge {
@@ -45,6 +46,10 @@ pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>
     let title = Some(c.cx.text(&course.metadata.title)).filter(|t| !t.is_empty()).unwrap_or_else(|| "Course".into());
 
     let mut modules = String::new();
+    if let Some(url) = link {
+        let item = c.link(&title, url);
+        let _ = write!(modules, "        <item identifier=\"module_0\">\n          <title>{}</title>\n{item}        </item>\n", escape(&title));
+    }
     let mut quizzes = 0;
     let mut pools = HashSet::new();
     for (n, scene) in course.scenes.iter().enumerate() {
@@ -193,6 +198,32 @@ impl Cartridge<'_> {
             let _ = writeln!(self.resources, "      <dependency identifierref=\"file_{n}\"/>");
         }
         self.resources.push_str("    </resource>\n");
+    }
+
+    /// A link the LMS opens with the tool it has for `url`, and its place in
+    /// the module.
+    fn link(&mut self, title: &str, url: &str) -> String {
+        const XSD: &str = "http://www.imsglobal.org/xsd";
+        // An address is in one of the two places, by whether it is secure.
+        let launch = if url.starts_with("https:") { "secure_launch_url" } else { "launch_url" };
+        let xml = format!(
+            r#"<?xml version="1.0" encoding="UTF-8"?>
+<cartridge_basiclti_link xmlns="{XSD}/imslticc_v1p0" xmlns:blti="{XSD}/imsbasiclti_v1p0" xmlns:lticm="{XSD}/imslticm_v1p0" xmlns:lticp="{XSD}/imslticp_v1p0" xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xsi:schemaLocation="{XSD}/imslticc_v1p0 {XSD}/lti/ltiv1p0/imslticc_v1p0.xsd {XSD}/imsbasiclti_v1p0 {XSD}/lti/ltiv1p0/imsbasiclti_v1p0.xsd {XSD}/imslticm_v1p0 {XSD}/lti/ltiv1p0/imslticm_v1p0.xsd {XSD}/imslticp_v1p0 {XSD}/lti/ltiv1p0/imslticp_v1p0.xsd">
+  <blti:title>{}</blti:title>
+  <blti:{launch}>{}</blti:{launch}>
+  <blti:vendor>
+    <lticp:code>scormcraft</lticp:code>
+    <lticp:name>SCORMCraft</lticp:name>
+  </blti:vendor>
+</cartridge_basiclti_link>
+"#,
+            escape(title),
+            escape(url)
+        );
+        let path = "link/course.xml";
+        self.files.add(path, xml.into_bytes());
+        self.resource("link_course", "imsbasiclti_xmlv1p0", path, &BTreeSet::new());
+        leaf("link_course", title)
     }
 
     /// The page of a slide and its place in the module, unless it is empty.
@@ -676,7 +707,7 @@ mod tests {
     }
 
     fn made(course: &Course) -> HashMap<String, String> {
-        build(course, &media).into_iter().map(|(p, b)| (p, String::from_utf8_lossy(&b).into_owned())).collect()
+        build(course, &media, None).into_iter().map(|(p, b)| (p, String::from_utf8_lossy(&b).into_owned())).collect()
     }
 
     #[test]
@@ -695,7 +726,7 @@ mod tests {
 
     #[test]
     fn the_manifest_names_every_file_once_and_only_what_is_there() {
-        let list = build(&busy(), &media);
+        let list = build(&busy(), &media, None);
         assert_eq!(list[0].0, "imsmanifest.xml");
         let files: HashSet<String> = list.iter().skip(1).map(|(p, _)| p.replace(' ', "%20")).collect();
         let xml = String::from_utf8(list[0].1.clone()).unwrap();
@@ -708,6 +739,26 @@ mod tests {
         assert!(of("item", "identifierref").into_iter().chain(of("dependency", "identifierref")).all(|r| ids.contains(r)));
         let titles: Vec<_> = doc.descendants().filter(|n| n.tag_name().name() == "title" && n.parent().unwrap().tag_name().name() == "item").filter_map(|n| n.text()).collect();
         assert_eq!(titles, ["Parte 1", "Intro <b> & \"co\"", "Parte 1 – Quiz", "Parte 2", "Parte 2 – Quiz", "Fin"]);
+    }
+
+    #[test]
+    fn a_course_an_lms_can_open_is_linked_first() {
+        let url = "https://sc.example/lti/course/1?a=1&b=2";
+        let made = |url| build(&busy(), &media, Some(url));
+        let files: HashMap<String, String> = made(url).into_iter().map(|(p, b)| (p, String::from_utf8_lossy(&b).into_owned())).collect();
+        let link = roxmltree::Document::parse(&files["link/course.xml"]).unwrap();
+        let text = |name: &str| link.descendants().find(|n| n.tag_name().name() == name).and_then(|n| n.text());
+        assert_eq!((text("secure_launch_url"), text("launch_url"), text("code")), (Some(url), None, Some("scormcraft")));
+        let manifest = roxmltree::Document::parse(&files["imsmanifest.xml"]).unwrap();
+        let first = manifest.descendants().find(|n| n.attribute("identifierref").is_some()).unwrap();
+        let resource = manifest.descendants().find(|n| n.attribute("identifier") == first.attribute("identifierref") && n.tag_name().name() == "resource").unwrap();
+        assert_eq!((resource.attribute("type"), resource.attribute("href")), (Some("imsbasiclti_xmlv1p0"), None));
+        assert_eq!(resource.children().find(|n| n.is_element()).unwrap().attribute("href"), Some("link/course.xml"));
+        assert!(made("http://127.0.0.1/x").iter().any(|(_, b)| String::from_utf8_lossy(b).contains("<blti:launch_url>http://127")));
+
+        // Brought back into SCORMCraft it is the same course as without it.
+        let slides = |files| scormcraft_scorm::import(&crate::zip_files(files).unwrap()).unwrap().course.slides().map(|s| s.base.name.clone()).collect::<Vec<_>>();
+        assert_eq!(slides(&made(url)), slides(&build(&busy(), &media, None)));
     }
 
     #[test]
@@ -731,7 +782,7 @@ mod tests {
         assert!(items[7].descendants().any(|n| n.text().is_some_and(|t| t.contains("Paso 1"))));
 
         // SCORMCraft's own reader finds the same questions and answers.
-        let zip = crate::zip_files(&build(&busy(), &media)).unwrap();
+        let zip = crate::zip_files(&build(&busy(), &media, None)).unwrap();
         let back = scormcraft_scorm::import(&zip).unwrap();
         let questions: Vec<&Question> = back.course.slides().filter_map(|s| match &s.kind { SlideKind::Quiz { question } => Some(question), _ => None }).collect();
         assert_eq!(questions.len(), 11, "{:?}", back.course.slides().map(|s| &s.base.name).collect::<Vec<_>>());
@@ -777,7 +828,7 @@ mod tests {
             courses.push((name.to_owned(), Course::decode(example(name)).unwrap()));
         }
         for (name, course) in courses {
-            for (path, bytes) in build(&course, &|_| Some(b"x".to_vec())) {
+            for (path, bytes) in build(&course, &|_| Some(b"x".to_vec()), None) {
                 let to = dir.join(&name).join(path);
                 std::fs::create_dir_all(to.parent().unwrap()).unwrap();
                 std::fs::write(to, bytes).unwrap();

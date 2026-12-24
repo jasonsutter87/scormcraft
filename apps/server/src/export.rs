@@ -13,7 +13,7 @@ use axum::http::HeaderValue;
 use axum::response::{IntoResponse, Response};
 use scormcraft_auth::Permission;
 use scormcraft_core::{Id, MediaSrc};
-use scormcraft_export::{export_scorm, media_refs, Version};
+use scormcraft_export::{export_linked_cartridge, export_scorm, media_refs, Version};
 use scormcraft_store::{AssetStore, CourseStore};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
@@ -93,7 +93,11 @@ pub async fn export(
         let language = course.metadata.language.as_str();
         course.metadata.title.resolve(language, language).unwrap_or_default().to_owned()
     };
+    let link = if version == Version::CommonCartridge { crate::publish::lms_url(&s, &tenant, &id).await? } else { None };
     let zip = tokio::task::spawn_blocking(move || {
+        if let Some(link) = link {
+            return export_linked_cartridge(&course, |src: &MediaSrc| media.get(src).cloned(), &link).map_err(|e| ApiError::Internal(e.to_string()));
+        }
         let player = read_player(&dir, desktop)?;
         export_scorm(&course, |src: &MediaSrc| media.get(src).cloned(), &player, version).map_err(|e| ApiError::Internal(e.to_string()))
     })

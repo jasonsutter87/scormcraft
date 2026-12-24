@@ -81,6 +81,13 @@ impl Files {
     }
 }
 
+/// `course` as a Common Cartridge, as [`export_scorm`] makes it, with a link
+/// first that opens the course itself: `link` is its address for an LMS that
+/// is connected by LTI.
+pub fn export_linked_cartridge(course: &Course, media: impl Fn(&MediaSrc) -> Option<Vec<u8>>, link: &str) -> Result<Vec<u8>, ExportError> {
+    zip_files(&cartridge::build(course, &media, Some(link)))
+}
+
 /// Package `course` for an LMS.
 ///
 /// `media` returns the bytes of a file the course refers to (a path like
@@ -95,7 +102,7 @@ pub fn export_scorm(
     version: Version,
 ) -> Result<Vec<u8>, ExportError> {
     if version == Version::CommonCartridge {
-        return zip_files(&cartridge::build(course, &media));
+        return zip_files(&cartridge::build(course, &media, None));
     }
     let page = player_files.iter().find(|(p, _)| p == "index.html").ok_or(ExportError::NoPlayerPage)?;
 
