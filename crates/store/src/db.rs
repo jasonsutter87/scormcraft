@@ -428,6 +428,50 @@ const MIGRATIONS: &[&str] = &[
         FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
     );
     "#,
+    // LTI 1.3: what an LMS is asked for and sent. `lti_keys` holds the one key
+    // this server signs with; `lti_links` what the LMS offers for each link;
+    // `lti_grades` each learner's best result, and whether the LMS has it.
+    r#"
+    ALTER TABLE lti_platforms ADD COLUMN token_url TEXT NOT NULL DEFAULT '';
+    ALTER TABLE lti_platforms ADD COLUMN token_audience TEXT NOT NULL DEFAULT '';
+    ALTER TABLE lti_progress ADD COLUMN name TEXT;
+    ALTER TABLE lti_progress ADD COLUMN instructor INTEGER NOT NULL DEFAULT 0;
+    CREATE TABLE lti_keys (
+        id          INTEGER PRIMARY KEY CHECK (id = 1),
+        pkcs8       BLOB NOT NULL,
+        created_at  TEXT NOT NULL
+    );
+    CREATE TABLE lti_links (
+        id             TEXT PRIMARY KEY,
+        platform_id    TEXT NOT NULL REFERENCES lti_platforms(id) ON DELETE CASCADE,
+        deployment     TEXT NOT NULL,
+        resource_link  TEXT NOT NULL,
+        tenant_id      TEXT NOT NULL,
+        course_id      TEXT NOT NULL,
+        context_title  TEXT,
+        gradebook      TEXT,
+        class_list     TEXT,
+        opened_at      TEXT NOT NULL,
+        UNIQUE (platform_id, deployment, resource_link, course_id),
+        FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
+    );
+    CREATE TABLE lti_grades (
+        link_id      TEXT NOT NULL REFERENCES lti_links(id) ON DELETE CASCADE,
+        learner      TEXT NOT NULL,
+        -- 0 to 100; null for a course that scores nothing.
+        score        REAL,
+        -- Milliseconds since 1970, later for each change: the LMS refuses a
+        -- result older than the one it has.
+        changed_at   INTEGER NOT NULL,
+        sent_at      INTEGER,
+        attempts     INTEGER NOT NULL DEFAULT 0,
+        -- Null once it is sent, or given up on.
+        next_try_at  INTEGER,
+        error        TEXT,
+        PRIMARY KEY (link_id, learner)
+    );
+    CREATE INDEX lti_grades_due ON lti_grades(next_try_at) WHERE next_try_at IS NOT NULL;
+    "#,
 ];
 
 /// A libSQL database with SCORMCraft's schema applied.

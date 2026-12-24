@@ -9,11 +9,15 @@
 //! [`launch`] everything the claims have to say. A caller needs both, so
 //! [`verify`] does them in order.
 
+use aws_lc_rs::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use serde::Deserialize;
 use serde_json::Value;
+
+mod key;
+
+pub use key::{KeyError, SigningKey, ASSERTION_SECONDS};
 
 /// The longest launch looked at. A real one is a few KB.
 pub const MAX_TOKEN: usize = 64 * 1024;
@@ -29,6 +33,13 @@ const MAX_LABEL: usize = 200;
 const MAX_KEYS: usize = 50;
 
 const CLAIM: &str = "https://purl.imsglobal.org/spec/lti/claim/";
+const GRADES: &str = "https://purl.imsglobal.org/spec/lti-ags/claim/endpoint";
+const NAMES: &str = "https://purl.imsglobal.org/spec/lti-nrps/claim/namesroleservice";
+/// Leave to send scores to the gradebook, and to read the class list.
+pub const SCORE_SCOPE: &str = "https://purl.imsglobal.org/spec/lti-ags/scope/score";
+pub const NAMES_SCOPE: &str = "https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly";
+/// Longest address of a service taken.
+const MAX_ADDRESS: usize = 2000;
 const ROLE: &str = "http://purl.imsglobal.org/vocab/lis/v2/membership#";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
@@ -92,6 +103,17 @@ pub struct Launch {
     /// The address the LMS means to open. It is signed; the one in the
     /// sign-in request isn't.
     pub target: String,
+    /// This link's column in the gradebook, when scores may be sent to it.
+    pub gradebook: Option<String>,
+    /// Where the class list is, when it may be read.
+    pub class_list: Option<String>,
+}
+
+/// Whether someone with these roles teaches the class. Only the role in this
+/// course counts: an administrator of the LMS, or a teacher elsewhere, is a
+/// learner here unless it says otherwise.
+pub fn teaches<'a>(mut roles: impl Iterator<Item = &'a str>) -> bool {
+    roles.any(|r| r == "Instructor" || r.strip_prefix(ROLE) == Some("Instructor"))
 }
 
 #[derive(Deserialize)]
@@ -143,7 +165,7 @@ fn find_key(keys: &Value, kid: &str) -> Option<RsaPublicKeyComponents<Vec<u8>>> 
     })?;
     let number = |name: &str| {
         let bytes = URL_SAFE_NO_PAD.decode(text(key, name)?).ok()?;
-        // Some write a zero in front, which `ring` refuses.
+        // Some write a zero in front, which isn't taken.
         let first = bytes.iter().position(|b| *b != 0)?;
         Some(bytes[first..].to_vec())
     };
@@ -192,9 +214,12 @@ fn launch(claims: &Value, expected: &Expected, now: i64) -> Result<Launch, Launc
         Some(v) => Some(id(v.as_str().map(str::to_owned)).ok_or(LaunchError::Malformed)?),
     };
     let roles = lti("roles").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    // Only the role in this course counts: an administrator of the LMS, or a
-    // teacher elsewhere, is a learner here unless it says otherwise.
-    let teaches = roles.iter().filter_map(Value::as_str).any(|r| r == "Instructor" || r.strip_prefix(ROLE) == Some("Instructor"));
+    let teaches = teaches(roles.iter().filter_map(Value::as_str));
+    let address = |v: Option<&Value>, name: &str| v.and_then(|v| text(v, name)).filter(|a| !a.is_empty() && a.len() <= MAX_ADDRESS);
+    let grades = claims.get(GRADES).filter(|g| {
+        let scopes = g.get("scope").and_then(Value::as_array);
+        scopes.is_some_and(|all| all.iter().any(|s| s.as_str() == Some(SCORE_SCOPE)))
+    });
     let label = |s: Option<String>| {
         s.map(|s| s.chars().filter(|c| !c.is_control()).take(MAX_LABEL).collect::<String>().trim().to_owned()).filter(|s| !s.is_empty())
     };
@@ -208,6 +233,8 @@ fn launch(claims: &Value, expected: &Expected, now: i64) -> Result<Launch, Launc
         context: id(context.and_then(|c| text(c, "id"))),
         context_title: label(context.and_then(|c| text(c, "title").or_else(|| text(c, "label")))),
         target,
+        gradebook: address(grades, "lineitem"),
+        class_list: address(claims.get(NAMES), "context_memberships_url"),
     })
 }
 

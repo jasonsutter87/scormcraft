@@ -11,6 +11,7 @@ mod headers;
 mod limit;
 mod local;
 mod lti;
+mod lti_services;
 mod mail;
 mod members;
 mod middleware;
@@ -157,6 +158,10 @@ pub struct AppState {
     player: Arc<publish::PlayerFiles>,
     /// The public keys of registered LMSs, as last fetched.
     lms_keys: Arc<lti::Keys>,
+    /// The key this server signs with for an LMS, once it has been needed.
+    lti_key: Arc<tokio::sync::OnceCell<Arc<scormcraft_lti::SigningKey>>>,
+    /// Told when a learner may have a grade to send.
+    grades_due: Arc<tokio::sync::Notify>,
     /// The theme packs every organisation is given: those built into the binary.
     builtin_packs: Arc<Vec<scormcraft_theme_packs::Package>>,
 }
@@ -179,6 +184,8 @@ impl AppState {
             review_media: Arc::default(),
             player: Arc::default(),
             lms_keys: Arc::default(),
+            lti_key: Arc::default(),
+            grades_due: Arc::default(),
             theme_seeding: Arc::default(),
             builtin_packs: Arc::new(themes::shipped()),
         }
@@ -282,6 +289,8 @@ pub fn app(state: AppState) -> Router {
         .route("/members/{user}/access", post(members::set_access))
         .route("/lti-platforms", get(lti::list).post(lti::add))
         .route("/lti-platforms/{platform}", axum::routing::put(lti::update).delete(lti::remove))
+        .route("/lti-platforms/{platform}/classes", get(lti_services::classes))
+        .route("/lti-platforms/{platform}/classes/{class}", get(lti_services::learners))
         .route("/invitations/cancel", post(members::cancel_invitation))
         .route("/courses/{course}/review-links", get(review::links).post(review::create_link))
         .route("/courses/{course}/review-links/{link}", get(review::link).delete(review::revoke_link))

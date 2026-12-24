@@ -1169,6 +1169,12 @@ body.studio-popout > div, .popout { height: 100%; display: flex; flex-direction:
 .lms-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .lms-card .publish-copy { display: flex; gap: 8px; align-items: flex-start; }
 .lms-form { display: grid; gap: 10px; }
+.lms-classes { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.lms-classes li { display: grid; gap: 8px; }
+.lms-learners { overflow-x: auto; }
+.lms-learners table { width: 100%; border-collapse: collapse; }
+.lms-learners :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; font-weight: 400; }
+.lms-learners thead th { color: var(--muted); font-weight: 600; }
 
 /* File > History */
 .history-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; max-height: 60vh; overflow: auto; }

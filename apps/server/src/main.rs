@@ -161,6 +161,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let state = AppState::new(db, blobs, config);
     state.spawn_maintenance();
+    state.spawn_grades();
     // Peer addresses feed the per-client rate limits; `serve` also enforces
     // the header timeout and the connection cap.
     serve(listener, app(state), serve_config).await?;

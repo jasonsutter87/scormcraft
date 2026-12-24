@@ -220,6 +220,9 @@ pub async fn save_progress(State(s): State<AppState>, ClientIp(ip): ClientIp, Pa
             return Err(ApiError::invalid("score", "must be 0 to 100"));
         }
         s.db.save_lti_progress(&session, &LtiProgress { state: p.state, completed: p.completed, passed: p.passed, score: p.score }).await?;
+        if p.completed && !session.instructor {
+            s.grades_due.notify_one();
+        }
         Ok(StatusCode::NO_CONTENT)
     };
     readable(save.await)

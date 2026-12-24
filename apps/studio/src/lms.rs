@@ -3,7 +3,8 @@
 //! out its own details, so one is added by name and filled in afterwards.
 
 use dioxus::prelude::*;
-use scormcraft_api::{LtiPlatformInfo, LtiPlatformRequest};
+use scormcraft_api::{LtiClassInfo, LtiClassLearners, LtiGradeInfo, LtiLearnerInfo, LtiPlatformInfo, LtiPlatformRequest};
+use scormcraft_core::Id;
 
 use crate::copy_button::CopyButton;
 use crate::i18n::tr;
@@ -79,7 +80,7 @@ pub fn LmsPage() -> Element {
 }
 
 #[component]
-fn Connection(tenant: scormcraft_core::Id, lms: LtiPlatformInfo, changed: EventHandler<()>) -> Element {
+fn Connection(tenant: Id, lms: LtiPlatformInfo, changed: EventHandler<()>) -> Element {
     let mut form = use_signal(|| lms.settings.clone());
     let mut deployments = use_signal(|| lms.settings.deployments.join("\n"));
     let mut message = use_signal(|| None::<(bool, String)>);
@@ -109,6 +110,7 @@ fn Connection(tenant: scormcraft_core::Id, lms: LtiPlatformInfo, changed: EventH
             }
         }
     };
+    let classes = (tenant.clone(), id.clone());
     let remove = move |_| {
         let (tenant, id) = (tenant.clone(), id.clone());
         async move {
@@ -168,6 +170,14 @@ fn Connection(tenant: scormcraft_core::Id, lms: LtiPlatformInfo, changed: EventH
                     span { {tr("Deployment IDs, one on each line")} }
                     textarea { rows: "2", value: "{deployments}", oninput: move |e| deployments.set(e.value()) }
                 }
+                label { class: "studio-field",
+                    span { {tr("Access token URL, to send grades and read class lists")} }
+                    input { r#type: "text", placeholder: "https://", value: "{form.read().token_url}", oninput: move |e| form.write().token_url = e.value() }
+                }
+                label { class: "studio-field",
+                    span { {tr("Token audience, only if your LMS gives you one")} }
+                    input { r#type: "text", value: "{form.read().token_audience}", oninput: move |e| form.write().token_audience = e.value() }
+                }
                 if let Some((ok, m)) = message() {
                     p { class: if ok { "studio-notice" } else { "studio-error" }, role: "status", "{m}" }
                 }
@@ -183,6 +193,136 @@ fn Connection(tenant: scormcraft_core::Id, lms: LtiPlatformInfo, changed: EventH
             }
             h3 { {tr("3. Link to a course")} }
             p { class: "studio-muted", {tr("Publish the course under File › Export, and use its link for your LMS as the tool's address.")} }
+            if lms.ready {
+                h3 { {tr("Classes")} }
+                Classes { tenant: classes.0, lms: classes.1, grades: !lms.settings.token_url.is_empty() }
+            }
         }
+    }
+}
+
+/// The classes an LMS has sent learners from. `grades` is whether the LMS
+/// lets this server in to send them.
+#[component]
+fn Classes(tenant: Id, lms: Id, grades: bool) -> Element {
+    let ids = (tenant.clone(), lms.clone());
+    let list = use_resource(move || {
+        let (tenant, lms) = ids.clone();
+        async move { api::lms_classes(&tenant, &lms).await.map_err(|e| e.describe()) }
+    });
+    let list = list.read().clone();
+    match list {
+        None => rsx! { p { class: "studio-muted", {tr("Loading…")} } },
+        Some(Err(e)) => rsx! { p { class: "studio-error", role: "alert", "{e}" } },
+        Some(Ok(all)) if all.is_empty() => rsx! { p { class: "studio-muted", {tr("No one has opened a course from this LMS yet.")} } },
+        Some(Ok(all)) => rsx! {
+            ul { class: "lms-classes",
+                for class in all {
+                    Class { key: "{class.id}", tenant: tenant.clone(), lms: lms.clone(), class, grades }
+                }
+            }
+        },
+    }
+}
+
+#[component]
+fn Class(tenant: Id, lms: Id, class: LtiClassInfo, grades: bool) -> Element {
+    let mut open = use_signal(|| false);
+    let mut who = use_signal(|| None::<Result<LtiClassLearners, String>>);
+    let id = class.id.clone();
+    let toggle = move |_| {
+        open.toggle();
+        if !open() {
+            return;
+        }
+        // Read again each time: it is as the LMS has it now.
+        who.set(None);
+        let (tenant, lms, id) = (tenant.clone(), lms.clone(), id.clone());
+        spawn(async move { who.set(Some(api::lms_class(&tenant, &lms, &id).await.map_err(|e| e.describe()))) });
+    };
+    let name = class.title.clone().map_or_else(|| class.course_title.clone(), |t| format!("{t} · {}", class.course_title));
+    let count = trf!("{started} started, {finished} finished", finished = class.finished, started = class.started);
+    rsx! {
+        li {
+            div { class: "lms-head",
+                span { "{name}" }
+                button { r#type: "button", class: "studio-button small ghost", "aria-expanded": "{open}", "aria-label": "{count}, {name}", onclick: toggle, "{count}"
+                }
+            }
+            if open() {
+                if !class.gradebook {
+                    p { class: "studio-muted", {tr("This link has no place in the LMS's gradebook, so no grades are sent.")} }
+                } else if !grades {
+                    p { class: "studio-muted", {tr("Fill in the access token URL to send grades. Those already earned are sent then.")} }
+                }
+                match who() {
+                    None => rsx! { p { class: "studio-muted", role: "status", {tr("Loading…")} } },
+                    Some(Err(e)) => rsx! { p { class: "studio-error", role: "alert", "{e}" } },
+                    Some(Ok(c)) => rsx! {
+                        if let Some(why) = c.list_error {
+                            p { class: "studio-muted", {trf!("Only learners who opened the course are shown: {why}.", why = why)} }
+                        }
+                        Learners { all: c.learners, gradebook: class.gradebook }
+                    },
+                }
+            }
+        }
+    }
+}
+
+#[component]
+fn Learners(all: Vec<LtiLearnerInfo>, gradebook: bool) -> Element {
+    if all.is_empty() {
+        return rsx! { p { class: "studio-muted", {tr("There are no learners in this class.")} } };
+    }
+    rsx! {
+        div { class: "lms-learners",
+            table {
+                thead {
+                    tr {
+                        th { scope: "col", {tr("Learner")} }
+                        th { scope: "col", {tr("Progress")} }
+                        th { scope: "col", {tr("Score")} }
+                        if gradebook {
+                            th { scope: "col", {tr("Gradebook")} }
+                        }
+                    }
+                }
+                tbody {
+                    for l in all {
+                        tr { key: "{l.id}",
+                            th { scope: "row",
+                                {l.name.clone().unwrap_or_else(|| trf!("No name (ID {id})", id = l.id))}
+                                if l.enrolled == Some(false) {
+                                    span { class: "studio-muted", " " {tr("(not in the class now)")} }
+                                }
+                            }
+                            td { {progress(&l)} }
+                            td { {l.score.map(|s| format!("{}%", s.round())).unwrap_or_default()} }
+                            if gradebook {
+                                td { {l.grade.as_ref().map(grade).unwrap_or_default()} }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn progress(l: &LtiLearnerInfo) -> &'static str {
+    match (l.finished, l.started) {
+        (true, _) => tr("Finished"),
+        (_, true) => tr("Started"),
+        _ => tr("Not started"),
+    }
+}
+
+fn grade(g: &LtiGradeInfo) -> String {
+    match g {
+        LtiGradeInfo::Sent => tr("Sent").to_owned(),
+        LtiGradeInfo::Waiting { error: None } => tr("Waiting to be sent").to_owned(),
+        LtiGradeInfo::Waiting { error: Some(why) } => trf!("Will be tried again: {why}", why = why),
+        LtiGradeInfo::Failed { error } => trf!("Not sent: {why}. Save the connection to try again.", why = error),
     }
 }
