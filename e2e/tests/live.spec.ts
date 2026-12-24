@@ -1,9 +1,19 @@
 import { request, type Page } from '@playwright/test';
 import { BASE } from '../playwright.config';
-import { expect, fixture, freshCourse, test } from './helpers';
+import { expect, fixture, freshCourse, importCourse, sample, savedCourse, test, waitSaved } from './helpers';
+
+/** Signed-in people by name: the server takes few sign-ups an hour from one address. */
+const people = new Map<string, { state: any; id: string }>();
 
 /** A second person in the fixture's organisation, with a page of their own. */
-async function teammate(browser: any, name: string): Promise<{ page: Page; close: () => Promise<void>; id: string }> {
+async function teammate(browser: any, name: string, role = 'author'): Promise<{ page: Page; close: () => Promise<void>; id: string }> {
+  const known = people.get(name) ?? (await signUp(name, role));
+  people.set(name, known);
+  const context = await browser.newContext({ storageState: known.state });
+  return { page: await context.newPage(), close: () => context.close(), id: known.id };
+}
+
+async function signUp(name: string, role: string) {
   const f = fixture();
   const email = `${name.toLowerCase().replace(' ', '-')}-${Date.now()}@scormcraft.test`;
   const password = 'correct horse battery';
@@ -12,7 +22,7 @@ async function teammate(browser: any, name: string): Promise<{ page: Page; close
   expect(signup.status()).toBe(201);
   const me = await signup.json();
   const owner = { Authorization: `Bearer ${f.token}`, 'x-scormcraft-csrf': '1' };
-  const added = await api.post(`/api/v1/tenants/${f.tenant}/members`, { headers: owner, data: { email, role: 'author' } });
+  const added = await api.post(`/api/v1/tenants/${f.tenant}/members`, { headers: owner, data: { email, role } });
   expect(added.ok()).toBe(true);
   const { link, token } = await added.json();
   const joined = await api.post('/api/v1/invitations/accept', {
@@ -21,9 +31,9 @@ async function teammate(browser: any, name: string): Promise<{ page: Page; close
   });
   expect(joined.ok()).toBe(true);
   // Signed in with the cookie the sign-up set.
-  const context = await browser.newContext({ storageState: await api.storageState() });
+  const state = await api.storageState();
   await api.dispose();
-  return { page: await context.newPage(), close: () => context.close(), id: me.me.user.id };
+  return { state, id: me.me.user.id as string };
 }
 
 test('people in the same course see each other, their slide and their pointer', async ({ page, browser }) => {
@@ -87,4 +97,161 @@ test('the connection comes back by itself', async ({ page, browser }) => {
   await expect(others).toBeHidden();
   await expect(others).toBeVisible({ timeout: 10_000 });
   await bo.close();
+});
+
+/** A course whose first slide has three shapes side by side. */
+async function shapes(): Promise<string> {
+  const course = sample('customer-service');
+  const slide = course.scenes[0].slides[0];
+  slide.triggers = [];
+  delete slide.timeline;
+  slide.blocks = ['Red', 'Green', 'Blue'].map((name, n) => ({
+    ...slide.blocks[n], name, position: { x: 100 + n * 300, y: 200 }, size: { width: 200, height: 200 },
+  }));
+  return importCourse(course);
+}
+
+const shape = (page: Page, name: string) => page.locator(`.canvas-hit[title="${name}"]`);
+const left = (page: Page, name: string) => shape(page, name).evaluate((e) => parseFloat((e as HTMLElement).style.left));
+
+/** Two people with the same course open, who see each other. */
+async function together(page: Page, browser: any) {
+  const id = await shapes();
+  const bo = await teammate(browser, 'Bo Diaz');
+  await page.goto(`/courses/${id}`);
+  await bo.page.goto(`/courses/${id}`);
+  for (const p of [page, bo.page]) await expect(p.getByRole('list', { name: 'Also in this course' }).getByRole('button')).toHaveCount(1);
+  const saved = async () => (await savedCourse(id)).course.scenes[0].slides[0].blocks as any[];
+  return { id, bo, saved };
+}
+
+async function nudge(page: Page, name: string, times: number) {
+  await shape(page, name).click();
+  for (let n = 0; n < times; n++) await page.keyboard.press('ArrowRight');
+}
+
+test('two people edit one slide at once, and both edits are seen and saved', async ({ page, browser }) => {
+  const { id, bo, saved } = await together(page, browser);
+  await Promise.all([nudge(page, 'Red', 12), nudge(bo.page, 'Blue', 12)]);
+  const [red, blue] = [await left(page, 'Red'), await left(bo.page, 'Blue')];
+  expect(red).toBeGreaterThan(100);
+  expect(blue).toBeGreaterThan(700);
+  // Each sees the other's before anything is saved, or soon after.
+  await expect.poll(() => left(bo.page, 'Red')).toBe(red);
+  await expect.poll(() => left(page, 'Blue')).toBe(blue);
+  await waitSaved(page);
+  await waitSaved(bo.page);
+  await expect.poll(async () => (await saved()).map((b) => b.position.x)).toEqual([red, 400, blue]);
+
+  // Undo takes back one's own edit only.
+  await page.keyboard.press('ControlOrMeta+z');
+  await expect.poll(() => left(bo.page, 'Red')).toBeLessThan(red);
+  expect(await left(page, 'Blue')).toBe(blue);
+
+  // Someone who comes now sees it all, saved or not.
+  await page.keyboard.press('ControlOrMeta+Shift+z');
+  await expect.poll(() => left(bo.page, 'Red')).toBe(red);
+  await bo.page.reload();
+  await expect.poll(() => left(bo.page, 'Red')).toBe(red);
+  await waitSaved(page);
+  expect((await savedCourse(id)).course.scenes[0].slides[0].blocks[0].position.x).toBe(red);
+  await bo.close();
+});
+
+test('what someone has selected is theirs until they let go', async ({ page, browser }) => {
+  const { bo } = await together(page, browser);
+  await shape(bo.page, 'Green').click();
+  await expect(shape(page, 'Green').locator('.held-by')).toHaveText('Bo Diaz');
+  await expect(page.getByRole('button', { name: 'Green (Bo Diaz is working on it)' })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-lock.png') });
+  // It can be looked at, not changed: not by keys, not by dragging, not with its slide.
+  await nudge(page, 'Green', 3);
+  await expect(page.getByRole('alert')).toHaveText('Bo Diaz is working on that');
+  const box = (await shape(page, 'Green').boundingBox())!;
+  await page.mouse.move(box.x + 50, box.y + 50);
+  await page.mouse.down();
+  await page.mouse.move(box.x + 150, box.y + 90, { steps: 4 });
+  await page.mouse.up();
+  expect(await left(page, 'Green')).toBe(400);
+  // Selecting something else puts the message away, so the next one is new.
+  await shape(page, 'Red').click();
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  await page.getByRole('button', { name: /^Slide 1:/ }).focus();
+  await page.keyboard.press('Delete');
+  await expect(page.getByRole('alert')).toHaveText('Bo Diaz is working on that');
+  await expect(shape(page, 'Green')).toBeVisible();
+
+  // It stays held while selected, and is free once something else is.
+  await page.waitForTimeout(6_000);
+  await expect(shape(page, 'Green').locator('.held-by')).toBeVisible();
+  await shape(bo.page, 'Blue').click();
+  await expect(shape(page, 'Green').locator('.held-by')).toBeHidden();
+  await nudge(page, 'Green', 3);
+  await expect.poll(() => left(bo.page, 'Green')).toBeGreaterThan(400);
+  // Someone who leaves holds nothing.
+  await bo.close();
+  await expect(page.locator('.held-by')).toHaveCount(0, { timeout: 10_000 });
+});
+
+test('work done while the connection is down is kept, and so is the other person\'s', async ({ page, browser }) => {
+  let drop = () => {};
+  let down = false;
+  await page.routeWebSocket(/\/live$/, (ws) => {
+    if (down) return void ws.close({ code: 1012 });
+    ws.connectToServer();
+    drop = () => ws.close({ code: 1012 });
+  });
+  const { bo, saved } = await together(page, browser);
+  down = true;
+  drop();
+  await expect(page.getByRole('list', { name: 'Also in this course' })).toBeHidden();
+  await nudge(page, 'Red', 5);
+  await nudge(bo.page, 'Blue', 5);
+  await waitSaved(bo.page);
+  const [red, blue] = [await left(page, 'Red'), await left(bo.page, 'Blue')];
+  down = false;
+  await expect.poll(() => left(page, 'Blue'), { timeout: 15_000 }).toBe(blue);
+  await expect.poll(() => left(bo.page, 'Red'), { timeout: 15_000 }).toBe(red);
+  await expect.poll(async () => (await saved()).map((b) => b.position.x), { timeout: 15_000 }).toEqual([red, 400, blue]);
+  await bo.close();
+});
+
+test('a save by a program goes together with unsaved work, unless both changed the same thing', async ({ page }) => {
+  const id = await shapes();
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-scormcraft-csrf': '1' } });
+  const put = async (change: (blocks: any[]) => void) => {
+    const { revision, course } = await savedCourse(id);
+    change(course.scenes[0].slides[0].blocks);
+    expect((await api.put(`/api/v1/tenants/${f.tenant}/courses/${id}`, { data: { revision, course } })).status()).toBe(200);
+  };
+  await page.goto(`/courses/${id}`);
+  await nudge(page, 'Red', 3);
+  const red = await left(page, 'Red');
+  await put((b) => { b[2].position.x = 900; });
+  await expect.poll(() => left(page, 'Blue')).toBe(900);
+  await waitSaved(page);
+  await expect.poll(async () => (await savedCourse(id)).course.scenes[0].slides[0].blocks.map((b: any) => b.position.x)).toEqual([red, 400, 900]);
+
+  await nudge(page, 'Red', 3);
+  await put((b) => { b[0].position.x = 5; });
+  await expect(page.getByText(/Someone else saved revision/)).toBeVisible();
+  expect((await savedCourse(id)).course.scenes[0].slides[0].blocks[0].position.x).toBe(5);
+  await api.dispose();
+});
+
+test('someone who may only view sees changes come in, and saves nothing', async ({ page, browser }) => {
+  const id = await shapes();
+  const vi = await teammate(browser, 'Vi Lund', 'viewer');
+  await page.goto(`/courses/${id}`);
+  await vi.page.goto(`/courses/${id}`);
+  await expect(page.getByRole('list', { name: 'Also in this course' })).toBeVisible();
+  await nudge(page, 'Red', 4);
+  const red = await left(page, 'Red');
+  await expect.poll(() => left(vi.page, 'Red')).toBe(red);
+  // Unsaved work of someone who has gone is for those who may edit.
+  await page.close();
+  await vi.page.waitForTimeout(8_000);
+  await expect(vi.page.getByText(/Save failed/)).toHaveCount(0);
+  await vi.close();
 });

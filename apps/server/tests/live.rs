@@ -120,3 +120,97 @@ async fn two_people_see_each_other() {
     s.say(&mut b, &ana, "cursor", json!({"x": 0, "y": 0})).await;
     assert_eq!(next(&mut b).await, Err(4003));
 }
+
+/// The next message of one kind, past the others.
+async fn next_of(ws: &mut Socket, kind: &str) -> Value {
+    loop {
+        let m = next(ws).await.unwrap();
+        if m["type"] == json!(kind) {
+            return m["payload"].clone();
+        }
+    }
+}
+
+impl Server {
+    async fn put(&self, who: &Who, revision: u64, course: &Value, with: Option<String>) -> u16 {
+        let url = format!("http://{}/api/v1/tenants/{}/courses/{}", self.addr, self.tenant, self.course);
+        let body = json!({"revision": revision, "course": course}).to_string();
+        let bearer = format!("Bearer {}", who.token);
+        tokio::task::spawn_blocking(move || {
+            let agent: ureq::Agent = ureq::Agent::config_builder().http_status_as_error(false).build().into();
+            let mut req = agent.put(url).header("content-type", "application/json").header("authorization", bearer).header("x-scormcraft-csrf", "1");
+            if let Some(with) = with {
+                req = req.header(scormcraft_api::LIVE_HEADER, with);
+            }
+            req.send(body).unwrap().status().as_u16()
+        })
+        .await
+        .unwrap()
+    }
+}
+
+#[tokio::test]
+async fn edits_reach_the_others_and_are_saved_together() {
+    use scormcraft_core::access::Role;
+    let (s, ana) = Server::new().await;
+    let (bo, vi) = (s.person("Bo").await, s.person("Vi").await);
+    s.db.add_member(&s.tenant, &bo.id, Role::Author).await.unwrap();
+    s.db.add_member(&s.tenant, &vi.id, Role::Viewer).await.unwrap();
+    let before = s.db.get_course(&s.tenant, &s.course).await.unwrap();
+    let mut after = before.course.clone();
+    after.scenes[0].slides[0].base.name = "Bo's name".into();
+    let slide = after.scenes[0].slides[0].base.id.to_string();
+    let patch = scormcraft_edit::Patch::between(&before.course, &after);
+
+    let hello = json!({"revision": before.revision});
+    let (mut a, mut b, mut v) = (s.connect(&ana, None).await.unwrap(), s.connect(&bo, None).await.unwrap(), s.connect(&vi, None).await.unwrap());
+    let mut at = Value::Null;
+    for (ws, who) in [(&mut a, &ana), (&mut b, &bo), (&mut v, &vi)] {
+        s.say(ws, who, "hello", hello.clone()).await;
+        let welcome = next_of(ws, "welcome").await;
+        assert_ne!(welcome["stale"], json!(true));
+        at = welcome["at"].clone();
+    }
+
+    // Ana holds the slide, so Bo's edit of it is refused until she lets go.
+    s.say(&mut a, &ana, "grab", json!({"objects": [slide]})).await;
+    assert_eq!(next_of(&mut b, "lock-state").await["locks"][0]["holder"], json!(ana.id));
+    s.say(&mut b, &bo, "edit", json!({"id": "b1", "patch": patch})).await;
+    let refused = next_of(&mut b, "placed").await;
+    assert_eq!((&refused["seq"], &refused["holder"]), (&Value::Null, &json!(ana.id)));
+    s.say(&mut a, &ana, "release", json!({"objects": [slide]})).await;
+    assert_eq!(next_of(&mut b, "lock-state").await["locks"], json!([]));
+    s.say(&mut b, &bo, "edit", json!({"id": "b2", "patch": patch})).await;
+    let seq = next_of(&mut b, "placed").await["seq"].as_u64().unwrap();
+    for ws in [&mut a, &mut v] {
+        assert_eq!(next_of(ws, "edit").await["patch"], serde_json::to_value(&patch).unwrap());
+    }
+
+    // Saved with it: everyone hears so, in the same record.
+    let after = serde_json::to_value(&after).unwrap();
+    let log = at["log"].as_str().unwrap().to_owned();
+    assert_eq!(s.put(&vi, before.revision, &after, Some(format!("{log}:{seq}"))).await, 403);
+    assert_eq!(s.put(&bo, before.revision, &after, Some(format!("{log}:{seq}"))).await, 200);
+    for ws in [&mut a, &mut b, &mut v] {
+        let saved = next_of(ws, "saved").await;
+        assert_eq!((&saved["revision"], &saved["at"]["log"], &saved["at"]["seq"]), (&json!(before.revision + 1), &json!(log), &json!(seq)));
+    }
+    // A save of an old copy is still refused, and one without the header begins again.
+    assert_eq!(s.put(&ana, before.revision, &after, Some(format!("{log}:{seq}"))).await, 409);
+    assert_eq!(s.put(&ana, before.revision + 1, &after, None).await, 200);
+    let saved = next_of(&mut b, "saved").await;
+    assert_eq!(saved["revision"], json!(before.revision + 2));
+    assert_ne!(saved["at"]["log"], json!(log));
+
+    // Someone who may only look can't edit or hold anything.
+    s.say(&mut v, &vi, "edit", json!({"id": "v1", "patch": patch})).await;
+    s.say(&mut v, &vi, "grab", json!({"objects": [slide]})).await;
+    s.say(&mut a, &ana, "cursor", json!({"x": 0.5, "y": 0.5})).await;
+    loop {
+        let m = next(&mut b).await.unwrap();
+        assert!(m["type"] != json!("edit") && m["type"] != json!("lock-state"), "{m}");
+        if m["type"] == json!("cursor") {
+            break;
+        }
+    }
+}

@@ -80,10 +80,15 @@ pub async fn update(
     State(s): State<AppState>,
     authed: Authed,
     Path((tenant, id)): Path<(Id, Id)>,
+    headers: axum::http::HeaderMap,
     CourseBody(req, _turn): CourseBody<UpdateCourseRequest>,
 ) -> ApiResult<Json<CourseResponse>> {
     authed.require(&s, &tenant, Permission::EditCourses).await?;
     let rec = s.db.update_course(&tenant, &id, req.revision, req.course, Some(&authed.user.id)).await?;
+    // Those who have it open now have edits to another version, unless it was
+    // made of their edits.
+    let with = headers.get(scormcraft_api::LIVE_HEADER).and_then(|h| h.to_str().ok()).and_then(scormcraft_live::Position::from_header);
+    s.live.saved(&tenant, &id, rec.revision, with);
     Ok(Json(response(rec)))
 }
 

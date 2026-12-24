@@ -65,6 +65,8 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .people-here .people-more { margin-left: 4px; font-size: 12px; color: var(--ink); }
 .thumb-people { position: absolute; left: 4px; bottom: 4px; display: flex; gap: 2px; }
 .person-dot { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #fff; border-radius: 50%; font-size: 8px; font-weight: 700; }
+.canvas-hit.held { outline-style: solid; cursor: default; }
+.held-by { position: absolute; left: 0; bottom: 100%; padding: 1px 7px; border-radius: 6px 6px 6px 0; font-size: 11px; font-weight: 600; white-space: nowrap; transform-origin: 0 100%; pointer-events: none; }
 .live-cursors { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 6; }
 .live-cursor { position: absolute; transform-origin: 0 0; transition: left 80ms linear, top 80ms linear; }
 .live-cursor svg { display: block; }

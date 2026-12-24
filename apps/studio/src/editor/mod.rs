@@ -95,6 +95,10 @@ const TYPING_JS: &str = "const e = document.activeElement; return !!(e && (e.isC
 
 /// How long edits must pause before an autosave.
 const AUTOSAVE_MS: u32 = 1500;
+/// Autosaves put off by unbroken editing before one is made anyway.
+const SAVE_ANYWAY: u32 = 6;
+/// How many times others are given to save their own edits.
+const SAVE_FOR_OTHERS: u32 = 3;
 
 #[derive(Debug, Clone, PartialEq)]
 pub enum SaveState {
@@ -133,12 +137,17 @@ pub struct Doc {
     /// Set while this is a component or master being edited on its own (see
     /// `sources.rs`), not a course: it is never saved.
     pub source: Option<sources::SourceKind>,
+    /// The others who edit this course; `None` for a source.
+    pub live: Option<live::Live>,
 }
 
 impl Doc {
     /// Apply an edit. Coalesce consecutive edits to the same thing (a drag,
     /// typing in one field) under one key so they undo together.
     pub fn edit(mut self, op: Op, coalesce: Option<&str>) -> bool {
+        if !self.may_apply(|| Some(op.clone())) {
+            return false;
+        }
         let mut course = self.course.write();
         let result = self.history.write().apply(Arc::make_mut(&mut course), op, coalesce);
         drop(course);
@@ -155,12 +164,26 @@ impl Doc {
         }
     }
 
+    /// Whether an edit leaves alone what others are working on.
+    fn may_apply(self, op: impl FnOnce() -> Option<Op>) -> bool {
+        let Some(live) = self.live else { return true };
+        let course = self.course.peek().clone();
+        live.allows(self, &course, || {
+            let mut next = (*course).clone();
+            scormcraft_edit::apply(&mut next, op()?).ok()?;
+            Some(next)
+        })
+    }
+
     /// End a coalescing run (pointer up, field blur).
     pub fn seal(mut self) {
         self.history.write().seal();
     }
 
     pub fn undo(mut self) {
+        if !self.may_apply(|| self.history.peek().next(false).cloned()) {
+            return;
+        }
         let mut course = self.course.write();
         let r = self.history.write().undo(Arc::make_mut(&mut course));
         drop(course);
@@ -168,6 +191,9 @@ impl Doc {
     }
 
     pub fn redo(mut self) {
+        if !self.may_apply(|| self.history.peek().next(true).cloned()) {
+            return;
+        }
         let mut course = self.course.write();
         let r = self.history.write().redo(Arc::make_mut(&mut course));
         drop(course);
@@ -188,6 +214,9 @@ impl Doc {
     fn mark_dirty(mut self) {
         if !matches!(*self.save.peek(), SaveState::Conflict { .. }) {
             self.save.set(SaveState::Unsaved);
+        }
+        if let Some(live) = self.live {
+            live.edited();
         }
     }
 
@@ -246,19 +275,38 @@ impl Doc {
         if self.source.is_some() {
             return;
         }
-        if matches!(*self.save.peek(), SaveState::Saving | SaveState::Conflict { .. }) || !self.can_save() {
+        if matches!(*self.save.peek(), SaveState::Saving | SaveState::Conflict { .. }) {
+            return;
+        }
+        match self.live.map(|l| (l, l.way())) {
+            Some((live, live::Way::Together)) => return live.save_together(self).await,
+            Some((_, live::Way::Later)) => return,
+            _ => {}
+        }
+        if !self.can_save() {
             return;
         }
         let version = self.history.peek().version();
         let course = self.course.peek().clone();
         let (tenant, revision) = (self.tenant.peek().clone(), *self.revision.peek());
         self.save.set(SaveState::Saving);
-        match api::save_course(&tenant, &course.id, revision, &course).await {
+        match api::save_course(&tenant, &course.id, revision, &course, None).await {
             Ok(saved) => {
+                if let Some(live) = self.live {
+                    live.saved_alone(course.clone(), saved.revision);
+                }
                 self.revision.set(saved.revision);
                 self.saved_version.set(version);
                 let still_dirty = self.history.peek().version() != version;
                 self.save.set(if still_dirty { SaveState::Unsaved } else { SaveState::Saved });
+            }
+            // Someone else's changes to other things and these go together.
+            Err(e) if e.status == 409 && cfg!(not(feature = "desktop")) && self.live.is_some() => {
+                self.save.set(SaveState::Unsaved);
+                let live = self.live.expect("just asked");
+                if let Err(e) = live.move_on(self).await {
+                    self.save.set(SaveState::Failed(e.describe()));
+                }
             }
             Err(e) if e.status == 409 => {
                 self.save.set(SaveState::Conflict { current: e.body.current_revision.unwrap_or(revision) })
@@ -291,6 +339,7 @@ pub fn EditorPage(course_id: Id) -> Element {
 
 #[component]
 fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
+    let live = live::use_state(&course, revision);
     let first_slide = course.slides().next().map(|s| s.id().clone()).expect("a valid course has a slide");
     let doc = Doc {
         course: use_signal(|| course.clone()),
@@ -306,21 +355,32 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
         previewing: use_signal(|| false),
         edit_locale: use_signal(|| None),
         source: None,
+        live: Some(live),
     };
     use_context_provider(|| doc);
     use_context_provider(themes::Packs::new);
-    live::use_live(doc);
+    live::use_live(doc, live);
 
     // Autosave once edits pause, if the course is valid.
     use_future(move || async move {
         let mut seen = doc.history.peek().version();
+        let mut waited = 0;
         loop {
             scormcraft_platform::sleep(AUTOSAVE_MS).await;
             let now = doc.history.peek().version();
             let quiet = now == seen;
             seen = now;
-            if quiet && doc.dirty() && *doc.save.peek() == SaveState::Unsaved {
+            let own = doc.dirty() && *doc.save.peek() == SaveState::Unsaved;
+            // Together, someone may never pause: then it is saved now and then.
+            let together = matches!(live.way(), live::Way::Together);
+            waited = if (own && !quiet) || live.unsaved() { waited + 1 } else { 0 };
+            if own && (quiet || (together && waited >= SAVE_ANYWAY)) {
                 doc.save_now().await;
+                waited = 0;
+            } else if !own && waited >= SAVE_FOR_OTHERS && *doc.save.peek() == SaveState::Saved {
+                // Whoever made these edits hasn't saved them: they may be gone.
+                live.save_together(doc).await;
+                waited = 0;
             }
         }
     });

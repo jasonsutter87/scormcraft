@@ -65,6 +65,9 @@ pub enum Op {
     SetComponents { components: Vec<Component> },
     /// Several ops applied together; all or nothing.
     Batch { ops: Vec<Op> },
+    /// Only the properties that change, as undo is kept while others edit the
+    /// course too (see [`History::share`](crate::History::share)).
+    Patch { patch: crate::Patch },
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
@@ -79,6 +82,8 @@ pub enum EditError {
     Cycle,
     #[error("that block can't hold other blocks")]
     NotAContainer,
+    #[error("the course has changed too much since")]
+    NoLongerFits,
 }
 
 pub type Result<T> = std::result::Result<T, EditError>;
@@ -90,7 +95,7 @@ pub fn apply(course: &mut Course, op: Op) -> Result<Op> {
 }
 
 fn apply_with(course: &mut Course, op: Op, ids: &mut Ids) -> Result<Op> {
-    if matches!(op, Op::SetVariables { .. } | Op::SetQuestionPools { .. } | Op::SetComponents { .. } | Op::ReplaceCourse { .. }) {
+    if matches!(op, Op::SetVariables { .. } | Op::SetQuestionPools { .. } | Op::SetComponents { .. } | Op::ReplaceCourse { .. } | Op::Patch { .. }) {
         ids.forget();
     }
     match op {
@@ -139,6 +144,12 @@ fn apply_with(course: &mut Course, op: Op, ids: &mut Ids) -> Result<Op> {
             Ok(Op::ReplaceCourse { course: Box::new(std::mem::replace(course, *new)) })
         }
         Op::Batch { ops } => apply_batch(course, ops, ids),
+        Op::Patch { patch } => {
+            let after = patch.apply(course).ok_or(EditError::NoLongerFits)?.course;
+            let undo = crate::Patch::between(&after, course);
+            *course = after;
+            Ok(Op::Patch { patch: undo })
+        }
     }
 }
 

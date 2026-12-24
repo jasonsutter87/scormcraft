@@ -172,9 +172,15 @@ pub async fn course_cover(tenant: &Id, id: &Id) -> ApiResult<Course> {
     get(&format!("{}/{id}/cover", courses(tenant))).await
 }
 
-pub async fn save_course(tenant: &Id, id: &Id, revision: u64, course: &Course) -> ApiResult<CourseResponse> {
+/// `with`: which of everyone's edits `course` has, when it is saved together.
+pub async fn save_course(tenant: &Id, id: &Id, revision: u64, course: &Course, with: Option<String>) -> ApiResult<CourseResponse> {
     let body = UpdateCourseRequest { revision, course: course.clone() };
-    send_json("PUT", format!("{}/{id}", courses(tenant)), &body).await
+    let json = serde_json::to_vec(&body).map_err(ApiError::network)?;
+    let mut put = req("PUT", format!("{}/{id}", courses(tenant))).header("content-type", "application/json");
+    if let Some(with) = with {
+        put = put.header(scormcraft_api::LIVE_HEADER, with);
+    }
+    finish(put.body(json)).await
 }
 
 /// Every saved version of a course, newest first.

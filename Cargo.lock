@@ -5756,6 +5756,7 @@ version = "0.2.8"
 dependencies = [
  "chrono",
  "scormcraft-core",
+ "scormcraft-edit",
  "serde",
  "serde_json",
 ]
@@ -5889,6 +5890,7 @@ dependencies = [
  "scormcraft-api",
  "scormcraft-auth",
  "scormcraft-core",
+ "scormcraft-edit",
  "scormcraft-export",
  "scormcraft-i18n",
  "scormcraft-live",

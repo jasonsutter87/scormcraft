@@ -11,6 +11,9 @@ pub use scormcraft_core::access::Role;
 
 /// Header the server requires on cookie-authenticated writes, as CSRF
 /// protection. Browsers won't add it cross-site without a CORS preflight.
+/// On a save made together with others: which of everyone's edits it has, as
+/// `scormcraft_live::Position` writes it.
+pub const LIVE_HEADER: &str = "x-scormcraft-live";
 pub const CSRF_HEADER: &str = "x-scormcraft-csrf";
 /// Name of the HttpOnly session cookie set for browser clients.
 pub const SESSION_COOKIE: &str = "scormcraft_session";

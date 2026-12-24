@@ -9,8 +9,29 @@ On a SCORMCraft server, everyone who has the same course open sees the others:
 
 A badge has a dashed edge when that person hasn't done anything for a minute.
 Anyone who can open the course is shown, by the name on their account, and
-only to others who can open it. Email addresses aren't sent, and nothing is
-kept: it is gone when the last person closes the course.
+only to others who can open it. Email addresses aren't sent, and nothing about
+who was there is kept.
+
+## Editing together
+
+What anyone changes shows in the others' windows at once. Two people can work
+on one slide, each on something else.
+
+- **What you select is yours for the moment.** The others see a frame in your
+  colour with your name on it, and can't change, move or delete it, or the
+  slide it is on. It is free again when you select something else, close the
+  course, or do nothing for a minute.
+- **Undo takes back your own changes only**, and leaves the others' alone.
+- **Everyone's changes are saved together**, by whichever window pauses first.
+  A window that closes before saving loses nothing the others have received.
+- **If the connection drops**, go on working. When it is back, your changes and
+  the others' are put together. After 15 seconds without it, the studio saves
+  by itself as it does for one person.
+- **If a program or an older window saves the course** meanwhile, your unsaved
+  changes are put on top of what it saved. Only if both changed the same thing
+  are you asked to reload, as before.
+
+People who can view a course but not edit it see the changes come in.
 
 The desktop app and the studio at tryscormcraft.com/try have one author, so
 none of this shows there.
@@ -34,8 +55,9 @@ Everyone in a course must be on the same server process. A course takes up to
 ## The protocol
 
 The messages are those of partyparrot, version 1: JSON text in one envelope,
-with `hello`, `welcome`, `view`, `presence`, `cursor` and `typing` so far.
-SCORMCraft differs from it in three ways, because its server knows who is
+with `hello`, `welcome`, `view`, `presence`, `cursor`, `typing`, `grab`,
+`release` and `lock-state` so far.
+SCORMCraft differs from the protocol in three ways, because its server knows who is
 connected:
 
 - ids of people, courses and slides are SCORMCraft's own, not ULIDs;
@@ -43,4 +65,21 @@ connected:
 - `welcome` also says which slide each person has open.
 
 A pointer that has left the slide is a `cursor` with the gesture `away`.
+A lock names a block, layer, slide or scene by its id, or a part of the course
+as `course/theme`. It lasts 5 seconds unless asked for again.
+
+Edits are SCORMCraft's own addition:
+
+- `edit` carries an `id` and a `patch`: only the properties that changed
+  (`crates/edit/src/patch.rs`). The server gives each a number (`seq`) and
+  passes it on; every window puts them on the course in that order.
+- `placed` answers the sender with the number, or with the `holder` of what the
+  edit would have changed.
+- `saved` says which revision has the edits up to which number.
+- `hello` gives the `revision` the window has, and the edits since then, so
+  that nothing is lost if the server was restarted.
+
+A save made together sends the header `x-scormcraft-live: log:seq`. A save
+without it begins a new record, and every window puts its unsaved edits on that.
+
 The rules are in `crates/live`, which does no networking and is tested by itself.
