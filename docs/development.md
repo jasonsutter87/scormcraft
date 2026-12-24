@@ -376,6 +376,14 @@ link-based review: an author or admin makes one link per reviewer in the
 Review pane (**Reviewers** tab), emailed if the server can send email. The
 reviewer needs no account, and comments arrive live.
 
+**On a self-hosted server: sharing by link.** File > Export puts a course at
+`/play/{token}/` for anyone who has the address (`apps/server/src/publish.rs`).
+The page shows one saved revision, which is kept as long as it is published.
+Courses may hold scripts, and the page is on the studio's address, so it is
+sent with a `sandbox` policy that has no `allow-same-origin`: it has no
+cookies, storage or access to the API. Never add `allow-same-origin` there.
+The server reads the player once: restart it after rebuilding the player.
+
 ## CLI
 
 ```sh
@@ -388,8 +396,12 @@ to an MP4. It needs a built player (`SCORMCRAFT_PLAYER_DIR`, or the installed
 app). How it works is at the top of `apps/cli/src/video/mod.rs`; in short, the
 real player runs with a clock that only the recorder moves, so no frame is
 dropped however slow the computer is. Its end-to-end test is skipped when there
-is no browser or no built player. Subtitles of a video block, as opposed to the
-slide's narration, aren't put in the captions file.
+is no browser or no built player.
+
+`--answers right|wrong` has the questions answered and the score shown, and
+`--pick <id>=<id>` takes one choice of a question or one way on from a slide;
+`video <course> --choices` lists the ids. `answers.rs` works out beforehand what
+to press and when, and `clock.js` presses it in the player as a learner would.
 
 ## API
 

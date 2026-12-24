@@ -33,10 +33,11 @@ fn worker_path() -> Option<String> {
     tag.get_attribute("content").filter(|p| scormcraft_core::is_safe_asset_path(p) && !p.contains(':'))
 }
 
-/// The browser's service workers. A page that isn't on https has none.
+/// The browser's service workers. A page that isn't on https has none, and in
+/// a sandboxed one only asking is an error.
 fn workers() -> Option<web_sys::ServiceWorkerContainer> {
-    let c = web_sys::window()?.navigator().service_worker();
-    (!c.is_undefined()).then_some(c)
+    let c = js_sys::Reflect::get(&web_sys::window()?.navigator(), &"serviceWorker".into()).ok()?;
+    (!c.is_undefined()).then(|| c.unchecked_into())
 }
 
 /// Start the worker. What it says later arrives in [`KEPT`].

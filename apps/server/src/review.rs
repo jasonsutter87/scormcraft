@@ -424,6 +424,24 @@ pub async fn session(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(tok
     }))
 }
 
+/// The `media/<file>` paths one revision of a course uses.
+async fn used_media(s: &AppState, tenant: &Id, course: &Id, revision: u64) -> ApiResult<std::sync::Arc<std::collections::HashSet<String>>> {
+    let key = format!("{tenant}/{course}/{revision}");
+    if let Some(used) = s.review_media.get(&key) {
+        return Ok(used);
+    }
+    let course = s.db.get_revision(tenant, course, revision).await?;
+    // Off the async threads: walking a big course takes a while.
+    let used = tokio::task::spawn_blocking(move || {
+        scormcraft_export::media_refs(&course).iter().map(|m| m.as_str().to_owned()).collect::<std::collections::HashSet<_>>()
+    })
+    .await
+    .map_err(|e| ApiError::Internal(e.to_string()))?;
+    let used = std::sync::Arc::new(used);
+    s.review_media.put(key, used.clone());
+    Ok(used)
+}
+
 /// The shared course's media, as `media/<file>` resolves for members.
 pub async fn media(
     State(s): State<AppState>,
@@ -435,22 +453,7 @@ pub async fn media(
     throttle(&s, &link, &ip)?;
     // Only the files the shared course uses: a link to one course isn't a
     // key to the rest of the organisation's media.
-    let key = format!("{}/{}/{}", link.tenant_id, link.course_id, link.revision);
-    let used = match s.review_media.get(&key) {
-        Some(used) => used,
-        None => {
-            let course = s.db.get_revision(&link.tenant_id, &link.course_id, link.revision).await?;
-            // Off the async threads: walking a big course takes a while.
-            let used = tokio::task::spawn_blocking(move || {
-                scormcraft_export::media_refs(&course).iter().map(|m| m.as_str().to_owned()).collect::<std::collections::HashSet<_>>()
-            })
-            .await
-            .map_err(|e| ApiError::Internal(e.to_string()))?;
-            let used = std::sync::Arc::new(used);
-            s.review_media.put(key, used.clone());
-            used
-        }
-    };
+    let used = used_media(&s, &link.tenant_id, &link.course_id, link.revision).await?;
     let path = format!("media/{file}");
     if !used.contains(&path) {
         return Err(ApiError::NotFound);

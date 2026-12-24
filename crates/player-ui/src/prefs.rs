@@ -117,9 +117,12 @@ impl CaptionPrefs {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default, rename_all = "camelCase")]
 pub struct Prefs {
+    /// The language last picked, for courses that have it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub language: Option<String>,
     /// Subtitles on or off, once the learner has chosen.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub subtitles: Option<bool>,

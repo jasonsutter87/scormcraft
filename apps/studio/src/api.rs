@@ -299,6 +299,21 @@ pub async fn revoke_review_link(tenant: &Id, course: &Id, link: &Id) -> ApiResul
     finish(req("DELETE", url)).await
 }
 
+/// Where the course is shared by link, if it is.
+pub async fn publication(tenant: &Id, course: &Id) -> ApiResult<scormcraft_api::PublicationState> {
+    get(&format!("{}/{course}/publication", courses(tenant))).await
+}
+
+/// Share one saved version by link, the newest unless one is named.
+pub async fn publish(tenant: &Id, course: &Id, revision: Option<u64>) -> ApiResult<scormcraft_api::PublicationState> {
+    send_json("PUT", format!("{}/{course}/publication", courses(tenant)), &scormcraft_api::PublishRequest { revision }).await
+}
+
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // the page is on a server
+pub async fn unpublish(tenant: &Id, course: &Id) -> ApiResult<()> {
+    finish(req("DELETE", format!("{}/{course}/publication", courses(tenant)))).await
+}
+
 pub async fn comments(tenant: &Id, course: &Id) -> ApiResult<Vec<CommentInfo>> {
     get_all(&format!("{}/{course}/comments", courses(tenant))).await
 }

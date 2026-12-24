@@ -296,6 +296,73 @@ pub fn import(course: &Course, data: &[u8], locale: Option<&LocaleKey>) -> Resul
     Ok(Imported { course: out, report })
 }
 
+/// A translation as someone edits it in a text box.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Draft {
+    pub text: String,
+    /// It is written with its HTML tags, as they fall inside the text.
+    /// Otherwise it is plain words, and [`set_text`] puts the tags back.
+    pub tags: bool,
+}
+
+/// The text to edit for `u`'s translation: empty when there is none yet.
+pub fn draft(u: &Unit) -> Draft {
+    let target = u.target.as_deref().unwrap_or_default();
+    match plain_words(u) {
+        Some(text) => Draft { text, tags: false },
+        None => Draft { text: target.to_owned(), tags: u.html },
+    }
+}
+
+/// The translation of a rich text as plain words, if it and the text it was
+/// made from are one run of text in the same tags.
+fn plain_words(u: &Unit) -> Option<String> {
+    let (before, _, after) = u.html.then(|| inline::one_run(&u.source)).flatten()?;
+    match u.target.as_deref().filter(|t| !t.trim().is_empty()) {
+        None => Some(String::new()),
+        Some(t) => inline::one_run(t).filter(|(b, _, a)| (b, a) == (&before, &after)).map(|(_, text, _)| text),
+    }
+}
+
+/// `course` with `text`, written as [`draft`] gives it, as the translation of
+/// the text called `id`. Empty takes the translation out. It is held to the
+/// rules of an imported one; the error says which it broke.
+pub fn set_text(course: &Course, locale: &LocaleKey, id: &str, text: &str) -> Result<Course, TranslateError> {
+    if *locale == course.metadata.language {
+        return Err(TranslateError::SameLanguage);
+    }
+    let mut json = course_json(course);
+    let list = units::find(&json, course.metadata.language.as_str(), Some(locale.as_str()));
+    let u = list.iter().find(|u| u.id == id).ok_or_else(|| TranslateError::Refused("the course no longer has this text".into()))?;
+    let long = || TranslateError::Refused(format!("longer than the {} characters this text may have", u.max));
+    if text.chars().count() > u.max {
+        return Err(long());
+    }
+    let built = match inline::one_run(&u.source).filter(|_| u.html && plain_words(u).is_some()) {
+        _ if text.trim().is_empty() => String::new(),
+        Some((before, _, after)) => inline::in_tags(&before, text.trim(), &after),
+        None if u.html => inline::with_tags_of(text, &[&u.source, u.target.as_deref().unwrap_or_default()]).map_err(TranslateError::Refused)?,
+        None => text.to_owned(),
+    };
+    let done = clean(&built, u.html);
+    if done.chars().count() > u.max {
+        return Err(long());
+    }
+    if let Some(Value::Object(m)) = json.pointer_mut(&u.parent) {
+        if done.is_empty() {
+            m.remove(locale.as_str());
+        } else {
+            m.insert(locale.to_string(), Value::String(done));
+        }
+    }
+    let mut out = Course::decode(json).map_err(|e| TranslateError::Invalid(e.to_string()))?;
+    if !out.metadata.supported_locales.contains(locale) {
+        out.metadata.supported_locales.push(locale.clone());
+    }
+    out.check().map_err(|e| TranslateError::Invalid(e.to_string()))?;
+    Ok(out)
+}
+
 fn reject(report: &mut ImportReport, id: &str, why: String) {
     report.rejected_count += 1;
     if report.rejected.len() < MAX_LISTED {

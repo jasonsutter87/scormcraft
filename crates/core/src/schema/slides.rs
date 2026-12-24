@@ -392,9 +392,13 @@ pub struct SlideAudio {
     pub src: BTreeMap<LocaleKey, MediaSrc>,
     #[serde(default = "d::t")]
     pub autoplay: bool,
-    /// Length of the recording, in ms. The slide lasts at least this long.
+    /// Length of the recording in the course's own language, in ms. The slide
+    /// lasts at least this long.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub duration_ms: Option<f64>,
+    /// Length of the recordings in the course's other languages, in ms.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub lengths: BTreeMap<LocaleKey, f64>,
     /// Subtitles per language, in time order.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub captions: BTreeMap<LocaleKey, Vec<CaptionCue>>,
@@ -405,13 +409,46 @@ pub struct SlideAudio {
 
 impl SlideAudio {
     pub fn new(src: BTreeMap<LocaleKey, MediaSrc>) -> Self {
-        SlideAudio { src, autoplay: true, duration_ms: None, captions: BTreeMap::new(), generated: BTreeMap::new() }
+        SlideAudio { src, autoplay: true, duration_ms: None, lengths: BTreeMap::new(), captions: BTreeMap::new(), generated: BTreeMap::new() }
     }
 
     /// How long the recording is, in ms: its stated length, else until its
     /// last subtitle ends, so subtitles run even when no one gave a length.
     pub fn length_ms(&self) -> f64 {
         self.duration_ms.unwrap_or_else(|| self.captions.values().flatten().map(|c| c.end).fold(0.0, f64::max))
+    }
+
+    /// The stated length of the recording heard in `locale`, in a course whose
+    /// own language is `own`.
+    pub fn length_in(&self, locale: &LocaleKey, own: &LocaleKey) -> Option<f64> {
+        if locale == own || !self.src.contains_key(locale) { self.duration_ms } else { self.lengths.get(locale).copied().or(self.duration_ms) }
+    }
+
+    /// Put `src`, `ms` long, in as the recording for `locale`.
+    pub fn record(&mut self, locale: &LocaleKey, own: &LocaleKey, src: MediaSrc, ms: f64) {
+        // Until there is one in the course's own language, the slide goes by this.
+        if locale == own || self.src.is_empty() {
+            self.duration_ms = Some(ms);
+        }
+        if locale != own {
+            self.lengths.insert(locale.clone(), ms);
+        }
+        self.src.insert(locale.clone(), src);
+    }
+
+    /// Take out what is in `locale` alone: its recording and subtitles.
+    /// `own` is the course's own language.
+    pub fn forget(&mut self, locale: &LocaleKey, own: &LocaleKey) {
+        let had = self.src.remove(locale).is_some();
+        self.lengths.remove(locale);
+        if had && !self.src.contains_key(own) {
+            // With none in the course's own, the first there is is heard.
+            if let Some(ms) = self.src.keys().next().and_then(|l| self.lengths.get(l)) {
+                self.duration_ms = Some(*ms);
+            }
+        }
+        self.captions.remove(locale);
+        self.generated.remove(locale);
     }
 
     /// The subtitle showing at `ms` into the recording, in `locale`.
@@ -424,6 +461,10 @@ impl Validate for SlideAudio {
     fn validate(&self, v: &mut Validator) {
         v.count("src", self.src.len(), 0, MAX_LOCALES);
         v.opt_range("durationMs", self.duration_ms, 0.0, MAX_AUDIO_MS);
+        v.count("lengths", self.lengths.len(), 0, MAX_LOCALES);
+        for (locale, ms) in &self.lengths {
+            v.at("lengths", |v| v.range(locale.as_ref(), *ms, 0.0, MAX_AUDIO_MS));
+        }
         v.count("captions", self.captions.len(), 0, MAX_LOCALES);
         for (locale, cues) in &self.captions {
             v.at("captions", |v| v.each(locale.as_ref(), cues, MAX_CAPTIONS));

@@ -2329,3 +2329,83 @@ async fn a_slow_import_does_not_stall_other_requests() {
     assert!(!import_task.is_finished(), "the import should still have been running, so the health check was not queued behind it");
     let _ = import_task.await;
 }
+
+#[tokio::test]
+async fn a_course_shared_by_link_plays_one_version_to_anyone() {
+    let player = fake_player();
+    let c = Client::with(Config { player_dir: Some(player.path().into()), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let mut paths = Vec::new();
+    let mut ids = Vec::new();
+    for name in ["used.png", "secret.png"] {
+        let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name={name}"), &token, Some("image/png"), PNG)).await;
+        paths.push(up.body["path"].as_str().unwrap().to_owned());
+        ids.push(up.body["id"].as_str().unwrap().to_owned());
+    }
+    let mut first = course();
+    first["scenes"][0]["slides"][0]["blocks"] = json!([{ "id": format!("image-{}", id(9)), "type": "image", "src": paths[0],
+        "alt": { "en": "A hat" }, "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 100 } }]);
+    assert_eq!(c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), first).await.status, StatusCode::CREATED);
+    let api = format!("/api/v1/tenants/{t}/courses/{}/publication", id(1));
+    let open = |path: String| Request::get(path).body(Body::empty()).unwrap();
+
+    assert_eq!(c.get(&api, &token).await.body, json!({ "publication": null }));
+    assert_eq!(c.send(open(api.clone())).await.status, StatusCode::UNAUTHORIZED);
+    let made = c.json("PUT", &api, Some(&token), json!({})).await;
+    assert_eq!((made.status, &made.body["publication"]["revision"]), (StatusCode::OK, &json!(1)), "{:?}", made.body);
+    let at = made.body["publication"]["path"].as_str().unwrap().to_owned();
+    assert!(at.starts_with("/play/") && at.ends_with('/'));
+
+    // A second version, without the picture, isn't shown until it is published.
+    assert_eq!(c.json("PUT", &format!("/api/v1/tenants/{t}/courses/{}", id(1)), Some(&token), json!({ "revision": 1, "course": course() })).await.status, StatusCode::OK);
+    let page = c.send(open(at.clone())).await;
+    assert_eq!(page.status, StatusCode::OK);
+    let csp = page.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.starts_with("sandbox ") && !csp.contains("allow-same-origin") && csp.contains("frame-ancestors *"), "{csp}");
+    assert!(!page.headers.contains_key("x-frame-options"), "other sites may frame it");
+    assert!(!page.headers.contains_key("access-control-allow-credentials"));
+    assert!(String::from_utf8_lossy(&page.bytes).contains("scormcraft/course.json"));
+    let doc = c.send(open(format!("{at}scormcraft/course.json"))).await;
+    assert_eq!(doc.body["scenes"][0]["slides"][0]["blocks"][0]["src"], json!(paths[0]));
+    assert_eq!(doc.headers["access-control-allow-origin"], "*");
+    assert_eq!(c.send(open(format!("{at}{}", paths[0]))).await.status, StatusCode::OK);
+    for no in [paths[1].as_str(), "nope.js", "..%2f..%2fCargo.toml", ".DS_Store"] {
+        assert_eq!(c.send(open(format!("{at}{no}"))).await.status, StatusCode::NOT_FOUND, "{no}");
+    }
+    assert_eq!(c.send(open(at.trim_end_matches('/').to_owned())).await.headers["location"], at.as_str());
+    let part = c.send(Request::get(format!("{at}{}", paths[0])).header("range", "bytes=-3").body(Body::empty()).unwrap()).await;
+    assert_eq!((part.status, part.bytes.as_ref()), (StatusCode::PARTIAL_CONTENT, &PNG[PNG.len() - 3..]));
+    // The studio's own pages keep their protection.
+    for studio in ["/play/", "/play//x"] {
+        assert_eq!(c.send(open(studio.into())).await.headers["x-frame-options"], "DENY", "{studio}");
+    }
+    assert_eq!(c.send(open("/healthz".into())).await.headers["x-frame-options"], "DENY");
+
+    // The picture is only in the published version now: it can't be deleted.
+    let remove = |i: usize| authed("DELETE", &format!("/api/v1/tenants/{t}/assets/{}", ids[i]), &token, None, "");
+    assert_eq!(c.send(remove(0)).await.status, StatusCode::CONFLICT);
+
+    // Publishing again keeps the address; so does going back to an old version.
+    let two = c.json("PUT", &api, Some(&token), json!({})).await;
+    assert_eq!((&two.body["publication"]["path"], &two.body["publication"]["revision"]), (&json!(at), &json!(2)));
+    assert_eq!(c.send(open(format!("{at}{}", paths[0]))).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(c.json("PUT", &api, Some(&token), json!({ "revision": 1 })).await.body["publication"]["revision"], 1);
+    assert_eq!(c.json("PUT", &api, Some(&token), json!({ "revision": 99 })).await.status, StatusCode::NOT_FOUND);
+
+    // Someone from another organisation can't touch it, nor see that it is there.
+    let (other, _) = c.signup("eve@example.com", "Other").await;
+    assert_eq!(c.json("PUT", &api, Some(&other), json!({})).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(c.send(authed("DELETE", &api, &other, None, "")).await.status, StatusCode::NOT_FOUND);
+
+    // Taken down, the address is dead for good.
+    assert_eq!(c.send(authed("DELETE", &api, &token, None, "")).await.status, StatusCode::NO_CONTENT);
+    let dead = c.send(open(at.clone())).await;
+    assert_eq!(dead.status, StatusCode::NOT_FOUND);
+    assert!(dead.headers["content-type"].to_str().unwrap().starts_with("text/html"));
+    let again = c.json("PUT", &api, Some(&token), json!({})).await;
+    assert_ne!(again.body["publication"]["path"], json!(at));
+    // Deleting the course takes its page down too.
+    let at = again.body["publication"]["path"].as_str().unwrap().to_owned();
+    assert_eq!(c.send(authed("DELETE", &format!("/api/v1/tenants/{t}/courses/{}", id(1)), &token, None, "")).await.status, StatusCode::NO_CONTENT);
+    assert_eq!(c.send(open(at)).await.status, StatusCode::NOT_FOUND);
+}

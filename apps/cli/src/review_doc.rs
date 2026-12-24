@@ -84,13 +84,16 @@ fn make_with(browser: Option<std::path::PathBuf>, course: &Course, media: &[(Med
             None => warnings.push(format!("The document has no slide pictures: {NO_BROWSER}.")),
             Some(browser) => {
                 let keys: Vec<_> = wanted.iter().map(|k| (k.slide.clone(), k.layer.clone())).collect();
-                match picture::slide_pictures(browser, course, media, &keys, PICTURE_WIDTH) {
-                    Ok((drawn, problems)) => {
+                match picture::slide_pictures(browser, course, media, &keys, PICTURE_WIDTH, picture::MAX_PICTURES) {
+                    Ok(picture::Drawn { pictures: drawn, problems, left_out }) => {
                         for ((slide, layer), p) in drawn {
                             pictures.insert(PictureKey { slide, layer }, PictureData { mime: p.mime, bytes: p.bytes, width: p.width, height: p.height });
                         }
                         if !problems.is_empty() {
                             warnings.push(format!("{} slide picture{} could not be drawn and {} left out: {}.", problems.len(), plural(problems.len(), "", "s"), plural(problems.len(), "is", "are"), problems.iter().take(3).cloned().collect::<Vec<_>>().join("; ")));
+                        }
+                        if left_out > 0 {
+                            warnings.push(format!("The last {left_out} slide picture{} {} left out: the ones before come to {} MB, the most one document holds.", plural(left_out, "", "s"), plural(left_out, "is", "are"), picture::MAX_PICTURES / (1024 * 1024)));
                         }
                     }
                     Err(e) if format == Format::Pdf => return Err(e),

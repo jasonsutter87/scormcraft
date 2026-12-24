@@ -17,9 +17,9 @@ use http_body_util::BodyExt;
 use scormcraft_api::{AssetInfo, AssetUsage, AssetUser, Page};
 use scormcraft_auth::Permission;
 use scormcraft_core::{Id, MimeType};
-use scormcraft_store::{AssetStore, BlobReader, CourseStore, NewAsset, StoreError, ThemePackStore};
+use scormcraft_store::{PublicationStore, AssetStore, BlobReader, CourseStore, NewAsset, StoreError, ThemePackStore};
 use serde::Deserialize;
-use tokio::io::AsyncReadExt;
+use tokio::io::{AsyncReadExt, AsyncSeekExt};
 use tokio_util::io::{ReaderStream, StreamReader};
 
 use crate::auth::Authed;
@@ -200,11 +200,10 @@ async fn serve(asset: &AssetInfo, bytes: BlobReader, len: u64, req: &HeaderMap, 
         let range = byte_range(req, len).and_then(Result::ok);
         let mut res = match range {
             Some((first, last)) => {
-                // The store's reader only reads forward: skip to the range.
+                // Straight there: reading up to it would let a request for the
+                // last few bytes cost the whole file.
                 let mut bytes = bytes;
-                tokio::io::copy(&mut (&mut bytes).take(first), &mut tokio::io::sink())
-                    .await
-                    .map_err(|e| ApiError::Internal(e.to_string()))?;
+                bytes.seek(std::io::SeekFrom::Start(first)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
                 let mut res = Body::from_stream(ReaderStream::new(bytes.take(last - first + 1))).into_response();
                 *res.status_mut() = StatusCode::PARTIAL_CONTENT;
                 res.headers_mut().insert(
@@ -238,11 +237,17 @@ pub async fn delete(
 ) -> ApiResult<StatusCode> {
     authed.require(&s, &tenant, Permission::UploadAssets).await?;
     s.limits.usage(authed.user.id.as_str())?;
-    s.assets.get_asset(&tenant, &id).await?;
+    let asset = s.assets.get_asset(&tenant, &id).await?;
     let mut seen = s.limits.look(tenant.as_str()).await?;
     // A course saved while the others were read may use it by now: look at
     // what changed, and delete only if nothing did since.
     for _ in 0..5 {
+        // A course shared by link may show an older version than the one that
+        // is looked at below.
+        if let Some(p) = s.db.publication_using(&tenant, asset.path.as_str()).await? {
+            let title = crate::review::title(&s.db.get_revision(&tenant, &p.course_id, p.revision).await?);
+            return Err(ApiError::InUse(format!("used by the published version of the course “{title}”; publish a newer version or stop sharing it first")));
+        }
         let version = s.assets.courses_version(&tenant).await?;
         if let Some(u) = usage_of(&s, &tenant, &mut seen).await?.into_iter().find(|u| u.asset_id == id) {
             let mut users: Vec<String> = u.courses.iter().map(|c| format!("the course “{}”", c.title)).collect();

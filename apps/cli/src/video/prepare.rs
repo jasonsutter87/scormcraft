@@ -2,10 +2,10 @@
 //!
 //! The player isn't told it is being recorded. The course is: every slide
 //! moves on when it has been seen for long enough, nothing waits for a
-//! learner, and the player around the slide is empty.
+//! learner, and the player around the slide is empty. What a learner would do,
+//! if anything, is worked out by [`super::answers`].
 
 use std::collections::HashMap;
-
 
 use scormcraft_core::schema::{
     AdvanceBehavior, Block, BlockKind, Course, NavigationMode, PlayerConfig, Region, Slide, SlideKind, SlideLayer, Trigger, TriggerAction, TriggerEvent, VideoGuard, VideoProvider,
@@ -15,8 +15,10 @@ use scormcraft_export::DocBlock as Said;
 use scormcraft_export::{review_document, Labels, Parts};
 use scormcraft_player::Player;
 
+use super::answers::{self, Act, Choices};
+
 /// Words a viewer reads in a second, taking it easy.
-const WORDS_PER_SECOND: f64 = 2.5;
+pub const WORDS_PER_SECOND: f64 = 2.5;
 /// Shortest and longest a slide nobody narrates stays for reading, in ms.
 const READING_MS: (f64, f64) = (4_000.0, 30_000.0);
 /// Shortest a question stays.
@@ -33,6 +35,8 @@ pub struct Plan {
     pub stays: HashMap<Id, f64>,
     /// Slides that take no time in the video (a score nobody earned).
     pub skip: Vec<Id>,
+    /// What is done on each slide, in order.
+    pub acts: HashMap<Id, Vec<Act>>,
     pub notes: Vec<String>,
 }
 
@@ -72,9 +76,15 @@ fn plays(top: &Block) -> Vec<Plays<'_>> {
 /// Make the copy. `course` is already in one language. `lengths` is how long
 /// each of [`timed_media`]'s files is, in ms, where the browser could tell.
 /// `seconds` is how long a slide without narration stays, if the person said.
-pub fn prepare(mut course: Course, lengths: &HashMap<MediaSrc, f64>, burn_captions: bool, seconds: Option<f64>) -> Plan {
+pub fn prepare(mut course: Course, lengths: &HashMap<MediaSrc, f64>, burn_captions: bool, seconds: Option<f64>, choices: &Choices) -> Plan {
+    let scored = choices.answers_any(&course);
+    let unanswered = if scored { answers::settle(&mut course) } else { Default::default() };
     let words = words(&course);
-    let mut plan = Plan { stays: HashMap::new(), skip: Vec::new(), notes: Vec::new(), course: course.clone() };
+    let last = course.slides().last().map(|s| s.id().clone());
+    let mut plan = Plan { stays: HashMap::new(), skip: Vec::new(), acts: HashMap::new(), notes: Vec::new(), course: course.clone() };
+    if !unanswered.is_empty() {
+        plan.notes.push(format!("The questions on {} slides are shown but not answered: the course draws too many questions for one video.", unanswered.len()));
+    }
     course.navigation.mode = NavigationMode::Free;
     course.navigation.video_guard = VideoGuard::Off;
     let player = course.player.get_or_insert_with(PlayerConfig::default);
@@ -95,11 +105,19 @@ pub fn prepare(mut course: Course, lengths: &HashMap<MediaSrc, f64>, burn_captio
     for scene in &mut course.scenes {
         scene.locked = false;
         for slide in &mut scene.slides {
-            if matches!(slide.kind, SlideKind::Results { .. }) {
+            if !scored && matches!(slide.kind, SlideKind::Results { .. }) {
                 plan.skip.push(slide.id().clone());
             }
             from_the_web += slide.all_blocks().iter().filter(|b| matches!(&b.kind, BlockKind::Embed { .. }) || matches!(&b.kind, BlockKind::Video { provider, .. } if *provider != VideoProvider::SelfHosted)).count();
-            let stay = pace(slide, lengths, words.get(slide.id()).copied().unwrap_or(0), seconds);
+            let mut stay = pace(slide, lengths, words.get(slide.id()).copied().unwrap_or(0), seconds, scored);
+            let seen = slide.base.timeline.as_ref().map_or(0.0, |t| t.duration);
+            let acts = (!unanswered.contains(slide.id())).then(|| answers::acts(slide, &course.question_pools, choices, seen, Some(slide.id()) == last.as_ref())).flatten();
+            if let Some((acts, until)) = acts {
+                // The slide goes on by itself only if what is done doesn't.
+                stay = stay.max(until);
+                slide.base.advance_delay_ms = (stay - seen).round() as u64;
+                plan.acts.insert(slide.id().clone(), acts);
+            }
             plan.stays.insert(slide.id().clone(), stay);
         }
     }
@@ -115,14 +133,15 @@ pub fn prepare(mut course: Course, lengths: &HashMap<MediaSrc, f64>, burn_captio
 }
 
 /// Make `slide` move on by itself; returns how long it stays, in ms.
-fn pace(slide: &mut Slide, lengths: &HashMap<MediaSrc, f64>, words: usize, seconds: Option<f64>) -> f64 {
+fn pace(slide: &mut Slide, lengths: &HashMap<MediaSrc, f64>, words: usize, seconds: Option<f64>, scored: bool) -> f64 {
     let by_itself = slide.base.advance_behavior == AdvanceBehavior::Auto || slide.base.timeline.as_ref().is_some_and(|t| t.auto_advance);
     let question = matches!(slide.kind, SlideKind::Quiz { .. } | SlideKind::QuizPool { .. });
-    let results = matches!(slide.kind, SlideKind::Results { .. });
+    let score = matches!(slide.kind, SlideKind::Results { .. });
+    let results = score && !scored;
 
     // What would stop the slide, or leave it.
-    let allowed = |a: &TriggerAction| {
-        !matches!(
+    let allowed = |a: &TriggerAction, alone: bool| {
+        !(alone && matches!(a, TriggerAction::SubmitResults)) && !matches!(
             a,
             TriggerAction::PauseTimeline
                 | TriggerAction::RestartTimeline
@@ -131,12 +150,12 @@ fn pace(slide: &mut Slide, lengths: &HashMap<MediaSrc, f64>, words: usize, secon
                 | TriggerAction::ExitCourse
                 | TriggerAction::OpenLightbox { .. }
                 | TriggerAction::RestartCourse
-                | TriggerAction::SubmitResults
         )
     };
     let base = &mut slide.base;
     for t in &mut base.triggers {
-        t.actions.retain(allowed);
+        let alone = happens_alone(&t.event);
+        t.actions.retain(|a| allowed(a, alone));
     }
     base.triggers.retain(|t| !t.actions.is_empty());
     for l in &mut base.layers {
@@ -157,7 +176,7 @@ fn pace(slide: &mut Slide, lengths: &HashMap<MediaSrc, f64>, words: usize, secon
     let mut length = visual.max(narration);
     if !by_itself && narration <= 0.0 && !results {
         let reading = (words as f64 / WORDS_PER_SECOND * 1000.0 + 2_000.0).clamp(READING_MS.0, READING_MS.1);
-        let reading = if question { reading.max(QUESTION_MS) } else { reading };
+        let reading = if question || score { reading.max(QUESTION_MS) } else { reading };
         length = match seconds {
             Some(s) => length.max(s * 1000.0),
             None => length.max(reading).max(if visual > 0.0 { visual + LOOK_MS } else { 0.0 }),
@@ -301,7 +320,7 @@ mod tests {
 
     fn go(slide: serde_json::Value, lengths: &[(&str, f64)], seconds: Option<f64>) -> (Slide, f64) {
         let lengths = lengths.iter().map(|(s, ms)| (MediaSrc::try_from(*s).unwrap(), *ms)).collect();
-        let plan = prepare(course(slide), &lengths, false, seconds);
+        let plan = prepare(course(slide), &lengths, false, seconds, &Choices::default());
         plan.course.check_ok();
         let s = plan.course.slides().next().unwrap().clone();
         let stay = plan.stays[s.id()];
@@ -389,8 +408,13 @@ mod tests {
 
     #[test]
     fn a_score_nobody_earned_is_left_out() {
-        let plan = prepare(course(json!({ "type": "results" })), &HashMap::new(), false, None);
+        let go = |choices: &Choices| prepare(course(json!({ "type": "results" })), &HashMap::new(), false, None, choices);
+        let plan = go(&Choices::default());
         assert_eq!(plan.skip.len(), 1);
         assert_eq!(plan.stays.values().copied().collect::<Vec<_>>(), [0.0]);
+        // One that was earned is shown.
+        let plan = go(&Choices { answers: answers::Answers::Right, ..Choices::default() });
+        assert!(plan.skip.is_empty());
+        assert_eq!(plan.stays.values().copied().collect::<Vec<_>>(), [QUESTION_MS]);
     }
 }

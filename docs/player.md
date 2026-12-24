@@ -104,6 +104,17 @@ opens. They are never sent to the LMS. A choice is only used if the layout has
 the control to change it back; being muted is not kept. The studio's previews
 keep nothing, so an author sees the course as designed.
 
+## Languages
+
+A course with something on its slides in more than one language has a language
+picker at the end of the top bar, or of the bottom bar when there is no top one.
+It isn't a widget; a layout with neither bar has no picker. Changing the
+language starts the player over in it on the same slide, with the answers, the
+score and the LMS session as they were; a narrated slide plays from its start.
+The course opens in its own language, or the one the learner last picked. What
+has no translation shows in the course's own language. Slide and scene names
+have only one.
+
 ## When the connection drops
 
 With `player.worksOffline`, an export (SCORM, xAPI or website) carries

@@ -824,6 +824,54 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
     }
 }
 
+/// The languages the learner can take the course in, and a way to change.
+#[derive(Clone, Copy)]
+pub(crate) struct Languages {
+    /// Its own first. Fewer than two, and there is nothing to pick.
+    pub all: Signal<Vec<LocaleKey>>,
+    pub now: Signal<LocaleKey>,
+    /// Where the learner was when they changed it, for the player that starts
+    /// over in the new language.
+    carried: Signal<Option<Carried>>,
+    /// The player on the page, for what happens when the page closes: that
+    /// outlasts the player that was there first.
+    live: Signal<Option<Ctl>>,
+}
+
+/// What the next player takes over from the one it replaces.
+#[derive(Clone)]
+struct Carried {
+    state: scormcraft_player::PlayerState,
+    session: Option<Lms>,
+    speed: f64,
+    volume: f64,
+    muted: bool,
+    caption: CaptionPrefs,
+}
+
+impl Languages {
+    /// Go on in `to`: the same place, with every answer and the score as they
+    /// were. A narrated slide starts over, as its recordings differ in length.
+    pub fn change(mut self, ctl: Ctl, to: LocaleKey) {
+        if *self.now.peek() == to {
+            return;
+        }
+        // Saved first, should the page close while the player starts over.
+        ctl.track(false);
+        ctl.keep(|p| p.language = Some(to.to_string()));
+        self.carried.set(Some(Carried {
+            state: ctl.engine.peek().state().clone(),
+            session: ctl.lms.peek().clone(),
+            speed: *ctl.speed.peek(),
+            volume: *ctl.volume.peek(),
+            muted: *ctl.muted.peek(),
+            caption: *ctl.caption.peek(),
+        }));
+        self.live.set(None);
+        self.now.set(to);
+    }
+}
+
 /// Play `course`. `start_at` opens a particular slide first; whether the
 /// learner may jump there follows the course's navigation rules.
 ///
@@ -847,6 +895,48 @@ pub fn Player(
     /// Off in an author's preview, which shows the course as designed.
     #[props(default)] remember: bool,
 ) -> Element {
+    let all = use_signal(|| course.languages());
+    let now = use_signal(|| {
+        // The one they picked last time, if this course has it, and a bar
+        // for the picker to change it back.
+        let layout = course.theme.player.clone().unwrap_or_default().resolve();
+        let barred = !layout.top.widgets.is_empty() || !layout.bottom.widgets.is_empty();
+        let liked = if remember && barred { prefs::load().language } else { None };
+        liked.and_then(|l| all.peek().iter().find(|a| a.as_str() == l).cloned()).unwrap_or_else(|| course.metadata.language.clone())
+    });
+    let carried = use_signal(|| None::<Carried>);
+    let live = use_signal(|| None::<Ctl>);
+    use_context_provider(|| Languages { all, now, carried, live });
+    let tracked = lms || xapi.is_some();
+    use_hook(move || {
+        if tracked {
+            lms::on_exit(move || {
+                if let Some(ctl) = live.try_peek().ok().and_then(|l| *l) {
+                    ctl.track(true);
+                }
+            });
+        }
+    });
+    let whole = course.clone();
+    // Cut down to that language, with the course's own where there is no
+    // translation. A course in one language is played as it is.
+    let shown = use_memo(move || {
+        let to = now();
+        if to == whole.metadata.language { whole.clone() } else { whole.for_language(&to).map(Arc::new).unwrap_or_else(|| whole.clone()) }
+    });
+    let key = now().to_string();
+    rsx! {
+        for key in [key] {
+            PlayerIn { key: "{key}", course: shown(), base: base.clone(), start_at: start_at.clone(), lms, xapi: xapi.clone(), showing, remember }
+        }
+    }
+}
+
+/// The player, in one language.
+#[component]
+fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, xapi: Option<crate::XapiStart>, showing: Option<Signal<Option<Id>>>, remember: bool) -> Element {
+    let mut languages = use_context::<Languages>();
+    let carried = use_hook(|| languages.carried.write().take());
     // The player's own words follow the course's language.
     crate::i18n::set(crate::i18n::lang_for(course.metadata.language.as_str()));
     // Text under the course's minimum size is shown at it.
@@ -865,12 +955,14 @@ pub fn Player(
     let seed = (scormcraft_platform::random() * u32::MAX as f64) as u64;
     // An xAPI launch read its saved place before the player started; a
     // SCORM LMS is asked now.
-    let (session, resume) = use_hook(|| match xapi {
-        Some(start) => {
+    let (session, resume) = use_hook(|| match (&carried, xapi) {
+        // The session goes on: only the words changed.
+        (Some(c), _) => (c.session.clone(), lms::Resume { state: Some(c.state.clone()), ..Default::default() }),
+        (None, Some(start)) => {
             let (session, resume) = Lms::from_xapi(start, course.clone());
             (Some(session), resume)
         }
-        None => {
+        (None, None) => {
             let session = if lms { Lms::connect() } else { None };
             let resume = session.as_ref().map(Lms::resume).unwrap_or_default();
             (session, resume)
@@ -891,9 +983,18 @@ pub fn Player(
     };
     let ctl = use_ctl(start, base.clone(), course.metadata.language.to_string(), &liked, remember, session.clone());
     let Ctl { engine, view, narration, locale, .. } = ctl;
+    let taken_over = carried.is_some();
     use_hook(move || {
+        if let Some(c) = carried {
+            let (mut speed, mut volume, mut muted) = (ctl.speed, ctl.volume, ctl.muted);
+            speed.set(c.speed);
+            volume.set(c.volume);
+            muted.set(c.muted);
+            let mut caption = ctl.caption;
+            caption.set(c.caption);
+        }
         if ctl.lms.peek().is_some() {
-            lms::on_exit(move || ctl.track(true));
+            languages.live.set(Some(ctl));
         }
     });
     use_drop(move || narration.stop());
@@ -928,7 +1029,14 @@ pub fn Player(
     use_context_provider(|| ReducedMotion(reduced));
     // Back to the slide the LMS has, if the saved position no longer is it.
     let restore = resume.location.and_then(|l| Id::try_from(l).ok()).filter(|l| l != engine.read().current_slide().id());
-    use_engine_clock(ctl, start_at.or(restore));
+    // A change of language stays on the slide the learner is on.
+    use_engine_clock(ctl, if taken_over { None } else { start_at.or(restore) });
+    use_hook(move || {
+        let narrated = taken_over && ctl.engine.peek().narration_src(&ctl.locale_key()).is_some();
+        if narrated {
+            ctl.send(Input::Replay);
+        }
+    });
     use_video_guard(ctl);
     #[cfg(target_arch = "wasm32")]
     crate::offline::use_connection(ctl);
@@ -954,6 +1062,9 @@ pub fn Player(
     } else {
         (layout.top.widgets.clone(), layout.bottom.widgets.clone())
     };
+    // The language picker goes in the first bar there is.
+    let pick = languages.all.read().len() > 1;
+    let (pick_top, pick_bottom) = (pick && !top.is_empty(), pick && top.is_empty() && !bottom.is_empty());
     let breakpoint = layout.breakpoint;
     let drawer = *shell.drawer.read();
     let sheet = layout.phone_panels == PhonePanels::Sheet;
@@ -977,7 +1088,7 @@ pub fn Player(
             id: ROOT_ID,
             class: "scormcraft-player",
             dir: rtl.then_some("rtl"),
-            lang: rtl.then(|| course.metadata.language.to_string()),
+            lang: (rtl || languages.all.read().len() > 1).then(|| course.metadata.language.to_string()),
             style: "{look.style}",
             "data-scheme": look.scheme,
             "data-density": look.density,
@@ -1032,7 +1143,7 @@ pub fn Player(
             },
             // Behind a dialog nothing can be reached.
             div { class: "scormcraft-chrome", "inert": modal.then_some("true"),
-                Bar { region: RegionName::Top, widgets: top }
+                Bar { region: RegionName::Top, widgets: top, languages: pick_top }
                 div { class: "scormcraft-body",
                     if !phone {
                         SidePanel { region: RegionName::Left }
@@ -1054,7 +1165,7 @@ pub fn Player(
                         if phone {
                             CaptionsBelow {}
                         }
-                        Bar { region: RegionName::Bottom, widgets: bottom }
+                        Bar { region: RegionName::Bottom, widgets: bottom, languages: pick_bottom }
                     }
                     if !phone {
                         SidePanel { region: RegionName::Right }

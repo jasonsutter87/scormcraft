@@ -1,7 +1,9 @@
 //! `scormcraft` command-line tool.
 
+use scormcraft_cli::terminal::{complain, error, one_line, say};
 use scormcraft_cli::{mcp, narrate, pack, review_doc, theme, video};
 
+use scormcraft_core::Id;
 use std::process::ExitCode;
 
 use scormcraft_core::schema::{Course, CourseError};
@@ -16,8 +18,10 @@ const USAGE: &str = "usage:
   scormcraft review <course folder | course.json> -o <review.pdf | review.docx> [--parts <list>] [--language <locale>]
       (a handout for reviewers; parts: pictures,text,notes,narration,alt-text,triggers,layers,questions; default all)
   scormcraft video <course folder | course.json> -o <course.mp4> [--size 720|1080] [--captions file|burnt|none]
-                   [--language <locale>] [--seconds <n>]
-      (plays the course start to finish into a video; --seconds is how long a slide without narration stays)
+                   [--language <locale>] [--seconds <n>] [--answers shown|right|wrong] [--pick <id>=<id>]...
+      (plays the course start to finish into a video; --seconds is how long a slide without narration stays;
+       --answers answers the questions; --pick takes one choice of a question, or one way on from a slide)
+  scormcraft video <course folder | course.json> --choices      (lists what --pick can choose)
   scormcraft mcp      (a Model Context Protocol server on stdin/stdout, for AI assistants)";
 
 fn main() -> ExitCode {
@@ -32,7 +36,7 @@ fn main() -> ExitCode {
             [course, script, flag, out] if flag == "-o" => match narrate::run(course, script, out) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("error: {e}");
+                    complain(&error(&e));
                     ExitCode::FAILURE
                 }
             },
@@ -42,7 +46,7 @@ fn main() -> ExitCode {
             [dir] if !dir.starts_with('-') => match narrate::download_voices(dir) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("error: {e}");
+                    complain(&error(&e));
                     ExitCode::FAILURE
                 }
             },
@@ -61,7 +65,7 @@ fn main() -> ExitCode {
             match result {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("error: {e}");
+                    complain(&error(&e));
                     ExitCode::FAILURE
                 }
             }
@@ -75,7 +79,7 @@ fn main() -> ExitCode {
             match theme::run(course, pack, colorway, out) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("error: {e}");
+                    complain(&error(&e));
                     ExitCode::FAILURE
                 }
             }
@@ -101,26 +105,28 @@ fn review(args: &[String]) -> ExitCode {
     let parts = match parts.map_or(Ok(scormcraft_export::Parts::default()), |p| scormcraft_export::Parts::parse(p)) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("error: {e}");
+            complain(&error(&e));
             return ExitCode::from(2);
         }
     };
     match review_doc::run(course, out, &parts, language.map(String::as_str)) {
         Ok(said) => {
-            println!("{said}");
+            say(&said);
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("error: {e}");
+            complain(&error(&e));
             ExitCode::FAILURE
         }
     }
 }
 
-/// `video <course> -o <file.mp4> [--size n] [--captions how] [--language xx] [--seconds n]`.
+/// `video <course> -o <file.mp4> [--size n] [--captions how] [--language xx] [--seconds n]
+/// [--answers how] [--pick id=id]...`, or `video <course> --choices`.
 fn record(args: &[String]) -> ExitCode {
     let (mut course, mut out) = (None, None);
     let mut options = video::Options::default();
+    let mut list = false;
     let mut it = args.iter();
     while let Some(arg) = it.next() {
         let ok = match arg.as_str() {
@@ -132,6 +138,17 @@ fn record(args: &[String]) -> ExitCode {
             "--captions" => it.next().and_then(|s| video::Captions::parse(s)).map(|c| options.captions = c).is_some(),
             "--language" => it.next().map(|l| options.language = Some(l.clone())).is_some(),
             "--seconds" => it.next().and_then(|s| s.parse().ok()).map(|s| options.seconds = Some(s)).is_some(),
+            "--answers" => it.next().and_then(|s| video::answers::Answers::parse(s)).map(|a| options.choices.answers = a).is_some(),
+            "--pick" => it
+                .next()
+                .and_then(|s| s.split_once('='))
+                .and_then(|(a, b)| Some((Id::try_from(a).ok()?, Id::try_from(b).ok()?)))
+                .map(|(a, b)| options.choices.picks.insert(a, b))
+                .is_some(),
+            "--choices" => {
+                list = true;
+                true
+            }
             a if !a.starts_with('-') && course.is_none() => {
                 course = Some(a);
                 true
@@ -142,21 +159,25 @@ fn record(args: &[String]) -> ExitCode {
             return usage();
         }
     }
-    let (Some(course), Some(out)) = (course, out) else { return usage() };
-    match video::run(course, out, &options) {
+    let made = match (course, out) {
+        (Some(course), None) if list => video::list_choices(course),
+        (Some(course), Some(out)) if !list => video::run(course, out, &options),
+        _ => return usage(),
+    };
+    match made {
         Ok(said) => {
-            println!("{said}");
+            say(&said);
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("error: {e}");
+            complain(&error(&e));
             ExitCode::FAILURE
         }
     }
 }
 
 fn usage() -> ExitCode {
-    eprintln!("{USAGE}");
+    complain(USAGE);
     ExitCode::from(2)
 }
 
@@ -167,10 +188,10 @@ fn validate(files: &[String]) -> ExitCode {
             .map_err(|e| e.to_string())
             .and_then(|json| Course::from_json(&json).map_err(|e| describe(&e)));
         match result {
-            Ok(course) => println!("ok    {path} ({} slides)", course.slides().count()),
+            Ok(course) => say(&format!("ok    {path} ({} slides)", course.slides().count())),
             Err(msg) => {
                 failed = true;
-                println!("FAIL  {path}\n{msg}");
+                say(&format!("FAIL  {path}\n{msg}"));
             }
         }
     }
@@ -179,7 +200,7 @@ fn validate(files: &[String]) -> ExitCode {
 
 fn describe(e: &CourseError) -> String {
     match e {
-        CourseError::Invalid(errs) => errs.0.iter().map(|i| format!("      {i}")).collect::<Vec<_>>().join("\n"),
-        other => format!("      {other}"),
+        CourseError::Invalid(errs) => errs.0.iter().map(|i| format!("      {}", one_line(&i.to_string()))).collect::<Vec<_>>().join("\n"),
+        other => format!("      {}", one_line(&other.to_string())),
     }
 }

@@ -90,13 +90,17 @@ impl Assets {
         Ok((row.get(0)?, row.get(1)?))
     }
 
-    /// Delete an asset, unless a course was made or saved since `version`:
-    /// then nothing happens, and the answer is `false`.
+    /// Delete an asset, unless a course was made or saved since `version`, or
+    /// one shared by link shows it: then nothing happens, and the answer is
+    /// `false`.
     pub async fn delete_asset_at(&self, tenant: &Id, id: &Id, version: (u64, u64)) -> Result<bool> {
         let conn = self.db.conn().await;
         let n = conn
             .execute(
-                &format!("DELETE FROM assets WHERE tenant_id = ?1 AND id = ?2 AND (?3, ?4) = (SELECT {COURSES_VERSION})"),
+                &format!("DELETE FROM assets WHERE tenant_id = ?1 AND id = ?2 AND (?3, ?4) = (SELECT {COURSES_VERSION})
+                     AND NOT EXISTS (SELECT 1 FROM publication_media m
+                        JOIN courses c ON c.tenant_id = m.tenant_id AND c.id = m.course_id AND c.deleted_at IS NULL
+                        WHERE m.tenant_id = ?1 AND m.path = assets.path)"),
                 libsql::params![tenant.as_str(), id.as_str(), version.0, version.1],
             )
             .await?;

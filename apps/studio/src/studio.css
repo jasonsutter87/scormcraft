@@ -353,6 +353,15 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .studio-choices input[type=text] { flex: 1; min-width: 0; height: 30px; padding: 0 8px; border: 1px solid var(--line); border-radius: var(--r); }
 .studio-choices button { appearance: none; border: 0; background: none; border-radius: var(--r-sm); cursor: pointer; color: var(--muted); }
 .studio-choices button:hover { background: var(--hover); }
+/* A background layer: its name and buttons on one line, its settings two to a row below. */
+.studio-choices.background-layers { padding: 0; list-style: none; gap: 10px; }
+.background-layers li { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; align-items: end; padding: 8px; border: 1px solid var(--line-soft); border-radius: var(--r); }
+.background-layers li > .wide, .background-layer-head { grid-column: 1 / -1; }
+.background-layers li > .studio-field select { max-width: none; }
+.background-layer-head { display: flex; align-items: center; gap: 4px; font-size: 12px; }
+.background-layer-head strong { flex: 1; min-width: 0; }
+.background-layer-head button { width: 24px; height: 24px; flex: none; }
+.background-layer-add { display: flex; flex-wrap: wrap; gap: 4px; }
 .studio-rename { width: 100%; height: 26px; padding: 0 6px; border: 1px solid var(--accent); border-radius: var(--r-sm); background: var(--surface); box-shadow: 0 0 0 3px var(--accent-ring); }
 
 /* Status bar */
@@ -453,6 +462,25 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .player-preview { height: min(720px, 78vh); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); background: #fff; position: relative; }
 .player-preview.phone { width: 390px; max-width: 100%; height: min(844px, 78vh); margin: 0 auto; }
 @media (max-width: 1100px) { .player-page { grid-template-columns: 1fr; } .player-preview-col { position: static; } }
+.publish-card .publish-copy { display: flex; gap: 8px; align-items: flex-start; }
+.publish-copy :is(input, textarea) { flex: 1; min-width: 0; }
+.publish-copy textarea { font: 12px/1.5 ui-monospace, monospace; resize: vertical; }
+.publish-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.translate-card { max-width: 1100px; }
+.translate-tools { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 12px 16px; }
+.translate-row { display: grid; grid-template-columns: 1fr 1fr; gap: 6px 16px; padding: 14px 0; border-top: 1px solid var(--line); }
+.translate-where { grid-column: 1 / -1; color: var(--muted); }
+.translate-source { min-width: 0; overflow-wrap: anywhere; }
+.translate-source :is(h1, h2, h3, h4, p, ul, ol) { margin: 0; font-size: inherit; }
+.translate-target { min-width: 0; display: grid; gap: 6px; align-content: start; }
+.translate-target textarea { width: 100%; box-sizing: border-box; padding: 8px 10px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); font: inherit; resize: vertical; }
+.translate-target textarea[aria-invalid="true"] { border-color: var(--bad); }
+.translate-tags { font-size: 12px; overflow-wrap: anywhere; color: var(--muted); }
+.translate-pages { display: flex; align-items: center; gap: 12px; margin-top: 12px; }
+@media (max-width: 720px) { .translate-row { grid-template-columns: 1fr; } }
+.video-choices { margin: 0 0 16px; }
+.video-choices summary { font-weight: 600; cursor: pointer; }
+.video-choices .studio-field { margin-top: 10px; }
 .backstage-note { color: var(--muted); font-size: 12.5px; }
 .backstage-result { margin: 14px 0 0; }
 .backstage-result.bad { color: var(--bad); }
@@ -807,6 +835,8 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .video-making { display: flex; align-items: center; gap: 12px; }
 .video-making progress { flex: 1 1 160px; max-width: 320px; accent-color: var(--accent); }
 .vo-download progress { flex: 1 1 160px; max-width: 320px; accent-color: var(--accent); }
+.vo-language { display: flex; align-items: center; gap: 8px; margin: 0 12px 0 auto; font-size: 13px; color: var(--muted); }
+.vo-language select { height: 30px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); color: var(--ink); }
 .vo-note { margin: 0; font-size: 12.5px; color: var(--warn); }
 .vo-drop { position: relative; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 22px; border: 1.5px dashed var(--line); border-radius: var(--r-lg); color: var(--muted); cursor: pointer; text-align: center; transition: border-color .12s, background .12s; }
 .vo-drop:hover { border-color: var(--accent); background: var(--accent-soft); color: var(--accent-text); }

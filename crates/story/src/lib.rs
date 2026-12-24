@@ -31,6 +31,7 @@ mod testing;
 mod text;
 mod trigger;
 mod vtt;
+pub use vtt::parse as caption_cues;
 mod xml;
 
 pub use archive::looks_like_story;
