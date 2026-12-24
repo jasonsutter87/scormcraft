@@ -68,7 +68,7 @@ fn documented_paths_are_exactly_the_routers() {
     for part in src.split(".route(\"").skip(1) {
         in_router.insert(part.split('"').next().unwrap().to_owned());
     }
-    for skipped in ["/healthz", "/api/{*rest}", "/play/{token}", "/play/{token}/", "/play/{token}/{*file}"] {
+    for skipped in ["/healthz", "/api/{*rest}", "/play/{token}", "/play/{token}/", "/play/{token}/progress", "/play/{token}/{*file}", "/lti/{platform}/login", "/lti/{platform}/launch", "/lti/keys", "/lti/course/{course}"] {
         assert!(in_router.remove(skipped), "expected route {skipped}");
     }
     let documented: BTreeSet<String> = spec()["paths"]
@@ -97,6 +97,7 @@ async fn documented_methods_are_exactly_the_routers() {
             .replace("{slide}", uuid)
             .replace("{comment}", uuid)
             .replace("{user}", uuid)
+            .replace("{platform}", uuid)
             .replace("{token}", &"0".repeat(64));
         assert!(!uri.contains('{'), "unfilled parameter in {path}");
         for method in METHODS {

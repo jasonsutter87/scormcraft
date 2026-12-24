@@ -893,6 +893,9 @@ pub fn Player(
     #[props(default)] lms: bool,
     /// An xAPI launch, from [`crate::xapi_start`]. Wins over `lms`.
     #[props(default)] xapi: Option<crate::XapiStart>,
+    /// The server keeps the learner's place, from [`crate::hosted_start`].
+    /// Wins over both.
+    #[props(default)] hosted: Option<crate::HostedStart>,
     #[props(default)] showing: Option<Signal<Option<Id>>>,
     /// Keep the learner's volume, speed and subtitle choices on this device.
     /// Off in an author's preview, which shows the course as designed.
@@ -915,7 +918,7 @@ pub fn Player(
     let carried = use_signal(|| None::<Carried>);
     let live = use_signal(|| None::<Ctl>);
     use_context_provider(|| Languages { all, now, carried, live });
-    let tracked = lms || xapi.is_some();
+    let tracked = lms || xapi.is_some() || hosted.is_some();
     use_hook(move || {
         if tracked {
             lms::on_exit(move || {
@@ -935,14 +938,14 @@ pub fn Player(
     let key = now().to_string();
     rsx! {
         for key in [key] {
-            PlayerIn { key: "{key}", course: shown(), base: base.clone(), start_at: start_at.clone(), lms, xapi: xapi.clone(), showing, remember }
+            PlayerIn { key: "{key}", course: shown(), base: base.clone(), start_at: start_at.clone(), lms, xapi: xapi.clone(), hosted: hosted.clone(), showing, remember }
         }
     }
 }
 
 /// The player, in one language.
 #[component]
-fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, xapi: Option<crate::XapiStart>, showing: Option<Signal<Option<Id>>>, remember: bool) -> Element {
+fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, xapi: Option<crate::XapiStart>, hosted: Option<crate::HostedStart>, showing: Option<Signal<Option<Id>>>, remember: bool) -> Element {
     let mut languages = use_context::<Languages>();
     let carried = use_hook(|| languages.carried.write().take());
     // The player's own words follow the course's language.
@@ -967,6 +970,10 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
     let (session, resume) = use_hook(|| match (&carried, xapi) {
         // The session goes on: only the words changed.
         (Some(c), _) => (c.session.clone(), lms::Resume { state: Some(c.state.clone()), ..Default::default() }),
+        (None, _) if hosted.is_some() => {
+            let (session, resume) = hosted.map(Lms::from_hosted).unzip();
+            (session, resume.unwrap_or_default())
+        }
         (None, Some(start)) => {
             let (session, resume) = Lms::from_xapi(start, course.clone());
             (Some(session), resume)

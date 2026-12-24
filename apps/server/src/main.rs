@@ -45,6 +45,8 @@
 //!   no email is sent, and each one is logged by recipient and subject
 //! - `SCORMCRAFT_MAIL_FROM`   the `From` of that email, such as
 //!   `SCORMCraft <scormcraft@example.com>` (required with `SCORMCRAFT_SMTP_URL`)
+//! - `SCORMCRAFT_LTI_PRIVATE=1` let an LMS connected by LTI be on a private
+//!   network or without HTTPS; by default its addresses must be public
 //!
 //! A forgotten password is reset with `scormcraft-reset-password <email>`, run
 //! with the same `SCORMCRAFT_DB`.
@@ -140,6 +142,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         player_dir: std::env::var("SCORMCRAFT_PLAYER_DIR").ok().filter(|d| !d.is_empty()).map(Into::into),
         public_url,
         mail,
+        lti_private: env("SCORMCRAFT_LTI_PRIVATE", "0") == "1",
         ..defaults
     };
 

@@ -1161,6 +1161,15 @@ body.studio-popout > div, .popout { height: 100%; display: flex; flex-direction:
 .team-role { color: var(--muted); font-size: 13px; padding: 0 8px; }
 .team-off { font-size: 12px; font-weight: 600; color: var(--bad); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
 
+/* LMS connections */
+.lms-card { display: grid; gap: 10px; margin: 18px 0; padding: 16px; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
+.lms-card :is(h2, h3, p) { margin: 0; }
+.lms-card h2 { font-size: 16px; }
+.lms-card h3 { margin-top: 8px; font-size: 13px; }
+.lms-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.lms-card .publish-copy { display: flex; gap: 8px; align-items: flex-start; }
+.lms-form { display: grid; gap: 10px; }
+
 /* File > History */
 .history-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; max-height: 60vh; overflow: auto; }
 .history-list li { display: flex; align-items: center; gap: 8px; padding: 8px 10px; border-radius: var(--r); }

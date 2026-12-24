@@ -10,6 +10,7 @@ publish.workspace = true
 aho-corasick = "1.1.5"
 axum = "0.8.9"
 chrono = "0.4.45"
+form_urlencoded = "1.2.3"
 http-body-util = "0.1.5"
 hyper = { version = "1.12.0", default-features = false, features = ["http1", "server"] }
 hyper-util = { version = "0.1.21", default-features = false, features = ["tokio"] }
@@ -19,6 +20,7 @@ scormcraft-auth = { version = "0.2.3", path = "../../crates/auth" }
 scormcraft-core = { version = "0.2.3", path = "../../crates/core" }
 scormcraft-export = { version = "0.2.3", path = "../../crates/export" }
 scormcraft-i18n = { version = "0.2.3", path = "../../crates/i18n" }
+scormcraft-lti = { version = "0.2.3", path = "../../crates/lti" }
 scormcraft-pptx = { version = "0.2.3", path = "../../crates/pptx" }
 scormcraft-scorm = { version = "0.2.3", path = "../../crates/scorm" }
 scormcraft-store = { version = "0.2.3", path = "../../crates/store" }
@@ -36,6 +38,7 @@ tokio-util = { version = "0.7.20", features = ["io"] }
 tower = { version = "0.5.3", default-features = false, features = ["util"] }
 tower-http = { version = "0.7.1", features = ["trace", "limit", "fs", "set-header", "timeout"] }
 tracing = "0.1.44"
+ureq = { version = "3.5.0", default-features = false, features = ["rustls"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
