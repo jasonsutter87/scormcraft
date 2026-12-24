@@ -409,6 +409,11 @@ fn HeaderActions() -> Element {
     rsx! { UserMenu {} }
 }
 
+/// The first letters of a name's first two words.
+pub(crate) fn initials(name: &str) -> String {
+    name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase()
+}
+
 /// The signed-in person as a round badge of initials, with a menu to their
 /// account, assets and team, and to sign out.
 #[component]
@@ -417,7 +422,7 @@ pub(crate) fn UserMenu() -> Element {
     let nav = navigator();
     let mut open = use_signal(|| false);
     let Some(me) = session.me.read().clone() else { return rsx! {} };
-    let initials: String = me.user.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect::<String>().to_uppercase();
+    let initials = initials(&me.user.name);
     rsx! {
         div { class: "tool-pop",
             button {

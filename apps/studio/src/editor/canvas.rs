@@ -218,7 +218,10 @@ pub fn Canvas() -> Element {
             spawn(async move { let _ = el.set_focus(true).await; });
         }
     };
+    let live = use_context::<super::live::Live>();
     let on_move = move |e: PointerEvent| {
+        let at = e.client_coordinates();
+        live.point(doc, Some((at.x, at.y)));
         if pull.peek().is_some() {
             let p = e.client_coordinates();
             let free = e.modifiers().alt() || e.modifiers().meta();
@@ -291,7 +294,10 @@ pub fn Canvas() -> Element {
             },
             onpointermove: on_move,
             onpointerup: move |_| end_drag(true),
-            onpointerleave: move |_| end_drag(false),
+            onpointerleave: move |_| {
+                live.point(doc, None);
+                end_drag(false);
+            },
             onclick: move |_| menu.set(None),
             div {
                 class: "canvas-scaler",
@@ -364,6 +370,7 @@ pub fn Canvas() -> Element {
                         }
                     }
                     super::review::CanvasPins { scale }
+                    super::live::Cursors { scale }
                 }
                 if (ui.rulers)() {
                     rulers::Rulers { scale, stage, pull, on_grab: move |_| focus_canvas() }

@@ -40,6 +40,7 @@ mod inspector;
 mod interactions;
 pub(crate) mod interface;
 mod layers;
+mod live;
 mod notes;
 mod playback;
 mod player_content;
@@ -308,6 +309,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
     };
     use_context_provider(|| doc);
     use_context_provider(themes::Packs::new);
+    live::use_live(doc);
 
     // Autosave once edits pause, if the course is valid.
     use_future(move || async move {

@@ -1,0 +1,168 @@
+//! Several people in one course at once: who is there, which slide each is
+//! on, and where they point.
+//!
+//! The messages are those of the partyparrot protocol, version 1: JSON over a
+//! WebSocket, each in the same envelope. A room is a course. SCORMCraft differs
+//! from it in three ways, all because the server knows who is asking:
+//!
+//! - Ids are SCORMCraft's own (of people, courses and slides), not ULIDs.
+//! - A person's id and name come from their sign-in, never from `hello`.
+//! - `welcome` also says which slide each person is on.
+//!
+//! [`Room`] holds the rules and does no input or output: it is given what
+//! arrived and the time, and says what to send to whom.
+
+mod room;
+
+pub use room::{Away, Closing, Out, Room, To, GRACE_MS, IDLE_MS, MAX_PEOPLE, MAX_SOCKETS_EACH};
+
+use serde::{Deserialize, Serialize};
+use serde_json::{Map, Value};
+
+pub const PROTO: &str = "partyparrot";
+pub const VERSION: u32 = 1;
+/// Who a message is from when it is the server's own.
+pub const SERVER: &str = "00000000000000000000000000";
+/// The most bytes one message may have.
+pub const MAX_MESSAGE: usize = 8 * 1024;
+/// The least time between two cursor messages of one client.
+pub const CURSOR_EVERY_MS: u32 = 50;
+/// The `gesture` of a pointer that has left the slide.
+pub const AWAY: &str = "away";
+
+/// The colours people are given, in the protocol's order.
+pub const PALETTE: [&str; 12] = [
+    "#3D8AFF", "#FF8A3D", "#2EB872", "#C04CDB", "#E84545", "#F0C419", "#00B5C0", "#8A6FE8", "#FF6B9D", "#5A8F2E", "#B5651D", "#6E7681",
+];
+
+/// Why a connection was closed (WebSocket close codes).
+pub mod close {
+    pub const VIOLATION: u16 = 4001;
+    pub const AUTH: u16 = 4003;
+    pub const OVERLOADED: u16 = 4004;
+    pub const FLOODING: u16 = 4008;
+}
+
+/// What every message is wrapped in.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Envelope {
+    pub proto: String,
+    pub v: u32,
+    #[serde(rename = "type")]
+    pub kind: String,
+    pub id: String,
+    pub room: String,
+    pub from: String,
+    /// A Lamport clock, which orders messages, and the time, for people to read.
+    pub t: (u64, String),
+    pub payload: Map<String, Value>,
+    /// Fields this version doesn't know, passed on as they came.
+    #[serde(flatten)]
+    pub rest: Map<String, Value>,
+}
+
+impl Envelope {
+    pub fn new(kind: &str, room: &str, from: &str, clock: u64, now_ms: u64, payload: Map<String, Value>) -> Self {
+        Envelope {
+            proto: PROTO.into(),
+            v: VERSION,
+            kind: kind.into(),
+            id: scormcraft_core::Id::new().to_string(),
+            room: room.into(),
+            from: from.into(),
+            t: (clock, iso(now_ms)),
+            payload,
+            rest: Map::new(),
+        }
+    }
+
+    pub fn json(&self) -> String {
+        serde_json::to_string(self).expect("an envelope is JSON")
+    }
+
+    /// The payload as `T`, if it is one.
+    pub fn read<T: serde::de::DeserializeOwned>(&self) -> Option<T> {
+        serde_json::from_value(Value::Object(self.payload.clone())).ok()
+    }
+}
+
+/// A payload from its type.
+pub fn payload<T: Serialize>(of: &T) -> Map<String, Value> {
+    match serde_json::to_value(of) {
+        Ok(Value::Object(m)) => m,
+        _ => Map::new(),
+    }
+}
+
+/// UTC with milliseconds, as the protocol writes the time.
+fn iso(ms: u64) -> String {
+    let at = i64::try_from(ms).ok().and_then(chrono::DateTime::from_timestamp_millis).unwrap_or_default();
+    at.format("%Y-%m-%dT%H:%M:%S%.3fZ").to_string()
+}
+
+/// Someone in the course, in `welcome` and in `presence`.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Person {
+    pub user_id: String,
+    pub display_name: String,
+    pub color: String,
+    /// The slide they have open.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub viewing: Option<String>,
+    #[serde(default)]
+    pub idle: bool,
+    /// In `presence`: `true` when they have just come, `false` when they left.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub joined: Option<bool>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Welcome {
+    #[serde(rename = "self")]
+    pub me: Person,
+    pub users: Vec<Person>,
+}
+
+/// Where someone points, as a share of the slide's width and height.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Cursor {
+    pub x: f64,
+    pub y: f64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub gesture: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct View {
+    pub viewing: String,
+}
+
+/// Whether black or white reads better on a `#RRGGBB` colour.
+pub fn text_on(color: &str) -> &'static str {
+    let part = |i: usize| color.get(i..i + 2).and_then(|h| u8::from_str_radix(h, 16).ok()).unwrap_or(0) as f64 / 255.0;
+    let linear = |c: f64| if c <= 0.04045 { c / 12.92 } else { ((c + 0.055) / 1.055).powf(2.4) };
+    let light = 0.2126 * linear(part(1)) + 0.7152 * linear(part(3)) + 0.0722 * linear(part(5));
+    // Where contrast with black and with white is the same.
+    if light > 0.179 { "#000" } else { "#fff" }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_envelope_is_the_protocols() {
+        let sent = r##"{"proto":"partyparrot","v":1,"type":"cursor","id":"X","room":"R","from":"M","t":[2,"2026-04-28T21:34:02.000Z"],"payload":{"x":0.3,"y":0.5,"new":[1]},"later":true}"##;
+        let e: Envelope = serde_json::from_str(sent).unwrap();
+        assert_eq!((e.kind.as_str(), e.t.0), ("cursor", 2));
+        assert_eq!(serde_json::from_str::<Value>(&e.json()).unwrap(), serde_json::from_str::<Value>(sent).unwrap(), "unknown fields too");
+        assert_eq!(iso(1_777_412_042_005), "2026-04-28T21:34:02.005Z");
+    }
+
+    #[test]
+    fn names_can_be_read_on_every_colour() {
+        assert_eq!((text_on("#F0C419"), text_on("#000080")), ("#000", "#fff"));
+        assert_eq!(text_on("é"), "#fff", "nonsense doesn't panic");
+    }
+}

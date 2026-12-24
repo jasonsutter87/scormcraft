@@ -13,6 +13,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **Open courses from an LMS with LTI 1.3** (#100). On a SCORMCraft server, connect an LMS under Account › LMS connections, and learners open your published courses from a link in it. The LMS signs them in, and the server keeps their place and score for the next visit. Tested with a stand-in LMS so far; `docs/lti.md` has the steps for Canvas, Moodle, Blackboard, Brightspace and Schoology.
 - **Grades in the LMS's gradebook, and who has finished** (#101). When a learner who came from an LMS finishes, their score goes to its gradebook; if they take the course again, it keeps their best. If the LMS can't be reached, the grade is sent later. Under Account › LMS connections, see each class: who hasn't started, who has finished, their score, and whether the grade arrived. It needs the LMS's access token URL. Tested with a stand-in LMS so far.
 - **Pick a course from inside the LMS** (#102). Where the LMS supports Deep Linking, a teacher adding an assignment or a link chooses from a list of your published courses, and the LMS makes the link, with a gradebook column if the course has questions. Tested with a stand-in LMS so far.
+- **See who else is in a course** (#107). On a SCORMCraft server, everyone with the same course open sees the others: a badge for each in the title bar, a mark on the slide each is on, and their pointers on the slide itself. Click a badge to go to that person's slide. Behind a reverse proxy, WebSockets must be passed on (`docs/live.md`).
 
 ### Fixed
 

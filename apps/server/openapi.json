@@ -1714,6 +1714,73 @@
         ]
       }
     },
+    "/tenants/{tenant}/courses/{course}/live": {
+      "get": {
+        "summary": "See who else has a course open (WebSocket)",
+        "description": "Upgrades to a WebSocket that carries the messages of the partyparrot protocol, version 1, as JSON text: `hello`, `welcome`, `view`, `presence` and `cursor`. The room is the course's id, and ids are SCORMCraft's own. Say `hello` first. A person's name comes from their sign-in, whatever `hello` says. A browser may connect only from a page of this server.",
+        "tags": [
+          "courses"
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching to a WebSocket."
+          },
+          "400": {
+            "description": "Not a WebSocket request."
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
     "/tenants/{tenant}/courses/{course}/revisions": {
       "get": {
         "summary": "Revision history, newest first",

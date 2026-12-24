@@ -10,6 +10,7 @@ mod import;
 mod headers;
 mod limit;
 mod local;
+mod live;
 mod lti;
 mod lti_services;
 mod mail;
@@ -158,6 +159,8 @@ pub struct AppState {
     player: Arc<publish::PlayerFiles>,
     /// The public keys of registered LMSs, as last fetched.
     lms_keys: Arc<lti::Keys>,
+    /// Who has which course open.
+    live: Arc<live::Hub>,
     /// The key this server signs with for an LMS, once it has been needed.
     lti_key: Arc<tokio::sync::OnceCell<Arc<scormcraft_lti::SigningKey>>>,
     /// Told when a learner may have a grade to send.
@@ -184,6 +187,7 @@ impl AppState {
             review_media: Arc::default(),
             player: Arc::default(),
             lms_keys: Arc::default(),
+            live: Arc::default(),
             lti_key: Arc::default(),
             grades_due: Arc::default(),
             theme_seeding: Arc::default(),
@@ -269,6 +273,7 @@ pub fn app(state: AppState) -> Router {
         .route("/courses/{course}", get(courses::get).put(courses::update).delete(courses::delete))
         .route("/courses/{course}/export", get(export::export))
         .route("/courses/{course}/cover", get(courses::cover))
+        .route("/courses/{course}/live", get(live::join))
         .route("/courses/{course}/revisions", get(courses::revisions))
         .route("/courses/{course}/revisions/{revision}", get(courses::revision))
         .route("/courses/{course}/slides", get(courses::slides))

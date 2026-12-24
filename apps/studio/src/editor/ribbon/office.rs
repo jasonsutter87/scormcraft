@@ -210,6 +210,7 @@ fn TitleBar() -> Element {
                 span { class: "titlebar-app", "– SCORMCraft" }
             }
             div { class: "titlebar-right",
+                crate::editor::live::PeopleHere {}
                 SaveText {}
                 if crate::LOCAL {
                     Link { class: "titlebar-link", to: Route::Assets {}, title: tr("Your images, audio and video"), {tr("Assets")} }

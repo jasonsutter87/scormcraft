@@ -306,6 +306,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "31b698c5f9a010f6573133b09e0de5408834d0c82f8d7475a89fc1867a71cd90"
 dependencies = [
  "axum-core",
+ "base64 0.22.1",
  "bytes",
  "form_urlencoded",
  "futures-util",
@@ -325,8 +326,10 @@ dependencies = [
  "serde_json",
  "serde_path_to_error",
  "serde_urlencoded",
+ "sha1",
  "sync_wrapper",
  "tokio",
+ "tokio-tungstenite",
  "tower",
  "tower-layer",
  "tower-service",
@@ -2569,9 +2572,13 @@ version = "0.7.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "a6420f887c48417e9e86c6cf61274eb231830cccc100e49613f7952e269a1fe1"
 dependencies = [
+ "futures-channel",
+ "futures-core",
+ "futures-sink",
  "gloo-utils 0.3.0",
  "http",
  "js-sys",
+ "pin-project",
  "serde",
  "serde_json",
  "thiserror 2.0.21",
@@ -5744,6 +5751,16 @@ name = "scormcraft-icons"
 version = "0.2.8"
 
 [[package]]
+name = "scormcraft-live"
+version = "0.2.8"
+dependencies = [
+ "chrono",
+ "scormcraft-core",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "scormcraft-lti"
 version = "0.2.8"
 dependencies = [
@@ -5874,6 +5891,7 @@ dependencies = [
  "scormcraft-core",
  "scormcraft-export",
  "scormcraft-i18n",
+ "scormcraft-live",
  "scormcraft-lti",
  "scormcraft-pptx",
  "scormcraft-scorm",
@@ -5887,6 +5905,7 @@ dependencies = [
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-tungstenite",
  "tokio-util",
  "tower",
  "tower-http 0.7.1",
@@ -5961,6 +5980,7 @@ dependencies = [
  "scormcraft-fonts",
  "scormcraft-i18n",
  "scormcraft-icons",
+ "scormcraft-live",
  "scormcraft-platform",
  "scormcraft-player",
  "scormcraft-player-ui",
@@ -7045,6 +7065,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tokio-tungstenite"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "8f72a05e828585856dacd553fba484c242c46e391fb0e58917c942ee9202915c"
+dependencies = [
+ "futures-util",
+ "log",
+ "tokio",
+ "tungstenite 0.29.0",
+]
+
+[[package]]
 name = "tokio-util"
 version = "0.7.20"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -7341,6 +7373,22 @@ dependencies = [
  "sha1",
  "thiserror 2.0.21",
  "utf-8",
+]
+
+[[package]]
+name = "tungstenite"
+version = "0.29.0"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c01152af293afb9c7c2a57e4b559c5620b421f6d133261c60dd2d0cdb38e6b8"
+dependencies = [
+ "bytes",
+ "data-encoding",
+ "http",
+ "httparse",
+ "log",
+ "rand 0.9.5",
+ "sha1",
+ "thiserror 2.0.21",
 ]
 
 [[package]]

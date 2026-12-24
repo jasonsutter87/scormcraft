@@ -34,6 +34,7 @@ pub fn TopBar() -> Element {
             button { r#type: "button", class: "topbar-menu", onclick: move |_| ui.backstage.set(true), {tr("File")} }
             TitleField {}
             SaveText {}
+            crate::editor::live::PeopleHere {}
             span { class: "studio-spacer" }
             Tool { icon: "undo", title: tr("Undo (⌘Z)"), disabled: !can_undo, onclick: move |_| doc.undo() }
             Tool { icon: "redo", title: tr("Redo (⇧⌘Z)"), disabled: !can_redo, onclick: move |_| doc.redo() }
