@@ -78,12 +78,13 @@ fn plays(top: &Block) -> Vec<Plays<'_>> {
 /// `seconds` is how long a slide without narration stays, if the person said.
 pub fn prepare(mut course: Course, lengths: &HashMap<MediaSrc, f64>, burn_captions: bool, seconds: Option<f64>, choices: &Choices) -> Plan {
     let scored = choices.answers_any(&course);
-    if scored {
-        answers::settle(&mut course);
-    }
+    let unanswered = if scored { answers::settle(&mut course) } else { Default::default() };
     let words = words(&course);
     let last = course.slides().last().map(|s| s.id().clone());
     let mut plan = Plan { stays: HashMap::new(), skip: Vec::new(), acts: HashMap::new(), notes: Vec::new(), course: course.clone() };
+    if !unanswered.is_empty() {
+        plan.notes.push(format!("The questions on {} slides are shown but not answered: the course draws too many questions for one video.", unanswered.len()));
+    }
     course.navigation.mode = NavigationMode::Free;
     course.navigation.video_guard = VideoGuard::Off;
     let player = course.player.get_or_insert_with(PlayerConfig::default);
@@ -110,7 +111,8 @@ pub fn prepare(mut course: Course, lengths: &HashMap<MediaSrc, f64>, burn_captio
             from_the_web += slide.all_blocks().iter().filter(|b| matches!(&b.kind, BlockKind::Embed { .. }) || matches!(&b.kind, BlockKind::Video { provider, .. } if *provider != VideoProvider::SelfHosted)).count();
             let mut stay = pace(slide, lengths, words.get(slide.id()).copied().unwrap_or(0), seconds, scored);
             let seen = slide.base.timeline.as_ref().map_or(0.0, |t| t.duration);
-            if let Some((acts, until)) = answers::acts(slide, &course.question_pools, choices, seen, Some(slide.id()) == last.as_ref()) {
+            let acts = (!unanswered.contains(slide.id())).then(|| answers::acts(slide, &course.question_pools, choices, seen, Some(slide.id()) == last.as_ref())).flatten();
+            if let Some((acts, until)) = acts {
                 // The slide goes on by itself only if what is done doesn't.
                 stay = stay.max(until);
                 slide.base.advance_delay_ms = (stay - seen).round() as u64;

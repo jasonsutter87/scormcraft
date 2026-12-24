@@ -2373,7 +2373,12 @@ async fn a_course_shared_by_link_plays_one_version_to_anyone() {
         assert_eq!(c.send(open(format!("{at}{no}"))).await.status, StatusCode::NOT_FOUND, "{no}");
     }
     assert_eq!(c.send(open(at.trim_end_matches('/').to_owned())).await.headers["location"], at.as_str());
+    let part = c.send(Request::get(format!("{at}{}", paths[0])).header("range", "bytes=-3").body(Body::empty()).unwrap()).await;
+    assert_eq!((part.status, part.bytes.as_ref()), (StatusCode::PARTIAL_CONTENT, &PNG[PNG.len() - 3..]));
     // The studio's own pages keep their protection.
+    for studio in ["/play/", "/play//x"] {
+        assert_eq!(c.send(open(studio.into())).await.headers["x-frame-options"], "DENY", "{studio}");
+    }
     assert_eq!(c.send(open("/healthz".into())).await.headers["x-frame-options"], "DENY");
 
     // The picture is only in the published version now: it can't be deleted.

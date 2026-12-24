@@ -61,8 +61,11 @@ pub async fn put(
         None => s.db.get_course(&tenant, &course).await?.revision,
     };
     // One that the player would refuse to open is refused here, with the reason.
-    checked(s.db.get_revision(&tenant, &course, revision).await?).await?;
-    let p = s.db.publish(&tenant, &course, revision, &scormcraft_auth::new_session_token(), &authed.user.id).await?;
+    let shown = checked(s.db.get_revision(&tenant, &course, revision).await?).await?;
+    let media = scormcraft_store::cpu(move || scormcraft_export::media_refs(&shown).iter().map(|m| m.as_str().to_owned()).collect::<Vec<_>>())
+        .await
+        .map_err(|e| crate::error::ApiError::Internal(e.to_string()))?;
+    let p = s.db.publish(&tenant, &course, revision, &scormcraft_auth::new_session_token(), &authed.user.id, &media).await?;
     Ok(Json(PublicationState { publication: Some(info(p)) }))
 }
 
@@ -128,7 +131,7 @@ async fn serve(s: &AppState, ip: &str, token: &str, path: &str, headers: &Header
     if let Some(name) = path.strip_prefix("media/") {
         // Only what the published version uses: not a key to the
         // organisation's other files.
-        if !crate::review::used_media(s, &p.tenant_id, &p.course_id, p.revision).await?.contains(path) {
+        if !s.db.publication_uses(&p.tenant_id, &p.course_id, path).await? {
             return Ok(None);
         }
         return crate::assets::media_file(s, &p.tenant_id, name, headers).await.map(Some);

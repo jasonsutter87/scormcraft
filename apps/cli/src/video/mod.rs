@@ -193,7 +193,7 @@ pub fn make(course: &Course, media: Vec<(MediaSrc, Vec<u8>)>, player: &[(String,
     let taped = recorder.play(&plan, progress)?;
     let mut warnings = plan.notes;
     let missed: Vec<Id> = recorder.tab.eval(None, "__scormcraftVideo.missed()")?;
-    let name = |id: &Id| plan.course.find_slide(id).map_or_else(|| id.to_string(), |s| format!("\"{}\"", s.base.name));
+    let name = |id: &Id| plan.course.find_slide(id).map_or_else(|| id.to_string(), |s| format!("\"{}\"", answers::one_line(&s.base.name)));
     if !missed.is_empty() {
         warnings.push(format!("What you chose couldn't be done on {}, so the course went on without it.", missed.iter().take(3).map(name).collect::<Vec<_>>().join(", ")));
     }
@@ -206,7 +206,7 @@ pub fn make(course: &Course, media: Vec<(MediaSrc, Vec<u8>)>, player: &[(String,
     }
     let unseen: Vec<&str> = plan.course.slides().filter(|s| !plan.skip.contains(s.id()) && !taped.slides.iter().any(|(id, _)| id == s.id())).map(|s| s.base.name.as_str()).collect();
     if !unseen.is_empty() {
-        let named: Vec<String> = unseen.iter().take(3).map(|n| format!("\"{n}\"")).collect();
+        let named: Vec<String> = unseen.iter().take(3).map(|n| format!("\"{}\"", answers::one_line(n))).collect();
         warnings.push(format!(
             "{} slide{} not in the video, because the course only goes there when a learner chooses to: {}{}.",
             unseen.len(),

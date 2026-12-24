@@ -6,7 +6,7 @@
 //! them to the real player as a learner would, so its message, its score and
 //! where it goes next are what a learner sees.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
 use scormcraft_core::schema::{Block, BlockKind, ButtonActionType, Course, HotspotActionType, Question, QuestionKind, QuestionPool, Slide, SlideKind, Trigger, TriggerAction, TriggerEvent};
 use scormcraft_core::Id;
@@ -64,19 +64,25 @@ pub struct Decision {
     pub options: Vec<(Id, String)>,
 }
 
+/// Text from a course on one line, to be shown to a person: nothing in it can
+/// move the cursor, set the clipboard or do anything else a terminal obeys.
+pub fn one_line(text: &str) -> String {
+    scormcraft_core::text::clean_text(text).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// The decisions a learner takes in `course`, in order: which choice to pick
 /// in each multiple-choice question, and which object to click on a slide
 /// where more than one leads somewhere or sets something.
 pub fn decisions(course: &Course) -> Vec<Decision> {
     let lang = course.metadata.language.as_str();
-    let words = |t: Option<&str>| t.map(|t| t.split_whitespace().collect::<Vec<_>>().join(" ")).filter(|t| !t.is_empty());
+    let words = |t: Option<&str>| t.map(one_line).filter(|t| !t.is_empty());
     let mut out = Vec::new();
     for slide in course.slides() {
         if let SlideKind::Quiz { question } = &slide.kind {
             if let QuestionKind::MultipleChoice { choices, .. } = &question.kind {
                 out.push(Decision {
                     id: question.base.id.clone(),
-                    slide: slide.base.name.clone(),
+                    slide: one_line(&slide.base.name),
                     question: Some(words(question.base.prompt.resolve(lang, lang)).unwrap_or_default()),
                     options: choices.iter().map(|c| (c.id.clone(), words(c.text.resolve(lang, lang)).unwrap_or_else(|| "?".into()))).collect(),
                 });
@@ -94,11 +100,11 @@ pub fn decisions(course: &Course) -> Vec<Decision> {
                     _ => None,
                 };
                 let name = own.or_else(|| words(b.base.name.as_deref())).unwrap_or_else(|| leads.to_string());
-                options.push((b.id().clone(), if to.is_empty() { name } else { format!("{name} → {to}") }));
+                options.push((b.id().clone(), if to.is_empty() { name } else { format!("{name} → {}", one_line(&to)) }));
             });
         }
         if options.len() > 1 {
-            out.push(Decision { id: slide.id().clone(), slide: slide.base.name.clone(), question: None, options });
+            out.push(Decision { id: slide.id().clone(), slide: one_line(&slide.base.name), question: None, options });
         }
     }
     out
@@ -155,6 +161,10 @@ pub enum Do {
     GoOn,
 }
 
+/// Most the questions given to slides that draw them may add up to. Written
+/// out, that is: in memory they take a few times more.
+const MAX_DRAWN_BYTES: usize = 32 * 1024 * 1024;
+
 /// Between one thing and the next, in ms.
 const NEXT_MS: f64 = 450.0;
 /// From the answer being whole to it being sent.
@@ -170,9 +180,21 @@ const GRACE_MS: f64 = 700.0;
 /// Get `course` ready to be answered: every question can be tried once, so a
 /// wrong answer is told and gone on from; and a slide that draws questions
 /// has the first ones of its pool, in order, that no slide before it had.
-pub fn settle(course: &mut Course) {
+///
+/// Each such slide gets questions of its own, so a small course whose many
+/// slides draw on one big pool could fill the memory. Past
+/// [`MAX_DRAWN_BYTES`] slides are left as they are, and returned: their
+/// questions are shown, not answered.
+pub fn settle(course: &mut Course) -> HashSet<Id> {
+    settle_within(course, MAX_DRAWN_BYTES)
+}
+
+fn settle_within(course: &mut Course, mut room: usize) -> HashSet<Id> {
+    let mut left = HashSet::new();
     let mut taken: HashMap<Id, usize> = HashMap::new();
     let pools = std::mem::take(&mut course.question_pools);
+    let size = |q: &Question| serde_json::to_vec(q).map_or(usize::MAX, |v| v.len());
+    let sizes: HashMap<Id, Vec<usize>> = pools.iter().map(|p| (p.id.clone(), p.questions.iter().map(size).collect())).collect();
     for scene in &mut course.scenes {
         for slide in &mut scene.slides {
             match &mut slide.kind {
@@ -181,6 +203,12 @@ pub fn settle(course: &mut Course) {
                     let Some(pool) = pools.iter().find(|p| &p.id == pool_id) else { continue };
                     let from = taken.entry(pool.id.clone()).or_default();
                     let n = (pool.draw_count as usize).min(pool.questions.len());
+                    let bytes = sizes[&pool.id].iter().cycle().skip(*from).take(n).fold(0usize, |a, b| a.saturating_add(*b));
+                    if bytes > room {
+                        left.insert(slide.base.id.clone());
+                        continue;
+                    }
+                    room -= bytes;
                     // Past the end of the pool it starts again, as copies of
                     // their own: an answer belongs to one question.
                     let again = *from + n > pool.questions.len();
@@ -201,6 +229,15 @@ pub fn settle(course: &mut Course) {
             }
         }
     }
+    if !left.is_empty() {
+        // The slides above may hold these questions already, and an id is
+        // used once in a course. Nothing answers these, so any id will do.
+        for mut pool in pools {
+            pool.questions.iter_mut().for_each(|q| q.base.id = Id::new());
+            course.question_pools.push(pool);
+        }
+    }
+    left
 }
 
 /// What is done on `slide`, which has been seen after `seen` ms, and when the
@@ -459,7 +496,7 @@ mod tests {
         let tf = |n: u8| json!({ "id": id(n), "prompt": { "en": "Q" }, "type": "true-false", "correctAnswer": true });
         let pool = |n: u8| json!({ "id": id(n), "name": "P", "type": "quiz-pool", "poolId": id(60) });
         let mut c = course(json!([pool(1), pool(2)]), json!({ "questionPools": [{ "id": id(60), "name": "P", "questions": [tf(51), tf(52), tf(53)], "drawCount": 2 }] }));
-        settle(&mut c);
+        assert!(settle(&mut c).is_empty());
         let asked: Vec<Vec<Id>> = c.question_pools.iter().map(|p| p.questions.iter().map(|q| q.base.id.clone()).collect()).collect();
         assert_eq!(asked[0].iter().map(Id::as_str).collect::<Vec<_>>(), [id(51), id(52)]);
         // One is left, so the second slide's are copies.
@@ -471,6 +508,32 @@ mod tests {
         let what: Vec<&str> = acts.iter().map(|a| match a.what { Do::Check { .. } => "check", Do::Submit { .. } => "submit", Do::GoOn => "on", _ => "?" }).collect();
         assert_eq!(what, ["check", "submit", "on", "check", "submit"], "on from the first, not from the end of the course");
         assert!(acts.windows(2).all(|w| w[0].at < w[1].at));
+    }
+
+    #[test]
+    fn many_slides_drawing_on_one_pool_dont_fill_the_memory() {
+        let tf = |n: u8| json!({ "id": id(n), "prompt": { "en": "Q".repeat(500) }, "type": "true-false", "correctAnswer": true });
+        let pool = |n: u8| json!({ "id": id(n), "name": "P", "type": "quiz-pool", "poolId": id(60) });
+        let mut c = course(json!([pool(1), pool(2), pool(3)]), json!({ "questionPools": [{ "id": id(60), "name": "P", "questions": [tf(51), tf(52)], "drawCount": 2 }] }));
+        let left = settle_within(&mut c, 2_500);
+        assert_eq!(left, HashSet::from([Id::try_from(id(2)).unwrap(), Id::try_from(id(3)).unwrap()]));
+        assert_eq!(c.question_pools.len(), 2, "the first slide's own, and the one the others still draw from");
+        Course::from_json(&serde_json::to_string(&c).unwrap()).unwrap();
+    }
+
+    #[test]
+    fn what_can_be_chosen_is_listed_as_plain_text() {
+        let esc = "\u{1b}]52;c;aGk=\u{7}\u{1b}[2J";
+        let c = course(
+            json!([{ "id": id(1), "name": format!("One{esc}\nTwo"), "type": "quiz",
+                "question": { "id": id(50), "prompt": { "en": format!("Q{esc}?") }, "type": "multiple-choice",
+                    "choices": [{ "id": id(51), "text": { "en": format!("A{esc}") }, "correct": true }, { "id": id(52), "text": { "en": "B" }, "correct": false }] } }]),
+            json!({}),
+        );
+        let d = decisions(&c).remove(0);
+        let all = format!("{}{}{}", d.slide, d.question.unwrap(), d.options[0].1);
+        assert!(!all.chars().any(char::is_control), "{all:?}");
+        assert!(d.slide.starts_with("One") && d.slide.ends_with(" Two"));
     }
 
     #[test]

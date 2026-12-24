@@ -8,12 +8,17 @@ use std::pin::Pin;
 
 use async_trait::async_trait;
 use scormcraft_core::is_safe_asset_path;
-use tokio::io::{AsyncRead, AsyncWriteExt};
+use tokio::io::{AsyncRead, AsyncSeek, AsyncWriteExt};
 
 use crate::{Result, StoreError};
 
+/// Bytes that can be read from anywhere in them, so the end of a big file
+/// costs no more than its start.
+pub trait BlobRead: AsyncRead + AsyncSeek + Send {}
+impl<T: AsyncRead + AsyncSeek + Send> BlobRead for T {}
+
 /// A blob's bytes, read on demand.
-pub type BlobReader = Pin<Box<dyn AsyncRead + Send>>;
+pub type BlobReader = Pin<Box<dyn BlobRead>>;
 
 #[async_trait]
 pub trait BlobStore: Send + Sync {

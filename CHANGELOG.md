@@ -25,6 +25,10 @@ Courses in every language, with a picker for learners and a voice for each, and 
 - **A review document stops adding slide pictures at 256 MB** and says how many it left out, so a course with thousands of picture-filled layers can't use up the computer's memory.
 - **The player works in a sandboxed frame** without an error about offline support.
 
+### Security
+
+- **Hardening** of the new sharing and video features before their first release: jumping to the end of a large media file no longer makes the server read all of it, and limits and checks on what a course can make the video export and the command line do.
+
 ## [0.2.7] - 2026-12-23
 
 Two fixes: courses that stopped when an answer changed slide, and Copy buttons that copied nothing on Windows.

@@ -437,11 +437,15 @@ impl SlideAudio {
     }
 
     /// Take out what is in `locale` alone: its recording and subtitles.
-    pub fn forget(&mut self, locale: &LocaleKey) {
+    /// `own` is the course's own language.
+    pub fn forget(&mut self, locale: &LocaleKey, own: &LocaleKey) {
         let had = self.src.remove(locale).is_some();
-        if self.lengths.remove(locale).is_none() && had && !self.src.is_empty() {
-            // It was the course's own: another language's is heard now.
-            self.duration_ms = self.src.keys().find_map(|l| self.lengths.get(l)).copied().or(self.duration_ms);
+        self.lengths.remove(locale);
+        if had && !self.src.contains_key(own) {
+            // With none in the course's own, the first there is is heard.
+            if let Some(ms) = self.src.keys().next().and_then(|l| self.lengths.get(l)) {
+                self.duration_ms = Some(*ms);
+            }
         }
         self.captions.remove(locale);
         self.generated.remove(locale);

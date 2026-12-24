@@ -425,7 +425,7 @@ pub async fn session(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(tok
 }
 
 /// The `media/<file>` paths one revision of a course uses.
-pub(crate) async fn used_media(s: &AppState, tenant: &Id, course: &Id, revision: u64) -> ApiResult<std::sync::Arc<std::collections::HashSet<String>>> {
+async fn used_media(s: &AppState, tenant: &Id, course: &Id, revision: u64) -> ApiResult<std::sync::Arc<std::collections::HashSet<String>>> {
     let key = format!("{tenant}/{course}/{revision}");
     if let Some(used) = s.review_media.get(&key) {
         return Ok(used);
