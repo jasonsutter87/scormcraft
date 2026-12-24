@@ -1,6 +1,6 @@
 import { createServer, Server } from 'http';
-import { createSign, generateKeyPairSync, KeyObject, randomUUID } from 'crypto';
-import { APIRequestContext, Page, request } from '@playwright/test';
+import { createPublicKey, createSign, createVerify, generateKeyPairSync, KeyObject, randomUUID } from 'crypto';
+import { APIRequestContext, FrameLocator, Page, request } from '@playwright/test';
 import { test, expect, fixture, importCourse, sample } from './helpers';
 import { BASE } from '../playwright.config';
 
@@ -31,11 +31,49 @@ class Lms {
   meanwhile?: () => Promise<void>;
   answers: { url: string; body: string }[] = [];
   platform: any;
+  /** What was sent to the gradebook, and who is in the class. */
+  scores: any[] = [];
+  members: object[] = [];
+  /** Why this server was refused an access token. */
+  refused: unknown;
+
+  /** An access token, for a request signed with a key the tool lists. */
+  async letIn(form: URLSearchParams): Promise<object> {
+    const [head, claims, signature] = form.get('client_assertion')!.split('.');
+    const read = (part: string) => JSON.parse(Buffer.from(part, 'base64url').toString());
+    const { keys } = await (await fetch(this.platform.toolKeysUrl)).json();
+    const jwk = keys.find((k: any) => k.kid === read(head).kid);
+    expect(createVerify('RSA-SHA256').update(`${head}.${claims}`).verify(createPublicKey({ key: jwk, format: 'jwk' }), signature, 'base64url')).toBe(true);
+    expect(read(claims)).toMatchObject({ iss: 'tool', sub: 'tool', aud: `${this.at}/token` });
+    expect(form.get('client_assertion_type')).toBe('urn:ietf:params:oauth:client-assertion-type:jwt-bearer');
+    return { access_token: `for ${form.get('scope')!.split('/').pop()}`.replace(' ', '-'), token_type: 'bearer', expires_in: 3600 };
+  }
+
+  async service(path: string, auth: string | undefined, body: string): Promise<[number, object]> {
+    if (path === '/token') {
+      try {
+        return [200, await this.letIn(new URLSearchParams(body))];
+      } catch (e) {
+        this.refused = e;
+        return [400, {}];
+      }
+    }
+    if (path === '/column/scores' && auth === 'Bearer for-score') return [200, this.scores.push(JSON.parse(body)) && {}];
+    if (path === '/members' && auth === 'Bearer for-contextmembership.readonly') return [200, { members: this.members }];
+    return [401, {}];
+  }
 
   async start() {
     this.server = createServer(async (req, res) => {
       const url = new URL(req.url!, this.at);
       if (url.pathname === '/keys') return res.setHeader('content-type', 'application/json').end(JSON.stringify({ keys: this.listed.map((k) => k.jwk) }));
+      if (['/token', '/column/scores', '/members'].includes(url.pathname)) {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        const [status, answer] = await this.service(url.pathname, req.headers.authorization, body);
+        res.statusCode = status;
+        return res.setHeader('content-type', 'application/json').end(JSON.stringify(answer));
+      }
       res.setHeader('content-type', 'text/html');
       if (url.pathname === '/auth') {
         const meanwhile = this.meanwhile;
@@ -107,6 +145,15 @@ async function published(): Promise<string> {
   return id;
 }
 
+/** Go to the question and answer it. */
+async function answer(course: FrameLocator, choice: 'True' | 'False') {
+  await course.getByRole('button', { name: /^Next/ }).click();
+  const quiz = course.getByRole('region', { name: 'Questions' });
+  await quiz.getByText(choice, { exact: true }).click();
+  await quiz.getByRole('button', { name: 'Submit' }).click();
+  await course.getByRole('alertdialog').getByRole('button', { name: 'Continue' }).click();
+}
+
 /** What the server has for the learner in the frame. */
 async function kept(page: Page): Promise<any> {
   const at = page.frames().find((f) => f.url().includes('/play/'))!.url();
@@ -117,11 +164,7 @@ test('a learner opens a course in their LMS, and comes back to where they were',
   const id = await published();
   let course = await lms.open(page, id);
   await expect(course.getByText('1 / 2')).toBeVisible();
-  await course.getByRole('button', { name: /^Next/ }).click();
-  const quiz = course.getByRole('region', { name: 'Questions' });
-  await quiz.getByText('False', { exact: true }).click();
-  await quiz.getByRole('button', { name: 'Submit' }).click();
-  await course.getByRole('alertdialog').getByRole('button', { name: 'Continue' }).click();
+  await answer(course, 'False');
   await expect.poll(() => kept(page)).toMatchObject({ completed: true, passed: true, score: 100 });
 
   // Another day.
@@ -234,4 +277,50 @@ test('an LMS is connected from the studio, and a course linked to it', async ({ 
   await card.getByRole('button', { name: 'Disconnect…' }).click();
   await card.getByRole('button', { name: /^Disconnect Night school/ }).click();
   await expect(card).toHaveCount(0);
+});
+
+test('a finished learner’s score reaches the gradebook, and the class shows it', async ({ page, crashes }) => {
+  const id = await published();
+  lms.tamper = (c) => {
+    c['https://purl.imsglobal.org/spec/lti-ags/claim/endpoint'] = { scope: ['https://purl.imsglobal.org/spec/lti-ags/scope/score'], lineitem: `${lms.at}/column` };
+    c['https://purl.imsglobal.org/spec/lti-nrps/claim/namesroleservice'] = { context_memberships_url: `${lms.at}/members`, service_versions: ['2.0'] };
+    c[`${LTI}context`] = { id: 'c1', title: 'Night class' };
+  };
+  lms.members = [
+    { user_id: 'tess-7', name: 'Tess', roles: [`${ROLE}Learner`], status: 'Active' },
+    { user_id: 'omar-1', name: 'Omar', roles: [`${ROLE}Learner`], status: 'Active' },
+    { user_id: 'head-1', name: 'Ms Head', roles: [`${ROLE}Instructor`], status: 'Active' },
+  ];
+  await answer(await lms.open(page, id), 'False');
+  await expect.poll(() => kept(page)).toMatchObject({ completed: true });
+
+  // Finished before the LMS let this server in: it waits, and the page says so.
+  await page.goto('/lms');
+  const card = page.getByRole('region', { name: 'School' });
+  const count = card.getByRole('button', { name: /^1 started, 1 finished, Night class/ });
+  await count.click();
+  await expect(card.getByText('Fill in the access token URL to send grades')).toBeVisible();
+  await expect(card.getByRole('row', { name: 'Tess Finished 100% Waiting to be sent' })).toBeVisible();
+  await expect(card.getByRole('row')).toHaveCount(2);
+  expect(lms.scores).toEqual([]);
+
+  await card.getByRole('textbox', { name: /^Access token URL/ }).fill(`${lms.at}/token`);
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByText('Saved.')).toBeVisible();
+  await expect.poll(() => lms.scores, { timeout: 10_000 }).toMatchObject([{ userId: 'tess-7', scoreGiven: 100, scoreMaximum: 100, activityProgress: 'Completed', gradingProgress: 'FullyGraded' }]);
+  expect(lms.refused).toBeUndefined();
+
+  await page.reload();
+  await count.click();
+  await expect(card.getByRole('row', { name: 'Tess Finished 100% Sent' })).toBeVisible();
+  await expect(card.getByRole('row', { name: 'Omar Not started' })).toBeVisible();
+  await expect(card.getByText('Ms Head')).toHaveCount(0);
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+
+  // Someone else, whose score goes as soon as they finish.
+  lms.user = { sub: 'omar-1', name: 'Omar' };
+  await answer(await lms.open(page, id), 'True');
+  await expect.poll(() => lms.scores, { timeout: 10_000 }).toHaveLength(2);
+  expect(lms.scores[1]).toMatchObject({ userId: 'omar-1', scoreGiven: 0 });
+  expect(crashes).toEqual([]);
 });

@@ -156,6 +156,8 @@ pub async fn update(
 ) -> ApiResult<Json<LtiPlatformInfo>> {
     authed.require(&s, &tenant, Permission::ManageMembers).await?;
     let changed = s.db.update_lti_platform(&tenant, &platform, checked(req, s.config.lti_private)?).await.map_err(refused)?;
+    // What didn't reach the LMS may do so now.
+    s.grades_due.notify_one();
     Ok(Json(info(&s, changed)))
 }
 

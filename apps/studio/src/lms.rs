@@ -241,7 +241,7 @@ fn Class(tenant: Id, lms: Id, class: LtiClassInfo, grades: bool) -> Element {
         spawn(async move { who.set(Some(api::lms_class(&tenant, &lms, &id).await.map_err(|e| e.describe()))) });
     };
     let name = class.title.clone().map_or_else(|| class.course_title.clone(), |t| format!("{t} · {}", class.course_title));
-    let count = trf!("{finished} of {started} finished", finished = class.finished, started = class.started);
+    let count = trf!("{started} started, {finished} finished", finished = class.finished, started = class.started);
     rsx! {
         li {
             div { class: "lms-head",
