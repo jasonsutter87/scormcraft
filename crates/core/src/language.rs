@@ -227,9 +227,13 @@ mod tests {
         assert_eq!(heard("fr"), ("media/en.mp3".into(), Some(4_000.0), 0, "Hello".into()), "the course's own, not the first there is");
 
         let mut only = c.scenes[0].slides[0].base.audio.clone().unwrap();
-        only.forget(&key("fr"));
+        only.forget(&key("fr"), &key("en"));
         assert_eq!(only.duration_ms, Some(4_000.0), "there was nothing in French");
-        only.forget(&key("en"));
+        let mut untimed = only.clone();
+        untimed.src.insert(key("de"), src("media/de.mp3"));
+        untimed.forget(&key("de"), &key("en"));
+        assert_eq!(untimed.duration_ms, Some(4_000.0), "the course's own is still there");
+        only.forget(&key("en"), &key("en"));
         assert_eq!((only.src.len(), only.duration_ms), (1, Some(6_000.0)), "the Spanish one is heard now");
 
         let spanish = c.with_language(key("es")).unwrap();

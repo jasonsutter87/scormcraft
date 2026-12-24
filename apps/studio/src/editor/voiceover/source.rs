@@ -84,11 +84,11 @@ fn RemoveButton() -> Element {
         button { r#type: "button", class: "studio-button ghost small", title: tr("Take the voiceover and its subtitles off this slide (Undo brings them back)"),
             onclick: move |_| {
                 vo.pause();
-                let locale = vo.locale.peek().clone();
+                let (locale, own) = (vo.locale.peek().clone(), doc.course.peek().metadata.language.clone());
                 edit_audio(doc, "remove", |a| {
                     // The other languages keep theirs.
                     if let Some(audio) = a {
-                        audio.forget(&locale);
+                        audio.forget(&locale, &own);
                         if audio.src.is_empty() {
                             *a = None;
                         }
