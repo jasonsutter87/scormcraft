@@ -8,7 +8,7 @@ in a class has finished.
 It needs a SCORMCraft server that learners can reach over HTTPS, with
 `SCORMCRAFT_PUBLIC_URL` set to its address. The desktop app can't do it.
 
-What it doesn't do yet: let a teacher pick a course from inside the LMS (#102).
+Teachers can pick a course from inside the LMS, without copying a link.
 
 > SCORMCraft has been tested with a stand-in LMS, **not yet with any of these**.
 > The addresses given for Canvas and Schoology are from their developer
@@ -35,7 +35,21 @@ What it doesn't do yet: let a teacher pick a course from inside the LMS (#102).
    connection says **Ready**.
 4. Publish a course under **File › Export › Share by link**, and copy its
    **Link for your LMS**. That is the address (target link URI, tool URL) of the
-   link you make in the LMS, one for each course.
+   link you make in the LMS, one for each course. If your LMS supports *Deep
+   Linking*, teachers can pick the course from a list instead: see below.
+
+## Picking a course from inside the LMS
+
+This is *Deep Linking* (once *Content-Item*). Turn it on for the tool in your
+LMS, with the **redirect URL** as the address it opens. When a teacher adds the
+tool, SCORMCraft lists the organisation's published courses, and **Add** makes
+the link. For a course with questions it also asks for a column in the
+gradebook, out of 100.
+
+- **Anyone the LMS lets add content** sees the titles of all your published
+  courses. Learners are turned away.
+- **The list is of courses published now.** If one is missing, publish it.
+- **Choose within an hour**, or the LMS may refuse the choice.
 
 ## Grades and class lists
 
@@ -51,8 +65,9 @@ and the LMS has to allow them, by these names:
   course again, the gradebook keeps their best. A course that scores nothing is
   sent as completed, without a score.
 - **A teacher's own attempts** are never sent.
-- **The link needs a column in the gradebook.** SCORMCraft doesn't make one: in
-  the LMS, make the link an assignment or a graded activity.
+- **The link needs a column in the gradebook.** Picking the course from inside the
+  LMS asks for one. For a link made by hand, make it an assignment or a graded
+  activity in the LMS.
 - **When the LMS can't be reached**, a grade is tried again for about four days.
   After that, saving the connection tries again.
 - **To see a class**, open **Account › LMS connections** and choose the count
@@ -76,6 +91,8 @@ and the LMS has to allow them, by these names:
    - Access token URL: your Canvas address, then `/login/oauth2/token`
 4. For grades, turn on the two scopes above on the LTI key, and add the course
    as an **assignment** with the submission type *External Tool*.
+5. To pick courses, give the key the placements *Assignment Selection* and *Link
+   Selection*, with the message type `LtiDeepLinkingRequest`.
 
 Canvas's beta and test sites use `sso.beta.` and `sso.test.` addresses.
 
@@ -91,6 +108,8 @@ Canvas's beta and test sites use `sso.beta.` and `sso.test.` addresses.
 3. For grades and class lists, allow **IMS LTI Assignment and Grade Services**
    and **IMS LTI Names and Role Provisioning** under the tool's services, and
    let it accept grades.
+4. To pick courses, tick **Supports Deep Linking (Content-Item Message)** and give
+   the redirect URL as the content selection URL.
 
 ## Blackboard
 

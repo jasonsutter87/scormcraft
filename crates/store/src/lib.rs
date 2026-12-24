@@ -32,7 +32,7 @@ pub use db::Database;
 pub use lti::{
     DueGrade, GradeState, LtiClass, LtiLearner, LtiLogin, LtiPlatform, LtiProgress, LtiServices, LtiSession, LtiStore, NewLtiPlatform, MAX_LTI_PLATFORMS,
 };
-pub use publications::{Publication, PublicationStore};
+pub use publications::{NewVersion, Publication, PublicationStore, PublishedCourse};
 pub use retention::{RetentionPolicy, RevisionMeta};
 pub use reviews::{Author, Comment, CommentCounts, NewComment, NewReviewLink, ReactionTally, ReviewLink, MAX_REACTIONS_PER_COURSE, MAX_REACTIONS_PER_PERSON, ReviewStore};
 pub use tenants::{Tenant, TenantStore};

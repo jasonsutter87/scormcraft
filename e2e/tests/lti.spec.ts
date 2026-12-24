@@ -34,17 +34,24 @@ class Lms {
   /** What was sent to the gradebook, and who is in the class. */
   scores: any[] = [];
   members: object[] = [];
+  /** The answers to a teacher picking a course. */
+  picked: any[] = [];
   /** Why this server was refused an access token. */
   refused: unknown;
 
-  /** An access token, for a request signed with a key the tool lists. */
-  async letIn(form: URLSearchParams): Promise<object> {
-    const [head, claims, signature] = form.get('client_assertion')!.split('.');
+  /** What the claims of a token say, once it checks against a key the tool lists. */
+  async signed(token: string): Promise<any> {
+    const [head, claims, signature] = token.split('.');
     const read = (part: string) => JSON.parse(Buffer.from(part, 'base64url').toString());
     const { keys } = await (await fetch(this.platform.toolKeysUrl)).json();
     const jwk = keys.find((k: any) => k.kid === read(head).kid);
     expect(createVerify('RSA-SHA256').update(`${head}.${claims}`).verify(createPublicKey({ key: jwk, format: 'jwk' }), signature, 'base64url')).toBe(true);
-    expect(read(claims)).toMatchObject({ iss: 'tool', sub: 'tool', aud: `${this.at}/token` });
+    return read(claims);
+  }
+
+  /** An access token, for a request signed with a key the tool lists. */
+  async letIn(form: URLSearchParams): Promise<object> {
+    expect(await this.signed(form.get('client_assertion')!)).toMatchObject({ iss: 'tool', sub: 'tool', aud: `${this.at}/token` });
     expect(form.get('client_assertion_type')).toBe('urn:ietf:params:oauth:client-assertion-type:jwt-bearer');
     return { access_token: `for ${form.get('scope')!.split('/').pop()}`.replace(' ', '-'), token_type: 'bearer', expires_in: 3600 };
   }
@@ -75,6 +82,12 @@ class Lms {
         return res.setHeader('content-type', 'application/json').end(JSON.stringify(answer));
       }
       res.setHeader('content-type', 'text/html');
+      if (url.pathname === '/picked') {
+        let body = '';
+        for await (const chunk of req) body += chunk;
+        this.picked.push(await this.signed(new URLSearchParams(body).get('JWT')!).catch((e) => ({ error: String(e) })));
+        return res.end('<p>Back in the LMS</p>');
+      }
       if (url.pathname === '/auth') {
         const meanwhile = this.meanwhile;
         this.meanwhile = undefined;
@@ -322,5 +335,54 @@ test('a finished learner’s score reaches the gradebook, and the class shows it
   await answer(await lms.open(page, id), 'True');
   await expect.poll(() => lms.scores, { timeout: 10_000 }).toHaveLength(2);
   expect(lms.scores[1]).toMatchObject({ userId: 'omar-1', scoreGiven: 0 });
+  expect(crashes).toEqual([]);
+});
+
+test('a teacher picks a course from inside the LMS', async ({ page, crashes }) => {
+  const DL = 'https://purl.imsglobal.org/spec/lti-dl/claim/';
+  const quiz = await published();
+  const plain = sample('customer-service');
+  plain.metadata.title.en = 'No <b>questions</b> & "quotes"';
+  plain.scenes = [{ ...plain.scenes[0], slides: [plain.scenes[0].slides[0]] }];
+  delete plain.scenes[0].slides[0].completionRule;
+  const read = await importCourse(plain);
+  expect((await api.put(`courses/${read}/publication`, { data: {} })).status()).toBe(200);
+  const title = (await (await api.get(`courses/${quiz}`)).json()).course.metadata.title.en;
+
+  let roles = [`${ROLE}Instructor`];
+  const asLearner = lms.tamper;
+  const picking = (c: any) => {
+    for (const gone of ['resource_link', 'target_link_uri']) delete c[LTI + gone];
+    c[`${LTI}message_type`] = 'LtiDeepLinkingRequest';
+    c[`${LTI}roles`] = roles;
+    c[`${DL}deep_linking_settings`] = { deep_link_return_url: `${lms.at}/picked`, accept_types: ['ltiResourceLink'], accept_presentation_document_targets: ['iframe'], accept_lineitem: true, data: 'keep & return' };
+  };
+  lms.tamper = picking;
+  let frame = await lms.open(page, quiz);
+  await expect(frame.getByRole('heading', { name: 'Add a course' })).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  // Other tests' courses are listed too, some under the same title.
+  await frame.locator('li', { has: page.locator(`[id="name-${quiz}"]`) }).getByRole('button', { name: `Add ${title}` }).click();
+  await expect(frame.getByText('Back in the LMS')).toBeVisible();
+  expect(lms.picked[0]).toMatchObject({ iss: 'tool', aud: lms.at, [`${LTI}message_type`]: 'LtiDeepLinkingResponse', [`${LTI}deployment_id`]: 'd1', [`${DL}data`]: 'keep & return' });
+  const [item] = lms.picked[0][`${DL}content_items`];
+  expect(item).toEqual({ type: 'ltiResourceLink', title, url: `${BASE}/lti/course/${quiz}`, lineItem: { scoreMaximum: 100, label: title } });
+
+  // One that scores nothing gets no column, and its title is only text.
+  frame = await lms.open(page, quiz);
+  await frame.locator('li', { has: page.locator(`[id="name-${read}"]`) }).getByRole('button', { name: 'Add No <b>questions</b> & "quotes"' }).click();
+  await expect(frame.getByText('Back in the LMS')).toBeVisible();
+  expect(lms.picked[1][`${DL}content_items`]).toEqual([{ type: 'ltiResourceLink', title: 'No <b>questions</b> & "quotes"', url: `${BASE}/lti/course/${read}` }]);
+
+  frame = await lms.open(page, quiz);
+  await frame.getByRole('button', { name: 'Cancel' }).click();
+  await expect(frame.getByText('Back in the LMS')).toBeVisible();
+  expect(lms.picked[2][`${DL}content_items`]).toEqual([]);
+
+  // Not for learners; and the link that was made opens the course for them.
+  roles = [`${ROLE}Learner`];
+  await expect((await lms.open(page, quiz)).getByRole('heading', { name: 'Only a teacher can add a course' })).toBeVisible();
+  lms.tamper = asLearner;
+  await expect((await lms.open(page, item.url.split('/').pop())).getByText('1 / 2')).toBeVisible();
   expect(crashes).toEqual([]);
 });

@@ -5,15 +5,15 @@
 //! public keys, says what time it is, and keeps the one-time values (`state`
 //! and `nonce`) it gave out, which it must also use up.
 //!
-//! An LMS signs a launch as a JWT. [`signed_claims`] checks the signature and
-//! [`launch`] everything the claims have to say. A caller needs both, so
+//! An LMS signs a launch as a JWT. `signed_claims` checks the signature and
+//! `message` everything the claims have to say. A caller needs both, so
 //! [`verify`] does them in order.
 
 use aws_lc_rs::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
 use serde::Deserialize;
-use serde_json::Value;
+use serde_json::{json, Value};
 
 mod key;
 
@@ -21,6 +21,8 @@ pub use key::{KeyError, SigningKey, ASSERTION_SECONDS};
 
 /// The longest launch looked at. A real one is a few KB.
 pub const MAX_TOKEN: usize = 64 * 1024;
+/// How long, in seconds, someone may take to pick a course.
+const PICK_SECONDS: i64 = 60 * 60;
 /// How far apart, in seconds, the LMS's clock and ours may be.
 pub const SKEW: i64 = 60;
 /// The oldest a launch may be, in seconds, whatever its own expiry says.
@@ -35,6 +37,7 @@ const MAX_KEYS: usize = 50;
 const CLAIM: &str = "https://purl.imsglobal.org/spec/lti/claim/";
 const GRADES: &str = "https://purl.imsglobal.org/spec/lti-ags/claim/endpoint";
 const NAMES: &str = "https://purl.imsglobal.org/spec/lti-nrps/claim/namesroleservice";
+const PICKING: &str = "https://purl.imsglobal.org/spec/lti-dl/claim/";
 /// Leave to send scores to the gradebook, and to read the class list.
 pub const SCORE_SCOPE: &str = "https://purl.imsglobal.org/spec/lti-ags/scope/score";
 pub const NAMES_SCOPE: &str = "https://purl.imsglobal.org/spec/lti-nrps/scope/contextmembership.readonly";
@@ -69,6 +72,10 @@ pub enum LaunchError {
     MessageType,
     #[error("the launch names no link")]
     ResourceLink,
+    #[error("only a teacher can add a course")]
+    NotTeacher,
+    #[error("the LMS doesn't take links to courses here")]
+    NoLinks,
 }
 
 /// The LMS as it was registered, and the value given out at sign-in.
@@ -109,6 +116,62 @@ pub struct Launch {
     pub class_list: Option<String>,
 }
 
+/// What an LMS sends someone here for.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum Message {
+    /// To take a course.
+    Launch(Box<Launch>),
+    /// To pick one, for a link the LMS then makes (Deep Linking).
+    Pick(Pick),
+}
+
+/// A teacher who is to pick a course.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Pick {
+    pub deployment: String,
+    /// Where the choice is posted.
+    pub return_url: String,
+    /// Goes back with the choice as it came.
+    pub data: Option<String>,
+    /// Whether a column in the gradebook may be asked for.
+    pub gradebook: bool,
+}
+
+/// A course that was picked.
+#[derive(Debug, Clone, Copy)]
+pub struct Picked<'a> {
+    pub title: &'a str,
+    /// What the link opens.
+    pub url: &'a str,
+    pub scored: bool,
+}
+
+impl Pick {
+    /// The answer to the LMS: a link to `course`, or none to call it off.
+    /// `nonce` must never be used twice.
+    pub fn answer(&self, key: &SigningKey, issuer: &str, client_id: &str, course: Option<Picked>, nonce: &str, now: i64) -> Result<String, KeyError> {
+        let items: Vec<Value> = course
+            .iter()
+            .map(|c| {
+                let mut item = json!({ "type": "ltiResourceLink", "title": c.title, "url": c.url });
+                if c.scored && self.gradebook {
+                    item["lineItem"] = json!({ "scoreMaximum": 100, "label": c.title });
+                }
+                item
+            })
+            .collect();
+        let mut claims = json!({ "iss": client_id, "aud": issuer, "iat": now, "exp": now + PICK_SECONDS, "nonce": nonce });
+        claims[format!("{CLAIM}message_type")] = json!("LtiDeepLinkingResponse");
+        claims[format!("{CLAIM}version")] = json!("1.3.0");
+        claims[format!("{CLAIM}deployment_id")] = json!(self.deployment);
+        claims[format!("{PICKING}content_items")] = json!(items);
+        if let Some(d) = &self.data {
+            claims[format!("{PICKING}data")] = json!(d);
+        }
+        key.sign(&claims)
+    }
+}
+
 /// Whether someone with these roles teaches the class. Only the role in this
 /// course counts: an administrator of the LMS, or a teacher elsewhere, is a
 /// learner here unless it says otherwise.
@@ -128,8 +191,8 @@ struct Header {
 
 /// Check a launch: its signature against the LMS's `keys` (a JWK set), then
 /// its claims at `now`, in seconds since 1970.
-pub fn verify(token: &str, keys: &Value, expected: &Expected, now: i64) -> Result<Launch, LaunchError> {
-    launch(&signed_claims(token, keys)?, expected, now)
+pub fn verify(token: &str, keys: &Value, expected: &Expected, now: i64) -> Result<Message, LaunchError> {
+    message(&signed_claims(token, keys)?, expected, now)
 }
 
 /// The claims of a token signed by one of `keys`. Only RS256, which LTI
@@ -173,7 +236,7 @@ fn find_key(keys: &Value, kid: &str) -> Option<RsaPublicKeyComponents<Vec<u8>>> 
 }
 
 /// What the claims of a launch say, once they hold.
-fn launch(claims: &Value, expected: &Expected, now: i64) -> Result<Launch, LaunchError> {
+fn message(claims: &Value, expected: &Expected, now: i64) -> Result<Message, LaunchError> {
     let text = |v: &Value, name: &str| v.get(name).and_then(Value::as_str).map(str::to_owned);
     let lti = |name: &str| claims.get(format!("{CLAIM}{name}"));
     let lti_text = |name: &str| lti(name).and_then(Value::as_str).map(str::to_owned);
@@ -203,19 +266,38 @@ fn launch(claims: &Value, expected: &Expected, now: i64) -> Result<Launch, Launc
     if lti_text("version").as_deref() != Some("1.3.0") {
         return Err(LaunchError::Version);
     }
-    if lti_text("message_type").as_deref() != Some("LtiResourceLinkRequest") {
-        return Err(LaunchError::MessageType);
-    }
+    let picking = match lti_text("message_type").as_deref() {
+        Some("LtiResourceLinkRequest") => false,
+        Some("LtiDeepLinkingRequest") => true,
+        _ => return Err(LaunchError::MessageType),
+    };
     let deployment = id(lti_text("deployment_id")).filter(|d| expected.deployments.contains(d)).ok_or(LaunchError::Deployment)?;
+    let roles = lti("roles").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    let teaches = teaches(roles.iter().filter_map(Value::as_str));
+    let address = |v: Option<&Value>, name: &str| v.and_then(|v| text(v, name)).filter(|a| !a.is_empty() && a.len() <= MAX_ADDRESS);
+    if picking {
+        // An administrator may add a course too; only a plain learner may not.
+        if !teaches && roles.iter().filter_map(Value::as_str).any(|r| r == "Learner" || r.strip_prefix(ROLE) == Some("Learner")) {
+            return Err(LaunchError::NotTeacher);
+        }
+        let settings = claims.get(format!("{PICKING}deep_linking_settings")).ok_or(LaunchError::Malformed)?;
+        let takes = settings.get("accept_types").and_then(Value::as_array);
+        if !takes.is_some_and(|t| t.iter().any(|t| t.as_str() == Some("ltiResourceLink"))) {
+            return Err(LaunchError::NoLinks);
+        }
+        return Ok(Message::Pick(Pick {
+            deployment,
+            return_url: address(Some(settings), "deep_link_return_url").ok_or(LaunchError::Malformed)?,
+            data: text(settings, "data"),
+            gradebook: settings.get("accept_lineitem").and_then(Value::as_bool) != Some(false),
+        }));
+    }
     let resource_link = id(lti("resource_link").and_then(|r| text(r, "id"))).ok_or(LaunchError::ResourceLink)?;
     let target = lti_text("target_link_uri").ok_or(LaunchError::Malformed)?;
     let user = match claims.get("sub") {
         None | Some(Value::Null) => None,
         Some(v) => Some(id(v.as_str().map(str::to_owned)).ok_or(LaunchError::Malformed)?),
     };
-    let roles = lti("roles").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    let teaches = teaches(roles.iter().filter_map(Value::as_str));
-    let address = |v: Option<&Value>, name: &str| v.and_then(|v| text(v, name)).filter(|a| !a.is_empty() && a.len() <= MAX_ADDRESS);
     let grades = claims.get(GRADES).filter(|g| {
         let scopes = g.get("scope").and_then(Value::as_array);
         scopes.is_some_and(|all| all.iter().any(|s| s.as_str() == Some(SCORE_SCOPE)))
@@ -224,7 +306,7 @@ fn launch(claims: &Value, expected: &Expected, now: i64) -> Result<Launch, Launc
         s.map(|s| s.chars().filter(|c| !c.is_control()).take(MAX_LABEL).collect::<String>().trim().to_owned()).filter(|s| !s.is_empty())
     };
     let context = lti("context");
-    Ok(Launch {
+    Ok(Message::Launch(Box::new(Launch {
         user,
         name: label(text(claims, "name")),
         role: if teaches { LaunchRole::Instructor } else { LaunchRole::Learner },
@@ -235,7 +317,7 @@ fn launch(claims: &Value, expected: &Expected, now: i64) -> Result<Launch, Launc
         target,
         gradebook: address(grades, "lineitem"),
         class_list: address(claims.get(NAMES), "context_memberships_url"),
-    })
+    })))
 }
 
 #[cfg(test)]

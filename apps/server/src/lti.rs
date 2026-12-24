@@ -7,6 +7,9 @@
 //! 3. `scormcraft_lti` checks the token. The learner then gets a session, and
 //!    the page courses shared by link are shown on (see `publish`).
 //!
+//! A teacher adding a link in the LMS is sent the same way, and gets a list of
+//! courses instead. What they pick goes back to the LMS, signed.
+//!
 //! The `state` is also put in a cookie, so an answer counts only in the
 //! browser that asked: otherwise someone could have another person take a
 //! course under their name. A browser that keeps no cookies in another
@@ -31,7 +34,7 @@ use axum::Json;
 use scormcraft_api::{LtiPlatformInfo, LtiPlatformRequest, LTI_COURSE_PATH, LTI_PATH, PLAY_PATH};
 use scormcraft_auth::{new_session_token, token_hash, Permission};
 use scormcraft_core::{now, Id};
-use scormcraft_lti::{Expected, Launch, LaunchError, LaunchRole};
+use scormcraft_lti::{Expected, LaunchError, LaunchRole, Message, Pick, Picked};
 use scormcraft_store::{LtiLogin, LtiPlatform, LtiServices, LtiSession, LtiStore, NewLtiPlatform, PublicationStore, StoreError, MAX_LTI_PLATFORMS};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -212,6 +215,7 @@ impl IntoResponse for Refusal {
             Refusal::Expired => (StatusCode::BAD_REQUEST, "This sign-in has run out", AGAIN.to_owned()),
             Refusal::LmsSaidNo => (StatusCode::FORBIDDEN, "Your LMS didn’t sign you in", AGAIN.to_owned()),
             Refusal::KeysUnreachable => (StatusCode::BAD_GATEWAY, "Your LMS can’t be checked", format!("SCORMCraft couldn’t fetch your LMS’s keys. {AGAIN} If that doesn’t help, {}", lower(SETUP))),
+            Refusal::Launch(LaunchError::NotTeacher) => (StatusCode::FORBIDDEN, "Only a teacher can add a course", "Your LMS says you are a learner in this class.".to_owned()),
             Refusal::Launch(LaunchError::Time) => (StatusCode::FORBIDDEN, "This sign-in has run out", AGAIN.to_owned()),
             Refusal::Launch(e) => (StatusCode::FORBIDDEN, "The course couldn’t be opened", format!("SCORMCraft can’t accept what your LMS sent: {e}. {SETUP}")),
             Refusal::NoCourse => (StatusCode::NOT_FOUND, "This link doesn’t open a course", "Ask your teacher to check the link in your LMS.".to_owned()),
@@ -235,15 +239,19 @@ fn escape(s: &str) -> String {
     s.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;").replace('"', "&quot;").replace('\'', "&#39;")
 }
 
+const PAGE_CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors *";
+const PAGE_CSS: &str = "body{font:18px/1.5 system-ui,sans-serif;margin:15vh auto;max-width:32em;padding:0 1em}h1{font-size:1.4em}\
+    ul{margin:1em 0;padding:0;list-style:none}li{display:flex;gap:1em;align-items:center;justify-content:space-between;padding:.5em 0;border-bottom:1px solid #ccc}\
+    li span{min-width:0;overflow-wrap:anywhere}button{font:inherit;padding:.25em 1em;cursor:pointer}";
+
 /// A page with a message. `more` is HTML; the rest is text.
 fn page(status: StatusCode, title: &str, text: &str, more: &str) -> Response {
-    const CSP: &str = "default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'; frame-ancestors *";
     let (title, text) = (escape(title), escape(text));
     let body = format!(
         "<!doctype html><html lang=\"en\"><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width\"><title>{title}</title>\
-         <body style=\"font:18px/1.5 system-ui,sans-serif;margin:15vh auto;max-width:32em;padding:0 1em\"><h1 style=\"font-size:1.4em\">{title}</h1><p>{text}</p>{more}</body></html>"
+         <style>{PAGE_CSS}</style><body><h1>{title}</h1><p>{text}</p>{more}</body></html>"
     );
-    (status, [(CONTENT_TYPE, "text/html; charset=utf-8"), (CONTENT_SECURITY_POLICY, CSP), (CACHE_CONTROL, "no-store")], body).into_response()
+    (status, [(CONTENT_TYPE, "text/html; charset=utf-8"), (CONTENT_SECURITY_POLICY, PAGE_CSP), (CACHE_CONTROL, "no-store")], body).into_response()
 }
 
 fn go(status: StatusCode, to: &str, cookie: String) -> Result<Response, Refusal> {
@@ -357,7 +365,10 @@ async fn open(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(id): Path<
         return Err(Refusal::NewTab(format!("{}{LTI_PATH}{id}/login?{}", s.config.public_url, login.request)));
     }
     let token = answer.id_token.ok_or(Refusal::LmsSaidNo)?;
-    let launch = verified(&s, &platform.settings, &login.nonce, &token).await?;
+    let launch = match verified(&s, &platform.settings, &login.nonce, &token).await? {
+        Message::Launch(l) => *l,
+        Message::Pick(p) => return picker(&s, &platform, p, cookie(&s, &hash, "", 0)).await,
+    };
     let course = course_of(&s.config.public_url, &launch.target).ok_or(Refusal::NoCourse)?;
     if s.db.publication(&platform.tenant_id, &course).await?.is_none() {
         return Err(Refusal::NotPublished);
@@ -380,7 +391,7 @@ async fn open(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(id): Path<
     go(StatusCode::SEE_OTHER, &format!("{PLAY_PATH}{token}/"), cookie(&s, &hash, "", 0))
 }
 
-async fn verified(s: &AppState, lms: &NewLtiPlatform, nonce: &str, token: &str) -> Result<Launch, Refusal> {
+async fn verified(s: &AppState, lms: &NewLtiPlatform, nonce: &str, token: &str) -> Result<Message, Refusal> {
     let expected = Expected { issuer: &lms.issuer, client_id: &lms.client_id, deployments: &lms.deployments, nonce };
     let check = |keys: &Value| scormcraft_lti::verify(token, keys, &expected, now().timestamp());
     let fetch = |fresh| s.lms_keys.get(&lms.keys_url, s.config.lti_private, fresh);
@@ -390,6 +401,50 @@ async fn verified(s: &AppState, lms: &NewLtiPlatform, nonce: &str, token: &str) 
         done => done,
     }
     .map_err(Refusal::Launch)
+}
+
+/// Most courses a teacher is shown.
+const MAX_PICKS: u32 = 500;
+
+/// The published courses, each with a button that takes it to the LMS. The
+/// answers are signed here and now, so the page needs no script, and nothing
+/// has to be remembered until one is chosen.
+async fn picker(s: &AppState, lms: &LtiPlatform, pick: Pick, cookie: String) -> Result<Response, Refusal> {
+    let back: Option<Uri> = pick.return_url.parse().ok();
+    let private = s.config.lti_private;
+    if !back.is_some_and(|u| u.authority().is_some() && (u.scheme_str() == Some("https") || (private && u.scheme_str() == Some("http")))) {
+        return Err(Refusal::Launch(LaunchError::Malformed));
+    }
+    let courses = s.db.published_courses(&lms.tenant_id, MAX_PICKS).await?;
+    let key = s.signing_key().await.map_err(|e| Refusal::Broken(format!("{e:?}")))?;
+    let (issuer, client_id, public_url) = (lms.settings.issuer.clone(), lms.settings.client_id.clone(), s.config.public_url.clone());
+    let none = courses.is_empty();
+    let write = move || {
+        let form = |course: Option<Picked>, button: &str| {
+            let answer = pick.answer(&key, &issuer, &client_id, course, &new_session_token(), now().timestamp())?;
+            let to = escape(&pick.return_url);
+            Ok::<_, scormcraft_lti::KeyError>(format!("<form method=\"post\" action=\"{to}\"><input type=\"hidden\" name=\"JWT\" value=\"{answer}\">{button}</form>"))
+        };
+        let mut list = String::new();
+        for c in &courses {
+            let (id, title) = (&c.course_id, escape(&c.title));
+            let button = format!("<button aria-labelledby=\"add-{id} name-{id}\" id=\"add-{id}\">Add</button>");
+            let url = format!("{public_url}{LTI_COURSE_PATH}{id}");
+            let picked = Picked { title: &c.title, url: &url, scored: c.scored != Some(false) };
+            list += &format!("<li><span id=\"name-{id}\">{title}</span>{}</li>", form(Some(picked), &button)?);
+        }
+        Ok::<_, scormcraft_lti::KeyError>(format!("<ul>{list}</ul>{}", form(None, "<button>Cancel</button>")?))
+    };
+    let more = tokio::task::spawn_blocking(write).await.map_err(|e| Refusal::Broken(e.to_string()))?.map_err(|e| Refusal::Broken(e.to_string()))?;
+    let text = if none { "No course is published yet. Publish one in SCORMCraft under File › Export, then come back." } else { "Only published courses are listed." };
+    let mut res = page(StatusCode::OK, "Add a course", text, &more);
+    // The LMS may send the choice on to another of its addresses.
+    let to = if private { "https: http:" } else { "https:" };
+    let csp = PAGE_CSP.replace("form-action 'none'", &format!("form-action {to}"));
+    let value = |v: &str| HeaderValue::from_str(v).map_err(|e| Refusal::Broken(e.to_string()));
+    res.headers_mut().insert(CONTENT_SECURITY_POLICY, value(&csp)?);
+    res.headers_mut().insert(SET_COOKIE, value(&cookie)?);
+    Ok(res)
 }
 
 /// The course a link in an LMS is to, if it is one of this server's.

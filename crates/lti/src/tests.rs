@@ -22,6 +22,13 @@ fn with<T>(f: impl FnOnce(&Expected) -> T) -> T {
     f(&Expected { issuer: "https://lms.example", client_id: "tool-1", deployments: &deployments, nonce: "n-1" })
 }
 
+fn launch(claims: &Value, expected: &Expected, now: i64) -> Result<Launch, LaunchError> {
+    match message(claims, expected, now)? {
+        Message::Launch(l) => Ok(*l),
+        other => panic!("{other:?}"),
+    }
+}
+
 fn claims() -> Value {
     signed_claims(&token(), &keys()).unwrap()
 }
@@ -37,7 +44,7 @@ fn changed(name: &str, value: Value) -> Result<Launch, LaunchError> {
 
 #[test]
 fn a_signed_launch_is_taken() {
-    let l = with(|e| verify(&token(), &keys(), e, NOW)).unwrap();
+    let Message::Launch(l) = with(|e| verify(&token(), &keys(), e, NOW)).unwrap() else { panic!() };
     assert_eq!((l.user.as_deref(), l.resource_link.as_str(), l.role), (Some("u-1"), "r-1", LaunchRole::Learner));
     // A zero in front of the modulus is the same number.
     let mut n = vec![0];
@@ -94,7 +101,7 @@ fn a_launch_for_someone_else_is_refused() {
         ("deployment_id", json!("d-2"), Deployment),
         ("deployment_id", null.clone(), Deployment),
         ("version", json!("1.1"), Version),
-        ("message_type", json!("LtiDeepLinkingRequest"), MessageType),
+        ("message_type", json!("LtiSubmissionReviewRequest"), MessageType),
         ("resource_link", null.clone(), ResourceLink),
         ("target_link_uri", null, Malformed),
         ("sub", json!(7), Malformed),
@@ -156,4 +163,58 @@ fn what_the_lms_offers_for_the_link() {
     let list = |at: Value| with_claim(NAMES, json!({ "context_memberships_url": at })).class_list;
     assert_eq!(list(json!("https://lms.example/m")).as_deref(), Some("https://lms.example/m"));
     assert_eq!((list(json!(7)), list(json!("")), list(json!("x".repeat(MAX_ADDRESS + 1)))), (None, None, None));
+}
+
+/// A teacher sent to pick a course, with the settings changed.
+fn picking(roles: Value, change: impl FnOnce(&mut Value)) -> Result<Pick, LaunchError> {
+    let mut c = claims();
+    c[format!("{CLAIM}message_type")] = json!("LtiDeepLinkingRequest");
+    c[format!("{CLAIM}roles")] = roles;
+    c.as_object_mut().unwrap().remove(&format!("{CLAIM}resource_link"));
+    c.as_object_mut().unwrap().remove(&format!("{CLAIM}target_link_uri"));
+    let settings = &mut c[format!("{PICKING}deep_linking_settings")];
+    *settings = json!({ "deep_link_return_url": "https://lms.example/back", "accept_types": ["link", "ltiResourceLink"], "data": "d&1" });
+    change(settings);
+    match with(|e| message(&c, e, NOW))? {
+        Message::Pick(p) => Ok(p),
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn a_teacher_picks_a_course() {
+    let teacher = || json!([format!("{ROLE}Instructor")]);
+    let p = picking(teacher(), |_| {}).unwrap();
+    assert_eq!((p.deployment.as_str(), p.return_url.as_str(), p.data.as_deref(), p.gradebook), ("d-1", "https://lms.example/back", Some("d&1"), true));
+    assert!(!picking(teacher(), |s| s["accept_lineitem"] = json!(false)).unwrap().gradebook);
+    assert!(picking(json!(["http://purl.imsglobal.org/vocab/lis/v2/institution/person#Administrator"]), |_| {}).is_ok());
+    assert_eq!(picking(json!([format!("{ROLE}Learner")]), |_| {}), Err(LaunchError::NotTeacher));
+    assert_eq!(picking(teacher(), |s| s["accept_types"] = json!(["file"])), Err(LaunchError::NoLinks));
+    assert_eq!(picking(teacher(), |s| s["deep_link_return_url"] = json!(null)), Err(LaunchError::Malformed));
+    assert_eq!(picking(teacher(), |s| *s = Value::Null), Err(LaunchError::NoLinks));
+}
+
+#[test]
+fn the_choice_goes_back_signed() {
+    let key = SigningKey::generate().unwrap();
+    let read = |p: &Pick, c: Option<Picked>| {
+        let token = p.answer(&key, "https://lms.example", "tool-1", c, "n", NOW).unwrap();
+        signed_claims(&token, &json!({ "keys": [key.public_jwk()] })).unwrap()
+    };
+    let pick = picking(json!([]), |_| {}).unwrap();
+    let course = Picked { title: "Fire safety", url: "https://tool.example/c", scored: true };
+    let c = read(&pick, Some(course));
+    assert_eq!((&c["iss"], &c["aud"], &c["nonce"]), (&json!("tool-1"), &json!("https://lms.example"), &json!("n")));
+    assert_eq!((&c[format!("{CLAIM}message_type")], &c[format!("{CLAIM}deployment_id")]), (&json!("LtiDeepLinkingResponse"), &json!("d-1")));
+    assert_eq!(c[format!("{PICKING}data")], "d&1");
+    let items = |c: &Value| c[format!("{PICKING}content_items")].clone();
+    let link = json!({ "type": "ltiResourceLink", "title": "Fire safety", "url": "https://tool.example/c" });
+    let mut graded = link.clone();
+    graded["lineItem"] = json!({ "scoreMaximum": 100, "label": "Fire safety" });
+    assert_eq!(items(&c), json!([graded]));
+    // No column for a course that scores nothing, or that the LMS won't make.
+    assert_eq!(items(&read(&pick, Some(Picked { scored: false, ..course }))), json!([link]));
+    let c = read(&Pick { gradebook: false, data: None, ..pick.clone() }, Some(course));
+    assert_eq!((items(&c), c.get(format!("{PICKING}data"))), (json!([link]), None));
+    assert_eq!(items(&read(&pick, None)), json!([]), "called off");
 }
