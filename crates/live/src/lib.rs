@@ -9,13 +9,20 @@
 //! - A person's id and name come from their sign-in, never from `hello`.
 //! - `welcome` also says which slide each person is on.
 //!
+//! It adds one thing, live edits (`edit`, `placed`, `saved`), as the protocol's
+//! `nudge` is for one property of one thing and has no order that lets a
+//! window that was away catch up. See [`Shared`] for the other end.
+//!
 //! [`Room`] holds the rules and does no input or output: it is given what
 //! arrived and the time, and says what to send to whom.
 
 mod room;
+mod shared;
 
-pub use room::{Away, Closing, Out, Room, To, GRACE_MS, IDLE_MS, MAX_PEOPLE, MAX_SOCKETS_EACH};
+pub use room::{Away, Closing, Out, Room, To, GRACE_MS, IDLE_MS, LOCK_MS, MAX_PEOPLE, MAX_SOCKETS_EACH};
+pub use shared::{Missed, Shared};
 
+use scormcraft_edit::Patch;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 
@@ -24,7 +31,9 @@ pub const VERSION: u32 = 1;
 /// Who a message is from when it is the server's own.
 pub const SERVER: &str = "00000000000000000000000000";
 /// The most bytes one message may have.
-pub const MAX_MESSAGE: usize = 8 * 1024;
+pub const MAX_MESSAGE: usize = 2 * 1024 * 1024;
+/// The most bytes of a message that isn't an edit.
+pub const MAX_SMALL: usize = 64 * 1024;
 /// The least time between two cursor messages of one client.
 pub const CURSOR_EVERY_MS: u32 = 50;
 /// The `gesture` of a pointer that has left the slide.
@@ -122,6 +131,100 @@ pub struct Welcome {
     #[serde(rename = "self")]
     pub me: Person,
     pub users: Vec<Person>,
+    #[serde(default)]
+    pub locks: Vec<Lock>,
+    /// How far everyone's edits have got.
+    #[serde(default)]
+    pub at: Position,
+    /// How far they are saved.
+    #[serde(default)]
+    pub saved: Option<Saved>,
+    /// The edits the newcomer doesn't have.
+    #[serde(default)]
+    pub edits: Vec<Edited>,
+    /// The newcomer's course isn't one the edits can be put on: it must be
+    /// read again.
+    #[serde(default)]
+    pub stale: bool,
+}
+
+/// A place in a server's record of a course's edits.
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Position {
+    /// Which record: another one is begun when the course is saved without it.
+    pub log: String,
+    pub seq: u64,
+}
+
+impl Position {
+    /// As the header says it with which the studio saves (`LIVE_HEADER`).
+    pub fn header(&self) -> String {
+        format!("{}:{}", self.log, self.seq)
+    }
+
+    pub fn from_header(s: &str) -> Option<Self> {
+        let (log, seq) = s.rsplit_once(':')?;
+        Some(Position { log: log.into(), seq: seq.parse().ok()? })
+    }
+}
+
+/// What a newcomer has, in `hello`.
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Has {
+    pub revision: u64,
+    #[serde(default)]
+    pub at: Position,
+    /// The edits since then, in case the server has been restarted and
+    /// doesn't know them any more.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub since: Vec<Edited>,
+}
+
+/// An edit in its place.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Edited {
+    pub seq: u64,
+    /// The sender's name for it, by which a window that lost its connection
+    /// knows that its own edit had arrived.
+    #[serde(default)]
+    pub id: String,
+    pub patch: Patch,
+}
+
+/// The answer to an edit.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Placed {
+    /// Its place, or `None` if it was refused.
+    pub seq: Option<u64>,
+    /// Who holds what it would have changed.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub holder: Option<String>,
+}
+
+/// The course was saved.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Saved {
+    pub revision: u64,
+    /// With the edits up to here. In another record than before, it was saved without them.
+    pub at: Position,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct Lock {
+    pub object: String,
+    pub holder: String,
+    pub expires_at: String,
+}
+
+/// What to take or let go: one thing, or several at once.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Objects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub object: Option<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub objects: Vec<String>,
 }
 
 /// Where someone points, as a share of the slide's width and height.

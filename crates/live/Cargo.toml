@@ -9,5 +9,6 @@ publish.workspace = true
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["alloc"] }
 scormcraft-core = { version = "0.2.3", path = "../core" }
+scormcraft-edit = { version = "0.2.3", path = "../edit" }
 serde = { version = "1.0.229", features = ["derive"] }
 serde_json = "1.0.154"
