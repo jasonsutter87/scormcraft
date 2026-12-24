@@ -5354,7 +5354,7 @@
       },
       "post": {
         "summary": "Connect an LMS by LTI 1.3",
-        "description": "The answer has the addresses to give the LMS. A link in it opens a course at /lti/course/ and the course id on this server; the course has to be published.",
+        "description": "Only the name is needed at first: the answer has the addresses to give the LMS, which then gives out the rest. A link in it opens a course at the course's lmsUrl; the course has to be published.",
         "tags": [
           "lti"
         ],
@@ -5420,7 +5420,7 @@
             }
           },
           "422": {
-            "description": "The request parsed but is invalid (invalid), with issues: a field that is empty or too long, an address that isn't https://, no deployment, or too many LMSs.",
+            "description": "The request parsed but is invalid (invalid), with issues: no name, a field that is too long, an address that isn't https://, or too many LMSs.",
             "content": {
               "application/json": {
                 "schema": {
@@ -5521,7 +5521,7 @@
             }
           },
           "422": {
-            "description": "The request parsed but is invalid (invalid), with issues: a field that is empty or too long, an address that isn't https://, no deployment, or too many LMSs.",
+            "description": "The request parsed but is invalid (invalid), with issues: no name, a field that is too long, an address that isn't https://, or too many LMSs.",
             "content": {
               "application/json": {
                 "schema": {
@@ -7259,6 +7259,10 @@
           "publishedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "lmsUrl": {
+            "type": "string",
+            "description": "The address for a link in an LMS; only there when the organisation has connected one."
           }
         },
         "required": [
@@ -7287,7 +7291,7 @@
             "items": {
               "type": "string"
             },
-            "description": "The deployment ids launches are taken from, 1 to 100."
+            "description": "The deployment ids launches are taken from, up to 100."
           },
           "loginUrl": {
             "type": "string",
@@ -7299,12 +7303,7 @@
           }
         },
         "required": [
-          "name",
-          "issuer",
-          "clientId",
-          "deployments",
-          "loginUrl",
-          "keysUrl"
+          "name"
         ]
       },
       "LtiPlatformInfo": {
@@ -7351,6 +7350,14 @@
           "toolLaunchUrl": {
             "type": "string",
             "description": "Give the LMS this as the tool's redirect address."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "Whether courses can be opened from it: false while an address, the issuer or the client id is empty."
+          },
+          "toolKeysUrl": {
+            "type": "string",
+            "description": "Where this server lists its public keys (JWKS). There are none yet."
           }
         },
         "required": [
@@ -7363,7 +7370,9 @@
           "loginUrl",
           "keysUrl",
           "toolLoginUrl",
-          "toolLaunchUrl"
+          "toolLaunchUrl",
+          "ready",
+          "toolKeysUrl"
         ]
       }
     }

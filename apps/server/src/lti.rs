@@ -59,6 +59,8 @@ fn info(s: &AppState, p: LtiPlatform) -> LtiPlatformInfo {
     LtiPlatformInfo {
         tool_login_url: at("login"),
         tool_launch_url: at("launch"),
+        tool_keys_url: format!("{}{LTI_PATH}keys", s.config.public_url),
+        ready: p.settings.ready(),
         id: p.id,
         created_at: p.created_at,
         settings: LtiPlatformRequest {
@@ -72,17 +74,21 @@ fn info(s: &AppState, p: LtiPlatform) -> LtiPlatformInfo {
     }
 }
 
-/// An LMS as typed in, tidied and checked.
+/// An LMS as typed in, tidied and checked. What the LMS gives out may be left
+/// empty for now.
 fn checked(req: LtiPlatformRequest, private: bool) -> ApiResult<NewLtiPlatform> {
     let text = |field: &str, v: String, max: usize| {
         let v = v.trim().to_owned();
-        if v.is_empty() || v.chars().count() > max || v.chars().any(char::is_control) {
-            return Err(ApiError::invalid(field, format!("must be 1 to {max} characters")));
+        if v.chars().count() > max || v.chars().any(char::is_control) {
+            return Err(ApiError::invalid(field, format!("must be up to {max} characters")));
         }
         Ok(v)
     };
     let address = |field: &str, v: String| {
         let v = text(field, v, 2000)?;
+        if v.is_empty() {
+            return Ok(v);
+        }
         let uri = v.parse::<Uri>().ok().filter(|u| !v.contains('#') && u.authority().is_some_and(|a| !a.as_str().contains('@')));
         match uri.as_ref().and_then(Uri::scheme_str) {
             Some("https") => Ok(v),
@@ -93,15 +99,19 @@ fn checked(req: LtiPlatformRequest, private: bool) -> ApiResult<NewLtiPlatform> 
     let mut deployments: Vec<String> = Vec::new();
     for d in req.deployments {
         let d = text("deployments", d, 255)?;
-        if !deployments.contains(&d) {
+        if !d.is_empty() && !deployments.contains(&d) {
             deployments.push(d);
         }
     }
-    if deployments.is_empty() || deployments.len() > 100 {
-        return Err(ApiError::invalid("deployments", "must be 1 to 100 deployment IDs"));
+    if deployments.len() > 100 {
+        return Err(ApiError::invalid("deployments", "must be up to 100 deployment IDs"));
+    }
+    let name = text("name", req.name, 100)?;
+    if name.is_empty() {
+        return Err(ApiError::invalid("name", "must not be empty"));
     }
     Ok(NewLtiPlatform {
-        name: text("name", req.name, 100)?,
+        name,
         issuer: text("issuer", req.issuer, 255)?,
         client_id: text("clientId", req.client_id, 255)?,
         deployments,
@@ -291,7 +301,7 @@ async fn start(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(id): Path
     s.limits.lti_login.take(&ip).map_err(|_| Refusal::Busy)?;
     let req = req.filter(|r| r.pairs().iter().all(|(_, v)| v.len() <= MAX_HINT)).ok_or(Refusal::Unknown)?;
     let lms = s.db.lti_platform(&id).await?.settings;
-    if req.iss != lms.issuer || req.client_id.as_ref().is_some_and(|c| *c != lms.client_id) {
+    if !lms.ready() || req.iss != lms.issuer || req.client_id.as_ref().is_some_and(|c| *c != lms.client_id) {
         return Err(Refusal::Unknown);
     }
     let (state, nonce) = (new_session_token(), new_session_token());
@@ -379,6 +389,12 @@ async fn verified(s: &AppState, lms: &NewLtiPlatform, nonce: &str, token: &str) 
 fn course_of(public_url: &str, target: &str) -> Option<Id> {
     let path = target.strip_prefix(public_url)?.strip_prefix(LTI_COURSE_PATH)?;
     Id::try_from(path.split(['?', '#']).next()?.trim_end_matches('/').to_owned()).ok()
+}
+
+/// The public keys this server signs with: none yet, as it sends nothing to an
+/// LMS. Some LMSs won't connect a tool without the address.
+pub async fn keys() -> Json<Value> {
+    Json(serde_json::json!({ "keys": [] }))
 }
 
 /// A link meant for an LMS, opened without one.

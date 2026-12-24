@@ -326,6 +326,7 @@ pub fn app(state: AppState) -> Router {
         .route("/play/{token}/{*file}", get(publish::file))
         .route("/lti/{platform}/login", get(lti::login).post(lti::login_post).layer(DefaultBodyLimit::max(lti::MAX_BODY)))
         .route("/lti/{platform}/launch", post(lti::launch).layer(DefaultBodyLimit::max(lti::MAX_BODY)))
+        .route("/lti/keys", get(lti::keys))
         .route("/lti/course/{course}", get(lti::course))
         .nest(scormcraft_api::API_PREFIX, v1)
         // Unknown API paths (including an unversioned `/api/me`) are JSON

@@ -134,7 +134,7 @@ async fn only_people_who_manage_the_organisation_connect_an_lms() {
     assert_eq!(list, json!([made]));
 
     for (name, value) in [
-        ("name", json!(" ")), ("issuer", json!("")), ("clientId", json!("a\nb")), ("deployments", json!([])), ("deployments", json!([""])),
+        ("name", json!(" ")), ("issuer", json!("a".repeat(256))), ("clientId", json!("a\nb")), ("deployments", json!(["a\tb"])),
         ("loginUrl", json!("http://lms.example/auth")), ("loginUrl", json!("javascript:alert(1)")), ("keysUrl", json!("https://a@lms.example/keys")),
         ("keysUrl", json!("https://lms.example/keys#x")), ("keysUrl", json!("/keys")),
     ] {
@@ -157,6 +157,23 @@ async fn only_people_who_manage_the_organisation_connect_an_lms() {
     }
     assert_eq!(s.api("DELETE", &s.at(&format!("/{id}")), &s.token, Value::Null).await.status, StatusCode::NO_CONTENT);
     assert_eq!(s.get(&format!("/lti/{id}/login?{LOGIN}")).await.status, StatusCode::NOT_FOUND);
+}
+
+#[tokio::test]
+async fn an_lms_can_be_added_before_it_gives_out_its_details() {
+    let s = Server::new().await;
+    let made = s.api("POST", &s.at(""), &s.token, json!({ "name": "New" })).await;
+    assert_eq!((made.status, &made.json()["ready"]), (StatusCode::CREATED, &json!(false)));
+    let id = made.json()["id"].as_str().unwrap().to_owned();
+    // It takes no one in yet, not even for an issuer as empty as its own.
+    for iss in ["", "https%3A%2F%2Flms.example"] {
+        let r = s.get(&format!("/lti/{id}/login?iss={iss}&login_hint=u&target_link_uri=x")).await;
+        assert_eq!(r.status, StatusCode::NOT_FOUND, "{iss}");
+    }
+    let done = s.api("PUT", &s.at(&format!("/{id}")), &s.token, lms()).await.json();
+    assert_eq!((&done["ready"], &done["toolKeysUrl"]), (&json!(true), &json!("https://sc.example/lti/keys")));
+    assert_eq!(s.get(&format!("/lti/{id}/login?{LOGIN}")).await.status, StatusCode::FOUND);
+    assert_eq!(s.get("/lti/keys").await.json(), json!({ "keys": [] }));
 }
 
 #[tokio::test]

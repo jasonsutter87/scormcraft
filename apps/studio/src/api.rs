@@ -387,6 +387,27 @@ pub async fn add_member(tenant: &Id, req: &AddMemberRequest) -> ApiResult<Option
     send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/members"), req).await
 }
 
+fn lti(tenant: &Id) -> String {
+    format!("{API_PREFIX}/tenants/{tenant}/lti-platforms")
+}
+
+/// The LMSs connected to the organisation.
+pub async fn lms_list(tenant: &Id) -> ApiResult<Vec<scormcraft_api::LtiPlatformInfo>> {
+    get(&lti(tenant)).await
+}
+
+pub async fn add_lms(tenant: &Id, req: &scormcraft_api::LtiPlatformRequest) -> ApiResult<scormcraft_api::LtiPlatformInfo> {
+    send_json("POST", lti(tenant), req).await
+}
+
+pub async fn save_lms(tenant: &Id, id: &Id, req: &scormcraft_api::LtiPlatformRequest) -> ApiResult<scormcraft_api::LtiPlatformInfo> {
+    send_json("PUT", format!("{}/{id}", lti(tenant)), req).await
+}
+
+pub async fn remove_lms(tenant: &Id, id: &Id) -> ApiResult<()> {
+    finish(req("DELETE", format!("{}/{id}", lti(tenant)))).await
+}
+
 /// Join the organisation an invitation's link is for, as the signed-in user.
 pub async fn accept_invitation(token: &str) -> ApiResult<scormcraft_api::TenantInfo> {
     send_json("POST", format!("{API_PREFIX}/invitations/accept"), &scormcraft_api::AcceptInvitationRequest { token: token.to_owned() }).await

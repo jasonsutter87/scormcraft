@@ -196,3 +196,42 @@ test('new keys are fetched when a launch is signed with one', async ({ page }) =
   await page.waitForTimeout(20_500);
   await expect((await lms.open(page, id)).getByText('1 / 2')).toBeVisible();
 });
+
+test('an LMS is connected from the studio, and a course linked to it', async ({ page }) => {
+  const id = await published();
+  await api.delete(`lti-platforms/${lms.platform.id}`);
+  await page.goto('/');
+  await page.getByRole('button', { name: 'Account' }).click();
+  await page.getByRole('menuitem', { name: 'LMS connections' }).click();
+  await page.getByRole('textbox', { name: 'Name of the LMS' }).fill('Night school');
+  await page.getByRole('button', { name: 'Add an LMS' }).click();
+  const card = page.getByRole('region', { name: 'Night school' });
+  await expect(card.getByText('Not finished')).toBeVisible();
+  lms.platform = {
+    toolLoginUrl: await card.getByRole('textbox', { name: 'Login initiation URL' }).inputValue(),
+    toolLaunchUrl: await card.getByRole('textbox', { name: 'Redirect URL' }).inputValue(),
+  };
+  lms.platform.id = lms.platform.toolLoginUrl.split('/').at(-2);
+  await card.getByRole('textbox', { name: 'Issuer (platform ID)' }).fill(lms.at);
+  await card.getByRole('textbox', { name: 'Client ID' }).fill('tool');
+  await card.getByRole('textbox', { name: 'Authentication request URL' }).fill('nonsense');
+  await card.getByRole('textbox', { name: 'The LMS\'s public keyset URL' }).fill(`${lms.at}/keys`);
+  await card.getByRole('textbox', { name: 'Deployment IDs' }).fill('d1\n\nd2');
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByText('must be a full https:// address')).toBeVisible();
+  await card.getByRole('textbox', { name: 'Authentication request URL' }).fill(`${lms.at}/auth`);
+  await card.getByRole('button', { name: 'Save' }).click();
+  await expect(card.getByText('Ready')).toBeVisible();
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT, fullPage: true });
+
+  await page.goto(`/courses/${id}`);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('dialog', { name: 'File' }).getByRole('button', { name: 'Export', exact: true }).click();
+  await expect(page.getByRole('textbox', { name: 'Link for your LMS' })).toHaveValue(`${BASE}/lti/course/${id}`);
+  await expect((await lms.open(page, id)).getByText('1 / 2')).toBeVisible();
+
+  await page.goto('/lms');
+  await card.getByRole('button', { name: 'Disconnect…' }).click();
+  await card.getByRole('button', { name: /^Disconnect Night school/ }).click();
+  await expect(card).toHaveCount(0);
+});

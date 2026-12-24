@@ -39,14 +39,24 @@ const PAGE_CSP: &str = "sandbox allow-scripts allow-forms allow-popups allow-pop
 /// The built player as this page serves it, read once.
 pub type PlayerFiles = tokio::sync::OnceCell<HashMap<String, Bytes>>;
 
-fn info(p: Publication) -> PublicationInfo {
-    PublicationInfo { path: format!("{PLAY_PATH}{}/", p.token), revision: p.revision, published_at: p.published_at }
+async fn info(s: &AppState, p: Publication) -> ApiResult<PublicationInfo> {
+    let lms = !s.db.lti_platforms(&p.tenant_id).await?.is_empty();
+    Ok(PublicationInfo {
+        path: format!("{PLAY_PATH}{}/", p.token),
+        revision: p.revision,
+        published_at: p.published_at,
+        lms_url: lms.then(|| format!("{}{}{}", s.config.public_url, scormcraft_api::LTI_COURSE_PATH, p.course_id)),
+    })
 }
 
 pub async fn get(State(s): State<AppState>, authed: Authed, Path((tenant, course)): Path<(Id, Id)>) -> ApiResult<Json<PublicationState>> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     s.db.get_course(&tenant, &course).await?;
-    Ok(Json(PublicationState { publication: s.db.publication(&tenant, &course).await?.map(info) }))
+    let publication = match s.db.publication(&tenant, &course).await? {
+        Some(p) => Some(info(&s, p).await?),
+        None => None,
+    };
+    Ok(Json(PublicationState { publication }))
 }
 
 /// Publish a revision, the newest unless one is named. A course that is
@@ -70,7 +80,7 @@ pub async fn put(
         .await
         .map_err(|e| ApiError::Internal(e.to_string()))?;
     let p = s.db.publish(&tenant, &course, revision, &scormcraft_auth::new_session_token(), &authed.user.id, &media).await?;
-    Ok(Json(PublicationState { publication: Some(info(p)) }))
+    Ok(Json(PublicationState { publication: Some(info(&s, p).await?) }))
 }
 
 pub async fn delete(State(s): State<AppState>, authed: Authed, Path((tenant, course)): Path<(Id, Id)>) -> ApiResult<StatusCode> {

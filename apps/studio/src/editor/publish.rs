@@ -102,6 +102,16 @@ pub fn PublishCard() -> Element {
                                 CopyButton { text: code.clone(), class: "studio-button small" }
                             }
                         }
+                        if let Some(lms) = p.lms_url.clone() {
+                            div { class: "studio-field",
+                                span { {tr("Link for your LMS")} }
+                                div { class: "publish-copy",
+                                    input { r#type: "text", readonly: true, value: "{lms}", "aria-label": tr("Link for your LMS") }
+                                    CopyButton { text: lms.clone(), class: "studio-button small" }
+                                }
+                                p { class: "backstage-note", {tr("Use this one for an external tool (LTI 1.3) in your LMS. It signs learners in and keeps their place.")} }
+                            }
+                        }
                         p { class: "backstage-note", {tr("YouTube and Vimeo videos may not play on the shared page. Videos you uploaded do.")} }
                         div { class: "publish-actions",
                             a { class: "studio-button ghost", href: "{p.path}", target: "_blank", rel: "noopener", {tr("Open the page")} }

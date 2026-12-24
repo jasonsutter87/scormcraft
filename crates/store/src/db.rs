@@ -383,9 +383,9 @@ const MIGRATIONS: &[&str] = &[
         deployments  TEXT NOT NULL,
         login_url    TEXT NOT NULL,
         keys_url     TEXT NOT NULL,
-        created_at   TEXT NOT NULL,
-        UNIQUE (tenant_id, issuer, client_id)
+        created_at   TEXT NOT NULL
     );
+    CREATE INDEX lti_platforms_by_tenant ON lti_platforms(tenant_id);
     -- A sign-in is answered once, then gone.
     CREATE TABLE lti_logins (
         state_hash   TEXT PRIMARY KEY,

@@ -409,6 +409,9 @@ pub struct PublicationInfo {
     /// The version learners see.
     pub revision: u64,
     pub published_at: Timestamp,
+    /// The address for a link in an LMS, when the organisation has connected one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lms_url: Option<String>,
 }
 
 /// Where an LMS signs people in and opens courses.
@@ -416,18 +419,24 @@ pub const LTI_PATH: &str = "/lti/";
 /// Where a link in an LMS points: this, then the course's id.
 pub const LTI_COURSE_PATH: &str = "/lti/course/";
 
-/// An LMS to register, or what to change it to. All of it comes from the LMS.
+/// An LMS to register, or what to change it to. All but the name comes from
+/// the LMS, and may be left out until it is known.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct LtiPlatformRequest {
     /// What people here call it.
     pub name: String,
+    #[serde(default)]
     pub issuer: String,
+    #[serde(default)]
     pub client_id: String,
+    #[serde(default)]
     pub deployments: Vec<String>,
     /// Where the LMS signs a person in for a tool.
+    #[serde(default)]
     pub login_url: String,
     /// Where the LMS lists its public keys.
+    #[serde(default)]
     pub keys_url: String,
 }
 
@@ -438,10 +447,13 @@ pub struct LtiPlatformInfo {
     pub created_at: Timestamp,
     #[serde(flatten)]
     pub settings: LtiPlatformRequest,
-    /// The addresses the LMS asks for: where it starts a sign-in, and where
-    /// it sends its answer.
+    /// Whether courses can be opened from it: nothing is left to fill in.
+    pub ready: bool,
+    /// The addresses the LMS asks for: where it starts a sign-in, where it
+    /// sends its answer, and where this server lists its public keys.
     pub tool_login_url: String,
     pub tool_launch_url: String,
+    pub tool_keys_url: String,
 }
 
 /// Where a learner stands, as the player on a course opened from an LMS

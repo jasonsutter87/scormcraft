@@ -25,6 +25,7 @@ mod review;
 mod review_queue;
 mod skin;
 mod team;
+mod lms;
 #[cfg(feature = "try")]
 mod try_mode;
 #[cfg(all(feature = "try", feature = "desktop"))]
@@ -58,6 +59,8 @@ mod routes {
             Editor { id: String },
             #[route("/team")]
             Team {},
+            #[route("/lms")]
+            Lms {},
             #[route("/assets")]
             Assets {},
             #[route("/account")]
@@ -299,6 +302,15 @@ fn Team() -> Element {
 }
 
 #[component]
+fn Lms() -> Element {
+    if LOCAL {
+        return rsx! { ToLibrary {} };
+    }
+    let tenant = use_context::<Session>().tenant.read().as_ref().map(|t| t.id.to_string()).unwrap_or_default();
+    rsx! { lms::LmsPage { key: "{tenant}" } }
+}
+
+#[component]
 fn Assets() -> Element {
     rsx! { assets::AssetsPage {} }
 }
@@ -467,6 +479,13 @@ pub(crate) fn UserMenu() -> Element {
                             class: "popover-item",
                             onclick: move |_| { nav.push(Route::Team {}); },
                             span { {tr("Team")} }
+                        }
+                        button {
+                            r#type: "button",
+                            role: "menuitem",
+                            class: "popover-item",
+                            onclick: move |_| { nav.push(Route::Lms {}); },
+                            span { {tr("LMS connections")} }
                         }
                     }
                     button {

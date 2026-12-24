@@ -14,7 +14,9 @@ use crate::{Database, Result, StoreError};
 /// Most LMSs one organisation may register.
 pub const MAX_LTI_PLATFORMS: u64 = 50;
 
-/// An LMS as it is registered. The caller has checked every field.
+/// An LMS as it is registered. The caller has checked every field. All but the
+/// name may be empty: an LMS gives them out once it has our addresses, which
+/// hold the id made here.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct NewLtiPlatform {
     pub name: String,
@@ -33,6 +35,13 @@ pub struct LtiPlatform {
     pub tenant_id: Id,
     pub created_at: Timestamp,
     pub settings: NewLtiPlatform,
+}
+
+impl NewLtiPlatform {
+    /// Whether it says all that a sign-in needs.
+    pub fn ready(&self) -> bool {
+        [&self.issuer, &self.client_id, &self.login_url, &self.keys_url].iter().all(|v| !v.is_empty())
+    }
 }
 
 /// A sign-in under way.
@@ -128,6 +137,9 @@ fn deployments(new: &NewLtiPlatform) -> Result<String> {
 /// Whether the tenant has registered this issuer and client id, on an LMS
 /// other than `but`.
 async fn taken(tx: &libsql::Transaction, tenant: &Id, new: &NewLtiPlatform, but: &str) -> Result<bool> {
+    if new.issuer.is_empty() || new.client_id.is_empty() {
+        return Ok(false);
+    }
     let mut rows = tx
         .query(
             "SELECT 1 FROM lti_platforms WHERE tenant_id = ?1 AND issuer = ?2 AND client_id = ?3 AND id != ?4",
@@ -422,7 +434,13 @@ mod tests {
         let changed = db.update_lti_platform(&tenant, &one.id, lms("Canvas 2", "one")).await.unwrap();
         assert_eq!((changed.id, changed.settings.name.as_str()), (one.id, "Canvas 2"));
 
-        for n in 2..MAX_LTI_PLATFORMS {
+        // Any number may still be waiting for what their LMS gives out.
+        let blank = NewLtiPlatform { issuer: String::new(), client_id: String::new(), ..lms("New", "") };
+        assert!(!blank.ready() && lms("x", "y").ready());
+        for _ in 0..2 {
+            db.add_lti_platform(&tenant, blank.clone()).await.unwrap();
+        }
+        for n in 4..MAX_LTI_PLATFORMS {
             db.add_lti_platform(&tenant, lms("More", &format!("m{n}"))).await.unwrap();
         }
         assert!(matches!(db.add_lti_platform(&tenant, lms("Over", "over")).await, Err(StoreError::TooLarge { .. })));
