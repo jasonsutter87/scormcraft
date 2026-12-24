@@ -206,7 +206,8 @@ impl Ctx<'_> {
 
     /// One quiz slide per QTI question in the resource, at most `room`.
     fn qti_slides(&mut self, title: &str, res: &Resource, room: usize) -> Vec<Value> {
-        let Some(href) = res.href.as_deref() else {
+        // A Common Cartridge gives a quiz no address, only its file.
+        let Some(href) = res.href.as_deref().or_else(|| res.files.iter().map(String::as_str).find(|f| f.to_ascii_lowercase().ends_with(".xml"))) else {
             self.notes.push(format!("QTI resource {} has no launch file.", res.identifier));
             return Vec::new();
         };

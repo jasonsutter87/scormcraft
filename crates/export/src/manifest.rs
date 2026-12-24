@@ -27,19 +27,23 @@ pub enum Version {
     /// cmi5: xAPI with rules for the LMS and the course to keep (see
     /// `scormcraft_player::cmi5`).
     Cmi5,
+    /// Common Cartridge: the course as pages and quizzes of the LMS's own
+    /// (see `crate::cartridge`). It holds no player.
+    CommonCartridge,
     /// A website: the same files with no manifest, for any web host. The
     /// player runs without an LMS, so nothing is tracked.
     Web,
 }
 
 impl Version {
-    /// `scorm12`, `scorm2004`, `xapi`, `cmi5` or `web`, as the API's `format` names them.
+    /// `scorm12`, `scorm2004`, `xapi`, `cmi5`, `imscc` or `web`, as the API's `format` names them.
     pub fn parse(name: &str) -> Option<Version> {
         match name {
             "scorm12" => Some(Version::Scorm12),
             "scorm2004" => Some(Version::Scorm2004),
             "xapi" => Some(Version::Xapi),
             "cmi5" => Some(Version::Cmi5),
+            "imscc" => Some(Version::CommonCartridge),
             "web" => Some(Version::Web),
             _ => None,
         }
@@ -51,14 +55,23 @@ impl Version {
             Version::Scorm2004 => "scorm2004",
             Version::Xapi => "xapi",
             Version::Cmi5 => "cmi5",
+            Version::CommonCartridge => "imscc",
             Version::Web => "web",
+        }
+    }
+
+    /// The end of the package's file name, which tells an LMS what it is.
+    pub fn file_ending(self) -> String {
+        match self {
+            Version::CommonCartridge => ".imscc".into(),
+            other => format!("-{}.zip", other.name()),
         }
     }
 
     /// Where the package's manifest goes; a website has none.
     pub fn manifest_path(self) -> Option<&'static str> {
         match self {
-            Version::Scorm12 | Version::Scorm2004 => Some(PATH),
+            Version::Scorm12 | Version::Scorm2004 | Version::CommonCartridge => Some(PATH),
             Version::Xapi => Some(XAPI_PATH),
             Version::Cmi5 => Some(CMI5_PATH),
             Version::Web => None,
@@ -160,7 +173,8 @@ pub fn build(course: &Course, version: Version, files: &[&str]) -> String {
             )
         }
         Version::Cmi5 => cmi5(course),
-        Version::Web => String::new(),
+        // A cartridge writes its own as it goes, and a website has none.
+        Version::CommonCartridge | Version::Web => String::new(),
     }
 }
 
@@ -212,7 +226,7 @@ fn cmi5(course: &Course) -> String {
 
 /// A package path as a URL reference: anything but unreserved characters
 /// and `/` is percent-encoded, so a file name with a space is still a URL.
-fn href(path: &str) -> String {
+pub(crate) fn href(path: &str) -> String {
     let mut out = String::with_capacity(path.len());
     for b in path.bytes() {
         match b {
@@ -225,7 +239,7 @@ fn href(path: &str) -> String {
 
 /// Text for an XML attribute or element. Characters XML 1.0 can't carry at
 /// all (most control characters) are dropped.
-fn escape(s: &str) -> String {
+pub(crate) fn escape(s: &str) -> String {
     s.chars()
         .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
         .map(|c| match c {

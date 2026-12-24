@@ -235,8 +235,8 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "course_export",
-            "Export a course as a zip for an LMS (scorm12, scorm2004, xapi or cmi5) or as a website (web). Needs the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
-            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "cmi5", "web"] }, "output": { "type": "string", "description": "The .zip to write." }, "overwrite": overwrite }),
+            "Export a course as a zip for an LMS (scorm12, scorm2004, xapi or cmi5), as a Common Cartridge (imscc: pages and quizzes of the LMS's own, without animations, triggers or branching) or as a website (web). Needs the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
+            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "cmi5", "imscc", "web"] }, "output": { "type": "string", "description": "The .zip to write (.imscc for a Common Cartridge)." }, "overwrite": overwrite }),
             &["path", "format", "output"],
         ),
         tool(
@@ -368,9 +368,8 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
                 let out = s(args, "output")?;
                 folder::check_output(Path::new(out), folder::Output::Zip, flag(args, "overwrite"))?;
                 let format = s(args, "format")?;
-                if scormcraft_export::Version::parse(format).is_none() {
-                    return Err(format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5 or web"));
-                }
+                let version = scormcraft_export::Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc or web"))?;
+                folder::check_ending(Path::new(out), version)?;
                 let zip = app.export(id, format)?;
                 if !zip.starts_with(b"PK\x03\x04") {
                     return Err("the app's answer wasn't a zip".into());

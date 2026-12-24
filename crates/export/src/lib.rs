@@ -1,6 +1,7 @@
 //! Export: packages a course as a zip any SCORM 1.2 or SCORM 2004 (4th
 //! edition) LMS can launch and track, as an xAPI package ([`Version::Xapi`],
 //! with `tincan.xml`), as a cmi5 package ([`Version::Cmi5`], with `cmi5.xml`),
+//! as a Common Cartridge ([`Version::CommonCartridge`]: pages and quizzes, no player),
 //! or as a website for any web host ([`Version::Web`]:
 //! the same files, no manifest). `scormcraft-scorm` imports
 //! either again without loss.
@@ -12,6 +13,7 @@
 //! whole course. The player reports to the LMS itself (see
 //! `scormcraft_player::lms`).
 
+mod cartridge;
 mod manifest;
 mod offline;
 mod review;
@@ -92,6 +94,9 @@ pub fn export_scorm(
     player_files: &[(String, Vec<u8>)],
     version: Version,
 ) -> Result<Vec<u8>, ExportError> {
+    if version == Version::CommonCartridge {
+        return zip_files(&cartridge::build(course, &media));
+    }
     let page = player_files.iter().find(|(p, _)| p == "index.html").ok_or(ExportError::NoPlayerPage)?;
 
     let mut files = Files(Vec::new(), Default::default());
@@ -540,7 +545,7 @@ mod tests {
                 Some(match version {
                     Version::Scorm12 => scormcraft_scorm::ScormVersion::V12,
                     Version::Scorm2004 => scormcraft_scorm::ScormVersion::V2004,
-                    Version::Xapi | Version::Cmi5 | Version::Web => unreachable!("only SCORM here"),
+                    Version::Xapi | Version::Cmi5 | Version::CommonCartridge | Version::Web => unreachable!("only SCORM here"),
                 })
             );
             assert!(got.notes.is_empty(), "{:?}", got.notes);
