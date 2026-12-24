@@ -370,6 +370,63 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX publication_media_by_course ON publication_media(tenant_id, course_id);
     "#,
+    // LTI 1.3: the LMSs an organisation has registered, sign-ins under way,
+    // learners taking a course, and where each of them stands. A learner has
+    // no account here: they are the LMS's id for them, on one link in it.
+    r#"
+    CREATE TABLE lti_platforms (
+        id           TEXT PRIMARY KEY,
+        tenant_id    TEXT NOT NULL REFERENCES tenants(id),
+        name         TEXT NOT NULL,
+        issuer       TEXT NOT NULL,
+        client_id    TEXT NOT NULL,
+        deployments  TEXT NOT NULL,
+        login_url    TEXT NOT NULL,
+        keys_url     TEXT NOT NULL,
+        created_at   TEXT NOT NULL,
+        UNIQUE (tenant_id, issuer, client_id)
+    );
+    -- A sign-in is answered once, then gone.
+    CREATE TABLE lti_logins (
+        state_hash   TEXT PRIMARY KEY,
+        platform_id  TEXT NOT NULL REFERENCES lti_platforms(id) ON DELETE CASCADE,
+        nonce        TEXT NOT NULL,
+        expires_at   TEXT NOT NULL
+    );
+    CREATE INDEX lti_logins_by_expiry ON lti_logins(expires_at);
+    CREATE TABLE lti_sessions (
+        token_hash     TEXT PRIMARY KEY,
+        platform_id    TEXT NOT NULL REFERENCES lti_platforms(id) ON DELETE CASCADE,
+        tenant_id      TEXT NOT NULL,
+        course_id      TEXT NOT NULL,
+        deployment     TEXT NOT NULL,
+        resource_link  TEXT NOT NULL,
+        learner        TEXT,
+        name           TEXT,
+        instructor     INTEGER NOT NULL,
+        context        TEXT,
+        context_title  TEXT,
+        expires_at     TEXT NOT NULL,
+        FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
+    );
+    CREATE INDEX lti_sessions_by_platform ON lti_sessions(platform_id);
+    CREATE INDEX lti_sessions_by_expiry ON lti_sessions(expires_at);
+    CREATE TABLE lti_progress (
+        platform_id    TEXT NOT NULL REFERENCES lti_platforms(id) ON DELETE CASCADE,
+        deployment     TEXT NOT NULL,
+        resource_link  TEXT NOT NULL,
+        learner        TEXT NOT NULL,
+        tenant_id      TEXT NOT NULL,
+        course_id      TEXT NOT NULL,
+        state          TEXT NOT NULL,
+        completed      INTEGER NOT NULL,
+        passed         INTEGER,
+        score          REAL,
+        updated_at     TEXT NOT NULL,
+        PRIMARY KEY (platform_id, deployment, resource_link, learner, course_id),
+        FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
+    );
+    "#,
 ];
 
 /// A libSQL database with SCORMCraft's schema applied.
