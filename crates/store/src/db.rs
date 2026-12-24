@@ -391,6 +391,7 @@ const MIGRATIONS: &[&str] = &[
         state_hash   TEXT PRIMARY KEY,
         platform_id  TEXT NOT NULL REFERENCES lti_platforms(id) ON DELETE CASCADE,
         nonce        TEXT NOT NULL,
+        request      TEXT NOT NULL,
         expires_at   TEXT NOT NULL
     );
     CREATE INDEX lti_logins_by_expiry ON lti_logins(expires_at);

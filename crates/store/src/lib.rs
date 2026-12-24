@@ -29,7 +29,7 @@ pub use blob::{BlobReader, BlobStore, LocalBlobStore};
 pub use cpu::cpu;
 pub use courses::{CourseRecord, CourseStore, CourseSummary, RevisionInfo, SlideIndexEntry};
 pub use db::Database;
-pub use lti::{LtiPlatform, LtiProgress, LtiSession, LtiStore, NewLtiPlatform, MAX_LTI_PLATFORMS};
+pub use lti::{LtiLogin, LtiPlatform, LtiProgress, LtiSession, LtiStore, NewLtiPlatform, MAX_LTI_PLATFORMS};
 pub use publications::{Publication, PublicationStore};
 pub use retention::{RetentionPolicy, RevisionMeta};
 pub use reviews::{Author, Comment, CommentCounts, NewComment, NewReviewLink, ReactionTally, ReviewLink, MAX_REACTIONS_PER_COURSE, MAX_REACTIONS_PER_PERSON, ReviewStore};

@@ -8,6 +8,10 @@
 //! answer from the API. That also means it can't remember a learner's place
 //! between visits. Its files are readable from any origin, because to the
 //! browser this page is one.
+//!
+//! A learner an LMS sends (see `lti`) gets the same page at an address of
+//! their own, whose token is their session. That one has `progress`, where
+//! the player keeps their place and score.
 
 use std::collections::HashMap;
 
@@ -17,13 +21,13 @@ use axum::http::header::{ACCESS_CONTROL_ALLOW_ORIGIN, CACHE_CONTROL, CONTENT_SEC
 use axum::http::{HeaderMap, HeaderValue, StatusCode};
 use axum::response::{IntoResponse, Response};
 use axum::Json;
-use scormcraft_api::{PublicationInfo, PublicationState, PublishRequest, PLAY_PATH};
+use scormcraft_api::{LearnerProgress, PublicationInfo, PublicationState, PublishRequest, PLAY_PATH};
 use scormcraft_auth::Permission;
 use scormcraft_core::Id;
-use scormcraft_store::{CourseStore, Publication, PublicationStore, StoreError};
+use scormcraft_store::{CourseStore, LtiProgress, LtiSession, LtiStore, Publication, PublicationStore, StoreError};
 
 use crate::auth::Authed;
-use crate::error::{ApiPath as Path, ApiResult, JsonBody};
+use crate::error::{ApiError, ApiPath as Path, ApiResult, JsonBody};
 use crate::export::{checked, player_unavailable, read_player};
 use crate::limit::ClientIp;
 use crate::AppState;
@@ -64,7 +68,7 @@ pub async fn put(
     let shown = checked(s.db.get_revision(&tenant, &course, revision).await?).await?;
     let media = scormcraft_store::cpu(move || scormcraft_export::media_refs(&shown).iter().map(|m| m.as_str().to_owned()).collect::<Vec<_>>())
         .await
-        .map_err(|e| crate::error::ApiError::Internal(e.to_string()))?;
+        .map_err(|e| ApiError::Internal(e.to_string()))?;
     let p = s.db.publish(&tenant, &course, revision, &scormcraft_auth::new_session_token(), &authed.user.id, &media).await?;
     Ok(Json(PublicationState { publication: Some(info(p)) }))
 }
@@ -80,7 +84,7 @@ async fn player(s: &AppState) -> ApiResult<&HashMap<String, Bytes>> {
         .get_or_try_init(|| async {
             let desktop = s.config.desktop;
             let dir = s.config.player_dir.clone().ok_or_else(|| player_unavailable(desktop, "no player directory configured"))?;
-            let files = tokio::task::spawn_blocking(move || read_player(&dir, desktop)).await.map_err(|e| crate::error::ApiError::Internal(e.to_string()))??;
+            let files = tokio::task::spawn_blocking(move || read_player(&dir, desktop)).await.map_err(|e| ApiError::Internal(e.to_string()))??;
             Ok(scormcraft_export::hosted_player(files).into_iter().map(|(p, b)| (p, Bytes::from(b))).collect())
         })
         .await
@@ -116,16 +120,12 @@ pub async fn file(State(s): State<AppState>, ClientIp(ip): ClientIp, Path((token
 /// One file of a published course; `None` when there is no such thing.
 async fn serve(s: &AppState, ip: &str, token: &str, path: &str, headers: &HeaderMap) -> ApiResult<Option<Response>> {
     s.limits.play(ip)?;
-    let p = match s.db.published_at(token).await {
-        Ok(p) => p,
-        Err(StoreError::NotFound) => return Ok(None),
-        Err(e) => return Err(e.into()),
-    };
+    let Some((p, session)) = opened(s, token).await? else { return Ok(None) };
     if path == scormcraft_export::COURSE_PATH {
         s.limits.play_course(ip)?;
         let course = s.db.get_revision(&p.tenant_id, &p.course_id, p.revision).await?;
-        let body = scormcraft_store::cpu(move || serde_json::to_vec(&course)).await.map_err(|e| crate::error::ApiError::Internal(e.to_string()))?;
-        let body = body.map_err(|e| crate::error::ApiError::Internal(e.to_string()))?;
+        let body = scormcraft_store::cpu(move || serde_json::to_vec(&course)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+        let body = body.map_err(|e| ApiError::Internal(e.to_string()))?;
         return Ok(Some(([(CONTENT_TYPE, "application/json"), (CACHE_CONTROL, "no-cache")], body).into_response()));
     }
     if let Some(name) = path.strip_prefix("media/") {
@@ -138,11 +138,81 @@ async fn serve(s: &AppState, ip: &str, token: &str, path: &str, headers: &Header
     }
     let Some(bytes) = player(s).await?.get(path).cloned() else { return Ok(None) };
     if path == "index.html" {
+        // Tell the player where to keep the learner's place. Nothing is kept
+        // for someone the LMS didn't name.
+        if session.is_some_and(|l| l.learner.is_some()) {
+            let page = String::from_utf8_lossy(&bytes).replacen("</head>", "<meta name=\"scormcraft-progress\" content=\"progress\"></head>", 1);
+            return Ok(Some(html(StatusCode::OK, page)));
+        }
         return Ok(Some(html(StatusCode::OK, bytes)));
     }
     // Checked each time, as the studio's files are: their names may stay the
     // same from one build to the next.
     Ok(Some(([(CONTENT_TYPE, content_type(path)), (CACHE_CONTROL, "no-cache")], bytes).into_response()))
+}
+
+/// What a token opens: a course shared by link, or the published version of
+/// the one an LMS sent this learner to.
+async fn opened(s: &AppState, token: &str) -> ApiResult<Option<(Publication, Option<LtiSession>)>> {
+    match s.db.published_at(token).await {
+        Ok(p) => return Ok(Some((p, None))),
+        Err(StoreError::NotFound) => {}
+        Err(e) => return Err(e.into()),
+    }
+    let Some(session) = learner(s, token).await? else { return Ok(None) };
+    Ok(s.db.publication(&session.tenant_id, &session.course_id).await?.map(|p| (p, Some(session))))
+}
+
+async fn learner(s: &AppState, token: &str) -> ApiResult<Option<LtiSession>> {
+    match s.db.lti_session(&scormcraft_auth::token_hash(token)).await {
+        Ok(l) => Ok(Some(l)),
+        Err(StoreError::NotFound) => Ok(None),
+        Err(e) => Err(e.into()),
+    }
+}
+
+/// Largest progress report taken, in bytes.
+pub const MAX_PROGRESS: usize = 128 * 1024;
+/// Most characters kept of the player's resume text.
+const MAX_STATE: usize = 64_000;
+
+/// The page is another origin to the browser, so its answers have to say
+/// that it may read them.
+fn readable(res: ApiResult<impl IntoResponse>) -> Response {
+    let mut res = res.into_response();
+    res.headers_mut().insert(ACCESS_CONTROL_ALLOW_ORIGIN, HeaderValue::from_static("*"));
+    res.headers_mut().insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
+    res
+}
+
+/// Where the learner was: `null` on a first visit.
+pub async fn progress(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(token): Path<String>) -> Response {
+    let read = async {
+        s.limits.play(&ip)?;
+        let session = learner(&s, &token).await?.ok_or(ApiError::NotFound)?;
+        let p = s.db.lti_progress(&session).await?;
+        Ok(Json(p.map(|p| LearnerProgress { state: p.state, completed: p.completed, passed: p.passed, score: p.score })))
+    };
+    readable(read.await)
+}
+
+/// Keep where the learner is. The body is JSON whatever its type says: a
+/// page with no origin may send only plain text without asking first.
+pub async fn save_progress(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(token): Path<String>, body: Bytes) -> Response {
+    let save = async {
+        s.limits.play(&ip)?;
+        let session = learner(&s, &token).await?.ok_or(ApiError::NotFound)?;
+        let p: LearnerProgress = serde_json::from_slice(&body).map_err(|e| ApiError::Malformed(e.to_string()))?;
+        if p.state.len() > MAX_STATE || !p.state.bytes().all(|b| b.is_ascii_graphic()) {
+            return Err(ApiError::invalid("state", "not a player's resume text"));
+        }
+        if p.score.is_some_and(|n| !(0.0..=100.0).contains(&n)) {
+            return Err(ApiError::invalid("score", "must be 0 to 100"));
+        }
+        s.db.save_lti_progress(&session, &LtiProgress { state: p.state, completed: p.completed, passed: p.passed, score: p.score }).await?;
+        Ok(StatusCode::NO_CONTENT)
+    };
+    readable(save.await)
 }
 
 fn html(status: StatusCode, body: impl Into<Bytes>) -> Response {

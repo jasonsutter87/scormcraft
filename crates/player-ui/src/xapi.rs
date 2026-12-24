@@ -123,7 +123,7 @@ const MAX_REFUSALS: usize = 16;
 /// The most unanswered batches remembered.
 const MAX_UNANSWERED: usize = 50;
 /// A browser refuses a `keepalive` request with more than 64 KB in it.
-const MAX_KEEPALIVE: usize = 60_000;
+pub(crate) const MAX_KEEPALIVE: usize = 60_000;
 
 /// What the LRS is still to be told.
 struct Queue {
@@ -495,7 +495,7 @@ fn headers(launch: &Launch, content_type: Option<&str>) -> Option<Headers> {
 const MAX_WAIT: f64 = 30_000.0;
 
 /// What ends a request that is never answered; older browsers have none.
-fn give_up() -> Option<JsValue> {
+pub(crate) fn give_up() -> Option<JsValue> {
     let signals = js_sys::Reflect::get(&js_sys::global(), &"AbortSignal".into()).ok()?;
     let timeout = js_sys::Reflect::get(&signals, &"timeout".into()).ok()?.dyn_into::<js_sys::Function>().ok()?;
     timeout.call1(&signals, &MAX_WAIT.into()).ok()

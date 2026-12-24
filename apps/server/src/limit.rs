@@ -89,6 +89,9 @@ pub struct Limits {
     pub play_per_ip: Rate,
     /// Courses among them: each one is read and written out anew.
     pub play_course_per_ip: Rate,
+    /// Sign-ins started from an LMS by one client address, which may be a
+    /// whole school's.
+    pub lti_login_per_ip: Rate,
     /// Imports unpacked at once, server-wide. More wait up to `hash_wait`,
     /// then get `429`.
     pub concurrent_imports: usize,
@@ -124,6 +127,7 @@ impl Default for Limits {
             review_view_per_ip: Rate::new(240, MINUTE),
             play_per_ip: Rate::new(3000, MINUTE),
             play_course_per_ip: Rate::new(200, MINUTE),
+            lti_login_per_ip: Rate::new(600, MINUTE),
             concurrent_imports: 2,
             concurrent_hashes: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4),
             hash_wait: Duration::from_secs(5),
@@ -224,6 +228,7 @@ pub struct Limiters {
     pub review_comment: Limiter,
     pub comment: Limiter,
     pub review_read: Limiter,
+    pub lti_login: Limiter,
     review_view_link: Limiter,
     review_view_ip: Limiter,
     play_ip: Limiter,
@@ -304,6 +309,7 @@ impl Limiters {
             review_comment: Limiter::new(l.review_comment_per_link),
             comment: Limiter::new(l.comment_per_user),
             review_read: Limiter::new(l.review_read_per_user),
+            lti_login: Limiter::new(l.lti_login_per_ip),
             review_view_link: Limiter::new(l.review_view_per_link),
             review_view_ip: Limiter::new(l.review_view_per_ip),
             play_ip: Limiter::new(l.play_per_ip),

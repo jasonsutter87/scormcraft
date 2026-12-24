@@ -35,6 +35,15 @@ pub struct LtiPlatform {
     pub settings: NewLtiPlatform,
 }
 
+/// A sign-in under way.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LtiLogin {
+    /// What the LMS has to put in its answer.
+    pub nonce: String,
+    /// The query the LMS started it with, to start it again.
+    pub request: String,
+}
+
 /// A person taking a course from an LMS.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct LtiSession {
@@ -78,10 +87,10 @@ pub trait LtiStore: Send + Sync {
     async fn remove_lti_platform(&self, tenant: &Id, id: &Id) -> Result<()>;
     async fn lti_platform(&self, id: &Id) -> Result<LtiPlatform>;
 
-    async fn start_lti_login(&self, platform: &Id, state_hash: &str, nonce: &str, expires_at: Timestamp) -> Result<()>;
-    /// The nonce given out with a sign-in to this LMS, once: asking again, or
-    /// too late, is `NotFound`.
-    async fn take_lti_login(&self, platform: &Id, state_hash: &str) -> Result<String>;
+    async fn start_lti_login(&self, platform: &Id, state_hash: &str, login: &LtiLogin, expires_at: Timestamp) -> Result<()>;
+    /// A sign-in to this LMS that was started, once: asking again, or too
+    /// late, is `NotFound`.
+    async fn take_lti_login(&self, platform: &Id, state_hash: &str) -> Result<LtiLogin>;
 
     async fn create_lti_session(&self, token_hash: &str, session: &LtiSession, expires_at: Timestamp) -> Result<()>;
     async fn lti_session(&self, token_hash: &str) -> Result<LtiSession>;
@@ -216,28 +225,29 @@ impl LtiStore for Database {
         platform(&rows.next().await?.ok_or(StoreError::NotFound)?)
     }
 
-    async fn start_lti_login(&self, platform: &Id, state_hash: &str, nonce: &str, expires_at: Timestamp) -> Result<()> {
+    async fn start_lti_login(&self, platform: &Id, state_hash: &str, login: &LtiLogin, expires_at: Timestamp) -> Result<()> {
         let conn = self.conn().await;
         conn.execute(
-            "INSERT INTO lti_logins (state_hash, platform_id, nonce, expires_at) VALUES (?1, ?2, ?3, ?4)",
-            [state_hash, platform.as_str(), nonce, db_time(expires_at).as_str()],
+            "INSERT INTO lti_logins (state_hash, platform_id, nonce, request, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
+            [state_hash, platform.as_str(), &login.nonce, &login.request, db_time(expires_at).as_str()],
         )
         .await?;
         Ok(())
     }
 
-    async fn take_lti_login(&self, platform: &Id, state_hash: &str) -> Result<String> {
+    async fn take_lti_login(&self, platform: &Id, state_hash: &str) -> Result<LtiLogin> {
         let conn = self.conn().await;
         let tx = conn.transaction().await?;
         let mut rows = tx
-            .query("SELECT nonce, expires_at FROM lti_logins WHERE state_hash = ?1 AND platform_id = ?2", [state_hash, platform.as_str()])
+            .query("SELECT nonce, request, expires_at FROM lti_logins WHERE state_hash = ?1 AND platform_id = ?2", [state_hash, platform.as_str()])
             .await?;
         let row = rows.next().await?.ok_or(StoreError::NotFound)?;
-        let (nonce, ends): (String, Timestamp) = (row.get(0)?, parse_time(row.get(1)?)?);
+        let login = LtiLogin { nonce: row.get(0)?, request: row.get(1)? };
+        let ends = parse_time(row.get(2)?)?;
         drop(rows);
         tx.execute("DELETE FROM lti_logins WHERE state_hash = ?1", [state_hash]).await?;
         tx.commit().await?;
-        if ends <= now() { Err(StoreError::NotFound) } else { Ok(nonce) }
+        if ends <= now() { Err(StoreError::NotFound) } else { Ok(login) }
     }
 
     async fn create_lti_session(&self, token_hash: &str, s: &LtiSession, expires_at: Timestamp) -> Result<()> {
@@ -364,6 +374,10 @@ mod tests {
         }
     }
 
+    fn login(nonce: &str) -> LtiLogin {
+        LtiLogin { nonce: nonce.into(), request: "iss=x".into() }
+    }
+
     async fn setup() -> (Database, Id, LtiPlatform, LtiSession) {
         let db = Database::in_memory().await.unwrap();
         let tenant = db.create_tenant("Acme", "acme").await.unwrap().id;
@@ -419,12 +433,12 @@ mod tests {
         let (db, tenant, one, _) = setup().await;
         let two = db.add_lti_platform(&tenant, lms("Two", "two")).await.unwrap();
         let soon = now() + Duration::from_secs(60);
-        db.start_lti_login(&one.id, "s1", "n1", soon).await.unwrap();
+        db.start_lti_login(&one.id, "s1", &login("n1"), soon).await.unwrap();
         assert!(matches!(db.take_lti_login(&two.id, "s1").await, Err(StoreError::NotFound)));
-        assert_eq!(db.take_lti_login(&one.id, "s1").await.unwrap(), "n1");
+        assert_eq!(db.take_lti_login(&one.id, "s1").await.unwrap(), login("n1"));
         assert!(matches!(db.take_lti_login(&one.id, "s1").await, Err(StoreError::NotFound)), "used up");
 
-        db.start_lti_login(&one.id, "s2", "n2", now() - Duration::from_secs(1)).await.unwrap();
+        db.start_lti_login(&one.id, "s2", &login("n2"), now() - Duration::from_secs(1)).await.unwrap();
         assert!(matches!(db.take_lti_login(&one.id, "s2").await, Err(StoreError::NotFound)), "too late");
     }
 
@@ -454,7 +468,7 @@ mod tests {
 
         // Expired ones don't work, and are swept up.
         db.create_lti_session("t2", &ada, now() - Duration::from_secs(1)).await.unwrap();
-        db.start_lti_login(&one.id, "s", "n", now() - Duration::from_secs(1)).await.unwrap();
+        db.start_lti_login(&one.id, "s", &login("n"), now() - Duration::from_secs(1)).await.unwrap();
         assert!(matches!(db.lti_session("t2").await, Err(StoreError::NotFound)));
         assert_eq!(db.purge_expired_lti().await.unwrap(), 2);
 

@@ -5,7 +5,9 @@
 //! exports ship it). Relative media paths resolve against the course file's
 //! directory, or the `scormcraft-base` meta tag's folder when the page has one. Inside an LMS it reports to
 //! the LMS and resumes the learner: through the LMS's SCORM API, or the
-//! xAPI Learning Record Store named in the launch URL.
+//! xAPI Learning Record Store named in the launch URL. On a SCORMCraft server that
+//! an LMS sent the learner to, the page's `scormcraft-progress` meta tag says
+//! where the server keeps their place.
 
 use std::sync::Arc;
 
@@ -70,8 +72,12 @@ fn Root() -> Element {
         async move {
             let course = load(&url).await.map(Arc::new)?;
             name_page(&course);
+            let hosted = match meta("scormcraft-progress") {
+                Some(url) => Some(scormcraft_player_ui::hosted_start(url, &course).await?),
+                None => None,
+            };
             let xapi = scormcraft_player_ui::xapi_start(&course).await?;
-            Ok::<_, String>((course, xapi))
+            Ok::<_, String>((course, xapi, hosted))
         }
     });
 
@@ -80,7 +86,7 @@ fn Root() -> Element {
         match &*course.read_unchecked() {
             None => rsx! { div { class: "scormcraft-message", "Loading course…" } },
             Some(Err(e)) => rsx! { div { class: "scormcraft-message scormcraft-error", role: "alert", "{e}" } },
-            Some(Ok((c, xapi))) => rsx! { scormcraft_player_ui::Player { course: c.clone(), base: base.clone(), lms: true, remember: true, xapi: xapi.clone() } },
+            Some(Ok((c, xapi, hosted))) => rsx! { scormcraft_player_ui::Player { course: c.clone(), base: base.clone(), lms: true, remember: true, xapi: xapi.clone(), hosted: hosted.clone() } },
         }
     }
 }
