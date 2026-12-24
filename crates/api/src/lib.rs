@@ -438,6 +438,13 @@ pub struct LtiPlatformRequest {
     /// Where the LMS lists its public keys.
     #[serde(default)]
     pub keys_url: String,
+    /// Where the LMS lets this server in, to send grades and read class
+    /// lists. Courses open without it.
+    #[serde(default)]
+    pub token_url: String,
+    /// Who the LMS says it is there. Empty means `token_url`, as in most.
+    #[serde(default)]
+    pub token_audience: String,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -454,6 +461,71 @@ pub struct LtiPlatformInfo {
     pub tool_login_url: String,
     pub tool_launch_url: String,
     pub tool_keys_url: String,
+}
+
+/// A link in an LMS that has opened a course: one class taking it.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LtiClassInfo {
+    pub id: Id,
+    pub course_id: Id,
+    pub course_title: String,
+    /// The class's name in the LMS, if it sends one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub title: Option<String>,
+    /// Whether the link has a column in the gradebook.
+    pub gradebook: bool,
+    /// Whether the LMS shares who is in the class.
+    pub class_list: bool,
+    /// Learners who opened the course, and who finished it.
+    pub started: u64,
+    pub finished: u64,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LtiClassLearners {
+    #[serde(flatten)]
+    pub class: LtiClassInfo,
+    pub learners: Vec<LtiLearnerInfo>,
+    /// Why the LMS's list isn't in it. `learners` are then only those who
+    /// opened the course.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub list_error: Option<String>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct LtiLearnerInfo {
+    /// The LMS's id for them.
+    pub id: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub name: Option<String>,
+    /// Whether they are on the LMS's list now, when there is one.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub enrolled: Option<bool>,
+    pub started: bool,
+    pub finished: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub passed: Option<bool>,
+    /// 0 to 100: their best, once they have finished.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub score: Option<f64>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub grade: Option<LtiGradeInfo>,
+}
+
+/// Whether the LMS's gradebook has a learner's result.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(tag = "state", rename_all = "camelCase")]
+pub enum LtiGradeInfo {
+    Sent,
+    /// It will be sent, or sent again after `error`.
+    Waiting {
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        error: Option<String>,
+    },
+    Failed { error: String },
 }
 
 /// Where a learner stands, as the player on a course opened from an LMS

@@ -5860,6 +5860,7 @@ version = "0.2.8"
 dependencies = [
  "aho-corasick",
  "axum",
+ "base64 0.23.1",
  "chrono",
  "form_urlencoded",
  "futures-util",

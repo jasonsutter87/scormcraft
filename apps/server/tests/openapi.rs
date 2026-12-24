@@ -97,7 +97,7 @@ async fn documented_methods_are_exactly_the_routers() {
             .replace("{slide}", uuid)
             .replace("{comment}", uuid)
             .replace("{user}", uuid)
-            .replace("{platform}", uuid)
+            .replace("{platform}", uuid).replace("{class}", uuid)
             .replace("{token}", &"0".repeat(64));
         assert!(!uri.contains('{'), "unfilled parameter in {path}");
         for method in METHODS {

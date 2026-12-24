@@ -11,12 +11,13 @@ use axum::Router;
 use http_body_util::BodyExt;
 use scormcraft_core::{now, Id};
 use scormcraft_server::{app, AppState, Config, Signup};
-use scormcraft_store::{Database, LocalBlobStore, LtiSession, LtiStore, PublicationStore};
+use scormcraft_store::{Database, LocalBlobStore, LtiServices, LtiSession, LtiStore, PublicationStore};
 use serde_json::{json, Value};
 use tower::ServiceExt;
 
 struct Server {
     app: Router,
+    state: AppState,
     db: Database,
     token: String,
     tenant: String,
@@ -43,11 +44,16 @@ const COURSE: &str = "00000001-0000-4000-8000-000000000000";
 
 impl Server {
     async fn new() -> Self {
+        Self::with(false).await
+    }
+
+    /// `lti_private` lets it reach an LMS on this computer.
+    async fn with(lti_private: bool) -> Self {
         let db = Database::in_memory().await.unwrap();
         let media = tempfile::tempdir().unwrap();
-        let config = Config { signup: Signup::Open, public_url: "https://sc.example".into(), ..Config::default() };
-        let app = app(AppState::new(db.clone(), Arc::new(LocalBlobStore::new(media.path())), config).with_builtin_packs(vec![]));
-        let mut s = Self { app, db, token: String::new(), tenant: String::new(), _media: media };
+        let config = Config { signup: Signup::Open, public_url: "https://sc.example".into(), lti_private, ..Config::default() };
+        let state = AppState::new(db.clone(), Arc::new(LocalBlobStore::new(media.path())), config).with_builtin_packs(vec![]);
+        let mut s = Self { app: app(state.clone()), state, db, token: String::new(), tenant: String::new(), _media: media };
         (s.token, s.tenant) = s.signup("ada@example.com").await;
         s
     }
@@ -78,6 +84,16 @@ impl Server {
         let r = self.api("POST", &self.at(""), &self.token, lms()).await;
         assert_eq!(r.status, StatusCode::CREATED, "{}", r.text);
         r.json()["id"].as_str().unwrap().to_owned()
+    }
+
+    /// A course of one slide, shared at `/play/shared/`.
+    async fn publish(&self, tenant: &Id, course: &Id) {
+        let s = self;
+        let doc = json!({ "id": COURSE, "metadata": { "title": { "en": "T" } }, "scenes": [{ "id": "00000002-0000-4000-8000-000000000000", "name": "S", "slides": [
+            { "id": "00000003-0000-4000-8000-000000000000", "name": "A", "type": "content" }] }] });
+        assert_eq!(s.api("POST", &format!("/api/v1/tenants/{tenant}/courses"), &s.token, doc).await.status, StatusCode::CREATED);
+        let user = scormcraft_store::UserStore::find_login(&s.db, "ada@example.com").await.unwrap().0.id;
+        s.db.publish(tenant, course, 1, "shared", &user, &[]).await.unwrap();
     }
 
     async fn get(&self, uri: &str) -> Res {
@@ -173,7 +189,10 @@ async fn an_lms_can_be_added_before_it_gives_out_its_details() {
     let done = s.api("PUT", &s.at(&format!("/{id}")), &s.token, lms()).await.json();
     assert_eq!((&done["ready"], &done["toolKeysUrl"]), (&json!(true), &json!("https://sc.example/lti/keys")));
     assert_eq!(s.get(&format!("/lti/{id}/login?{LOGIN}")).await.status, StatusCode::FOUND);
-    assert_eq!(s.get("/lti/keys").await.json(), json!({ "keys": [] }));
+    let keys = s.get("/lti/keys").await.json();
+    assert_eq!((&keys["keys"][0]["kty"], &keys["keys"][0]["alg"]), (&json!("RSA"), &json!("RS256")));
+    assert!(keys["keys"][0].get("d").is_none(), "only the public half");
+    assert_eq!(s.get("/lti/keys").await.json(), keys, "the same key each time");
 }
 
 #[tokio::test]
@@ -246,11 +265,7 @@ async fn a_learners_place_is_kept_at_their_own_address() {
     let s = Server::new().await;
     let platform = Id::try_from(s.connect().await).unwrap();
     let (tenant, course) = (Id::try_from(s.tenant.clone()).unwrap(), Id::try_from(COURSE.to_owned()).unwrap());
-    let doc = json!({ "id": COURSE, "metadata": { "title": { "en": "T" } }, "scenes": [{ "id": "00000002-0000-4000-8000-000000000000", "name": "S", "slides": [
-        { "id": "00000003-0000-4000-8000-000000000000", "name": "A", "type": "content" }] }] });
-    assert_eq!(s.api("POST", &format!("/api/v1/tenants/{tenant}/courses"), &s.token, doc).await.status, StatusCode::CREATED);
-    let user = scormcraft_store::UserStore::find_login(&s.db, "ada@example.com").await.unwrap().0.id;
-    s.db.publish(&tenant, &course, 1, "shared", &user, &[]).await.unwrap();
+    s.publish(&tenant, &course).await;
     let session = |learner: Option<&str>| LtiSession {
         platform_id: platform.clone(),
         tenant_id: tenant.clone(),
@@ -294,4 +309,128 @@ async fn a_learners_place_is_kept_at_their_own_address() {
     assert_eq!(s.get("/play/tess/scormcraft/course.json").await.json()["id"], COURSE);
     s.db.unpublish(&tenant, &course).await.unwrap();
     assert_eq!(s.get("/play/tess/scormcraft/course.json").await.status, StatusCode::NOT_FOUND);
+}
+
+/// What a pretend LMS was asked: the path, `Authorization` and body.
+type Asked = Arc<std::sync::Mutex<Vec<(String, String, String)>>>;
+
+/// An LMS that lets this server in, takes scores unless `down`, and has a
+/// class list of two pages.
+async fn pretend_lms() -> (String, Asked, Arc<std::sync::atomic::AtomicBool>) {
+    use axum::response::IntoResponse;
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let at = format!("http://{}", listener.local_addr().unwrap());
+    let (asked, down): (Asked, Arc<std::sync::atomic::AtomicBool>) = Default::default();
+    let (log, base, off) = (asked.clone(), at.clone(), down.clone());
+    let answer = move |req: Request<Body>| async move {
+        let auth = req.headers().get("authorization").map(|v| v.to_str().unwrap().to_owned()).unwrap_or_default();
+        let path = req.uri().to_string();
+        let body = req.into_body().collect().await.unwrap().to_bytes();
+        log.lock().unwrap().push((path.clone(), auth.clone(), String::from_utf8_lossy(&body).into_owned()));
+        if path == "/token" {
+            return axum::Json(json!({ "access_token": "let-me-in", "expires_in": 3600 })).into_response();
+        }
+        if auth != "Bearer let-me-in" {
+            return StatusCode::UNAUTHORIZED.into_response();
+        }
+        let member = |id: &str, name: &str| json!({ "members": [{ "user_id": id, "name": name, "roles": ["Learner"], "status": "Active" }] });
+        match path.as_str() {
+            "/li/1/scores?t=2" if off.load(std::sync::atomic::Ordering::SeqCst) => StatusCode::BAD_GATEWAY.into_response(),
+            "/li/1/scores?t=2" => StatusCode::OK.into_response(),
+            "/members" => ([("link", format!("<{base}/members?p=2>; rel=\"next\""))], axum::Json(member("t", "Tess"))).into_response(),
+            // The next page is somewhere else, which gets no token.
+            "/members?p=2" => ([("link", "<http://127.0.0.1:1/x>; rel=\"next\"".to_owned())], axum::Json(member("o", "Omar"))).into_response(),
+            _ => StatusCode::NOT_FOUND.into_response(),
+        }
+    };
+    let app = Router::new().fallback(answer);
+    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    (at, asked, down)
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn grades_reach_the_gradebook_and_the_class_list_is_read() {
+    use base64::Engine as _;
+    let s = Server::with(true).await;
+    let (lms_at, asked, down) = pretend_lms().await;
+    let mut settings = lms();
+    settings["tokenUrl"] = json!("not an address");
+    assert_eq!(s.api("POST", &s.at(""), &s.token, settings.clone()).await.json()["issues"][0]["path"], "/tokenUrl");
+    settings["tokenUrl"] = json!(format!("{lms_at}/token"));
+    let platform = s.api("POST", &s.at(""), &s.token, settings.clone()).await.json()["id"].as_str().unwrap().to_owned();
+    let (tenant, course) = (Id::try_from(s.tenant.clone()).unwrap(), Id::try_from(COURSE.to_owned()).unwrap());
+    s.publish(&tenant, &course).await;
+    let session = |learner: &str, instructor| LtiSession {
+        platform_id: Id::try_from(platform.clone()).unwrap(),
+        tenant_id: tenant.clone(),
+        course_id: course.clone(),
+        deployment: "1".into(),
+        resource_link: "r".into(),
+        learner: Some(learner.into()),
+        name: None,
+        instructor,
+        context: None,
+        context_title: Some("Biology".into()),
+    };
+    let offers = LtiServices { gradebook: Some(format!("{lms_at}/li/1?t=2")), class_list: Some(format!("{lms_at}/members")) };
+    s.db.open_lti_link(&session("t", false), &offers).await.unwrap();
+    for (token, learner, teaches) in [("tess", "t", false), ("head", "h", true)] {
+        s.db.create_lti_session(&scormcraft_auth::token_hash(token), &session(learner, teaches), now() + chrono::Duration::hours(1)).await.unwrap();
+    }
+    let save = async |token: &str, score: f64| {
+        let body = json!({ "state": "p1.x", "completed": true, "passed": true, "score": score });
+        let r = s.send(Request::post(format!("/play/{token}/progress")).body(Body::from(body.to_string())).unwrap()).await;
+        assert_eq!(r.status, StatusCode::NO_CONTENT);
+    };
+    let grades = || asked.lock().unwrap().iter().filter(|(p, ..)| p.starts_with("/li/")).map(|(.., b)| serde_json::from_str::<Value>(b).unwrap()).collect::<Vec<_>>();
+
+    // The LMS is down, then back; a teacher's own try is never sent.
+    save("head", 100.0).await;
+    save("tess", 70.0).await;
+    down.store(true, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(s.state.send_grades().await.unwrap(), 0);
+    let classes = s.api("GET", &s.at(&format!("/{platform}/classes")), &s.token, Value::Null).await.json();
+    assert_eq!((&classes[0]["title"], &classes[0]["started"], &classes[0]["finished"], &classes[0]["courseTitle"]), (&json!("Biology"), &json!(1), &json!(1), &json!("T")));
+    let class = s.at(&format!("/{platform}/classes/{}", classes[0]["id"].as_str().unwrap()));
+    let r = s.api("GET", &class, &s.token, Value::Null).await.json();
+    assert_eq!(r["learners"][1]["grade"], json!({ "state": "waiting", "error": "the LMS's gradebook answered 502" }), "{r}");
+    down.store(false, std::sync::atomic::Ordering::SeqCst);
+    assert_eq!(s.state.send_grades().await.unwrap(), 0, "it waits a little");
+    // Saving the connection tries again at once.
+    assert_eq!(s.api("PUT", &s.at(&format!("/{platform}")), &s.token, settings.clone()).await.status, StatusCode::OK);
+    assert_eq!(s.state.send_grades().await.unwrap(), 1);
+    save("tess", 50.0).await;
+    assert_eq!(s.state.send_grades().await.unwrap(), 0, "a worse one isn't sent");
+    save("tess", 90.0).await;
+    assert_eq!(s.state.send_grades().await.unwrap(), 1);
+    let sent: Vec<_> = grades().iter().map(|g| (g["userId"].as_str().unwrap().to_owned(), g["scoreGiven"].as_f64().unwrap())).collect();
+    assert_eq!(sent, [("t".into(), 70.0), ("t".into(), 70.0), ("t".into(), 90.0)]);
+
+    // How it was let in.
+    let (_, _, form) = asked.lock().unwrap().iter().find(|(p, ..)| p == "/token").unwrap().clone();
+    let form: HashMap<String, String> = form_urlencoded::parse(form.as_bytes()).into_owned().collect();
+    assert_eq!((form["grant_type"].as_str(), form["scope"].as_str()), ("client_credentials", scormcraft_lti::SCORE_SCOPE));
+    let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(form["client_assertion"].split('.').nth(1).unwrap()).unwrap();
+    let claims: Value = serde_json::from_slice(&claims).unwrap();
+    assert_eq!((&claims["iss"], &claims["sub"], &claims["aud"]), (&json!("tool-1"), &json!("tool-1"), &settings["tokenUrl"]));
+
+    // The class: one who hasn't come, and one who has the best of three.
+    let r = s.api("GET", &class, &s.token, Value::Null).await.json();
+    assert_eq!(r["learners"], json!([
+        { "id": "o", "name": "Omar", "enrolled": true, "started": false, "finished": false },
+        { "id": "t", "name": "Tess", "enrolled": true, "started": true, "finished": true, "passed": true, "score": 90.0, "grade": { "state": "sent" } },
+    ]));
+    assert!(r.get("listError").is_none(), "{r}");
+
+    // Without a way in, only who came; and it is nobody else's to see.
+    settings["tokenUrl"] = json!("");
+    s.api("PUT", &s.at(&format!("/{platform}")), &s.token, settings).await;
+    let r = s.api("GET", &class, &s.token, Value::Null).await.json();
+    assert_eq!((r["learners"].as_array().unwrap().len(), r["listError"].is_string()), (1, true));
+    let (eve, eves) = s.signup("eve@example.com").await;
+    assert_eq!(s.api("GET", &class, &eve, Value::Null).await.status, StatusCode::NOT_FOUND);
+    assert_eq!(s.api("GET", &class.replace(&s.tenant, &eves), &eve, Value::Null).await.status, StatusCode::NOT_FOUND);
+    let user = scormcraft_store::UserStore::find_login(&s.db, "eve@example.com").await.unwrap().0.id;
+    scormcraft_store::UserStore::add_member(&s.db, &tenant, &user, scormcraft_auth::Role::Author).await.unwrap();
+    assert_eq!(s.api("GET", &class, &eve, Value::Null).await.status, StatusCode::FORBIDDEN);
 }

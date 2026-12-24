@@ -13,8 +13,8 @@
 //! site's frame is offered the course in a tab of its own, where the sign-in
 //! starts again.
 //!
-//! An LMS's addresses are typed in by a member, and the server fetches one of
-//! them, so that fetch goes to public addresses only, over HTTPS, and follows
+//! An LMS's addresses are typed in by a member or come from the LMS, and the
+//! server fetches some of them, so a fetch goes to public addresses only, over HTTPS, and follows
 //! no redirects (see [`Public`]).
 
 use std::collections::HashMap;
@@ -32,7 +32,7 @@ use scormcraft_api::{LtiPlatformInfo, LtiPlatformRequest, LTI_COURSE_PATH, LTI_P
 use scormcraft_auth::{new_session_token, token_hash, Permission};
 use scormcraft_core::{now, Id};
 use scormcraft_lti::{Expected, Launch, LaunchError, LaunchRole};
-use scormcraft_store::{LtiLogin, LtiPlatform, LtiSession, LtiStore, NewLtiPlatform, PublicationStore, StoreError, MAX_LTI_PLATFORMS};
+use scormcraft_store::{LtiLogin, LtiPlatform, LtiServices, LtiSession, LtiStore, NewLtiPlatform, PublicationStore, StoreError, MAX_LTI_PLATFORMS};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use ureq::unversioned::resolver::{DefaultResolver, ResolvedSocketAddrs, Resolver};
@@ -70,6 +70,8 @@ fn info(s: &AppState, p: LtiPlatform) -> LtiPlatformInfo {
             deployments: p.settings.deployments,
             login_url: p.settings.login_url,
             keys_url: p.settings.keys_url,
+            token_url: p.settings.token_url,
+            token_audience: p.settings.token_audience,
         },
     }
 }
@@ -117,6 +119,8 @@ fn checked(req: LtiPlatformRequest, private: bool) -> ApiResult<NewLtiPlatform> 
         deployments,
         login_url: address("loginUrl", req.login_url)?,
         keys_url: address("keysUrl", req.keys_url)?,
+        token_url: address("tokenUrl", req.token_url)?,
+        token_audience: text("tokenAudience", req.token_audience, 2000)?,
     })
 }
 
@@ -368,6 +372,7 @@ async fn open(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(id): Path<
         context: launch.context,
         context_title: launch.context_title,
     };
+    s.db.open_lti_link(&session, &LtiServices { gradebook: launch.gradebook, class_list: launch.class_list }).await?;
     let token = new_session_token();
     s.db.create_lti_session(&token_hash(&token), &session, now() + chrono::Duration::hours(SESSION_HOURS)).await?;
     go(StatusCode::SEE_OTHER, &format!("{PLAY_PATH}{token}/"), cookie(&s, &hash, "", 0))
@@ -391,10 +396,10 @@ fn course_of(public_url: &str, target: &str) -> Option<Id> {
     Id::try_from(path.split(['?', '#']).next()?.trim_end_matches('/').to_owned()).ok()
 }
 
-/// The public keys this server signs with: none yet, as it sends nothing to an
-/// LMS. Some LMSs won't connect a tool without the address.
-pub async fn keys() -> Json<Value> {
-    Json(serde_json::json!({ "keys": [] }))
+/// The public half of the key this server signs with (see `lti_services`).
+pub async fn keys(State(s): State<AppState>, ClientIp(ip): ClientIp) -> ApiResult<Json<Value>> {
+    s.limits.lti_login.take(&ip)?;
+    Ok(Json(serde_json::json!({ "keys": [s.signing_key().await?.public_jwk()] })))
 }
 
 /// A link meant for an LMS, opened without one.
@@ -408,7 +413,7 @@ pub async fn course() -> Response {
 const KEYS_FRESH: Duration = Duration::from_secs(60 * 60);
 /// The least time between two fetches of the same keys, whoever asks.
 const KEYS_REST: Duration = Duration::from_secs(20);
-/// The longest a fetch may take, and the most it may bring.
+/// The longest any request to an LMS may take, and the most keys may bring.
 const KEYS_WAIT: Duration = Duration::from_secs(8);
 const MAX_KEYS_BYTES: u64 = 256 * 1024;
 /// Addresses remembered.
@@ -459,7 +464,8 @@ impl Keys {
     }
 }
 
-fn fetch(url: &str, private: bool) -> Result<Value, String> {
+/// What every request to an LMS is made with.
+pub(crate) fn agent(private: bool) -> ureq::Agent {
     let config = ureq::Agent::config_builder()
         .https_only(!private)
         // Either would take the request somewhere that wasn't checked.
@@ -468,7 +474,11 @@ fn fetch(url: &str, private: bool) -> Result<Value, String> {
         .timeout_global(Some(KEYS_WAIT))
         .user_agent("SCORMCraft")
         .build();
-    let agent = ureq::Agent::with_parts(config, DefaultConnector::default(), Public { any: private, inner: DefaultResolver::default() });
+    ureq::Agent::with_parts(config, DefaultConnector::default(), Public { any: private, inner: DefaultResolver::default() })
+}
+
+fn fetch(url: &str, private: bool) -> Result<Value, String> {
+    let agent = agent(private);
     let mut res = agent.get(url).call().map_err(|e| e.to_string())?;
     if res.status() != 200 {
         return Err(format!("it answered {}", res.status()));
