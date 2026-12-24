@@ -24,7 +24,7 @@ use axum::Json;
 use scormcraft_api::{LearnerProgress, PublicationInfo, PublicationState, PublishRequest, PLAY_PATH};
 use scormcraft_auth::Permission;
 use scormcraft_core::Id;
-use scormcraft_store::{CourseStore, LtiProgress, LtiSession, LtiStore, Publication, PublicationStore, StoreError};
+use scormcraft_store::{CourseStore, LtiProgress, LtiSession, LtiStore, NewVersion, Publication, PublicationStore, StoreError};
 
 use crate::auth::Authed;
 use crate::error::{ApiError, ApiPath as Path, ApiResult, JsonBody};
@@ -76,10 +76,12 @@ pub async fn put(
     };
     // One that the player would refuse to open is refused here, with the reason.
     let shown = checked(s.db.get_revision(&tenant, &course, revision).await?).await?;
-    let media = scormcraft_store::cpu(move || scormcraft_export::media_refs(&shown).iter().map(|m| m.as_str().to_owned()).collect::<Vec<_>>())
-        .await
-        .map_err(|e| ApiError::Internal(e.to_string()))?;
-    let p = s.db.publish(&tenant, &course, revision, &scormcraft_auth::new_session_token(), &authed.user.id, &media).await?;
+    let look = move || {
+        let media: Vec<_> = scormcraft_export::media_refs(&shown).iter().map(|m| m.as_str().to_owned()).collect();
+        (media, shown.slides().any(|s| shown.asks(s)))
+    };
+    let (media, scored) = scormcraft_store::cpu(look).await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    let p = s.db.publish(&tenant, &course, &NewVersion { revision, media: &media, scored }, &scormcraft_auth::new_session_token(), &authed.user.id).await?;
     Ok(Json(PublicationState { publication: Some(info(&s, p).await?) }))
 }
 

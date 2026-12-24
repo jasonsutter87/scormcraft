@@ -64,7 +64,7 @@ impl SigningKey {
     }
 
     /// `claims` as a signed token.
-    fn sign(&self, claims: &Value) -> Result<String, KeyError> {
+    pub(crate) fn sign(&self, claims: &Value) -> Result<String, KeyError> {
         let part = |v: &Value| URL_SAFE_NO_PAD.encode(v.to_string());
         let signed = format!("{}.{}", part(&json!({ "alg": "RS256", "typ": "JWT", "kid": self.kid })), part(claims));
         let mut signature = vec![0; self.pair.public_modulus_len()];

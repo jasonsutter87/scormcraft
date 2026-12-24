@@ -93,7 +93,7 @@ impl Server {
             { "id": "00000003-0000-4000-8000-000000000000", "name": "A", "type": "content" }] }] });
         assert_eq!(s.api("POST", &format!("/api/v1/tenants/{tenant}/courses"), &s.token, doc).await.status, StatusCode::CREATED);
         let user = scormcraft_store::UserStore::find_login(&s.db, "ada@example.com").await.unwrap().0.id;
-        s.db.publish(tenant, course, 1, "shared", &user, &[]).await.unwrap();
+        s.db.publish(tenant, course, &scormcraft_store::NewVersion { revision: 1, media: &[], scored: true }, "shared", &user).await.unwrap();
     }
 
     async fn get(&self, uri: &str) -> Res {

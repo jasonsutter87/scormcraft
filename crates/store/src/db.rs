@@ -472,6 +472,11 @@ const MIGRATIONS: &[&str] = &[
     );
     CREATE INDEX lti_grades_due ON lti_grades(next_try_at) WHERE next_try_at IS NOT NULL;
     "#,
+    // Whether the version learners see scores anything; null if it was
+    // published before this was noted.
+    r#"
+    ALTER TABLE course_publications ADD COLUMN scored INTEGER;
+    "#,
 ];
 
 /// A libSQL database with SCORMCraft's schema applied.
