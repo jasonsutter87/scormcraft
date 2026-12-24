@@ -5721,6 +5721,17 @@ name = "scormcraft-icons"
 version = "0.2.8"
 
 [[package]]
+name = "scormcraft-lti"
+version = "0.2.8"
+dependencies = [
+ "base64 0.23.1",
+ "ring",
+ "serde",
+ "serde_json",
+ "thiserror 2.0.21",
+]
+
+[[package]]
 name = "scormcraft-platform"
 version = "0.2.8"
 dependencies = [
