@@ -189,6 +189,16 @@ impl Shared {
         Some(merged)
     }
 
+    /// The server has begun a new record with the course as this window saved
+    /// it. `false` if it isn't that course.
+    pub fn begun(&mut self, saved: &Saved) -> bool {
+        let same = saved.revision == self.revision && self.since.is_empty() && self.sent.is_none();
+        if same {
+            self.at = saved.at.clone();
+        }
+        same
+    }
+
     /// This window saved the course by itself, without the others.
     pub fn saved_alone(&mut self, course: Arc<Course>, revision: u64) {
         *self = Shared::new(course, revision);

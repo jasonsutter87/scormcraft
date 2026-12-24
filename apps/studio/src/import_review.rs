@@ -40,7 +40,7 @@ pub fn ImportReview(tenant: Id, file: String, import: ImportResponse, on_close: 
                 saving.set(true);
                 error.set(None);
                 let (course, changed) = apply_choices(&import.course.course, &problems, &choices.peek().clone());
-                match api::save_course(&tenant, &id, import.course.revision, &course).await {
+                match api::save_course(&tenant, &id, import.course.revision, &course, None).await {
                     Ok(_) => on_close.call(Some(trf!("Changed the colour of {count} text(s).", count = changed))),
                     Err(e) => {
                         saving.set(false);

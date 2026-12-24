@@ -148,7 +148,7 @@ pub fn retitled(course: &Course, title: &str) -> Result<Course, String> {
 async fn rename_course(tenant: &Id, id: &Id, title: &str) -> Result<(), String> {
     let current = api::get_course(tenant, id).await.map_err(|e| e.describe())?;
     let course = retitled(&current.course, title)?;
-    api::save_course(tenant, id, current.revision, &course).await.map(|_| ()).map_err(|e| e.describe())
+    api::save_course(tenant, id, current.revision, &course, None).await.map(|_| ()).map_err(|e| e.describe())
 }
 
 /// Most importer notes shown after an import; the rest are counted.

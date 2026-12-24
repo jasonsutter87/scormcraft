@@ -43,6 +43,7 @@ ureq = { version = "3.5.0", default-features = false, features = ["rustls"] }
 tracing-subscriber = { version = "0.3.23", features = ["env-filter"] }
 
 [dev-dependencies]
+scormcraft-edit = { version = "0.2.3", path = "../../crates/edit" }
 base64 = "0.23.1"
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
 tokio-tungstenite = "0.29.0"

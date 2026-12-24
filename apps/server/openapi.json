@@ -1492,6 +1492,15 @@
             "schema": {
               "$ref": "#/components/schemas/Id"
             }
+          },
+          {
+            "name": "x-scormcraft-live",
+            "in": "header",
+            "required": false,
+            "description": "For a save made together with others over the live connection: which of everyone's edits the course has, as `log:seq`. Leave it out otherwise; those who have the course open then put their unsaved edits on what you saved.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1717,7 +1726,7 @@
     "/tenants/{tenant}/courses/{course}/live": {
       "get": {
         "summary": "See who else has a course open (WebSocket)",
-        "description": "Upgrades to a WebSocket that carries the messages of the partyparrot protocol, version 1, as JSON text: `hello`, `welcome`, `view`, `presence` and `cursor`. The room is the course's id, and ids are SCORMCraft's own. Say `hello` first. A person's name comes from their sign-in, whatever `hello` says. A browser may connect only from a page of this server.",
+        "description": "Upgrades to a WebSocket that carries the messages of the partyparrot protocol, version 1, as JSON text: `hello`, `welcome`, `view`, `presence` and `cursor`. The room is the course's id, and ids are SCORMCraft's own. Say `hello` first. A person's name comes from their sign-in, whatever `hello` says. A browser may connect only from a page of this server. Edits (`edit`) are put in one order and passed on (`placed`, `edit`), and what someone is working on is held for them (`grab`, `release`, `lock-state`); both need a role that edits courses. `docs/live.md` describes the messages.",
         "tags": [
           "courses"
         ],

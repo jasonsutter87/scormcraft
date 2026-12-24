@@ -13,9 +13,9 @@ use axum::extract::{Path, State};
 use axum::http::header::{HOST, ORIGIN};
 use axum::http::HeaderMap;
 use axum::response::Response;
-use scormcraft_core::access::Permission;
+use scormcraft_core::access::{Permission, Role};
 use scormcraft_core::Id;
-use scormcraft_live::{close, Closing, Out, Room, MAX_MESSAGE};
+use scormcraft_live::{close, Closing, Out, Position, Room, MAX_MESSAGE};
 use tokio::sync::mpsc;
 use tokio::time::{interval, Instant};
 
@@ -74,7 +74,7 @@ impl Hub {
         self.0.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn open(self: &Arc<Self>, key: Key, user: &Id, name: &str) -> Result<(Seat, mpsc::Receiver<Arc<str>>), Closing> {
+    fn open(self: &Arc<Self>, key: Key, user: &Id, name: &str, edits: bool) -> Result<(Seat, mpsc::Receiver<Arc<str>>), Closing> {
         let mut all = self.rooms();
         if all.each.get(user).is_some_and(|n| *n >= MAX_EACH) {
             return Err(Closing(close::OVERLOADED, "open in too many windows"));
@@ -83,11 +83,28 @@ impl Hub {
         let socket = all.next;
         let open = all.rooms.entry(key.clone()).or_insert_with(|| Open { room: Room::new(key.1.as_str()), sockets: HashMap::new() });
         // Only a room with people in it refuses, so a new one is never left empty.
-        open.room.open(socket, user.as_str(), name, now_ms())?;
+        open.room.open(socket, user.as_str(), name, edits, now_ms())?;
         let (tx, rx) = mpsc::channel(WAITING);
         open.sockets.insert(socket, tx);
         *all.each.entry(user.clone()).or_default() += 1;
         Ok((Seat { hub: self.clone(), key, socket, user: user.clone() }, rx))
+    }
+}
+
+impl Hub {
+    /// The course was saved, with everyone's edits up to `with`, or without.
+    pub fn saved(&self, tenant: &Id, course: &Id, revision: u64, with: Option<Position>) {
+        if let Some(open) = self.rooms().rooms.get_mut(&(tenant.clone(), course.clone())) {
+            let out = open.room.was_saved(revision, with, now_ms());
+            open.deliver(out);
+        }
+    }
+
+    fn found(&self, key: &Key, revision: u64) {
+        if let Some(open) = self.rooms().rooms.get_mut(key) {
+            let out = open.room.found(revision, now_ms());
+            open.deliver(out);
+        }
     }
 }
 
@@ -162,7 +179,7 @@ pub async fn join(
         return Err(ApiError::Forbidden("another site's page can't connect"));
     }
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
-    if !s.db.course_exists(&tenant, &course).await? {
+    if s.db.course_revision(&tenant, &course).await?.is_none() {
         return Err(ApiError::NotFound);
     }
     Ok(ws.max_message_size(MAX_MESSAGE).max_frame_size(MAX_MESSAGE).on_upgrade(move |ws| attend(s, authed, (tenant, course), ws)))
@@ -176,7 +193,14 @@ async fn attend(s: AppState, authed: Authed, key: Key, mut ws: WebSocket) {
 
 /// Until the connection ends; `Err` when it is the server that ends it.
 async fn stay(s: &AppState, authed: &Authed, key: Key, ws: &mut WebSocket) -> Result<(), Closing> {
-    let (seat, mut queue) = s.live.open(key.clone(), &authed.user.id, &authed.user.name)?;
+    let edits = |r: &ApiResult<Role>| r.as_ref().is_ok_and(|r| r.allows(Permission::EditCourses));
+    let may_edit = edits(&authed.require(s, &key.0, Permission::ViewCourses).await);
+    let (seat, mut queue) = s.live.open(key.clone(), &authed.user.id, &authed.user.name, may_edit)?;
+    // Asked with the seat taken, so that a save after this is told to the room.
+    match s.db.course_revision(&key.0, &key.1).await {
+        Ok(Some(revision)) => s.live.found(&key, revision),
+        _ => return Err(Closing(close::OVERLOADED, "the course can't be read now")),
+    }
     let (mut tick, mut ping, mut recheck) = (interval(Duration::from_secs(1)), interval(PING), interval(RECHECK));
     recheck.reset();
     let mut heard = Instant::now();
@@ -205,11 +229,15 @@ async fn stay(s: &AppState, authed: &Authed, key: Key, ws: &mut WebSocket) -> Re
             _ = recheck.tick() => {
                 // Signed out, removed from the organisation, or the course is
                 // deleted. A database that can't be asked just now is no reason to go.
+                let role = authed.require(s, &key.0, Permission::ViewCourses).await;
                 let gone = matches!(authed.still(s).await, Err(ApiError::Unauthorized))
-                    || matches!(authed.require(s, &key.0, Permission::ViewCourses).await, Err(ApiError::NotFound | ApiError::Forbidden(_)))
-                    || matches!(s.db.course_exists(&key.0, &key.1).await, Ok(false));
+                    || matches!(role, Err(ApiError::NotFound | ApiError::Forbidden(_)))
+                    || matches!(s.db.course_revision(&key.0, &key.1).await, Ok(None));
                 if gone {
                     return Err(Closing(close::AUTH, "no longer has access"));
+                }
+                if role.is_ok() && edits(&role) != may_edit {
+                    return Err(Closing(close::OVERLOADED, "connect again with the new role"));
                 }
             }
         }
@@ -243,9 +271,9 @@ mod tests {
         let hub = Arc::new(Hub::default());
         let (course, user) = (Id::new(), Id::new());
         let key = |c: &Id| (Id::try_from("t".to_owned()).unwrap_or_else(|_| c.clone()), c.clone());
-        let first = hub.open(key(&course), &user, "Ana").ok().unwrap();
-        let more: Vec<_> = (1..MAX_EACH).map(|_| hub.open(key(&Id::new()), &user, "Ana").ok().unwrap()).collect();
-        assert!(hub.open(key(&Id::new()), &user, "Ana").is_err());
+        let first = hub.open(key(&course), &user, "Ana", true).ok().unwrap();
+        let more: Vec<_> = (1..MAX_EACH).map(|_| hub.open(key(&Id::new()), &user, "Ana", true).ok().unwrap()).collect();
+        assert!(hub.open(key(&Id::new()), &user, "Ana", true).is_err());
         drop((first, more));
         let all = hub.rooms();
         assert!(all.rooms.is_empty() && all.each.is_empty());

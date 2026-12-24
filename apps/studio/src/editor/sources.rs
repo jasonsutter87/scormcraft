@@ -195,6 +195,7 @@ fn SourceCanvas(source: Source, course: Arc<Course>, name: String) -> Element {
         previewing: use_signal(|| false),
         edit_locale: use_signal(|| None),
         source: Some(kind),
+        live: None,
     };
     use_context_provider(|| doc);
     let ui = use_context_provider(|| Ui { clipboard: outer_ui.clipboard, spelling: outer_ui.spelling, snap_guides: outer_ui.snap_guides, focus_canvas: Signal::new(true), ..Ui::new() });

@@ -31,6 +31,9 @@ pub fn StatusBar(on_issues: EventHandler<()>) -> Element {
                     {trf!("⚠ {issues} problem(s) to fix before saving", issues = issues)}
                 }
             }
+            if let Some(name) = doc.live.and_then(|l| l.in_the_way()) {
+                span { class: "statusbar-error", role: "alert", {trf!("{name} is working on that", name = name)} }
+            }
             if let Some(e) = doc.last_error.read().clone() {
                 span { class: "statusbar-error", title: "{e}", {tr("Couldn't apply that change")} }
             }

@@ -28,7 +28,7 @@ impl Rng {
 }
 
 /// Pointers to the lists of scenes, slides and blocks.
-fn lists(v: &Value, path: String, name: &str, out: &mut Vec<(String, String)>) {
+fn lists(v: &Value, path: String, out: &mut Vec<(String, String)>) {
     match v {
         Value::Object(m) => {
             for (k, v) in m {
@@ -36,10 +36,10 @@ fn lists(v: &Value, path: String, name: &str, out: &mut Vec<(String, String)>) {
                 if ["scenes", "slides", "blocks", "children", "innerBlocks"].contains(&k.as_str()) && v.is_array() && (path.is_empty() || path.starts_with("/scenes")) {
                     out.push((p.clone(), k.clone()));
                 }
-                lists(v, p, k, out);
+                lists(v, p, out);
             }
         }
-        Value::Array(a) => a.iter().enumerate().for_each(|(i, v)| lists(v, format!("{path}/{i}"), name, out)),
+        Value::Array(a) => a.iter().enumerate().for_each(|(i, v)| lists(v, format!("{path}/{i}"), out)),
         _ => {}
     }
 }
@@ -51,7 +51,7 @@ fn is_blocks(name: &str) -> bool {
 /// Something an author might do.
 fn edit(v: &mut Value, rng: &mut Rng, fresh: &mut usize) {
     let mut all = Vec::new();
-    lists(v, String::new(), "", &mut all);
+    lists(v, String::new(), &mut all);
     let (path, name) = all[rng.below(all.len())].clone();
     let len = v.pointer(&path).unwrap().as_array().unwrap().len();
     let what = rng.below(8);
@@ -74,7 +74,7 @@ fn edit(v: &mut Value, rng: &mut Rng, fresh: &mut usize) {
             let i = rng.below(len);
             let item = v.pointer_mut(&path).unwrap().as_array_mut().unwrap().remove(i);
             let mut to = Vec::new();
-            lists(v, String::new(), "", &mut to);
+            lists(v, String::new(), &mut to);
             to.retain(|(_, n)| if is_blocks(&name) { is_blocks(n) } else { *n == name });
             let l = v.pointer_mut(&to[rng.below(to.len())].0).unwrap().as_array_mut().unwrap();
             let j = rng.below(l.len() + 1);
@@ -272,4 +272,36 @@ fn merging_stops_where_two_people_changed_the_same_thing() {
     assert!(scormcraft_edit::merge(&base, &with(&x(5.0)), &with(&x(5.0))).is_some(), "the same change twice is one");
     let gone = with(&|c| { c.scenes[0].slides.remove(0); });
     assert!(scormcraft_edit::merge(&base, &gone, &name).is_none() && scormcraft_edit::merge(&base, &name, &gone).is_none(), "a deletion never hides work");
+}
+
+#[test]
+fn undo_leaves_other_peoples_work_alone() {
+    use scormcraft_edit::{History, Op};
+    let mut c = course(&samples().remove(1));
+    let mut h = History::default();
+    let rename = |c: &Course, name: &str| {
+        let mut slide = c.scenes[0].slides[0].clone();
+        slide.base.name = name.into();
+        Op::ReplaceSlide { slide }
+    };
+    let start = c.clone();
+    let op = rename(&c, "First");
+    h.apply(&mut c, op, None).unwrap();
+    // Bo moves a block on the same slide.
+    h.share(&c);
+    c.scenes[0].slides[0].base.blocks[0].base.position.x = 321.0;
+    for n in 0..3 {
+        let op = rename(&c, &format!("Second {n}"));
+        h.apply(&mut c, op, Some("name")).unwrap();
+    }
+    c.scenes[0].slides[0].base.blocks[0].base.position.y = 123.0;
+    let mut names = Vec::new();
+    while h.undo(&mut c).unwrap() {
+        names.push(c.scenes[0].slides[0].base.name.clone());
+    }
+    assert_eq!(names, ["First".to_owned(), start.scenes[0].slides[0].base.name.clone()]);
+    let p = &c.scenes[0].slides[0].base.blocks[0].base.position;
+    assert_eq!((p.x, p.y), (321.0, 123.0));
+    assert!(h.redo(&mut c).unwrap() && h.redo(&mut c).unwrap());
+    assert_eq!(c.scenes[0].slides[0].base.name, "Second 2");
 }
