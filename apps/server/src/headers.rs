@@ -104,7 +104,8 @@ pub async fn security_headers(policy: Policy, req: Request, next: Next) -> Respo
     };
     // A course shared by link is meant for other sites' frames, and its page
     // counts as another site itself (see `publish`).
-    let shared = path.starts_with(scormcraft_api::PLAY_PATH);
+    // `/play/` with no token is the studio's, as any other address is.
+    let shared = path.strip_prefix(scormcraft_api::PLAY_PATH).is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'));
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     if !h.contains_key(CONTENT_SECURITY_POLICY) {

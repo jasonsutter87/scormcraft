@@ -359,6 +359,16 @@ const MIGRATIONS: &[&str] = &[
         PRIMARY KEY (tenant_id, course_id),
         FOREIGN KEY (tenant_id, course_id) REFERENCES courses(tenant_id, id)
     );
+    -- The files each published version uses, so that giving one out, or
+    -- deleting it, doesn't mean reading the course.
+    CREATE TABLE publication_media (
+        tenant_id     TEXT NOT NULL,
+        course_id     TEXT NOT NULL,
+        path          TEXT NOT NULL,
+        PRIMARY KEY (tenant_id, path, course_id),
+        FOREIGN KEY (tenant_id, course_id) REFERENCES course_publications(tenant_id, course_id) ON DELETE CASCADE
+    );
+    CREATE INDEX publication_media_by_course ON publication_media(tenant_id, course_id);
     "#,
 ];
 

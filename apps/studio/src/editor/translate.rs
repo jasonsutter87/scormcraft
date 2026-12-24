@@ -2,6 +2,7 @@
 //! course's languages, and translation files to and from translators.
 
 use dioxus::prelude::*;
+use scormcraft_core::schema::Course;
 use scormcraft_core::LocaleKey;
 use scormcraft_edit::Op;
 use scormcraft_translate::{Format, ImportReport, Unit, LANGUAGES};
@@ -277,6 +278,31 @@ fn Table(others: Vec<String>) -> Element {
     }
 }
 
+/// The edit that makes `old` into `new`, no bigger than it has to be. Undo
+/// keeps only a few steps that hold a whole course, and someone translating
+/// makes hundreds.
+fn smallest(old: &Course, new: Course) -> Op {
+    let mut ops: Vec<Op> = old
+        .slides()
+        .zip(new.slides())
+        .filter(|(a, b)| a != b)
+        .map(|(_, b)| Op::ReplaceSlide { slide: b.clone() })
+        .collect();
+    if old.metadata != new.metadata {
+        ops.push(Op::SetMetadata { metadata: new.metadata.clone() });
+    }
+    if old.question_pools != new.question_pools {
+        ops.push(Op::SetQuestionPools { pools: new.question_pools.clone() });
+    }
+    let op = if ops.len() == 1 { ops.remove(0) } else { Op::Batch { ops } };
+    // Something else may hold text too: then it is the whole course after all.
+    let mut made = old.clone();
+    match scormcraft_edit::History::default().apply(&mut made, op.clone(), None) {
+        Ok(()) if made == new => op,
+        _ => Op::ReplaceCourse { course: Box::new(new) },
+    }
+}
+
 #[component]
 fn Row(unit: Unit, own: String, target: String) -> Element {
     let doc = use_context::<Doc>();
@@ -299,7 +325,8 @@ fn Row(unit: Unit, own: String, target: String) -> Element {
         let result = scormcraft_translate::set_text(&doc.course.peek(), &locale, &id, &text);
         match result {
             Ok(course) => {
-                doc.edit(Op::ReplaceCourse { course: Box::new(course) }, None);
+                let op = smallest(&doc.course.peek(), course);
+                doc.edit(op, None);
                 typed.set(None);
                 error.set(None);
             }
@@ -359,5 +386,35 @@ fn ReportView(report: ImportReport) -> Element {
                 h3 { {trf!("{n} text(s) in the file are not in this course", n = report.unknown_count)} }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn translating_one_text_is_a_small_edit() {
+        let id = |n: u8| format!("000000{n:02}-0000-4000-8000-000000000000");
+        let course: Course = serde_json::from_value(serde_json::json!({
+            "id": id(1),
+            "metadata": { "title": { "en": "T" }, "language": "en", "supportedLocales": ["en", "es"] },
+            "scenes": [{ "id": id(2), "name": "S", "slides": [{ "id": id(3), "name": "A", "type": "content", "blocks": [
+                { "id": id(4), "type": "button", "label": { "en": "Next" }, "position": { "x": 0, "y": 0 }, "size": { "width": 9, "height": 9 } }
+            ] }] }]
+        }))
+        .unwrap();
+        let es = LocaleKey::try_from("es").unwrap();
+        let mut history = scormcraft_edit::History::default();
+        let mut now = course.clone();
+        for u in scormcraft_translate::units(&course, None) {
+            let new = scormcraft_translate::set_text(&now, &es, &u.id, "Hola").unwrap();
+            let op = smallest(&now, new.clone());
+            assert!(matches!(op, Op::ReplaceSlide { .. } | Op::SetMetadata { .. }), "{}", u.id);
+            history.apply(&mut now, op, None).unwrap();
+            assert!(now == new);
+        }
+        while matches!(history.undo(&mut now), Ok(true)) {}
+        assert!(now == course);
     }
 }
