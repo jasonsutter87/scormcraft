@@ -245,6 +245,11 @@ impl Ctx<'_> {
 
     /// Slides for one launchable resource, at most `room` of them.
     fn resource_slides(&mut self, title: &str, res: &Resource, room: usize) -> Vec<Value> {
+        if res.kind.to_ascii_lowercase().contains("basiclti") {
+            // A Common Cartridge's link to another tool: nothing of the course.
+            self.notes.push(format!("\"{}\" is a link that only an LMS can open, so it was left out.", model::clip(title, 80)));
+            return Vec::new();
+        }
         let kind = classify(res);
         let over = matches!(kind, Kind::Html | Kind::Qti) && self.launch_path(res).is_some_and(|p| self.over_budget(&p));
         let slides = match (kind, self.launch_path(res)) {

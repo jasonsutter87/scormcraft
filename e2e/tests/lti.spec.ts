@@ -386,3 +386,16 @@ test('a teacher picks a course from inside the LMS', async ({ page, crashes }) =
   await expect((await lms.open(page, item.url.split('/').pop())).getByText('1 / 2')).toBeVisible();
   expect(crashes).toEqual([]);
 });
+
+test('a cartridge links to the course only while an LMS can open it', async () => {
+  const id = await published();
+  const cartridge = async () => {
+    const res = await api.get(`courses/${id}/export?format=imscc`);
+    expect(res.status()).toBe(200);
+    // A zip names its files in the clear.
+    return (await res.body()).includes('link/course.xml');
+  };
+  expect(await cartridge()).toBe(true);
+  expect((await api.delete(`courses/${id}/publication`)).status()).toBe(204);
+  expect(await cartridge()).toBe(false);
+});

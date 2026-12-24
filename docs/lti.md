@@ -51,6 +51,14 @@ gradebook, out of 100.
 - **The list is of courses published now.** If one is missing, publish it.
 - **Choose within an hour**, or the LMS may refuse the choice.
 
+## A Common Cartridge that links to the course
+
+A cartridge brings a course into the LMS as plain pages and quizzes. Exported
+from the server while the course is published and an LMS is connected, it also
+starts with a link to the course itself, which opens as any other link here
+does. The LMS finds the tool by the link's address, so connect SCORMCraft to
+the LMS before importing. Such a link has no column in the gradebook.
+
 ## Grades and class lists
 
 These are the *Advantage* services of LTI 1.3. They need the access token URL,
