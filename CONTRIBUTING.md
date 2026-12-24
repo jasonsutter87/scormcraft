@@ -34,6 +34,10 @@ The end-to-end suite in `e2e/` drives the release builds of the server, studio a
 Playwright; see the scripts there. Run it when you change how the app, the server or an exported
 course behaves.
 
+The studio with no server (tryscormcraft.com/try) has a suite of its own, run in Chromium, Firefox
+and WebKit: `scripts/build-try.sh`, then `npm run test:try` in `e2e/`. Set `E2E_STORY` to a `.story`
+file to try a Storyline import too; without one that test is skipped.
+
 ## How changes flow
 
 ```
