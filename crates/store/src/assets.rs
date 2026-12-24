@@ -100,7 +100,7 @@ impl Assets {
                 &format!("DELETE FROM assets WHERE tenant_id = ?1 AND id = ?2 AND (?3, ?4) = (SELECT {COURSES_VERSION})
                      AND NOT EXISTS (SELECT 1 FROM publication_media m
                         JOIN courses c ON c.tenant_id = m.tenant_id AND c.id = m.course_id AND c.deleted_at IS NULL
-                        WHERE m.tenant_id = ?1 AND m.path LIKE 'media/' || ?2 || '.%')"),
+                        WHERE m.tenant_id = ?1 AND m.path = assets.path)"),
                 libsql::params![tenant.as_str(), id.as_str(), version.0, version.1],
             )
             .await?;

@@ -14,6 +14,8 @@ use scormcraft_player::grade::grade_question;
 use scormcraft_player::{Answer, Player};
 use serde::Serialize;
 
+use crate::terminal::one_line;
+
 /// How the questions are answered.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum Answers {
@@ -62,12 +64,6 @@ pub struct Decision {
     /// The question's words; `None` for a slide with several ways on.
     pub question: Option<String>,
     pub options: Vec<(Id, String)>,
-}
-
-/// Text from a course on one line, to be shown to a person: nothing in it can
-/// move the cursor, set the clipboard or do anything else a terminal obeys.
-pub fn one_line(text: &str) -> String {
-    scormcraft_core::text::clean_text(text).split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// The decisions a learner takes in `course`, in order: which choice to pick
@@ -203,7 +199,8 @@ fn settle_within(course: &mut Course, mut room: usize) -> HashSet<Id> {
                     let Some(pool) = pools.iter().find(|p| &p.id == pool_id) else { continue };
                     let from = taken.entry(pool.id.clone()).or_default();
                     let n = (pool.draw_count as usize).min(pool.questions.len());
-                    let bytes = sizes[&pool.id].iter().cycle().skip(*from).take(n).fold(0usize, |a, b| a.saturating_add(*b));
+                    let first = *from % pool.questions.len().max(1);
+                    let bytes = sizes[&pool.id].iter().cycle().skip(first).take(n).fold(0usize, |a, b| a.saturating_add(*b));
                     if bytes > room {
                         left.insert(slide.base.id.clone());
                         continue;
@@ -212,7 +209,7 @@ fn settle_within(course: &mut Course, mut room: usize) -> HashSet<Id> {
                     // Past the end of the pool it starts again, as copies of
                     // their own: an answer belongs to one question.
                     let again = *from + n > pool.questions.len();
-                    let mut questions: Vec<Question> = pool.questions.iter().cycle().skip(*from).take(n).cloned().collect();
+                    let mut questions: Vec<Question> = pool.questions.iter().cycle().skip(first).take(n).cloned().collect();
                     *from += n;
                     for q in &mut questions {
                         q.base.max_attempts = Some(1);

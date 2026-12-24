@@ -10,6 +10,7 @@
 //! The protocol is JSON-RPC 2.0, one message per line. Only what tools need
 //! is implemented: `initialize`, `ping`, `tools/list` and `tools/call`.
 
+use crate::terminal::complain;
 use std::io::{BufRead, Read, Write};
 use std::path::Path;
 
@@ -93,7 +94,7 @@ pub fn run() -> std::process::ExitCode {
             }
             Ok(_) => {}
             Err(e) => {
-                eprintln!("scormcraft mcp: {e}");
+                complain(&format!("scormcraft mcp: {e}"));
                 return std::process::ExitCode::FAILURE;
             }
         }

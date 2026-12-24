@@ -1,5 +1,6 @@
 //! `scormcraft` command-line tool.
 
+use scormcraft_cli::terminal::{complain, error, one_line, say};
 use scormcraft_cli::{mcp, narrate, pack, review_doc, theme, video};
 
 use scormcraft_core::Id;
@@ -35,7 +36,7 @@ fn main() -> ExitCode {
             [course, script, flag, out] if flag == "-o" => match narrate::run(course, script, out) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("error: {e}");
+                    complain(&error(&e));
                     ExitCode::FAILURE
                 }
             },
@@ -45,7 +46,7 @@ fn main() -> ExitCode {
             [dir] if !dir.starts_with('-') => match narrate::download_voices(dir) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("error: {e}");
+                    complain(&error(&e));
                     ExitCode::FAILURE
                 }
             },
@@ -64,7 +65,7 @@ fn main() -> ExitCode {
             match result {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("error: {e}");
+                    complain(&error(&e));
                     ExitCode::FAILURE
                 }
             }
@@ -78,7 +79,7 @@ fn main() -> ExitCode {
             match theme::run(course, pack, colorway, out) {
                 Ok(()) => ExitCode::SUCCESS,
                 Err(e) => {
-                    eprintln!("error: {e}");
+                    complain(&error(&e));
                     ExitCode::FAILURE
                 }
             }
@@ -104,17 +105,17 @@ fn review(args: &[String]) -> ExitCode {
     let parts = match parts.map_or(Ok(scormcraft_export::Parts::default()), |p| scormcraft_export::Parts::parse(p)) {
         Ok(p) => p,
         Err(e) => {
-            eprintln!("error: {e}");
+            complain(&error(&e));
             return ExitCode::from(2);
         }
     };
     match review_doc::run(course, out, &parts, language.map(String::as_str)) {
         Ok(said) => {
-            println!("{said}");
+            say(&said);
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("error: {e}");
+            complain(&error(&e));
             ExitCode::FAILURE
         }
     }
@@ -165,18 +166,18 @@ fn record(args: &[String]) -> ExitCode {
     };
     match made {
         Ok(said) => {
-            println!("{said}");
+            say(&said);
             ExitCode::SUCCESS
         }
         Err(e) => {
-            eprintln!("error: {e}");
+            complain(&error(&e));
             ExitCode::FAILURE
         }
     }
 }
 
 fn usage() -> ExitCode {
-    eprintln!("{USAGE}");
+    complain(USAGE);
     ExitCode::from(2)
 }
 
@@ -187,10 +188,10 @@ fn validate(files: &[String]) -> ExitCode {
             .map_err(|e| e.to_string())
             .and_then(|json| Course::from_json(&json).map_err(|e| describe(&e)));
         match result {
-            Ok(course) => println!("ok    {path} ({} slides)", course.slides().count()),
+            Ok(course) => say(&format!("ok    {path} ({} slides)", course.slides().count())),
             Err(msg) => {
                 failed = true;
-                println!("FAIL  {path}\n{msg}");
+                say(&format!("FAIL  {path}\n{msg}"));
             }
         }
     }
@@ -199,7 +200,7 @@ fn validate(files: &[String]) -> ExitCode {
 
 fn describe(e: &CourseError) -> String {
     match e {
-        CourseError::Invalid(errs) => errs.0.iter().map(|i| format!("      {i}")).collect::<Vec<_>>().join("\n"),
-        other => format!("      {other}"),
+        CourseError::Invalid(errs) => errs.0.iter().map(|i| format!("      {}", one_line(&i.to_string()))).collect::<Vec<_>>().join("\n"),
+        other => format!("      {}", one_line(&other.to_string())),
     }
 }
