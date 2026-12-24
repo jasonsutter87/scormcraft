@@ -9,11 +9,15 @@
 //! [`launch`] everything the claims have to say. A caller needs both, so
 //! [`verify`] does them in order.
 
+use aws_lc_rs::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use base64::engine::general_purpose::URL_SAFE_NO_PAD;
 use base64::Engine as _;
-use ring::signature::{RsaPublicKeyComponents, RSA_PKCS1_2048_8192_SHA256};
 use serde::Deserialize;
 use serde_json::Value;
+
+mod key;
+
+pub use key::{KeyError, SigningKey, ASSERTION_SECONDS};
 
 /// The longest launch looked at. A real one is a few KB.
 pub const MAX_TOKEN: usize = 64 * 1024;
@@ -143,7 +147,7 @@ fn find_key(keys: &Value, kid: &str) -> Option<RsaPublicKeyComponents<Vec<u8>>> 
     })?;
     let number = |name: &str| {
         let bytes = URL_SAFE_NO_PAD.decode(text(key, name)?).ok()?;
-        // Some write a zero in front, which `ring` refuses.
+        // Some write a zero in front, which isn't taken.
         let first = bytes.iter().position(|b| *b != 0)?;
         Some(bytes[first..].to_vec())
     };
