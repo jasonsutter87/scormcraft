@@ -137,3 +137,23 @@ fn who_the_person_is() {
     let l = changed("context", json!({ "id": "c-1", "label": "BIO1" })).unwrap();
     assert_eq!((l.context.as_deref(), l.context_title.as_deref()), (Some("c-1"), Some("BIO1")));
 }
+
+#[test]
+fn what_the_lms_offers_for_the_link() {
+    let with_claim = |name: &str, value: Value| {
+        let mut c = claims();
+        c.as_object_mut().unwrap().insert(name.to_owned(), value);
+        with(|e| launch(&c, e, NOW)).unwrap()
+    };
+    let l = with(|e| launch(&claims(), e, NOW)).unwrap();
+    assert_eq!((l.gradebook, l.class_list), (None, None));
+    let column = |scopes: Value| with_claim(GRADES, json!({ "scope": scopes, "lineitem": "https://lms.example/li/1?t=2" })).gradebook;
+    assert_eq!(column(json!(["x", SCORE_SCOPE])).as_deref(), Some("https://lms.example/li/1?t=2"));
+    // Not without leave to use it, nor when the link has no column.
+    assert_eq!(column(json!(["https://purl.imsglobal.org/spec/lti-ags/scope/lineitem"])), None);
+    assert_eq!(column(Value::Null), None);
+    assert_eq!(with_claim(GRADES, json!({ "scope": [SCORE_SCOPE], "lineitems": "https://lms.example/li" })).gradebook, None);
+    let list = |at: Value| with_claim(NAMES, json!({ "context_memberships_url": at })).class_list;
+    assert_eq!(list(json!("https://lms.example/m")).as_deref(), Some("https://lms.example/m"));
+    assert_eq!((list(json!(7)), list(json!("")), list(json!("x".repeat(MAX_ADDRESS + 1)))), (None, None, None));
+}
