@@ -301,6 +301,7 @@ fn Thumb(slide: Slide, scene: Id, index: usize, last: bool, number: usize, selec
                         Stage { slide_id: id.clone() }
                     }
                 }
+                super::live::OnSlide { slide: id.clone() }
                 if !badge.is_empty() { span { class: "thumb-badge", "{badge}" } }
                 if layers > 0 {
                     span { class: "thumb-layers", title: trf!("{count} layer(s)", count = layers), Icon { name: "layers", size: 11 } "{layers}" }

@@ -57,6 +57,21 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .topbar .studio-button { margin-left: 2px; }
 .avatar { appearance: none; width: 32px; height: 32px; margin-left: 6px; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 12px; cursor: pointer; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--line); }
 
+/* The others in the course */
+.people-here { display: flex; align-items: center; margin: 0 4px; padding: 0; list-style: none; }
+.people-here li + li { margin-left: -4px; }
+.person-badge { appearance: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 2px solid var(--surface); border-radius: 50%; font-size: 10px; font-weight: 700; cursor: pointer; }
+.person-badge.idle { border-style: dashed; }
+.people-here .people-more { margin-left: 4px; font-size: 12px; color: var(--ink); }
+.thumb-people { position: absolute; left: 4px; bottom: 4px; display: flex; gap: 2px; }
+.person-dot { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #fff; border-radius: 50%; font-size: 8px; font-weight: 700; }
+.live-cursors { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 6; }
+.live-cursor { position: absolute; transform-origin: 0 0; transition: left 80ms linear, top 80ms linear; }
+.live-cursor svg { display: block; }
+.live-cursor span { position: absolute; left: 12px; top: 16px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.live-cursor.flip span { left: auto; right: calc(100% - 4px); }
+@media (prefers-reduced-motion: reduce) { .live-cursor { transition: none; } }
+
 /* Sign in */
 .studio-auth { display: grid; place-items: center; min-height: 100%; padding: 16px; background: radial-gradient(1200px 600px at 20% -10%, var(--accent-soft), transparent), radial-gradient(900px 500px at 110% 110%, var(--hover), transparent), var(--bg); }
 .studio-card { display: flex; flex-direction: column; gap: 14px; width: min(400px, 100%); padding: 36px; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); }

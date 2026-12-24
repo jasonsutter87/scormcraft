@@ -110,7 +110,7 @@ pub async fn serve(listener: TcpListener, router: Router, config: ServeConfig) -
             });
             let mut http = hyper::server::conn::http1::Builder::new();
             http.timer(TokioTimer::new()).header_read_timeout(config.header_timeout);
-            if let Err(e) = http.serve_connection(TokioIo::new(WriteTimeout::new(stream, config.write_timeout)), service).await {
+            if let Err(e) = http.serve_connection(TokioIo::new(WriteTimeout::new(stream, config.write_timeout)), service).with_upgrades().await {
                 tracing::debug!(%peer, "connection ended: {e}");
             }
         });

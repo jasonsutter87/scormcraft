@@ -102,7 +102,8 @@ A server people reach over the internet needs a little more than `cargo run`:
 - **Put a reverse proxy in front** (Caddy, nginx, or a cloud load balancer) to terminate HTTPS and
   to add what a general-purpose proxy does better: request size limits, its own header and body
   timeouts, access logs, and a connection limit per client address. Set `SCORMCRAFT_TRUST_PROXY=1`
-  only then, and make the proxy set `X-Forwarded-For`. The server has its own header and body
+  only then, and make the proxy set `X-Forwarded-For`. It must also pass
+  WebSockets on, or people don't see who else is in a course (see [live.md](live.md)). The server has its own header and body
   timeouts and a connection cap, so it is not defenceless without one, but it is not meant to face
   the internet alone.
 - **Sign-up is closed by default.** The first person to sign up becomes the owner of the first
