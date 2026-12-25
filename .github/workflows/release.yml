@@ -138,6 +138,8 @@ jobs:
             debs=(dist/**/*.deb)
             dpkg-deb -x "${debs[0]}" unpacked
             scripts/rpm-needs.sh "$(find unpacked/usr/bin -type f | head -1)" | tee -a apps/studio/Dioxus.toml
+            # Dioxus makes a second 256-pixel icon of the .ico, and then can't add it.
+            sed -i 's#, "icons/icon.ico"##' apps/studio/Dioxus.toml
             (cd apps/studio && dx bundle --desktop --release --locked --no-default-features --features desktop --package-types rpm --out-dir ../../dist-rpm)
             for f in dist-rpm/**/*.rpm; do cp "$f" out/SCORMCraft-linux-x86_64.rpm; done
           fi
