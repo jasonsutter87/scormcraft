@@ -1,6 +1,6 @@
 import { tmpdir } from 'os';
 import { join } from 'path';
-import { expect, Page, request, test as base } from '@playwright/test';
+import { APIResponse, expect, Page, request, test as base } from '@playwright/test';
 
 /** `test` that fails when the page throws: a crash in the studio (a Rust
  * panic in the WebAssembly) must never pass unnoticed. */
@@ -127,11 +127,20 @@ export function slideIds(course: any): string[] {
   return course.course.scenes.flatMap((s: any) => s.slides.map((x: any) => x.id));
 }
 
+/** Asks again when the server says it has built enough exports for now, as a fast machine soon hears. */
+export async function patiently(ask: () => Promise<APIResponse>): Promise<APIResponse> {
+  for (;;) {
+    const r = await ask();
+    if (r.status() !== 429) return r;
+    await new Promise((done) => setTimeout(done, 1000 * Number(r.headers()['retry-after'] ?? 1)));
+  }
+}
+
 /** Export a course. Returns the path of the file. */
 export async function exported(id: string, format: string): Promise<string> {
   const f = fixture();
   const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
-  const r = await api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=${format}`);
+  const r = await patiently(() => api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=${format}`));
   expect(r.ok()).toBeTruthy();
   const zip = join(mkdtempSync(join(tmpdir(), 'scormcraft-scorm-')), `course-${format}.zip`);
   writeFileSync(zip, await r.body());

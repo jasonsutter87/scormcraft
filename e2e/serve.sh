@@ -9,10 +9,11 @@
 # elsewhere (another CARGO_TARGET_DIR).
 set -e
 cd "$(dirname "$0")/.."
-DATA=$(mktemp -d -t scormcraft-e2e)
+DATA=$(mktemp -d "${TMPDIR:-/tmp}/scormcraft-e2e.XXXXXX")
 SCORMCRAFT_SIGNUP=open \
 SCORMCRAFT_SECURE_COOKIES=0 \
-SCORMCRAFT_ADDR=127.0.0.1:${E2E_PORT:-8095} \
+SCORMCRAFT_PUBLIC_URL=http://127.0.0.1:${E2E_PORT:-8095} \
+SCORMCRAFT_ADDR=${E2E_HOST:-127.0.0.1}:${E2E_PORT:-8095} \
 SCORMCRAFT_DB="$DATA/scormcraft.db" \
 SCORMCRAFT_MEDIA_DIR="$DATA/media" \
 SCORMCRAFT_IMPORTS_PER_MINUTE=1000 \

@@ -1,4 +1,4 @@
-import { test, expect, importCourse, sample, fixture } from './helpers';
+import { test, expect, importCourse, sample, fixture, patiently } from './helpers';
 import { request, Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'fs';
@@ -14,7 +14,7 @@ const TYPES: Record<string, string> = {
 async function exportXapi(id: string): Promise<string> {
   const f = fixture();
   const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
-  const r = await api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=xapi`);
+  const r = await patiently(() => api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=xapi`));
   expect(r.ok(), await r.text()).toBeTruthy();
   const dir = mkdtempSync(join(tmpdir(), 'scormcraft-xapi-'));
   writeFileSync(join(dir, 'pkg.zip'), await r.body());

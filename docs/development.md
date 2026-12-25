@@ -515,6 +515,9 @@ Common Cartridge exports into it and take them as a learner. They also connect
 this server to it with LTI, following `docs/lti.md`. Without `MOODLE=1`
 they are skipped.
 
+On GitHub, the `LMS` workflow runs these with the other LMS tests before each
+release, and on pull requests that touch what an LMS sees.
+
 What Moodle's import of a cartridge does whatever the file says, so nothing in
 SCORMCraft can change it:
 

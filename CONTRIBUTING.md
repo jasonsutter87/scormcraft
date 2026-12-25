@@ -136,6 +136,9 @@ when all of it is green:
 | `audit` | `Cargo.lock` names only crates.io; no commit in the pull request has an AI co-author line |
 | `flow` | pull requests into `develop` come from `feature/`, `hotfix/` or `release/` branches, into `staging` from `develop`, into `main` from `staging` or a `release/<x.y.z>` branch |
 
+`.github/workflows/lms.yml` plays exports in a real Moodle and connects the server to it with LTI. It runs only when a
+pull request changes the version, as every release does, or what an LMS sees.
+
 CI has read-only access to the repository and no secrets.
 
 ## Pull requests

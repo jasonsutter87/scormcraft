@@ -1,4 +1,4 @@
-import { test, expect, openCourse, savedCourse, waitSaved, importCourse, sample, uploadAsset, fixture } from './helpers';
+import { test, expect, openCourse, savedCourse, waitSaved, importCourse, sample, uploadAsset, fixture, patiently } from './helpers';
 import { request } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import { existsSync, mkdtempSync, readFileSync, writeFileSync } from 'fs';
@@ -15,7 +15,7 @@ const TYPES: Record<string, string> = {
 async function exported(id: string, format: string): Promise<string> {
   const f = fixture();
   const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
-  const r = await api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=${format}`);
+  const r = await patiently(() => api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=${format}`));
   expect(r.ok(), await r.text()).toBeTruthy();
   const dir = mkdtempSync(join(tmpdir(), 'scormcraft-offline-'));
   writeFileSync(join(dir, 'pkg.zip'), await r.body());
