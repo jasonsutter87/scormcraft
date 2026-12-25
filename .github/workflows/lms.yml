@@ -50,7 +50,9 @@ jobs:
 
       # The version release.yml builds with.
       - name: Dioxus CLI
-        run: cargo install dioxus-cli --version "=$(sed -n 's/^ *DX_VERSION: *"\{0,1\}\([0-9.]*\).*/\1/p' .github/workflows/release.yml | head -1)" --locked
+        run: |
+          version=$(awk '$1 == "DX_VERSION:" { print $2; exit }' .github/workflows/release.yml)
+          cargo install dioxus-cli --version "=$version" --locked
 
       - name: Build
         run: |
