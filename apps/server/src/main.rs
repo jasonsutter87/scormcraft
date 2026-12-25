@@ -4,6 +4,7 @@
 //! - `SCORMCRAFT_DB`          SQLite file path (default `scormcraft.db`)
 //! - `SCORMCRAFT_MEDIA_DIR`   where uploaded files are kept (default `media`)
 //! - `SCORMCRAFT_MAX_UPLOAD_MB` largest upload in MiB (default 100)
+//! - `SCORMCRAFT_IMPORT_TIMEOUT_SECS` how long one import may take (default 120)
 //! - `SCORMCRAFT_IMPORTS_PER_MINUTE` course and theme imports one user may make
 //!   a minute (default 10)
 //! - `SCORMCRAFT_UPLOADS_PER_MINUTE` single-file uploads one user may make a
@@ -45,6 +46,8 @@
 //!   no email is sent, and each one is logged by recipient and subject
 //! - `SCORMCRAFT_MAIL_FROM`   the `From` of that email, such as
 //!   `SCORMCraft <scormcraft@example.com>` (required with `SCORMCRAFT_SMTP_URL`)
+//! - `SCORMCRAFT_LTI_PRIVATE=1` let an LMS connected by LTI be on a private
+//!   network or without HTTPS; by default its addresses must be public
 //!
 //! A forgotten password is reset with `scormcraft-reset-password <email>`, run
 //! with the same `SCORMCRAFT_DB`.
@@ -112,6 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         limits.import_per_user = scormcraft_server::Rate::new(n, std::time::Duration::from_secs(60));
     }
     limits.upload_per_user = scormcraft_server::Rate::new(number("SCORMCRAFT_UPLOADS_PER_MINUTE", 60u32)?, std::time::Duration::from_secs(60));
+    limits.import_time = std::time::Duration::from_secs(number("SCORMCRAFT_IMPORT_TIMEOUT_SECS", 120u64)?.max(1));
     let quota_gb = number("SCORMCRAFT_STORAGE_QUOTA_GB", 10.0f64)?;
     if !quota_gb.is_finite() || quota_gb < 0.0 {
         return Err("SCORMCRAFT_STORAGE_QUOTA_GB: must be 0 (no limit) or more".into());
@@ -140,6 +144,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         player_dir: std::env::var("SCORMCRAFT_PLAYER_DIR").ok().filter(|d| !d.is_empty()).map(Into::into),
         public_url,
         mail,
+        lti_private: env("SCORMCRAFT_LTI_PRIVATE", "0") == "1",
         ..defaults
     };
 
@@ -158,6 +163,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     }
     let state = AppState::new(db, blobs, config);
     state.spawn_maintenance();
+    state.spawn_grades();
     // Peer addresses feed the per-client rate limits; `serve` also enforces
     // the header timeout and the connection cap.
     serve(listener, app(state), serve_config).await?;

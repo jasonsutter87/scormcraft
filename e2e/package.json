@@ -4,6 +4,7 @@
   "description": "End-to-end tests of the SCORMCraft studio and player, against a throwaway server.",
   "scripts": {
     "test": "playwright test",
+    "test:try": "playwright test -c playwright.try.config.ts",
     "report": "playwright show-report"
   },
   "devDependencies": {

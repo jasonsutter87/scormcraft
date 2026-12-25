@@ -219,6 +219,10 @@ pub fn Canvas() -> Element {
         }
     };
     let on_move = move |e: PointerEvent| {
+        let at = e.client_coordinates();
+        if let Some(live) = doc.live {
+            live.point(doc, Some((at.x, at.y)));
+        }
         if pull.peek().is_some() {
             let p = e.client_coordinates();
             let free = e.modifiers().alt() || e.modifiers().meta();
@@ -291,7 +295,12 @@ pub fn Canvas() -> Element {
             },
             onpointermove: on_move,
             onpointerup: move |_| end_drag(true),
-            onpointerleave: move |_| end_drag(false),
+            onpointerleave: move |_| {
+                if let Some(live) = doc.live {
+                    live.point(doc, None);
+                }
+                end_drag(false);
+            },
             onclick: move |_| menu.set(None),
             div {
                 class: "canvas-scaler",
@@ -364,6 +373,7 @@ pub fn Canvas() -> Element {
                         }
                     }
                     super::review::CanvasPins { scale }
+                    super::live::Cursors { scale }
                 }
                 if (ui.rulers)() {
                     rulers::Rulers { scale, stage, pull, on_grab: move |_| focus_canvas() }
@@ -463,8 +473,18 @@ fn HitBox(
     };
     let is_stack = matches!(&block.kind, BlockKind::Container { layout, .. } if layout.is_flow());
     let label = b.name.clone().unwrap_or_else(|| crate::editor::inspector::type_label(block.kind.type_name()));
-    let locked = b.locked;
-    let spoken = if locked { trf!("{name} (locked)", name = label) } else { label.clone() };
+    // Someone else is working on it.
+    let held = doc.live.and_then(|l| l.holder(block.id()));
+    let locked = b.locked || held.is_some();
+    let spoken = match &held {
+        Some(p) => trf!("{name} ({person} is working on it)", name = label, person = p.display_name),
+        None if locked => trf!("{name} (locked)", name = label),
+        None => label.clone(),
+    };
+    let style = match &held {
+        Some(p) => format!("{style}outline-color:{};", p.color),
+        None => style,
+    };
     // Text in flow is edited in the Format pane: its box isn't where it's stored.
     let is_text = matches!(block.kind, BlockKind::Text { .. }) && hit.is_none();
     let id = block.id().clone();
@@ -491,6 +511,7 @@ fn HitBox(
         div {
             id: "{dom_id}",
             class: "{class}",
+            class: if held.is_some() { "held" },
             style: "{style}",
             title: "{label}",
             // Tab walks the blocks in stacking order and selects each; the
@@ -588,6 +609,9 @@ fn HitBox(
                 let mut menu = menu;
                 menu.set(Some((p.x, p.y)));
             },
+            if let Some(person) = held.clone() {
+                super::live::HeldBy { person, scale }
+            }
         }
     }
 }

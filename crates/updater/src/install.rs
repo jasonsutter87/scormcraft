@@ -43,9 +43,28 @@ pub fn bundle_from_exe(exe: &Path) -> Option<PathBuf> {
 /// True if a file can be made in `dir` (a read-only disk image says no).
 pub fn dir_writable(dir: &Path) -> bool {
     let probe = dir.join(format!(".scormcraft-write-test-{}", std::process::id()));
-    let ok = std::fs::write(&probe, b"").is_ok();
+    // Never through a link someone else put there: the folder may be shared.
+    let _ = std::fs::remove_file(&probe);
+    let ok = new_file(&probe, b"").is_ok();
     let _ = std::fs::remove_file(probe);
     ok
+}
+
+/// Write a file that isn't there yet.
+fn new_file(path: &Path, bytes: &[u8]) -> std::io::Result<std::fs::File> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(bytes)?;
+    Ok(file)
+}
+
+/// Make a folder that isn't there yet, for this user alone.
+fn new_private_dir(path: &Path) -> std::io::Result<()> {
+    #[allow(unused_mut)]
+    let mut dir = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+    dir.create(path)
 }
 
 /// The effective user id of this process, learned without `unsafe` or extra
@@ -149,9 +168,9 @@ pub fn stage_macos(archive: &[u8], bundle: &Path, version: &str) -> Result<PathB
     let stage = parent.join(format!("{STAGING_PREFIX}{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&stage);
     let result = (|| {
-        std::fs::create_dir_all(&stage).map_err(|e| InstallError::Failed(format!("{}: {e}", stage.display())))?;
+        new_private_dir(&stage).map_err(|e| InstallError::Failed(format!("{}: {e}", stage.display())))?;
         let tgz = stage.join("update.tar.gz");
-        std::fs::write(&tgz, archive).map_err(|e| InstallError::Failed(e.to_string()))?;
+        new_file(&tgz, archive).map_err(|e| InstallError::Failed(e.to_string()))?;
         let list = Command::new("tar").arg("-tzf").arg(&tgz).output().map_err(|e| InstallError::Failed(format!("tar: {e}")))?;
         if !list.status.success() {
             return fail("the update archive can't be read");
@@ -225,11 +244,12 @@ pub fn stage_appimage(bytes: &[u8], target: &Path) -> Result<PathBuf, InstallErr
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let staged = parent.join(format!(".{name}.update-{}", std::process::id()));
-    std::fs::write(&staged, bytes).map_err(|e| InstallError::Failed(format!("{}: {e}", staged.display())))?;
+    let _ = std::fs::remove_file(&staged);
+    let _file = new_file(&staged, bytes).map_err(|e| InstallError::Failed(format!("{}: {e}", staged.display())))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
+        let _ = _file.set_permissions(std::fs::Permissions::from_mode(0o755));
     }
     Ok(staged)
 }
@@ -246,18 +266,28 @@ pub fn relaunch_program(path: &Path) -> Result<(), InstallError> {
 
 // ---- Windows ----------------------------------------------------------------
 
-/// Save the `.msi` where it can be run from. The version only has to be one
-/// that is safe to put in a file name; the file itself gets a fixed name.
+/// Save the `.msi` where it can be run from.
 pub fn save_msi(bytes: &[u8], version: &str) -> Result<PathBuf, InstallError> {
+    save_installer(bytes, version, &[0xD0, 0xCF, 0x11, 0xE0], "msi")
+}
+
+/// Save the setup `.exe` where it can be run from.
+pub fn save_setup(bytes: &[u8], version: &str) -> Result<PathBuf, InstallError> {
+    save_installer(bytes, version, b"MZ", "exe")
+}
+
+/// The version only has to be one that is safe to put in a file name; the file
+/// itself gets a fixed name. `magic` is how a file of its kind starts.
+fn save_installer(bytes: &[u8], version: &str, magic: &[u8], extension: &str) -> Result<PathBuf, InstallError> {
     if !crate::version::is_plain_version(version) {
         return fail("the update's version isn't a plain version number");
     }
-    if !bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
+    if !bytes.starts_with(magic) {
         return fail("the update isn't an installer");
     }
     let dir = std::env::temp_dir().join(format!("scormcraft-update-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| InstallError::Failed(e.to_string()))?;
-    let path = dir.join(format!("SCORMCraft-{version}.msi"));
+    let path = dir.join(format!("SCORMCraft-{version}.{extension}"));
     std::fs::write(&path, bytes).map_err(|e| InstallError::Failed(e.to_string()))?;
     Ok(path)
 }
@@ -282,6 +312,20 @@ pub fn run_msi_after_exit(msi: &Path) -> Result<(), InstallError> {
     #[cfg(not(windows))]
     {
         let _ = msi;
+        fail("installers run on Windows only")
+    }
+}
+
+/// Run the setup `.exe` with no questions. It waits for this process to quit,
+/// replaces the program and starts it again (apps/studio/windows/setup.nsi).
+pub fn run_setup_after_exit(setup: &Path) -> Result<(), InstallError> {
+    #[cfg(windows)]
+    {
+        Command::new(setup).args(["/S", "/UPDATE"]).spawn().map(|_| ()).map_err(|e| InstallError::Failed(format!("couldn't start the installer: {e}")))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = setup;
         fail("installers run on Windows only")
     }
 }
@@ -452,6 +496,30 @@ mod tests {
     }
 
     #[test]
+    fn nothing_is_written_through_a_planted_link() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let root = scratch("planted");
+        let (apps, theirs) = (root.join("apps"), root.join("mine"));
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(&theirs, "keep").unwrap();
+        let pid = std::process::id();
+        let target = apps.join("SCORMCraft.AppImage");
+        std::fs::write(&target, b"\x7fELF old").unwrap();
+        for name in [format!(".scormcraft-write-test-{pid}"), format!(".SCORMCraft.AppImage.update-{pid}")] {
+            symlink(&theirs, apps.join(name)).unwrap();
+        }
+        let staged = stage_appimage(b"\x7fELF new", &target).unwrap();
+        assert!(!std::fs::symlink_metadata(&staged).unwrap().is_symlink());
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "keep");
+        // The Mac app is unpacked where only this user can reach it.
+        let dir = apps.join("stage");
+        new_private_dir(&dir).unwrap();
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(new_private_dir(&dir).is_err(), "never one that was there");
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
     fn cleanup_removes_only_what_this_updater_made() {
         use std::os::unix::fs::symlink;
         let root = scratch("decoys");
@@ -547,6 +615,8 @@ mod tests {
     #[test]
     fn msi_must_look_like_an_installer_and_the_browser_only_opens_our_pages() {
         assert!(save_msi(b"MZ not an installer", "1.0.0").is_err());
+        assert!(save_setup(&[0xD0, 0xCF, 0x11, 0xE0], "1.0.0").is_err());
+        assert!(save_setup(b"MZ", "../1.0.0").is_err());
         assert!(open_in_browser("https://evil.example/").is_err());
         assert!(open_in_browser("file:///etc/passwd").is_err());
     }

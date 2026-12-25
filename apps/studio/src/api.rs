@@ -172,9 +172,15 @@ pub async fn course_cover(tenant: &Id, id: &Id) -> ApiResult<Course> {
     get(&format!("{}/{id}/cover", courses(tenant))).await
 }
 
-pub async fn save_course(tenant: &Id, id: &Id, revision: u64, course: &Course) -> ApiResult<CourseResponse> {
+/// `with`: which of everyone's edits `course` has, when it is saved together.
+pub async fn save_course(tenant: &Id, id: &Id, revision: u64, course: &Course, with: Option<String>) -> ApiResult<CourseResponse> {
     let body = UpdateCourseRequest { revision, course: course.clone() };
-    send_json("PUT", format!("{}/{id}", courses(tenant)), &body).await
+    let json = serde_json::to_vec(&body).map_err(ApiError::network)?;
+    let mut put = req("PUT", format!("{}/{id}", courses(tenant))).header("content-type", "application/json");
+    if let Some(with) = with {
+        put = put.header(scormcraft_api::LIVE_HEADER, with);
+    }
+    finish(put.body(json)).await
 }
 
 /// Every saved version of a course, newest first.
@@ -203,7 +209,7 @@ pub async fn import_course(tenant: &Id, bytes: Vec<u8>, language: Option<&str>) 
 }
 
 /// The course's last saved revision as an LMS package: its file name and
-/// bytes. `format` is `scorm12` or `scorm2004`.
+/// bytes. `format` is one of the export page's.
 /// `language` makes a package of just that language of the course.
 pub async fn export_course(tenant: &Id, id: &Id, format: &str, language: Option<&str>) -> ApiResult<(String, Vec<u8>)> {
     let lang = language.map(|l| format!("&language={l}")).unwrap_or_default();
@@ -385,6 +391,37 @@ pub async fn members(tenant: &Id) -> ApiResult<MembersInfo> {
 /// its link; a role change with nothing.
 pub async fn add_member(tenant: &Id, req: &AddMemberRequest) -> ApiResult<Option<scormcraft_api::InvitationSent>> {
     send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/members"), req).await
+}
+
+fn lti(tenant: &Id) -> String {
+    format!("{API_PREFIX}/tenants/{tenant}/lti-platforms")
+}
+
+/// The LMSs connected to the organisation.
+pub async fn lms_list(tenant: &Id) -> ApiResult<Vec<scormcraft_api::LtiPlatformInfo>> {
+    get(&lti(tenant)).await
+}
+
+pub async fn add_lms(tenant: &Id, req: &scormcraft_api::LtiPlatformRequest) -> ApiResult<scormcraft_api::LtiPlatformInfo> {
+    send_json("POST", lti(tenant), req).await
+}
+
+pub async fn save_lms(tenant: &Id, id: &Id, req: &scormcraft_api::LtiPlatformRequest) -> ApiResult<scormcraft_api::LtiPlatformInfo> {
+    send_json("PUT", format!("{}/{id}", lti(tenant)), req).await
+}
+
+pub async fn remove_lms(tenant: &Id, id: &Id) -> ApiResult<()> {
+    finish(req("DELETE", format!("{}/{id}", lti(tenant)))).await
+}
+
+/// The classes that have opened a course from an LMS.
+pub async fn lms_classes(tenant: &Id, id: &Id) -> ApiResult<Vec<scormcraft_api::LtiClassInfo>> {
+    get(&format!("{}/{id}/classes", lti(tenant))).await
+}
+
+/// Who is in a class, and how far they are.
+pub async fn lms_class(tenant: &Id, id: &Id, class: &Id) -> ApiResult<scormcraft_api::LtiClassLearners> {
+    get(&format!("{}/{id}/classes/{class}", lti(tenant))).await
 }
 
 /// Join the organisation an invitation's link is for, as the signed-in user.

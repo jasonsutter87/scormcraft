@@ -79,7 +79,8 @@ none: one person, one computer. Review works differently in each (see [Review](#
 | `SCORMCRAFT_MAX_IMPORT_MB` | `100` | largest course file to import (Storyline, SCORM, PowerPoint), in MiB, up to `1024`; files wait in the temporary folder (`TMPDIR`) while they arrive, at most two at a time for each person, and are held in memory while they convert. The desktop app uses `1024` |
 | `SCORMCRAFT_SECURE_COOKIES` | `1` | the session cookie is `Secure`; set `0` only to serve plain HTTP in development to a browser that refuses `Secure` cookies on `http://localhost` (Safari). The server warns if it is off on a non-loopback address |
 | `SCORMCRAFT_SIGNUP` | `closed` | who may create an account. Closed (the default): the first account becomes the owner, then only people with an invitation can join. `open` lets anyone who can reach the server sign up |
-| `SCORMCRAFT_STORAGE_QUOTA_GB` | `10` | storage one organisation may use for media, imports and saved revisions together; `0` for no limit. Past it, uploads, imports and saves are refused with a "storage full" error |
+| `SCORMCRAFT_STORAGE_QUOTA_GB` | `10` | storage one organisation may use for media, imports, saved revisions and the places of learners sent by an LMS together; `0` for no limit. Past it, uploads, imports and saves are refused with a "storage full" error |
+| `SCORMCRAFT_IMPORT_TIMEOUT_SECS` | `120` | seconds one course file may take to convert; then the import is stopped and the author is told. The desktop app uses `600` |
 | `SCORMCRAFT_UPLOADS_PER_MINUTE` | `60` | single-file uploads one user may make a minute (imports have `SCORMCRAFT_IMPORTS_PER_MINUTE`) |
 | `SCORMCRAFT_HEADER_TIMEOUT_SECS` | `15` | longest a client may take to send a request's headers; also how long an idle connection is kept between requests |
 | `SCORMCRAFT_BODY_TIMEOUT_SECS` | `30` | longest a request body may go without sending anything (a large upload on a slow link is fine: the clock restarts on each chunk); `0` turns it off |
@@ -102,7 +103,8 @@ A server people reach over the internet needs a little more than `cargo run`:
 - **Put a reverse proxy in front** (Caddy, nginx, or a cloud load balancer) to terminate HTTPS and
   to add what a general-purpose proxy does better: request size limits, its own header and body
   timeouts, access logs, and a connection limit per client address. Set `SCORMCRAFT_TRUST_PROXY=1`
-  only then, and make the proxy set `X-Forwarded-For`. The server has its own header and body
+  only then, and make the proxy set `X-Forwarded-For`. It must also pass
+  WebSockets on, or people don't see who else is in a course (see [live.md](live.md)). The server has its own header and body
   timeouts and a connection cap, so it is not defenceless without one, but it is not meant to face
   the internet alone.
 - **Sign-up is closed by default.** The first person to sign up becomes the owner of the first
@@ -111,8 +113,9 @@ A server people reach over the internet needs a little more than `cargo run`:
   even though sign-up is closed. Set `SCORMCRAFT_SIGNUP=open` only if anyone should be able to create
   an account.
 - **Storage** is capped per organisation (`SCORMCRAFT_STORAGE_QUOTA_GB`, 10 GB by default), counting
-  media, imports and saved revisions. Old revisions are pruned (see below), which also frees room.
-  Plan the disk for (organisations x quota), and put the database and the media folder on a disk
+  media, imports, saved revisions and the places of learners sent by an LMS. Old revisions are pruned (see below), which also frees room.
+  Authors who fill it don't stop learners, who have the same room again: plan the disk for twice
+  (organisations x quota), and put the database and the media folder on a disk
   you monitor.
 - **Revisions**: the newest 100 saves of each course are kept, plus the last save of each day for
   90 days, plus any named revision or one a review link points at. Change it with
@@ -317,7 +320,8 @@ under "What's new" and a "Later" button. Nothing is installed until you press Re
   automatically" (on by default). Turn it off and the app never checks by itself.
 - **Per system:** the Mac app replaces itself (the old copy is kept until the new one has started); if it runs from a
   disk image or a folder you can't write to, it offers the download instead. Windows runs the new installer when you press
-  Restart. A Linux AppImage replaces itself. A `.deb` install is left to your package manager: the app tells you a new
+  Restart, of the kind you installed with (`.msi` or setup `.exe`). The portable Windows `.zip` tells you a new version is
+  available and links to the download page; unpack it over the old folder. A Linux AppImage replaces itself. A `.deb` or `.rpm` install is left to your package manager: the app tells you a new
   version is available and links to the download page.
 
 How releases are signed, and how to rotate the key, is in [CONTRIBUTING.md](../CONTRIBUTING.md#signing-updates).
@@ -488,3 +492,44 @@ PATH=$HOME/.cargo/bin:$PATH cargo build -p scormcraft-studio -p scormcraft-playe
 
 Before changing the course JSON, the SQL schema or the player's resume
 state, read "Long-lived formats" in [ARCHITECTURE.md](../ARCHITECTURE.md).
+
+## A simple LMS to try SCORM packages in
+
+`e2e/lms` is a small LMS with one learner. It holds a course to the SCORM 1.2
+and 2004 rules: a value or a call the standard doesn't allow is refused and
+listed. `e2e/tests/scorm.spec.ts` plays exported courses in it. To try a package
+in your own browser:
+
+    node e2e/lms/run.mjs course-scorm12.zip course-scorm2004.zip
+
+It shows whether a course keeps to the standard, not how a particular LMS
+treats it.
+
+### In a real Moodle
+
+`e2e/moodle` runs Moodle 5.3 in Docker (about 4 GB), on this computer only:
+
+    e2e/moodle/up.sh                                          # http://127.0.0.1:8097
+    cd e2e && MOODLE=1 npx playwright test tests/moodle.spec.ts
+    e2e/moodle/up.sh down
+
+`up.sh` starts from nothing each time, and prints the administrator's password. The tests put SCORM 1.2, SCORM 2004 and
+Common Cartridge exports into it and take them as a learner. They also connect
+this server to it with LTI, following `docs/lti.md`. Without `MOODLE=1`
+they are skipped.
+
+On GitHub, the `LMS` workflow runs these with the other LMS tests before each
+release, and on pull requests that touch what an LMS sees.
+
+What Moodle's import of a cartridge does whatever the file says, so nothing in
+SCORMCraft can change it:
+
+- **It scores every quiz out of four marks**, so all right answers to three
+  questions are 75%. On the quiz's Questions page, change one question's mark
+  and change it back: Moodle then counts them again.
+- **It hides the feedback and the result.** Turn them on in the quiz's settings,
+  under Review options.
+- **A module's name becomes its section's description**, and the section is
+  called "New section".
+- **Points per question are lost**: each counts as one mark.
+- **A video in a question** doesn't play in its player; the link under it does.

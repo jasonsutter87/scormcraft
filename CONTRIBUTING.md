@@ -34,6 +34,10 @@ The end-to-end suite in `e2e/` drives the release builds of the server, studio a
 Playwright; see the scripts there. Run it when you change how the app, the server or an exported
 course behaves.
 
+The studio with no server (tryscormcraft.com/try) has a suite of its own, run in Chromium, Firefox
+and WebKit: `scripts/build-try.sh`, then `npm run test:try` in `e2e/`. Set `E2E_STORY` to a `.story`
+file to try a Storyline import too; without one that test is skipped.
+
 ## How changes flow
 
 ```
@@ -93,9 +97,9 @@ the `update-keys.txt` change. Until then the file holds a placeholder key: the a
 the release workflow and `scripts/release-mac.sh` refuse to publish. Back the key and passphrase up in a password
 manager: if they are lost, no update can be signed again and everyone must reinstall by hand.
 
-**What a release does:** a `v*` tag on main runs `release.yml`. It builds the Windows `.msi`, the Linux `.deb` and
-AppImage, and the Mac (Apple silicon) DMG and `SCORMCraft.app.tar.gz`. The publish job, in the protected `release`
-environment, signs the `.msi`, the AppImage and the Mac update file
+**What a release does:** a `v*` tag on main runs `release.yml`. It builds the Windows `.msi`, setup `.exe`
+(for one person) and portable `.zip`, the Linux `.deb`, `.rpm` and AppImage, and the Mac (Apple silicon) DMG and `SCORMCraft.app.tar.gz`. The publish job, in the protected `release`
+environment, signs the `.msi`, the setup `.exe`, the AppImage and the Mac update file
 (`openssl pkeyutl -sign -rawin`, giving `<file>.sig`, base64), joins them into `latest.json` (`version`, `notes` from
 this CHANGELOG, `pub_date`, `key_id`, and per platform `url`, `signature`, `size`, `sha256`), signs that too
 (`latest.json.sig`), and uploads everything to a draft of the tag's release, which it publishes once every file is there. Nothing has to be
@@ -131,6 +135,9 @@ when all of it is green:
 | `test` | `cargo build --locked --workspace` and `cargo test --locked --workspace` on Linux |
 | `audit` | `Cargo.lock` names only crates.io; no commit in the pull request has an AI co-author line |
 | `flow` | pull requests into `develop` come from `feature/`, `hotfix/` or `release/` branches, into `staging` from `develop`, into `main` from `staging` or a `release/<x.y.z>` branch |
+
+`.github/workflows/lms.yml` plays exports in a real Moodle and connects the server to it with LTI. It runs only when a
+pull request changes the version, as every release does, or what an LMS sees.
 
 CI has read-only access to the repository and no secrets.
 

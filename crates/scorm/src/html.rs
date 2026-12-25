@@ -140,12 +140,14 @@ fn page_title(doc: &Html, body: ElementRef) -> String {
 }
 
 fn squash(s: &str) -> String {
+    scormcraft_core::deadline::check();
     s.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
 /// Why the page needs to be kept as is, if it does.
 fn interactive(doc: &Html) -> Option<String> {
     for el in doc.root_element().descendants().filter_map(ElementRef::wrap) {
+        scormcraft_core::deadline::check();
         let v = el.value();
         match v.name() {
             "iframe" | "frame" | "frameset" | "object" | "embed" | "applet" | "canvas" | "select" | "textarea" | "button" => {
@@ -245,6 +247,7 @@ impl Walk<'_, '_> {
 
     fn walk_level(&mut self, el: ElementRef) {
         for child in el.children() {
+            scormcraft_core::deadline::check();
             match child.value() {
                 Node::Text(t) => self.text(t),
                 Node::Element(_) => {
@@ -509,6 +512,7 @@ pub(crate) fn layout(locale: &str, title: &str, pieces: Vec<Piece>, room: usize)
     blocks.push(model::title_block(locale, &heading(1)));
     let heights: Vec<f64> = pieces.iter().map(piece_h).collect();
     for (i, piece) in pieces.into_iter().enumerate() {
+        scormcraft_core::deadline::check();
         let h = heights[i];
         // A bold item title stays with what follows it, never alone at a slide's foot.
         let need = match (&piece, heights.get(i + 1)) {

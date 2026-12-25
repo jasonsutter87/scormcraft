@@ -35,7 +35,7 @@ jobs:
           sudo rm -f /etc/apt/sources.list.d/microsoft-prod.*
           sudo apt-get update
           sudo apt-get install -y libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev \
-            librsvg2-dev libxdo-dev libssl-dev
+            librsvg2-dev libssl-dev
 
       - name: Build
         run: cargo build --workspace --locked
@@ -47,6 +47,10 @@ jobs:
 
       - name: Tests
         run: cargo test --workspace --locked
+
+      # The Edit menu's key presses on Linux, given to a real X server.
+      - name: Tests (key presses)
+        run: xvfb-run -a cargo test --manifest-path vendor/libxdo/Cargo.toml --locked -- --include-ignored
 
       # The in-browser studio at tryscormcraft.com/try (no server).
       - name: Tests (try in the browser)

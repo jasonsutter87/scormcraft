@@ -57,6 +57,44 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .topbar .studio-button { margin-left: 2px; }
 .avatar { appearance: none; width: 32px; height: 32px; margin-left: 6px; border: 0; border-radius: 50%; background: var(--accent); color: var(--on-accent); font-weight: 700; font-size: 12px; cursor: pointer; box-shadow: 0 0 0 2px var(--surface), 0 0 0 3px var(--line); }
 
+/* The others in the course */
+.people-here { display: flex; align-items: center; margin: 0 4px; padding: 0; list-style: none; }
+.people-here li + li { margin-left: -4px; }
+.person-badge { appearance: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 2px solid var(--surface); border-radius: 50%; font-size: 10px; font-weight: 700; cursor: pointer; }
+.person-badge.idle { border-style: dashed; }
+.chat-button { position: relative; }
+.chat-unread { position: absolute; top: -3px; right: -5px; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.chat-panel { position: fixed; z-index: 45; top: 62px; right: 16px; display: flex; flex-direction: column; gap: 10px; width: min(320px, calc(100vw - 32px)); height: min(480px, calc(100vh - 120px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .2); font-size: 13px; text-align: left; }
+.chat-panel .props-head { padding: 0; }
+.chat-scroll { flex: 1; display: flex; flex-direction: column-reverse; min-height: 0; overflow-y: auto; }
+.chat-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: auto; }
+.chat-list p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-list .chat-none, .chat-from span { color: var(--muted); font-size: 12px; }
+.chat-from { display: flex; gap: 8px; align-items: baseline; }
+.chat-slide { appearance: none; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.chat-slide:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+.chat-people { max-height: 110px; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line); overflow-y: auto; list-style: none; }
+.chat-people li { display: flex; align-items: center; gap: 8px; }
+.person-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.chat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-write { display: flex; gap: 8px; }
+.chat-write input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
+.asked { position: fixed; z-index: 50; right: 16px; bottom: 56px; width: min(320px, calc(100vw - 32px)); padding: 14px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .25); font-size: 13px; text-align: left; }
+.asked p { margin: 0 0 8px; font-weight: 600; }
+.asked .asked-text { font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
+.asked-do { display: flex; justify-content: flex-end; gap: 8px; }
+.people-here .people-more { margin-left: 4px; font-size: 12px; color: var(--ink); }
+.thumb-people { position: absolute; left: 4px; bottom: 4px; display: flex; gap: 2px; }
+.person-dot { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #fff; border-radius: 50%; font-size: 8px; font-weight: 700; }
+.canvas-hit.held { outline-style: solid; cursor: default; }
+.held-by { position: absolute; left: 0; bottom: 100%; padding: 1px 7px; border-radius: 6px 6px 6px 0; font-size: 11px; font-weight: 600; white-space: nowrap; transform-origin: 0 100%; pointer-events: none; }
+.live-cursors { position: absolute; inset: 0; overflow: hidden; pointer-events: none; z-index: 6; }
+.live-cursor { position: absolute; transform-origin: 0 0; transition: left 80ms linear, top 80ms linear; }
+.live-cursor svg { display: block; }
+.live-cursor span { position: absolute; left: 12px; top: 16px; padding: 1px 7px; border-radius: 999px; font-size: 11px; font-weight: 600; white-space: nowrap; }
+.live-cursor.flip span { left: auto; right: calc(100% - 4px); }
+@media (prefers-reduced-motion: reduce) { .live-cursor { transition: none; } }
+
 /* Sign in */
 .studio-auth { display: grid; place-items: center; min-height: 100%; padding: 16px; background: radial-gradient(1200px 600px at 20% -10%, var(--accent-soft), transparent), radial-gradient(900px 500px at 110% 110%, var(--hover), transparent), var(--bg); }
 .studio-card { display: flex; flex-direction: column; gap: 14px; width: min(400px, 100%); padding: 36px; background: var(--surface); border-radius: var(--r-xl); box-shadow: var(--shadow-lg); }
@@ -1160,6 +1198,21 @@ body.studio-popout > div, .popout { height: 100%; display: flex; flex-direction:
 .team-list select { height: 30px; border: 1px solid var(--line); border-radius: var(--r); background: var(--surface); padding: 0 6px; }
 .team-role { color: var(--muted); font-size: 13px; padding: 0 8px; }
 .team-off { font-size: 12px; font-weight: 600; color: var(--bad); border: 1px solid currentColor; border-radius: 999px; padding: 1px 8px; white-space: nowrap; }
+
+/* LMS connections */
+.lms-card { display: grid; gap: 10px; margin: 18px 0; padding: 16px; background: var(--surface); border-radius: var(--r-lg); box-shadow: var(--shadow-sm); }
+.lms-card :is(h2, h3, p) { margin: 0; }
+.lms-card h2 { font-size: 16px; }
+.lms-card h3 { margin-top: 8px; font-size: 13px; }
+.lms-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.lms-card .publish-copy { display: flex; gap: 8px; align-items: flex-start; }
+.lms-form { display: grid; gap: 10px; }
+.lms-classes { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.lms-classes li { display: grid; gap: 8px; }
+.lms-learners { overflow-x: auto; }
+.lms-learners table { width: 100%; border-collapse: collapse; }
+.lms-learners :is(th, td) { padding: 6px 8px; border-bottom: 1px solid var(--line); text-align: start; vertical-align: top; font-weight: 400; }
+.lms-learners thead th { color: var(--muted); font-weight: 600; }
 
 /* File > History */
 .history-list { list-style: none; margin: 12px 0 0; padding: 0; display: grid; gap: 4px; max-height: 60vh; overflow: auto; }

@@ -34,7 +34,7 @@ test('the Team page invites, re-roles, turns off and removes people', async ({ p
   // An email without an account is invited, and can be withdrawn.
   const invitee = `invitee-${tag}@scormcraft.test`;
   await page.getByRole('textbox', { name: 'Email' }).fill(invitee);
-  await page.getByRole('combobox', { name: 'Role' }).selectOption('reviewer');
+  await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('reviewer');
   await page.getByRole('button', { name: 'Add to team' }).click();
   // No email on this server: the link is shown to pass on.
   await expect(page.getByText(`send ${invitee} the link below`)).toBeVisible();
@@ -49,8 +49,8 @@ test('the Team page invites, re-roles, turns off and removes people', async ({ p
   // Someone with an account is invited too, and joins by opening the link
   // signed in as themselves; their role can change; they can be removed.
   await page.getByRole('textbox', { name: 'Email' }).fill(mate);
-  await expect(page.getByRole('combobox', { name: 'Role' }).locator('option[value=author]')).toHaveText(/^Contributor:/);
-  await page.getByRole('combobox', { name: 'Role' }).selectOption('author');
+  await expect(page.getByRole('combobox', { name: 'Role', exact: true }).locator('option[value=author]')).toHaveText(/^Contributor:/);
+  await page.getByRole('combobox', { name: 'Role', exact: true }).selectOption('author');
   await page.getByRole('button', { name: 'Add to team' }).click();
   // Their own link, once it replaces the last one.
   await expect(linkBox).not.toHaveValue(first);

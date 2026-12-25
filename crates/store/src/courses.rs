@@ -411,6 +411,15 @@ impl CourseStore for Database {
 }
 
 impl Database {
+    /// The revision the course is at, without reading it; `None` if there is no such course.
+    pub async fn course_revision(&self, tenant: &Id, id: &Id) -> Result<Option<u64>> {
+        let conn = self.conn().await;
+        let mut rows = conn
+            .query("SELECT revision FROM courses WHERE id = ?1 AND tenant_id = ?2 AND deleted_at IS NULL", [id.as_str(), tenant.as_str()])
+            .await?;
+        Ok(rows.next().await?.map(|r| r.get(0)).transpose()?)
+    }
+
     /// Remove the revisions of one course that the retention policy no longer
     /// keeps; how many were removed. The current revision, the published one, labelled ones and
     /// ones a live review link (not revoked or expired) or an unresolved comment points at stay.

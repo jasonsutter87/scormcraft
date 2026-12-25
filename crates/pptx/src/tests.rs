@@ -838,3 +838,10 @@ fn a_theme_many_masters_share_is_read_once() {
     // Sixty times over, it takes more than a minute in a debug build.
     assert!(start.elapsed().as_secs() < 20, "{:?}", start.elapsed());
 }
+
+#[test]
+fn an_import_ends_when_its_time_is_up() {
+    let z = DeckSpec::new((0..20).map(|_| SlideSpec::shapes(&text_box(2, "Text", 0, 0, IN, IN, &para("", "Words")))).collect()).zip();
+    let got = scormcraft_core::deadline::within(std::time::Duration::ZERO, || import(&z));
+    assert!(matches!(got, Err(scormcraft_core::deadline::TooSlow)));
+}

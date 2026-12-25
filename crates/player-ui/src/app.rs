@@ -367,7 +367,10 @@ impl Ctl {
         self.left.set(Some(now));
         self.info(left_text(now));
         if now == Delivery::Saved {
-            close_window();
+            match self.lms.peek().as_ref().and_then(Lms::return_url) {
+                Some(url) => go_to(&url),
+                None => close_window(),
+            }
         }
     }
 
@@ -890,24 +893,32 @@ pub fn Player(
     #[props(default)] lms: bool,
     /// An xAPI launch, from [`crate::xapi_start`]. Wins over `lms`.
     #[props(default)] xapi: Option<crate::XapiStart>,
+    /// The server keeps the learner's place, from [`crate::hosted_start`].
+    /// Wins over both.
+    #[props(default)] hosted: Option<crate::HostedStart>,
     #[props(default)] showing: Option<Signal<Option<Id>>>,
     /// Keep the learner's volume, speed and subtitle choices on this device.
     /// Off in an author's preview, which shows the course as designed.
     #[props(default)] remember: bool,
 ) -> Element {
     let all = use_signal(|| course.languages());
+    let asked = use_hook(|| {
+        let offered: Vec<String> = all.peek().iter().map(|l| l.to_string()).collect();
+        xapi.as_ref().and_then(|x| x.language(&offered)).map(str::to_owned)
+    });
     let now = use_signal(|| {
         // The one they picked last time, if this course has it, and a bar
         // for the picker to change it back.
         let layout = course.theme.player.clone().unwrap_or_default().resolve();
         let barred = !layout.top.widgets.is_empty() || !layout.bottom.widgets.is_empty();
         let liked = if remember && barred { prefs::load().language } else { None };
-        liked.and_then(|l| all.peek().iter().find(|a| a.as_str() == l).cloned()).unwrap_or_else(|| course.metadata.language.clone())
+        // Else the one they asked their LMS for.
+        liked.or(asked).and_then(|l| all.peek().iter().find(|a| a.as_str() == l).cloned()).unwrap_or_else(|| course.metadata.language.clone())
     });
     let carried = use_signal(|| None::<Carried>);
     let live = use_signal(|| None::<Ctl>);
     use_context_provider(|| Languages { all, now, carried, live });
-    let tracked = lms || xapi.is_some();
+    let tracked = lms || xapi.is_some() || hosted.is_some();
     use_hook(move || {
         if tracked {
             lms::on_exit(move || {
@@ -927,14 +938,14 @@ pub fn Player(
     let key = now().to_string();
     rsx! {
         for key in [key] {
-            PlayerIn { key: "{key}", course: shown(), base: base.clone(), start_at: start_at.clone(), lms, xapi: xapi.clone(), showing, remember }
+            PlayerIn { key: "{key}", course: shown(), base: base.clone(), start_at: start_at.clone(), lms, xapi: xapi.clone(), hosted: hosted.clone(), showing, remember }
         }
     }
 }
 
 /// The player, in one language.
 #[component]
-fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, xapi: Option<crate::XapiStart>, showing: Option<Signal<Option<Id>>>, remember: bool) -> Element {
+fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, xapi: Option<crate::XapiStart>, hosted: Option<crate::HostedStart>, showing: Option<Signal<Option<Id>>>, remember: bool) -> Element {
     let mut languages = use_context::<Languages>();
     let carried = use_hook(|| languages.carried.write().take());
     // The player's own words follow the course's language.
@@ -955,9 +966,14 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
     let seed = (scormcraft_platform::random() * u32::MAX as f64) as u64;
     // An xAPI launch read its saved place before the player started; a
     // SCORM LMS is asked now.
+    let silent = xapi.as_ref().is_some_and(crate::XapiStart::silent);
     let (session, resume) = use_hook(|| match (&carried, xapi) {
         // The session goes on: only the words changed.
         (Some(c), _) => (c.session.clone(), lms::Resume { state: Some(c.state.clone()), ..Default::default() }),
+        (None, _) if hosted.is_some() => {
+            let (session, resume) = hosted.map(Lms::from_hosted).unzip();
+            (session, resume.unwrap_or_default())
+        }
         (None, Some(start)) => {
             let (session, resume) = Lms::from_xapi(start, course.clone());
             (Some(session), resume)
@@ -992,6 +1008,9 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
             muted.set(c.muted);
             let mut caption = ctl.caption;
             caption.set(c.caption);
+        } else if silent {
+            let mut muted = ctl.muted;
+            muted.set(true);
         }
         if ctl.lms.peek().is_some() {
             languages.live.set(Some(ctl));
@@ -1303,6 +1322,13 @@ fn left_text(now: Delivery) -> &'static str {
         Delivery::Saved => tr("Your progress is saved. You can close this window now."),
         Delivery::Waiting => tr("Your progress hasn't reached the LMS yet. Keep this window open: it is sent again until it arrives."),
         Delivery::Lost => tr("The LMS didn't accept some of your progress. Tell the person who gave you this course."),
+    }
+}
+
+/// Take this window, or the LMS's frame, to `url`.
+fn go_to(url: &str) {
+    if let Some(w) = web_sys::window() {
+        let _ = w.location().set_href(url);
     }
 }
 

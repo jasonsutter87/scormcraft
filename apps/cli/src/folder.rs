@@ -150,7 +150,7 @@ pub enum Output {
 pub fn check_output(path: &Path, kind: Output, overwrite: bool) -> Result<(), String> {
     let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
     match (kind, ext.as_deref()) {
-        (Output::Zip, Some("zip")) | (Output::Course, Some("json")) => {}
+        (Output::Zip, Some("zip" | "imscc")) | (Output::Course, Some("json")) => {}
         (Output::Zip, _) => return Err(format!("{} must be a .zip file", path.display())),
         (Output::Course, _) => return Err(format!("{} must be a course folder or a .json file", path.display())),
     }
@@ -373,9 +373,20 @@ pub fn read_player(dir: &Path) -> Result<Vec<(String, Vec<u8>)>, String> {
     Ok(out)
 }
 
+/// A cartridge is known by its ending, `.imscc`, and nothing else has it.
+pub fn check_ending(out: &Path, version: Version) -> Result<(), String> {
+    let cartridge = out.extension().is_some_and(|e| e.eq_ignore_ascii_case("imscc"));
+    match (version == Version::CommonCartridge, cartridge) {
+        (true, false) => Err(format!("{}: a Common Cartridge must be an .imscc file", out.display())),
+        (false, true) => Err(format!("{}: only a Common Cartridge (format imscc) is an .imscc file", out.display())),
+        _ => Ok(()),
+    }
+}
+
 /// Package the course for an LMS (or as a website) and write the zip.
 pub fn export(folder: &Folder, format: &str, out: &Path, player: &Path, overwrite: bool) -> Result<(Course, Version, usize, u64), String> {
-    let version = Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi or web"))?;
+    let version = Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc or web"))?;
+    check_ending(out, version)?;
     check_output(out, Output::Zip, overwrite)?;
     let course = folder.load()?;
     let media = folder.media(&course)?;

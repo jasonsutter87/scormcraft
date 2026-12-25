@@ -22,8 +22,8 @@ pub enum State {
     Downloading { version: String },
     /// Downloaded, verified and staged: Restart installs it.
     Ready { version: String, notes: String },
-    /// A newer version exists but this install can't update itself (a .deb, a
-    /// read-only place): point at the download page.
+    /// A newer version exists but this install can't update itself (a .deb or
+    /// .rpm, the Windows .zip, a read-only place): point at the download page.
     Available { version: String, notes: String, url: String },
     Failed(String),
     /// Updating is off in this build (no signing key yet).
@@ -36,6 +36,7 @@ enum Pending {
     Mac { staged: PathBuf, bundle: PathBuf },
     AppImage { staged: PathBuf, target: PathBuf },
     Msi(PathBuf),
+    Setup(PathBuf),
 }
 
 /// The outcome of reading a manifest, before anything is downloaded.
@@ -60,7 +61,7 @@ pub fn evaluate(keys: &Keys, current: &str, platform: &Platform, manifest: &[u8]
     }
     match (&platform.install, platform.key) {
         (Install::Other, _) => Ok(Decision::UpToDate),
-        (Install::Package, _) => Ok(Decision::Notify(m)),
+        (Install::Package | Install::Portable, _) => Ok(Decision::Notify(m)),
         (_, Some(key)) => match m.platforms.get(key).cloned() {
             Some(asset) => Ok(Decision::Update(m, asset)),
             None => Err(format!("SCORMCraft {} has no download for this system yet", m.version)),
@@ -203,7 +204,8 @@ impl Updater {
             Install::MacApp(bundle) => install::stage_macos(bytes, bundle, &version).map(|staged| Pending::Mac { staged, bundle: bundle.clone() }),
             Install::AppImage(target) => install::stage_appimage(bytes, target).map(|staged| Pending::AppImage { staged, target: target.clone() }),
             Install::Windows => install::save_msi(bytes, &version).map(Pending::Msi),
-            Install::Package | Install::Other => return Err("this install can't update itself".into()),
+            Install::WindowsSetup => install::save_setup(bytes, &version).map(Pending::Setup),
+            Install::Package | Install::Portable | Install::Other => return Err("this install can't update itself".into()),
         };
         match staged {
             Ok(p) => {
@@ -226,6 +228,7 @@ impl Updater {
             Pending::Mac { staged, bundle } => install::swap_bundle(bundle, staged).and_then(|_| if self.relaunch.load(Ordering::SeqCst) { install::relaunch_mac(bundle) } else { Ok(()) }),
             Pending::AppImage { staged, target } => install::commit_appimage(staged, target).and_then(|_| if self.relaunch.load(Ordering::SeqCst) { install::relaunch_program(target) } else { Ok(()) }),
             Pending::Msi(path) => install::run_msi_after_exit(path),
+            Pending::Setup(path) => install::run_setup_after_exit(path),
         };
         r.map_err(|e| {
             eprintln!("scormcraft-update: {e}");
@@ -304,6 +307,14 @@ mod tests {
         let deb = Platform::detect("linux", "x86_64", None, Some(Path::new("/usr/bin/scormcraft-studio")));
         let m = manifest("0.2.0", "v1");
         assert!(matches!(evaluate(&keys(&k), "0.1.0", &deb, &m, &k.sign(&m)).unwrap(), Decision::Notify(_)));
+    }
+
+    #[test]
+    fn a_portable_copy_is_told_about_the_download_not_updated() {
+        let k = TestKey::new();
+        let portable = Platform { key: None, install: Install::Portable };
+        let m = manifest("0.2.0", "v1");
+        assert!(matches!(evaluate(&keys(&k), "0.1.0", &portable, &m, &k.sign(&m)).unwrap(), Decision::Notify(_)));
     }
 
     #[test]

@@ -173,6 +173,7 @@ impl<'w, 'p> Walker<'w, 'p> {
 
     fn walk_level(&mut self, tree: Node, part: &Part, space: &Space, depth: usize, out: &mut Vec<Block>) {
         for el in tree.children().filter(|c| c.is_element()) {
+            scormcraft_core::deadline::check();
             if self.count >= MAX_BLOCKS {
                 if !self.capped {
                     self.capped = true;

@@ -61,6 +61,15 @@ impl FromRequestParts<AppState> for Authed {
 }
 
 impl Authed {
+    /// Whether the session hasn't ended since, for a connection that outlives its request.
+    pub async fn still(&self, state: &AppState) -> ApiResult<()> {
+        match state.db.session_user(&self.token_hash).await {
+            Ok(_) => Ok(()),
+            Err(StoreError::NotFound) => Err(ApiError::Unauthorized),
+            Err(e) => Err(e.into()),
+        }
+    }
+
     /// The caller's role in `tenant`, failing unless it grants `p`.
     /// Non-members get `NotFound` so tenant ids can't be probed; members whose
     /// access is turned off get `Forbidden`, whatever `p` is.

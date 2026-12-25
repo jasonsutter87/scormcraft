@@ -1,9 +1,10 @@
 [workspace]
 resolver = "2"
 members = ["crates/*", "apps/*"]
+exclude = ["vendor"]
 
 [workspace.package]
-version = "0.2.8"
+version = "0.3.0"
 edition = "2021"
 authors = ["Jason Sutter"]
 license = "MIT"
@@ -41,3 +42,7 @@ strip = "none"
 [profile.try]
 inherits = "player"
 opt-level = "z"
+
+# On Linux the desktop app needed the C library libxdo to start, for its Edit menu. Ours needs nothing.
+[patch.crates-io]
+libxdo = { path = "vendor/libxdo" }

@@ -10,6 +10,9 @@ mod import;
 mod headers;
 mod limit;
 mod local;
+mod live;
+mod lti;
+mod lti_services;
 mod mail;
 mod members;
 mod middleware;
@@ -106,6 +109,9 @@ pub struct Config {
     /// for links in email (`https://scormcraft.example.com`).
     pub public_url: String,
     pub mail: MailConfig,
+    /// Let a registered LMS be on a private network, or without HTTPS. Only
+    /// where everyone who may register one may also reach that network.
+    pub lti_private: bool,
 }
 
 impl Default for Config {
@@ -128,6 +134,7 @@ impl Default for Config {
             desktop: false,
             public_url: "http://127.0.0.1:8080".into(),
             mail: MailConfig::Off,
+            lti_private: false,
         }
     }
 }
@@ -150,6 +157,14 @@ pub struct AppState {
     review_media: Arc<review::MediaCache>,
     /// The course player, as courses shared by link are served with it.
     player: Arc<publish::PlayerFiles>,
+    /// The public keys of registered LMSs, as last fetched.
+    lms_keys: Arc<lti::Keys>,
+    /// Who has which course open.
+    live: Arc<live::Hub>,
+    /// Held while a key to sign with for an LMS is made, so it is made once.
+    lti_key_gate: Arc<tokio::sync::Mutex<()>>,
+    /// Told when a learner may have a grade to send.
+    grades_due: Arc<tokio::sync::Notify>,
     /// The theme packs every organisation is given: those built into the binary.
     builtin_packs: Arc<Vec<scormcraft_theme_packs::Package>>,
 }
@@ -171,6 +186,10 @@ impl AppState {
             signup_gate: Arc::default(),
             review_media: Arc::default(),
             player: Arc::default(),
+            lms_keys: Arc::default(),
+            live: Arc::default(),
+            lti_key_gate: Arc::default(),
+            grades_due: Arc::default(),
             theme_seeding: Arc::default(),
             builtin_packs: Arc::new(themes::shipped()),
         }
@@ -182,8 +201,8 @@ impl AppState {
     /// expired and prune old course revisions. Returns how many of each.
     /// Run at start-up and then periodically (see [`AppState::spawn_maintenance`]).
     pub async fn run_maintenance(&self) -> Result<(u64, usize), scormcraft_store::StoreError> {
-        use scormcraft_store::UserStore;
-        let sessions = self.db.purge_expired_sessions().await?;
+        use scormcraft_store::{LtiStore, UserStore};
+        let sessions = self.db.purge_expired_sessions().await? + self.db.purge_expired_lti().await?;
         let revisions = self.db.prune_all_revisions().await?;
         Ok((sessions, revisions))
     }
@@ -254,6 +273,7 @@ pub fn app(state: AppState) -> Router {
         .route("/courses/{course}", get(courses::get).put(courses::update).delete(courses::delete))
         .route("/courses/{course}/export", get(export::export))
         .route("/courses/{course}/cover", get(courses::cover))
+        .route("/courses/{course}/live", get(live::join))
         .route("/courses/{course}/revisions", get(courses::revisions))
         .route("/courses/{course}/revisions/{revision}", get(courses::revision))
         .route("/courses/{course}/slides", get(courses::slides))
@@ -272,6 +292,10 @@ pub fn app(state: AppState) -> Router {
         .route("/members", get(members::list).post(members::add))
         .route("/members/{user}", axum::routing::delete(members::remove))
         .route("/members/{user}/access", post(members::set_access))
+        .route("/lti-platforms", get(lti::list).post(lti::add))
+        .route("/lti-platforms/{platform}", axum::routing::put(lti::update).delete(lti::remove))
+        .route("/lti-platforms/{platform}/classes", get(lti_services::classes))
+        .route("/lti-platforms/{platform}/classes/{class}", get(lti_services::learners))
         .route("/invitations/cancel", post(members::cancel_invitation))
         .route("/courses/{course}/review-links", get(review::links).post(review::create_link))
         .route("/courses/{course}/review-links/{link}", get(review::link).delete(review::revoke_link))
@@ -311,7 +335,13 @@ pub fn app(state: AppState) -> Router {
         // A course shared by link; the token in the path is the credential.
         .route("/play/{token}", get(publish::redirect))
         .route("/play/{token}/", get(publish::page))
+        // Where a learner sent by an LMS stands.
+        .route("/play/{token}/progress", get(publish::progress).post(publish::save_progress).layer(DefaultBodyLimit::max(publish::MAX_PROGRESS)))
         .route("/play/{token}/{*file}", get(publish::file))
+        .route("/lti/{platform}/login", get(lti::login).post(lti::login_post).layer(DefaultBodyLimit::max(lti::MAX_BODY)))
+        .route("/lti/{platform}/launch", post(lti::launch).layer(DefaultBodyLimit::max(lti::MAX_BODY)))
+        .route("/lti/{platform}/keys", get(lti::keys))
+        .route("/lti/course/{course}", get(lti::course))
         .nest(scormcraft_api::API_PREFIX, v1)
         // Unknown API paths (including an unversioned `/api/me`) are JSON
         // 404s, never the studio page.

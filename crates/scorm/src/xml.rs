@@ -23,6 +23,7 @@ pub fn name<'a>(n: Node<'a, '_>) -> &'a str {
 }
 
 pub fn is<'a>(n: Node<'a, '_>, wanted: &str) -> bool {
+    scormcraft_core::deadline::check();
     n.is_element() && n.tag_name().name() == wanted
 }
 
@@ -40,12 +41,13 @@ pub fn descendants<'a, 'b>(n: Node<'a, 'b>, wanted: &'a str) -> impl Iterator<It
 
 /// Attribute by local name, case-insensitively.
 pub fn attr<'a>(n: Node<'a, '_>, wanted: &str) -> Option<&'a str> {
+    scormcraft_core::deadline::check();
     n.attributes().find(|a| a.name().eq_ignore_ascii_case(wanted)).map(|a| a.value())
 }
 
 /// All text under `n`, trimmed.
 pub fn text(n: Node) -> String {
-    n.descendants().filter(|d| d.is_text()).filter_map(|d| d.text()).collect::<String>().trim().to_owned()
+    n.descendants().inspect(|_| scormcraft_core::deadline::check()).filter(|d| d.is_text()).filter_map(|d| d.text()).collect::<String>().trim().to_owned()
 }
 
 #[cfg(test)]

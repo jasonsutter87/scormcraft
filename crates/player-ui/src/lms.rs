@@ -1,5 +1,6 @@
 //! The player's connection to an LMS, when it runs inside one: through a
-//! SCORM API, or an xAPI Learning Record Store (see `crate::xapi`).
+//! SCORM API, an xAPI Learning Record Store (see `crate::xapi`), or the
+//! SCORMCraft server an LMS sent the learner to (see `crate::hosted`).
 //!
 //! The LMS offers a SCORM API object (`API` for 1.2, `API_1484_11` for
 //! 2004) on a window above the player's, or on the window that opened it.
@@ -21,6 +22,7 @@ use web_sys::wasm_bindgen::{JsCast, JsValue};
 /// How many windows up to look, as the SCORM standard's search does.
 const MAX_DEPTH: usize = 500;
 
+use crate::hosted::{self, HostedStart};
 use crate::xapi::{Link, XapiStart};
 
 /// A live session with an LMS.
@@ -37,6 +39,7 @@ pub struct Lms {
 enum Backend {
     Scorm { api: Api, object: JsValue },
     Xapi(Rc<Link>),
+    Hosted(Rc<hosted::Link>),
 }
 
 fn now_ms() -> f64 {
@@ -69,8 +72,10 @@ impl Lms {
     pub fn connect() -> Option<Lms> {
         let window = web_sys::window()?;
         let (api, object) = find_in(&window).or_else(|| {
-            let opener = window.opener().ok()?.dyn_into::<web_sys::Window>().ok()?;
-            find_in(&opener)
+            // Not `dyn_into`: another window's objects are never instances of
+            // this one's `Window`, so it would say that there is no opener.
+            let opener = window.opener().ok().filter(JsValue::is_object)?;
+            find_in(opener.unchecked_ref())
         })?;
         let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
         let [init, ..] = lms::api_calls(api);
@@ -89,11 +94,20 @@ impl Lms {
         (lms, Resume { state, location: None })
     }
 
+    /// A session with the SCORMCraft server this page came from, and where the
+    /// learner was.
+    pub fn from_hosted(start: HostedStart) -> (Lms, Resume) {
+        let (link, state) = hosted::Link::open(start);
+        let lms = Lms { backend: Backend::Hosted(link), started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
+        (lms, Resume { state: state.as_deref().and_then(lms::decode_state), location: None })
+    }
+
     /// How many characters of resume data the LMS keeps.
     pub fn suspend_limit(&self) -> usize {
         match &self.backend {
             Backend::Scorm { api, .. } => api.suspend_limit(),
             Backend::Xapi(_) => scormcraft_player::xapi::STATE_LIMIT,
+            Backend::Hosted(_) => hosted::STATE_LIMIT,
         }
     }
 
@@ -128,6 +142,7 @@ impl Lms {
                 self.unsaved.set(self.agreed(commit) == Some(false));
             }
             Backend::Xapi(link) => link.report(progress),
+            Backend::Hosted(link) => link.report(progress, false),
         }
     }
 
@@ -137,6 +152,15 @@ impl Lms {
             Backend::Scorm { .. } if self.unsaved.get() => Delivery::Lost,
             Backend::Scorm { .. } => Delivery::Saved,
             Backend::Xapi(link) => link.delivery(),
+            Backend::Hosted(link) => link.delivery(),
+        }
+    }
+
+    /// Where the LMS wants the learner to go once they have left, if it says.
+    pub fn return_url(&self) -> Option<String> {
+        match &self.backend {
+            Backend::Scorm { .. } | Backend::Hosted(_) => None,
+            Backend::Xapi(link) => link.return_url().map(str::to_owned),
         }
     }
 
@@ -146,13 +170,18 @@ impl Lms {
         match &self.backend {
             Backend::Scorm { .. } => self.unsaved.get() && !self.finished.get(),
             Backend::Xapi(link) => link.unsent(),
+            Backend::Hosted(link) => link.unsent(),
         }
     }
 
     /// Whether a report is on its way, with no answer yet.
     #[cfg(target_arch = "wasm32")]
     pub fn busy(&self) -> bool {
-        matches!(&self.backend, Backend::Xapi(link) if link.busy())
+        match &self.backend {
+            Backend::Scorm { .. } => false,
+            Backend::Xapi(link) => link.busy(),
+            Backend::Hosted(link) => link.busy(),
+        }
     }
 
     pub fn finished(&self) -> bool {
@@ -163,8 +192,11 @@ impl Lms {
     /// for a SCORM LMS, which keeps no list: a new report tells it all.
     #[cfg(target_arch = "wasm32")]
     pub fn send_again(&self) -> bool {
-        let Backend::Xapi(link) = &self.backend else { return false };
-        link.send_again();
+        match &self.backend {
+            Backend::Scorm { .. } => return false,
+            Backend::Xapi(link) => link.send_again(),
+            Backend::Hosted(link) => link.send_again(),
+        }
         true
     }
 
@@ -197,6 +229,10 @@ impl Lms {
             Backend::Xapi(link) => {
                 self.finished.set(true);
                 link.finish(progress);
+            }
+            Backend::Hosted(link) => {
+                self.finished.set(true);
+                link.report(progress, true);
             }
         }
     }

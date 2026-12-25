@@ -43,6 +43,9 @@
     },
     {
       "name": "review"
+    },
+    {
+      "name": "lti"
     }
   ],
   "paths": {
@@ -1489,6 +1492,15 @@
             "schema": {
               "$ref": "#/components/schemas/Id"
             }
+          },
+          {
+            "name": "x-scormcraft-live",
+            "in": "header",
+            "required": false,
+            "description": "For a save made together with others over the live connection: which of everyone's edits the course has, as `log:seq`. Leave it out otherwise; those who have the course open then put their unsaved edits on what you saved.",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "requestBody": {
@@ -1641,6 +1653,16 @@
               }
             }
           },
+          "413": {
+            "description": "The course's questions are too much for a Common Cartridge (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "format is missing or is not scorm12, scorm2004, xapi or web (invalid).",
             "content": {
@@ -1695,15 +1717,84 @@
             "name": "format",
             "in": "query",
             "required": true,
-            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), xapi (an xAPI package with tincan.xml; the player reports to the Learning Record Store the LMS launches it with), or web (a website for any web host: the same package without imsmanifest.xml, nothing tracked)",
+            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), xapi (an xAPI package with tincan.xml; the player reports to the Learning Record Store the LMS launches it with), cmi5 (a cmi5 package with cmi5.xml), imscc (an IMS Common Cartridge 1.1: the course as pages and quizzes of the LMS's own, without the player; the file ends in .imscc), or web (a website for any web host: the same package without imsmanifest.xml, nothing tracked)",
             "schema": {
               "type": "string",
               "enum": [
                 "scorm12",
                 "scorm2004",
                 "xapi",
+                "cmi5",
+                "imscc",
                 "web"
               ]
+            }
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant}/courses/{course}/live": {
+      "get": {
+        "summary": "See who else has a course open (WebSocket)",
+        "description": "Upgrades to a WebSocket that carries the messages of the partyparrot protocol, version 1, as JSON text: `hello`, `welcome`, `view`, `presence` and `cursor`. The room is the course's id, and ids are SCORMCraft's own. Say `hello` first. A person's name comes from their sign-in, whatever `hello` says. A browser may connect only from a page of this server. Edits (`edit`) are put in one order and passed on (`placed`, `edit`), and what someone is working on is held for them (`grab`, `release`, `lock-state`); both need a role that edits courses. `chat` carries messages, and requests to look at a slide. `docs/live.md` describes the messages.",
+        "tags": [
+          "courses"
+        ],
+        "responses": {
+          "101": {
+            "description": "Switching to a WebSocket."
+          },
+          "400": {
+            "description": "Not a WebSocket request."
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
             }
           }
         ]
@@ -5283,6 +5374,525 @@
           }
         }
       }
+    },
+    "/tenants/{tenant}/lti-platforms": {
+      "get": {
+        "summary": "The LMSs connected by LTI 1.3, by name. Needs a role that manages members.",
+        "tags": [
+          "lti"
+        ],
+        "responses": {
+          "200": {
+            "description": "The LMSs",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LtiPlatformInfo"
+                  }
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      },
+      "post": {
+        "summary": "Connect an LMS by LTI 1.3",
+        "description": "Only the name is needed at first: the answer has the addresses to give the LMS, which then gives out the rest. A link in it opens a course at the course's lmsUrl; the course has to be published.",
+        "tags": [
+          "lti"
+        ],
+        "responses": {
+          "201": {
+            "description": "Connected",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LtiPlatformInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An LMS with this issuer and client id is already connected (already_exists).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues: no name, a field that is too long, an address that isn't https://, or too many LMSs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LtiPlatformRequest"
+              }
+            }
+          }
+        }
+      }
+    },
+    "/tenants/{tenant}/lti-platforms/{platform}": {
+      "put": {
+        "summary": "Change how an LMS is connected",
+        "tags": [
+          "lti"
+        ],
+        "responses": {
+          "200": {
+            "description": "Changed",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LtiPlatformInfo"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "An LMS with this issuer and client id is already connected (already_exists).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues: no name, a field that is too long, an address that isn't https://, or too many LMSs.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "path",
+            "required": true,
+            "description": "The LMS's id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/LtiPlatformRequest"
+              }
+            }
+          }
+        }
+      },
+      "delete": {
+        "summary": "Disconnect an LMS. Its learners' places and scores on this server are deleted.",
+        "tags": [
+          "lti"
+        ],
+        "responses": {
+          "204": {
+            "description": "Disconnected"
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "path",
+            "required": true,
+            "description": "The LMS's id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant}/lti-platforms/{platform}/classes": {
+      "get": {
+        "summary": "The classes that have opened a course from this LMS",
+        "description": "The last one opened comes first. Needs a role that manages members.",
+        "tags": [
+          "lti"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/LtiClassInfo"
+                  }
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "path",
+            "required": true,
+            "description": "The LMS's id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant}/lti-platforms/{platform}/classes/{class}": {
+      "get": {
+        "summary": "Who is in a class, and how far they are",
+        "description": "The class list is fetched from the LMS each time and isn't kept. Needs a role that manages members.",
+        "tags": [
+          "lti"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/LtiClassLearners"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request could not be parsed (malformed): bad JSON, bad id or query parameter.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden), or a cookie write without the CSRF header (csrf_required).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "platform",
+            "in": "path",
+            "required": true,
+            "description": "The LMS's id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "class",
+            "in": "path",
+            "required": true,
+            "description": "The class's id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
     }
   },
   "components": {
@@ -6909,12 +7519,300 @@
           "publishedAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "lmsUrl": {
+            "type": "string",
+            "description": "The address for a link in an LMS; only there when the organisation has connected one."
           }
         },
         "required": [
           "path",
           "revision",
           "publishedAt"
+        ]
+      },
+      "LtiPlatformRequest": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "What people here call it."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The LMS's issuer, also called platform ID."
+          },
+          "clientId": {
+            "type": "string",
+            "description": "The client id the LMS gave this tool."
+          },
+          "deployments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The deployment ids launches are taken from, up to 100."
+          },
+          "loginUrl": {
+            "type": "string",
+            "description": "The LMS's authentication request address."
+          },
+          "keysUrl": {
+            "type": "string",
+            "description": "Where the LMS lists its public keys (JWKS)."
+          },
+          "tokenUrl": {
+            "type": "string",
+            "description": "Where the LMS gives out access tokens. Needed to send grades and read class lists; courses open without it."
+          },
+          "tokenAudience": {
+            "type": "string",
+            "description": "Who the LMS says it is there, if it isn't tokenUrl (Brightspace)."
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "LtiPlatformInfo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "name": {
+            "type": "string",
+            "description": "What people here call it."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "The LMS's issuer, also called platform ID."
+          },
+          "clientId": {
+            "type": "string",
+            "description": "The client id the LMS gave this tool."
+          },
+          "deployments": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The deployment ids launches are taken from, up to 100."
+          },
+          "loginUrl": {
+            "type": "string",
+            "description": "The LMS's authentication request address."
+          },
+          "keysUrl": {
+            "type": "string",
+            "description": "Where the LMS lists its public keys (JWKS)."
+          },
+          "toolLoginUrl": {
+            "type": "string",
+            "description": "Give the LMS this as the tool's login initiation address."
+          },
+          "toolLaunchUrl": {
+            "type": "string",
+            "description": "Give the LMS this as the tool's redirect address."
+          },
+          "ready": {
+            "type": "boolean",
+            "description": "Whether courses can be opened from it: false while an address, the issuer or the client id is empty."
+          },
+          "toolKeysUrl": {
+            "type": "string",
+            "description": "Where this server lists its public key (JWKS)."
+          },
+          "tokenUrl": {
+            "type": "string",
+            "description": "Where the LMS gives out access tokens. Needed to send grades and read class lists; courses open without it."
+          },
+          "tokenAudience": {
+            "type": "string",
+            "description": "Who the LMS says it is there, if it isn't tokenUrl (Brightspace)."
+          }
+        },
+        "required": [
+          "id",
+          "createdAt",
+          "name",
+          "issuer",
+          "clientId",
+          "deployments",
+          "loginUrl",
+          "keysUrl",
+          "toolLoginUrl",
+          "toolLaunchUrl",
+          "ready",
+          "toolKeysUrl",
+          "tokenUrl",
+          "tokenAudience"
+        ]
+      },
+      "LtiClassInfo": {
+        "type": "object",
+        "description": "A link in an LMS that has opened a course: one class taking it.",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "courseId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "The class's name in the LMS, if it sends one."
+          },
+          "gradebook": {
+            "type": "boolean",
+            "description": "Whether the link has a column in the gradebook."
+          },
+          "classList": {
+            "type": "boolean",
+            "description": "Whether the LMS shares who is in the class."
+          },
+          "started": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Learners who opened the course."
+          },
+          "finished": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Learners who finished it."
+          }
+        },
+        "required": [
+          "id",
+          "courseId",
+          "courseTitle",
+          "gradebook",
+          "classList",
+          "started",
+          "finished"
+        ]
+      },
+      "LtiClassLearners": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "courseId": {
+            "$ref": "#/components/schemas/Id"
+          },
+          "courseTitle": {
+            "type": "string"
+          },
+          "title": {
+            "type": "string",
+            "description": "The class's name in the LMS, if it sends one."
+          },
+          "gradebook": {
+            "type": "boolean",
+            "description": "Whether the link has a column in the gradebook."
+          },
+          "classList": {
+            "type": "boolean",
+            "description": "Whether the LMS shares who is in the class."
+          },
+          "started": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Learners who opened the course."
+          },
+          "finished": {
+            "type": "integer",
+            "minimum": 0,
+            "description": "Learners who finished it."
+          },
+          "learners": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/LtiLearnerInfo"
+            }
+          },
+          "listError": {
+            "type": "string",
+            "description": "Why the LMS's list isn't in it. The learners are then only those who opened the course."
+          }
+        },
+        "required": [
+          "id",
+          "courseId",
+          "courseTitle",
+          "gradebook",
+          "classList",
+          "started",
+          "finished",
+          "learners"
+        ]
+      },
+      "LtiLearnerInfo": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The LMS's id for them."
+          },
+          "name": {
+            "type": "string"
+          },
+          "enrolled": {
+            "type": "boolean",
+            "description": "Whether they are on the LMS's list now. Left out when there is no list."
+          },
+          "started": {
+            "type": "boolean"
+          },
+          "finished": {
+            "type": "boolean"
+          },
+          "passed": {
+            "type": "boolean"
+          },
+          "score": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 100,
+            "description": "Their best score, once they have finished; until then, the one so far."
+          },
+          "grade": {
+            "$ref": "#/components/schemas/LtiGradeInfo"
+          }
+        },
+        "required": [
+          "id",
+          "started",
+          "finished"
+        ]
+      },
+      "LtiGradeInfo": {
+        "type": "object",
+        "description": "Whether the LMS's gradebook has the learner's result. Waiting ones are sent, or sent again; failed ones have been given up on.",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "waiting",
+              "failed"
+            ]
+          },
+          "error": {
+            "type": "string",
+            "description": "Why it didn't arrive the last time."
+          }
+        },
+        "required": [
+          "state"
         ]
       }
     }

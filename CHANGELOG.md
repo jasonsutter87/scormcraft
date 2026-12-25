@@ -6,6 +6,41 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+Ready for your LMS, and for your team: courses open from a link in your LMS, with grades sent back, cmi5 and Common Cartridge exports, and several people editing one course at once.
+
+### Added
+
+- **Export for cmi5** (#103). For an LMS that uses cmi5, the newer standard built on xAPI. The LMS gets completion, pass or fail and the score, each once per enrolment; it can set its own score to pass, open the course just to look at, and take the learner back to its own page when they leave. The learner's language and sound choices in the LMS are followed. The command line and AI assistants can make one too (`cmi5`), and check it.
+- **Export as a Common Cartridge** (#104). An `.imscc` file brings a course into an LMS as content of its own: a module for each scene, a page for each slide, and a quiz for each scene's questions, with their feedback. Pages keep the slide's words, links, pictures, sound, video and narration, with its transcript; what a layer shows is on the page too, and a chart becomes a table. Matching, drag-and-drop and ordering questions are asked as several multiple-choice questions, as the format has nothing like them. It has no random draw either, so every question of a pool is asked. Animations, triggers, branching and questions built on the slide itself are left out. If the course is published on a server with an LMS connected, the cartridge starts with a link to the course itself. The command line and AI assistants can make one too (`imscc`), and check it. Tested in Moodle 5.3; `docs/development.md` lists what Moodle's import leaves for the teacher to set.
+- **Open courses from an LMS with LTI 1.3** (#100). On a SCORMCraft server, connect an LMS under Account › LMS connections, and learners open your published courses from a link in it. The LMS signs them in, and the server keeps their place and score for the next visit. Tested in Moodle 5.3; `docs/lti.md` has the steps for Canvas, Moodle, Blackboard, Brightspace and Schoology.
+- **Grades in the LMS's gradebook, and who has finished** (#101). When a learner who came from an LMS finishes, their score goes to its gradebook; if they take the course again, it keeps their best. If the LMS can't be reached, the grade is sent later. Under Account › LMS connections, see each class: who hasn't started, who has finished, their score, and whether the grade arrived. It needs the LMS's access token URL. Tested in Moodle 5.3.
+- **Pick a course from inside the LMS** (#102). Where the LMS supports Deep Linking, a teacher adding an assignment or a link chooses from a list of your published courses, and the LMS makes the link, with a gradebook column if the course has questions. Tested in Moodle 5.3.
+- **More ways to install** (#327). For Windows, a setup `.exe` that needs no administrator rights, and a portable `.zip` to unpack and run. For Fedora and openSUSE, an `.rpm`. The setup `.exe` updates itself; the other two tell you when there is a new version.
+- **See who else is in a course** (#107). On a SCORMCraft server, everyone with the same course open sees the others: a badge for each in the title bar, a mark on the slide each is on, and their pointers on the slide itself. Click a badge to go to that person's slide. Behind a reverse proxy, WebSockets must be passed on (`docs/live.md`).
+- **Edit a course together** (#108). On a SCORMCraft server, what anyone changes shows in the others' windows at once, and is saved together instead of one person's save shutting the other out. What someone has selected carries their name and can't be changed by others until they let go. Undo takes back your own changes only. Work done while the connection is down is put together with the others' when it is back.
+- **Chat in a course, and ask someone to look at a slide** (#109). While others are in the course, a chat button shows beside their badges. Ask someone to look at the slide you are on, and they get a note with a button that takes them there. The chat is gone when everyone has closed the course; review comments are for what should stay.
+
+### Fixed
+
+- **The Linux app starts without `libxdo`** (#327). The `.deb` needed that library and didn't say so, and Fedora no longer has the version it wanted.
+- **Quizzes in a Common Cartridge are imported** (#104). They were skipped, as a cartridge names a quiz's file in a way the import didn't look at. A cartridge's links to other tools no longer become empty slides.
+
+### Security
+
+- **Hardening** of the new features before their first release: connections to an LMS, editing together, Common Cartridge and cmi5 exports, and the app's updates.
+- **An import has a time limit.** One that takes more than two minutes (ten in the app) is stopped, and says so, so a file made to be slow can't keep others from importing.
+
+## [0.2.9] - 2026-12-24
+
+Two fixes for SCORM courses that lost learners' results. Export your SCORM courses again and upload them to the LMS to get them.
+
+### Fixed
+
+- **A SCORM course opened in a window of its own reports to the LMS** (#106). It didn't find the LMS, so no progress or score was saved. Courses shown inside the LMS's page were not affected.
+- **A SCORM 2004 course opened again after it was finished stays finished** (#106). An LMS that keeps to the standard began a new attempt, and the learner's pass was replaced by "incomplete". They now come back to where they were.
+
 ## [0.2.8] - 2026-12-23
 
 Courses in every language, with a picker for learners and a voice for each, and a link to share any course.

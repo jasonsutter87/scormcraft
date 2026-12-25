@@ -190,6 +190,7 @@ impl Ctx<'_> {
             slides.extend(own);
         }
         for child in &item.children {
+            scormcraft_core::deadline::check();
             if *produced >= MAX_IMPORT_SLIDES {
                 break;
             }
@@ -206,7 +207,8 @@ impl Ctx<'_> {
 
     /// One quiz slide per QTI question in the resource, at most `room`.
     fn qti_slides(&mut self, title: &str, res: &Resource, room: usize) -> Vec<Value> {
-        let Some(href) = res.href.as_deref() else {
+        // A Common Cartridge gives a quiz no address, only its file.
+        let Some(href) = res.href.as_deref().or_else(|| res.files.iter().map(String::as_str).find(|f| f.to_ascii_lowercase().ends_with(".xml"))) else {
             self.notes.push(format!("QTI resource {} has no launch file.", res.identifier));
             return Vec::new();
         };
@@ -244,6 +246,11 @@ impl Ctx<'_> {
 
     /// Slides for one launchable resource, at most `room` of them.
     fn resource_slides(&mut self, title: &str, res: &Resource, room: usize) -> Vec<Value> {
+        if res.kind.to_ascii_lowercase().contains("basiclti") {
+            // A Common Cartridge's link to another tool: nothing of the course.
+            self.notes.push(format!("\"{}\" is a link that only an LMS can open, so it was left out.", model::clip(title, 80)));
+            return Vec::new();
+        }
         let kind = classify(res);
         let over = matches!(kind, Kind::Html | Kind::Qti) && self.launch_path(res).is_some_and(|p| self.over_budget(&p));
         let slides = match (kind, self.launch_path(res)) {
@@ -385,6 +392,13 @@ pub(crate) mod tests {
         }
         m.push_str(r#"</organization></organizations><resources><resource identifier="r" type="webcontent" href="p.html"><file href="p.html"/></resource></resources></manifest>"#);
         zip_of(&[("imsmanifest.xml", m.as_bytes()), ("p.html", page.as_bytes())])
+    }
+
+    #[test]
+    fn an_import_ends_when_its_time_is_up() {
+        let z = many_items_package(500, "<body><p>Some text.</p></body>");
+        let got = scormcraft_core::deadline::within(std::time::Duration::ZERO, || crate::import(&z));
+        assert!(matches!(got, Err(scormcraft_core::deadline::TooSlow)));
     }
 
     #[test]
