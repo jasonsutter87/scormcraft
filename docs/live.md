@@ -33,6 +33,20 @@ on one slide, each on something else.
 
 People who can view a course but not edit it see the changes come in.
 
+## Chat, and asking someone to look
+
+While someone else is in the course, a chat button shows beside the badges.
+Everyone in the course reads the chat, whatever their role.
+
+Under the messages is everyone who is here, each with a **Look at slide**
+button. It asks that person to look at the slide you are on, with what you have
+written as the message. They get a note with a button that takes them there. The
+others see the request in the chat.
+
+Someone who comes later sees the last 100 messages. When everyone has closed
+the course, or the server restarts, the chat is gone. What should stay belongs
+in review comments.
+
 The desktop app and the studio at tryscormcraft.com/try have one author, so
 none of this shows there.
 
@@ -56,7 +70,7 @@ Everyone in a course must be on the same server process. A course takes up to
 
 The messages are those of partyparrot, version 1: JSON text in one envelope,
 with `hello`, `welcome`, `view`, `presence`, `cursor`, `typing`, `grab`,
-`release` and `lock-state` so far.
+`release`, `lock-state` and `chat` so far.
 SCORMCraft differs from the protocol in three ways, because its server knows who is
 connected:
 
@@ -81,5 +95,10 @@ Edits are SCORMCraft's own addition:
 
 A save made together sends the header `x-scormcraft-live: log:seq`. A save
 without it begins a new record, and every window puts its unsaved edits on that.
+
+A `chat` has two additions: with a `slide` it asks to look at that slide, and
+`to` says who is asked (everyone, without it). The server adds the sender's
+`name`, and sends the message to the sender as well. The protocol's own `nudge`
+changes one property of something, so it isn't used for this.
 
 The rules are in `crates/live`, which does no networking and is tested by itself.

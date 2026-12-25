@@ -62,6 +62,27 @@ kbd { font: 11px var(--font); color: var(--faint); margin-left: auto; padding-le
 .people-here li + li { margin-left: -4px; }
 .person-badge { appearance: none; display: grid; place-items: center; width: 26px; height: 26px; padding: 0; border: 2px solid var(--surface); border-radius: 50%; font-size: 10px; font-weight: 700; cursor: pointer; }
 .person-badge.idle { border-style: dashed; }
+.chat-button { position: relative; }
+.chat-unread { position: absolute; top: -3px; right: -5px; min-width: 16px; padding: 0 4px; border-radius: 999px; background: var(--accent); color: #fff; font-size: 10px; font-weight: 700; line-height: 16px; text-align: center; }
+.chat-panel { position: fixed; z-index: 45; top: 62px; right: 16px; display: flex; flex-direction: column; gap: 10px; width: min(320px, calc(100vw - 32px)); height: min(480px, calc(100vh - 120px)); padding: 12px 14px; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .2); font-size: 13px; text-align: left; }
+.chat-panel .props-head { padding: 0; }
+.chat-scroll { flex: 1; display: flex; flex-direction: column-reverse; min-height: 0; overflow-y: auto; }
+.chat-list { display: flex; flex-direction: column; gap: 10px; margin-bottom: auto; }
+.chat-list p { margin: 2px 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }
+.chat-list .chat-none, .chat-from span { color: var(--muted); font-size: 12px; }
+.chat-from { display: flex; gap: 8px; align-items: baseline; }
+.chat-slide { appearance: none; padding: 0; border: 0; background: none; color: var(--accent); font: inherit; text-align: left; text-decoration: underline; cursor: pointer; }
+.chat-slide:disabled { color: var(--muted); text-decoration: none; cursor: default; }
+.chat-people { max-height: 110px; margin: 0; padding: 8px 0 0; border-top: 1px solid var(--line); overflow-y: auto; list-style: none; }
+.chat-people li { display: flex; align-items: center; gap: 8px; }
+.person-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; }
+.chat-name { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.chat-write { display: flex; gap: 8px; }
+.chat-write input { flex: 1; min-width: 0; height: 32px; padding: 0 10px; border: 1px solid var(--line); border-radius: 6px; background: var(--surface); color: var(--ink); font: inherit; }
+.asked { position: fixed; z-index: 50; right: 16px; bottom: 56px; width: min(320px, calc(100vw - 32px)); padding: 14px; border: 1px solid var(--accent); border-radius: 10px; background: var(--surface); color: var(--ink); box-shadow: 0 12px 32px rgb(0 0 0 / .25); font-size: 13px; text-align: left; }
+.asked p { margin: 0 0 8px; font-weight: 600; }
+.asked .asked-text { font-weight: 400; white-space: pre-wrap; overflow-wrap: anywhere; }
+.asked-do { display: flex; justify-content: flex-end; gap: 8px; }
 .people-here .people-more { margin-left: 4px; font-size: 12px; color: var(--ink); }
 .thumb-people { position: absolute; left: 4px; bottom: 4px; display: flex; gap: 2px; }
 .person-dot { display: grid; place-items: center; width: 18px; height: 18px; border: 1px solid #fff; border-radius: 50%; font-size: 8px; font-weight: 700; }
