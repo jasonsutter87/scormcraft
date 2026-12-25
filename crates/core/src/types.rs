@@ -53,6 +53,13 @@ macro_rules! validated_string {
             }
         }
 
+        impl std::str::FromStr for $name {
+            type Err = FormatError;
+            fn from_str(s: &str) -> Result<Self, FormatError> {
+                Self::try_from(s.to_owned())
+            }
+        }
+
         impl From<$name> for String {
             fn from(v: $name) -> String {
                 v.0
