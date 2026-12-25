@@ -17,9 +17,10 @@ use dioxus::prelude::*;
 use scormcraft_core::schema::Course;
 use scormcraft_core::{Id, Validate};
 use scormcraft_edit::Patch;
-use scormcraft_live::{text_on, Cursor, Person, Shared, AWAY};
+use scormcraft_live::{text_on, Chat, Cursor, Person, Shared, AWAY, MAX_CHAT};
 
-use super::{Doc, SaveState};
+use super::icons::Icon;
+use super::{a11y, Doc, SaveState};
 use crate::i18n::tr;
 use crate::trf;
 
@@ -42,6 +43,12 @@ pub struct Live {
     refused: Signal<Option<(String, Vec<Id>)>>,
     shared: Signal<Shared>,
     joined: Signal<bool>,
+    chat: Signal<Vec<Chat>>,
+    chat_open: Signal<bool>,
+    /// How many messages came since the chat was last open.
+    unread: Signal<usize>,
+    /// The last request to look at a slide, until it is put away.
+    nudged: Signal<Option<Chat>>,
     /// Whether this person may change the course, and not only look.
     may_edit: Signal<bool>,
     /// When the connection was lost.
@@ -62,6 +69,7 @@ pub enum Say {
     Send,
     /// These are selected.
     Hold(Vec<Id>),
+    Chat(Chat),
     /// Start over: something doesn't add up.
     Reconnect,
 }
@@ -85,6 +93,10 @@ pub(super) fn use_state(course: &Arc<Course>, revision: u64) -> Live {
         refused: use_signal(|| None),
         shared: use_signal(|| Shared::new(course.clone(), revision)),
         joined: use_signal(|| false),
+        chat: use_signal(Vec::new),
+        chat_open: use_signal(|| false),
+        unread: use_signal(|| 0),
+        nudged: use_signal(|| None),
         may_edit: use_signal(|| false),
         lost: use_signal(|| None),
         too_large: use_signal(|| false),
@@ -304,6 +316,23 @@ impl Live {
         let conflict = matches!(*doc.save.peek(), SaveState::Conflict { .. });
         if (own || state != SaveState::Unsaved) && !conflict && *doc.save.peek() != state {
             doc.save.set(state);
+        }
+    }
+
+    /// Messages that weren't here before.
+    #[cfg(not(any(feature = "desktop", feature = "try")))]
+    fn heard(mut self, new: &[Chat]) {
+        let me = self.me.peek().clone();
+        let mut others = new.iter().filter(|c| c.from != me);
+        if !*self.chat_open.peek() {
+            let n = others.clone().count();
+            if n > 0 {
+                *self.unread.write() += n;
+            }
+        }
+        let asked = others.rfind(|c| c.slide.is_some() && c.to.as_ref().is_none_or(|to| *to == me));
+        if let Some(c) = asked {
+            self.nudged.set(Some(c.clone()));
         }
     }
 
@@ -589,6 +618,7 @@ mod socket {
                 Say::Edited => {
                     self.send_at.get_or_insert(now.max(self.sent + EDIT_EVERY_MS));
                 }
+                Say::Chat(c) => self.tell("chat", payload(&c)),
                 Say::Send => self.send_edit(now),
                 Say::Hold(ids) => {
                     let want: Vec<String> = ids.iter().take(MOST_HELD).map(|i| i.to_string()).collect();
@@ -622,6 +652,16 @@ mod socket {
                     live.show(doc, course);
                     live.people.set(w.users.into_iter().map(|p| (p.user_id.clone(), p)).collect());
                     self.locks(w.locks);
+                    // What was said while the connection was down is news; what
+                    // was said before this window opened isn't.
+                    let known: Vec<String> = live.chat.peek().iter().map(|c| c.id.clone()).collect();
+                    let missed: Vec<Chat> = w.chat.iter().filter(|c| !known.contains(&c.id)).cloned().collect();
+                    if live.lost.peek().is_some() {
+                        live.heard(&missed);
+                    }
+                    if !missed.is_empty() {
+                        live.chat.write().extend(missed);
+                    }
                     self.welcomed = true;
                     live.joined.set(true);
                     live.settle(doc);
@@ -653,6 +693,11 @@ mod socket {
                 "cursor" => {
                     let c = m.read::<Cursor>()?;
                     live.cursors.write().insert(m.from, c);
+                }
+                "chat" => {
+                    let c = Chat::of(&m)?;
+                    live.heard(std::slice::from_ref(&c));
+                    live.chat.write().push(c);
                 }
                 "lock-state" => {
                     let locks: Vec<Lock> = m.payload.get("locks").and_then(|l| serde_json::from_value(l.clone()).ok())?;
@@ -792,7 +837,7 @@ pub(super) fn PeopleHere() -> Element {
     let mut doc = use_context::<Doc>();
     let Some(live) = doc.live else { return rsx! {} };
     let people: Vec<Person> = live.people.read().values().cloned().collect();
-    if people.is_empty() {
+    if people.is_empty() && live.chat.read().is_empty() {
         return rsx! {};
     }
     let course = doc.course.read().clone();
@@ -828,6 +873,201 @@ pub(super) fn PeopleHere() -> Element {
             }
             if !more.is_empty() {
                 li { class: "people-more", title: more.join(", "), "+{more.len()}" }
+            }
+        }
+        ChatButton { live }
+    }
+}
+
+/// The chat, and a request to look at a slide, over the rest of the editor.
+#[component]
+pub(super) fn ChatWindows() -> Element {
+    let Some(live) = use_context::<Doc>().live else { return rsx! {} };
+    let alone = live.people.read().is_empty() && live.chat.read().is_empty();
+    rsx! {
+        if *live.chat_open.read() && !alone {
+            ChatPanel { live }
+        }
+        if let Some(asked) = live.nudged.read().clone() {
+            Asked { live, asked }
+        }
+    }
+}
+
+/// Opens the chat, and says how much of it is new.
+#[component]
+fn ChatButton(live: Live) -> Element {
+    let mut live = live;
+    let open = *live.chat_open.read();
+    let unread = *live.unread.read();
+    let label = if unread > 0 { trf!("Chat, {n} new", n = unread) } else { tr("Chat").to_owned() };
+    rsx! {
+        button {
+            r#type: "button",
+            class: "tool chat-button",
+            title: "{label}",
+            "aria-label": "{label}",
+            "aria-expanded": open,
+            onclick: move |_| {
+                live.unread.set(0);
+                live.chat_open.set(!open);
+            },
+            Icon { name: "chat", size: 18 }
+            if unread > 0 {
+                span { class: "chat-unread", "aria-hidden": "true", if unread > 99 { "99+" } else { "{unread}" } }
+            }
+        }
+    }
+}
+
+/// Where a slide is in the course, from 1.
+fn number_of(course: &Course, slide: &str) -> Option<usize> {
+    course.slides().position(|s| s.id().as_str() == slide).map(|i| i + 1)
+}
+
+/// Go to a slide, if it is still there.
+fn go_to(mut doc: Doc, slide: &str) {
+    let found = doc.course.peek().slides().find(|s| s.id().as_str() == slide).map(|s| s.id().clone());
+    if let Some(id) = found {
+        doc.slide.set(id);
+        doc.select(vec![]);
+    }
+}
+
+/// What was said, who is here to be asked to look at the slide, and a line to write.
+#[component]
+fn ChatPanel(live: Live) -> Element {
+    let mut live = live;
+    let doc = use_context::<Doc>();
+    let mut draft = use_signal(String::new);
+    a11y::use_return_focus();
+    let joined = *live.joined.read();
+    let course = doc.course.read().clone();
+    let here = doc.slide.read().to_string();
+    let number = number_of(&course, &here).unwrap_or(1);
+    let people: Vec<Person> = live.people.read().values().cloned().collect();
+    let name_of = |id: &str| if *live.me.read() == id { Some(tr("you").to_owned()) } else { people.iter().find(|p| p.user_id == id).map(|p| p.display_name.clone()) };
+    rsx! {
+        section {
+            class: "chat-panel",
+            "aria-label": tr("Chat"),
+            onkeydown: move |e| {
+                e.stop_propagation();
+                if e.key() == Key::Escape {
+                    live.chat_open.set(false);
+                }
+            },
+            div { class: "props-head",
+                span { class: "dialog-title", {tr("Chat")} }
+                button { r#type: "button", class: "tool", title: tr("Close"), "aria-label": tr("Close"), onclick: move |_| live.chat_open.set(false),
+                    Icon { name: "close", size: 18 }
+                }
+            }
+            div { class: "chat-scroll", tabindex: "0", role: "log", "aria-label": tr("Messages"),
+                div { class: "chat-list",
+                    if live.chat.read().is_empty() {
+                        p { class: "chat-none", {tr("Messages are for whoever has the course open, and are gone when everyone has closed it. Use review comments for what should stay.")} }
+                    }
+                    for c in live.chat.read().iter() {
+                        div { key: "{c.id}", class: "chat-message",
+                            div { class: "chat-from",
+                                strong { "{c.name}" }
+                                if let Some(at) = c.t.as_ref().and_then(|t| serde_json::from_value(serde_json::Value::String(t.1.clone())).ok()) {
+                                    span { {crate::review::when(&at)} }
+                                }
+                            }
+                            if let Some(slide) = c.slide.clone() {
+                                {
+                                    let at = number_of(&course, &slide);
+                                    let to = c.to.as_deref().map(|id| name_of(id).unwrap_or_else(|| tr("someone who has left").to_owned()));
+                                    let text = match (to, at) {
+                                        (Some(to), Some(n)) => trf!("Asked {name} to look at slide {number}", name = to, number = n),
+                                        (None, Some(n)) => trf!("Asked everyone to look at slide {number}", number = n),
+                                        (_, None) => tr("Asked to look at a slide that is gone").to_owned(),
+                                    };
+                                    rsx! {
+                                        button { r#type: "button", class: "chat-slide", disabled: at.is_none(), onclick: move |_| go_to(doc, &slide), "{text}" }
+                                    }
+                                }
+                            }
+                            if !c.text.is_empty() {
+                                p { "{c.text}" }
+                            }
+                        }
+                    }
+                }
+            }
+            if !people.is_empty() {
+                ul { class: "chat-people", "aria-label": tr("Ask someone to look"),
+                    for p in people.iter().cloned() {
+                        li { key: "{p.user_id}",
+                            span { class: "person-dot", style: "background:{p.color};" }
+                            span { class: "chat-name", "{p.display_name}" }
+                            button {
+                                r#type: "button",
+                                class: "studio-button ghost small",
+                                disabled: !joined,
+                                title: tr("What you have written goes with it"),
+                                "aria-label": trf!("Ask {name} to look at slide {number}", name = p.display_name, number = number),
+                                onclick: {
+                                    let (to, slide) = (p.user_id.clone(), here.clone());
+                                    move |_| {
+                                        live.say(Say::Chat(Chat { text: draft.take(), slide: Some(slide.clone()), to: Some(to.clone()), ..Chat::default() }));
+                                    }
+                                },
+                                {trf!("Look at slide {number}", number = number)}
+                            }
+                        }
+                    }
+                }
+            }
+            form {
+                class: "chat-write",
+                onsubmit: move |e| {
+                    e.prevent_default();
+                    if *live.joined.peek() && !draft.peek().trim().is_empty() {
+                        live.say(Say::Chat(Chat { text: draft.take(), ..Chat::default() }));
+                    }
+                },
+                input {
+                    r#type: "text",
+                    maxlength: "{MAX_CHAT}",
+                    "aria-label": tr("Message"),
+                    placeholder: if joined { tr("Write a message") } else { tr("Connecting…") },
+                    value: "{draft}",
+                    onmounted: move |e| async move { let _ = e.set_focus(true).await; },
+                    oninput: move |e| draft.set(e.value()),
+                }
+                button { r#type: "submit", class: "studio-button", disabled: !joined || draft.read().trim().is_empty(), {tr("Send")} }
+            }
+        }
+    }
+}
+
+/// Someone asks this author to look at a slide.
+#[component]
+fn Asked(live: Live, asked: Chat) -> Element {
+    let mut live = live;
+    let doc = use_context::<Doc>();
+    let slide = asked.slide.clone().unwrap_or_default();
+    let Some(number) = number_of(&doc.course.read(), &slide) else { return rsx! {} };
+    rsx! {
+        div { class: "asked", role: "alert",
+            p { {trf!("{name} asks you to look at slide {number}", name = asked.name, number = number)} }
+            if !asked.text.is_empty() {
+                p { class: "asked-text", "{asked.text}" }
+            }
+            div { class: "asked-do",
+                button { r#type: "button", class: "studio-button ghost", onclick: move |_| live.nudged.set(None), {tr("Not now")} }
+                button {
+                    r#type: "button",
+                    class: "studio-button",
+                    onclick: move |_| {
+                        live.nudged.set(None);
+                        go_to(doc, &slide);
+                    },
+                    {trf!("Go to slide {number}", number = number)}
+                }
             }
         }
     }

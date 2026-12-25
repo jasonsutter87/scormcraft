@@ -6,7 +6,7 @@ use scormcraft_edit::Patch;
 use serde_json::{Map, Value};
 
 use crate::{
-    close, iso, payload, Cursor, Edited, Envelope, Has, Lock, Objects, Person, Placed, Position, Saved, View, Welcome, MAX_SMALL, PALETTE, PROTO, SERVER, VERSION,
+    close, iso, payload, Chat, Cursor, Edited, Envelope, Has, Lock, Objects, Person, Placed, Position, Saved, View, Welcome, MAX_SMALL, PALETTE, PROTO, SERVER, VERSION,
 };
 
 /// How long someone who drops out may take to come back before they have left.
@@ -24,6 +24,8 @@ const KEEP_MOST: usize = 16 * 1024 * 1024;
 /// Bytes of edits a connection may send at once, and then per second.
 const BURST_BYTES: f64 = 8.0 * 1024.0 * 1024.0;
 const BYTES_PER_SECOND: f64 = 512.0 * 1024.0;
+/// Chat messages kept for those who come later.
+const KEEP_CHAT: usize = 100;
 pub const MAX_PEOPLE: usize = 50;
 /// The most windows one person may have a course open in.
 pub const MAX_SOCKETS_EACH: usize = 8;
@@ -97,6 +99,8 @@ pub struct Room {
     at: Position,
     saved: u64,
     edits: VecDeque<(Edited, usize)>,
+    /// What was said, for as long as someone is here.
+    chat: VecDeque<Chat>,
 }
 
 impl Room {
@@ -112,6 +116,7 @@ impl Room {
             at: Position { log: scormcraft_core::Id::new().to_string(), seq: 0 },
             saved: 0,
             edits: VecDeque::new(),
+            chat: VecDeque::new(),
         }
     }
 
@@ -315,6 +320,16 @@ impl Room {
                 m.read().filter(|c: &Cursor| near(c.x) && near(c.y)).ok_or(malformed)?;
                 out.push(self.relay(m, now));
             }
+            "chat" => {
+                let said = m.read().and_then(Chat::checked).ok_or(malformed)?;
+                // To the sender too, whose other windows show it in the same place.
+                let news = self.say(To::All, "chat", &user, payload(&Chat { name, ..said }), now);
+                self.chat.extend(Chat::of(&news.message));
+                if self.chat.len() > KEEP_CHAT {
+                    self.chat.pop_front();
+                }
+                out.push(news);
+            }
             "edit" if edits => {
                 let patch: Patch = m.payload.get("patch").and_then(|p| serde_json::from_value(p.clone()).ok()).ok_or(malformed)?;
                 let id = m.payload.get("id").and_then(Value::as_str).filter(|i| i.len() <= 64).unwrap_or_default().to_owned();
@@ -379,9 +394,8 @@ impl Room {
         let missing = has.map_or(Some(Vec::new()), |has| self.missing(&has));
         let stale = missing.is_none();
         let saved = Some(Saved { revision: self.revision, at: Position { log: self.at.log.clone(), seq: self.saved } });
-        let mut welcome = payload(&Welcome { me, users, locks: self.lock_list(), at: self.at.clone(), saved, edits: missing.unwrap_or_default(), stale });
-        // A part of the protocol a client may look for and SCORMCraft leaves empty.
-        welcome.insert("chat".into(), Value::Array(Vec::new()));
+        let chat = self.chat.iter().cloned().collect();
+        let welcome = payload(&Welcome { me, users, locks: self.lock_list(), at: self.at.clone(), saved, edits: missing.unwrap_or_default(), stale, chat });
         let mut out = news;
         out.push(self.say(To::Socket(socket), "welcome", SERVER, welcome, now));
         if !known {
@@ -584,6 +598,29 @@ mod tests {
             assert_eq!(code(room.receive(1, &bad, 0)), close::VIOLATION, "{bad}");
         }
         assert_eq!(room.receive(1, &msg("ana", "from-the-future", json!({})), 0), Ok(vec![]));
+    }
+
+    #[test]
+    fn what_is_said_reaches_everyone_and_those_who_come_later() {
+        let mut room = Room::new("c");
+        join(&mut room, 1, "ana", 0);
+        // Nobody can sign with another name, or date it.
+        let sent = json!({"text": " hi ", "name": "Bo", "from": "bo", "to": "bo", "t": [0, "then"]});
+        let out = room.receive(1, &msg("ana", "chat", sent), 5).unwrap();
+        assert_eq!(room.reach(&out[0].to), [1]);
+        let said = Chat::of(&out[0].message).unwrap();
+        assert_eq!((said.text.as_str(), said.name.as_str(), said.from.as_str(), &said.to), ("hi", "ana's name", "ana", &None));
+        assert_eq!(said.t.as_ref().unwrap().1, "1970-01-01T00:00:00.005Z");
+        room.receive(1, &msg("ana", "chat", json!({"text": "", "slide": "s1", "to": "bo"})), 5).unwrap();
+        let w: Welcome = join(&mut room, 2, "bo", 10)[0].message.read().unwrap();
+        assert_eq!((&w.chat[0], w.chat[1].slide.as_deref(), w.chat[1].to.as_deref()), (&said, Some("s1"), Some("bo")));
+        for n in 0..150 {
+            room.receive(2, &msg("bo", "chat", json!({"text": n.to_string()})), n * 100).unwrap();
+        }
+        assert_eq!((room.chat.len(), room.chat[99].text.as_str()), (KEEP_CHAT, "149"));
+        for bad in [json!({"text": "  "}), json!({}), json!({"text": "x".repeat(2_001)}), json!({"text": "x", "slide": "s".repeat(101)})] {
+            assert_eq!(room.receive(2, &msg("bo", "chat", bad), 20_000).unwrap_err().0, close::VIOLATION);
+        }
     }
 
     #[test]

@@ -15,6 +15,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **Pick a course from inside the LMS** (#102). Where the LMS supports Deep Linking, a teacher adding an assignment or a link chooses from a list of your published courses, and the LMS makes the link, with a gradebook column if the course has questions. Tested with a stand-in LMS so far.
 - **See who else is in a course** (#107). On a SCORMCraft server, everyone with the same course open sees the others: a badge for each in the title bar, a mark on the slide each is on, and their pointers on the slide itself. Click a badge to go to that person's slide. Behind a reverse proxy, WebSockets must be passed on (`docs/live.md`).
 - **Edit a course together** (#108). On a SCORMCraft server, what anyone changes shows in the others' windows at once, and is saved together instead of one person's save shutting the other out. What someone has selected carries their name and can't be changed by others until they let go. Undo takes back your own changes only. Work done while the connection is down is put together with the others' when it is back.
+- **Chat in a course, and ask someone to look at a slide** (#109). While others are in the course, a chat button shows beside their badges. Ask someone to look at the slide you are on, and they get a note with a button that takes them there. The chat is gone when everyone has closed the course; review comments are for what should stay.
 
 ### Fixed
 

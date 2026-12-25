@@ -492,6 +492,7 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             if !office && show(interface::Pane::Story) && (ui.story)() {
                 for l in [locale()] { story::StoryView { key: "{l}" } }
             }
+            live::ChatWindows {}
             slide_props::SlideProps {}
             layers::LayerProps {}
             voiceover::VoiceoverDialog {}

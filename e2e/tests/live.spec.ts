@@ -1,3 +1,4 @@
+import AxeBuilder from '@axe-core/playwright';
 import { request, type Page } from '@playwright/test';
 import { BASE } from '../playwright.config';
 import { expect, fixture, freshCourse, importCourse, sample, savedCourse, test, waitSaved } from './helpers';
@@ -254,4 +255,58 @@ test('someone who may only view sees changes come in, and saves nothing', async 
   await vi.page.waitForTimeout(8_000);
   await expect(vi.page.getByText(/Save failed/)).toHaveCount(0);
   await vi.close();
+});
+
+test('people write to each other, and ask someone to look at a slide', async ({ page, browser }) => {
+  const { bo } = await together(page, browser);
+  await page.getByRole('button', { name: /^Slide 3:/ }).click();
+  await page.getByRole('button', { name: 'Chat', exact: true }).click();
+  const chat = page.getByRole('region', { name: 'Chat' });
+  const line = chat.getByRole('textbox', { name: 'Message' });
+  await expect(line).toBeFocused();
+  // Typing is only typing, whatever is selected on the slide.
+  await page.keyboard.type('Hello <b>Bo</b>');
+  await page.keyboard.press('Enter');
+  await expect(chat.getByRole('log')).toContainText('Hello <b>Bo</b>');
+  await expect(line).toHaveValue('');
+  await expect(bo.page.getByRole('button', { name: 'Chat, 1 new' })).toBeVisible();
+
+  await line.fill('Is this one right?');
+  await chat.getByRole('button', { name: 'Ask Bo Diaz to look at slide 3' }).click();
+  const asked = bo.page.getByRole('alert').filter({ hasText: 'asks you to look at slide 3' });
+  await expect(asked).toContainText('Is this one right?');
+  // Only the one who is asked gets the note.
+  await expect(page.getByRole('alert')).toHaveCount(0);
+  if (process.env.SHOT) await bo.page.screenshot({ path: process.env.SHOT.replace('.png', '-asked.png') });
+  await asked.getByRole('button', { name: 'Go to slide 3' }).click();
+  await expect(bo.page.getByRole('button', { name: /^Slide 3:/ })).toHaveAttribute('aria-current', 'true');
+  await expect(asked).toBeHidden();
+
+  await bo.page.getByRole('button', { name: 'Chat, 2 new' }).click();
+  const theirs = bo.page.getByRole('region', { name: 'Chat' });
+  await expect(theirs.getByRole('button', { name: 'Asked you to look at slide 3' })).toBeVisible();
+  await expect(theirs.getByRole('log')).toContainText('Tess Tester');
+  if (process.env.SHOT) {
+    await page.screenshot({ path: process.env.SHOT.replace('.png', '-chat.png') });
+    await bo.page.screenshot({ path: process.env.SHOT.replace('.png', '-chat2.png') });
+  }
+  // Nothing of the editor lies over it, in either interface.
+  for (const p of [page, bo.page]) {
+    expect(await p.locator('.chat-panel').evaluate((n) => {
+      const r = n.getBoundingClientRect();
+      const hidden = [];
+      for (let y = r.top + 4; y < r.bottom; y += 8) if (!n.contains(document.elementFromPoint(r.left + 30, y))) hidden.push(y);
+      return hidden;
+    })).toEqual([]);
+  }
+  const bad = await new AxeBuilder({ page: bo.page }).include('.chat-panel').analyze();
+  expect(bad.violations.map((v) => v.id)).toEqual([]);
+  // Someone who comes back sees what was said, and isn't asked again.
+  await bo.page.reload();
+  await bo.page.getByRole('button', { name: 'Chat', exact: true }).click();
+  await expect(theirs.getByRole('log')).toContainText('Is this one right?');
+  await expect(bo.page.getByRole('alert')).toHaveCount(0);
+  await bo.page.keyboard.press('Escape');
+  await expect(theirs).toBeHidden();
+  await bo.close();
 });

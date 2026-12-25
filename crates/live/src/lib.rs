@@ -146,6 +146,9 @@ pub struct Welcome {
     /// read again.
     #[serde(default)]
     pub stale: bool,
+    /// What was said last, the oldest first.
+    #[serde(default)]
+    pub chat: Vec<Chat>,
 }
 
 /// A place in a server's record of a course's edits.
@@ -234,6 +237,50 @@ pub struct Cursor {
     pub y: f64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub gesture: Option<String>,
+}
+
+/// The most characters in a chat message.
+pub const MAX_CHAT: usize = 2_000;
+
+/// A chat message. One with a `slide` asks to look at it: `to` one person, or
+/// everyone. As it is sent, only the text and what it points to are given; the
+/// rest is the server's.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase", default)]
+pub struct Chat {
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub id: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub from: String,
+    /// The sender's name, who may have left since.
+    #[serde(skip_serializing_if = "String::is_empty")]
+    pub name: String,
+    pub text: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub reply_to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub slide: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub to: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub t: Option<(u64, String)>,
+}
+
+impl Chat {
+    /// The message as sent, or `None` if there is nothing in it or too much.
+    fn checked(self) -> Option<Self> {
+        let short = |s: &Option<String>| s.as_ref().is_none_or(|s| (1..=100).contains(&s.len()));
+        let text = self.text.trim().to_owned();
+        let fits = text.chars().count() <= MAX_CHAT && short(&self.reply_to) && short(&self.slide) && short(&self.to);
+        // Only someone asked to look at a slide is addressed: the rest is for all to read.
+        let to = self.to.filter(|_| self.slide.is_some());
+        (fits && (!text.is_empty() || self.slide.is_some())).then(|| Chat { text, reply_to: self.reply_to, slide: self.slide, to, ..Chat::default() })
+    }
+
+    /// The message a `chat` envelope carries.
+    pub fn of(m: &Envelope) -> Option<Self> {
+        Some(Chat { id: m.id.clone(), from: m.from.clone(), t: Some(m.t.clone()), ..m.read()? })
+    }
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]

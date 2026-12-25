@@ -85,6 +85,7 @@ fn body(name: &str) -> &'static str {
         "zoom-out" => r#"<circle cx="11" cy="11" r="7"/><path d="m21 21-5-5M8 11h6"/>"#,
         "close" => r#"<path d="M18 6 6 18M6 6l12 12"/>"#,
         "layout" => r#"<rect x="3" y="4" width="18" height="16" rx="2"/><path d="M3 10h18M10 10v10"/>"#,
+        "chat" => r#"<path d="M4 5h16a1 1 0 0 1 1 1v10a1 1 0 0 1-1 1h-9l-5 4v-4H4a1 1 0 0 1-1-1V6a1 1 0 0 1 1-1z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/>"#,
         "comment" => r#"<path d="M21 12a8 8 0 0 1-11.6 7.1L4 20.5l1.4-4.6A8 8 0 1 1 21 12z"/><path d="M8.5 10.5h7M8.5 13.5h4.5"/>"#,
         "cloud" => r#"<path d="M17.5 19a4.5 4.5 0 1 0-1.4-8.8A7 7 0 1 0 4 15.3"/><path d="M4 15.3A4 4 0 0 0 7 19h10.5"/>"#,
         "check" => r#"<path d="M20 6 9 17l-5-5"/>"#,
