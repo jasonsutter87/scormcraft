@@ -8,7 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [0.3.0] - 2026-12-25
 
-Ready for your LMS, and for your team: courses open from Canvas, Moodle and other LMSs with grades sent back, cmi5 and Common Cartridge exports, and several people editing one course at once.
+Ready for your LMS, and for your team: courses open from a link in your LMS, with grades sent back, cmi5 and Common Cartridge exports, and several people editing one course at once.
 
 ### Added
 
