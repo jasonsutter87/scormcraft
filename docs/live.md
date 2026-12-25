@@ -95,11 +95,13 @@ Edits are SCORMCraft's own addition:
   passes it on; every window puts them on the course in that order.
 - `placed` answers the sender with the number, or with the `holder` of what the
   edit would have changed.
-- `saved` says which revision has the edits up to which number.
+- `saved` says which revision has the edits up to which number, and the `digest`
+  of what was saved. A window that makes something else of those edits reads the
+  course again, and puts its author's unsaved work on it.
 - `hello` gives the `revision` the window has, and the edits since then, so
   that nothing is lost if the server was restarted. If they are more than it
   takes, `welcome` says `stale`, and the window puts them on the saved course.
-- An edit that gives no course, or one that couldn't be saved, is passed over
+- An edit that gives no course, or one that couldn't be saved (over 15 MB, too), is passed over
   by every window. The server doesn't look into edits.
 
 A save made together sends the header `x-scormcraft-live: log:seq`. A save

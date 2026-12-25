@@ -22,6 +22,10 @@ use crate::target::Target;
 const MAX_MEDIA_FILE: u64 = 512 * 1024 * 1024;
 /// Largest zip `export_check` reads.
 const MAX_CHECK_ZIP: u64 = 512 * 1024 * 1024;
+/// The most `export_check` unpacks to look at.
+const MAX_CHECK_READ: u64 = 256 * 1024 * 1024;
+/// The most problems, and things that are right, it lists.
+const MAX_CHECK_LINES: usize = 50;
 /// Largest theme pack file read.
 const MAX_PACK_FILE: u64 = 64 * 1024 * 1024;
 
@@ -667,10 +671,12 @@ pub fn export_check(file: Result<&str, String>) -> Result<String, String> {
     } else {
         problems.push(format!("unsafe paths: {}", unsafe_paths.iter().take(5).map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
     }
+    let mut left = MAX_CHECK_READ;
     let mut read = |name: &str| -> Option<String> {
-        let mut f = zip.by_name(name).ok()?;
+        let mut f = zip.by_name(name).ok().filter(|_| left > 0)?;
         let mut s = String::new();
         f.by_ref().take(16 * 1024 * 1024).read_to_string(&mut s).ok()?;
+        left = left.saturating_sub((s.len() as u64).max(1024));
         Some(s)
     };
     let kind;
@@ -744,11 +750,15 @@ pub fn export_check(file: Result<&str, String>) -> Result<String, String> {
     } else {
         format!("NOT READY: {} problem{} in this {kind} package.\n", problems.len(), if problems.len() == 1 { "" } else { "s" })
     };
-    for p in &problems {
-        out.push_str(&format!("  ✗ {p}\n"));
-    }
-    for p in &passed {
-        out.push_str(&format!("  ✓ {p}\n"));
+    for (mark, lines) in [('✗', &problems), ('✓', &passed)] {
+        for l in lines.iter().take(MAX_CHECK_LINES) {
+            // What a package calls its parts can't make lines of its own.
+            let l: String = l.chars().map(|c| if c.is_control() { ' ' } else { c }).take(500).collect();
+            out.push_str(&format!("  {mark} {l}\n"));
+        }
+        if lines.len() > MAX_CHECK_LINES {
+            out.push_str(&format!("  {mark} …and {} more\n", lines.len() - MAX_CHECK_LINES));
+        }
     }
     Ok(out)
 }
@@ -768,16 +778,23 @@ fn check_cartridge(xml: &str, files: &HashSet<&str>, read: &mut dyn FnMut(&str) 
         }
     }
     let (mut pages, mut quizzes) = (0, 0);
+    // A manifest can name the same file any number of times.
+    let mut seen = HashSet::new();
     for r in all("resource") {
         let quiz = r.attribute("type").is_some_and(|t| t.starts_with("imsqti"));
         for f in r.children().filter(|n| n.tag_name().name() == "file").filter_map(|f| f.attribute("href")) {
             let path = unpercent(f);
+            if !seen.insert(path.clone()) {
+                continue;
+            }
             if !files.contains(path.as_str()) {
                 problems.push(format!("{path} isn't in the zip"));
             } else if quiz {
                 quizzes += 1;
-                if let Some(e) = read(&path).and_then(|x| roxmltree::Document::parse(&x).err()) {
-                    problems.push(format!("{path} isn't valid XML: {e}"));
+                match read(&path).map(|x| roxmltree::Document::parse(&x).err()) {
+                    Some(None) => {}
+                    Some(Some(e)) => problems.push(format!("{path} isn't valid XML: {e}")),
+                    None => problems.push(format!("{path} can't be read")),
                 }
             } else if path.ends_with(".html") {
                 pages += 1;
@@ -983,6 +1000,27 @@ mod tests {
         ok("slide_add", json!({ "path": p, "title": "T", "image": { "src": "media/x.png", "alt": "" } }));
         let r = ok("a11y_check", json!({ "path": p, "fixTextSize": true }));
         assert!(r.starts_with("Raised"), "{r}");
+    }
+
+    #[test]
+    fn export_check_reads_a_file_once_and_reports_in_lines_of_its_own() {
+        use std::io::Write;
+        let d = scratch("once");
+        let zip = d.join("c.imscc");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+        let mut add = |name: &str, text: &str| {
+            z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        };
+        add("q.xml", &format!("<q>{}</q>", "<a/>".repeat(100_000)));
+        let gone: String = (0..200).map(|i| format!("<file href=\"gone{i}&#10;  \u{2713} fine\"/>")).collect();
+        add("imsmanifest.xml", &format!("<manifest><schema>IMS Common Cartridge</schema><resource type=\"imsqti\">{}{gone}</resource></manifest>", "<file href=\"q.xml\"/>".repeat(50_000)));
+        z.finish().unwrap();
+        let before = std::time::Instant::now();
+        let r = export_check(Ok(zip.to_str().unwrap())).unwrap();
+        assert!(before.elapsed() < std::time::Duration::from_secs(30), "{:?}", before.elapsed());
+        assert!(r.starts_with("NOT READY: 200 problems") && r.contains("and 150 more"), "{r}");
+        assert!(!r.lines().any(|l| l.contains("\u{2713} fine") && !l.contains("isn't in the zip")), "{r}");
     }
 
     #[test]

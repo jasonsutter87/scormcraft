@@ -120,7 +120,11 @@ pub(crate) fn query_pairs(query: &str) -> Option<Vec<(String, String)>> {
 pub(crate) fn safe_address(url: &str) -> bool {
     let local = ["http://localhost", "http://127.0.0.1", "http://[::1]"]
         .iter()
-        .any(|p| url.strip_prefix(p).is_some_and(|rest| rest.is_empty() || rest.starts_with([':', '/'])));
+        .any(|p| url.strip_prefix(p).is_some_and(|rest| {
+            // A port and no more: `localhost:1@elsewhere` is elsewhere.
+            let port = rest.split('/').next().unwrap_or_default();
+            port.is_empty() || port.strip_prefix(':').is_some_and(|p| p.bytes().all(|b| b.is_ascii_digit()))
+        }));
     local || url.starts_with("https://")
 }
 

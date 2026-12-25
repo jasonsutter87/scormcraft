@@ -186,7 +186,8 @@ async fn edits_reach_the_others_and_are_saved_together() {
         assert_eq!(next_of(ws, "edit").await["patch"], serde_json::to_value(&patch).unwrap());
     }
 
-    // Saved with it: everyone hears so, in the same record.
+    // Saved with it: everyone hears so, in the same record, and what was saved.
+    let digest = scormcraft_live::digest(&after);
     let after = serde_json::to_value(&after).unwrap();
     let log = at["log"].as_str().unwrap().to_owned();
     assert_eq!(s.put(&vi, before.revision, &after, Some(format!("{log}:{seq}"))).await, 403);
@@ -194,6 +195,7 @@ async fn edits_reach_the_others_and_are_saved_together() {
     for ws in [&mut a, &mut b, &mut v] {
         let saved = next_of(ws, "saved").await;
         assert_eq!((&saved["revision"], &saved["at"]["log"], &saved["at"]["seq"]), (&json!(before.revision + 1), &json!(log), &json!(seq)));
+        assert_eq!(saved["digest"], json!(digest));
     }
     // A save of an old copy is still refused, and one without the header begins again.
     assert_eq!(s.put(&ana, before.revision, &after, Some(format!("{log}:{seq}"))).await, 409);

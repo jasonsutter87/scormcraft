@@ -26,9 +26,12 @@ const FILE_BASE: &str = "$IMS-CC-FILEBASE$";
 const UP: &str = "../";
 /// The most a question can weigh in a cartridge, which takes whole numbers.
 const MAX_WEIGHT: f64 = 99.0;
+/// About what the format needs around one answer to pick from, in bytes.
+const AROUND_CHOICE: usize = 400;
 /// The most bytes of questions in a cartridge. One question can become 50, each
 /// with all the answers and what the slide says, so a course far from large
-/// could make a file no LMS would take.
+/// could make a file no LMS would take. Counted before they are made, and again
+/// as they are written.
 const MOST_ASKED: usize = 32 * 1024 * 1024;
 
 /// The cartridge's files, the manifest among them. `link` is where an LMS
@@ -46,6 +49,7 @@ pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>
         resources: String::new(),
         pages: 0,
         asked: 0,
+        written: 0,
     };
     c.cx.start_again();
     let title = Some(c.cx.text(&course.metadata.title)).filter(|t| !t.is_empty()).unwrap_or_else(|| "Course".into());
@@ -89,7 +93,7 @@ pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>
         let name = Some(clean(&scene.name)).filter(|n| !n.is_empty()).unwrap_or_else(|| title.clone());
         if let Some(at) = quiz_at {
             quizzes += 1;
-            items.insert(at, c.quiz(quizzes, &format!("{name} – Quiz"), quiz));
+            items.insert(at, c.quiz(quizzes, &format!("{name} – Quiz"), quiz)?);
         }
         if !items.is_empty() {
             let _ = write!(modules, "        <item identifier=\"module_{}\">\n          <title>{}</title>\n{}        </item>\n", n + 1, escape(&name), items.concat());
@@ -138,8 +142,9 @@ struct Cartridge<'a> {
     packed: HashMap<String, Option<(usize, String)>>,
     resources: String,
     pages: usize,
-    /// Bytes of questions so far.
+    /// Bytes of questions so far, about, and as written.
     asked: usize,
+    written: usize,
 }
 
 /// Words and pictures as HTML, and the numbers of the files they show.
@@ -434,14 +439,14 @@ impl Cartridge<'_> {
         let wrong = self.feedback(quiz, slide, own.and_then(|f| f.incorrect.as_ref()), own.and_then(|f| f.incorrect_layer.as_ref()));
         let prompt = self.cx.text(&q.base.prompt);
         let all = |texts: Vec<&LocalizedString>| texts.into_iter().map(|t| self.cx.text(t).len()).sum::<usize>();
-        // How many are made of it, and what each has to pick from.
-        let (parts, answers) = match &q.kind {
-            QuestionKind::Matching { pairs } => (pairs.len(), all(pairs.iter().map(|p| &p.matches).collect())),
-            QuestionKind::DragDrop { items, zones } => (items.len(), all(zones.iter().map(|z| &z.label).collect())),
-            QuestionKind::Sequence { steps } => (steps.len(), all(steps.iter().map(|s| &s.text).collect())),
-            _ => (1, 0),
+        // How many are made of it, and what each has to pick from: how many, and their words.
+        let (parts, picks, answers) = match &q.kind {
+            QuestionKind::Matching { pairs } => (pairs.len(), pairs.len(), all(pairs.iter().map(|p| &p.matches).collect())),
+            QuestionKind::DragDrop { items, zones } => (items.len(), zones.len(), all(zones.iter().map(|z| &z.label).collect())),
+            QuestionKind::Sequence { steps } => (steps.len(), steps.len(), all(steps.iter().map(|s| &s.text).collect())),
+            _ => (1, 0, 0),
         };
-        let each = stem.out.len() + prompt.len() + answers + [&right, &wrong].into_iter().flatten().map(String::len).sum::<usize>();
+        let each = stem.out.len() + prompt.len() + answers + (picks + 1) * AROUND_CHOICE + [&right, &wrong].into_iter().flatten().map(String::len).sum::<usize>();
         self.asked = self.asked.saturating_add(parts.saturating_mul(each));
         if self.asked > MOST_ASKED {
             return;
@@ -473,7 +478,12 @@ impl Cartridge<'_> {
             QuestionKind::MultipleChoice { choices, allow_multiple } => {
                 let mut out = Vec::new();
                 for c in choices {
+                    // Many answers can show the same layer, with all that is on it.
                     let feedback = self.feedback(quiz, slide, c.feedback.as_ref(), c.feedback_layer.as_ref());
+                    self.asked += AROUND_CHOICE + feedback.as_ref().map_or(0, String::len);
+                    if self.asked > MOST_ASKED {
+                        return;
+                    }
                     out.push(Choice { text: self.cx.text(&c.text), correct: c.correct, feedback });
                 }
                 vec![item(name.to_owned(), if *allow_multiple { "multiple_response" } else { "multiple_choice" }, &prompt, out, q.base.points)]
@@ -509,7 +519,7 @@ impl Cartridge<'_> {
     }
 
     /// Write a quiz's file. Its place in the module.
-    fn quiz(&mut self, n: usize, title: &str, quiz: Quiz) -> String {
+    fn quiz(&mut self, n: usize, title: &str, quiz: Quiz) -> Result<String, ExportError> {
         let weights = weights(&quiz.items.iter().map(|i| i.points).collect::<Vec<_>>());
         let attempts = match self.course.scoring.max_attempts {
             n @ 1..=5 => n.to_string(),
@@ -530,13 +540,17 @@ impl Cartridge<'_> {
         );
         for (i, (item, weight)) in quiz.items.iter().zip(weights).enumerate() {
             item.write(&mut out, &format!("quiz_{n}_question_{}", i + 1), weight);
+            if self.written + out.len() > MOST_ASKED {
+                return Err(ExportError::TooLarge);
+            }
         }
+        self.written += out.len();
         out.push_str("    </section>\n  </assessment>\n</questestinterop>\n");
         let path = format!("quiz{n}/assessment.xml");
         self.files.add(path.clone(), out.into_bytes());
         let id = format!("quiz_{n}");
         self.resource(&id, "imsqti_xmlv1p2/imscc_xmlv1p1/assessment", &path, &quiz.uses);
-        leaf(&id, title)
+        Ok(leaf(&id, title))
     }
 }
 
@@ -922,7 +936,22 @@ mod tests {
         let ask = |n: usize| (0..n).map(|_| json!({ "id": Id::new().to_string(), "type": "matching", "prompt": { "es": "Une" }, "pairs": pairs(50) })).collect::<Vec<_>>();
         v["questionPools"][0]["questions"] = json!(ask(2));
         assert!(build(&Course::decode(v.clone()).unwrap(), &media, None).is_ok());
+        let refused = |v: Value| matches!(build(&Course::decode(v).unwrap(), &media, None), Err(ExportError::TooLarge));
         v["questionPools"][0]["questions"] = json!(ask(4));
-        assert!(matches!(build(&Course::decode(v).unwrap(), &media, None), Err(ExportError::TooLarge)));
+        assert!(refused(v));
+
+        // Short answers, whose surroundings are what multiplies.
+        let mut v = serde_json::to_value(busy()).unwrap();
+        let pairs: Vec<_> = (0..50).map(|i| json!({ "id": Id::new().to_string(), "prompt": { "es": "?" }, "match": { "es": i.to_string() } })).collect();
+        v["questionPools"][0]["questions"] = (0..40).map(|_| json!({ "id": Id::new().to_string(), "type": "matching", "prompt": { "es": "Une" }, "pairs": pairs })).collect();
+        assert!(refused(v));
+
+        // A layer that every answer shows.
+        let mut v = serde_json::to_value(busy()).unwrap();
+        let one = &mut v["scenes"][0]["slides"][1];
+        let layer = one["layers"][0]["id"].clone();
+        one["layers"][0]["blocks"] = (0..180).map(|_| text(&format!("<p>{}</p>", "x".repeat(4_900)))).collect();
+        one["question"]["choices"] = (0..50).map(|i| json!({ "id": Id::new().to_string(), "text": { "es": i.to_string() }, "correct": i == 0, "feedbackLayer": layer })).collect();
+        assert!(refused(v));
     }
 }

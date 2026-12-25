@@ -105,7 +105,7 @@ fn load_file(pkg: &Package, path: &str, locale: &str, depth: usize, out: &mut Pa
             }
         }
         "questestinterop" => {
-            for item in xml::descendants(root, "item").take(MAX_ITEMS) {
+            for item in outermost(root, "item").take(MAX_ITEMS) {
                 item_12(item, locale, out);
             }
         }
@@ -376,24 +376,28 @@ fn item_2x(root: Node, locale: &str, out: &mut Parsed) {
 /// Values a `respcondition` rewards: its `varequal`s, when it sets a
 /// positive score. Conditions under `not` are ignored.
 fn rewarded(item: Node) -> Vec<String> {
-    let mut vals = Vec::new();
-    for rc in xml::descendants(item, "respcondition") {
-        let positive = xml::children(rc, "setvar").any(|s| {
-            let t = xml::text(s);
-            t.parse::<f64>().is_ok_and(|v| v > 0.0) && !xml::attr(s, "action").is_some_and(|a| a.eq_ignore_ascii_case("subtract"))
-        });
-        if !positive {
-            continue;
-        }
-        for v in xml::descendants(rc, "varequal") {
-            if !v.ancestors().any(|a| xml::is(a, "not")) {
-                vals.push(value(v));
-                if vals.len() >= MAX_VALUES {
-                    return vals;
+    /// Each element is looked at once, however they are nested. The parser
+    /// keeps the depth small.
+    fn walk(n: Node, rewards: bool, vals: &mut Vec<String>) {
+        for c in n.children().filter(Node::is_element) {
+            if vals.len() >= MAX_VALUES {
+                return;
+            }
+            match xml::name(c) {
+                "not" => {}
+                "varequal" if rewards => vals.push(value(c)),
+                "respcondition" => {
+                    let positive = xml::children(c, "setvar").any(|s| {
+                        value(s).parse::<f64>().is_ok_and(|v| v > 0.0) && !xml::attr(s, "action").is_some_and(|a| a.eq_ignore_ascii_case("subtract"))
+                    });
+                    walk(c, positive, vals);
                 }
+                _ => walk(c, rewards, vals),
             }
         }
     }
+    let mut vals = Vec::new();
+    walk(item, false, &mut vals);
     vals
 }
 
@@ -573,6 +577,18 @@ mod tests {
         let p = parse(&[("n.xml", nokey)], "n.xml");
         assert!(p.questions.is_empty() && p.notes.len() == 1);
         assert!(!parse(&[], "gone.xml").notes.is_empty());
+    }
+
+    #[test]
+    fn conditions_inside_each_other_are_read_once() {
+        let deep = 60;
+        let src = format!(
+            "<questestinterop><item title=\"i\"><presentation><response_str ident=\"S\"/></presentation><resprocessing><not>{}{}{}</not><respcondition><varequal>yes</varequal><setvar>1</setvar></respcondition></resprocessing></item></questestinterop>",
+            "<respcondition><setvar>1</setvar>".repeat(deep), "<varequal/>".repeat(150_000), "</respcondition>".repeat(deep));
+        let before = std::time::Instant::now();
+        let p = parse(&[("q.xml", &src)], "q.xml");
+        assert!(matches!(&p.questions[0].question.kind, QuestionKind::FillInBlank { accepted_answers, .. } if accepted_answers.len() == 1), "{:?}", p.notes);
+        assert!(before.elapsed() < std::time::Duration::from_secs(10), "{:?}", before.elapsed());
     }
 
     #[test]

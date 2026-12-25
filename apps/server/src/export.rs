@@ -45,6 +45,10 @@ pub(crate) fn player_unavailable(desktop: bool, detail: &str) -> ApiError {
     ApiError::Unavailable(player_missing_message(desktop).into())
 }
 
+/// Packages made at once. Each holds the course's files, and what it makes of
+/// them, in memory; more wait their turn.
+static TURNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+
 #[derive(Deserialize)]
 pub struct ExportQuery {
     format: Option<String>,
@@ -69,6 +73,9 @@ pub async fn export(
     let dir = s.config.player_dir.clone().ok_or_else(|| player_unavailable(s.config.desktop, "no player directory configured"))?;
     let desktop = s.config.desktop;
     s.limits.export.take(authed.user.id.as_str())?;
+
+    // Held until the package is made, even if nobody waits for it any more.
+    let turn = TURNS.acquire().await.map_err(|e| ApiError::Internal(e.to_string()))?;
 
     let record = s.db.get_course(&tenant, &id).await?;
     // A course stored before a rule existed is refused here, with the reason,
@@ -95,6 +102,7 @@ pub async fn export(
     };
     let link = if version == Version::CommonCartridge { crate::publish::lms_url(&s, &tenant, &id).await? } else { None };
     let zip = tokio::task::spawn_blocking(move || {
+        let _turn = turn;
         if let Some(link) = link {
             return export_linked_cartridge(&course, |src: &MediaSrc| media.get(src).cloned(), &link).map_err(refused);
         }

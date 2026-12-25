@@ -62,7 +62,7 @@ pub enum ExportError {
     #[error("the player build isn't in the form a review copy needs; rebuild it with `dx build --platform web --profile player`")]
     PlayerNotRecognised,
     /// Only a Common Cartridge, which asks some questions as many.
-    #[error("the matching, drag-and-drop and ordering questions are too much for a Common Cartridge: shorten their answers, or have fewer of them")]
+    #[error("the questions are too much for a Common Cartridge: have fewer matching, drag-and-drop and ordering questions, or shorten their answers and feedback")]
     TooLarge,
 }
 
@@ -115,6 +115,12 @@ pub fn export_scorm(
     }
     let kept = course.player.as_ref().is_some_and(|p| p.works_offline);
     let mut html = launch_page(&page.1);
+    // Only these are launched for xAPI. In any other, what its address says
+    // of an LMS isn't believed: a link could send learners, and their answers,
+    // anywhere.
+    if !matches!(version, Version::Xapi | Version::Cmi5) {
+        html = with_tags(html, NO_LAUNCH);
+    }
     if kept {
         html = with_tags(html, &format!("<meta name=\"scormcraft-offline\" content=\"{}\">", offline::PATH));
     }
@@ -159,7 +165,7 @@ pub fn hosted_player(player_files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u
         .into_iter()
         .map(|(path, bytes)| {
             let bytes = match path.as_str() {
-                "index.html" => with_tags(launch_page(&bytes), "<meta name=\"scormcraft-hosted\" content=\"yes\">"),
+                "index.html" => with_tags(launch_page(&bytes), NO_LAUNCH),
                 p if p.ends_with(".js") => relative_links(&bytes),
                 _ => bytes,
             };
@@ -233,6 +239,9 @@ fn rewrite_media(root: &mut Value, media: &impl Fn(&MediaSrc) -> Option<Vec<u8>>
 fn relative_links(js: &[u8]) -> Vec<u8> {
     String::from_utf8_lossy(js).replace("\"/./", "\"./").into_bytes()
 }
+
+/// Tells the player that its address says nothing of an LMS.
+const NO_LAUNCH: &str = "<meta name=\"scormcraft-launch\" content=\"none\">";
 
 /// The player's page, made to work from wherever the LMS serves the
 /// package. The page is built to sit at a site's root, so its links start

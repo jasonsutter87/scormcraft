@@ -95,9 +95,10 @@ impl Hub {
 
 impl Hub {
     /// The course was saved, with everyone's edits up to `with`, or without.
-    pub fn saved(&self, tenant: &Id, course: &Id, revision: u64, with: Option<Position>) {
+    pub fn saved(&self, tenant: &Id, course: &Id, revision: u64, with: Option<(Position, String)>) {
         if let Some(open) = self.rooms().rooms.get_mut(&(tenant.clone(), course.clone())) {
-            let out = open.room.was_saved(revision, with, now_ms());
+            let (with, digest) = with.unzip();
+            let out = open.room.was_saved(revision, with, digest, now_ms());
             open.deliver(out);
         }
     }

@@ -76,8 +76,8 @@ fn Root() -> Element {
                 Some(url) => Some(scormcraft_player_ui::hosted_start(url, &course).await?),
                 None => None,
             };
-            // On a SCORMCraft server the address is anyone's to write.
-            let xapi = match meta("scormcraft-hosted") {
+            // Unless it was made for xAPI, the address is anyone's to write.
+            let xapi = match meta("scormcraft-launch") {
                 Some(_) => None,
                 None => scormcraft_player_ui::xapi_start(&course).await?,
             };
