@@ -7,10 +7,18 @@
 //! again, which is where the server will place them.
 //!
 //! One edit is on its way at a time; what is done meanwhile goes in the next.
+//!
+//! What everyone has can always be saved: an edit that would make it a course
+//! that can't be is passed over, by every window alike, and a window sends
+//! nothing while its own copy is one. So nobody's mistake keeps the others
+//! from saving. Two edits can each be fine and not go together, such as when
+//! two people each take one of the last two slides of a scene: the later one
+//! stays in the window that made it, for its author to put right.
 
 use std::sync::Arc;
 
 use scormcraft_core::schema::Course;
+use scormcraft_core::Validate;
 use scormcraft_edit::patch::{merge, Patch};
 
 use crate::{Edited, Has, Position, Saved};
@@ -38,6 +46,12 @@ fn with(patch: &Patch, course: &Arc<Course>) -> Arc<Course> {
     }
     // One that doesn't give a course changes nothing, for anyone.
     patch.apply(course).map_or_else(|| course.clone(), |a| Arc::new(a.course))
+}
+
+/// The same for the course everyone has, which stays one that can be saved.
+fn agreed(patch: &Patch, course: &Arc<Course>) -> Arc<Course> {
+    let new = with(patch, course);
+    if Arc::ptr_eq(&new, course) || new.check().is_ok() { new } else { course.clone() }
 }
 
 fn between(a: &Arc<Course>, b: &Arc<Course>) -> Patch {
@@ -69,7 +83,7 @@ impl Shared {
     fn catch_up(&mut self, at: Position, edits: Vec<Edited>, doc: &Arc<Course>) -> Arc<Course> {
         if self.at.log != at.log {
             let mine = between(&self.shared, doc);
-            self.shared = edits.iter().fold(self.base.clone(), |c, e| with(&e.patch, &c));
+            self.shared = edits.iter().fold(self.base.clone(), |c, e| agreed(&e.patch, &c));
             self.since = edits;
             self.sent = None;
             self.at = at;
@@ -92,13 +106,14 @@ impl Shared {
     }
 
     /// What this window has that the others don't, to send now. `None` if there
-    /// is nothing, or something is on its way already.
+    /// is nothing, or something is on its way already, or `doc` has a mistake in
+    /// it that has to be put right first.
     pub fn next(&mut self, doc: &Arc<Course>) -> Option<(String, Patch)> {
         if self.sent.is_some() {
             return None;
         }
         let patch = between(&self.shared, doc);
-        if patch.is_empty() {
+        if patch.is_empty() || doc.check().is_err() {
             return None;
         }
         let id = scormcraft_core::Id::new().to_string();
@@ -112,7 +127,10 @@ impl Shared {
             return Err(Missed);
         }
         if let Some((patch, course, id)) = self.sent.take() {
-            self.shared = course;
+            // As `agreed` has it for the others.
+            if course.check().is_ok() {
+                self.shared = course;
+            }
             self.since.push(Edited { seq, id, patch });
         }
         self.at.seq = seq;
@@ -138,7 +156,7 @@ impl Shared {
         if edit.seq != self.at.seq + 1 {
             return Err(Missed);
         }
-        let new = with(&edit.patch, &self.shared);
+        let new = agreed(&edit.patch, &self.shared);
         let old = std::mem::replace(&mut self.shared, new);
         self.at.seq = edit.seq;
         self.since.push(edit);
@@ -163,7 +181,7 @@ impl Shared {
             self.since.clear();
         } else {
             for e in self.since.drain(..n) {
-                self.base = with(&e.patch, &self.base);
+                self.base = agreed(&e.patch, &self.base);
             }
         }
         self.revision = revision;

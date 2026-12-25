@@ -79,7 +79,7 @@ none: one person, one computer. Review works differently in each (see [Review](#
 | `SCORMCRAFT_MAX_IMPORT_MB` | `100` | largest course file to import (Storyline, SCORM, PowerPoint), in MiB, up to `1024`; files wait in the temporary folder (`TMPDIR`) while they arrive, at most two at a time for each person, and are held in memory while they convert. The desktop app uses `1024` |
 | `SCORMCRAFT_SECURE_COOKIES` | `1` | the session cookie is `Secure`; set `0` only to serve plain HTTP in development to a browser that refuses `Secure` cookies on `http://localhost` (Safari). The server warns if it is off on a non-loopback address |
 | `SCORMCRAFT_SIGNUP` | `closed` | who may create an account. Closed (the default): the first account becomes the owner, then only people with an invitation can join. `open` lets anyone who can reach the server sign up |
-| `SCORMCRAFT_STORAGE_QUOTA_GB` | `10` | storage one organisation may use for media, imports and saved revisions together; `0` for no limit. Past it, uploads, imports and saves are refused with a "storage full" error |
+| `SCORMCRAFT_STORAGE_QUOTA_GB` | `10` | storage one organisation may use for media, imports, saved revisions and the places of learners sent by an LMS together; `0` for no limit. Past it, uploads, imports and saves are refused with a "storage full" error |
 | `SCORMCRAFT_UPLOADS_PER_MINUTE` | `60` | single-file uploads one user may make a minute (imports have `SCORMCRAFT_IMPORTS_PER_MINUTE`) |
 | `SCORMCRAFT_HEADER_TIMEOUT_SECS` | `15` | longest a client may take to send a request's headers; also how long an idle connection is kept between requests |
 | `SCORMCRAFT_BODY_TIMEOUT_SECS` | `30` | longest a request body may go without sending anything (a large upload on a slow link is fine: the clock restarts on each chunk); `0` turns it off |
@@ -112,8 +112,9 @@ A server people reach over the internet needs a little more than `cargo run`:
   even though sign-up is closed. Set `SCORMCRAFT_SIGNUP=open` only if anyone should be able to create
   an account.
 - **Storage** is capped per organisation (`SCORMCRAFT_STORAGE_QUOTA_GB`, 10 GB by default), counting
-  media, imports and saved revisions. Old revisions are pruned (see below), which also frees room.
-  Plan the disk for (organisations x quota), and put the database and the media folder on a disk
+  media, imports, saved revisions and the places of learners sent by an LMS. Old revisions are pruned (see below), which also frees room.
+  Authors who fill it don't stop learners, who have the same room again: plan the disk for twice
+  (organisations x quota), and put the database and the media folder on a disk
   you monitor.
 - **Revisions**: the newest 100 saves of each course are kept, plus the last save of each day for
   90 days, plus any named revision or one a review link points at. Change it with

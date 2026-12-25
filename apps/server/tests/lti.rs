@@ -187,12 +187,20 @@ async fn an_lms_can_be_added_before_it_gives_out_its_details() {
         assert_eq!(r.status, StatusCode::NOT_FOUND, "{iss}");
     }
     let done = s.api("PUT", &s.at(&format!("/{id}")), &s.token, lms()).await.json();
-    assert_eq!((&done["ready"], &done["toolKeysUrl"]), (&json!(true), &json!("https://sc.example/lti/keys")));
+    assert_eq!((&done["ready"], &done["toolKeysUrl"]), (&json!(true), &json!(format!("https://sc.example/lti/{id}/keys"))));
     assert_eq!(s.get(&format!("/lti/{id}/login?{LOGIN}")).await.status, StatusCode::FOUND);
-    let keys = s.get("/lti/keys").await.json();
+    let keys = s.get(&format!("/lti/{id}/keys")).await.json();
     assert_eq!((&keys["keys"][0]["kty"], &keys["keys"][0]["alg"]), (&json!("RSA"), &json!("RS256")));
     assert!(keys["keys"][0].get("d").is_none(), "only the public half");
-    assert_eq!(s.get("/lti/keys").await.json(), keys, "the same key each time");
+    assert_eq!(s.get(&format!("/lti/{id}/keys")).await.json(), keys, "the same key each time");
+    // Another LMS has another key, even one that claims to be the same tool:
+    // what is signed for one must mean nothing to the other.
+    let (eve, eves) = s.signup("eve@example.com").await;
+    let r = s.api("POST", &format!("/api/v1/tenants/{eves}/lti-platforms"), &eve, lms()).await.json();
+    let theirs = s.get(&format!("/lti/{}/keys", r["id"].as_str().unwrap())).await.json();
+    assert_eq!(theirs["keys"].as_array().unwrap().len(), 1);
+    assert_ne!((&theirs["keys"][0]["n"], &theirs["keys"][0]["kid"]), (&keys["keys"][0]["n"], &keys["keys"][0]["kid"]));
+    assert_eq!(s.get(&format!("/lti/{COURSE}/keys")).await.status, StatusCode::NOT_FOUND);
 }
 
 #[tokio::test]
@@ -219,7 +227,9 @@ async fn a_sign_in_goes_to_the_registered_lms_only() {
     let post = Request::post(format!("/lti/{id}/login")).header("content-type", "application/x-www-form-urlencoded").body(Body::from(LOGIN)).unwrap();
     assert_eq!(s.send(post).await.status, StatusCode::FOUND);
     let long = format!("{LOGIN}{}", "a".repeat(5000));
-    for bad in ["", "iss=x", &LOGIN.replace("lms.example", "evil.example"), &format!("{LOGIN}&client_id=other"), &long] {
+    // Within each value's limit, but too much to keep.
+    let wide = format!("{}{}", LOGIN.replace("lti_message_hint=m", "lti_message_hint="), "%25".repeat(3000));
+    for bad in [&wide, "", "iss=x", &LOGIN.replace("lms.example", "evil.example"), &format!("{LOGIN}&client_id=other"), &long] {
         let r = s.get(&format!("/lti/{id}/login?{bad}")).await;
         assert_eq!((r.status, r.header("location")), (StatusCode::NOT_FOUND, ""), "{bad}");
     }
@@ -406,12 +416,15 @@ async fn grades_reach_the_gradebook_and_the_class_list_is_read() {
     let sent: Vec<_> = grades().iter().map(|g| (g["userId"].as_str().unwrap().to_owned(), g["scoreGiven"].as_f64().unwrap())).collect();
     assert_eq!(sent, [("t".into(), 70.0), ("t".into(), 70.0), ("t".into(), 90.0)]);
 
-    // How it was let in.
+    // How it was let in: signed with the key listed for this LMS.
     let (_, _, form) = asked.lock().unwrap().iter().find(|(p, ..)| p == "/token").unwrap().clone();
     let form: HashMap<String, String> = form_urlencoded::parse(form.as_bytes()).into_owned().collect();
     assert_eq!((form["grant_type"].as_str(), form["scope"].as_str()), ("client_credentials", scormcraft_lti::SCORE_SCOPE));
     let claims = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(form["client_assertion"].split('.').nth(1).unwrap()).unwrap();
     let claims: Value = serde_json::from_slice(&claims).unwrap();
+    let kid = base64::engine::general_purpose::URL_SAFE_NO_PAD.decode(form["client_assertion"].split('.').next().unwrap()).unwrap();
+    let kid = serde_json::from_slice::<Value>(&kid).unwrap()["kid"].clone();
+    assert_eq!(kid, s.get(&format!("/lti/{platform}/keys")).await.json()["keys"][0]["kid"]);
     assert_eq!((&claims["iss"], &claims["sub"], &claims["aud"]), (&json!("tool-1"), &json!("tool-1"), &settings["tokenUrl"]));
 
     // The class: one who hasn't come, and one who has the best of three.

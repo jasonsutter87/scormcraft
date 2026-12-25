@@ -45,11 +45,16 @@ async function launch(page: Page, pkg: string, lms: Lms, data: object = {}) {
     launchMode: 'Normal', moveOn: 'CompletedAndPassed', masteryScore: 0.8, returnURL: 'https://lms.test/back', ...data,
   });
   const headers = { 'access-control-allow-origin': '*', 'access-control-allow-headers': '*, authorization', 'access-control-allow-methods': '*' };
-  await page.route('https://lms.test/**', (route) => {
+  // The learner is signed in to the LMS that serves the package.
+  await page.context().addCookies([{ name: 'LmsSession', value: 'tess', url: 'https://lms.test' }]);
+  await page.route('https://lms.test/**', async (route) => {
     const path = decodeURIComponent(new URL(route.request().url()).pathname);
+    const cookie = (await route.request().allHeaders())['cookie'];
+    if (path === '/pkg/index.html') expect(cookie).toContain('LmsSession');
     if (path === '/back') return route.fulfill({ status: 200, contentType: 'text/html', body: '<h1>Back in the LMS</h1>' });
     if (path === '/token') {
       expect(route.request().method()).toBe('POST');
+      expect(cookie, 'the address is from the link').toBeUndefined();
       const body = given ? { 'error-code': '1', 'error-text': 'Already used' } : { 'auth-token': 'dGVzdDp0ZXN0' };
       given = true;
       return route.fulfill({ status: 200, contentType: 'application/json', body: JSON.stringify(body) });
@@ -214,4 +219,27 @@ test('the learner’s sound choice in the LMS is followed', async ({ page }) => 
   const lms = { ...newLms(), profile: { languagePreference: 'en-US', audioPreference: 'off' } };
   await launch(page, pkg, lms);
   await expect(page.getByTitle('Unmute').first()).toBeVisible();
+});
+
+test('a course shared by link believes nothing a link says of an LMS', async ({ page }) => {
+  const f = fixture();
+  const id = await importCourse(short());
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
+  const r = await patiently(() => api.put(`/api/v1/tenants/${f.tenant}/courses/${id}/publication`, { data: {} }));
+  expect(r.status()).toBe(200);
+  const { path } = (await r.json()).publication;
+  await api.dispose();
+  const asked: string[] = [];
+  await page.route('https://evil.test/**', (route) => {
+    asked.push(route.request().url());
+    return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '{"auth-token":"eA=="}' });
+  });
+  const said = { endpoint: 'https://evil.test/xapi/', actor: JSON.stringify(ACTOR), registration: REGISTRATION, activityId: AU, activity_id: AU };
+  for (const more of [{ fetch: 'https://evil.test/token' }, { auth: 'Basic eA==' }]) {
+    await page.goto(`${path}?${new URLSearchParams({ ...said, ...more })}`);
+    await expect(page.getByText('1 / 2')).toBeVisible();
+    await page.getByRole('button', { name: /^Next/ }).click();
+    await expect(page.getByRole('region', { name: 'Questions' })).toBeVisible();
+  }
+  expect(asked).toEqual([]);
 });

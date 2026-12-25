@@ -43,9 +43,28 @@ pub fn bundle_from_exe(exe: &Path) -> Option<PathBuf> {
 /// True if a file can be made in `dir` (a read-only disk image says no).
 pub fn dir_writable(dir: &Path) -> bool {
     let probe = dir.join(format!(".scormcraft-write-test-{}", std::process::id()));
-    let ok = std::fs::write(&probe, b"").is_ok();
+    // Never through a link someone else put there: the folder may be shared.
+    let _ = std::fs::remove_file(&probe);
+    let ok = new_file(&probe, b"").is_ok();
     let _ = std::fs::remove_file(probe);
     ok
+}
+
+/// Write a file that isn't there yet.
+fn new_file(path: &Path, bytes: &[u8]) -> std::io::Result<std::fs::File> {
+    use std::io::Write;
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(path)?;
+    file.write_all(bytes)?;
+    Ok(file)
+}
+
+/// Make a folder that isn't there yet, for this user alone.
+fn new_private_dir(path: &Path) -> std::io::Result<()> {
+    #[allow(unused_mut)]
+    let mut dir = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut dir, 0o700);
+    dir.create(path)
 }
 
 /// The effective user id of this process, learned without `unsafe` or extra
@@ -149,9 +168,9 @@ pub fn stage_macos(archive: &[u8], bundle: &Path, version: &str) -> Result<PathB
     let stage = parent.join(format!("{STAGING_PREFIX}{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&stage);
     let result = (|| {
-        std::fs::create_dir_all(&stage).map_err(|e| InstallError::Failed(format!("{}: {e}", stage.display())))?;
+        new_private_dir(&stage).map_err(|e| InstallError::Failed(format!("{}: {e}", stage.display())))?;
         let tgz = stage.join("update.tar.gz");
-        std::fs::write(&tgz, archive).map_err(|e| InstallError::Failed(e.to_string()))?;
+        new_file(&tgz, archive).map_err(|e| InstallError::Failed(e.to_string()))?;
         let list = Command::new("tar").arg("-tzf").arg(&tgz).output().map_err(|e| InstallError::Failed(format!("tar: {e}")))?;
         if !list.status.success() {
             return fail("the update archive can't be read");
@@ -225,11 +244,12 @@ pub fn stage_appimage(bytes: &[u8], target: &Path) -> Result<PathBuf, InstallErr
     }
     let name = target.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     let staged = parent.join(format!(".{name}.update-{}", std::process::id()));
-    std::fs::write(&staged, bytes).map_err(|e| InstallError::Failed(format!("{}: {e}", staged.display())))?;
+    let _ = std::fs::remove_file(&staged);
+    let _file = new_file(&staged, bytes).map_err(|e| InstallError::Failed(format!("{}: {e}", staged.display())))?;
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
-        let _ = std::fs::set_permissions(&staged, std::fs::Permissions::from_mode(0o755));
+        let _ = _file.set_permissions(std::fs::Permissions::from_mode(0o755));
     }
     Ok(staged)
 }
@@ -472,6 +492,30 @@ mod tests {
         assert_eq!(std::fs::metadata(&target).unwrap().permissions().mode() & 0o111, 0o111);
         cleanup_leftovers(&target);
         assert_eq!(std::fs::read_dir(&root).unwrap().count(), 1);
+        let _ = std::fs::remove_dir_all(root);
+    }
+
+    #[test]
+    fn nothing_is_written_through_a_planted_link() {
+        use std::os::unix::fs::{symlink, PermissionsExt};
+        let root = scratch("planted");
+        let (apps, theirs) = (root.join("apps"), root.join("mine"));
+        std::fs::create_dir_all(&apps).unwrap();
+        std::fs::write(&theirs, "keep").unwrap();
+        let pid = std::process::id();
+        let target = apps.join("SCORMCraft.AppImage");
+        std::fs::write(&target, b"\x7fELF old").unwrap();
+        for name in [format!(".scormcraft-write-test-{pid}"), format!(".SCORMCraft.AppImage.update-{pid}")] {
+            symlink(&theirs, apps.join(name)).unwrap();
+        }
+        let staged = stage_appimage(b"\x7fELF new", &target).unwrap();
+        assert!(!std::fs::symlink_metadata(&staged).unwrap().is_symlink());
+        assert_eq!(std::fs::read_to_string(&theirs).unwrap(), "keep");
+        // The Mac app is unpacked where only this user can reach it.
+        let dir = apps.join("stage");
+        new_private_dir(&dir).unwrap();
+        assert_eq!(std::fs::metadata(&dir).unwrap().permissions().mode() & 0o777, 0o700);
+        assert!(new_private_dir(&dir).is_err(), "never one that was there");
         let _ = std::fs::remove_dir_all(root);
     }
 

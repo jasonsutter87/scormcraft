@@ -13,7 +13,7 @@ use axum::http::HeaderValue;
 use axum::response::{IntoResponse, Response};
 use scormcraft_auth::Permission;
 use scormcraft_core::{Id, MediaSrc};
-use scormcraft_export::{export_linked_cartridge, export_scorm, media_refs, Version};
+use scormcraft_export::{export_linked_cartridge, export_scorm, media_refs, ExportError, Version};
 use scormcraft_store::{AssetStore, CourseStore};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
@@ -96,10 +96,10 @@ pub async fn export(
     let link = if version == Version::CommonCartridge { crate::publish::lms_url(&s, &tenant, &id).await? } else { None };
     let zip = tokio::task::spawn_blocking(move || {
         if let Some(link) = link {
-            return export_linked_cartridge(&course, |src: &MediaSrc| media.get(src).cloned(), &link).map_err(|e| ApiError::Internal(e.to_string()));
+            return export_linked_cartridge(&course, |src: &MediaSrc| media.get(src).cloned(), &link).map_err(refused);
         }
         let player = read_player(&dir, desktop)?;
-        export_scorm(&course, |src: &MediaSrc| media.get(src).cloned(), &player, version).map_err(|e| ApiError::Internal(e.to_string()))
+        export_scorm(&course, |src: &MediaSrc| media.get(src).cloned(), &player, version).map_err(refused)
     })
     .await
     .map_err(|e| ApiError::Internal(e.to_string()))??;
@@ -205,6 +205,13 @@ pub(crate) fn file_stem(title: &str) -> String {
     }
     let stem: String = out.trim_end_matches('-').chars().take(80).collect();
     if stem.is_empty() { "course".into() } else { stem.trim_end_matches('-').to_owned() }
+}
+
+fn refused(e: ExportError) -> ApiError {
+    match e {
+        ExportError::TooLarge => ApiError::PayloadTooLarge(e.to_string()),
+        e => ApiError::Internal(e.to_string()),
+    }
 }
 
 #[cfg(test)]

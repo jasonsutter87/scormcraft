@@ -161,8 +161,8 @@ pub struct AppState {
     lms_keys: Arc<lti::Keys>,
     /// Who has which course open.
     live: Arc<live::Hub>,
-    /// The key this server signs with for an LMS, once it has been needed.
-    lti_key: Arc<tokio::sync::OnceCell<Arc<scormcraft_lti::SigningKey>>>,
+    /// Held while a key to sign with for an LMS is made, so it is made once.
+    lti_key_gate: Arc<tokio::sync::Mutex<()>>,
     /// Told when a learner may have a grade to send.
     grades_due: Arc<tokio::sync::Notify>,
     /// The theme packs every organisation is given: those built into the binary.
@@ -188,7 +188,7 @@ impl AppState {
             player: Arc::default(),
             lms_keys: Arc::default(),
             live: Arc::default(),
-            lti_key: Arc::default(),
+            lti_key_gate: Arc::default(),
             grades_due: Arc::default(),
             theme_seeding: Arc::default(),
             builtin_packs: Arc::new(themes::shipped()),
@@ -340,7 +340,7 @@ pub fn app(state: AppState) -> Router {
         .route("/play/{token}/{*file}", get(publish::file))
         .route("/lti/{platform}/login", get(lti::login).post(lti::login_post).layer(DefaultBodyLimit::max(lti::MAX_BODY)))
         .route("/lti/{platform}/launch", post(lti::launch).layer(DefaultBodyLimit::max(lti::MAX_BODY)))
-        .route("/lti/keys", get(lti::keys))
+        .route("/lti/{platform}/keys", get(lti::keys))
         .route("/lti/course/{course}", get(lti::course))
         .nest(scormcraft_api::API_PREFIX, v1)
         // Unknown API paths (including an unversioned `/api/me`) are JSON

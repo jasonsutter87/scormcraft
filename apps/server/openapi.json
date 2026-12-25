@@ -1653,6 +1653,16 @@
               }
             }
           },
+          "413": {
+            "description": "The course's questions are too much for a Common Cartridge (payload_too_large).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
           "422": {
             "description": "format is missing or is not scorm12, scorm2004, xapi or web (invalid).",
             "content": {

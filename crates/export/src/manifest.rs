@@ -241,7 +241,7 @@ pub(crate) fn href(path: &str) -> String {
 /// all (most control characters) are dropped.
 pub(crate) fn escape(s: &str) -> String {
     s.chars()
-        .filter(|c| !c.is_control() || matches!(c, '\t' | '\n' | '\r'))
+        .filter(|c| (!c.is_control() && !matches!(c, '\u{FFFE}' | '\u{FFFF}')) || matches!(c, '\t' | '\n' | '\r'))
         .map(|c| match c {
             '&' => "&amp;".to_owned(),
             '<' => "&lt;".to_owned(),

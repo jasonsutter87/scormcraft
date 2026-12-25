@@ -9,6 +9,7 @@ use async_trait::async_trait;
 use scormcraft_core::{now, Id, Timestamp};
 
 use crate::rows::{db_time, parse_id, parse_time};
+use crate::usage::lti_bytes;
 use crate::{Database, Result, StoreError};
 
 /// Most LMSs one organisation may register.
@@ -166,6 +167,7 @@ pub trait LtiStore: Send + Sync {
     /// late, is `NotFound`.
     async fn take_lti_login(&self, platform: &Id, state_hash: &str) -> Result<LtiLogin>;
 
+    /// `StorageFull` as for [`LtiStore::save_lti_progress`].
     async fn create_lti_session(&self, token_hash: &str, session: &LtiSession, expires_at: Timestamp) -> Result<()>;
     async fn lti_session(&self, token_hash: &str) -> Result<LtiSession>;
     /// Delete sign-ins and sessions that have expired; how many went.
@@ -176,15 +178,19 @@ pub trait LtiStore: Send + Sync {
     /// LMS didn't name.
     /// A learner who has finished also gets a grade to send: the best they
     /// have had on this link, so a later attempt never lowers it.
+    /// `StorageFull` when learners alone would fill the organisation's quota.
+    /// What its authors store doesn't count here: a full media library
+    /// mustn't cost a learner their place.
     async fn save_lti_progress(&self, session: &LtiSession, progress: &LtiProgress) -> Result<bool>;
 
-    /// The key this server signs with, private half included.
-    async fn lti_key(&self) -> Result<Option<Vec<u8>>>;
-    /// Keep `key`, unless there is one already; the one that is kept.
-    async fn keep_lti_key(&self, key: &[u8]) -> Result<Vec<u8>>;
+    /// The key this server signs with for an LMS, private half included.
+    async fn lti_key(&self, platform: &Id) -> Result<Option<Vec<u8>>>;
+    /// Keep `key` for an LMS, unless it has one already; the one that is kept.
+    async fn keep_lti_key(&self, platform: &Id, key: &[u8]) -> Result<Vec<u8>>;
 
     /// Remember a link that was opened and what the LMS offers for it. What
-    /// this launch doesn't mention stays as it was.
+    /// this launch doesn't mention stays as it was. `StorageFull` as for
+    /// [`LtiStore::save_lti_progress`].
     async fn open_lti_link(&self, session: &LtiSession, services: &LtiServices) -> Result<()>;
     /// The classes an LMS of this tenant's has sent learners from.
     async fn lti_classes(&self, tenant: &Id, platform: &Id) -> Result<Vec<LtiClass>>;
@@ -243,6 +249,18 @@ async fn taken(tx: &libsql::Transaction, tenant: &Id, new: &NewLtiPlatform, but:
         )
         .await?;
     Ok(rows.next().await?.is_some())
+}
+
+impl Database {
+    /// Keep what `tx` did, unless it added to what the tenant's learners take
+    /// (`before`) and that is now past the quota.
+    async fn commit_if_room(&self, tx: libsql::Transaction, tenant: &Id, before: u64) -> Result<()> {
+        let (quota, after) = (self.storage_quota(), lti_bytes(&tx, tenant).await?);
+        if quota > 0 && after > quota && after > before {
+            return Err(StoreError::StorageFull { quota });
+        }
+        Ok(tx.commit().await?)
+    }
 }
 
 #[async_trait]
@@ -347,6 +365,8 @@ impl LtiStore for Database {
 
     async fn start_lti_login(&self, platform: &Id, state_hash: &str, login: &LtiLogin, expires_at: Timestamp) -> Result<()> {
         let conn = self.conn().await;
+        // Anyone can start one, so those that ran out don't wait for the hourly sweep.
+        conn.execute("DELETE FROM lti_logins WHERE expires_at < ?1", [db_time(now())]).await?;
         conn.execute(
             "INSERT INTO lti_logins (state_hash, platform_id, nonce, request, expires_at) VALUES (?1, ?2, ?3, ?4, ?5)",
             [state_hash, platform.as_str(), &login.nonce, &login.request, db_time(expires_at).as_str()],
@@ -372,7 +392,9 @@ impl LtiStore for Database {
 
     async fn create_lti_session(&self, token_hash: &str, s: &LtiSession, expires_at: Timestamp) -> Result<()> {
         let conn = self.conn().await;
-        conn.execute(
+        let tx = conn.transaction().await?;
+        let before = lti_bytes(&tx, &s.tenant_id).await?;
+        tx.execute(
             "INSERT INTO lti_sessions (token_hash, platform_id, tenant_id, course_id, deployment, resource_link, learner, name, instructor,
                 context, context_title, expires_at) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
             libsql::params![
@@ -391,7 +413,7 @@ impl LtiStore for Database {
             ],
         )
         .await?;
-        Ok(())
+        self.commit_if_room(tx, &s.tenant_id, before).await
     }
 
     async fn lti_session(&self, token_hash: &str) -> Result<LtiSession> {
@@ -451,6 +473,7 @@ impl LtiStore for Database {
         let Some(learner) = &s.learner else { return Ok(false) };
         let conn = self.conn().await;
         let tx = conn.transaction().await?;
+        let before = lti_bytes(&tx, &s.tenant_id).await?;
         tx.execute(
             "INSERT INTO lti_progress (platform_id, deployment, resource_link, learner, tenant_id, course_id, state, completed, passed, score, updated_at,
                 name, instructor)
@@ -487,28 +510,35 @@ impl LtiStore for Database {
             )
             .await?;
         }
-        tx.commit().await?;
+        self.commit_if_room(tx, &s.tenant_id, before).await?;
         Ok(true)
     }
 
-    async fn lti_key(&self) -> Result<Option<Vec<u8>>> {
+    async fn lti_key(&self, platform: &Id) -> Result<Option<Vec<u8>>> {
         let conn = self.conn().await;
-        let mut rows = conn.query("SELECT pkcs8 FROM lti_keys", ()).await?;
+        let mut rows = conn.query("SELECT pkcs8 FROM lti_platform_keys WHERE platform_id = ?1", [platform.as_str()]).await?;
         Ok(rows.next().await?.map(|r| r.get(0)).transpose()?)
     }
 
-    async fn keep_lti_key(&self, key: &[u8]) -> Result<Vec<u8>> {
+    async fn keep_lti_key(&self, platform: &Id, key: &[u8]) -> Result<Vec<u8>> {
         {
             let conn = self.conn().await;
-            conn.execute("INSERT OR IGNORE INTO lti_keys (id, pkcs8, created_at) VALUES (1, ?1, ?2)", libsql::params![key.to_vec(), db_time(now())]).await?;
+            // Nothing for an LMS that has been removed meanwhile.
+            conn.execute(
+                "INSERT OR IGNORE INTO lti_platform_keys (platform_id, pkcs8, created_at) SELECT id, ?2, ?3 FROM lti_platforms WHERE id = ?1",
+                libsql::params![platform.as_str(), key.to_vec(), db_time(now())],
+            )
+            .await?;
         }
-        self.lti_key().await?.ok_or(StoreError::NotFound)
+        self.lti_key(platform).await?.ok_or(StoreError::NotFound)
     }
 
     async fn open_lti_link(&self, s: &LtiSession, services: &LtiServices) -> Result<()> {
         let [platform, deployment, link, course] = link_key(s);
         let conn = self.conn().await;
-        conn.execute(
+        let tx = conn.transaction().await?;
+        let before = lti_bytes(&tx, &s.tenant_id).await?;
+        tx.execute(
             "INSERT INTO lti_links (id, platform_id, deployment, resource_link, course_id, tenant_id, context_title, gradebook, class_list, opened_at)
              VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10)
              ON CONFLICT (platform_id, deployment, resource_link, course_id) DO UPDATE SET
@@ -528,7 +558,7 @@ impl LtiStore for Database {
             ],
         )
         .await?;
-        Ok(())
+        self.commit_if_room(tx, &s.tenant_id, before).await
     }
 
     async fn lti_classes(&self, tenant: &Id, platform: &Id) -> Result<Vec<LtiClass>> {
@@ -889,10 +919,65 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn the_first_key_kept_stays() {
-        let db = Database::in_memory().await.unwrap();
-        assert_eq!(db.lti_key().await.unwrap(), None);
-        assert_eq!(db.keep_lti_key(b"one").await.unwrap(), b"one");
-        assert_eq!(db.keep_lti_key(b"two").await.unwrap(), b"one");
+    async fn each_lms_has_a_key_and_the_first_kept_stays() {
+        let (db, tenant, one, _) = setup().await;
+        let two = db.add_lti_platform(&tenant, lms("Two", "two")).await.unwrap();
+        assert_eq!(db.lti_key(&one.id).await.unwrap(), None);
+        assert_eq!(db.keep_lti_key(&one.id, b"one").await.unwrap(), b"one");
+        assert_eq!(db.keep_lti_key(&one.id, b"other").await.unwrap(), b"one");
+        assert_eq!(db.keep_lti_key(&two.id, b"two").await.unwrap(), b"two");
+        db.remove_lti_platform(&tenant, &one.id).await.unwrap();
+        assert_eq!(db.lti_key(&one.id).await.unwrap(), None);
+        assert!(matches!(db.keep_lti_key(&one.id, b"late").await, Err(StoreError::NotFound)));
+    }
+
+    #[tokio::test]
+    async fn a_sign_in_clears_away_those_that_ran_out() {
+        let (db, _, one, _) = setup().await;
+        for n in 0..3 {
+            db.start_lti_login(&one.id, &format!("old{n}"), &login("n"), now() - Duration::from_secs(1)).await.unwrap();
+        }
+        db.start_lti_login(&one.id, "new", &login("n"), now() + Duration::from_secs(60)).await.unwrap();
+        let conn = db.conn().await;
+        let mut rows = conn.query("SELECT COUNT(*) FROM lti_logins", ()).await.unwrap();
+        assert_eq!(rows.next().await.unwrap().unwrap().get::<i64>(0).unwrap(), 1);
+    }
+
+    #[tokio::test]
+    async fn learners_are_counted_and_can_fill_no_more_than_the_quota() {
+        let (db, tenant, one, ada) = setup().await;
+        let soon = now() + Duration::from_secs(60);
+        let used = async || db.storage_used(&tenant).await.unwrap();
+        let place = |size: usize| LtiProgress { state: "a".repeat(size), completed: true, passed: None, score: None };
+        let empty = used().await;
+        db.open_lti_link(&ada, &offers()).await.unwrap();
+        db.create_lti_session("t1", &ada, soon).await.unwrap();
+        let opened = used().await;
+        assert!(opened > empty + 700);
+        db.save_lti_progress(&ada, &place(1000)).await.unwrap();
+        assert!(used().await >= opened + 1300);
+        let before = used().await;
+        db.save_lti_progress(&ada, &place(400)).await.unwrap();
+        db.open_lti_link(&ada, &offers()).await.unwrap();
+        assert_eq!(used().await, before - 600, "a change counts once");
+
+        // Courses fill the quota: that alone stops no learner.
+        db.set_storage_quota(3000);
+        db.save_lti_progress(&ada, &place(500)).await.unwrap();
+        // Learners do.
+        let bob = LtiSession { learner: Some("u2".into()), ..ada.clone() };
+        assert!(matches!(db.save_lti_progress(&bob, &place(5000)).await, Err(StoreError::StorageFull { .. })));
+        assert!(db.lti_progress(&bob).await.unwrap().is_none(), "nothing is kept");
+        let grades = db.due_lti_grades(soon, 10).await.unwrap();
+        assert_eq!(grades.len(), 1);
+        db.set_storage_quota(1);
+        assert!(matches!(db.create_lti_session("t2", &ada, soon).await, Err(StoreError::StorageFull { .. })));
+        assert!(matches!(db.open_lti_link(&LtiSession { resource_link: "b".into(), ..ada.clone() }, &offers()).await, Err(StoreError::StorageFull { .. })));
+        // One who takes no more room than before still can.
+        db.save_lti_progress(&ada, &place(500)).await.unwrap();
+        db.open_lti_link(&ada, &offers()).await.unwrap();
+
+        db.remove_lti_platform(&tenant, &one.id).await.unwrap();
+        assert_eq!(used().await, empty, "all of it goes with the LMS");
     }
 }

@@ -6,6 +6,7 @@ use std::collections::{BTreeMap, VecDeque};
 use std::sync::Arc;
 
 use scormcraft_core::schema::Course;
+use scormcraft_core::Validate;
 use scormcraft_live::*;
 use serde_json::{json, Map, Value};
 
@@ -136,6 +137,16 @@ impl World {
         let id = self.saved.0.id.to_string();
         let w = &mut self.windows[n];
         if w.joined {
+            // What went wrong between two people's moves is put right by whoever sees it.
+            if w.doc.check().is_err() {
+                let mut c = (*w.doc).clone();
+                while let Some(empty) = c.scenes.iter().position(|s| s.slides.is_empty()) {
+                    let most = (0..c.scenes.len()).max_by_key(|s| c.scenes[*s].slides.len()).unwrap();
+                    let slide = c.scenes[most].slides.pop().unwrap();
+                    c.scenes[empty].slides.push(slide);
+                }
+                w.doc = Arc::new(c);
+            }
             if let Some((edit, p)) = w.shared.next(&w.doc) {
                 let m = Self::envelope(w, &id, "edit", serde_json::from_value(json!({ "id": edit, "patch": p })).unwrap());
                 w.out.push_back(m);
@@ -287,4 +298,53 @@ fn everyone_ends_with_the_same_course_and_nothing_is_missing() {
 #[test]
 fn a_restarted_server_loses_nothing() {
     runs(100, true);
+}
+
+/// An edit that would leave a course nobody can save stays with whoever made it.
+#[test]
+fn a_mistake_keeps_nobody_else_from_saving() {
+    let w = World::new(1, 2);
+    let start = w.saved.0.clone();
+    let name = |c: &Arc<Course>, name: &str| {
+        let mut c = (**c).clone();
+        c.scenes[0].name = name.into();
+        Arc::new(c)
+    };
+    let title = |c: &Arc<Course>, title: String| {
+        let mut v = serde_json::to_value(&**c).unwrap();
+        v["metadata"]["title"]["en"] = json!(title);
+        Arc::new(serde_json::from_value::<Course>(v).unwrap())
+    };
+    let at = Position { log: "log".into(), seq: 0 };
+    let window = || {
+        let mut s = Shared::new(start.clone(), 1);
+        s.joined(at.clone(), None, Vec::new(), &start);
+        s
+    };
+    let (mut ana, mut bo) = (window(), window());
+
+    // Her window doesn't send it, and what others do goes on around it.
+    let wrong = title(&start, "x".repeat(300_000));
+    assert!(wrong.check().is_err() && ana.next(&wrong).is_none());
+    let (id, patch) = bo.next(&name(&start, "Bo")).unwrap();
+    bo.placed(1).unwrap();
+    let doc = ana.received(Edited { seq: 1, id, patch }, &wrong).unwrap();
+    assert_eq!((doc.scenes[0].name.as_str(), doc.metadata.title.get("en").map(str::len)), ("Bo", Some(300_000)));
+    assert!(ana.to_save().unwrap().check().is_ok() && !ana.is_sent(&doc));
+    // Put right, it is sent.
+    let (id, patch) = ana.next(&title(&doc, "Right".into())).unwrap();
+    ana.placed(2).unwrap();
+    bo.received(Edited { seq: 2, id, patch }, &name(&start, "Bo")).unwrap();
+
+    // One sent all the same changes nothing, for anyone, now or for a newcomer.
+    let patch = scormcraft_edit::Patch::between(&start, &wrong);
+    let bad = Edited { seq: 3, id: "bad".into(), patch };
+    for s in [&mut ana, &mut bo] {
+        let doc = s.to_save().unwrap();
+        assert_eq!(s.received(bad.clone(), &doc).unwrap(), doc);
+        assert_eq!(s.to_save().unwrap(), doc);
+    }
+    let since = ana.has().since;
+    let mut new = Shared::new(start.clone(), 1);
+    assert_eq!(new.joined(Position { log: "log".into(), seq: 3 }, None, since, &start), ana.to_save().unwrap());
 }

@@ -2,7 +2,7 @@
 //! learner's grade, and for a class list.
 //!
 //! Each time, the LMS is first asked for a short-lived access token, with a
-//! statement signed by this server's key. Only then does it take the request.
+//! statement signed by the key this server has for it. Only then does it take the request.
 //!
 //! Grades wait in the database until the LMS has them (see
 //! `LtiStore::save_lti_progress`), so nothing is lost when either side is
@@ -78,8 +78,8 @@ struct Lms {
 }
 
 impl Lms {
-    async fn of(s: &AppState, settings: NewLtiPlatform) -> Result<Self, ApiError> {
-        Ok(Self { settings, key: s.signing_key().await?, agent: agent(s.config.lti_private) })
+    async fn of(s: &AppState, platform: &Id, settings: NewLtiPlatform) -> Result<Self, ApiError> {
+        Ok(Self { settings, key: s.signing_key(platform).await?, agent: agent(s.config.lti_private) })
     }
 
     /// The `Authorization` for requests under `scope`.
@@ -217,23 +217,26 @@ fn origin(url: &str) -> Option<(String, String)> {
     Some((uri.scheme_str()?.to_owned(), uri.authority()?.as_str().to_ascii_lowercase()))
 }
 
-// --- This server's key -------------------------------------------------------
+// --- This server's keys ------------------------------------------------------
 
 impl AppState {
-    /// The key requests to an LMS are signed with, made when first needed.
-    pub(crate) async fn signing_key(&self) -> Result<Arc<SigningKey>, ApiError> {
+    /// The key requests to one LMS are signed with, made when first needed.
+    /// Each has its own: who it says we are is typed in by the organisation
+    /// that connected it, and no other LMS may believe that.
+    pub(crate) async fn signing_key(&self, platform: &Id) -> Result<Arc<SigningKey>, ApiError> {
         let internal = |e: String| ApiError::Internal(e);
-        let get = async {
-            let kept = match self.db.lti_key().await? {
-                Some(k) => k,
-                None => {
-                    let made = tokio::task::spawn_blocking(|| SigningKey::generate().and_then(|k| k.to_pkcs8())).await;
-                    self.db.keep_lti_key(&made.map_err(|e| internal(e.to_string()))?.map_err(|e| internal(e.to_string()))?).await?
-                }
-            };
-            SigningKey::from_pkcs8(&kept).map(Arc::new).map_err(|e| internal(e.to_string()))
-        };
-        self.lti_key.get_or_try_init(|| get).await.cloned()
+        let mut kept = self.db.lti_key(platform).await?;
+        if kept.is_none() {
+            let _gate = self.lti_key_gate.lock().await;
+            kept = self.db.lti_key(platform).await?;
+            if kept.is_none() {
+                // An address with no LMS behind it costs no key.
+                self.db.lti_platform(platform).await?;
+                let made = tokio::task::spawn_blocking(|| SigningKey::generate().and_then(|k| k.to_pkcs8())).await;
+                kept = Some(self.db.keep_lti_key(platform, &made.map_err(|e| internal(e.to_string()))?.map_err(|e| internal(e.to_string()))?).await?);
+            }
+        }
+        SigningKey::from_pkcs8(&kept.unwrap_or_default()).map(Arc::new).map_err(|e| internal(e.to_string()))
     }
 
     /// Send the grades whose time has come; how many arrived.
@@ -245,7 +248,7 @@ impl AppState {
         let mut turns = tokio::task::JoinSet::new();
         for (id, grades) in by_lms {
             let lms = match self.db.lti_platform(&id).await {
-                Ok(p) => Lms::of(self, p.settings).await.map_err(|e| StoreError::Corrupt(format!("{e:?}")))?,
+                Ok(p) => Lms::of(self, &p.id, p.settings).await.map_err(|e| StoreError::Corrupt(format!("{e:?}")))?,
                 // Disconnected just now, and its grades with it.
                 Err(StoreError::NotFound) => continue,
                 Err(e) => return Err(e),
@@ -324,7 +327,7 @@ pub async fn learners(State(s): State<AppState>, authed: Authed, Path((tenant, p
         None => Err("the LMS doesn't share this class's list".to_owned()),
         Some(_) if settings.token_url.is_empty() => Err("the LMS's access token URL isn't filled in".to_owned()),
         Some(url) => {
-            let lms = Lms::of(&s, settings).await?;
+            let lms = Lms::of(&s, &platform, settings).await?;
             let read = tokio::task::spawn_blocking(move || lms.members(&url)).await.map_err(|e| ApiError::Internal(e.to_string()))?;
             read.map_err(|e| e.why)
         }

@@ -19,7 +19,7 @@
 mod room;
 mod shared;
 
-pub use room::{Away, Closing, Out, Room, To, GRACE_MS, IDLE_MS, LOCK_MS, MAX_PEOPLE, MAX_SOCKETS_EACH};
+pub use room::{Away, Closing, Out, Room, Said, To, GRACE_MS, IDLE_MS, LOCK_MS, MAX_PEOPLE, MAX_SOCKETS_EACH};
 pub use shared::{Missed, Shared};
 
 use scormcraft_edit::Patch;

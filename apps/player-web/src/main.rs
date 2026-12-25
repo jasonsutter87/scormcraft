@@ -76,7 +76,11 @@ fn Root() -> Element {
                 Some(url) => Some(scormcraft_player_ui::hosted_start(url, &course).await?),
                 None => None,
             };
-            let xapi = scormcraft_player_ui::xapi_start(&course).await?;
+            // On a SCORMCraft server the address is anyone's to write.
+            let xapi = match meta("scormcraft-hosted") {
+                Some(_) => None,
+                None => scormcraft_player_ui::xapi_start(&course).await?,
+            };
             Ok::<_, String>((course, xapi, hosted))
         }
     });

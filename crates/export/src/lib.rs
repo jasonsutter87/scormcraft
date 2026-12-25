@@ -61,6 +61,9 @@ pub enum ExportError {
     /// The built player isn't one a review copy knows how to make work from a folder.
     #[error("the player build isn't in the form a review copy needs; rebuild it with `dx build --platform web --profile player`")]
     PlayerNotRecognised,
+    /// Only a Common Cartridge, which asks some questions as many.
+    #[error("the matching, drag-and-drop and ordering questions are too much for a Common Cartridge: shorten their answers, or have fewer of them")]
+    TooLarge,
 }
 
 /// A package's files, in the order they are written.
@@ -85,7 +88,7 @@ impl Files {
 /// first that opens the course itself: `link` is its address for an LMS that
 /// is connected by LTI.
 pub fn export_linked_cartridge(course: &Course, media: impl Fn(&MediaSrc) -> Option<Vec<u8>>, link: &str) -> Result<Vec<u8>, ExportError> {
-    zip_files(&cartridge::build(course, &media, Some(link)))
+    zip_files(&cartridge::build(course, &media, Some(link))?)
 }
 
 /// Package `course` for an LMS.
@@ -102,7 +105,7 @@ pub fn export_scorm(
     version: Version,
 ) -> Result<Vec<u8>, ExportError> {
     if version == Version::CommonCartridge {
-        return zip_files(&cartridge::build(course, &media, None));
+        return zip_files(&cartridge::build(course, &media, None)?);
     }
     let page = player_files.iter().find(|(p, _)| p == "index.html").ok_or(ExportError::NoPlayerPage)?;
 
@@ -149,13 +152,14 @@ pub fn export_scorm(
 
 /// The built player's files as a server hands them out beside a course: the
 /// course at [`COURSE_PATH`] and its files where it says they are, `media/`,
-/// all counted from the page.
+/// all counted from the page. Its address is for anyone, so what it says of an
+/// LMS isn't believed: a link could send learners, and their answers, anywhere.
 pub fn hosted_player(player_files: Vec<(String, Vec<u8>)>) -> Vec<(String, Vec<u8>)> {
     player_files
         .into_iter()
         .map(|(path, bytes)| {
             let bytes = match path.as_str() {
-                "index.html" => launch_page(&bytes),
+                "index.html" => with_tags(launch_page(&bytes), "<meta name=\"scormcraft-hosted\" content=\"yes\">"),
                 p if p.ends_with(".js") => relative_links(&bytes),
                 _ => bytes,
             };

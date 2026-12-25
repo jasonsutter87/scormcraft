@@ -477,6 +477,59 @@ const MIGRATIONS: &[&str] = &[
     r#"
     ALTER TABLE course_publications ADD COLUMN scored INTEGER;
     "#,
+    // A key of its own for each LMS: with one for all of them, an organisation
+    // could have the server sign what another's LMS would believe. And what
+    // learners from LMSs take, as a running total like `tenant_doc_bytes`.
+    // Triggers keep it, as rows also go with their LMS.
+    r#"
+    DROP TABLE lti_keys;
+    CREATE TABLE lti_platform_keys (
+        platform_id  TEXT PRIMARY KEY REFERENCES lti_platforms(id) ON DELETE CASCADE,
+        pkcs8        BLOB NOT NULL,
+        created_at   TEXT NOT NULL
+    );
+    CREATE TABLE tenant_lti_bytes (
+        tenant_id   TEXT PRIMARY KEY,
+        bytes       INTEGER NOT NULL
+    );
+    INSERT INTO tenant_lti_bytes (tenant_id, bytes) SELECT tenant_id, SUM(n) FROM (
+        SELECT tenant_id, 300 + length(t.state) + length(t.learner) + length(t.deployment) + length(t.resource_link) + length(COALESCE(t.name, '')) AS n FROM lti_progress t
+        UNION ALL
+        SELECT tenant_id, 300 + length(t.deployment) + length(t.resource_link) + length(COALESCE(t.context_title, '')) + length(COALESCE(t.gradebook, '')) + length(COALESCE(t.class_list, '')) AS n FROM lti_links t
+        UNION ALL
+        SELECT tenant_id, 400 + length(t.deployment) + length(t.resource_link) + length(COALESCE(t.learner, '')) + length(COALESCE(t.name, '')) + length(COALESCE(t.context, '')) + length(COALESCE(t.context_title, '')) AS n FROM lti_sessions t
+    ) GROUP BY tenant_id;
+    CREATE TRIGGER lti_progress_added AFTER INSERT ON lti_progress BEGIN
+        INSERT INTO tenant_lti_bytes (tenant_id, bytes) VALUES (NEW.tenant_id, 300 + length(NEW.state) + length(NEW.learner) + length(NEW.deployment) + length(NEW.resource_link) + length(COALESCE(NEW.name, '')))
+            ON CONFLICT (tenant_id) DO UPDATE SET bytes = bytes + excluded.bytes;
+    END;
+    CREATE TRIGGER lti_progress_changed AFTER UPDATE ON lti_progress BEGIN
+        UPDATE tenant_lti_bytes SET bytes = bytes + (300 + length(NEW.state) + length(NEW.learner) + length(NEW.deployment) + length(NEW.resource_link) + length(COALESCE(NEW.name, ''))) - (300 + length(OLD.state) + length(OLD.learner) + length(OLD.deployment) + length(OLD.resource_link) + length(COALESCE(OLD.name, ''))) WHERE tenant_id = NEW.tenant_id;
+    END;
+    CREATE TRIGGER lti_progress_removed AFTER DELETE ON lti_progress BEGIN
+        UPDATE tenant_lti_bytes SET bytes = bytes - (300 + length(OLD.state) + length(OLD.learner) + length(OLD.deployment) + length(OLD.resource_link) + length(COALESCE(OLD.name, ''))) WHERE tenant_id = OLD.tenant_id;
+    END;
+    CREATE TRIGGER lti_links_added AFTER INSERT ON lti_links BEGIN
+        INSERT INTO tenant_lti_bytes (tenant_id, bytes) VALUES (NEW.tenant_id, 300 + length(NEW.deployment) + length(NEW.resource_link) + length(COALESCE(NEW.context_title, '')) + length(COALESCE(NEW.gradebook, '')) + length(COALESCE(NEW.class_list, '')))
+            ON CONFLICT (tenant_id) DO UPDATE SET bytes = bytes + excluded.bytes;
+    END;
+    CREATE TRIGGER lti_links_changed AFTER UPDATE ON lti_links BEGIN
+        UPDATE tenant_lti_bytes SET bytes = bytes + (300 + length(NEW.deployment) + length(NEW.resource_link) + length(COALESCE(NEW.context_title, '')) + length(COALESCE(NEW.gradebook, '')) + length(COALESCE(NEW.class_list, ''))) - (300 + length(OLD.deployment) + length(OLD.resource_link) + length(COALESCE(OLD.context_title, '')) + length(COALESCE(OLD.gradebook, '')) + length(COALESCE(OLD.class_list, ''))) WHERE tenant_id = NEW.tenant_id;
+    END;
+    CREATE TRIGGER lti_links_removed AFTER DELETE ON lti_links BEGIN
+        UPDATE tenant_lti_bytes SET bytes = bytes - (300 + length(OLD.deployment) + length(OLD.resource_link) + length(COALESCE(OLD.context_title, '')) + length(COALESCE(OLD.gradebook, '')) + length(COALESCE(OLD.class_list, ''))) WHERE tenant_id = OLD.tenant_id;
+    END;
+    CREATE TRIGGER lti_sessions_added AFTER INSERT ON lti_sessions BEGIN
+        INSERT INTO tenant_lti_bytes (tenant_id, bytes) VALUES (NEW.tenant_id, 400 + length(NEW.deployment) + length(NEW.resource_link) + length(COALESCE(NEW.learner, '')) + length(COALESCE(NEW.name, '')) + length(COALESCE(NEW.context, '')) + length(COALESCE(NEW.context_title, '')))
+            ON CONFLICT (tenant_id) DO UPDATE SET bytes = bytes + excluded.bytes;
+    END;
+    CREATE TRIGGER lti_sessions_changed AFTER UPDATE ON lti_sessions BEGIN
+        UPDATE tenant_lti_bytes SET bytes = bytes + (400 + length(NEW.deployment) + length(NEW.resource_link) + length(COALESCE(NEW.learner, '')) + length(COALESCE(NEW.name, '')) + length(COALESCE(NEW.context, '')) + length(COALESCE(NEW.context_title, ''))) - (400 + length(OLD.deployment) + length(OLD.resource_link) + length(COALESCE(OLD.learner, '')) + length(COALESCE(OLD.name, '')) + length(COALESCE(OLD.context, '')) + length(COALESCE(OLD.context_title, ''))) WHERE tenant_id = NEW.tenant_id;
+    END;
+    CREATE TRIGGER lti_sessions_removed AFTER DELETE ON lti_sessions BEGIN
+        UPDATE tenant_lti_bytes SET bytes = bytes - (400 + length(OLD.deployment) + length(OLD.resource_link) + length(COALESCE(OLD.learner, '')) + length(COALESCE(OLD.name, '')) + length(COALESCE(OLD.context, '')) + length(COALESCE(OLD.context_title, ''))) WHERE tenant_id = OLD.tenant_id;
+    END;
+    "#,
 ];
 
 /// A libSQL database with SCORMCraft's schema applied.

@@ -21,6 +21,8 @@ on one slide, each on something else.
   colour with your name on it, and can't change, move or delete it, or the
   slide it is on. It is free again when you select something else, close the
   course, or do nothing for a minute.
+- **A change with a mistake in it stays in your window** until you put it right,
+  as the course couldn't be saved with it. The others go on working and saving.
 - **Undo takes back your own changes only**, and leaves the others' alone.
 - **Everyone's changes are saved together**, by whichever window pauses first.
   A window that closes before saving loses nothing the others have received.
@@ -80,7 +82,11 @@ connected:
 
 A pointer that has left the slide is a `cursor` with the gesture `away`.
 A lock names a block, layer, slide or scene by its id, or a part of the course
-as `course/theme`. It lasts 5 seconds unless asked for again.
+as `course/theme`. It lasts 5 seconds unless asked for again. Locks keep
+authors out of each other's way; they protect nothing, as every author may
+change the whole course. The server knows no more of it than what an `edit`
+names, so it is the studio that keeps someone from deleting a slide with
+something on it that another holds.
 
 Edits are SCORMCraft's own addition:
 
@@ -91,7 +97,10 @@ Edits are SCORMCraft's own addition:
   edit would have changed.
 - `saved` says which revision has the edits up to which number.
 - `hello` gives the `revision` the window has, and the edits since then, so
-  that nothing is lost if the server was restarted.
+  that nothing is lost if the server was restarted. If they are more than it
+  takes, `welcome` says `stale`, and the window puts them on the saved course.
+- An edit that gives no course, or one that couldn't be saved, is passed over
+  by every window. The server doesn't look into edits.
 
 A save made together sends the header `x-scormcraft-live: log:seq`. A save
 without it begins a new record, and every window puts its unsaved edits on that.

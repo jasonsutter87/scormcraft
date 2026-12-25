@@ -112,7 +112,7 @@ impl Session {
             counts: mode.eq_ignore_ascii_case("normal"),
             mastery: d.get("masteryScore").and_then(Value::as_f64).filter(|m| (0.0..=1.0).contains(m)),
             // Any other scheme could run a script in the course's page.
-            return_url: d.get("returnURL").and_then(Value::as_str).filter(|u| u.starts_with("https://") || u.starts_with("http://")).map(str::to_owned),
+            return_url: d.get("returnURL").and_then(Value::as_str).filter(|u| safe_address(u)).map(str::to_owned),
         })
     }
 
@@ -425,6 +425,7 @@ mod tests {
     fn only_a_web_address_is_returned_to() {
         assert_eq!(session(json!({ "returnURL": "https://lms.example.com/back" })).return_url.as_deref(), Some("https://lms.example.com/back"));
         assert_eq!(session(json!({ "returnURL": "javascript:alert(1)" })).return_url, None);
+        assert_eq!(session(json!({ "returnURL": "http://lms.example.com/back" })).return_url, None);
         assert_eq!(Session::parse("{}"), Err(Refused));
     }
 
