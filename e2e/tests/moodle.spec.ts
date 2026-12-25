@@ -3,7 +3,7 @@
 import { execFileSync } from 'child_process';
 import { FrameLocator, Page, request } from '@playwright/test';
 import { BASE } from '../playwright.config';
-import { expect as patient, exported, fixture, importCourse, importFile, short, test } from './helpers';
+import { expect as patient, exported, fixture, importCourse, importFile, short, test, patiently } from './helpers';
 
 const MOODLE = 'http://127.0.0.1:8097';
 test.skip(!process.env.MOODLE, 'needs e2e/moodle/up.sh, and MOODLE=1');
@@ -177,7 +177,10 @@ test('a Common Cartridge becomes pages with their narration, and a quiz that mar
   await page.locator('.shortanswer input[type=text]').fill('url');
   await page.getByRole('button', { name: 'Finish attempt' }).click();
   await page.getByRole('button', { name: 'Submit all and finish' }).click();
-  await page.getByRole('dialog').getByRole('button', { name: 'Submit all and finish' }).click();
+  // Moodle asks whether you're sure, unless the click came before its script did.
+  const sure = page.getByRole('dialog').getByRole('button', { name: 'Submit all and finish' });
+  await expect(sure.or(page.locator('.quizreviewsummary'))).toBeVisible();
+  if (await sure.isVisible()) await sure.click();
   await expect(page.locator('.specificfeedback').first()).toContainText('Correct. Report it to your security team');
   await expect(page.locator('.que.correct')).toHaveCount(3);
   await expect(page.locator('.quizreviewsummary')).toContainText('10 out of 10');
@@ -225,7 +228,7 @@ test('LTI: a learner opens a course, the score and class arrive, and a teacher p
   const f = fixture();
   const api = await request.newContext({ baseURL: `${BASE}/api/v1/tenants/${f.tenant}/`, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
   const course = await importCourse(short());
-  expect((await api.put(`courses/${course}/publication`, { data: {} })).status()).toBe(200);
+  expect((await patiently(() => api.put(`courses/${course}/publication`, { data: {} }))).status()).toBe(200);
   const admin = await browser.newPage();
   const lms = await connect(admin, api, course);
   const made = php('admin/cli/add.php', 'lti', `${BASE}/lti/course/${course}`, lms.tool);

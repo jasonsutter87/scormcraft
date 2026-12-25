@@ -1,4 +1,4 @@
-import { test, expect, importCourse, sample, fixture } from './helpers';
+import { test, expect, importCourse, sample, fixture, patiently } from './helpers';
 import { request, Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'fs';
@@ -19,7 +19,7 @@ const REGISTRATION = '760e3480-ba55-4991-94b0-01820dbd23a2';
 async function exportCmi5(id: string): Promise<string> {
   const f = fixture();
   const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
-  const r = await api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=cmi5`);
+  const r = await patiently(() => api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=cmi5`));
   expect(r.ok()).toBeTruthy();
   const dir = mkdtempSync(join(tmpdir(), 'scormcraft-cmi5-'));
   writeFileSync(join(dir, 'pkg.zip'), await r.body());

@@ -1,7 +1,7 @@
 import { createServer, Server } from 'http';
 import { createPublicKey, createSign, createVerify, generateKeyPairSync, KeyObject, randomUUID } from 'crypto';
 import { APIRequestContext, FrameLocator, Page, request } from '@playwright/test';
-import { test, expect, fixture, importCourse, sample } from './helpers';
+import { test, expect, fixture, importCourse, sample, patiently } from './helpers';
 import { BASE } from '../playwright.config';
 
 const LTI = 'https://purl.imsglobal.org/spec/lti/claim/';
@@ -154,7 +154,7 @@ async function published(): Promise<string> {
   c.scenes = [{ ...first, slides: [first.slides[0], second.slides[1]] }];
   delete c.scenes[0].slides[0].completionRule;
   const id = await importCourse(c);
-  expect((await api.put(`courses/${id}/publication`, { data: {} })).status()).toBe(200);
+  expect((await patiently(() => api.put(`courses/${id}/publication`, { data: {} }))).status()).toBe(200);
   return id;
 }
 
@@ -346,7 +346,7 @@ test('a teacher picks a course from inside the LMS', async ({ page, crashes }) =
   plain.scenes = [{ ...plain.scenes[0], slides: [plain.scenes[0].slides[0]] }];
   delete plain.scenes[0].slides[0].completionRule;
   const read = await importCourse(plain);
-  expect((await api.put(`courses/${read}/publication`, { data: {} })).status()).toBe(200);
+  expect((await patiently(() => api.put(`courses/${read}/publication`, { data: {} }))).status()).toBe(200);
   const title = (await (await api.get(`courses/${quiz}`)).json()).course.metadata.title.en;
 
   let roles = [`${ROLE}Instructor`];
@@ -390,7 +390,7 @@ test('a teacher picks a course from inside the LMS', async ({ page, crashes }) =
 test('a cartridge links to the course only while an LMS can open it', async () => {
   const id = await published();
   const cartridge = async () => {
-    const res = await api.get(`courses/${id}/export?format=imscc`);
+    const res = await patiently(() => api.get(`courses/${id}/export?format=imscc`));
     expect(res.status()).toBe(200);
     // A zip names its files in the clear.
     return (await res.body()).includes('link/course.xml');
