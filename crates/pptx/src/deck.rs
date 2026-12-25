@@ -52,6 +52,7 @@ impl<'p> Deck<'p> {
     /// Pays for looking through `elements`; false once the import has done
     /// all the work it may.
     pub fn spend(&self, elements: usize) -> bool {
+        scormcraft_core::deadline::check();
         let left = self.work.get().checked_sub(elements);
         self.work.set(left.unwrap_or(0));
         left.is_some()

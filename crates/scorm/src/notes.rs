@@ -26,6 +26,7 @@ pub struct Mark {
 
 impl Notes {
     pub fn push(&mut self, note: impl Into<String>) {
+        scormcraft_core::deadline::check();
         let mut note = note.into();
         if let Some((at, _)) = note.char_indices().nth(MAX_NOTE_CHARS) {
             note.truncate(at);

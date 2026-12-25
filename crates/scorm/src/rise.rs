@@ -65,6 +65,7 @@ fn image_key(img: &Value) -> &str {
 }
 
 fn s<'v>(v: &'v Value, key: &str) -> &'v str {
+    scormcraft_core::deadline::check();
     v[key].as_str().unwrap_or("")
 }
 
@@ -74,6 +75,7 @@ fn arr<'v>(v: &'v Value, key: &str) -> &'v [Value] {
 
 /// The text of some HTML, on one line.
 fn plain(html: &str) -> String {
+    scormcraft_core::deadline::check();
     if scormcraft_core::html_nests_too_deeply(html) {
         return String::new();
     }

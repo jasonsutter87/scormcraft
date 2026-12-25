@@ -377,7 +377,7 @@ mod socket {
 
     use futures_util::{future, stream, SinkExt, StreamExt};
     use gloo_net::websocket::{futures::WebSocket, Message, WebSocketError};
-    use scormcraft_live::{close, payload, Edited, Envelope, Lock, Objects, Placed, Saved, View, Welcome, CURSOR_EVERY_MS, LOCK_MS, PALETTE};
+    use scormcraft_live::{close, payload, Edited, Envelope, Lock, Objects, Placed, Saved, View, Welcome, CURSOR_EVERY_MS, LOCK_MS, MOST_CHANGES, PALETTE};
     use serde_json::{json, Map, Value};
     use web_sys::wasm_bindgen::{closure::Closure, JsCast};
 
@@ -595,7 +595,7 @@ mod socket {
             let course = self.doc.course.peek().clone();
             let Some((id, patch)) = self.live.shared.write().next(&course) else { return };
             let edit = payload(&json!({ "id": id, "patch": patch }));
-            if serde_json::to_string(&edit).map_or(0, |s| s.len()) > LARGEST {
+            if patch.0.len() > MOST_CHANGES || serde_json::to_string(&edit).map_or(0, |s| s.len()) > LARGEST {
                 self.live.shared.write().unsent();
                 self.live.too_large.set(true);
                 return;
@@ -818,6 +818,7 @@ mod socket {
                     }
                 }
             };
+            let began = scormcraft_platform::now_ms();
             let ended = match event {
                 None => Some(Ended::Done),
                 Some(Event::Time) => {
@@ -832,6 +833,12 @@ mod socket {
             };
             if let Some(ended) = ended {
                 return ended;
+            }
+            // Others' edits to a very large course take a while. The author
+            // has the window for as long in between.
+            let took = scormcraft_platform::now_ms() - began;
+            if took > 30.0 {
+                scormcraft_platform::sleep(took.min(1_000.0) as u32).await;
             }
         }
     }

@@ -91,7 +91,8 @@ impl Patch {
     pub fn apply(&self, course: &Course) -> Option<Applied> {
         self.within_a_slide(course).or_else(|| {
             let mut v = serde_json::to_value(course).ok()?;
-            let lost = self.0.iter().filter(|e| !change(&mut v, e, 0)).count();
+            let mut known = Known::default();
+            let lost = self.0.iter().filter(|e| !change(&mut v, e, 0, &mut known)).count();
             Some(Applied { course: serde_json::from_value(v).ok()?, lost })
         })
     }
@@ -113,7 +114,8 @@ impl Patch {
         let li = course.scenes[si].slides.iter().position(|s| s.id().as_str() == slide)?;
         let mut v = serde_json::to_value(&course.scenes[si].slides[li]).ok()?;
         // Something that isn't there may have moved to another slide.
-        if !self.0.iter().all(|e| change(&mut v, e, 4)) {
+        let mut known = Known::default();
+        if !self.0.iter().all(|e| change(&mut v, e, 4, &mut known)) {
             return None;
         }
         let changed: Slide = serde_json::from_value(v).ok()?;
@@ -451,99 +453,169 @@ fn follow(root: &Value, mut path: Vec<Pos>, steps: &[Step]) -> Option<Vec<Pos>> 
     Some(path)
 }
 
-/// Where a part of the scenes is.
-fn find_part(root: &Value, id: &str) -> Option<Vec<Pos>> {
-    fn search(v: &Value, id: &str, path: &mut Vec<Pos>) -> bool {
-        match v {
-            Value::Object(m) => m.iter().any(|(k, v)| {
-                path.push(Pos::Key(k.clone()));
-                if let (true, Value::Array(list)) = (PARTS.contains(&k.as_str()), v) {
-                    if let Some(i) = list.iter().position(|i| id_of(i) == Some(id)) {
-                        path.push(Pos::Index(i));
-                        return true;
-                    }
+/// Add to `path` the way from `v` to the part of it with this id.
+fn search(v: &Value, id: &str, path: &mut Vec<Pos>) -> bool {
+    match v {
+        Value::Object(m) => m.iter().any(|(k, v)| {
+            path.push(Pos::Key(k.clone()));
+            if let (true, Value::Array(list)) = (PARTS.contains(&k.as_str()), v) {
+                if let Some(i) = list.iter().position(|i| id_of(i) == Some(id)) {
+                    path.push(Pos::Index(i));
+                    return true;
                 }
-                let found = search(v, id, path);
-                if !found {
-                    path.pop();
-                }
-                found
-            }),
-            Value::Array(a) => a.iter().enumerate().any(|(i, v)| {
-                path.push(Pos::Index(i));
-                let found = search(v, id, path);
-                if !found {
-                    path.pop();
-                }
-                found
-            }),
-            _ => false,
+            }
+            let found = search(v, id, path);
+            if !found {
+                path.pop();
+            }
+            found
+        }),
+        Value::Array(a) => a.iter().enumerate().any(|(i, v)| {
+            path.push(Pos::Index(i));
+            let found = search(v, id, path);
+            if !found {
+                path.pop();
+            }
+            found
+        }),
+        _ => false,
+    }
+}
+
+/// Which slide each part of the scenes is on, once one is looked for. A patch
+/// can have thousands of parts to look for, and a course is long to read.
+#[derive(Default)]
+struct Known(Option<HashMap<String, String>>);
+
+impl Known {
+    /// What is at `path` has just been put there.
+    fn learn(&mut self, root: &Value, path: &[Pos]) {
+        if let Some(known) = &mut self.0 {
+            known.extend(on_slides(root, path));
         }
     }
-    let scenes = Pos::Key("scenes".into());
-    if let Some(i) = root.get("scenes")?.as_array()?.iter().position(|s| id_of(s) == Some(id)) {
-        return Some(vec![scenes, Pos::Index(i)]);
+
+    /// What is at `path` is about to go.
+    fn forget(&mut self, root: &Value, path: &[Pos]) {
+        if let Some(known) = &mut self.0 {
+            for (id, _) in on_slides(root, path) {
+                known.remove(&id);
+            }
+        }
     }
-    let mut path = vec![scenes];
-    search(&root["scenes"], id, &mut path).then_some(path)
+
+    /// Where a part of the scenes is.
+    fn find(&mut self, root: &Value, id: &str) -> Option<Vec<Pos>> {
+        let key = |k: &str| Pos::Key(k.into());
+        let scenes = root.get("scenes")?.as_array()?;
+        if let Some(i) = scenes.iter().position(|s| id_of(s) == Some(id)) {
+            return Some(vec![key("scenes"), Pos::Index(i)]);
+        }
+        let known = self.0.get_or_insert_with(|| on_slides(root, &[key("scenes")]).into_iter().collect());
+        let slide = known.get(id)?;
+        let (i, j) = scenes.iter().enumerate().find_map(|(i, s)| Some((i, s.get("slides")?.as_array()?.iter().position(|s| id_of(s) == Some(slide))?)))?;
+        let mut path = vec![key("scenes"), Pos::Index(i), key("slides"), Pos::Index(j)];
+        (slide == id || search(get(root, &path)?, id, &mut path)).then_some(path)
+    }
+}
+
+/// The parts in what is at `path`, itself among them, each with its slide.
+fn on_slides(root: &Value, path: &[Pos]) -> Vec<(String, String)> {
+    fn slides<'a>(list: Option<&'a Value>, out: &mut Vec<(&'a Value, &'a str)>) {
+        out.extend(list.and_then(Value::as_array).into_iter().flatten().filter_map(|s| Some((s, id_of(s)?))));
+    }
+    let is = |n: usize, k: &str| matches!(&path[n], Pos::Key(p) if p == k);
+    let Some(v) = get(root, path) else { return Vec::new() };
+    if path.is_empty() || !is(0, "scenes") || (path.len() > 2 && !is(2, "slides")) {
+        return Vec::new();
+    }
+    let mut on = Vec::new();
+    match path.len() {
+        1 => v.as_array().into_iter().flatten().for_each(|s| slides(s.get("slides"), &mut on)),
+        2 => slides(v.get("slides"), &mut on),
+        3 => slides(Some(v), &mut on),
+        _ => on.extend(get(root, &path[..4]).and_then(id_of).map(|slide| (v, slide))),
+    }
+    let in_parts = |p: Option<&Pos>| matches!(p, Some(Pos::Key(k)) if PARTS.contains(&k.as_str()));
+    let mut out = Vec::new();
+    for (v, slide) in on {
+        let mut inside = HashMap::new();
+        parts(v, &mut inside);
+        match (v, path.split_last()) {
+            // A whole list of them.
+            (Value::Array(list), Some((last, _))) if in_parts(Some(last)) => inside.extend(list.iter().filter_map(|i| Some((id_of(i)?, i)))),
+            (_, Some((Pos::Index(_), list))) if path.len() > 4 && !in_parts(list.last()) => {}
+            _ => inside.extend(id_of(v).filter(|_| path.len() <= 4 || matches!(path.last(), Some(Pos::Index(_)))).map(|id| (id, v))),
+        }
+        out.extend(inside.into_keys().map(|id| (id.to_owned(), slide.to_owned())));
+    }
+    out
 }
 
 /// Where `at` leads: by its steps, or if a thing on the way has moved, from
 /// wherever it is now.
-fn place(root: &Value, at: &[Step]) -> Option<Vec<Pos>> {
+fn place(root: &Value, at: &[Step], known: &mut Known) -> Option<Vec<Pos>> {
     follow(root, Vec::new(), at).or_else(|| {
         // The last thing named that can be found, from the inside out.
         let i = at.iter().rposition(|s| matches!(s, Step::Id { .. }))?;
-        let known = (0..=i).rev().find_map(|n| match (&at[n], n.checked_sub(1).map(|p| &at[p])) {
-            (Step::Id { id }, Some(Step::Key(list))) if PARTS.contains(&list.as_str()) => Some((n, find_part(root, id))),
+        let found = (0..=i).rev().find_map(|n| match (&at[n], n.checked_sub(1).map(|p| &at[p])) {
+            (Step::Id { id }, Some(Step::Key(list))) if PARTS.contains(&list.as_str()) => Some((n, known.find(root, id))),
             _ => None,
         })?;
-        follow(root, known.1?, &at[known.0 + 1..])
+        follow(root, found.1?, &at[found.0 + 1..])
     })
 }
 
 /// The list at `at`, made if its object doesn't have it yet.
-fn list_place(root: &mut Value, at: &[Step]) -> Option<Vec<Pos>> {
+fn list_place(root: &mut Value, at: &[Step], known: &mut Known) -> Option<Vec<Pos>> {
     let (Step::Key(key), owner) = at.split_last()? else { return None };
-    let mut path = place(root, owner)?;
+    let mut path = place(root, owner, known)?;
     let owner = get_mut(root, &path)?.as_object_mut()?;
     owner.entry(key.clone()).or_insert_with(|| Value::Array(Vec::new())).as_array()?;
     path.push(Pos::Key(key.clone()));
     Some(path)
 }
 
-fn take(root: &mut Value, path: &[Pos]) -> Option<Value> {
+fn take(root: &mut Value, path: &[Pos], known: &mut Known) -> Option<Value> {
+    known.forget(root, path);
     let (Pos::Index(i), list) = path.split_last()? else { return None };
     let list = get_mut(root, list)?.as_array_mut()?;
     (*i < list.len()).then(|| list.remove(*i))
 }
 
-fn put(list: &mut Vec<Value>, after: Option<&str>, item: Value) {
+fn put(list: &mut Vec<Value>, after: Option<&str>, item: Value) -> usize {
     let i = match after {
         None => 0,
         // After something that has gone: at the end.
         Some(id) => list.iter().position(|v| id_of(v) == Some(id)).map_or(list.len(), |i| i + 1),
     };
     list.insert(i, item);
+    i
 }
 
 /// Make one change; false if what it is about is no longer there. `skip` steps
 /// of its `at` lead to `root` itself.
-fn change(root: &mut Value, edit: &Edit, skip: usize) -> bool {
+fn change(root: &mut Value, edit: &Edit, skip: usize, known: &mut Known) -> bool {
     let at = &edit.at()[skip..];
     match edit {
-        Edit::Set { key, value, .. } => {
-            let Some(o) = place(root, at).and_then(|p| get_mut(root, &p)).and_then(Value::as_object_mut) else { return false };
-            o.insert(key.clone(), value.clone());
-            true
-        }
-        Edit::Unset { key, .. } => {
-            let Some(o) = place(root, at).and_then(|p| get_mut(root, &p)).and_then(Value::as_object_mut) else { return false };
-            o.remove(key);
+        Edit::Set { key, .. } | Edit::Unset { key, .. } => {
+            let Some(mut path) = place(root, at, known) else { return false };
+            if !get(root, &path).is_some_and(Value::is_object) {
+                return false;
+            }
+            path.push(Pos::Key(key.clone()));
+            known.forget(root, &path);
+            let o = get_mut(root, &path[..path.len() - 1]).and_then(Value::as_object_mut).expect("it is an object");
+            if let Edit::Set { value, .. } = edit {
+                o.insert(key.clone(), value.clone());
+                known.learn(root, &path);
+            } else {
+                o.remove(key);
+            }
             true
         }
         Edit::Move { id, after, .. } => {
-            let Some(list) = place(root, at).and_then(|p| get_mut(root, &p)).and_then(Value::as_array_mut) else { return false };
+            let Some(list) = place(root, at, known).and_then(|p| get_mut(root, &p)).and_then(Value::as_array_mut) else { return false };
             let Some(i) = list.iter().position(|v| id_of(v) == Some(id)) else { return false };
             let item = list.remove(i);
             put(list, after.as_deref(), item);
@@ -551,18 +623,18 @@ fn change(root: &mut Value, edit: &Edit, skip: usize) -> bool {
         }
         Edit::Remove { id, .. } => {
             // Gone already is as good.
-            let Some(list) = place(root, at).and_then(|p| get_mut(root, &p)).and_then(Value::as_array_mut) else { return skip == 0 };
-            let Some(i) = list.iter().position(|v| id_of(v) == Some(id)) else { return skip == 0 };
-            list.remove(i);
-            true
+            let Some(mut path) = place(root, at, known) else { return skip == 0 };
+            let Some(i) = get(root, &path).and_then(Value::as_array).and_then(|l| l.iter().position(|v| id_of(v) == Some(id))) else { return skip == 0 };
+            path.push(Pos::Index(i));
+            take(root, &path, known).is_some()
         }
-        Edit::Insert { after, item, moved, .. } => insert(root, at, after.as_deref(), item, *moved).is_some(),
+        Edit::Insert { after, item, moved, .. } => insert(root, at, after.as_deref(), item, *moved, known).is_some(),
     }
 }
 
-fn insert(root: &mut Value, at: &[Step], after: Option<&str>, item: &Value, moved: bool) -> Option<()> {
+fn insert(root: &mut Value, at: &[Step], after: Option<&str>, item: &Value, moved: bool, known: &mut Known) -> Option<()> {
     let id = id_of(item)?;
-    let list = list_place(root, at)?;
+    let list = list_place(root, at, known)?;
     let is_part = matches!(at.last(), Some(Step::Key(k)) if PARTS.contains(&k.as_str()));
     let here = get(root, &list)?.as_array()?.iter().position(|v| id_of(v) == Some(id));
     let mut item = item.clone();
@@ -570,17 +642,17 @@ fn insert(root: &mut Value, at: &[Step], after: Option<&str>, item: &Value, move
         // Here already: someone else moved it here too, or it is sent again,
         // and then this is how it is now.
         Some(i) => {
-            let here = get_mut(root, &list)?.as_array_mut()?.remove(i);
+            let here = take(root, &[list.as_slice(), &[Pos::Index(i)]].concat(), known)?;
             if moved {
                 item = here;
             }
         }
         None => {
-            if let Some(old) = is_part.then(|| find_part(root, id)).flatten() {
+            if let Some(old) = is_part.then(|| known.find(root, id)).flatten() {
                 if list.starts_with(&old) {
                     return None; // into itself
                 }
-                item = take(root, &old)?;
+                item = take(root, &old, known)?;
             }
         }
     }
@@ -592,19 +664,20 @@ fn insert(root: &mut Value, at: &[Step], after: Option<&str>, item: &Value, move
     let held: Vec<String> = held.into_keys().map(str::to_owned).collect();
     let mut elsewhere = Vec::new();
     for id in &held {
-        if let Some(p) = find_part(root, id) {
-            if place(root, &at[..at.len() - 1])?.starts_with(&p) {
+        if let Some(p) = known.find(root, id) {
+            if place(root, &at[..at.len() - 1], known)?.starts_with(&p) {
                 return None;
             }
             elsewhere.push(id);
         }
     }
     for id in elsewhere {
-        if let Some(p) = find_part(root, id) {
-            take(root, &p);
+        if let Some(p) = known.find(root, id) {
+            take(root, &p, known);
         }
     }
-    let list = list_place(root, at)?;
-    put(get_mut(root, &list)?.as_array_mut()?, after, item);
+    let list = list_place(root, at, known)?;
+    let i = put(get_mut(root, &list)?.as_array_mut()?, after, item);
+    known.learn(root, &[list.as_slice(), &[Pos::Index(i)]].concat());
     Some(())
 }

@@ -190,6 +190,7 @@ impl Ctx<'_> {
             slides.extend(own);
         }
         for child in &item.children {
+            scormcraft_core::deadline::check();
             if *produced >= MAX_IMPORT_SLIDES {
                 break;
             }
@@ -391,6 +392,13 @@ pub(crate) mod tests {
         }
         m.push_str(r#"</organization></organizations><resources><resource identifier="r" type="webcontent" href="p.html"><file href="p.html"/></resource></resources></manifest>"#);
         zip_of(&[("imsmanifest.xml", m.as_bytes()), ("p.html", page.as_bytes())])
+    }
+
+    #[test]
+    fn an_import_ends_when_its_time_is_up() {
+        let z = many_items_package(500, "<body><p>Some text.</p></body>");
+        let got = scormcraft_core::deadline::within(std::time::Duration::ZERO, || crate::import(&z));
+        assert!(matches!(got, Err(scormcraft_core::deadline::TooSlow)));
     }
 
     #[test]

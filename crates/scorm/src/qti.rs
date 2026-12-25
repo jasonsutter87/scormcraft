@@ -154,6 +154,7 @@ fn flat_text(n: Node, skip: &dyn Fn(Node) -> Option<&'static str>) -> String {
             return;
         }
         for c in n.children() {
+            scormcraft_core::deadline::check();
             if out.left == 0 {
                 return;
             }

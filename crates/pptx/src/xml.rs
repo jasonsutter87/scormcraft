@@ -31,6 +31,7 @@ pub fn cost(doc: &Document, text: &str) -> usize {
 }
 
 pub fn is(n: Node, wanted: &str) -> bool {
+    scormcraft_core::deadline::check();
     n.is_element() && n.tag_name().name() == wanted
 }
 
@@ -54,6 +55,7 @@ pub fn find<'a, 'b>(n: Node<'a, 'b>, wanted: &str) -> Option<Node<'a, 'b>> {
 /// A plain (un-prefixed) attribute. `roxmltree` would also match a
 /// namespaced one of the same local name (`r:id` for `id`).
 pub fn attr<'a>(n: Node<'a, '_>, name: &str) -> Option<&'a str> {
+    scormcraft_core::deadline::check();
     n.attributes().find(|a| a.namespace().is_none() && a.name() == name).map(|a| a.value())
 }
 
@@ -73,7 +75,7 @@ pub fn flag(n: Node, name: &str) -> Option<bool> {
 
 /// All text under `n`, with no trimming.
 pub fn text_of(n: Node) -> String {
-    n.descendants().filter(|d| d.is_text()).filter_map(|d| d.text()).collect()
+    n.descendants().inspect(|_| scormcraft_core::deadline::check()).filter(|d| d.is_text()).filter_map(|d| d.text()).collect()
 }
 
 #[cfg(test)]

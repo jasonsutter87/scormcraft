@@ -175,8 +175,9 @@ fn new_user(email: &str, name: &str, v: &mut Validator) -> Option<User> {
     if email.is_none() {
         v.error("email", "is not a valid email address");
     }
-    v.len_between("name", name.trim(), 1, scormcraft_core::limits::MAX_NAME);
-    Some(User { id: Id::new(), email: email?, name: name.trim().into(), created_at: now() })
+    let name = scormcraft_core::text::clean_name(name);
+    v.len_between("name", &name, 1, scormcraft_core::limits::MAX_NAME);
+    Some(User { id: Id::new(), email: email?, name, created_at: now() })
 }
 
 async fn insert_user(conn: &libsql::Connection, user: &User, password_hash: &str) -> Result<()> {
@@ -292,8 +293,8 @@ impl UserStore for Database {
         let mut user = self.get_user(id).await?;
         let mut v = Validator::default();
         if let Some(name) = name {
-            v.len_between("name", name.trim(), 1, scormcraft_core::limits::MAX_NAME);
-            user.name = name.trim().into();
+            user.name = scormcraft_core::text::clean_name(name);
+            v.len_between("name", &user.name, 1, scormcraft_core::limits::MAX_NAME);
         }
         if let Some(email) = email {
             match normalize_email(email) {
