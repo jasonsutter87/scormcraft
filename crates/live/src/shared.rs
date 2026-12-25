@@ -48,10 +48,56 @@ fn with(patch: &Patch, course: &Arc<Course>) -> Arc<Course> {
     patch.apply(course).map_or_else(|| course.clone(), |a| Arc::new(a.course))
 }
 
+/// The most bytes of a course edited together: a little less than the server
+/// takes to save.
+pub const MOST_COURSE: usize = 15 * 1024 * 1024;
+
+/// Whether what everyone has may become a course.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Fit {
+    Fits,
+    /// It has a mistake in it.
+    Mistaken,
+    /// It is larger than can be saved.
+    TooLarge,
+}
+
+/// Whether `new` may take the place of `old`. One that is too large already may
+/// still become smaller.
+pub fn fit(new: &Course, old: &Course) -> Fit {
+    if new.check().is_err() {
+        return Fit::Mistaken;
+    }
+    let n = size(new);
+    if n > MOST_COURSE && n > size(old) { Fit::TooLarge } else { Fit::Fits }
+}
+
+fn size(course: &Course) -> usize {
+    struct Count(usize);
+    impl std::io::Write for Count {
+        fn write(&mut self, b: &[u8]) -> std::io::Result<usize> {
+            self.0 += b.len();
+            Ok(b.len())
+        }
+        fn flush(&mut self) -> std::io::Result<()> {
+            Ok(())
+        }
+    }
+    let mut count = Count(0);
+    serde_json::to_writer(&mut count, course).map_or(usize::MAX, |()| count.0)
+}
+
+/// What tells a course from any other.
+pub fn digest(course: &Course) -> String {
+    use sha2::Digest;
+    let bytes = serde_json::to_vec(course).unwrap_or_default();
+    sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect()
+}
+
 /// The same for the course everyone has, which stays one that can be saved.
 fn agreed(patch: &Patch, course: &Arc<Course>) -> Arc<Course> {
     let new = with(patch, course);
-    if Arc::ptr_eq(&new, course) || new.check().is_ok() { new } else { course.clone() }
+    if Arc::ptr_eq(&new, course) || fit(&new, course) == Fit::Fits { new } else { course.clone() }
 }
 
 fn between(a: &Arc<Course>, b: &Arc<Course>) -> Patch {
@@ -71,13 +117,11 @@ impl Shared {
 
     /// The connection is there (again): what others did meanwhile, or, if `at`
     /// is another record than before, all since the course this window has as
-    /// saved, its own edits among them. Returns the course to show.
-    pub fn joined(&mut self, at: Position, saved: Option<Saved>, edits: Vec<Edited>, doc: &Arc<Course>) -> Arc<Course> {
+    /// saved, its own edits among them. Returns the course to show, or `None` if
+    /// what is saved isn't what this window makes of the edits: read it again.
+    pub fn joined(&mut self, at: Position, saved: Option<Saved>, edits: Vec<Edited>, doc: &Arc<Course>) -> Option<Arc<Course>> {
         let doc = self.catch_up(at, edits, doc);
-        if let Some(s) = saved {
-            self.saved(s.revision, s.at.seq);
-        }
-        doc
+        saved.is_none_or(|s| self.saved(s.revision, s.at.seq, s.digest.as_deref())).then_some(doc)
     }
 
     fn catch_up(&mut self, at: Position, edits: Vec<Edited>, doc: &Arc<Course>) -> Arc<Course> {
@@ -113,7 +157,7 @@ impl Shared {
             return None;
         }
         let patch = between(&self.shared, doc);
-        if patch.is_empty() || doc.check().is_err() {
+        if patch.is_empty() || fit(doc, &self.shared) != Fit::Fits {
             return None;
         }
         let id = scormcraft_core::Id::new().to_string();
@@ -128,7 +172,7 @@ impl Shared {
         }
         if let Some((patch, course, id)) = self.sent.take() {
             // As `agreed` has it for the others.
-            if course.check().is_ok() {
+            if fit(&course, &self.shared) == Fit::Fits {
                 self.shared = course;
             }
             self.since.push(Edited { seq, id, patch });
@@ -170,21 +214,27 @@ impl Shared {
         })
     }
 
-    /// Someone saved the course with the edits up to `seq`.
-    pub fn saved(&mut self, revision: u64, seq: u64) {
+    /// Someone saved the course with the edits up to `seq`. `false`, and nothing
+    /// changes, if `sum` says that something else was saved.
+    #[must_use]
+    pub fn saved(&mut self, revision: u64, seq: u64, sum: Option<&str>) -> bool {
         if revision <= self.revision {
-            return;
+            return true;
         }
         let n = self.since.partition_point(|e| e.seq <= seq);
-        if n == self.since.len() {
-            self.base = self.shared.clone();
-            self.since.clear();
-        } else {
-            for e in self.since.drain(..n) {
-                self.base = agreed(&e.patch, &self.base);
-            }
+        let base = if n == self.since.len() { self.shared.clone() } else { self.since[..n].iter().fold(self.base.clone(), |c, e| agreed(&e.patch, &c)) };
+        if sum.is_some_and(|s| s != digest(&base)) {
+            return false;
         }
+        self.since.drain(..n);
+        self.base = base;
         self.revision = revision;
+        true
+    }
+
+    /// Whether `doc` is one that the others can be given.
+    pub fn fit(&self, doc: &Arc<Course>) -> Fit {
+        if Arc::ptr_eq(&self.shared, doc) { Fit::Fits } else { fit(doc, &self.shared) }
     }
 
     /// The course to save, if there are edits that aren't yet. Only what

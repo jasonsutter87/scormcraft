@@ -20,7 +20,7 @@ mod room;
 mod shared;
 
 pub use room::{Away, Closing, Out, Room, Said, To, GRACE_MS, IDLE_MS, LOCK_MS, MAX_PEOPLE, MAX_SOCKETS_EACH};
-pub use shared::{Missed, Shared};
+pub use shared::{digest, fit, Fit, Missed, Shared, MOST_COURSE};
 
 use scormcraft_edit::Patch;
 use serde::{Deserialize, Serialize};
@@ -211,6 +211,10 @@ pub struct Saved {
     pub revision: u64,
     /// With the edits up to here. In another record than before, it was saved without them.
     pub at: Position,
+    /// What was saved, as [`digest`] has it. It is whoever saves that says what
+    /// is in it, and this is how the others can tell.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub digest: Option<String>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

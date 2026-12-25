@@ -16,10 +16,10 @@ const ACTOR = { objectType: 'Agent', account: { homePage: 'https://lms.test', na
 const AU = 'https://lms.test/au/42';
 const REGISTRATION = '760e3480-ba55-4991-94b0-01820dbd23a2';
 
-async function exportCmi5(id: string): Promise<string> {
+async function exportCmi5(id: string, format = 'cmi5'): Promise<string> {
   const f = fixture();
   const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
-  const r = await patiently(() => api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=cmi5`));
+  const r = await patiently(() => api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=${format}`));
   expect(r.ok()).toBeTruthy();
   const dir = mkdtempSync(join(tmpdir(), 'scormcraft-cmi5-'));
   writeFileSync(join(dir, 'pkg.zip'), await r.body());
@@ -221,7 +221,7 @@ test('the learner’s sound choice in the LMS is followed', async ({ page }) => 
   await expect(page.getByTitle('Unmute').first()).toBeVisible();
 });
 
-test('a course shared by link believes nothing a link says of an LMS', async ({ page }) => {
+test('a course shared by link or exported for SCORM believes nothing a link says of an LMS', async ({ page }) => {
   const f = fixture();
   const id = await importCourse(short());
   const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
@@ -229,17 +229,25 @@ test('a course shared by link believes nothing a link says of an LMS', async ({ 
   expect(r.status()).toBe(200);
   const { path } = (await r.json()).publication;
   await api.dispose();
+  const pkg = await exportCmi5(id, 'scorm12');
+  await page.route('https://lms.test/pkg/**', (route) => {
+    const file = join(pkg, decodeURIComponent(new URL(route.request().url()).pathname).replace(/^\/pkg\//, ''));
+    if (!existsSync(file)) return route.fulfill({ status: 404 });
+    return route.fulfill({ status: 200, body: readFileSync(file), contentType: TYPES[extname(file)] ?? 'application/octet-stream' });
+  });
   const asked: string[] = [];
   await page.route('https://evil.test/**', (route) => {
     asked.push(route.request().url());
     return route.fulfill({ status: 200, headers: { 'access-control-allow-origin': '*' }, body: '{"auth-token":"eA=="}' });
   });
   const said = { endpoint: 'https://evil.test/xapi/', actor: JSON.stringify(ACTOR), registration: REGISTRATION, activityId: AU, activity_id: AU };
-  for (const more of [{ fetch: 'https://evil.test/token' }, { auth: 'Basic eA==' }]) {
-    await page.goto(`${path}?${new URLSearchParams({ ...said, ...more })}`);
-    await expect(page.getByText('1 / 2')).toBeVisible();
-    await page.getByRole('button', { name: /^Next/ }).click();
-    await expect(page.getByRole('region', { name: 'Questions' })).toBeVisible();
+  for (const at of [path, 'https://lms.test/pkg/index.html']) {
+    for (const more of [{ fetch: 'https://evil.test/token' }, { auth: 'Basic eA==' }]) {
+      await page.goto(`${at}?${new URLSearchParams({ ...said, ...more })}`);
+      await expect(page.getByText('1 / 2')).toBeVisible();
+      await page.getByRole('button', { name: /^Next/ }).click();
+      await expect(page.getByRole('region', { name: 'Questions' })).toBeVisible();
+    }
   }
   expect(asked).toEqual([]);
 });

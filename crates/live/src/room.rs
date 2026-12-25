@@ -146,6 +146,8 @@ pub struct Room {
     /// The last edit's place, and that of the last one saved.
     at: Position,
     saved: u64,
+    /// The digest of the course as last saved, if known.
+    digest: Option<String>,
     edits: VecDeque<(Edited, usize)>,
     /// What those take together.
     bytes: usize,
@@ -165,6 +167,7 @@ impl Room {
             began: 0,
             at: Position { log: scormcraft_core::Id::new().to_string(), seq: 0 },
             saved: 0,
+            digest: None,
             edits: VecDeque::new(),
             bytes: 0,
             chat: VecDeque::new(),
@@ -213,8 +216,9 @@ impl Room {
         if first { Vec::new() } else { self.begin_again(now) }
     }
 
-    /// The course was saved, with the edits up to `with`, or without them.
-    pub fn was_saved(&mut self, revision: u64, with: Option<Position>, now: u64) -> Vec<Out> {
+    /// The course was saved, with the edits up to `with`, or without them, and
+    /// `digest` is what was.
+    pub fn was_saved(&mut self, revision: u64, with: Option<Position>, digest: Option<String>, now: u64) -> Vec<Out> {
         if revision <= self.revision {
             return Vec::new();
         }
@@ -222,8 +226,9 @@ impl Room {
         match with.filter(|w| w.log == self.at.log && (self.saved..=self.at.seq).contains(&w.seq)) {
             Some(w) => {
                 self.saved = w.seq;
+                self.digest = digest.clone();
                 self.forget_edits();
-                vec![self.say(To::All, "saved", SERVER, payload(&Saved { revision, at: w }), now)]
+                vec![self.say(To::All, "saved", SERVER, payload(&Saved { revision, at: w, digest }), now)]
             }
             None => self.begin_again(now),
         }
@@ -233,10 +238,11 @@ impl Room {
     fn begin_again(&mut self, now: u64) -> Vec<Out> {
         self.at = Position { log: scormcraft_core::Id::new().to_string(), seq: 0 };
         self.saved = 0;
+        self.digest = None;
         self.began = self.revision;
         self.edits.clear();
         self.bytes = 0;
-        let news = Saved { revision: self.revision, at: self.at.clone() };
+        let news = Saved { revision: self.revision, at: self.at.clone(), digest: None };
         vec![self.say(To::All, "saved", SERVER, payload(&news), now)]
     }
 
@@ -451,7 +457,7 @@ impl Room {
         }
         let from = has.filter(|_| !stale).and_then(|h| self.has_up_to(&h));
         let missing = from.map(|from| self.edits.iter().filter(|(e, _)| e.seq > from).map(|(e, _)| e.clone()).collect());
-        let saved = Some(Saved { revision: self.revision, at: Position { log: self.at.log.clone(), seq: self.saved } });
+        let saved = Some(Saved { revision: self.revision, at: Position { log: self.at.log.clone(), seq: self.saved }, digest: self.digest.clone() });
         let chat = self.chat.iter().cloned().collect();
         let welcome = payload(&Welcome { me, users, locks: self.lock_list(), at: self.at.clone(), saved, edits: missing.unwrap_or_default(), stale, chat });
         let mut out = news;
@@ -782,7 +788,7 @@ mod tests {
         assert!(bring(&mut room, 4, "di", mine).stale);
         assert_eq!(room.at.seq, 4);
 
-        room.was_saved(2, None, 2);
+        room.was_saved(2, None, None, 2);
         assert_eq!((room.bytes, room.edits.len()), (0, 0));
     }
 }

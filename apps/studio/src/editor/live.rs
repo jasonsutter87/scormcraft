@@ -15,9 +15,9 @@ use std::sync::Arc;
 
 use dioxus::prelude::*;
 use scormcraft_core::schema::Course;
-use scormcraft_core::{Id, Validate};
+use scormcraft_core::Id;
 use scormcraft_edit::Patch;
-use scormcraft_live::{text_on, Chat, Cursor, Person, Shared, AWAY, MAX_CHAT};
+use scormcraft_live::{text_on, Chat, Cursor, Fit, Person, Shared, AWAY, MAX_CHAT};
 
 use super::icons::Icon;
 use super::{a11y, Doc, SaveState};
@@ -270,7 +270,8 @@ impl Live {
         }
         self.say(Say::Send);
         // With a mistake in it, this window's work stays here (see `Shared`).
-        let sound = doc.course.peek().check().is_ok();
+        let fit = self.shared.peek().fit(&doc.course.peek());
+        let sound = fit == Fit::Fits;
         for _ in 0..100 {
             if !sound || !*self.joined.peek() || *self.too_large.peek() || self.shared.peek().is_sent(&doc.course.peek()) {
                 break;
@@ -291,7 +292,7 @@ impl Live {
                     Ok(saved) => {
                         // Unless the server began again meanwhile, and then this is read anew.
                         if self.shared.peek().at.log == at.log {
-                            self.shared.write().saved(saved.revision, at.seq);
+                            let _ = self.shared.write().saved(saved.revision, at.seq, None);
                             doc.revision.set(saved.revision);
                         }
                         if all_sent(&self) { SaveState::Saved } else { SaveState::Unsaved }
@@ -309,7 +310,11 @@ impl Live {
                 }
             }
         };
-        let state = if state == SaveState::Unsaved && !sound { SaveState::Blocked } else { state };
+        let state = match fit {
+            Fit::Mistaken if state == SaveState::Unsaved => SaveState::Blocked,
+            Fit::TooLarge if state == SaveState::Unsaved => SaveState::Failed(tr("This course is too large to save. Take something out of it, or make it two courses.").to_owned()),
+            _ => state,
+        };
         // Someone else may have saved it all while this was under way.
         let (state, version) = if self.all_saved(doc) { (SaveState::Saved, doc.history.peek().version()) } else { (state, version) };
         if state == SaveState::Saved {
@@ -650,7 +655,8 @@ mod socket {
                         return Some(Ended::MovedOn);
                     }
                     let course = doc.course.peek().clone();
-                    let course = live.shared.write().joined(w.at, w.saved, w.edits, &course);
+                    let shown = live.shared.write().joined(w.at, w.saved, w.edits, &course);
+                    let Some(course) = shown else { return Some(Ended::MovedOn) };
                     live.show(doc, course);
                     live.people.set(w.users.into_iter().map(|p| (p.user_id.clone(), p)).collect());
                     self.locks(w.locks);
@@ -741,7 +747,9 @@ mod socket {
                     let saved = m.read::<Saved>()?;
                     let ours = live.shared.peek().at.log == saved.at.log;
                     if ours {
-                        live.shared.write().saved(saved.revision, saved.at.seq);
+                        if !live.shared.write().saved(saved.revision, saved.at.seq, saved.digest.as_deref()) {
+                            return Some(Ended::MovedOn);
+                        }
                         live.settle(doc);
                     } else if !live.shared.write().begun(&saved) {
                         return Some(Ended::MovedOn);

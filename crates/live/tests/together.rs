@@ -115,7 +115,7 @@ impl World {
                 if hi.stale {
                     return self.read_again(n);
                 }
-                w.doc = w.shared.joined(hi.at, hi.saved, hi.edits, &w.doc);
+                w.doc = w.shared.joined(hi.at, hi.saved, hi.edits, &w.doc).expect("what was saved is what everyone has");
                 w.joined = true;
             }
             _ if !w.joined => {}
@@ -124,7 +124,7 @@ impl World {
             "saved" => {
                 let s: Saved = m.read().unwrap();
                 if s.at.log == w.shared.at.log {
-                    w.shared.saved(s.revision, s.at.seq);
+                    assert!(w.shared.saved(s.revision, s.at.seq, s.digest.as_deref()), "what was saved is what everyone has");
                 } else {
                     self.read_again(n);
                 }
@@ -162,9 +162,12 @@ impl World {
             return;
         }
         let at = Position::from_header(&w.shared.at.header());
+        // As the server reads it.
+        let read: Course = serde_json::from_str(&serde_json::to_string(&*course).unwrap()).unwrap();
+        let sum = Some(digest(&read));
         self.saved = (course, self.saved.1 + 1);
         if let Some(room) = &mut self.room {
-            let out = room.was_saved(self.saved.1, at, self.now);
+            let out = room.was_saved(self.saved.1, at, sum, self.now);
             self.deliver(out);
         }
     }
@@ -318,7 +321,7 @@ fn a_mistake_keeps_nobody_else_from_saving() {
     let at = Position { log: "log".into(), seq: 0 };
     let window = || {
         let mut s = Shared::new(start.clone(), 1);
-        s.joined(at.clone(), None, Vec::new(), &start);
+        s.joined(at.clone(), None, Vec::new(), &start).unwrap();
         s
     };
     let (mut ana, mut bo) = (window(), window());
@@ -346,5 +349,68 @@ fn a_mistake_keeps_nobody_else_from_saving() {
     }
     let since = ana.has().since;
     let mut new = Shared::new(start.clone(), 1);
-    assert_eq!(new.joined(Position { log: "log".into(), seq: 3 }, None, since, &start), ana.to_save().unwrap());
+    assert_eq!(new.joined(Position { log: "log".into(), seq: 3 }, None, since, &start), ana.to_save());
+}
+
+/// Whoever saves says which edits are in it. When they aren't, the others find
+/// out, and what they did goes on what was saved.
+#[test]
+fn a_save_that_leaves_out_what_it_says_it_has_loses_nothing() {
+    let start = World::new(1, 1).saved.0;
+    let named = |n: &str| {
+        let mut c = (*start).clone();
+        c.scenes[0].slides[0].base.name = n.into();
+        Arc::new(c)
+    };
+    let at = |seq| Position { log: "log".into(), seq };
+    let mut ana = Shared::new(start.clone(), 1);
+    ana.joined(at(0), None, Vec::new(), &start).unwrap();
+    let doc = named("Ana");
+    ana.next(&doc).unwrap();
+    ana.placed(1).unwrap();
+    let before = payload(&ana.has());
+
+    // Bo saves the old course, with a change of his, as if hers were in it.
+    let mut old = (*start).clone();
+    old.scenes[0].name = "Bo".into();
+    let old = Arc::new(old);
+    assert!(!ana.saved(2, 1, Some(&digest(&old))));
+    assert_eq!(payload(&ana.has()), before);
+    // The same for one who hears of it on coming back.
+    let news = Saved { revision: 2, at: at(1), digest: Some(digest(&old)) };
+    assert_eq!(ana.joined(at(1), Some(news), Vec::new(), &doc), None);
+    let doc = ana.moved_on(old, 2, &doc).unwrap();
+    assert_eq!((doc.scenes[0].name.as_str(), doc.scenes[0].slides[0].base.name.as_str()), ("Bo", "Ana"));
+    assert!(!ana.is_sent(&doc));
+}
+
+/// Nor does anyone make it larger than can be saved.
+#[test]
+fn a_course_doesnt_grow_past_what_can_be_saved() {
+    let start = World::new(1, 1).saved.0;
+    let block = start.slides().flat_map(|s| s.all_blocks()).find(|b| serde_json::to_value(b).unwrap()["type"] == "text").unwrap().clone();
+    let with = |n: usize| {
+        let mut c = (*start).clone();
+        let mut v = serde_json::to_value(&block).unwrap();
+        v["content"] = json!({ "en": format!("<p>{}</p>", "x".repeat(4_900)) });
+        let big: scormcraft_core::schema::Block = serde_json::from_value(v).unwrap();
+        let slides = c.scenes[0].slides.len();
+        for i in 0..n {
+            let mut slide = c.scenes[0].slides[i % slides].clone();
+            slide.base.id = scormcraft_core::Id::new();
+            slide.base.layers.clear();
+            slide.base.timeline = Default::default();
+            slide.base.triggers.clear();
+            slide.base.blocks = (0..40).map(|_| scormcraft_edit::with_fresh_ids(&big)).collect();
+            c.scenes[0].slides.push(slide);
+        }
+        Arc::new(c)
+    };
+    let (some, more, most) = (with(1), with(80), with(81));
+    assert_eq!(fit(&some, &start), Fit::Fits, "{:?}", some.check());
+    assert!(serde_json::to_string(&*more).unwrap().len() > MOST_COURSE);
+    assert_eq!(fit(&more, &some), Fit::TooLarge);
+    assert_eq!(fit(&more, &most), Fit::Fits, "smaller than it was");
+    let mut s = Shared::new(some, 1);
+    assert!(s.next(&more).is_none());
 }

@@ -425,7 +425,10 @@ mod tests {
     fn only_a_web_address_is_returned_to() {
         assert_eq!(session(json!({ "returnURL": "https://lms.example.com/back" })).return_url.as_deref(), Some("https://lms.example.com/back"));
         assert_eq!(session(json!({ "returnURL": "javascript:alert(1)" })).return_url, None);
-        assert_eq!(session(json!({ "returnURL": "http://lms.example.com/back" })).return_url, None);
+        for no in ["http://lms.example.com/back", "http://localhost:1@evil.example/", "http://localhost.evil.example/"] {
+            assert_eq!(session(json!({ "returnURL": no })).return_url, None, "{no}");
+        }
+        assert!(session(json!({ "returnURL": "http://localhost:8080/back" })).return_url.is_some());
         assert_eq!(Session::parse("{}"), Err(Refused));
     }
 
