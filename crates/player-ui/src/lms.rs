@@ -69,8 +69,10 @@ impl Lms {
     pub fn connect() -> Option<Lms> {
         let window = web_sys::window()?;
         let (api, object) = find_in(&window).or_else(|| {
-            let opener = window.opener().ok()?.dyn_into::<web_sys::Window>().ok()?;
-            find_in(&opener)
+            // Not `dyn_into`: another window's objects are never instances of
+            // this one's `Window`, so it would say that there is no opener.
+            let opener = window.opener().ok().filter(JsValue::is_object)?;
+            find_in(opener.unchecked_ref())
         })?;
         let lms = Lms { backend: Backend::Scorm { api, object }, started_ms: now_ms(), finished: Rc::default(), unsaved: Rc::default() };
         let [init, ..] = lms::api_calls(api);
