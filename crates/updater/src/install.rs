@@ -246,18 +246,28 @@ pub fn relaunch_program(path: &Path) -> Result<(), InstallError> {
 
 // ---- Windows ----------------------------------------------------------------
 
-/// Save the `.msi` where it can be run from. The version only has to be one
-/// that is safe to put in a file name; the file itself gets a fixed name.
+/// Save the `.msi` where it can be run from.
 pub fn save_msi(bytes: &[u8], version: &str) -> Result<PathBuf, InstallError> {
+    save_installer(bytes, version, &[0xD0, 0xCF, 0x11, 0xE0], "msi")
+}
+
+/// Save the setup `.exe` where it can be run from.
+pub fn save_setup(bytes: &[u8], version: &str) -> Result<PathBuf, InstallError> {
+    save_installer(bytes, version, b"MZ", "exe")
+}
+
+/// The version only has to be one that is safe to put in a file name; the file
+/// itself gets a fixed name. `magic` is how a file of its kind starts.
+fn save_installer(bytes: &[u8], version: &str, magic: &[u8], extension: &str) -> Result<PathBuf, InstallError> {
     if !crate::version::is_plain_version(version) {
         return fail("the update's version isn't a plain version number");
     }
-    if !bytes.starts_with(&[0xD0, 0xCF, 0x11, 0xE0]) {
+    if !bytes.starts_with(magic) {
         return fail("the update isn't an installer");
     }
     let dir = std::env::temp_dir().join(format!("scormcraft-update-{}", std::process::id()));
     std::fs::create_dir_all(&dir).map_err(|e| InstallError::Failed(e.to_string()))?;
-    let path = dir.join(format!("SCORMCraft-{version}.msi"));
+    let path = dir.join(format!("SCORMCraft-{version}.{extension}"));
     std::fs::write(&path, bytes).map_err(|e| InstallError::Failed(e.to_string()))?;
     Ok(path)
 }
@@ -282,6 +292,20 @@ pub fn run_msi_after_exit(msi: &Path) -> Result<(), InstallError> {
     #[cfg(not(windows))]
     {
         let _ = msi;
+        fail("installers run on Windows only")
+    }
+}
+
+/// Run the setup `.exe` with no questions. It waits for this process to quit,
+/// replaces the program and starts it again (apps/studio/windows/setup.nsi).
+pub fn run_setup_after_exit(setup: &Path) -> Result<(), InstallError> {
+    #[cfg(windows)]
+    {
+        Command::new(setup).args(["/S", "/UPDATE"]).spawn().map(|_| ()).map_err(|e| InstallError::Failed(format!("couldn't start the installer: {e}")))
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = setup;
         fail("installers run on Windows only")
     }
 }
@@ -547,6 +571,8 @@ mod tests {
     #[test]
     fn msi_must_look_like_an_installer_and_the_browser_only_opens_our_pages() {
         assert!(save_msi(b"MZ not an installer", "1.0.0").is_err());
+        assert!(save_setup(&[0xD0, 0xCF, 0x11, 0xE0], "1.0.0").is_err());
+        assert!(save_setup(b"MZ", "../1.0.0").is_err());
         assert!(open_in_browser("https://evil.example/").is_err());
         assert!(open_in_browser("file:///etc/passwd").is_err());
     }

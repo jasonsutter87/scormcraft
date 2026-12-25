@@ -318,7 +318,8 @@ under "What's new" and a "Later" button. Nothing is installed until you press Re
   automatically" (on by default). Turn it off and the app never checks by itself.
 - **Per system:** the Mac app replaces itself (the old copy is kept until the new one has started); if it runs from a
   disk image or a folder you can't write to, it offers the download instead. Windows runs the new installer when you press
-  Restart. A Linux AppImage replaces itself. A `.deb` install is left to your package manager: the app tells you a new
+  Restart, of the kind you installed with (`.msi` or setup `.exe`). The portable Windows `.zip` tells you a new version is
+  available and links to the download page; unpack it over the old folder. A Linux AppImage replaces itself. A `.deb` or `.rpm` install is left to your package manager: the app tells you a new
   version is available and links to the download page.
 
 How releases are signed, and how to rotate the key, is in [CONTRIBUTING.md](../CONTRIBUTING.md#signing-updates).

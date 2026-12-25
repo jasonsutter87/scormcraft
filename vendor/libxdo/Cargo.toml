@@ -1,0 +1,11 @@
+# Takes the place of the crates.io `libxdo` (see [patch.crates-io] in the workspace's Cargo.toml).
+[package]
+name = "libxdo"
+version = "0.6.0"
+edition = "2021"
+license = "MIT"
+publish = false
+description = "The part of libxdo that muda uses, without the C library"
+
+[dependencies]
+x11rb = { version = "0.13", features = ["xtest"] }
