@@ -1,10 +1,19 @@
 #!/bin/sh
 # scripts/try-rpm.sh dnf|zypper FILE.rpm: installs it in a throwaway container, opens it and removes it.
 set -e
-case $1 in
-  dnf) dnf install -y -q "$2" xorg-x11-server-Xvfb dbus-daemon ;;
-  zypper) zypper -q -n install --allow-unsigned-rpm "$2" xorg-x11-server-Xvfb dbus-1-daemon ;;
-esac
+# Again after a minute, up to five times: the systems' own download servers are sometimes away.
+install() {
+  case $1 in
+    dnf) dnf install -y -q "$2" xorg-x11-server-Xvfb dbus-daemon ;;
+    zypper) zypper -q -n install --allow-unsigned-rpm "$2" xorg-x11-server-Xvfb dbus-1-daemon ;;
+  esac
+}
+tries=1
+until install "$1" "$2"; do
+  [ $tries -lt 5 ] || { echo "FAILED: it can't be installed"; exit 1; }
+  tries=$((tries + 1))
+  sleep 60
+done
 name=$(rpm -qp --qf '%{NAME}' "$2")
 program=$(rpm -ql "$name" | grep '^/usr/bin/' | head -1)
 echo "$name: $program"
