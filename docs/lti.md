@@ -10,7 +10,9 @@ It needs a SCORMCraft server that learners can reach over HTTPS, with
 
 Teachers can pick a course from inside the LMS, without copying a link.
 
-> SCORMCraft has been tested with a stand-in LMS, **not yet with any of these**.
+> SCORMCraft has been tested with **Moodle 5.3** on one computer: opening a
+> course, coming back to it, grades, the class list and picking a course. It has
+> **not yet been tested with Canvas, Blackboard, Brightspace or Schoology**.
 > The addresses given for Canvas and Schoology are from their developer
 > documentation. The menu steps are partly from other tools' setup guides and
 > may differ in your version; the addresses to swap are the same everywhere.
@@ -115,7 +117,8 @@ Canvas's beta and test sites use `sso.beta.` and `sso.test.` addresses.
    authentication request URL, and the access token URL.
 3. For grades and class lists, allow **IMS LTI Assignment and Grade Services**
    and **IMS LTI Names and Role Provisioning** under the tool's services, and
-   let it accept grades.
+   let it accept grades. The class list has names only if **Share launcher's
+   name with tool** is *Always*.
 4. To pick courses, tick **Supports Deep Linking (Content-Item Message)** and give
    the redirect URL as the content selection URL.
 

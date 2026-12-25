@@ -272,12 +272,27 @@ impl Cartridge<'_> {
         let own = self.course.metadata.language.as_str();
         let src = audio.src.iter().find(|(l, _)| l.as_str() == own).or_else(|| audio.src.iter().next()).map(|(_, s)| s.as_str().to_owned());
         if let Some(at) = src.and_then(|s| self.file(&s, base, &mut html.uses)) {
-            let _ = writeln!(html.out, "<p><audio controls src=\"{}\"></audio></p>", escape_html(&at));
+            self.playable(html, base, &at, "audio", "");
         }
         if let Some(script) = self.cx.narration(slide) {
             let title = lookup_player(self.lang, "Transcript");
             let _ = write!(html.out, "<details><summary>{}</summary>\n{}</details>\n", escape_html(title), paragraphs(&script));
         }
+    }
+
+    /// Sound or video, with its controls.
+    fn playable(&self, html: &mut Html, base: &str, at: &str, tag: &str, tracks: &str) {
+        let at = escape_html(at);
+        let player = format!("<{tag} controls src=\"{at}\" style=\"max-width:100%\">{tracks}</{tag}>");
+        let link = format!("<a href=\"{at}\" target=\"_blank\">{}</a>", escape_html(lookup_player(self.lang, "Play")));
+        // In a quiz, Moodle finds the files of links and pictures only: a
+        // player stays silent there, while it makes one of a link. A video
+        // has its player too, for the captions.
+        let _ = match (base.starts_with(FILE_BASE), tag) {
+            (true, "audio") => writeln!(html.out, "<p>{link}</p>"),
+            (true, _) => writeln!(html.out, "<p>{player}<br>{link}</p>"),
+            _ => writeln!(html.out, "<p>{player}</p>"),
+        };
     }
 
     /// Objects in the order a screen reader takes them. Without `words`, only
@@ -307,9 +322,9 @@ impl Cartridge<'_> {
             }
             BlockKind::Video { src, provider, captions, .. } => {
                 let Some(at) = self.file(src.as_str(), base, &mut html.uses) else { return };
-                let at = escape_html(&at);
                 if *provider != VideoProvider::SelfHosted {
                     // An LMS may drop a frame from another site; a link stays.
+                    let at = escape_html(&at);
                     let _ = writeln!(html.out, "<p><a href=\"{at}\" target=\"_blank\" rel=\"noopener noreferrer\">{at}</a></p>");
                     return;
                 }
@@ -320,13 +335,13 @@ impl Cartridge<'_> {
                         let _ = write!(tracks, "<track kind=\"captions\" src=\"{}\" srclang=\"{lang}\" label=\"{lang}\">", escape_html(&at));
                     }
                 }
-                let _ = writeln!(html.out, "<p><video controls src=\"{at}\" style=\"max-width:100%\">{tracks}</video></p>");
+                self.playable(html, base, &at, "video", &tracks);
             }
             BlockKind::Audio { src, voiceover, .. } => {
                 let own = self.course.metadata.language.as_str();
                 let src = voiceover.iter().flatten().find(|(l, _)| l.as_str() == own).map_or(src, |(_, s)| s).clone();
                 if let Some(at) = self.file(src.as_str(), base, &mut html.uses) {
-                    let _ = writeln!(html.out, "<p><audio controls src=\"{}\"></audio></p>", escape_html(&at));
+                    self.playable(html, base, &at, "audio", "");
                 }
             }
             _ if !words => {}
@@ -520,44 +535,70 @@ impl Item {
             field("cc_weighting", &weight.to_string()),
             material("text/html", &self.prompt),
         );
+        // Moodle goes by these names, and refuses the cartridge without them.
+        let name = |i: usize| match (self.profile, i) {
+            ("true_false", 0) => "true".to_owned(),
+            ("true_false", _) => "false".to_owned(),
+            _ => format!("answer_{}", i + 1),
+        };
         if self.choices.is_empty() {
             out.push_str("          <response_str ident=\"response_1\" rcardinality=\"Single\"><render_fib/></response_str>\n");
         } else {
             let how = if self.profile == "multiple_response" { "Multiple" } else { "Single" };
             let _ = writeln!(out, "          <response_lid ident=\"response_1\" rcardinality=\"{how}\"><render_choice>");
             for (i, c) in self.choices.iter().enumerate() {
-                let _ = writeln!(out, "            <response_label ident=\"answer_{}\">{}</response_label>", i + 1, material("text/plain", &c.text));
+                let _ = writeln!(out, "            <response_label ident=\"{}\">{}</response_label>", name(i), material("text/plain", &c.text));
             }
             out.push_str("          </render_choice></response_lid>\n");
         }
         out.push_str("        </presentation>\n        <resprocessing>\n          <outcomes><decvar varname=\"SCORE\" vartype=\"Decimal\" minvalue=\"0\" maxvalue=\"100\"/></outcomes>\n");
-        let equal = |i: usize| format!("<varequal respident=\"response_1\">answer_{}</varequal>", i + 1);
+        let equal = |i: usize| format!("<varequal respident=\"response_1\">{}</varequal>", name(i));
+        let several = self.profile == "multiple_response";
         let mut feedback = String::new();
         let mut say = |id: &str, html: &str| {
-            let _ = writeln!(feedback, "        <itemfeedback ident=\"{id}\">{}</itemfeedback>", material("text/html", html));
+            // Moodle finds the words only inside a `flow_mat`.
+            let _ = writeln!(feedback, "        <itemfeedback ident=\"{id}\"><flow_mat>{}</flow_mat></itemfeedback>", material("text/html", html));
             format!("<displayfeedback feedbacktype=\"Response\" linkrefid=\"{id}\"/>")
         };
-        // The order is the profile's: each answer's own feedback, then what is
-        // right, then what to say to anything else.
-        for (i, c) in self.choices.iter().enumerate() {
-            if let Some(f) = &c.feedback {
-                let _ = writeln!(out, "          <respcondition continue=\"Yes\"><conditionvar>{}</conditionvar>{}</respcondition>", equal(i), say(&format!("answer_{}_fb", i + 1), f));
-            }
-        }
-        let right = if self.choices.is_empty() {
-            let case = if self.case_sensitive { "Yes" } else { "No" };
-            self.accepted.iter().map(|a| format!("<varequal respident=\"response_1\" case=\"{case}\">{}</varequal>", escape(a))).collect::<String>()
-        } else if self.profile == "multiple_response" {
-            let each = self.choices.iter().enumerate().map(|(i, c)| if c.correct { equal(i) } else { format!("<not>{}</not>", equal(i)) });
-            format!("<and>{}</and>", each.collect::<String>())
-        } else {
-            let any: Vec<String> = self.choices.iter().enumerate().filter(|(_, c)| c.correct).map(|(i, _)| equal(i)).collect();
-            if any.len() > 1 { format!("<or>{}</or>", any.concat()) } else { any.concat() }
+        const RIGHT: &str = "<setvar action=\"Set\" varname=\"SCORE\">100</setvar>";
+        let mut rule = |goes_on: &str, when: &str, then: &str| {
+            let _ = writeln!(out, "          <respcondition continue=\"{goes_on}\"><conditionvar>{when}</conditionvar>{then}</respcondition>");
         };
         let praise = self.right.as_ref().map(|f| say("correct_fb", f)).unwrap_or_default();
-        let _ = writeln!(out, "          <respcondition continue=\"No\"><conditionvar>{right}</conditionvar><setvar action=\"Set\" varname=\"SCORE\">100</setvar>{praise}</respcondition>");
-        if let Some(f) = &self.wrong {
-            let _ = writeln!(out, "          <respcondition continue=\"No\"><conditionvar><other/></conditionvar>{}</respcondition>", say("general_incorrect_fb", f));
+        let general = self.wrong.as_ref().map(|f| say("general_incorrect_fb", f)).unwrap_or_default();
+        if !self.choices.is_empty() && !several {
+            // A rule for each answer, with all there is to say to it: its own
+            // feedback, else the question's, as the player has it. Moodle
+            // looks no further than the rule that names the answer.
+            for (i, c) in self.choices.iter().enumerate() {
+                let own = c.feedback.as_ref().map(|f| say(&format!("answer_{}_fb", i + 1), f));
+                match (c.correct, own) {
+                    (true, own) => rule("No", &equal(i), &format!("{RIGHT}{}", own.as_ref().unwrap_or(&praise))),
+                    (false, Some(own)) => rule("No", &equal(i), &own),
+                    (false, None) if !general.is_empty() => rule("No", &equal(i), &general),
+                    (false, None) => {}
+                }
+            }
+        } else {
+            // The order is the profile's: each answer's own feedback, then
+            // what is right.
+            for (i, c) in self.choices.iter().enumerate() {
+                if let Some(f) = &c.feedback {
+                    rule("Yes", &equal(i), &say(&format!("answer_{}_fb", i + 1), f));
+                }
+            }
+            let right = if several {
+                // `case`, as Moodle knows the right answers by it.
+                let each = self.choices.iter().enumerate().map(|(i, c)| if c.correct { equal(i).replacen('>', " case=\"Yes\">", 1) } else { format!("<not>{}</not>", equal(i)) });
+                format!("<and>{}</and>", each.collect::<String>())
+            } else {
+                let case = if self.case_sensitive { "Yes" } else { "No" };
+                self.accepted.iter().map(|a| format!("<varequal respident=\"response_1\" case=\"{case}\">{}</varequal>", escape(a))).collect::<String>()
+            };
+            rule("No", &right, &format!("{RIGHT}{praise}"));
+        }
+        if !general.is_empty() {
+            rule("No", "<other/>", &general);
         }
         let _ = write!(out, "        </resprocessing>\n{feedback}      </item>\n");
     }
@@ -780,6 +821,20 @@ mod tests {
             assert!(items[0].descendants().any(|n| n.attribute("linkrefid") == Some(id)));
         }
         assert!(items[7].descendants().any(|n| n.text().is_some_and(|t| t.contains("Paso 1"))));
+
+        // What Moodle reads a quiz by (its backup/cc/entity11.quiz.class.php).
+        let named = |item: usize, tag: &'static str| items[item].descendants().filter(move |n| n.tag_name().name() == tag);
+        assert!(doc.descendants().filter(|n| n.tag_name().name() == "itemfeedback").all(|f| f.first_element_child().unwrap().tag_name().name() == "flow_mat"));
+        assert_eq!(named(0, "respcondition").map(|r| r.attribute("continue").unwrap()).collect::<Vec<_>>(), ["No", "No", "No"]);
+        assert_eq!(named(0, "respcondition").map(|r| r.descendants().filter_map(|n| n.attribute("linkrefid")).collect::<Vec<_>>()).collect::<Vec<_>>(),
+            [["correct_fb"], ["answer_2_fb"], ["general_incorrect_fb"]]);
+        assert_eq!(named(1, "varequal").filter(|v| v.attribute("case") == Some("Yes")).filter_map(|v| v.text()).collect::<Vec<_>>(), ["answer_1", "answer_3"]);
+        let second = roxmltree::Document::parse(&files["quiz2/assessment.xml"]).unwrap();
+        let told: Vec<_> = second.descendants().filter(|n| n.tag_name().name() == "item").filter(|i| i.descendants().any(|n| n.text() == Some("cc.true_false.v0p1"))).collect();
+        assert!(!told.is_empty());
+        for i in told {
+            assert_eq!(i.descendants().filter(|n| n.tag_name().name() == "response_label").filter_map(|n| n.attribute("ident")).collect::<Vec<_>>(), ["true", "false"]);
+        }
 
         // SCORMCraft's own reader finds the same questions and answers.
         let zip = crate::zip_files(&build(&busy(), &media, None)).unwrap();

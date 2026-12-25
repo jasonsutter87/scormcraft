@@ -1,3 +1,5 @@
+import { tmpdir } from 'os';
+import { join } from 'path';
 import { expect, Page, request, test as base } from '@playwright/test';
 
 /** `test` that fails when the page throws: a crash in the studio (a Rust
@@ -28,7 +30,7 @@ export const test = base.extend<{ crashes: string[]; skin: 'floating' | 'classic
   }, { auto: true }],
 });
 export { expect };
-import { readFileSync } from 'fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'fs';
 import { BASE } from '../playwright.config';
 
 export type Fixture = { tenant: string; token: string; courses: Record<string, string> };
@@ -57,6 +59,17 @@ export async function importCourse(course: object): Promise<string> {
   const f = fixture();
   const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-scormcraft-csrf': '1' } });
   const r = await api.post(`/api/v1/tenants/${f.tenant}/import`, { headers: { 'content-type': 'application/json' }, data: JSON.stringify(course) });
+  if (!r.ok()) throw new Error(`import: ${r.status()} ${await r.text()}`);
+  const id = (await r.json()).course.id;
+  await api.dispose();
+  return id;
+}
+
+/** Import a course file, such as a SCORM package. Returns the course's id. */
+export async function importFile(path: string): Promise<string> {
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}`, 'x-scormcraft-csrf': '1' } });
+  const r = await api.post(`/api/v1/tenants/${f.tenant}/import`, { headers: { 'content-type': 'application/zip' }, data: readFileSync(path) });
   if (!r.ok()) throw new Error(`import: ${r.status()} ${await r.text()}`);
   const id = (await r.json()).course.id;
   await api.dispose();
@@ -112,4 +125,26 @@ export async function panelMenu(page: Page, panel: string, item: string) {
 
 export function slideIds(course: any): string[] {
   return course.course.scenes.flatMap((s: any) => s.slides.map((x: any) => x.id));
+}
+
+/** Export a course. Returns the path of the file. */
+export async function exported(id: string, format: string): Promise<string> {
+  const f = fixture();
+  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
+  const r = await api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=${format}`);
+  expect(r.ok()).toBeTruthy();
+  const zip = join(mkdtempSync(join(tmpdir(), 'scormcraft-scorm-')), `course-${format}.zip`);
+  writeFileSync(zip, await r.body());
+  await api.dispose();
+  return zip;
+}
+
+/** Three slides: a welcome, another, then one true-or-false question. */
+export function short() {
+  const c = sample('customer-service');
+  c.navigation.mode = 'free';
+  const [first, second] = c.scenes;
+  c.scenes = [{ ...first, slides: [first.slides[0], first.slides[1], second.slides[1]] }];
+  for (const s of c.scenes[0].slides) delete s.completionRule;
+  return c;
 }
