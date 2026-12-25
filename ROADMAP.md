@@ -102,7 +102,8 @@ not just uploaded to them, and teams that edit together.
   **Common Cartridge**
   ([#104](https://github.com/jasonsutter87/scormcraft/issues/104)) exports.
 - **Publish to Canvas** from the studio
-  ([#105](https://github.com/jasonsutter87/scormcraft/issues/105)).
+  ([#105](https://github.com/jasonsutter87/scormcraft/issues/105)): not in 0.3.0;
+  it follows once we can test it in Canvas.
 - **An LMS compatibility suite** run before every release
   ([#106](https://github.com/jasonsutter87/scormcraft/issues/106)).
 - **Multi-user authoring** on the self-hosted server: presence and cursors

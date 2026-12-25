@@ -4,7 +4,7 @@ members = ["crates/*", "apps/*"]
 exclude = ["vendor"]
 
 [workspace.package]
-version = "0.2.9"
+version = "0.3.0"
 edition = "2021"
 authors = ["Jason Sutter"]
 license = "MIT"
