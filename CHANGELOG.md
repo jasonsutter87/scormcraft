@@ -19,9 +19,16 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
-- **A SCORM course opened in a window of its own reports to the LMS** (#106). It didn't find the LMS, so no progress or score was saved. Courses shown inside the LMS's page were not affected. Export and upload a course again to fix it.
-- **A SCORM 2004 course opened again after it was finished stays finished** (#106). An LMS that keeps to the standard began a new attempt, and the learner's pass was replaced by "incomplete". They now come back to where they were.
 - **Quizzes in a Common Cartridge are imported** (#104). They were skipped, as a cartridge names a quiz's file in a way the import didn't look at. A cartridge's links to other tools no longer become empty slides.
+
+## [0.2.9] - 2026-12-24
+
+Two fixes for SCORM courses that lost learners' results. Export your SCORM courses again and upload them to the LMS to get them.
+
+### Fixed
+
+- **A SCORM course opened in a window of its own reports to the LMS** (#106). It didn't find the LMS, so no progress or score was saved. Courses shown inside the LMS's page were not affected.
+- **A SCORM 2004 course opened again after it was finished stays finished** (#106). An LMS that keeps to the standard began a new attempt, and the learner's pass was replaced by "incomplete". They now come back to where they were.
 
 ## [0.2.8] - 2026-12-23
 
