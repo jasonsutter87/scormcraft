@@ -77,7 +77,8 @@ SCORMCraft differs from the protocol in three ways, because its server knows who
 connected:
 
 - ids of people, courses and slides are SCORMCraft's own, not ULIDs;
-- a person's id and name come from their sign-in, whatever `hello` says;
+- a person's id and name come from their sign-in, whatever `hello` says. The
+  name is cut at 60 characters, and has a number if someone here has the same;
 - `welcome` also says which slide each person has open.
 
 A pointer that has left the slide is a `cursor` with the gesture `away`.
@@ -101,6 +102,8 @@ Edits are SCORMCraft's own addition:
 - `hello` gives the `revision` the window has, and the edits since then, so
   that nothing is lost if the server was restarted. If they are more than it
   takes, `welcome` says `stale`, and the window puts them on the saved course.
+- An edit has at most 2,000 changes, and a window sends at most 12 a second.
+  The studio saves a larger change without the others, who read the course again.
 - An edit that gives no course, or one that couldn't be saved (over 15 MB, too), is passed over
   by every window. The server doesn't look into edits.
 

@@ -13,6 +13,7 @@ pub struct Notes {
 impl Notes {
     /// Add a note once; repeats are ignored.
     pub fn add(&mut self, note: impl Into<String>) {
+        scormcraft_core::deadline::check();
         let note = note.into();
         if self.list.contains(&note) {
             return;

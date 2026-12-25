@@ -26,7 +26,8 @@ use crate::{Edited, Has, Position, Saved};
 pub struct Shared {
     /// The course as last saved, and the edits everyone has made to it since.
     base: Arc<Course>,
-    since: Vec<Edited>,
+    /// With whether each was taken up: one that doesn't `fit` is passed over.
+    since: Vec<(Edited, bool)>,
     pub revision: u64,
     /// The server's record of edits this follows, and how far.
     pub at: Position,
@@ -94,12 +95,6 @@ pub fn digest(course: &Course) -> String {
     sha2::Sha256::digest(&bytes).iter().map(|b| format!("{b:02x}")).collect()
 }
 
-/// The same for the course everyone has, which stays one that can be saved.
-fn agreed(patch: &Patch, course: &Arc<Course>) -> Arc<Course> {
-    let new = with(patch, course);
-    if Arc::ptr_eq(&new, course) || fit(&new, course) == Fit::Fits { new } else { course.clone() }
-}
-
 fn between(a: &Arc<Course>, b: &Arc<Course>) -> Patch {
     if Arc::ptr_eq(a, b) { Patch::default() } else { Patch::between(a, b) }
 }
@@ -112,7 +107,7 @@ impl Shared {
 
     /// What to say this window has, when it connects.
     pub fn has(&self) -> Has {
-        Has { revision: self.revision, at: self.at.clone(), since: self.since.clone() }
+        Has { revision: self.revision, at: self.at.clone(), since: self.since.iter().map(|(e, _)| e.clone()).collect() }
     }
 
     /// The connection is there (again): what others did meanwhile, or, if `at`
@@ -127,8 +122,11 @@ impl Shared {
     fn catch_up(&mut self, at: Position, edits: Vec<Edited>, doc: &Arc<Course>) -> Arc<Course> {
         if self.at.log != at.log {
             let mine = between(&self.shared, doc);
-            self.shared = edits.iter().fold(self.base.clone(), |c, e| agreed(&e.patch, &c));
-            self.since = edits;
+            self.shared = self.base.clone();
+            self.since.clear();
+            for e in edits {
+                self.take(e);
+            }
             self.sent = None;
             self.at = at;
             return with(&mine, &self.shared);
@@ -171,11 +169,12 @@ impl Shared {
             return Err(Missed);
         }
         if let Some((patch, course, id)) = self.sent.take() {
-            // As `agreed` has it for the others.
-            if fit(&course, &self.shared) == Fit::Fits {
+            // As `take` has it for the others.
+            let fits = fit(&course, &self.shared) == Fit::Fits;
+            if fits {
                 self.shared = course;
             }
-            self.since.push(Edited { seq, id, patch });
+            self.since.push((Edited { seq, id, patch }, fits));
         }
         self.at.seq = seq;
         Ok(())
@@ -195,15 +194,24 @@ impl Shared {
         self.sent = None;
     }
 
+    /// Everyone has this edit.
+    fn take(&mut self, edit: Edited) {
+        let new = with(&edit.patch, &self.shared);
+        let fits = Arc::ptr_eq(&new, &self.shared) || fit(&new, &self.shared) == Fit::Fits;
+        if fits {
+            self.shared = new;
+        }
+        self.since.push((edit, fits));
+    }
+
     /// Someone else's edit. Returns the course to show.
     pub fn received(&mut self, edit: Edited, doc: &Arc<Course>) -> Result<Arc<Course>, Missed> {
         if edit.seq != self.at.seq + 1 {
             return Err(Missed);
         }
-        let new = agreed(&edit.patch, &self.shared);
-        let old = std::mem::replace(&mut self.shared, new);
         self.at.seq = edit.seq;
-        self.since.push(edit);
+        let old = self.shared.clone();
+        self.take(edit);
         Ok(match &mut self.sent {
             None => with(&between(&old, doc), &self.shared),
             Some((patch, course, _)) => {
@@ -221,8 +229,8 @@ impl Shared {
         if revision <= self.revision {
             return true;
         }
-        let n = self.since.partition_point(|e| e.seq <= seq);
-        let base = if n == self.since.len() { self.shared.clone() } else { self.since[..n].iter().fold(self.base.clone(), |c, e| agreed(&e.patch, &c)) };
+        let n = self.since.partition_point(|(e, _)| e.seq <= seq);
+        let base = if n == self.since.len() { self.shared.clone() } else { self.since[..n].iter().filter(|(_, fits)| *fits).fold(self.base.clone(), |c, (e, _)| with(&e.patch, &c)) };
         if sum.is_some_and(|s| s != digest(&base)) {
             return false;
         }

@@ -4,6 +4,7 @@
 //! - `SCORMCRAFT_DB`          SQLite file path (default `scormcraft.db`)
 //! - `SCORMCRAFT_MEDIA_DIR`   where uploaded files are kept (default `media`)
 //! - `SCORMCRAFT_MAX_UPLOAD_MB` largest upload in MiB (default 100)
+//! - `SCORMCRAFT_IMPORT_TIMEOUT_SECS` how long one import may take (default 120)
 //! - `SCORMCRAFT_IMPORTS_PER_MINUTE` course and theme imports one user may make
 //!   a minute (default 10)
 //! - `SCORMCRAFT_UPLOADS_PER_MINUTE` single-file uploads one user may make a
@@ -114,6 +115,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         limits.import_per_user = scormcraft_server::Rate::new(n, std::time::Duration::from_secs(60));
     }
     limits.upload_per_user = scormcraft_server::Rate::new(number("SCORMCRAFT_UPLOADS_PER_MINUTE", 60u32)?, std::time::Duration::from_secs(60));
+    limits.import_time = std::time::Duration::from_secs(number("SCORMCRAFT_IMPORT_TIMEOUT_SECS", 120u64)?.max(1));
     let quota_gb = number("SCORMCRAFT_STORAGE_QUOTA_GB", 10.0f64)?;
     if !quota_gb.is_finite() || quota_gb < 0.0 {
         return Err("SCORMCRAFT_STORAGE_QUOTA_GB: must be 0 (no limit) or more".into());

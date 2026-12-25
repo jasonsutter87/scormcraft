@@ -24,6 +24,14 @@ const KEEP_MOST: usize = 8 * 1024 * 1024;
 /// The most edits a newcomer may bring back after a restart. One with more
 /// puts them on the saved course itself, as one edit.
 const MOST_BROUGHT: usize = 2_000;
+/// Changes in one edit. The studio saves a larger one instead of sending it.
+pub const MOST_CHANGES: usize = 2_000;
+/// Edits a connection may send at once, and then per second: every window has
+/// to make each of them.
+const BURST_EDITS: f64 = 40.0;
+const EDITS_PER_SECOND: f64 = 12.0;
+/// Characters of a name the others see.
+const MOST_NAME: usize = 60;
 /// Bytes of edits a connection may send at once, and then per second.
 const BURST_BYTES: f64 = 8.0 * 1024.0 * 1024.0;
 const BYTES_PER_SECOND: f64 = 512.0 * 1024.0;
@@ -82,6 +90,7 @@ struct Socket {
     edits: bool,
     greeted: bool,
     allowance: f64,
+    edits_left: f64,
     bytes: f64,
     counted: u64,
 }
@@ -126,6 +135,9 @@ impl Said {
             }
             "edit" => patch = message.payload.remove("patch").and_then(|p| serde_json::from_value(p).ok()),
             _ => {}
+        }
+        if since.iter().map(|(e, _)| &e.patch).chain(&patch).any(|p: &Patch| p.0.len() > MOST_CHANGES) {
+            return Err(MALFORMED);
         }
         Ok(Heard { message, has, since, patch })
     }
@@ -198,8 +210,24 @@ impl Room {
                 return Err(Closing(close::VIOLATION, "room full"));
             }
         }
-        self.sockets.insert(socket, Socket { user: user.into(), name: name.into(), edits, greeted: false, allowance: BURST, bytes: BURST_BYTES, counted: now });
+        let name = self.name(user, name);
+        self.sockets.insert(socket, Socket { user: user.into(), name, edits, greeted: false, allowance: BURST, edits_left: BURST_EDITS, bytes: BURST_BYTES, counted: now });
         Ok(())
+    }
+
+    /// `name` as the others see it: short, and not one that somebody here has.
+    fn name(&self, user: &str, name: &str) -> String {
+        if let Some(s) = self.sockets.values().find(|s| s.user == user) {
+            return s.name.clone();
+        }
+        let whole = scormcraft_core::text::clean_name(name);
+        let mut short: String = whole.chars().take(MOST_NAME).collect();
+        if short.len() < whole.len() {
+            short.push('…');
+        }
+        let taken = |n: &str| self.sockets.values().any(|s| s.name.to_lowercase() == n.to_lowercase());
+        let other = (2..).map(|n| format!("{short} ({n})")).find(|n| !taken(n));
+        if taken(&short) { other.unwrap_or(short) } else { short }
     }
 
     /// The course is saved at `revision`, as read when someone came.
@@ -338,6 +366,13 @@ impl Room {
         from.bytes = (from.bytes + earned / PER_SECOND * BYTES_PER_SECOND).min(BURST_BYTES) - said.bytes as f64;
         if from.bytes < 0.0 {
             return Err(Closing(close::FLOODING, "too much at once"));
+        }
+        from.edits_left = (from.edits_left + earned / PER_SECOND * EDITS_PER_SECOND).min(BURST_EDITS);
+        if matches!(&said.what, Ok(h) if h.message.kind == "edit") {
+            from.edits_left -= 1.0;
+            if from.edits_left < 0.0 {
+                return Err(Closing(close::FLOODING, "too many edits"));
+            }
         }
         let (user, name, greeted, edits) = (from.user.clone(), from.name.clone(), from.greeted, from.edits);
 
@@ -704,6 +739,32 @@ mod tests {
         // Twenty a second, as the studio sends them, is fine for good.
         join(&mut room, 2, "bo", 0);
         assert!((0..2_000).all(|n| room.receive(2, &msg("bo", "cursor", json!({"x": 0, "y": 0})), n * 50).is_ok()));
+    }
+
+    #[test]
+    fn edits_come_at_a_pace_and_of_a_size_the_windows_can_make() {
+        let mut room = Room::new("c");
+        join(&mut room, 1, "ana", 0);
+        let edit = |changes: usize| msg("ana", "edit", json!({ "id": "e", "patch": vec![json!({ "do": "unset", "at": [], "key": "x" }); changes] }));
+        // Ten a second, as the studio sends them, is fine for good.
+        assert!((0..500).all(|n| room.receive(1, &edit(1), n * 100).is_ok()));
+        assert!(room.receive(1, &edit(MOST_CHANGES), 60_000).is_ok());
+        assert_eq!(room.receive(1, &edit(MOST_CHANGES + 1), 60_000).unwrap_err().0, close::VIOLATION);
+        let flood = (0..60).find_map(|_| room.receive(1, &edit(1), 70_000).err());
+        assert_eq!(flood.unwrap().0, close::FLOODING);
+    }
+
+    #[test]
+    fn names_are_short_plain_and_not_someone_elses() {
+        let mut room = Room::new("c");
+        let mut name = |socket: u64, user: &str, name: &str| {
+            room.open(socket, user, name, true, 0).unwrap();
+            room.sockets[&socket].name.clone()
+        };
+        assert_eq!(name(1, "ana", "Ana\u{202e}\n Lu"), "Ana Lu");
+        assert_eq!(name(2, "bo", "ana lu"), "ana lu (2)");
+        assert_eq!(name(3, "ana", "Ana Lu"), "Ana Lu", "in another window");
+        assert_eq!(name(4, "cy", &"c".repeat(255)).chars().count(), MOST_NAME + 1);
     }
 
     #[test]

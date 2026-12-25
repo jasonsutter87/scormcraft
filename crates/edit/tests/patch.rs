@@ -1,7 +1,9 @@
 //! Differences between courses, on random edits of real ones.
 
-use scormcraft_core::schema::Course;
+use scormcraft_core::schema::{Block, Course};
+use scormcraft_core::Id;
 use scormcraft_edit::patch::{Edit, Patch};
+use scormcraft_edit::with_fresh_ids;
 use serde_json::{json, Value};
 
 fn samples() -> Vec<Value> {
@@ -304,4 +306,30 @@ fn undo_leaves_other_peoples_work_alone() {
     assert_eq!((p.x, p.y), (321.0, 123.0));
     assert!(h.redo(&mut c).unwrap() && h.redo(&mut c).unwrap());
     assert_eq!(c.scenes[0].slides[0].base.name, "Second 2");
+}
+
+/// Each thing added is looked for in the whole course, in case it moved. That
+/// is one look for all of them, not one each.
+#[test]
+fn many_new_things_in_a_large_course_are_quick() {
+    let mut course = course(&samples()[0]);
+    let block: Block = course.slides().flat_map(|s| s.all_blocks()).next().unwrap().clone();
+    let slide = course.scenes[0].slides[0].clone();
+    for _ in 0..60 {
+        let mut s = slide.clone();
+        s.base.id = Id::new();
+        s.base.layers.clear();
+        s.base.blocks = (0..60).map(|_| with_fresh_ids(&block)).collect();
+        course.scenes[0].slides.push(s);
+    }
+    let mut larger = course.clone();
+    for i in 0..1_500 {
+        larger.scenes[0].slides[1 + i % 60].base.blocks.push(with_fresh_ids(&block));
+    }
+    let patch = Patch::between(&course, &larger);
+    let started = std::time::Instant::now();
+    let done = patch.apply(&course).unwrap();
+    // About 0.5 s in a debug build; a minute with a look for each.
+    assert!(started.elapsed().as_secs() < 10, "took {:?}", started.elapsed());
+    assert!(done.course == larger && done.lost == 0);
 }

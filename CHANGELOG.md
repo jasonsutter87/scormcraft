@@ -21,7 +21,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 ### Fixed
 
 - **The Linux app starts without `libxdo`** (#327). The `.deb` needed that library and didn't say so, and Fedora no longer has the version it wanted.
-- **Hardening for 0.3.0.** Connections to an LMS, editing together, Common Cartridge and cmi5 exports, and the app's updates.
+- **Hardening for 0.3.0.** Connections to an LMS, editing together, Common Cartridge and cmi5 exports, and the app's updates. An import that takes more than two minutes (ten in the app) is stopped, and says so.
 - **Quizzes in a Common Cartridge are imported** (#104). They were skipped, as a cartridge names a quiz's file in a way the import didn't look at. A cartridge's links to other tools no longer become empty slides.
 
 ## [0.2.9] - 2026-12-24
