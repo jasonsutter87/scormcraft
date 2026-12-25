@@ -501,3 +501,29 @@ in your own browser:
 
 It shows whether a course keeps to the standard, not how a particular LMS
 treats it.
+
+### In a real Moodle
+
+`e2e/moodle` runs Moodle 5.3 in Docker (about 4 GB), on this computer only:
+
+    e2e/moodle/up.sh                                          # http://127.0.0.1:8097
+    cd e2e && MOODLE=1 npx playwright test tests/moodle.spec.ts
+    e2e/moodle/up.sh down
+
+`up.sh` starts from nothing each time, and prints the administrator's password. The tests put SCORM 1.2, SCORM 2004 and
+Common Cartridge exports into it and take them as a learner. They also connect
+this server to it with LTI, following `docs/lti.md`. Without `MOODLE=1`
+they are skipped.
+
+What Moodle's import of a cartridge does whatever the file says, so nothing in
+SCORMCraft can change it:
+
+- **It scores every quiz out of four marks**, so all right answers to three
+  questions are 75%. On the quiz's Questions page, change one question's mark
+  and change it back: Moodle then counts them again.
+- **It hides the feedback and the result.** Turn them on in the quiz's settings,
+  under Review options.
+- **A module's name becomes its section's description**, and the section is
+  called "New section".
+- **Points per question are lost**: each counts as one mark.
+- **A video in a question** doesn't play in its player; the link under it does.

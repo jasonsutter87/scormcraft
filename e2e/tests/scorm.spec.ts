@@ -1,33 +1,8 @@
 // SCORM packages in an LMS that keeps to the standard (e2e/lms), as learners
 // use them: passing, failing, coming back, and just closing the window.
-import { request, FrameLocator, Page } from '@playwright/test';
-import { mkdtempSync, writeFileSync } from 'fs';
-import { tmpdir } from 'os';
-import { join } from 'path';
-import { BASE } from '../playwright.config';
+import { FrameLocator, Page } from '@playwright/test';
 import lib from '../lms/lms.cjs';
-import { expect, fixture, importCourse, sample, test } from './helpers';
-
-async function exported(id: string, format: string): Promise<string> {
-  const f = fixture();
-  const api = await request.newContext({ baseURL: BASE, extraHTTPHeaders: { Authorization: `Bearer ${f.token}` } });
-  const r = await api.get(`/api/v1/tenants/${f.tenant}/courses/${id}/export?format=${format}`);
-  expect(r.ok()).toBeTruthy();
-  const zip = join(mkdtempSync(join(tmpdir(), 'scormcraft-scorm-')), `course-${format}.zip`);
-  writeFileSync(zip, await r.body());
-  await api.dispose();
-  return zip;
-}
-
-/** Three slides: a welcome, another, then one true-or-false question. */
-function short() {
-  const c = sample('customer-service');
-  c.navigation.mode = 'free';
-  const [first, second] = c.scenes;
-  c.scenes = [{ ...first, slides: [first.slides[0], first.slides[1], second.slides[1]] }];
-  for (const s of c.scenes[0].slides) delete s.completionRule;
-  return c;
-}
+import { expect, exported, importCourse, short, test } from './helpers';
 
 let lms: any;
 test.beforeEach(async () => { lms = new lib.Lms(); await lms.start(); });
