@@ -489,3 +489,15 @@ PATH=$HOME/.cargo/bin:$PATH cargo build -p scormcraft-studio -p scormcraft-playe
 
 Before changing the course JSON, the SQL schema or the player's resume
 state, read "Long-lived formats" in [ARCHITECTURE.md](../ARCHITECTURE.md).
+
+## A simple LMS to try SCORM packages in
+
+`e2e/lms` is a small LMS with one learner. It holds a course to the SCORM 1.2
+and 2004 rules: a value or a call the standard doesn't allow is refused and
+listed. `e2e/tests/scorm.spec.ts` plays exported courses in it. To try a package
+in your own browser:
+
+    node e2e/lms/run.mjs course-scorm12.zip course-scorm2004.zip
+
+It shows whether a course keeps to the standard, not how a particular LMS
+treats it.

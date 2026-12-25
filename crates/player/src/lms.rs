@@ -179,7 +179,10 @@ pub fn cmi_values(api: Api, p: &Progress) -> Vec<(&'static str, String)> {
             out.push(("cmi.location", p.location.into()));
             out.push(("cmi.suspend_data", p.suspend_data.into()));
             out.push(("cmi.session_time", session_time(api, p.session_ms)));
-            out.push(("cmi.exit", if p.completed { "normal" } else { "suspend" }.into()));
+            // Even when all is done: anything else ends the attempt, and the
+            // next launch would be a new one, whose "incomplete" takes the
+            // place of what the learner had achieved.
+            out.push(("cmi.exit", "suspend".into()));
         }
     }
     out
@@ -346,7 +349,7 @@ mod tests {
         assert_eq!(get(&v, "cmi.success_status"), Some("passed"));
         assert_eq!(get(&v, "cmi.score.raw"), Some("86.67"));
         assert_eq!(get(&v, "cmi.score.scaled"), Some("0.8667"));
-        assert_eq!(get(&v, "cmi.exit"), Some("normal"));
+        assert_eq!(get(&v, "cmi.exit"), Some("suspend"));
 
         let v = cmi_values(Api::Scorm2004, &progress(true, Some(false), Some(0.0)));
         assert_eq!(get(&v, "cmi.success_status"), Some("failed"));
