@@ -77,6 +77,9 @@ pub struct Limits {
     /// Looks by one user for which courses use which files, deleting a file
     /// included. Each one reads the courses saved since the last.
     pub usage_per_user: Rate,
+    /// Times one user joins a course's live room. A newcomer is sent all that
+    /// isn't saved yet.
+    pub live_per_user: Rate,
     /// Files uploaded by one user (single files; imports have their own limit).
     pub upload_per_user: Rate,
     /// Requests to one review link's page, media and comments. Each one reads
@@ -122,6 +125,7 @@ impl Default for Limits {
             import_per_user: Rate::new(10, MINUTE),
             sending_per_user: 2,
             usage_per_user: Rate::new(120, MINUTE),
+            live_per_user: Rate::new(60, MINUTE),
             upload_per_user: Rate::new(60, MINUTE),
             review_view_per_link: Rate::new(120, MINUTE),
             review_view_per_ip: Rate::new(240, MINUTE),
@@ -239,6 +243,7 @@ pub struct Limiters {
     mail_recipient: Limiter,
     import_user: Limiter,
     usage_user: Limiter,
+    live_user: Limiter,
     sending: PerKey,
     /// Looks for files in use, one at a time in each organisation.
     looking: Mutex<HashMap<String, Looking>>,
@@ -320,6 +325,7 @@ impl Limiters {
             mail_recipient: Limiter::new(l.mail_per_recipient),
             import_user: Limiter::new(l.import_per_user),
             usage_user: Limiter::new(l.usage_per_user),
+            live_user: Limiter::new(l.live_per_user),
             sending: PerKey::new(l.sending_per_user),
             looking: Mutex::default(),
             importing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_imports)),
@@ -361,6 +367,11 @@ impl Limiters {
     pub fn import(&self, user: &str) -> ApiResult<OwnedSemaphorePermit> {
         self.import_user.take(user)?;
         self.sending.of(user).try_acquire_owned().map_err(|_| ApiError::RateLimited { retry_after: 5 })
+    }
+
+    /// Before `user` joins a course's live room.
+    pub fn live(&self, user: &str) -> ApiResult<()> {
+        self.live_user.take(user)
     }
 
     /// Before `user` asks which files are in use.

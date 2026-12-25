@@ -54,6 +54,8 @@ const LOGIN_MINUTES: i64 = 10;
 const SESSION_HOURS: i64 = 24;
 /// Longest value an LMS may start a sign-in with.
 const MAX_HINT: usize = 4096;
+/// Most kept of how a sign-in was started, which anyone can do.
+const MAX_LOGIN: usize = 6 * 1024;
 
 // --- Registered LMSs ---------------------------------------------------
 
@@ -62,7 +64,7 @@ fn info(s: &AppState, p: LtiPlatform) -> LtiPlatformInfo {
     LtiPlatformInfo {
         tool_login_url: at("login"),
         tool_launch_url: at("launch"),
-        tool_keys_url: format!("{}{LTI_PATH}keys", s.config.public_url),
+        tool_keys_url: at("keys"),
         ready: p.settings.ready(),
         id: p.id,
         created_at: p.created_at,
@@ -190,6 +192,8 @@ enum Refusal {
     NoCourse,
     NotPublished,
     Busy,
+    /// The organisation has no room for more learners.
+    Full,
     Broken(String),
 }
 
@@ -197,6 +201,7 @@ impl From<StoreError> for Refusal {
     fn from(e: StoreError) -> Self {
         match e {
             StoreError::NotFound => Refusal::Unknown,
+            StoreError::StorageFull { .. } => Refusal::Full,
             e => Refusal::Broken(e.to_string()),
         }
     }
@@ -221,6 +226,7 @@ impl IntoResponse for Refusal {
             Refusal::NoCourse => (StatusCode::NOT_FOUND, "This link doesn’t open a course", "Ask your teacher to check the link in your LMS.".to_owned()),
             Refusal::NotPublished => (StatusCode::NOT_FOUND, "This course isn’t published", "Ask your teacher to publish it in SCORMCraft, then open it again.".to_owned()),
             Refusal::Busy => (StatusCode::TOO_MANY_REQUESTS, "Too many people at once", "Wait a minute, then open the course again.".to_owned()),
+            Refusal::Full => (StatusCode::INSUFFICIENT_STORAGE, "There is no room to keep your progress", "Ask your teacher to tell whoever looks after SCORMCraft that its storage is full.".to_owned()),
             Refusal::Broken(detail) => {
                 tracing::error!(%detail, "an LTI launch failed");
                 (StatusCode::INTERNAL_SERVER_ERROR, "Something went wrong", AGAIN.to_owned())
@@ -314,6 +320,10 @@ pub async fn login_post(s: State<AppState>, ip: ClientIp, id: Path<Id>, req: Res
 async fn start(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(id): Path<Id>, req: Option<LoginRequest>) -> Result<Response, Refusal> {
     s.limits.lti_login.take(&ip).map_err(|_| Refusal::Busy)?;
     let req = req.filter(|r| r.pairs().iter().all(|(_, v)| v.len() <= MAX_HINT)).ok_or(Refusal::Unknown)?;
+    let request = query(&req.pairs());
+    if request.len() > MAX_LOGIN {
+        return Err(Refusal::Unknown);
+    }
     let lms = s.db.lti_platform(&id).await?.settings;
     if !lms.ready() || req.iss != lms.issuer || req.client_id.as_ref().is_some_and(|c| *c != lms.client_id) {
         return Err(Refusal::Unknown);
@@ -321,7 +331,7 @@ async fn start(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(id): Path
     let (state, nonce) = (new_session_token(), new_session_token());
     let hash = token_hash(&state);
     let ends = now() + chrono::Duration::minutes(LOGIN_MINUTES);
-    s.db.start_lti_login(&id, &hash, &LtiLogin { nonce: nonce.clone(), request: query(&req.pairs()) }, ends).await?;
+    s.db.start_lti_login(&id, &hash, &LtiLogin { nonce: nonce.clone(), request }, ends).await?;
     let back = format!("{}{LTI_PATH}{id}/launch", s.config.public_url);
     let mut ask = vec![
         ("scope", "openid"),
@@ -416,7 +426,7 @@ async fn picker(s: &AppState, lms: &LtiPlatform, pick: Pick, cookie: String) -> 
         return Err(Refusal::Launch(LaunchError::Malformed));
     }
     let courses = s.db.published_courses(&lms.tenant_id, MAX_PICKS).await?;
-    let key = s.signing_key().await.map_err(|e| Refusal::Broken(format!("{e:?}")))?;
+    let key = s.signing_key(&lms.id).await.map_err(|e| Refusal::Broken(format!("{e:?}")))?;
     let (issuer, client_id, public_url) = (lms.settings.issuer.clone(), lms.settings.client_id.clone(), s.config.public_url.clone());
     let none = courses.is_empty();
     let write = move || {
@@ -453,10 +463,11 @@ fn course_of(public_url: &str, target: &str) -> Option<Id> {
     Id::try_from(path.split(['?', '#']).next()?.trim_end_matches('/').to_owned()).ok()
 }
 
-/// The public half of the key this server signs with (see `lti_services`).
-pub async fn keys(State(s): State<AppState>, ClientIp(ip): ClientIp) -> ApiResult<Json<Value>> {
+/// The public half of the key this server signs with for one LMS (see
+/// `lti_services`).
+pub async fn keys(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(id): Path<Id>) -> ApiResult<Json<Value>> {
     s.limits.lti_login.take(&ip)?;
-    Ok(Json(serde_json::json!({ "keys": [s.signing_key().await?.public_jwk()] })))
+    Ok(Json(serde_json::json!({ "keys": [s.signing_key(&id).await?.public_jwk()] })))
 }
 
 /// A link meant for an LMS, opened without one.

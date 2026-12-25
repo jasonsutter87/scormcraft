@@ -15,7 +15,7 @@ use axum::http::HeaderMap;
 use axum::response::Response;
 use scormcraft_core::access::{Permission, Role};
 use scormcraft_core::Id;
-use scormcraft_live::{close, Closing, Out, Position, Room, MAX_MESSAGE};
+use scormcraft_live::{close, Closing, Out, Position, Room, Said, MAX_MESSAGE};
 use tokio::sync::mpsc;
 use tokio::time::{interval, Instant};
 
@@ -27,6 +27,8 @@ use crate::AppState;
 const MAX_EACH: usize = 24;
 /// Messages waiting for a connection that reads slowly, before it is dropped.
 const WAITING: usize = 64;
+/// How long a connection may take to accept one message.
+const SLOW: Duration = Duration::from_secs(20);
 const PING: Duration = Duration::from_secs(20);
 /// A connection that hasn't even answered a ping for this long is gone.
 const SILENT: Duration = Duration::from_secs(65);
@@ -118,9 +120,11 @@ struct Seat {
 
 impl Seat {
     fn receive(&self, text: &str) -> Result<(), Closing> {
+        // Before anyone else has to wait.
+        let said = Said::read(text);
         let mut all = self.hub.rooms();
         let Some(open) = all.rooms.get_mut(&self.key) else { return Ok(()) };
-        let out = open.room.receive(self.socket, text, now_ms())?;
+        let out = open.room.hear(self.socket, said, now_ms())?;
         open.deliver(out);
         Ok(())
     }
@@ -178,6 +182,8 @@ pub async fn join(
     if !own_page(&headers, &s.config.public_url) {
         return Err(ApiError::Forbidden("another site's page can't connect"));
     }
+    // Whoever comes is told all there is, so not over and over.
+    s.limits.live(authed.user.id.as_str())?;
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
     if s.db.course_revision(&tenant, &course).await?.is_none() {
         return Err(ApiError::NotFound);
@@ -187,8 +193,14 @@ pub async fn join(
 
 async fn attend(s: AppState, authed: Authed, key: Key, mut ws: WebSocket) {
     if let Err(Closing(code, reason)) = stay(&s, &authed, key, &mut ws).await {
-        let _ = ws.send(Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
+        send(&mut ws, Message::Close(Some(CloseFrame { code, reason: reason.into() }))).await;
     }
+}
+
+/// Whether it went. One that reads nothing would otherwise hold its messages,
+/// and its place in the room, for as long as it likes.
+async fn send(ws: &mut WebSocket, message: Message) -> bool {
+    matches!(tokio::time::timeout(SLOW, ws.send(message)).await, Ok(Ok(())))
 }
 
 /// Until the connection ends; `Err` when it is the server that ends it.
@@ -216,13 +228,13 @@ async fn stay(s: &AppState, authed: &Authed, key: Key, ws: &mut WebSocket) -> Re
             }
             next = queue.recv() => {
                 let text = next.ok_or(Closing(close::OVERLOADED, "reading too slowly"))?;
-                if ws.send(Message::Text(text.as_ref().into())).await.is_err() {
+                if !send(ws, Message::Text(text.as_ref().into())).await {
                     return Ok(());
                 }
             }
             _ = tick.tick() => seat.tick(),
             _ = ping.tick() => {
-                if heard.elapsed() > SILENT || ws.send(Message::Ping(Default::default())).await.is_err() {
+                if heard.elapsed() > SILENT || !send(ws, Message::Ping(Default::default())).await {
                     return Ok(());
                 }
             }

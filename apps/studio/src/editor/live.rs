@@ -269,8 +269,10 @@ impl Live {
             doc.save.set(SaveState::Saving);
         }
         self.say(Say::Send);
+        // With a mistake in it, this window's work stays here (see `Shared`).
+        let sound = doc.course.peek().check().is_ok();
         for _ in 0..100 {
-            if !*self.joined.peek() || *self.too_large.peek() || self.shared.peek().is_sent(&doc.course.peek()) {
+            if !sound || !*self.joined.peek() || *self.too_large.peek() || self.shared.peek().is_sent(&doc.course.peek()) {
                 break;
             }
             scormcraft_platform::sleep(30).await;
@@ -283,7 +285,6 @@ impl Live {
         let state = match course.filter(|_| *self.joined.peek()) {
             None if all_sent(&self) && *self.joined.peek() => SaveState::Saved,
             None => SaveState::Unsaved,
-            Some(course) if course.check().is_err() => SaveState::Blocked,
             Some(course) => {
                 let (tenant, id) = (doc.tenant.peek().clone(), course.id.clone());
                 match crate::api::save_course(&tenant, &id, revision, &course, Some(at.header())).await {
@@ -308,6 +309,7 @@ impl Live {
                 }
             }
         };
+        let state = if state == SaveState::Unsaved && !sound { SaveState::Blocked } else { state };
         // Someone else may have saved it all while this was under way.
         let (state, version) = if self.all_saved(doc) { (SaveState::Saved, doc.history.peek().version()) } else { (state, version) };
         if state == SaveState::Saved {

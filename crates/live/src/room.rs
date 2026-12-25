@@ -1,6 +1,6 @@
 //! The people in one course.
 
-use std::collections::{BTreeMap, VecDeque};
+use std::collections::{BTreeMap, HashSet, VecDeque};
 
 use scormcraft_edit::Patch;
 use serde_json::{Map, Value};
@@ -20,7 +20,10 @@ const MAX_LOCKS_EACH: usize = 500;
 /// Bytes of edits kept for those who were away for a moment, once saved.
 const KEEP_SAVED: usize = 1024 * 1024;
 /// Bytes of edits kept in all, as when the course can't be saved for long.
-const KEEP_MOST: usize = 16 * 1024 * 1024;
+const KEEP_MOST: usize = 8 * 1024 * 1024;
+/// The most edits a newcomer may bring back after a restart. One with more
+/// puts them on the saved course itself, as one edit.
+const MOST_BROUGHT: usize = 2_000;
 /// Bytes of edits a connection may send at once, and then per second.
 const BURST_BYTES: f64 = 8.0 * 1024.0 * 1024.0;
 const BYTES_PER_SECOND: f64 = 512.0 * 1024.0;
@@ -83,6 +86,51 @@ struct Socket {
     counted: u64,
 }
 
+/// A message as it arrived, read. A large one takes a while to read, which is
+/// no business of the room's: it needn't be held meanwhile.
+pub struct Said {
+    bytes: usize,
+    what: Result<Heard, Closing>,
+}
+
+struct Heard {
+    message: Envelope,
+    /// In `hello`: what they have, without the edits, which come with their size.
+    has: Option<Has>,
+    since: Vec<(Edited, usize)>,
+    /// In `edit`.
+    patch: Option<Patch>,
+}
+
+const MALFORMED: Closing = Closing(close::VIOLATION, "malformed message");
+
+impl Said {
+    pub fn read(text: &str) -> Self {
+        Said { bytes: text.len(), what: Self::heard(text) }
+    }
+
+    fn heard(text: &str) -> Result<Heard, Closing> {
+        let mut message: Envelope = serde_json::from_str(text).map_err(|_| MALFORMED)?;
+        if message.proto != PROTO || message.v < VERSION || (!matches!(message.kind.as_str(), "edit" | "hello") && text.len() > MAX_SMALL) {
+            return Err(MALFORMED);
+        }
+        let (mut has, mut since, mut patch) = (None::<Has>, Vec::new(), None);
+        match message.kind.as_str() {
+            "hello" => {
+                has = message.read();
+                for e in has.as_mut().map(|h| std::mem::take(&mut h.since)).unwrap_or_default() {
+                    let size = serde_json::to_string(&e).map_or(0, |s| s.len());
+                    since.push((e, size));
+                }
+                message.payload.retain(|k, _| k == "color");
+            }
+            "edit" => patch = message.payload.remove("patch").and_then(|p| serde_json::from_value(p).ok()),
+            _ => {}
+        }
+        Ok(Heard { message, has, since, patch })
+    }
+}
+
 /// One course's room.
 pub struct Room {
     id: String,
@@ -99,6 +147,8 @@ pub struct Room {
     at: Position,
     saved: u64,
     edits: VecDeque<(Edited, usize)>,
+    /// What those take together.
+    bytes: usize,
     /// What was said, for as long as someone is here.
     chat: VecDeque<Chat>,
 }
@@ -116,6 +166,7 @@ impl Room {
             at: Position { log: scormcraft_core::Id::new().to_string(), seq: 0 },
             saved: 0,
             edits: VecDeque::new(),
+            bytes: 0,
             chat: VecDeque::new(),
         }
     }
@@ -184,19 +235,20 @@ impl Room {
         self.saved = 0;
         self.began = self.revision;
         self.edits.clear();
+        self.bytes = 0;
         let news = Saved { revision: self.revision, at: self.at.clone() };
         vec![self.say(To::All, "saved", SERVER, payload(&news), now)]
     }
 
     fn forget_edits(&mut self) {
-        let mut kept: usize = self.edits.iter().map(|(_, n)| n).sum();
-        while kept > KEEP_SAVED && self.edits.front().is_some_and(|(e, _)| e.seq <= self.saved) {
-            kept -= self.edits.pop_front().map_or(0, |(_, n)| n);
+        while self.bytes > KEEP_SAVED && self.edits.front().is_some_and(|(e, _)| e.seq <= self.saved) {
+            self.bytes -= self.edits.pop_front().map_or(0, |(_, n)| n);
         }
     }
 
-    /// What someone who has `has` is missing, or `None` if it can't be told.
-    fn missing(&self, has: &Has) -> Option<Vec<Edited>> {
+    /// The number of the last edit in what someone has, or `None` if it can't
+    /// be told what they are missing.
+    fn has_up_to(&self, has: &Has) -> Option<u64> {
         let from = if has.at.log == self.at.log && has.at.seq <= self.at.seq {
             has.at.seq
         } else if has.revision == self.revision {
@@ -208,7 +260,7 @@ impl Room {
         };
         // The oldest kept must be no later than the first one missing.
         let oldest = self.edits.front().map_or(self.at.seq + 1, |(e, _)| e.seq);
-        (oldest <= from + 1).then(|| self.edits.iter().filter(|(e, _)| e.seq > from).map(|(e, _)| e.clone()).collect())
+        (oldest <= from + 1).then_some(from)
     }
 
     /// A connection closed.
@@ -265,6 +317,11 @@ impl Room {
 
     /// A message arrived.
     pub fn receive(&mut self, socket: u64, text: &str, now: u64) -> Result<Vec<Out>, Closing> {
+        self.hear(socket, Said::read(text), now)
+    }
+
+    /// The same, for one that has been read.
+    pub fn hear(&mut self, socket: u64, said: Said, now: u64) -> Result<Vec<Out>, Closing> {
         let Some(from) = self.sockets.get_mut(&socket) else { return Ok(Vec::new()) };
         let earned = now.saturating_sub(from.counted) as f64 / 1000.0 * PER_SECOND;
         from.counted = now;
@@ -272,17 +329,14 @@ impl Room {
         if from.allowance < 0.0 {
             return Err(Closing(close::FLOODING, "too many messages"));
         }
-        from.bytes = (from.bytes + earned / PER_SECOND * BYTES_PER_SECOND).min(BURST_BYTES) - text.len() as f64;
+        from.bytes = (from.bytes + earned / PER_SECOND * BYTES_PER_SECOND).min(BURST_BYTES) - said.bytes as f64;
         if from.bytes < 0.0 {
             return Err(Closing(close::FLOODING, "too much at once"));
         }
         let (user, name, greeted, edits) = (from.user.clone(), from.name.clone(), from.greeted, from.edits);
 
-        let malformed = Closing(close::VIOLATION, "malformed message");
-        let m: Envelope = serde_json::from_str(text).map_err(|_| malformed)?;
-        if m.proto != PROTO || m.v < VERSION || (!matches!(m.kind.as_str(), "edit" | "hello") && text.len() > MAX_SMALL) {
-            return Err(malformed);
-        }
+        let malformed = MALFORMED;
+        let Heard { message: m, has, since, patch } = said.what?;
         if m.room != self.id {
             return Err(Closing(close::VIOLATION, "another room's message"));
         }
@@ -298,7 +352,7 @@ impl Room {
             if m.kind != "hello" {
                 return Err(Closing(close::VIOLATION, "say hello first"));
             }
-            return Ok(self.hello(socket, &user, &name, &m, now));
+            return Ok(self.hello(socket, &user, &name, &m, has, since, now));
         }
         if m.kind == "hello" {
             return Err(Closing(close::VIOLATION, "said hello twice"));
@@ -331,9 +385,9 @@ impl Room {
                 out.push(news);
             }
             "edit" if edits => {
-                let patch: Patch = m.payload.get("patch").and_then(|p| serde_json::from_value(p.clone()).ok()).ok_or(malformed)?;
+                let patch = patch.ok_or(malformed)?;
                 let id = m.payload.get("id").and_then(Value::as_str).filter(|i| i.len() <= 64).unwrap_or_default().to_owned();
-                out.extend(self.edit(socket, &user, id, patch, text.len(), now));
+                out.extend(self.edit(socket, &user, id, patch, said.bytes, now));
             }
             "grab" if edits => {
                 let what: Objects = m.read().ok_or(malformed)?;
@@ -360,7 +414,8 @@ impl Room {
         Ok(out)
     }
 
-    fn hello(&mut self, socket: u64, user: &str, name: &str, m: &Envelope, now: u64) -> Vec<Out> {
+    #[allow(clippy::too_many_arguments)]
+    fn hello(&mut self, socket: u64, user: &str, name: &str, m: &Envelope, has: Option<Has>, since: Vec<(Edited, usize)>, now: u64) -> Vec<Out> {
         if let Some(s) = self.sockets.get_mut(&socket) {
             s.greeted = true;
         }
@@ -380,19 +435,22 @@ impl Room {
         let woke = std::mem::take(&mut member.idle);
         let me = self.person(user).expect("just added");
         let users = self.people.keys().filter(|u| *u != user).filter_map(|u| self.person(u)).collect();
-        let has: Option<Has> = m.read();
         let mut news = Vec::new();
+        let mut stale = has.as_ref().is_some_and(|h| self.has_up_to(h).is_none());
         // Edits from before a restart that nobody has brought back yet.
-        if let Some(has) = has.as_ref().filter(|h| h.at.log != self.at.log && self.sockets.get(&socket).is_some_and(|s| s.edits) && self.missing(h).is_some()) {
-            for e in &has.since {
-                if !e.id.is_empty() && !self.edits.iter().any(|(known, _)| known.id == e.id) {
-                    let size = serde_json::to_string(e).map_or(0, |s| s.len());
-                    news.push(self.place(socket, user, e.id.clone(), e.patch.clone(), size, now));
-                }
+        let brings = has.as_ref().is_some_and(|h| h.at.log != self.at.log) && self.sockets.get(&socket).is_some_and(|s| s.edits);
+        if brings && !stale {
+            let mut known: HashSet<String> = self.edits.iter().map(|(e, _)| e.id.clone()).collect();
+            let new: Vec<_> = since.into_iter().filter(|(e, _)| !e.id.is_empty() && known.insert(e.id.clone())).collect();
+            let size: usize = new.iter().map(|(_, n)| n).sum();
+            // What can't be taken as it is, they put on the saved course themselves.
+            stale = new.len() > MOST_BROUGHT || self.bytes + size > KEEP_MOST || new.iter().any(|(e, _)| self.held(&e.patch, user).is_some());
+            if !stale {
+                news.extend(new.into_iter().map(|(e, size)| self.place(socket, user, e.id, e.patch, size, now)));
             }
         }
-        let missing = has.map_or(Some(Vec::new()), |has| self.missing(&has));
-        let stale = missing.is_none();
+        let from = has.filter(|_| !stale).and_then(|h| self.has_up_to(&h));
+        let missing = from.map(|from| self.edits.iter().filter(|(e, _)| e.seq > from).map(|(e, _)| e.clone()).collect());
         let saved = Some(Saved { revision: self.revision, at: Position { log: self.at.log.clone(), seq: self.saved } });
         let chat = self.chat.iter().cloned().collect();
         let welcome = payload(&Welcome { me, users, locks: self.lock_list(), at: self.at.clone(), saved, edits: missing.unwrap_or_default(), stale, chat });
@@ -406,10 +464,15 @@ impl Room {
         out
     }
 
+    /// Who else holds something this changes.
+    fn held(&self, patch: &Patch, user: &str) -> Option<String> {
+        patch.touches(None).iter().find_map(|o| self.locks.get(o).filter(|(h, _)| h != user)).map(|(h, _)| h.clone())
+    }
+
     /// Give an edit its place, and everyone the edit.
     fn edit(&mut self, socket: u64, user: &str, id: String, patch: Patch, size: usize, now: u64) -> Vec<Out> {
-        let holder = patch.touches(None).iter().find_map(|o| self.locks.get(o).filter(|(h, _)| h != user)).map(|(h, _)| h.clone());
-        let full = self.edits.iter().map(|(_, n)| n).sum::<usize>() + size > KEEP_MOST;
+        let holder = self.held(&patch, user);
+        let full = self.bytes + size > KEEP_MOST;
         if holder.is_some() || full {
             return vec![self.say(To::Socket(socket), "placed", SERVER, payload(&Placed { seq: None, holder }), now)];
         }
@@ -423,6 +486,7 @@ impl Room {
         let edited = Edited { seq: self.at.seq, id, patch };
         let news = payload(&edited);
         self.edits.push_back((edited, size));
+        self.bytes += size;
         self.forget_edits();
         self.say(To::Rest(socket), "edit", user, news, now)
     }
@@ -686,5 +750,39 @@ mod tests {
             assert_eq!(room.receive(1, &m, 0), Ok(vec![]));
         }
         assert!(room.locks.is_empty() && room.at.seq == 0);
+    }
+
+    fn edits(n: usize, block: &str) -> Vec<Value> {
+        let edit = |i: usize| json!({ "seq": i + 1, "id": format!("e{i}"), "patch": [{ "do": "set", "at": ["scenes", { "id": "s" }, "slides", { "id": "l" }, "blocks", { "id": block }], "key": "name", "value": "x" }] });
+        (0..n).map(edit).collect()
+    }
+
+    #[test]
+    fn edits_from_before_a_restart_are_taken_once_and_not_without_end() {
+        let bring = |room: &mut Room, socket: u64, user: &str, since: Vec<Value>| {
+            room.open(socket, user, user, true, 0).unwrap();
+            room.found(1, 0);
+            let out = room.receive(socket, &msg(user, "hello", json!({ "revision": 1, "at": { "log": "old", "seq": 9 }, "since": since })), 0).unwrap();
+            out.into_iter().find(|o| o.message.kind == "welcome").unwrap().message.read::<Welcome>().unwrap()
+        };
+        let mut room = Room::new("c");
+        let twice = [edits(3, "b"), edits(3, "b")].concat();
+        let hi = bring(&mut room, 1, "ana", twice);
+        assert_eq!((hi.stale, hi.edits.len(), room.at.seq), (false, 3, 3));
+        // Someone who has the same ones too.
+        let hi = bring(&mut room, 2, "bo", edits(4, "b"));
+        assert_eq!((hi.stale, hi.edits.len(), room.at.seq), (false, 4, 4));
+        assert_eq!(room.bytes, room.edits.iter().map(|(_, n)| n).sum::<usize>());
+
+        // More than it takes, or what another holds: they do it themselves.
+        let hi = bring(&mut room, 3, "cy", (0..=MOST_BROUGHT).map(|i| json!({ "seq": i, "id": format!("c{i}"), "patch": [] })).collect());
+        assert_eq!((hi.stale, hi.edits.len(), room.at.seq), (true, 0, 4));
+        room.receive(1, &msg("ana", "grab", json!({ "object": "held" })), 1).unwrap();
+        let mine = edits(1, "held").into_iter().map(|mut e| { e["id"] = json!("d"); e }).collect();
+        assert!(bring(&mut room, 4, "di", mine).stale);
+        assert_eq!(room.at.seq, 4);
+
+        room.was_saved(2, None, 2);
+        assert_eq!((room.bytes, room.edits.len()), (0, 0));
     }
 }

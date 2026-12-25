@@ -29,8 +29,9 @@ Teachers can pick a course from inside the LMS, without copying a link.
    | Redirect URL | Redirection URI, launch URL, callback |
    | Public keyset URL | JWK URL, keyset URL, JWKS |
 
-   The keyset holds the public key SCORMCraft signs its own requests with, to
-   send grades and read class lists.
+   The addresses are this connection's own: each LMS you add has others. The
+   keyset holds the public key SCORMCraft signs its requests to that LMS with,
+   to send grades and read class lists.
 3. Copy back what the LMS gives you: its issuer, a client ID, its
    authentication request URL, its public keyset URL and a deployment ID.
    For grades and class lists, also fill in its access token URL. Save, and the

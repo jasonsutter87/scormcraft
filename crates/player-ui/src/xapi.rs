@@ -75,10 +75,17 @@ async fn cmi5_start(request: cmi5::Request) -> Result<XapiStart, cmi5::Refused> 
     Ok(XapiStart { launch, state, cmi5: Some(Cmi5 { session, record, preferences }) })
 }
 
+/// The launch says who the learner is. With their cookies too, a made-up
+/// launch could have the browser do things in an LMS in their name.
+fn no_cookies(init: &RequestInit) {
+    let _ = js_sys::Reflect::set(init, &"credentials".into(), &"omit".into());
+}
+
 /// What a cmi5 `fetch` address answers. It takes a bare POST.
 async fn post_for_token(url: &str) -> Option<String> {
     let init = RequestInit::new();
     init.set_method("POST");
+    no_cookies(&init);
     if let Some(signal) = give_up() {
         let _ = js_sys::Reflect::set(&init, &"signal".into(), &signal);
     }
@@ -504,6 +511,7 @@ pub(crate) fn give_up() -> Option<JsValue> {
 async fn fetch(launch: &Launch, method: &str, url: &str, body: Option<(&str, &str)>) -> Result<Response, Sending> {
     let init = RequestInit::new();
     init.set_method(method);
+    no_cookies(&init);
     // web-sys keeps `keepalive` behind its unstable APIs; it is a plain field.
     if body.is_none_or(|(_, text)| text.len() < MAX_KEEPALIVE) {
         let _ = js_sys::Reflect::set(&init, &"keepalive".into(), &JsValue::TRUE);

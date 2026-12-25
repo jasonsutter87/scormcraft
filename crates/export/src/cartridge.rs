@@ -18,7 +18,7 @@ use scormcraft_i18n::{fill, lookup_player, Lang};
 
 use crate::manifest::{escape, href};
 use crate::review_doc::{clean, escape_html, Cx, Labels};
-use crate::{Files, SOURCE_MEDIA_DIR};
+use crate::{ExportError, Files, SOURCE_MEDIA_DIR};
 
 /// Stands before a path in a quiz's words: the folder the quiz's file is in.
 const FILE_BASE: &str = "$IMS-CC-FILEBASE$";
@@ -26,10 +26,14 @@ const FILE_BASE: &str = "$IMS-CC-FILEBASE$";
 const UP: &str = "../";
 /// The most a question can weigh in a cartridge, which takes whole numbers.
 const MAX_WEIGHT: f64 = 99.0;
+/// The most bytes of questions in a cartridge. One question can become 50, each
+/// with all the answers and what the slide says, so a course far from large
+/// could make a file no LMS would take.
+const MOST_ASKED: usize = 32 * 1024 * 1024;
 
 /// The cartridge's files, the manifest among them. `link` is where an LMS
 /// opens the course itself by LTI, if it can.
-pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>>, link: Option<&str>) -> Vec<(String, Vec<u8>)> {
+pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>>, link: Option<&str>) -> Result<Vec<(String, Vec<u8>)>, ExportError> {
     let labels = Labels::default();
     let language = course.metadata.language.as_str();
     let mut c = Cartridge {
@@ -41,6 +45,7 @@ pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>
         packed: HashMap::new(),
         resources: String::new(),
         pages: 0,
+        asked: 0,
     };
     c.cx.start_again();
     let title = Some(c.cx.text(&course.metadata.title)).filter(|t| !t.is_empty()).unwrap_or_else(|| "Course".into());
@@ -77,6 +82,9 @@ pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>
             if before == 0 && !quiz.items.is_empty() {
                 quiz_at = Some(items.len());
             }
+        }
+        if c.asked > MOST_ASKED {
+            return Err(ExportError::TooLarge);
         }
         let name = Some(clean(&scene.name)).filter(|n| !n.is_empty()).unwrap_or_else(|| title.clone());
         if let Some(at) = quiz_at {
@@ -116,7 +124,7 @@ pub(crate) fn build(course: &Course, media: &dyn Fn(&MediaSrc) -> Option<Vec<u8>
     let mut files = c.files.0;
     // First, where readers expect it.
     files.insert(0, (crate::manifest::PATH.to_owned(), manifest.into_bytes()));
-    files
+    Ok(files)
 }
 
 struct Cartridge<'a> {
@@ -130,6 +138,8 @@ struct Cartridge<'a> {
     packed: HashMap<String, Option<(usize, String)>>,
     resources: String,
     pages: usize,
+    /// Bytes of questions so far.
+    asked: usize,
 }
 
 /// Words and pictures as HTML, and the numbers of the files they show.
@@ -423,6 +433,19 @@ impl Cartridge<'_> {
         let right = self.feedback(quiz, slide, own.and_then(|f| f.correct.as_ref()), own.and_then(|f| f.correct_layer.as_ref()));
         let wrong = self.feedback(quiz, slide, own.and_then(|f| f.incorrect.as_ref()), own.and_then(|f| f.incorrect_layer.as_ref()));
         let prompt = self.cx.text(&q.base.prompt);
+        let all = |texts: Vec<&LocalizedString>| texts.into_iter().map(|t| self.cx.text(t).len()).sum::<usize>();
+        // How many are made of it, and what each has to pick from.
+        let (parts, answers) = match &q.kind {
+            QuestionKind::Matching { pairs } => (pairs.len(), all(pairs.iter().map(|p| &p.matches).collect())),
+            QuestionKind::DragDrop { items, zones } => (items.len(), all(zones.iter().map(|z| &z.label).collect())),
+            QuestionKind::Sequence { steps } => (steps.len(), all(steps.iter().map(|s| &s.text).collect())),
+            _ => (1, 0),
+        };
+        let each = stem.out.len() + prompt.len() + answers + [&right, &wrong].into_iter().flatten().map(String::len).sum::<usize>();
+        self.asked = self.asked.saturating_add(parts.saturating_mul(each));
+        if self.asked > MOST_ASKED {
+            return;
+        }
         let item = |title: String, profile, prompt: &str, choices, points| Item {
             title,
             profile,
@@ -748,7 +771,7 @@ mod tests {
     }
 
     fn made(course: &Course) -> HashMap<String, String> {
-        build(course, &media, None).into_iter().map(|(p, b)| (p, String::from_utf8_lossy(&b).into_owned())).collect()
+        build(course, &media, None).unwrap().into_iter().map(|(p, b)| (p, String::from_utf8_lossy(&b).into_owned())).collect()
     }
 
     #[test]
@@ -767,7 +790,7 @@ mod tests {
 
     #[test]
     fn the_manifest_names_every_file_once_and_only_what_is_there() {
-        let list = build(&busy(), &media, None);
+        let list = build(&busy(), &media, None).unwrap();
         assert_eq!(list[0].0, "imsmanifest.xml");
         let files: HashSet<String> = list.iter().skip(1).map(|(p, _)| p.replace(' ', "%20")).collect();
         let xml = String::from_utf8(list[0].1.clone()).unwrap();
@@ -785,7 +808,7 @@ mod tests {
     #[test]
     fn a_course_an_lms_can_open_is_linked_first() {
         let url = "https://sc.example/lti/course/1?a=1&b=2";
-        let made = |url| build(&busy(), &media, Some(url));
+        let made = |url| build(&busy(), &media, Some(url)).unwrap();
         let files: HashMap<String, String> = made(url).into_iter().map(|(p, b)| (p, String::from_utf8_lossy(&b).into_owned())).collect();
         let link = roxmltree::Document::parse(&files["link/course.xml"]).unwrap();
         let text = |name: &str| link.descendants().find(|n| n.tag_name().name() == name).and_then(|n| n.text());
@@ -799,7 +822,7 @@ mod tests {
 
         // Brought back into SCORMCraft it is the same course as without it.
         let slides = |files| scormcraft_scorm::import(&crate::zip_files(files).unwrap()).unwrap().course.slides().map(|s| s.base.name.clone()).collect::<Vec<_>>();
-        assert_eq!(slides(&made(url)), slides(&build(&busy(), &media, None)));
+        assert_eq!(slides(&made(url)), slides(&build(&busy(), &media, None).unwrap()));
     }
 
     #[test]
@@ -837,7 +860,7 @@ mod tests {
         }
 
         // SCORMCraft's own reader finds the same questions and answers.
-        let zip = crate::zip_files(&build(&busy(), &media, None)).unwrap();
+        let zip = crate::zip_files(&build(&busy(), &media, None).unwrap()).unwrap();
         let back = scormcraft_scorm::import(&zip).unwrap();
         let questions: Vec<&Question> = back.course.slides().filter_map(|s| match &s.kind { SlideKind::Quiz { question } => Some(question), _ => None }).collect();
         assert_eq!(questions.len(), 11, "{:?}", back.course.slides().map(|s| &s.base.name).collect::<Vec<_>>());
@@ -883,11 +906,23 @@ mod tests {
             courses.push((name.to_owned(), Course::decode(example(name)).unwrap()));
         }
         for (name, course) in courses {
-            for (path, bytes) in build(&course, &|_| Some(b"x".to_vec()), None) {
+            for (path, bytes) in build(&course, &|_| Some(b"x".to_vec()), None).unwrap() {
                 let to = dir.join(&name).join(path);
                 std::fs::create_dir_all(to.parent().unwrap()).unwrap();
                 std::fs::write(to, bytes).unwrap();
             }
         }
+    }
+
+    #[test]
+    fn questions_that_multiply_without_end_are_refused() {
+        let mut v = serde_json::to_value(busy()).unwrap();
+        let long = "x".repeat(4_000);
+        let pairs = |n: usize| (0..n).map(|i| json!({ "id": Id::new().to_string(), "prompt": { "es": "?" }, "match": { "es": format!("{i} {long}") } })).collect::<Vec<_>>();
+        let ask = |n: usize| (0..n).map(|_| json!({ "id": Id::new().to_string(), "type": "matching", "prompt": { "es": "Une" }, "pairs": pairs(50) })).collect::<Vec<_>>();
+        v["questionPools"][0]["questions"] = json!(ask(2));
+        assert!(build(&Course::decode(v.clone()).unwrap(), &media, None).is_ok());
+        v["questionPools"][0]["questions"] = json!(ask(4));
+        assert!(matches!(build(&Course::decode(v).unwrap(), &media, None), Err(ExportError::TooLarge)));
     }
 }
