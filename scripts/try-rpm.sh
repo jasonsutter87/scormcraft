@@ -3,7 +3,7 @@
 set -e
 case $1 in
   dnf) dnf install -y -q "$2" xorg-x11-server-Xvfb dbus-daemon ;;
-  zypper) zypper -q -n install --allow-unsigned-rpm "$2" xorg-x11-server-Xvfb dbus-1 ;;
+  zypper) zypper -q -n install --allow-unsigned-rpm "$2" xorg-x11-server-Xvfb dbus-1-daemon ;;
 esac
 name=$(rpm -qp --qf '%{NAME}' "$2")
 program=$(rpm -ql "$name" | grep '^/usr/bin/' | head -1)
@@ -13,7 +13,7 @@ Xvfb :9 -screen 0 1280x800x24 >/dev/null 2>&1 &
 export DISPLAY=:9 HOME=/tmp/home XDG_DATA_HOME=/tmp/home/data WEBKIT_DISABLE_SANDBOX_THIS_IS_DANGEROUS=1
 mkdir -p "$XDG_DATA_HOME"
 sleep 2
-dbus-run-session "$program" > /tmp/log 2>&1 &
+$(command -v dbus-run-session) "$program" > /tmp/log 2>&1 &
 app=$!
 sleep 12
 kill -0 $app 2>/dev/null || { echo "FAILED: it closed by itself"; cat /tmp/log; exit 1; }
