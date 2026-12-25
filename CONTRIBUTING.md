@@ -97,9 +97,9 @@ the `update-keys.txt` change. Until then the file holds a placeholder key: the a
 the release workflow and `scripts/release-mac.sh` refuse to publish. Back the key and passphrase up in a password
 manager: if they are lost, no update can be signed again and everyone must reinstall by hand.
 
-**What a release does:** a `v*` tag on main runs `release.yml`. It builds the Windows `.msi`, the Linux `.deb` and
-AppImage, and the Mac (Apple silicon) DMG and `SCORMCraft.app.tar.gz`. The publish job, in the protected `release`
-environment, signs the `.msi`, the AppImage and the Mac update file
+**What a release does:** a `v*` tag on main runs `release.yml`. It builds the Windows `.msi`, setup `.exe`
+(for one person) and portable `.zip`, the Linux `.deb`, `.rpm` and AppImage, and the Mac (Apple silicon) DMG and `SCORMCraft.app.tar.gz`. The publish job, in the protected `release`
+environment, signs the `.msi`, the setup `.exe`, the AppImage and the Mac update file
 (`openssl pkeyutl -sign -rawin`, giving `<file>.sig`, base64), joins them into `latest.json` (`version`, `notes` from
 this CHANGELOG, `pub_date`, `key_id`, and per platform `url`, `signature`, `size`, `sha256`), signs that too
 (`latest.json.sig`), and uploads everything to a draft of the tag's release, which it publishes once every file is there. Nothing has to be

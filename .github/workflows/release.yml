@@ -61,7 +61,7 @@ jobs:
       matrix:
         include:
           - os: windows-latest
-            types: --package-types msi
+            types: --package-types msi --package-types nsis
           - os: ubuntu-24.04
             types: --package-types deb --package-types appimage
           # Apple silicon. The same build as apps/studio/macos/bundle.sh on a Mac: the app is
@@ -133,11 +133,41 @@ jobs:
         run: |
           mkdir -p out
           shopt -s nullglob globstar
+          # Fedora and openSUSE. The .deb is made already, so what's added to Dioxus.toml is the .rpm's alone.
+          if [ "$RUNNER_OS" = Linux ]; then
+            debs=(dist/**/*.deb)
+            dpkg-deb -x "${debs[0]}" unpacked
+            scripts/rpm-needs.sh "$(find unpacked/usr/bin -type f | head -1)" | tee -a apps/studio/Dioxus.toml
+            (cd apps/studio && dx bundle --desktop --release --locked --no-default-features --features desktop --package-types rpm --out-dir ../../dist-rpm)
+            for f in dist-rpm/**/*.rpm; do cp "$f" out/SCORMCraft-linux-x86_64.rpm; done
+          fi
+          # The zip holds what the setup .exe installs, and the note that makes a copy portable.
+          if [ "$RUNNER_OS" = Windows ]; then
+            for f in dist/**/*-setup.exe; do cp "$f" out/SCORMCraft-windows-x64-setup.exe; done
+            7z x -y -ounpacked out/SCORMCraft-windows-x64-setup.exe > /dev/null
+            rm -rf unpacked/\$PLUGINSDIR unpacked/uninstall.exe
+            [ -f unpacked/SCORMCraft.exe ] || { echo "::error::the setup .exe has no SCORMCraft.exe"; ls -R unpacked; exit 1; }
+            mkdir -p portable && mv unpacked portable/SCORMCraft
+            cp apps/studio/windows/PORTABLE.txt portable/SCORMCraft/
+            (cd portable && 7z a -tzip ../out/SCORMCraft-windows-x64-portable.zip SCORMCraft > /dev/null)
+          fi
           for f in dist/**/*.msi; do cp "$f" out/SCORMCraft-windows-x64.msi; done
           for f in dist/**/*.deb; do cp "$f" out/SCORMCraft-linux-amd64.deb; done
           for f in dist/**/*.AppImage; do cp "$f" out/SCORMCraft-linux-x86_64.AppImage; done
           ls -la out
           [ -n "$(ls out)" ] || { echo "dx bundle made no package"; ls -R dist; exit 1; }
+
+      # Each new kind on its own system: installed, opened, updated while it is open, and removed.
+      - name: Try the setup .exe and the zip
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: scripts/try-windows.ps1 out
+
+      - name: Try the .rpm on Fedora and openSUSE
+        if: runner.os == 'Linux'
+        run: |
+          docker run --rm -v "$PWD:/w:ro" fedora:latest sh /w/scripts/try-rpm.sh dnf /w/out/SCORMCraft-linux-x86_64.rpm
+          docker run --rm -v "$PWD:/w:ro" opensuse/tumbleweed:latest sh /w/scripts/try-rpm.sh zypper /w/out/SCORMCraft-linux-x86_64.rpm
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
@@ -227,9 +257,11 @@ jobs:
           base="https://github.com/${{ github.repository }}/releases/download/$TAG"
           mkdir -p frag
           cd out
-          # Only the files the app installs by itself; a .deb is installed by the package manager.
-          python3 ../scripts/update-manifest.py sign SCORMCraft-windows-x64.msi SCORMCraft-linux-x86_64.AppImage SCORMCraft.app.tar.gz
+          # Only the files the app installs by itself; a .deb or .rpm is installed by the package
+          # manager, and the portable zip is unpacked by hand.
+          python3 ../scripts/update-manifest.py sign SCORMCraft-windows-x64.msi SCORMCraft-windows-x64-setup.exe SCORMCraft-linux-x86_64.AppImage SCORMCraft.app.tar.gz
           python3 ../scripts/update-manifest.py fragment --platform windows-x86_64 --url "$base/SCORMCraft-windows-x64.msi" SCORMCraft-windows-x64.msi
+          python3 ../scripts/update-manifest.py fragment --platform windows-x86_64-setup --url "$base/SCORMCraft-windows-x64-setup.exe" SCORMCraft-windows-x64-setup.exe
           python3 ../scripts/update-manifest.py fragment --platform linux-x86_64-appimage --url "$base/SCORMCraft-linux-x86_64.AppImage" SCORMCraft-linux-x86_64.AppImage
           python3 ../scripts/update-manifest.py fragment --platform darwin-aarch64 --url "$base/SCORMCraft.app.tar.gz" SCORMCraft.app.tar.gz
           # An Intel Mac build made by hand (scripts/release-mac.sh) joins in if it's on the release.
@@ -253,6 +285,8 @@ jobs:
           repo=${{ github.repository }}
           for f in SCORMCraft.dmg SCORMCraft.app.tar.gz SCORMCraft.app.tar.gz.sig \
               SCORMCraft-windows-x64.msi SCORMCraft-windows-x64.msi.sig \
+              SCORMCraft-windows-x64-setup.exe SCORMCraft-windows-x64-setup.exe.sig SCORMCraft-windows-x64-portable.zip \
+              SCORMCraft-linux-x86_64.rpm \
               SCORMCraft-linux-x86_64.AppImage SCORMCraft-linux-x86_64.AppImage.sig SCORMCraft-linux-amd64.deb \
               SCORMCraft-try.tar.gz latest.json latest.json.sig; do
             [ -s "out/$f" ] || { echo "::error::$f wasn't made; the release stays a draft"; exit 1; }
