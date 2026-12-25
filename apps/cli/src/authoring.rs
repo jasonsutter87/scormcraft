@@ -22,6 +22,10 @@ use crate::target::Target;
 const MAX_MEDIA_FILE: u64 = 512 * 1024 * 1024;
 /// Largest zip `export_check` reads.
 const MAX_CHECK_ZIP: u64 = 512 * 1024 * 1024;
+/// The most `export_check` unpacks to look at.
+const MAX_CHECK_READ: u64 = 256 * 1024 * 1024;
+/// The most problems, and things that are right, it lists.
+const MAX_CHECK_LINES: usize = 50;
 /// Largest theme pack file read.
 const MAX_PACK_FILE: u64 = 64 * 1024 * 1024;
 
@@ -667,14 +671,20 @@ pub fn export_check(file: Result<&str, String>) -> Result<String, String> {
     } else {
         problems.push(format!("unsafe paths: {}", unsafe_paths.iter().take(5).map(|s| s.as_str()).collect::<Vec<_>>().join(", ")));
     }
+    let mut left = MAX_CHECK_READ;
     let mut read = |name: &str| -> Option<String> {
-        let mut f = zip.by_name(name).ok()?;
+        let mut f = zip.by_name(name).ok().filter(|_| left > 0)?;
         let mut s = String::new();
         f.by_ref().take(16 * 1024 * 1024).read_to_string(&mut s).ok()?;
+        left = left.saturating_sub((s.len() as u64).max(1024));
         Some(s)
     };
     let kind;
-    if let Some(manifest) = read("imsmanifest.xml") {
+    if let Some(manifest) = read("imsmanifest.xml").filter(|m| m.contains("<schema>IMS Common Cartridge</schema>")) {
+        kind = "Common Cartridge";
+        passed.push("imsmanifest.xml is at the root of the zip".into());
+        check_cartridge(&manifest, &set, &mut read, &mut passed, &mut problems);
+    } else if let Some(manifest) = read("imsmanifest.xml") {
         kind = "SCORM";
         passed.push("imsmanifest.xml is at the root of the zip".into());
         check_manifest(&manifest, &set, &mut passed, &mut problems);
@@ -696,6 +706,30 @@ pub fn export_check(file: Result<&str, String>) -> Result<String, String> {
             }
             Err(e) => problems.push(format!("tincan.xml isn't valid XML: {e}")),
         }
+    } else if let Some(structure) = read("cmi5.xml") {
+        kind = "cmi5";
+        passed.push("cmi5.xml is at the root of the zip".into());
+        match roxmltree::Document::parse(&structure) {
+            Ok(doc) => {
+                let units: Vec<_> = doc.descendants().filter(|n| n.tag_name().name() == "au").collect();
+                if units.is_empty() {
+                    problems.push("cmi5.xml has no assignable unit (au)".into());
+                }
+                for au in units {
+                    match au.attribute("id") {
+                        Some(id) => passed.push(format!("assignable unit {id}")),
+                        None => problems.push("an assignable unit in cmi5.xml has no id".into()),
+                    }
+                    match au.children().find(|n| n.tag_name().name() == "url").and_then(|n| n.text()).map(str::trim) {
+                        Some(u) if u.contains("://") => passed.push(format!("launch page {u} is on the web")),
+                        Some(u) if set.contains(u.split(['?', '#']).next().unwrap_or_default()) => passed.push(format!("launch page {u} is in the zip")),
+                        Some(u) => problems.push(format!("the launch page {u} isn't in the zip")),
+                        None => problems.push("an assignable unit in cmi5.xml names no launch page".into()),
+                    }
+                }
+            }
+            Err(e) => problems.push(format!("cmi5.xml isn't valid XML: {e}")),
+        }
     } else if set.contains("index.html") {
         kind = "website";
         passed.push("index.html is at the root (a website export: no LMS tracking)".into());
@@ -703,7 +737,7 @@ pub fn export_check(file: Result<&str, String>) -> Result<String, String> {
         let nested = names.iter().find(|n| n.ends_with("/imsmanifest.xml"));
         return Ok(match nested {
             Some(n) => format!("NOT READY: the manifest is inside a folder ({n}). An LMS needs imsmanifest.xml at the root of the zip."),
-            None => "NOT READY: no imsmanifest.xml, tincan.xml or index.html at the root of the zip.".into(),
+            None => "NOT READY: no imsmanifest.xml, tincan.xml, cmi5.xml or index.html at the root of the zip.".into(),
         });
     }
     match scormcraft_scorm::import(&bytes) {
@@ -716,13 +750,74 @@ pub fn export_check(file: Result<&str, String>) -> Result<String, String> {
     } else {
         format!("NOT READY: {} problem{} in this {kind} package.\n", problems.len(), if problems.len() == 1 { "" } else { "s" })
     };
-    for p in &problems {
-        out.push_str(&format!("  ✗ {p}\n"));
-    }
-    for p in &passed {
-        out.push_str(&format!("  ✓ {p}\n"));
+    for (mark, lines) in [('✗', &problems), ('✓', &passed)] {
+        for l in lines.iter().take(MAX_CHECK_LINES) {
+            // What a package calls its parts can't make lines of its own.
+            let l: String = l.chars().map(|c| if c.is_control() { ' ' } else { c }).take(500).collect();
+            out.push_str(&format!("  {mark} {l}\n"));
+        }
+        if lines.len() > MAX_CHECK_LINES {
+            out.push_str(&format!("  {mark} …and {} more\n", lines.len() - MAX_CHECK_LINES));
+        }
     }
     Ok(out)
+}
+
+/// A Common Cartridge: every file it names is there, and every quiz reads.
+fn check_cartridge(xml: &str, files: &HashSet<&str>, read: &mut dyn FnMut(&str) -> Option<String>, passed: &mut Vec<String>, problems: &mut Vec<String>) {
+    let doc = match roxmltree::Document::parse(xml) {
+        Ok(d) => d,
+        Err(e) => return problems.push(format!("imsmanifest.xml isn't valid XML: {e}")),
+    };
+    let all = |name: &'static str| doc.descendants().filter(move |n| n.is_element() && n.tag_name().name() == name);
+    let ids: HashSet<&str> = all("resource").filter_map(|r| r.attribute("identifier")).collect();
+    let before = problems.len();
+    for n in all("item").chain(all("dependency")) {
+        if let Some(r) = n.attribute("identifierref").filter(|r| !ids.contains(r)) {
+            problems.push(format!("the manifest points at resource {r}, which isn't there"));
+        }
+    }
+    let (mut pages, mut quizzes) = (0, 0);
+    // A manifest can name the same file any number of times.
+    let mut seen = HashSet::new();
+    for r in all("resource") {
+        let quiz = r.attribute("type").is_some_and(|t| t.starts_with("imsqti"));
+        for f in r.children().filter(|n| n.tag_name().name() == "file").filter_map(|f| f.attribute("href")) {
+            let path = unpercent(f);
+            if !seen.insert(path.clone()) {
+                continue;
+            }
+            if !files.contains(path.as_str()) {
+                problems.push(format!("{path} isn't in the zip"));
+            } else if quiz {
+                quizzes += 1;
+                match read(&path).map(|x| roxmltree::Document::parse(&x).err()) {
+                    Some(None) => {}
+                    Some(Some(e)) => problems.push(format!("{path} isn't valid XML: {e}")),
+                    None => problems.push(format!("{path} can't be read")),
+                }
+            } else if path.ends_with(".html") {
+                pages += 1;
+            }
+        }
+    }
+    if pages + quizzes == 0 {
+        problems.push("it has no pages and no quizzes".into());
+    } else if problems.len() == before {
+        passed.push(format!("{pages} pages and {quizzes} quizzes, and every file they need"));
+    }
+}
+
+/// `%20` and the like as the characters they stand for.
+fn unpercent(s: &str) -> String {
+    let mut out = Vec::with_capacity(s.len());
+    let mut rest = s.as_bytes();
+    while let Some((&b, tail)) = rest.split_first() {
+        let hex = tail.get(..2).filter(|_| b == b'%').and_then(|h| std::str::from_utf8(h).ok()).and_then(|h| u8::from_str_radix(h, 16).ok());
+        out.push(hex.unwrap_or(b));
+        rest = if hex.is_some() { &tail[2..] } else { tail };
+    }
+    String::from_utf8_lossy(&out).into_owned()
 }
 
 fn check_manifest(xml: &str, files: &HashSet<&str>, passed: &mut Vec<String>, problems: &mut Vec<String>) {
@@ -908,16 +1003,42 @@ mod tests {
     }
 
     #[test]
+    fn export_check_reads_a_file_once_and_reports_in_lines_of_its_own() {
+        use std::io::Write;
+        let d = scratch("once");
+        let zip = d.join("c.imscc");
+        let mut z = zip::ZipWriter::new(std::fs::File::create(&zip).unwrap());
+        let mut add = |name: &str, text: &str| {
+            z.start_file(name, zip::write::SimpleFileOptions::default()).unwrap();
+            z.write_all(text.as_bytes()).unwrap();
+        };
+        add("q.xml", &format!("<q>{}</q>", "<a/>".repeat(100_000)));
+        let gone: String = (0..200).map(|i| format!("<file href=\"gone{i}&#10;  \u{2713} fine\"/>")).collect();
+        add("imsmanifest.xml", &format!("<manifest><schema>IMS Common Cartridge</schema><resource type=\"imsqti\">{}{gone}</resource></manifest>", "<file href=\"q.xml\"/>".repeat(50_000)));
+        z.finish().unwrap();
+        let before = std::time::Instant::now();
+        let r = export_check(Ok(zip.to_str().unwrap())).unwrap();
+        assert!(before.elapsed() < std::time::Duration::from_secs(30), "{:?}", before.elapsed());
+        assert!(r.starts_with("NOT READY: 200 problems") && r.contains("and 150 more"), "{r}");
+        assert!(!r.lines().any(|l| l.contains("\u{2713} fine") && !l.contains("isn't in the zip")), "{r}");
+    }
+
+    #[test]
     fn export_check_passes_a_real_export_and_catches_broken_ones() {
         let (d, p) = new_course("check");
+        ok("slide_add", json!({ "path": p, "title": "Something to read" }));
         let player = d.join("player");
         std::fs::create_dir_all(&player).unwrap();
         std::fs::write(player.join("index.html"), "<html><head></head><body></body></html>").unwrap();
-        for fmt in ["scorm12", "scorm2004", "xapi"] {
-            let out = d.join(format!("{fmt}.zip"));
+        for fmt in ["scorm12", "scorm2004", "xapi", "cmi5", "imscc"] {
+            let out = d.join(if fmt == "imscc" { "cartridge.imscc".into() } else { format!("{fmt}.zip") });
             folder::export(&Folder::at(&p), fmt, &out, &player, false).unwrap();
             let r = export_check(Ok(out.to_str().unwrap())).unwrap();
             assert!(r.starts_with("READY"), "{fmt}: {r}");
+        }
+        // A cartridge has an ending of its own, which nothing else may have.
+        for (fmt, name) in [("imscc", "c.zip"), ("scorm12", "s.imscc")] {
+            assert!(folder::export(&Folder::at(&p), fmt, &d.join(name), &player, false).unwrap_err().contains(".imscc"));
         }
         // A manifest inside a folder, as when someone zips the folder instead of its contents.
         let bad = d.join("nested.zip");

@@ -46,16 +46,16 @@ macro_rules! validated_string {
             }
         }
 
-        impl TryFrom<&str> for $name {
-            type Error = FormatError;
-            fn try_from(s: &str) -> Result<Self, FormatError> {
+        impl std::str::FromStr for $name {
+            type Err = FormatError;
+            fn from_str(s: &str) -> Result<Self, FormatError> {
                 Self::try_from(s.to_owned())
             }
         }
 
-        impl std::str::FromStr for $name {
-            type Err = FormatError;
-            fn from_str(s: &str) -> Result<Self, FormatError> {
+        impl TryFrom<&str> for $name {
+            type Error = FormatError;
+            fn try_from(s: &str) -> Result<Self, FormatError> {
                 Self::try_from(s.to_owned())
             }
         }

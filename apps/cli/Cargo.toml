@@ -7,22 +7,22 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
-scormcraft-a11y = { version = "0.2.3", path = "../../crates/a11y" }
-scormcraft-api = { version = "0.2.3", path = "../../crates/api" }
-scormcraft-auth = { version = "0.2.3", path = "../../crates/auth" }
-scormcraft-core = { version = "0.2.3", path = "../../crates/core" }
-scormcraft-designs = { version = "0.2.3", path = "../../crates/designs" }
-scormcraft-docx = { version = "0.2.3", path = "../../crates/docx" }
-scormcraft-edit = { version = "0.2.3", path = "../../crates/edit" }
-scormcraft-export = { version = "0.2.3", path = "../../crates/export" }
-scormcraft-player = { version = "0.2.3", path = "../../crates/player" }
-scormcraft-pptx = { version = "0.2.3", path = "../../crates/pptx" }
-scormcraft-scorm = { version = "0.2.3", path = "../../crates/scorm" }
-scormcraft-story = { version = "0.2.3", path = "../../crates/story" }
-scormcraft-theme-packs = { version = "0.2.3", path = "../../crates/theme-packs", default-features = false, features = ["archive", "builtin"] }
-scormcraft-tts = { version = "0.2.3", path = "../../crates/tts", features = ["download"] }
-scormcraft-player-ui = { version = "0.2.3", path = "../../crates/player-ui" }
-scormcraft-render = { version = "0.2.3", path = "../../crates/render" }
+scormcraft-a11y = { version = "0.3.0", path = "../../crates/a11y" }
+scormcraft-api = { version = "0.3.0", path = "../../crates/api" }
+scormcraft-auth = { version = "0.3.0", path = "../../crates/auth" }
+scormcraft-core = { version = "0.3.0", path = "../../crates/core" }
+scormcraft-designs = { version = "0.3.0", path = "../../crates/designs" }
+scormcraft-docx = { version = "0.3.0", path = "../../crates/docx" }
+scormcraft-edit = { version = "0.3.0", path = "../../crates/edit" }
+scormcraft-export = { version = "0.3.0", path = "../../crates/export" }
+scormcraft-player = { version = "0.3.0", path = "../../crates/player" }
+scormcraft-pptx = { version = "0.3.0", path = "../../crates/pptx" }
+scormcraft-scorm = { version = "0.3.0", path = "../../crates/scorm" }
+scormcraft-story = { version = "0.3.0", path = "../../crates/story" }
+scormcraft-theme-packs = { version = "0.3.0", path = "../../crates/theme-packs", default-features = false, features = ["archive", "builtin"] }
+scormcraft-tts = { version = "0.3.0", path = "../../crates/tts", features = ["download"] }
+scormcraft-player-ui = { version = "0.3.0", path = "../../crates/player-ui" }
+scormcraft-render = { version = "0.3.0", path = "../../crates/render" }
 base64 = "0.23.1"
 dioxus = { version = "=0.7.10", default-features = false, features = ["macro", "html", "signals", "hooks"] }
 dioxus-ssr = "=0.7.10"

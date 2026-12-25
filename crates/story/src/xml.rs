@@ -22,19 +22,24 @@ pub fn parse(text: &str) -> Result<Document<'_>, roxmltree::Error> {
     Document::parse_with_options(text, ParsingOptions { nodes_limit: MAX_XML_NODES, ..ParsingOptions::default() })
 }
 
+fn is(n: Node, name: &str) -> bool {
+    scormcraft_core::deadline::check();
+    n.is_element() && n.tag_name().name() == name
+}
+
 /// First child element called `name`.
 pub fn child<'a, 'i>(n: Node<'a, 'i>, name: &str) -> Option<Node<'a, 'i>> {
-    n.children().find(|c| c.is_element() && c.tag_name().name() == name)
+    n.children().find(|c| is(*c, name))
 }
 
 /// Child elements called `name`.
 pub fn children<'a, 'i>(n: Node<'a, 'i>, name: &'a str) -> impl Iterator<Item = Node<'a, 'i>> {
-    n.children().filter(move |c| c.is_element() && c.tag_name().name() == name)
+    n.children().filter(move |c| is(*c, name))
 }
 
 /// Every element below `n` called `name`, in document order.
 pub fn descendants<'a, 'i>(n: Node<'a, 'i>, name: &'a str) -> impl Iterator<Item = Node<'a, 'i>> {
-    n.descendants().filter(move |c| c.is_element() && c.tag_name().name() == name)
+    n.descendants().filter(move |c| is(*c, name))
 }
 
 /// A finite number attribute.
@@ -53,6 +58,7 @@ pub fn flag(n: Node, name: &str) -> Option<bool> {
 
 /// A non-empty attribute.
 pub fn attr<'a>(n: Node<'a, '_>, name: &str) -> Option<&'a str> {
+    scormcraft_core::deadline::check();
     n.attribute(name).map(str::trim).filter(|s| !s.is_empty())
 }
 

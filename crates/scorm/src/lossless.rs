@@ -58,6 +58,7 @@ pub fn take_files(pkg: &Package, course: Course) -> Result<(Course, Vec<ImportAs
 }
 
 fn swap(v: &mut Value, pkg: &Package, sink: &mut AssetSink) {
+    scormcraft_core::deadline::check();
     match v {
         Value::String(s) if s.starts_with(MEDIA_DIR) || s.starts_with(LEGACY_MEDIA_DIR) => {
             if let Some(placeholder) = sink.intern(pkg, s) {

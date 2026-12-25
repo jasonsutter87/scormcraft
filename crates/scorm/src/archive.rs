@@ -53,6 +53,7 @@ impl Package {
         let mut pkg = Package::default();
         let mut total: u64 = 0;
         for i in 0..zip.len() {
+            scormcraft_core::deadline::check();
             let entry = zip.by_index(i).map_err(|e| ImportError::NotAZip(e.to_string()))?;
             if entry.name_raw().len() > MAX_NAME_BYTES {
                 return Err(ImportError::Limit("entry name length"));
@@ -88,6 +89,7 @@ impl Package {
     /// Exact lookup, falling back to a case-insensitive match (authoring
     /// tools on case-insensitive systems write hrefs with the wrong case).
     pub fn get(&self, path: &str) -> Option<&[u8]> {
+        scormcraft_core::deadline::check();
         self.resolve_key(path).and_then(|k| self.files.get(k)).map(Vec::as_slice)
     }
 

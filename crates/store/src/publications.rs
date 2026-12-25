@@ -23,14 +23,34 @@ pub struct Publication {
     pub published_at: Timestamp,
 }
 
+/// The version of a course to show learners.
+#[derive(Debug, Clone, Copy)]
+pub struct NewVersion<'a> {
+    pub revision: u64,
+    /// Every `media/<file>` path it uses.
+    pub media: &'a [String],
+    /// Whether it scores anything.
+    pub scored: bool,
+}
+
+/// A published course, to pick from a list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PublishedCourse {
+    pub course_id: Id,
+    pub title: String,
+    /// Whether it scores anything, if that is known.
+    pub scored: Option<bool>,
+}
+
 /// Scoped to a tenant like [`crate::CourseStore`], but for
 /// [`PublicationStore::published_at`], whose token is the credential.
 #[async_trait]
 pub trait PublicationStore: Send + Sync {
-    /// Publish `revision` of a live course. A course already published keeps
-    /// its address; one that isn't gets `token`. `media` is every
-    /// `media/<file>` path the revision uses.
-    async fn publish(&self, tenant: &Id, course: &Id, revision: u64, token: &str, by: &Id, media: &[String]) -> Result<Publication>;
+    /// Publish a version of a live course. A course already published keeps
+    /// its address; one that isn't gets `token`.
+    async fn publish(&self, tenant: &Id, course: &Id, version: &NewVersion<'_>, token: &str, by: &Id) -> Result<Publication>;
+    /// The tenant's published courses by title, up to `most`.
+    async fn published_courses(&self, tenant: &Id, most: u32) -> Result<Vec<PublishedCourse>>;
     /// Where the course is published, if it is.
     async fn publication(&self, tenant: &Id, course: &Id) -> Result<Option<Publication>>;
     /// Whether the version published of a course uses a file.
@@ -59,19 +79,21 @@ fn from_row(row: &libsql::Row) -> Result<Publication> {
 
 #[async_trait]
 impl PublicationStore for Database {
-    async fn publish(&self, tenant: &Id, course: &Id, revision: u64, token: &str, by: &Id, media: &[String]) -> Result<Publication> {
+    async fn publish(&self, tenant: &Id, course: &Id, version: &NewVersion<'_>, token: &str, by: &Id) -> Result<Publication> {
+        let NewVersion { revision, media, scored } = *version;
         let conn = self.conn().await;
         let tx = conn.transaction().await?;
         // The revision has to be there, and the course not deleted.
         let n = tx
             .execute(
-                "INSERT INTO course_publications (tenant_id, course_id, revision, token, published_by, published_at)
-                 SELECT r.tenant_id, r.course_id, r.revision, ?4, ?5, ?6 FROM course_revisions r
+                "INSERT INTO course_publications (tenant_id, course_id, revision, token, published_by, published_at, scored)
+                 SELECT r.tenant_id, r.course_id, r.revision, ?4, ?5, ?6, ?7 FROM course_revisions r
                  JOIN courses c ON c.tenant_id = r.tenant_id AND c.id = r.course_id AND c.deleted_at IS NULL
                  WHERE r.tenant_id = ?1 AND r.course_id = ?2 AND r.revision = ?3
                  ON CONFLICT (tenant_id, course_id) DO UPDATE SET
-                    revision = excluded.revision, published_by = excluded.published_by, published_at = excluded.published_at",
-                libsql::params![tenant.as_str(), course.as_str(), revision, token, by.as_str(), db_time(now())],
+                    revision = excluded.revision, published_by = excluded.published_by, published_at = excluded.published_at,
+                    scored = excluded.scored",
+                libsql::params![tenant.as_str(), course.as_str(), revision, token, by.as_str(), db_time(now()), i64::from(scored)],
             )
             .await?;
         if n == 0 {
@@ -88,6 +110,23 @@ impl PublicationStore for Database {
         tx.commit().await?;
         drop(conn);
         self.publication(tenant, course).await?.ok_or(StoreError::NotFound)
+    }
+
+    async fn published_courses(&self, tenant: &Id, most: u32) -> Result<Vec<PublishedCourse>> {
+        let conn = self.conn().await;
+        let mut rows = conn
+            .query(
+                "SELECT p.course_id, c.title, p.scored FROM course_publications p
+                 JOIN courses c ON c.tenant_id = p.tenant_id AND c.id = p.course_id AND c.deleted_at IS NULL
+                 WHERE p.tenant_id = ?1 ORDER BY c.title COLLATE NOCASE, c.id LIMIT ?2",
+                libsql::params![tenant.as_str(), most],
+            )
+            .await?;
+        let mut out = Vec::new();
+        while let Some(row) = rows.next().await? {
+            out.push(PublishedCourse { course_id: parse_id(row.get(0)?)?, title: row.get(1)?, scored: row.get::<Option<i64>>(2)?.map(|n| n != 0) });
+        }
+        Ok(out)
     }
 
     async fn publication(&self, tenant: &Id, course: &Id) -> Result<Option<Publication>> {
@@ -154,8 +193,8 @@ mod tests {
         }
         let id = &course.id;
         let files = ["media/a.png".to_owned(), "media/a.png".to_owned()];
-        db.publish(&tenant, id, 2, "one", &user.id, &files).await.unwrap();
-        assert!(matches!(db.publish(&tenant, id, 99, "x", &user.id, &[]).await, Err(StoreError::NotFound)));
+        db.publish(&tenant, id, &NewVersion { revision: 2, media: &files, scored: true }, "one", &user.id).await.unwrap();
+        assert!(matches!(db.publish(&tenant, id, &NewVersion { revision: 99, media: &[], scored: true }, "x", &user.id).await, Err(StoreError::NotFound)));
         assert!(db.publication_uses(&tenant, id, "media/a.png").await.unwrap());
         assert_eq!(db.publication_using(&tenant, "media/a.png").await.unwrap().unwrap().revision, 2);
 
@@ -165,10 +204,14 @@ mod tests {
         assert!(db.get_revision(&tenant, id, 3).await.is_err(), "nobody is looking at this one");
 
         // Another version, with other files, at the same address.
-        let p = db.publish(&tenant, id, 5, "two", &user.id, &["media/b.png".to_owned()]).await.unwrap();
+        let p = db.publish(&tenant, id, &NewVersion { revision: 5, media: &["media/b.png".to_owned()], scored: false }, "two", &user.id).await.unwrap();
+        let other = db.create_tenant("Other", "other").await.unwrap().id;
+        assert_eq!(db.published_courses(&tenant, 9).await.unwrap(), [PublishedCourse { course_id: id.clone(), title: "T".into(), scored: Some(false) }]);
+        assert_eq!(db.published_courses(&other, 9).await.unwrap(), []);
         assert_eq!((p.token.as_str(), p.revision), ("one", 5));
         assert!(!db.publication_uses(&tenant, id, "media/a.png").await.unwrap());
         db.unpublish(&tenant, id).await.unwrap();
+        assert_eq!(db.published_courses(&tenant, 9).await.unwrap(), []);
         assert!(!db.publication_uses(&tenant, id, "media/b.png").await.unwrap());
         assert!(matches!(db.published_at("one").await, Err(StoreError::NotFound)));
     }

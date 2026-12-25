@@ -217,7 +217,7 @@ pub fn build(course: &Course, parts: &Parts, language: Option<&str>, labels: &La
     let cx = Cx::new(course, &language, labels);
     let title = cx.text(&course.metadata.title);
     // Finding the names walked the copies as well; the document starts afresh.
-    cx.copies.set(MAX_COPIED);
+    cx.start_again();
     let mut blocks = vec![Block::Title(if title.is_empty() { "Untitled course".into() } else { title.clone() })];
     let mut number = 0usize;
     let mut written = 0usize;
@@ -242,7 +242,7 @@ pub fn build(course: &Course, parts: &Parts, language: Option<&str>, labels: &La
     ReviewDocument { title: if title.is_empty() { "Untitled course".into() } else { title }, language, blocks }
 }
 
-struct Cx<'a> {
+pub(crate) struct Cx<'a> {
     course: &'a Course,
     lang: &'a str,
     labels: &'a Labels,
@@ -266,7 +266,7 @@ struct Names {
 }
 
 impl<'a> Cx<'a> {
-    fn new(course: &'a Course, lang: &'a str, labels: &'a Labels) -> Self {
+    pub(crate) fn new(course: &'a Course, lang: &'a str, labels: &'a Labels) -> Self {
         let mut cx = Cx { course, lang, labels, fallback: course.metadata.language.as_str(), names: Names::default(), copies: Cell::new(MAX_COPIED), pools: RefCell::default() };
         let mut names = Names::default();
         for scene in &course.scenes {
@@ -291,7 +291,7 @@ impl<'a> Cx<'a> {
         cx
     }
 
-    fn text<const N: usize>(&self, t: &scormcraft_core::schema::Localized<N>) -> String {
+    pub(crate) fn text<const N: usize>(&self, t: &scormcraft_core::schema::Localized<N>) -> String {
         t.resolve(self.lang, self.fallback).map(clean).unwrap_or_default()
     }
 
@@ -335,6 +335,27 @@ impl<'a> Cx<'a> {
                 }
             }
         }
+    }
+
+    /// Give the copies of components their full room again: finding the names
+    /// walked them as well.
+    pub(crate) fn start_again(&self) {
+        self.copies.set(MAX_COPIED);
+    }
+
+    /// The objects `blocks` come down to, in order: groups opened, and each
+    /// copy of a component as it shows.
+    pub(crate) fn single_blocks<'b>(&self, blocks: impl IntoIterator<Item = &'b CourseBlock>) -> Vec<CourseBlock> {
+        let mut out = Vec::new();
+        let mut left = MAX_WALK;
+        for top in blocks {
+            self.walk(top, None, 0, &mut left, &mut |b, _| {
+                if !matches!(b.kind, BlockKind::ComponentInstance { .. }) && b.kind.children().is_empty() {
+                    out.push(b.clone());
+                }
+            });
+        }
+        out
     }
 
     /// How long the words of an object are.
@@ -604,7 +625,7 @@ impl<'a> Cx<'a> {
 
     /// The script the voice reads: what a generated voice was given, else the
     /// slide's speech text, else its subtitles.
-    fn narration(&self, slide: &Slide) -> Option<String> {
+    pub(crate) fn narration(&self, slide: &Slide) -> Option<String> {
         let from_audio = slide.base.audio.as_ref().and_then(|a| {
             let by_locale = |lang: &str| a.generated.iter().find(|(k, _)| k.as_str() == lang).map(|(_, g)| clean(&g.text));
             by_locale(self.lang).or_else(|| by_locale(self.fallback)).filter(|t| !t.is_empty()).or_else(|| {

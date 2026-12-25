@@ -1,0 +1,90 @@
+name: LMS
+
+# Exports played in an LMS as learners do, and the server connected to one (docs/development.md). It
+# runs before each release, as the version in Cargo.toml changes then, and whenever a pull request
+# touches what an LMS sees.
+on:
+  pull_request:
+    paths:
+      - Cargo.toml
+      - 'crates/export/**'
+      - 'crates/lti/**'
+      - 'crates/player/**'
+      - 'crates/player-ui/**'
+      - 'crates/scorm/**'
+      - 'crates/xapi/**'
+      - 'apps/player-web/**'
+      - 'apps/server/src/lti*'
+      - 'apps/server/src/export.rs'
+      - 'apps/server/src/publish.rs'
+      - 'e2e/lms/**'
+      - 'e2e/moodle/**'
+      - e2e/tests/cmi5.spec.ts
+      - e2e/tests/lti.spec.ts
+      - e2e/tests/moodle.spec.ts
+      - e2e/tests/offline.spec.ts
+      - e2e/tests/scorm.spec.ts
+      - e2e/tests/xapi.spec.ts
+      - .github/workflows/lms.yml
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  lms:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    env:
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+        with:
+          persist-credentials: false
+
+      - uses: dtolnay/rust-toolchain@39008827e6b4319a349e9a42dfc90579dd25f1ca # stable (its stable branch)
+        with:
+          targets: wasm32-unknown-unknown
+
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          cache-on-failure: true
+
+      # The version release.yml builds with.
+      - name: Dioxus CLI
+        run: |
+          version=$(awk '$1 == "DX_VERSION:" { print $2; exit }' .github/workflows/release.yml)
+          cargo install dioxus-cli --version "=$version" --locked
+
+      - name: Build
+        run: |
+          (cd apps/player-web && dx build --platform web --profile player --debug-symbols false --locked)
+          (cd apps/studio && dx build --platform web --locked)
+          cargo build -p scormcraft-server --bin scormcraft-server --locked
+
+      - name: Browser
+        working-directory: e2e
+        run: |
+          npm ci
+          npx playwright install --with-deps chromium
+
+      - name: Moodle
+        run: e2e/moodle/up.sh > /dev/null
+
+      - name: Tests
+        working-directory: e2e
+        env:
+          MOODLE: 1
+          # Moodle fetches the server's keys from inside Docker.
+          E2E_HOST: 0.0.0.0
+          E2E_SERVER: target/debug/scormcraft-server
+          E2E_STUDIO_DIR: target/dx/scormcraft-studio/debug/web/public
+        run: npx playwright test tests/cmi5.spec.ts tests/lti.spec.ts tests/moodle.spec.ts tests/offline.spec.ts tests/scorm.spec.ts tests/xapi.spec.ts --reporter=list
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        if: failure()
+        with:
+          name: lms-traces
+          path: e2e/test-results
+          if-no-files-found: ignore
+          retention-days: 7

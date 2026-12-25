@@ -8,6 +8,10 @@ pub enum Install {
     MacApp(PathBuf),
     /// A Windows install: the `.msi` is run on restart.
     Windows,
+    /// Installed for one person by the setup `.exe`: the new one is run on restart.
+    WindowsSetup,
+    /// The Windows `.zip`, unpacked anywhere: never touched; people are pointed at the download.
+    Portable,
     /// A Linux AppImage at this path: replaced on restart.
     AppImage(PathBuf),
     /// A package-manager install (.deb): never touched; people are pointed at the download.
@@ -40,7 +44,17 @@ impl Platform {
                     None => Platform { key: Some(key), install: Install::Other },
                 }
             }
-            ("windows", "x86_64") => Platform { key: Some("windows-x86_64"), install: Install::Windows },
+            ("windows", "x86_64") => {
+                // The zip has a note beside the program, and the setup `.exe` its uninstaller. The `.msi` has neither.
+                let beside = |name: &str| exe.and_then(Path::parent).is_some_and(|d| d.join(name).is_file());
+                if beside("PORTABLE.txt") {
+                    Platform { key: None, install: Install::Portable }
+                } else if beside("uninstall.exe") {
+                    Platform { key: Some("windows-x86_64-setup"), install: Install::WindowsSetup }
+                } else {
+                    Platform { key: Some("windows-x86_64"), install: Install::Windows }
+                }
+            }
             ("linux", "x86_64") => match appimage.filter(|a| !a.is_empty()) {
                 Some(path) => Platform { key: Some("linux-x86_64-appimage"), install: Install::AppImage(PathBuf::from(path)) },
                 // Installed by a package (.deb under /usr or /opt): the package manager owns the files.
@@ -76,6 +90,21 @@ mod tests {
         assert_eq!(Platform::detect("macos", "aarch64", None, Some(Path::new("/Users/a/src/target/debug/scormcraft-studio"))).install, Install::Other);
         assert_eq!(Platform::detect("freebsd", "x86_64", None, None).install, Install::Other);
         assert_eq!(Platform::detect("linux", "aarch64", None, Some(Path::new("/usr/bin/x"))).install, Install::Other);
+    }
+
+    #[test]
+    fn each_kind_of_windows_copy_is_told_apart() {
+        let dir = std::env::temp_dir().join(format!("scormcraft-kinds-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        let exe = dir.join("SCORMCraft.exe");
+        let kind = || Platform::detect("windows", "x86_64", None, Some(&exe));
+        assert_eq!(kind(), Platform { key: Some("windows-x86_64"), install: Install::Windows });
+        std::fs::write(dir.join("uninstall.exe"), b"").unwrap();
+        assert_eq!(kind(), Platform { key: Some("windows-x86_64-setup"), install: Install::WindowsSetup });
+        // Portable wins: such a copy is never installed over.
+        std::fs::write(dir.join("PORTABLE.txt"), b"").unwrap();
+        assert_eq!(kind(), Platform { key: None, install: Install::Portable });
+        let _ = std::fs::remove_dir_all(dir);
     }
 
     #[test]

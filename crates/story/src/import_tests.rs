@@ -1541,3 +1541,10 @@ fn a_state_can_add_a_drawn_shape() {
     let drawn = StateExtras::of(&hover).expect("the star").blocks;
     assert!(matches!(&drawn[..], [b] if matches!(b.kind, BlockKind::Svg { .. }) && b.base.position.x == 10.0), "{drawn:?}");
 }
+
+#[test]
+fn an_import_ends_when_its_time_is_up() {
+    let z = testing::story_zip();
+    let got = scormcraft_core::deadline::within(std::time::Duration::ZERO, || import(&z));
+    assert!(matches!(got, Err(scormcraft_core::deadline::TooSlow)));
+}

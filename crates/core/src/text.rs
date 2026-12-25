@@ -25,6 +25,11 @@ pub fn clean_text(s: &str) -> String {
     out.trim().to_owned()
 }
 
+/// A person's name as others are to see it: [`clean_text`], on one line.
+pub fn clean_name(s: &str) -> String {
+    clean_text(s).split_whitespace().collect::<Vec<_>>().join(" ")
+}
+
 /// Format (Cf) characters, explicit bidi controls, Unicode tag characters
 /// and a few blank-looking fillers: all can reorder or hide text.
 fn is_invisible(c: char) -> bool {

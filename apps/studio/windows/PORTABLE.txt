@@ -1,0 +1,12 @@
+SCORMCraft runs from this folder: open SCORMCraft.exe. Nothing is installed.
+
+Keep this file beside the program. It tells SCORMCraft to offer you the new
+download when there is one, instead of installing it. To update, unpack the
+new zip over this folder.
+
+Your courses are kept in your Windows account (%APPDATA%\SCORMCraft), not in
+this folder, so they stay when you update, and an installed SCORMCraft on
+this computer shows the same ones.
+
+It needs Microsoft Edge WebView2, which Windows 11, and Windows 10 once
+updated, already have.

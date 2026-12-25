@@ -21,3 +21,9 @@ publisher = "SCORMCraft"
 icon = ["icons/32x32.png", "icons/128x128.png", "icons/128x128@2x.png", "icons/icon.png", "icons/icon.ico"]
 short_description = "Course authoring, built like a design tool."
 category = "Education"
+
+# The setup .exe, for one person.
+[bundle.windows.nsis]
+template = "windows/setup.nsi"
+installer_icon = "icons/icon.ico"
+install_mode = "CurrentUser"

@@ -231,6 +231,7 @@ pub fn start() -> Result<(), String> {
         // One person's own memory and disk: a big Storyline file (video-heavy
         // courses run to hundreds of MB) imports up to the importers' ceiling.
         max_import_bytes: 1024 * 1024 * 1024,
+        limits: scormcraft_server::Limits { import_time: std::time::Duration::from_secs(600), ..Default::default() },
         public_url: public_url.clone(),
         mail: MailConfig::Off,
         // One person, one computer: the session doesn't lapse.

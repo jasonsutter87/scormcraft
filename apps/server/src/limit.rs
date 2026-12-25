@@ -77,6 +77,9 @@ pub struct Limits {
     /// Looks by one user for which courses use which files, deleting a file
     /// included. Each one reads the courses saved since the last.
     pub usage_per_user: Rate,
+    /// Times one user joins a course's live room. A newcomer is sent all that
+    /// isn't saved yet.
+    pub live_per_user: Rate,
     /// Files uploaded by one user (single files; imports have their own limit).
     pub upload_per_user: Rate,
     /// Requests to one review link's page, media and comments. Each one reads
@@ -89,9 +92,15 @@ pub struct Limits {
     pub play_per_ip: Rate,
     /// Courses among them: each one is read and written out anew.
     pub play_course_per_ip: Rate,
+    /// Sign-ins started from an LMS by one client address, which may be a
+    /// whole school's.
+    pub lti_login_per_ip: Rate,
     /// Imports unpacked at once, server-wide. More wait up to `hash_wait`,
     /// then get `429`.
     pub concurrent_imports: usize,
+    /// How long one import may take to unpack and convert. Then it is stopped,
+    /// and its place is free for the next.
+    pub import_time: Duration,
     /// Password hashes computed at once. More wait up to `hash_wait`, then
     /// get `429`.
     pub concurrent_hashes: usize,
@@ -119,12 +128,15 @@ impl Default for Limits {
             import_per_user: Rate::new(10, MINUTE),
             sending_per_user: 2,
             usage_per_user: Rate::new(120, MINUTE),
+            live_per_user: Rate::new(60, MINUTE),
             upload_per_user: Rate::new(60, MINUTE),
             review_view_per_link: Rate::new(120, MINUTE),
             review_view_per_ip: Rate::new(240, MINUTE),
             play_per_ip: Rate::new(3000, MINUTE),
             play_course_per_ip: Rate::new(200, MINUTE),
+            lti_login_per_ip: Rate::new(600, MINUTE),
             concurrent_imports: 2,
+            import_time: 2 * MINUTE,
             concurrent_hashes: std::thread::available_parallelism().map(|n| n.get()).unwrap_or(4),
             hash_wait: Duration::from_secs(5),
         }
@@ -224,6 +236,7 @@ pub struct Limiters {
     pub review_comment: Limiter,
     pub comment: Limiter,
     pub review_read: Limiter,
+    pub lti_login: Limiter,
     review_view_link: Limiter,
     review_view_ip: Limiter,
     play_ip: Limiter,
@@ -234,12 +247,14 @@ pub struct Limiters {
     mail_recipient: Limiter,
     import_user: Limiter,
     usage_user: Limiter,
+    live_user: Limiter,
     sending: PerKey,
     /// Looks for files in use, one at a time in each organisation.
     looking: Mutex<HashMap<String, Looking>>,
     importing: std::sync::Arc<tokio::sync::Semaphore>,
     hashing: std::sync::Arc<tokio::sync::Semaphore>,
     hash_wait: Duration,
+    import_time: Duration,
 }
 
 /// What an organisation's courses use, held by whoever looks.
@@ -276,18 +291,29 @@ impl PerKey {
 /// a client that disconnects mid-import does not free the slot while the
 /// work is still running.
 #[derive(Clone)]
-pub struct ImportSlot(#[allow(dead_code)] std::sync::Arc<tokio::sync::OwnedSemaphorePermit>);
+pub struct ImportSlot {
+    _held: Arc<tokio::sync::OwnedSemaphorePermit>,
+    time: Duration,
+}
 
 impl ImportSlot {
-    /// Run `work` on the blocking pool, holding this slot until it is done.
+    /// Run `work` on the blocking pool, holding this slot until it is done or
+    /// has taken too long.
     pub async fn run<T: Send + 'static>(&self, work: impl FnOnce() -> T + Send + 'static) -> ApiResult<T> {
         let held = self.clone();
         tokio::task::spawn_blocking(move || {
-            let _held = held;
-            work()
+            // All of it moves here: the slot is held as long as the work goes on.
+            let slot = held;
+            scormcraft_core::deadline::within(slot.time, work)
         })
         .await
-        .map_err(|e| ApiError::Internal(e.to_string()))
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+        .map_err(|scormcraft_core::deadline::TooSlow| {
+            let n = self.time.as_secs();
+            let time = if n >= 120 { format!("{} minutes", n / 60) } else { format!("{n} seconds") };
+            let message = format!("the file took more than {time} to import, so SCORMCraft stopped; try it in smaller parts");
+            ApiError::Invalid(vec![scormcraft_core::Issue { path: String::new(), message }])
+        })
     }
 }
 
@@ -304,6 +330,7 @@ impl Limiters {
             review_comment: Limiter::new(l.review_comment_per_link),
             comment: Limiter::new(l.comment_per_user),
             review_read: Limiter::new(l.review_read_per_user),
+            lti_login: Limiter::new(l.lti_login_per_ip),
             review_view_link: Limiter::new(l.review_view_per_link),
             review_view_ip: Limiter::new(l.review_view_per_ip),
             play_ip: Limiter::new(l.play_per_ip),
@@ -314,11 +341,13 @@ impl Limiters {
             mail_recipient: Limiter::new(l.mail_per_recipient),
             import_user: Limiter::new(l.import_per_user),
             usage_user: Limiter::new(l.usage_per_user),
+            live_user: Limiter::new(l.live_per_user),
             sending: PerKey::new(l.sending_per_user),
             looking: Mutex::default(),
             importing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_imports)),
             hashing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_hashes)),
             hash_wait: l.hash_wait,
+            import_time: l.import_time,
         }
     }
 
@@ -357,6 +386,11 @@ impl Limiters {
         self.sending.of(user).try_acquire_owned().map_err(|_| ApiError::RateLimited { retry_after: 5 })
     }
 
+    /// Before `user` joins a course's live room.
+    pub fn live(&self, user: &str) -> ApiResult<()> {
+        self.live_user.take(user)
+    }
+
     /// Before `user` asks which files are in use.
     pub fn usage(&self, user: &str) -> ApiResult<()> {
         self.usage_user.take(user)
@@ -381,7 +415,7 @@ impl Limiters {
         tokio::time::timeout(self.hash_wait, self.importing.clone().acquire_owned())
             .await
             .map_err(|_| ApiError::RateLimited { retry_after: 5 })?
-            .map(|p| ImportSlot(std::sync::Arc::new(p)))
+            .map(|p| ImportSlot { _held: Arc::new(p), time: self.import_time })
             .map_err(|e| ApiError::Internal(e.to_string()))
     }
 
@@ -468,6 +502,19 @@ mod tests {
             }
         }
         assert!(got, "the slot is free once the work has ended");
+    }
+
+    #[tokio::test]
+    async fn an_import_that_takes_too_long_is_stopped_and_gives_its_slot_back() {
+        let l = Limiters::new(&Limits { concurrent_imports: 1, import_time: Duration::from_millis(20), hash_wait: Duration::from_millis(500), ..Limits::default() });
+        let slot = l.import_slot().await.unwrap();
+        let endless = || loop {
+            scormcraft_core::deadline::check();
+        };
+        let why: ApiResult<()> = slot.run(endless).await;
+        assert!(matches!(why, Err(ApiError::Invalid(i)) if i[0].message.contains("took more than")));
+        drop(slot);
+        assert_eq!(l.import_slot().await.unwrap().run(|| 1).await.unwrap(), 1, "the next one has its turn");
     }
 
     #[test]
