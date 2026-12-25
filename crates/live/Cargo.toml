@@ -8,8 +8,8 @@ publish.workspace = true
 
 [dependencies]
 chrono = { version = "0.4.45", default-features = false, features = ["alloc"] }
-scormcraft-core = { version = "0.2.3", path = "../core" }
-scormcraft-edit = { version = "0.2.3", path = "../edit" }
+scormcraft-core = { version = "0.3.0", path = "../core" }
+scormcraft-edit = { version = "0.3.0", path = "../edit" }
 serde = { version = "1.0.229", features = ["derive"] }
 # Every window must read the same numbers, to the last digit, for `digest`.
 serde_json = { version = "1.0.154", features = ["float_roundtrip"] }

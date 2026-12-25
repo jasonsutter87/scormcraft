@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.0] - 2026-12-25
+
+Ready for your LMS, and for your team: courses open from Canvas, Moodle and other LMSs with grades sent back, cmi5 and Common Cartridge exports, and several people editing one course at once.
+
 ### Added
 
 - **Export for cmi5** (#103). For an LMS that uses cmi5, the newer standard built on xAPI. The LMS gets completion, pass or fail and the score, each once per enrolment; it can set its own score to pass, open the course just to look at, and take the learner back to its own page when they leave. The learner's language and sound choices in the LMS are followed. The command line and AI assistants can make one too (`cmi5`), and check it.
@@ -21,8 +25,12 @@ What changed in each SCORMCraft release, newest first. The format follows
 ### Fixed
 
 - **The Linux app starts without `libxdo`** (#327). The `.deb` needed that library and didn't say so, and Fedora no longer has the version it wanted.
-- **Hardening for 0.3.0.** Connections to an LMS, editing together, Common Cartridge and cmi5 exports, and the app's updates. An import that takes more than two minutes (ten in the app) is stopped, and says so.
 - **Quizzes in a Common Cartridge are imported** (#104). They were skipped, as a cartridge names a quiz's file in a way the import didn't look at. A cartridge's links to other tools no longer become empty slides.
+
+### Security
+
+- **Hardening** of the new features before their first release: connections to an LMS, editing together, Common Cartridge and cmi5 exports, and the app's updates.
+- **An import has a time limit.** One that takes more than two minutes (ten in the app) is stopped, and says so, so a file made to be slow can't keep others from importing.
 
 ## [0.2.9] - 2026-12-24
 
