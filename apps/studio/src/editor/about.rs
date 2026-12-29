@@ -23,7 +23,7 @@ pub const CONTRIBUTE: &str = "https://tryscormcraft.com/contribute/";
 /// Who pays for the code signing that all our apps share (GitHub Sponsors).
 /// SketchCraft, BridgeCraft and RenderCraft have the same list, so change all
 /// four together. Those who chose to stay private are counted, and never named.
-const SUPPORTERS: [&str; 4] = ["Alvaro Celis", "Clark Wray", "Endi Rabbit", "yangtzu520"];
+const SUPPORTERS: [&str; 5] = ["Alvaro Celis", "Clark Wray", "Endi Rabbit", "yangtzu520", "Evan Witek"];
 const PRIVATE_SUPPORTERS: usize = 3;
 
 /// One thank-you line: a name and, when known, a GitHub login to link to.
