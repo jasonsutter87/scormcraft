@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- **Help › About thanks the sponsors**, who pay for the code signing of all the Craft apps: Alvaro Celis, Clark Wray, Endi Rabbit, yangtzu520, and those who'd rather stay private. Thank you!
+
 ## [0.3.0] - 2026-12-25
 
 Ready for your LMS, and for your team: courses open from a link in your LMS, with grades sent back, cmi5 and Common Cartridge exports, and several people editing one course at once.
