@@ -1,6 +1,6 @@
 //! Help > About SCORMCraft: the version, where to find the project, and a
 //! thank-you list of everyone who has authored a commit. The list is read from
-//! git history when the app is built (`build.rs`), so nothing here is kept by
+//! git history when the app is built (`build.rs`); only the sponsors are kept by
 //! hand. It holds names and GitHub logins only, never an email address.
 
 use dioxus::prelude::*;
@@ -19,6 +19,12 @@ pub const GITHUB: &str = "https://github.com/jasonsutter87/scormcraft";
 pub const LICENSE: &str = "https://github.com/jasonsutter87/scormcraft/blob/main/LICENSE";
 pub const WHATS_NEW: &str = "https://tryscormcraft.com/whats-new/";
 pub const CONTRIBUTE: &str = "https://tryscormcraft.com/contribute/";
+
+/// Who pays for the code signing that all our apps share (GitHub Sponsors).
+/// SketchCraft, BridgeCraft and RenderCraft have the same list, so change all
+/// four together. Those who chose to stay private are counted, and never named.
+const SUPPORTERS: [&str; 4] = ["Alvaro Celis", "Clark Wray", "Endi Rabbit", "yangtzu520"];
+const PRIVATE_SUPPORTERS: usize = 3;
 
 /// One thank-you line: a name and, when known, a GitHub login to link to.
 #[derive(Debug, Clone, PartialEq)]
@@ -79,6 +85,16 @@ pub fn AboutContent(version: String, people: Vec<Thanks>) -> Element {
                     a { href: CONTRIBUTE, target: "_blank", rel: "noopener noreferrer", {tr("See how to contribute")} }
                 }
             }
+            section { class: "about-thanks", "aria-labelledby": "about-supporters-h",
+                h3 { id: "about-supporters-h", {tr("Supporters")} }
+                p { class: "about-join", {tr("Sponsors whose gifts pay for code signing:")} }
+                ul { class: "about-people",
+                    for name in SUPPORTERS {
+                        li { key: "{name}", "{name}" }
+                    }
+                    li { {trf!("Private sponsors: {n}", n = PRIVATE_SUPPORTERS)} }
+                }
+            }
         }
     }
 }
@@ -105,12 +121,16 @@ mod tests {
         assert!(html.contains("href=\"https://github.com/ada\"") && html.contains(">Ada Lovelace<"), "{html}");
         assert!(html.contains("Grace H") && !html.contains("github.com/Grace"), "{html}");
         assert!(html.contains("See how to contribute"), "{html}");
+        for name in SUPPORTERS {
+            assert!(html.contains(&format!(">{name}<")), "{name}: {html}");
+        }
+        assert!(html.contains("Private sponsors: 3"), "{html}");
     }
 
     #[test]
     fn an_empty_list_still_renders_and_has_no_email() {
         let html = render(env!("CARGO_PKG_VERSION"), vec![]);
-        assert!(html.contains(env!("CARGO_PKG_VERSION")) && html.contains("Thank you") && !html.contains("about-people"), "{html}");
+        assert!(html.contains(env!("CARGO_PKG_VERSION")) && html.contains("Thank you") && !html.contains("written code"), "{html}");
         assert!(!html.contains('@'), "{html}");
     }
 
