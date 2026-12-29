@@ -8,7 +8,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
-- **Help › About thanks the sponsors**, who pay for the code signing of all the Craft apps: Alvaro Celis, Clark Wray, Endi Rabbit, yangtzu520, and those who'd rather stay private. Thank you!
+- **Help › About thanks the sponsors**, who pay for the code signing of all the Craft apps: Alvaro Celis, Clark Wray, Endi Rabbit, yangtzu520, Evan Witek, and those who'd rather stay private. Thank you!
 
 ## [0.3.0] - 2026-12-25
 
