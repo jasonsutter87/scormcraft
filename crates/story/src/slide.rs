@@ -196,7 +196,9 @@ pub fn convert<'d>(sh: &mut Shared, root: Node<'d, 'd>, layout: Option<&Layout<'
         sh.notes.count("narration that starts partway into a slide plays from the start of the slide");
     }
     base.notes = child(root, "note").and_then(|n| n.text()).and_then(text::plain_of).map(|t| t.chars().take(scormcraft_core::limits::MAX_TEXT).collect());
-    base.background = attr(root, "layoutG").and_then(|g| sh.backgrounds.get(g)).and_then(|c| Color::try_from(c.as_str()).ok()).map(|color| Background { color: Some(color), ..Background::default() });
+    // A slide's own colour goes over its layout's.
+    let layout = || attr(root, "layoutG").and_then(|g| sh.backgrounds.get(g)).cloned();
+    base.background = plain_background(root).or_else(layout).and_then(|c| Color::try_from(c.as_str()).ok()).map(|color| Background { color: Some(color), ..Background::default() });
     base.transition = child(root, "trans").and_then(transition);
     base.advance_behavior = if root.attribute("advMode") == Some("auto") { AdvanceBehavior::Auto } else { AdvanceBehavior::User };
     base.revisit_behavior = match root.attribute("resetMode") {
@@ -338,7 +340,11 @@ fn base(id: Id, name: String) -> SlideBase {
 /// under both of the guids slides may name it by. A theme colour stays linked
 /// to the course theme where the scheme in force is its.
 pub fn layout_background(root: Node) -> Vec<(String, String)> {
-    let color = child(root, "bg").and_then(|bg| child(bg, "solidFill")).and_then(|fill| child(fill, "clr")).and_then(|c| shapes::color_in_with(c, true));
-    let Some(color) = color else { return Vec::new() };
+    let Some(color) = plain_background(root) else { return Vec::new() };
     ["g", "internalG"].iter().filter_map(|k| guid(root, k)).map(|g| (g.to_owned(), color.clone())).collect()
+}
+
+/// The colour a slide, layout or master is filled with, if it is a plain one.
+fn plain_background(root: Node) -> Option<String> {
+    child(root, "bg").and_then(|bg| child(bg, "solidFill")).and_then(|fill| child(fill, "clr")).and_then(|c| shapes::color_in_with(c, true))
 }

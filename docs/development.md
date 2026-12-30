@@ -54,6 +54,11 @@ Phase 2 (runtime) is in place:
 
 Phase 3 (studio) has its first working version:
 
+- `crates/handoff`: a course as a project for another tool, `.pptx` or
+  `.story`. It works out where a browser would put everything, then writes
+  plain objects. No Storyline has opened its `.story` files yet; the format is
+  known only from files Storyline saved, so test a change by importing the
+  result again, and keep to the elements and attributes seen in such files
 - `crates/edit`: edits as invertible ops, with undo/redo
 - `crates/player-ui`: the player UI, shared by `player-web` and the studio
 - `apps/studio`: sign in, course library, and the editor (outline, canvas,

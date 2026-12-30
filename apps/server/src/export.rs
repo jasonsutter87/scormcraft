@@ -2,18 +2,20 @@
 //!
 //! The package is built in memory from the course's last saved revision,
 //! the files it refers to (read from the asset store), and the built
-//! player on disk (`Config::player_dir`).
+//! player on disk (`Config::player_dir`). A project for Storyline or
+//! PowerPoint comes from the same address and needs no player.
 
 use std::collections::HashMap;
 use std::path::Path as FsPath;
 
 use axum::extract::State;
 use axum::http::header::{CACHE_CONTROL, CONTENT_DISPOSITION, CONTENT_LENGTH, CONTENT_TYPE};
-use axum::http::HeaderValue;
+use axum::http::{HeaderName, HeaderValue};
 use axum::response::{IntoResponse, Response};
 use scormcraft_auth::Permission;
 use scormcraft_core::{Id, MediaSrc};
 use scormcraft_export::{export_linked_cartridge, export_scorm, media_refs, ExportError, Version};
+use scormcraft_handoff::{HandoffError, Tool};
 use scormcraft_store::{AssetStore, CourseStore};
 use serde::Deserialize;
 use tokio::io::AsyncReadExt;
@@ -64,13 +66,15 @@ pub async fn export(
     ApiQuery(q): ApiQuery<ExportQuery>,
 ) -> ApiResult<Response> {
     authed.require(&s, &tenant, Permission::ViewCourses).await?;
-    let version = q
-        .format
-        .as_deref()
-        .and_then(Version::parse)
-        .ok_or_else(|| ApiError::invalid("format", "?format= must be scorm12, scorm2004, xapi, cmi5, imscc or web"))?;
+    let format = q.format.as_deref().unwrap_or_default();
     // Checked before any work, as every request that gets here is expensive.
-    let dir = s.config.player_dir.clone().ok_or_else(|| player_unavailable(s.config.desktop, "no player directory configured"))?;
+    let kind = match (Tool::parse(format), Version::parse(format)) {
+        (Some(tool), _) => Kind::Project(tool),
+        (None, Some(version)) => {
+            Kind::Package(version, s.config.player_dir.clone().ok_or_else(|| player_unavailable(s.config.desktop, "no player directory configured"))?)
+        }
+        (None, None) => return Err(ApiError::invalid("format", "?format= must be scorm12, scorm2004, xapi, cmi5, imscc, web, story or pptx")),
+    };
     let desktop = s.config.desktop;
     s.limits.export.take(authed.user.id.as_str())?;
 
@@ -100,6 +104,26 @@ pub async fn export(
         let language = course.metadata.language.as_str();
         course.metadata.title.resolve(language, language).unwrap_or_default().to_owned()
     };
+    let stem = format!("{}{suffix}", file_stem(&title));
+    let (version, dir) = match kind {
+        Kind::Package(version, dir) => (version, dir),
+        Kind::Project(tool) => {
+            let made = tokio::task::spawn_blocking(move || {
+                let _turn = turn;
+                scormcraft_core::deadline::within(PROJECT_TIME, || scormcraft_handoff::export(&course, tool, |src| media.get(src).cloned()))
+            })
+            .await
+            .map_err(|e| ApiError::Internal(e.to_string()))?
+            .map_err(|_| ApiError::Unavailable("this course took too long to export".into()))?
+            .map_err(|e| match e {
+                HandoffError::Empty => ApiError::invalid("scenes", e.to_string()),
+                e => ApiError::Internal(e.to_string()),
+            })?;
+            let mut res = attachment(made.bytes, tool.mime(), &format!("{stem}.{}", tool.name()))?;
+            res.headers_mut().insert(EXPORT_NOTES, notes_header(&made.notes));
+            return Ok(res);
+        }
+    };
     let link = if version == Version::CommonCartridge { crate::publish::lms_url(&s, &tenant, &id).await? } else { None };
     let zip = tokio::task::spawn_blocking(move || {
         let _turn = turn;
@@ -112,11 +136,40 @@ pub async fn export(
     .await
     .map_err(|e| ApiError::Internal(e.to_string()))??;
 
-    let name = format!("{}{suffix}{}", file_stem(&title), version.file_ending());
-    let len = zip.len();
-    let mut res = zip.into_response();
+    attachment(zip, "application/zip", &format!("{stem}{}", version.file_ending()))
+}
+
+/// What to make: a package with its version and the player's folder, or a
+/// project for another tool.
+enum Kind {
+    Package(Version, std::path::PathBuf),
+    Project(Tool),
+}
+
+/// Longest a project may take to make: it draws icons and crops pictures.
+const PROJECT_TIME: std::time::Duration = std::time::Duration::from_secs(120);
+
+/// What a project for another tool doesn't have, as a JSON list in ASCII.
+const EXPORT_NOTES: HeaderName = HeaderName::from_static(scormcraft_api::EXPORT_NOTES_HEADER);
+/// Longest that header may be; proxies refuse a response with much more.
+const MAX_NOTES_HEADER: usize = 4000;
+
+fn notes_header(notes: &[String]) -> HeaderValue {
+    let mut notes: Vec<String> = notes.iter().map(|n| n.chars().filter(|c| matches!(c, ' '..='~')).collect()).collect();
+    loop {
+        let json = serde_json::to_string(&notes).unwrap_or_default();
+        if json.len() <= MAX_NOTES_HEADER {
+            return HeaderValue::from_str(&json).unwrap_or_else(|_| HeaderValue::from_static("[]"));
+        }
+        notes.pop();
+    }
+}
+
+fn attachment(bytes: Vec<u8>, mime: &'static str, name: &str) -> ApiResult<Response> {
+    let len = bytes.len();
+    let mut res = bytes.into_response();
     let h = res.headers_mut();
-    h.insert(CONTENT_TYPE, HeaderValue::from_static("application/zip"));
+    h.insert(CONTENT_TYPE, HeaderValue::from_static(mime));
     h.insert(CONTENT_LENGTH, HeaderValue::from(len as u64));
     h.insert(CONTENT_DISPOSITION, HeaderValue::from_str(&format!("attachment; filename=\"{name}\"")).map_err(|e| ApiError::Internal(e.to_string()))?);
     h.insert(CACHE_CONTROL, HeaderValue::from_static("no-store"));
@@ -235,6 +288,14 @@ mod tests {
         assert_eq!(file_stem(""), "course");
         assert_eq!(file_stem(&"a".repeat(200)).len(), 80);
     }
+
+    #[test]
+    fn notes_fit_in_a_header() {
+        assert_eq!(notes_header(&["a \"b\"\n\u{e9}".into()]), r#"["a \"b\""]"#);
+        let long = notes_header(&vec!["x".repeat(100); 100]);
+        assert!(long.len() <= MAX_NOTES_HEADER && long.to_str().unwrap().ends_with("\"]"));
+    }
+
     #[tokio::test]
     async fn a_course_that_breaks_a_rule_is_not_packaged() {
         let id = |n: u32| format!("{n:08x}-0000-4000-8000-000000000000");

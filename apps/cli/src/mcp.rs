@@ -235,8 +235,8 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "course_export",
-            "Export a course as a zip for an LMS (scorm12, scorm2004, xapi or cmi5), as a Common Cartridge (imscc: pages and quizzes of the LMS's own, without animations, triggers or branching) or as a website (web). Needs the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
-            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "cmi5", "imscc", "web"] }, "output": { "type": "string", "description": "The .zip to write (.imscc for a Common Cartridge)." }, "overwrite": overwrite }),
+            "Export a course as a zip for an LMS (scorm12, scorm2004, xapi or cmi5), as a Common Cartridge (imscc: pages and quizzes of the LMS's own, without animations, triggers or branching), as a website (web), or as a project to go on with in another tool: PowerPoint (pptx) or Articulate Storyline (story, experimental), listing anything that didn't carry over. All but pptx and story need the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
+            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "cmi5", "imscc", "web", "story", "pptx"] }, "output": { "type": "string", "description": "The .zip to write (.imscc for a Common Cartridge, .story or .pptx for a project)." }, "overwrite": overwrite }),
             &["path", "format", "output"],
         ),
         tool(
@@ -364,13 +364,35 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
         })(),
         "course_export" => (|| {
             let target = Target::at(s(args, "path")?)?;
+            if let Some(tool) = scormcraft_handoff::Tool::parse(s(args, "format")?) {
+                let (out, over) = (s(args, "output")?, flag(args, "overwrite"));
+                let (len, notes) = if let Target::App { app, id, .. } = &target {
+                    folder::check_output(Path::new(out), folder::Output::Project(tool), over)?;
+                    let (bytes, notes) = app.export(id, tool.name())?;
+                    if !bytes.starts_with(b"PK\x03\x04") {
+                        return Err(format!("the app's answer wasn't a .{} file: it may be an older SCORMCraft", tool.name()));
+                    }
+                    folder::write_new(Path::new(out), &bytes)?;
+                    (bytes.len() as u64, notes)
+                } else {
+                    folder::hand_off(target.folder().ok_or("not a course folder")?, tool, Path::new(out), over)?
+                };
+                let mut said = format!("Wrote {out} ({}, {:.1} MB).", tool.name(), len as f64 / 1e6);
+                if !notes.is_empty() {
+                    said.push_str("\n\nWhat changed on the way out:\n");
+                    for n in &notes {
+                        said.push_str(&format!("- {n}\n"));
+                    }
+                }
+                return Ok(said);
+            }
             if let Target::App { app, id, .. } = &target {
                 let out = s(args, "output")?;
                 folder::check_output(Path::new(out), folder::Output::Zip, flag(args, "overwrite"))?;
                 let format = s(args, "format")?;
-                let version = scormcraft_export::Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc or web"))?;
+                let version = scormcraft_export::Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc, web, story or pptx"))?;
                 folder::check_ending(Path::new(out), version)?;
-                let zip = app.export(id, format)?;
+                let (zip, _) = app.export(id, format)?;
                 if !zip.starts_with(b"PK\x03\x04") {
                     return Err("the app's answer wasn't a zip".into());
                 }

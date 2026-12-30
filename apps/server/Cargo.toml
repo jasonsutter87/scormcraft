@@ -19,6 +19,7 @@ scormcraft-api = { version = "0.3.0", path = "../../crates/api" }
 scormcraft-auth = { version = "0.3.0", path = "../../crates/auth" }
 scormcraft-core = { version = "0.3.0", path = "../../crates/core" }
 scormcraft-export = { version = "0.3.0", path = "../../crates/export" }
+scormcraft-handoff = { version = "0.3.0", path = "../../crates/handoff" }
 scormcraft-i18n = { version = "0.3.0", path = "../../crates/i18n" }
 scormcraft-live = { version = "0.3.0", path = "../../crates/live" }
 scormcraft-lti = { version = "0.3.0", path = "../../crates/lti" }
