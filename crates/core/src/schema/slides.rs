@@ -676,12 +676,16 @@ pub struct SlideBase {
     pub scroll_height: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub grid_config: Option<GridConfig>,
+    /// JavaScript that runs each time the slide opens, before its triggers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
 }
 
 impl Validate for SlideBase {
     fn validate(&self, v: &mut Validator) {
         v.len_between("name", &self.name, 1, MAX_NAME);
         v.opt_max_len("notes", &self.notes, MAX_TEXT);
+        v.opt_max_len("script", &self.script, MAX_SCRIPT);
         validate_block_list(v, "blocks", &self.blocks);
         let mut total = 0usize;
         for b in self.blocks.iter().chain(self.layers.iter().flat_map(|l| &l.blocks)) {

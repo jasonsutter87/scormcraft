@@ -87,6 +87,7 @@ pub fn prepare(mut course: Course, lengths: &HashMap<MediaSrc, f64>, burn_captio
     }
     course.navigation.mode = NavigationMode::Free;
     course.navigation.video_guard = VideoGuard::Off;
+    course.script = None;
     let player = course.player.get_or_insert_with(PlayerConfig::default);
     player.show_captions = burn_captions;
     player.glossary_in_text = false;
@@ -150,9 +151,12 @@ fn pace(slide: &mut Slide, lengths: &HashMap<MediaSrc, f64>, words: usize, secon
                 | TriggerAction::ExitCourse
                 | TriggerAction::OpenLightbox { .. }
                 | TriggerAction::RestartCourse
+                // It takes its own time: no two recordings would be alike.
+                | TriggerAction::RunJavaScript { .. }
         )
     };
     let base = &mut slide.base;
+    base.script = None;
     for t in &mut base.triggers {
         let alone = happens_alone(&t.event);
         t.actions.retain(|a| allowed(a, alone));

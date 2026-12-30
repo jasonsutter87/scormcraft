@@ -337,6 +337,11 @@ pub fn app(state: AppState) -> Router {
         .nest("/tenants/{tenant}", tenant);
     let mut router = Router::new()
         .route("/healthz", get(|| async { "ok" }))
+        // Where the studio's preview runs a course's JavaScript.
+        .route(
+            scormcraft_api::SCRIPT_FRAME_PATH,
+            get(|| async { ([(axum::http::header::CONTENT_SECURITY_POLICY, headers::SCRIPT_CSP)], axum::response::Html(scormcraft_core::SCRIPT_FRAME)) }),
+        )
         // A course shared by link; the token in the path is the credential.
         .route("/play/{token}", get(publish::redirect))
         .route("/play/{token}/", get(publish::page))

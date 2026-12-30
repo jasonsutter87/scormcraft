@@ -267,6 +267,10 @@ pub fn flatten(course: &Course, load: &dyn Fn(&scormcraft_core::MediaSrc) -> Opt
         }
         scenes.push(Scene { id: s.id.clone(), name: s.name.clone(), slides });
     }
+    let runs = |a: &TriggerAction| matches!(a, TriggerAction::RunJavaScript { .. });
+    if course.script.is_some() || course.slides().any(|s| s.base.script.is_some() || s.base.triggers.iter().any(|t| t.actions.iter().any(runs))) {
+        f.notes.add("JavaScript was left out");
+    }
     if course.metadata.supported_locales.iter().any(|l| l != &course.metadata.language) {
         f.notes.add("Only the course's main language was written");
     }

@@ -15,6 +15,7 @@ pub mod learner;
 pub mod lms;
 pub mod xapi;
 pub mod route;
+pub mod script;
 pub mod vars;
 
 pub use engine::{Effect, Input, Player, PlayerState, Refusal};

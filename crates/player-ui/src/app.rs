@@ -95,6 +95,8 @@ pub struct Ctl {
     pub base: Signal<String>,
     /// The slide's voiceover audio.
     pub narration: Narration,
+    /// The course's JavaScript that waits to be run.
+    pub(crate) scripts: Signal<crate::script::Queue>,
     /// Where focus was when each open layer appeared.
     layer_focus: Signal<Vec<Option<crate::focus::Focusable>>>,
     /// The LMS the course runs in, if any.
@@ -175,6 +177,9 @@ impl Ctl {
                     }
                 }
             }
+        }
+        if effects.iter().any(|e| matches!(e, Effect::VariableChanged { .. } | Effect::BlockState { .. } | Effect::SlideEntered { .. })) && self.scripts.peek().on {
+            self.scripts.write().changed();
         }
         let changed = effects.iter().any(|e| matches!(e, Effect::SlideEntered { .. } | Effect::Status { .. } | Effect::Graded { .. }));
         for e in effects {
@@ -511,6 +516,16 @@ impl Ctl {
         s.resolve(&self.locale.read(), &fallback).unwrap_or_default().to_owned()
     }
 
+    /// A script went wrong. The author sees it in the preview; for a learner
+    /// it means nothing, and it goes to the browser's console.
+    pub(crate) fn script_problem(mut self, problem: &str) {
+        let problem: String = problem.chars().take(300).collect();
+        script_log(&problem);
+        if !self.remember {
+            self.toast.set(Some(Toast { text: trf!("JavaScript: {problem}", problem = problem), style: FeedbackStyle::Error }));
+        }
+    }
+
     fn apply(mut self, effect: Effect) {
         match effect {
             Effect::SlideEntered { .. } => {
@@ -522,6 +537,10 @@ impl Ctl {
                 self.checked.write().clear();
                 self.toast.set(None);
                 self.term.set(None);
+                if self.scripts.peek().on {
+                    let code = self.engine.peek().current_slide().base.script.clone();
+                    self.scripts.write().push("Slide", code.as_deref().unwrap_or_default());
+                }
                 // The new slide's media start at the learner's speed and volume.
                 let (volume, speed) = (if *self.muted.peek() { 0.0 } else { *self.volume.peek() }, *self.speed.peek());
                 spawn(async move {
@@ -580,6 +599,8 @@ impl Ctl {
             Effect::ExitCourse => {
                 self.leave();
             }
+            Effect::RunJavaScript { code } => self.scripts.write().push("Trigger", &code),
+            Effect::ScriptProblem { message } => self.script_problem(&message),
             Effect::TriggerLimit { slide_id } => {
                 trigger_limit_log(&slide_id);
                 self.info(tr("Something on this slide kept repeating, so it was stopped."));
@@ -698,6 +719,13 @@ fn trigger_limit_log(slide_id: &scormcraft_core::Id) {
     eprintln!("scormcraft: trigger chain stopped after {} actions on slide {slide_id}", scormcraft_player::engine::MAX_CHAIN_ACTIONS);
     #[cfg(target_arch = "wasm32")]
     web_sys::console::warn_1(&format!("scormcraft: trigger chain stopped after {} actions on slide {slide_id}", scormcraft_player::engine::MAX_CHAIN_ACTIONS).into());
+}
+
+fn script_log(problem: &str) {
+    #[cfg(not(target_arch = "wasm32"))]
+    eprintln!("scormcraft: JavaScript: {problem}");
+    #[cfg(target_arch = "wasm32")]
+    web_sys::console::warn_1(&format!("scormcraft: JavaScript: {problem}").into());
 }
 
 fn tracing_status(completed: bool, passed: Option<bool>, score: Option<f64>) {
@@ -858,6 +886,16 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
     let base = use_signal(|| base);
     let narration = use_hook(Narration::new);
     let live = use_hook(|| try_consume_context::<Option<crate::live::Live>>().flatten());
+    let scripts = use_signal(|| {
+        let engine = engine.peek();
+        let mut q = crate::script::Queue::new(scormcraft_player::script::has_scripts(engine.course()));
+        q.push("Course", engine.course().script.as_deref().unwrap_or_default());
+        // A resumed course is on its slide already, and doesn't say it opens.
+        if engine.state().started {
+            q.push("Slide", engine.current_slide().base.script.as_deref().unwrap_or_default());
+        }
+        q
+    });
     Ctl {
         live,
         engine,
@@ -881,6 +919,7 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
         base,
         narration,
         layer_focus: use_signal(Vec::new),
+        scripts,
         lms: use_signal(|| session),
         left: use_signal(|| None),
         guard_open: use_signal(|| false),
@@ -1209,6 +1248,7 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
             Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
         }
     };
+    let scripts = ctl.scripts.peek().on;
     rsx! {
         div {
             id: ROOT_ID,
@@ -1278,6 +1318,9 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
                 }
             },
             crate::live::LiveBar {}
+            if scripts {
+                crate::script::Scripts {}
+            }
             // Behind a dialog nothing can be reached.
             div { class: "scormcraft-chrome", "inert": modal.then_some("true"),
                 if let Some(skin) = skin {

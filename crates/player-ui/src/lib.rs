@@ -23,6 +23,7 @@ mod offline;
 mod panels;
 mod prefs;
 mod quiz;
+mod script;
 mod shell;
 mod skin;
 mod still;
@@ -34,6 +35,7 @@ pub use hosted::{hosted_start, HostedStart};
 pub use live::LiveStart;
 pub use i18n::lang_for;
 pub use look::question_look;
+pub use script::ScriptFrame;
 pub use still::{Still, StillView};
 /// An audio element in the Mac app's window, driven from Rust.
 #[cfg(not(target_arch = "wasm32"))]

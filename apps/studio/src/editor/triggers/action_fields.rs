@@ -105,6 +105,15 @@ fn kind_fields(action: &TriggerAction, l: &Lookup, set: Callback<TriggerAction>)
         | TriggerAction::RestartTimeline
         | TriggerAction::RestartCourse
         | TriggerAction::ExitCourse => rsx! {},
+        TriggerAction::RunJavaScript { code } => rsx! {
+            label { class: "studio-field wide",
+                span { {tr("JavaScript")} }
+                textarea { class: "script-code", rows: "4", spellcheck: "false", value: "{code}", placeholder: "course.set('Tries', course.get('Tries') + 1);",
+                    oninput: move |e| set.call(TriggerAction::RunJavaScript { code: e.value() }),
+                    onkeydown: crate::editor::dialog::keep_key }
+            }
+            p { class: "studio-muted", {tr("What it can call is under More › JavaScript.")} }
+        },
     }
 }
 

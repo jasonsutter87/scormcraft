@@ -20,6 +20,6 @@ scormcraft-session = { version = "0.3.0", path = "../session" }
 scormcraft-render = { version = "0.3.0", path = "../render" }
 serde_json = "1.0.154"
 wasm-bindgen-futures = "0.4.79"
-web-sys = { version = "0.3.106", features = ["Window", "Storage", "Navigator", "Performance", "console", "Document", "Element", "HtmlMediaElement", "MediaError", "HtmlAudioElement", "HtmlElement", "EventTarget", "Event", "Node", "NodeList", "ScrollIntoViewOptions", "ScrollLogicalPosition", "MediaQueryList", "Location", "Headers", "RequestInit", "Response", "Crypto", "MessageEvent", "ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration", "CacheStorage", "WebSocket", "CloseEvent"] }
+web-sys = { version = "0.3.106", features = ["Window", "Storage", "Navigator", "Performance", "console", "Document", "Element", "HtmlMediaElement", "MediaError", "HtmlAudioElement", "HtmlElement", "EventTarget", "Event", "Node", "NodeList", "ScrollIntoViewOptions", "ScrollLogicalPosition", "MediaQueryList", "Location", "Headers", "RequestInit", "Response", "Crypto", "MessageEvent", "HtmlIFrameElement", "ServiceWorker", "ServiceWorkerContainer", "ServiceWorkerRegistration", "CacheStorage", "WebSocket", "CloseEvent"] }
 
 [dev-dependencies]

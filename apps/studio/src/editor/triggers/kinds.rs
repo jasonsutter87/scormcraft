@@ -52,6 +52,7 @@ pub enum ActionKind {
     MoveAlongPath,
     OpenLightbox,
     RestartCourse,
+    RunJavaScript,
 }
 
 use ActionKind as A;
@@ -64,7 +65,7 @@ pub const ACTION_GROUPS: [(&str, &[ActionKind]); 7] = [
     (mark("Timeline"), &[A::PauseTimeline, A::ResumeTimeline, A::RestartTimeline]),
     (mark("Variables"), &[A::SetVariable]),
     (mark("Quiz"), &[A::SubmitResults]),
-    (mark("Other"), &[A::ShowFeedback, A::OpenUrl, A::SetState, A::AddClass, A::MoveAlongPath]),
+    (mark("Other"), &[A::ShowFeedback, A::OpenUrl, A::SetState, A::AddClass, A::MoveAlongPath, A::RunJavaScript]),
 ];
 
 impl ActionKind {
@@ -96,6 +97,7 @@ impl ActionKind {
             A::MoveAlongPath => ("move-along-path", mark("Move an object along its path")),
             A::OpenLightbox => ("open-lightbox", mark("Show a slide in a lightbox")),
             A::RestartCourse => ("restart-course", mark("Restart the course")),
+            A::RunJavaScript => ("run-javascript", mark("Run JavaScript")),
         }
     }
 
@@ -130,6 +132,7 @@ impl ActionKind {
             TriggerAction::MoveAlongPath { .. } => A::MoveAlongPath,
             TriggerAction::OpenLightbox { .. } => A::OpenLightbox,
             TriggerAction::RestartCourse => A::RestartCourse,
+            TriggerAction::RunJavaScript { .. } => A::RunJavaScript,
         }
     }
 
@@ -182,6 +185,7 @@ impl ActionKind {
             A::MoveAlongPath => TriggerAction::MoveAlongPath { path_id: l.paths().first().map(|(id, _)| id.clone()).unwrap_or_else(unset) },
             A::OpenLightbox => TriggerAction::OpenLightbox { slide_id: slide_id() },
             A::RestartCourse => TriggerAction::RestartCourse,
+            A::RunJavaScript => TriggerAction::RunJavaScript { code: String::new() },
         }
     }
 }
@@ -358,7 +362,7 @@ mod tests {
     #[test]
     fn every_kind_has_a_unique_key_that_round_trips() {
         let actions: Vec<_> = ACTION_GROUPS.iter().flat_map(|(_, k)| k.iter().copied()).collect();
-        assert_eq!(actions.len(), 25);
+        assert_eq!(actions.len(), 26);
         for k in &actions {
             assert_eq!(ActionKind::from_key(k.info().0), Some(*k));
         }

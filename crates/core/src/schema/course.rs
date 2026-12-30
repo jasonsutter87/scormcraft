@@ -651,6 +651,10 @@ pub struct Course {
     pub components: Vec<Component>,
     #[serde(default)]
     pub characters: Vec<Character>,
+    /// JavaScript that runs when the course starts, such as functions for the
+    /// course's triggers. It runs in a sandbox: see `docs/javascript.md`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
 }
 
 /// Most bytes a whole course cover may be.
@@ -953,6 +957,7 @@ impl Validate for Course {
             v.error("schemaVersion", "must be semver, e.g. 1.0.0");
         }
         v.nested("metadata", &self.metadata);
+        v.opt_max_len("script", &self.script, MAX_SCRIPT);
         v.nested("theme", &self.theme);
         v.nested("stageSize", &self.stage_size);
         v.nested("scoring", &self.scoring);

@@ -1,6 +1,9 @@
 //! SCORMCraft's domain model: course data types, their format rules and their
 //! structural validation. Shared by the server, studio, player and CLI.
 
+/// The page a course's JavaScript runs in, in a sandboxed frame.
+pub const SCRIPT_FRAME: &str = include_str!("script_frame.html");
+
 pub mod access;
 pub mod compat;
 pub mod deadline;

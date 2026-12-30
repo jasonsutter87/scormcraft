@@ -1006,7 +1006,7 @@ mod tests {
     #[test]
     fn a_teammate_cannot_do_what_no_learner_can() {
         let id = Id::new();
-        for own in [Input::Tick { ms: 1e9 }, Input::Follow { slide_id: id.clone() }, Input::Start, Input::Afresh { slide_id: id.clone() }, Input::MediaEnded { block_id: id.clone() }] {
+        for own in [Input::Tick { ms: 1e9 }, Input::Follow { slide_id: id.clone() }, Input::Start, Input::Afresh { slide_id: id.clone() }, Input::MediaEnded { block_id: id.clone() }, Input::Script { slide_id: id.clone(), calls: vec![] }] {
             assert!(!together(&own), "{own:?}");
         }
         let act = Act { slide: id.clone(), from: 1, n: 2, what: What::Input(Input::Click { block_id: id }) };

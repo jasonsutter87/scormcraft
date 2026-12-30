@@ -30,6 +30,9 @@ pub fn Preview() -> Element {
         open_every_slide(&mut course);
     }
     let base = crate::api::media_base(&doc.tenant.read());
+    // The studio's page runs no script of a course: the server has a page for them.
+    #[cfg(not(any(feature = "desktop", feature = "try")))]
+    use_context_provider(|| scormcraft_player_ui::ScriptFrame(scormcraft_api::SCRIPT_FRAME_PATH.to_owned()));
     rsx! {
         div { class: "slideshow", role: "dialog", "aria-label": tr("Slide show"),
             onkeydown: move |e| if e.key() == Key::Escape { doc.previewing.set(false) },

@@ -867,6 +867,7 @@ impl<'a> Cx<'a> {
             TriggerAction::MoveAlongPath { .. } => "move the object along its path".into(),
             TriggerAction::OpenLightbox { slide_id } => format!("open {} in a pop-up", self.slide_name(slide_id)),
             TriggerAction::RestartCourse => "start the course over".into(),
+            TriggerAction::RunJavaScript { .. } => "run JavaScript".into(),
         }
     }
 }

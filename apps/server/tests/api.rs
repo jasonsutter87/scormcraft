@@ -1272,10 +1272,19 @@ async fn every_response_carries_security_headers() {
     let csp = page.headers["content-security-policy"].to_str().unwrap();
     assert!(csp.contains("script-src 'self' 'wasm-unsafe-eval' 'sha256-71QSeJao7s9f8QkiGAobKfw51kYcHKHfLxA3M+VbI04=';"), "{csp}");
     assert!(csp.contains("frame-ancestors 'none'") && csp.contains("object-src 'none'"), "{csp}");
-    assert!(csp.contains("frame-src https://www.youtube-nocookie.com https://player.vimeo.com"), "{csp}");
+    assert!(csp.contains("frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com"), "{csp}");
     assert!(!csp.contains("'unsafe-eval'"), "{csp}");
     let script_src = csp.split(';').find(|d| d.trim().starts_with("script-src")).unwrap();
     assert!(!script_src.contains("'unsafe-inline'"), "{csp}");
+
+    // The page a course's JavaScript runs in: no origin, no network, and
+    // framed by the studio alone.
+    let scripts = c.send(Request::get("/script-frame").body(Body::empty()).unwrap()).await;
+    let csp = scripts.headers["content-security-policy"].to_str().unwrap();
+    assert!(csp.starts_with("sandbox allow-scripts; default-src 'none';"), "{csp}");
+    assert!(!csp.contains("allow-same-origin") && !csp.contains("connect-src"), "{csp}");
+    assert!(csp.contains("frame-ancestors 'self'"), "{csp}");
+    assert_eq!(scripts.headers["x-frame-options"], "SAMEORIGIN");
 
     // Downloads keep their own sandbox policy.
     let up = c.send(authed("POST", &format!("/api/v1/tenants/{t}/assets?name=a.svg"), &token, Some("image/svg+xml"), "<svg/>")).await;
