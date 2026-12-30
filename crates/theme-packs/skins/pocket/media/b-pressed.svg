@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 140 140" width="140" height="140"><defs>
+<linearGradient id="shell" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#3fa7a3"/><stop offset=".55" stop-color="#2c8583"/><stop offset="1" stop-color="#1f6668"/></linearGradient>
+<linearGradient id="edge" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff9a76"/><stop offset="1" stop-color="#c94f3d"/></linearGradient>
+<linearGradient id="bezel" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#1b2a30"/><stop offset="1" stop-color="#2c4048"/></linearGradient>
+<radialGradient id="well"><stop offset=".6" stop-color="#1d5f61"/><stop offset="1" stop-color="#1d5f61" stop-opacity="0"/></radialGradient>
+<linearGradient id="pad" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2d444b"/><stop offset="1" stop-color="#17292e"/></linearGradient>
+<linearGradient id="coral" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#ff8f6b"/><stop offset="1" stop-color="#d9553f"/></linearGradient>
+<linearGradient id="pressed" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#b94431"/><stop offset="1" stop-color="#e0674d"/></linearGradient>
+</defs><circle cx="70" cy="70" r="66" fill="#143f41"/><circle cx="70" cy="74" r="62" fill="url(#pressed)"/><path d="M57 52V96H73a12.5 12.5 0 0 0 0 -24H57H71a10 10 0 0 0 0 -20z" fill="none" stroke="#4a130b" stroke-width="7" stroke-linejoin="round"/></svg>

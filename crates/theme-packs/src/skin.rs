@@ -62,7 +62,7 @@ impl Validate for SkinPack {
 }
 
 #[cfg(feature = "archive")]
-pub use package::SkinPackage;
+pub use package::{builtin, SkinPackage};
 
 #[cfg(feature = "archive")]
 mod package {
@@ -114,6 +114,24 @@ mod package {
         pub fn to_zip(&self) -> Vec<u8> {
             write_zip(SKIN, &self.pack.to_json(), &self.files)
         }
+    }
+
+    macro_rules! skin {
+        ($id:literal, $($file:literal),+) => {
+            &[$(($file, include_bytes!(concat!("../skins/", $id, "/", $file)) as &[u8])),+]
+        };
+    }
+
+    /// The skins that ship with SCORMCraft, from `skins/<id>/` in this crate.
+    const BUILTIN: &[&[(&str, &[u8])]] = &[skin!(
+        "pocket", "skin.json", "media/shell.svg", "media/left-lit.svg", "media/left-pressed.svg", "media/right-lit.svg", "media/right-pressed.svg",
+        "media/a-lit.svg", "media/a-pressed.svg", "media/b-lit.svg", "media/b-pressed.svg", "media/start-pressed.svg"
+    )];
+
+    /// The built-in skins, read and checked like anyone's.
+    pub fn builtin() -> Vec<SkinPackage> {
+        let read = |files: &&[(&str, &[u8])]| SkinPackage::from_files(files.iter().map(|(p, b)| ((*p).to_owned(), b.to_vec())).collect()).ok();
+        BUILTIN.iter().filter_map(read).collect()
     }
 
     /// Most bytes of a click. It plays at every press.
@@ -197,6 +215,17 @@ mod package {
             assert!(why(files(|d| d["scormcraftPlayerSkin"] = json!(2))).contains("another version"));
             assert!(why(files(|d| d["script"] = json!("x"))).contains("unknown field"));
             assert!(why(files(|d| d["skin"]["zones"] = json!([]))).contains("skin/zones"));
+        }
+
+        #[test]
+        fn the_built_in_skins_work_and_use_every_file() {
+            let all = builtin();
+            assert_eq!(all.len(), BUILTIN.len(), "one is refused");
+            for (skin, files) in all.iter().zip(BUILTIN) {
+                assert_eq!(skin.files.len() + 1, files.len(), "{} has a file it doesn't use", skin.pack.id);
+                // It shows in a window of 1280 by 720, and in the studio's editor.
+                assert!(skin.pack.skin.fits(1024.0, 560.0), "{}", skin.pack.id);
+            }
         }
 
         #[test]

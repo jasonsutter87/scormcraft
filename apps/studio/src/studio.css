@@ -501,7 +501,12 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .player-preview.phone { width: 390px; max-width: 100%; height: min(844px, 78vh); margin: 0 auto; }
 .skin-current { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
 .skin-current img { width: 112px; height: 70px; object-fit: contain; border-radius: var(--r-sm); background: var(--bg); }
-.skin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.skin-gallery { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; }
+.skin-gallery button { appearance: none; display: grid; gap: 4px; justify-items: center; padding: 8px; border: 1px solid var(--line); border-radius: var(--r-lg); background: var(--surface); color: var(--ink); cursor: pointer; }
+.skin-gallery button:hover:not(:disabled) { border-color: var(--accent); }
+.skin-gallery button:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+.skin-gallery img { width: 148px; height: 84px; object-fit: contain; }
+.player-skin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
 .skin-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .skin-editor { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
 .skin-stage-col { position: sticky; top: 0; min-width: 0; display: grid; gap: 8px; }

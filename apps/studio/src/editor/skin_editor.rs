@@ -53,7 +53,7 @@ const DISPLAYS: [(DisplayKind, &str, &str); 5] = [
 
 /// Looks of old displays to start a filter from.
 const SHADES: [(&str, &str, &[&str]); 4] = [
-    ("green", mark("Handheld green"), &["#0f380f", "#306230", "#8bac0f", "#9bbc0f"]),
+    ("green", mark("Handheld green"), &["#0f380f", "#1d4a1d", "#8bac0f", "#9bbc0f"]),
     ("grey", mark("Four greys"), &["#000000", "#555555", "#aaaaaa", "#ffffff"]),
     ("amber", mark("Amber monitor"), &["#1a0f00", "#6b3e00", "#c47a00", "#ffb000"]),
     ("ink", mark("Black and white"), &["#000000", "#ffffff"]),

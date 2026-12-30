@@ -4,6 +4,7 @@
 //! its files, so it doesn't matter what becomes of the file it came from.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::rc::Rc;
 
 use dioxus::prelude::*;
 use scormcraft_api::AssetInfo;
@@ -11,7 +12,7 @@ use scormcraft_core::media::{image_size, svg_size};
 use scormcraft_core::schema::{Course, FontEntry, FontSource, HotZone, Skin, SkinAction, SkinRect, ZoneImages, ZoneShape};
 use scormcraft_core::{Id, MediaSrc};
 use scormcraft_edit::Op;
-use scormcraft_theme_packs::{archive::mime_of, font_registry, skin::{SkinPack, SkinPackage}};
+use scormcraft_theme_packs::{archive::mime_of, font_registry, skin::{builtin, SkinPack, SkinPackage}};
 
 use super::skin_editor::SkinEditor;
 use super::Doc;
@@ -109,7 +110,10 @@ fn mime(path: &str) -> Option<&'static str> {
 /// Read a skin's file and upload what is in it. Returns the skin and its fonts,
 /// pointing at the uploaded files.
 async fn open_file(tenant: &Id, bytes: &[u8]) -> Result<(Skin, Vec<FontEntry>), String> {
-    let package = SkinPackage::from_zip(bytes).map_err(|e| e.to_string())?;
+    bring_in(tenant, SkinPackage::from_zip(bytes).map_err(|e| e.to_string())?).await
+}
+
+async fn bring_in(tenant: &Id, package: SkinPackage) -> Result<(Skin, Vec<FontEntry>), String> {
     let mut paths: BTreeMap<String, String> = BTreeMap::new();
     for (path, bytes) in package.files {
         let kind = mime(&path).ok_or_else(|| format!("{path}: not a kind of file SCORMCraft keeps"))?;
@@ -122,6 +126,12 @@ async fn open_file(tenant: &Id, bytes: &[u8]) -> Result<(Skin, Vec<FontEntry>), 
         f.url = f.url.take().map(|u| paths.get(&u).cloned().unwrap_or(u));
     }
     Ok((with_files(&package.pack.skin, &paths), fonts))
+}
+
+/// A drawing as an address, to show before it is uploaded.
+fn data_url(svg: &[u8]) -> String {
+    let hex: String = svg.iter().map(|b| if b.is_ascii_alphanumeric() { (*b as char).to_string() } else { format!("%{b:02X}") }).collect();
+    format!("data:image/svg+xml,{hex}")
 }
 
 /// A skin's id for its file, from its name.
@@ -180,6 +190,8 @@ pub fn SkinCard(editing: Signal<bool>) -> Element {
     let mut editing = editing;
     let tenant = doc.tenant.read().clone();
     let skin = doc.course.read().theme.player.as_ref().and_then(|p| p.skin.clone());
+
+    let ready = use_hook(|| Rc::new(builtin()));
 
     let mut take = move |skin: Skin, fonts: Vec<FontEntry>| {
         let op = take_op(&doc.course.peek(), skin, &fonts);
@@ -240,7 +252,7 @@ pub fn SkinCard(editing: Signal<bool>) -> Element {
                     img { src: "{api::media_base(&tenant)}/{skin.art}", alt: "" }
                     strong { "{skin.name}" }
                 }
-                div { class: "skin-actions",
+                div { class: "player-skin-actions",
                     button { r#type: "button", class: "studio-button small", onclick: move |_| editing.set(true), {tr("Edit the skin…")} }
                     button {
                         r#type: "button",
@@ -278,7 +290,39 @@ pub fn SkinCard(editing: Signal<bool>) -> Element {
                     }
                 }
             }
-            div { class: "skin-actions",
+            div { class: "skin-gallery", role: "group", "aria-label": tr("Skins that come with SCORMCraft"),
+                for package in ready.iter().cloned() {
+                    {
+                        let (skin, about) = (package.pack.skin.clone(), package.pack.description.clone());
+                        let art = package.files.get(skin.art.as_str()).map(|b| data_url(b)).unwrap_or_default();
+                        let tenant = tenant.clone();
+                        rsx! {
+                            button {
+                                key: "{package.pack.id}",
+                                r#type: "button",
+                                title: "{about}",
+                                disabled: busy(),
+                                onclick: move |_| {
+                                    let (tenant, package) = (tenant.clone(), package.clone());
+                                    spawn(async move {
+                                        problem.set(None);
+                                        busy.set(true);
+                                        let got = bring_in(&tenant, package).await;
+                                        busy.set(false);
+                                        match got {
+                                            Ok((skin, fonts)) => take(skin, fonts),
+                                            Err(e) => problem.set(Some(trf!("Couldn't open the skin: {error}", error = e))),
+                                        }
+                                    });
+                                },
+                                img { src: "{art}", alt: "" }
+                                span { "{skin.name}" }
+                            }
+                        }
+                    }
+                }
+            }
+            div { class: "player-skin-actions",
                 span { class: "studio-muted", {tr("Start from a picture:")} }
                 super::inspector::UploadButton { tenant: tenant.clone(), accept: ART_TYPES, on_uploaded: from_picture }
                 label { class: "studio-button small ghost studio-file",

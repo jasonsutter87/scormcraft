@@ -10,8 +10,8 @@ know is an error.
 
 ## In the studio
 
-File › Player has a **Skin** card. Start from a picture (SVG, PNG, JPEG or GIF),
-or open a `.scormcraftplayerskin` file. **Edit the skin…** shows the artwork with
+File › Player has a **Skin** card. Take the built-in skin, Pocket (a handheld
+console with a green screen), start from a picture (SVG, PNG, JPEG or GIF), or open a `.scormcraftplayerskin` file. **Edit the skin…** shows the artwork with
 its parts on it: drag them, or select one and use the arrow keys or type its
 place. There you also choose what each hot zone does, its keys and pictures, add
 displays, and give the screen the look of an old display. **Try it** plays the
@@ -33,7 +33,7 @@ artwork's own pixels, from its top left.
   "background": "#222222",
   "screen": { "x": 200, "y": 60, "width": 1200, "height": 675 },
   "screenColor": "#000000",
-  "filter": { "shades": ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"], "scanlines": 0.15 },
+  "filter": { "shades": ["#0f380f", "#1d4a1d", "#8bac0f", "#9bbc0f"], "scanlines": 0.15 },
   "zones": [
     { "action": "next", "shape": "ellipse",
       "rect": { "x": 1200, "y": 840, "width": 100, "height": 100 },

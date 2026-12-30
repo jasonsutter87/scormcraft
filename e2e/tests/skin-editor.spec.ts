@@ -121,3 +121,29 @@ test('a picture becomes a skin: hot zones are dragged, resized, keyed and tried,
   await card2.getByRole('button', { name: 'Remove the skin' }).click();
   await expect(card2.getByRole('button', { name: 'Edit the skin…' })).toHaveCount(0);
 });
+
+test('the built-in handheld skin works the player with its pad, A, B and Start', async ({ page }) => {
+  await page.goto(`/courses/${await freshCourse('phishing-awareness')}`);
+  await page.getByRole('button', { name: 'File', exact: true }).click();
+  await page.getByRole('dialog', { name: 'File' }).getByRole('button', { name: 'Player', exact: true }).click();
+  const pocket = page.getByRole('group', { name: 'Skins that come with SCORMCraft' }).getByRole('button', { name: 'Pocket' });
+  expect(await pocket.locator('img').evaluate((i: HTMLImageElement) => i.decode().then(() => i.naturalWidth))).toBeGreaterThan(0);
+  await pocket.click();
+  await page.getByRole('button', { name: 'Edit the skin…' }).click();
+  const editor = page.getByRole('dialog', { name: 'Edit the skin' });
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT.replace('.png', '-pocket-edit.png') });
+  await editor.getByRole('button', { name: 'Try it' }).click();
+  const at = (n: number) => editor.getByRole('img', { name: `Slide ${n} of 12` });
+  await expect(at(1)).toBeVisible();
+  const zones = editor.locator('.scormcraft-skin-zone');
+  await expect(zones).toHaveCount(5);
+  await zones.nth(1).click();
+  await expect(at(2)).toBeVisible();
+  if (process.env.SHOT) { await page.waitForTimeout(4000); await page.screenshot({ path: process.env.SHOT.replace('.png', '-pocket.png') }); }
+  await zones.nth(3).click();
+  await expect(at(1)).toBeVisible();
+  // No question here for A to submit.
+  await expect(zones.nth(4)).toBeDisabled();
+  await zones.nth(2).click();
+  await expect(page.getByRole('dialog', { name: 'Menu' })).toBeVisible();
+});
