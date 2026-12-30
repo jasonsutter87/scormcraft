@@ -95,7 +95,7 @@ pub fn write(deck: &Deck, notes: Notes, seed: &str) -> Result<(Vec<u8>, Notes), 
     let mut thumbs: Vec<(String, Vec<u8>)> = Vec::new();
     let mut slide_rels = Vec::new();
     for (n, s) in deck.slides().enumerate() {
-        scormcraft_core::deadline::check();
+        scormcraft_core::deadline::check_now();
         let part = numbered("slide", n);
         let made = slide::write(&mut p, s);
         let thumb = parts::thumbnail(s.background);

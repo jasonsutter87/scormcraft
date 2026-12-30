@@ -33,6 +33,10 @@ pub struct File {
 /// The longest side a drawing is made at, and the largest SVG read.
 const MAX_SIDE: f64 = 2400.0;
 const MAX_SVG: usize = 4 * 1024 * 1024;
+/// Most bytes of pictures made here that one file holds. Each way of showing
+/// a picture is a picture of its own, so without this a small course could
+/// ask for gigabytes.
+const MAX_MADE: usize = 128 * 1024 * 1024;
 
 /// What is done to a picture before it goes in, where neither program would
 /// do it the same way.
@@ -58,11 +62,18 @@ impl Treatment {
 pub struct Files<'a> {
     load: &'a dyn Fn(&MediaSrc) -> Option<Vec<u8>>,
     seen: HashMap<String, Option<Rc<File>>>,
+    /// Bytes of the pictures made so far.
+    made: usize,
 }
 
 impl<'a> Files<'a> {
     pub fn new(load: &'a dyn Fn(&MediaSrc) -> Option<Vec<u8>>) -> Self {
-        Files { load, seen: HashMap::new() }
+        Files { load, seen: HashMap::new(), made: 0 }
+    }
+
+    /// Whether no more pictures are made, only those the course has.
+    pub fn is_full(&self) -> bool {
+        self.made >= MAX_MADE
     }
 
     /// The file at `src`, ready to go in. `side` is how large an SVG is wanted.
@@ -70,8 +81,11 @@ impl<'a> Files<'a> {
         if let Some(f) = self.seen.get(src) {
             return f.clone();
         }
-        scormcraft_core::deadline::check();
-        let made = MediaSrc::try_from(src).ok().and_then(|s| (self.load)(&s)).and_then(|b| read(b, src, side)).map(Rc::new);
+        scormcraft_core::deadline::check_now();
+        let bytes = MediaSrc::try_from(src).ok().and_then(|s| (self.load)(&s));
+        let had = bytes.as_ref().map_or(0, Vec::len);
+        let made = bytes.filter(|b| !self.is_full() || !is_converted(b, src)).and_then(|b| read(b, src, side)).map(Rc::new);
+        self.made += made.as_ref().map_or(0, |f| f.bytes.len().saturating_sub(had));
         self.seen.insert(src.to_owned(), made.clone());
         made
     }
@@ -86,8 +100,12 @@ impl<'a> Files<'a> {
         if let Some(f) = self.seen.get(&key) {
             return f.clone();
         }
-        scormcraft_core::deadline::check();
+        if self.is_full() {
+            return Some(file.clone());
+        }
+        scormcraft_core::deadline::check_now();
         let made = treat(file, t).map(Rc::new);
+        self.made += made.as_ref().map_or(0, |f| f.bytes.len());
         self.seen.insert(key, made.clone());
         made
     }
@@ -98,11 +116,20 @@ impl<'a> Files<'a> {
         if let Some(f) = self.seen.get(&key) {
             return f.clone();
         }
-        scormcraft_core::deadline::check();
+        if self.is_full() {
+            return None;
+        }
+        scormcraft_core::deadline::check_now();
         let made = raster(svg.as_bytes(), side).map(|(bytes, size)| Rc::new(File { kind: Kind::Picture, bytes, ext: "png", mime: "image/png", size: Some(size), name: "Drawing.png".into() }));
+        self.made += made.as_ref().map_or(0, |f| f.bytes.len());
         self.seen.insert(key, made.clone());
         made
     }
+}
+
+/// Whether [`read`] makes a PNG of `b`, a file of the course.
+fn is_converted(b: &[u8], src: &str) -> bool {
+    b.get(8..12) == Some(b"WEBP") || src.rsplit_once('.').is_some_and(|(_, e)| e.eq_ignore_ascii_case("svg"))
 }
 
 fn read(b: Vec<u8>, src: &str, side: (f64, f64)) -> Option<File> {
