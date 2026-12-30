@@ -77,12 +77,17 @@ fn read(which: &str) -> Result<SkinPackage, String> {
 
 /// `skin.json` and the files it names, from inside `dir` only.
 fn folder_files(dir: &Path) -> Result<BTreeMap<String, Vec<u8>>, String> {
-    let json = folder::read_capped(&dir.join(SKIN_JSON), folder::MAX_COURSE_BYTES)?;
+    let root = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
+    // Not a link to some other file: what is wrong in it is quoted.
+    let listed = dir.join(SKIN_JSON).canonicalize().map_err(|e| format!("{}: {e}", dir.join(SKIN_JSON).display()))?;
+    if !listed.starts_with(&root) {
+        return Err(format!("{SKIN_JSON} is outside the skin's folder"));
+    }
+    let json = folder::read_capped(&listed, folder::MAX_COURSE_BYTES)?;
     let mut files = BTreeMap::from([(SKIN_JSON.to_owned(), json)]);
     let text = String::from_utf8_lossy(&files[SKIN_JSON]).into_owned();
     // What is wrong with it is said by the package's own checks.
     let Some(pack) = SkinPack::from_json(&text).ok().filter(|p| p.check().is_ok()) else { return Ok(files) };
-    let root = dir.canonicalize().map_err(|e| format!("{}: {e}", dir.display()))?;
     let mut left = MAX_PACK_FILE;
     for file in pack.files() {
         // One that isn't there is reported with the rest.

@@ -117,6 +117,8 @@ class OpenCourse {
     });
     const saved = await place;
     if (this.#over) return;
+    // Text, or from a later version: a new start would be saved over it.
+    if (saved != null && !clean(saved)) throw new Error('The saved place can’t be read. load must return what save was given.');
     const { port1, port2 } = new MessageChannel();
     this.#port = port1;
     port1.onmessage = ({ data }) => this.#hear(data);

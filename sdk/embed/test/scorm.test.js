@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import test from 'node:test';
 
-import { clean, MAX_TOTAL, resultOf } from '../frame/record.js';
+import { clean, MAX_TOTAL, resultOf, startOf } from '../frame/record.js';
 import { newPart, secondsOf, Session } from '../frame/scorm.js';
 
 function launch(old, part = newPart(), more = {}) {
@@ -160,4 +160,42 @@ test('results, as crates/embed has them too', () => {
   for (const { why, saved, result } of JSON.parse(readFileSync(new URL('results.json', import.meta.url)))) assert.deepEqual(resultOf(saved), result, why);
   assert.equal(clean({ format: 1, parts: { a: { values: { 'cmi.location': 5 } } } }).parts.a.values['cmi.location'], undefined);
   assert.equal(clean('{}'), null);
+});
+
+test('names count toward what a package may keep, and can’t be endless', () => {
+  const { api, s, part } = launch(true);
+  api.LMSInitialize('');
+  assert.equal(api.LMSSetValue(`cmi.objectives.${'0'.repeat(1_000_000)}.id`, 'y'), 'false');
+  assert.equal(api.LMSSetValue('cmi.objectives.000000.id', 'y'), 'false');
+  let n = 0;
+  while (api.LMSSetValue(`cmi.interactions.${n}.id`, 'x'.repeat(60)) === 'true') n += 1;
+  assert.ok(n > 5000 && n < MAX_TOTAL / 60, `${n}`);
+  s.flush();
+  const record = { format: 1, attempt: 1, all: 1, at: 'a', best: null, parts: { a: part } };
+  assert.deepEqual(clean(record).parts.a.values, part.values, 'all of it is kept');
+  const long = clean({ format: 1, parts: { ['p'.repeat(201)]: {}, a: { values: { ['k'.repeat(201)]: 'v', ok: 'v' } } } });
+  assert.deepEqual([Object.keys(long.parts), long.parts.a.values], [['a'], { ok: 'v' }]);
+
+  // What the other parts of the course keep is taken off.
+  const small = launch(true, newPart(), { room: 100 });
+  small.api.LMSInitialize('');
+  assert.equal(small.api.LMSSetValue('cmi.suspend_data', 'x'.repeat(100)), 'false');
+});
+
+test('a long number that isn’t one is refused at once', () => {
+  const { api } = launch(true);
+  api.LMSInitialize('');
+  const began = Date.now();
+  assert.equal(api.LMSSetValue('cmi.core.score.raw', `${'1'.repeat(63_000)}x`), 'false');
+  assert.ok(Date.now() - began < 500);
+  for (const ok of ['7', '7.', '-.5', '+7.25']) assert.equal(api.LMSSetValue('cmi.core.score.raw', ok), 'true', ok);
+});
+
+test('a retake keeps that the learner had passed', () => {
+  const had = clean({ format: 1, attempt: 1, all: 1, at: 'a', parts: { a: { completed: true, passed: true, score: 80 } } });
+  const next = startOf(had);
+  assert.deepEqual(resultOf(next), { completed: false, passed: null, score: null, seconds: 0, attempt: 2, retake: true, firstTry: null, best: { attempt: 1, completed: true, passed: true, score: 80 } });
+  next.parts.a = { ...newPart(), completed: true, passed: true, score: 95 };
+  assert.equal(resultOf(next).best.attempt, 2);
+  assert.equal(startOf(clean(startOf(next))).best.score, 95);
 });

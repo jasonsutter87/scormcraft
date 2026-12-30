@@ -1,6 +1,6 @@
 // What a package's imsmanifest.xml says there is to open.
 
-import { MAX_PARTS } from '../record.js';
+import { MAX_NAME, MAX_PARTS } from './record.js';
 
 const named = (node, name) => [...node.children].filter((c) => c.localName === name);
 const deep = (node, name) => [...node.getElementsByTagNameNS('*', name)];
@@ -26,11 +26,16 @@ export function readManifest(xml, inside) {
   const org = some.find((o) => attr(o, 'identifier') === attr(all, 'default')) ?? some[0];
   const shared = new Map(deep(root, 'sequencing').map((s) => [attr(s, 'ID'), s]));
   const parts = [];
+  // Its own id, unless that can't be one: too long, taken, or a word JavaScript keeps for itself.
+  const idOf = (item) => {
+    const id = attr(item, 'identifier');
+    return id && id.length <= MAX_NAME && id !== '__proto__' && !parts.some((p) => p.id === id) ? id : `part-${parts.length + 1}`;
+  };
   const walk = (node, depth) => {
     for (const item of named(node, 'item')) {
       const page = pages.get(attr(item, 'identifierref'));
       const url = page?.href ? inside(page.base + page.href + parameters(page.href, attr(item, 'parameters'))) : null;
-      if (url && parts.length < MAX_PARTS) parts.push({ id: attr(item, 'identifier') ?? `part-${parts.length + 1}`, title: words(named(item, 'title')[0]), href: url, about: about(item, old, shared) });
+      if (url && parts.length < MAX_PARTS) parts.push({ id: idOf(item), title: words(named(item, 'title')[0]), href: url, about: about(item, old, shared) });
       if (depth < 32) walk(item, depth + 1);
     }
   };

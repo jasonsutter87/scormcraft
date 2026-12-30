@@ -5,7 +5,7 @@
 // own, a package can read or change nothing in the app. All that goes between
 // them is on one private channel, which the app hands over at the start.
 
-import { clean, FORMAT } from './record.js';
+import { clean, costOf, FORMAT, MAX_TOTAL, startOf } from './record.js';
 import { readManifest } from './manifest.js';
 import { newPart, Session } from './scorm.js';
 
@@ -29,8 +29,13 @@ class Course {
     this.learner = learner ?? {};
     this.labels = { previous: 'Previous', next: 'Next', part: 'Part of the course', ...labels };
     const had = clean(saved);
-    this.record = had && !retake ? had : { format: FORMAT, attempt: had ? had.attempt + 1 : 1, all: 1, at: null, parts: {} };
     port.onmessage = ({ data }) => { if (data?.type === 'close') this.close(); };
+    // A new start would be saved over what the app has.
+    if (saved && !had) {
+      this.fail('The saved place can’t be read.');
+      return;
+    }
+    this.record = had && !retake ? had : startOf(had);
     this.open(String(course)).catch((e) => this.fail(e.message));
   }
 
@@ -101,8 +106,9 @@ class Course {
     if (!Object.hasOwn(this.record.parts, part.id)) this.record.parts[part.id] = newPart();
     const kept = this.record.parts[part.id];
     const about = { ...part.about, previous: i > 0, next: i + 1 < this.parts.length };
+    const room = MAX_TOTAL - Object.entries(this.record.parts).reduce((n, [id, p]) => n + (id === part.id ? 0 : costOf(p.values)), 0);
     this.sessions = (this.old === undefined ? [true, false] : [this.old]).map((old) => new Session({
-      old, part: kept, about, learner: this.learner, changed: (now) => this.changed(now), ended: (nav) => this.ended(nav),
+      old, part: kept, about, room, learner: this.learner, changed: (now) => this.changed(now), ended: (nav) => this.ended(nav),
     }));
     delete window.API;
     delete window.API_1484_11;
