@@ -50,6 +50,7 @@ test('the class answers a question together, and sees how it went when the train
     await expect(chart(p).locator('.right')).toContainText(text(true));
     await expect(chart(p)).not.toContainText('Cy');
   }
+  await expect(live(trainer)).toContainText('2 here, 2 done with this slide');
   await live(trainer).getByRole('button', { name: 'Show the leaderboard' }).click();
   await expect(chart(bo)).toContainText('First with the right answer: Cy');
   await expect(chart(bo).locator('ol li')).toHaveText([/^Cy\s*1$/]);
