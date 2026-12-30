@@ -24,6 +24,7 @@ mod panels;
 mod prefs;
 mod quiz;
 mod shell;
+mod skin;
 mod still;
 mod transition;
 mod xapi;

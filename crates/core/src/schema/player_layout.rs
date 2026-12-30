@@ -14,6 +14,7 @@ use std::collections::BTreeSet;
 use serde::{Deserialize, Serialize};
 
 use super::primitives::LocalizedString;
+use super::skin::Skin;
 use super::slides::is_font_stack;
 use crate::limits::*;
 use crate::types::Color;
@@ -436,6 +437,10 @@ pub struct PlayerLayout {
     pub look: PlayerLook,
     #[serde(skip_serializing_if = "is_default")]
     pub phone: PhoneLayout,
+    /// The slide plays inside this artwork. The rest of the layout is for
+    /// when there is no room for it. (Added in 1.9.0.)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub skin: Option<Box<Skin>>,
 }
 
 fn is_default<T: Default + PartialEq>(v: &T) -> bool {
@@ -453,6 +458,9 @@ impl Validate for PlayerLayout {
         });
         v.nested("look", &self.look);
         v.nested("phone", &self.phone);
+        if let Some(skin) = &self.skin {
+            v.nested("skin", skin.as_ref());
+        }
         // A panel is a tab with one id, so each can be placed once.
         let resolved = self.resolve();
         let mut seen = BTreeSet::new();
@@ -489,6 +497,7 @@ pub struct ResolvedPlayer {
     pub breakpoint: f64,
     pub phone_panels: PhonePanels,
     pub phone_bottom_bar: bool,
+    pub skin: Option<Box<Skin>>,
 }
 
 impl ResolvedPlayer {
@@ -597,6 +606,7 @@ impl PlayerPreset {
             breakpoint: DEFAULT_BREAKPOINT,
             phone_panels: PhonePanels::Drawer,
             phone_bottom_bar: true,
+            skin: None,
         }
     }
 }
@@ -629,6 +639,7 @@ impl PlayerLayout {
         r.breakpoint = self.phone.breakpoint.unwrap_or(r.breakpoint);
         r.phone_panels = self.phone.panels.unwrap_or(r.phone_panels);
         r.phone_bottom_bar = self.phone.bottom_bar.unwrap_or(r.phone_bottom_bar);
+        r.skin = self.skin.clone();
         r
     }
 }

@@ -6,7 +6,7 @@ use crate::i18n::tr;
 use std::sync::Arc;
 
 use dioxus::prelude::*;
-use scormcraft_core::schema::{RegionName, ResolvedPlayer, Widget};
+use scormcraft_core::schema::{RegionName, ResolvedPlayer, Skin, Widget};
 
 /// A panel the learner can open: a tab in a side region, or a dialog from a
 /// button elsewhere.
@@ -77,6 +77,8 @@ pub struct Shell {
     pub layout: Signal<Arc<ResolvedPlayer>>,
     /// The screen is narrower than the layout's phone breakpoint.
     pub phone: Signal<bool>,
+    /// There is room for the layout's skin, if it has one.
+    pub roomy: Signal<bool>,
     left: Signal<bool>,
     right: Signal<bool>,
     /// The side region shown as a drawer or sheet on a phone.
@@ -97,6 +99,7 @@ pub fn use_shell(layout: ResolvedPlayer) -> Shell {
     let shell = Shell {
         layout: use_signal(|| Arc::new(layout)),
         phone: use_signal(|| false),
+        roomy: use_signal(|| true),
         left: use_signal(|| left),
         right: use_signal(|| right),
         drawer: use_signal(|| None),
@@ -114,6 +117,14 @@ pub fn use_shell(layout: ResolvedPlayer) -> Shell {
 impl Shell {
     pub fn layout(&self) -> Arc<ResolvedPlayer> {
         self.layout.read().clone()
+    }
+
+    /// The skin on show, when the course has one and there is room for it.
+    pub fn skin(&self) -> Option<Skin> {
+        if *self.phone.read() || !*self.roomy.read() {
+            return None;
+        }
+        self.layout.read().skin.as_deref().cloned()
     }
 
     /// Whether a side region is showing: its panel on a wide screen, its

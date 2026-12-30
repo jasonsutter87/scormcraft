@@ -22,7 +22,7 @@
 //! link to each slide. [`mod@recolor`] groups the contrast ones by colour and
 //! changes the colour where the author asks it to.
 
-use scormcraft_core::schema::{
+use scormcraft_core::schema::{DisplayKind,
     A11yConfig, BackgroundLayer, SlideMaster, Block, BlockKind, ContainerLayout, Course, Fill, FontWeight, Slide, StackMode, Theme, WcagLevel,
 };
 use scormcraft_core::Id;
@@ -38,6 +38,9 @@ pub enum Rule {
     Captions,
     Contrast,
     TextSize,
+    TargetSize,
+    CharacterKeys,
+    PartContrast,
 }
 
 impl Rule {
@@ -49,6 +52,9 @@ impl Rule {
             Rule::Captions => "1.2.2 Captions",
             Rule::Contrast => "1.4.3 Contrast",
             Rule::TextSize => "Minimum text size",
+            Rule::TargetSize => "2.5.8 Target size",
+            Rule::CharacterKeys => "2.1.4 Character key shortcuts",
+            Rule::PartContrast => "1.4.11 Non-text contrast",
         }
     }
 }
@@ -89,8 +95,45 @@ pub fn check(course: &Course) -> Vec<Finding> {
     for slide in course.slides() {
         check_slide(course, slide, config.as_ref(), target, &mut out);
     }
+    check_skin(course, &mut out);
     out.retain(|f| f.level <= target);
     out
+}
+
+/// Smallest side of a hot zone, in px on the learner's screen.
+const LEAST_TARGET: f64 = 24.0;
+
+/// The player's skin, as it is at the smallest size it is shown. It is on
+/// every slide, so what it should fix is told with the first.
+fn check_skin(course: &Course, out: &mut Vec<Finding>) {
+    let (Some(skin), Some(first)) = (course.theme.player.as_ref().and_then(|p| p.skin.as_ref()), course.slides().next()) else { return };
+    let mut find = |rule, level, message, colors| {
+        out.push(Finding { rule, level, slide: first.id().clone(), slide_name: "Player skin".into(), block: None, message, colors });
+    };
+    let least = skin.least_scale();
+    for z in &skin.zones {
+        let action = z.action.name();
+        let side = z.rect.width.min(z.rect.height) * least;
+        // A little under is a matter of rounding.
+        if side < LEAST_TARGET - 0.01 {
+            let needed = (LEAST_TARGET / least).ceil();
+            find(Rule::TargetSize, WcagLevel::AA, format!("The \"{action}\" hot zone is only {side:.0} px on a small window. Make it at least {needed} px of the artwork each way."), None);
+        }
+        for k in z.keys.iter().filter(|k| scormcraft_core::schema::is_character_key(k)) {
+            find(Rule::CharacterKeys, WcagLevel::A, format!("The key {k} for \"{action}\" can be pressed by accident, by dictation for one. Use a key like PageDown or F2."), None);
+        }
+    }
+    for d in &skin.displays {
+        let Some(behind) = d.background.as_ref().and_then(|b| resolve(b.as_str(), &course.theme)) else { continue };
+        let Some(text) = resolve(d.color.as_str(), &course.theme) else { continue };
+        let bar = d.shows == DisplayKind::Progress;
+        let (ratio, needed) = (contrast(text, behind), if bar { 3.0 } else { 4.5 });
+        if ratio < needed {
+            let what = if bar { "The progress display's bar" } else { "A display's text" };
+            let colors = LowContrast { written: d.color.to_string(), text, behind, ratio, needed, sample: String::new() };
+            find(if bar { Rule::PartContrast } else { Rule::Contrast }, WcagLevel::AA, format!("{what} is hard to see on its background: {ratio:.1}:1, and it needs {needed}:1."), Some(colors));
+        }
+    }
 }
 
 // ---------------------------------------------------------------------------

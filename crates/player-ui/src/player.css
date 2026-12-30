@@ -189,6 +189,28 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-live-where { color: var(--scormcraft-muted); font-size: 14px; }
 .scormcraft-review-return { flex: none; align-self: stretch; display: flex; justify-content: center; padding: 8px 12px 0; }
 .scormcraft-lightbox-close { position: absolute; top: 0.75rem; right: 0.75rem; z-index: 20; }
+/* A skin: the slide inside the author's artwork. */
+.scormcraft-skin { flex: 1; min-height: 0; display: grid; place-items: center; overflow: hidden; }
+.scormcraft-skin-art { position: relative; }
+.scormcraft-skin-picture { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; user-select: none; }
+.scormcraft-skin-screen { position: absolute; overflow: hidden; gap: 0; }
+.scormcraft-player .scormcraft-skin-screen .scormcraft-viewport { padding: 0; }
+.scormcraft-skin-screen .scormcraft-scaler { border-radius: 0; box-shadow: none; }
+.scormcraft-skin-zone { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
+.scormcraft-skin-zone[data-shape="ellipse"] { border-radius: 50%; }
+.scormcraft-skin-zone:disabled { cursor: default; }
+/* Two rings, light and dark: one of them shows on any artwork. */
+.scormcraft-player .scormcraft-skin-zone:focus-visible { outline: 3px solid #fff !important; outline-offset: 2px; box-shadow: 0 0 0 8px #111; z-index: 1; }
+.scormcraft-skin-zone img { position: absolute; inset: 0; width: 100%; height: 100%; visibility: hidden; pointer-events: none; }
+.scormcraft-skin-zone img.normal { visibility: visible; }
+.scormcraft-skin-zone[data-has~="hover"]:hover:enabled img.normal, .scormcraft-skin-zone[data-has~="pressed"]:active:enabled img:not(.pressed), .scormcraft-skin-zone[data-has~="disabled"]:disabled img.normal { visibility: hidden; }
+.scormcraft-skin-zone:hover:enabled img.hover, .scormcraft-skin-zone:active:enabled img.pressed, .scormcraft-skin-zone:disabled img.disabled { visibility: visible; }
+.scormcraft-skin-zone[data-has~="pressed"]:active:enabled img.hover { visibility: hidden; }
+.scormcraft-skin-display { position: absolute; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.scormcraft-skin-filled { height: 100%; background: currentColor; }
+.scormcraft-skin-extras { display: flex; flex-wrap: wrap; justify-content: center; gap: 8px; }
+.scormcraft-skin-extras:not(:empty) { padding: 0 12px; }
+.scormcraft-skin-extras > * { margin: 6px 0; }
 .scormcraft-viewport { flex: 1; display: grid; place-items: center; min-width: 0; overflow: hidden; }
 /* A reflowed slide is a page: it starts at the top and scrolls. */
 /* Full bleed, whatever the density says. */

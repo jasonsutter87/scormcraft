@@ -631,6 +631,28 @@ mod tests {
     }
 
     #[test]
+    fn a_players_skin_ships_in_every_package() {
+        let mut v = serde_json::to_value(course("workplace-safety.json")).unwrap();
+        let rect = serde_json::json!({ "x": 0.0, "y": 0.0, "width": 90.0, "height": 90.0 });
+        v["theme"]["player"] = serde_json::json!({ "skin": {
+            "name": "Radio", "art": "media/art.svg", "width": 1600.0, "height": 1000.0,
+            "screen": { "x": 200.0, "y": 100.0, "width": 1200.0, "height": 675.0 },
+            "zones": [{ "action": "next", "rect": rect, "images": { "pressed": "media/p.png" } }], "click": "media/c.mp3"
+        } });
+        let c = Course::decode(v).unwrap();
+        for version in [Version::Scorm12, Version::Scorm2004, Version::Xapi, Version::Cmi5, Version::Web] {
+            let files = unzip(&export_scorm(&c, |src| Some(src.as_str().as_bytes().to_vec()), &player(), version).unwrap());
+            for f in ["art.svg", "p.png", "c.mp3"] {
+                assert_eq!(files[&format!("{MEDIA_DIR}{f}")], format!("media/{f}").into_bytes(), "{version:?}");
+            }
+            // The player reads it with its files where the package has them.
+            let packed = Course::decode(serde_json::from_slice(&files[COURSE_PATH]).unwrap()).unwrap();
+            let skin = packed.theme.player.unwrap().skin.unwrap();
+            assert_eq!(skin.art.as_str(), format!("{MEDIA_DIR}art.svg"));
+        }
+    }
+
+    #[test]
     fn version_names() {
         assert_eq!(Version::parse("scorm12"), Some(Version::Scorm12));
         assert_eq!(Version::parse("scorm2004"), Some(Version::Scorm2004));

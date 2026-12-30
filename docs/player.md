@@ -228,6 +228,11 @@ The slide and a slim bottom bar.
 { "theme": { "player": { "preset": "minimal" } } }
 ```
 
+## Skins
+
+`skin` plays the slide inside your own artwork, with parts of it that work the
+player. See [player-skins.md](player-skins.md).
+
 ## Recipes
 
 A client's brand colour, rounded, with the transcript on the right:

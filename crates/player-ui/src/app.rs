@@ -29,6 +29,7 @@ use crate::narration::{Narration, Want};
 use crate::panels::{available, Popup, SideContent, SidePanel};
 use crate::quiz::{unanswered, FeedbackDialog, QuizPanel};
 use crate::shell::{use_shell, Exit, Shell};
+use crate::skin::{key_name, press, SkinView};
 use crate::transition::{self, moves_going, Incoming, Leaving, Outgoing};
 
 pub const STYLES: &str = include_str!("player.css");
@@ -529,7 +530,7 @@ impl Ctl {
             }
             Effect::PlayMedia { block_id } => media(&block_id, true),
             Effect::PauseMedia { block_id } => media(&block_id, false),
-            Effect::PlayAudio { src } => play_audio(&self.base.read(), &src),
+            Effect::PlayAudio { src } => play_audio(&self.base.read(), &src, 1.0),
             Effect::OpenUrl { url, new_tab } => open_url(&url, new_tab),
             Effect::Feedback { message, style } => {
                 let text = self.text(&message);
@@ -605,12 +606,13 @@ fn refusal_text(reason: Refusal) -> Option<&'static str> {
 // `'unsafe-eval'` in a page's Content-Security-Policy, and the studio's
 // policy doesn't allow it.
 
-fn play_audio(base: &str, src: &scormcraft_core::MediaSrc) {
+pub(crate) fn play_audio(base: &str, src: &scormcraft_core::MediaSrc, volume: f64) {
     let url = BaseUrl(base.to_owned()).url(src);
     #[cfg(not(target_arch = "wasm32"))]
-    crate::native::play_audio(&url);
+    crate::native::play_audio(&url, volume);
     #[cfg(target_arch = "wasm32")]
     if let Ok(audio) = web_sys::HtmlAudioElement::new_with_src(&url) {
+        audio.set_volume(volume);
         // A refusal (autoplay policy) rejects the promise; nothing to do.
         let _ = audio.play();
     }
@@ -1131,6 +1133,10 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
     let exit = *shell.exit.read();
     let caption = *ctl.caption.read();
     let mut shell_phone = shell.phone;
+    let mut shell_roomy = shell.roomy;
+    let shell_layout = shell.layout;
+    let skin = shell.skin();
+    let skin_keys = skin.clone();
 
     // A trigger that ends an LMS session leaves the course as well: nothing
     // done after it would count.
@@ -1142,6 +1148,22 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
         };
     }
 
+    // The slide, and what lies over it.
+    let slide = rsx! {
+        ReturnToQuestion {}
+        div { class: "scormcraft-stagearea",
+            if ctl.engine.read().state().lightbox.is_some() {
+                button {
+                    r#type: "button",
+                    class: "scormcraft-button scormcraft-lightbox-close",
+                    onclick: move |_| ctl.send(Input::CloseLightbox),
+                    {tr("Close")}
+                }
+            }
+            DefinitionCard {}
+            Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
+        }
+    };
     rsx! {
         div {
             id: ROOT_ID,
@@ -1173,6 +1195,10 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
                     if *shell_phone.peek() != narrow {
                         shell_phone.set(narrow);
                     }
+                    let room = shell_layout.peek().skin.as_ref().is_none_or(|s| s.fits(size.width, size.height));
+                    if *shell_roomy.peek() != room {
+                        shell_roomy.set(room);
+                    }
                 }
             },
             onkeydown: move |e| {
@@ -1196,6 +1222,12 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
                         e.stop_propagation();
                         ctl.send(Input::CloseLayer { layer_id });
                     }
+                } else if let Some((skin, action)) = skin_keys.as_ref().filter(|_| !modal).and_then(|s| Some((s, s.key(&key_name(&e)?)?))) {
+                    // The page would scroll, or reload, for some of them.
+                    e.prevent_default();
+                    if !e.is_auto_repeating() {
+                        press(ctl, shell, skin, action);
+                    }
                 } else if let Some(input) = key_input(e.key(), rtl) {
                     ctl.send(input)
                 }
@@ -1203,34 +1235,26 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
             crate::live::LiveBar {}
             // Behind a dialog nothing can be reached.
             div { class: "scormcraft-chrome", "inert": modal.then_some("true"),
-                Bar { region: RegionName::Top, widgets: top, languages: pick_top }
-                div { class: "scormcraft-body",
-                    if !phone {
-                        SidePanel { region: RegionName::Left }
-                    }
-                    main { class: "scormcraft-main",
-                        ReturnToQuestion {}
-                        div { class: "scormcraft-stagearea",
-                            if ctl.engine.read().state().lightbox.is_some() {
-                                button {
-                                    r#type: "button",
-                                    class: "scormcraft-button scormcraft-lightbox-close",
-                                    onclick: move |_| ctl.send(Input::CloseLightbox),
-                                    {tr("Close")}
-                                }
+                if let Some(skin) = skin {
+                    SkinView { skin, languages: pick, {slide} }
+                } else {
+                    Bar { region: RegionName::Top, widgets: top, languages: pick_top }
+                    div { class: "scormcraft-body",
+                        if !phone {
+                            SidePanel { region: RegionName::Left }
+                        }
+                        main { class: "scormcraft-main",
+                            {slide}
+                            if phone {
+                                CaptionsBelow {}
                             }
-                            DefinitionCard {}
-                            Viewport { stage: course.stage_size, slide_id: slide_id.clone(), transition, phone, has_quiz }
+                            Bar { region: RegionName::Bottom, widgets: bottom, languages: pick_bottom }
                         }
-                        if phone {
-                            CaptionsBelow {}
+                        if !phone {
+                            SidePanel { region: RegionName::Right }
                         }
-                        Bar { region: RegionName::Bottom, widgets: bottom, languages: pick_bottom }
+                        Bar { region: RegionName::Overlay, widgets: layout.overlay.widgets.clone() }
                     }
-                    if !phone {
-                        SidePanel { region: RegionName::Right }
-                    }
-                    Bar { region: RegionName::Overlay, widgets: layout.overlay.widgets.clone() }
                 }
             }
             ToastView {}

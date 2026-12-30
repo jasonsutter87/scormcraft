@@ -455,26 +455,7 @@ impl ThemePack {
         v.each("colorways", &self.colorways, MAX_COLORWAYS);
         v.unique_by("colorways", &self.colorways, |c| c.id.clone(), "colorway id");
 
-        v.count("fonts", self.fonts.len(), 0, MAX_FONTS);
-        v.at("fonts", |v| {
-            for (i, f) in self.fonts.iter().enumerate() {
-                v.at(i, |v| {
-                    f.validate(v);
-                    if f.source != FontSource::Uploaded {
-                        v.error("source", "must be \"uploaded\": a pack carries its font files");
-                    }
-                    match f.url.as_deref() {
-                        Some(u) if is_font_path(u) => {}
-                        Some(u) if stored && is_safe_asset_path(u) && u.starts_with("media/") => {}
-                        _ => v.error("url", "must be a font file inside the pack, like \"fonts/Name.woff2\""),
-                    }
-                    if f.asset_id.is_some() {
-                        v.error("assetId", "leave out: the server sets it");
-                    }
-                });
-            }
-        });
-        v.unique_by("fonts", &self.fonts, |f| f.id.clone(), "font id");
+        check_fonts(&self.fonts, stored, v);
 
         v.count("components", self.components.len(), 0, MAX_COMPONENTS);
         v.count("templates", self.templates.len(), 0, MAX_TEMPLATES);
@@ -518,6 +499,31 @@ impl ThemePack {
             Err(other) => v.error("components", other.to_string()),
         }
     }
+}
+
+/// The fonts a pack or a skin carries. One that is `stored` on a server has
+/// them among its media.
+pub(crate) fn check_fonts(fonts: &[FontEntry], stored: bool, v: &mut Validator) {
+    v.count("fonts", fonts.len(), 0, MAX_FONTS);
+    v.at("fonts", |v| {
+        for (i, f) in fonts.iter().enumerate() {
+            v.at(i, |v| {
+                f.validate(v);
+                if f.source != FontSource::Uploaded {
+                    v.error("source", "must be \"uploaded\": a pack carries its font files");
+                }
+                match f.url.as_deref() {
+                    Some(u) if is_font_path(u) => {}
+                    Some(u) if stored && is_safe_asset_path(u) && u.starts_with("media/") => {}
+                    _ => v.error("url", "must be a font file inside the pack, like \"fonts/Name.woff2\""),
+                }
+                if f.asset_id.is_some() {
+                    v.error("assetId", "leave out: the server sets it");
+                }
+            });
+        }
+    });
+    v.unique_by("fonts", fonts, |f| f.id.clone(), "font id");
 }
 
 /// `fonts/<file>.woff2|woff|ttf|otf`, a safe path.

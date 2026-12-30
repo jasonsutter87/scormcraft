@@ -52,9 +52,9 @@ pub fn focus_selector(selector: &str) {
     run(&format!("scormcraft.focusSelector({})", js_str(selector)));
 }
 
-/// Play a sound once.
-pub fn play_audio(url: &str) {
-    run(&format!("new Audio({}).play().catch(() => {{}});", js_str(url)));
+/// Play a sound once, at a volume from 0 to 1.
+pub fn play_audio(url: &str, volume: f64) {
+    run(&format!("const a = new Audio({}); a.volume = {volume}; a.play().catch(() => {{}});", js_str(url)));
 }
 
 /// Open a link in the user's browser: the app's window hands any web
