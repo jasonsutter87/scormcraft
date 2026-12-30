@@ -14,6 +14,7 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Fixed
 
+- **`&`, `<` and `>` in WebVTT captions come in and go out as they should** (#345, thanks to LauraGPT). `R&amp;D` in a file showed as written instead of as `R&D`.
 - **Importing a zip that only holds other courses says what to do.** For a zip with Storyline, PowerPoint or package files inside, the message is now to unzip it and import them one at a time.
 - **Storyline import: a circle with text in it stays round.** It came in as a square. A slide with a background colour of its own keeps it, too.
 - **PowerPoint import: objects that fly out keep that animation.** It was skipped.

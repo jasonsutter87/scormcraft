@@ -14,7 +14,7 @@
 /// GitHub logins git history can't tell us, because the person commits with an
 /// address of their own: (name in git, login). Add one when a pull request from
 /// someone new is merged, so their name links to them.
-const LOGINS: &[(&str, &str)] = &[("Jason Sutter", "jasonsutter87"), ("Daniele Zecca", "DZCyberZec")];
+const LOGINS: &[(&str, &str)] = &[("Jason Sutter", "jasonsutter87"), ("Daniele Zecca", "DZCyberZec"), ("zhifu gao", "LauraGPT")];
 
 /// One thank-you line: a name, and the GitHub login when it is known.
 #[derive(Debug, Clone, PartialEq, Eq)]
