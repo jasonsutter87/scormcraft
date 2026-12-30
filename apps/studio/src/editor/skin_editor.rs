@@ -26,8 +26,8 @@ use crate::trf;
 /// Smallest side a part can be dragged to, in the artwork's px.
 const MIN_SIDE: f64 = 8.0;
 /// How far an arrow key moves a part, and with Shift.
-const STEP: f64 = 1.0;
-const BIG_STEP: f64 = 10.0;
+pub(super) const STEP: f64 = 1.0;
+pub(super) const BIG_STEP: f64 = 10.0;
 
 const ACTIONS: [(SkinAction, &str); 11] = [
     (SkinAction::Back, mark("Back")),
@@ -107,7 +107,7 @@ impl Part {
 
 /// `r` moved, or with `handle` resized, by `(dx, dy)`, in whole px and still on
 /// artwork of `(w, h)`.
-fn dragged(r: SkinRect, handle: Option<Handle>, (dx, dy): (f64, f64), (w, h): (f64, f64)) -> SkinRect {
+pub(super) fn dragged(r: SkinRect, handle: Option<Handle>, (dx, dy): (f64, f64), (w, h): (f64, f64)) -> SkinRect {
     let Some(handle) = handle else {
         return SkinRect { x: (r.x + dx).round().clamp(0.0, (w - r.width).max(0.0)), y: (r.y + dy).round().clamp(0.0, (h - r.height).max(0.0)), ..r };
     };

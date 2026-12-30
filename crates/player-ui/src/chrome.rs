@@ -2,7 +2,7 @@
 
 use crate::i18n::tr;
 use dioxus::prelude::*;
-use scormcraft_core::schema::{LocalizedString, ProgressStyle, RegionName, Widget};
+use scormcraft_core::schema::{LocalizedString, ProgressStyle, RegionName, SlideNavigation, Widget};
 use scormcraft_core::MediaSrc;
 use scormcraft_player::Input;
 use scormcraft_render::css::{Assets, BaseUrl};
@@ -250,9 +250,19 @@ fn PanelButton(panel: Panel) -> Element {
     }
 }
 
+/// Whether the slide's author took a button off it. Who leads a class keeps
+/// it: they go on for everyone.
+fn hidden(ctl: &Ctl, button: impl Fn(&SlideNavigation) -> Option<bool>) -> bool {
+    let engine = ctl.engine.read();
+    !engine.leads() && engine.current_slide().base.navigation.as_ref().and_then(button) == Some(false)
+}
+
 #[component]
 fn NavButton(next: bool, label: Option<LocalizedString>) -> Element {
     let ctl = use_context::<Ctl>();
+    if hidden(&ctl, |n| if next { n.show_next } else { n.show_prev }) {
+        return rsx! {};
+    }
     let text = label_of(&ctl, &label, if next { tr("Next") } else { tr("Back") });
     if next {
         rsx! {
@@ -277,7 +287,7 @@ fn NavButton(next: bool, label: Option<LocalizedString>) -> Element {
 fn SubmitButton(label: Option<LocalizedString>) -> Element {
     let ctl = use_context::<Ctl>();
     // Nothing to submit on a slide without questions.
-    if ctl.engine.read().slide_questions().is_empty() {
+    if hidden(&ctl, |n| n.show_submit) || ctl.engine.read().slide_questions().is_empty() {
         return rsx! {};
     }
     // The chrome's own label, else the theme's, else "Submit".
