@@ -42,6 +42,8 @@ const MAX_MADE: usize = if cfg!(test) { 1024 * 1024 } else { 128 * 1024 * 1024 }
 const MAX_WAYS: f64 = 40.0;
 /// The same in pixels, all its ways together: a phone's photo has about 12 million.
 const MAX_PIXELS: f64 = 160e6;
+/// And of every picture together, which may be one under many names.
+const MAX_ALL_PIXELS: f64 = if cfg!(test) { 400e6 } else { 800e6 };
 /// The longest side of a drawing with filters, whose cost goes with its area.
 const MAX_FILTERED: f64 = 800.0;
 
@@ -73,18 +75,20 @@ pub struct Files<'a> {
     made: usize,
     /// How many ways each picture has been made to look.
     ways: HashMap<String, usize>,
+    /// The pixels opened for that, and to make other files into pictures.
+    pixels: f64,
     /// Some pictures went in whole, or not at all.
     pub skipped: bool,
 }
 
 impl<'a> Files<'a> {
     pub fn new(load: &'a dyn Fn(&MediaSrc) -> Option<Vec<u8>>) -> Self {
-        Files { load, seen: HashMap::new(), made: 0, ways: HashMap::new(), skipped: false }
+        Files { load, seen: HashMap::new(), made: 0, ways: HashMap::new(), pixels: 0.0, skipped: false }
     }
 
     /// Whether no more pictures are made, only those the course has.
     fn is_full(&mut self) -> bool {
-        let full = self.made >= MAX_MADE;
+        let full = self.made >= MAX_MADE || self.pixels >= MAX_ALL_PIXELS;
         self.skipped |= full;
         full
     }
@@ -97,7 +101,11 @@ impl<'a> Files<'a> {
         scormcraft_core::deadline::check_now();
         let bytes = MediaSrc::try_from(src).ok().and_then(|s| (self.load)(&s));
         let had = bytes.as_ref().map_or(0, Vec::len);
-        let made = bytes.filter(|b| !is_converted(b, src) || !self.is_full()).and_then(|b| read(b, src, side)).map(Rc::new);
+        let converted = bytes.as_ref().is_some_and(|b| is_converted(b, src));
+        let made = bytes.filter(|_| !converted || !self.is_full()).and_then(|b| read(b, src, side)).map(Rc::new);
+        if converted {
+            self.pixels += made.as_ref().and_then(|f| f.size).map_or(0.0, |(w, h)| w * h);
+        }
         self.made += made.as_ref().map_or(0, |f| f.bytes.len().saturating_sub(had));
         self.seen.insert(src.to_owned(), made.clone());
         made
@@ -120,6 +128,7 @@ impl<'a> Files<'a> {
             self.skipped = true;
             return Some(file.clone());
         }
+        self.pixels += file.size.map_or(0.0, |(w, h)| w * h);
         scormcraft_core::deadline::check_now();
         // One too large to open goes in as it is.
         let made = treat(file, t).map(Rc::new).or_else(|| {
@@ -341,6 +350,10 @@ mod tests {
         };
         assert_eq!((1..=20).filter(|n| made(&mut files, *n)).count(), 4);
         assert!(files.skipped);
+        // The same one under other names counts with it: 160 million pixels are gone.
+        let t = Treatment { part: (0.0, 0.0, 1.0, 1.0), side: (8.0, 8.0), radius: 0.0, oval: false, opacity: 0.5 };
+        let more = (0..20).filter(|n| !Rc::ptr_eq(&files.treated(&big, &format!("{n}.png"), &t).unwrap(), &big)).count();
+        assert_eq!(more, 6);
     }
 
     #[test]
