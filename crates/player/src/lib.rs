@@ -11,6 +11,7 @@ pub mod engine;
 pub mod grade;
 pub mod guard;
 mod interact;
+pub mod learner;
 pub mod lms;
 pub mod xapi;
 pub mod route;
@@ -18,6 +19,7 @@ pub mod vars;
 
 pub use engine::{Effect, Input, Player, PlayerState, Refusal};
 pub use grade::{Answer, Grade};
+pub use learner::Learner;
 
 use std::sync::Arc;
 

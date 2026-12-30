@@ -239,6 +239,7 @@ fn check_action(a: &TriggerAction, l: &Lookup) -> Vec<String> {
     match a {
         TriggerAction::SetVariable { variable_id, value, operator } => match l.variable(variable_id) {
             Some(v) if v.score().is_some() => vec![trf!("“{name}” is the quiz score: the course sets it, not a trigger.", name = v.name)],
+            Some(v) if v.learner().is_some() => vec![trf!("“{name}” comes from the LMS: a trigger can't set it.", name = v.name)],
             Some(v) => check_set(v.kind, *operator, value),
             None => vec![],
         },
@@ -552,6 +553,20 @@ mod tests {
             t.actions = vec![kind.starting(&l, None)];
             assert!(!check_trigger(&t, &l).is_empty(), "{kind:?}");
         }
+    }
+
+    #[test]
+    fn the_learners_name_can_be_tested_but_not_set() {
+        use crate::editor::triggers::missing_learner_variables;
+        let mut c = course();
+        c.variables = missing_learner_variables(&[], "friend");
+        assert!(missing_learner_variables(&c.variables, "").is_empty(), "added once");
+        assert!(c.variables.iter().all(|v| v.learner().is_some()));
+        let l = Lookup::new(&c, c.find_slide(&id(3)).unwrap());
+        assert!(crate::editor::triggers::pick::settable_variable_options(&l).is_empty());
+        assert_eq!(crate::editor::triggers::pick::variable_options(&l).len(), 2);
+        let set = TriggerAction::SetVariable { variable_id: c.variables[0].id.clone(), value: ScalarValue::String("x".into()), operator: Default::default() };
+        assert_eq!(check_action(&set, &l).len(), 1);
     }
 
     #[test]

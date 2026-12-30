@@ -16,7 +16,7 @@ pub struct Variables {
     values: BTreeMap<Id, ScalarValue>,
     #[serde(skip)]
     types: BTreeMap<Id, VariableType>,
-    /// Score variables: only the player changes them.
+    /// The score's and the learner's: only the player changes them.
     #[serde(skip)]
     managed: BTreeSet<Id>,
 }
@@ -39,7 +39,7 @@ impl Variables {
         for d in defs {
             v.types.insert(d.id.clone(), d.kind);
             v.values.insert(d.id.clone(), d.default_value.clone());
-            if d.score().is_some() {
+            if d.is_managed() {
                 v.managed.insert(d.id.clone());
             }
         }
@@ -61,7 +61,7 @@ impl Variables {
     }
 
     /// Apply a trigger's set operation. Returns whether the value changed.
-    /// Operations that don't fit the variable's type, or on a score variable,
+    /// Operations that don't fit the variable's type, or on one the player sets,
     /// are ignored.
     pub fn apply(&mut self, id: &Id, op: SetOperator, operand: &ScalarValue) -> bool {
         if self.managed.contains(id) {
@@ -94,10 +94,13 @@ impl Variables {
         self.apply(id, SetOperator::Set, &value)
     }
 
-    /// The player's own update of a score variable. Returns whether it changed.
-    pub(crate) fn set_managed(&mut self, id: &Id, n: f64) -> bool {
-        let next = ScalarValue::Number(clamp(n));
-        if !self.managed.contains(id) || self.values.get(id) == Some(&next) {
+    /// The player's own update of a managed variable. Returns whether it changed.
+    pub(crate) fn set_managed(&mut self, id: &Id, next: ScalarValue) -> bool {
+        let next = match next {
+            ScalarValue::Number(n) => ScalarValue::Number(clamp(n)),
+            other => other,
+        };
+        if !self.managed.contains(id) || self.types.get(id) != Some(&type_of(&next)) || self.values.get(id) == Some(&next) {
             return false;
         }
         self.values.insert(id.clone(), next);

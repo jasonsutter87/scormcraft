@@ -185,9 +185,9 @@ pub fn variable_options(l: &Lookup) -> Vec<Opt> {
     l.course.variables.iter().map(|v| Opt::new(&v.id, v.name.clone())).collect()
 }
 
-/// The variables a trigger can set: all but the quiz score's.
+/// The variables a trigger can set: all but the quiz score and the learner's name.
 pub fn settable_variable_options(l: &Lookup) -> Vec<Opt> {
-    l.course.variables.iter().filter(|v| v.score().is_none()).map(|v| Opt::new(&v.id, v.name.clone())).collect()
+    l.course.variables.iter().filter(|v| !v.is_managed()).map(|v| Opt::new(&v.id, v.name.clone())).collect()
 }
 
 /// An id as a select value.

@@ -1,4 +1,4 @@
-import { test, expect, importCourse, sample } from './helpers';
+import { test, expect, greeting, importCourse, sample } from './helpers';
 
 test('the Variables dialog lists the slides that use a variable, and goes to one', async ({ page }) => {
   const c = sample('customer-service');
@@ -20,4 +20,20 @@ test('the Variables dialog lists the slides that use a variable, and goes to one
 
   await expect(places).toBeHidden();
   await expect(page.getByRole('button', { name: /^Slide 3:/ })).toHaveAttribute('aria-current', 'true');
+});
+
+test('the learner’s name is added once, with words for when there is none', async ({ page }) => {
+  const c = greeting();
+  c.variables = [];
+  await page.goto(`/courses/${await importCourse(c)}`);
+  await page.getByRole('button', { name: /Triggers: make the slide react/ }).click();
+  await page.getByRole('button', { name: 'Variables', exact: true }).click();
+  const dialog = page.getByRole('dialog', { name: 'Variables' });
+  await dialog.getByRole('button', { name: '+ Add learner\'s name' }).click();
+  await expect(dialog.getByRole('button', { name: '+ Add learner\'s name' })).toBeHidden();
+  await dialog.getByRole('textbox', { name: 'When there is no name' }).first().fill('friend');
+  if (process.env.SHOT) await page.screenshot({ path: process.env.SHOT });
+  await dialog.getByRole('button', { name: 'Done' }).click();
+  await page.getByRole('button', { name: /^Preview/ }).first().click();
+  await expect(page.getByText('Hello friend, or Learner').last()).toBeVisible();
 });

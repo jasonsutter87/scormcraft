@@ -149,6 +149,18 @@ export async function exported(id: string, format: string): Promise<string> {
 }
 
 /** Three slides: a welcome, another, then one true-or-false question. */
+/** That course, greeting its learner by name on the first slide. */
+export function greeting() {
+  const c = short();
+  const name = (n: number, name: string, unnamed: string) => ({ id: `00000000-0000-4000-8000-0000000000e${n}`, name, type: 'string', defaultValue: unnamed, system: true });
+  c.variables = [name(1, 'Learner.FirstName', 'friend'), name(2, 'Learner.Name', 'someone')];
+  c.scenes[0].slides[0].blocks.push({
+    id: '00000000-0000-4000-8000-0000000000e3', type: 'text', content: { en: '<p>Hello %Learner.FirstName%, or %Learner.Name%</p>' },
+    position: { x: 40, y: 40 }, size: { width: 600, height: 60 },
+  });
+  return c;
+}
+
 export function short() {
   const c = sample('customer-service');
   c.navigation.mode = 'free';

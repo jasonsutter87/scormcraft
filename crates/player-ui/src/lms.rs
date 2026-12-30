@@ -15,7 +15,7 @@ use std::sync::Arc;
 use js_sys::{Function, Reflect};
 use scormcraft_player::lms::{self, Api, Progress};
 use scormcraft_core::schema::Course;
-use scormcraft_player::PlayerState;
+use scormcraft_player::{Learner, PlayerState};
 use web_sys::wasm_bindgen::closure::Closure;
 use web_sys::wasm_bindgen::{JsCast, JsValue};
 
@@ -124,6 +124,19 @@ impl Lms {
         let [_, _, get, ..] = lms::api_calls(*api);
         let read = |element: &str| self.call(get, &[element]).filter(|v| !v.is_empty());
         Resume { state: read(suspend).and_then(|text| lms::decode_state(&text)), location: read(location) }
+    }
+
+    /// Who the LMS says is learning.
+    pub fn learner(&self) -> Option<Learner> {
+        let name = match &self.backend {
+            Backend::Scorm { api, .. } => {
+                let [_, _, get, ..] = lms::api_calls(*api);
+                self.call(get, &[lms::name_element(*api)])
+            }
+            Backend::Xapi(link) => link.learner_name().map(str::to_owned),
+            Backend::Hosted(link) => link.learner_name().map(str::to_owned),
+        };
+        Learner::from_lms(&name?)
     }
 
     /// Tell the LMS where the learner stands, and save it.

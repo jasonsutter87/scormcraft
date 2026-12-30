@@ -473,7 +473,42 @@ impl ScoreVariable {
     }
 }
 
+/// The learner's name as a variable, from the LMS. A `system` text variable is
+/// one when it has one of these names. Triggers can test it but not set it.
+/// Its default value is for when there is no name: in a preview, on the web, or
+/// in an LMS that doesn't tell.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum LearnerVariable {
+    FirstName,
+    Name,
+}
+
+impl LearnerVariable {
+    pub const ALL: [LearnerVariable; 2] = [Self::FirstName, Self::Name];
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::FirstName => "Learner.FirstName",
+            Self::Name => "Learner.Name",
+        }
+    }
+
+    pub fn from_name(name: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|l| l.name() == name)
+    }
+}
+
 impl Variable {
+    /// Which of the learner's names this variable holds, if the player fills it in.
+    pub fn learner(&self) -> Option<LearnerVariable> {
+        (self.system && self.kind == VariableType::String).then(|| LearnerVariable::from_name(&self.name)).flatten()
+    }
+
+    /// Whether the player sets it, and no trigger can.
+    pub fn is_managed(&self) -> bool {
+        self.score().is_some() || self.learner().is_some()
+    }
+
     /// Which part of the score this variable holds, if the player manages it.
     pub fn score(&self) -> Option<ScoreVariable> {
         (self.system && self.kind == VariableType::Number).then(|| ScoreVariable::from_name(&self.name)).flatten()
