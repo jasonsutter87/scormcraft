@@ -21,7 +21,7 @@ pub const COURSE_FILE: &str = "course.json";
 pub const MEDIA_DIR: &str = "media/";
 
 /// Largest course file read.
-const MAX_COURSE_BYTES: u64 = 16 * 1024 * 1024;
+pub(crate) const MAX_COURSE_BYTES: u64 = 16 * 1024 * 1024;
 /// Largest file imported (a `.story`, `.pptx` or SCORM zip).
 const MAX_IMPORT_BYTES: u64 = 200 * 1024 * 1024;
 /// Most bytes of media read into one export or package.
@@ -139,6 +139,8 @@ pub enum Output {
     Project(Tool),
     /// A course file.
     Course,
+    /// A player skin.
+    Skin,
 }
 
 /// May a tool write `path`? Only a `.zip` or a course `.json`, never inside
@@ -148,10 +150,11 @@ pub enum Output {
 pub fn check_output(path: &Path, kind: Output, overwrite: bool) -> Result<(), String> {
     let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
     match (kind, ext.as_deref()) {
-        (Output::Zip, Some("zip" | "imscc")) | (Output::Course, Some("json")) => {}
+        (Output::Zip, Some("zip" | "imscc")) | (Output::Course, Some("json")) | (Output::Skin, Some("scormcraftplayerskin")) => {}
         (Output::Project(t), Some(e)) if e == t.name() => {}
         (Output::Project(t), _) => return Err(format!("{} must be a .{} file", path.display(), t.name())),
         (Output::Zip, _) => return Err(format!("{} must be a .zip file", path.display())),
+        (Output::Skin, _) => return Err(format!("{} must be a .scormcraftplayerskin file", path.display())),
         (Output::Course, _) => return Err(format!("{} must be a course folder or a .json file", path.display())),
     }
     for c in path.components() {
@@ -188,10 +191,11 @@ pub fn check_output(path: &Path, kind: Output, overwrite: bool) -> Result<(), St
         Output::Zip => head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06"),
         // Work someone did in the other tool is never written over.
         Output::Project(t) => std::fs::File::open(path).is_ok_and(|f| scormcraft_handoff::is_untouched(f, t)),
+        Output::Skin => read_capped(path, crate::authoring::MAX_PACK_FILE).is_ok_and(|b| scormcraft_theme_packs::skin::SkinPackage::from_zip(&b).is_ok()),
         Output::Course => serde_json::from_slice::<serde_json::Value>(&head).is_ok_and(|v| v.get("scenes").is_some() && v.get("metadata").is_some()),
     };
     if !same_kind {
-        return Err(format!("{} isn't a {} SCORMCraft made, so it won't be replaced", path.display(), match kind { Output::Zip => "zip", Output::Project(t) => t.name(), Output::Course => "course" }));
+        return Err(format!("{} isn't a {} SCORMCraft made, so it won't be replaced", path.display(), match kind { Output::Zip => "zip", Output::Project(t) => t.name(), Output::Course => "course", Output::Skin => "skin" }));
     }
     Ok(())
 }

@@ -125,3 +125,27 @@ A `.scormcraftplayerskin` file is a zip with `skin.json`, `media/` and `fonts/`:
 The limits are those of theme packs (`docs/themes/README.md`), and the click is
 at most 512 KB of mp3, wav or ogg. `crates/theme-packs` reads and checks the
 file.
+
+## Making one with an AI assistant
+
+An assistant connected to SCORMCraft (`docs/mcp.md`) can make a skin from a
+description. How it goes about it:
+
+1. Draw the artwork as SVG files in a folder: `media/shell.svg` for the whole
+   object with its buttons, and a small one for each button when `hover` and
+   when `pressed`. An original design, without a brand's name, logo or exact
+   shape. A script in a picture does nothing, and a picture can't load another
+   file or a font, so draw any lettering as shapes or use a common font.
+2. Give the screen the slides' own shape (the stage size, mostly 16:9) and most
+   of the artwork: 1200 by 675 on artwork 1600 wide is a good size. The skin is
+   only used where the slide gets at least 480 by 270 px.
+3. Write `skin.json` beside `media/`, as under *As a file*. Each zone's `rect`
+   is where its button is in the artwork, and its pictures fill that `rect`, so
+   give each picture the same `viewBox` as the button has room. Leave out
+   `label`: the usual names are translated.
+4. `skin_apply` with the folder puts it in a course and lists what is wrong.
+   Then look: `skin_picture` with `zones: "parts"` shows whether the zones and
+   the screen lie on the artwork, and `"pressed"` whether the pictures fit.
+5. Look at a slide with a lot of text through a filter. Four shades far apart
+   can be read, and `pixels` mostly can't be above 3 or 4.
+6. `skin_check` with an `output` makes the file to share.

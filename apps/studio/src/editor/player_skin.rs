@@ -60,22 +60,6 @@ fn new_skin(name: &str, art: MediaSrc, (width, height): (f64, f64)) -> Skin {
     }
 }
 
-/// `skin` with each file replaced by what `to` has for it.
-fn with_files(skin: &Skin, to: &BTreeMap<String, String>) -> Skin {
-    let mut s = skin.clone();
-    let swap = |f: &mut MediaSrc| {
-        if let Some(new) = to.get(f.as_str()).and_then(|p| MediaSrc::try_from(p.as_str()).ok()) {
-            *f = new;
-        }
-    };
-    swap(&mut s.art);
-    for z in &mut s.zones {
-        [&mut z.images.normal, &mut z.images.hover, &mut z.images.pressed, &mut z.images.disabled].into_iter().flatten().for_each(&swap);
-    }
-    s.click.iter_mut().for_each(swap);
-    s
-}
-
 /// The course's own fonts that a skin's displays use.
 fn fonts_of(course: &Course, skin: &Skin) -> Vec<FontEntry> {
     let Some(font) = &skin.font else { return vec![] };
@@ -125,7 +109,7 @@ async fn bring_in(tenant: &Id, package: SkinPackage) -> Result<(Skin, Vec<FontEn
     for f in &mut fonts {
         f.url = f.url.take().map(|u| paths.get(&u).cloned().unwrap_or(u));
     }
-    Ok((with_files(&package.pack.skin, &paths), fonts))
+    Ok((package.pack.skin.with_files(&paths), fonts))
 }
 
 /// A drawing as an address, to show before it is uploaded.
@@ -158,7 +142,7 @@ fn packaged(skin: &Skin, fonts: &[FontEntry], files: BTreeMap<String, Vec<u8>>) 
         f.url = f.url.map(|u| moved.get(&u).cloned().unwrap_or(u));
         f
     });
-    let pack = SkinPack { scormcraft_player_skin: 1, id: file_id(&skin.name), version: "1.0.0".into(), description: String::new(), skin: with_files(skin, &moved), fonts: fonts.collect() };
+    let pack = SkinPack { scormcraft_player_skin: 1, id: file_id(&skin.name), version: "1.0.0".into(), description: String::new(), skin: skin.with_files(&moved), fonts: fonts.collect() };
     let mut all: BTreeMap<String, Vec<u8>> = files.into_iter().filter_map(|(p, b)| Some((moved.get(&p)?.clone(), b))).collect();
     all.insert("skin.json".into(), pack.to_json().into_bytes());
     // Read back as anyone's would be, so a file that can't be opened isn't made.

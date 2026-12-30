@@ -7,7 +7,7 @@
 //!
 //! All measures are in the artwork's own pixels. See `docs/player-skins.md`.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 
@@ -333,6 +333,22 @@ impl Skin {
     /// The files it draws and plays.
     pub fn files(&self) -> impl Iterator<Item = &MediaSrc> {
         self.pictures().chain(&self.click)
+    }
+
+    /// The skin with each file replaced by what `to` has for it.
+    pub fn with_files(&self, to: &BTreeMap<String, String>) -> Skin {
+        let mut s = self.clone();
+        let swap = |f: &mut MediaSrc| {
+            if let Some(new) = to.get(f.as_str()).and_then(|p| MediaSrc::try_from(p.as_str()).ok()) {
+                *f = new;
+            }
+        };
+        swap(&mut s.art);
+        for z in &mut s.zones {
+            [&mut z.images.normal, &mut z.images.hover, &mut z.images.pressed, &mut z.images.disabled].into_iter().flatten().for_each(&swap);
+        }
+        s.click.iter_mut().for_each(swap);
+        s
     }
 }
 
