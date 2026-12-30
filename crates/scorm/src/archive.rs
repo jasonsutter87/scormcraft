@@ -86,6 +86,10 @@ impl Package {
         Ok(pkg)
     }
 
+    pub fn into_files(self) -> BTreeMap<String, Vec<u8>> {
+        self.files
+    }
+
     /// Exact lookup, falling back to a case-insensitive match (authoring
     /// tools on case-insensitive systems write hrefs with the wrong case).
     pub fn get(&self, path: &str) -> Option<&[u8]> {

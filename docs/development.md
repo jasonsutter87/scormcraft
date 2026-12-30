@@ -507,6 +507,9 @@ state, read "Long-lived formats" in [ARCHITECTURE.md](../ARCHITECTURE.md).
 
 ## A simple LMS to try SCORM packages in
 
+`sdk/embed` runs courses in other web apps: `npm test` there tests its SCORM API,
+and `e2e/tests/embed.spec.ts` the whole of it.
+
 `e2e/lms` is a small LMS with one learner. It holds a course to the SCORM 1.2
 and 2004 rules: a value or a call the standard doesn't allow is refused and
 listed. `e2e/tests/scorm.spec.ts` plays exported courses in it. To try a package

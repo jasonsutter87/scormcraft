@@ -205,6 +205,8 @@ impl Ctl {
             suspend_data: &suspend,
             session_ms: lms.session_ms(),
         };
+        let first = state.answers.values().filter(|a| a.grade.correct && a.attempts == 1).count();
+        lms.questions(state.answers.len(), first, state.retries);
         if end {
             lms.finish(&progress);
         } else {

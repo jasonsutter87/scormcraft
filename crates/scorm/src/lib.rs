@@ -50,6 +50,33 @@ pub struct Imported {
     pub scorm_version: Option<ScormVersion>,
 }
 
+/// A package's files as they are, to play it rather than convert it.
+#[derive(Debug)]
+pub struct Unpacked {
+    /// Its name in the manifest, if it has one.
+    pub title: Option<String>,
+    /// `None` for a course exported as a website, which has no manifest.
+    pub version: Option<ScormVersion>,
+    /// By path: relative, with `/`, and never out of the package.
+    pub files: std::collections::BTreeMap<String, Vec<u8>>,
+}
+
+/// Unpack a package with the checks [`import_limited`] makes. It must have an
+/// `imsmanifest.xml` that can be read, or an `index.html`.
+pub fn unpack(bytes: &[u8], max_expanded: u64) -> Result<Unpacked, ImportError> {
+    if bytes.len() > MAX_INPUT_BYTES {
+        return Err(ImportError::TooLarge);
+    }
+    let pkg = archive::Package::read_limited(bytes, max_expanded)?;
+    let (title, version) = match manifest::read(&pkg) {
+        Ok(m) if m.resources.values().any(|r| r.href.is_some()) => (m.title, Some(m.version)),
+        Ok(_) => return Err(ImportError::Empty),
+        Err(ImportError::NoManifest) if pkg.get("index.html").is_some() => (None, None),
+        Err(e) => return Err(e),
+    };
+    Ok(Unpacked { title, version, files: pkg.into_files() })
+}
+
 /// Import a SCORM package given as zip bytes.
 pub fn import(bytes: &[u8]) -> Result<Imported, ImportError> {
     import_limited(bytes, u64::MAX)

@@ -1,0 +1,10 @@
+html, body { height: 100%; margin: 0; }
+body { display: flex; flex-direction: column; font: 16px/1.4 system-ui, sans-serif; color: #1c1c28; background: #fff; }
+nav:not([hidden]) { display: flex; gap: 8px; justify-content: center; padding: 8px; border-bottom: 1px solid #d5d5de; }
+nav button, nav select { font: inherit; min-height: 40px; padding: 0 14px; border: 1px solid #767684; border-radius: 8px; background: #fff; color: inherit; }
+nav select { min-width: 0; flex: 0 1 420px; }
+nav button:disabled { opacity: .45; }
+nav :focus-visible { outline: 3px solid #1a56db; outline-offset: 2px; }
+#message { margin: auto; padding: 24px; text-align: center; }
+#message:empty { display: none; }
+iframe { flex: 1; width: 100%; min-height: 0; border: 0; }
