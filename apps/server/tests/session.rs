@@ -119,7 +119,7 @@ async fn a_class_follows_its_trainer() {
     assert_eq!(next(&mut trainer).await.unwrap()["people"][0]["name"], "Bo");
     assert_eq!(next(&mut bo).await.unwrap()["led"], json!(true));
     say(&mut trainer, json!({"type": "at", "slide": "slide-x", "done": false})).await;
-    assert_eq!(next(&mut bo).await.unwrap(), json!({"type": "lead", "slide": "slide-x", "follow": true, "led": true}));
+    assert_eq!(next(&mut bo).await.unwrap(), json!({"type": "lead", "slide": "slide-x", "follow": true, "led": true, "round": null}));
     say(&mut bo, json!({"type": "at", "slide": "slide-x", "done": true})).await;
     loop {
         let class = next(&mut trainer).await.unwrap();

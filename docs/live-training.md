@@ -22,7 +22,8 @@ Authors, admins and owners can start sessions, up to five at a time each.
 ## Join
 
 Learners go to `/join` on the server and type the code, or open the link. They
-give a name, which only the trainer sees. They need no account.
+give a name, which the trainer sees and can show to the others on a leaderboard.
+They need no account.
 
 Learners who open the course from an LMS (see [lti.md](lti.md)) while a session
 of it is on are asked whether they want to join, and go by the name the LMS
@@ -44,6 +45,33 @@ gave. What they do still counts in the LMS.
 A learner whose connection drops goes on where they were, and is the same person
 in the list when it is back. If yours drops, the learners can move by
 themselves until you are back, and then they are where you are again.
+
+## Questions
+
+When you go to a slide with one question on it, the class answers it together.
+
+1. Everyone answers on their own screen, once. The bar counts the answers.
+   Learners aren't told yet whether they are right.
+2. **Show results** closes the question and shows everyone a chart of who picked
+   what, with the right answer marked. Each learner now sees the feedback you
+   wrote, and the answer counts toward their score, in an LMS too.
+3. **Show the leaderboard** adds who was first with the right answer, and the ten
+   learners with the most right answers in this session, the quickest first where
+   that is equal. Until you press it, nobody's name is shown.
+
+If you go on without showing the results, the answers still count. Someone who
+hasn't answered by then can't any more, unless you let learners look around: then
+they answer as the course allows by itself.
+
+Slides with several questions, and drag-and-drops or hotspots built on the slide
+itself, aren't answered together. Everyone does those on their own. Questions
+with nothing to pick, such as filling in a blank, have no bars in the chart.
+
+A question that the course draws at random is the same for everyone, except for
+learners whose LMS kept an earlier visit.
+
+Each learner's own browser works out whether their answer is right. Someone who
+knows how can claim to be right, so don't give prizes away on it.
 
 ## Good to know
 

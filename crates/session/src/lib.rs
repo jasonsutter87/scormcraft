@@ -5,7 +5,13 @@
 //! arrived and the time, and says what to send to whom. [`Say`] and [`Tell`]
 //! are the messages, which the player shares. Each is one JSON object.
 //!
-//! Learners are never told who else is there: only the trainer sees names.
+//! Learners are never told who else is there: only the trainer sees names,
+//! unless they show the leaderboard.
+//!
+//! A question the trainer takes the class to is a round: everyone answers
+//! once, and sees how it went when the trainer shows the results. Each player
+//! grades its own learner's answer (it has the course, answers and all), so
+//! the leaderboard is as honest as the learners' browsers are.
 
 use std::collections::BTreeMap;
 
@@ -30,6 +36,12 @@ const JOIN_MS: u64 = 15_000;
 pub const MOST_NAME: usize = 60;
 /// Characters of an id or a key.
 const MOST_ID: usize = 100;
+/// Questions of one session that are kept count of.
+const MOST_ROUNDS: usize = 200;
+/// Choices of a question.
+const MOST_PICKS: usize = 50;
+/// People on the leaderboard.
+const MOST_PLACES: usize = 10;
 /// Messages a connection may send at once, and then per second.
 const BURST: f64 = 60.0;
 const PER_SECOND: f64 = 10.0;
@@ -60,7 +72,26 @@ pub enum Say {
         key: Option<String>,
     },
     /// The slide on their screen, and whether they are done with it.
-    At { slide: String, done: bool },
+    At {
+        slide: String,
+        done: bool,
+        /// From the trainer: the question asked there, if there is just one.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        question: Option<String>,
+    },
+    /// The learner's answer to the round's question. The first one counts.
+    Answer {
+        question: String,
+        /// Which choices, by their place in the course; none for a question
+        /// without choices.
+        picks: Vec<u8>,
+        right: bool,
+        /// The whole answer, given back in [`Tell::Welcome`] if they load the
+        /// page again before the results show.
+        answer: String,
+    },
+    /// The trainer: show how the round went, with the leaderboard or without.
+    Show { names: bool },
     /// The trainer: whether everyone follows, or looks around on their own.
     Lead { follow: bool },
     /// The trainer: whether others may still join.
@@ -88,11 +119,50 @@ pub enum Tell {
         slide: Option<String>,
         /// Whether a trainer is there.
         led: bool,
+        round: Option<Round>,
+        /// What they have answered in this round.
+        given: Option<String>,
     },
     /// The trainer went to a slide, or let go, or took over again.
-    Lead { slide: Option<String>, follow: bool, led: bool },
+    Lead { slide: Option<String>, follow: bool, led: bool, round: Option<Round> },
+    /// How a round went, once the trainer shows it.
+    Results(Results),
     /// To the trainer: everyone, in the order they came.
-    Class { people: Vec<Person>, locked: bool },
+    Class {
+        people: Vec<Person>,
+        locked: bool,
+        /// How many have answered in this round.
+        answered: usize,
+    },
+}
+
+/// The question everyone is on.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct Round {
+    pub question: String,
+    /// Whether it is over: the results show, and nobody can answer any more.
+    pub shown: bool,
+}
+
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+pub struct Results {
+    pub question: String,
+    /// How many picked each choice, up to the last one anybody picked.
+    pub counts: Vec<usize>,
+    pub answered: usize,
+    pub right: usize,
+    /// Who was first with the right answer, and the leaderboard: only when
+    /// the trainer shows names.
+    pub names: bool,
+    pub first: Option<String>,
+    pub board: Vec<Place>,
+}
+
+/// A place on the leaderboard: most right answers first, then the quickest.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Place {
+    pub name: String,
+    pub right: usize,
 }
 
 /// A learner, as the trainer sees them.
@@ -149,6 +219,19 @@ struct Learner {
     known: bool,
 }
 
+struct Given {
+    picks: Vec<u8>,
+    right: bool,
+    ms: u64,
+}
+
+struct Asked {
+    began: u64,
+    shown: bool,
+    /// By person.
+    given: BTreeMap<u32, Given>,
+}
+
 pub struct Session {
     code: String,
     began: u64,
@@ -157,6 +240,12 @@ pub struct Session {
     follow: bool,
     locked: bool,
     slide: Option<String>,
+    /// The question on the trainer's slide.
+    question: Option<String>,
+    rounds: BTreeMap<String, Asked>,
+    /// Whole answers of the round that is on, by person.
+    whole: BTreeMap<u32, String>,
+    names: bool,
     sockets: BTreeMap<u64, Socket>,
     people: BTreeMap<u32, Learner>,
     next: u32,
@@ -188,6 +277,10 @@ impl Session {
             follow: true,
             locked: false,
             slide: None,
+            question: None,
+            rounds: BTreeMap::new(),
+            whole: BTreeMap::new(),
+            names: false,
             sockets: BTreeMap::new(),
             people: BTreeMap::new(),
             next: 1,
@@ -239,23 +332,79 @@ impl Session {
             return Ok(Vec::new());
         }
         let back = self.alone.take().is_some();
-        let mut out = vec![(To::Socket(socket), self.welcome(String::new(), String::new())), (To::Socket(socket), self.class())];
+        let mut out = vec![(To::Socket(socket), self.welcome(None, String::new(), String::new())), (To::Socket(socket), self.class())];
+        out.extend(self.results().map(|r| (To::Socket(socket), r)));
         if back {
             out.push((To::Learners, self.lead()));
         }
         Ok(out)
     }
 
-    fn welcome(&self, name: String, key: String) -> Tell {
-        Tell::Welcome { name, code: self.code.clone(), key, follow: self.follow, locked: self.locked, slide: self.slide.clone(), led: self.led() }
+    fn welcome(&self, person: Option<u32>, name: String, key: String) -> Tell {
+        Tell::Welcome { name, code: self.code.clone(), key, follow: self.follow, locked: self.locked, slide: self.slide.clone(), led: self.led(), round: self.round(), given: person.and_then(|p| self.whole.get(&p).cloned()) }
     }
 
     fn lead(&self) -> Tell {
-        Tell::Lead { slide: self.slide.clone(), follow: self.follow, led: self.led() }
+        Tell::Lead { slide: self.slide.clone(), follow: self.follow, led: self.led(), round: self.round() }
+    }
+
+    /// The round that is on, while the class follows.
+    fn round(&self) -> Option<Round> {
+        let question = self.question.as_ref().filter(|_| self.follow)?;
+        Some(Round { question: question.clone(), shown: self.rounds.get(question)?.shown })
+    }
+
+    /// Whoever hasn't answered by now is too late.
+    fn close_round(&mut self) {
+        self.whole.clear();
+        if let Some(asked) = self.question.as_ref().and_then(|q| self.rounds.get_mut(q)) {
+            asked.shown = true;
+        }
+    }
+
+    /// Ask the question on the trainer's slide, if it hasn't been.
+    fn open_round(&mut self, now: u64) {
+        if let Some(q) = self.question.as_ref().filter(|q| self.follow && (self.rounds.contains_key(*q) || self.rounds.len() < MOST_ROUNDS)) {
+            self.rounds.entry(q.clone()).or_insert(Asked { began: now, shown: false, given: BTreeMap::new() });
+        }
+        self.news = true;
+    }
+
+    /// How the round went, if that is to be seen.
+    fn results(&self) -> Option<Tell> {
+        let round = self.round().filter(|r| r.shown)?;
+        let given = &self.rounds.get(&round.question)?.given;
+        let mut counts = Vec::new();
+        for pick in given.values().flat_map(|g| &g.picks).map(|p| usize::from(*p)) {
+            if counts.len() <= pick {
+                counts.resize(pick + 1, 0);
+            }
+            counts[pick] += 1;
+        }
+        let name = |id: &u32| self.people.get(id).map(|l| l.person.name.clone());
+        let (mut first, mut board) = (None, Vec::new());
+        if self.names {
+            first = given.iter().filter(|(id, g)| g.right && self.people.contains_key(id)).min_by_key(|(_, g)| g.ms).and_then(|(id, _)| name(id));
+            let mut places: BTreeMap<u32, (usize, u64)> = BTreeMap::new();
+            for (id, g) in self.rounds.values().filter(|r| r.shown).flat_map(|r| &r.given).filter(|(_, g)| g.right) {
+                let place = places.entry(*id).or_default();
+                *place = (place.0 + 1, place.1 + g.ms);
+            }
+            let mut places: Vec<_> = places.into_iter().filter_map(|(id, (right, ms))| Some((name(&id)?, right, ms))).collect();
+            places.sort_by_key(|(_, right, ms)| (std::cmp::Reverse(*right), *ms));
+            board = places.into_iter().take(MOST_PLACES).map(|(name, right, _)| Place { name, right }).collect();
+        }
+        let right = given.values().filter(|g| g.right).count();
+        Some(Tell::Results(Results { question: round.question, counts, answered: given.len(), right, names: self.names, first, board }))
+    }
+
+    /// The same for everyone who is there.
+    fn everyone(&self, tell: Tell) -> Vec<Out> {
+        vec![(To::Learners, tell.clone()), (To::Trainers, tell)]
     }
 
     fn class(&self) -> Tell {
-        Tell::Class { people: self.people.values().map(|l| l.person.clone()).collect(), locked: self.locked }
+        Tell::Class { people: self.people.values().map(|l| l.person.clone()).collect(), locked: self.locked, answered: self.round().and_then(|r| self.rounds.get(&r.question)).map_or(0, |a| a.given.len()) }
     }
 
     /// A message arrived.
@@ -274,26 +423,67 @@ impl Session {
         let trainer = role == Role::Trainer;
         Ok(match (say, person) {
             (Say::Join { name, key }, None) if !trainer => self.join(socket, role, &name, key)?,
-            (Say::At { slide, done }, _) if trainer && (1..=MOST_ID).contains(&slide.len()) => {
+            (Say::At { slide, done, question }, _) if trainer && (1..=MOST_ID).contains(&slide.len()) => {
                 let _ = done;
-                if self.slide.as_ref() == Some(&slide) {
+                let question = question.filter(|q| (1..=MOST_ID).contains(&q.len()));
+                if self.slide.as_ref() == Some(&slide) && self.question == question {
                     return Ok(Vec::new());
                 }
-                self.slide = Some(slide);
+                self.close_round();
+                (self.slide, self.question) = (Some(slide), question);
+                self.open_round(now);
                 // The trainer's other windows come along, too.
                 let others = self.reach(To::Trainers).into_iter().filter(|s| *s != socket).map(To::Socket);
-                std::iter::once(To::Learners).chain(others).map(|to| (to, self.lead())).collect()
+                let mut out: Vec<Out> = std::iter::once(To::Learners).chain(others).map(|to| (to, self.lead())).collect();
+                // One they have been on before.
+                out.extend(self.results().into_iter().flat_map(|r| self.everyone(r)));
+                out
             }
-            (Say::At { slide, done }, Some(id)) if (1..=MOST_ID).contains(&slide.len()) => {
+            (Say::At { slide, done, .. }, Some(id)) if (1..=MOST_ID).contains(&slide.len()) => {
                 if let Some(l) = self.people.get_mut(&id) {
                     self.news |= l.person.slide.as_ref() != Some(&slide) || l.person.done != done;
                     (l.person.slide, l.person.done) = (Some(slide), done);
                 }
                 Vec::new()
             }
+            (Say::Answer { question, picks, right, answer }, Some(id)) => {
+                if picks.len() > MOST_PICKS || picks.iter().any(|p| usize::from(*p) >= MOST_PICKS) {
+                    return Err(Closing(close::VIOLATION, "malformed message"));
+                }
+                // One that crossed with the results, or a second one, is no
+                // reason to complain.
+                if self.people.contains_key(&id) && self.round().is_some_and(|r| r.question == question && !r.shown) {
+                    let asked = self.rounds.get_mut(&question).expect("it is on");
+                    let ms = now.saturating_sub(asked.began);
+                    if let std::collections::btree_map::Entry::Vacant(first) = asked.given.entry(id) {
+                        let mut picks = picks;
+                        picks.sort_unstable();
+                        picks.dedup();
+                        first.insert(Given { picks, right, ms });
+                        self.whole.insert(id, answer);
+                        self.news = true;
+                    }
+                }
+                Vec::new()
+            }
+            (Say::Show { names }, _) if trainer => {
+                self.names = names;
+                let was = self.round();
+                self.close_round();
+                let mut out = if self.round() == was { Vec::new() } else { self.everyone(self.lead()) };
+                out.extend(self.results().into_iter().flat_map(|r| self.everyone(r)));
+                out
+            }
             (Say::Lead { follow }, _) if trainer => {
-                self.follow = follow;
-                vec![(To::Learners, self.lead()), (To::Trainers, self.lead())]
+                if self.follow != follow {
+                    // Left to themselves, they answer as the course has it.
+                    self.close_round();
+                    self.follow = follow;
+                    self.open_round(now);
+                }
+                let mut out = self.everyone(self.lead());
+                out.extend(self.results().into_iter().flat_map(|r| self.everyone(r)));
+                out
             }
             (Say::Lock { on }, _) if trainer => {
                 self.locked = on;
@@ -301,6 +491,7 @@ impl Session {
             }
             (Say::Remove { person }, _) if trainer => {
                 self.people.remove(&person);
+                self.whole.remove(&person);
                 vec![(To::Trainers, self.class())]
             }
             (Say::End, _) if trainer => {
@@ -346,7 +537,9 @@ impl Session {
         l.person.here = true;
         let (name, key) = (l.person.name.clone(), if known { String::new() } else { l.key.clone() });
         self.news = true;
-        Ok(vec![(To::Socket(socket), self.welcome(name, key))])
+        let mut out = vec![(To::Socket(socket), self.welcome(Some(id), name, key))];
+        out.extend(self.results().map(|r| (To::Socket(socket), r)));
+        Ok(out)
     }
 
     /// A connection closed.
@@ -408,6 +601,78 @@ mod tests {
         people
     }
 
+    fn answer(q: &str, picks: &[u8], right: bool) -> Say {
+        Say::Answer { question: q.into(), picks: picks.into(), right, answer: format!("{picks:?}") }
+    }
+
+    fn ask(s: &mut Session, slide: &str, q: &str, now: u64) -> Vec<Out> {
+        s.hear(1, Say::At { slide: slide.into(), done: false, question: Some(q.into()) }, now).unwrap()
+    }
+
+    fn results(out: Vec<Out>) -> Vec<(To, Results)> {
+        out.into_iter().filter_map(|(to, t)| if let Tell::Results(r) = t { Some((to, r)) } else { None }).collect()
+    }
+
+    #[test]
+    fn a_question_is_answered_once_and_shown_to_all() {
+        let mut s = Session::new("ABC234", 0);
+        s.open(1, Role::Trainer, 0).unwrap();
+        for (socket, name) in [(2, "Bo"), (3, "Cy"), (4, "Di")] {
+            join(&mut s, socket, name, None).unwrap();
+        }
+        let out = ask(&mut s, "s1", "q1", 1000);
+        assert!(matches!(&out[0], (To::Learners, Tell::Lead { round: Some(Round { shown: false, .. }), .. })) && results(out).is_empty());
+        s.hear(2, answer("q1", &[1], false), 2000).unwrap();
+        s.hear(2, answer("q1", &[0], true), 2100).unwrap();
+        s.hear(3, answer("q1", &[0], true), 4000).unwrap();
+        s.hear(4, answer("q1", &[0, 0], true), 3000).unwrap();
+        s.hear(4, answer("q2", &[0], true), 3000).unwrap();
+        assert!(s.hear(2, answer("q1", &[50], true), 3000).is_err() && s.hear(2, Say::Show { names: true }, 3000).is_err());
+        assert!(matches!(s.class(), Tell::Class { answered: 3, .. }));
+
+        // Nobody's name, until the trainer shows them.
+        let shown = results(s.hear(1, Say::Show { names: false }, 5000).unwrap());
+        assert_eq!(shown.iter().map(|(to, _)| *to).collect::<Vec<_>>(), [To::Learners, To::Trainers]);
+        assert_eq!(shown[0].1, Results { question: "q1".into(), counts: vec![2, 1], answered: 3, right: 2, ..Results::default() });
+        s.hear(2, answer("q1", &[0], true), 5001).unwrap();
+        let named = results(s.hear(1, Say::Show { names: true }, 5100).unwrap()).remove(0).1;
+        assert_eq!((named.answered, named.first.as_deref()), (3, Some("Di")));
+        assert_eq!(named.board.iter().map(|p| (p.name.as_str(), p.right)).collect::<Vec<_>>(), [("Di", 1), ("Cy", 1)]);
+
+        // More right answers count for more than quick ones, and someone taken out is gone.
+        ask(&mut s, "s2", "q2", 6000);
+        s.hear(3, answer("q2", &[], true), 9000).unwrap();
+        let named = results(s.hear(1, Say::Show { names: true }, 9100).unwrap()).remove(0).1;
+        assert_eq!(named.board[0], Place { name: "Cy".into(), right: 2 });
+        s.hear(1, Say::Remove { person: 2 }, 9200).unwrap();
+        let named = results(s.hear(1, Say::Show { names: true }, 9300).unwrap()).remove(0).1;
+        assert_eq!((named.first, named.board.len()), (None, 1));
+        // Back at the first one, its results are still there, and it is closed.
+        let again = results(ask(&mut s, "s1", "q1", 9400));
+        assert_eq!(again[0].1.answered, 3);
+    }
+
+    #[test]
+    fn a_page_loaded_again_still_has_its_answer() {
+        let mut s = Session::new("ABC234", 0);
+        s.open(1, Role::Trainer, 0).unwrap();
+        let (_, key) = join(&mut s, 2, "Bo", None).unwrap();
+        ask(&mut s, "s1", "q1", 0);
+        s.hear(2, answer("q1", &[1], false), 10).unwrap();
+        s.close(2, 20);
+        let given = |s: &mut Session, socket| {
+            s.open(socket, Role::Guest, 30).unwrap();
+            match s.hear(socket, Say::Join { name: "Bo".into(), key: Some(key.clone()) }, 30).unwrap().remove(0) {
+                (_, Tell::Welcome { given, .. }) => given,
+                other => panic!("{other:?}"),
+            }
+        };
+        assert_eq!(given(&mut s, 3).as_deref(), Some("[1]"));
+        // Let go of, everyone answers by the course's own rules.
+        s.hear(1, Say::Lead { follow: false }, 40).unwrap();
+        assert!(s.round().is_none() && given(&mut s, 4).is_none());
+    }
+
     #[test]
     fn a_trainers_windows_stay_together() {
         let mut s = Session::new("ABC234", 0);
@@ -420,7 +685,7 @@ mod tests {
     }
 
     fn at(slide: &str, done: bool) -> Say {
-        Say::At { slide: slide.into(), done }
+        Say::At { slide: slide.into(), done, question: None }
     }
 
     #[test]
@@ -428,9 +693,9 @@ mod tests {
         let mut s = Session::new("ABC234", 0);
         join(&mut s, 1, "Ana", None).unwrap();
         assert!(!s.led(), "the trainer isn't there yet");
-        assert!(s.open(2, Role::Trainer, 0).unwrap().contains(&(To::Learners, Tell::Lead { slide: None, follow: true, led: true })));
+        assert!(s.open(2, Role::Trainer, 0).unwrap().contains(&(To::Learners, Tell::Lead { slide: None, follow: true, led: true, round: None })));
         let out = s.hear(2, at("s1", false), 0).unwrap();
-        assert_eq!(out, [(To::Learners, Tell::Lead { slide: Some("s1".into()), follow: true, led: true })]);
+        assert_eq!(out, [(To::Learners, Tell::Lead { slide: Some("s1".into()), follow: true, led: true, round: None })]);
         assert!(s.hear(2, at("s1", true), 0).unwrap().is_empty(), "no news");
         assert_eq!(s.reach(To::Learners), [1]);
 
@@ -444,8 +709,8 @@ mod tests {
         assert_eq!(s.tick(1_600).len(), 1);
         assert!(s.tick(9_000).is_empty(), "nothing new");
 
-        assert!(s.hear(2, Say::Lead { follow: false }, 0).unwrap().contains(&(To::Learners, Tell::Lead { slide: Some("s1".into()), follow: false, led: true })));
-        assert_eq!(s.close(2, 5), [(To::Learners, Tell::Lead { slide: Some("s1".into()), follow: false, led: false })]);
+        assert!(s.hear(2, Say::Lead { follow: false }, 0).unwrap().contains(&(To::Learners, Tell::Lead { slide: Some("s1".into()), follow: false, led: true, round: None })));
+        assert_eq!(s.close(2, 5), [(To::Learners, Tell::Lead { slide: Some("s1".into()), follow: false, led: false, round: None })]);
     }
 
     #[test]

@@ -67,7 +67,7 @@ fn name_page(course: &Course) {
 fn Root() -> Element {
     let url = course_url();
     let base = meta("scormcraft-base").or_else(|| url.rsplit_once('/').map(|(dir, _)| dir.to_owned())).unwrap_or_else(|| ".".into());
-    let live = use_hook(|| Some(scormcraft_player_ui::LiveStart { url: meta("scormcraft-live")?, role: meta("scormcraft-live-role")? }));
+    let live = use_hook(|| Some(scormcraft_player_ui::LiveStart { url: meta("scormcraft-live")?, role: meta("scormcraft-live-role")?, seed: meta("scormcraft-live-seed").and_then(|s| s.parse().ok()) }));
     // The course, and an xAPI launch with the learner's saved place.
     let course = use_resource(move || {
         let url = url.clone();

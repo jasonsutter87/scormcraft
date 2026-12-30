@@ -10,8 +10,10 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 use scormcraft_core::Id;
-use scormcraft_player::Input;
-use scormcraft_session::{close, Person, Say, Tell, MOST_NAME};
+use scormcraft_core::schema::{Question, QuestionKind};
+use scormcraft_player::grade::grade_question;
+use scormcraft_player::{Answer, Input};
+use scormcraft_session::{close, Person, Results, Round, Say, Tell, MOST_NAME};
 use web_sys::wasm_bindgen::closure::Closure;
 use web_sys::wasm_bindgen::JsCast;
 use web_sys::{CloseEvent, MessageEvent, WebSocket};
@@ -36,6 +38,9 @@ const OVER: &str = mark("The live session is over. You can carry on by yourself.
 pub struct LiveStart {
     pub url: String,
     pub role: String,
+    /// The same for everyone in a session, so that a random question is the
+    /// same one.
+    pub seed: Option<u64>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -56,6 +61,16 @@ struct Lead {
     slide: Option<String>,
     follow: bool,
     led: bool,
+    round: Option<Round>,
+}
+
+/// The learner's answer in a round. It is graded, with its feedback, when the
+/// trainer shows the results.
+#[derive(Debug, Clone, PartialEq)]
+struct Held {
+    question: String,
+    answer: Answer,
+    graded: bool,
 }
 
 #[derive(Clone, Copy)]
@@ -63,6 +78,7 @@ pub(crate) struct Live {
     url: Signal<String>,
     trainer: bool,
     invited: bool,
+    pub(crate) seed: Option<u64>,
     phase: Signal<Phase>,
     name: Signal<String>,
     /// Makes this the same person after the connection was lost.
@@ -70,6 +86,9 @@ pub(crate) struct Live {
     code: Signal<String>,
     lead: Signal<Lead>,
     class: Signal<Vec<Person>>,
+    answered: Signal<usize>,
+    held: Signal<Option<Held>>,
+    results: Signal<Option<Results>>,
     locked: Signal<bool>,
     socket: Signal<Option<WebSocket>>,
 }
@@ -137,16 +156,22 @@ impl Live {
 
     fn told(mut self, what: Tell) {
         match what {
-            Tell::Welcome { name, code, key, follow, locked, slide, led } => {
+            Tell::Welcome { name, code, key, follow, locked, slide, led, round, given } => {
+                if let (Some(r), Some(answer), None) = (&round, given.and_then(|g| serde_json::from_str(&g).ok()), &*self.held.peek()) {
+                    let mut held = self.held;
+                    held.set(Some(Held { question: r.question.clone(), answer, graded: false }));
+                }
                 self.name.set(name);
                 self.code.set(code);
                 self.key.set(Some(key).filter(|k| !k.is_empty()));
                 self.locked.set(locked);
-                self.lead.set(Lead { slide, follow, led });
+                self.lead.set(Lead { slide, follow, led, round });
                 self.phase.set(Phase::In);
             }
-            Tell::Lead { slide, follow, led } => self.lead.set(Lead { slide, follow, led }),
-            Tell::Class { people, locked } => {
+            Tell::Lead { slide, follow, led, round } => self.lead.set(Lead { slide, follow, led, round }),
+            Tell::Results(r) => self.results.set(Some(r)),
+            Tell::Class { people, locked, answered } => {
+                self.answered.set(answered);
                 self.class.set(people);
                 self.locked.set(locked);
             }
@@ -196,10 +221,47 @@ impl Live {
         }
     }
 
+    /// The round this learner is in.
+    fn round(&self) -> Option<Round> {
+        self.lead.read().round.clone().filter(|_| self.follows())
+    }
+
+    /// Whether a question can't be answered now: it has been, in this round,
+    /// or the results are out.
+    pub(crate) fn closed(&self, question: &Id) -> bool {
+        self.round().is_some_and(|r| r.question == question.as_str() && (r.shown || self.held.read().as_ref().is_some_and(|h| h.question == r.question)))
+    }
+
+    /// Keep an answer until the results show. `false`: it is not for a round
+    /// (or not a whole answer), so the player deals with it as ever.
+    pub(crate) fn hold(mut self, question: &Question, answer: &Answer) -> bool {
+        let id = question.base.id.as_str();
+        if self.round().is_none_or(|r| r.question != id) {
+            return false;
+        }
+        if self.closed(&question.base.id) {
+            return true;
+        }
+        let Ok(grade) = grade_question(question, answer) else { return false };
+        let answer_text = serde_json::to_string(answer).unwrap_or_default();
+        self.say(&Say::Answer { question: id.to_owned(), picks: picks(question, answer), right: grade.correct, answer: answer_text });
+        self.held.set(Some(Held { question: id.to_owned(), answer: answer.clone(), graded: false }));
+        true
+    }
+
     /// Whether the slides are the trainer's to change.
-    fn held(&self) -> bool {
+    fn follows(&self) -> bool {
         let lead = self.lead.read();
         !self.trainer && matches!((self.phase)(), Phase::In | Phase::Lost) && lead.follow && (lead.led || lead.slide.is_none())
+    }
+}
+
+/// Which of a question's choices an answer picks, for the chart.
+fn picks(question: &Question, answer: &Answer) -> Vec<u8> {
+    match (&question.kind, answer) {
+        (QuestionKind::MultipleChoice { choices, .. }, Answer::Choices(ids)) => (0u8..).zip(choices).filter(|(_, c)| ids.contains(&c.id)).map(|(n, _)| n).collect(),
+        (QuestionKind::TrueFalse { .. }, Answer::TrueFalse(yes)) => vec![u8::from(!yes)],
+        _ => Vec::new(),
     }
 }
 
@@ -209,16 +271,21 @@ pub(crate) fn use_session(start: Option<LiveStart>) {
     let role = start.as_ref().map(|s| s.role.clone()).unwrap_or_default();
     let on = start.is_some();
     let trainer = role == "trainer";
+    let seed = start.as_ref().and_then(|s| s.seed);
     let live = Live {
         url: use_signal(|| start.map(|s| s.url).unwrap_or_default()),
         trainer,
         invited: role == "invited",
+        seed,
         phase: use_signal(|| if trainer { Phase::Joining } else { Phase::Asking }),
         name: use_signal(String::new),
         key: use_signal(|| None),
         code: use_signal(String::new),
         lead: use_signal(Lead::default),
         class: use_signal(Vec::new),
+        answered: use_signal(|| 0),
+        held: use_signal(|| None),
+        results: use_signal(|| None),
         locked: use_signal(|| false),
         socket: use_signal(|| None),
     };
@@ -241,11 +308,18 @@ pub(crate) fn use_live(ctl: Ctl) {
         live?;
         let e = engine.read();
         let slide = e.place();
-        let left = e.slide_questions().iter().any(|q| !e.state().answers.contains_key(&q.base.id));
-        Some((slide.id().to_string(), !left && e.slide_complete(slide)))
+        let questions = e.slide_questions();
+        let given = |id: &Id| e.state().answers.contains_key(id) || live.is_some_and(|l| l.closed(id));
+        let left = questions.iter().any(|q| !given(&q.base.id));
+        // A question that has the slide to itself is asked of the class.
+        let question = match questions[..] {
+            [q] if e.current_slide().id() == slide.id() => Some(q.base.id.to_string()),
+            _ => None,
+        };
+        Some((slide.id().to_string(), !left && e.slide_complete(slide), question))
     });
     use_effect(move || {
-        let (Some(live), Some((slide, done))) = (live, at()) else { return };
+        let (Some(live), Some((slide, done, question))) = (live, at()) else { return };
         if (live.phase)() != Phase::In {
             return;
         }
@@ -257,11 +331,20 @@ pub(crate) fn use_live(ctl: Ctl) {
             lead.with_mut(|l| l.slide = Some(slide.clone()));
             landed.set(Some(slide.clone()));
         }
-        live.say(&Say::At { slide, done });
+        live.say(&Say::At { slide, done, question: question.filter(|_| live.trainer) });
     });
     use_effect(move || {
         let Some(live) = live else { return };
-        let (held, slide) = (live.held(), live.lead.read().slide.clone());
+        let (held, slide) = (live.follows(), live.lead.read().slide.clone());
+        // The results are out, or the class moves on: now it counts.
+        let mut kept = live.held;
+        let waiting = kept.read().clone().filter(|h| !h.graded && live.round().is_none_or(|r| r.shown || r.question != h.question));
+        if let Some(h) = waiting {
+            kept.with_mut(|k| k.iter_mut().for_each(|k| k.graded = true));
+            if let Ok(id) = Id::try_from(h.question) {
+                ctl.send_now(Input::Submit { id, answer: h.answer });
+            }
+        }
         {
             let mut e = engine.write();
             e.set_leads(live.trainer);
@@ -284,8 +367,8 @@ pub(crate) fn LiveBar() -> Element {
     match (live.phase)() {
         Phase::Asking => rsx! { Asking { live } },
         Phase::Declined => rsx! {},
-        _ if live.trainer => rsx! { TrainerBar { live } },
-        _ => rsx! { LearnerBar { live } },
+        _ if live.trainer => rsx! { TrainerBar { live } ResultsView { live } },
+        _ => rsx! { LearnerBar { live } ResultsView { live } },
     }
 }
 
@@ -327,8 +410,8 @@ fn Asking(live: Live) -> Element {
                         },
                     }
                 }
-                p { {tr("Your trainer sees this name.")} }
             }
+            p { {tr("Your trainer sees your name, and can show it to the others.")} }
             div { class: "scormcraft-modal-actions",
                 if live.invited {
                     button { r#type: "button", class: "scormcraft-button secondary", onclick: move |_| live.phase.set(Phase::Declined), {tr("Not now")} }
@@ -354,10 +437,12 @@ fn LearnerBar(live: Live) -> Element {
     let ctl = use_context::<Ctl>();
     let phase = (live.phase)();
     let lead = live.lead.read().clone();
-    let held = live.held();
+    let held = live.follows();
+    let given = live.round().is_some_and(|r| !r.shown && live.held.read().as_ref().is_some_and(|h| h.question == r.question));
     let text = match phase {
         Phase::Over(why) => tr(why),
         Phase::In if held && lead.slide.is_none() => tr("Waiting for your trainer."),
+        Phase::In if given => tr("Your answer is in. Your trainer will show the results."),
         Phase::In if held => tr("Your trainer changes the slides."),
         Phase::In => tr("You can look around on your own for now."),
         _ => tr("Reconnecting…"),
@@ -401,16 +486,33 @@ fn TrainerBar(live: Live) -> Element {
     let here = class.iter().filter(|p| p.here).count();
     let done = class.iter().filter(|p| p.here && p.done && p.slide.as_ref() == Some(&slide)).count();
     let follow = live.lead.read().follow;
+    let round = live.lead.read().round.clone();
+    let named = live.results.read().as_ref().is_some_and(|r| r.names);
     let address = web_sys::window().and_then(|w| w.location().host().ok()).unwrap_or_default() + "/join";
     rsx! {
         div { class: "scormcraft-live trainer", role: "region", "aria-label": tr("Live session"), onkeydown: activation_stays_here,
             if phase == Phase::In {
                 span { {trf!("Learners join at {address} with the code", address = address)} " " strong { class: "scormcraft-live-code", "{live.code}" } }
-                span { role: "status", {trf!("{here} here, {done} done with this slide", here = here, done = done)} }
+                if round.as_ref().is_some_and(|r| !r.shown) {
+                    span { role: "status", {trf!("{answered} of {here} have answered", answered = (live.answered)(), here = here)} }
+                } else {
+                    span { role: "status", {trf!("{here} here, {done} done with this slide", here = here, done = done)} }
+                }
             } else {
                 span { role: "status", {tr("Reconnecting…")} }
             }
             span { class: "scormcraft-live-actions",
+                match round {
+                    Some(r) if !r.shown => rsx! {
+                        button { r#type: "button", class: "scormcraft-live-button main", onclick: move |_| live.say(&Say::Show { names: named }), {tr("Show results")} }
+                    },
+                    Some(_) => rsx! {
+                        button { r#type: "button", class: "scormcraft-live-button", onclick: move |_| live.say(&Say::Show { names: !named }),
+                            if named { {tr("Hide the leaderboard")} } else { {tr("Show the leaderboard")} }
+                        }
+                    },
+                    None => rsx! {},
+                }
                 button { r#type: "button", class: "scormcraft-live-button", onclick: move |_| live.say(&Say::Lead { follow: !follow }),
                     if follow { {tr("Let learners look around")} } else { {tr("Bring everyone back")} }
                 }
@@ -457,6 +559,65 @@ fn TrainerBar(live: Live) -> Element {
     }
 }
 
+/// How a round went: how many picked what, and the leaderboard.
+#[component]
+fn ResultsView(live: Live) -> Element {
+    let ctl = use_context::<Ctl>();
+    let on = live.lead.read().round.clone().filter(|r| r.shown && (live.trainer || live.follows()));
+    let Some(r) = live.results.read().clone().filter(|r| on.is_some_and(|on| on.question == r.question)) else { return rsx! {} };
+    let question = ctl.engine.read().slide_questions().into_iter().find(|q| q.base.id.as_str() == r.question).cloned();
+    let rows: Vec<(String, bool)> = match question.map(|q| q.kind) {
+        Some(QuestionKind::MultipleChoice { choices, .. }) => choices.iter().map(|c| (ctl.text(&c.text), c.correct)).collect(),
+        Some(QuestionKind::TrueFalse { correct_answer }) => vec![(tr("True").into(), correct_answer), (tr("False").into(), !correct_answer)],
+        _ => Vec::new(),
+    };
+    rsx! {
+        section { class: "scormcraft-live-results", "aria-label": tr("Results"), onkeydown: activation_stays_here,
+            div {
+                h2 { {trf!("{right} of {answered} right", right = r.right, answered = r.answered)} }
+                if let Some(name) = &r.first {
+                    p { {trf!("First with the right answer: {name}", name = name)} }
+                }
+                ul { class: "scormcraft-live-chart",
+                    for (n, (text, right)) in rows.into_iter().enumerate() {
+                        li { key: "{n}", class: if right { "right" },
+                            span { class: "scormcraft-live-choice",
+                                "{text}"
+                                if right {
+                                    " "
+                                    crate::icons::Icon { path: crate::icons::CHECK, size: 16, stroke: 3.0 }
+                                    span { class: "scormcraft-sr", {tr("Correct")} }
+                                }
+                            }
+                            span { class: "scormcraft-live-track", "aria-hidden": "true",
+                                span { style: "width:{share(r.counts.get(n).copied().unwrap_or(0), r.answered)}%" }
+                            }
+                            span { class: "scormcraft-live-count", "{r.counts.get(n).copied().unwrap_or(0)}" }
+                        }
+                    }
+                }
+            }
+            if r.names {
+                div {
+                    h2 { {tr("Leaderboard")} }
+                    if r.board.is_empty() {
+                        p { {tr("Nobody has a right answer yet.")} }
+                    }
+                    ol {
+                        for (n, p) in r.board.iter().enumerate() {
+                            li { key: "{n}", span { "{p.name}" } strong { "{p.right}" } }
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+fn share(count: usize, of: usize) -> usize {
+    (count * 100).checked_div(of).unwrap_or(0)
+}
+
 /// Where a learner is, for the trainer's list.
 fn whereabouts(ctl: &Ctl, p: &Person) -> String {
     if !p.here {
@@ -472,6 +633,16 @@ fn whereabouts(ctl: &Ctl, p: &Person) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn picks_are_places_in_the_course() {
+        let (a, b, c) = (Id::new(), Id::new(), Id::new());
+        let choice = |id: &Id| serde_json::json!({ "id": id, "text": { "en": "x" }, "correct": id == &b });
+        let q: Question = serde_json::from_value(serde_json::json!({ "id": Id::new(), "type": "multiple-choice", "prompt": { "en": "?" }, "points": 1.0, "choices": [choice(&a), choice(&b), choice(&c)] })).unwrap();
+        assert_eq!(picks(&q, &Answer::Choices(vec![c, a])), [0, 2]);
+        assert_eq!(picks(&q, &Answer::Text("b".into())), [0u8; 0]);
+        assert_eq!((share(1, 3), share(0, 0)), (33, 0));
+    }
 
     #[test]
     fn a_lost_connection_is_not_the_end_of_the_session() {

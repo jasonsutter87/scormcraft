@@ -165,8 +165,10 @@ async fn serve(s: &AppState, ip: &str, token: &str, path: &str, headers: &Header
         if keeps {
             tags.push_str("<meta name=\"scormcraft-progress\" content=\"progress\">");
         }
-        if let Some(role) = live {
-            tags.push_str(&format!("<meta name=\"scormcraft-live\" content=\"live\"><meta name=\"scormcraft-live-role\" content=\"{role}\">"));
+        if let Some((role, code)) = live {
+            // Everyone draws the same random questions.
+            let seed = code.bytes().fold(7u32, |n, b| n.wrapping_mul(31).wrapping_add(b.into()));
+            tags.push_str(&format!("<meta name=\"scormcraft-live\" content=\"live\"><meta name=\"scormcraft-live-role\" content=\"{role}\"><meta name=\"scormcraft-live-seed\" content=\"{seed}\">"));
         }
         if tags.is_empty() {
             return Ok(Some(html(StatusCode::OK, bytes)));
@@ -183,14 +185,14 @@ struct Opened {
     /// Whether this learner's place is kept.
     keeps: bool,
     /// What the player is in a live session, if there is one.
-    live: Option<&'static str>,
+    live: Option<(&'static str, String)>,
 }
 
 /// What a token opens: a course shared by link, a live session of one, or the
 /// published version of the one an LMS sent this learner to.
 async fn opened(s: &AppState, ip: &str, token: &str) -> ApiResult<Option<Opened>> {
     if let Some(o) = crate::session::find(s, ip, token)? {
-        let live = Some(if o.trainer { "trainer" } else { "learner" });
+        let live = Some((if o.trainer { "trainer" } else { "learner" }, o.code));
         return Ok(s.db.publication(&o.tenant, &o.course).await?.map(|publication| Opened { publication, keeps: false, live }));
     }
     match s.db.published_at(token).await {
@@ -199,7 +201,7 @@ async fn opened(s: &AppState, ip: &str, token: &str) -> ApiResult<Option<Opened>
         Err(e) => return Err(e.into()),
     }
     let Some(session) = learner(s, token).await? else { return Ok(None) };
-    let live = s.sessions.of_course(&session.tenant_id, &session.course_id).map(|_| "invited");
+    let live = s.sessions.of_course(&session.tenant_id, &session.course_id).map(|code| ("invited", code));
     Ok(s.db.publication(&session.tenant_id, &session.course_id).await?.map(|publication| Opened { publication, keeps: session.learner.is_some(), live }))
 }
 

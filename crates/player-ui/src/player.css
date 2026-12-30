@@ -160,6 +160,22 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-live-button { min-height: 32px; padding: 0 12px; border: 1px solid currentColor; border-radius: var(--scormcraft-rs); background: transparent; color: inherit; font: inherit; font-weight: 600; cursor: pointer; }
 .scormcraft-live-button:focus-visible { outline: 2px solid currentColor; outline-offset: 2px; }
 .scormcraft-live-button.danger { background: var(--scormcraft-bg); color: var(--scormcraft-bad); }
+.scormcraft-live-button.main { background: var(--scormcraft-bg); color: var(--scormcraft-text); }
+.scormcraft-live-results { flex: none; display: flex; flex-wrap: wrap; gap: 8px 40px; max-height: 40vh; overflow: auto; padding: 14px 20px; background: var(--scormcraft-surface); color: var(--scormcraft-text); border-bottom: 1px solid var(--scormcraft-border); }
+.scormcraft-live-results > div { flex: 1 1 280px; min-width: 0; }
+.scormcraft-live-results h2 { margin: 0 0 6px; font-size: 18px; }
+.scormcraft-live-results p { margin: 0 0 6px; }
+.scormcraft-live-results :is(ul, ol) { margin: 0; padding: 0; }
+.scormcraft-live-results ol { padding-left: 1.6em; }
+.scormcraft-live-results ol li { padding: 2px 0; }
+.scormcraft-live-results ol li strong { margin-left: 12px; }
+.scormcraft-live-chart li { display: grid; grid-template-columns: minmax(0, 2fr) minmax(60px, 3fr) 2.5em; align-items: center; gap: 12px; padding: 4px 0; list-style: none; }
+.scormcraft-live-chart .right .scormcraft-live-choice { font-weight: 700; }
+.scormcraft-live-choice { overflow-wrap: anywhere; }
+.scormcraft-live-track { height: 14px; border-radius: 7px; background: var(--scormcraft-border); overflow: hidden; }
+.scormcraft-live-track > span { display: block; height: 100%; background: var(--scormcraft-muted); }
+.scormcraft-live-chart .right .scormcraft-live-track > span { background: var(--scormcraft-good); }
+.scormcraft-live-count { text-align: right; font-variant-numeric: tabular-nums; }
 .scormcraft-live-name { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 .scormcraft-live-name input { min-height: 44px; padding: 0 12px; border: 1px solid var(--scormcraft-muted); border-radius: var(--scormcraft-rs); background: var(--scormcraft-surface); color: var(--scormcraft-text); font: inherit; font-size: 17px; font-weight: 400; }
 .scormcraft-live-class ul { margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow: auto; }

@@ -39,7 +39,7 @@ pub fn QuizPanel(all: bool) -> Element {
                     img { class: "scormcraft-quiz-art", "data-at": art_place(d.position), style: art_style(&d), src: base.url(&d.src), alt: "", draggable: "false" }
                 }
                 for q in questions {
-                    div { key: "{q.base.id}-{epoch(&q)}", class: "scormcraft-asked", "data-question": "{q.base.id}", QuestionView { question: q.clone() } }
+                    div { key: "{q.base.id}-{epoch(&q)}", class: "scormcraft-asked", "data-question": "{q.base.id}", "inert": ctl.live.is_some_and(|l| l.closed(&q.base.id)).then_some("true"), QuestionView { question: q.clone() } }
                 }
             }
         }
@@ -94,7 +94,7 @@ fn PlacedQuestion(question: Question) -> Element {
     let prompt = ctl.text(&question.base.prompt);
     let waits = ctl.engine.read().feedback_layer().is_some();
     rsx! {
-        fieldset { class: "scormcraft-placed-question", "data-question": "{question.base.id}", "inert": waits.then_some("true"), style: "{accent}",
+        fieldset { class: "scormcraft-placed-question", "data-question": "{question.base.id}", "inert": (waits || ctl.live.is_some_and(|l| l.closed(&question.base.id))).then_some("true"), style: "{accent}",
             legend { class: "scormcraft-placed-prompt", "{prompt}" }
             for (c, b) in choices.iter().zip(place.choices.iter()) {
                 label {
