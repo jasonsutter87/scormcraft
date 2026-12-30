@@ -21,9 +21,11 @@ const MAX_LOCKS_EACH: usize = 500;
 const KEEP_SAVED: usize = 1024 * 1024;
 /// Bytes of edits kept in all, as when the course can't be saved for long.
 const KEEP_MOST: usize = 8 * 1024 * 1024;
-/// The most edits a newcomer may bring back after a restart. One with more
-/// puts them on the saved course itself, as one edit.
-const MOST_BROUGHT: usize = 2_000;
+/// The most edits that may be brought back after a restart, by everyone
+/// together for as long as the room lasts: they come all at once, past the
+/// pace of edits. Whoever has more puts them on the saved course themselves,
+/// as one edit.
+const MOST_BROUGHT: usize = 500;
 /// Changes in one edit. The studio saves a larger one instead of sending it.
 pub const MOST_CHANGES: usize = 2_000;
 /// Edits a connection may send at once, and then per second: every window has
@@ -162,6 +164,8 @@ pub struct Room {
     edits: VecDeque<(Edited, usize)>,
     /// What those take together.
     bytes: usize,
+    /// How many edits have been brought back from before a restart.
+    brought: usize,
     /// The edits each person may still send at once, and when that was counted.
     pace: BTreeMap<String, (f64, u64)>,
     /// What was said, for as long as someone is here.
@@ -183,6 +187,7 @@ impl Room {
             digest: None,
             edits: VecDeque::new(),
             bytes: 0,
+            brought: 0,
             pace: BTreeMap::new(),
             chat: VecDeque::new(),
         }
@@ -492,8 +497,9 @@ impl Room {
             let new: Vec<_> = since.into_iter().filter(|(e, _)| !e.id.is_empty() && known.insert(e.id.clone())).collect();
             let size: usize = new.iter().map(|(_, n)| n).sum();
             // What can't be taken as it is, they put on the saved course themselves.
-            stale = new.len() > MOST_BROUGHT || self.bytes + size > KEEP_MOST || new.iter().any(|(e, _)| self.held(&e.patch, user).is_some());
+            stale = self.brought + new.len() > MOST_BROUGHT || self.bytes + size > KEEP_MOST || new.iter().any(|(e, _)| self.held(&e.patch, user).is_some());
             if !stale {
+                self.brought += new.len();
                 news.extend(new.into_iter().map(|(e, size)| self.place(socket, user, e.id, e.patch, size, now)));
             }
         }
@@ -868,5 +874,15 @@ mod tests {
 
         room.was_saved(2, None, None, 2);
         assert_eq!((room.bytes, room.edits.len()), (0, 0));
+
+        // Coming again and again doesn't bring more.
+        let mut room = Room::new("c");
+        for n in 0..20 {
+            let more = (0..100).map(|i| json!({ "seq": i, "id": format!("{n}-{i}"), "patch": [] })).collect();
+            let hi = bring(&mut room, n, "ana", more);
+            assert_eq!(hi.stale, n >= 5);
+            room.close(n, 0);
+        }
+        assert_eq!(room.at.seq, MOST_BROUGHT as u64);
     }
 }

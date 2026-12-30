@@ -389,7 +389,12 @@ fn with_values(p: &mut Project, text: &str) -> String {
         match named {
             Some((end, v)) => {
                 match &v.default_value {
-                    ScalarValue::String(s) => out.extend(s.chars().take(MAX_VALUE)),
+                    ScalarValue::String(s) => {
+                        out.extend(s.chars().take(MAX_VALUE));
+                        if s.chars().nth(MAX_VALUE).is_some() {
+                            p.notes.add("Variables that start with a long text show the beginning of it");
+                        }
+                    }
                     ScalarValue::Number(n) => out.push_str(&n.to_string()),
                     ScalarValue::Bool(b) => out.push_str(&b.to_string()),
                 }

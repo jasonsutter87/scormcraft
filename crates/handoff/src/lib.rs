@@ -28,8 +28,8 @@ use scormcraft_core::MediaSrc;
 /// Most bytes of XML for one slide, and for the whole file. A few words can
 /// become many (a variable's value, a trigger for each part of a group, a
 /// slide again under each of its layers), so what is written is counted too.
-const MAX_SLIDE_XML: usize = 48 * 1024 * 1024;
-const MAX_XML: usize = 192 * 1024 * 1024;
+const MAX_SLIDE_XML: usize = 24 * 1024 * 1024;
+const MAX_XML: usize = 96 * 1024 * 1024;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Exported {
