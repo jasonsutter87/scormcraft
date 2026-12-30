@@ -211,6 +211,15 @@ impl Lms {
         }
     }
 
+    /// Tell an app that shows the course itself (`sdk/embed`) how its questions
+    /// went: SCORM has no word for "right at the first try". An LMS has no such
+    /// call, and isn't told.
+    pub fn questions(&self, answered: usize, right_first: usize, retries: u32) {
+        if !self.finished.get() {
+            self.call("ScormcraftQuestions", &[&serde_json::json!({ "answered": answered, "rightFirst": right_first, "retries": retries }).to_string()]);
+        }
+    }
+
     /// Report one last time and end the session. Later calls do nothing.
     pub fn finish(&self, progress: &Progress) {
         if self.finished.get() {

@@ -5816,6 +5816,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "scormcraft-embed"
+version = "0.3.0"
+dependencies = [
+ "scormcraft-scorm",
+ "serde",
+ "serde_json",
+ "zip",
+]
+
+[[package]]
 name = "scormcraft-export"
 version = "0.3.0"
 dependencies = [
