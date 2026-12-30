@@ -123,6 +123,9 @@ pub enum Input {
     /// wrong. The author chose the route, so the course's navigation rules
     /// don't stop it, as with a trigger's jump.
     Remediate { question_id: Id },
+    /// Go where the trainer of a live session is. No rule of the course stops
+    /// it, and nothing on the slide it leaves can take it elsewhere.
+    Follow { slide_id: Id },
     /// Go back from that review to the slide the question is on.
     ReturnFromReview,
     /// The learner turned subtitles on or off.
@@ -156,6 +159,8 @@ pub enum Refusal {
     BackNotAllowed,
     /// In a locked course, only visited slides can be revisited.
     NotVisited,
+    /// The trainer of a live session changes the slides (see [`Player::set_led`]).
+    Led,
     /// The scene is locked until the previous scene is complete.
     SceneLocked,
     AtStart,
@@ -360,6 +365,9 @@ pub struct Player {
     /// The guard's timers and grace of the slide a lightbox opened over.
     away_guard: Option<(guard::Timers, BTreeSet<Id>, f64)>,
     mobile: bool,
+    /// In a live session: the trainer changes the slides, or this is the trainer.
+    led: bool,
+    leads: bool,
     /// The feedback layer the learner is reading. Not saved: a resumed
     /// player shows the layer, and closing it only closes it.
     feedback: Option<OpenFeedback>,
@@ -451,6 +459,8 @@ impl Player {
             video_slides,
             away_guard: None,
             mobile: false,
+            led: false,
+            leads: false,
             feedback: None,
         };
         p.draw_pools();
@@ -507,6 +517,24 @@ impl Player {
         if std::mem::take(&mut self.arm_on_clock) {
             self.guard_armed_until = ms + guard::LENGTH_GRACE_MS;
         }
+    }
+
+    /// Whether a trainer changes the slides (a live session): nothing the
+    /// learner does here, no trigger and no timeline leaves the slide, only
+    /// [`Input::Follow`]. A lightbox may still open over it.
+    pub fn set_led(&mut self, led: bool) {
+        self.led = led;
+    }
+
+    /// Whether this is the trainer, whom no rule of the course holds up.
+    pub fn set_leads(&mut self, leads: bool) {
+        self.leads = leads;
+    }
+
+    /// The slide the learner is on: under a lightbox, the one it opened over.
+    pub fn place(&self) -> &Slide {
+        let under = self.state.lightbox.as_ref().map(|a| a.position).filter(|p| *p < self.outline.len());
+        self.slide_at(under.unwrap_or(self.state.position))
     }
 
     /// Whether the learner's device is a phone or tablet, for `videoGuard: mobile`.
@@ -713,6 +741,23 @@ impl Player {
                 }
                 None => fx.push(Effect::Refused { reason: Refusal::UnknownTarget }),
             },
+            Input::Follow { slide_id } => match self.outline.position(&slide_id) {
+                Some(pos) => {
+                    self.state.started = true;
+                    self.close_lightbox(&mut fx);
+                    if self.state.position != pos || !self.state.visited.contains(&slide_id) {
+                        // Triggers on leaving run, but don't lead elsewhere.
+                        let led = std::mem::replace(&mut self.led, true);
+                        self.run_triggers(&mut VecDeque::from([(TriggerEvent::SlideEnd, 0)]), &mut fx);
+                        self.led = led;
+                        self.state.history.push(self.state.position);
+                        fx.push(Effect::SlideExited { slide_id: self.current_slide().id().clone() });
+                        self.remember_layers();
+                        self.enter(pos, 0, &mut fx, &mut queue);
+                    }
+                }
+                None => fx.push(Effect::Refused { reason: Refusal::UnknownTarget }),
+            },
             Input::ReturnFromReview => {
                 let pos = self.state.review_return.as_ref().and_then(|id| self.outline.position(id));
                 match pos {
@@ -785,6 +830,7 @@ impl Player {
                     queue.push_back((TriggerEvent::VariableChange { variable_id }, 0));
                 }
             }
+            Input::Retry if self.led => fx.push(Effect::Refused { reason: Refusal::Led }),
             Input::Retry => self.retry(&mut fx, &mut queue),
             Input::SetCaptions { on } => self.state.captions = Some(on),
             Input::Pause => self.set_paused(true, &mut fx),
@@ -879,6 +925,12 @@ impl Player {
     }
 
     fn learner_next(&self) -> Result<usize, Refusal> {
+        if self.led {
+            return Err(Refusal::Led);
+        }
+        if self.leads {
+            return next_position(&self.route(), &self.outline, self.state.position).ok_or(Refusal::AtEnd);
+        }
         let slide = self.current_slide();
         if self.video_guard_wait().is_some() {
             return Err(Refusal::VideoGuard);
@@ -895,6 +947,12 @@ impl Player {
     }
 
     fn learner_prev(&self) -> Result<usize, Refusal> {
+        if self.led {
+            return Err(Refusal::Led);
+        }
+        if self.leads {
+            return self.state.history.last().copied().ok_or(Refusal::AtStart);
+        }
         let slide = self.current_slide();
         let allowed = slide
             .base
@@ -913,6 +971,12 @@ impl Player {
 
     fn learner_seek(&self, slide_id: &Id) -> Result<usize, Refusal> {
         let pos = self.outline.position(slide_id).ok_or(Refusal::UnknownTarget)?;
+        if self.led {
+            return Err(Refusal::Led);
+        }
+        if self.leads {
+            return Ok(pos);
+        }
         if self.guard_refuses(pos) {
             return Err(Refusal::VideoGuard);
         }
@@ -952,6 +1016,10 @@ impl Player {
     /// Leave the current slide for `pos`. Pending events for the old slide
     /// are discarded; the new slide's `SlideStart` is queued at `depth`.
     fn go(&mut self, pos: usize, push_history: bool, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        if self.led {
+            fx.push(Effect::Refused { reason: Refusal::Led });
+            return;
+        }
         let from = self.state.position;
         let mut end: Queue = VecDeque::from([(TriggerEvent::SlideEnd, depth)]);
         self.run_triggers(&mut end, fx);
@@ -1186,7 +1254,7 @@ impl Player {
     fn auto_advance(&mut self, slide: &Slide, fx: &mut Vec<Effect>, queue: &mut Queue) {
         let auto = slide.base.advance_behavior == scormcraft_core::schema::AdvanceBehavior::Auto
             || slide.base.timeline.as_ref().is_some_and(|t| t.auto_advance);
-        if self.state.lightbox.is_some() {
+        if self.state.lightbox.is_some() || self.led {
             return;
         }
         if !(auto && self.state.ended && self.state.since_end_ms >= slide.base.advance_delay_ms as f64) {
@@ -1435,6 +1503,10 @@ impl Player {
                 | TriggerAction::PrevSlide
                 | TriggerAction::RestartCourse
         ) {
+            if self.led {
+                fx.push(Effect::Refused { reason: Refusal::Led });
+                return false;
+            }
             self.close_lightbox(fx);
         }
         match action {

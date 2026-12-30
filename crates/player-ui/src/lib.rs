@@ -12,6 +12,7 @@ mod focus;
 mod guard;
 mod hosted;
 mod icons;
+mod live;
 mod lms;
 mod look;
 mod narration;
@@ -29,6 +30,7 @@ mod xapi;
 
 pub use app::{Player, PHONE_WIDTH, STYLES};
 pub use hosted::{hosted_start, HostedStart};
+pub use live::LiveStart;
 pub use i18n::lang_for;
 pub use look::question_look;
 pub use still::{Still, StillView};

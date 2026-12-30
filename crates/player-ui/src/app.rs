@@ -561,6 +561,7 @@ fn rejected_text(incomplete: bool) -> &'static str {
 fn refusal_text(reason: Refusal) -> Option<&'static str> {
     Some(match reason {
         Refusal::SlideIncomplete => tr("Finish this slide to continue."),
+        Refusal::Led => tr("Your trainer changes the slides."),
         Refusal::Locked => tr("Navigation is locked for now."),
         Refusal::NotVisited | Refusal::SceneLocked => tr("That part of the course isn't available yet."),
         Refusal::NoAttemptsLeft => tr("No attempts left for this question."),
@@ -896,11 +897,14 @@ pub fn Player(
     /// The server keeps the learner's place, from [`crate::hosted_start`].
     /// Wins over both.
     #[props(default)] hosted: Option<crate::HostedStart>,
+    /// A live session this page is part of.
+    #[props(default)] live: Option<crate::LiveStart>,
     #[props(default)] showing: Option<Signal<Option<Id>>>,
     /// Keep the learner's volume, speed and subtitle choices on this device.
     /// Off in an author's preview, which shows the course as designed.
     #[props(default)] remember: bool,
 ) -> Element {
+    crate::live::use_session(live);
     let all = use_signal(|| course.languages());
     let asked = use_hook(|| {
         let offered: Vec<String> = all.peek().iter().map(|l| l.to_string()).collect();
@@ -916,13 +920,13 @@ pub fn Player(
         liked.or(asked).and_then(|l| all.peek().iter().find(|a| a.as_str() == l).cloned()).unwrap_or_else(|| course.metadata.language.clone())
     });
     let carried = use_signal(|| None::<Carried>);
-    let live = use_signal(|| None::<Ctl>);
-    use_context_provider(|| Languages { all, now, carried, live });
+    let on_page = use_signal(|| None::<Ctl>);
+    use_context_provider(|| Languages { all, now, carried, live: on_page });
     let tracked = lms || xapi.is_some() || hosted.is_some();
     use_hook(move || {
         if tracked {
             lms::on_exit(move || {
-                if let Some(ctl) = live.try_peek().ok().and_then(|l| *l) {
+                if let Some(ctl) = on_page.try_peek().ok().and_then(|l| *l) {
                     ctl.track(true);
                 }
             });
@@ -1057,6 +1061,7 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
         }
     });
     use_video_guard(ctl);
+    crate::live::use_live(ctl);
     #[cfg(target_arch = "wasm32")]
     crate::offline::use_connection(ctl);
     use_effect(move || {
@@ -1160,6 +1165,7 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
                     ctl.send(input)
                 }
             },
+            crate::live::LiveBar {}
             // Behind a dialog nothing can be reached.
             div { class: "scormcraft-chrome", "inert": modal.then_some("true"),
                 Bar { region: RegionName::Top, widgets: top, languages: pick_top }

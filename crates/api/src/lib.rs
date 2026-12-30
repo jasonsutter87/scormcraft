@@ -389,6 +389,20 @@ pub struct VoiceoverResponse {
 
 /// Where anyone takes a course shared by link: this, the token, then `/`.
 pub const PLAY_PATH: &str = "/play/";
+/// Where a learner types the code of a live session.
+pub const JOIN_PATH: &str = "/join";
+
+/// A live session, as whoever started it is told.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionInfo {
+    /// What learners type at [`JOIN_PATH`].
+    pub code: String,
+    /// The learners' page, relative to the server.
+    pub path: String,
+    /// The trainer's page. Whoever has this address leads the session.
+    pub trainer_path: String,
+}
 
 /// Publish a course at its address.
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]

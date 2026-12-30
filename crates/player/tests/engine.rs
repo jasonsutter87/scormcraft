@@ -2089,3 +2089,39 @@ fn of_several_picked_answers_the_one_that_agrees_with_the_verdict_speaks() {
     p.handle(Input::Submit { id: iid(30), answer: Answer::Choices([iid(40)].into_iter().collect()) });
     assert!(p.state().layers.is_empty());
 }
+
+#[test]
+fn in_a_live_session_the_trainer_changes_the_slides() {
+    let go = |n: u32, event: Value, to: u32| json!({ "id": id(n), "event": event, "actions": [{ "type": "goToSlide", "slideId": id(to) }] });
+    let c = course(
+        vec![
+            slide(10, json!({ "blocks": [button(20)], "triggers": [go(30, json!({ "type": "click", "targetId": id(20) }), 12), go(31, json!({ "type": "slideEnd" }), 13)] })),
+            slide(11, json!({ "advanceBehavior": "auto", "duration": 100, "triggers": [go(32, json!({ "type": "slideStart" }), 13)] })),
+            slide(12, json!({})),
+            slide(13, json!({})),
+        ],
+        json!({ "navigation": { "mode": "locked" } }),
+    );
+    let mut p = Player::new(c.clone(), 1);
+    p.set_led(true);
+    p.handle(Input::Start);
+    for held in [Input::Next, Input::GoToSlide { slide_id: iid(12) }, Input::Click { block_id: iid(20) }, Input::Retry] {
+        let fx = p.handle(held.clone());
+        assert_eq!((refused(&fx), entered(&fx)), (Some(Refusal::Led), vec![]), "{held:?}");
+    }
+    // Past what the course would allow, and not where the slides' own triggers point.
+    assert_eq!(entered(&p.handle(Input::Follow { slide_id: iid(11) })), [iid(11)]);
+    assert!(entered(&p.handle(Input::Tick { ms: 5_000.0 })).is_empty(), "doesn't go on by itself");
+    assert!(p.handle(Input::Follow { slide_id: iid(11) }).is_empty(), "there already");
+    assert_eq!(refused(&p.handle(Input::Follow { slide_id: iid(99) })), Some(Refusal::UnknownTarget));
+    // Let go, the course's own rules hold again.
+    p.set_led(false);
+    assert_eq!(refused(&p.handle(Input::GoToSlide { slide_id: iid(13) })), Some(Refusal::NotVisited));
+    assert_eq!(entered(&p.handle(Input::Prev)), [iid(10)]);
+
+    let mut trainer = Player::new(c, 1);
+    trainer.set_leads(true);
+    trainer.handle(Input::Start);
+    assert_eq!(entered(&trainer.handle(Input::GoToSlide { slide_id: iid(12) })), [iid(13)], "the slide's own trigger still counts");
+    assert_eq!(entered(&trainer.handle(Input::GoToSlide { slide_id: iid(12) })), [iid(12)]);
+}

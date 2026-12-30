@@ -3,7 +3,7 @@
 //! It shows one saved version until another is published.
 
 use dioxus::prelude::*;
-use scormcraft_api::PublicationInfo;
+use scormcraft_api::{PublicationInfo, SessionInfo};
 
 use super::Doc;
 use crate::api;
@@ -113,6 +113,7 @@ pub fn PublishCard() -> Element {
                             }
                         }
                         p { class: "backstage-note", {tr("YouTube and Vimeo videos may not play on the shared page. Videos you uploaded do.")} }
+                        LiveSession { ondone: move |e| error.set(e) }
                         div { class: "publish-actions",
                             a { class: "studio-button ghost", href: "{p.path}", target: "_blank", rel: "noopener", {tr("Open the page")} }
                             if behind(&p) {
@@ -130,6 +131,57 @@ pub fn PublishCard() -> Element {
             }
             if let Some(e) = error() {
                 p { class: "backstage-result bad", role: "alert", "{e}" }
+            }
+        }
+    }
+}
+
+/// Start a live session of the shared course, and where everyone goes.
+#[component]
+fn LiveSession(ondone: EventHandler<Option<String>>) -> Element {
+    let doc = use_context::<Doc>();
+    let mut on = use_signal(|| None::<SessionInfo>);
+    let mut busy = use_signal(|| false);
+    let start = move |_| async move {
+        if busy() {
+            return;
+        }
+        busy.set(true);
+        let (tenant, course) = (doc.tenant.peek().clone(), doc.course.peek().id.clone());
+        match api::start_session(&tenant, &course).await {
+            Ok(s) => {
+                on.set(Some(s));
+                ondone.call(None);
+            }
+            Err(e) => ondone.call(Some(e.describe())),
+        }
+        busy.set(false);
+    };
+    rsx! {
+        h3 { {tr("Live session")} }
+        match on() {
+            None => rsx! {
+                p { class: "backstage-note", {tr("Take a class through the course. Learners join with a code, and their slides follow yours.")} }
+                button { r#type: "button", class: "studio-button", disabled: busy(), "aria-busy": busy(), onclick: start, {tr("Start a live session")} }
+            },
+            Some(s) => {
+                let link = api::review_url(&s.path);
+                rsx! {
+                    p { role: "status",
+                        {trf!("Learners type this code at {address}:", address = api::review_url(scormcraft_api::JOIN_PATH))}
+                        " "
+                        strong { class: "publish-code", "{s.code}" }
+                    }
+                    div { class: "studio-field",
+                        span { {tr("Or send them this link")} }
+                        div { class: "publish-copy",
+                            input { r#type: "text", readonly: true, value: "{link}", "aria-label": tr("Link to the live session") }
+                            CopyButton { text: link.clone(), class: "studio-button small" }
+                        }
+                    }
+                    a { class: "studio-button", href: "{s.trainer_path}", target: "_blank", rel: "noopener", {tr("Open your page and lead the session")} }
+                    p { class: "backstage-note", {tr("Keep the address of your own page to yourself: whoever has it can lead the session. The session ends when you end it there, or half an hour after you leave.")} }
+                }
             }
         }
     }

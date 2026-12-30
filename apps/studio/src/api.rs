@@ -322,6 +322,12 @@ pub async fn unpublish(tenant: &Id, course: &Id) -> ApiResult<()> {
     finish(req("DELETE", format!("{}/{course}/publication", courses(tenant)))).await
 }
 
+/// Start a live session of the shared course, or get the one that is on.
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // the session is on a server
+pub async fn start_session(tenant: &Id, course: &Id) -> ApiResult<scormcraft_api::SessionInfo> {
+    finish(req("POST", format!("{}/{course}/session", courses(tenant)))).await
+}
+
 pub async fn comments(tenant: &Id, course: &Id) -> ApiResult<Vec<CommentInfo>> {
     get_all(&format!("{}/{course}/comments", courses(tenant))).await
 }

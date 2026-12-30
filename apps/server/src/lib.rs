@@ -25,6 +25,7 @@ mod review_file;
 mod review_report;
 mod workflow;
 mod serve;
+mod session;
 mod themes;
 mod voiceover;
 
@@ -161,6 +162,8 @@ pub struct AppState {
     lms_keys: Arc<lti::Keys>,
     /// Who has which course open.
     live: Arc<live::Hub>,
+    /// The live sessions that are on.
+    sessions: Arc<session::Sessions>,
     /// Held while a key to sign with for an LMS is made, so it is made once.
     lti_key_gate: Arc<tokio::sync::Mutex<()>>,
     /// Told when a learner may have a grade to send.
@@ -188,6 +191,7 @@ impl AppState {
             player: Arc::default(),
             lms_keys: Arc::default(),
             live: Arc::default(),
+            sessions: Arc::default(),
             lti_key_gate: Arc::default(),
             grades_due: Arc::default(),
             theme_seeding: Arc::default(),
@@ -301,6 +305,7 @@ pub fn app(state: AppState) -> Router {
         .route("/courses/{course}/review-links/{link}", get(review::link).delete(review::revoke_link))
         .route("/courses/{course}/review-links/{link}/renew", post(review::renew_link))
         .route("/courses/{course}/publication", get(publish::get).put(publish::put).delete(publish::delete))
+        .route("/courses/{course}/session", post(session::start))
         .route("/courses/{course}/comments", get(review::comments).post(review::add_comment))
         .route("/courses/{course}/comments/seen", post(review::mark_seen))
         .route("/courses/{course}/comments/{comment}/resolved", axum::routing::put(review::set_resolved))
@@ -335,6 +340,9 @@ pub fn app(state: AppState) -> Router {
         // A course shared by link; the token in the path is the credential.
         .route("/play/{token}", get(publish::redirect))
         .route("/play/{token}/", get(publish::page))
+        // A live session: where its code is typed, and its players' connections.
+        .route(scormcraft_api::JOIN_PATH, get(session::join))
+        .route("/play/{token}/live", get(session::connect))
         // Where a learner sent by an LMS stands.
         .route("/play/{token}/progress", get(publish::progress).post(publish::save_progress).layer(DefaultBodyLimit::max(publish::MAX_PROGRESS)))
         .route("/play/{token}/{*file}", get(publish::file))

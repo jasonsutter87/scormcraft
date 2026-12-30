@@ -1644,16 +1644,6 @@
             }
           },
           "413": {
-            "description": "The course's files add up to more than the server will package (payload_too_large).",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ErrorBody"
-                }
-              }
-            }
-          },
-          "413": {
             "description": "The course's questions are too much for a Common Cartridge (payload_too_large).",
             "content": {
               "application/json": {
@@ -2319,6 +2309,97 @@
           },
           "404": {
             "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          }
+        },
+        "parameters": [
+          {
+            "name": "tenant",
+            "in": "path",
+            "required": true,
+            "description": "Tenant id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          },
+          {
+            "name": "course",
+            "in": "path",
+            "required": true,
+            "description": "Course id",
+            "schema": {
+              "$ref": "#/components/schemas/Id"
+            }
+          }
+        ]
+      }
+    },
+    "/tenants/{tenant}/courses/{course}/session": {
+      "post": {
+        "summary": "Start a live session of a course",
+        "description": "The course must be shared by link. Learners type the code at /join, or open `path`; their players follow the slide of whoever has `trainerPath` open. Whoever started one already is told that one again. A session ends when the trainer ends it, after half an hour without a trainer, or after 12 hours, and nothing of it is kept.",
+        "tags": [
+          "courses"
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SessionInfo"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "No or an expired session (unauthorized).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "Role does not allow it (forbidden).",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "Not found. Also returned to non-members of the tenant.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "The request parsed but is invalid (invalid), with issues.",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "This server has no course player installed (unavailable).",
             "content": {
               "application/json": {
                 "schema": {
@@ -7503,6 +7584,28 @@
         },
         "required": [
           "publication"
+        ]
+      },
+      "SessionInfo": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "description": "Six letters and digits for learners to type at /join."
+          },
+          "path": {
+            "type": "string",
+            "description": "The learners' page on this server."
+          },
+          "trainerPath": {
+            "type": "string",
+            "description": "The trainer's page. Whoever has this address leads the session."
+          }
+        },
+        "required": [
+          "code",
+          "path",
+          "trainerPath"
         ]
       },
       "PublicationInfo": {

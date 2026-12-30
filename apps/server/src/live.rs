@@ -26,14 +26,14 @@ use crate::AppState;
 /// The most connections one person may have, over all courses.
 const MAX_EACH: usize = 24;
 /// Messages waiting for a connection that reads slowly, before it is dropped.
-const WAITING: usize = 64;
+pub const WAITING: usize = 64;
 /// How long a connection may take to accept one message.
 const SLOW: Duration = Duration::from_secs(20);
-const PING: Duration = Duration::from_secs(20);
+pub const PING: Duration = Duration::from_secs(20);
 /// A connection that hasn't even answered a ping for this long is gone.
-const SILENT: Duration = Duration::from_secs(65);
+pub const SILENT: Duration = Duration::from_secs(65);
 /// How often to ask whether someone connected may still be.
-const RECHECK: Duration = Duration::from_secs(30);
+pub const RECHECK: Duration = Duration::from_secs(30);
 
 type Key = (Id, Id);
 
@@ -156,7 +156,7 @@ impl Drop for Seat {
     }
 }
 
-fn now_ms() -> u64 {
+pub fn now_ms() -> u64 {
     SystemTime::now().duration_since(UNIX_EPOCH).map_or(0, |d| d.as_millis() as u64)
 }
 
@@ -200,7 +200,7 @@ async fn attend(s: AppState, authed: Authed, key: Key, mut ws: WebSocket) {
 
 /// Whether it went. One that reads nothing would otherwise hold its messages,
 /// and its place in the room, for as long as it likes.
-async fn send(ws: &mut WebSocket, message: Message) -> bool {
+pub async fn send(ws: &mut WebSocket, message: Message) -> bool {
     matches!(tokio::time::timeout(SLOW, ws.send(message)).await, Ok(Ok(())))
 }
 
