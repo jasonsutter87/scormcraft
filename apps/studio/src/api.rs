@@ -313,10 +313,6 @@ pub async fn publication(tenant: &Id, course: &Id) -> ApiResult<scormcraft_api::
 }
 
 /// Share one saved version by link, the newest unless one is named.
-pub async fn start_session(tenant: &Id, course: &Id) -> ApiResult<scormcraft_api::SessionInfo> {
-    finish(req("POST", format!("{}/{course}/session", courses(tenant)))).await
-}
-
 pub async fn publish(tenant: &Id, course: &Id, revision: Option<u64>) -> ApiResult<scormcraft_api::PublicationState> {
     send_json("PUT", format!("{}/{course}/publication", courses(tenant)), &scormcraft_api::PublishRequest { revision }).await
 }
@@ -324,6 +320,12 @@ pub async fn publish(tenant: &Id, course: &Id, revision: Option<u64>) -> ApiResu
 #[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // the page is on a server
 pub async fn unpublish(tenant: &Id, course: &Id) -> ApiResult<()> {
     finish(req("DELETE", format!("{}/{course}/publication", courses(tenant)))).await
+}
+
+/// Start a live session of the shared course, or get the one that is on.
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // the session is on a server
+pub async fn start_session(tenant: &Id, course: &Id) -> ApiResult<scormcraft_api::SessionInfo> {
+    finish(req("POST", format!("{}/{course}/session", courses(tenant)))).await
 }
 
 pub async fn comments(tenant: &Id, course: &Id) -> ApiResult<Vec<CommentInfo>> {
