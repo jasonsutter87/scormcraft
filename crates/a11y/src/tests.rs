@@ -198,3 +198,24 @@ fn text_is_read_on_what_the_slides_master_draws() {
     c.scenes[0].slides[0].base.slide_master_id = Some(scormcraft_core::Id::try_from(id).unwrap());
     assert_eq!(rules(&c), []);
 }
+
+#[test]
+fn a_skin_is_checked_at_its_smallest() {
+    let with = |zone: Value, display: Value| {
+        let mut next = json!({ "action": "next", "rect": { "x": 0.0, "y": 0.0, "width": 60.0, "height": 60.0 }, "keys": ["PageDown"] });
+        next.as_object_mut().unwrap().extend(zone.as_object().unwrap().clone());
+        let mut show = json!({ "shows": "title", "rect": { "x": 0.0, "y": 0.0, "width": 60.0, "height": 60.0 }, "color": "#ffffff", "background": "#111111" });
+        show.as_object_mut().unwrap().extend(display.as_object().unwrap().clone());
+        let mut c = serde_json::to_value(course(json!([]), json!({}))).unwrap();
+        // Shown at 0.4 of its size at least.
+        c["theme"]["player"] = json!({ "skin": { "name": "S", "art": "media/a.svg", "width": 1600.0, "height": 1000.0,
+            "screen": { "x": 200.0, "y": 100.0, "width": 1200.0, "height": 675.0 }, "zones": [next], "displays": [show] } });
+        rules(&serde_json::from_value(c).unwrap())
+    };
+    assert_eq!(with(json!({}), json!({})), []);
+    assert_eq!(with(json!({ "rect": { "x": 0.0, "y": 0.0, "width": 90.0, "height": 59.0 } }), json!({})), [Rule::TargetSize]);
+    assert_eq!(with(json!({ "keys": ["n", "Space"] }), json!({})), [Rule::CharacterKeys]);
+    assert_eq!(with(json!({}), json!({ "background": "#aaaaaa" })), [Rule::Contrast]);
+    assert_eq!(with(json!({}), json!({ "shows": "progress", "background": "#dddddd" })), [Rule::PartContrast]);
+    assert_eq!(with(json!({}), json!({ "shows": "progress", "background": "#888888" })), []);
+}

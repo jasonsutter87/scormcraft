@@ -12,6 +12,7 @@ pub mod builtin;
 pub mod layout;
 pub mod pack;
 pub mod restyle;
+pub mod skin;
 
 #[cfg(feature = "archive")]
 pub use archive::{PackError, Package};

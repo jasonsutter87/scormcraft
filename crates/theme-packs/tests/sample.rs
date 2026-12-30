@@ -123,7 +123,7 @@ fn missing_and_fake_files_are_refused() {
 
     let mut files = sample_files();
     files.remove("theme.json");
-    assert!(matches!(Package::from_files(files), Err(PackError::NoManifest)));
+    assert!(matches!(Package::from_files(files), Err(PackError::NoManifest(_))));
 }
 
 #[test]

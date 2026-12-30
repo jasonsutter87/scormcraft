@@ -5,7 +5,7 @@ use crate::i18n::{mark, tr};
 use std::collections::BTreeMap;
 
 use dioxus::prelude::*;
-use scormcraft_core::schema::{AnswerChoice, DecorationPosition, DragItem, DropZone, MatchPair, Question, QuestionDecoration, QuestionKind, SequenceStep, Widget};
+use scormcraft_core::schema::{AnswerChoice, DecorationPosition, DragItem, DropZone, MatchPair, Question, QuestionDecoration, QuestionKind, SequenceStep, SkinAction, Widget};
 use scormcraft_core::Id;
 use scormcraft_player::{Answer, Input};
 use scormcraft_render::css::Assets as _;
@@ -167,7 +167,10 @@ fn QuestionView(question: Question) -> Element {
     };
     let submit_label = theme_submit_label(&ctl).unwrap_or_else(|| tr("Submit").into());
     // A Submit button elsewhere in the chrome takes this one's place.
-    let outside = shell.layout().regions().iter().any(|(_, r)| r.widgets.iter().any(|w| matches!(w, Widget::Submit { .. })));
+    let outside = match shell.skin() {
+        Some(skin) => skin.has(SkinAction::Submit),
+        None => shell.layout().regions().iter().any(|(_, r)| r.widgets.iter().any(|w| matches!(w, Widget::Submit { .. }))),
+    };
 
     let body = match &question.kind {
         QuestionKind::MultipleChoice { choices, allow_multiple } => {
