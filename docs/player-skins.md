@@ -8,6 +8,19 @@ A skin is data and pictures. Nothing in it can run: pictures are drawn as
 images, where a script inside an SVG does nothing, and a key the format doesn't
 know is an error.
 
+## In the studio
+
+File › Player has a **Skin** card. Start from a picture (SVG, PNG, JPEG or GIF),
+or open a `.scormcraftplayerskin` file. **Edit the skin…** shows the artwork with
+its parts on it: drag them, or select one and use the arrow keys or type its
+place. There you also choose what each hot zone does, its keys and pictures, add
+displays, and give the screen the look of an old display. **Try it** plays the
+course in the skin. **Save as a file…** makes a file to use in other courses,
+with the skin's pictures, sound and uploaded fonts in it.
+
+A small picture is drawn 1600 px long, so that there is room to place things on
+it. New artwork for a skin keeps every part in its place.
+
 ## In a course
 
 `theme.player.skin`, added in course format 1.9.0. All measures are in the
@@ -111,5 +124,4 @@ A `.scormcraftplayerskin` file is a zip with `skin.json`, `media/` and `fonts/`:
 
 The limits are those of theme packs (`docs/themes/README.md`), and the click is
 at most 512 KB of mp3, wav or ogg. `crates/theme-packs` reads and checks the
-file. The studio has no way to choose one yet (#115): until then, set the skin
-in the course's JSON.
+file.
