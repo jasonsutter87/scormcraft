@@ -99,10 +99,30 @@ pub struct Ctl {
     pub(crate) left: Signal<Option<Delivery>>,
     /// Whether the video guard's "Please wait" dialog is up.
     pub guard_open: Signal<bool>,
+    /// The live session the page is part of.
+    pub(crate) live: Option<crate::live::Live>,
 }
 
 impl Ctl {
-    pub fn send(mut self, input: Input) {
+    pub fn send(self, input: Input) {
+        // In a live session, an answer to the class's question waits for the
+        // results. There is one question on the slide then.
+        let answer = match &input {
+            Input::Submit { id, answer } => Some((id, answer)),
+            Input::SubmitSet { answers } => answers.first().map(|(id, a)| (id, a)),
+            _ => None,
+        };
+        if let (Some(live), Some((id, answer))) = (self.live, answer) {
+            let question = self.engine.peek().slide_questions().into_iter().find(|q| &q.base.id == id).cloned();
+            if question.is_some_and(|q| live.hold(&q, answer)) {
+                return;
+            }
+        }
+        self.send_now(input);
+    }
+
+    /// [`Ctl::send`], with an answer that has waited long enough.
+    pub(crate) fn send_now(mut self, input: Input) {
         // Each answer with its question, found before a trigger leaves the slide.
         let submitted: Vec<(Question, Answer)> = {
             let answers: Vec<(&Id, &Answer)> = match &input {
@@ -801,7 +821,9 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
     let locale = use_signal(|| language);
     let base = use_signal(|| base);
     let narration = use_hook(Narration::new);
+    let live = use_hook(|| try_consume_context::<Option<crate::live::Live>>().flatten());
     Ctl {
+        live,
         engine,
         view,
         toast: use_signal(|| None),
@@ -967,7 +989,8 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
     // chrome is mirrored (see `[dir="rtl"]` in player.css).
     let rtl = scormcraft_core::language::is_rtl(course.metadata.language.as_str());
     let contrast = if course.a11y.as_ref().is_some_and(|a| a.high_contrast) { "more" } else { "normal" };
-    let seed = (scormcraft_platform::random() * u32::MAX as f64) as u64;
+    let shared = use_hook(|| try_consume_context::<Option<crate::live::Live>>().flatten()).and_then(|l| l.seed);
+    let seed = shared.unwrap_or((scormcraft_platform::random() * u32::MAX as f64) as u64);
     // An xAPI launch read its saved place before the player started; a
     // SCORM LMS is asked now.
     let silent = xapi.as_ref().is_some_and(crate::XapiStart::silent);
