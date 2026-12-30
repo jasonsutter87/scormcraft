@@ -73,12 +73,7 @@ impl Folder {
         course.check().map_err(|e| format!("not saved, the course doesn't validate:\n{}", issues(&e.0)))?;
         std::fs::create_dir_all(&self.dir).map_err(|e| format!("{}: {e}", self.dir.display()))?;
         let json = serde_json::to_vec_pretty(course).map_err(|e| e.to_string())?;
-        let tmp = self.file.with_extension(format!("json.tmp-{}", std::process::id()));
-        std::fs::write(&tmp, &json).map_err(|e| format!("{}: {e}", tmp.display()))?;
-        std::fs::rename(&tmp, &self.file).map_err(|e| {
-            let _ = std::fs::remove_file(&tmp);
-            format!("{}: {e}", self.file.display())
-        })
+        write_new(&self.file, &json)
     }
 
     /// The bytes of each file `course` refers to that this folder holds.
@@ -476,8 +471,15 @@ pub fn write_new(out: &Path, bytes: &[u8]) -> Result<(), String> {
     if let Some(parent) = out.parent().filter(|p| !p.as_os_str().is_empty()) {
         std::fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
     }
-    let tmp = out.with_extension(format!("zip.tmp-{}", std::process::id()));
-    std::fs::write(&tmp, bytes).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    // A name nobody can have put a link at, and a new file or none.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map_or(0, |d| d.as_nanos());
+    let tmp = out.with_extension(format!("tmp-{}-{now}", std::process::id()));
+    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&tmp).map_err(|e| format!("{}: {e}", tmp.display()))?;
+    if let Err(e) = std::io::Write::write_all(&mut file, bytes) {
+        let _ = std::fs::remove_file(&tmp);
+        return Err(format!("{}: {e}", tmp.display()));
+    }
+    drop(file);
     std::fs::rename(&tmp, out).map_err(|e| {
         let _ = std::fs::remove_file(&tmp);
         format!("{}: {e}", out.display())
@@ -637,6 +639,25 @@ mod tests {
         let (_, _, _, len) = export(&f, "scorm12", &d.join("o.zip"), &player, false).unwrap();
         assert!(len > 0);
         assert!(export(&f, "nope", &d.join("p.zip"), &player, false).unwrap_err().contains("unknown format"));
+    }
+
+    #[test]
+    fn a_file_is_written_whole_and_leaves_nothing_beside_it() {
+        let d = scratch("write-new");
+        let out = d.join("o.zip");
+        write_new(&out, b"one").unwrap();
+        write_new(&out, b"two").unwrap();
+        assert_eq!(std::fs::read(&out).unwrap(), b"two");
+        assert_eq!(std::fs::read_dir(&d).unwrap().count(), 1);
+        // A link where the file goes is replaced, not followed.
+        #[cfg(unix)]
+        {
+            let (other, link) = (d.join("other"), d.join("l.zip"));
+            std::fs::write(&other, "theirs").unwrap();
+            std::os::unix::fs::symlink(&other, &link).unwrap();
+            write_new(&link, b"ours").unwrap();
+            assert_eq!(std::fs::read(&other).unwrap(), b"theirs");
+        }
     }
 
     #[test]

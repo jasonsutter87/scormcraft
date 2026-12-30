@@ -36,7 +36,14 @@ const MAX_SVG: usize = 4 * 1024 * 1024;
 /// Most bytes of pictures made here that one file holds. Each way of showing
 /// a picture is a picture of its own, so without this a small course could
 /// ask for gigabytes.
-const MAX_MADE: usize = 128 * 1024 * 1024;
+const MAX_MADE: usize = if cfg!(test) { 1024 * 1024 } else { 128 * 1024 * 1024 };
+/// Most ways one picture is shown: each opens the file again, and a small
+/// file can be a very large picture.
+const MAX_WAYS: f64 = 40.0;
+/// The same in pixels, all its ways together: a phone's photo has about 12 million.
+const MAX_PIXELS: f64 = 160e6;
+/// The longest side of a drawing with filters, whose cost goes with its area.
+const MAX_FILTERED: f64 = 800.0;
 
 /// What is done to a picture before it goes in, where neither program would
 /// do it the same way.
@@ -64,16 +71,22 @@ pub struct Files<'a> {
     seen: HashMap<String, Option<Rc<File>>>,
     /// Bytes of the pictures made so far.
     made: usize,
+    /// How many ways each picture has been made to look.
+    ways: HashMap<String, usize>,
+    /// Some pictures went in whole, or not at all.
+    pub skipped: bool,
 }
 
 impl<'a> Files<'a> {
     pub fn new(load: &'a dyn Fn(&MediaSrc) -> Option<Vec<u8>>) -> Self {
-        Files { load, seen: HashMap::new(), made: 0 }
+        Files { load, seen: HashMap::new(), made: 0, ways: HashMap::new(), skipped: false }
     }
 
     /// Whether no more pictures are made, only those the course has.
-    pub fn is_full(&self) -> bool {
-        self.made >= MAX_MADE
+    fn is_full(&mut self) -> bool {
+        let full = self.made >= MAX_MADE;
+        self.skipped |= full;
+        full
     }
 
     /// The file at `src`, ready to go in. `side` is how large an SVG is wanted.
@@ -84,7 +97,7 @@ impl<'a> Files<'a> {
         scormcraft_core::deadline::check_now();
         let bytes = MediaSrc::try_from(src).ok().and_then(|s| (self.load)(&s));
         let had = bytes.as_ref().map_or(0, Vec::len);
-        let made = bytes.filter(|b| !self.is_full() || !is_converted(b, src)).and_then(|b| read(b, src, side)).map(Rc::new);
+        let made = bytes.filter(|b| !is_converted(b, src) || !self.is_full()).and_then(|b| read(b, src, side)).map(Rc::new);
         self.made += made.as_ref().map_or(0, |f| f.bytes.len().saturating_sub(had));
         self.seen.insert(src.to_owned(), made.clone());
         made
@@ -100,11 +113,19 @@ impl<'a> Files<'a> {
         if let Some(f) = self.seen.get(&key) {
             return f.clone();
         }
-        if self.is_full() {
+        let ways = self.ways.entry(src.to_owned()).or_default();
+        *ways += 1;
+        let most = file.size.map_or(MAX_WAYS, |(w, h)| (MAX_PIXELS / (w * h)).floor().clamp(1.0, MAX_WAYS));
+        if *ways as f64 > most || self.is_full() {
+            self.skipped = true;
             return Some(file.clone());
         }
         scormcraft_core::deadline::check_now();
-        let made = treat(file, t).map(Rc::new);
+        // One too large to open goes in as it is.
+        let made = treat(file, t).map(Rc::new).or_else(|| {
+            self.skipped = true;
+            Some(file.clone())
+        });
         self.made += made.as_ref().map_or(0, |f| f.bytes.len());
         self.seen.insert(key, made.clone());
         made
@@ -174,7 +195,7 @@ fn read(b: Vec<u8>, src: &str, side: (f64, f64)) -> Option<File> {
 fn decode(b: &[u8], format: image::ImageFormat) -> Option<image::DynamicImage> {
     let mut r = image::ImageReader::with_format(Cursor::new(b), format);
     let mut limits = image::Limits::default();
-    (limits.max_image_width, limits.max_image_height, limits.max_alloc) = (Some(16_384), Some(16_384), Some(256 * 1024 * 1024));
+    (limits.max_image_width, limits.max_image_height, limits.max_alloc) = (Some(16_384), Some(16_384), Some(160 * 1024 * 1024));
     r.limits(limits);
     r.decode().ok()
 }
@@ -197,6 +218,10 @@ fn treat(file: &File, t: &Treatment) -> Option<File> {
         // A photo that is only cropped stays a photo: as a PNG it would be many times the size.
         image::codecs::jpeg::JpegEncoder::new_with_quality(&mut bytes, 90).encode_image(&pic.to_rgb8()).ok()?;
         return Some(File { kind: Kind::Picture, bytes, size: Some((nw, nh)), name: file.name.clone(), ..*file });
+    }
+    if solid {
+        pic.write_to(&mut Cursor::new(&mut bytes), image::ImageFormat::Png).ok()?;
+        return Some(File { kind: Kind::Picture, bytes, ext: "png", mime: "image/png", size: Some((nw, nh)), name: file.name.clone() });
     }
     let mut pic = pic.to_rgba8();
     let r = (t.radius * nw / t.side.0.max(1.0)).min(nw / 2.0).min(nh / 2.0);
@@ -229,7 +254,8 @@ pub fn raster(svg: &[u8], side: (f64, f64)) -> Option<(Vec<u8>, (f64, f64))> {
     let tree = usvg::Tree::from_data(svg, &options, &resolvers).ok()?;
     let (w, h) = (f64::from(tree.size().width()), f64::from(tree.size().height()));
     let scale = (side.0 / w).max(side.1 / h).max(0.01) * 2.0;
-    let scale = scale.min(MAX_SIDE / w.max(h));
+    let most = if svg.windows(6).any(|w| w.eq_ignore_ascii_case(b"filter")) { MAX_FILTERED } else { MAX_SIDE };
+    let scale = scale.min(most / w.max(h));
     let (pw, ph) = ((w * scale).ceil().clamp(1.0, MAX_SIDE), (h * scale).ceil().clamp(1.0, MAX_SIDE));
     let mut map = tiny_skia::Pixmap::new(pw as u32, ph as u32)?;
     resvg::render(&tree, tiny_skia::Transform::from_scale((pw / w) as f32, (ph / h) as f32), &mut map.as_mut());
@@ -299,6 +325,22 @@ mod tests {
         assert_eq!((pic.get_pixel(0, 0).0[3], pic.get_pixel(25, 25).0[3]), (0, 128));
         let none = Treatment { part: (0.0, 0.0, 1.0, 1.0), oval: false, opacity: 1.0, ..t };
         assert!(Rc::ptr_eq(&files.treated(&f, "media/a.png", &none).unwrap(), &f));
+    }
+
+    #[test]
+    fn a_large_picture_is_shown_in_fewer_ways() {
+        let load = |_: &MediaSrc| None;
+        let mut files = Files::new(&load);
+        // Only its size is looked at once its ways are used up.
+        let mut png = Vec::new();
+        image::DynamicImage::new_rgb8(8, 8).write_to(&mut Cursor::new(&mut png), image::ImageFormat::Png).unwrap();
+        let big = Rc::new(File { kind: Kind::Picture, bytes: png, ext: "png", mime: "image/png", size: Some((8000.0, 5000.0)), name: "a.png".into() });
+        let made = |files: &mut Files, n: u32| {
+            let t = Treatment { part: (0.0, 0.0, 1.0, 1.0), side: (8.0, 8.0), radius: 0.0, oval: false, opacity: f64::from(n) / 100.0 };
+            !Rc::ptr_eq(&files.treated(&big, "a.png", &t).unwrap(), &big)
+        };
+        assert_eq!((1..=20).filter(|n| made(&mut files, *n)).count(), 4);
+        assert!(files.skipped);
     }
 
     #[test]

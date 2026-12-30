@@ -12,7 +12,7 @@ use crate::picture::{self, File};
 use crate::text::{List, Para, Run, INDENT};
 use crate::xml::esc;
 
-type Result<T> = std::result::Result<T, zip::result::ZipError>;
+type Result<T> = std::result::Result<T, crate::HandoffError>;
 
 /// The picture a sound or a video shows until it plays.
 const POSTER: &str = "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 320 180\"><rect width=\"320\" height=\"180\" fill=\"#1f2937\"/><circle cx=\"160\" cy=\"90\" r=\"40\" fill=\"#ffffff\" fill-opacity=\"0.9\"/><path d=\"M148 68L184 90L148 112Z\" fill=\"#1f2937\"/></svg>";
@@ -33,6 +33,9 @@ pub fn write(p: &mut Project, page: &Page, rels: &mut Rels, poster: &mut Option<
         }
         let click = if blocked { None } else { click(p, page, o, rels) };
         shapes.push_str(&object(p, o, id, click.as_deref(), rels, poster)?);
+        if shapes.len() > crate::MAX_SLIDE_XML {
+            return Err(crate::HandoffError::TooMuch);
+        }
         if !live {
             continue;
         }
@@ -371,23 +374,34 @@ fn look(p: &Project, r: &Run, rels: &mut Rels) -> String {
     )
 }
 
-/// `%Name%` with what the variable starts as: a slide can't show one.
+/// Most of a variable's value that is shown in place of its name.
+const MAX_VALUE: usize = 500;
+
+/// `%Name%` with what the variable starts as: a slide can't show one. A value
+/// goes in as it is, whatever names it holds itself.
 fn with_values(p: &mut Project, text: &str) -> String {
-    let mut out = text.to_owned();
-    if !text.contains('%') {
-        return out;
-    }
-    for v in &p.deck.variables {
-        let key = format!("%{}%", v.name);
-        if out.contains(&key) {
-            let value = match &v.default_value {
-                ScalarValue::String(s) => s.clone(),
-                ScalarValue::Number(n) => n.to_string(),
-                ScalarValue::Bool(b) => b.to_string(),
-            };
-            out = out.replace(&key, &value);
-            p.notes.add("Variables in text show what they start as");
+    let mut out = String::with_capacity(text.len());
+    let mut rest = text;
+    while let Some(at) = rest.find('%') {
+        out.push_str(&rest[..at]);
+        let from = &rest[at + 1..];
+        let named = from.find('%').and_then(|end| Some((end, p.deck.variables.iter().find(|v| v.name == from[..end])?)));
+        match named {
+            Some((end, v)) => {
+                match &v.default_value {
+                    ScalarValue::String(s) => out.extend(s.chars().take(MAX_VALUE)),
+                    ScalarValue::Number(n) => out.push_str(&n.to_string()),
+                    ScalarValue::Bool(b) => out.push_str(&b.to_string()),
+                }
+                p.notes.add("Variables in text show what they start as");
+                rest = &from[end + 1..];
+            }
+            None => {
+                out.push('%');
+                rest = from;
+            }
         }
     }
+    out.push_str(rest);
     out
 }

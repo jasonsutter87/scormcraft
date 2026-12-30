@@ -105,40 +105,38 @@ fn a_file_someone_has_worked_on_is_told_apart() {
     }
 }
 
-/// Each fade of a picture is a picture of its own, and each slide has its
-/// master's words: neither may make a small course into a huge file.
+/// What an author can put in a course that is small, and what comes out big.
 #[test]
-fn a_small_course_cannot_become_a_huge_file() {
-    let mut x = 1u32;
-    let mut noise = || {
-        x ^= x << 13;
-        x ^= x >> 17;
-        x ^= x << 5;
-        x.to_le_bytes()
-    };
-    let pic = image::RgbaImage::from_fn(1600, 900, |_, _| image::Rgba(noise()));
-    let mut png = std::io::Cursor::new(Vec::new());
-    pic.write_to(&mut png, image::ImageFormat::Png).unwrap();
-    let png = png.into_inner();
-    let blocks: Vec<_> = (0..60)
-        .map(|i| json!({ "id": id("block", i + 1), "type": "image", "src": "media/a.png", "alt": { "en": "x" }, "opacity": 0.2 + 0.01 * f64::from(i), "position": { "x": 0, "y": 0 }, "size": { "width": 1280, "height": 720 } }))
-        .collect();
-    let out = export(&course(json!({ "blocks": blocks })), Tool::PowerPoint, |_| Some(png.clone())).unwrap();
-    assert!(out.bytes.len() < 160 << 20, "{} bytes", out.bytes.len());
-    assert!(out.notes.iter().any(|n| n.contains("the last ones went in as they are")), "{:?}", out.notes);
-
-    let words = format!("<p>{}</p>", "<b>a</b> <i>b</i> ".repeat(270));
-    let text: Vec<_> = (0..50).map(|i| json!({ "id": id("block", i + 1), "type": "text", "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 50 }, "content": { "en": words } })).collect();
-    let mut c = serde_json::to_value(course(json!({ "slideMasterId": id("master", 1) }))).unwrap();
-    c["slideMasters"] = json!([{ "id": id("master", 1), "name": "M", "blocks": text }]);
-    let first = c["scenes"][0]["slides"][0].clone();
-    c["scenes"][0]["slides"] = (0..100)
-        .map(|i| {
-            let mut s = first.clone();
-            s["id"] = json!(id("slide", i + 1));
-            s
-        })
-        .collect();
+fn a_little_text_cannot_become_a_lot_of_file() {
+    // Values that name each other: each goes in once, as it is, and not whole.
+    let mut c = serde_json::to_value(course(json!({
+        "blocks": [{ "id": id("block", 1), "type": "text", "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 50 }, "content": { "en": "<p>50% of %a% and %no% 9%</p>" } }]
+    })))
+    .unwrap();
+    let var = |n: u32, name: &str, value: String| json!({ "id": id("variable", n), "name": name, "type": "string", "defaultValue": value });
+    c["variables"] = json!([var(1, "a", "%b%".repeat(1_600)), var(2, "b", "%c%".repeat(1_600)), var(3, "c", "x".repeat(4_800))]);
     let c: Course = serde_json::from_value(c).unwrap();
-    assert!(matches!(export(&c, Tool::PowerPoint, |_| None), Err(scormcraft_handoff::HandoffError::TooMuch)));
+    let xml = parts(&powerpoint(&c).bytes);
+    let slide = std::str::from_utf8(&xml["ppt/slides/slide1.xml"]).unwrap();
+    assert!(slide.contains("50% of %b%%b%") && slide.contains(" and %no% 9%"), "{slide}");
+    assert!(slide.len() < 10_000, "{}", slide.len());
+
+    // Every action of a trigger on a group's state lists the whole group.
+    let part = |n: u32| json!({ "id": id("block", n), "type": "shape", "shape": "rectangle", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 }, "fill": "#ff0000" });
+    let group = id("group", 1);
+    let act = json!({ "type": "setState", "targetId": group, "state": "hover" });
+    let triggers: Vec<_> = (1..=100).map(|n| json!({ "id": id("trigger", n), "event": { "type": "stateChange", "targetId": group, "state": "hover" }, "actions": vec![act.clone(); 20] })).collect();
+    let c = course(json!({
+        "blocks": [{ "id": group, "type": "group", "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 50 }, "children": (1..=400).map(part).collect::<Vec<_>>() }],
+        "triggers": triggers
+    }));
+    assert!(matches!(export(&c, Tool::Storyline, |_| None), Err(scormcraft_handoff::HandoffError::TooMuch)));
+
+    // One picture shown in ever so many ways is opened so many times only.
+    let mut png = std::io::Cursor::new(Vec::new());
+    image::RgbImage::new(64, 64).write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    let shown = |n: u32| json!({ "id": id("block", n), "type": "image", "src": "media/a.png", "alt": { "en": "x" }, "opacity": 0.1 + 0.005 * f64::from(n), "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 100 } });
+    let out = export(&course(json!({ "blocks": (1..=100).map(shown).collect::<Vec<_>>() })), Tool::PowerPoint, |_| Some(png.clone())).unwrap();
+    assert_eq!(parts(&out.bytes).keys().filter(|p| p.starts_with("ppt/media/")).count(), 41, "forty ways, and the picture itself");
 }

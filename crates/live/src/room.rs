@@ -90,7 +90,6 @@ struct Socket {
     edits: bool,
     greeted: bool,
     allowance: f64,
-    edits_left: f64,
     bytes: f64,
     counted: u64,
 }
@@ -163,6 +162,8 @@ pub struct Room {
     edits: VecDeque<(Edited, usize)>,
     /// What those take together.
     bytes: usize,
+    /// The edits each person may still send at once, and when that was counted.
+    pace: BTreeMap<String, (f64, u64)>,
     /// What was said, for as long as someone is here.
     chat: VecDeque<Chat>,
 }
@@ -182,6 +183,7 @@ impl Room {
             digest: None,
             edits: VecDeque::new(),
             bytes: 0,
+            pace: BTreeMap::new(),
             chat: VecDeque::new(),
         }
     }
@@ -211,7 +213,7 @@ impl Room {
             }
         }
         let name = self.name(user, name);
-        self.sockets.insert(socket, Socket { user: user.into(), name, edits, greeted: false, allowance: BURST, edits_left: BURST_EDITS, bytes: BURST_BYTES, counted: now });
+        self.sockets.insert(socket, Socket { user: user.into(), name, edits, greeted: false, allowance: BURST, bytes: BURST_BYTES, counted: now });
         Ok(())
     }
 
@@ -367,10 +369,15 @@ impl Room {
         if from.bytes < 0.0 {
             return Err(Closing(close::FLOODING, "too much at once"));
         }
-        from.edits_left = (from.edits_left + earned / PER_SECOND * EDITS_PER_SECOND).min(BURST_EDITS);
         if matches!(&said.what, Ok(h) if h.message.kind == "edit") {
-            from.edits_left -= 1.0;
-            if from.edits_left < 0.0 {
+            // Counted for the person, however many windows they have open.
+            let refilled = |(left, at): (f64, u64)| (left + now.saturating_sub(at) as f64 / 1000.0 * EDITS_PER_SECOND).min(BURST_EDITS);
+            if !self.pace.contains_key(&from.user) {
+                self.pace.retain(|_, p| refilled(*p) < BURST_EDITS);
+            }
+            let pace = self.pace.entry(from.user.clone()).or_insert((BURST_EDITS, now));
+            *pace = (refilled(*pace) - 1.0, now);
+            if pace.0 < 0.0 {
                 return Err(Closing(close::FLOODING, "too many edits"));
             }
         }
@@ -752,6 +759,16 @@ mod tests {
         assert_eq!(room.receive(1, &edit(MOST_CHANGES + 1), 60_000).unwrap_err().0, close::VIOLATION);
         let flood = (0..60).find_map(|_| room.receive(1, &edit(1), 70_000).err());
         assert_eq!(flood.unwrap().0, close::FLOODING);
+
+        // More windows don't make for more edits, and others have their own.
+        let mut room = Room::new("c");
+        for s in 1..=4 {
+            join(&mut room, s, "ana", 0);
+        }
+        join(&mut room, 9, "bo", 0);
+        let taken = (0..400).filter(|n| room.receive(1 + n % 4, &edit(1), 1_000).is_ok()).count();
+        assert_eq!(taken, BURST_EDITS as usize);
+        assert!(room.receive(9, &msg("bo", "edit", json!({ "id": "e", "patch": [{ "do": "unset", "at": [], "key": "x" }] })), 1_000).is_ok());
     }
 
     #[test]

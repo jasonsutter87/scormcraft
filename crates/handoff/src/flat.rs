@@ -185,7 +185,7 @@ const DEFAULT_LENGTH: f64 = 5000.0;
 const MAX_OBJECTS: usize = 2000;
 /// Most bytes the objects of all slides may take up (see [`weigh`]): each
 /// slide has its master's objects as its own, so a small course can make many.
-const MAX_HELD: usize = 128 * 1024 * 1024;
+const MAX_HELD: usize = if cfg!(test) { 8 * 1024 * 1024 } else { 128 * 1024 * 1024 };
 const MAX_DEPTH: usize = 60;
 
 /// Where a block's parent is on the stage: an affine map from the parent's
@@ -270,8 +270,8 @@ pub fn flatten(course: &Course, load: &dyn Fn(&scormcraft_core::MediaSrc) -> Opt
     if course.metadata.supported_locales.iter().any(|l| l != &course.metadata.language) {
         f.notes.add("Only the course's main language was written");
     }
-    if f.files.is_full() {
-        f.notes.add("This course changes its pictures so often that the last ones went in as they are, or were left out");
+    if f.files.skipped {
+        f.notes.add("Some pictures went in without their crop, rounding or fade, or were left out: they are very large, or shown in very many ways");
     }
     let c = &course.theme.colors;
     let colors = [

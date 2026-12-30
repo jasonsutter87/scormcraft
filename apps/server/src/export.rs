@@ -50,6 +50,8 @@ pub(crate) fn player_unavailable(desktop: bool, detail: &str) -> ApiError {
 /// Packages made at once. Each holds the course's files, and what it makes of
 /// them, in memory; more wait their turn.
 static TURNS: tokio::sync::Semaphore = tokio::sync::Semaphore::const_new(2);
+/// Longest anyone waits for a turn before being told to try again.
+const TURN_WAIT: std::time::Duration = std::time::Duration::from_secs(60);
 
 #[derive(Deserialize)]
 pub struct ExportQuery {
@@ -79,7 +81,14 @@ pub async fn export(
     s.limits.export.take(authed.user.id.as_str())?;
 
     // Held until the package is made, even if nobody waits for it any more.
-    let turn = TURNS.acquire().await.map_err(|e| ApiError::Internal(e.to_string()))?;
+    // One package at a time for each person, so nobody has all the turns.
+    let turn = tokio::time::timeout(TURN_WAIT, async {
+        let own = s.limits.own_export(authed.user.id.as_str()).await?;
+        let turn = TURNS.acquire().await.map_err(|e| ApiError::Internal(e.to_string()))?;
+        Ok::<_, ApiError>((own, turn))
+    })
+    .await
+    .map_err(|_| ApiError::RateLimited { retry_after: 15 })??;
 
     let record = s.db.get_course(&tenant, &id).await?;
     // A course stored before a rule existed is refused here, with the reason,
@@ -147,7 +156,7 @@ enum Kind {
 }
 
 /// Longest a project may take to make: it draws icons and crops pictures.
-const PROJECT_TIME: std::time::Duration = std::time::Duration::from_secs(45);
+const PROJECT_TIME: std::time::Duration = std::time::Duration::from_secs(30);
 
 /// What a project for another tool doesn't have, as a JSON list in ASCII.
 const EXPORT_NOTES: HeaderName = HeaderName::from_static(scormcraft_api::EXPORT_NOTES_HEADER);

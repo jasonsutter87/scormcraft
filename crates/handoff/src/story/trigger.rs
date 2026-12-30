@@ -2,6 +2,7 @@
 //! and gives it one thing to do.
 
 use std::collections::HashMap;
+use std::rc::Rc;
 
 use scormcraft_core::schema::{
     ComparisonOperator, LogicOperator, NavDirection, ScalarValue, SetOperator, Trigger, TriggerAction, TriggerEvent, VariableType,
@@ -19,6 +20,8 @@ use crate::xml::{esc, n};
 pub struct Written {
     pub on: HashMap<String, String>,
     pub slide: String,
+    /// Bytes of all of them.
+    size: usize,
 }
 
 /// The most triggers one course trigger may turn into (one for each part of a group, for each action).
@@ -50,7 +53,7 @@ struct Shape {
     to: String,
     /// The state watched for, and the objects watched.
     state: String,
-    watched: Vec<String>,
+    watched: Rc<str>,
 }
 
 #[derive(Default, Clone)]
@@ -123,7 +126,8 @@ fn one(p: &mut Project, t: &Trigger, objects: &[Named], out: &mut Written) {
         TriggerEvent::StateChange { target_id, state } => {
             data.event = "OnStateChange";
             data.shape.state = state.as_deref().map(state_name).unwrap_or_default();
-            data.shape.watched = find(target_id);
+            // Written once: each thing the trigger does has the whole list.
+            data.shape.watched = find(target_id).iter().map(|g| format!("<g>{g}</g>")).collect::<String>().into();
             if data.shape.watched.is_empty() { Vec::new() } else { vec![On::Slide] }
         }
         TriggerEvent::VariableChange { variable_id } => {
@@ -171,6 +175,10 @@ fn one(p: &mut Project, t: &Trigger, objects: &[Named], out: &mut Written) {
                 }
                 left -= 1;
                 let x = trig(p, &name, t.enabled, &d, &conditions);
+                out.size += x.len();
+                if p.is_over(out.size) {
+                    return;
+                }
                 match place {
                     On::Slide => out.slide.push_str(&x),
                     On::One(g) => out.on.entry(g.clone()).or_default().push_str(&x),
@@ -211,8 +219,10 @@ fn act(p: &mut Project, a: &TriggerAction, data: &Data, places: &[On], find: &dy
         // A page beside the course isn't beside the project.
         TriggerAction::OpenUrl { url, .. } if url.starts_with("https://") => Some(Data { action: "jumpToFileUrl", sub: "spec", window: true, other: Other { open: url.clone(), ..d.other.clone() }, ..d }),
         TriggerAction::SetState { target_id, state } => {
+            // One more than are written, so that leaving some out is noticed.
             let all: Vec<Data> = find(target_id)
                 .into_iter()
+                .take(MAX_COPIES + 1)
                 .map(|set| Data { action: "changeShapeState", sub: "spec", shape: Shape { set, to: state_name(state), ..d.shape.clone() }, ..d.clone() })
                 .collect();
             if !all.is_empty() {
@@ -316,7 +326,7 @@ fn conditions(p: &mut Project, t: &Trigger, find: &dyn Fn(&Id) -> Vec<String>) -
 fn trig(p: &mut Project, name: &str, enabled: bool, d: &Data, conditions: &str) -> String {
     let gesture = if matches!(d.intent, "Next" | "Previous") { "Button, Gesture" } else { "None" };
     let named = |k: &str, v: &str| if v.is_empty() { String::new() } else { format!(" {k}=\"{}\"", esc(v)) };
-    let watched: String = d.shape.watched.iter().map(|g| format!("<g>{g}</g>")).collect();
+    let watched = &d.shape.watched;
     let o = &d.other;
     let window = if d.window { "<browserOptions action=\"new\" ctrls=\"def\" wndSz=\"def\"><custWndSz w=\"800\" h=\"600\" /></browserOptions>" } else { "" };
     format!(

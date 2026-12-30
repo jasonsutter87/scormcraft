@@ -249,6 +249,7 @@ pub struct Limiters {
     usage_user: Limiter,
     live_user: Limiter,
     sending: PerKey,
+    exporting: PerKey,
     /// Looks for files in use, one at a time in each organisation.
     looking: Mutex<HashMap<String, Looking>>,
     importing: std::sync::Arc<tokio::sync::Semaphore>,
@@ -343,6 +344,7 @@ impl Limiters {
             usage_user: Limiter::new(l.usage_per_user),
             live_user: Limiter::new(l.live_per_user),
             sending: PerKey::new(l.sending_per_user),
+            exporting: PerKey::new(1),
             looking: Mutex::default(),
             importing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_imports)),
             hashing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_hashes)),
@@ -384,6 +386,11 @@ impl Limiters {
     pub fn import(&self, user: &str) -> ApiResult<OwnedSemaphorePermit> {
         self.import_user.take(user)?;
         self.sending.of(user).try_acquire_owned().map_err(|_| ApiError::RateLimited { retry_after: 5 })
+    }
+
+    /// `user`'s own turn to export: one package of theirs is made at a time.
+    pub async fn own_export(&self, user: &str) -> ApiResult<OwnedSemaphorePermit> {
+        self.exporting.of(user).acquire_owned().await.map_err(|e| ApiError::Internal(e.to_string()))
     }
 
     /// Before `user` joins a course's live room.
@@ -475,6 +482,17 @@ impl FromRequestParts<AppState> for ClientIp {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[tokio::test]
+    async fn one_person_has_one_export_at_a_time() {
+        let l = Limiters::new(&Limits::default());
+        let first = l.own_export("ana").await.unwrap();
+        let soon = |user: &'static str| tokio::time::timeout(Duration::from_millis(50), l.own_export(user));
+        assert!(soon("ana").await.is_err(), "waits for the first");
+        assert!(soon("bo").await.is_ok(), "others don't");
+        drop(first);
+        assert!(soon("ana").await.is_ok());
+    }
 
     #[tokio::test]
     async fn an_import_slot_is_held_until_the_blocking_work_ends() {

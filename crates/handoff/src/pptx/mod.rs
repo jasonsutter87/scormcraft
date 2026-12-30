@@ -46,6 +46,8 @@ struct Project<'a> {
     zip: ZipWriter<Cursor<Vec<u8>>>,
     kinds: Vec<(&'static str, &'static str)>,
     notes: Notes,
+    /// Bytes of XML so far.
+    written: usize,
 }
 
 /// A part's relationships.
@@ -74,15 +76,21 @@ impl Rels {
 }
 
 impl Project<'_> {
-    fn put(&mut self, path: &str, bytes: &[u8]) -> Result<(), zip::result::ZipError> {
+    fn put(&mut self, path: &str, bytes: &[u8]) -> Result<(), crate::HandoffError> {
         let packed = [".jpg", ".png", ".gif", ".mp3", ".m4a", ".mp4", ".mov"].iter().any(|e| path.ends_with(e));
         let how = if packed { zip::CompressionMethod::Stored } else { zip::CompressionMethod::Deflated };
         self.zip.start_file(path, SimpleFileOptions::default().compression_method(how))?;
-        Ok(self.zip.write_all(bytes)?)
+        if !packed {
+            self.written += bytes.len();
+            if self.written > crate::MAX_XML {
+                return Err(crate::HandoffError::TooMuch);
+            }
+        }
+        Ok(self.zip.write_all(bytes).map_err(zip::result::ZipError::from)?)
     }
 
     /// Where a media file is, from a slide; it is written the first time.
-    fn file(&mut self, f: &std::rc::Rc<File>) -> Result<String, zip::result::ZipError> {
+    fn file(&mut self, f: &std::rc::Rc<File>) -> Result<String, crate::HandoffError> {
         if let Some(p) = self.media.get(&std::rc::Rc::as_ptr(f)) {
             return Ok(p.clone());
         }
@@ -102,7 +110,7 @@ impl Project<'_> {
     }
 }
 
-pub fn write(deck: &Deck, notes: Notes, seed: &str) -> Result<(Vec<u8>, Notes), zip::result::ZipError> {
+pub fn write(deck: &Deck, notes: Notes, seed: &str) -> Result<(Vec<u8>, Notes), crate::HandoffError> {
     let mut guids = Guids::new(seed);
     let pages: Vec<Page> = deck
         .slides()
@@ -124,6 +132,7 @@ pub fn write(deck: &Deck, notes: Notes, seed: &str) -> Result<(Vec<u8>, Notes), 
         zip: ZipWriter::new(Cursor::new(Vec::new())),
         kinds: vec![("rels", "application/vnd.openxmlformats-package.relationships+xml"), ("xml", "application/xml"), ("jpg", "image/jpeg"), ("png", "image/png")],
         notes,
+        written: 0,
     };
     if !p.layers.is_empty() {
         p.notes.add("Layers became hidden slides after their own, and what showed them goes there");

@@ -53,9 +53,17 @@ struct Project<'a> {
     /// The blank layout's, which every slide is based on.
     layout: String,
     notes: Notes,
+    /// A slide came to more than a file may hold, and was not finished.
+    too_much: bool,
 }
 
 impl Project<'_> {
+    /// Whether a slide of `bytes` is more than a file may hold.
+    fn is_over(&mut self, bytes: usize) -> bool {
+        self.too_much |= bytes > crate::MAX_SLIDE_XML;
+        self.too_much
+    }
+
     fn media(&mut self, file: &Rc<File>) -> usize {
         if let Some(i) = self.by_file.get(&Rc::as_ptr(file)) {
             return *i;
@@ -72,7 +80,7 @@ fn numbered(stem: &str, n: usize) -> String {
     if n == 0 { format!("{stem}.xml") } else { format!("{stem}{:x}.xml", n + 1) }
 }
 
-pub fn write(deck: &Deck, notes: Notes, seed: &str) -> Result<(Vec<u8>, Notes), zip::result::ZipError> {
+pub fn write(deck: &Deck, notes: Notes, seed: &str) -> Result<(Vec<u8>, Notes), crate::HandoffError> {
     let mut guids = Guids::new(seed);
     let layout = guids.next();
     let mut p = Project {
@@ -86,18 +94,22 @@ pub fn write(deck: &Deck, notes: Notes, seed: &str) -> Result<(Vec<u8>, Notes), 
         layout,
         guids,
         notes,
+        too_much: false,
     };
     if deck.slides().flat_map(|s| s.objects.iter().chain(s.layers.iter().flat_map(|l| &l.objects))).any(|o| matches!(o.kind, Kind::Video(_) | Kind::WebVideo(_))) {
         p.notes.add("Videos became a labelled box: put the video in again in Storyline");
     }
 
-    let mut out = Package { zip: ZipWriter::new(Cursor::new(Vec::new())), overrides: Vec::new() };
+    let mut out = Package { zip: ZipWriter::new(Cursor::new(Vec::new())), overrides: Vec::new(), written: 0 };
     let mut thumbs: Vec<(String, Vec<u8>)> = Vec::new();
     let mut slide_rels = Vec::new();
     for (n, s) in deck.slides().enumerate() {
         scormcraft_core::deadline::check_now();
         let part = numbered("slide", n);
         let made = slide::write(&mut p, s);
+        if p.too_much {
+            return Err(crate::HandoffError::TooMuch);
+        }
         let thumb = parts::thumbnail(s.background);
         out.part(&format!("story/slides/{part}"), "application/slide+xml", &made.xml)?;
         let mut rels: Vec<(String, String, String)> = made
@@ -171,18 +183,26 @@ pub fn write(deck: &Deck, notes: Notes, seed: &str) -> Result<(Vec<u8>, Notes), 
 struct Package {
     zip: ZipWriter<Cursor<Vec<u8>>>,
     overrides: Vec<(String, String)>,
+    /// Bytes of XML so far.
+    written: usize,
 }
 
 impl Package {
-    fn file(&mut self, path: &str, bytes: &[u8]) -> Result<(), zip::result::ZipError> {
+    fn file(&mut self, path: &str, bytes: &[u8]) -> Result<(), crate::HandoffError> {
         // Media is packed already; packing it again only takes time.
         let packed = [".jpg", ".png", ".gif", ".mp3", ".m4a", ".mp4"].iter().any(|e| path.ends_with(e));
         let how = if packed { zip::CompressionMethod::Stored } else { zip::CompressionMethod::Deflated };
         self.zip.start_file(path, SimpleFileOptions::default().compression_method(how))?;
-        Ok(self.zip.write_all(bytes)?)
+        if !packed {
+            self.written += bytes.len();
+            if self.written > crate::MAX_XML {
+                return Err(crate::HandoffError::TooMuch);
+            }
+        }
+        Ok(self.zip.write_all(bytes).map_err(zip::result::ZipError::from)?)
     }
 
-    fn part(&mut self, path: &str, mime: &str, xml: &str) -> Result<(), zip::result::ZipError> {
+    fn part(&mut self, path: &str, mime: &str, xml: &str) -> Result<(), crate::HandoffError> {
         if !mime.is_empty() {
             self.overrides.push((format!("/{path}"), mime.to_owned()));
         }
@@ -190,7 +210,7 @@ impl Package {
     }
 
     /// `(type, target, id)` for each.
-    fn rels(&mut self, path: &str, rels: &[(String, String, String)]) -> Result<(), zip::result::ZipError> {
+    fn rels(&mut self, path: &str, rels: &[(String, String, String)]) -> Result<(), crate::HandoffError> {
         let mut s = String::from("\u{feff}<?xml version=\"1.0\" encoding=\"utf-8\"?><Relationships xmlns=\"http://schemas.openxmlformats.org/package/2006/relationships\">");
         for (kind, target, id) in rels {
             s.push_str(&format!("<Relationship Type=\"{kind}\" Target=\"{target}\" Id=\"{id}\" />"));
@@ -199,7 +219,7 @@ impl Package {
         self.file(path, s.as_bytes())
     }
 
-    fn finish<'f>(mut self, media: impl Iterator<Item = &'f File>) -> Result<Vec<u8>, zip::result::ZipError> {
+    fn finish<'f>(mut self, media: impl Iterator<Item = &'f File>) -> Result<Vec<u8>, crate::HandoffError> {
         let mut kinds = vec![
             ("xml", "application/story+xml"),
             ("rels", "application/vnd.openxmlformats-package.relationships+xml"),
