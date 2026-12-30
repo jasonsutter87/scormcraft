@@ -196,7 +196,13 @@ pub fn to_srt(cues: &[CaptionCue]) -> String {
 }
 
 pub fn to_vtt(cues: &[CaptionCue]) -> String {
-    let body: String = cues.iter().map(|c| format!("\n{} --> {}\n{}\n", stamp(c.start, '.'), stamp(c.end, '.'), c.text)).collect();
+    let body: String = cues
+        .iter()
+        .map(|c| {
+            let text = c.text.replace('&', "&amp;").replace('<', "&lt;").replace('>', "&gt;");
+            format!("\n{} --> {}\n{}\n", stamp(c.start, '.'), stamp(c.end, '.'), text)
+        })
+        .collect();
     format!("WEBVTT\n{body}")
 }
 
@@ -235,6 +241,7 @@ fn plain(line: &str) -> String {
 /// ones are trimmed to start when the one before ends.
 pub fn parse_subtitles(text: &str, duration: f64) -> Vec<CaptionCue> {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
+    let webvtt = text.split_whitespace().next() == Some("WEBVTT");
     let mut cues = Vec::new();
     for block in text.split("\n\n") {
         let mut lines = block.lines().skip_while(|l| !l.contains("-->"));
@@ -245,7 +252,12 @@ pub fn parse_subtitles(text: &str, duration: f64) -> Vec<CaptionCue> {
         let (Some(start), Some(end)) = (parse_stamp(a), parse_stamp(b)) else { continue };
         let words: Vec<String> = lines.map(plain).filter(|l| !l.is_empty()).collect();
         if !words.is_empty() {
-            cues.push(CaptionCue { id: Id::new(), start, end: end.min(duration), text: words.join(" ") });
+            let mut text = words.join(" ");
+            if webvtt {
+                // Strip real tags first. Decode &amp; last so &amp;lt; stays literal &lt;.
+                text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
+            }
+            cues.push(CaptionCue { id: Id::new(), start, end: end.min(duration), text });
         }
     }
     sort(&mut cues);
@@ -363,6 +375,25 @@ mod tests {
             assert_eq!(spans(&back), spans(&cues));
             assert_eq!(back[1].text, "Long one.");
         }
+    }
+
+    #[test]
+    fn webvtt_escapes_are_read_once_and_only_after_removing_markup() {
+        let vtt = "\u{feff}WEBVTT Lesson\r\n\r\n00:00.400 --> 00:01.900\r\n<i>R&amp;<b>D</b></i>: 2 &lt; 3 &gt; 1, &lt;tag&gt; and &amp;lt;\r\n";
+        let cues = parse_subtitles(vtt, 2000.0);
+        assert_eq!(spans(&cues), [(400.0, 1900.0)]);
+        assert_eq!(cues[0].text, "R&D: 2 < 3 > 1, <tag> and &lt;");
+    }
+
+    #[test]
+    fn webvtt_writes_plain_subtitles_as_text_and_srt_keeps_its_spelling() {
+        let text = "R&D: <b> and &lt;";
+        let vtt = to_vtt(&[cue(0.0, 1000.0, text)]);
+        assert!(vtt.contains("R&amp;D: &lt;b&gt; and &amp;lt;"));
+        assert_eq!(parse_subtitles(&vtt, 1000.0)[0].text, text);
+
+        let srt = to_srt(&[cue(0.0, 1000.0, "R&D: &lt;b&gt;")]);
+        assert_eq!(parse_subtitles(&srt, 1000.0)[0].text, "R&D: &lt;b&gt;");
     }
 
     #[test]
