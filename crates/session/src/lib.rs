@@ -133,6 +133,9 @@ pub enum Tell {
         locked: bool,
         /// How many have answered in this round.
         answered: usize,
+        /// Whoever changed the slide isn't told [`Tell::Lead`]: coming late,
+        /// it would take them back.
+        round: Option<Round>,
     },
 }
 
@@ -404,7 +407,7 @@ impl Session {
     }
 
     fn class(&self) -> Tell {
-        Tell::Class { people: self.people.values().map(|l| l.person.clone()).collect(), locked: self.locked, answered: self.round().and_then(|r| self.rounds.get(&r.question)).map_or(0, |a| a.given.len()) }
+        Tell::Class { people: self.people.values().map(|l| l.person.clone()).collect(), locked: self.locked, answered: self.round().and_then(|r| self.rounds.get(&r.question)).map_or(0, |a| a.given.len()), round: self.round() }
     }
 
     /// A message arrived.
@@ -628,7 +631,7 @@ mod tests {
         s.hear(4, answer("q1", &[0, 0], true), 3000).unwrap();
         s.hear(4, answer("q2", &[0], true), 3000).unwrap();
         assert!(s.hear(2, answer("q1", &[50], true), 3000).is_err() && s.hear(2, Say::Show { names: true }, 3000).is_err());
-        assert!(matches!(s.class(), Tell::Class { answered: 3, .. }));
+        assert!(matches!(&s.tick(9000)[..], [(To::Trainers, Tell::Class { answered: 3, round: Some(Round { shown: false, .. }), .. })]));
 
         // Nobody's name, until the trainer shows them.
         let shown = results(s.hear(1, Say::Show { names: false }, 5000).unwrap());

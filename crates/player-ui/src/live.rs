@@ -170,7 +170,10 @@ impl Live {
             }
             Tell::Lead { slide, follow, led, round } => self.lead.set(Lead { slide, follow, led, round }),
             Tell::Results(r) => self.results.set(Some(r)),
-            Tell::Class { people, locked, answered } => {
+            Tell::Class { people, locked, answered, round } => {
+                if self.lead.peek().round != round {
+                    self.lead.with_mut(|l| l.round = round);
+                }
                 self.answered.set(answered);
                 self.class.set(people);
                 self.locked.set(locked);
