@@ -106,9 +106,19 @@ impl Manifest {
     }
 }
 
+/// Why there is no manifest: people zip up courses to send them, then try to
+/// import that zip.
+fn no_manifest(pkg: &Package) -> ImportError {
+    let course = |p: &&str| p.rsplit_once('.').is_some_and(|(_, ext)| ["story", "pptx", "zip"].iter().any(|e| ext.eq_ignore_ascii_case(e)));
+    match pkg.paths().filter(course).count() {
+        0 => ImportError::NoManifest,
+        n => ImportError::Wrapper(n),
+    }
+}
+
 /// Read and parse the manifest from a package.
 pub fn read(pkg: &Package) -> Result<Manifest, ImportError> {
-    let bytes = pkg.get(MANIFEST_PATH).ok_or(ImportError::NoManifest)?;
+    let bytes = pkg.get(MANIFEST_PATH).ok_or_else(|| no_manifest(pkg))?;
     let src = crate::xml::decode(bytes);
     let doc = parse_xml(&src).map_err(|e| ImportError::BadManifest(e.to_string()))?;
     let root = doc.root_element();
@@ -436,6 +446,9 @@ mod tests {
     fn missing_or_broken_manifest() {
         let z = zip_of(&[("index.html", b"<p>x</p>")]);
         assert!(matches!(read(&Package::read(&z).unwrap()), Err(ImportError::NoManifest)));
+        let why = |files: &[(&str, &[u8])]| read(&Package::read(&zip_of(files)).unwrap()).unwrap_err().to_string();
+        assert_eq!(why(&[("a/one.story", b"PK"), ("Two.PPTX", b"PK"), ("__MACOSX/a/._one.story", b"x")]), "this zip is a wrapper around 2 files: unzip it, then import them one at a time");
+        assert_eq!(why(&[("course.zip", b"PK"), ("readme.txt", b"hi")]), "this zip is a wrapper around another file: unzip it, then import the file inside");
         let z = zip_of(&[(MANIFEST_PATH, b"<manifest><oops></manifest>")]);
         assert!(matches!(read(&Package::read(&z).unwrap()), Err(ImportError::BadManifest(_))));
         let z = zip_of(&[(MANIFEST_PATH, b"<html/>")]);
