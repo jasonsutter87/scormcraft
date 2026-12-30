@@ -367,7 +367,7 @@ mod tests {
     fn codes_are_easy_to_type() {
         let code = new_code(|_| false);
         assert!(is_code(&code), "{code}");
-        assert_eq!(typed(&format!(" {}-{} ", &code[..3].to_lowercase(), &code[3..])), code);
+        assert_eq!(typed(&format!(" {}-{} ", code[..3].to_lowercase(), &code[3..])), code);
         assert!(!is_code("ABC10O") && !is_code("ABCDEFG"));
     }
 

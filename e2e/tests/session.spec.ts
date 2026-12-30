@@ -18,6 +18,13 @@ test('a class joins with a code and follows its trainer', async ({ page, browser
   const errors: string[] = [];
   const learner = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage();
   for (const p of [trainer, learner]) p.on('pageerror', (e) => errors.push(e.message));
+  let cut = async () => {};
+  let connections = 0;
+  await learner.routeWebSocket(/\/live$/, (ws) => {
+    const server = ws.connectToServer();
+    connections++;
+    cut = async () => { await server.close(); await ws.close({ code: 3000, reason: 'cut' }); };
+  });
   await learner.goto('/join');
   await learner.getByLabel('The code your trainer gave you').fill('ZZZZZZ');
   await learner.getByRole('button', { name: 'Join' }).click();
@@ -53,12 +60,14 @@ test('a class joins with a code and follows its trainer', async ({ page, browser
   await expect.poll(async () => at(learner)).toBe(await at(trainer));
 
   // A lost connection comes back as the same person.
-  await learner.context().setOffline(true);
-  await learner.context().setOffline(false);
+  await cut();
+  await expect.poll(() => connections).toBe(2);
+  await expect(line).toContainText('Your trainer changes the slides.');
   await bar.getByRole('button', { name: 'Learners', exact: true }).click();
   const list = trainer.getByRole('dialog', { name: 'Learners' });
   await expect(list.getByRole('listitem')).toHaveCount(1);
   await expect(list.getByRole('listitem')).toContainText('Bo');
+  await expect(list.getByRole('listitem')).toContainText('Slide 2 of 12');
   if (process.env.SHOT) await trainer.screenshot({ path: process.env.SHOT.replace('.png', '-list.png') });
   await list.getByRole('button', { name: 'Close' }).click();
 
