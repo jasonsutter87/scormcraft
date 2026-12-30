@@ -73,6 +73,28 @@ learners whose LMS kept an earlier visit.
 Each learner's own browser works out whether their answer is right. Someone who
 knows how can claim to be right, so don't give prizes away on it.
 
+## Teams
+
+A team works on one slide together, each on their own screen: a drag-and-drop,
+a scenario, a hunt for hotspots, or a question.
+
+1. Go to the slide, press **Make teams**, and say about how many people a team
+   has. Whoever is there is divided, and the slide begins afresh for everyone.
+   Those who join later go to the smallest team.
+2. What one does, all of the team see: clicks, answers, what they drag, and going
+   to another slide, if the scenario leads there.
+3. **A piece someone is moving is theirs.** The others see their name on it, and
+   can't take it until it is let go of, or after 15 seconds.
+4. One answer is the whole team's. It counts toward the score of each of them.
+5. **End the teams**, or go to another slide, and the class is one again.
+
+Teammates see each other's names. The trainer's list says who is in which team.
+The course's own rules hold while a team works, and slides that depend on what
+somebody did earlier in the course can look different for that person. Choices
+ticked in a question show on the others' screens only once they are submitted.
+A team can do about a thousand things on a slide; after that, nothing moves
+until you make teams again.
+
 ## Good to know
 
 - Up to 200 people can be in a session.

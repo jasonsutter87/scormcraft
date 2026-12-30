@@ -6,7 +6,11 @@
 //! are the messages, which the player shares. Each is one JSON object.
 //!
 //! Learners are never told who else is there: only the trainer sees names,
-//! unless they show the leaderboard.
+//! unless they show the leaderboard or make teams.
+//!
+//! A team shares a slide: what one does goes to all of them, in one order, and
+//! each player does it all (see [`Say::Act`]). This crate doesn't know what the
+//! acts are, only that a piece someone holds is theirs.
 //!
 //! A question the trainer takes the class to is a round: everyone answers
 //! once, and sees how it went when the trainer shows the results. Each player
@@ -23,7 +27,7 @@ pub const MAX_PEOPLE: usize = 200;
 /// The most windows one person may have it open in, the trainer too.
 pub const MAX_WINDOWS: usize = 4;
 /// The most bytes one message to the server may have.
-pub const MAX_MESSAGE: usize = 4 * 1024;
+pub const MAX_MESSAGE: usize = 16 * 1024;
 /// How long a session goes on without its trainer.
 pub const ALONE_MS: u64 = 30 * 60_000;
 /// How long it goes on at all.
@@ -42,6 +46,13 @@ const MOST_ROUNDS: usize = 200;
 const MOST_PICKS: usize = 50;
 /// People on the leaderboard.
 const MOST_PLACES: usize = 10;
+/// People in a team, as the trainer asks for.
+pub const MOST_IN_TEAM: u8 = 10;
+/// Bytes of one act, and of all a team has done on a slide.
+pub const MOST_ACT: usize = 7 * 1024;
+const MOST_ACTS: usize = 128 * 1024;
+/// How long a piece is someone's without a word from them.
+const HOLD_MS: u64 = 15_000;
 /// Messages a connection may send at once, and then per second.
 const BURST: f64 = 60.0;
 const PER_SECOND: f64 = 10.0;
@@ -94,6 +105,22 @@ pub enum Say {
     Show { names: bool },
     /// The trainer: whether everyone follows, or looks around on their own.
     Lead { follow: bool },
+    /// The trainer: do this slide in teams of about so many, or (0) no longer.
+    Teams { size: u8 },
+    /// Something for the whole team's players to do. It is done once it comes
+    /// back in [`Tell::Acted`].
+    Act {
+        act: String,
+        /// The piece it moves: nothing happens while someone else holds that.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        piece: Option<String>,
+        /// Takes the place of the act before, if that has the same one (as
+        /// when a slider moves on).
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        over: Option<String>,
+    },
+    /// The piece this learner is moving now, if any.
+    Hold { piece: Option<String> },
     /// The trainer: whether others may still join.
     Lock { on: bool },
     /// The trainer: take someone out.
@@ -127,6 +154,14 @@ pub enum Tell {
     Lead { slide: Option<String>, follow: bool, led: bool, round: Option<Round> },
     /// How a round went, once the trainer shows it.
     Results(Results),
+    /// The learner's team, from its beginning, or that they are in none (any
+    /// more).
+    Team { team: Option<Team> },
+    /// Who is in the team now.
+    Mates { names: Vec<String> },
+    Acted { act: String },
+    /// Who in the team is moving which piece.
+    Held { held: Vec<Hold> },
     /// To the trainer: everyone, in the order they came.
     Class {
         people: Vec<Person>,
@@ -136,7 +171,27 @@ pub enum Tell {
         /// Whoever changed the slide isn't told [`Tell::Lead`]: coming late,
         /// it would take them back.
         round: Option<Round>,
+        /// Whether the class is in teams.
+        teams: bool,
     },
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Team {
+    /// From 1.
+    pub number: u32,
+    /// Another one each time the trainer makes teams.
+    pub turn: u32,
+    pub names: Vec<String>,
+    /// Everything the team has done so far.
+    pub acts: Vec<String>,
+    pub held: Vec<Hold>,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Hold {
+    pub piece: String,
+    pub name: String,
 }
 
 /// The question everyone is on.
@@ -179,6 +234,8 @@ pub struct Person {
     pub slide: Option<String>,
     /// Whether they are done with that slide.
     pub done: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub team: Option<u32>,
 }
 
 /// Who opens a connection.
@@ -222,6 +279,15 @@ struct Learner {
     known: bool,
 }
 
+#[derive(Default)]
+struct Shared {
+    /// What was done, with what a next one may take the place of.
+    acts: Vec<(String, Option<String>)>,
+    size: usize,
+    /// By piece: whose it is, and since when.
+    held: BTreeMap<String, (u32, u64)>,
+}
+
 struct Given {
     picks: Vec<u8>,
     right: bool,
@@ -249,6 +315,9 @@ pub struct Session {
     /// Whole answers of the round that is on, by person.
     whole: BTreeMap<u32, String>,
     names: bool,
+    /// By number; none while the class is one.
+    teams: BTreeMap<u32, Shared>,
+    turn: u32,
     sockets: BTreeMap<u64, Socket>,
     people: BTreeMap<u32, Learner>,
     next: u32,
@@ -284,6 +353,8 @@ impl Session {
             rounds: BTreeMap::new(),
             whole: BTreeMap::new(),
             names: false,
+            teams: BTreeMap::new(),
+            turn: 0,
             sockets: BTreeMap::new(),
             people: BTreeMap::new(),
             next: 1,
@@ -406,8 +477,94 @@ impl Session {
         vec![(To::Learners, tell.clone()), (To::Trainers, tell)]
     }
 
+    fn sockets_of(&self, person: u32) -> Vec<To> {
+        self.sockets.iter().filter(|(_, s)| s.person == Some(person)).map(|(id, _)| To::Socket(*id)).collect()
+    }
+
+    fn members(&self, team: u32) -> impl Iterator<Item = &Person> {
+        self.people.values().map(|l| &l.person).filter(move |p| p.team == Some(team))
+    }
+
+    fn tell_team(&self, team: u32, tell: Tell) -> Vec<Out> {
+        self.members(team).flat_map(|p| self.sockets_of(p.id)).map(|to| (to, tell.clone())).collect()
+    }
+
+    fn mates(&self, team: u32) -> Vec<String> {
+        self.members(team).filter(|p| p.here).map(|p| p.name.clone()).collect()
+    }
+
+    fn held(&self, team: u32) -> Vec<Hold> {
+        let Some(shared) = self.teams.get(&team) else { return Vec::new() };
+        let name = |id: &u32| self.people.get(id).map(|l| l.person.name.clone());
+        shared.held.iter().filter_map(|(piece, (id, _))| Some(Hold { piece: piece.clone(), name: name(id)? })).collect()
+    }
+
+    fn team(&self, number: u32) -> Tell {
+        let team = self.teams.get(&number).map(|shared| Team {
+            number,
+            turn: self.turn,
+            names: self.mates(number),
+            acts: shared.acts.iter().map(|(act, _)| act.clone()).collect(),
+            held: self.held(number),
+        });
+        Tell::Team { team }
+    }
+
+    /// Put whoever is here into teams of about `size`.
+    fn make_teams(&mut self, size: u8) -> Vec<Out> {
+        self.end_teams();
+        self.close_round();
+        // The question is each team's now.
+        if let Some(q) = self.question.take() {
+            self.rounds.remove(&q);
+        }
+        self.turn += 1;
+        let here: Vec<u32> = self.people.values().filter(|l| l.person.here).map(|l| l.person.id).collect();
+        let teams = (here.len() / usize::from(size)).max(1) as u32;
+        self.teams = (1..=teams).map(|n| (n, Shared::default())).collect();
+        for (id, team) in here.iter().zip((1..=teams).cycle()) {
+            if let Some(l) = self.people.get_mut(id) {
+                l.person.team = Some(team);
+            }
+        }
+        self.news = true;
+        let mut out = vec![(To::Learners, self.lead())];
+        out.extend((1..=teams).flat_map(|n| self.tell_team(n, self.team(n))));
+        out
+    }
+
+    fn end_teams(&mut self) -> Vec<Out> {
+        if self.teams.is_empty() {
+            return Vec::new();
+        }
+        self.teams.clear();
+        self.people.values_mut().for_each(|l| l.person.team = None);
+        self.news = true;
+        vec![(To::Learners, Tell::Team { team: None })]
+    }
+
+    /// Give a learner who has joined a team, if there are any: their own, or
+    /// the smallest one.
+    fn take_in(&mut self, id: u32, socket: u64) -> Vec<Out> {
+        let Some(smallest) = self.teams.keys().copied().min_by_key(|n| self.members(*n).filter(|p| p.here && p.id != id).count()) else { return Vec::new() };
+        let Some(l) = self.people.get_mut(&id) else { return Vec::new() };
+        let team = *l.person.team.get_or_insert(smallest);
+        let mut out = self.tell_team(team, Tell::Mates { names: self.mates(team) });
+        out.push((To::Socket(socket), self.team(team)));
+        out
+    }
+
+    /// `person` lets go of what they held.
+    fn let_go(&mut self, person: u32) -> Vec<Out> {
+        let Some(team) = self.people.get(&person).and_then(|l| l.person.team) else { return Vec::new() };
+        let Some(shared) = self.teams.get_mut(&team) else { return Vec::new() };
+        let before = shared.held.len();
+        shared.held.retain(|_, (whose, _)| *whose != person);
+        if shared.held.len() == before { Vec::new() } else { self.tell_team(team, Tell::Held { held: self.held(team) }) }
+    }
+
     fn class(&self) -> Tell {
-        Tell::Class { people: self.people.values().map(|l| l.person.clone()).collect(), locked: self.locked, answered: self.round().and_then(|r| self.rounds.get(&r.question)).map_or(0, |a| a.given.len()), round: self.round() }
+        Tell::Class { people: self.people.values().map(|l| l.person.clone()).collect(), locked: self.locked, answered: self.round().and_then(|r| self.rounds.get(&r.question)).map_or(0, |a| a.given.len()), round: self.round(), teams: !self.teams.is_empty() }
     }
 
     /// A message arrived.
@@ -429,15 +586,18 @@ impl Session {
             (Say::At { slide, done, question }, _) if trainer && (1..=MOST_ID).contains(&slide.len()) => {
                 let _ = done;
                 let question = question.filter(|q| (1..=MOST_ID).contains(&q.len()));
-                if self.slide.as_ref() == Some(&slide) && self.question == question {
+                // In teams, the question is theirs.
+                if self.slide.as_ref() == Some(&slide) && (self.question == question || !self.teams.is_empty()) {
                     return Ok(Vec::new());
                 }
                 self.close_round();
+                let mut apart = if self.slide.as_ref() == Some(&slide) { Vec::new() } else { self.end_teams() };
                 (self.slide, self.question) = (Some(slide), question);
                 self.open_round(now);
                 // The trainer's other windows come along, too.
                 let others = self.reach(To::Trainers).into_iter().filter(|s| *s != socket).map(To::Socket);
                 let mut out: Vec<Out> = std::iter::once(To::Learners).chain(others).map(|to| (to, self.lead())).collect();
+                out.append(&mut apart);
                 // One they have been on before.
                 out.extend(self.results().into_iter().flat_map(|r| self.everyone(r)));
                 out
@@ -463,11 +623,56 @@ impl Session {
                         picks.sort_unstable();
                         picks.dedup();
                         first.insert(Given { picks, right, ms });
-                        self.whole.insert(id, answer);
+                        if answer.len() <= MOST_ACT {
+                            self.whole.insert(id, answer);
+                        }
                         self.news = true;
                     }
                 }
                 Vec::new()
+            }
+            (Say::Teams { size: 0 }, _) if trainer => self.end_teams(),
+            (Say::Teams { size }, _) if trainer && size <= MOST_IN_TEAM => {
+                if !self.follow || self.slide.is_none() {
+                    return Ok(Vec::new());
+                }
+                self.make_teams(size)
+            }
+            (Say::Act { act, piece, over }, Some(id)) => {
+                if act.len() > MOST_ACT || [&piece, &over].into_iter().flatten().any(|k| k.len() > MOST_ID) {
+                    return Err(Closing(close::VIOLATION, "malformed message"));
+                }
+                // One that crossed with the end of the teams.
+                let Some(team) = self.people.get(&id).and_then(|l| l.person.team) else { return Ok(Vec::new()) };
+                let Some(shared) = self.teams.get_mut(&team) else { return Ok(Vec::new()) };
+                if piece.as_ref().and_then(|p| shared.held.get(p)).is_some_and(|(whose, since)| *whose != id && now.saturating_sub(*since) < HOLD_MS) {
+                    return Ok(Vec::new());
+                }
+                if over.is_some() && shared.acts.last().is_some_and(|(_, o)| *o == over) {
+                    shared.size -= shared.acts.pop().map_or(0, |(a, _)| a.len());
+                }
+                if shared.size + act.len() > MOST_ACTS {
+                    return Ok(Vec::new());
+                }
+                shared.size += act.len();
+                shared.acts.push((act.clone(), over));
+                self.tell_team(team, Tell::Acted { act })
+            }
+            (Say::Hold { piece }, Some(id)) => {
+                if piece.as_ref().is_some_and(|p| p.len() > MOST_ID) {
+                    return Err(Closing(close::VIOLATION, "malformed message"));
+                }
+                let mut out = self.let_go(id);
+                let team = self.people.get(&id).and_then(|l| l.person.team);
+                if let (Some(piece), Some(team)) = (piece, team) {
+                    if let Some(shared) = self.teams.get_mut(&team) {
+                        if shared.held.get(&piece).is_none_or(|(_, since)| now.saturating_sub(*since) >= HOLD_MS) {
+                            shared.held.insert(piece, (id, now));
+                            out = self.tell_team(team, Tell::Held { held: self.held(team) });
+                        }
+                    }
+                }
+                out
             }
             (Say::Show { names }, _) if trainer => {
                 self.names = names;
@@ -484,7 +689,8 @@ impl Session {
                     self.follow = follow;
                     self.open_round(now);
                 }
-                let mut out = self.everyone(self.lead());
+                let mut out = if follow { Vec::new() } else { self.end_teams() };
+                out.extend(self.everyone(self.lead()));
                 out.extend(self.results().into_iter().flat_map(|r| self.everyone(r)));
                 out
             }
@@ -493,9 +699,12 @@ impl Session {
                 vec![(To::Trainers, self.class())]
             }
             (Say::Remove { person }, _) if trainer => {
-                self.people.remove(&person);
+                let mut out = self.let_go(person);
+                let team = self.people.remove(&person).and_then(|l| l.person.team);
                 self.whole.remove(&person);
-                vec![(To::Trainers, self.class())]
+                out.push((To::Trainers, self.class()));
+                out.extend(team.into_iter().flat_map(|t| self.tell_team(t, Tell::Mates { names: self.mates(t) })));
+                out
             }
             (Say::End, _) if trainer => {
                 self.over = true;
@@ -526,7 +735,7 @@ impl Session {
                 let id = self.next;
                 self.next += 1;
                 let key = if known { key.unwrap_or_default() } else { scormcraft_core::Id::new().to_string() };
-                self.people.insert(id, Learner { person: Person { id, name, here: true, slide: None, done: false }, key, known });
+                self.people.insert(id, Learner { person: Person { id, name, here: true, slide: None, done: false, team: None }, key, known });
                 id
             }
         };
@@ -542,6 +751,7 @@ impl Session {
         self.news = true;
         let mut out = vec![(To::Socket(socket), self.welcome(Some(id), name, key))];
         out.extend(self.results().map(|r| (To::Socket(socket), r)));
+        out.extend(self.take_in(id, socket));
         Ok(out)
     }
 
@@ -559,6 +769,11 @@ impl Session {
                     l.person.here = false;
                     self.news = true;
                 }
+                let mut out = self.let_go(id);
+                if let Some(team) = self.people.get(&id).and_then(|l| l.person.team) {
+                    out.extend(self.tell_team(team, Tell::Mates { names: self.mates(team) }));
+                }
+                return out;
             }
         }
         Vec::new()
@@ -576,8 +791,22 @@ impl Session {
         }
     }
 
-    /// What the trainer should hear by now.
+    /// What someone should hear by now.
     pub fn tick(&mut self, now: u64) -> Vec<Out> {
+        let mut out = Vec::new();
+        for team in self.teams.keys().copied().collect::<Vec<_>>() {
+            let Some(shared) = self.teams.get_mut(&team) else { continue };
+            let before = shared.held.len();
+            shared.held.retain(|_, (_, since)| now.saturating_sub(*since) < HOLD_MS);
+            if shared.held.len() != before {
+                out.extend(self.tell_team(team, Tell::Held { held: self.held(team) }));
+            }
+        }
+        out.extend(self.news_for_trainer(now));
+        out
+    }
+
+    fn news_for_trainer(&mut self, now: u64) -> Vec<Out> {
         if !self.news || now.saturating_sub(self.told) < NEWS_MS || !self.led() {
             return Vec::new();
         }
@@ -602,6 +831,97 @@ mod tests {
     fn class(s: &Session) -> Vec<Person> {
         let Tell::Class { people, .. } = s.class() else { unreachable!() };
         people
+    }
+
+    fn act(act: &str, piece: Option<&str>, over: Option<&str>) -> Say {
+        Say::Act { act: act.into(), piece: piece.map(Into::into), over: over.map(Into::into) }
+    }
+
+    fn team_of(s: &Session, person: u32) -> Team {
+        match s.team(s.people[&person].person.team.unwrap()) {
+            Tell::Team { team: Some(t) } => t,
+            other => panic!("{other:?}"),
+        }
+    }
+
+    /// A trainer (1) on a slide, and five learners (2 to 6, people 1 to 5) in two teams.
+    fn in_teams() -> Session {
+        let mut s = Session::new("ABC234", 0);
+        s.open(1, Role::Trainer, 0).unwrap();
+        for socket in 2..7 {
+            join(&mut s, socket, &format!("L{socket}"), None).unwrap();
+        }
+        s.hear(1, Say::Teams { size: 2 }, 0).unwrap();
+        assert!(s.teams.is_empty(), "there is no slide yet");
+        s.hear(1, at("s1", false), 0).unwrap();
+        s.hear(1, Say::Teams { size: 2 }, 0).unwrap();
+        s
+    }
+
+    #[test]
+    fn a_team_does_everything_together_and_in_one_order() {
+        let mut s = in_teams();
+        assert_eq!((team_of(&s, 1).names, team_of(&s, 2).names), (vec!["L2".into(), "L4".into(), "L6".into()], vec!["L3".to_owned(), "L5".into()]));
+        // To everyone in the team, whoever did it included, and to nobody else.
+        let to: Vec<To> = s.hear(4, act("a", None, None), 0).unwrap().into_iter().map(|(to, _)| to).collect();
+        assert_eq!(to, [To::Socket(2), To::Socket(4), To::Socket(6)]);
+        s.hear(2, act("b1", None, Some("slider")), 0).unwrap();
+        s.hear(2, act("b2", None, Some("slider")), 0).unwrap();
+        assert_eq!((team_of(&s, 1).acts, team_of(&s, 2).acts.len()), (vec!["a".to_owned(), "b2".into()], 0));
+        assert!(s.hear(2, act(&"x".repeat(MOST_ACT + 1), None, None), 0).is_err());
+
+        // Someone who comes late gets the smaller team, with all it has done.
+        join(&mut s, 7, "L7", None).unwrap();
+        assert_eq!(team_of(&s, 6).names, ["L3", "L5", "L7"]);
+        // Someone who comes back gets it all again, and the others the names.
+        let (_, key) = join(&mut s, 8, "L8", None).unwrap();
+        let team = s.people[&7].person.team.unwrap();
+        assert!(s.close(8, 0).iter().all(|(_, t)| matches!(t, Tell::Mates { .. })));
+        s.open(9, Role::Guest, 0).unwrap();
+        let out = s.hear(9, Say::Join { name: String::new(), key: Some(key) }, 0).unwrap();
+        assert!(out.iter().any(|(to, t)| *to == To::Socket(9) && matches!(t, Tell::Team { team: Some(t) } if t.number == team)));
+        assert!(out.iter().all(|(to, t)| *to == To::Socket(9) || matches!(t, Tell::Mates { .. })));
+        // The trainer's page loaded again asks nothing of the class.
+        assert_eq!(ask(&mut s, "s1", "q1", 0), []);
+        // The trainer moves on: that was it, and a late act does nothing.
+        let out = s.hear(1, at("s2", false), 0).unwrap();
+        assert!(out.contains(&(To::Learners, Tell::Team { team: None })));
+        assert_eq!(s.hear(2, act("c", None, None), 0), Ok(vec![]));
+        assert!(s.hear(2, Say::Teams { size: 2 }, 0).is_err(), "only the trainer makes teams");
+    }
+
+    #[test]
+    fn everything_a_team_is_told_can_be_sent() {
+        let mut s = in_teams();
+        let mut told = s.make_teams(2);
+        told.extend(s.hear(2, Say::Hold { piece: Some("p".into()) }, 0).unwrap());
+        told.extend(s.hear(2, act("a", Some("p"), None), 0).unwrap());
+        told.extend(s.close(4, 0));
+        told.push((To::Trainers, s.class()));
+        told.extend(s.end_teams());
+        for (_, tell) in told {
+            let text = serde_json::to_string(&tell).unwrap_or_else(|e| panic!("{tell:?}: {e}"));
+            assert_eq!(serde_json::from_str::<Tell>(&text).unwrap(), tell);
+        }
+    }
+
+    #[test]
+    fn a_piece_someone_moves_is_theirs() {
+        let mut s = in_teams();
+        let hold = |p: &str| Say::Hold { piece: Some(p.into()) };
+        let held = |s: &Session| s.held(1).into_iter().map(|h| (h.piece, h.name)).collect::<Vec<_>>();
+        assert_eq!(s.hear(2, hold("p"), 0).unwrap().len(), 3);
+        s.hear(4, hold("p"), 1).unwrap();
+        assert_eq!(held(&s), [("p".into(), "L2".into())]);
+        assert_eq!(s.hear(4, act("p to 1", Some("p"), None), 2), Ok(vec![]));
+        assert_eq!(s.hear(2, act("p to 2", Some("p"), None), 3).unwrap().len(), 3);
+        // Another piece instead, gone from the room, or forgotten: free again.
+        s.hear(2, hold("q"), 4).unwrap();
+        s.hear(4, hold("p"), 5).unwrap();
+        assert_eq!(held(&s), [("p".into(), "L4".into()), ("q".into(), "L2".into())]);
+        s.close(4, 6);
+        assert_eq!(held(&s), [("q".into(), "L2".into())]);
+        assert!(s.tick(4 + HOLD_MS).iter().any(|(_, t)| *t == Tell::Held { held: vec![] }));
     }
 
     fn answer(q: &str, picks: &[u8], right: bool) -> Say {

@@ -177,11 +177,11 @@ fn QuestionView(question: Question) -> Element {
         QuestionKind::FillInBlank { accepted_answers, .. } => rsx! {
             TextInput { right: reveal.then(|| accepted_answers.first().map(|a| a.value.clone())).flatten(), on_answer }
         },
-        QuestionKind::Matching { pairs } => rsx! { MatchingInputs { pairs: pairs.clone(), reveal, on_answer } },
+        QuestionKind::Matching { pairs } => rsx! { MatchingInputs { id: qid.to_string(), pairs: pairs.clone(), reveal, on_answer } },
         QuestionKind::DragDrop { items, zones } => {
-            rsx! { PlacementInputs { items: items.clone(), zones: zones.clone(), reveal, on_answer } }
+            rsx! { PlacementInputs { id: qid.to_string(), items: items.clone(), zones: zones.clone(), reveal, on_answer } }
         }
-        QuestionKind::Sequence { steps } => rsx! { SequenceInputs { steps: steps.clone(), reveal, on_answer } },
+        QuestionKind::Sequence { steps } => rsx! { SequenceInputs { id: qid.to_string(), steps: steps.clone(), reveal, on_answer } },
     };
 
     let kind = question.kind.clone();
@@ -298,7 +298,7 @@ fn TextInput(right: Option<String>, on_answer: EventHandler<Answer>) -> Element 
 
 /// A matching question: each answer is a tile, each term a slot for one.
 #[component]
-fn MatchingInputs(pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
+fn MatchingInputs(id: String, pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
     let ctl = use_context::<Ctl>();
     let tiles: Vec<Tile> = shuffled(&pairs, |p| &p.id).into_iter().map(|p| Tile { key: p.id.to_string(), label: ctl.text(&p.matches) }).collect();
     let places: Vec<Place> = pairs
@@ -307,6 +307,7 @@ fn MatchingInputs(pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<A
         .collect();
     rsx! {
         Board {
+            id,
             tiles,
             places,
             single: true,
@@ -320,7 +321,7 @@ fn MatchingInputs(pairs: Vec<MatchPair>, reveal: bool, on_answer: EventHandler<A
 
 /// A sequence question: each step is a tile, each position a slot for one.
 #[component]
-fn SequenceInputs(steps: Vec<SequenceStep>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
+fn SequenceInputs(id: String, steps: Vec<SequenceStep>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
     let ctl = use_context::<Ctl>();
     let tiles: Vec<Tile> = shuffled(&steps, |s| &s.id).into_iter().map(|s| Tile { key: s.id.to_string(), label: ctl.text(&s.text) }).collect();
     let places: Vec<Place> = steps
@@ -331,6 +332,7 @@ fn SequenceInputs(steps: Vec<SequenceStep>, reveal: bool, on_answer: EventHandle
     rsx! {
         div { class: "scormcraft-sequence",
             Board {
+                id,
                 tiles,
                 places,
                 single: true,
@@ -363,7 +365,7 @@ fn shuffled<T>(parts: &[T], id: impl Fn(&T) -> &Id) -> Vec<&T> {
 /// A drag-and-drop question: each item is a tile, each zone takes any
 /// number of them.
 #[component]
-fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
+fn PlacementInputs(id: String, items: Vec<DragItem>, zones: Vec<DropZone>, reveal: bool, on_answer: EventHandler<Answer>) -> Element {
     let ctl = use_context::<Ctl>();
     let tiles: Vec<Tile> = items.iter().map(|i| Tile { key: i.id.to_string(), label: ctl.text(&i.label) }).collect();
     let belongs = |z: &DropZone| items.iter().filter(|i| i.zone == z.id).map(|i| ctl.text(&i.label)).collect::<Vec<_>>().join(", ");
@@ -373,6 +375,7 @@ fn PlacementInputs(items: Vec<DragItem>, zones: Vec<DropZone>, reveal: bool, on_
         .collect();
     rsx! {
         Board {
+            id,
             tiles,
             places,
             single: false,

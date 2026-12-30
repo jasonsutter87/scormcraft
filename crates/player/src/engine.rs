@@ -126,6 +126,9 @@ pub enum Input {
     /// Go where the trainer of a live session is. No rule of the course stops
     /// it, and nothing on the slide it leaves can take it elsewhere.
     Follow { slide_id: Id },
+    /// Begin the slide as if it had never been seen, for a team that does it
+    /// together. What was answered on it stands.
+    Afresh { slide_id: Id },
     /// Go back from that review to the slide the question is on.
     ReturnFromReview,
     /// The learner turned subtitles on or off.
@@ -755,6 +758,27 @@ impl Player {
                         self.remember_layers();
                         self.enter(pos, 0, &mut fx, &mut queue);
                     }
+                }
+                None => fx.push(Effect::Refused { reason: Refusal::UnknownTarget }),
+            },
+            Input::Afresh { slide_id } => match self.outline.position(&slide_id) {
+                Some(pos) => {
+                    self.state.started = true;
+                    self.close_lightbox(&mut fx);
+                    fx.push(Effect::SlideExited { slide_id: self.current_slide().id().clone() });
+                    if self.state.position != pos {
+                        self.state.history.push(self.state.position);
+                        self.remember_layers();
+                    }
+                    let slide = self.slide_at(pos).clone();
+                    for layer in &slide.base.layers {
+                        self.state.layer_memory.remove(&layer.id);
+                    }
+                    for b in slide.all_blocks() {
+                        self.state.block_states.remove(b.id());
+                        self.state.classes.remove(b.id());
+                    }
+                    self.enter(pos, 0, &mut fx, &mut queue);
                 }
                 None => fx.push(Effect::Refused { reason: Refusal::UnknownTarget }),
             },

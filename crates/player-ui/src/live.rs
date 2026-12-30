@@ -6,6 +6,7 @@
 //! [`use_live`], and what shows of it in [`LiveBar`].
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::rc::Rc;
 
 use dioxus::prelude::*;
@@ -13,12 +14,14 @@ use scormcraft_core::Id;
 use scormcraft_core::schema::{Question, QuestionKind};
 use scormcraft_player::grade::grade_question;
 use scormcraft_player::{Answer, Input};
-use scormcraft_session::{close, Person, Results, Round, Say, Tell, MOST_NAME};
+use scormcraft_session::{close, Hold, Person, Results, Round, Say, Team, Tell, MAX_MESSAGE, MOST_ACT, MOST_IN_TEAM, MOST_NAME};
+use serde::{Deserialize, Serialize};
 use web_sys::wasm_bindgen::closure::Closure;
 use web_sys::wasm_bindgen::JsCast;
 use web_sys::{CloseEvent, MessageEvent, WebSocket};
 
 use crate::app::Ctl;
+use crate::board::{put, Placed};
 use crate::chrome::activation_stays_here;
 use crate::dialog::Dialog;
 use crate::i18n::{mark, tr};
@@ -73,6 +76,74 @@ struct Held {
     graded: bool,
 }
 
+/// What one of a team did, for all of their players to do.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Act {
+    /// The slide it was done on. A player that is elsewhere goes there first.
+    slide: Id,
+    /// Which page did it, and its how manieth it was.
+    from: u32,
+    n: u32,
+    what: What,
+}
+
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+enum What {
+    Input(Input),
+    /// A tile on a question's board, put in a place or back in the list.
+    Place { board: String, tile: String, place: Option<String>, single: bool },
+    /// Another try at a question.
+    Again { question: Id },
+}
+
+/// Whether a team does this together. The rest is each player's own: time,
+/// what the pointer is over, how loud it is.
+fn together(input: &Input) -> bool {
+    matches!(
+        input,
+        Input::Next
+            | Input::Prev
+            | Input::GoToSlide { .. }
+            | Input::Click { .. }
+            | Input::DragDrop { .. }
+            | Input::KeyPress { .. }
+            | Input::Swipe { .. }
+            | Input::Submit { .. }
+            | Input::SubmitSet { .. }
+            | Input::SetVariable { .. }
+            | Input::Retry
+            | Input::Remediate { .. }
+            | Input::ReturnFromReview
+            | Input::CloseLayer { .. }
+            | Input::CloseLightbox
+    )
+}
+
+/// The team as this player shows it.
+#[derive(Debug, Clone, PartialEq)]
+struct Mine {
+    number: u32,
+    names: Vec<String>,
+}
+
+enum Todo {
+    /// The team begins on the class's slide, or this player begins again.
+    Afresh { turn: u32 },
+    Act(String),
+}
+
+/// How far this player has come with what the team did.
+#[derive(Default)]
+struct Done {
+    turn: u32,
+    /// Answers given to the engine in this turn, and still to be passed over
+    /// because it has them.
+    submitted: usize,
+    skip: usize,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct Live {
     url: Signal<String>,
@@ -89,6 +160,22 @@ pub(crate) struct Live {
     answered: Signal<usize>,
     held: Signal<Option<Held>>,
     results: Signal<Option<Results>>,
+    /// Whether the class is in teams, for the trainer.
+    teams: Signal<bool>,
+    team: Signal<Option<Mine>>,
+    pieces: Signal<Vec<Hold>>,
+    holding: Signal<bool>,
+    todo: Signal<Vec<Todo>>,
+    done: Signal<Done>,
+    /// The team's boards, by question.
+    boards: Signal<BTreeMap<String, Placed>>,
+    /// This page, how much it has sent, and the last change of a control,
+    /// which waits a little for the next one.
+    page: u32,
+    sent: Signal<u32>,
+    moving: Signal<Option<(String, Act)>>,
+    /// The control changed last here, and in which act.
+    moved: Signal<(String, u32)>,
     locked: Signal<bool>,
     socket: Signal<Option<WebSocket>>,
 }
@@ -148,7 +235,8 @@ fn closed(code: u16, before: Phase) -> Phase {
 impl Live {
     fn say(&self, what: &Say) {
         if let (Some(ws), Ok(text)) = (&*self.socket.peek(), serde_json::to_string(what)) {
-            if ws.ready_state() == WebSocket::OPEN {
+            // The server hangs up on a longer one.
+            if text.len() <= MAX_MESSAGE && ws.ready_state() == WebSocket::OPEN {
                 let _ = ws.send_with_str(&text);
             }
         }
@@ -166,11 +254,28 @@ impl Live {
                 self.key.set(Some(key).filter(|k| !k.is_empty()));
                 self.locked.set(locked);
                 self.lead.set(Lead { slide, follow, led, round });
+                self.team.set(None);
                 self.phase.set(Phase::In);
             }
             Tell::Lead { slide, follow, led, round } => self.lead.set(Lead { slide, follow, led, round }),
             Tell::Results(r) => self.results.set(Some(r)),
-            Tell::Class { people, locked, answered, round } => {
+            Tell::Team { team: Some(Team { number, turn, names, acts, held }) } => {
+                self.team.set(Some(Mine { number, names }));
+                self.pieces.set(held);
+                self.boards.set(BTreeMap::new());
+                self.todo.set(std::iter::once(Todo::Afresh { turn }).chain(acts.into_iter().map(Todo::Act)).collect());
+            }
+            Tell::Team { team: None } => {
+                self.team.set(None);
+                self.pieces.set(Vec::new());
+                self.boards.set(BTreeMap::new());
+                self.todo.set(Vec::new());
+            }
+            Tell::Mates { names } => self.team.with_mut(|t| t.iter_mut().for_each(|t| t.names.clone_from(&names))),
+            Tell::Acted { act } => self.todo.push(Todo::Act(act)),
+            Tell::Held { held } => self.pieces.set(held),
+            Tell::Class { people, locked, answered, round, teams } => {
+                self.teams.set(teams);
                 if self.lead.peek().round != round {
                     self.lead.with_mut(|l| l.round = round);
                 }
@@ -193,8 +298,13 @@ impl Live {
             let wire = Wire::open(&url, &events);
             self.socket.set(wire.as_ref().map(|w| w.ws.clone()));
             let mut ended = wire.is_none().then_some(0);
+            let mut looks = 0u32;
             while ended.is_none() {
                 scormcraft_platform::sleep(LOOK_MS).await;
+                looks += 1;
+                if looks.is_multiple_of(4) {
+                    self.send_moving();
+                }
                 let come: Vec<Event> = events.borrow_mut().drain(..).collect();
                 for e in come {
                     match e {
@@ -224,6 +334,167 @@ impl Live {
         }
     }
 
+    /// Whether what this learner does is the team's.
+    pub(crate) fn in_team(&self) -> bool {
+        !self.trainer && self.team.read().is_some() && matches!((self.phase)(), Phase::In | Phase::Lost)
+    }
+
+    fn act(mut self, ctl: Ctl, what: What) -> Act {
+        self.sent += 1;
+        Act { slide: ctl.engine.peek().current_slide().id().clone(), from: self.page, n: *self.sent.peek(), what }
+    }
+
+    fn send_act(&self, act: &Act, piece: Option<String>, over: Option<String>) {
+        if let Ok(act) = serde_json::to_string(act) {
+            if act.len() <= MOST_ACT {
+                self.say(&Say::Act { act, piece, over });
+            }
+        }
+    }
+
+    fn send_moving(mut self) {
+        if self.moving.peek().is_some() {
+            if let Some((over, act)) = self.moving.take() {
+                self.send_act(&act, None, Some(over));
+            }
+        }
+    }
+
+    /// Give this to the whole team, if it is for them. It happens here, too,
+    /// when it comes back.
+    pub(crate) fn share(mut self, ctl: Ctl, input: &Input) -> bool {
+        if !self.in_team() {
+            return false;
+        }
+        match input {
+            Input::PointerDown { block_id } => self.hold_piece(Some(block_id.to_string())),
+            Input::PointerUp { .. } => self.hold_piece(None),
+            _ => {}
+        }
+        if !together(input) {
+            return false;
+        }
+        if let Input::Submit { id, answer } = input {
+            // An unfinished answer is this learner's own mistake.
+            let whole = ctl.engine.peek().slide_questions().iter().find(|q| &q.base.id == id).is_none_or(|q| grade_question(q, answer).is_ok());
+            if !whole {
+                return false;
+            }
+        }
+        let act = self.act(ctl, What::Input(input.clone()));
+        if let Input::SetVariable { variable_id, .. } = input {
+            // A slider or a text box: it can't wait to be told where it is.
+            let over = variable_id.to_string();
+            if self.moving.peek().as_ref().is_some_and(|(o, _)| *o != over) {
+                self.send_moving();
+            }
+            self.moved.set((over.clone(), act.n));
+            self.moving.set(Some((over, act)));
+            return false;
+        }
+        self.send_moving();
+        let piece = match input {
+            Input::Click { block_id } => Some(block_id.to_string()),
+            Input::DragDrop { source_id, .. } => Some(source_id.to_string()),
+            _ => None,
+        };
+        self.send_act(&act, piece, None);
+        true
+    }
+
+    pub(crate) fn place(self, ctl: Ctl, board: &str, tile: &str, place: Option<String>, single: bool) {
+        let act = self.act(ctl, What::Place { board: board.into(), tile: tile.into(), place, single });
+        self.send_act(&act, Some(tile.to_owned()), None);
+        self.hold_piece(None);
+    }
+
+    pub(crate) fn again(self, ctl: Ctl, question: &Id) {
+        let act = self.act(ctl, What::Again { question: question.clone() });
+        self.send_act(&act, None, None);
+    }
+
+    /// Say which piece this learner is moving, so that nobody else does.
+    pub(crate) fn hold_piece(mut self, piece: Option<String>) {
+        if self.in_team() && (piece.is_some() || *self.holding.peek()) {
+            self.holding.set(piece.is_some());
+            self.say(&Say::Hold { piece });
+        }
+    }
+
+    /// Who else is moving a piece.
+    pub(crate) fn holder(&self, piece: &str) -> Option<String> {
+        let me = self.name.read();
+        self.pieces.read().iter().find(|h| h.piece == piece && h.name != *me).map(|h| h.name.clone())
+    }
+
+    /// Where the team has put the tiles of a board.
+    pub(crate) fn board(&self, question: &str) -> Placed {
+        self.boards.read().get(question).cloned().unwrap_or_default()
+    }
+
+    /// Do what the team has done since this player last looked.
+    fn catch_up(mut self, ctl: Ctl) {
+        let todo = self.todo.take();
+        for t in todo {
+            match t {
+                Todo::Afresh { turn } => {
+                    self.done.with_mut(|d| {
+                        let again = d.turn == turn;
+                        *d = Done { turn, submitted: if again { d.submitted } else { 0 }, skip: if again { d.submitted } else { 0 } };
+                    });
+                    let slide = self.lead.peek().slide.clone().and_then(|s| Id::try_from(s).ok());
+                    if let Some(slide_id) = slide {
+                        ctl.send_now(Input::Afresh { slide_id });
+                    }
+                    let questions: Vec<Id> = ctl.engine.peek().slide_questions().iter().map(|q| q.base.id.clone()).collect();
+                    questions.iter().for_each(|q| ctl.clear(q));
+                }
+                Todo::Act(text) => {
+                    if let Ok(act) = serde_json::from_str::<Act>(&text) {
+                        self.do_act(ctl, act);
+                    }
+                }
+            }
+        }
+    }
+
+    fn do_act(mut self, ctl: Ctl, act: Act) {
+        let elsewhere = {
+            let e = ctl.engine.peek();
+            e.current_slide().id() != &act.slide && e.place().id() != &act.slide
+        };
+        if elsewhere {
+            ctl.send_now(Input::Follow { slide_id: act.slide });
+        }
+        match act.what {
+            What::Input(Input::SetVariable { variable_id, value }) => {
+                // It was done here at once; only one from before it is late.
+                let newer = act.from == self.page && self.moved.peek().0 == variable_id.as_str() && self.moved.peek().1 > act.n;
+                if !newer && ctl.engine.peek().state().variables.get(&variable_id) != Some(&value) {
+                    ctl.send_now(Input::SetVariable { variable_id, value });
+                }
+            }
+            What::Input(input) if together(&input) => {
+                if matches!(input, Input::Submit { .. } | Input::SubmitSet { .. }) {
+                    if self.done.peek().skip > 0 {
+                        self.done.with_mut(|d| d.skip -= 1);
+                        return;
+                    }
+                    self.done.with_mut(|d| d.submitted += 1);
+                }
+                ctl.send_now(input);
+            }
+            What::Input(_) => {}
+            What::Place { board, tile, place, single } => self.boards.with_mut(|b| put(b.entry(board).or_default(), &tile, place.as_deref(), single)),
+            What::Again { question } => {
+                self.boards.with_mut(|b| b.remove(question.as_str()));
+                ctl.clear(&question);
+                let mut open = ctl.feedback_open;
+                open.set(false);
+            }
+        }
+    }
+
     /// The round this learner is in.
     fn round(&self) -> Option<Round> {
         self.lead.read().round.clone().filter(|_| self.follows())
@@ -246,7 +517,8 @@ impl Live {
             return true;
         }
         let Ok(grade) = grade_question(question, answer) else { return false };
-        let answer_text = serde_json::to_string(answer).unwrap_or_default();
+        // One that is too long isn't kept for a page that is loaded again.
+        let answer_text = serde_json::to_string(answer).ok().filter(|a| a.len() <= MOST_ACT).unwrap_or_default();
         self.say(&Say::Answer { question: id.to_owned(), picks: picks(question, answer), right: grade.correct, answer: answer_text });
         self.held.set(Some(Held { question: id.to_owned(), answer: answer.clone(), graded: false }));
         true
@@ -289,6 +561,17 @@ pub(crate) fn use_session(start: Option<LiveStart>) {
         answered: use_signal(|| 0),
         held: use_signal(|| None),
         results: use_signal(|| None),
+        teams: use_signal(|| false),
+        team: use_signal(|| None),
+        pieces: use_signal(Vec::new),
+        holding: use_signal(|| false),
+        todo: use_signal(Vec::new),
+        done: use_signal(Done::default),
+        boards: use_signal(BTreeMap::new),
+        page: use_hook(|| (scormcraft_platform::random() * f64::from(u32::MAX)) as u32),
+        sent: use_signal(|| 0),
+        moving: use_signal(|| None),
+        moved: use_signal(Default::default),
         locked: use_signal(|| false),
         socket: use_signal(|| None),
     };
@@ -338,7 +621,7 @@ pub(crate) fn use_live(ctl: Ctl) {
     });
     use_effect(move || {
         let Some(live) = live else { return };
-        let (held, slide) = (live.follows(), live.lead.read().slide.clone());
+        let (held, slide) = (live.follows() && !live.in_team(), live.lead.read().slide.clone());
         // The results are out, or the class moves on: now it counts.
         let mut kept = live.held;
         let waiting = kept.read().clone().filter(|h| !h.graded && live.round().is_none_or(|r| r.shown || r.question != h.question));
@@ -359,6 +642,9 @@ pub(crate) fn use_live(ctl: Ctl) {
         }
         if let Some(slide_id) = slide.filter(|_| held || new).and_then(|s| Id::try_from(s).ok()) {
             ctl.send(Input::Follow { slide_id });
+        }
+        if !live.todo.read().is_empty() {
+            live.catch_up(ctl);
         }
     });
 }
@@ -442,6 +728,14 @@ fn LearnerBar(live: Live) -> Element {
     let lead = live.lead.read().clone();
     let held = live.follows();
     let given = live.round().is_some_and(|r| !r.shown && live.held.read().as_ref().is_some_and(|h| h.question == r.question));
+    let team = live.team.read().clone().filter(|_| live.in_team());
+    // Someone else's pieces can be seen, but not moved.
+    let theirs: Vec<Hold> = live.pieces.read().iter().filter(|h| team.is_some() && live.holder(&h.piece).is_some()).cloned().collect();
+    let kept: String = theirs
+        .iter()
+        .filter(|h| h.piece.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+        .map(|h| format!(".scormcraft-stage [data-id=\"{}\"]{{outline:3px dashed var(--scormcraft-accent);outline-offset:3px;pointer-events:none}}", h.piece))
+        .collect();
     let text = match phase {
         Phase::Over(why) => tr(why),
         Phase::In if held && lead.slide.is_none() => tr("Waiting for your trainer."),
@@ -453,8 +747,16 @@ fn LearnerBar(live: Live) -> Element {
     let apart = (phase == Phase::In && !held && lead.slide.as_deref() != Some(ctl.engine.read().place().id().as_str())).then_some(lead.slide).flatten();
     rsx! {
         div { class: "scormcraft-live", role: "region", "aria-label": tr("Live session"), onkeydown: activation_stays_here,
-            span { role: "status", "{text}" }
-            if let Some(slide) = apart {
+            if let (Some(t), Phase::In) = (&team, phase) {
+                style { "{kept}" }
+                span { role: "status", {trf!("Team {number}: {names}. You all work on the same slide.", number = t.number, names = t.names.join(", "))} }
+                for h in theirs.iter() {
+                    span { key: "{h.piece}", class: "scormcraft-live-holder", {trf!("{name} is moving something.", name = h.name)} }
+                }
+            } else {
+                span { role: "status", "{text}" }
+            }
+            if let Some(slide) = apart.filter(|_| team.is_none()) {
                 button {
                     r#type: "button",
                     class: "scormcraft-live-button",
@@ -478,6 +780,8 @@ fn TrainerBar(live: Live) -> Element {
     let ctl = use_context::<Ctl>();
     let mut listed = use_signal(|| false);
     let mut ending = use_signal(|| false);
+    let mut teaming = use_signal(|| false);
+    let mut size = use_signal(|| 3u8);
     let phase = (live.phase)();
     if let Phase::Over(why) = phase {
         return rsx! {
@@ -516,6 +820,32 @@ fn TrainerBar(live: Live) -> Element {
                     },
                     None => rsx! {},
                 }
+                if (live.teams)() {
+                    button { r#type: "button", class: "scormcraft-live-button", onclick: move |_| live.say(&Say::Teams { size: 0 }), {tr("End the teams")} }
+                } else if teaming() {
+                    label { class: "scormcraft-live-size",
+                        {tr("People in a team")}
+                        input {
+                            r#type: "number",
+                            min: "2",
+                            max: "{MOST_IN_TEAM}",
+                            value: "{size}",
+                            oninput: move |e| if let Ok(n) = e.value().parse::<u8>() { size.set(n) },
+                        }
+                    }
+                    button {
+                        r#type: "button",
+                        class: "scormcraft-live-button main",
+                        onclick: move |_| {
+                            live.say(&Say::Teams { size: (*size.peek()).clamp(2, MOST_IN_TEAM) });
+                            teaming.set(false);
+                        },
+                        {tr("Start")}
+                    }
+                    button { r#type: "button", class: "scormcraft-live-button", onclick: move |_| teaming.set(false), {tr("Cancel")} }
+                } else if follow {
+                    button { r#type: "button", class: "scormcraft-live-button", onclick: move |_| teaming.set(true), {tr("Make teams")} }
+                }
                 button { r#type: "button", class: "scormcraft-live-button", onclick: move |_| live.say(&Say::Lead { follow: !follow }),
                     if follow { {tr("Let learners look around")} } else { {tr("Bring everyone back")} }
                 }
@@ -539,6 +869,9 @@ fn TrainerBar(live: Live) -> Element {
                     for p in class.iter().cloned() {
                         li { key: "{p.id}", class: if !p.here { "away" },
                             span { "{p.name}" }
+                            if let Some(n) = p.team {
+                                span { class: "scormcraft-live-where", {trf!("Team {number}", number = n)} }
+                            }
                             span { class: "scormcraft-live-where", {whereabouts(&ctl, &p)} }
                             button {
                                 r#type: "button",
@@ -636,6 +969,16 @@ fn whereabouts(ctl: &Ctl, p: &Person) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_teammate_cannot_do_what_no_learner_can() {
+        let id = Id::new();
+        for own in [Input::Tick { ms: 1e9 }, Input::Follow { slide_id: id.clone() }, Input::Start, Input::Afresh { slide_id: id.clone() }, Input::MediaEnded { block_id: id.clone() }] {
+            assert!(!together(&own), "{own:?}");
+        }
+        let act = Act { slide: id.clone(), from: 1, n: 2, what: What::Input(Input::Click { block_id: id }) };
+        assert_eq!(serde_json::from_str::<Act>(&serde_json::to_string(&act).unwrap()).unwrap(), act);
+    }
 
     #[test]
     fn picks_are_places_in_the_course() {
