@@ -80,6 +80,8 @@ pub struct Limits {
     /// Times one user joins a course's live room. A newcomer is sent all that
     /// isn't saved yet.
     pub live_per_user: Rate,
+    /// Codes of live sessions tried from one address that weren't one.
+    pub wrong_code_per_ip: Rate,
     /// Files uploaded by one user (single files; imports have their own limit).
     pub upload_per_user: Rate,
     /// Requests to one review link's page, media and comments. Each one reads
@@ -129,6 +131,7 @@ impl Default for Limits {
             sending_per_user: 2,
             usage_per_user: Rate::new(120, MINUTE),
             live_per_user: Rate::new(60, MINUTE),
+            wrong_code_per_ip: Rate::new(30, MINUTE),
             upload_per_user: Rate::new(60, MINUTE),
             review_view_per_link: Rate::new(120, MINUTE),
             review_view_per_ip: Rate::new(240, MINUTE),
@@ -248,6 +251,7 @@ pub struct Limiters {
     import_user: Limiter,
     usage_user: Limiter,
     live_user: Limiter,
+    pub code_ip: Limiter,
     sending: PerKey,
     exporting: PerKey,
     /// Looks for files in use, one at a time in each organisation.
@@ -343,6 +347,7 @@ impl Limiters {
             import_user: Limiter::new(l.import_per_user),
             usage_user: Limiter::new(l.usage_per_user),
             live_user: Limiter::new(l.live_per_user),
+            code_ip: Limiter::new(l.wrong_code_per_ip),
             sending: PerKey::new(l.sending_per_user),
             exporting: PerKey::new(1),
             looking: Mutex::default(),

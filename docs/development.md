@@ -90,7 +90,7 @@ none: one person, one computer. Review works differently in each (see [Review](#
 | `SCORMCRAFT_HEADER_TIMEOUT_SECS` | `15` | longest a client may take to send a request's headers; also how long an idle connection is kept between requests |
 | `SCORMCRAFT_BODY_TIMEOUT_SECS` | `30` | longest a request body may go without sending anything (a large upload on a slow link is fine: the clock restarts on each chunk); `0` turns it off |
 | `SCORMCRAFT_MAX_CONNECTIONS` | `512` | connections open at once; more wait to be accepted. Keep it below the process's open-file limit (`ulimit -n`, often 1024) |
-| `SCORMCRAFT_MAX_CONNECTIONS_PER_IP` | `64` (`0` with `SCORMCRAFT_TRUST_PROXY=1`) | connections one address may hold at once; `0` is no limit |
+| `SCORMCRAFT_MAX_CONNECTIONS_PER_IP` | `64` (`0` with `SCORMCRAFT_TRUST_PROXY=1`) | connections one address may hold at once; `0` is no limit. A class in a live session holds one for each learner, so raise it if more than 60 share an address |
 | `SCORMCRAFT_WRITE_TIMEOUT_SECS` | `30` | a client that stops reading its response for this long is disconnected |
 | `SCORMCRAFT_MIN_BODY_RATE` | `1024` | slowest accepted request body, bytes a second, after a 10 s allowance; `0` turns it off |
 | `SCORMCRAFT_REVISIONS_KEEP` | `100` | saved revisions kept per course; `0` keeps every one. Applies to the desktop app too |
@@ -384,6 +384,13 @@ the folder from any web host (or `python3 -m http.server`) and it works the same
 link-based review: an author or admin makes one link per reviewer in the
 Review pane (**Reviewers** tab), emailed if the server can send email. The
 reviewer needs no account, and comments arrive live.
+
+**On a self-hosted server: live training.** A trainer leads a class through a
+course that is shared by link ([live-training.md](live-training.md)). The rules
+are in `crates/session`, the connections in `apps/server/src/session.rs`, and
+the player's side in `crates/player-ui/src/live.rs`. Learners' pages are at
+`/play/{code}/`, the trainer's at `/play/{token}/`, and the address is all that
+says who someone is.
 
 **On a self-hosted server: sharing by link.** File > Export puts a course at
 `/play/{token}/` for anyone who has the address (`apps/server/src/publish.rs`).

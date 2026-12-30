@@ -5930,6 +5930,7 @@ dependencies = [
  "scormcraft-platform",
  "scormcraft-player",
  "scormcraft-render",
+ "scormcraft-session",
  "serde",
  "serde_json",
  "wasm-bindgen-futures",
@@ -6020,6 +6021,7 @@ dependencies = [
  "scormcraft-lti",
  "scormcraft-pptx",
  "scormcraft-scorm",
+ "scormcraft-session",
  "scormcraft-store",
  "scormcraft-story",
  "scormcraft-theme-packs",
@@ -6038,6 +6040,15 @@ dependencies = [
  "tracing-subscriber",
  "ureq",
  "zip",
+]
+
+[[package]]
+name = "scormcraft-session"
+version = "0.3.0"
+dependencies = [
+ "scormcraft-core",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]

@@ -313,6 +313,10 @@ pub async fn publication(tenant: &Id, course: &Id) -> ApiResult<scormcraft_api::
 }
 
 /// Share one saved version by link, the newest unless one is named.
+pub async fn start_session(tenant: &Id, course: &Id) -> ApiResult<scormcraft_api::SessionInfo> {
+    finish(req("POST", format!("{}/{course}/session", courses(tenant)))).await
+}
+
 pub async fn publish(tenant: &Id, course: &Id, revision: Option<u64>) -> ApiResult<scormcraft_api::PublicationState> {
     send_json("PUT", format!("{}/{course}/publication", courses(tenant)), &scormcraft_api::PublishRequest { revision }).await
 }
