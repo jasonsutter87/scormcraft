@@ -1,4 +1,4 @@
-import { test, expect, importCourse, sample, fixture, patiently } from './helpers';
+import { test, expect, greeting, importCourse, sample, fixture, patiently } from './helpers';
 import { request, Page } from '@playwright/test';
 import { execFileSync } from 'child_process';
 import { mkdtempSync, readFileSync, writeFileSync, existsSync } from 'fs';
@@ -98,6 +98,12 @@ test('an xAPI package reports to the LRS it was launched with, and resumes from 
   const second: Lrs = { statements: [], state: lrs.state, puts: 0 };
   await launch(again, pkg, second);
   await expect(again.getByText('2 / 12')).toBeVisible();
+});
+
+test('the course greets the learner its launch names', async ({ page }) => {
+  const pkg = await exportXapi(await importCourse(greeting()));
+  await launch(page, pkg, { statements: [], state: null, puts: 0 });
+  await expect(page.getByText('Hello Tess, or Tess Tester')).toBeVisible();
 });
 
 test('an LMS that launches with an older Tin Can actor and no activity id still gets statements an LRS accepts', async ({ page }) => {

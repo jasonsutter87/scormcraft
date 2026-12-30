@@ -124,9 +124,9 @@ fn stuck(course: &Course, slide: &Slide) -> bool {
 }
 
 /// Whether anything in the course can change a variable: a trigger, a slider
-/// or dial, or the quiz score.
+/// or dial, or the player itself (the quiz score, the learner's name).
 fn changes(course: &Course, var: &Id) -> bool {
-    if course.variables.iter().any(|v| &v.id == var && v.score().is_some()) {
+    if course.variables.iter().any(|v| &v.id == var && v.is_managed()) {
         return true;
     }
     let sets = |s: &Slide| {

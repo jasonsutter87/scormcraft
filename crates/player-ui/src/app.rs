@@ -1052,6 +1052,7 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
             None => Engine::new(course.clone(), seed),
         };
         engine.set_mobile_device(mobile_device());
+        engine.set_learner(session.as_ref().and_then(Lms::learner));
         if let Some(on) = liked.subtitles {
             engine.handle(Input::SetCaptions { on });
         }

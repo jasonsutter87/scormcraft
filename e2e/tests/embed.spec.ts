@@ -30,6 +30,7 @@ test.beforeEach(async () => {
   dir = mkdtempSync(join(tmpdir(), 'scormcraft-embed-'));
   cpSync('../sdk/embed', join(dir, 'app/embed'), { recursive: true });
   cpSync('../sdk/embed/frame', join(dir, 'courses'), { recursive: true });
+  cpSync('../sdk/embed/frame', join(dir, 'courses/v1'), { recursive: true });
   writeFileSync(join(dir, 'app/index.html'), '<!doctype html><html lang="en"><title>My app</title><h1>My app</h1><button id="open">Open</button><div id="card" style="width:900px;height:560px"></div>');
   app = await site(join(dir, 'app'));
   courses = await site(join(dir, 'courses'));
@@ -100,7 +101,7 @@ for (const format of ['scorm2004', 'scorm12', 'web']) {
     it = await open(page, { course: 'safety/', retake: true });
     await expect(it.getByText('1 / 3')).toBeVisible();
     const last = await page.evaluate(() => (window as any).course.close());
-    expect(last).toMatchObject({ completed: false, passed: null, attempt: 2, retake: true });
+    expect(last).toMatchObject({ completed: false, passed: null, attempt: 2, retake: true, best: { attempt: 1, passed: true, score: 100 } });
   });
 }
 
@@ -165,6 +166,13 @@ test('a package from another tool, in two parts, inside the page', async ({ page
   await expect(page.getByRole('dialog')).toHaveCount(0);
 });
 
+test('the frame works in any folder', async ({ page }) => {
+  otherPackage(join(dir, 'courses/v1/other'));
+  await page.goto(url(app));
+  const it = await open(page, { course: 'other/', frame: `${url(courses)}/v1/scormcraft-frame.html` });
+  await expect(it.locator('#who')).toHaveText('Tess Tester||hello|?lang=en');
+});
+
 test('what can’t be opened says so, and nothing outside the courses is', async ({ page }) => {
   otherPackage(join(dir, 'courses/other'));
   await page.goto(url(app));
@@ -181,6 +189,15 @@ test('what can’t be opened says so, and nothing outside the courses is', async
   await expect.poll(async () => (await told(page, 'error')).length).toBe(1);
   expect((await kept(page)).saves).toBe(0);
   await page.evaluate(() => (window as any).course.close());
+
+  // Nor is one it can't make sense of: text, or from a later version.
+  for (const record of ['"{}"', '{"format":2,"parts":{}}']) {
+    await page.evaluate((record) => { (window as any).kept = { record, saves: 0, told: [] }; }, record);
+    await open(page, { course: 'other/' });
+    await expect.poll(async () => (await told(page, 'error')).join()).toContain('The saved place can’t be read.');
+    expect((await kept(page)).saves).toBe(0);
+    await page.evaluate(() => (window as any).course.close());
+  }
 
   // Only the sites the frame names, when it names any.
   const file = join(dir, 'courses/scormcraft-frame.html');

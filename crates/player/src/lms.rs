@@ -196,6 +196,14 @@ pub const fn resume_elements(api: Api) -> (&'static str, &'static str) {
     }
 }
 
+/// The element that holds the learner's name.
+pub const fn name_element(api: Api) -> &'static str {
+    match api {
+        Api::Scorm12 => "cmi.core.student_name",
+        Api::Scorm2004 => "cmi.learner_name",
+    }
+}
+
 /// The API's calls, by name: initialize, finish, get, set, commit.
 pub const fn api_calls(api: Api) -> [&'static str; 5] {
     match api {

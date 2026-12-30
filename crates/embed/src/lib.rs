@@ -65,6 +65,32 @@ pub const MAX_SAVED: usize = 8 * 1024 * 1024;
 const FORMAT: u64 = 1;
 const MAX_PARTS: usize = 500;
 
+/// How one attempt went, in short.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+pub struct Attempt {
+    pub attempt: u64,
+    pub completed: bool,
+    pub passed: Option<bool>,
+    pub score: Option<f64>,
+}
+
+impl Attempt {
+    fn read(v: &Value) -> Option<Self> {
+        v.as_object()?;
+        Some(Self {
+            attempt: v.get("attempt").and_then(Value::as_u64).filter(|n| *n > 0).unwrap_or(1),
+            completed: v.get("completed") == Some(&Value::Bool(true)),
+            passed: v.get("passed").and_then(Value::as_bool),
+            score: v.get("score").and_then(Value::as_f64).map(|s| s.clamp(0.0, 100.0)),
+        })
+    }
+
+    /// Passed, else completed, else by score.
+    fn rank(&self) -> (bool, bool, f64) {
+        (self.passed == Some(true), self.completed, self.score.unwrap_or(-1.0))
+    }
+}
+
 /// What a learner's record comes to: `CourseResult` in the JavaScript package.
 ///
 /// It is the learner's browser that says so, in SCORM as here. Don't let
@@ -85,6 +111,9 @@ pub struct CourseResult {
     /// Every question answered right at once, in the first attempt. `None`
     /// when the course doesn't tell: only SCORMCraft's do.
     pub first_try: Option<bool>,
+    /// The best of all attempts, this one too: a retake doesn't take away that
+    /// a learner had passed.
+    pub best: Attempt,
 }
 
 /// What the app's `save` was given for one learner in one course. Keep its
@@ -137,14 +166,20 @@ impl Saved {
         let (judged, tries) = (bools("passed"), bools("firstTry"));
         let scores: Vec<f64> = parts.iter().filter_map(|p| Some(p.get("score")?.as_f64()?.clamp(0.0, 100.0))).collect();
         let seconds: f64 = parts.iter().filter_map(|p| p.get("seconds")?.as_f64()).filter(|s| *s > 0.0).sum();
+        let passed = if judged.contains(&false) { Some(false) } else { (!judged.is_empty() && (completed || all == 1)).then_some(true) };
+        let score = (!scores.is_empty()).then(|| (scores.iter().sum::<f64>() / scores.len() as f64 * 100.0).round() / 100.0);
+        let this = Attempt { attempt, completed, passed, score };
+        // The earlier one if they are alike.
+        let best = self.0.get("best").and_then(Attempt::read).filter(|b| b.rank() >= this.rank()).unwrap_or(this);
         CourseResult {
             completed,
-            passed: if judged.contains(&false) { Some(false) } else { (!judged.is_empty() && (completed || all == 1)).then_some(true) },
-            score: (!scores.is_empty()).then(|| (scores.iter().sum::<f64>() / scores.len() as f64 * 100.0).round() / 100.0),
+            passed,
+            score,
             seconds: seconds.round() as u64,
             attempt,
             retake: attempt > 1,
             first_try: (!tries.is_empty()).then(|| attempt == 1 && !tries.contains(&false)),
+            best,
         }
     }
 }
@@ -205,8 +240,9 @@ mod tests {
     fn the_frame_has_all_it_loads() {
         let names: Vec<&str> = FRAME.iter().map(|f| f.0).collect();
         for (_, _, text) in FRAME {
-            for part in text.split("from './").skip(1).chain(text.split("src=\"").skip(1)).chain(text.split("rel=\"stylesheet\" href=\"").skip(1)) {
+            for part in text.split("from '").skip(1).chain(text.split("src=\"").skip(1)).chain(text.split("rel=\"stylesheet\" href=\"").skip(1)) {
                 let name = part.split(['\'', '"']).next().unwrap();
+                let name = name.strip_prefix("./").unwrap_or(name);
                 assert!(names.contains(&name), "{name}");
             }
         }

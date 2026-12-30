@@ -227,13 +227,23 @@ fn readable(res: ApiResult<impl IntoResponse>) -> Response {
     res
 }
 
-/// Where the learner was: `null` on a first visit.
+#[derive(serde::Serialize)]
+struct LearnerPlace {
+    #[serde(flatten)]
+    progress: Option<LearnerProgress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+}
+
+/// Where the learner was, without a `state` on a first visit, and their name
+/// if the LMS told it: the course may greet them.
 pub async fn progress(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(token): Path<String>) -> Response {
     let read = async {
         s.limits.play(&ip)?;
         let session = learner(&s, &token).await?.ok_or(ApiError::NotFound)?;
         let p = s.db.lti_progress(&session).await?;
-        Ok(Json(p.map(|p| LearnerProgress { state: p.state, completed: p.completed, passed: p.passed, score: p.score })))
+        let progress = p.map(|p| LearnerProgress { state: p.state, completed: p.completed, passed: p.passed, score: p.score });
+        Ok(Json(LearnerPlace { progress, name: session.name }))
     };
     readable(read.await)
 }

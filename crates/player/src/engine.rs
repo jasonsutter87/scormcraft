@@ -61,6 +61,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::guard;
 use crate::grade::{grade_freeform, grade_question, Answer, Grade, GradeError};
+use crate::learner::Learner;
 use crate::interact::{builtin_action, clicked_state, shown_state, Pointer};
 use crate::route::{next_position, route, Outline};
 use crate::vars::Variables;
@@ -333,6 +334,8 @@ pub struct Suspended {
 
 pub struct Player {
     course: Arc<Course>,
+    /// Who the LMS says is learning. Asked for at each launch, so not saved.
+    learner: Option<Learner>,
     outline: Outline,
     state: PlayerState,
     /// Blocks the pointer is on. Follows the pointer, so it isn't saved.
@@ -467,6 +470,7 @@ impl Player {
             in_team: false,
             leads: false,
             feedback: None,
+            learner: None,
         };
         p.draw_pools();
         p.update_score_variables();
@@ -508,6 +512,22 @@ impl Player {
         p.arm_on_clock = p.state.started;
         p.update_score_variables();
         p
+    }
+
+    /// Say who is learning, before the course starts. Without a name the
+    /// learner's variables keep the author's words for that.
+    pub fn set_learner(&mut self, learner: Option<Learner>) {
+        self.learner = learner;
+        self.name_learner();
+    }
+
+    fn name_learner(&mut self) {
+        let Some(learner) = &self.learner else { return };
+        for v in &self.course.variables {
+            if let Some(which) = v.learner() {
+                self.state.variables.set_managed(&v.id, ScalarValue::String(learner.value(which).to_owned()));
+            }
+        }
     }
 
     pub fn state(&self) -> &PlayerState {
@@ -1689,6 +1709,7 @@ impl Player {
     fn restart_course(&mut self, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
         self.state.variables = Variables::new(&self.course.variables);
         self.update_score_variables();
+        self.name_learner();
         self.state.block_states.clear();
         self.state.classes.clear();
         self.state.layer_memory.clear();
@@ -2057,7 +2078,7 @@ impl Player {
         let mut changed = Vec::new();
         for v in &course.variables {
             let Some(n) = v.score().and_then(|s| values.iter().find(|(k, _)| *k == s)).map(|(_, n)| *n) else { continue };
-            if self.state.variables.set_managed(&v.id, n) {
+            if self.state.variables.set_managed(&v.id, ScalarValue::Number(n)) {
                 changed.push((v.id.clone(), self.state.variables.get(&v.id).cloned().expect("just set")));
             }
         }

@@ -1,7 +1,7 @@
 import { createServer, Server } from 'http';
 import { createPublicKey, createSign, createVerify, generateKeyPairSync, KeyObject, randomUUID } from 'crypto';
 import { APIRequestContext, FrameLocator, Page, request } from '@playwright/test';
-import { test, expect, fixture, importCourse, sample, patiently } from './helpers';
+import { test, expect, fixture, greeting, importCourse, sample, patiently } from './helpers';
 import { BASE } from '../playwright.config';
 
 const LTI = 'https://purl.imsglobal.org/spec/lti/claim/';
@@ -173,6 +173,16 @@ async function kept(page: Page): Promise<any> {
   return (await page.request.get(`${at}progress`)).json();
 }
 
+test('a course from an LMS greets the learner by name, and one shared by link does not know it', async ({ page }) => {
+  const id = await importCourse(greeting());
+  const shared = await patiently(() => api.put(`courses/${id}/publication`, { data: {} }));
+  expect(shared.status()).toBe(200);
+  const course = await lms.open(page, id);
+  await expect(course.getByText('Hello Tess, or Tess')).toBeVisible();
+  await page.goto((await shared.json()).publication.path);
+  await expect(page.getByText('Hello friend, or someone')).toBeVisible();
+});
+
 test('a learner opens a course in their LMS, and comes back to where they were', async ({ page, crashes }) => {
   const id = await published();
   let course = await lms.open(page, id);
@@ -194,7 +204,7 @@ test('a learner opens a course in their LMS, and comes back to where they were',
   course = await lms.open(page, id);
   await course.getByRole('button', { name: /^Next/ }).click();
   await expect(course.getByText('2 / 2')).toBeVisible();
-  expect(await kept(page)).toBeNull();
+  expect((await kept(page)).state).toBeUndefined();
   expect(crashes).toEqual([]);
 });
 

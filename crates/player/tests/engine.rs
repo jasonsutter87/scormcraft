@@ -4,7 +4,7 @@ use std::sync::Arc;
 
 use scormcraft_core::schema::{Course, ScalarValue};
 use scormcraft_core::Id;
-use scormcraft_player::{Answer, Effect, Input, Player, PlayerState, Refusal};
+use scormcraft_player::{Answer, Effect, Input, Learner, Player, PlayerState, Refusal};
 use serde_json::{json, Value};
 
 fn id(n: u32) -> String {
@@ -2180,4 +2180,32 @@ fn a_slide_begins_afresh_for_a_team() {
     assert!(p.state().layers.is_empty());
     assert_eq!(entered(&p.handle(Input::Afresh { slide_id: iid(11) })), [iid(11)]);
     assert_eq!(entered(&p.handle(Input::Prev)), [iid(10)]);
+}
+
+#[test]
+fn a_course_can_greet_its_learner() {
+    let var = |n: u32, name: &str, unnamed: &str| json!({ "id": id(n), "name": name, "type": "string", "defaultValue": unnamed, "system": true });
+    let greets = json!({ "id": id(60), "name": "greet", "event": { "type": "slideStart" },
+        "conditions": [{ "variableId": id(51), "operator": "==", "value": "Ada" }],
+        "actions": [{ "type": "setVariable", "variableId": id(51), "value": "Bob" }, { "type": "setVariable", "variableId": id(52), "value": "yes" }] });
+    let c = course(
+        vec![slide(10, json!({ "triggers": [greets] })), slide(11, json!({}))],
+        json!({ "variables": [var(50, "Learner.Name", "Learner"), var(51, "Learner.FirstName", "friend"),
+            { "id": id(52), "name": "greeted", "type": "string", "defaultValue": "no" }] }),
+    );
+    let mut nameless = Player::new(c.clone(), 1);
+    nameless.set_learner(None);
+    nameless.handle(Input::Start);
+    assert_eq!((nameless.text_values()["Learner.FirstName"].as_str(), nameless.text_values()["greeted"].as_str()), ("friend", "no"));
+
+    let mut p = Player::new(c.clone(), 1);
+    p.set_learner(Learner::from_lms("Lovelace, Ada"));
+    p.handle(Input::Start);
+    let shown = p.text_values();
+    assert_eq!((shown["Learner.Name"].as_str(), shown["Learner.FirstName"].as_str()), ("Ada Lovelace", "Ada"), "no trigger sets it");
+    assert_eq!(shown["greeted"], "yes", "a trigger can test it");
+
+    // The name comes from the launch, never from what was saved.
+    let back = Player::resume(c, p.state().clone());
+    assert_eq!(back.text_values()["Learner.Name"], "Learner");
 }

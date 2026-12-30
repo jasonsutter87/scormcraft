@@ -31,7 +31,7 @@ use scormcraft_core::Id;
 pub use all::Filter;
 pub use pane::TriggersPane;
 pub use pick::{Opt, Select, ValueField};
-pub use refs::{check_name, default_for, delete_ops, missing_score_variables, new_variable, places_of, usage_of, Usage};
+pub use refs::{check_name, default_for, delete_ops, missing_learner_variables, missing_score_variables, new_variable, places_of, usage_of, Usage};
 pub use model::{comparisons_for, type_name};
 pub use condition_fields::{op_key, op_label};
 
