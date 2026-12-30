@@ -54,6 +54,9 @@ pub fn write(p: &mut Project, s: &FlatSlide) -> Made {
     x.push_str(&transition(p, s));
     x.push_str(&format!("<bg>{}{}</bg><shapeLst>", solid("solidFill", s.background), parts::PLAIN));
     for (z, o) in named.iter().filter(|o| o.layer.is_none()).enumerate() {
+        if p.is_over(x.len()) {
+            break;
+        }
         x.push_str(&object(p, o, z, s.background, trigs.on.get(&o.guid), &mut media));
     }
     let (w, h) = (p.deck.width, p.deck.height);
@@ -72,6 +75,9 @@ pub fn write(p: &mut Project, s: &FlatSlide) -> Made {
     for (i, l) in s.layers.iter().enumerate() {
         let own: Vec<&Named> = named.iter().filter(|o| o.layer.is_some_and(|x| std::ptr::eq(x, l))).collect();
         x.push_str(&layer(p, l, i, &own, s.background, &trigs, &mut media));
+        if p.is_over(x.len()) {
+            break;
+        }
     }
     x.push_str(&format!(
         "</sldLayerLst><thumb g=\"{thumb}\" sz=\"300\" /><panTime g=\"{}\" verG=\"{}\" timeManagerVisibilityLocked=\"false\" typeName=\"\" hide=\"false\" lock=\"false\">\
@@ -105,6 +111,9 @@ fn layer(p: &mut Project, l: &FlatLayer, i: usize, objects: &[&Named], under: Rg
     x.push_str(&span(p, l.length, false));
     x.push_str(&format!("<sz w=\"0\" h=\"0\" /><trans /><bg>{}</bg><shapeLst>", parts::PLAIN));
     for (z, o) in objects.iter().enumerate() {
+        if p.is_over(x.len()) {
+            break;
+        }
         x.push_str(&object(p, o, z, under, trigs.on.get(&o.guid), media));
     }
     x.push_str(&format!("</shapeLst><trigLst>{}</trigLst></sldLayer>", trigs.on.get(&g).map_or("", String::as_str)));
