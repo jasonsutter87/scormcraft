@@ -39,8 +39,8 @@ openCourse({
 ```
 
 `saved` is JSON. Keep it as it is, one for each learner and course, and give it
-back in `load`. `load` may return nothing the first time. If it fails, the course
-doesn't start, so that a new start never replaces a learner's place.
+back in `load`, as an object. `load` may return nothing the first time. If it fails,
+or returns something else, the course doesn't start, so that a new start never replaces a learner's place.
 
 It isn't on npm yet: copy this folder into your project.
 
@@ -58,26 +58,30 @@ from inside (`closeOnExit: false` turns that off). The place is saved first.
 ## The result
 
 ```js
-{ completed: true, passed: true, score: 92, seconds: 312, attempt: 1, retake: false, firstTry: false }
+{ completed: true, passed: true, score: 92, seconds: 312, attempt: 1, retake: false, firstTry: false,
+  best: { attempt: 1, completed: true, passed: true, score: 92 } }
 ```
 
 - `passed` and `score` are `null` when the course has nothing to pass or score.
 - `firstTry` is whether every question was answered right at once, in the first
   attempt. Only SCORMCraft courses tell; for others it is `null`.
-- `retake: true` in the options starts over, as the next `attempt`.
+- `retake: true` in the options starts over, as the next `attempt`. All but `best`
+  is then about the new attempt, from the moment it opens. For whether someone
+  ever passed, look at `best`.
 - What a learner has achieved in an attempt isn't taken back when they look again.
 
 You get it from `onProgress` (each change), `onComplete` (once, when it is first
 completed), `onClose`, the `closed` promise, and from `resultOf(saved)` without
 opening the course.
 
-**The result comes from the learner's browser**, as in any SCORM course. Someone
-who knows how can send another. Don't let anything of real worth hang on it alone.
+**The result comes from the learner's browser and from the package**, as in any
+SCORM course. Someone who knows how can send another, `attempt` and `firstTry`
+included. Don't let anything of real worth hang on it alone.
 
 ## Safety
 
 A package is a set of someone's scripts. On a site of its own it can't read or
-change your app, and it can't take the learner to another page. On the same
+change your app, and it can't take your page elsewhere (it can open a new tab). On the same
 address as your app it can do all that your app can, so do that only with
 packages you trust as much as your own code.
 
@@ -87,6 +91,8 @@ packages you trust as much as your own code.
   `scormcraft-frame.html`.
 - Courses on one site can reach each other's stored data. For packages from
   people who don't trust each other, use a site for each.
+- A package can send your page `message` events. If you listen to those yourself,
+  check their `origin`.
 - Leave out of `learner` what a package needn't know.
 - Check what comes to your `save` address like any other request: who sends it,
   and how large it is.

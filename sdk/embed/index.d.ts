@@ -12,6 +12,8 @@ export interface CourseResult {
   retake: boolean;
   /** Every question answered right at once, in the first attempt. `null` when the course doesn't tell: only SCORMCraft's do. */
   firstTry: boolean | null;
+  /** The best of all attempts, this one too: a retake doesn't take away that a learner had passed. */
+  best: { attempt: number; completed: boolean; passed: boolean | null; score: number | null };
 }
 
 /** The learner's place and answers. Keep it as it is, as JSON. */

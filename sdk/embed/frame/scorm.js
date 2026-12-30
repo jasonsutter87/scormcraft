@@ -6,13 +6,13 @@
 // texts may be longer than SCORM 1.2 allows, and a number may be given for a
 // string. What it can't make sense of is refused with the standard's code.
 
-import { MAX_TOTAL, MAX_VALUE, MAX_VALUES } from './record.js';
+import { cost, costOf, MAX_NAME, MAX_TOTAL, MAX_VALUE, MAX_VALUES } from './record.js';
 
 const word = (...all) => (v) => all.includes(v);
-const number = (min = -Infinity, max = Infinity) => (v) => /^[-+]?(\d+\.?\d*|\.\d+)$/.test(v) && Number(v) >= min && Number(v) <= max;
+const number = (min = -Infinity, max = Infinity) => (v) => v.length <= 64 && /^[-+]?(\d+(\.\d*)?|\.\d+)$/.test(v) && Number(v) >= min && Number(v) <= max;
 const text = (v) => v.length <= MAX_VALUE;
-const clock = (v) => /^\d{1,4}:\d{1,2}:\d{1,2}(\.\d+)?$/.test(v);
-const span = (v) => /^P(?=.)(\d+Y)?(\d+M)?(\d+D)?(T(?=.)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/.test(v);
+const clock = (v) => v.length <= 64 && /^\d{1,4}:\d{1,2}:\d{1,2}(\.\d+)?$/.test(v);
+const span = (v) => v.length <= 64 && /^P(?=.)(\d+Y)?(\d+M)?(\d+D)?(T(?=.)(\d+H)?(\d+M)?(\d+(\.\d+)?S)?)?$/.test(v);
 const empty = (ok) => (v) => v === '' || ok(v);
 
 // Each element: r may be read, w may be written, and what may be written. In a
@@ -74,7 +74,7 @@ const SAID_12 = { 301: 'Not initialized', 401: 'Not implemented', 403: 'Element 
 
 const model = (old) => (old ? MODEL_12 : MODEL_2004);
 /** `cmi.objectives.0.id` as the model has it: `cmi.objectives.n.id`. */
-const shape = (name) => name.replace(/\.\d+(?=\.|$)/g, '.n');
+const shape = (name) => (name.length > MAX_NAME ? '' : name.replace(/\.\d{1,5}(?=\.|$)/g, '.n'));
 
 /** The names right under `parent`, as `_children` lists them. */
 function children(all, parent) {
@@ -107,14 +107,14 @@ function timeOf(seconds, old) {
  * `part` is what is kept of it (see record.js), and is changed as the package
  * reports. `about` is what the manifest says of it: `mastery` (0 to 100),
  * `launchData`, `threshold` (how much is complete, 0 to 1), and whether there
- * is a `next` and a `previous` part. `changed(now)` is called after each
+ * is a `next` and a `previous` part. `room` is how much it may keep. `changed(now)` is called after each
  * change, with `now` when the package asked for it to be saved: `flush` then puts
  * the package's data in the part. `ended(nav)` is called once, when the package
  * ends its session, with where it wants to go.
  */
 export class Session {
-  constructor({ old, part, about = {}, learner = {}, changed = () => {}, ended = () => {}, now = () => Date.now() }) {
-    Object.assign(this, { old, part, about, changed, ended, now });
+  constructor({ old, part, about = {}, room = MAX_TOTAL, learner = {}, changed = () => {}, ended = () => {}, now = () => Date.now() }) {
+    Object.assign(this, { old, part, about, room, changed, ended, now });
     this.all = model(old);
     this.codes = CODES[old ? '1.2' : '2004'];
     this.state = 'new';
@@ -129,7 +129,7 @@ export class Session {
     this.values = new Map(Object.entries(values).filter(([k]) => Object.hasOwn(this.all, shape(k)) && this.all[shape(k)].w));
     this.values.delete('adl.nav.request');
     for (const gone of ['cmi.core.exit', 'cmi.exit', 'cmi.core.session_time', 'cmi.session_time']) this.values.delete(gone);
-    this.size = [...this.values.values()].reduce((n, v) => n + v.length, 0);
+    this.size = costOf(Object.fromEntries(this.values));
     this.counts = new Map();
     for (const k of this.values.keys()) this.count(k);
     const entry = part.suspended ? 'resume' : again && old ? '' : 'ab-initio';
@@ -237,8 +237,9 @@ export class Session {
     for (const i of name.matchAll(/\.(\d+)(?=\.)/g)) {
       if (Number(i[1]) > (this.counts.get(name.slice(0, i.index)) ?? 0)) return this.fail(this.codes.order);
     }
-    const size = this.size + value.length - (this.values.get(name)?.length ?? 0);
-    if (size > MAX_TOTAL || (!this.values.has(name) && this.values.size >= MAX_VALUES)) return this.fail(this.codes.full);
+    const had = this.values.get(name);
+    const size = this.size + cost(name, value) - (had === undefined ? 0 : cost(name, had));
+    if (size > this.room || (!this.values.has(name) && this.values.size >= MAX_VALUES)) return this.fail(this.codes.full);
     this.size = size;
     this.values.set(name, value);
     this.count(name);
