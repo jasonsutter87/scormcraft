@@ -105,6 +105,9 @@ pub struct Ctl {
 
 impl Ctl {
     pub fn send(self, input: Input) {
+        if self.live.is_some_and(|live| live.share(self, &input)) {
+            return;
+        }
         // In a live session, an answer to the class's question waits for the
         // results. There is one question on the slide then.
         let answer = match &input {
@@ -322,11 +325,12 @@ impl Ctl {
     }
 
     /// Clear a question for another try.
-    pub fn try_again(mut self, id: &Id) {
-        self.drafts.write().remove(id);
-        self.checked.write().remove(id);
-        *self.retries.write().entry(id.clone()).or_default() += 1;
-        self.grades.write().remove(id);
+    pub fn try_again(self, id: &Id) {
+        // The whole team tries again.
+        if let Some(live) = self.live.filter(|l| l.in_team()) {
+            return live.again(self, id);
+        }
+        self.clear(id);
         // Its inputs start afresh, so what had focus is gone. After the
         // dialog or layer that asked has given focus back.
         let sel = ["input", "button", "select", "textarea"].map(|tag| format!("[data-question=\"{id}\"] {tag}")).join(", ");
@@ -334,6 +338,14 @@ impl Ctl {
             scormcraft_platform::sleep(50).await;
             focus::focus_selector(&sel);
         });
+    }
+
+    /// Forget what was entered for a question, and how it went.
+    pub(crate) fn clear(mut self, id: &Id) {
+        self.drafts.write().remove(id);
+        self.checked.write().remove(id);
+        *self.retries.write().entry(id.clone()).or_default() += 1;
+        self.grades.write().remove(id);
     }
 
     /// On to the next slide, when this one's work is done.

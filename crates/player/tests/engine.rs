@@ -2125,3 +2125,26 @@ fn in_a_live_session_the_trainer_changes_the_slides() {
     assert_eq!(entered(&trainer.handle(Input::GoToSlide { slide_id: iid(12) })), [iid(13)], "the slide's own trigger still counts");
     assert_eq!(entered(&trainer.handle(Input::GoToSlide { slide_id: iid(12) })), [iid(12)]);
 }
+
+#[test]
+fn a_slide_begins_afresh_for_a_team() {
+    let c = course(
+        vec![
+            slide(10, json!({
+                "blocks": [button(20)],
+                "layers": [{ "id": id(40), "name": "More", "blocks": [], "visible": false, "revisitBehavior": "resume" }],
+                "triggers": [{ "id": id(30), "event": { "type": "click", "targetId": id(20) }, "actions": [{ "type": "showLayer", "layerId": id(40) }] }]
+            })),
+            slide(11, json!({})),
+        ],
+        json!({}),
+    );
+    let mut p = Player::new(c, 1);
+    p.handle(Input::Start);
+    p.handle(Input::Click { block_id: iid(20) });
+    assert_eq!(p.state().layers, [iid(40)]);
+    assert_eq!(entered(&p.handle(Input::Afresh { slide_id: iid(10) })), [iid(10)]);
+    assert!(p.state().layers.is_empty());
+    assert_eq!(entered(&p.handle(Input::Afresh { slide_id: iid(11) })), [iid(11)]);
+    assert_eq!(entered(&p.handle(Input::Prev)), [iid(10)]);
+}

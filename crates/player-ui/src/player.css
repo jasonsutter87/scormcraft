@@ -176,6 +176,10 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-live-track > span { display: block; height: 100%; background: var(--scormcraft-muted); }
 .scormcraft-live-chart .right .scormcraft-live-track > span { background: var(--scormcraft-good); }
 .scormcraft-live-count { text-align: right; font-variant-numeric: tabular-nums; }
+.scormcraft-live-size { display: flex; align-items: center; gap: 6px; }
+.scormcraft-live-size input { width: 4em; min-height: 32px; padding: 0 6px; border: 1px solid currentColor; border-radius: var(--scormcraft-rs); background: transparent; color: inherit; font: inherit; }
+.scormcraft-live-holder { font-style: italic; }
+.scormcraft-tile-holder { margin-left: 8px; padding: 1px 8px; border-radius: 10px; background: var(--scormcraft-accent); color: var(--scormcraft-accent-text); font-size: 12px; font-weight: 600; }
 .scormcraft-live-name { display: flex; flex-direction: column; gap: 6px; font-weight: 600; }
 .scormcraft-live-name input { min-height: 44px; padding: 0 12px; border: 1px solid var(--scormcraft-muted); border-radius: var(--scormcraft-rs); background: var(--scormcraft-surface); color: var(--scormcraft-text); font: inherit; font-size: 17px; font-weight: 400; }
 .scormcraft-live-class ul { margin: 0; padding: 0; list-style: none; max-height: 50vh; overflow: auto; }
