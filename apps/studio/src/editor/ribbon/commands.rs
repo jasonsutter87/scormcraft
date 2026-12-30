@@ -71,6 +71,7 @@ pub enum Cmd {
     WrapSelection(ContainerLayout),
     QuestionPool,
     QuestionFile,
+    Simulation,
     FindReplace,
     CheckSpelling,
     ToggleSpelling,
@@ -151,6 +152,7 @@ impl Cmd {
             Cmd::InsertChart,
             Cmd::QuestionPool,
             Cmd::QuestionFile,
+            Cmd::Simulation,
             Cmd::FindReplace,
             Cmd::CheckSpelling,
             Cmd::ToggleSpelling,
@@ -271,6 +273,7 @@ impl Menu {
                 v.push(Entry::Rule);
                 v.push(item(Cmd::QuestionPool, mark("Question pool from slides…"), "scene"));
                 v.push(item(Cmd::QuestionFile, mark("Questions from a spreadsheet…"), "upload"));
+                v.push(item(Cmd::Simulation, mark("Software simulation…"), "hotspot"));
                 v
             }
         }

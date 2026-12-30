@@ -52,7 +52,7 @@ use std::sync::Arc;
 
 use scormcraft_core::schema::{
     AnswerChoice, Block, BlockKind, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
-    CaptionCue, NavDirection, NavigationMode, Question, QuestionKind, RuleCombinator, ScalarValue, ScoreVariable, ScoringMode, Slide,
+    CaptionCue, FreeformInteraction, NavDirection, NavigationMode, Question, QuestionKind, RuleCombinator, ScalarValue, ScoreVariable, ScoringMode, Slide,
     LayerRevisit, PathRun, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, StateCondition, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
     VariableScope,
 };
@@ -575,6 +575,11 @@ impl Player {
     }
 
     /// Whether this is the trainer, whom no rule of the course holds up.
+    pub fn leads(&self) -> bool {
+        self.leads
+    }
+
+    /// Make this the trainer's, or a learner's.
     pub fn set_leads(&mut self, leads: bool) {
         self.leads = leads;
     }
@@ -942,11 +947,12 @@ impl Player {
         // year marker made of a label and a line, clicked on its label),
         // innermost group first, as in Storyline.
         let groups = self.groups_around(&block_id);
-        queue.push_back((TriggerEvent::Click { target_id: block_id }, 0));
+        queue.push_back((TriggerEvent::Click { target_id: block_id.clone() }, 0));
         for g in groups {
             queue.push_back((TriggerEvent::Click { target_id: g }, 0));
         }
         let before = fx.len();
+        self.answer_by_click(block_id, fx, queue);
         self.run_triggers(queue, fx);
         if fx[before..].iter().any(|e| matches!(e, Effect::SlideEntered { .. })) {
             return;
@@ -958,6 +964,21 @@ impl Player {
             Some(Err(reason)) => fx.push(Effect::Refused { reason }),
             None => {}
         }
+    }
+
+    /// On a slide that asks for the right hotspot, a click on one of its
+    /// hotspots is the answer. Once the tries are used up clicks do nothing.
+    fn answer_by_click(&mut self, block_id: Id, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let slide = self.current_slide();
+        if !matches!(slide.base.freeform_interaction, Some(FreeformInteraction::Hotspot { .. })) || !slide.base.blocks.iter().any(|b| b.id() == &block_id && matches!(b.kind, BlockKind::Hotspot { .. })) {
+            return;
+        }
+        let id = slide.id().clone();
+        let had = self.state.answers.get(&id);
+        if had.is_some_and(|a| a.grade.correct || self.max_attempts(None).is_some_and(|most| a.attempts >= most)) {
+            return;
+        }
+        self.submit(id, Answer::Choices(vec![block_id]), fx, queue);
     }
 
     /// Record where the pointer is on a block and report its new state if

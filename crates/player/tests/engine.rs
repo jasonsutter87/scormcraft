@@ -2209,3 +2209,26 @@ fn a_course_can_greet_its_learner() {
     let back = Player::resume(c, p.state().clone());
     assert_eq!(back.text_values()["Learner.Name"], "Learner");
 }
+
+#[test]
+fn a_click_on_a_hotspot_answers_a_slide_that_asks_for_the_right_one() {
+    let spot = |n: u32| json!({ "id": id(n), "type": "hotspot", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 } });
+    let next = |n: u32, event: &str| json!({ "id": id(n), "name": event, "event": { "type": event }, "actions": [{ "type": "nextSlide" }] });
+    let step = |n: u32| slide(n, json!({ "blocks": [spot(n * 10), spot(n * 10 + 1), button(n * 10 + 2)], "triggers": [next(n * 10 + 3, "quizPass"), next(n * 10 + 4, "quizFail")],
+        "revisitBehavior": "resume", "freeformInteraction": { "type": "hotspot", "correctBlockIds": [id(n * 10 + 1)] } }));
+    let mut p = Player::new(course(vec![step(10), step(11), slide(12, json!({}))], json!({ "navigation": { "mode": "free" } })), 1);
+    p.handle(Input::Start);
+    let click = |p: &mut Player, n: u32| p.handle(Input::Click { block_id: iid(n) });
+    // Not a hotspot: no answer.
+    assert!(!click(&mut p, 102).iter().any(|e| matches!(e, Effect::Graded { .. })));
+    click(&mut p, 101);
+    assert_eq!((p.current_slide().id(), p.score()), (&iid(11), Some(50.0)));
+    click(&mut p, 110);
+    assert_eq!((p.current_slide().id(), p.score()), (&iid(12), Some(50.0)), "a wrong one goes on too, without points");
+
+    // Back again: the answer stands.
+    p.handle(Input::GoToSlide { slide_id: iid(11) });
+    let again = click(&mut p, 111);
+    assert!(!again.iter().any(|e| matches!(e, Effect::Graded { .. } | Effect::Refused { .. })), "{again:?}");
+    assert_eq!(p.score(), Some(50.0));
+}

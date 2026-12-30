@@ -141,6 +141,8 @@ impl Ctl {
             answers.into_iter().filter_map(|(id, a)| Some(((*questions.iter().find(|q| &q.base.id == id)?).clone(), a.clone()))).collect()
         };
         let whole = matches!(input, Input::SubmitSet { .. });
+        // Answered by a click on the slide: what follows is up to its triggers.
+        let by_click = matches!(input, Input::Click { .. });
         let effects = {
             let mut engine = self.engine.write();
             // The video guard's timers run on the wall clock.
@@ -178,6 +180,9 @@ impl Ctl {
             // "When the answer is wrong, submit" would answer for ever. One
             // question may still send the others.
             if whole && matches!(e, Effect::SubmitAnswers) {
+                continue;
+            }
+            if by_click && matches!(e, Effect::Graded { .. }) {
                 continue;
             }
             self.apply(e);
