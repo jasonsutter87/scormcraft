@@ -1474,6 +1474,15 @@ a.studio-button { text-decoration: none; display: inline-flex; align-items: cent
 .simulation-steps span { position: absolute; left: 4px; bottom: 4px; padding: 0 6px; border-radius: 4px; background: #101828; color: #fff; font-size: 12px; }
 .skin-part[data-kind="cover"] { background: #98a2b3; }
 
+/* 360° pictures */
+.panorama-stage { position: relative; width: 100%; border-radius: var(--r-sm); overflow: hidden; background: #101828; }
+.panorama-stage > .scormcraft-panorama { position: absolute !important; inset: 0; }
+.panorama-middle { position: absolute; left: 50%; top: 50%; width: 22px; height: 22px; margin: -11px 0 0 -11px; border: 2px solid #fff; border-radius: 50%; box-shadow: 0 0 0 2px #101828; pointer-events: none; }
+.panorama-place { position: absolute; transform: translate(-50%, -50%); padding: 2px 8px; border-radius: 10px; background: #101828; color: #fff; font-size: 12px; white-space: nowrap; pointer-events: none; }
+.panorama-places { list-style: none; margin: 8px 0 0; padding: 0; }
+.panorama-places li { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
+.panorama-places li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
 /* Classic ribbon layout: the editor laid out like an Office app. Every rule
    below is scoped to `.office` (set on the editor only while the active skin
    uses the ribbon layout), so the floating skins keep their own look. Corners

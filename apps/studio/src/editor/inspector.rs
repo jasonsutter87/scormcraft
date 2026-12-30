@@ -12,6 +12,7 @@ pub(crate) mod fields;
 mod feedback_layers;
 mod question_settings;
 mod flow;
+mod panorama;
 mod slide;
 mod states;
 mod states_model;

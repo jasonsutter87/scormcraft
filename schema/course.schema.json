@@ -527,6 +527,17 @@
               "$ref": "#/$defs/ImageBlockFit",
               "default": "contain"
             },
+            "panorama": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Panorama"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The picture is a 360° one, to look around in."
+            },
             "src": {
               "$ref": "#/$defs/MediaSrc"
             },
@@ -566,6 +577,17 @@
                 "$ref": "#/$defs/VideoChapter"
               },
               "type": "array"
+            },
+            "panorama": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Panorama"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The video is a 360° one, to look around in. Only for a video file:\na provider's player has its own."
             },
             "provider": {
               "$ref": "#/$defs/VideoProvider",
@@ -4156,6 +4178,59 @@
         "overline"
       ],
       "type": "string"
+    },
+    "Panorama": {
+      "description": "How a 360° (equirectangular) picture or video is looked at. What can't show\nit so, such as a printed page, shows the picture flat.",
+      "properties": {
+        "pins": {
+          "description": "Blocks of the slide that keep to a place in the picture as it turns.",
+          "items": {
+            "$ref": "#/$defs/PanoramaPin"
+          },
+          "type": "array"
+        },
+        "pitch": {
+          "default": 0.0,
+          "description": "Degrees above the horizon.",
+          "format": "double",
+          "type": "number"
+        },
+        "yaw": {
+          "default": 0.0,
+          "description": "Where the learner looks at first, in degrees right of the picture's middle.",
+          "format": "double",
+          "type": "number"
+        },
+        "zoom": {
+          "default": 75.0,
+          "description": "How much is in view from top to bottom, in degrees. Less is closer.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "PanoramaPin": {
+      "description": "A block's place in a 360° picture: its middle is there.",
+      "properties": {
+        "blockId": {
+          "$ref": "#/$defs/Id"
+        },
+        "pitch": {
+          "format": "double",
+          "type": "number"
+        },
+        "yaw": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "blockId",
+        "yaw",
+        "pitch"
+      ],
+      "type": "object"
     },
     "PhoneLayout": {
       "description": "What the chrome does on a narrow screen.",

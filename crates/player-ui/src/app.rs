@@ -11,6 +11,7 @@ use scormcraft_core::schema::{
 };
 use scormcraft_core::{Id, LocaleKey};
 use scormcraft_player::{Answer, Effect, Input, Player as Engine, Refusal};
+use scormcraft_render::components::panorama::PanoramaWords;
 use scormcraft_render::components::{BlockEvent, Captions, Env, Glossary, MorphFrom, ReducedMotion, Reflow, Stage, View};
 use scormcraft_core::schema::{GlossaryEntry, Question};
 use scormcraft_render::terms::TermIndex;
@@ -1118,6 +1119,16 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
         term.set(entry.map(|e| (e, focus::active())));
     });
     use_context_provider(|| Glossary { index: words, show });
+    use_context_provider(|| PanoramaWords {
+        group: tr("360° view").into(),
+        left: tr("Look left").into(),
+        right: tr("Look right").into(),
+        up: tr("Look up").into(),
+        down: tr("Look down").into(),
+        closer: tr("Closer").into(),
+        wider: tr("Wider").into(),
+        start: tr("Back to the start").into(),
+    });
     // Reduced motion, from the course or the learner's system setting.
     let reduced = course.a11y.as_ref().is_some_and(|a| a.reduced_motion) || prefers_reduced_motion();
     use_context_provider(|| ReducedMotion(reduced));

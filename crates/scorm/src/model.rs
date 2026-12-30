@@ -94,7 +94,7 @@ pub fn centered(mut b: Block) -> Block {
 
 pub fn image_block(locale: &str, src: &str, alt: &str, y: f64, w: f64, h: f64) -> Option<Block> {
     let src = MediaSrc::try_from(src).ok()?;
-    let kind = BlockKind::Image { src, alt: loc(locale, clip(alt, 1000)), fit: ImageBlockFit::Contain, filter: None, crop: None };
+    let kind = BlockKind::Image { src, alt: loc(locale, clip(alt, 1000)), fit: ImageBlockFit::Contain, filter: None, crop: None, panorama: None };
     Some(Block::new(Position { x: ((STAGE_W - w) / 2.0).round(), y }, Size { width: w, height: h }, kind))
 }
 
@@ -106,7 +106,7 @@ pub enum MediaKind {
 pub fn media_block(kind: MediaKind, src: &str, y: f64, w: f64, h: f64) -> Option<Block> {
     let src = MediaSrc::try_from(src).ok()?;
     let kind = match kind {
-        MediaKind::Video => BlockKind::Video { src, provider: Default::default(), autoplay: false, captions: None, chapters: Vec::new() },
+        MediaKind::Video => BlockKind::Video { src, provider: Default::default(), autoplay: false, captions: None, chapters: Vec::new(), panorama: None },
         MediaKind::Audio => BlockKind::Audio { src, autoplay: false, voiceover: None, captions: None, show_on_canvas: Some(true) },
     };
     Some(Block::new(Position { x: ((STAGE_W - w) / 2.0).round(), y }, Size { width: w, height: h }, kind))

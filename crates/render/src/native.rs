@@ -81,3 +81,35 @@ pub mod blocks {
         Id::try_from(found?).ok()
     }
 }
+
+/// The view of a 360° picture (see [`crate::panorama`]).
+pub mod panorama {
+    use scormcraft_platform::{eval, js_str, run};
+
+    use crate::panorama::{Look, FRAGMENT, MOST, VERTEX};
+
+    pub async fn paint(canvas: &str, source: &str, look: Look, always: bool) -> bool {
+        let script = include_str!("native_panorama.js")
+            .replace("$CANVAS", &js_str(canvas))
+            .replace("$SOURCE", &js_str(source))
+            .replace("$VERTEX", &js_str(VERTEX))
+            .replace("$FRAGMENT", &js_str(FRAGMENT))
+            .replace("$MOST", &MOST.to_string())
+            .replace("$ALWAYS", &always.to_string())
+            .replace("$LOOK", &format!("[{},{},{}]", look.yaw.to_radians(), look.pitch.to_radians(), look.reach()));
+        eval(&script).await.unwrap_or(false)
+    }
+
+    pub async fn caption(video: &str) -> String {
+        eval(&format!(
+            "const v = document.getElementById({}); const t = v && [...v.textTracks].find(t => t.mode === 'showing'); return t && t.activeCues ? [...t.activeCues].map(c => c.text || '').join('\\n') : '';",
+            js_str(video)
+        ))
+        .await
+        .unwrap_or_default()
+    }
+
+    pub fn hold_pointer(id: &str, pointer: i32) {
+        run(&format!("document.getElementById({})?.setPointerCapture({pointer});", js_str(id)));
+    }
+}

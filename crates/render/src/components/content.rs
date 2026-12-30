@@ -17,6 +17,7 @@ use scormcraft_core::schema::expand::Expansion;
 use scormcraft_core::schema::CopyOverride;
 use scormcraft_core::{CaptionSrc, Color, Id, LocaleKey, MediaSrc, SafeKey};
 
+use super::panorama::{BlockPanorama, Source};
 use super::video::{AudioPlayer, VideoPlayer};
 use super::{BlockEvent, BlockView, Env, Glossary, WordMarks};
 use crate::css;
@@ -47,8 +48,19 @@ pub(super) fn BlockContent(
             let glossary = try_consume_context::<Glossary>().filter(|g| !g.index.read().is_empty() && !super::has_click_trigger(&env.course(), &id));
             text(&env, content, style, typed, parts, glossary)
         }
-        BlockKind::Image { src, alt, fit, filter, crop } => image(&env, src, alt, *fit, filter.as_ref(), crop.as_ref()),
-        BlockKind::Video { src, provider, autoplay, captions, chapters } => {
+        BlockKind::Image { src, alt, filter, panorama: Some(p), .. } => rsx! {
+            BlockPanorama { block: block.clone(), panorama: p.clone(), source: Source::Picture { url: env.url(src) }, alt: html::plain(&env.text(alt)), filter: filter.as_ref().map(css::filter).unwrap_or_default() }
+        },
+        BlockKind::Image { src, alt, fit, filter, crop, .. } => image(&env, src, alt, *fit, filter.as_ref(), crop.as_ref()),
+        BlockKind::Video { src, provider, autoplay, captions, panorama: Some(p), .. } if embed_url(*provider, src.as_str()).is_none() => {
+            let base = env.assets.0.trim_end_matches('/').to_owned();
+            let tracks = captions.iter().flatten().map(|(lang, track)| (lang.to_string(), format!("{base}/{track}"))).collect();
+            let name = block.base.name.clone().unwrap_or_else(|| "Video".into());
+            rsx! {
+                BlockPanorama { block: block.clone(), panorama: p.clone(), source: Source::Video { url: env.url(src), autoplay: *autoplay, tracks }, alt: name, filter: String::new() }
+            }
+        }
+        BlockKind::Video { src, provider, autoplay, captions, chapters, .. } => {
             video(env, &block, src, *provider, *autoplay, captions, chapters)
         }
         BlockKind::Audio { src, autoplay, show_on_canvas, captions, .. } => {
