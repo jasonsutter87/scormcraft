@@ -19,6 +19,7 @@ use scormcraft_core::schema::{
 use scormcraft_core::schema::Localized;
 use scormcraft_core::{Color, Id};
 
+use crate::HandoffError;
 use crate::color::{self, Rgba, BLACK, WHITE};
 use crate::flow::{self, Place};
 use crate::notes::Notes;
@@ -182,6 +183,9 @@ pub struct Shadow {
 const DEFAULT_LENGTH: f64 = 5000.0;
 /// The most objects a slide or a layer keeps.
 const MAX_OBJECTS: usize = 2000;
+/// Most bytes the objects of all slides may take up (see [`weigh`]): each
+/// slide has its master's objects as its own, so a small course can make many.
+const MAX_HELD: usize = 128 * 1024 * 1024;
 const MAX_DEPTH: usize = 60;
 
 /// Where a block's parent is on the stage: an affine map from the parent's
@@ -237,7 +241,7 @@ pub struct Flattener<'a> {
     out: Vec<Object>,
 }
 
-pub fn flatten(course: &Course, load: &dyn Fn(&scormcraft_core::MediaSrc) -> Option<Vec<u8>>) -> (Deck, Notes) {
+pub fn flatten(course: &Course, load: &dyn Fn(&scormcraft_core::MediaSrc) -> Option<Vec<u8>>) -> Result<(Deck, Notes), HandoffError> {
     let mut f = Flattener {
         course,
         theme: &course.theme,
@@ -250,12 +254,24 @@ pub fn flatten(course: &Course, load: &dyn Fn(&scormcraft_core::MediaSrc) -> Opt
         out: Vec::new(),
     };
     let mut scenes = Vec::new();
+    let mut held = 0;
     for s in &course.scenes {
-        let slides = s.slides.iter().map(|x| f.slide(x)).collect();
+        let mut slides = Vec::new();
+        for x in &s.slides {
+            let slide = f.slide(x);
+            held += weigh(&slide.objects) + slide.layers.iter().map(|l| weigh(&l.objects)).sum::<usize>();
+            if held > MAX_HELD {
+                return Err(HandoffError::TooMuch);
+            }
+            slides.push(slide);
+        }
         scenes.push(Scene { id: s.id.clone(), name: s.name.clone(), slides });
     }
     if course.metadata.supported_locales.iter().any(|l| l != &course.metadata.language) {
         f.notes.add("Only the course's main language was written");
+    }
+    if f.files.is_full() {
+        f.notes.add("This course changes its pictures so often that the last ones went in as they are, or were left out");
     }
     let c = &course.theme.colors;
     let colors = [
@@ -283,7 +299,20 @@ pub fn flatten(course: &Course, load: &dyn Fn(&scormcraft_core::MediaSrc) -> Opt
         heading: text::font("var(--pd-font-heading)", &course.theme),
         body: text::font("var(--pd-font-body)", &course.theme),
     };
-    (deck, f.notes)
+    Ok((deck, f.notes))
+}
+
+/// About how many bytes `objects` take up here, their files aside.
+fn weigh(objects: &[Object]) -> usize {
+    let run = |r: &text::Run| std::mem::size_of::<text::Run>() + r.text.len() + r.font.len() + r.link.as_ref().map_or(0, String::len);
+    let one = |o: &Object| {
+        let text = match &o.kind {
+            Kind::Shape(s) => s.text.iter().map(|p| std::mem::size_of::<text::Para>() + p.runs.iter().map(run).sum::<usize>()).sum(),
+            _ => 0,
+        };
+        std::mem::size_of::<Object>() + o.name.len() + o.alt.len() + text + o.states.iter().map(|(_, s)| weigh(s)).sum::<usize>()
+    };
+    objects.iter().map(one).sum()
 }
 
 impl Flattener<'_> {
@@ -296,7 +325,7 @@ impl Flattener<'_> {
     }
 
     fn slide(&mut self, s: &Slide) -> FlatSlide {
-        scormcraft_core::deadline::check();
+        scormcraft_core::deadline::check_now();
         let b = &s.base;
         let master = b.slide_master_id.as_ref().and_then(|id| self.course.slide_masters.iter().find(|m| &m.id == id));
         self.made.clear();

@@ -104,3 +104,41 @@ fn a_file_someone_has_worked_on_is_told_apart() {
         assert!(!scormcraft_handoff::is_untouched(std::io::Cursor::new(&saved), tool), "{tool:?}");
     }
 }
+
+/// Each fade of a picture is a picture of its own, and each slide has its
+/// master's words: neither may make a small course into a huge file.
+#[test]
+fn a_small_course_cannot_become_a_huge_file() {
+    let mut x = 1u32;
+    let mut noise = || {
+        x ^= x << 13;
+        x ^= x >> 17;
+        x ^= x << 5;
+        x.to_le_bytes()
+    };
+    let pic = image::RgbaImage::from_fn(1600, 900, |_, _| image::Rgba(noise()));
+    let mut png = std::io::Cursor::new(Vec::new());
+    pic.write_to(&mut png, image::ImageFormat::Png).unwrap();
+    let png = png.into_inner();
+    let blocks: Vec<_> = (0..60)
+        .map(|i| json!({ "id": id("block", i + 1), "type": "image", "src": "media/a.png", "alt": { "en": "x" }, "opacity": 0.2 + 0.01 * f64::from(i), "position": { "x": 0, "y": 0 }, "size": { "width": 1280, "height": 720 } }))
+        .collect();
+    let out = export(&course(json!({ "blocks": blocks })), Tool::PowerPoint, |_| Some(png.clone())).unwrap();
+    assert!(out.bytes.len() < 160 << 20, "{} bytes", out.bytes.len());
+    assert!(out.notes.iter().any(|n| n.contains("the last ones went in as they are")), "{:?}", out.notes);
+
+    let words = format!("<p>{}</p>", "<b>a</b> <i>b</i> ".repeat(270));
+    let text: Vec<_> = (0..50).map(|i| json!({ "id": id("block", i + 1), "type": "text", "position": { "x": 0, "y": 0 }, "size": { "width": 100, "height": 50 }, "content": { "en": words } })).collect();
+    let mut c = serde_json::to_value(course(json!({ "slideMasterId": id("master", 1) }))).unwrap();
+    c["slideMasters"] = json!([{ "id": id("master", 1), "name": "M", "blocks": text }]);
+    let first = c["scenes"][0]["slides"][0].clone();
+    c["scenes"][0]["slides"] = (0..100)
+        .map(|i| {
+            let mut s = first.clone();
+            s["id"] = json!(id("slide", i + 1));
+            s
+        })
+        .collect();
+    let c: Course = serde_json::from_value(c).unwrap();
+    assert!(matches!(export(&c, Tool::PowerPoint, |_| None), Err(scormcraft_handoff::HandoffError::TooMuch)));
+}

@@ -36,6 +36,8 @@ pub struct Exported {
 pub enum HandoffError {
     #[error("the course has no slides to export")]
     Empty,
+    #[error("the course has too much on its slides to export to another tool: split it into smaller courses")]
+    TooMuch,
     #[error("the file couldn't be written: {0}")]
     Zip(#[from] zip::result::ZipError),
 }
@@ -75,7 +77,7 @@ impl Tool {
 /// `course` as a project for `tool`. `load` gives the bytes of a media file;
 /// one it doesn't have is left out, with a note.
 pub fn export(course: &Course, tool: Tool, load: impl Fn(&MediaSrc) -> Option<Vec<u8>>) -> Result<Exported, HandoffError> {
-    let (deck, notes) = flat::flatten(course, &load);
+    let (deck, notes) = flat::flatten(course, &load)?;
     if deck.slides().next().is_none() {
         return Err(HandoffError::Empty);
     }

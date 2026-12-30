@@ -132,7 +132,7 @@ pub fn write(deck: &Deck, notes: Notes, seed: &str) -> Result<(Vec<u8>, Notes), 
     let noted = deck.slides().any(|s| !s.notes.trim().is_empty());
     let mut overrides = Vec::new();
     for (i, page) in pages.iter().enumerate() {
-        scormcraft_core::deadline::check();
+        scormcraft_core::deadline::check_now();
         let mut rels = Rels::default();
         rels.add("slideLayout", "../slideLayouts/slideLayout1.xml".into(), false);
         let xml = slide::write(&mut p, page, &mut rels, &mut poster)?;

@@ -116,7 +116,7 @@ pub async fn export(
             .map_err(|e| ApiError::Internal(e.to_string()))?
             .map_err(|_| ApiError::Unavailable("this course took too long to export".into()))?
             .map_err(|e| match e {
-                HandoffError::Empty => ApiError::invalid("scenes", e.to_string()),
+                HandoffError::Empty | HandoffError::TooMuch => ApiError::invalid("scenes", e.to_string()),
                 e => ApiError::Internal(e.to_string()),
             })?;
             let mut res = attachment(made.bytes, tool.mime(), &format!("{stem}.{}", tool.name()))?;
@@ -147,7 +147,7 @@ enum Kind {
 }
 
 /// Longest a project may take to make: it draws icons and crops pictures.
-const PROJECT_TIME: std::time::Duration = std::time::Duration::from_secs(120);
+const PROJECT_TIME: std::time::Duration = std::time::Duration::from_secs(45);
 
 /// What a project for another tool doesn't have, as a JSON list in ASCII.
 const EXPORT_NOTES: HeaderName = HeaderName::from_static(scormcraft_api::EXPORT_NOTES_HEADER);

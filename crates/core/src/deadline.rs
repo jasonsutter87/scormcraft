@@ -36,10 +36,24 @@ pub fn check() {
     }
 }
 
+/// Like [`check`], looking at the clock every time: for steps that each take
+/// long enough that dozens of them would run well past the limit.
+pub fn check_now() {
+    if let Some(until) = UNTIL.get() {
+        stop_after(until);
+    }
+}
+
 fn look(until: Instant) {
     let n = ASKED.get().wrapping_add(1);
     ASKED.set(n);
-    if n.is_multiple_of(EVERY) && Instant::now() >= until && !std::thread::panicking() {
+    if n.is_multiple_of(EVERY) {
+        stop_after(until);
+    }
+}
+
+fn stop_after(until: Instant) {
+    if Instant::now() >= until && !std::thread::panicking() {
         UNTIL.set(None);
         // Not a panic to report: `within` is waiting for it.
         resume_unwind(Box::new(TooSlow));
@@ -60,6 +74,7 @@ mod tests {
         };
         assert_eq!(within(Duration::from_millis(20), endless), Err(TooSlow));
         assert!(started.elapsed() < Duration::from_secs(5));
+        assert_eq!(within(Duration::ZERO, check_now), Err(TooSlow), "at the first asking");
         // The next work has time of its own, and work without a limit goes on.
         assert_eq!(within(Duration::from_secs(60), || (0..1_000).inspect(|_| check()).count()), Ok(1_000));
         (0..1_000).for_each(|_| check());
