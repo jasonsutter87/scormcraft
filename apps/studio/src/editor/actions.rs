@@ -96,11 +96,11 @@ pub const EMBED_SIZE: Size = Size { width: 560.0, height: 315.0 };
 /// The block kind for an uploaded file, by its media type.
 pub fn media_kind(mime: &str, src: MediaSrc) -> BlockKind {
     if mime.starts_with("video/") {
-        BlockKind::Video { src, provider: Default::default(), autoplay: false, captions: None, chapters: Vec::new() }
+        BlockKind::Video { src, provider: Default::default(), autoplay: false, captions: None, chapters: Vec::new(), panorama: None }
     } else if mime.starts_with("audio/") {
         BlockKind::Audio { src, autoplay: false, voiceover: None, captions: None, show_on_canvas: Some(true) }
     } else {
-        BlockKind::Image { src, alt: Localized::default(), fit: Default::default(), filter: None, crop: None }
+        BlockKind::Image { src, alt: Localized::default(), fit: Default::default(), filter: None, crop: None, panorama: None }
     }
 }
 

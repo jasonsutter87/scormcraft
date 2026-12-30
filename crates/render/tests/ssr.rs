@@ -903,3 +903,18 @@ fn text_in_a_right_to_left_language_reads_from_the_right() {
     assert!(draw("he-IL").contains(r#"dir="rtl""#));
     assert!(!draw("en").contains("dir="), "a left-to-right course is drawn as before");
 }
+
+#[test]
+fn a_360_picture_is_there_flat_with_its_text_until_the_view_is_painted() {
+    let mut c = serde_json::to_value(course()).unwrap();
+    let blocks = &mut c["scenes"][0]["slides"][0]["blocks"];
+    blocks[1]["panorama"] = json!({ "yaw": 90, "pins": [{ "blockId": id(13), "yaw": 0, "pitch": 0 }] });
+    let c: Course = serde_json::from_value(c).unwrap();
+    let mut dom = VirtualDom::new_with_props(Harness, HarnessProps { course: Arc::new(c), slide: Id::try_from(id(3)).unwrap() });
+    dom.rebuild_in_place();
+    let html = dioxus_ssr::render(&dom);
+    assert!(html.contains(r#"alt="A cat""#) && html.contains("media/cat.png"), "{html}");
+    let canvas = html.split("<canvas").nth(1).expect("the view");
+    assert!(canvas.contains("visibility:hidden"), "{canvas}");
+    assert!(!html.contains("Look left"), "no buttons for what isn't there");
+}

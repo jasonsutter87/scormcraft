@@ -880,6 +880,63 @@ impl Validate for ImageCrop {
     }
 }
 
+/// Most blocks kept in place in one 360° picture.
+pub const MAX_PANORAMA_PINS: usize = 50;
+
+/// How a 360° (equirectangular) picture or video is looked at. What can't show
+/// it so, such as a printed page, shows the picture flat.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, rename_all = "camelCase")]
+pub struct Panorama {
+    /// Where the learner looks at first, in degrees right of the picture's middle.
+    pub yaw: f64,
+    /// Degrees above the horizon.
+    pub pitch: f64,
+    /// How much is in view from top to bottom, in degrees. Less is closer.
+    pub zoom: f64,
+    /// Blocks of the slide that keep to a place in the picture as it turns.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub pins: Vec<PanoramaPin>,
+}
+
+impl Panorama {
+    pub const NEAREST: f64 = 25.0;
+    pub const WIDEST: f64 = 100.0;
+}
+
+impl Default for Panorama {
+    fn default() -> Self {
+        Self { yaw: 0.0, pitch: 0.0, zoom: 75.0, pins: Vec::new() }
+    }
+}
+
+impl Validate for Panorama {
+    fn validate(&self, v: &mut Validator) {
+        v.range("yaw", self.yaw, -180.0, 180.0);
+        v.range("pitch", self.pitch, -90.0, 90.0);
+        v.range("zoom", self.zoom, Self::NEAREST, Self::WIDEST);
+        v.each("pins", &self.pins, MAX_PANORAMA_PINS);
+    }
+}
+
+/// A block's place in a 360° picture: its middle is there.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(rename_all = "camelCase")]
+pub struct PanoramaPin {
+    pub block_id: Id,
+    pub yaw: f64,
+    pub pitch: f64,
+}
+
+impl Validate for PanoramaPin {
+    fn validate(&self, v: &mut Validator) {
+        v.range("yaw", self.yaw, -180.0, 180.0);
+        v.range("pitch", self.pitch, -90.0, 90.0);
+    }
+}
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(rename_all = "kebab-case")]
@@ -1137,6 +1194,9 @@ pub enum BlockKind {
         /// The part of the picture that shows. Without it the whole picture does.
         #[serde(default, skip_serializing_if = "Option::is_none")]
         crop: Option<ImageCrop>,
+        /// The picture is a 360° one, to look around in.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        panorama: Option<Panorama>,
     },
     Video {
         src: MediaSrc,
@@ -1149,6 +1209,10 @@ pub enum BlockKind {
         /// Named points in the video, for the player's chapter list.
         #[serde(default, skip_serializing_if = "Vec::is_empty")]
         chapters: Vec<VideoChapter>,
+        /// The video is a 360° one, to look around in. Only for a video file:
+        /// a provider's player has its own.
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        panorama: Option<Panorama>,
     },
     Audio {
         src: MediaSrc,
@@ -1499,13 +1563,15 @@ impl Validate for Block {
                 v.nested("content", content);
                 v.nested("style", style);
             }
-            BlockKind::Image { alt, filter, crop, .. } => {
+            BlockKind::Image { alt, filter, crop, panorama, .. } => {
                 v.nested("alt", alt);
                 v.nested("filter", filter);
                 v.nested("crop", crop);
+                v.nested("panorama", panorama);
             }
-            BlockKind::Video { chapters, .. } => {
+            BlockKind::Video { chapters, panorama, .. } => {
                 v.each("chapters", chapters, MAX_CHAPTERS);
+                v.nested("panorama", panorama);
             }
             BlockKind::Audio { .. } => {}
             BlockKind::Shape { icon_id, .. } => {

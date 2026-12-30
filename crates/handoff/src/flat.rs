@@ -727,7 +727,7 @@ impl Flattener<'_> {
                     self.sketch(&svg, f, label, ((w - side) / 2.0, (h - side) / 2.0, side, side));
                 }
             }
-            BlockKind::Image { src, alt, fit, filter, crop } => {
+            BlockKind::Image { src, alt, fit, filter, crop, .. } => {
                 self.behind(b, f, (w, h));
                 if filter.is_some() {
                     self.notes.add("Colour effects on pictures were left out");

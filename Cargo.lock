@@ -6113,6 +6113,7 @@ dependencies = [
  "scormcraft-player",
  "serde",
  "serde_json",
+ "wasm-bindgen",
  "web-sys",
 ]
 
