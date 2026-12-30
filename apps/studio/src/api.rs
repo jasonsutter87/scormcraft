@@ -210,15 +210,17 @@ pub async fn import_course(tenant: &Id, bytes: Vec<u8>, language: Option<&str>) 
 
 /// The course's last saved revision as an LMS package: its file name and
 /// bytes. `format` is one of the export page's.
-/// `language` makes a package of just that language of the course.
-pub async fn export_course(tenant: &Id, id: &Id, format: &str, language: Option<&str>) -> ApiResult<(String, Vec<u8>)> {
+/// `language` makes a package of just that language of the course. A project
+/// for another tool comes with a list of what it couldn't hold.
+pub async fn export_course(tenant: &Id, id: &Id, format: &str, language: Option<&str>) -> ApiResult<(String, Vec<u8>, Vec<String>)> {
     let lang = language.map(|l| format!("&language={l}")).unwrap_or_default();
     let res = crate::http::send(req("GET", format!("{}/{id}/export?format={format}{lang}", courses(tenant)))).await.map_err(ApiError::network)?;
     if !(200..300).contains(&res.status) {
         return Err(failure(&res));
     }
     let name = res.header("content-disposition").and_then(attachment_name).unwrap_or_else(|| format!("course-{format}.zip"));
-    Ok((name, res.body))
+    let notes = res.header(scormcraft_api::EXPORT_NOTES_HEADER).and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
+    Ok((name, res.body, notes))
 }
 
 /// The `filename="..."` of a `Content-Disposition` header.

@@ -12,6 +12,7 @@ use std::path::{Component, Path, PathBuf};
 use scormcraft_core::schema::{Course, CourseError};
 use scormcraft_core::{Id, MediaSrc, Validate};
 use scormcraft_export::{export_scorm, media_refs, Version};
+use scormcraft_handoff::Tool;
 use zip::write::SimpleFileOptions;
 
 /// The course file inside a course folder.
@@ -139,6 +140,8 @@ pub fn read_capped(path: &Path, max: u64) -> Result<Vec<u8>, String> {
 pub enum Output {
     /// An export, package or review copy.
     Zip,
+    /// A project for another tool (`story` or `pptx`).
+    Project(Tool),
     /// A course file.
     Course,
 }
@@ -151,6 +154,8 @@ pub fn check_output(path: &Path, kind: Output, overwrite: bool) -> Result<(), St
     let ext = path.extension().and_then(|e| e.to_str()).map(str::to_ascii_lowercase);
     match (kind, ext.as_deref()) {
         (Output::Zip, Some("zip" | "imscc")) | (Output::Course, Some("json")) => {}
+        (Output::Project(t), Some(e)) if e == t.name() => {}
+        (Output::Project(t), _) => return Err(format!("{} must be a .{} file", path.display(), t.name())),
         (Output::Zip, _) => return Err(format!("{} must be a .zip file", path.display())),
         (Output::Course, _) => return Err(format!("{} must be a course folder or a .json file", path.display())),
     }
@@ -186,10 +191,12 @@ pub fn check_output(path: &Path, kind: Output, overwrite: bool) -> Result<(), St
     let head = read_capped(path, MAX_COURSE_BYTES).unwrap_or_default();
     let same_kind = match kind {
         Output::Zip => head.starts_with(b"PK\x03\x04") || head.starts_with(b"PK\x05\x06"),
+        // Work someone did in the other tool is never written over.
+        Output::Project(t) => std::fs::File::open(path).is_ok_and(|f| scormcraft_handoff::is_untouched(f, t)),
         Output::Course => serde_json::from_slice::<serde_json::Value>(&head).is_ok_and(|v| v.get("scenes").is_some() && v.get("metadata").is_some()),
     };
     if !same_kind {
-        return Err(format!("{} isn't a {} SCORMCraft made, so it won't be replaced", path.display(), if kind == Output::Zip { "zip" } else { "course" }));
+        return Err(format!("{} isn't a {} SCORMCraft made, so it won't be replaced", path.display(), match kind { Output::Zip => "zip", Output::Project(t) => t.name(), Output::Course => "course" }));
     }
     Ok(())
 }
@@ -385,7 +392,7 @@ pub fn check_ending(out: &Path, version: Version) -> Result<(), String> {
 
 /// Package the course for an LMS (or as a website) and write the zip.
 pub fn export(folder: &Folder, format: &str, out: &Path, player: &Path, overwrite: bool) -> Result<(Course, Version, usize, u64), String> {
-    let version = Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc or web"))?;
+    let version = Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc, web, story or pptx"))?;
     check_ending(out, version)?;
     check_output(out, Output::Zip, overwrite)?;
     let course = folder.load()?;
@@ -394,6 +401,17 @@ pub fn export(folder: &Folder, format: &str, out: &Path, player: &Path, overwrit
     let zip = export_scorm(&course, |src: &MediaSrc| media.get(src).cloned(), &files, version).map_err(|e| e.to_string())?;
     write_new(out, &zip)?;
     Ok((course, version, media.len(), zip.len() as u64))
+}
+
+/// The course as a project for Storyline or PowerPoint: how many bytes, and
+/// what was changed or left out.
+pub fn hand_off(folder: &Folder, tool: Tool, out: &Path, overwrite: bool) -> Result<(u64, Vec<String>), String> {
+    check_output(out, Output::Project(tool), overwrite)?;
+    let course = folder.load()?;
+    let media = folder.media(&course)?;
+    let made = scormcraft_handoff::export(&course, tool, |src| media.get(src).cloned()).map_err(|e| e.to_string())?;
+    write_new(out, &made.bytes)?;
+    Ok((made.bytes.len() as u64, made.notes))
 }
 
 /// The course and its files as one zip that the studio's **Import course**
@@ -619,5 +637,25 @@ mod tests {
         let (_, _, _, len) = export(&f, "scorm12", &d.join("o.zip"), &player, false).unwrap();
         assert!(len > 0);
         assert!(export(&f, "nope", &d.join("p.zip"), &player, false).unwrap_err().contains("unknown format"));
+    }
+
+    #[test]
+    fn a_project_for_another_tool_needs_no_player() {
+        let d = scratch("hand-off");
+        let f = Folder::at(d.join("c").to_str().unwrap());
+        create(&f, "T", "en", false).unwrap();
+        for tool in [Tool::Storyline, Tool::PowerPoint] {
+            let out = d.join(format!("o.{}", tool.name()));
+            assert!(hand_off(&f, tool, &d.join("o.zip"), false).unwrap_err().contains(tool.name()));
+            hand_off(&f, tool, &out, false).unwrap();
+            assert!(hand_off(&f, tool, &out, false).is_err(), "not over a file that is there");
+            hand_off(&f, tool, &out, true).unwrap();
+            let theirs = d.join(format!("theirs.{}", tool.name()));
+            let mut z = zip::ZipWriter::new(std::fs::File::create(&theirs).unwrap());
+            z.start_file("docProps/app.xml", SimpleFileOptions::default()).unwrap();
+            z.finish().unwrap();
+            assert!(hand_off(&f, tool, &theirs, true).unwrap_err().contains("won't be replaced"));
+            assert_eq!(convert(&std::fs::read(&out).unwrap(), out.to_str().unwrap()).unwrap().0.slides().count(), 1);
+        }
     }
 }

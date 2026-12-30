@@ -23,6 +23,8 @@ pub const API_PREFIX: &str = "/api/v1";
 /// Response header carrying the id that appears in the server's logs for the
 /// request. Quote it when reporting a problem.
 pub const REQUEST_ID_HEADER: &str = "x-request-id";
+/// On an export for another tool: what it couldn't carry over, as a JSON list of texts.
+pub const EXPORT_NOTES_HEADER: &str = "x-scormcraft-export-notes";
 
 /// Default and largest page size of list endpoints.
 pub const DEFAULT_PAGE_SIZE: usize = 50;

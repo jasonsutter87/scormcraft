@@ -8,7 +8,14 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ### Added
 
+- **Export to PowerPoint** (#341). File › Export makes a `.pptx` to go on with in PowerPoint: text stays text, and pictures, shapes, sound, video, speaker notes, links, transitions and animations come along, with each scene as a section. A layer becomes a hidden slide that its button goes to. Questions become text, and variables and triggers other than clicks are left out; a list says what changed.
+- **Export to Articulate Storyline, as an experiment** (#341). File › Export makes a `.story` project with the course's scenes, slides, layers, states, timing, variables and most triggers. Articulate doesn't publish the format, so it is written after files that Storyline saved, and has **not been opened in Storyline yet**: if you have it, please tell us how it goes in #341. Questions become text, and videos have to be put in again. The command line and AI assistants can make both (`pptx`, `story`).
 - **Help › About thanks the sponsors**, who pay for the code signing of all the Craft apps: Alvaro Celis, Clark Wray, Endi Rabbit, yangtzu520, Evan Witek, and those who'd rather stay private. Thank you!
+
+### Fixed
+
+- **Storyline import: a circle with text in it stays round.** It came in as a square. A slide with a background colour of its own keeps it, too.
+- **PowerPoint import: objects that fly out keep that animation.** It was skipped.
 
 ## [0.3.0] - 2026-12-25
 

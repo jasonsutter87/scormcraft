@@ -1484,6 +1484,29 @@ async fn exports_a_course_as_a_scorm_package_that_imports_back() {
 }
 
 #[tokio::test]
+async fn a_project_for_another_tool_needs_no_player() {
+    let c = Client::new().await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let mut body = course();
+    body["scenes"][0]["slides"][0]["layers"] = json!([{ "id": id(77), "name": "More", "blocks": [] }]);
+    assert_eq!(c.json("POST", &format!("/api/v1/tenants/{t}/courses"), Some(&token), body).await.status, StatusCode::CREATED);
+    let uri = format!("/api/v1/tenants/{t}/courses/{}/export", id(1));
+
+    let r = c.get(&format!("{uri}?format=pptx"), &token).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.headers["content-disposition"], "attachment; filename=\"Safety-101.pptx\"");
+    assert_eq!(r.headers["content-type"], "application/vnd.openxmlformats-officedocument.presentationml.presentation");
+    let notes: Vec<String> = serde_json::from_slice(r.headers[scormcraft_api::EXPORT_NOTES_HEADER].as_bytes()).unwrap();
+    assert!(notes.iter().any(|n| n.starts_with("Layers became hidden slides")), "{notes:?}");
+    assert!(scormcraft_pptx::import(&r.bytes).is_ok());
+
+    let r = c.get(&format!("{uri}?format=story"), &token).await;
+    assert_eq!(r.status, StatusCode::OK, "{:?}", r.body);
+    assert_eq!(r.headers["content-disposition"], "attachment; filename=\"Safety-101.story\"");
+    assert_eq!(scormcraft_story::import(&r.bytes).unwrap().course.slides().count(), 1);
+}
+
+#[tokio::test]
 async fn export_needs_a_player_build_and_a_format() {
     let c = Client::new().await;
     let (token, t) = c.signup("ada@example.com", "Acme").await;

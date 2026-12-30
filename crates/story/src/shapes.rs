@@ -806,6 +806,12 @@ fn text_or_shape(sh: &mut Shared, node: Node, geo: &Geo, links: &LinkMap, ph: Op
             block.base.fill = color_of(&line.0);
         }
     }
+    // Words in an oval are a text block, which is round only by its corners.
+    let round = matches!(tag, "oval" | "ellipse") && matches!(block.kind, BlockKind::Text { .. });
+    let radius = if round { round2(geo.w.min(geo.h) / 2.0) } else { radius };
+    if let Some(b) = block.base.border.as_mut().filter(|_| round) {
+        b.radius = radius;
+    }
     if block.base.border.is_none() && radius > 0.0 {
         block.base.border = Some(Border { width: 0.0, radius, ..Border::default() });
     }

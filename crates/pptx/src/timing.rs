@@ -202,6 +202,13 @@ fn map_effect(class: &str, id: u32, sub_type: u32) -> Result<AnimationType, Stri
         ("entr", 42) => Ok(Blur),
         ("exit", 1 | 10) => Ok(FadeOut),
         ("exit", 23 | 53) => Ok(ZoomOut),
+        // Named for the side it leaves by.
+        ("exit", 2) => Ok(match sub_type {
+            1 => SlideOutUp,
+            2 => SlideOutRight,
+            8 => SlideOutLeft,
+            _ => SlideOutDown,
+        }),
         ("entr", n) => Err(format!("entrance effect {n}")),
         ("exit", n) => Err(format!("exit effect {n}")),
         ("emph", _) => Err("emphasis effects".into()),
