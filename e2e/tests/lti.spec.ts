@@ -180,7 +180,7 @@ test('a course from an LMS greets the learner by name, and one shared by link do
   const course = await lms.open(page, id);
   await expect(course.getByText('Hello Tess, or Tess')).toBeVisible();
   await page.goto((await shared.json()).publication.path);
-  await expect(page.getByText('Hello friend, or someone').or(page.frameLocator('iframe').getByText('Hello friend, or someone'))).toBeVisible();
+  await expect(page.getByText('Hello friend, or someone')).toBeVisible();
 });
 
 test('a learner opens a course in their LMS, and comes back to where they were', async ({ page, crashes }) => {
