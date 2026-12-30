@@ -539,6 +539,7 @@ impl Ctl {
             Effect::PlayMedia { block_id } => media(&block_id, true),
             Effect::PauseMedia { block_id } => media(&block_id, false),
             Effect::PlayAudio { src } => play_audio(&self.base.read(), &src, 1.0),
+            Effect::OpenUrl { .. } | Effect::ExitCourse if self.live.is_some_and(|l| l.by_others()) => {}
             Effect::OpenUrl { url, new_tab } => open_url(&url, new_tab),
             Effect::Feedback { message, style } => {
                 let text = self.text(&message);

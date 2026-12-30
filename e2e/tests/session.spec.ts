@@ -26,7 +26,7 @@ test('a class joins with a code and follows its trainer', async ({ page, browser
     cut = async () => { await server.close(); await ws.close({ code: 3000, reason: 'cut' }); };
   });
   await learner.goto('/join');
-  await learner.getByLabel('The code your trainer gave you').fill('ZZZZZZ');
+  await learner.getByLabel('The code your trainer gave you').fill('ZZZZZZZZ');
   await learner.getByRole('button', { name: 'Join' }).click();
   await expect(learner.getByRole('alert')).toContainText('no session with that code');
   await learner.getByLabel('The code your trainer gave you').fill(code.toLowerCase());

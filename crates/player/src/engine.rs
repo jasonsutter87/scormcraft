@@ -370,6 +370,7 @@ pub struct Player {
     mobile: bool,
     /// In a live session: the trainer changes the slides, or this is the trainer.
     led: bool,
+    in_team: bool,
     leads: bool,
     /// The feedback layer the learner is reading. Not saved: a resumed
     /// player shows the layer, and closing it only closes it.
@@ -463,6 +464,7 @@ impl Player {
             away_guard: None,
             mobile: false,
             led: false,
+            in_team: false,
             leads: false,
             feedback: None,
         };
@@ -527,6 +529,29 @@ impl Player {
     /// [`Input::Follow`]. A lightbox may still open over it.
     pub fn set_led(&mut self, led: bool) {
         self.led = led;
+    }
+
+    /// Whether the learner works in a team, whose players all do the same:
+    /// no trigger begins the course again, which would clear it for each.
+    pub fn set_in_team(&mut self, in_team: bool) {
+        self.in_team = in_team;
+    }
+
+    /// Whether someone else in the team may bring this learner to a slide:
+    /// one they have been on, or could go to if they were done with this one
+    /// (the others may have been quicker).
+    pub fn may_come_along(&self, slide_id: &Id) -> bool {
+        let Some(pos) = self.outline.position(slide_id) else { return false };
+        if self.led || self.guard_refuses(pos) {
+            return false;
+        }
+        let next = || next_position(&self.route(), &self.outline, self.state.position) == Some(pos) && !self.state.nav_lock.forward;
+        self.state.visited.contains(slide_id) || ((self.course.navigation.mode == NavigationMode::Free || next()) && self.check_scene_unlocked(pos).is_ok())
+    }
+
+    /// Whether something on this slide sets a variable, as a slider does.
+    pub fn sets_here(&self, variable: &Id) -> bool {
+        self.current_slide().all_blocks().iter().any(|b| matches!(&b.kind, BlockKind::Slider { variable_id: Some(v), .. } | BlockKind::Dial { variable_id: Some(v), .. } if v == variable))
     }
 
     /// Whether this is the trainer, whom no rule of the course holds up.
@@ -1527,7 +1552,7 @@ impl Player {
                 | TriggerAction::PrevSlide
                 | TriggerAction::RestartCourse
         ) {
-            if self.led {
+            if self.led || (self.in_team && matches!(action, TriggerAction::RestartCourse)) {
                 fx.push(Effect::Refused { reason: Refusal::Led });
                 return false;
             }

@@ -39,7 +39,7 @@ const MAX_EACH: usize = 5;
 const MAX_ALL: usize = 500;
 /// What a code is made of: nothing that is easily taken for something else.
 const LETTERS: &[u8; 31] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
-const CODE: usize = 6;
+const CODE: usize = 8;
 
 struct Running {
     tenant: Id,
@@ -330,7 +330,8 @@ async fn stay(s: &AppState, code: &str, role: Role, ws: &mut WebSocket) -> Resul
                 heard = Instant::now();
                 match said {
                     Some(Ok(Message::Text(text))) => seat.receive(text.as_str())?,
-                    Some(Ok(Message::Ping(_) | Message::Pong(_) | Message::Binary(_))) => {}
+                    Some(Ok(Message::Ping(_) | Message::Pong(_))) => {}
+                    Some(Ok(Message::Binary(_))) => return Err(Closing(close::VIOLATION, "malformed message")),
                     Some(Ok(Message::Close(_))) | Some(Err(_)) | None => return Ok(()),
                 }
             }
@@ -368,7 +369,7 @@ mod tests {
         let code = new_code(|_| false);
         assert!(is_code(&code), "{code}");
         assert_eq!(typed(&format!(" {}-{} ", code[..3].to_lowercase(), &code[3..])), code);
-        assert!(!is_code("ABC10O") && !is_code("ABCDEFG"));
+        assert!(!is_code("ABC10OXY") && !is_code("ABCDEFG"));
     }
 
     #[test]
