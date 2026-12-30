@@ -2127,6 +2127,39 @@ fn in_a_live_session_the_trainer_changes_the_slides() {
 }
 
 #[test]
+fn a_team_leads_nobody_past_what_the_course_allows() {
+    let slides = || {
+        vec![
+            slide(10, json!({
+                "blocks": [button(20)],
+                "triggers": [{ "id": id(30), "event": { "type": "click", "targetId": id(20) }, "actions": [{ "type": "restartCourse" }] }]
+            })),
+            slide(11, json!({})),
+            slide(12, json!({})),
+        ]
+    };
+    let mut p = Player::new(course(slides(), json!({ "navigation": { "mode": "linear" } })), 1);
+    p.handle(Input::Start);
+    // The next slide, as others may be quicker, but none that is still closed.
+    assert_eq!([10, 11, 12, 99].map(|n| p.may_come_along(&iid(n))), [true, true, false, false]);
+    p.handle(Input::Follow { slide_id: iid(11) });
+    assert!(p.may_come_along(&iid(10)) && p.may_come_along(&iid(12)));
+    p.set_led(true);
+    assert!(!p.may_come_along(&iid(10)), "the trainer leads");
+    p.set_led(false);
+
+    // Nobody can clear what the others have done.
+    p.handle(Input::Prev);
+    p.set_in_team(true);
+    assert_eq!(refused(&p.handle(Input::Click { block_id: iid(20) })), Some(Refusal::Led));
+    p.set_in_team(false);
+    assert_eq!(refused(&p.handle(Input::Click { block_id: iid(20) })), None);
+
+    let free = Player::new(course(slides(), json!({ "navigation": { "mode": "free" } })), 1);
+    assert!(free.may_come_along(&iid(12)));
+}
+
+#[test]
 fn a_slide_begins_afresh_for_a_team() {
     let c = course(
         vec![

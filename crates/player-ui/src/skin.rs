@@ -135,7 +135,7 @@ pub fn SkinView(skin: ReadSignal<Skin>, languages: bool, children: Element) -> E
     let filter = s.filter.as_ref().filter(|_| effect);
     let svg = filter.and_then(|f| filter_svg(f, k));
     let lines = filter.and_then(|f| f.scanlines).map(|dark| format!("--scormcraft-lines:rgba(0,0,0,{dark});")).unwrap_or_default();
-    let font = s.font.as_ref().map(|f| format!("font-family:{f};")).unwrap_or_default();
+    let font = s.font.as_ref().filter(|f| scormcraft_core::schema::is_font_stack(f)).map(|f| format!("font-family:{f};")).unwrap_or_default();
     rsx! {
         div {
             class: "scormcraft-skin",

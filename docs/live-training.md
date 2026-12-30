@@ -8,7 +8,7 @@ the learners can reach, and a course that is shared by link.
 
 1. In the studio, open File › Export and share the course by link, if it isn't
    yet. The class gets the published version.
-2. Under **Live session**, press **Start a live session**. You get a six-letter
+2. Under **Live session**, press **Start a live session**. You get a eight-letter
    code, a link for the learners and one for yourself.
 3. Press **Open your page and lead the session**. Your page is the course with
    a bar above it. It shows the code, so you can put it on a projector.
@@ -90,10 +90,16 @@ a scenario, a hunt for hotspots, or a question.
 
 Teammates see each other's names. The trainer's list says who is in which team.
 The course's own rules hold while a team works, and slides that depend on what
-somebody did earlier in the course can look different for that person. Choices
-ticked in a question show on the others' screens only once they are submitted.
-A team can do about a thousand things on a slide; after that, nothing moves
-until you make teams again.
+somebody did earlier in the course can look different for that person. Nobody can
+be taken to a slide that the course doesn't let them open yet.
+
+A button that leaves the course or opens a web page does so only for whoever
+pressed it, and one that starts the course over does nothing while there are
+teams.
+
+Choices ticked in a question show on the others' screens only once they are
+submitted. A team can do about a thousand things on a slide; after that, nothing
+moves until you make teams again.
 
 ## Good to know
 

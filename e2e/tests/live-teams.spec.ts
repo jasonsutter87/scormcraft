@@ -8,10 +8,13 @@ test('a team shares a slide: moves, locked pieces, and one answer', async ({ pag
   const slides = course.scenes.flatMap((s: any) => s.slides);
   // A scenario in a layer, and a board to sort.
   const [button, layer, shown] = [randomUUID(), randomUUID(), randomUUID()];
+  course.navigation = { ...course.navigation, mode: 'linear' };
   const box = (x: number) => ({ position: { x, y: 560 }, size: { width: 200, height: 50 }, layerOrder: 90 });
   slides[1].blocks.push({ id: button, type: 'button', label: { en: 'Ask Sam' }, ...box(80) });
   slides[1].layers = [{ id: layer, name: 'Sam', visible: false, blocks: [{ id: shown, type: 'button', label: { en: 'Sam says no' }, ...box(400) }] }];
-  slides[1].triggers = [{ id: randomUUID(), event: { type: 'click', targetId: button }, actions: [{ type: 'showLayer', layerId: layer }] }];
+  const site = randomUUID();
+  slides[1].blocks.push({ id: site, type: 'button', label: { en: 'Our policy' }, ...box(720) });
+  slides[1].triggers = [{ id: randomUUID(), event: { type: 'click', targetId: site }, actions: [{ type: 'openUrl', url: 'https://policy.example/', target: '_blank' }] }, { id: randomUUID(), event: { type: 'click', targetId: button }, actions: [{ type: 'showLayer', layerId: layer }] }];
   const quiz = slides.find((s: any) => s.type === 'quiz');
   const items = ['Odd sender', 'Known sender'].map((en, i) => ({ id: randomUUID(), label: { en }, zone: ['bad', 'good'][i] }));
   const { id: qid, points } = quiz.question;
@@ -29,11 +32,15 @@ test('a team shares a slide: moves, locked pieces, and one answer', async ({ pag
   const errors: string[] = [];
   trainer.on('pageerror', (e) => errors.push(e.message));
   let cut = async () => {};
+  let byHand = (_: any) => {};
   const join = async (name: string) => {
-    const p = await (await browser.newContext({ storageState: { cookies: [], origins: [] } })).newPage();
+    const context = await browser.newContext({ storageState: { cookies: [], origins: [] } });
+    await context.route('https://policy.example/**', (r) => r.fulfill({ body: 'policy' }));
+    const p = await context.newPage();
     p.on('pageerror', (e) => errors.push(e.message));
     await p.routeWebSocket(/\/live$/, (ws) => {
       const server = ws.connectToServer();
+      if (name === 'Bo') byHand = (act) => server.send(JSON.stringify({ type: 'act', act: JSON.stringify({ from: 1, n: 1, ...act }) }));
       if (name === 'Cy') cut = async () => { await server.close(); await ws.close({ code: 3000, reason: 'cut' }); };
     });
     await p.goto(link);
@@ -55,9 +62,17 @@ test('a team shares a slide: moves, locked pieces, and one answer', async ({ pag
   await trainer.getByRole('button', { name: /How this course works/ }).first().click();
   await expect(di.getByRole('button', { name: 'Ask Sam' })).toBeVisible();
   await teams();
-  await bo.getByRole('button', { name: 'Ask Sam' }).click();
+  // A page from the web opens for whoever asked for it only.
+  await bo.getByRole('button', { name: 'Our policy' }).click();
+  await expect.poll(() => bo.context().pages().length).toBe(2);
+  byHand({ slide: slides[1].id, what: { input: { type: 'click', blockId: button } } });
+  for (const p of [bo, di]) await expect(p.getByRole('button', { name: 'Sam says no' })).toBeVisible();
+  // Messages written by hand work, then, but lead nobody to a slide that is still closed.
+  byHand({ slide: slides.at(-1).id, what: { input: { type: 'next' } } });
+  await di.waitForTimeout(1000);
   for (const p of [bo, di]) await expect(p.getByRole('button', { name: 'Sam says no' })).toBeVisible();
   for (const p of [cy, ed, trainer]) await expect(p.getByRole('button', { name: 'Sam says no' })).toHaveCount(0);
+  expect(di.context().pages()).toHaveLength(1);
 
   // The next slide brings the class together again.
   await trainer.getByRole('button', { name: /Exam question 1/ }).first().click();

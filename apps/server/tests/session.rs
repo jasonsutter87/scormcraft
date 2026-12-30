@@ -158,8 +158,8 @@ async fn a_viewer_cannot_start_one_and_guessing_codes_is_slow() {
     assert_eq!(s.ask("POST", &format!("/api/v1/tenants/{tenant}/courses/{course}/session"), &token, None).await.0, 403);
 
     let mut refused = 0;
-    for _ in 0..40 {
-        refused += u32::from(s.ask("GET", "/play/ABC234/", "", None).await.0 == 429);
+    for _ in 0..130 {
+        refused += u32::from(s.ask("GET", "/play/ABCD2345/", "", None).await.0 == 429);
     }
     assert!(refused >= 5, "{refused}");
     assert_ne!(s.ask("GET", &format!("/play/{}/", "f".repeat(64)), "", None).await.0, 429, "only codes");

@@ -28,6 +28,8 @@ use crate::i18n::{mark, tr};
 
 /// How often what has arrived is looked at.
 const LOOK_MS: u32 = 50;
+/// Acts to remember until they come back.
+const MOST_AWAITED: usize = 100;
 /// The longest wait before connecting again, and how many times it is tried.
 const LONGEST_WAIT_MS: u32 = 15_000;
 const TRIES: u32 = 10;
@@ -174,6 +176,10 @@ pub(crate) struct Live {
     page: u32,
     sent: Signal<u32>,
     moving: Signal<Option<(String, Act)>>,
+    /// Acts sent from here that haven't come back yet.
+    awaited: Signal<Vec<String>>,
+    /// Whether what happens now is someone else's doing.
+    others: Signal<bool>,
     /// The control changed last here, and in which act.
     moved: Signal<(String, u32)>,
     locked: Signal<bool>,
@@ -344,9 +350,16 @@ impl Live {
         Act { slide: ctl.engine.peek().current_slide().id().clone(), from: self.page, n: *self.sent.peek(), what }
     }
 
-    fn send_act(&self, act: &Act, piece: Option<String>, over: Option<String>) {
+    fn send_act(mut self, act: &Act, piece: Option<String>, over: Option<String>) {
         if let Ok(act) = serde_json::to_string(act) {
             if act.len() <= MOST_ACT {
+                self.awaited.with_mut(|a| {
+                    // The server says nothing about one it turned down.
+                    if a.len() >= MOST_AWAITED {
+                        a.remove(0);
+                    }
+                    a.push(act.clone());
+                });
                 self.say(&Say::Act { act, piece, over });
             }
         }
@@ -413,6 +426,12 @@ impl Live {
         self.send_act(&act, None, None);
     }
 
+    /// Whether a teammate is behind what happens now, or it is done over: the
+    /// page stays open, and opens no others.
+    pub(crate) fn by_others(&self) -> bool {
+        *self.others.peek()
+    }
+
     /// Say which piece this learner is moving, so that nobody else does.
     pub(crate) fn hold_piece(mut self, piece: Option<String>) {
         if self.in_team() && (piece.is_some() || *self.holding.peek()) {
@@ -450,8 +469,14 @@ impl Live {
                     questions.iter().for_each(|q| ctl.clear(q));
                 }
                 Todo::Act(text) => {
+                    let mine = self.awaited.peek().iter().position(|a| *a == text);
+                    if let Some(i) = mine {
+                        self.awaited.with_mut(|a| a.remove(i));
+                    }
                     if let Ok(act) = serde_json::from_str::<Act>(&text) {
+                        self.others.set(mine.is_none());
                         self.do_act(ctl, act);
+                        self.others.set(false);
                     }
                 }
             }
@@ -464,13 +489,18 @@ impl Live {
             e.current_slide().id() != &act.slide && e.place().id() != &act.slide
         };
         if elsewhere {
+            // Anyone can write a message by hand: it leads no further than
+            // this learner may go.
+            if !ctl.engine.peek().may_come_along(&act.slide) {
+                return;
+            }
             ctl.send_now(Input::Follow { slide_id: act.slide });
         }
         match act.what {
             What::Input(Input::SetVariable { variable_id, value }) => {
                 // It was done here at once; only one from before it is late.
                 let newer = act.from == self.page && self.moved.peek().0 == variable_id.as_str() && self.moved.peek().1 > act.n;
-                if !newer && ctl.engine.peek().state().variables.get(&variable_id) != Some(&value) {
+                if !newer && ctl.engine.peek().sets_here(&variable_id) && ctl.engine.peek().state().variables.get(&variable_id) != Some(&value) {
                     ctl.send_now(Input::SetVariable { variable_id, value });
                 }
             }
@@ -571,6 +601,8 @@ pub(crate) fn use_session(start: Option<LiveStart>) {
         page: use_hook(|| (scormcraft_platform::random() * f64::from(u32::MAX)) as u32),
         sent: use_signal(|| 0),
         moving: use_signal(|| None),
+        awaited: use_signal(Vec::new),
+        others: use_signal(|| false),
         moved: use_signal(Default::default),
         locked: use_signal(|| false),
         socket: use_signal(|| None),
@@ -635,6 +667,7 @@ pub(crate) fn use_live(ctl: Ctl) {
             let mut e = engine.write();
             e.set_leads(live.trainer);
             e.set_led(held);
+            e.set_in_team(live.in_team());
         }
         let new = live.trainer && slide != *landed.peek();
         if new {

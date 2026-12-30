@@ -131,7 +131,8 @@ impl Default for Limits {
             sending_per_user: 2,
             usage_per_user: Rate::new(120, MINUTE),
             live_per_user: Rate::new(60, MINUTE),
-            wrong_code_per_ip: Rate::new(30, MINUTE),
+            // A whole class may be behind one address.
+            wrong_code_per_ip: Rate::new(120, MINUTE),
             upload_per_user: Rate::new(60, MINUTE),
             review_view_per_link: Rate::new(120, MINUTE),
             review_view_per_ip: Rate::new(240, MINUTE),
