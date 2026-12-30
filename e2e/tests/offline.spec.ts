@@ -210,6 +210,13 @@ test('a course that has changed works offline after one visit, and the version b
 
   // Before this version is whole, the one before it still opens.
   await page.evaluate(async () => {
+    // The page has just asked for its copy again, and that ends with older
+    // ones being deleted: wait for it, or it can take the one made here.
+    await new Promise<void>((done) => {
+      navigator.serviceWorker.addEventListener('message', (e) => { if (e.data === 'scormcraft-kept') done(); });
+      navigator.serviceWorker.startMessages();
+      navigator.serviceWorker.controller!.postMessage('scormcraft-keep');
+    });
     const [name] = (await caches.keys()).filter((n) => n.startsWith('scormcraft-offline:'));
     const from = await caches.open(name);
     const to = await caches.open(name.replace(/second$/, 'first'));
