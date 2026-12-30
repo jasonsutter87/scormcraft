@@ -196,6 +196,11 @@ body { background: var(--scormcraft-bg); color: var(--scormcraft-text); font: 15
 .scormcraft-skin-screen { position: absolute; overflow: hidden; gap: 0; }
 .scormcraft-player .scormcraft-skin-screen .scormcraft-viewport { padding: 0; }
 .scormcraft-skin-screen .scormcraft-scaler { border-radius: 0; box-shadow: none; }
+.scormcraft-skin-filter { position: absolute; width: 0; height: 0; overflow: hidden; }
+.scormcraft-skin-screen[data-filter] .scormcraft-scaler { filter: url(#scormcraft-screen); }
+/* Under the questions, which stay clear. */
+.scormcraft-skin-screen[data-lines]::after { content: ""; position: absolute; inset: 0; z-index: 1; pointer-events: none; background: repeating-linear-gradient(to bottom, var(--scormcraft-lines) 0 1px, transparent 1px 3px); }
+.scormcraft-skin-extras [aria-pressed="false"] { opacity: .75; }
 .scormcraft-skin-zone { position: absolute; padding: 0; border: 0; background: none; cursor: pointer; touch-action: manipulation; }
 .scormcraft-skin-zone[data-shape="ellipse"] { border-radius: 50%; }
 .scormcraft-skin-zone:disabled { cursor: default; }

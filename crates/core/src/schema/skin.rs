@@ -201,6 +201,70 @@ pub struct SkinDisplay {
     pub align: DisplayAlign,
 }
 
+/// Fewest and most shades of a filter.
+pub const SHADES: std::ops::RangeInclusive<usize> = 2..=8;
+
+/// How the slide looks on the skin's screen, like an old display. The course
+/// itself stays as it is, and the learner can turn it off.
+#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
+#[serde(default, deny_unknown_fields)]
+pub struct ScreenFilter {
+    /// The only colours there are, `#rrggbb`, from the darkest to the
+    /// lightest: 2 to 8. Each part of the slide gets the one for how light it
+    /// is.
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    pub shades: Vec<Color>,
+    /// The size of a dot, in the artwork's px.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pixels: Option<f64>,
+    /// How dark the lines across the screen are, up to 0.5.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub scanlines: Option<f64>,
+}
+
+/// `#rrggbb` as red, green and blue, 0 to 255.
+fn rgb(c: &Color) -> Option<[f64; 3]> {
+    let hex = c.as_str().strip_prefix('#').filter(|h| h.len() == 6 && h.is_ascii())?;
+    let part = |i: usize| u8::from_str_radix(&hex[i..i + 2], 16).ok().map(f64::from);
+    Some([part(0)?, part(2)?, part(4)?])
+}
+
+impl ScreenFilter {
+    /// How light the filter takes red, green and blue to be, together 1.
+    pub const LIGHT: [f64; 3] = [0.2126, 0.7152, 0.0722];
+
+    /// The shades as red, green and blue, 0 to 255. Empty when it has none.
+    pub fn shades(&self) -> Vec<[f64; 3]> {
+        self.shades.iter().filter_map(rgb).collect()
+    }
+
+    /// What a colour becomes on the screen.
+    pub fn shown(&self, color: [f64; 3]) -> [f64; 3] {
+        let shades = self.shades();
+        let light: f64 = color.iter().zip(Self::LIGHT).map(|(c, l)| c / 255.0 * l).sum();
+        // A thousandth, for white, which adds up to a little under 1.
+        let at = ((light + 0.001) * shades.len() as f64) as usize;
+        shades.get(at.min(shades.len().saturating_sub(1))).copied().unwrap_or(color)
+    }
+}
+
+impl Validate for ScreenFilter {
+    fn validate(&self, v: &mut Validator) {
+        if *self == Self::default() {
+            v.error("shades", "a filter needs shades, pixels or scanlines");
+        }
+        if !self.shades.is_empty() {
+            v.count("shades", self.shades.len(), *SHADES.start(), *SHADES.end());
+        }
+        if self.shades.iter().any(|c| rgb(c).is_none()) {
+            v.error("shades", "must be colours like #0f380f");
+        }
+        v.opt_range("pixels", self.pixels, 2.0, 40.0);
+        v.opt_range("scanlines", self.scanlines, 0.0, 0.5);
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
 #[serde(deny_unknown_fields)]
@@ -218,6 +282,8 @@ pub struct Skin {
     /// Behind the slide, where its shape leaves some of the screen free.
     #[serde(default, rename = "screenColor", skip_serializing_if = "Option::is_none")]
     pub screen_color: Option<Color>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub filter: Option<ScreenFilter>,
     pub zones: Vec<HotZone>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub displays: Vec<SkinDisplay>,
@@ -280,6 +346,7 @@ impl Validate for Skin {
         if !on(&self.screen) {
             v.error("screen", OFF);
         }
+        v.nested("filter", &self.filter);
         // Someone else's server would learn who takes the course, and an
         // export would need it to be there.
         if self.files().any(|f| f.as_str().contains("://")) {
@@ -404,6 +471,23 @@ mod tests {
         use SkinAction::*;
         for a in [Back, Next, Submit, Menu, Replay, PlayPause, Mute, VolumeUp, VolumeDown, Captions, Exit] {
             assert_eq!(serde_json::to_value(a).unwrap(), a.name());
+        }
+    }
+
+    #[test]
+    fn a_filter_gives_each_colour_a_shade() {
+        let f: ScreenFilter = serde_json::from_value(json!({ "shades": ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"] })).unwrap();
+        let (dark, light) = ([15.0, 56.0, 15.0], [155.0, 188.0, 15.0]);
+        assert_eq!(f.shown([0.0; 3]), dark);
+        assert_eq!(f.shown([255.0; 3]), light);
+        assert_eq!(f.shown([0.0, 0.0, 255.0]), dark, "blue is dark");
+        assert_eq!(f.shown([110.0; 3]), [48.0, 98.0, 48.0]);
+        assert_eq!(ScreenFilter::default().shown([1.0, 2.0, 3.0]), [1.0, 2.0, 3.0]);
+        for good in [json!({ "scanlines": 0.3 }), json!({ "pixels": 6.0 }), json!({ "shades": ["#000000", "#ffffff"] })] {
+            assert_eq!(problem(|d| d["filter"] = good.clone()), None);
+        }
+        for bad in [json!({}), json!({ "shades": ["#000000"] }), json!({ "shades": ["#000", "#fff"] }), json!({ "shades": ["var(--pd-ink)", "#ffffff"] }), json!({ "pixels": 1.0 }), json!({ "scanlines": 0.9 }), json!({ "blur": 1.0 })] {
+            assert!(problem(|d| d["filter"] = bad.clone()).is_some(), "{bad}");
         }
     }
 

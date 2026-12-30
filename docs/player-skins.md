@@ -20,6 +20,7 @@ artwork's own pixels, from its top left.
   "background": "#222222",
   "screen": { "x": 200, "y": 60, "width": 1200, "height": 675 },
   "screenColor": "#000000",
+  "filter": { "shades": ["#0f380f", "#306230", "#8bac0f", "#9bbc0f"], "scanlines": 0.15 },
   "zones": [
     { "action": "next", "shape": "ellipse",
       "rect": { "x": 1200, "y": 840, "width": 100, "height": 100 },
@@ -52,6 +53,26 @@ artwork's own pixels, from its top left.
 - Pictures and sound are files in the course, never web addresses. Exports carry
   them.
 
+- **`filter`** makes the slide look as on an old display. See below.
+
+## Screen filters
+
+A filter changes how the slide looks on the screen, not the course. It needs at
+least one of these, and they can be combined:
+
+- `shades`: the only colours there are, 2 to 8 `#rrggbb` from the darkest to the
+  lightest. Each part of the slide gets the one for how light it is. Four greens
+  make an old handheld's display; black, greys and white make a grey one.
+- `pixels`: the size of a dot, 2 to 40 px of the artwork.
+- `scanlines`: how dark the lines across the screen are, up to 0.5.
+
+Questions beside the slide, dialogs and the skin itself stay clear; a question
+placed on the slide is part of it. The learner can turn the filter off with
+**Screen effect** under the artwork. It starts off for a learner whose device
+asks for more contrast, and in a course set to high contrast.
+
+## The rest of the player
+
 With no hot zone for `submit`, each question keeps its own Submit button. Under
 the artwork the player adds what a learner may need and the artwork can't
 foresee: subtitles, the language, and "Play narration".
@@ -70,6 +91,8 @@ skin moves by itself. File › Accessibility also checks that
 
 - every hot zone is at least 24 px at the smallest size the skin is shown,
 - no key is a single character, which dictation can press by accident,
+- text can still be read through a filter: its shades must keep enough contrast,
+  and it must be at least 12 dots high,
 - displays can be read on their `background`. Without a `background` the
   artwork is behind the text, and only you can judge it.
 
