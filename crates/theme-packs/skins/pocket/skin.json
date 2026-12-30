@@ -1,0 +1,28 @@
+{
+  "scormcraftPlayerSkin": 1,
+  "id": "pocket",
+  "version": "1.0.0",
+  "description": "A handheld console from the 90s, with a green screen. The pad goes back and on, A submits, B goes back, and Start opens the menu.",
+  "skin": {
+    "name": "Pocket",
+    "art": "media/shell.svg",
+    "width": 1600,
+    "height": 860,
+    "background": "#e4ebea",
+    "screen": { "x": 354, "y": 122, "width": 892, "height": 502 },
+    "screenColor": "#0f380f",
+    "filter": { "shades": ["#0f380f", "#1d4a1d", "#8bac0f", "#9bbc0f"] },
+    "zones": [
+      { "action": "back", "rect": { "x": 72, "y": 324, "width": 96, "height": 96 }, "images": { "hover": "media/left-lit.svg", "pressed": "media/left-pressed.svg" } },
+      { "action": "next", "rect": { "x": 200, "y": 324, "width": 96, "height": 96 }, "images": { "hover": "media/right-lit.svg", "pressed": "media/right-pressed.svg" } },
+      { "action": "menu", "rect": { "x": 730, "y": 740, "width": 140, "height": 56 }, "images": { "pressed": "media/start-pressed.svg" }, "keys": ["F2"] },
+      { "action": "back", "rect": { "x": 1300, "y": 382, "width": 140, "height": 140 }, "shape": "ellipse", "images": { "hover": "media/b-lit.svg", "pressed": "media/b-pressed.svg" } },
+      { "action": "submit", "rect": { "x": 1382, "y": 246, "width": 140, "height": 140 }, "shape": "ellipse", "images": { "hover": "media/a-lit.svg", "pressed": "media/a-pressed.svg" } }
+    ],
+    "displays": [
+      { "shows": "slide", "rect": { "x": 354, "y": 644, "width": 620, "height": 36 }, "color": "#ffd9a0", "background": "#2a3d45" },
+      { "shows": "counter", "rect": { "x": 1086, "y": 644, "width": 160, "height": 36 }, "color": "#ffd9a0", "background": "#2a3d45", "align": "right" }
+    ],
+    "font": "'Courier New', monospace"
+  }
+}
