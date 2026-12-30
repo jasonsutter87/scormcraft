@@ -219,3 +219,25 @@ fn a_skin_is_checked_at_its_smallest() {
     assert_eq!(with(json!({}), json!({ "shows": "progress", "background": "#dddddd" })), [Rule::PartContrast]);
     assert_eq!(with(json!({}), json!({ "shows": "progress", "background": "#888888" })), []);
 }
+
+#[test]
+fn text_must_be_read_through_a_skins_filter() {
+    let with = |color: &str, size: f64, filter: Value| {
+        let text = block(1, 0.0, json!({ "type": "text", "content": { "en": "<p>Hello there</p>" }, "style": { "color": color, "fontSize": size } }));
+        let mut c = serde_json::to_value(course(json!([text]), json!({}))).unwrap();
+        c["theme"]["player"] = json!({ "skin": { "name": "S", "art": "media/a.svg", "width": 1600.0, "height": 1000.0,
+            "screen": { "x": 160.0, "y": 100.0, "width": 1280.0, "height": 720.0 }, "filter": filter,
+            "zones": [{ "action": "next", "rect": { "x": 0.0, "y": 0.0, "width": 90.0, "height": 90.0 } }] } });
+        let c: Course = serde_json::from_value(c).unwrap();
+        assert!(color_problems(&c).is_empty(), "the course's own colours are fine");
+        rules(&c)
+    };
+    let shades = json!({ "shades": ["#000000", "#555555", "#aaaaaa", "#ffffff"] });
+    assert_eq!(with("#111111", 20.0, shades.clone()), []);
+    // 5.7:1 on white, and still 7.5:1 as the second shade; one more is too light.
+    assert_eq!(with("#666666", 20.0, shades), []);
+    assert_eq!(with("#666666", 20.0, json!({ "shades": ["#000000", "#aaaaaa", "#ffffff"] })), [Rule::Contrast]);
+    assert_eq!(with("#111111", 24.0, json!({ "pixels": 2.0 })), []);
+    assert_eq!(with("#111111", 23.0, json!({ "pixels": 2.0 })), [Rule::TextSize]);
+    assert_eq!(with("#666666", 20.0, json!({ "scanlines": 0.3 })), []);
+}

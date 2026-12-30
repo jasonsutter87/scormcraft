@@ -5378,6 +5378,36 @@
       ],
       "type": "string"
     },
+    "ScreenFilter": {
+      "additionalProperties": false,
+      "description": "How the slide looks on the skin's screen, like an old display. The course\nitself stays as it is, and the learner can turn it off.",
+      "properties": {
+        "pixels": {
+          "description": "The size of a dot, in the artwork's px.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scanlines": {
+          "description": "How dark the lines across the screen are, up to 0.5.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shades": {
+          "description": "The only colours there are, `#rrggbb`, from the darkest to the\nlightest: 2 to 8. Each part of the slide gets the one for how light it\nis.",
+          "items": {
+            "$ref": "#/$defs/Color"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "ScreenRecording": {
       "properties": {
         "captions": {
@@ -5622,6 +5652,16 @@
             "$ref": "#/$defs/SkinDisplay"
           },
           "type": "array"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScreenFilter"
+            },
+            {
+              "type": "null"
+            }
+          ]
         },
         "font": {
           "description": "A CSS font-family list for the displays. A skin's own font is one of\nthe course's `fonts`.",

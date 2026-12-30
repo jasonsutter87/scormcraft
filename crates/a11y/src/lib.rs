@@ -22,7 +22,7 @@
 //! link to each slide. [`mod@recolor`] groups the contrast ones by colour and
 //! changes the colour where the author asks it to.
 
-use scormcraft_core::schema::{DisplayKind,
+use scormcraft_core::schema::{DisplayKind, ScreenFilter,
     A11yConfig, BackgroundLayer, SlideMaster, Block, BlockKind, ContainerLayout, Course, Fill, FontWeight, Slide, StackMode, Theme, WcagLevel,
 };
 use scormcraft_core::Id;
@@ -296,10 +296,17 @@ fn described(b: &Block) -> bool {
         || a.and_then(|a| a.aria_label.as_ref()).is_some_and(|l| !l.trim().is_empty())
 }
 
+/// Fewest dots a letter's size must span to be told apart on a skin's screen.
+const DOTS_HIGH: f64 = 12.0;
+
 struct Ctx<'a> {
     theme: &'a Theme,
     slide: &'a Slide,
     min_size: Option<f64>,
+    /// What the player's skin does to the slide, and the size of a dot of it
+    /// in the slide's px.
+    filter: Option<&'a ScreenFilter>,
+    dot: Option<f64>,
     target: WcagLevel,
     out: &'a mut Vec<Finding>,
     /// The slide's own colour (`None`: can't be worked out).
@@ -381,6 +388,9 @@ impl Ctx<'_> {
                 if let Some(min) = self.min_size.filter(|m| size < *m) {
                     self.add(Rule::TextSize, WcagLevel::A, Some(b), format!("Text {} is {size} px, under the course's minimum of {min} px.", words(b)));
                 }
+                if let Some(least) = self.dot.map(|d| d * DOTS_HIGH).filter(|m| size < *m) {
+                    self.add(Rule::TextSize, WcagLevel::A, Some(b), format!("Text {} is {size} px, too small for the size of the dots on the player skin's screen. Make it {} px, or the dots smaller.", words(b), least.ceil()));
+                }
                 // Each colour its words are written in, once.
                 let mut seen: Vec<&str> = Vec::new();
                 let runs: Vec<(Option<String>, String)> = content.0.values().flat_map(|h| recolor::runs(h)).collect();
@@ -402,6 +412,13 @@ impl Ctx<'_> {
                         self.add(Rule::Contrast, WcagLevel::AAA, Some(b), format!("Text {says} has a contrast of {ratio:.1}:1; AAA needs {aaa}:1."));
                         aaa
                     } else {
+                        // Read well enough, but not as the skin's screen shows it.
+                        if let Some(f) = self.filter.filter(|f| !f.shades.is_empty()) {
+                            let shown = contrast(f.shown(fg), f.shown(bg));
+                            if shown < aa {
+                                self.add(Rule::Contrast, WcagLevel::AA, Some(b), format!("Text {says} has a contrast of {shown:.1}:1 with the player skin's screen filter; it needs {aa}:1. Change its colour or the filter's shades."));
+                            }
+                        }
                         continue;
                     };
                     let colors = LowContrast { written: written.to_owned(), text: fg, behind: bg, ratio, needed, sample: sample.chars().take(60).collect() };
@@ -484,7 +501,13 @@ fn check_slide(course: &Course, slide: &Slide, config: Option<&A11yConfig>, targ
     let theme = &course.theme;
     let master = master_of(course, slide);
     let page = page_color(slide, master, theme);
-    let mut ctx = Ctx { theme, slide, min_size: config.map(|c| c.minimum_font_size), target, out, page, painted: Vec::new() };
+    let skin = theme.player.as_ref().and_then(|p| p.skin.as_ref());
+    let filter = skin.and_then(|s| s.filter.as_ref());
+    let dot = skin.zip(filter.and_then(|f| f.pixels)).map(|(s, dot)| {
+        let stage = course.stage_size;
+        dot / (s.screen.width / f64::from(stage.width)).min(s.screen.height / f64::from(stage.height))
+    });
+    let mut ctx = Ctx { theme, slide, min_size: config.map(|c| c.minimum_font_size), filter, dot, target, out, page, painted: Vec::new() };
     if slide.base.audio.as_ref().is_some_and(|a| !a.src.is_empty() && a.captions.values().all(|c| c.is_empty())) {
         ctx.add(Rule::Captions, WcagLevel::A, None, "The slide's narration has no subtitles.".into());
     }

@@ -136,3 +136,74 @@ test('questions and languages work inside a skin', async ({ page, browser }) => 
     await p.context().close();
   }
 });
+
+test('a screen filter changes the slide only, and the learner can turn it off', async ({ page, browser }) => {
+  const art = await uploadAsset('grey.svg', 'image/svg+xml', Buffer.from('<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1600 1000"><rect width="1600" height="1000" fill="#777"/></svg>'));
+  const open = async (filter: object, context: object = {}) => {
+    const course = sample('phishing-awareness');
+    const quiz = course.scenes.flatMap((s: any) => s.slides).find((s: any) => s.type === 'quiz');
+    course.scenes = [{ ...course.scenes[0], slides: [quiz] }];
+    course.theme.player = { skin: { name: 'LCD', art: art.path, width: 1600, height: 1000, screen: { x: 100, y: 20, width: 1400, height: 788 }, filter,
+      zones: [{ action: 'next', rect: { x: 1300, y: 850, width: 160, height: 100 } }] } };
+    await page.goto(`/courses/${await importCourse(course)}`);
+    await page.getByRole('button', { name: 'File', exact: true }).click();
+    const file = page.getByRole('dialog', { name: 'File' });
+    await file.getByRole('button', { name: 'Export', exact: true }).click();
+    await file.getByRole('button', { name: 'Create a link' }).click();
+    const p = await (await browser.newContext({ storageState: { cookies: [], origins: [] }, viewport: { width: 1280, height: 860 }, deviceScaleFactor: 1, ...context })).newPage();
+    await p.goto(await file.getByRole('textbox', { name: /link/i }).first().inputValue());
+    await expect(p.locator('.scormcraft-scaler')).toBeVisible();
+    // Entrance animations are over.
+    await p.waitForTimeout(2500);
+    return p;
+  };
+  // Part of the slide, away from the questions, as rows of colours.
+  const look = async (p: any): Promise<string[][]> => {
+    const box = (await p.locator('.scormcraft-scaler').boundingBox())!;
+    const shot = await p.screenshot({ clip: { x: Math.ceil(box.x), y: Math.ceil(box.y), width: 600, height: 400 } });
+    return page.evaluate(async (data: string) => {
+      const img = new Image(); img.src = `data:image/png;base64,${data}`; await img.decode();
+      const c = document.createElement('canvas'); c.width = img.width; c.height = img.height;
+      const g = c.getContext('2d')!; g.drawImage(img, 0, 0);
+      const d = g.getImageData(0, 0, img.width, img.height).data;
+      return Array.from({ length: img.height }, (_, y) => Array.from({ length: img.width }, (_, x) => Array.from(d.slice((y * img.width + x) * 4, (y * img.width + x) * 4 + 3)).join()));
+    }, shot.toString('base64'));
+  };
+  const colors = (rows: string[][]) => new Set(rows.flat());
+
+  const greens = ['#0f380f', '#306230', '#8bac0f', '#9bbc0f'];
+  const four = ['15,56,15', '48,98,48', '139,172,15', '155,188,15'];
+  let p = await open({ shades: greens });
+  const shown = colors(await look(p));
+  expect([...shown].filter((c) => !four.includes(c))).toEqual([]);
+  expect(shown.size).toBeGreaterThan(1);
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT.replace('.png', '-lcd.png') });
+  // Off, the slide has its own colours again.
+  const effect = p.getByRole('button', { name: 'Screen effect' });
+  await expect(effect).toHaveAttribute('aria-pressed', 'true');
+  await effect.click();
+  await expect(effect).toHaveAttribute('aria-pressed', 'false');
+  expect(colors(await look(p)).size).toBeGreaterThan(20);
+  await p.context().close();
+
+  // Dots: 8 px of the artwork is 6.4 here, drawn as 7. All of a dot is one colour.
+  p = await open({ shades: greens, pixels: 8, scanlines: 0 });
+  const rows = await look(p);
+  let whole = 0, all = 0;
+  for (let y = 0; y + 7 <= 392; y += 7) for (let x = 0; x + 7 <= 595; x += 7) {
+    all++;
+    if (new Set(rows.slice(y + 1, y + 6).flatMap((r) => r.slice(x + 1, x + 6))).size === 1) whole++;
+  }
+  expect(whole / all).toBeGreaterThan(0.98);
+  expect(colors(rows).size).toBeGreaterThan(1);
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT.replace('.png', '-dots.png') });
+  await p.context().close();
+
+  // Someone who asks for more contrast starts without it.
+  p = await open({ shades: greens, scanlines: 0.3 }, { contrast: 'more' });
+  await expect(p.getByRole('button', { name: 'Screen effect' })).toHaveAttribute('aria-pressed', 'false');
+  await p.getByRole('button', { name: 'Screen effect' }).click();
+  await expect(p.locator('.scormcraft-skin-screen')).toHaveAttribute('data-lines', 'true');
+  if (process.env.SHOT) await p.screenshot({ path: process.env.SHOT.replace('.png', '-lines.png') });
+  await p.context().close();
+});

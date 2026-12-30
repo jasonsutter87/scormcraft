@@ -70,7 +70,7 @@
 //!   carries a service worker that keeps the course's files in the learner's
 //!   browser. (Added in 1.8.0.)
 //! - **Player skins.** `theme.player.skin` plays the slide inside the author's
-//!   artwork, with hot zones that work the player. (Added in 1.9.0.)
+//!   artwork, with hot zones that work the player and filters for its screen. (Added in 1.9.0.)
 //! - **[`SCHEMA_VERSION`] is recorded but not yet acted on.** There is no
 //!   upgrade step; see `docs/decisions/0001-course-format-stability.md` for
 //!   how one should work before the first incompatible change.

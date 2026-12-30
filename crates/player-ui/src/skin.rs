@@ -2,7 +2,7 @@
 //! `docs/player-skins.md` for the format, and `scormcraft_core::schema::skin`.
 
 use dioxus::prelude::*;
-use scormcraft_core::schema::{DisplayAlign, DisplayKind, RegionName, Skin, SkinAction, SkinDisplay, SkinRect, Widget, ZoneShape};
+use scormcraft_core::schema::{DisplayAlign, DisplayKind, RegionName, Skin, SkinAction, SkinDisplay, SkinRect, ScreenFilter, Widget, ZoneShape};
 use scormcraft_core::MediaSrc;
 use scormcraft_player::Input;
 use scormcraft_render::css::{Assets, BaseUrl};
@@ -84,6 +84,38 @@ fn state(ctl: &Ctl, action: SkinAction) -> (&'static str, Option<bool>) {
     }
 }
 
+/// The filter as SVG, for a skin drawn at `scale`: numbers only, so nothing
+/// from the course is written as markup. `None` when it has nothing to draw
+/// but lines.
+fn filter_svg(f: &ScreenFilter, scale: f64) -> Option<String> {
+    // A dot is an odd number of px, so that one px of it is the middle one.
+    let dot = f.pixels.map(|p| (p * scale / 2.0).floor() * 2.0 + 1.0).filter(|d| *d >= 3.0);
+    let shades = f.shades();
+    if dot.is_none() && shades.is_empty() {
+        return None;
+    }
+    let mut out = String::from(r#"<svg width="0" height="0" aria-hidden="true" focusable="false"><filter id="scormcraft-screen" x="0" y="0" width="1" height="1" color-interpolation-filters="sRGB">"#);
+    if let Some(d) = dot {
+        // One px of each square, grown to fill it.
+        let half = (d - 1.0) / 2.0;
+        out += &format!(
+            r#"<feFlood x="{half}" y="{half}" width="1" height="1" result="one"/><feOffset in="one" x="0" y="0" width="{d}" height="{d}" result="cell"/><feTile in="cell" result="grid"/><feComposite in="SourceGraphic" in2="grid" operator="in"/><feMorphology operator="dilate" radius="{half}"/>"#
+        );
+    }
+    if !shades.is_empty() {
+        let [r, g, b] = ScreenFilter::LIGHT;
+        // A thousandth, for white, which adds up to a little under 1.
+        let row = format!("{r} {g} {b} 0 0.001 ");
+        // Some browsers round down, so a little over.
+        let table = |i: usize| shades.iter().map(|s| format!("{:.4}", ((s[i] + 0.2) / 255.0).min(1.0))).collect::<Vec<_>>().join(" ");
+        out += &format!(
+            r#"<feColorMatrix values="{row}{row}{row}0 0 0 1 0"/><feComponentTransfer><feFuncR type="discrete" tableValues="{}"/><feFuncG type="discrete" tableValues="{}"/><feFuncB type="discrete" tableValues="{}"/></feComponentTransfer>"#,
+            table(0), table(1), table(2)
+        );
+    }
+    Some(out + "</filter></svg>")
+}
+
 fn placed(r: &SkinRect, scale: f64) -> String {
     format!("left:{}px;top:{}px;width:{}px;height:{}px;", r.x * scale, r.y * scale, r.width * scale, r.height * scale)
 }
@@ -99,6 +131,10 @@ pub fn SkinView(skin: ReadSignal<Skin>, languages: bool, children: Element) -> E
     let url = |src: &MediaSrc| BaseUrl(ctl.base.read().clone()).url(src);
     let around = s.background.as_ref().map(|c| format!("background:{c};")).unwrap_or_default();
     let behind = s.screen_color.as_ref().map(|c| format!("background:{c};")).unwrap_or_default();
+    let effect = *ctl.screen_effect.read();
+    let filter = s.filter.as_ref().filter(|_| effect);
+    let svg = filter.and_then(|f| filter_svg(f, k));
+    let lines = filter.and_then(|f| f.scanlines).map(|dark| format!("--scormcraft-lines:rgba(0,0,0,{dark});")).unwrap_or_default();
     let font = s.font.as_ref().map(|f| format!("font-family:{f};")).unwrap_or_default();
     rsx! {
         div {
@@ -111,7 +147,16 @@ pub fn SkinView(skin: ReadSignal<Skin>, languages: bool, children: Element) -> E
             },
             div { class: "scormcraft-skin-art", style: "width:{s.width * k}px;height:{s.height * k}px;{font}",
                 img { class: "scormcraft-skin-picture", src: url(&s.art), alt: "", draggable: "false" }
-                main { class: "scormcraft-main scormcraft-skin-screen", style: "{placed(&s.screen, k)}{behind}", {children} }
+                if let Some(svg) = &svg {
+                    div { class: "scormcraft-skin-filter", dangerous_inner_html: "{svg}" }
+                }
+                main {
+                    class: "scormcraft-main scormcraft-skin-screen",
+                    "data-filter": svg.is_some().then_some("true"),
+                    "data-lines": (!lines.is_empty()).then_some("true"),
+                    style: "{placed(&s.screen, k)}{behind}{lines}",
+                    {children}
+                }
                 for (i , d) in s.displays.iter().enumerate() {
                     DisplayView { key: "d{i}", display: d.clone(), scale: k }
                 }
@@ -152,6 +197,15 @@ pub fn SkinView(skin: ReadSignal<Skin>, languages: bool, children: Element) -> E
         div { class: "scormcraft-skin-extras", onkeydown: activation_stays_here,
             WidgetView { widget: Widget::NarrationPrompt, region: RegionName::Bottom }
             WidgetView { widget: Widget::Cc, region: RegionName::Bottom }
+            if s.filter.is_some() {
+                button {
+                    r#type: "button",
+                    class: "scormcraft-button secondary",
+                    "aria-pressed": "{effect}",
+                    onclick: move |_| ctl.set_screen_effect(!effect),
+                    {tr("Screen effect")}
+                }
+            }
             if languages {
                 LanguagePicker {}
             }
@@ -193,5 +247,23 @@ fn DisplayView(display: SkinDisplay, scale: f64) -> Element {
                 div { class: "scormcraft-skin-filled", style: "width:{percent}%;" }
             }
         },
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_filter_is_drawn_from_numbers() {
+        let f = |v: serde_json::Value| serde_json::from_value::<ScreenFilter>(v).unwrap();
+        let shades = filter_svg(&f(serde_json::json!({ "shades": ["#000000", "#ff8000"] })), 0.5).unwrap();
+        assert!(shades.contains(r#"tableValues="0.0008 1.0000""#) && shades.contains(r#"tableValues="0.0008 0.5027""#) && !shades.contains("feTile"), "{shades}");
+        let dots = |scale| filter_svg(&f(serde_json::json!({ "pixels": 8.0 })), scale);
+        assert!(dots(0.5).unwrap().contains(r#"radius="2""#), "4 px is drawn as 5");
+        assert_eq!(dots(0.2), None, "too small to see");
+        assert_eq!(filter_svg(&f(serde_json::json!({ "scanlines": 0.3 })), 1.0), None);
+        // A colour that isn't one can't get in, even in a course nobody checked.
+        assert_eq!(filter_svg(&f(serde_json::json!({ "shades": ["var(--pd-ink)", "transparent"] })), 1.0), None);
     }
 }

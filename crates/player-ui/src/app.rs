@@ -86,6 +86,8 @@ pub struct Ctl {
     pub locale: Signal<String>,
     /// How the learner wants subtitles to look.
     pub caption: Signal<CaptionPrefs>,
+    /// Whether a skin's filter changes how the slide looks.
+    pub(crate) screen_effect: Signal<bool>,
     /// Whether the learner's choices are kept for next time.
     remember: bool,
     /// Base URL that relative media paths resolve against.
@@ -244,6 +246,12 @@ impl Ctl {
     pub fn set_captions(self, on: bool) {
         self.send(Input::SetCaptions { on });
         self.keep(|p| p.subtitles = Some(on));
+    }
+
+    /// A skin's filter on or off.
+    pub(crate) fn set_screen_effect(mut self, on: bool) {
+        self.screen_effect.set(on);
+        self.keep(|p| p.screen_effect = Some(on));
     }
 
     /// How subtitles look.
@@ -819,11 +827,16 @@ mod swipe_tests {
 
 /// Whether the learner's system asks for reduced motion.
 fn prefers_reduced_motion() -> bool {
+    asks_for("(prefers-reduced-motion: reduce)")
+}
+
+/// Whether the learner's system matches a media query.
+fn asks_for(#[cfg_attr(not(target_arch = "wasm32"), allow(unused_variables))] query: &str) -> bool {
     #[cfg(not(target_arch = "wasm32"))]
     return false;
     #[cfg(target_arch = "wasm32")]
     web_sys::window()
-        .and_then(|w| w.match_media("(prefers-reduced-motion: reduce)").ok().flatten())
+        .and_then(|w| w.match_media(query).ok().flatten())
         .is_some_and(|m| m.matches())
 }
 
@@ -854,6 +867,7 @@ pub(crate) fn use_ctl(start: impl FnOnce() -> Engine, base: String, language: St
         muted: use_signal(|| false),
         locale,
         caption: use_signal(|| liked.caption),
+        screen_effect: use_signal(|| liked.screen_effect.unwrap_or(true)),
         remember,
         base,
         narration,
@@ -887,6 +901,7 @@ struct Carried {
     volume: f64,
     muted: bool,
     caption: CaptionPrefs,
+    screen_effect: bool,
 }
 
 impl Languages {
@@ -906,6 +921,7 @@ impl Languages {
             volume: *ctl.volume.peek(),
             muted: *ctl.muted.peek(),
             caption: *ctl.caption.peek(),
+            screen_effect: *ctl.screen_effect.peek(),
         }));
         self.live.set(None);
         self.now.set(to);
@@ -1041,6 +1057,7 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
     let ctl = use_ctl(start, base.clone(), course.metadata.language.to_string(), &liked, remember, session.clone());
     let Ctl { engine, view, narration, locale, .. } = ctl;
     let taken_over = carried.is_some();
+    let plain_first = contrast == "more" || asks_for("(prefers-contrast: more)");
     use_hook(move || {
         if let Some(c) = carried {
             let (mut speed, mut volume, mut muted) = (ctl.speed, ctl.volume, ctl.muted);
@@ -1049,9 +1066,17 @@ fn PlayerIn(course: Arc<Course>, base: String, start_at: Option<Id>, lms: bool, 
             muted.set(c.muted);
             let mut caption = ctl.caption;
             caption.set(c.caption);
+            let mut effect = ctl.screen_effect;
+            effect.set(c.screen_effect);
         } else if silent {
             let mut muted = ctl.muted;
             muted.set(true);
+        }
+        // Someone who needs more contrast gets the slide as it is, until they
+        // say otherwise.
+        if !taken_over && liked.screen_effect.is_none() && plain_first {
+            let mut effect = ctl.screen_effect;
+            effect.set(false);
         }
         if ctl.lms.peek().is_some() {
             languages.live.set(Some(ctl));
