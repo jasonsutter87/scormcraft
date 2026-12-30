@@ -95,7 +95,7 @@ pub fn check(course: &Course) -> Vec<Finding> {
     for slide in course.slides() {
         check_slide(course, slide, config.as_ref(), target, &mut out);
     }
-    check_skin(course, &mut out);
+    out.extend(check_skin(course));
     out.retain(|f| f.level <= target);
     out
 }
@@ -105,8 +105,9 @@ const LEAST_TARGET: f64 = 24.0;
 
 /// The player's skin, as it is at the smallest size it is shown. It is on
 /// every slide, so what it should fix is told with the first.
-fn check_skin(course: &Course, out: &mut Vec<Finding>) {
-    let (Some(skin), Some(first)) = (course.theme.player.as_ref().and_then(|p| p.skin.as_ref()), course.slides().next()) else { return };
+pub fn check_skin(course: &Course) -> Vec<Finding> {
+    let mut out = Vec::new();
+    let (Some(skin), Some(first)) = (course.theme.player.as_ref().and_then(|p| p.skin.as_ref()), course.slides().next()) else { return out };
     let mut find = |rule, level, message, colors| {
         out.push(Finding { rule, level, slide: first.id().clone(), slide_name: "Player skin".into(), block: None, message, colors });
     };
@@ -134,6 +135,7 @@ fn check_skin(course: &Course, out: &mut Vec<Finding>) {
             find(if bar { Rule::PartContrast } else { Rule::Contrast }, WcagLevel::AA, format!("{what} is hard to see on its background: {ratio:.1}:1, and it needs {needed}:1."), Some(colors));
         }
     }
+    out
 }
 
 // ---------------------------------------------------------------------------

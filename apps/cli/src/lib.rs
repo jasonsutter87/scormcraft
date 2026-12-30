@@ -11,6 +11,7 @@ pub mod narrate;
 pub mod pack;
 pub mod picture;
 pub mod review_doc;
+pub mod skin;
 pub mod target;
 pub mod terminal;
 pub mod theme;

@@ -122,10 +122,16 @@ fn placed(r: &SkinRect, scale: f64) -> String {
 
 /// The artwork as large as fits, with `children` (the slide) on its screen.
 #[component]
-pub fn SkinView(skin: ReadSignal<Skin>, languages: bool, children: Element) -> Element {
+pub fn SkinView(
+    skin: ReadSignal<Skin>,
+    languages: bool,
+    /// The scale until its size is known, for a picture of it.
+    #[props(default)] scale: f64,
+    children: Element,
+) -> Element {
     let ctl = use_context::<Ctl>();
     let shell = use_context::<Shell>();
-    let mut scale = use_signal(|| 0.0f64);
+    let mut scale = use_signal(|| scale);
     let s = skin.read();
     let k = scale();
     let url = |src: &MediaSrc| BaseUrl(ctl.base.read().clone()).url(src);
