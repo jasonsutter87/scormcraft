@@ -499,6 +499,46 @@ details.studio-section[open] summary { margin-bottom: 6px; }
 .player-segmented button[aria-pressed="true"] { background: var(--surface); color: var(--ink); box-shadow: var(--shadow-sm); }
 .player-preview { height: min(720px, 78vh); border-radius: var(--r-lg); overflow: hidden; box-shadow: var(--shadow); background: #fff; position: relative; }
 .player-preview.phone { width: 390px; max-width: 100%; height: min(844px, 78vh); margin: 0 auto; }
+.skin-current { display: flex; align-items: center; gap: 12px; margin: 8px 0; }
+.skin-current img { width: 112px; height: 70px; object-fit: contain; border-radius: var(--r-sm); background: var(--bg); }
+.skin-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 10px; }
+.skin-head { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.skin-editor { display: grid; grid-template-columns: minmax(0, 1fr) 340px; gap: 20px; align-items: start; }
+.skin-stage-col { position: sticky; top: 0; min-width: 0; display: grid; gap: 8px; }
+.skin-stage { position: relative; width: 100%; user-select: none; touch-action: none; background: repeating-conic-gradient(var(--bg) 0 25%, var(--surface) 0 50%) 0 0 / 20px 20px; }
+.skin-stage > img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; }
+/* Two colours, so a part shows on any artwork. */
+.skin-part { position: absolute; box-sizing: border-box; display: grid; place-items: center; overflow: hidden; cursor: move; border: 2px dashed #fff; outline: 1px solid #101828; background: rgba(16,24,40,.18); }
+.skin-part[data-kind="screen"] { background: rgba(16,24,40,.08); }
+.skin-part[data-shape="ellipse"] { border-radius: 50%; }
+.skin-part[aria-pressed="true"] { border: 2px solid #fff; outline: 2px solid var(--accent); background: rgba(16,24,40,.3); }
+.skin-part:focus-visible { outline: 4px solid var(--accent); }
+.skin-part span { max-width: 100%; padding: 1px 6px; border-radius: 4px; background: #101828; color: #fff; font-size: 11px; line-height: 1.4; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; pointer-events: none; }
+.skin-frame { position: absolute; pointer-events: none; }
+.skin-handle { position: absolute; width: 12px; height: 12px; margin: -6px; box-sizing: border-box; border: 2px solid var(--accent); border-radius: 3px; background: #fff; pointer-events: auto; }
+.skin-handle::after { content: ""; position: absolute; inset: -7px; }
+.skin-handle[data-at^="N"] { top: 0; } .skin-handle[data-at^="S"] { top: 100%; } .skin-handle:is([data-at="E"], [data-at="W"]) { top: 50%; }
+.skin-handle:is([data-at="W"], [data-at="Nw"], [data-at="Sw"]) { left: 0; } .skin-handle:is([data-at="E"], [data-at="Ne"], [data-at="Se"]) { left: 100%; } .skin-handle:is([data-at="N"], [data-at="S"]) { left: 50%; }
+.skin-handle:is([data-at="Nw"], [data-at="Se"]) { cursor: nwse-resize; } .skin-handle:is([data-at="Ne"], [data-at="Sw"]) { cursor: nesw-resize; }
+.skin-handle:is([data-at="N"], [data-at="S"]) { cursor: ns-resize; } .skin-handle:is([data-at="E"], [data-at="W"]) { cursor: ew-resize; }
+.skin-catch { position: fixed; inset: 0; z-index: 90; cursor: move; }
+.skin-side { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+.skin-side .props-row { grid-template-columns: 130px minmax(0, 1fr); }
+.skin-side .props-row input[type="range"] { padding: 0; accent-color: var(--accent); }
+.skin-place { display: grid; grid-template-columns: 1fr 1fr; gap: 8px 12px; }
+.skin-place .props-row { grid-template-columns: 48px minmax(0, 1fr); gap: 6px; }
+.skin-color { display: flex; align-items: center; gap: 8px; }
+.skin-color input[type="color"] { width: 48px; padding: 0; cursor: pointer; }
+.skin-color input[data-none] { opacity: .35; }
+.skin-color em { font-style: normal; }
+.skin-keys { display: flex; flex-wrap: wrap; gap: 6px; }
+.skin-key { display: inline-flex; align-items: center; gap: 2px; padding: 2px 2px 2px 8px; border-radius: var(--r-sm); background: var(--bg); }
+.skin-key button { appearance: none; width: 24px; height: 24px; border: 0; border-radius: var(--r-sm); background: none; color: var(--muted); cursor: pointer; }
+.skin-picture { display: flex; flex-wrap: wrap; align-items: end; gap: 6px; }
+.skin-picture-name { flex-basis: 100%; color: var(--ink); font-size: 12.5px; }
+.skin-picture .studio-field { flex: 1; min-width: 0; }
+.skin-try { position: relative; height: 66vh; border-radius: var(--r-lg); overflow: hidden; background: #fff; }
+@media (max-width: 860px) { .skin-editor { grid-template-columns: 1fr; } .skin-stage-col { position: static; } }
 @media (max-width: 1100px) { .player-page { grid-template-columns: 1fr; } .player-preview-col { position: static; } }
 .publish-card .publish-copy { display: flex; gap: 8px; align-items: flex-start; }
 .publish-copy :is(input, textarea) { flex: 1; min-width: 0; }
