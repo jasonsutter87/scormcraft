@@ -103,3 +103,35 @@ fn what_comes_after_the_slide_is_left_belongs_to_no_other_slide() {
     let world = p.script_world();
     assert_eq!((world.slide.as_str(), world.objects["Start"].as_str(), &world.variables["Won"]), ("Two", "normal", &ScalarValue::Bool(true)));
 }
+
+#[test]
+fn scripts_that_set_each_other_off_are_stopped() {
+    let mut v = serde_json::to_value(&*course()).unwrap();
+    v["scenes"][0]["slides"][0]["triggers"][1]["actions"] = json!([{ "type": "runJavaScript", "code": "again()" }]);
+    let mut p = Player::new(Arc::new(serde_json::from_value(v).unwrap()), 1);
+    p.set_wall_clock(1e6);
+    p.handle(Input::Start);
+    let round = |p: &mut Player, n: u32| p.handle(Input::Script { slide_id: iid(10), calls: calls(json!([{ "do": "set", "name": "Tries", "value": n }])) });
+    let went_on = (1..200).take_while(|n| round(&mut p, *n).iter().any(|e| matches!(e, Effect::RunJavaScript { .. }))).count();
+    assert_eq!(went_on, 50);
+    assert_eq!(problems(&round(&mut p, 900)), ["scripts kept setting each other off, and were stopped"]);
+    // A second later they may again.
+    p.set_wall_clock(1e6 + 1_500.0);
+    assert!(round(&mut p, 901).iter().any(|e| matches!(e, Effect::RunJavaScript { .. })));
+}
+
+#[test]
+fn a_text_set_by_a_script_can_be_saved_and_read_again() {
+    let mut c = (*course()).clone();
+    c.variables.push(serde_json::from_value(json!({ "id": id(23), "name": "Said", "type": "string", "defaultValue": "" })).unwrap());
+    c.variables.push(serde_json::from_value(json!({ "id": id(24), "name": "Learner.Name", "type": "string", "defaultValue": "someone", "system": true })).unwrap());
+    let mut p = Player::new(Arc::new(c), 1);
+    p.handle(Input::Start);
+    let fx = p.handle(Input::Script { slide_id: iid(10), calls: vec![Call::Set { name: "Said".into(), value: ScalarValue::String("x".repeat(5_001)) }] });
+    assert_eq!(problems(&fx).len(), 1);
+    p.handle(Input::SetVariable { variable_id: iid(23), value: ScalarValue::String("x".repeat(9_000)) });
+    assert_eq!(p.state().variables.get(&iid(23)), Some(&ScalarValue::String("x".repeat(5_000))));
+    // What the player sets itself, the learner's name with it, is not stored.
+    let saved = serde_json::to_string(p.state()).unwrap();
+    assert!(!saved.contains("someone") && saved.contains(&"x".repeat(5_000)));
+}

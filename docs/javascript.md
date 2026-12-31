@@ -42,8 +42,14 @@ Not in the course's page. A course may come from someone else, so its scripts
 run in a worker, in a sandboxed frame with an origin of its own. There is no
 `document` and no `window`, and scripts can't reach the page, the LMS, cookies,
 storage, files or the internet. They can only make the calls above, and the
-player checks each. A script that takes more than five seconds is stopped,
-and what a script asks for is limited to 500 calls a second.
+player checks each. A script that keeps its thread busy for more than five
+seconds is stopped; after the third time, no more scripts run until the course
+is opened again. Scripts may make 500 calls a second, a text they set may have
+5,000 characters, and scripts that set each other off by way of triggers are
+stopped after 50 rounds in a second.
+
+In a course that knows the learner's name, variables are not filled in in the
+addresses of links, so a click doesn't send the name to another site.
 
 That also means a script written to change the page (`document.querySelector`)
 or to talk to the LMS or another site doesn't work here.

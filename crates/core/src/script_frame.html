@@ -10,17 +10,26 @@
 
   The player says: { at, course, world, run: [{ where, code }] }
   This page says: "ready", { at, calls: [...] } or { problem }, as JSON.
+
+  A script can send this page anything, so what comes from the worker is
+  checked here, and only what is asked for goes on. A worker that sends
+  something else, or doesn't answer for five seconds, is ended.
 -->
 <script type="text/plain" id="worker">
 (() => {
   const post = self.postMessage.bind(self);
   const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
   const run = self.eval;
+  const MOST = 500, PART = 50, NAME = 200, TEXT = 5000;
   let world = { slide: '', variables: {}, objects: {} };
   let at = '';
   let calls = [];
-  const flush = () => { const c = calls; calls = []; if (c.length) post({ at, calls: c }); };
-  const call = (c) => { if (calls.push(c) === 1) Promise.resolve().then(flush); };
+  const flush = () => { const c = calls; calls = []; for (let i = 0; i < c.length; i += PART) post({ at, calls: c.slice(i, i + PART) }); };
+  const call = (c) => {
+    for (const k in c) if (k !== 'value' && c[k].length > NAME) throw new Error('that name is too long');
+    if (calls.length >= MOST) throw new Error('a script asked for too much at once');
+    if (calls.push(c) === 1) Promise.resolve().then(flush);
+  };
   const known = (what, all, name) => { if (!has(all, name)) throw new Error(`there is no ${what} "${name}"`); };
   const course = Object.freeze({
     get slide() { return world.slide; },
@@ -30,6 +39,7 @@
       if (typeof value !== typeof world.variables[name] || (typeof value === 'number' && !Number.isFinite(value))) {
         throw new Error(`"${name}" holds a ${typeof world.variables[name]}, and was given ${typeof value === 'number' ? value : `a ${typeof value}`}`);
       }
+      if (typeof value === 'string' && value.length > TEXT) throw new Error(`"${name}" can't hold more than ${TEXT} characters`);
       world.variables[name] = value;
       call({ do: 'set', name, value });
     },
@@ -57,64 +67,106 @@
     SetVar: (name, value) => course.set(name, value),
   });
   give('GetPlayer', () => player);
+  give('postMessage', () => { throw new Error('scripts have no messages: use course'); });
+  give('Worker', undefined);
   const said = (e) => String((e && e.message) || e).slice(0, 300);
   self.addEventListener('unhandledrejection', (e) => post({ problem: said(e.reason) }));
   self.addEventListener('error', (e) => { e.preventDefault(); post({ problem: said(e) }); });
   self.addEventListener('message', (e) => {
     const m = e.data;
+    if (m.ping) { post({ pong: m.ping }); return; }
     world = m.world;
     at = m.at;
     for (const { where, code } of m.run) {
       try { run(code); } catch (x) { post({ problem: `${where}: ${said(x)}` }); }
     }
     flush();
-    post({ done: m.n });
   });
 })();
 </script>
 <script>
 (() => {
-  // How long scripts may take at a time, and how much they may ask in a second.
-  const LONGEST = 5000, MOST = 500;
+  // How many seconds a script may keep the worker busy, how often that may
+  // happen, and what may be asked in a second.
+  const LONGEST = 5, CHANCES = 3, MOST = 500, MOST_TEXT = 1e6, MOST_MESSAGES = 5000;
+  const NAME = 200, TEXT = 5000, PART = 50;
   const player = window.parent;
   const say = (m) => player.postMessage(JSON.stringify(m), '*');
   const url = URL.createObjectURL(new Blob([document.getElementById('worker').textContent], { type: 'text/javascript' }));
-  let worker, n = 0, first = '', timer = 0, waiting = 0, second = 0, asked = 0;
+  let worker = null, first = '', last = null, ping = '', waited = 0, ended = 0;
+  let second = 0, asked = 0, text = 0, messages = 0;
+
+  const name = (s) => typeof s === 'string' && s.length <= NAME;
+  const SHAPES = {
+    set: (c) => name(c.name) && (typeof c.value === 'boolean' || Number.isFinite(c.value) || (typeof c.value === 'string' && c.value.length <= TEXT))
+      && { do: 'set', name: c.name, value: c.value },
+    state: (c) => name(c.object) && name(c.state) && { do: 'state', object: c.object, state: c.state },
+    showLayer: (c) => name(c.layer) && { do: 'showLayer', layer: c.layer },
+    hideLayer: (c) => name(c.layer) && { do: 'hideLayer', layer: c.layer },
+    goTo: (c) => name(c.slide) && { do: 'goTo', slide: c.slide },
+    next: () => ({ do: 'next' }),
+    previous: () => ({ do: 'previous' }),
+    lock: () => ({ do: 'lock' }),
+    unlock: () => ({ do: 'unlock' }),
+  };
+  const shaped = (c) => c && typeof c === 'object' && typeof c.do === 'string' && Object.hasOwn(SHAPES, c.do) && SHAPES[c.do](c);
+  // What the worker said, made anew, or null for what the page's own code in it never says.
+  const read = (m) => {
+    if (!m || typeof m !== 'object') return null;
+    if (typeof m.pong === 'string') return { pong: m.pong };
+    if (typeof m.problem === 'string') return m.problem.length <= 1000 ? { problem: m.problem.slice(0, 300) } : null;
+    if (typeof m.at !== 'string' || m.at.length > 64 || !Array.isArray(m.calls) || m.calls.length > PART) return null;
+    const calls = m.calls.map(shaped);
+    return calls.every(Boolean) ? { at: m.at, calls } : null;
+  };
+
+  const end = (problem) => {
+    worker.terminate();
+    worker = null;
+    ended += 1;
+    say({ problem: ended < CHANCES ? problem : `${problem}. No more scripts run until the course is opened again` });
+    if (ended >= CHANCES) return;
+    start();
+    // The course's own functions, for what comes next.
+    if (last) worker.postMessage({ ...last, run: first ? [{ where: 'Course', code: first }] : [] });
+  };
   const start = () => {
-    worker = new Worker(url);
-    worker.onmessage = (e) => {
-      const m = e.data || {};
-      if (typeof m.done === 'number') {
-        if (m.done === waiting) { clearTimeout(timer); waiting = 0; }
-        return;
-      }
+    ping = '';
+    const w = new Worker(url);
+    worker = w;
+    w.onmessage = (e) => {
+      if (w !== worker) return;
       const now = Math.floor(performance.now() / 1000);
-      if (now !== second) { second = now; asked = 0; }
-      asked += Array.isArray(m.calls) ? m.calls.length : 1;
-      if (asked <= MOST) say(m);
-      else if (asked - (m.calls || [0]).length <= MOST) say({ problem: 'a script asked for too much at once, and was held back' });
+      if (now !== second) { second = now; asked = text = messages = 0; }
+      messages += 1;
+      const m = read(e.data);
+      if (!m || messages > MOST_MESSAGES) { end('a script did something it may not, and was stopped'); return; }
+      if (m.pong) { if (m.pong === ping) ping = ''; return; }
+      const held = asked > MOST || text > MOST_TEXT;
+      asked += m.calls ? m.calls.length : 1;
+      for (const c of m.calls || []) text += typeof c.value === 'string' ? c.value.length : 0;
+      if (asked <= MOST && text <= MOST_TEXT) say(m);
+      else if (!held) say({ problem: 'a script asked for too much at once, and was held back' });
     };
-    worker.onerror = (e) => { e.preventDefault(); say({ problem: String(e.message || 'a script failed').slice(0, 300) }); };
+    w.onerror = (e) => { e.preventDefault(); };
   };
-  const send = (m) => {
-    waiting = ++n;
-    worker.postMessage({ ...m, n });
-    clearTimeout(timer);
-    timer = setTimeout(() => {
-      worker.terminate();
-      waiting = 0;
-      say({ problem: 'a script took too long, and was stopped' });
-      start();
-      // The course's own functions, for what comes next.
-      if (first && !m.run.some((r) => r.code === first)) send({ ...m, run: [{ where: 'Course', code: first }] });
-    }, LONGEST);
-  };
+  // A script that never ends can't read the word to answer with. Seconds are
+  // counted, not read off a clock: a computer that slept is not a stuck script.
+  setInterval(() => {
+    if (!worker) return;
+    if (!ping) {
+      waited = 0;
+      ping = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('-');
+      worker.postMessage({ ping });
+    } else if (++waited >= LONGEST) end('a script took too long, and was stopped');
+  }, 1000);
   window.addEventListener('message', (e) => {
     if (e.source !== player) return;
     let m;
     try { m = JSON.parse(e.data); } catch { return; }
     if (typeof m.course === 'string') first = m.course;
-    send({ at: m.at, world: m.world, run: m.run });
+    last = { at: m.at, world: m.world, run: [] };
+    if (worker) worker.postMessage({ ...last, run: m.run });
   });
   start();
   say('ready');

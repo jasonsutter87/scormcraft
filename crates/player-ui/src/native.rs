@@ -63,7 +63,7 @@ pub mod scripts {
     /// The next message of the frame. `None` when the window is gone.
     pub async fn next(frame: &str) -> Option<String> {
         eval(&format!(
-            "const id = {}; const q = window.scormcraftScripts ||= (() => {{ const q = {{ said: [], wake: null }}; addEventListener('message', (e) => {{ const f = document.getElementById(id); if (f && e.source === f.contentWindow && typeof e.data === 'string') {{ q.said.push(e.data); q.wake?.(); }} }}); return q; }})(); while (!q.said.length) await new Promise((done) => {{ q.wake = done; }}); return q.said.shift();",
+            "const id = {}; const q = window.scormcraftScripts ||= (() => {{ const q = {{ said: [], wake: null }}; addEventListener('message', (e) => {{ const f = document.getElementById(id); if (f && e.source === f.contentWindow && typeof e.data === 'string' && e.data.length <= 2e6) {{ if (q.said.length < 1000) q.said.push(e.data); q.wake?.(); }} }}); return q; }})(); while (!q.said.length) await new Promise((done) => {{ q.wake = done; }}); return q.said.shift();",
             js_str(frame)
         ))
         .await

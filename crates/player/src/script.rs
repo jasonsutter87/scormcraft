@@ -9,11 +9,16 @@
 
 use std::collections::BTreeMap;
 
+use scormcraft_core::limits::MAX_TEXT;
 use scormcraft_core::schema::{Block, Course, NavDirection, ScalarValue, Slide, TriggerAction};
 use serde::{Deserialize, Serialize};
 
 /// Most calls taken from a script at once.
 pub const MAX_CALLS: usize = 200;
+
+/// How many scripts other scripts may set off in a second, by the triggers
+/// that wait for what they change.
+pub const MAX_SET_OFF: u32 = 50;
 
 /// What a script may ask for.
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -64,6 +69,9 @@ pub(crate) fn action(call: &Call, course: &Course, slide: &Slide) -> Result<Trig
             }
             if matches!(value, ScalarValue::Number(n) if !n.is_finite()) {
                 return Err(format!("\"{name}\" can't be set to that number"));
+            }
+            if matches!(value, ScalarValue::String(s) if s.chars().count() > MAX_TEXT) {
+                return Err(format!("\"{name}\" can't hold more than {MAX_TEXT} characters"));
             }
             TriggerAction::SetVariable { variable_id: v.id.clone(), value: value.clone(), operator: Default::default() }
         }

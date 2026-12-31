@@ -181,6 +181,18 @@ mod tests {
         call(name, &args).unwrap()
     }
 
+    #[cfg(unix)]
+    #[test]
+    fn a_skin_folder_reads_nothing_outside_itself() {
+        let d = std::env::temp_dir().join(format!("scormcraft-skin-{}", scormcraft_core::Id::new()));
+        std::fs::create_dir_all(d.join("skin")).unwrap();
+        std::fs::write(d.join("secret.json"), "{\"secret\":1}").unwrap();
+        std::os::unix::fs::symlink(d.join("secret.json"), d.join("skin").join(SKIN_JSON)).unwrap();
+        let e = folder_files(&d.join("skin")).unwrap_err();
+        assert!(e.contains("outside the skin's folder") && !e.contains("secret"), "{e}");
+        std::fs::remove_dir_all(&d).unwrap();
+    }
+
     #[test]
     fn a_folder_becomes_a_course_s_skin_and_a_file() {
         let dir = scratch("made");

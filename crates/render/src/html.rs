@@ -129,20 +129,48 @@ fn clean_style(style: &str) -> String {
         .join(";")
 }
 
+/// Where the tags of `html` are, their attributes included.
+fn tags(html: &str) -> Vec<std::ops::Range<usize>> {
+    let (mut out, mut start, mut quote) = (Vec::new(), None, None);
+    for (i, b) in html.bytes().enumerate() {
+        match (start, quote) {
+            (None, _) if b == b'<' => start = Some(i),
+            (Some(_), None) if b == b'"' || b == b'\'' => quote = Some(b),
+            (Some(_), Some(q)) if b == q => quote = None,
+            (Some(s), None) if b == b'>' => {
+                out.push(s..i);
+                start = None;
+            }
+            _ => {}
+        }
+    }
+    out.extend(start.map(|s| s..html.len()));
+    out
+}
+
 /// `html` with each `%Name%` replaced by `values[Name]`, escaped: a course
 /// shows a variable in its text this way, as Storyline does. A dotted name
 /// the course has no variable for falls back to `*.<last part>`, so
 /// `%Quiz1.ScorePoints%` is the score whatever the quiz is called. Anything
 /// else (`100%`, a name nobody set) stays as written, as do names past
 /// [`MAX_VALUES`] characters of values.
+///
+/// In a course that knows the learner's name, the address of a link takes no
+/// values: a click would send the name to whoever the link leads to.
 pub fn with_values(html: &str, values: &std::collections::BTreeMap<String, String>) -> String {
     static NAME: LazyLock<Regex> = LazyLock::new(|| Regex::new(r"%([A-Za-z][A-Za-z0-9_.]{0,63})%").expect("valid"));
     if values.is_empty() || !html.contains('%') {
         return html.to_owned();
     }
     let mut room = MAX_VALUES;
+    let private = values.keys().any(|k| k.starts_with("Learner."));
+    let tags = if private { tags(html) } else { Vec::new() };
     NAME.replace_all(html, |c: &regex::Captures| {
         let name = &c[1];
+        let at = c.get(0).map_or(0, |m| m.start());
+        if tags.iter().any(|t| t.contains(&at)) {
+            return c[0].to_owned();
+        }
         let found = values.get(name).or_else(|| name.rsplit_once('.').and_then(|(_, last)| values.get(&format!("*.{last}"))));
         match found {
             // Escaped for any place a name can sit, an attribute too (a
@@ -420,6 +448,12 @@ mod tests {
         assert_eq!(with_values("<p>Hi %Name%, %Quiz1.ScorePoints% / 30 · 100% %Nobody%</p>", &values), "<p>Hi &lt;Ann&gt;, 20 / 30 · 100% %Nobody%</p>");
         // A value inside an attribute stays inside it.
         let evil = std::collections::BTreeMap::from([("V".to_owned(), "\" onmouseover=\"alert(1)".to_owned())]);
+        // A course that knows who is learning tells no link's site.
+        let mut named = values.clone();
+        named.insert("Learner.Name".to_owned(), "Ann".to_owned());
+        let link = sanitize(r#"<p>%Learner.Name%<a href="https://x.example/?a=1>2&n=%Learner.Name%&v=%Name%">%Learner.Name%</a></p>"#);
+        let out = with_values(&link, &named);
+        assert!(out.starts_with("<p>Ann<a ") && out.contains("n=%Learner.Name%") && out.contains("v=%Name%") && out.ends_with(">Ann</a></p>"), "{out}");
         let html = sanitize(r#"<p><a href="https://x.example/%V%">hi</a></p>"#);
         let out = with_values(&html, &evil);
         assert!(!out.contains("\" onmouseover"), "{out}");
