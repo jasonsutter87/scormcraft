@@ -380,10 +380,8 @@ impl<'a> Course<'a> {
             out["question"] = q.json;
             self.has_quiz = true;
         }
-        for k in ["timeline"] {
-            if out[k].is_null() {
-                out.as_object_mut().map(|o| o.remove(k));
-            }
+        if out["timeline"].is_null() {
+            out.as_object_mut().map(|o| o.remove("timeline"));
         }
         for l in out["layers"].as_array_mut().into_iter().flatten() {
             if l["timeline"].is_null() {
