@@ -261,7 +261,21 @@ pub fn commit_appimage(staged: &Path, target: &Path) -> Result<(), InstallError>
 
 /// Run `path` again in a moment, once this process has quit.
 pub fn relaunch_program(path: &Path) -> Result<(), InstallError> {
-    Command::new("/bin/sh").args(["-c", "sleep 1; exec \"$1\"", "sh"]).arg(path).spawn().map(|_| ()).map_err(|e| InstallError::Failed(format!("couldn't restart: {e}")))
+    let mut cmd = Command::new("/bin/sh");
+    cmd.args(["-c", "sleep 1; exec \"$1\"", "sh"]).arg(path);
+    outside_appimage(&mut cmd).spawn().map(|_| ()).map_err(|e| InstallError::Failed(format!("couldn't restart: {e}")))
+}
+
+/// Start `cmd` without what `AppRun` (scripts/appimage-parts.sh) set for the
+/// studio alone: its folder inside the AppImage, and where its plug-ins are.
+fn outside_appimage(cmd: &mut Command) -> &mut Command {
+    if cfg!(target_os = "linux") && std::env::var_os("APPIMAGE").is_some() {
+        cmd.current_dir("/");
+        for name in ["GST_PLUGIN_PATH_1_0", "GST_PLUGIN_SCANNER_1_0", "GST_REGISTRY_1_0", "GIO_EXTRA_MODULES"] {
+            cmd.env_remove(name);
+        }
+    }
+    cmd
 }
 
 // ---- Windows ----------------------------------------------------------------
@@ -347,7 +361,7 @@ pub fn open_in_browser(url: &str) -> Result<(), InstallError> {
     };
     #[cfg(not(any(target_os = "macos", windows)))]
     let mut cmd = Command::new("xdg-open");
-    cmd.arg(url).spawn().map(|_| ()).map_err(|e| InstallError::Failed(format!("couldn't open the browser: {e}")))
+    outside_appimage(cmd.arg(url)).spawn().map(|_| ()).map_err(|e| InstallError::Failed(format!("couldn't open the browser: {e}")))
 }
 
 #[cfg(all(test, unix))]
