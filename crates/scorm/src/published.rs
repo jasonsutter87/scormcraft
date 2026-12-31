@@ -1774,9 +1774,18 @@ mod tests {
         assert!(serde_json::to_vec(&got.course).unwrap().len() < super::MAX_WRITTEN);
         assert_eq!(got.assets.len(), 1, "the long drawing is one file, however often it is used");
         assert!(got.assets[0].bytes.starts_with(b"<svg") && got.assets[0].mime_type == "image/svg+xml");
-        assert!(notes.contains("the most an import takes (x") && notes.contains("data is missing or can't be read (x9)"), "{notes}");
+        assert!(notes.contains("objects past the most an import takes (x") && notes.contains("on the slides after the most an import takes (x18)"), "{notes}");
         let one = got.course.slides().next().unwrap();
         assert!(one.base.blocks.len() >= 100, "{}", one.base.blocks.len());
+    }
+
+    #[test]
+    fn a_file_that_many_slides_name_is_read_once() {
+        let file = js(&json!({ "slideLayers": [{ "isBaseLayer": true, "objects": [object("a", "vectorshape", (0, 0, 50, 50), 1, None, json!([]))] }] }));
+        let slides: Vec<Value> = (0..10).map(|i| json!({ "id": format!("s{i}"), "title": "S", "html5url": "html5/data/js/one.js" })).collect();
+        let data = js(&json!({ "scenes": [{ "slides": slides }] }));
+        let got = crate::import(&zip_of(&[("story.html", b""), ("html5/data/js/data.js", &data), ("html5/data/js/one.js", &file)])).unwrap();
+        assert!(got.notes.join("\n").contains("data is missing or can't be read (x9)"), "{:?}", got.notes);
     }
 
     #[test]
