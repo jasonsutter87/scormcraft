@@ -120,7 +120,7 @@ activities ([#112](https://github.com/jasonsutter87/scormcraft/issues/112)), on
 the same live layer as multi-user authoring. Player skins and the embed engine,
 planned for 0.3.2 and 0.3.3, are in 0.3.1 as well.
 
-### [0.3.2: Player skins](https://github.com/jasonsutter87/scormcraft/milestone/9)
+### [Player skins, in 0.3.1](https://github.com/jasonsutter87/scormcraft/milestone/9)
 
 Winamp-style skins for the learner player: the slide plays inside your own
 artwork, with buttons that are part of the art
@@ -131,7 +131,7 @@ artwork, with buttons that are part of the art
 and skins made by describing them to an AI assistant
 ([#117](https://github.com/jasonsutter87/scormcraft/issues/117)).
 
-### [0.3.3: Embed engine](https://github.com/jasonsutter87/scormcraft/milestone/10)
+### [Embed engine, in 0.3.1](https://github.com/jasonsutter87/scormcraft/milestone/10)
 
 Courses inside your own app instead of an LMS: an embed SDK
 ([#118](https://github.com/jasonsutter87/scormcraft/issues/118)), a standalone
