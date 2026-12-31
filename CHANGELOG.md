@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+## [0.3.1] - 2026-12-30
+
+Live training, and courses that look and work like your own: take a class through a course together, dress the player in your own artwork, teach software by doing it, and play courses inside your own app.
+
 ### Added
 
 - **Live training** (#110). On a SCORMCraft server, take a class through a course that is shared by link: File › Export › Start a live session gives a code for learners to type at `/join`. Their slides follow yours, and you see who is here and who is done with the slide. Let them look around on their own, bring them back, take someone out, or stop others from joining. Learners who come from an LMS are asked to join, and their results still count there. `docs/live-training.md` has the details.
@@ -43,6 +47,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 - **Importing a zip that only holds other courses says what to do.** For a zip with Storyline, PowerPoint or package files inside, the message is now to unzip it and import them one at a time.
 - **Storyline import: a circle with text in it stays round.** It came in as a square. A slide with a background colour of its own keeps it, too.
 - **PowerPoint import: objects that fly out keep that animation.** It was skipped.
+
+### Security
+
+- **Hardening** of the new features before their first release: live sessions, JavaScript in courses, player skins, courses inside other apps, subtitles from a recording, and the import of published Storyline courses.
 
 ## [0.3.0] - 2026-12-25
 

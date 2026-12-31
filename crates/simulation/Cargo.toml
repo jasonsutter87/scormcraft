@@ -9,8 +9,8 @@ publish.workspace = true
 
 [dependencies]
 image = { version = "0.25.10", default-features = false, features = ["jpeg", "png"] }
-scormcraft-core = { version = "0.3.0", path = "../core" }
+scormcraft-core = { version = "0.3.1", path = "../core" }
 serde_json = "1.0.154"
 
 [dev-dependencies]
-scormcraft-player = { version = "0.3.0", path = "../player" }
+scormcraft-player = { version = "0.3.1", path = "../player" }
