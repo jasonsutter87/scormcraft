@@ -56,6 +56,7 @@ test('exported for one\'s own app, the example plays it and tells the result', a
       await it.getByRole('button', { name: /submit/i }).click();
       await expect(it.getByText(lesson.quiz[i].explanation)).toBeVisible();
       if (i === 1) await page.screenshot(shot('cards-quiz'));
+      await it.getByRole('button', { name: 'Continue' }).click();
     }
     await next();
     await page.screenshot(shot('cards-results'));
