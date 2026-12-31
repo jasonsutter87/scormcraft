@@ -12,7 +12,7 @@ use scormcraft_core::schema::{Block, Panorama, PanoramaPin};
 use scormcraft_core::Id;
 
 use super::{reflowing, BlockEvent, Env};
-use crate::panorama::{caption, hold_pointer, paint, Look};
+use crate::panorama::{caption, cross_origin, hold_pointer, paint, Look};
 
 /// What a video's own controls take of its height, in px.
 pub const CONTROLS: u32 = 56;
@@ -249,11 +249,11 @@ pub fn PanoramaView(
             onclick: move |e| if dragged() { dragged.set(false); e.stop_propagation(); },
             match source {
                 Source::Picture { url } => rsx! {
-                    img { id: "{from}", src: "{url}", alt: "{alt}", draggable: "false", onload: move |_| fresh += 1,
+                    img { id: "{from}", crossorigin: cross_origin(&url), src: "{url}", alt: "{alt}", draggable: "false", onload: move |_| fresh += 1,
                         style: "position:absolute;inset:0;width:100%;height:100%;object-fit:cover;display:block;" }
                 },
                 Source::Video { url, autoplay, tracks } => rsx! {
-                    video { id: "{from}", src: "{url}", controls: true, autoplay: autoplay && !still, playsinline: true,
+                    video { id: "{from}", crossorigin: cross_origin(&url), src: "{url}", controls: true, autoplay: autoplay && !still, playsinline: true,
                         "aria-label": "{alt}",
                         onloadeddata: move |_| fresh += 1, onseeked: move |_| fresh += 1, onended: move |_| on_ended.call(()),
                         style: "position:absolute;inset:0;width:100%;height:100%;background:#000;",

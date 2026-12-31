@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **360° pictures and video stayed flat in courses opened from a SCORMCraft server**: by link, in an LMS over LTI, or in a live session. The whole picture was shown at once, with its markers in the wrong places. They can now be looked around in there too. SCORM and other packages were not affected.
+
 ## [0.3.2] - 2026-12-31
 
 A small release for Linux: the AppImage opens on newer systems again, and the `.deb` installs what it needs.
