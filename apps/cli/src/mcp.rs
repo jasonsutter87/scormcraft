@@ -237,8 +237,8 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "course_export",
-            "Export a course as a zip for an LMS (scorm12, scorm2004, xapi or cmi5), as a Common Cartridge (imscc: pages and quizzes of the LMS's own, without animations, triggers or branching), as a website (web), or as a project to go on with in another tool: PowerPoint (pptx) or Articulate Storyline (story, experimental), listing anything that didn't carry over. All but pptx and story need the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
-            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "cmi5", "imscc", "web", "story", "pptx"] }, "output": { "type": "string", "description": "The .zip to write (.imscc for a Common Cartridge, .story or .pptx for a project)." }, "overwrite": overwrite }),
+            "Export a course as a zip for an LMS (scorm12, scorm2004, xapi or cmi5), as a Common Cartridge (imscc: pages and quizzes of the LMS's own, without animations, triggers or branching), as a website (web), as a folder to show it inside another web app with no LMS (embed), or as a project to go on with in another tool: PowerPoint (pptx) or Articulate Storyline (story, experimental), listing anything that didn't carry over. All but pptx and story need the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
+            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "cmi5", "imscc", "web", "embed", "story", "pptx"] }, "output": { "type": "string", "description": "The .zip to write (.imscc for a Common Cartridge, .story or .pptx for a project)." }, "overwrite": overwrite }),
             &["path", "format", "output"],
         ),
         tool(
@@ -393,7 +393,7 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
                 let out = s(args, "output")?;
                 folder::check_output(Path::new(out), folder::Output::Zip, flag(args, "overwrite"))?;
                 let format = s(args, "format")?;
-                let version = scormcraft_export::Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc, web, story or pptx"))?;
+                let version = scormcraft_export::Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc, web, embed, story or pptx"))?;
                 folder::check_ending(Path::new(out), version)?;
                 let (zip, _) = app.export(id, format)?;
                 if !zip.starts_with(b"PK\x03\x04") {

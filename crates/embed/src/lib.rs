@@ -28,6 +28,14 @@ pub const FRAME: &[(&str, &str, &str)] = &[
     ("scorm.js", "text/javascript; charset=utf-8", include_str!("../../../sdk/embed/frame/scorm.js")),
 ];
 
+/// The files an app opens courses with (`openCourse`): name and text.
+pub const APP: &[(&str, &str)] = &[
+    ("index.js", include_str!("../../../sdk/embed/index.js")),
+    ("index.d.ts", include_str!("../../../sdk/embed/index.d.ts")),
+    ("package.json", include_str!("../../../sdk/embed/package.json")),
+    ("README.md", include_str!("../../../sdk/embed/README.md")),
+];
+
 /// The value of a `Content-Security-Policy` header for all the courses' files,
 /// so that only `apps` (`https://app.example.com`) can show them in a page.
 /// `None` when one of them isn't the address of a site.

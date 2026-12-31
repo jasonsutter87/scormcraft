@@ -13,6 +13,7 @@ futures-util = { version = "0.3.34", default-features = false, features = ["std"
 gloo-timers = { version = "0.4.0", features = ["futures"] }
 scormcraft-a11y = { version = "0.3.0", path = "../../crates/a11y" }
 scormcraft-api = { version = "0.3.0", path = "../../crates/api" }
+scormcraft-templates = { version = "0.3.0", path = "../../crates/templates", optional = true }
 scormcraft-core = { version = "0.3.0", path = "../../crates/core" }
 scormcraft-designs = { version = "0.3.0", path = "../../crates/designs" }
 scormcraft-edit = { version = "0.3.0", path = "../../crates/edit" }
@@ -70,5 +71,5 @@ dioxus-ssr = "=0.7.10"
 default = ["web"]
 web = ["dioxus/web"]
 # The studio with no server: courses are kept in the visitor's browser (`crate::try_mode`).
-try = ["web", "dep:scormcraft-export", "dep:scormcraft-pptx", "dep:scormcraft-scorm", "dep:scormcraft-story", "dep:scormcraft-fonts", "scormcraft-theme-packs/builtin"]
+try = ["web", "dep:scormcraft-templates", "dep:scormcraft-export", "dep:scormcraft-pptx", "dep:scormcraft-scorm", "dep:scormcraft-story", "dep:scormcraft-fonts", "scormcraft-theme-packs/builtin"]
 desktop = ["dioxus/desktop", "dep:scormcraft-capture", "dep:axum", "dep:http-body-util", "dep:scormcraft-server", "dep:scormcraft-cli", "dep:scormcraft-export", "dep:scormcraft-auth", "dep:scormcraft-store", "dep:scormcraft-tts", "dep:scormcraft-updater", "dep:arboard", "dep:rfd", "dep:tokio", "dep:tower"]

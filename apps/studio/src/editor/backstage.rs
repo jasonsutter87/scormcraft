@@ -198,13 +198,14 @@ fn InfoPage() -> Element {
 
 /// Packages to export: SCORM, xAPI, cmi5 or a cartridge for an LMS, a website,
 /// or a project for another tool. The API's `format`, and what to call it.
-const FORMATS: [(&str, &str, &str); 8] = [
+const FORMATS: [(&str, &str, &str); 9] = [
     ("scorm12", "SCORM 1.2", mark("The most widely supported. Choose this if you are not sure.")),
     ("scorm2004", mark("SCORM 2004 (4th edition)"), mark("For an LMS that asks for SCORM 2004.")),
     ("xapi", "xAPI (Tin Can)", mark("For an LMS or Learning Record Store that uses xAPI. Records each slide the learner reaches, completion, and pass or fail with the score.")),
     ("cmi5", "cmi5", mark("For an LMS that asks for cmi5. Records the same as xAPI, by stricter rules: the LMS sets the score to pass, and a course is completed and passed once per enrolment.")),
     ("imscc", "Common Cartridge", mark("For bringing the course into Canvas, Moodle, Blackboard and others as pages and quizzes of their own. Animations, triggers, branching and questions built on the slide itself are left out, and every question of a pool is asked. It holds one language: the course's own, unless you pick another.")),
     ("web", mark("Website (HTML)"), mark("Unzip onto any web host to share the course with a link. No LMS, so nothing is tracked.")),
+    ("embed", mark("For your own app (embed)"), mark("The course with everything to open it in a dialog inside your own web app, and a page to try it. No LMS: your app keeps the learner's place and gets the result. For developers.")),
     ("pptx", mark("PowerPoint or Adobe Captivate (.pptx)"), mark("A deck to go on with in PowerPoint: text, pictures, shapes, sound, video, notes, links and animations. Layers become hidden slides and questions become plain text. Variables and most triggers are left out. Adobe Captivate imports it too, with text and shapes you can edit.")),
     ("story", mark("Articulate Storyline (.story, experimental)"), mark("A project to go on with in Storyline: scenes, slides, layers, states, variables and most triggers. Questions become plain text, and videos have to be put in again. Articulate doesn't publish this format, so keep your course here too.")),
 ];

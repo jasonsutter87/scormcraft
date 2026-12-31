@@ -1654,7 +1654,7 @@
             }
           },
           "422": {
-            "description": "format is missing or is not scorm12, scorm2004, xapi or web (invalid).",
+            "description": "format is missing or is not one of those listed (invalid).",
             "content": {
               "application/json": {
                 "schema": {
@@ -1707,7 +1707,7 @@
             "name": "format",
             "in": "query",
             "required": true,
-            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), xapi (an xAPI package with tincan.xml; the player reports to the Learning Record Store the LMS launches it with), cmi5 (a cmi5 package with cmi5.xml), imscc (an IMS Common Cartridge 1.1: the course as pages and quizzes of the LMS's own, without the player; the file ends in .imscc), or web (a website for any web host: the same package without imsmanifest.xml, nothing tracked)",
+            "description": "scorm12 (SCORM 1.2), scorm2004 (SCORM 2004 4th edition), xapi (an xAPI package with tincan.xml; the player reports to the Learning Record Store the LMS launches it with), cmi5 (a cmi5 package with cmi5.xml), imscc (an IMS Common Cartridge 1.1: the course as pages and quizzes of the LMS's own, without the player; the file ends in .imscc), web (a website for any web host: the same package without imsmanifest.xml, nothing tracked), or embed (for inside another web app: the SCORM 2004 package in a folder, with the page and scripts of sdk/embed and an example)",
             "schema": {
               "type": "string",
               "enum": [
@@ -1716,7 +1716,8 @@
                 "xapi",
                 "cmi5",
                 "imscc",
-                "web"
+                "web",
+                "embed"
               ]
             }
           }

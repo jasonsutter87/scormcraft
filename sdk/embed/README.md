@@ -11,7 +11,8 @@ No dependencies and nothing to build.
 ## Set it up
 
 **1. Put the courses on a site of their own**, such as `courses.example.com`. A
-course is a folder: the export (SCORM or website), unzipped. Beside the folders
+course is a folder: the export (SCORM or website), unzipped. (SCORMCraft's "For your
+own app" export has all of this in place, with a page to try it.) Beside the folders
 go the files from `frame/`:
 
 ```
@@ -51,6 +52,9 @@ It isn't on npm yet: copy this folder into your project.
 | `modal` | A dialog over your page. On a phone it fills the screen. |
 | `inline` | In the element you give as `into`, which it fills. Give that a height. |
 | `fullscreen` | Over the whole window. |
+
+`size: { width: 400, height: 850 }` gives the dialog another size, in pixels, such as
+a phone's for a course of skill cards. It never grows past the window.
 
 A dialog closes with its ✕, with Escape, or when the learner leaves the course
 from inside (`closeOnExit: false` turns that off). The place is saved first.

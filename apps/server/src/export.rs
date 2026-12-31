@@ -78,7 +78,7 @@ pub async fn export(
         (None, Some(version)) => {
             Kind::Package(version, s.config.player_dir.clone().ok_or_else(|| player_unavailable(s.config.desktop, "no player directory configured"))?)
         }
-        (None, None) => return Err(ApiError::invalid("format", "?format= must be scorm12, scorm2004, xapi, cmi5, imscc, web, story or pptx")),
+        (None, None) => return Err(ApiError::invalid("format", "?format= must be scorm12, scorm2004, xapi, cmi5, imscc, web, embed, story or pptx")),
     };
     let desktop = s.config.desktop;
     s.limits.export.take(authed.user.id.as_str())?;

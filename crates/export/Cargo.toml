@@ -7,6 +7,7 @@ license.workspace = true
 publish.workspace = true
 
 [dependencies]
+scormcraft-embed = { version = "0.3.0", path = "../embed" }
 scormcraft-core = { version = "0.3.0", path = "../core" }
 scormcraft-i18n = { version = "0.3.0", path = "../i18n" }
 ammonia = "4.2.5"
@@ -19,5 +20,6 @@ thiserror = "2.0.21"
 zip = { version = "9.0.5", default-features = false, features = ["deflate"] }
 
 [dev-dependencies]
+scormcraft-templates = { version = "0.3.0", path = "../templates" }
 scormcraft-scorm = { version = "0.3.0", path = "../scorm" }
 roxmltree = "0.21.1"

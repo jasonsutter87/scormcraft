@@ -283,8 +283,10 @@ pub type Converted = (Course, Vec<String>, Vec<scormcraft_scorm::ImportAsset>, &
 pub fn convert(bytes: &[u8], source: &str) -> Result<Converted, String> {
     let converted = if !bytes.starts_with(b"PK\x03\x04") {
         let text = std::str::from_utf8(bytes).map_err(|_| format!("{source}: neither a zip nor UTF-8 JSON"))?;
-        let course = Course::from_json(text).map_err(|e| format!("{source} is not a valid course:\n{}", describe(&e)))?;
-        (course, vec![], vec![], "scormcraft")
+        match serde_json::from_str::<serde_json::Value>(text).ok().filter(scormcraft_templates::cards::is_lesson) {
+            Some(lesson) => (scormcraft_templates::cards::course(lesson).map_err(|e| format!("{source}: {e}"))?, vec![], vec![], "cards"),
+            None => (Course::from_json(text).map_err(|e| format!("{source} is not a valid course:\n{}", describe(&e)))?, vec![], vec![], "scormcraft"),
+        }
     } else if scormcraft_pptx::is_pptx(bytes) {
         let i = scormcraft_pptx::import(bytes).map_err(|e| format!("{source}: {e}"))?;
         (i.course, i.notes, i.assets, "pptx")
@@ -391,7 +393,7 @@ pub fn check_ending(out: &Path, version: Version) -> Result<(), String> {
 
 /// Package the course for an LMS (or as a website) and write the zip.
 pub fn export(folder: &Folder, format: &str, out: &Path, player: &Path, overwrite: bool) -> Result<(Course, Version, usize, u64), String> {
-    let version = Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc, web, story or pptx"))?;
+    let version = Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc, web, embed, story or pptx"))?;
     check_ending(out, version)?;
     check_output(out, Output::Zip, overwrite)?;
     let course = folder.load()?;

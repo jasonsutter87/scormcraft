@@ -10,6 +10,7 @@ publish.workspace = true
 scormcraft-a11y = { version = "0.3.0", path = "../../crates/a11y" }
 scormcraft-api = { version = "0.3.0", path = "../../crates/api" }
 scormcraft-auth = { version = "0.3.0", path = "../../crates/auth" }
+scormcraft-templates = { version = "0.3.0", path = "../../crates/templates" }
 scormcraft-core = { version = "0.3.0", path = "../../crates/core" }
 scormcraft-designs = { version = "0.3.0", path = "../../crates/designs" }
 scormcraft-docx = { version = "0.3.0", path = "../../crates/docx" }
