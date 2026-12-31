@@ -8,7 +8,8 @@
 
 use std::io::Cursor;
 
-use image::{ImageEncoder, ImageReader, Limits};
+use image::metadata::Orientation;
+use image::{ImageDecoder, ImageEncoder, ImageReader, Limits};
 use scormcraft_core::schema::{Slide, StageSize};
 use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use serde_json::{json, Value};
@@ -285,12 +286,21 @@ fn open(bytes: &[u8]) -> Result<image::DynamicImage, String> {
     limits.max_image_height = Some(MAX_SIDE);
     limits.max_alloc = Some(400 * 1024 * 1024);
     r.limits(limits);
-    r.decode().map_err(|e| e.to_string())
+    let mut d = r.into_decoder().map_err(|e| e.to_string())?;
+    // As it is shown: a photo may say which way up it goes. What the author
+    // covers is where they see it.
+    let turn = d.orientation().map_err(|e| e.to_string())?;
+    let mut img = image::DynamicImage::from_decoder(d).map_err(|e| e.to_string())?;
+    img.apply_orientation(turn);
+    Ok(img)
 }
 
-/// A PNG or JPEG picture's size in pixels.
+/// A PNG or JPEG picture's size in pixels, the way up it is shown.
 pub fn size_of(bytes: &[u8]) -> Option<(u32, u32)> {
-    ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_dimensions().ok().filter(|(w, h)| *w > 0 && *h > 0 && *w <= MAX_SIDE && *h <= MAX_SIDE)
+    let mut d = ImageReader::new(Cursor::new(bytes)).with_guessed_format().ok()?.into_decoder().ok()?;
+    let (w, h) = d.dimensions();
+    let on_its_side = matches!(d.orientation().ok()?, Orientation::Rotate90 | Orientation::Rotate270 | Orientation::Rotate90FlipH | Orientation::Rotate270FlipH);
+    Some(if on_its_side { (h, w) } else { (w, h) }).filter(|(w, h)| *w > 0 && *h > 0 && *w <= MAX_SIDE && *h <= MAX_SIDE)
 }
 
 /// A small PNG of the picture, at most `side` px wide and high.
@@ -419,6 +429,18 @@ mod tests {
         assert_eq!(row, [true, true, false, false, false, true, true, true, true, true]);
         assert_eq!(size_of(&thumbnail(&png, 4).unwrap()), Some((4, 4)));
         assert!(cover(b"not a picture", &[]).is_err());
+
+        // A photo that says it is on its side: what is covered is what is seen.
+        let mut jpeg = Vec::new();
+        // Stored 40 by 20, red on the left. Shown 20 by 40, red at the top.
+        let stored = image::RgbImage::from_fn(40, 20, |x, _| image::Rgb(if x < 20 { [255, 0, 0] } else { [0, 0, 255] }));
+        image::codecs::jpeg::JpegEncoder::new(&mut jpeg).encode_image(&stored).unwrap();
+        let exif = b"\xff\xe1\x00\x22Exif\0\0II*\0\x08\0\0\0\x01\0\x12\x01\x03\0\x01\0\0\0\x06\0\0\0\0\0\0\0";
+        jpeg.splice(2..2, exif.iter().copied());
+        assert_eq!(size_of(&jpeg), Some((20, 40)));
+        let out = image::load_from_memory(&cover(&jpeg, &[Area { x: 0.0, y: 0.0, width: 1.0, height: 0.55 }]).unwrap()).unwrap().into_rgb8();
+        assert_eq!(out.dimensions(), (20, 40));
+        assert!(out.pixels().all(|p| p.0[0] < 0xa8), "nothing red is left");
         assert_eq!(size_of(b"GIF89a"), None);
     }
 

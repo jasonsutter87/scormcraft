@@ -220,11 +220,13 @@ test('a course that has changed works offline after one visit, and the version b
     const [name] = (await caches.keys()).filter((n) => n.startsWith('scormcraft-offline:'));
     const from = await caches.open(name);
     const to = await caches.open(name.replace(/second$/, 'first'));
-    for (const r of await from.keys()) {
-      const res = (await from.match(r))!;
+    const files = await Promise.all((await from.keys()).map(async (r) => [r, (await from.match(r))!] as const));
+    // A file is missing, as from a copy that was cut short: the page may ask
+    // again at any time, and must not find this one whole.
+    for (const [r] of files) if (r.url.endsWith('//whole') || r.url.endsWith('course.json')) await from.delete(r);
+    for (const [r, res] of files) {
       const isCourse = r.url.endsWith('course.json');
       await to.put(r, isCourse ? new Response((await res.text()).replaceAll('Customer Service Renewed', 'Customer Service Before')) : res);
-      if (r.url.endsWith('//whole')) await from.delete(r);
     }
   });
   await page.reload();

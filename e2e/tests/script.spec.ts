@@ -94,6 +94,35 @@ test('a script has no way out of its sandbox, and one that never ends is stopped
   await expect(show.getByText('Said: still here')).toBeVisible();
 });
 
+test('a script can not get round the limits of its sandbox', async ({ page }) => {
+  test.slow();
+  const late = 'setTimeout(() => { for (;;) {} }, 50)';
+  // The page's own way to send, from where the script finds it.
+  const post = 'Object.getPrototypeOf(self).postMessage ?? DedicatedWorkerGlobalScope.prototype.postMessage';
+  const show = await present(page, scripted({
+    Late: late,
+    Long: 'course.set("Said", "x".repeat(6000))',
+    Forged: `const raw = ${post}; if (raw) raw.call(self, { at: 'x'.repeat(1e6), calls: [], extra: 1 }); else course.set('Said', 'no way to send');`,
+    Child: 'course.set("Said", typeof Worker)',
+    After: 'mine()',
+  }, 'function mine() { course.set("Said", "still here"); }'));
+  await click(show, 'Long');
+  await expect(show.getByText("can't hold more than 5000 characters")).toBeVisible();
+  await click(show, 'Child');
+  await expect(show.getByText('Said: undefined')).toBeVisible();
+  await click(show, 'Forged');
+  await expect(show.getByText(/did something it may not, and was stopped|Said: no way to send/)).toBeVisible();
+  await click(show, 'After');
+  await expect(show.getByText('Said: still here')).toBeVisible();
+  // Ends its turn first, and the learner goes on meanwhile.
+  await click(show, 'Late');
+  for (let i = 0; i < 4; i++) {
+    await page.waitForTimeout(1000);
+    await click(show, 'After');
+  }
+  await expect(show.getByText(/a script took too long, and was stopped/)).toBeVisible({ timeout: 10_000 });
+});
+
 test('only the sandbox is listened to', async ({ page }) => {
   const show = await present(page, scripted({ Go: 'course.set("Said", "asked")' }));
   await click(show, 'Go');

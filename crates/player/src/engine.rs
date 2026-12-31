@@ -60,7 +60,7 @@ use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use serde::{Deserialize, Serialize};
 
 use crate::guard;
-use crate::script::{action, Call, World, MAX_CALLS};
+use crate::script::{action, Call, World, MAX_CALLS, MAX_SET_OFF};
 use crate::grade::{grade_freeform, grade_question, Answer, Grade, GradeError};
 use crate::learner::Learner;
 use crate::interact::{builtin_action, clicked_state, shown_state, Pointer};
@@ -350,6 +350,8 @@ pub struct Player {
     pointer: BTreeMap<Id, Pointer>,
     /// Trigger actions run since the current input began.
     chain_actions: usize,
+    /// When scripts began to set off others, and how many since.
+    set_off: (f64, u32),
     /// State conditions checked by the current input.
     chain_conditions: usize,
     /// The chain limit was hit during the current input.
@@ -462,6 +464,7 @@ impl Player {
             state,
             pointer: BTreeMap::new(),
             chain_actions: 0,
+            set_off: (0.0, 0),
             chain_conditions: 0,
             chain_stopped: false,
             score_stale: false,
@@ -978,6 +981,7 @@ impl Player {
     /// Do what a script asks, one call after the other, until it leaves the slide.
     fn script(&mut self, from: &Id, calls: &[Call], fx: &mut Vec<Effect>, queue: &mut Queue) {
         let course = Arc::clone(&self.course);
+        let before = fx.len();
         for call in calls.iter().take(MAX_CALLS) {
             let slide = self.current_slide();
             if slide.id() != from && !matches!(call, Call::Set { .. }) {
@@ -990,6 +994,26 @@ impl Player {
                 }
                 Err(message) => fx.push(Effect::ScriptProblem { message }),
             }
+        }
+        // Each goes through the host and comes back as an input of its own, so
+        // the limits on one input don't see a script that sets itself off.
+        if !(0.0..=1_000.0).contains(&(self.wall_ms - self.set_off.0)) {
+            self.set_off = (self.wall_ms, 0);
+        }
+        let mut stopped = false;
+        let mut at = 0;
+        let count = &mut self.set_off.1;
+        fx.retain(|e| {
+            at += 1;
+            if at <= before || !matches!(e, Effect::RunJavaScript { .. }) {
+                return true;
+            }
+            *count += 1;
+            stopped |= *count > MAX_SET_OFF;
+            *count <= MAX_SET_OFF
+        });
+        if stopped {
+            fx.push(Effect::ScriptProblem { message: "scripts kept setting each other off, and were stopped".into() });
         }
     }
 

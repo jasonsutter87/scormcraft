@@ -16,6 +16,8 @@ use serde::{Deserialize, Serialize};
 use crate::app::Ctl;
 
 const FRAME_ID: &str = "scormcraft-scripts";
+/// Longest message taken from the frame, which cuts them far shorter itself.
+const MAX_MESSAGE: usize = 2_000_000;
 /// Most scripts that wait for the frame.
 const MOST_WAITING: usize = 200;
 
@@ -93,6 +95,9 @@ pub(crate) fn Scripts() -> Element {
     let served = use_hook(try_consume_context::<ScriptFrame>);
     let heard = move |text: String| {
         let mut queue = ctl.scripts;
+        if text.len() > MAX_MESSAGE {
+            return;
+        }
         match serde_json::from_str::<Said>(&text) {
             Ok(Said::Ready(_)) => queue.write().ready = true,
             Ok(Said::Asked { at, calls }) => ctl.send(Input::Script { slide_id: at, calls }),

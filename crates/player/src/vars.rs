@@ -4,14 +4,15 @@ use std::cmp::Ordering;
 use std::collections::{BTreeMap, BTreeSet};
 
 use scormcraft_core::schema::{ComparisonOperator, Condition, LogicOperator, ScalarValue, SetOperator, Variable, VariableType};
+use scormcraft_core::limits::MAX_TEXT;
 use scormcraft_core::Id;
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 
 /// Numbers are clamped so repeated multiplication can't reach infinity and
 /// break every later comparison.
 pub const NUMBER_LIMIT: f64 = 1e15;
 
-#[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
 pub struct Variables {
     values: BTreeMap<Id, ScalarValue>,
     #[serde(skip)]
@@ -19,6 +20,18 @@ pub struct Variables {
     /// The score's and the learner's: only the player changes them.
     #[serde(skip)]
     managed: BTreeSet<Id>,
+}
+
+/// Saved without the values the player sets: it finds them again, and the
+/// learner's name stays out of what is stored.
+impl Serialize for Variables {
+    fn serialize<S: Serializer>(&self, s: S) -> Result<S::Ok, S::Error> {
+        #[derive(Serialize)]
+        struct Saved<'a> {
+            values: BTreeMap<&'a Id, &'a ScalarValue>,
+        }
+        Saved { values: self.values.iter().filter(|(id, _)| !self.managed.contains(*id)).collect() }.serialize(s)
+    }
 }
 
 fn clamp(n: f64) -> f64 {
@@ -71,13 +84,15 @@ impl Variables {
         let next = match (op, current, operand) {
             (SetOperator::Set, _, v) if type_of(v) == *kind => match v {
                 ScalarValue::Number(n) => ScalarValue::Number(clamp(*n)),
+                // Longer ones would make a resume text that can't be read again.
+                ScalarValue::String(s) => ScalarValue::String(s.chars().take(MAX_TEXT).collect()),
                 other => other.clone(),
             },
             (SetOperator::Add, ScalarValue::Number(a), ScalarValue::Number(b)) => ScalarValue::Number(clamp(a + b)),
             (SetOperator::Subtract, ScalarValue::Number(a), ScalarValue::Number(b)) => ScalarValue::Number(clamp(a - b)),
             (SetOperator::Multiply, ScalarValue::Number(a), ScalarValue::Number(b)) => ScalarValue::Number(clamp(a * b)),
             (SetOperator::Add, ScalarValue::String(a), ScalarValue::String(b)) => {
-                ScalarValue::String(format!("{a}{b}").chars().take(scormcraft_core::limits::MAX_TEXT).collect())
+                ScalarValue::String(format!("{a}{b}").chars().take(MAX_TEXT).collect())
             }
             (SetOperator::Toggle, ScalarValue::Bool(b), _) => ScalarValue::Bool(!b),
             _ => return false,
