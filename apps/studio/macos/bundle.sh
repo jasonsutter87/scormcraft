@@ -102,7 +102,13 @@ echo "built $APP"
 
 if [ "$DMG" = 1 ]; then
   rm -f "$OUT/SCORMCraft.dmg"
-  hdiutil create -volname SCORMCraft -srcfolder "$APP" -ov -format UDZO "$OUT/SCORMCraft.dmg" >/dev/null
+  # "Resource busy" now and then on GitHub's Macs: again after ten seconds, up to five times.
+  tries=1
+  until hdiutil create -volname SCORMCraft -srcfolder "$APP" -ov -format UDZO "$OUT/SCORMCraft.dmg" >/dev/null; do
+    [ $tries -lt 5 ] || { echo "error: the disk image couldn't be made" >&2; exit 1; }
+    tries=$((tries + 1))
+    sleep 10
+  done
   echo "built $OUT/SCORMCraft.dmg"
 fi
 

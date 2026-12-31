@@ -76,7 +76,8 @@ export GST_PLUGIN_PATH_1_0="\$here/usr/lib/gstreamer-1.0\${GST_PLUGIN_PATH_1_0:+
 export GST_PLUGIN_SCANNER_1_0="\$here/usr/lib/gstreamer-1.0/gst-plugin-scanner"
 export GST_REGISTRY_1_0="\${XDG_CACHE_HOME:-\$HOME/.cache}/scormcraft/gstreamer.bin"
 export GIO_EXTRA_MODULES="\$here/usr/lib/gio-modules\${GIO_EXTRA_MODULES:+:\$GIO_EXTRA_MODULES}"
-cd "\$here/usr"
+# WebKit starts its helpers from here, so never from another folder.
+cd "\$here/usr" || exit 1
 exec "\$here/usr/bin/$PROGRAM" "\$@"
 END
 chmod +x "$APPDIR/AppRun"
