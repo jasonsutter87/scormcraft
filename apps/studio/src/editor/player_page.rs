@@ -106,6 +106,7 @@ pub fn PlayerPage() -> Element {
     let doc = use_context::<Doc>();
     let message = use_signal(|| None::<String>);
     let mut phone_preview = use_signal(|| false);
+    let editing_skin = use_signal(|| false);
     let course = doc.course.read().clone();
     let layout = course.theme.player.clone().unwrap_or_default();
     let resolved = layout.resolve();
@@ -119,6 +120,7 @@ pub fn PlayerPage() -> Element {
         }
         div { class: "player-page",
             div { class: "player-controls",
+                super::player_skin::SkinCard { editing: editing_skin }
                 div { class: "backstage-card",
                     h2 { {tr("Layout")} }
                     fieldset { class: "backstage-formats",
@@ -294,7 +296,10 @@ pub fn PlayerPage() -> Element {
                         button { r#type: "button", "aria-pressed": "{phone_preview()}", onclick: move |_| phone_preview.set(true), {tr("Phone")} }
                     }
                 }
-                Preview { phone: phone_preview() }
+                // It would play along with the skin's own, and start over at each step of a drag.
+                if !editing_skin() {
+                    Preview { phone: phone_preview() }
+                }
             }
         }
     }

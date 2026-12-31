@@ -191,6 +191,7 @@ fn prune_freeform(f: &mut FreeformInteraction, r: &Removed) -> bool {
 fn prune_block(block: &mut Block, r: &Removed) {
     block.base.motion_paths.retain(|m| !r.blocks.contains(&m.object_id));
     match &mut block.kind {
+        BlockKind::Image { panorama: Some(p), .. } | BlockKind::Video { panorama: Some(p), .. } => p.pins.retain(|x| !r.blocks.contains(&x.block_id)),
         BlockKind::Button { action, .. } if action.as_ref().is_some_and(|a| button_dangles(a, r)) => *action = None,
         BlockKind::Hotspot { action, .. } if action.as_ref().is_some_and(|a| hotspot_dangles(a, r)) => *action = None,
         _ => {}

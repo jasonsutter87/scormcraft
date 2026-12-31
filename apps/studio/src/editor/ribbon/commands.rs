@@ -55,6 +55,7 @@ pub enum Cmd {
     ChangeDesign,
     MakeMaster,
     Variables,
+    Scripts,
     AllTriggers,
     Voiceover,
     // Insert
@@ -71,6 +72,7 @@ pub enum Cmd {
     WrapSelection(ContainerLayout),
     QuestionPool,
     QuestionFile,
+    Simulation,
     FindReplace,
     CheckSpelling,
     ToggleSpelling,
@@ -139,6 +141,7 @@ impl Cmd {
             Cmd::ChangeDesign,
             Cmd::MakeMaster,
             Cmd::Variables,
+            Cmd::Scripts,
             Cmd::AllTriggers,
             Cmd::Voiceover,
             Cmd::InsertText,
@@ -151,6 +154,7 @@ impl Cmd {
             Cmd::InsertChart,
             Cmd::QuestionPool,
             Cmd::QuestionFile,
+            Cmd::Simulation,
             Cmd::FindReplace,
             Cmd::CheckSpelling,
             Cmd::ToggleSpelling,
@@ -271,6 +275,7 @@ impl Menu {
                 v.push(Entry::Rule);
                 v.push(item(Cmd::QuestionPool, mark("Question pool from slides…"), "scene"));
                 v.push(item(Cmd::QuestionFile, mark("Questions from a spreadsheet…"), "upload"));
+                v.push(item(Cmd::Simulation, mark("Software simulation…"), "hotspot"));
                 v
             }
         }
@@ -466,6 +471,7 @@ const SLIDES: &[Group] = &[
         items: &[
             Big(btn(Variables, mark("Variables"), mark("Variables: create and manage the course's variables"), "variable")),
             Big(btn(AllTriggers, mark("All Triggers"), mark("Every trigger in the course: search, check and change many at once"), "trigger")),
+            Big(btn(Scripts, mark("JavaScript"), mark("JavaScript: for the whole course and for this slide"), "trigger")),
         ],
     },
 ];

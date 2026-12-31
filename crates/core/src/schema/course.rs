@@ -32,7 +32,7 @@ use crate::validate::{Validate, ValidationErrors, Validator};
 /// misread. Nothing reads it back yet: every stored document is 1.0.0, and
 /// the first major bump needs an upgrade step that runs before decoding (see
 /// `docs/decisions/0001-course-format-stability.md`).
-pub const SCHEMA_VERSION: &str = "1.8.0";
+pub const SCHEMA_VERSION: &str = "1.9.0";
 
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[cfg_attr(feature = "schema", derive(schemars::JsonSchema))]
@@ -651,6 +651,10 @@ pub struct Course {
     pub components: Vec<Component>,
     #[serde(default)]
     pub characters: Vec<Character>,
+    /// JavaScript that runs when the course starts, such as functions for the
+    /// course's triggers. It runs in a sandbox: see `docs/javascript.md`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub script: Option<String>,
 }
 
 /// Most bytes a whole course cover may be.
@@ -953,6 +957,7 @@ impl Validate for Course {
             v.error("schemaVersion", "must be semver, e.g. 1.0.0");
         }
         v.nested("metadata", &self.metadata);
+        v.opt_max_len("script", &self.script, MAX_SCRIPT);
         v.nested("theme", &self.theme);
         v.nested("stageSize", &self.stage_size);
         v.nested("scoring", &self.scoring);

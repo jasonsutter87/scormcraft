@@ -214,7 +214,7 @@ impl<'p> Shared<'p> {
             Some(p) => p.to_owned(),
             None => self.stand_in(guid, item)?,
         };
-        crate::media::image_size(self.pkg.get(&path)?)
+        scormcraft_core::media::image_size(self.pkg.get(&path)?)
     }
 
     /// A picture the author cropped or resized is stored as that edited copy,

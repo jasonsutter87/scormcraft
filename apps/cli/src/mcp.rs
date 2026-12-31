@@ -30,12 +30,14 @@ const INSTRUCTIONS: &str = "SCORMCraft builds eLearning courses (slides, quizzes
 A course is a folder holding course.json and its files in media/. \
 Work on a course folder, or on the courses in the SCORMCraft app on this computer: app_courses lists them, and app:<id> as a path works on one there (changes show in the app as they're made). \
 Start with course_create or course_import. Add slides with slide_add (give the words; a design lays them out) and \
-quiz_add, pictures with media_add, a look with theme_apply, voiceover with narrate; interactivity with variable_add, layer_add, state_add and trigger_add. Read it with course_inspect and course_get, and see it with slide_picture: look at each slide you make, and fix what is cut off, overlaps or is hard to read; \
+quiz_add, pictures with media_add, a look with theme_apply, a player inside artwork of its own with skin_apply (guide topic \"skins\"), voiceover with narrate; interactivity with variable_add, layer_add, state_add and trigger_add. Read it with course_inspect and course_get, and see it with slide_picture: look at each slide you make, and fix what is cut off, overlaps or is hard to read; \
 for anything else use course_edit (read the guide tool first: topic \"edits\" for the operations, \"authoring\" for slide JSON). \
 Check with a11y_check, then course_export for an LMS and export_check to confirm the zip is ready to upload (e.g. to SCORM Cloud), \
 or course_package to open it in the SCORMCraft app (File > Import course).";
 
 const AUTHORING: &str = include_str!("../../../docs/ai-authoring.md");
+
+const SKINS: &str = include_str!("../../../docs/player-skins.md");
 
 const EDITS: &str = r#"# Editing a course with course_edit
 
@@ -152,7 +154,7 @@ pub fn handle(text: &str) -> Option<Value> {
             )
         }
         "ping" => ok(id, json!({})),
-        "tools/list" => ok(id, json!({ "tools": tools().into_iter().chain(crate::authoring::tools()).chain(crate::interact::tools()).chain(crate::picture::tools()).collect::<Vec<_>>() })),
+        "tools/list" => ok(id, json!({ "tools": tools().into_iter().chain(crate::authoring::tools()).chain(crate::interact::tools()).chain(crate::skin::tools()).chain(crate::picture::tools()).collect::<Vec<_>>() })),
         "tools/call" => {
             let name = params.get("name").and_then(Value::as_str).unwrap_or_default();
             let args = params.get("arguments").cloned().unwrap_or_else(|| json!({}));
@@ -162,7 +164,7 @@ pub fn handle(text: &str) -> Option<Value> {
                     Err(text) => ok(id, json!({ "content": [{ "type": "text", "text": text }], "isError": true })),
                 });
             }
-            match call(name, &args).or_else(|| crate::authoring::call(name, &args)).or_else(|| crate::interact::call(name, &args)) {
+            match call(name, &args).or_else(|| crate::authoring::call(name, &args)).or_else(|| crate::interact::call(name, &args)).or_else(|| crate::skin::call(name, &args)) {
                 Some(Ok(text)) => ok(id, json!({ "content": [{ "type": "text", "text": text }], "isError": false })),
                 Some(Err(text)) => ok(id, json!({ "content": [{ "type": "text", "text": text }], "isError": true })),
                 None => error(id, -32602, &format!("unknown tool {name:?}")),
@@ -192,8 +194,8 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "guide",
-            "How to build SCORMCraft courses. topic \"authoring\": slide JSON, layout, text, images, buttons, triggers, quizzes. topic \"edits\": the operations course_edit takes. Read it before writing slides.",
-            json!({ "topic": { "type": "string", "enum": ["authoring", "edits"] } }),
+            "How to build SCORMCraft courses. topic \"authoring\": slide JSON, layout, text, images, buttons, triggers, quizzes. topic \"edits\": the operations course_edit takes. topic \"skins\": how to make a player skin, the artwork a course plays inside. Read it before writing slides or a skin.",
+            json!({ "topic": { "type": "string", "enum": ["authoring", "edits", "skins"] } }),
             &["topic"],
         ),
         tool(
@@ -235,8 +237,8 @@ fn tools() -> Vec<Value> {
         ),
         tool(
             "course_export",
-            "Export a course as a zip for an LMS (scorm12, scorm2004, xapi or cmi5), as a Common Cartridge (imscc: pages and quizzes of the LMS's own, without animations, triggers or branching) or as a website (web). Needs the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
-            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "cmi5", "imscc", "web"] }, "output": { "type": "string", "description": "The .zip to write (.imscc for a Common Cartridge)." }, "overwrite": overwrite }),
+            "Export a course as a zip for an LMS (scorm12, scorm2004, xapi or cmi5), as a Common Cartridge (imscc: pages and quizzes of the LMS's own, without animations, triggers or branching), as a website (web), as a folder to show it inside another web app with no LMS (embed), or as a project to go on with in another tool: PowerPoint (pptx) or Articulate Storyline (story, experimental), listing anything that didn't carry over. All but pptx and story need the course player: set SCORMCRAFT_PLAYER_DIR, or have the SCORMCraft app installed.",
+            json!({ "path": path, "format": { "type": "string", "enum": ["scorm12", "scorm2004", "xapi", "cmi5", "imscc", "web", "embed", "story", "pptx"] }, "output": { "type": "string", "description": "The .zip to write (.imscc for a Common Cartridge, .story or .pptx for a project)." }, "overwrite": overwrite }),
             &["path", "format", "output"],
         ),
         tool(
@@ -262,7 +264,8 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
         "guide" => match args.get("topic").and_then(Value::as_str) {
             Some("authoring") => Ok(AUTHORING.to_owned()),
             Some("edits") => Ok(EDITS.to_owned()),
-            _ => Err("topic must be \"authoring\" or \"edits\"".into()),
+            Some("skins") => Ok(SKINS.to_owned()),
+            _ => Err("topic must be \"authoring\", \"edits\" or \"skins\"".into()),
         },
         "new_ids" => {
             let n = args.get("count").and_then(Value::as_u64).unwrap_or(1).clamp(1, 200);
@@ -364,13 +367,35 @@ pub fn call(name: &str, args: &Value) -> Option<Result<String, String>> {
         })(),
         "course_export" => (|| {
             let target = Target::at(s(args, "path")?)?;
+            if let Some(tool) = scormcraft_handoff::Tool::parse(s(args, "format")?) {
+                let (out, over) = (s(args, "output")?, flag(args, "overwrite"));
+                let (len, notes) = if let Target::App { app, id, .. } = &target {
+                    folder::check_output(Path::new(out), folder::Output::Project(tool), over)?;
+                    let (bytes, notes) = app.export(id, tool.name())?;
+                    if !bytes.starts_with(b"PK\x03\x04") {
+                        return Err(format!("the app's answer wasn't a .{} file: it may be an older SCORMCraft", tool.name()));
+                    }
+                    folder::write_new(Path::new(out), &bytes)?;
+                    (bytes.len() as u64, notes)
+                } else {
+                    folder::hand_off(target.folder().ok_or("not a course folder")?, tool, Path::new(out), over)?
+                };
+                let mut said = format!("Wrote {out} ({}, {:.1} MB).", tool.name(), len as f64 / 1e6);
+                if !notes.is_empty() {
+                    said.push_str("\n\nWhat changed on the way out:\n");
+                    for n in &notes {
+                        said.push_str(&format!("- {n}\n"));
+                    }
+                }
+                return Ok(said);
+            }
             if let Target::App { app, id, .. } = &target {
                 let out = s(args, "output")?;
                 folder::check_output(Path::new(out), folder::Output::Zip, flag(args, "overwrite"))?;
                 let format = s(args, "format")?;
-                let version = scormcraft_export::Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc or web"))?;
+                let version = scormcraft_export::Version::parse(format).ok_or_else(|| format!("unknown format {format:?}: use scorm12, scorm2004, xapi, cmi5, imscc, web, embed, story or pptx"))?;
                 folder::check_ending(Path::new(out), version)?;
-                let zip = app.export(id, format)?;
+                let (zip, _) = app.export(id, format)?;
                 if !zip.starts_with(b"PK\x03\x04") {
                     return Err("the app's answer wasn't a zip".into());
                 }

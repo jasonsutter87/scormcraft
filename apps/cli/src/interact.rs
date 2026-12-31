@@ -4,7 +4,7 @@
 //! every other change: the whole course must validate, and an assistant
 //! can't add self-loading web addresses or embed HTML.
 
-use scormcraft_core::schema::{Course, ObjectState, Slide, SlideLayer, Trigger, TriggerAction, TriggerEvent, Variable};
+use scormcraft_core::schema::{Course, LearnerVariable, ObjectState, Slide, SlideLayer, Trigger, TriggerAction, TriggerEvent, Variable};
 use scormcraft_core::Id;
 use scormcraft_edit::Op;
 use serde_json::{json, Value};
@@ -18,7 +18,7 @@ pub fn tools() -> Vec<Value> {
     vec![
         tool(
             "variable_add",
-            "Add a course variable (for scores, choices, progress) that triggers can set and test. Returns its id.",
+            "Add a course variable (for scores, choices, progress) that triggers can set and test. Returns its id. A text shows a variable's value where it says %Name%. The names Learner.FirstName and Learner.Name (type string) are the learner's, filled in from the LMS; their value is what shows where there is no name, such as \"Learner\".",
             json!({
                 "path": path,
                 "name": { "type": "string" },
@@ -116,7 +116,9 @@ fn variable_add(args: &Value) -> Result<String, String> {
     };
     let id = Id::new();
     let v: Variable = serde_json::from_value(json!({
-        "id": id.to_string(), "name": s(args, "name")?, "type": kind, "defaultValue": value, "scope": opt(args, "scope").unwrap_or("course")
+        "id": id.to_string(), "name": s(args, "name")?, "type": kind, "defaultValue": value, "scope": opt(args, "scope").unwrap_or("course"),
+        // The player fills these in, and no trigger sets them.
+        "system": kind == "string" && LearnerVariable::from_name(s(args, "name")?).is_some()
     }))
     .map_err(|e| format!("not a valid variable: {e}"))?;
     if c.variables.iter().any(|x| x.name == v.name) {
@@ -279,6 +281,9 @@ mod tests {
         let s = after.find_slide(slide.id()).unwrap();
         assert_eq!((s.base.triggers.len(), s.base.layers.len(), after.variables.len()), (1, 1, 1));
         assert!(ok("variable_list", json!({ "path": p })).contains("Choice"));
+        ok("variable_add", json!({ "path": p, "name": "Learner.FirstName", "type": "string", "value": "friend" }));
+        let named = Folder::at(&p).load().unwrap().variables;
+        assert_eq!(named.iter().map(|v| v.learner().is_some()).collect::<Vec<_>>(), [false, true]);
 
         let t = s.base.triggers[0].id.to_string();
         ok("trigger_remove", json!({ "path": p, "slide": slide.id().to_string(), "trigger": t }));

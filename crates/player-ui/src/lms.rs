@@ -15,7 +15,7 @@ use std::sync::Arc;
 use js_sys::{Function, Reflect};
 use scormcraft_player::lms::{self, Api, Progress};
 use scormcraft_core::schema::Course;
-use scormcraft_player::PlayerState;
+use scormcraft_player::{Learner, PlayerState};
 use web_sys::wasm_bindgen::closure::Closure;
 use web_sys::wasm_bindgen::{JsCast, JsValue};
 
@@ -126,6 +126,19 @@ impl Lms {
         Resume { state: read(suspend).and_then(|text| lms::decode_state(&text)), location: read(location) }
     }
 
+    /// Who the LMS says is learning.
+    pub fn learner(&self) -> Option<Learner> {
+        let name = match &self.backend {
+            Backend::Scorm { api, .. } => {
+                let [_, _, get, ..] = lms::api_calls(*api);
+                self.call(get, &[lms::name_element(*api)])
+            }
+            Backend::Xapi(link) => link.learner_name().map(str::to_owned),
+            Backend::Hosted(link) => link.learner_name().map(str::to_owned),
+        };
+        Learner::from_lms(&name?)
+    }
+
     /// Tell the LMS where the learner stands, and save it.
     pub fn report(&self, progress: &Progress) {
         if self.finished.get() {
@@ -208,6 +221,15 @@ impl Lms {
         }
         if let Backend::Xapi(link) = &self.backend {
             link.answered(question, answer, grade, attempts);
+        }
+    }
+
+    /// Tell an app that shows the course itself (`sdk/embed`) how its questions
+    /// went: SCORM has no word for "right at the first try". An LMS has no such
+    /// call, and isn't told.
+    pub fn questions(&self, answered: usize, right_first: usize, retries: u32) {
+        if !self.finished.get() {
+            self.call("ScormcraftQuestions", &[&serde_json::json!({ "answered": answered, "rightFirst": right_first, "retries": retries }).to_string()]);
         }
     }
 

@@ -85,6 +85,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                         MenuItem { icon: "arrange", label: tr("Sequence slide"), onclick: move |_| actions::new_slide(doc, Layout::Sequence) }
                         MenuItem { icon: "scene", label: tr("Question pool from slides…"), onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
                         MenuItem { icon: "upload", label: tr("Questions from a spreadsheet…"), onclick: move |_| { let mut ui = ui; ui.question_file.set(true) } }
+                        MenuItem { icon: "hotspot", label: tr("Software simulation…"), onclick: move |_| { let mut ui = ui; ui.simulation.set(true) } }
                     }
                 }
                 ToolUpload { icon: "picture", title: tr("Add a picture"), accept: "image/*", on_pick: move |e| upload_and_insert(doc, e) }
@@ -136,6 +137,7 @@ pub fn InsertTools(compact: Option<bool>) -> Element {
                 MenuItem { icon: "arrange", label: tr("Sequence"), onclick: move |_| actions::new_slide(doc, Layout::Sequence) }
                 MenuItem { icon: "scene", label: tr("Question pool from slides…"), onclick: move |_| { let mut ui = ui; ui.pool_dialog.set(true) } }
                 MenuItem { icon: "upload", label: tr("Questions from a spreadsheet…"), onclick: move |_| { let mut ui = ui; ui.question_file.set(true) } }
+                MenuItem { icon: "hotspot", label: tr("Software simulation…"), onclick: move |_| { let mut ui = ui; ui.simulation.set(true) } }
             }
             ComponentsMenu {}
         }

@@ -52,9 +52,27 @@ pub fn focus_selector(selector: &str) {
     run(&format!("scormcraft.focusSelector({})", js_str(selector)));
 }
 
-/// Play a sound once.
-pub fn play_audio(url: &str) {
-    run(&format!("new Audio({}).play().catch(() => {{}});", js_str(url)));
+/// The frame that a course's JavaScript runs in (see `script`).
+pub mod scripts {
+    use scormcraft_platform::{eval, js_str, run};
+
+    pub fn post(frame: &str, text: &str) {
+        run(&format!("document.getElementById({})?.contentWindow.postMessage({}, '*');", js_str(frame), js_str(text)));
+    }
+
+    /// The next message of the frame. `None` when the window is gone.
+    pub async fn next(frame: &str) -> Option<String> {
+        eval(&format!(
+            "const id = {}; const q = window.scormcraftScripts ||= (() => {{ const q = {{ said: [], wake: null }}; addEventListener('message', (e) => {{ const f = document.getElementById(id); if (f && e.source === f.contentWindow && typeof e.data === 'string' && e.data.length <= 2e6) {{ if (q.said.length < 1000) q.said.push(e.data); q.wake?.(); }} }}); return q; }})(); while (!q.said.length) await new Promise((done) => {{ q.wake = done; }}); return q.said.shift();",
+            js_str(frame)
+        ))
+        .await
+    }
+}
+
+/// Play a sound once, at a volume from 0 to 1.
+pub fn play_audio(url: &str, volume: f64) {
+    run(&format!("const a = new Audio({}); a.volume = {volume}; a.play().catch(() => {{}});", js_str(url)));
 }
 
 /// Open a link in the user's browser: the app's window hands any web

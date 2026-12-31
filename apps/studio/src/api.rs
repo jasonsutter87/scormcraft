@@ -9,7 +9,7 @@ use crate::http::{Req, Resp};
 use crate::trf;
 use scormcraft_api::{
     AddMemberRequest, CourseApprovals, ReactionInfo, ReviewQueueItem, RevisionDiff, SetApprovalRequest, SetReactionRequest, AssetInfo, ChangePasswordRequest, UpdateAccountRequest, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
-    GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
+    GenerateVoiceoverRequest, ListenInfo, ListenResponse, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
     ReviewLinkInfo, ReviewSession, SessionResponse, SetResolvedRequest, SignupRequest, ThemePackResponse, UpdateCourseRequest,
     VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE, REVIEW_PATH,
 };
@@ -210,15 +210,17 @@ pub async fn import_course(tenant: &Id, bytes: Vec<u8>, language: Option<&str>) 
 
 /// The course's last saved revision as an LMS package: its file name and
 /// bytes. `format` is one of the export page's.
-/// `language` makes a package of just that language of the course.
-pub async fn export_course(tenant: &Id, id: &Id, format: &str, language: Option<&str>) -> ApiResult<(String, Vec<u8>)> {
+/// `language` makes a package of just that language of the course. A project
+/// for another tool comes with a list of what it couldn't hold.
+pub async fn export_course(tenant: &Id, id: &Id, format: &str, language: Option<&str>) -> ApiResult<(String, Vec<u8>, Vec<String>)> {
     let lang = language.map(|l| format!("&language={l}")).unwrap_or_default();
     let res = crate::http::send(req("GET", format!("{}/{id}/export?format={format}{lang}", courses(tenant)))).await.map_err(ApiError::network)?;
     if !(200..300).contains(&res.status) {
         return Err(failure(&res));
     }
     let name = res.header("content-disposition").and_then(attachment_name).unwrap_or_else(|| format!("course-{format}.zip"));
-    Ok((name, res.body))
+    let notes = res.header(scormcraft_api::EXPORT_NOTES_HEADER).and_then(|v| serde_json::from_str(v).ok()).unwrap_or_default();
+    Ok((name, res.body, notes))
 }
 
 /// The `filename="..."` of a `Content-Disposition` header.
@@ -279,6 +281,15 @@ pub async fn generate_voiceover(tenant: &Id, req: &GenerateVoiceoverRequest) -> 
     send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/voiceover/generate"), req).await
 }
 
+pub async fn listen_info(tenant: &Id) -> ApiResult<ListenInfo> {
+    get(&format!("{API_PREFIX}/tenants/{tenant}/voiceover/listen")).await
+}
+
+/// What is said in a part of a recording, spoken in `language`.
+pub async fn listen(tenant: &Id, language: &str, last: bool, pcm: Vec<u8>) -> ApiResult<ListenResponse> {
+    finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/voiceover/listen?language={language}&last={last}")).header("content-type", "application/octet-stream").body(pcm)).await
+}
+
 // Review, for members.
 
 #[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // review links are for a server; the Mac app uses a review file
@@ -318,6 +329,12 @@ pub async fn publish(tenant: &Id, course: &Id, revision: Option<u64>) -> ApiResu
 #[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // the page is on a server
 pub async fn unpublish(tenant: &Id, course: &Id) -> ApiResult<()> {
     finish(req("DELETE", format!("{}/{course}/publication", courses(tenant)))).await
+}
+
+/// Start a live session of the shared course, or get the one that is on.
+#[cfg_attr(any(feature = "desktop", feature = "try"), allow(dead_code))] // the session is on a server
+pub async fn start_session(tenant: &Id, course: &Id) -> ApiResult<scormcraft_api::SessionInfo> {
+    finish(req("POST", format!("{}/{course}/session", courses(tenant)))).await
 }
 
 pub async fn comments(tenant: &Id, course: &Id) -> ApiResult<Vec<CommentInfo>> {

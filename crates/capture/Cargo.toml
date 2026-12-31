@@ -1,0 +1,20 @@
+[package]
+name = "scormcraft-capture"
+description = "Pictures of the screen before each click, for software simulations"
+version.workspace = true
+edition.workspace = true
+authors.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[target.'cfg(target_os = "macos")'.dependencies]
+block2 = "0.6.2"
+dispatch2 = "0.3.1"
+image = { version = "0.25.10", default-features = false, features = ["png"] }
+objc2 = "0.6.5"
+objc2-core-foundation = "0.3.2"
+objc2-core-graphics = "0.3.2"
+objc2-core-media = "0.3.2"
+objc2-core-video = "0.3.2"
+objc2-foundation = "0.3.2"
+objc2-screen-capture-kit = { version = "0.3.2", features = ["objc2-core-media"] }

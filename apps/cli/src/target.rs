@@ -23,6 +23,9 @@ pub enum Target {
 #[derive(Default)]
 pub struct Seen(RefCell<HashSet<String>>, RefCell<HashSet<String>>);
 
+/// How a script is told from an embed in what [`embeds`] lists.
+const SCRIPT: &str = "javascript\u{0}";
+
 /// The HTML of every embed block. An embed runs its own markup (in a
 /// sandboxed frame that may load pictures, styles and fonts from the web), so
 /// no scan of it can be complete: an assistant may not add or change one.
@@ -43,6 +46,8 @@ pub fn embeds(course: &Course) -> HashSet<String> {
     if let Ok(v) = serde_json::to_value(course) {
         walk(&v, &mut out);
     }
+    let slides = course.slides().flat_map(|s| s.base.script.iter().chain(s.base.triggers.iter().flat_map(|t| &t.actions).filter_map(|a| if let scormcraft_core::schema::TriggerAction::RunJavaScript { code } = a { Some(code) } else { None })));
+    out.extend(course.script.iter().chain(slides).map(|code| format!("{SCRIPT}{code}")));
     out
 }
 
@@ -59,7 +64,11 @@ pub fn guard(course: &Course, before: Option<(&HashSet<String>, &HashSet<String>
             new.iter().take(3).cloned().collect::<Vec<_>>().join(", ")
         ));
     }
-    if embeds(course).iter().any(|h| !html.contains(h)) {
+    let brought: Vec<String> = embeds(course).into_iter().filter(|h| !html.contains(h)).collect();
+    if brought.iter().any(|h| h.starts_with(SCRIPT)) {
+        return Err("assistants can't add or change JavaScript: add it yourself in SCORMCraft (More > JavaScript).".into());
+    }
+    if !brought.is_empty() {
         return Err("assistants can't add or change embedded HTML (embed blocks): add it yourself in SCORMCraft.".into());
     }
     Ok(())
@@ -277,6 +286,28 @@ mod embed_tests {
         });
         c.scenes[0].slides[0].base.blocks.push(serde_json::from_value(v).unwrap());
         assert!(guard(&c, Some((&before.0, &before.1))).unwrap_err().contains("embedded HTML"));
+        let mut c = folder::blank("T", "en").unwrap();
+        for (i, add) in [r#"{"script":"f()"}"#, r#"{"triggers":[{"id":"00000000-0000-4000-8000-000000000001","event":{"type":"slideStart"},"actions":[{"type":"runJavaScript","code":"f()"}]}]}"#].iter().enumerate() {
+            let mut v = serde_json::to_value(&c).unwrap();
+            let slide = v["scenes"][0]["slides"][0].as_object_mut().unwrap();
+            slide.extend(serde_json::from_str::<serde_json::Map<String, serde_json::Value>>(add).unwrap());
+            let with: Course = serde_json::from_value(v).unwrap();
+            assert!(guard(&with, None).unwrap_err().contains("JavaScript"), "{i}");
+            let had = (web_addresses(&with), embeds(&with));
+            assert!(guard(&with, Some((&had.0, &had.1))).is_ok());
+        }
+        c.script = Some("f()".into());
+        assert!(guard(&c, None).unwrap_err().contains("JavaScript"));
+    }
+
+    #[test]
+    fn an_embed_that_was_there_is_fine() {
+        let mut c = folder::blank("T", "en").unwrap();
+        let v = serde_json::json!({
+            "id": format!("embed-{}", scormcraft_core::Id::new()), "type": "embed", "position": { "x": 0, "y": 0 }, "size": { "width": 10, "height": 10 },
+            "html": "<b>hi</b>"
+        });
+        c.scenes[0].slides[0].base.blocks.push(serde_json::from_value(v).unwrap());
         // One that was already there, unchanged, is fine.
         let had = (web_addresses(&c), embeds(&c));
         assert!(guard(&c, Some((&had.0, &had.1))).is_ok());

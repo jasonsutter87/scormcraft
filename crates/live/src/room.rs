@@ -21,9 +21,11 @@ const MAX_LOCKS_EACH: usize = 500;
 const KEEP_SAVED: usize = 1024 * 1024;
 /// Bytes of edits kept in all, as when the course can't be saved for long.
 const KEEP_MOST: usize = 8 * 1024 * 1024;
-/// The most edits a newcomer may bring back after a restart. One with more
-/// puts them on the saved course itself, as one edit.
-const MOST_BROUGHT: usize = 2_000;
+/// The most edits that may be brought back after a restart, by everyone
+/// together for as long as the room lasts: they come all at once, past the
+/// pace of edits. Whoever has more puts them on the saved course themselves,
+/// as one edit.
+const MOST_BROUGHT: usize = 500;
 /// Changes in one edit. The studio saves a larger one instead of sending it.
 pub const MOST_CHANGES: usize = 2_000;
 /// Edits a connection may send at once, and then per second: every window has
@@ -90,7 +92,6 @@ struct Socket {
     edits: bool,
     greeted: bool,
     allowance: f64,
-    edits_left: f64,
     bytes: f64,
     counted: u64,
 }
@@ -163,6 +164,10 @@ pub struct Room {
     edits: VecDeque<(Edited, usize)>,
     /// What those take together.
     bytes: usize,
+    /// How many edits have been brought back from before a restart.
+    brought: usize,
+    /// The edits each person may still send at once, and when that was counted.
+    pace: BTreeMap<String, (f64, u64)>,
     /// What was said, for as long as someone is here.
     chat: VecDeque<Chat>,
 }
@@ -182,6 +187,8 @@ impl Room {
             digest: None,
             edits: VecDeque::new(),
             bytes: 0,
+            brought: 0,
+            pace: BTreeMap::new(),
             chat: VecDeque::new(),
         }
     }
@@ -211,7 +218,7 @@ impl Room {
             }
         }
         let name = self.name(user, name);
-        self.sockets.insert(socket, Socket { user: user.into(), name, edits, greeted: false, allowance: BURST, edits_left: BURST_EDITS, bytes: BURST_BYTES, counted: now });
+        self.sockets.insert(socket, Socket { user: user.into(), name, edits, greeted: false, allowance: BURST, bytes: BURST_BYTES, counted: now });
         Ok(())
     }
 
@@ -367,10 +374,15 @@ impl Room {
         if from.bytes < 0.0 {
             return Err(Closing(close::FLOODING, "too much at once"));
         }
-        from.edits_left = (from.edits_left + earned / PER_SECOND * EDITS_PER_SECOND).min(BURST_EDITS);
         if matches!(&said.what, Ok(h) if h.message.kind == "edit") {
-            from.edits_left -= 1.0;
-            if from.edits_left < 0.0 {
+            // Counted for the person, however many windows they have open.
+            let refilled = |(left, at): (f64, u64)| (left + now.saturating_sub(at) as f64 / 1000.0 * EDITS_PER_SECOND).min(BURST_EDITS);
+            if !self.pace.contains_key(&from.user) {
+                self.pace.retain(|_, p| refilled(*p) < BURST_EDITS);
+            }
+            let pace = self.pace.entry(from.user.clone()).or_insert((BURST_EDITS, now));
+            *pace = (refilled(*pace) - 1.0, now);
+            if pace.0 < 0.0 {
                 return Err(Closing(close::FLOODING, "too many edits"));
             }
         }
@@ -485,8 +497,9 @@ impl Room {
             let new: Vec<_> = since.into_iter().filter(|(e, _)| !e.id.is_empty() && known.insert(e.id.clone())).collect();
             let size: usize = new.iter().map(|(_, n)| n).sum();
             // What can't be taken as it is, they put on the saved course themselves.
-            stale = new.len() > MOST_BROUGHT || self.bytes + size > KEEP_MOST || new.iter().any(|(e, _)| self.held(&e.patch, user).is_some());
+            stale = self.brought + new.len() > MOST_BROUGHT || self.bytes + size > KEEP_MOST || new.iter().any(|(e, _)| self.held(&e.patch, user).is_some());
             if !stale {
+                self.brought += new.len();
                 news.extend(new.into_iter().map(|(e, size)| self.place(socket, user, e.id, e.patch, size, now)));
             }
         }
@@ -752,6 +765,16 @@ mod tests {
         assert_eq!(room.receive(1, &edit(MOST_CHANGES + 1), 60_000).unwrap_err().0, close::VIOLATION);
         let flood = (0..60).find_map(|_| room.receive(1, &edit(1), 70_000).err());
         assert_eq!(flood.unwrap().0, close::FLOODING);
+
+        // More windows don't make for more edits, and others have their own.
+        let mut room = Room::new("c");
+        for s in 1..=4 {
+            join(&mut room, s, "ana", 0);
+        }
+        join(&mut room, 9, "bo", 0);
+        let taken = (0..400).filter(|n| room.receive(1 + n % 4, &edit(1), 1_000).is_ok()).count();
+        assert_eq!(taken, BURST_EDITS as usize);
+        assert!(room.receive(9, &msg("bo", "edit", json!({ "id": "e", "patch": [{ "do": "unset", "at": [], "key": "x" }] })), 1_000).is_ok());
     }
 
     #[test]
@@ -851,5 +874,15 @@ mod tests {
 
         room.was_saved(2, None, None, 2);
         assert_eq!((room.bytes, room.edits.len()), (0, 0));
+
+        // Coming again and again doesn't bring more.
+        let mut room = Room::new("c");
+        for n in 0..20 {
+            let more = (0..100).map(|i| json!({ "seq": i, "id": format!("{n}-{i}"), "patch": [] })).collect();
+            let hi = bring(&mut room, n, "ana", more);
+            assert_eq!(hi.stale, n >= 5);
+            room.close(n, 0);
+        }
+        assert_eq!(room.at.seq, MOST_BROUGHT as u64);
     }
 }

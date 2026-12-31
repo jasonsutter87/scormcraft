@@ -527,6 +527,17 @@
               "$ref": "#/$defs/ImageBlockFit",
               "default": "contain"
             },
+            "panorama": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Panorama"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The picture is a 360° one, to look around in."
+            },
             "src": {
               "$ref": "#/$defs/MediaSrc"
             },
@@ -566,6 +577,17 @@
                 "$ref": "#/$defs/VideoChapter"
               },
               "type": "array"
+            },
+            "panorama": {
+              "anyOf": [
+                {
+                  "$ref": "#/$defs/Panorama"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "The video is a 360° one, to look around in. Only for a video file:\na provider's player has its own."
             },
             "provider": {
               "$ref": "#/$defs/VideoProvider",
@@ -2751,6 +2773,44 @@
       ],
       "type": "string"
     },
+    "DisplayAlign": {
+      "enum": [
+        "left",
+        "center",
+        "right"
+      ],
+      "type": "string"
+    },
+    "DisplayKind": {
+      "description": "What a display shows.",
+      "oneOf": [
+        {
+          "const": "title",
+          "description": "The course's title.",
+          "type": "string"
+        },
+        {
+          "const": "slide",
+          "description": "The slide's name.",
+          "type": "string"
+        },
+        {
+          "const": "counter",
+          "description": "\"6 / 14\".",
+          "type": "string"
+        },
+        {
+          "const": "progress",
+          "description": "A bar that fills as the learner gets on.",
+          "type": "string"
+        },
+        {
+          "const": "percent",
+          "description": "\"43%\".",
+          "type": "string"
+        }
+      ]
+    },
     "DragItem": {
       "properties": {
         "id": {
@@ -3445,6 +3505,48 @@
       "pattern": "^#(?:[0-9a-fA-F]{3}|[0-9a-fA-F]{6}|[0-9a-fA-F]{8})$",
       "type": "string"
     },
+    "HotZone": {
+      "additionalProperties": false,
+      "description": "A part of the artwork that works the player: a button, for the learner.",
+      "properties": {
+        "action": {
+          "$ref": "#/$defs/SkinAction"
+        },
+        "images": {
+          "$ref": "#/$defs/ZoneImages"
+        },
+        "keys": {
+          "description": "Keys that press it: one character, or a name from [`KEY_NAMES`].",
+          "items": {
+            "type": "string"
+          },
+          "type": "array"
+        },
+        "label": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Localized"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What a screen reader calls it. Without one it has the action's usual\nname, in the learner's language."
+        },
+        "rect": {
+          "$ref": "#/$defs/SkinRect"
+        },
+        "shape": {
+          "$ref": "#/$defs/ZoneShape",
+          "default": "rect"
+        }
+      },
+      "required": [
+        "action",
+        "rect"
+      ],
+      "type": "object"
+    },
     "HotspotAction": {
       "additionalProperties": false,
       "properties": {
@@ -4077,6 +4179,59 @@
       ],
       "type": "string"
     },
+    "Panorama": {
+      "description": "How a 360° (equirectangular) picture or video is looked at. What can't show\nit so, such as a printed page, shows the picture flat.",
+      "properties": {
+        "pins": {
+          "description": "Blocks of the slide that keep to a place in the picture as it turns.",
+          "items": {
+            "$ref": "#/$defs/PanoramaPin"
+          },
+          "type": "array"
+        },
+        "pitch": {
+          "default": 0.0,
+          "description": "Degrees above the horizon.",
+          "format": "double",
+          "type": "number"
+        },
+        "yaw": {
+          "default": 0.0,
+          "description": "Where the learner looks at first, in degrees right of the picture's middle.",
+          "format": "double",
+          "type": "number"
+        },
+        "zoom": {
+          "default": 75.0,
+          "description": "How much is in view from top to bottom, in degrees. Less is closer.",
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "type": "object"
+    },
+    "PanoramaPin": {
+      "description": "A block's place in a 360° picture: its middle is there.",
+      "properties": {
+        "blockId": {
+          "$ref": "#/$defs/Id"
+        },
+        "pitch": {
+          "format": "double",
+          "type": "number"
+        },
+        "yaw": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "blockId",
+        "yaw",
+        "pitch"
+      ],
+      "type": "object"
+    },
     "PhoneLayout": {
       "description": "What the chrome does on a narrow screen.",
       "properties": {
@@ -4342,6 +4497,17 @@
         },
         "regions": {
           "$ref": "#/$defs/Regions"
+        },
+        "skin": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Skin"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The slide plays inside this artwork. The rest of the layout is for\nwhen there is no room for it. (Added in 1.9.0.)"
         }
       },
       "type": "object"
@@ -5287,6 +5453,36 @@
       ],
       "type": "string"
     },
+    "ScreenFilter": {
+      "additionalProperties": false,
+      "description": "How the slide looks on the skin's screen, like an old display. The course\nitself stays as it is, and the learner can turn it off.",
+      "properties": {
+        "pixels": {
+          "description": "The size of a dot, in the artwork's px.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "scanlines": {
+          "description": "How dark the lines across the screen are, up to 0.5.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "shades": {
+          "description": "The only colours there are, `#rrggbb`, from the darkest to the\nlightest: 2 to 8. Each part of the slide gets the one for how light it\nis.",
+          "items": {
+            "$ref": "#/$defs/Color"
+          },
+          "type": "array"
+        }
+      },
+      "type": "object"
+    },
     "ScreenRecording": {
       "properties": {
         "captions": {
@@ -5496,6 +5692,218 @@
           "type": "string"
         }
       ]
+    },
+    "Skin": {
+      "additionalProperties": false,
+      "properties": {
+        "art": {
+          "$ref": "#/$defs/MediaSrc",
+          "description": "The artwork, an SVG or another picture, drawn `width` by `height`."
+        },
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Around the artwork."
+        },
+        "click": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A short sound when a hot zone is pressed. Silent while muted."
+        },
+        "displays": {
+          "items": {
+            "$ref": "#/$defs/SkinDisplay"
+          },
+          "type": "array"
+        },
+        "filter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/ScreenFilter"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "font": {
+          "description": "A CSS font-family list for the displays. A skin's own font is one of\nthe course's `fonts`.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "height": {
+          "format": "double",
+          "type": "number"
+        },
+        "name": {
+          "type": "string"
+        },
+        "screen": {
+          "$ref": "#/$defs/SkinRect",
+          "description": "Where the slide plays."
+        },
+        "screenColor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Behind the slide, where its shape leaves some of the screen free."
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        },
+        "zones": {
+          "items": {
+            "$ref": "#/$defs/HotZone"
+          },
+          "type": "array"
+        }
+      },
+      "required": [
+        "name",
+        "art",
+        "width",
+        "height",
+        "screen",
+        "zones"
+      ],
+      "type": "object"
+    },
+    "SkinAction": {
+      "description": "What a hot zone does.",
+      "oneOf": [
+        {
+          "enum": [
+            "back",
+            "next",
+            "play-pause",
+            "volume-up",
+            "volume-down"
+          ],
+          "type": "string"
+        },
+        {
+          "const": "submit",
+          "description": "Submits the slide's questions.",
+          "type": "string"
+        },
+        {
+          "const": "menu",
+          "description": "Opens the course's outline.",
+          "type": "string"
+        },
+        {
+          "const": "replay",
+          "description": "Plays the slide from its start.",
+          "type": "string"
+        },
+        {
+          "const": "mute",
+          "description": "Turns the sound off and on.",
+          "type": "string"
+        },
+        {
+          "const": "captions",
+          "description": "Turns subtitles on and off.",
+          "type": "string"
+        },
+        {
+          "const": "exit",
+          "description": "Leaves the course, after asking.",
+          "type": "string"
+        }
+      ]
+    },
+    "SkinDisplay": {
+      "additionalProperties": false,
+      "properties": {
+        "align": {
+          "$ref": "#/$defs/DisplayAlign",
+          "default": "left"
+        },
+        "background": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/Color"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Behind it. Without one the artwork shows through, and whether the\ntext can be read on it is for the author to see."
+        },
+        "color": {
+          "$ref": "#/$defs/Color",
+          "description": "The text, or the bar's filled part."
+        },
+        "fontSize": {
+          "description": "In the artwork's px. Without one, two thirds of the height.",
+          "format": "double",
+          "type": [
+            "number",
+            "null"
+          ]
+        },
+        "rect": {
+          "$ref": "#/$defs/SkinRect"
+        },
+        "shows": {
+          "$ref": "#/$defs/DisplayKind"
+        }
+      },
+      "required": [
+        "shows",
+        "rect",
+        "color"
+      ],
+      "type": "object"
+    },
+    "SkinRect": {
+      "additionalProperties": false,
+      "properties": {
+        "height": {
+          "format": "double",
+          "type": "number"
+        },
+        "width": {
+          "format": "double",
+          "type": "number"
+        },
+        "x": {
+          "format": "double",
+          "type": "number"
+        },
+        "y": {
+          "format": "double",
+          "type": "number"
+        }
+      },
+      "required": [
+        "x",
+        "y",
+        "width",
+        "height"
+      ],
+      "type": "object"
     },
     "Slide": {
       "oneOf": [
@@ -5754,6 +6162,13 @@
             {
               "type": "null"
             }
+          ]
+        },
+        "script": {
+          "description": "JavaScript that runs each time the slide opens, before its triggers.",
+          "type": [
+            "string",
+            "null"
           ]
         },
         "scroll": {
@@ -7565,6 +7980,23 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "Run JavaScript, in the sandbox of the course's scripts.",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "type": {
+              "const": "runJavaScript",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "code"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -8399,9 +8831,63 @@
           "type": "object"
         }
       ]
+    },
+    "ZoneImages": {
+      "additionalProperties": false,
+      "description": "Pictures laid over the artwork at a hot zone, each filling it. A state\nwithout one keeps `normal`; without that, the artwork itself shows.",
+      "properties": {
+        "disabled": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "hover": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "normal": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "pressed": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/MediaSrc"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "type": "object"
+    },
+    "ZoneShape": {
+      "enum": [
+        "rect",
+        "ellipse"
+      ],
+      "type": "string"
     }
   },
-  "$id": "urn:scormcraft:course:1.8.0",
+  "$id": "urn:scormcraft:course:1.9.0",
   "$schema": "https://json-schema.org/draft/2020-12/schema",
   "properties": {
     "a11y": {
@@ -8495,7 +8981,7 @@
       "type": "array"
     },
     "schemaVersion": {
-      "default": "1.8.0",
+      "default": "1.9.0",
       "description": "Format version the document was written in. A document without one\nis read as the current version, which is only right while there has\nnever been a second version.",
       "type": "string"
     },
@@ -8508,6 +8994,13 @@
         "showResults": true,
         "trackInteractions": true
       }
+    },
+    "script": {
+      "description": "JavaScript that runs when the course starts, such as functions for the\ncourse's triggers. It runs in a sandbox: see `docs/javascript.md`.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "slideMasters": {
       "default": [],
@@ -8561,6 +9054,6 @@
     "metadata",
     "scenes"
   ],
-  "title": "SCORMCraft course, format 1.8.0",
+  "title": "SCORMCraft course, format 1.9.0",
   "type": "object"
 }

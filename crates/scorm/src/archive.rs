@@ -80,10 +80,28 @@ impl Package {
             total += data.len() as u64;
             pkg.files.insert(path, data);
         }
+        pkg.enter_embed();
         for k in pkg.files.keys() {
             pkg.lower.entry(k.to_ascii_lowercase()).or_insert_with(|| k.clone());
         }
         Ok(pkg)
+    }
+
+    /// An export for another web app has the course's own folder under
+    /// `courses/`. With one course in it, the package is that folder.
+    fn enter_embed(&mut self) {
+        let course = |k: &str| k.strip_prefix("courses/").and_then(|k| k.split_once('/')).filter(|(_, rest)| *rest == crate::lossless::COURSE_PATH).map(|(name, _)| format!("courses/{name}/"));
+        let mut found = self.files.keys().filter_map(|k| course(k));
+        let (Some(root), None) = (found.next(), found.next()) else { return };
+        drop(found);
+        if self.files.contains_key("imsmanifest.xml") || self.files.contains_key(crate::lossless::COURSE_PATH) {
+            return;
+        }
+        self.files = std::mem::take(&mut self.files).into_iter().filter_map(|(k, v)| Some((k.strip_prefix(&root)?.to_owned(), v))).collect();
+    }
+
+    pub fn into_files(self) -> BTreeMap<String, Vec<u8>> {
+        self.files
     }
 
     /// Exact lookup, falling back to a case-insensitive match (authoring

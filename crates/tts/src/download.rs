@@ -1,7 +1,8 @@
-//! Fetching the Kokoro model, its voices and the English dictionaries.
+//! Fetching the speech models: Kokoro with its voices and the English
+//! dictionaries, and Whisper in two sizes.
 //!
 //! Every file comes from a fixed commit of the project that publishes it and
-//! must match the size and SHA-256 listed in `download.tsv`, so a changed or
+//! must match the size and SHA-256 listed here or in `download.tsv`, so a changed or
 //! damaged file is never used. A download that stops picks up where it was.
 
 use std::fs::{File, OpenOptions};
@@ -14,6 +15,24 @@ use std::time::Duration;
 const MODEL_AT: &str = "https://huggingface.co/onnx-community/Kokoro-82M-v1.0-ONNX/resolve/1939ad2a8e416c0acfeecc08a694d14ef25f2231/";
 /// The dictionaries: misaki, Apache-2.0.
 const ENGLISH_AT: &str = "https://raw.githubusercontent.com/hexgrad/misaki/fba1236595f2d2bf21d414ba6e57d25256afada3/";
+
+/// Whisper by OpenAI, Apache-2.0, as published for ONNX Runtime. The encoders
+/// are the `q4` ones: the `quantized` ones hear nothing right in ONNX Runtime
+/// on Apple silicon.
+const BASE_AT: &str = "https://huggingface.co/onnx-community/whisper-base/resolve/27a07b4b52b3a4c5886134bb4320e93e1a4bbc7c/";
+const SMALL_AT: &str = "https://huggingface.co/onnx-community/whisper-small/resolve/36050c46d777d46dc4b5f43f6d90574fc38f8732/";
+const VOCAB: (&str, &str, u64, &str) = ("vocab.json", "vocab.json", 1036584, "50d6a919f0a0601d56a04eb583c780d18553aa388254ba3158eb6a00f13e2c1a");
+
+/// What can be fetched, each into a folder of its own.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Pack {
+    /// Kokoro, for [`crate::Kokoro::load`].
+    Voices,
+    /// Whisper base, for [`crate::Whisper::load`]: small and quick.
+    ListenQuick,
+    /// Whisper small: better, above all in other languages than English.
+    ListenWell,
+}
 
 /// Fetched a piece at a time, so a stalled connection costs little.
 const PIECE: u64 = 4 * 1024 * 1024;
@@ -40,7 +59,25 @@ struct Item {
 }
 
 /// The files, the model itself last: a folder without it isn't an install.
-fn items() -> Vec<Item> {
+fn items(pack: Pack) -> Vec<Item> {
+    let listen = |at: &str, files: [(&'static str, &str, u64, &'static str); 3]| files.into_iter().map(|(path, from, size, sha256)| Item { path, url: format!("{at}{from}"), size, sha256 }).collect();
+    match pack {
+        Pack::Voices => {}
+        Pack::ListenQuick => {
+            return listen(BASE_AT, [
+                VOCAB,
+                ("encoder.onnx", "onnx/encoder_model_q4.onnx", 18772451, "9d4e9c31e8559e71de3e0e49d60b830951484699ef53747a4a06261bbbc8cb88"),
+                ("decoder.onnx", "onnx/decoder_model_merged_quantized.onnx", 53693315, "fa3ef9902734ce5ae6f9ef2bdb2ba9a6c4b5785b09f4f420ce036573dc9d090b"),
+            ])
+        }
+        Pack::ListenWell => {
+            return listen(SMALL_AT, [
+                VOCAB,
+                ("encoder.onnx", "onnx/encoder_model_q4.onnx", 66182104, "9f088ad0fe15ba2cf094c9fb22ac7fe1111fc9ef317c1e4d1f6a3bca38a931ba"),
+                ("decoder.onnx", "onnx/decoder_model_merged_quantized.onnx", 156750845, "ec07c3cbb64172c39791e26ee870a65ac22b458c36722bfe2776b3dbf741e0c9"),
+            ])
+        }
+    }
     include_str!("download.tsv")
         .lines()
         .filter_map(|line| {
@@ -53,21 +90,21 @@ fn items() -> Vec<Item> {
 }
 
 /// How many bytes everything takes.
-pub fn total_bytes() -> u64 {
-    items().iter().map(|i| i.size).sum()
+pub fn total_bytes(pack: Pack) -> u64 {
+    items(pack).iter().map(|i| i.size).sum()
 }
 
-/// Put the model in `dir`, keeping what is already there and right.
+/// Put `pack` in `dir`, keeping what is already there and right.
 /// `progress` is told how many bytes are done; set `stop` to stop early.
-pub fn download(dir: &Path, stop: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<(), DownloadError> {
-    fetch_all(&items(), dir, stop, progress, &https)
+pub fn download(pack: Pack, dir: &Path, stop: &AtomicBool, progress: &mut dyn FnMut(u64)) -> Result<(), DownloadError> {
+    fetch_all(&items(pack), dir, stop, progress, &https)
 }
 
-/// Take the model out of `dir`: only the files [`download`] puts there, and
+/// Take `pack` out of `dir`: only the files [`download`] puts there, and
 /// its folders if nothing else is in them.
-pub fn remove(dir: &Path) -> std::io::Result<()> {
+pub fn remove(pack: Pack, dir: &Path) -> std::io::Result<()> {
     // The model first, so a removal that fails halfway isn't an install.
-    for item in items().iter().rev() {
+    for item in items(pack).iter().rev() {
         let path = dir.join(item.path);
         for p in [part(&path), path] {
             match std::fs::remove_file(&p) {
@@ -259,11 +296,15 @@ mod tests {
 
     #[test]
     fn the_list_is_complete_and_safe() {
-        let items = items();
+        let items = items(Pack::Voices);
         assert_eq!(items.len(), include_str!("download.tsv").lines().count());
         assert_eq!(items.last().unwrap().path, "model.onnx");
-        assert_eq!(total_bytes(), items.iter().map(|i| i.size).sum::<u64>());
-        for i in &items {
+        assert_eq!(total_bytes(Pack::Voices), items.iter().map(|i| i.size).sum::<u64>());
+        let listen = [Pack::ListenQuick, Pack::ListenWell].map(super::items);
+        for l in &listen {
+            assert_eq!(l.iter().map(|i| i.path).collect::<Vec<_>>(), ["vocab.json", "encoder.onnx", "decoder.onnx"]);
+        }
+        for i in items.iter().chain(listen.iter().flatten()) {
             assert!(allowed(&i.url), "{}", i.url);
             assert!(i.sha256.len() == 64 && i.size > 0, "{}", i.path);
             assert!(!i.path.contains("..") && !i.path.starts_with('/') && !i.path.contains('\\'), "{}", i.path);
@@ -343,10 +384,10 @@ mod tests {
         for f in ["model.onnx", "model.onnx.part", "voices/af_heart.bin", "voices/mine.bin"] {
             std::fs::write(d.join(f), "x").unwrap();
         }
-        remove(&d).unwrap();
+        remove(Pack::Voices, &d).unwrap();
         assert!(d.join("voices/mine.bin").exists());
         assert!(!d.join("model.onnx").exists() && !d.join("model.onnx.part").exists() && !d.join("voices/af_heart.bin").exists());
-        remove(&d).unwrap();
+        remove(Pack::Voices, &d).unwrap();
         std::fs::remove_dir_all(&d).unwrap();
     }
 
@@ -356,8 +397,8 @@ mod tests {
     fn the_real_files_arrive_whole() {
         let d = dir("real");
         let mut last = 0;
-        download(&d, &AtomicBool::new(false), &mut |n| last = n).unwrap();
-        assert_eq!(last, total_bytes());
+        download(Pack::Voices, &d, &AtomicBool::new(false), &mut |n| last = n).unwrap();
+        assert_eq!(last, total_bytes(Pack::Voices));
         assert!(!crate::installed_voices(&d).unwrap().is_empty());
         std::fs::remove_dir_all(&d).unwrap();
     }

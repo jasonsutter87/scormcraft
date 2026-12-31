@@ -25,13 +25,15 @@ pub(crate) const STATE_LIMIT: usize = 50_000;
 pub struct HostedStart {
     url: String,
     state: Option<String>,
+    /// The learner's name, as the LMS wrote it.
+    name: Option<String>,
 }
 
 /// Read the learner's place from `url`. When that fails it is an error, in
 /// words for the learner: starting over would write over their place.
 pub async fn hosted_start(url: String, course: &scormcraft_core::schema::Course) -> Result<HostedStart, String> {
     match saved_place(&url).await {
-        Some(state) => Ok(HostedStart { url, state }),
+        Some((state, name)) => Ok(HostedStart { url, state, name }),
         None => {
             crate::i18n::set(crate::i18n::lang_for(course.metadata.language.as_str()));
             Err(tr("This course can't reach your LMS, so your progress wouldn't be saved. Close this window and open the course from your LMS again.").to_owned())
@@ -39,12 +41,13 @@ pub async fn hosted_start(url: String, course: &scormcraft_core::schema::Course)
     }
 }
 
-/// The resume text, or `Some(None)` on a first visit.
-async fn saved_place(url: &str) -> Option<Option<String>> {
+/// The resume text, with none on a first visit, and the learner's name.
+async fn saved_place(url: &str) -> Option<(Option<String>, Option<String>)> {
     let res = send(url, None).await.filter(Response::ok)?;
     let text = wasm_bindgen_futures::JsFuture::from(res.text().ok()?).await.ok()?.as_string()?;
     let answer: serde_json::Value = serde_json::from_str(&text).ok()?;
-    Some(answer.get("state").and_then(|s| s.as_str()).map(str::to_owned))
+    let text = |key: &str| answer.get(key).and_then(|s| s.as_str()).map(str::to_owned);
+    Some((text("state"), text("name")))
 }
 
 /// What the server answers, if it does. A `body` is posted.
@@ -69,6 +72,7 @@ async fn send(url: &str, body: Option<&str>) -> Option<Response> {
 /// is ever sent, one at a time: an older one can't arrive after it.
 pub(crate) struct Link {
     url: String,
+    name: Option<String>,
     newest: RefCell<String>,
     /// The server is not known to have the newest report.
     unsaved: Cell<bool>,
@@ -80,8 +84,12 @@ pub(crate) struct Link {
 
 impl Link {
     pub(crate) fn open(start: HostedStart) -> (Rc<Link>, Option<String>) {
-        let link = Link { url: start.url, newest: RefCell::default(), unsaved: Cell::new(false), lost: Cell::new(false), busy: Cell::new(0) };
+        let link = Link { url: start.url, name: start.name, newest: RefCell::default(), unsaved: Cell::new(false), lost: Cell::new(false), busy: Cell::new(0) };
         (Rc::new(link), start.state)
+    }
+
+    pub(crate) fn learner_name(&self) -> Option<&str> {
+        self.name.as_deref()
     }
 
     /// Keep where the learner stands. When they are `leaving` this doesn't

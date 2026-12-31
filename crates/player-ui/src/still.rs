@@ -16,6 +16,7 @@ use crate::look::look;
 use crate::prefs::Prefs;
 use crate::quiz::{PlacedQuestions, QuizPanel};
 use crate::shell::use_shell;
+use crate::skin::SkinView;
 
 /// How `slide_id` of `course` is drawn.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -33,6 +34,8 @@ pub fn Still(
     /// A layer shown over the slide.
     #[props(default)] layer: Option<Id>,
     view: StillView,
+    /// Draw it inside the course's skin, the artwork at this scale.
+    #[props(default)] skin: Option<f64>,
 ) -> Element {
     crate::i18n::set(crate::i18n::lang_for(course.metadata.language.as_str()));
     let course = use_hook(move || {
@@ -74,6 +77,24 @@ pub fn Still(
     let look = look(&course, &layout);
     let size = course.stage_size;
     let frame = if phone { format!("width:{PHONE_WIDTH}px;height:auto;") } else { format!("width:{}px;height:{}px;", size.width, size.height) };
+    if let Some((k, art)) = skin.zip(course.theme.player.as_ref().and_then(|p| p.skin.clone())) {
+        let (w, h) = (f64::from(size.width), f64::from(size.height));
+        let fit = (art.screen.width * k / w).min(art.screen.height * k / h);
+        let frame = format!("width:{}px;height:{}px;", art.width * k, art.height * k);
+        return rsx! {
+            div { class: "scormcraft-player", style: "{look.style}{frame}", "data-scheme": look.scheme, "data-density": look.density,
+                SkinView { skin: *art, languages: false, scale: k,
+                    div { class: "scormcraft-viewport",
+                        div { class: "scormcraft-scaler", style: "width:{w * fit}px;height:{h * fit}px;",
+                            div { style: "position:relative;transform:scale({fit});transform-origin:0 0;width:{w}px;height:{h}px;overflow:hidden;",
+                                Stage { slide_id: slide_id.clone(), PlacedQuestions {} }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+    }
     rsx! {
         div { class: "scormcraft-player", style: "{look.style}{frame}", "data-scheme": look.scheme, "data-density": look.density, "data-phone": "{phone}",
             div { class: if phone { "scormcraft-viewport reflow" } else { "scormcraft-viewport" }, style: "padding:0;",

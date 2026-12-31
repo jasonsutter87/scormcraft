@@ -78,13 +78,15 @@ the app are exported by the app.
 | `quiz_add` | A graded question: multiple choice, true or false, fill in the blank, matching or sequence (steps in order). |
 | `media_add`, `media_list` | Bring a picture, sound, video or font into `media/`; see what's there and what's used. |
 | `themes_list`, `theme_apply` | The built-in theme packs, and restyling a course with one (or a `.scormcrafttheme` file). |
+| `skins_list`, `skin_apply` | Put a course inside a player skin: a built-in one, a `.scormcraftplayerskin` file, or a folder the assistant made with `skin.json` and its artwork. |
+| `skin_picture`, `skin_check` | See the skin with a slide on its screen, with its parts outlined or its buttons pressed; check a skin and pack it as a file to share. |
 | `variable_add`, `variable_list` | Course variables (scores, choices, progress) triggers can set and test. |
 | `trigger_add`, `trigger_list`, `trigger_remove` | Make a slide react: an event (click, slide start, timeline, variable change, quiz pass…), optional conditions, and actions (go to a slide, show a layer, set a variable, change a state…). |
 | `layer_add` | A layer over a slide (feedback, a pop-up, a dialog) for triggers to show. |
 | `state_add` | A named state for an object (Selected, Visited, or your own) with what changes in it. |
 | `slide_picture` | A picture of a slide, with its question panel, on a desktop or a phone, or a numbered sheet of the whole course, so the assistant can see and fix its own layout. Needs Chrome, Edge, Brave or Chromium on the computer (`SCORMCRAFT_BROWSER` names another). The browser runs without a window, with a throwaway profile, no scripts and no network. Videos and embedded web pages show as empty boxes. |
 | `voices_list`, `narrate` | Spoken voiceover with subtitles, from speaker notes or given text. Needs the voices: Download voices in the app, or `scormcraft voices <folder>` and `SCORMCRAFT_KOKORO_DIR`. |
-| `guide`, `new_ids` | How to write slide JSON and edit operations by hand, and fresh ids for them. |
+| `guide`, `new_ids` | How to write slide JSON, edit operations and player skins by hand, and fresh ids. |
 
 **Checking and sharing**
 
@@ -93,7 +95,7 @@ the app are exported by the app.
 | `a11y_check` | The accessibility check (alt text, names, captions, contrast, text size), and a fix for text that's too small. |
 | `review_copy`, `review_comments` | A copy reviewers comment on in a browser, and reading their comments file. |
 | `course_import` | Storyline `.story`, PowerPoint `.pptx`, a SCORM zip or a SCORMCraft `.json`, into a new course folder or the app (`path: "app:"`), with a list of anything that didn't carry over. |
-| `course_export` | A zip for an LMS (`scorm12`, `scorm2004`, `xapi`, `cmi5`), a Common Cartridge (`imscc`, written to an `.imscc` file) or a website (`web`). |
+| `course_export` | A zip for an LMS (`scorm12`, `scorm2004`, `xapi`, `cmi5`), a Common Cartridge (`imscc`, written to an `.imscc` file) a website (`web`), or a project to go on with in PowerPoint (`pptx`) or Articulate Storyline (`story`, experimental), with a list of anything that didn't carry over. |
 | `export_check` | Is the zip ready to upload (to SCORM Cloud or any LMS)? Manifest at the root, identifier, schema version, launch page and every listed file present, safe paths, and it reads back. |
 | `course_package` | One zip the app opens with File > Import course. |
 
@@ -106,6 +108,9 @@ the app are exported by the app.
 
 > Import ~/Downloads/onboarding.story into ~/Courses/onboarding, add a three-question
 > quiz at the end, and export it for SCORM 1.2.
+
+> Make the player of ~/Courses/onboarding look like a car radio from the 80s: two knobs
+> for back and next, a green display with the slide number, and a push button for submit.
 
 ## Safety
 

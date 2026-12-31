@@ -11,6 +11,12 @@ use crate::trf;
 
 /// Decode a recording (any format the browser plays) into its levels.
 pub async fn decode(bytes: &[u8]) -> Result<Peaks, String> {
+    let (mono, rate) = samples(bytes).await?;
+    Ok(Peaks::from_samples(&mono, rate))
+}
+
+/// The loudest channel at each moment, and the sample rate.
+async fn samples(bytes: &[u8]) -> Result<(Vec<f32>, f32), String> {
     let ctx = AudioContext::new().map_err(|_| tr("This browser can't decode audio").to_owned())?;
     let buffer = Uint8Array::from(bytes).buffer();
     let decoded = match ctx.decode_audio_data(&buffer) {
@@ -19,7 +25,6 @@ pub async fn decode(bytes: &[u8]) -> Result<Peaks, String> {
     };
     let _ = ctx.close();
     let audio: AudioBuffer = decoded.ok().and_then(|v| v.dyn_into().ok()).ok_or_else(|| tr("The recording couldn't be read").to_owned())?;
-    // The loudest of the channels at each moment.
     let mut mono = audio.get_channel_data(0).unwrap_or_default();
     for ch in 1..audio.number_of_channels() {
         if let Ok(data) = audio.get_channel_data(ch) {
@@ -30,7 +35,7 @@ pub async fn decode(bytes: &[u8]) -> Result<Peaks, String> {
             }
         }
     }
-    Ok(Peaks::from_samples(&mono, audio.sample_rate()))
+    Ok((mono, audio.sample_rate()))
 }
 
 async fn wait(p: Promise) -> Result<web_sys::wasm_bindgen::JsValue, ()> {
@@ -39,12 +44,20 @@ async fn wait(p: Promise) -> Result<web_sys::wasm_bindgen::JsValue, ()> {
 
 /// Fetch a recording the server holds and decode it.
 pub async fn fetch_and_decode(url: &str) -> Result<Peaks, String> {
+    decode(&fetch(url).await?).await
+}
+
+/// Fetch a recording, or a video, and decode its sound.
+pub async fn fetch_samples(url: &str) -> Result<(Vec<f32>, f32), String> {
+    samples(&fetch(url).await?).await
+}
+
+async fn fetch(url: &str) -> Result<Vec<u8>, String> {
     let res = gloo_net::http::Request::get(url).send().await.map_err(|e| e.to_string())?;
     if !res.ok() {
         return Err(trf!("The recording couldn't be loaded (HTTP {status})", status = res.status()));
     }
-    let bytes = res.binary().await.map_err(|e| e.to_string())?;
-    decode(&bytes).await
+    res.binary().await.map_err(|e| e.to_string())
 }
 
 /// Plays one recording. Times are in ms.

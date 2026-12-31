@@ -7,7 +7,8 @@
 //! the LMS and resumes the learner: through the LMS's SCORM API, or the
 //! xAPI Learning Record Store named in the launch URL. On a SCORMCraft server that
 //! an LMS sent the learner to, the page's `scormcraft-progress` meta tag says
-//! where the server keeps their place.
+//! where the server keeps their place. In a live session `scormcraft-live` says
+//! where to connect, and `scormcraft-live-role` as what.
 
 use std::sync::Arc;
 
@@ -66,6 +67,7 @@ fn name_page(course: &Course) {
 fn Root() -> Element {
     let url = course_url();
     let base = meta("scormcraft-base").or_else(|| url.rsplit_once('/').map(|(dir, _)| dir.to_owned())).unwrap_or_else(|| ".".into());
+    let live = use_hook(|| Some(scormcraft_player_ui::LiveStart { url: meta("scormcraft-live")?, role: meta("scormcraft-live-role")?, seed: meta("scormcraft-live-seed").and_then(|s| s.parse().ok()) }));
     // The course, and an xAPI launch with the learner's saved place.
     let course = use_resource(move || {
         let url = url.clone();
@@ -90,7 +92,7 @@ fn Root() -> Element {
         match &*course.read_unchecked() {
             None => rsx! { div { class: "scormcraft-message", "Loading course…" } },
             Some(Err(e)) => rsx! { div { class: "scormcraft-message scormcraft-error", role: "alert", "{e}" } },
-            Some(Ok((c, xapi, hosted))) => rsx! { scormcraft_player_ui::Player { course: c.clone(), base: base.clone(), lms: true, remember: true, xapi: xapi.clone(), hosted: hosted.clone() } },
+            Some(Ok((c, xapi, hosted))) => rsx! { scormcraft_player_ui::Player { course: c.clone(), base: base.clone(), lms: true, remember: true, xapi: xapi.clone(), hosted: hosted.clone(), live: live.clone() } },
         }
     }
 }

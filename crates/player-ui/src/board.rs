@@ -36,7 +36,7 @@ pub type Placed = BTreeMap<String, String>;
 
 /// Put `tile` in `place`, or back in the list with `None`. A place that
 /// takes one tile gives up the one it has, to where the new one came from.
-fn put(placed: &mut Placed, tile: &str, place: Option<&str>, single: bool) {
+pub(crate) fn put(placed: &mut Placed, tile: &str, place: Option<&str>, single: bool) {
     let before = placed.remove(tile);
     let Some(place) = place else { return };
     if single {
@@ -80,8 +80,26 @@ fn focus_tile(key: &str) {
 }
 
 #[component]
-pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: EventHandler<Placed>) -> Element {
+pub fn Board(id: String, tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: EventHandler<Placed>) -> Element {
+    let ctl = use_context::<crate::app::Ctl>();
+    // In a team, the board is everyone's: a tile moves when all are told so.
+    let team = use_callback(move |()| ctl.live.filter(|l| l.in_team()));
+    let let_go = use_callback(move |()| {
+        if let Some(live) = team.call(()) {
+            live.hold_piece(None);
+        }
+    });
     let mut placed = use_signal(Placed::new);
+    let shared = {
+        let id = id.clone();
+        use_memo(move || team.call(()).map(|l| l.board(&id)))
+    };
+    use_effect(move || {
+        if let Some(now) = shared.read().clone().filter(|now| *now != *placed.peek()) {
+            placed.set(now.clone());
+            on_change.call(now);
+        }
+    });
     let mut picked = use_signal(|| None::<String>);
     let mut drag = use_signal(|| None::<Drag>);
     let mut dropped = use_signal(|| (String::new(), 0.0f64));
@@ -98,8 +116,12 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
     let move_to = {
         let names = names.clone();
         use_callback(move |(tile, place): (String, Option<String>)| {
-            put(&mut placed.write(), &tile, place.as_deref(), single);
             picked.set(None);
+            if let Some(live) = team.call(()) {
+                live.place(ctl, &id, &tile, place, single);
+                return;
+            }
+            put(&mut placed.write(), &tile, place.as_deref(), single);
             let item = names.get(&tile).cloned().unwrap_or_default();
             said.set(match place.as_ref().and_then(|p| place_names.get(p)) {
                 Some(place) => trf!("“{item}” is in “{place}”.", item = item, place = place),
@@ -112,6 +134,9 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
         // The page must not take this for a swipe.
         e.stop_propagation();
         let p = e.client_coordinates();
+        if let Some(live) = team.call(()) {
+            live.hold_piece(Some(tile.clone()));
+        }
         drag.set(Some(Drag { tile, from: (p.x, p.y), by: (0.0, 0.0), moved: false }));
         let places = mounted.peek().clone();
         spawn(async move {
@@ -137,7 +162,10 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
             let now = picked.peek().clone();
             let here = placed.peek().get(&tile).cloned();
             match (now, here) {
-                (Some(p), _) if p == tile => picked.set(None),
+                (Some(p), _) if p == tile => {
+                    picked.set(None);
+                    let_go.call(());
+                }
                 // With one picked, a tile in a place stands for its place.
                 (Some(p), Some(place)) => {
                     move_to.call((p.clone(), Some(place)));
@@ -145,6 +173,9 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
                 }
                 _ => {
                     said.set(trf!("“{item}” picked. Now pick where it goes.", item = names.get(&tile).cloned().unwrap_or_default()));
+                    if let Some(live) = team.call(()) {
+                        live.hold_piece(Some(tile.clone()));
+                    }
                     picked.set(Some(tile));
                 }
             }
@@ -162,6 +193,7 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
                 picked: picked.read().as_ref() == Some(&key),
                 by: d.map(|d| d.by),
                 disabled: done,
+                holder: team.call(()).and_then(|l| l.holder(&t.key)),
                 on_press: move |e| press.call((key.clone(), e)),
                 on_click: { let key = t.key.clone(); move |_| click.call(key.clone()) },
             }
@@ -178,6 +210,7 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
                 if e.held_buttons().is_empty() {
                     // Let go outside the question.
                     drag.set(None);
+                    let_go.call(());
                     return;
                 }
                 let p = e.client_coordinates();
@@ -197,13 +230,19 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
                 if let Some(place) = target {
                     if placed.peek().get(&d.tile) != place.as_ref() {
                         move_to.call((d.tile, place));
+                        return;
                     }
                 }
+                let_go.call(());
             },
-            onpointercancel: move |_| drag.set(None),
+            onpointercancel: move |_| {
+                drag.set(None);
+                let_go.call(());
+            },
             onkeydown: move |e| {
                 if e.key() == Key::Escape {
                     picked.set(None);
+                    let_go.call(());
                 }
             },
             if !done {
@@ -276,7 +315,7 @@ pub fn Board(tiles: Vec<Tile>, places: Vec<Place>, single: bool, on_change: Even
 }
 
 #[component]
-fn TileButton(tile: Tile, picked: bool, by: Option<(f64, f64)>, disabled: bool, on_press: EventHandler<PointerEvent>, on_click: EventHandler<()>) -> Element {
+fn TileButton(tile: Tile, picked: bool, by: Option<(f64, f64)>, disabled: bool, holder: Option<String>, on_press: EventHandler<PointerEvent>, on_click: EventHandler<()>) -> Element {
     // Left out of a new style an inline property would stay, so each is always set.
     let style = match by {
         Some((x, y)) => format!("transform:translate({x:.0}px,{y:.0}px);z-index:30;pointer-events:none;"),
@@ -288,11 +327,14 @@ fn TileButton(tile: Tile, picked: bool, by: Option<(f64, f64)>, disabled: bool, 
             id: tile_id(&tile.key),
             class: if by.is_some() { "scormcraft-tile dragging" } else { "scormcraft-tile" },
             style,
-            disabled,
+            disabled: disabled || holder.is_some(),
             "aria-pressed": "{picked}",
             onpointerdown: move |e| on_press.call(e),
             onclick: move |_| on_click.call(()),
             "{tile.label}"
+            if let Some(name) = &holder {
+                span { class: "scormcraft-tile-holder", "{name}" }
+            }
         }
     }
 }

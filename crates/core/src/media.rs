@@ -40,6 +40,61 @@ pub fn looks_like(mime: &str, b: &[u8]) -> bool {
     }
 }
 
+/// The width and height of a PNG, JPEG or GIF, read from its header.
+pub fn image_size(b: &[u8]) -> Option<(f64, f64)> {
+    let be32 = |i: usize| Some(f64::from(u32::from_be_bytes(b.get(i..i + 4)?.try_into().ok()?)));
+    let be16 = |i: usize| Some(f64::from(u16::from_be_bytes(b.get(i..i + 2)?.try_into().ok()?)));
+    let size = if b.starts_with(b"\x89PNG\r\n\x1a\n") {
+        (be32(16)?, be32(20)?)
+    } else if b.starts_with(b"GIF8") {
+        let le = |i: usize| Some(f64::from(u16::from_le_bytes(b.get(i..i + 2)?.try_into().ok()?)));
+        (le(6)?, le(8)?)
+    } else if b.starts_with(&[0xff, 0xd8]) {
+        // Segments up to the first start-of-frame, which holds the size.
+        let mut i = 2;
+        loop {
+            while *b.get(i)? != 0xff {
+                i += 1;
+            }
+            let marker = *b.get(i + 1)?;
+            if marker == 0xff {
+                i += 1;
+                continue;
+            }
+            if matches!(marker, 0xc0..=0xc3 | 0xc5..=0xc7 | 0xc9..=0xcb | 0xcd..=0xcf) {
+                break (be16(i + 7)?, be16(i + 5)?);
+            }
+            if marker == 0xd8 || marker == 0x01 || (0xd0..=0xd7).contains(&marker) {
+                i += 2;
+            } else {
+                i += 2 + be16(i + 2)? as usize;
+            }
+        }
+    } else {
+        return None;
+    };
+    (size.0 > 0.0 && size.1 > 0.0).then_some(size)
+}
+
+/// How large a drawing asks to be shown: its `width` and `height`, or else its
+/// `viewBox`.
+pub fn svg_size(text: &str) -> Option<(f64, f64)> {
+    let text = text.trim_start_matches('\u{feff}');
+    if !crate::xml_guard::drawing_within(text) {
+        return None;
+    }
+    let options = roxmltree::ParsingOptions { allow_dtd: true, nodes_limit: 1_000_000, ..Default::default() };
+    let doc = roxmltree::Document::parse_with_options(text, options).ok()?;
+    let root = doc.root_element();
+    // A share of the page (`100%`), or a unit other than px, says nothing here.
+    let px = |name| root.attribute(name)?.trim().trim_end_matches("px").parse::<f64>().ok();
+    let from_box = || {
+        let sides: Vec<f64> = root.attribute("viewBox")?.split([' ', ',', '\n', '\t']).filter(|p| !p.is_empty()).map_while(|p| p.parse().ok()).collect();
+        Some((*sides.get(2)?, *sides.get(3)?))
+    };
+    px("width").zip(px("height")).or_else(from_box).filter(|(w, h)| w.is_finite() && h.is_finite() && *w > 0.0 && *h > 0.0)
+}
+
 /// Most bytes of an SVG file that is read through.
 pub const MAX_SVG: usize = 16 * 1024 * 1024;
 
@@ -142,5 +197,29 @@ mod tests {
     fn only_media_types_are_checked() {
         assert!(recognises("image/png") && recognises("Font/woff2") && recognises("application/pdf") && recognises("text/vtt"));
         assert!(!recognises("text/html") && !recognises("application/zip"));
+    }
+
+    #[test]
+    fn picture_sizes_are_read_from_the_header() {
+        let mut png = b"\x89PNG\r\n\x1a\n\0\0\0\x0dIHDR".to_vec();
+        png.extend(2048u32.to_be_bytes());
+        png.extend(1366u32.to_be_bytes());
+        assert_eq!(image_size(&png), Some((2048.0, 1366.0)));
+        assert_eq!(image_size(b"GIF89a\x40\x01\xf0\x00rest"), Some((320.0, 240.0)));
+        // A JPEG: a 4-byte comment segment, then a baseline frame of 300 by 168.
+        let jpeg = [0xff, 0xd8, 0xff, 0xfe, 0x00, 0x04, b'h', b'i', 0xff, 0xc0, 0x00, 0x11, 0x08, 0x00, 0xa8, 0x01, 0x2c, 0x03];
+        assert_eq!(image_size(&jpeg), Some((300.0, 168.0)));
+        assert_eq!(image_size(b"\x89PNG-pic"), None, "a header that is cut short");
+        assert_eq!(image_size(b"<svg/>"), None);
+        assert_eq!(image_size(&[0xff, 0xd8, 0xff]), None, "no frame to read");
+    }
+
+    #[test]
+    fn a_drawing_says_how_large_it_is() {
+        assert_eq!(svg_size(r#"<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg" width="640px" height="480"/>"#), Some((640.0, 480.0)));
+        assert_eq!(svg_size(r#"<svg width="100%" height="100%" viewBox="0 0 1600, 900"/>"#), Some((1600.0, 900.0)));
+        for none in ["<svg/>", r#"<svg viewBox="0 0 0 9"/>"#, r#"<svg viewBox="0 0 inf 9"/>"#, "<svg", ""] {
+            assert_eq!(svg_size(none), None, "{none}");
+        }
     }
 }

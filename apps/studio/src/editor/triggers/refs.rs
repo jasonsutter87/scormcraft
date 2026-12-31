@@ -4,7 +4,7 @@
 //! cleaned up or the course would no longer validate.
 
 use scormcraft_core::schema::{
-    Block, BlockKind, Course, CourseCompletionRule, ScoreVariable, Slide, SlideCompletionRule, Trigger, TriggerAction, TriggerEvent, Variable, VariableType,
+    Block, BlockKind, Course, CourseCompletionRule, LearnerVariable, ScoreVariable, Slide, SlideCompletionRule, Trigger, TriggerAction, TriggerEvent, Variable, VariableType,
 };
 use scormcraft_core::Id;
 use scormcraft_edit::Op;
@@ -71,6 +71,23 @@ pub fn missing_score_variables(variables: &[Variable]) -> Vec<Variable> {
             name: format!("Quiz.{}", s.suffix()),
             kind: VariableType::Number,
             default_value: default_for(VariableType::Number),
+            scope: Default::default(),
+            system: true,
+        })
+        .collect()
+}
+
+/// The learner's names the course doesn't have yet, ready to add. `unnamed` is
+/// what they are when the LMS doesn't tell.
+pub fn missing_learner_variables(variables: &[Variable], unnamed: &str) -> Vec<Variable> {
+    LearnerVariable::ALL
+        .into_iter()
+        .filter(|l| !variables.iter().any(|v| v.name.eq_ignore_ascii_case(l.name())))
+        .map(|l| Variable {
+            id: Id::new(),
+            name: l.name().to_owned(),
+            kind: VariableType::String,
+            default_value: scormcraft_core::schema::ScalarValue::String(unnamed.to_owned()),
             scope: Default::default(),
             system: true,
         })

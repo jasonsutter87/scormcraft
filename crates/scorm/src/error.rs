@@ -18,6 +18,9 @@ pub enum ImportError {
     UnsafePath(String),
     #[error("package has no imsmanifest.xml")]
     NoManifest,
+    /// Not a package but a zip of things that can each be imported.
+    #[error("this zip is a wrapper around {}", wrapped(*.0))]
+    Wrapper(usize),
     #[error("imsmanifest.xml is not usable: {0}")]
     BadManifest(String),
     /// The package parsed but holds nothing that can become a slide.
@@ -26,4 +29,11 @@ pub enum ImportError {
     /// Converted, but the result still fails SCORMCraft validation.
     #[error("{error}")]
     Invalid { error: CourseError, notes: Vec<String> },
+}
+
+fn wrapped(files: usize) -> String {
+    match files {
+        1 => "another file: unzip it, then import the file inside".into(),
+        n => format!("{n} files: unzip it, then import them one at a time"),
+    }
 }

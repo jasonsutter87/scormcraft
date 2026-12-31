@@ -1134,6 +1134,25 @@ fn a_groups_children_stack_in_z_order_not_file_order() {
 }
 
 #[test]
+fn a_circle_with_words_in_it_stays_round() {
+    let dot = |name: &str, line: &str| {
+        format!(
+            r##"<oval g="{name}" name="{name}"><tmCtxLst><txtTmCtx start="0" dur="0" untilEnd="true"/></tmCtxLst><trigLst/><stateLst/><bG><solidFill><clr><srgbClr val="F59E0B"/></clr></solidFill>{line}</bG><loc l="10" t="10" r="62" b="62"/>
+<fmtText>&lt;Document&gt;&lt;Content&gt;&lt;Block&gt;&lt;Span Text="1"/&gt;&lt;/Block&gt;&lt;/Content&gt;&lt;/Document&gt;</fmtText></oval>"##
+        )
+    };
+    let lined = r#"<solidLine><clr><srgbClr val="112233"/></clr></solidLine><lineStyle w="2"/>"#;
+    let got = with_objects(&[dot("Plain", "<noLine/>"), dot("Lined", lined)].join("\n"));
+    let s = slide(&got.course, "Second");
+    for (name, width) in [("Plain", 0.0), ("Lined", 2.0)] {
+        let b = block(s, name);
+        assert!(matches!(b.kind, BlockKind::Text { .. }));
+        let border = b.base.border.as_ref().unwrap();
+        assert_eq!((border.radius, border.width), (26.0, width), "{name}");
+    }
+}
+
+#[test]
 fn lines_run_between_their_corners_at_their_angle() {
     let line = |name: &str, loc: &str| {
         format!(

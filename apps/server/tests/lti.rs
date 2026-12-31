@@ -283,7 +283,7 @@ async fn a_learners_place_is_kept_at_their_own_address() {
         deployment: "1".into(),
         resource_link: "r".into(),
         learner: learner.map(str::to_owned),
-        name: None,
+        name: learner.filter(|l| *l == "t").map(|_| "Tess Lee".into()),
         instructor: false,
         context: None,
         context_title: None,
@@ -294,15 +294,17 @@ async fn a_learners_place_is_kept_at_their_own_address() {
     }
     let save = async |token: &str, body: Value| s.send(Request::post(format!("/play/{token}/progress")).body(Body::from(body.to_string())).unwrap()).await;
 
-    assert_eq!(s.get("/play/tess/progress").await.text, "null");
+    assert_eq!(s.get("/play/tess/progress").await.json(), json!({ "name": "Tess Lee" }), "a first visit");
     let done = json!({ "state": "p1.abc", "completed": true, "passed": false, "score": 40.0 });
     let r = save("tess", done.clone()).await;
     assert_eq!((r.status, r.header("access-control-allow-origin")), (StatusCode::NO_CONTENT, "*"));
     let r = s.get("/play/again/progress").await;
-    assert_eq!((r.json(), r.header("cache-control")), (done.clone(), "no-store"));
-    assert_eq!(s.get("/play/omar/progress").await.text, "null");
+    let mut named = done.clone();
+    named["name"] = json!("Tess Lee");
+    assert_eq!((r.json(), r.header("cache-control")), (named, "no-store"));
+    assert_eq!(s.get("/play/omar/progress").await.text, "{}");
     assert_eq!(save("nobody", done.clone()).await.status, StatusCode::NO_CONTENT);
-    assert_eq!(s.get("/play/nobody/progress").await.text, "null");
+    assert_eq!(s.get("/play/nobody/progress").await.text, "{}");
 
     // A course shared by link keeps nothing, and neither does a made-up address.
     for none in ["shared", "made-up"] {

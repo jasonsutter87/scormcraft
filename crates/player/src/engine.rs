@@ -52,7 +52,7 @@ use std::sync::Arc;
 
 use scormcraft_core::schema::{
     AnswerChoice, Block, BlockKind, CompletionConfig, Course, CourseCompletionRule, FeedbackStyle, LinkTarget, LocalizedString,
-    CaptionCue, NavDirection, NavigationMode, Question, QuestionKind, RuleCombinator, ScalarValue, ScoreVariable, ScoringMode, Slide,
+    CaptionCue, FreeformInteraction, NavDirection, NavigationMode, Question, QuestionKind, RuleCombinator, ScalarValue, ScoreVariable, ScoringMode, Slide,
     LayerRevisit, PathRun, SlideCompletionRule, SlideKind, SlideLayer, SlideRevisit, StateCondition, SwipeDirection, Timeline, TriggerAction, TriggerEvent,
     VariableScope,
 };
@@ -60,7 +60,9 @@ use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use serde::{Deserialize, Serialize};
 
 use crate::guard;
+use crate::script::{action, Call, World, MAX_CALLS, MAX_SET_OFF};
 use crate::grade::{grade_freeform, grade_question, Answer, Grade, GradeError};
+use crate::learner::Learner;
 use crate::interact::{builtin_action, clicked_state, shown_state, Pointer};
 use crate::route::{next_position, route, Outline};
 use crate::vars::Variables;
@@ -123,6 +125,12 @@ pub enum Input {
     /// wrong. The author chose the route, so the course's navigation rules
     /// don't stop it, as with a trigger's jump.
     Remediate { question_id: Id },
+    /// Go where the trainer of a live session is. No rule of the course stops
+    /// it, and nothing on the slide it leaves can take it elsewhere.
+    Follow { slide_id: Id },
+    /// Begin the slide as if it had never been seen, for a team that does it
+    /// together. What was answered on it stands.
+    Afresh { slide_id: Id },
     /// Go back from that review to the slide the question is on.
     ReturnFromReview,
     /// The learner turned subtitles on or off.
@@ -140,6 +148,9 @@ pub enum Input {
     /// The learner jumped to a time on the slide's timeline, in ms (a
     /// transcript line, the seekbar).
     Seek { ms: f64 },
+    /// What the course's JavaScript asks for, which it was run for on `slide_id`.
+    /// Nothing happens when the learner has left that slide, but for variables.
+    Script { slide_id: Id, calls: Vec<Call> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -156,6 +167,8 @@ pub enum Refusal {
     BackNotAllowed,
     /// In a locked course, only visited slides can be revisited.
     NotVisited,
+    /// The trainer of a live session changes the slides (see [`Player::set_led`]).
+    Led,
     /// The scene is locked until the previous scene is complete.
     SceneLocked,
     AtStart,
@@ -205,6 +218,10 @@ pub enum Effect {
     /// One input ran [`MAX_CHAIN_ACTIONS`] trigger actions and the chain was
     /// stopped. The slide is the one whose triggers were running.
     TriggerLimit { slide_id: Id },
+    /// The host runs this in the sandbox of the course's scripts.
+    RunJavaScript { code: String },
+    /// A script asked for something that can't be done.
+    ScriptProblem { message: String },
 }
 
 // ---------------------------------------------------------------------------
@@ -325,12 +342,16 @@ pub struct Suspended {
 
 pub struct Player {
     course: Arc<Course>,
+    /// Who the LMS says is learning. Asked for at each launch, so not saved.
+    learner: Option<Learner>,
     outline: Outline,
     state: PlayerState,
     /// Blocks the pointer is on. Follows the pointer, so it isn't saved.
     pointer: BTreeMap<Id, Pointer>,
     /// Trigger actions run since the current input began.
     chain_actions: usize,
+    /// When scripts began to set off others, and how many since.
+    set_off: (f64, u32),
     /// State conditions checked by the current input.
     chain_conditions: usize,
     /// The chain limit was hit during the current input.
@@ -360,6 +381,10 @@ pub struct Player {
     /// The guard's timers and grace of the slide a lightbox opened over.
     away_guard: Option<(guard::Timers, BTreeSet<Id>, f64)>,
     mobile: bool,
+    /// In a live session: the trainer changes the slides, or this is the trainer.
+    led: bool,
+    in_team: bool,
+    leads: bool,
     /// The feedback layer the learner is reading. Not saved: a resumed
     /// player shows the layer, and closing it only closes it.
     feedback: Option<OpenFeedback>,
@@ -439,6 +464,7 @@ impl Player {
             state,
             pointer: BTreeMap::new(),
             chain_actions: 0,
+            set_off: (0.0, 0),
             chain_conditions: 0,
             chain_stopped: false,
             score_stale: false,
@@ -451,7 +477,11 @@ impl Player {
             video_slides,
             away_guard: None,
             mobile: false,
+            led: false,
+            in_team: false,
+            leads: false,
             feedback: None,
+            learner: None,
         };
         p.draw_pools();
         p.update_score_variables();
@@ -495,6 +525,22 @@ impl Player {
         p
     }
 
+    /// Say who is learning, before the course starts. Without a name the
+    /// learner's variables keep the author's words for that.
+    pub fn set_learner(&mut self, learner: Option<Learner>) {
+        self.learner = learner;
+        self.name_learner();
+    }
+
+    fn name_learner(&mut self) {
+        let Some(learner) = &self.learner else { return };
+        for v in &self.course.variables {
+            if let Some(which) = v.learner() {
+                self.state.variables.set_managed(&v.id, ScalarValue::String(learner.value(which).to_owned()));
+            }
+        }
+    }
+
     pub fn state(&self) -> &PlayerState {
         &self.state
     }
@@ -507,6 +553,52 @@ impl Player {
         if std::mem::take(&mut self.arm_on_clock) {
             self.guard_armed_until = ms + guard::LENGTH_GRACE_MS;
         }
+    }
+
+    /// Whether a trainer changes the slides (a live session): nothing the
+    /// learner does here, no trigger and no timeline leaves the slide, only
+    /// [`Input::Follow`]. A lightbox may still open over it.
+    pub fn set_led(&mut self, led: bool) {
+        self.led = led;
+    }
+
+    /// Whether the learner works in a team, whose players all do the same:
+    /// no trigger begins the course again, which would clear it for each.
+    pub fn set_in_team(&mut self, in_team: bool) {
+        self.in_team = in_team;
+    }
+
+    /// Whether someone else in the team may bring this learner to a slide:
+    /// one they have been on, or could go to if they were done with this one
+    /// (the others may have been quicker).
+    pub fn may_come_along(&self, slide_id: &Id) -> bool {
+        let Some(pos) = self.outline.position(slide_id) else { return false };
+        if self.led || self.guard_refuses(pos) {
+            return false;
+        }
+        let next = || next_position(&self.route(), &self.outline, self.state.position) == Some(pos) && !self.state.nav_lock.forward;
+        self.state.visited.contains(slide_id) || ((self.course.navigation.mode == NavigationMode::Free || next()) && self.check_scene_unlocked(pos).is_ok())
+    }
+
+    /// Whether something on this slide sets a variable, as a slider does.
+    pub fn sets_here(&self, variable: &Id) -> bool {
+        self.current_slide().all_blocks().iter().any(|b| matches!(&b.kind, BlockKind::Slider { variable_id: Some(v), .. } | BlockKind::Dial { variable_id: Some(v), .. } if v == variable))
+    }
+
+    /// Whether this is the trainer, whom no rule of the course holds up.
+    pub fn leads(&self) -> bool {
+        self.leads
+    }
+
+    /// Make this the trainer's, or a learner's.
+    pub fn set_leads(&mut self, leads: bool) {
+        self.leads = leads;
+    }
+
+    /// The slide the learner is on: under a lightbox, the one it opened over.
+    pub fn place(&self) -> &Slide {
+        let under = self.state.lightbox.as_ref().map(|a| a.position).filter(|p| *p < self.outline.len());
+        self.slide_at(under.unwrap_or(self.state.position))
     }
 
     /// Whether the learner's device is a phone or tablet, for `videoGuard: mobile`.
@@ -713,6 +805,44 @@ impl Player {
                 }
                 None => fx.push(Effect::Refused { reason: Refusal::UnknownTarget }),
             },
+            Input::Follow { slide_id } => match self.outline.position(&slide_id) {
+                Some(pos) => {
+                    self.state.started = true;
+                    self.close_lightbox(&mut fx);
+                    if self.state.position != pos || !self.state.visited.contains(&slide_id) {
+                        // Triggers on leaving run, but don't lead elsewhere.
+                        let led = std::mem::replace(&mut self.led, true);
+                        self.run_triggers(&mut VecDeque::from([(TriggerEvent::SlideEnd, 0)]), &mut fx);
+                        self.led = led;
+                        self.state.history.push(self.state.position);
+                        fx.push(Effect::SlideExited { slide_id: self.current_slide().id().clone() });
+                        self.remember_layers();
+                        self.enter(pos, 0, &mut fx, &mut queue);
+                    }
+                }
+                None => fx.push(Effect::Refused { reason: Refusal::UnknownTarget }),
+            },
+            Input::Afresh { slide_id } => match self.outline.position(&slide_id) {
+                Some(pos) => {
+                    self.state.started = true;
+                    self.close_lightbox(&mut fx);
+                    fx.push(Effect::SlideExited { slide_id: self.current_slide().id().clone() });
+                    if self.state.position != pos {
+                        self.state.history.push(self.state.position);
+                        self.remember_layers();
+                    }
+                    let slide = self.slide_at(pos).clone();
+                    for layer in &slide.base.layers {
+                        self.state.layer_memory.remove(&layer.id);
+                    }
+                    for b in slide.all_blocks() {
+                        self.state.block_states.remove(b.id());
+                        self.state.classes.remove(b.id());
+                    }
+                    self.enter(pos, 0, &mut fx, &mut queue);
+                }
+                None => fx.push(Effect::Refused { reason: Refusal::UnknownTarget }),
+            },
             Input::ReturnFromReview => {
                 let pos = self.state.review_return.as_ref().and_then(|id| self.outline.position(id));
                 match pos {
@@ -738,6 +868,7 @@ impl Player {
                 }
             }
             Input::Click { block_id } => self.click(block_id, &mut fx, &mut queue),
+            Input::Script { slide_id, calls } => self.script(&slide_id, &calls, &mut fx, &mut queue),
             Input::Hover { block_id } => {
                 self.set_pointer(&block_id, Some(Pointer::Over), &mut fx, &mut queue);
                 queue.push_back((TriggerEvent::Hover { target_id: block_id }, 0));
@@ -785,6 +916,7 @@ impl Player {
                     queue.push_back((TriggerEvent::VariableChange { variable_id }, 0));
                 }
             }
+            Input::Retry if self.led => fx.push(Effect::Refused { reason: Refusal::Led }),
             Input::Retry => self.retry(&mut fx, &mut queue),
             Input::SetCaptions { on } => self.state.captions = Some(on),
             Input::Pause => self.set_paused(true, &mut fx),
@@ -827,11 +959,12 @@ impl Player {
         // year marker made of a label and a line, clicked on its label),
         // innermost group first, as in Storyline.
         let groups = self.groups_around(&block_id);
-        queue.push_back((TriggerEvent::Click { target_id: block_id }, 0));
+        queue.push_back((TriggerEvent::Click { target_id: block_id.clone() }, 0));
         for g in groups {
             queue.push_back((TriggerEvent::Click { target_id: g }, 0));
         }
         let before = fx.len();
+        self.answer_by_click(block_id, fx, queue);
         self.run_triggers(queue, fx);
         if fx[before..].iter().any(|e| matches!(e, Effect::SlideEntered { .. })) {
             return;
@@ -843,6 +976,70 @@ impl Player {
             Some(Err(reason)) => fx.push(Effect::Refused { reason }),
             None => {}
         }
+    }
+
+    /// Do what a script asks, one call after the other, until it leaves the slide.
+    fn script(&mut self, from: &Id, calls: &[Call], fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let course = Arc::clone(&self.course);
+        let before = fx.len();
+        for call in calls.iter().take(MAX_CALLS) {
+            let slide = self.current_slide();
+            if slide.id() != from && !matches!(call, Call::Set { .. }) {
+                continue;
+            }
+            match action(call, &course, slide) {
+                Ok(a) => {
+                    self.act(&a, 0, fx, queue);
+                    self.run_triggers(queue, fx);
+                }
+                Err(message) => fx.push(Effect::ScriptProblem { message }),
+            }
+        }
+        // Each goes through the host and comes back as an input of its own, so
+        // the limits on one input don't see a script that sets itself off.
+        if !(0.0..=1_000.0).contains(&(self.wall_ms - self.set_off.0)) {
+            self.set_off = (self.wall_ms, 0);
+        }
+        let mut stopped = false;
+        let mut at = 0;
+        let count = &mut self.set_off.1;
+        fx.retain(|e| {
+            at += 1;
+            if at <= before || !matches!(e, Effect::RunJavaScript { .. }) {
+                return true;
+            }
+            *count += 1;
+            stopped |= *count > MAX_SET_OFF;
+            *count <= MAX_SET_OFF
+        });
+        if stopped {
+            fx.push(Effect::ScriptProblem { message: "scripts kept setting each other off, and were stopped".into() });
+        }
+    }
+
+    /// The course as its scripts see it now.
+    pub fn script_world(&self) -> World {
+        let slide = self.current_slide();
+        World {
+            slide: slide.base.name.clone(),
+            variables: self.course.variables.iter().filter_map(|v| Some((v.name.clone(), self.state.variables.get(&v.id)?.clone()))).collect(),
+            objects: slide.all_blocks().into_iter().filter_map(|b| Some((b.base.name.clone()?, self.block_state(b).to_owned()))).collect(),
+        }
+    }
+
+    /// On a slide that asks for the right hotspot, a click on one of its
+    /// hotspots is the answer. Once the tries are used up clicks do nothing.
+    fn answer_by_click(&mut self, block_id: Id, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let slide = self.current_slide();
+        if !matches!(slide.base.freeform_interaction, Some(FreeformInteraction::Hotspot { .. })) || !slide.base.blocks.iter().any(|b| b.id() == &block_id && matches!(b.kind, BlockKind::Hotspot { .. })) {
+            return;
+        }
+        let id = slide.id().clone();
+        let had = self.state.answers.get(&id);
+        if had.is_some_and(|a| a.grade.correct || self.max_attempts(None).is_some_and(|most| a.attempts >= most)) {
+            return;
+        }
+        self.submit(id, Answer::Choices(vec![block_id]), fx, queue);
     }
 
     /// Record where the pointer is on a block and report its new state if
@@ -879,6 +1076,12 @@ impl Player {
     }
 
     fn learner_next(&self) -> Result<usize, Refusal> {
+        if self.led {
+            return Err(Refusal::Led);
+        }
+        if self.leads {
+            return next_position(&self.route(), &self.outline, self.state.position).ok_or(Refusal::AtEnd);
+        }
         let slide = self.current_slide();
         if self.video_guard_wait().is_some() {
             return Err(Refusal::VideoGuard);
@@ -895,6 +1098,12 @@ impl Player {
     }
 
     fn learner_prev(&self) -> Result<usize, Refusal> {
+        if self.led {
+            return Err(Refusal::Led);
+        }
+        if self.leads {
+            return self.state.history.last().copied().ok_or(Refusal::AtStart);
+        }
         let slide = self.current_slide();
         let allowed = slide
             .base
@@ -913,6 +1122,12 @@ impl Player {
 
     fn learner_seek(&self, slide_id: &Id) -> Result<usize, Refusal> {
         let pos = self.outline.position(slide_id).ok_or(Refusal::UnknownTarget)?;
+        if self.led {
+            return Err(Refusal::Led);
+        }
+        if self.leads {
+            return Ok(pos);
+        }
         if self.guard_refuses(pos) {
             return Err(Refusal::VideoGuard);
         }
@@ -952,6 +1167,10 @@ impl Player {
     /// Leave the current slide for `pos`. Pending events for the old slide
     /// are discarded; the new slide's `SlideStart` is queued at `depth`.
     fn go(&mut self, pos: usize, push_history: bool, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
+        if self.led {
+            fx.push(Effect::Refused { reason: Refusal::Led });
+            return;
+        }
         let from = self.state.position;
         let mut end: Queue = VecDeque::from([(TriggerEvent::SlideEnd, depth)]);
         self.run_triggers(&mut end, fx);
@@ -1186,7 +1405,7 @@ impl Player {
     fn auto_advance(&mut self, slide: &Slide, fx: &mut Vec<Effect>, queue: &mut Queue) {
         let auto = slide.base.advance_behavior == scormcraft_core::schema::AdvanceBehavior::Auto
             || slide.base.timeline.as_ref().is_some_and(|t| t.auto_advance);
-        if self.state.lightbox.is_some() {
+        if self.state.lightbox.is_some() || self.led {
             return;
         }
         if !(auto && self.state.ended && self.state.since_end_ms >= slide.base.advance_delay_ms as f64) {
@@ -1435,6 +1654,10 @@ impl Player {
                 | TriggerAction::PrevSlide
                 | TriggerAction::RestartCourse
         ) {
+            if self.led || (self.in_team && matches!(action, TriggerAction::RestartCourse)) {
+                fx.push(Effect::Refused { reason: Refusal::Led });
+                return false;
+            }
             self.close_lightbox(fx);
         }
         match action {
@@ -1568,6 +1791,7 @@ impl Player {
     fn restart_course(&mut self, depth: usize, fx: &mut Vec<Effect>, queue: &mut Queue) {
         self.state.variables = Variables::new(&self.course.variables);
         self.update_score_variables();
+        self.name_learner();
         self.state.block_states.clear();
         self.state.classes.clear();
         self.state.layer_memory.clear();
@@ -1631,6 +1855,7 @@ impl Player {
                 self.update_status(fx);
             }
             TriggerAction::ExitCourse => fx.push(Effect::ExitCourse),
+            TriggerAction::RunJavaScript { code } => fx.push(Effect::RunJavaScript { code: code.clone() }),
             TriggerAction::PlayMedia { object_id } => fx.push(Effect::PlayMedia { block_id: object_id.clone() }),
             TriggerAction::PauseMedia { object_id } => fx.push(Effect::PauseMedia { block_id: object_id.clone() }),
             TriggerAction::PauseTimeline => self.set_paused(true, fx),
@@ -1936,7 +2161,7 @@ impl Player {
         let mut changed = Vec::new();
         for v in &course.variables {
             let Some(n) = v.score().and_then(|s| values.iter().find(|(k, _)| *k == s)).map(|(_, n)| *n) else { continue };
-            if self.state.variables.set_managed(&v.id, n) {
+            if self.state.variables.set_managed(&v.id, ScalarValue::Number(n)) {
                 changed.push((v.id.clone(), self.state.variables.get(&v.id).cloned().expect("just set")));
             }
         }

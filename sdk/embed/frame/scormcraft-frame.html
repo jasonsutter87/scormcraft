@@ -1,0 +1,22 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta http-equiv="Content-Security-Policy" content="script-src 'self'; style-src 'self'; object-src 'none'; base-uri 'none'">
+    <!-- The sites that may show courses from here, with a space between, such as
+         "https://app.example.com". Empty: any site. -->
+    <meta name="scormcraft-hosts" content="">
+    <title>Course</title>
+    <link rel="stylesheet" href="scormcraft-frame.css">
+  </head>
+  <body>
+    <nav id="parts" hidden>
+      <button type="button" id="previous"></button>
+      <select id="part"></select>
+      <button type="button" id="next"></button>
+    </nav>
+    <p id="message" role="status"></p>
+    <script type="module" src="scormcraft-frame.js"></script>
+  </body>
+</html>

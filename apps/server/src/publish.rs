@@ -141,7 +141,7 @@ pub async fn file(State(s): State<AppState>, ClientIp(ip): ClientIp, Path((token
 /// One file of a published course; `None` when there is no such thing.
 async fn serve(s: &AppState, ip: &str, token: &str, path: &str, headers: &HeaderMap) -> ApiResult<Option<Response>> {
     s.limits.play(ip)?;
-    let Some((p, session)) = opened(s, token).await? else { return Ok(None) };
+    let Some(Opened { publication: p, keeps, live }) = opened(s, ip, token).await? else { return Ok(None) };
     if path == scormcraft_export::COURSE_PATH {
         s.limits.play_course(ip)?;
         let course = s.db.get_revision(&p.tenant_id, &p.course_id, p.revision).await?;
@@ -161,30 +161,51 @@ async fn serve(s: &AppState, ip: &str, token: &str, path: &str, headers: &Header
     if path == "index.html" {
         // Tell the player where to keep the learner's place. Nothing is kept
         // for someone the LMS didn't name.
-        if session.is_some_and(|l| l.learner.is_some()) {
-            let page = String::from_utf8_lossy(&bytes).replacen("</head>", "<meta name=\"scormcraft-progress\" content=\"progress\"></head>", 1);
-            return Ok(Some(html(StatusCode::OK, page)));
+        let mut tags = String::new();
+        if keeps {
+            tags.push_str("<meta name=\"scormcraft-progress\" content=\"progress\">");
         }
-        return Ok(Some(html(StatusCode::OK, bytes)));
+        if let Some((role, code)) = live {
+            // Everyone draws the same random questions.
+            let seed = code.bytes().fold(7u32, |n, b| n.wrapping_mul(31).wrapping_add(b.into()));
+            tags.push_str(&format!("<meta name=\"scormcraft-live\" content=\"live\"><meta name=\"scormcraft-live-role\" content=\"{role}\"><meta name=\"scormcraft-live-seed\" content=\"{seed}\">"));
+        }
+        if tags.is_empty() {
+            return Ok(Some(html(StatusCode::OK, bytes)));
+        }
+        return Ok(Some(html(StatusCode::OK, String::from_utf8_lossy(&bytes).replacen("</head>", &format!("{tags}</head>"), 1))));
     }
     // Checked each time, as the studio's files are: their names may stay the
     // same from one build to the next.
     Ok(Some(([(CONTENT_TYPE, content_type(path)), (CACHE_CONTROL, "no-cache")], bytes).into_response()))
 }
 
-/// What a token opens: a course shared by link, or the published version of
-/// the one an LMS sent this learner to.
-async fn opened(s: &AppState, token: &str) -> ApiResult<Option<(Publication, Option<LtiSession>)>> {
+struct Opened {
+    publication: Publication,
+    /// Whether this learner's place is kept.
+    keeps: bool,
+    /// What the player is in a live session, if there is one.
+    live: Option<(&'static str, String)>,
+}
+
+/// What a token opens: a course shared by link, a live session of one, or the
+/// published version of the one an LMS sent this learner to.
+async fn opened(s: &AppState, ip: &str, token: &str) -> ApiResult<Option<Opened>> {
+    if let Some(o) = crate::session::find(s, ip, token)? {
+        let live = Some((if o.trainer { "trainer" } else { "learner" }, o.code));
+        return Ok(s.db.publication(&o.tenant, &o.course).await?.map(|publication| Opened { publication, keeps: false, live }));
+    }
     match s.db.published_at(token).await {
-        Ok(p) => return Ok(Some((p, None))),
+        Ok(publication) => return Ok(Some(Opened { publication, keeps: false, live: None })),
         Err(StoreError::NotFound) => {}
         Err(e) => return Err(e.into()),
     }
     let Some(session) = learner(s, token).await? else { return Ok(None) };
-    Ok(s.db.publication(&session.tenant_id, &session.course_id).await?.map(|p| (p, Some(session))))
+    let live = s.sessions.of_course(&session.tenant_id, &session.course_id).map(|code| ("invited", code));
+    Ok(s.db.publication(&session.tenant_id, &session.course_id).await?.map(|publication| Opened { publication, keeps: session.learner.is_some(), live }))
 }
 
-async fn learner(s: &AppState, token: &str) -> ApiResult<Option<LtiSession>> {
+pub async fn learner(s: &AppState, token: &str) -> ApiResult<Option<LtiSession>> {
     match s.db.lti_session(&scormcraft_auth::token_hash(token)).await {
         Ok(l) => Ok(Some(l)),
         Err(StoreError::NotFound) => Ok(None),
@@ -206,13 +227,23 @@ fn readable(res: ApiResult<impl IntoResponse>) -> Response {
     res
 }
 
-/// Where the learner was: `null` on a first visit.
+#[derive(serde::Serialize)]
+struct LearnerPlace {
+    #[serde(flatten)]
+    progress: Option<LearnerProgress>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name: Option<String>,
+}
+
+/// Where the learner was, without a `state` on a first visit, and their name
+/// if the LMS told it: the course may greet them.
 pub async fn progress(State(s): State<AppState>, ClientIp(ip): ClientIp, Path(token): Path<String>) -> Response {
     let read = async {
         s.limits.play(&ip)?;
         let session = learner(&s, &token).await?.ok_or(ApiError::NotFound)?;
         let p = s.db.lti_progress(&session).await?;
-        Ok(Json(p.map(|p| LearnerProgress { state: p.state, completed: p.completed, passed: p.passed, score: p.score })))
+        let progress = p.map(|p| LearnerProgress { state: p.state, completed: p.completed, passed: p.passed, score: p.score });
+        Ok(Json(LearnerPlace { progress, name: session.name }))
     };
     readable(read.await)
 }
@@ -239,7 +270,7 @@ pub async fn save_progress(State(s): State<AppState>, ClientIp(ip): ClientIp, Pa
     readable(save.await)
 }
 
-fn html(status: StatusCode, body: impl Into<Bytes>) -> Response {
+pub fn html(status: StatusCode, body: impl Into<Bytes>) -> Response {
     let headers = [(CONTENT_TYPE, "text/html; charset=utf-8"), (CONTENT_SECURITY_POLICY, PAGE_CSP), (CACHE_CONTROL, "no-cache")];
     (status, headers, body.into()).into_response()
 }

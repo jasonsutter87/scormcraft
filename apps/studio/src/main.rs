@@ -183,6 +183,27 @@ pub fn VoiceDownload(on_ready: EventHandler<()>) -> Element {
     }
 }
 
+/// The buttons that download what makes subtitles, in the desktop app only.
+#[component]
+pub fn ListenerDownload(on_ready: EventHandler<()>) -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::listener::ListenerDownload { on_ready } };
+    #[cfg(not(feature = "desktop"))]
+    {
+        let _ = on_ready;
+        rsx! {}
+    }
+}
+
+/// Its settings, in the desktop app only.
+#[component]
+pub fn ListenerSettings() -> Element {
+    #[cfg(feature = "desktop")]
+    return rsx! { desktop::listener::ListenerSettings {} };
+    #[cfg(not(feature = "desktop"))]
+    rsx! {}
+}
+
 /// The voices' settings, in the desktop app only.
 #[component]
 pub fn VoiceSettings() -> Element {
