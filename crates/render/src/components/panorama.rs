@@ -191,7 +191,10 @@ pub fn PanoramaView(
                     scormcraft_platform::sleep(33).await;
                     if *painted.peek() {
                         let l = *look.peek();
-                        paint(&canvas, &from, l, false).await;
+                        // Also a video that waits to be played, for its first second here: a
+                        // browser can call it ready before its first frame can be read, and that
+                        // paints black.
+                        paint(&canvas, &from, l, n < 30).await;
                         n += 1;
                         if n.is_multiple_of(6) {
                             let now = caption(&from).await;
