@@ -175,6 +175,8 @@ struct Course<'a> {
     scores: BTreeMap<&'static str, Id>,
     actions_read: usize,
     objects_made: usize,
+    /// The rest of the slides stay empty.
+    stopped: bool,
     read: usize,
     written: usize,
     /// Slides' files already read: each is one slide's.
@@ -223,6 +225,7 @@ impl<'a> Course<'a> {
             scores: BTreeMap::new(),
             actions_read: 0,
             objects_made: 0,
+            stopped: false,
             read: 0,
             written: 0,
             files: HashSet::new(),
@@ -299,6 +302,10 @@ impl<'a> Course<'a> {
         let mut out = model::content_slide(&name, &[], None);
         out["id"] = json!(id);
         if self.is_full() || self.read > MAX_READ {
+            if !self.stopped {
+                self.stopped = true;
+                cx.notes.push(format!("This course is larger than an import takes. From the slide “{name}” on, slides are empty, their questions too: publish it in parts, or import the .story file."));
+            }
             self.count("what is on the slides after the most an import takes");
             return out;
         }
@@ -1795,14 +1802,15 @@ mod tests {
             .map(|l| json!({ "id": format!("l{l}"), "isBaseLayer": l == 0, "objects": (0..200).map(|i| object(&format!("o{l}-{i}"), "vectorshape", (0, 0, 50, 50), 1, None, json!([]))).collect::<Vec<_>>() }))
             .collect();
         let file = js(&json!({ "slideLayers": layers }));
-        let slides: Vec<Value> = (0..40).map(|i| json!({ "id": format!("s{i}"), "title": "S", "html5url": format!("html5/data/js/{i}.js") })).collect();
-        let names: Vec<String> = (0..40).map(|i| format!("html5/data/js/{i}.js")).collect();
+        let slides: Vec<Value> = (0..50).map(|i| json!({ "id": format!("s{i}"), "title": format!("Slide {i}"), "html5url": format!("html5/data/js/{i}.js") })).collect();
+        let names: Vec<String> = (0..50).map(|i| format!("html5/data/js/{i}.js")).collect();
         let (data, paths) = (js(&json!({ "scenes": [{ "slides": slides }] })), js(&drawings));
         let mut all: Vec<(&str, &[u8])> = vec![("story.html", b""), ("html5/data/js/data.js", &data), ("html5/data/js/paths.js", &paths)];
         all.extend(names.iter().map(|p| (p.as_str(), file.as_slice())));
         let got = crate::import(&zip_of(&all)).unwrap();
         let made: usize = got.course.slides().map(|s| s.base.blocks.len() + s.base.layers.iter().map(|l| l.blocks.len()).sum::<usize>()).sum();
         assert!((1..=super::MAX_COURSE_OBJECTS).contains(&made), "{made}");
+        assert_eq!(got.notes.iter().filter(|n| n.contains("From the slide “Slide 1")).count(), 1, "{:?}", got.notes);
         assert!(got.notes.join("\n").contains("what is on the slides after the most an import takes (x"), "{:?}", got.notes);
     }
 
