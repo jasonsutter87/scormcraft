@@ -50,6 +50,8 @@ awk -v repo="$REPO" -v version="$VERSION" '
 ' "$DESKTOP" > "$WORK/desktop"
 cat "$WORK/desktop" > "$DESKTOP"
 
+"$PWD/scripts/appimage-parts.sh" "$APPDIR"
+
 # It writes the .zsync file into the folder it runs in.
 cd "$(dirname "$FILE")"
 rm -f "$FILE" "$NAME.zsync"

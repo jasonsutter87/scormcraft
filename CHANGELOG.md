@@ -6,6 +6,12 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **The Linux AppImage opened with a blank window** (#384) on newer systems such as Ubuntu 26.10. It now brings the parts of WebKit that draw the studio, and leaves the graphics libraries to the computer. It also brings what it needs for MP3, WAV, Ogg and WebM and for secure web pages. MP4 may not play in the AppImage; the `.deb` can play it with `gstreamer1.0-libav` installed.
+- **The Linux `.deb` asks for the packages it needs**, so apt installs them with it.
+- Every release now opens the AppImage and the `.deb` on Ubuntu, and the AppImage on Fedora, and stops if the window is blank.
+
 ## [0.3.1] - 2026-12-30
 
 Live training, and courses that look and work like your own: take a class through a course together, dress the player in your own artwork, teach software by doing it, and play courses inside your own app.
