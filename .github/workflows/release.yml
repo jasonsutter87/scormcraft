@@ -138,6 +138,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then
             debs=(dist/**/*.deb)
             dpkg-deb -x "${debs[0]}" unpacked
+            sed -i '/^\[bundle\.deb\]/,/^\]/d' apps/studio/Dioxus.toml
             scripts/rpm-needs.sh "$(find unpacked/usr/bin -type f | head -1)" | tee -a apps/studio/Dioxus.toml
             # Dioxus makes a second 256-pixel icon of the .ico, and then can't add it.
             sed -i 's#, "icons/icon.ico"##' apps/studio/Dioxus.toml
@@ -172,6 +173,14 @@ jobs:
         run: |
           docker run --rm -v "$PWD:/w:ro" fedora:latest sh /w/scripts/try-rpm.sh dnf /w/out/SCORMCraft-linux-x86_64.rpm
           docker run --rm -v "$PWD:/w:ro" opensuse/tumbleweed:latest sh /w/scripts/try-rpm.sh zypper /w/out/SCORMCraft-linux-x86_64.rpm
+
+      # Neither may open with a blank window, on this Ubuntu, the newest one or Fedora.
+      - name: Try the .deb and the AppImage
+        if: runner.os == 'Linux'
+        run: |
+          for try in ubuntu:24.04=amd64.deb ubuntu:rolling=amd64.deb ubuntu:24.04=x86_64.AppImage ubuntu:rolling=x86_64.AppImage fedora:latest=x86_64.AppImage; do
+            docker run --rm -v "$PWD:/w:ro" "${try%=*}" sh /w/scripts/try-linux.sh "/w/out/SCORMCraft-linux-${try#*=}"
+          done
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
