@@ -17,10 +17,11 @@ use scormcraft_auth::Permission;
 use scormcraft_core::Id;
 use scormcraft_tts::{can_listen, Whisper};
 use serde::Deserialize;
-use tokio::sync::Mutex;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 
 use crate::auth::Authed;
 use crate::error::{ApiError, ApiPath as Path, ApiResult};
+use crate::limit::ListenPlace;
 use crate::AppState;
 
 /// A part of a recording: 16-bit samples.
@@ -39,12 +40,12 @@ pub struct Listener {
     dir: Option<PathBuf>,
     /// Held while listening, so that requests wait here, where one whose
     /// author left goes away, and not on a thread each.
-    loaded: Mutex<Option<Loaded>>,
+    loaded: Arc<Mutex<Option<Loaded>>>,
 }
 
 impl Listener {
     pub fn new(dir: Option<PathBuf>) -> Self {
-        Self { dir, loaded: Mutex::default() }
+        Self { dir, loaded: Arc::default() }
     }
 
     /// The best model there is: looked for each time, since one can be
@@ -54,8 +55,21 @@ impl Listener {
         [dir.clone(), dir.join("small"), dir.join("base")].into_iter().find(|d| can_listen(d))
     }
 
-    async fn hear(self: &Arc<Self>, pcm: Vec<f32>, language: Option<String>, last: bool) -> ApiResult<scormcraft_tts::Heard> {
-        let mut loaded = self.loaded.lock().await;
+    async fn hear(self: &Arc<Self>, sound: Bytes, language: Option<String>, last: bool, place: ListenPlace) -> ApiResult<scormcraft_tts::Heard> {
+        let loaded = self.loaded.clone().lock_owned().await;
+        // On a task of its own: one that has begun can't be stopped, so if its
+        // author leaves now, the next must still wait for it to end. Else each
+        // who left would leave a model running beside the others'.
+        let this = self.clone();
+        tokio::spawn(async move {
+            let _place = place;
+            this.hear_now(loaded, sound, language, last).await
+        })
+        .await
+        .map_err(|e| ApiError::Internal(e.to_string()))?
+    }
+
+    async fn hear_now(self: &Arc<Self>, mut loaded: OwnedMutexGuard<Option<Loaded>>, sound: Bytes, language: Option<String>, last: bool) -> ApiResult<scormcraft_tts::Heard> {
         let Some(dir) = self.found() else {
             *loaded = None;
             return Err(ApiError::Unavailable(NOT_INSTALLED.into()));
@@ -68,7 +82,11 @@ impl Listener {
             }
         };
         let used = model.clone();
-        let heard = blocking(move || used.listen(&pcm, language.as_deref(), last)).await;
+        let heard = blocking(move || {
+            let pcm: Vec<f32> = sound.as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0).collect();
+            used.listen(&pcm, language.as_deref(), last)
+        })
+        .await;
         *loaded = Some(Loaded { dir, model, used: Instant::now() });
         drop(loaded);
         let this = self.clone();
@@ -109,8 +127,27 @@ pub async fn listen(State(s): State<AppState>, authed: Authed, Path(tenant): Pat
         return Err(ApiError::invalid("body", "send 16-bit samples"));
     }
     s.limits.listen.take(authed.user.id.as_str())?;
-    let pcm = body.as_chunks::<2>().0.iter().map(|b| f32::from(i16::from_le_bytes(*b)) / 32768.0).collect();
-    let heard = s.listener.hear(pcm, how.language, how.last).await?;
+    let place = s.limits.listen_place(authed.user.id.as_str())?;
+    let heard = s.listener.hear(body, how.language, how.last, place).await?;
     let lines = heard.lines.into_iter().map(|l| VoiceoverSentence { text: l.text, start_ms: l.start_ms, end_ms: l.end_ms }).collect();
     Ok(Json(ListenResponse { lines, until_ms: heard.until_ms }))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[tokio::test]
+    async fn one_who_leaves_waiting_gives_the_place_back() {
+        let limits = crate::limit::Limiters::new(&crate::limit::Limits::default());
+        let listener = Arc::new(Listener::new(None));
+        let held = listener.loaded.clone().lock_owned().await;
+        let place = limits.listen_place("a").unwrap();
+        let waiting = listener.hear(Bytes::from_static(&[0, 0]), None, true, place);
+        assert!(tokio::time::timeout(Duration::from_millis(20), waiting).await.is_err());
+        let two = (limits.listen_place("a").unwrap(), limits.listen_place("a").unwrap());
+        assert!(matches!(limits.listen_place("a"), Err(ApiError::RateLimited { .. })), "two at a time for one author");
+        assert!(limits.listen_place("b").is_ok(), "others still have theirs");
+        drop((held, two));
+    }
 }

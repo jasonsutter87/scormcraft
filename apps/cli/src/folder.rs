@@ -56,6 +56,12 @@ impl Folder {
     }
 
     pub fn load(&self) -> Result<Course, String> {
+        // Not a link to some file elsewhere: what is wrong in it is quoted.
+        if let (Ok(file), Ok(root)) = (self.file.canonicalize(), self.dir.canonicalize()) {
+            if !file.starts_with(&root) {
+                return Err(format!("{} is a link to a file outside its folder", self.file.display()));
+            }
+        }
         let json = read_capped(&self.file, MAX_COURSE_BYTES)?;
         let json = String::from_utf8(json).map_err(|_| format!("{}: not UTF-8 text", self.file.display()))?;
         let course = Course::from_json(&json).map_err(|e| format!("{} is not a valid course:\n{}", self.file.display(), describe(&e)))?;
@@ -519,6 +525,18 @@ mod tests {
         assert_eq!(f.load().unwrap().scenes[0].slides.len(), 1);
         assert!(create(&f, "Again", "en", false).unwrap_err().contains("already exists"));
         create(&f, "Again", "en", true).unwrap();
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_course_file_that_links_outside_its_folder_is_not_read() {
+        let d = std::env::temp_dir().join(format!("scormcraft-link-{}", scormcraft_core::Id::new()));
+        std::fs::create_dir_all(d.join("course")).unwrap();
+        std::fs::write(d.join("other.json"), "{\"secret\":1}").unwrap();
+        std::os::unix::fs::symlink(d.join("other.json"), d.join("course").join(COURSE_FILE)).unwrap();
+        let e = Folder::at(d.join("course").to_str().unwrap()).load().unwrap_err();
+        assert!(e.contains("outside its folder") && !e.contains("secret"), "{e}");
+        std::fs::remove_dir_all(&d).unwrap();
     }
 
     #[test]

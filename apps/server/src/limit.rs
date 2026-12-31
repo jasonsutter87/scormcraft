@@ -111,6 +111,12 @@ pub struct Limits {
     pub hash_wait: Duration,
 }
 
+/// Parts of recordings that wait to be listened to or are, for one user and
+/// for all. They are done one by one and take seconds each, so without this
+/// they would come in faster than they go.
+const LISTENING_PER_USER: usize = 2;
+const LISTENING: usize = 32;
+
 const MINUTE: Duration = Duration::from_secs(60);
 
 impl Default for Limits {
@@ -259,6 +265,8 @@ pub struct Limiters {
     pub code_ip: Limiter,
     sending: PerKey,
     exporting: PerKey,
+    listening: PerKey,
+    listeners: std::sync::Arc<tokio::sync::Semaphore>,
     /// Looks for files in use, one at a time in each organisation.
     looking: Mutex<HashMap<String, Looking>>,
     importing: std::sync::Arc<tokio::sync::Semaphore>,
@@ -294,6 +302,12 @@ impl PerKey {
         }
         turns.entry(key.to_owned()).or_insert_with(|| Arc::new(Semaphore::new(self.each))).clone()
     }
+}
+
+/// See [`Limiters::listen_place`].
+pub struct ListenPlace {
+    _own: OwnedSemaphorePermit,
+    _all: OwnedSemaphorePermit,
 }
 
 /// One of the server's import slots. Clones share the slot, which is given
@@ -356,6 +370,8 @@ impl Limiters {
             code_ip: Limiter::new(l.wrong_code_per_ip),
             sending: PerKey::new(l.sending_per_user),
             exporting: PerKey::new(1),
+            listening: PerKey::new(LISTENING_PER_USER),
+            listeners: std::sync::Arc::new(tokio::sync::Semaphore::new(LISTENING)),
             looking: Mutex::default(),
             importing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_imports)),
             hashing: std::sync::Arc::new(tokio::sync::Semaphore::new(l.concurrent_hashes)),
@@ -397,6 +413,14 @@ impl Limiters {
     pub fn import(&self, user: &str) -> ApiResult<OwnedSemaphorePermit> {
         self.import_user.take(user)?;
         self.sending.of(user).try_acquire_owned().map_err(|_| ApiError::RateLimited { retry_after: 5 })
+    }
+
+    /// A place for `user` in the queue to be listened to, held until that is
+    /// done.
+    pub fn listen_place(&self, user: &str) -> ApiResult<ListenPlace> {
+        let full = |_| ApiError::RateLimited { retry_after: 10 };
+        let own = self.listening.of(user).try_acquire_owned().map_err(full)?;
+        Ok(ListenPlace { _own: own, _all: self.listeners.clone().try_acquire_owned().map_err(full)? })
     }
 
     /// `user`'s own turn to export: one package of theirs is made at a time.

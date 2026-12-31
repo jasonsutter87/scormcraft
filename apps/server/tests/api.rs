@@ -1406,6 +1406,15 @@ async fn silence_has_no_lines() {
     assert_eq!(c.get(&uri, &token).await.body, json!({ "available": true }));
     let r = c.send(authed("POST", &format!("{uri}?language=en&last=true"), &token, Some("application/octet-stream"), vec![0; 32_000])).await;
     assert_eq!((r.status, r.body), (StatusCode::OK, json!({ "lines": [], "untilMs": 1000 })));
+
+    // Two of one author's at a time: the rest are sent away, and one whose
+    // author left still counts until it is done.
+    let part = || c.send(authed("POST", &format!("{uri}?language=en&last=true"), &token, Some("application/octet-stream"), vec![0; 32_000]));
+    let left = tokio::time::timeout(std::time::Duration::from_millis(1), part()).await;
+    assert!(left.is_err(), "it takes longer than that");
+    let (a, b, d) = tokio::join!(part(), part(), part());
+    let busy = [a, b, d].iter().filter(|r| r.status == StatusCode::TOO_MANY_REQUESTS).count();
+    assert!(busy >= 1, "{busy}");
 }
 
 #[tokio::test]
