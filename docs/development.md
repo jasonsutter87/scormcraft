@@ -309,6 +309,23 @@ English needs nothing else. The Spanish, French, Hindi, Italian and Brazilian Po
 `espeak-ng` program (`brew install espeak-ng`, `apt install espeak-ng`, or its Windows installer) and are listed once it is
 found. SCORMCraft doesn't ship it, because its licence (GPL) differs from ours.
 
+### Subtitles from a recording
+
+**Make subtitles from the recording** (in the Voiceover panel, and for a video in its settings) uses
+[Whisper](https://github.com/openai/whisper) (`crates/tts/src/whisper.rs`), in the format ONNX Runtime reads. Like the
+voices, it is fetched only when someone asks, and every file is checked. There are two sizes, both under the Apache-2.0 licence:
+
+| | Download | On an 8 GB Mac, 29 s of English | Words |
+|---|---|---|---|
+| whisper-base | 73 MB | about 3 s | right in clear English; several wrong in our Spanish and German tests |
+| whisper-small | 224 MB | about 24 s | one or two wrong in each of the same Spanish and German tests |
+
+In the desktop app they go under `models/whisper` in the data folder. For a server, run `scormcraft listener <folder>`
+(`--quick` for the small one) and set `SCORMCRAFT_WHISPER_DIR` to that folder. The studio sends the recording to its server 30 seconds
+at a time; the server keeps nothing, and lets go of the model after two minutes without use, since it takes 1 to 3 GB of
+memory. To try a model from the command line:
+`cargo run --release -p scormcraft-tts --example listen -- <folder> <16 kHz mono .wav> [language]`.
+
 ## Updates
 
 The desktop app updates itself. A few seconds after it starts, and then once a day while it is open, it asks

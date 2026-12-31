@@ -203,6 +203,11 @@ pub fn voices_dir() -> PathBuf {
     found("SCORMCRAFT_KOKORO_DIR", &resources().iter().map(|r| r.join("models/kokoro")).collect::<Vec<_>>()).unwrap_or_else(super::voices::dir)
 }
 
+/// The same for the models that make subtitles from a recording.
+fn listener_dir() -> PathBuf {
+    found("SCORMCRAFT_WHISPER_DIR", &[]).unwrap_or_else(super::listener::dir)
+}
+
 /// Start the server: open (or create) the database and media folder.
 pub fn start() -> Result<(), String> {
     let data = data_dir();
@@ -224,6 +229,7 @@ pub fn start() -> Result<(), String> {
         secure_cookies: false,
         // Where the voices are, or will be once they are downloaded.
         kokoro_dir: Some(voices_dir()),
+        whisper_dir: Some(listener_dir()),
         player_dir: pick("SCORMCRAFT_PLAYER_DIR", "player")
             .or_else(|| pick("SCORMCRAFT_PLAYER_DIR", "target/dx/scormcraft-player-web/release/web/public"))
             .or_else(|| unpacked_player(&data)),

@@ -1365,6 +1365,49 @@ async fn a_viewer_cannot_generate_a_voiceover() {
     assert_eq!(c.get(&format!("/api/v1/tenants/{t}/voiceover/voices"), &viewer).await.status, StatusCode::OK);
 }
 
+/// A Whisper model for the tests that listen: `SCORMCRAFT_WHISPER_DIR`.
+fn whisper_dir() -> Option<std::path::PathBuf> {
+    let dir = std::env::var_os("SCORMCRAFT_WHISPER_DIR").map(std::path::PathBuf::from);
+    if dir.is_none() {
+        eprintln!("skipped: SCORMCRAFT_WHISPER_DIR isn't set");
+    }
+    dir
+}
+
+#[tokio::test]
+async fn listening_needs_a_model_a_seat_and_sound() {
+    let empty = tempfile::tempdir().unwrap();
+    let c = Client::with(Config { whisper_dir: Some(empty.path().into()), ..Config::default() }).await;
+    let (owner, t) = c.signup("ada@example.com", "Acme").await;
+    let uri = format!("/api/v1/tenants/{t}/voiceover/listen");
+    assert_eq!(c.get(&uri, &owner).await.body, json!({ "available": false }));
+    let send = |token: &str, body: Vec<u8>| c.send(authed("POST", &uri, token, Some("application/octet-stream"), body));
+
+    let r = send(&owner, vec![0; 3200]).await;
+    assert_eq!((r.status, r.body["error"].as_str()), (StatusCode::SERVICE_UNAVAILABLE, Some("unavailable")));
+    for bad in [vec![], vec![0; 3]] {
+        assert!(send(&owner, bad).await.status.is_client_error());
+    }
+    assert_eq!(send(&owner, vec![0; 960_002]).await.status, StatusCode::PAYLOAD_TOO_LARGE);
+
+    let (viewer, _) = c.signup("val@example.com", "Val's Org").await;
+    assert!(!send(&viewer, vec![0; 3200]).await.status.is_success(), "someone else's organisation");
+    join(&c, &owner, &t, "val@example.com", "viewer", &viewer).await;
+    assert_eq!(send(&viewer, vec![0; 3200]).await.status, StatusCode::FORBIDDEN);
+    assert_eq!(c.json("POST", &uri, None, json!({})).await.status, StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn silence_has_no_lines() {
+    let Some(dir) = whisper_dir() else { return };
+    let c = Client::with(Config { whisper_dir: Some(dir), ..Config::default() }).await;
+    let (token, t) = c.signup("ada@example.com", "Acme").await;
+    let uri = format!("/api/v1/tenants/{t}/voiceover/listen");
+    assert_eq!(c.get(&uri, &token).await.body, json!({ "available": true }));
+    let r = c.send(authed("POST", &format!("{uri}?language=en&last=true"), &token, Some("application/octet-stream"), vec![0; 32_000])).await;
+    assert_eq!((r.status, r.body), (StatusCode::OK, json!({ "lines": [], "untilMs": 1000 })));
+}
+
 #[tokio::test]
 async fn generates_a_voiceover_and_stores_it_as_an_asset() {
     let Some(dir) = kokoro_dir() else { return };

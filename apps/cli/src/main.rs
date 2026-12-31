@@ -12,6 +12,8 @@ const USAGE: &str = "usage:
   scormcraft validate <course.json>...
   scormcraft narrate <course.json> <narration.json> -o <course.zip>
   scormcraft voices <folder>   (download the speech model narrate uses, 360 MB)
+  scormcraft listener <folder> [--quick]   (download what a server makes subtitles from a recording with:
+      224 MB, or 73 MB with --quick, which is faster and less exact)
   scormcraft theme <course.json> <pack/theme.json> [--colorway <id>] -o <out.json>
   scormcraft theme check <pack.scormcrafttheme | pack-folder>...
   scormcraft theme pack <pack-folder> [-o <out.scormcrafttheme>]
@@ -23,6 +25,16 @@ const USAGE: &str = "usage:
        --answers answers the questions; --pick takes one choice of a question, or one way on from a slide)
   scormcraft video <course folder | course.json> --choices      (lists what --pick can choose)
   scormcraft mcp      (a Model Context Protocol server on stdin/stdout, for AI assistants)";
+
+fn done(result: Result<(), String>) -> ExitCode {
+    match result {
+        Ok(()) => ExitCode::SUCCESS,
+        Err(e) => {
+            complain(&error(&e));
+            ExitCode::FAILURE
+        }
+    }
+}
 
 fn main() -> ExitCode {
     scormcraft_core::compat::adopt_legacy_env();
@@ -43,13 +55,12 @@ fn main() -> ExitCode {
             _ => usage(),
         },
         Some((cmd, rest)) if cmd == "voices" => match rest {
-            [dir] if !dir.starts_with('-') => match narrate::download_voices(dir) {
-                Ok(()) => ExitCode::SUCCESS,
-                Err(e) => {
-                    complain(&error(&e));
-                    ExitCode::FAILURE
-                }
-            },
+            [dir] if !dir.starts_with('-') => done(narrate::download_voices(dir)),
+            _ => usage(),
+        },
+        Some((cmd, rest)) if cmd == "listener" => match rest {
+            [dir] if !dir.starts_with('-') => done(narrate::download_listener(dir, false)),
+            [dir, flag] if !dir.starts_with('-') && flag == "--quick" => done(narrate::download_listener(dir, true)),
             _ => usage(),
         },
         Some((cmd, rest)) if cmd == "theme" && rest.first().is_some_and(|s| s == "check") => match &rest[1..] {
