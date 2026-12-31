@@ -1,6 +1,6 @@
 {
   "name": "@scormcraft/embed",
-  "version": "0.3.0",
+  "version": "0.3.1",
   "description": "Run a SCORMCraft course, or any SCORM package, inside your own web app, with no LMS.",
   "license": "MIT",
   "type": "module",

@@ -117,7 +117,8 @@ Instructor-led sessions where learners follow the trainer
 ([#110](https://github.com/jasonsutter87/scormcraft/issues/110)), live quizzes
 ([#111](https://github.com/jasonsutter87/scormcraft/issues/111)) and group
 activities ([#112](https://github.com/jasonsutter87/scormcraft/issues/112)), on
-the same live layer as multi-user authoring.
+the same live layer as multi-user authoring. Player skins and the embed engine,
+planned for 0.3.2 and 0.3.3, are in 0.3.1 as well.
 
 ### [0.3.2: Player skins](https://github.com/jasonsutter87/scormcraft/milestone/9)
 
@@ -140,8 +141,6 @@ skill-card lessons ([#120](https://github.com/jasonsutter87/scormcraft/issues/12
 
 ## Ideas without a release yet
 
-- Rebuild a course from a SCORM package published from Storyline when the
-  .story file is lost ([#99](https://github.com/jasonsutter87/scormcraft/issues/99)).
 - Smooth curved motion paths, auto-reverse, arc, circle and loop paths
   ([#95](https://github.com/jasonsutter87/scormcraft/issues/95)).
 - Shapes that hold text keep their outline
