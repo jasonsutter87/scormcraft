@@ -6,6 +6,10 @@ What changed in each SCORMCraft release, newest first. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- **AI assistants can replace a course zip of any size.** Over 16 MB, as a course with video or narration often is, `course_package`, `course_export` and `review_copy` refused to write over a zip they had made themselves, also when told to (`overwrite`), and said SCORMCraft hadn't made it.
+
 ## [0.3.2] - 2026-12-31
 
 A small release for Linux: the AppImage opens on newer systems again, and the `.deb` installs what it needs.
