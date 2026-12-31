@@ -39,7 +39,9 @@ gave. What they do still counts in the LMS.
   again, and a button takes them to your slide. **Bring everyone back** does
   that for all.
 - **Learners** lists who is here and which slide each is on. You can take
-  someone out, and stop others from joining.
+  someone out, and stop others from joining. Someone who came from an LMS and was
+  taken out can't come back to this session. Someone who typed the code can, under a
+  new name: stop others from joining as well.
 - **End the session** ends it for everyone. Learners can carry on by themselves.
 
 A learner whose connection drops goes on where they were, and is the same person
@@ -71,7 +73,8 @@ A question that the course draws at random is the same for everyone, except for
 learners whose LMS kept an earlier visit.
 
 Each learner's own browser works out whether their answer is right. Someone who
-knows how can claim to be right, so don't give prizes away on it.
+knows how can claim to be right, see the answers beforehand, or join a second time
+under another name, so don't give prizes away on it.
 
 ## Teams
 
@@ -108,8 +111,11 @@ moves until you make teams again.
   latest. It also ends if the course is no longer shared, or if whoever started
   it may no longer publish.
 - Nothing of a session is kept. A server that restarts ends its sessions.
-- **A class behind one address**, as in an office or a school, holds a connection
-  for each learner. The server allows 64 for one address unless you raise
-  `SCORMCRAFT_MAX_CONNECTIONS_PER_IP`.
+- **A class behind one address**, as in an office or a school, needs more
+  connections than the server allows. A learner's browser opens up to seven while
+  the course loads, and keeps one. The server takes 64 from one address, enough for
+  about nine who join at the same moment; others may not get in. Set
+  `SCORMCRAFT_MAX_CONNECTIONS_PER_IP` to seven for each learner: 210 for a class of
+  30. For more than 70 learners, raise `SCORMCRAFT_MAX_CONNECTIONS` (512) as well.
 - **Behind a proxy**, WebSockets must be let through for `/play/` as well as
   for `/api/`.

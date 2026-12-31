@@ -123,6 +123,20 @@ test('a script can not get round the limits of its sandbox', async ({ page }) =>
   await expect(show.getByText(/a script took too long, and was stopped/)).toBeVisible({ timeout: 10_000 });
 });
 
+test('a script that works in slices is stopped too, and a light one is not', async ({ page }) => {
+  test.setTimeout(120_000);
+  const slices = (ms: number, rest: number) => `(function f() { const t = Date.now(); while (Date.now() - t < ${ms}); setTimeout(f, ${rest}); })()`;
+  const show = await present(page, scripted({ Light: `${slices(20, 80)}; course.set("Said", "light")`, Slices: slices(200, 10), After: 'mine()' }, 'function mine() { course.set("Said", "still here"); }'));
+  await click(show, 'Light');
+  await expect(show.getByText('Said: light')).toBeVisible();
+  await page.waitForTimeout(25_000);
+  await expect(show.getByText(/was stopped/)).toBeHidden();
+  await click(show, 'Slices');
+  await expect(show.getByText('a script kept the computer too busy, and was stopped')).toBeVisible({ timeout: 40_000 });
+  await click(show, 'After');
+  await expect(show.getByText('Said: still here')).toBeVisible();
+});
+
 test('only the sandbox is listened to', async ({ page }) => {
   const show = await present(page, scripted({ Go: 'course.set("Said", "asked")' }));
   await click(show, 'Go');

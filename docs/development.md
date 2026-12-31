@@ -90,7 +90,7 @@ none: one person, one computer. Review works differently in each (see [Review](#
 | `SCORMCRAFT_HEADER_TIMEOUT_SECS` | `15` | longest a client may take to send a request's headers; also how long an idle connection is kept between requests |
 | `SCORMCRAFT_BODY_TIMEOUT_SECS` | `30` | longest a request body may go without sending anything (a large upload on a slow link is fine: the clock restarts on each chunk); `0` turns it off |
 | `SCORMCRAFT_MAX_CONNECTIONS` | `512` | connections open at once; more wait to be accepted. Keep it below the process's open-file limit (`ulimit -n`, often 1024) |
-| `SCORMCRAFT_MAX_CONNECTIONS_PER_IP` | `64` (`0` with `SCORMCRAFT_TRUST_PROXY=1`) | connections one address may hold at once; `0` is no limit. A class in a live session holds one for each learner, so raise it if more than 60 share an address |
+| `SCORMCRAFT_MAX_CONNECTIONS_PER_IP` | `64` (`0` with `SCORMCRAFT_TRUST_PROXY=1`) | connections one address may hold at once; `0` is no limit. A browser opens up to seven while a course loads, so for a class behind one address set it to seven for each learner |
 | `SCORMCRAFT_WRITE_TIMEOUT_SECS` | `30` | a client that stops reading its response for this long is disconnected |
 | `SCORMCRAFT_MIN_BODY_RATE` | `1024` | slowest accepted request body, bytes a second, after a 10 s allowance; `0` turns it off |
 | `SCORMCRAFT_REVISIONS_KEEP` | `100` | saved revisions kept per course; `0` keeps every one. Applies to the desktop app too |
@@ -347,7 +347,7 @@ under "What's new" and a "Later" button. Nothing is installed until you press Re
 - **Per system:** the Mac app replaces itself (the old copy is kept until the new one has started); if it runs from a
   disk image or a folder you can't write to, it offers the download instead. Windows runs the new installer when you press
   Restart, of the kind you installed with (`.msi` or setup `.exe`). The portable Windows `.zip` tells you a new version is
-  available and links to the download page; unpack it over the old folder. A Linux AppImage replaces itself. A `.deb` or `.rpm` install is left to your package manager: the app tells you a new
+  available and links to the download page; unpack it over the old folder. A Linux AppImage replaces itself, after checking our signature; AppImage managers that update it instead take the file from the GitHub release, without that check. A `.deb` or `.rpm` install is left to your package manager: the app tells you a new
   version is available and links to the download page.
 
 How releases are signed, and how to rotate the key, is in [CONTRIBUTING.md](../CONTRIBUTING.md#signing-updates).

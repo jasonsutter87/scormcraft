@@ -62,6 +62,16 @@ async function open(page: Page, options: Record<string, unknown>) {
 const kept = (page: Page) => page.evaluate(() => (window as any).kept);
 const told = async (page: Page, name: string) => (await kept(page)).told.filter((t: any[]) => t[0] === name).map((t: any[]) => t[1]);
 
+test('courses on the app\'s own address are refused unless the app says so', async ({ page }) => {
+  cpSync(join(dir, 'courses'), join(dir, 'app/courses'), { recursive: true });
+  await page.goto(url(app));
+  const frame = `${url(app)}/courses/scormcraft-frame.html`;
+  await expect(open(page, { course: 'x/', frame })).rejects.toThrow('same address as the app');
+  await expect(page.locator('iframe')).toHaveCount(0);
+  await open(page, { course: 'x/', frame, sameOrigin: true });
+  await expect(page.getByRole('dialog', { name: 'Safety' })).toBeVisible();
+});
+
 for (const format of ['scorm2004', 'scorm12', 'web']) {
   test(`a SCORMCraft course (${format}) in a dialog: left halfway, finished, taken again`, async ({ page }) => {
     execFileSync('unzip', ['-q', await exported(await importCourse(short()), format), '-d', join(dir, 'courses/safety')]);

@@ -13,7 +13,8 @@
 
   A script can send this page anything, so what comes from the worker is
   checked here, and only what is asked for goes on. A worker that sends
-  something else, or doesn't answer for five seconds, is ended.
+  something else, doesn't answer for five seconds, or answers late most of the
+  time for half a minute, is ended.
 -->
 <script type="text/plain" id="worker">
 (() => {
@@ -88,12 +89,14 @@
 (() => {
   // How many seconds a script may keep the worker busy, how often that may
   // happen, and what may be asked in a second.
-  const LONGEST = 5, CHANCES = 3, MOST = 500, MOST_TEXT = 1e6, MOST_MESSAGES = 5000;
+  const LONGEST = 5, LATE = 75, WINDOW = 30, MOST_LATE = 15, CHANCES = 3, MOST = 500, MOST_TEXT = 1e6, MOST_MESSAGES = 5000;
   const NAME = 200, TEXT = 5000, PART = 50;
   const player = window.parent;
   const say = (m) => player.postMessage(JSON.stringify(m), '*');
   const url = URL.createObjectURL(new Blob([document.getElementById('worker').textContent], { type: 'text/javascript' }));
-  let worker = null, first = '', last = null, ping = '', waited = 0, ended = 0;
+  let worker = null, first = '', last = null, ping = '', pinged = 0, waited = 0, ended = 0;
+  // For each of the last seconds, whether the worker was too busy to answer soon.
+  let busy = [];
   let second = 0, asked = 0, text = 0, messages = 0;
 
   const name = (s) => typeof s === 'string' && s.length <= NAME;
@@ -132,6 +135,7 @@
   };
   const start = () => {
     ping = '';
+    busy = [];
     const w = new Worker(url);
     worker = w;
     w.onmessage = (e) => {
@@ -141,7 +145,10 @@
       messages += 1;
       const m = read(e.data);
       if (!m || messages > MOST_MESSAGES) { end('a script did something it may not, and was stopped'); return; }
-      if (m.pong) { if (m.pong === ping) ping = ''; return; }
+      if (m.pong) {
+        if (m.pong === ping) { ping = ''; if (performance.now() - pinged > LATE && !document.hidden) busy[busy.length - 1] = true; }
+        return;
+      }
       const held = asked > MOST || text > MOST_TEXT;
       asked += m.calls ? m.calls.length : 1;
       for (const c of m.calls || []) text += typeof c.value === 'string' ? c.value.length : 0;
@@ -154,8 +161,13 @@
   // counted, not read off a clock: a computer that slept is not a stuck script.
   setInterval(() => {
     if (!worker) return;
+    // In a page nobody sees, answers are late for other reasons.
+    busy.push(!!ping && !document.hidden);
+    if (busy.length > WINDOW) busy.shift();
+    if (busy.filter(Boolean).length > MOST_LATE) { end('a script kept the computer too busy, and was stopped'); return; }
     if (!ping) {
       waited = 0;
+      pinged = performance.now();
       ping = Array.from(crypto.getRandomValues(new Uint32Array(4)), (n) => n.toString(36)).join('-');
       worker.postMessage({ ping });
     } else if (++waited >= LONGEST) end('a script took too long, and was stopped');

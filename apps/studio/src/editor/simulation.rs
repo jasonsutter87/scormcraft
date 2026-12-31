@@ -475,6 +475,12 @@ mod record {
     use crate::i18n::tr;
     use crate::trf;
 
+    /// It stops by itself this long after the last click, so that an author who
+    /// forgot about it isn't recorded.
+    fn is_forgotten(since: std::time::Duration) -> bool {
+        since > std::time::Duration::from_secs(5 * 60)
+    }
+
     /// Work that waits for the system, off the window's thread.
     async fn away<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
         tokio::task::spawn_blocking(work).await.unwrap_or_else(|e| Err(e.to_string()))
@@ -500,9 +506,13 @@ mod record {
         let going = away(move || Recording::start(target)).await;
         let shots = match going {
             Ok(r) => {
+                let mut last = (0, std::time::Instant::now());
                 loop {
                     scormcraft_platform::sleep(100).await;
-                    if window.is_focused() || r.ended() || r.clicks() >= MAX_CLICKS {
+                    if r.clicks() != last.0 {
+                        last = (r.clicks(), std::time::Instant::now());
+                    }
+                    if window.is_focused() || r.ended() || r.clicks() >= MAX_CLICKS || is_forgotten(last.1.elapsed()) {
                         break;
                     }
                 }

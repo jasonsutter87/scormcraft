@@ -34,8 +34,9 @@ use crate::limit::ClientIp;
 use crate::live::{now_ms, send, PING, RECHECK, SILENT, WAITING};
 use crate::AppState;
 
-/// Sessions one person may have running, and all of a server's.
+/// Sessions one person may have running, an organisation, and all of a server's.
 const MAX_EACH: usize = 5;
+const MAX_TENANT: usize = 100;
 const MAX_ALL: usize = 500;
 /// What a code is made of: nothing that is easily taken for something else.
 const LETTERS: &[u8; 31] = b"ABCDEFGHJKMNPQRSTUVWXYZ23456789";
@@ -134,7 +135,8 @@ impl Sessions {
         if let Some((code, r)) = theirs.iter().find(|(_, r)| (&r.tenant, &r.course) == (&tenant, &course)) {
             return Ok(info(code, &r.token));
         }
-        if theirs.len() >= MAX_EACH || all.running.len() >= MAX_ALL {
+        let tenants = all.running.values().filter(|r| r.tenant == tenant).count();
+        if theirs.len() >= MAX_EACH || tenants >= MAX_TENANT || all.running.len() >= MAX_ALL {
             return Err(ApiError::invalid("course", "too many live sessions are on; end one first"));
         }
         let (code, token) = (new_code(|c| all.running.contains_key(c)), scormcraft_auth::new_session_token());
@@ -386,9 +388,16 @@ mod tests {
         }
         assert!(all.start(tenant.clone(), Id::new(), user).is_err());
 
+        for n in MAX_EACH..MAX_TENANT {
+            assert!(all.start(tenant.clone(), Id::new(), Id::new()).is_ok(), "{n}");
+        }
+        assert!(all.start(tenant, Id::new(), Id::new()).is_err(), "as many as one organisation may have");
+        let other = all.start(Id::new(), Id::new(), Id::new()).unwrap();
+        all.stop(&other.code);
+
         let (seat, _rx) = all.open(&i.code, Role::Trainer).unwrap();
         assert!(seat.receive("{}").is_err());
         assert_eq!(seat.receive(r#"{"type":"end"}"#).unwrap_err().0, close::OVER);
-        assert!(all.at(&token).is_none() && all.at(&i.code).is_none() && all.all().trainers.len() == MAX_EACH - 1);
+        assert!(all.at(&token).is_none() && all.at(&i.code).is_none() && all.all().trainers.len() == MAX_TENANT - 1);
     }
 }

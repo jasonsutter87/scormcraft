@@ -27,6 +27,13 @@ const MAX_DEPTH: usize = 12;
 /// Objects on one slide or layer, layers and triggers on one slide.
 const MAX_OBJECTS: usize = 200;
 const MAX_LAYERS: usize = 50;
+/// Objects in one course, over all its slides and layers. Each takes memory
+/// long before the course is checked as a whole.
+const MAX_COURSE_OBJECTS: usize = 20_000;
+/// Bytes of one file of data: reading it takes some twenty times as much.
+const MAX_DATA: usize = 16 * 1024 * 1024;
+/// Bytes of all slides' files that are read.
+const MAX_READ: usize = 128 * 1024 * 1024;
 const MAX_TRIGGERS: usize = 200;
 const MAX_DRAWING: usize = 200_000;
 /// Actions read in one course: a group of actions can run itself.
@@ -55,6 +62,9 @@ pub(crate) fn detect(pkg: &Package) -> Option<Published> {
 
 /// The JSON in `window.globalProvideData('slide', '…')`.
 fn provided(file: &[u8]) -> Option<Value> {
+    if file.len() > MAX_DATA {
+        return None;
+    }
     let text = crate::xml::decode(file);
     let call = &text[text.find("globalProvideData")?..];
     let rest = &call[call.find(',')? + 1..];
@@ -164,6 +174,10 @@ struct Course<'a> {
     /// The quiz score as variables, those that something uses.
     scores: BTreeMap<&'static str, Id>,
     actions_read: usize,
+    objects_made: usize,
+    /// The rest of the slides stay empty.
+    stopped: bool,
+    read: usize,
     written: usize,
     /// Slides' files already read: each is one slide's.
     files: HashSet<String>,
@@ -210,11 +224,18 @@ impl<'a> Course<'a> {
             has_quiz: false,
             scores: BTreeMap::new(),
             actions_read: 0,
+            objects_made: 0,
+            stopped: false,
+            read: 0,
             written: 0,
             files: HashSet::new(),
             pictures: HashMap::new(),
             weight: 0,
         }
+    }
+
+    fn is_full(&self) -> bool {
+        self.written > MAX_WRITTEN || self.objects_made >= MAX_COURSE_OBJECTS
     }
 
     fn count(&mut self, what: &'static str) {
@@ -280,9 +301,21 @@ impl<'a> Course<'a> {
         let id = self.slides.get(s(listed, "id")).cloned().unwrap_or_default();
         let mut out = model::content_slide(&name, &[], None);
         out["id"] = json!(id);
+        if self.is_full() || self.read > MAX_READ {
+            if !self.stopped {
+                self.stopped = true;
+                cx.notes.push(format!("This course is larger than an import takes. From the slide “{name}” on, slides are empty, their questions too: publish it in parts, or import the .story file."));
+            }
+            self.count("what is on the slides after the most an import takes");
+            return out;
+        }
+        deadline::check_now();
         // The slide's own file; a small one can be in the course's.
         let file = format!("{}{}", self.from.root, s(listed, "html5url"));
-        let own = cx.pkg.get(&file).filter(|_| self.files.insert(file.clone())).and_then(provided);
+        let own = cx.pkg.get(&file).filter(|_| self.files.insert(file.clone())).and_then(|f| {
+            self.read += f.len();
+            provided(f)
+        });
         if own.is_none() && arr(listed, "slideLayers").iter().all(|l| arr(l, "objects").is_empty()) {
             self.count("slides whose data is missing or can't be read");
             return out;
@@ -421,12 +454,15 @@ impl<'a> Course<'a> {
             if !shown.is_empty() && !shown.contains_key(id) && depth == 0 {
                 continue;
             }
-            if self.written > MAX_WRITTEN {
-                self.count("objects past the most a course can have");
+            if self.is_full() {
+                self.count("objects past the most an import takes");
                 continue;
             }
             match self.object(cx, o, here) {
-                Some(d) => out.push(d),
+                Some(d) => {
+                    self.objects_made += 1;
+                    out.push(d);
+                }
                 None => {
                     let nothing = s(o, "kind") == "vectorshape";
                     if !nothing {
@@ -1745,9 +1781,45 @@ mod tests {
         assert!(serde_json::to_vec(&got.course).unwrap().len() < super::MAX_WRITTEN);
         assert_eq!(got.assets.len(), 1, "the long drawing is one file, however often it is used");
         assert!(got.assets[0].bytes.starts_with(b"<svg") && got.assets[0].mime_type == "image/svg+xml");
-        assert!(notes.contains("the most a course can have (x") && notes.contains("data is missing or can't be read (x9)"), "{notes}");
+        assert!(notes.contains("objects past the most an import takes (x") && notes.contains("on the slides after the most an import takes (x18)"), "{notes}");
         let one = got.course.slides().next().unwrap();
         assert!(one.base.blocks.len() >= 100, "{}", one.base.blocks.len());
+    }
+
+    #[test]
+    fn a_file_that_many_slides_name_is_read_once() {
+        let file = js(&json!({ "slideLayers": [{ "isBaseLayer": true, "objects": [object("a", "vectorshape", (0, 0, 50, 50), 1, None, json!([]))] }] }));
+        let slides: Vec<Value> = (0..10).map(|i| json!({ "id": format!("s{i}"), "title": "S", "html5url": "html5/data/js/one.js" })).collect();
+        let data = js(&json!({ "scenes": [{ "slides": slides }] }));
+        let got = crate::import(&zip_of(&[("story.html", b""), ("html5/data/js/data.js", &data), ("html5/data/js/one.js", &file)])).unwrap();
+        assert!(got.notes.join("\n").contains("data is missing or can't be read (x9)"), "{:?}", got.notes);
+    }
+
+    #[test]
+    fn a_small_package_of_endless_objects_stops_at_what_a_course_can_have() {
+        let drawings = json!({ "Lib": { "commandset-1": { "nodeType": "path", "d": "M0,0L50,0 50,50 0,50z", "fill": "#ff0000" } } });
+        let layers: Vec<Value> = (0..6)
+            .map(|l| json!({ "id": format!("l{l}"), "isBaseLayer": l == 0, "objects": (0..200).map(|i| object(&format!("o{l}-{i}"), "vectorshape", (0, 0, 50, 50), 1, None, json!([]))).collect::<Vec<_>>() }))
+            .collect();
+        let file = js(&json!({ "slideLayers": layers }));
+        let slides: Vec<Value> = (0..50).map(|i| json!({ "id": format!("s{i}"), "title": format!("Slide {i}"), "html5url": format!("html5/data/js/{i}.js") })).collect();
+        let names: Vec<String> = (0..50).map(|i| format!("html5/data/js/{i}.js")).collect();
+        let (data, paths) = (js(&json!({ "scenes": [{ "slides": slides }] })), js(&drawings));
+        let mut all: Vec<(&str, &[u8])> = vec![("story.html", b""), ("html5/data/js/data.js", &data), ("html5/data/js/paths.js", &paths)];
+        all.extend(names.iter().map(|p| (p.as_str(), file.as_slice())));
+        let got = crate::import(&zip_of(&all)).unwrap();
+        let made: usize = got.course.slides().map(|s| s.base.blocks.len() + s.base.layers.iter().map(|l| l.blocks.len()).sum::<usize>()).sum();
+        assert!((1..=super::MAX_COURSE_OBJECTS).contains(&made), "{made}");
+        assert_eq!(got.notes.iter().filter(|n| n.contains("From the slide “Slide 1")).count(), 1, "{:?}", got.notes);
+        assert!(got.notes.join("\n").contains("what is on the slides after the most an import takes (x"), "{:?}", got.notes);
+    }
+
+    #[test]
+    fn a_file_of_data_too_large_to_read_is_refused() {
+        let mut long = b"window.globalProvideData('data', '{\"scenes\":[]}');".to_vec();
+        assert!(super::provided(&long).is_some());
+        long.resize(super::MAX_DATA + 1, b' ');
+        assert!(super::provided(&long).is_none());
     }
 
     #[test]

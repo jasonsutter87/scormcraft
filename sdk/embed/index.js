@@ -52,6 +52,8 @@ class OpenCourse {
     this.#o = o;
     const url = new URL(o.frame, document.baseURI);
     if (!/^https?:$/.test(url.protocol)) throw new TypeError('frame must be the address of scormcraft-frame.html');
+    // There a package could do all that the app can: the frame's sandbox holds nothing back.
+    if (url.origin === location.origin && !o.sameOrigin) throw new TypeError('frame is on the same address as the app, where a package can do all that the app can. Put the courses on a site of their own, or give sameOrigin: true if you trust them as your own code');
     if (!['modal', 'inline', 'fullscreen'].includes(o.show)) throw new TypeError('show must be modal, inline or fullscreen');
     if (o.show === 'inline' && !(o.into instanceof Element)) throw new TypeError('into must be the element to show the course in');
     /** Settles with the result once the course is closed and saved. */
