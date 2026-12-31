@@ -27,25 +27,24 @@ if [ ! -f "$UPDATE_SIGNING_KEY_FILE" ]; then
   exit 1
 fi
 
-sh apps/studio/macos/bundle.sh --dmg
+sh apps/studio/macos/bundle.sh --universal --dmg
 
-# The update file: the app, packed so it unpacks as SCORMCraft.app. The arm64 build keeps the plain name.
-case "$(uname -m)" in
-  arm64) PLATFORM=darwin-aarch64; NAME=SCORMCraft.app.tar.gz ;;
-  *) PLATFORM=darwin-x86_64; NAME=SCORMCraft-x86_64.app.tar.gz ;;
-esac
+# The update file: the app, packed so it unpacks as SCORMCraft.app. One app, for Apple silicon and Intel.
+NAME=SCORMCraft.app.tar.gz
 OUT=target/mac
 rm -f "$OUT/$NAME" "$OUT/$NAME.sig" "$OUT"/platform-darwin-*.json
 COPYFILE_DISABLE=1 tar -czf "$OUT/$NAME" -C "$OUT" SCORMCraft.app
 (
   cd "$OUT"
   python3 ../../scripts/update-manifest.py sign "$NAME"
-  python3 ../../scripts/update-manifest.py fragment --platform "$PLATFORM" --url "https://github.com/$REPO/releases/download/$TAG/$NAME" "$NAME"
+  for p in darwin-aarch64 darwin-x86_64; do
+    python3 ../../scripts/update-manifest.py fragment --platform "$p" --url "https://github.com/$REPO/releases/download/$TAG/$NAME" "$NAME"
+  done
 )
 
 gh release view "$TAG" -R "$REPO" >/dev/null 2>&1 \
   || gh release create "$TAG" -R "$REPO" --title "SCORMCraft ${TAG#v}" --notes "SCORMCraft ${TAG#v} for Mac, Windows and Linux."
-gh release upload "$TAG" -R "$REPO" --clobber "$OUT/SCORMCraft.dmg" "$OUT/$NAME" "$OUT/$NAME.sig" "$OUT/platform-$PLATFORM.json"
+gh release upload "$TAG" -R "$REPO" --clobber "$OUT/SCORMCraft.dmg" "$OUT/$NAME" "$OUT/$NAME.sig" "$OUT/platform-darwin-aarch64.json" "$OUT/platform-darwin-x86_64.json"
 echo "uploaded the DMG and the update file to $REPO $TAG"
 
 # If the Windows and Linux build has already published latest.json, add the Mac to it (and sign it again);

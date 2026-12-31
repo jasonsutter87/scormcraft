@@ -3,7 +3,7 @@
 # owner made it, on main, with every check passed;
 # running it by hand (Actions > Release > Run workflow) only builds them, as
 # downloadable artifacts. Tags are made on main (see CONTRIBUTING.md). The Mac app
-# (Apple silicon) is built here too; scripts/release-mac.sh still builds it on a Mac
+# (Apple silicon and Intel) is built here too; scripts/release-mac.sh still builds it on a Mac
 # by hand if ever needed.
 #
 # Publishing uses the workflow's own GITHUB_TOKEN (contents: write on the
@@ -64,7 +64,7 @@ jobs:
             types: --package-types msi --package-types nsis
           - os: ubuntu-24.04
             types: --package-types deb --package-types appimage
-          # Apple silicon. The same build as apps/studio/macos/bundle.sh on a Mac: the app is
+          # One app for Apple silicon and Intel. The same build as apps/studio/macos/bundle.sh on a Mac: the app is
           # signed ad hoc (sharing it needs a Developer ID and notarization, as before).
           - os: macos-15
             types: ""
@@ -121,7 +121,8 @@ jobs:
         if: runner.os == 'macOS'
         shell: bash
         run: |
-          sh apps/studio/macos/bundle.sh --dmg
+          sh apps/studio/macos/bundle.sh --universal --dmg
+          lipo target/mac/SCORMCraft.app/Contents/MacOS/SCORMCraft -verify_arch arm64 x86_64
           mkdir -p out
           cp target/mac/SCORMCraft.dmg out/SCORMCraft.dmg
           COPYFILE_DISABLE=1 tar -czf out/SCORMCraft.app.tar.gz -C target/mac SCORMCraft.app
@@ -266,8 +267,8 @@ jobs:
           python3 ../scripts/update-manifest.py fragment --platform windows-x86_64-setup --url "$base/SCORMCraft-windows-x64-setup.exe" SCORMCraft-windows-x64-setup.exe
           python3 ../scripts/update-manifest.py fragment --platform linux-x86_64-appimage --url "$base/SCORMCraft-linux-x86_64.AppImage" SCORMCraft-linux-x86_64.AppImage
           python3 ../scripts/update-manifest.py fragment --platform darwin-aarch64 --url "$base/SCORMCraft.app.tar.gz" SCORMCraft.app.tar.gz
-          # An Intel Mac build made by hand (scripts/release-mac.sh) joins in if it's on the release.
-          gh release download "$TAG" -R "${{ github.repository }}" -p 'platform-darwin-x86_64.json' -D . || true
+          # The same app is for Intel.
+          python3 ../scripts/update-manifest.py fragment --platform darwin-x86_64 --url "$base/SCORMCraft.app.tar.gz" SCORMCraft.app.tar.gz
           python3 ../scripts/update-manifest.py manifest --tag "$TAG" --key-id "$KEY_ID" --out latest.json platform-*.json
           ls -la
 
