@@ -65,6 +65,13 @@ impl AssetSink {
         Some(placeholder)
     }
 
+    /// Register a file the importer makes itself; its placeholder.
+    pub fn add(&mut self, name: &str, bytes: Vec<u8>) -> String {
+        let placeholder = format!("{PLACEHOLDER_PREFIX}{}/{}", self.assets.len() + 1, sanitize(name));
+        self.assets.push(ImportAsset { mime_type: mime_for(name).to_owned(), source_path: name.to_owned(), placeholder: placeholder.clone(), name: name.to_owned(), bytes });
+        placeholder
+    }
+
     #[cfg(test)]
     pub fn len(&self) -> usize {
         self.assets.len()

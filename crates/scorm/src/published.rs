@@ -11,6 +11,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 use std::fmt::Write;
 
 use scormcraft_core::deadline;
+use scormcraft_core::limits::{MAX_BLOCK_BLOB, MAX_BLOCK_CONTENT, MAX_SLIDE_WEIGHT};
 use scormcraft_core::Id;
 use serde_json::{json, Map, Value};
 
@@ -30,6 +31,11 @@ const MAX_TRIGGERS: usize = 200;
 const MAX_DRAWING: usize = 200_000;
 /// Actions read in one course: a group of actions can run itself.
 const MAX_ACTIONS: usize = 200_000;
+/// Text and drawings written out for one course: many objects can share one
+/// drawing, so a small package could ask for any amount.
+const MAX_WRITTEN: usize = 32 * 1024 * 1024;
+/// Pieces of one text that can each have a look of their own.
+const MAX_RUNS: usize = 1_000;
 
 pub(crate) struct Published {
     root: String,
@@ -158,6 +164,13 @@ struct Course<'a> {
     /// The quiz score as variables, those that something uses.
     scores: BTreeMap<&'static str, Id>,
     actions_read: usize,
+    written: usize,
+    /// Slides' files already read: each is one slide's.
+    files: HashSet<String>,
+    /// Drawings too long for a block, by what is drawn and its size.
+    pictures: HashMap<(String, u64, u64, u64), String>,
+    /// What the present slide holds so far, as the course format weighs it.
+    weight: u64,
 }
 
 /// What the actions on one slide can refer to.
@@ -197,6 +210,10 @@ impl<'a> Course<'a> {
             has_quiz: false,
             scores: BTreeMap::new(),
             actions_read: 0,
+            written: 0,
+            files: HashSet::new(),
+            pictures: HashMap::new(),
+            weight: 0,
         }
     }
 
@@ -265,7 +282,7 @@ impl<'a> Course<'a> {
         out["id"] = json!(id);
         // The slide's own file; a small one can be in the course's.
         let file = format!("{}{}", self.from.root, s(listed, "html5url"));
-        let own = cx.pkg.get(&file).and_then(provided);
+        let own = cx.pkg.get(&file).filter(|_| self.files.insert(file.clone())).and_then(provided);
         if own.is_none() && arr(listed, "slideLayers").iter().all(|l| arr(l, "objects").is_empty()) {
             self.count("slides whose data is missing or can't be read");
             return out;
@@ -277,6 +294,7 @@ impl<'a> Course<'a> {
     }
 
     fn fill(&mut self, cx: &mut Ctx, slide: &Value, listed: &Value, out: &mut Value) {
+        self.weight = 0;
         let layers = arr(slide, "slideLayers");
         let mut scope = Scope { objects: HashMap::new(), layers: HashMap::new(), groups: &slide["actionGroups"], shown: HashSet::new() };
         for l in layers.iter().filter(|l| l["isBaseLayer"] != true).take(MAX_LAYERS) {
@@ -404,6 +422,10 @@ impl<'a> Course<'a> {
             if !shown.is_empty() && !shown.contains_key(id) && depth == 0 {
                 continue;
             }
+            if self.written > MAX_WRITTEN {
+                self.count("objects past the most a course can have");
+                continue;
+            }
             match self.object(cx, o, here) {
                 Some(d) => out.push(d),
                 None => {
@@ -442,6 +464,26 @@ impl<'a> Course<'a> {
             let drawing = self.drawing(&vector["pr"]);
             let face = drawing.map(|d| face(d, w, h)).unwrap_or(Face::Nothing);
             let text = arr(o, "textLib").first().and_then(|t| self.words(t, alt, w, h));
+            let holds = text.as_ref().map_or(0, |t| t.html.len() + t.plain.len()) + if let Face::Drawn(m) = &face { m.len() } else { 0 };
+            self.written += holds;
+            let face = match face {
+                Face::Drawn(m) if m.len() > MAX_BLOCK_BLOB => {
+                    let pr = &vector["pr"];
+                    let key = (s(pr, "l").to_owned(), pr["i"].as_u64().unwrap_or(0), w.to_bits(), h.to_bits());
+                    let picture = self.pictures.entry(key).or_insert_with(|| cx.assets.add("drawing.svg", m.into_bytes()));
+                    Face::Picture(picture.clone())
+                }
+                face => {
+                    // Well under the most a slide may weigh: its words and tags
+                    // count for more than their letters.
+                    self.weight += holds as u64 * 4;
+                    if self.weight > MAX_SLIDE_WEIGHT / 2 {
+                        self.count("objects past the most a slide can hold");
+                        return None;
+                    }
+                    face
+                }
+            };
             let clicks = arr(o, "events").iter().any(|e| matches!(s(e, "kind"), "onrelease" | "onrollover"));
             words = text.as_ref().map(|t| t.plain.clone()).unwrap_or_default();
             let body = |b: &mut Value, t: Words| {
@@ -476,10 +518,21 @@ impl<'a> Course<'a> {
                     }
                     b
                 }
-                (Face::Drawn(markup), t) => {
+                (face @ (Face::Drawn(_) | Face::Picture(_)), t) => {
                     let mut shape = base(&id, "svg", at.0, at.1);
-                    shape["src"] = "".into();
-                    shape["markup"] = markup.into();
+                    match face {
+                        Face::Drawn(markup) => {
+                            shape["src"] = "".into();
+                            shape["markup"] = markup.into();
+                        }
+                        Face::Picture(src) => {
+                            shape["type"] = "image".into();
+                            shape["src"] = src.into();
+                            shape["alt"] = json!({ cx.locale.as_str(): "" });
+                            shape["fit"] = "fill".into();
+                        }
+                        _ => {}
+                    }
                     match t {
                         None => shape,
                         Some(t) => {
@@ -549,6 +602,8 @@ enum Face {
     Box(Vec<(&'static str, Value)>),
     /// Anything else, as SVG.
     Drawn(String),
+    /// The same, kept as a file.
+    Picture(String),
 }
 
 fn face(drawing: &Value, w: f64, h: f64) -> Face {
@@ -616,7 +671,7 @@ fn gradient(drawing: &Value, url: &str) -> Option<Value> {
     let turn: f64 = arr(g, "gradientTransform").iter().filter(|t| s(t, "type") == "rotate").filter_map(|t| t["args"][0].as_f64()).sum();
     let stops: Vec<Value> = arr(g, "children")
         .iter()
-        .filter_map(|st| Some(json!({ "color": color(s(st, "stop-color"), st["stop-opacity"].as_f64())?, "offset": round((s(st, "offset").trim_end_matches('%').parse::<f64>().ok()? / 100.0).clamp(0.0, 1.0)) })))
+        .filter_map(|st| Some(json!({ "color": color(s(st, "stop-color"), st["stop-opacity"].as_f64())?, "offset": round((s(st, "offset").trim_end_matches('%').parse::<f64>().ok().filter(|o| o.is_finite())? / 100.0).clamp(0.0, 1.0)) })))
         .collect();
     (stops.len() >= 2).then(|| json!({ "kind": "linear-gradient", "angle": (turn + 90.0).rem_euclid(360.0), "stops": stops }))
 }
@@ -727,7 +782,7 @@ impl<'a> Course<'a> {
     /// An object's words: from its styled text, or from the letters drawn.
     /// `alt` is what a screen reader is told, most often the same words.
     fn words(&mut self, t: &Value, alt: &str, w: f64, h: f64) -> Option<Words> {
-        let (paragraphs, room) = match t["vartext"]["blocks"].as_array() {
+        let (mut paragraphs, room) = match t["vartext"]["blocks"].as_array() {
             Some(blocks) => {
                 let mut all = typed(blocks, &t["vartext"]["defaultBlockStyle"]);
                 all.iter_mut().flat_map(|p| &mut p.runs).for_each(|r| r.0 = self.variables_in(&r.0));
@@ -749,6 +804,13 @@ impl<'a> Course<'a> {
                 }
             }
         };
+        let mut left = MAX_RUNS;
+        paragraphs.retain_mut(|p| {
+            p.runs.truncate(left);
+            left -= p.runs.len();
+            !p.runs.is_empty() || left > 0
+        });
+        paragraphs.truncate(MAX_RUNS);
         let looks: Vec<&(String, Look)> = paragraphs.iter().flat_map(|p| &p.runs).collect();
         // The look most of the letters have is the block's.
         let main = looks.iter().map(|(_, l)| (looks.iter().filter(|(_, o)| o == l).map(|(t, _)| t.len()).sum::<usize>(), l)).max_by_key(|(n, _)| *n)?.1.clone();
@@ -768,6 +830,15 @@ impl<'a> Course<'a> {
         }
         if list {
             html.push_str("</ul>");
+        }
+        if html.chars().count() > MAX_BLOCK_CONTENT {
+            // Without its looks it may fit whole.
+            html = plain.lines().map(|l| format!("<p>{}</p>", model::escape(l))).collect();
+            self.count("the looks of parts of very long texts");
+            if html.chars().count() > MAX_BLOCK_CONTENT {
+                html = model::escape(&model::clip(&plain, MAX_BLOCK_CONTENT / 6));
+                self.count("the end of texts longer than one object can hold");
+            }
         }
         // Where the letters are in the object says how they are aligned.
         let vertical = match (s(t, "valign"), &room) {
@@ -1629,6 +1700,42 @@ mod tests {
         assert_eq!(told(&lines, "• other words"), None);
         assert_eq!(told(&lines[..1], "Efficient of self- and more"), None);
         assert_eq!(told(&[], ""), None);
+    }
+
+    #[test]
+    fn one_drawing_shared_by_many_objects_stays_small() {
+        let path = |curves: usize| format!("M 0 0 {}", "C 1 1 2 2 3 3 ".repeat(curves));
+        let drawings = json!({ "Lib": {
+            "commandset-1": { "nodeType": "g", "children": [{ "nodeType": "path", "d": path(3_000), "fill": "#ff0000" }] },
+            "commandset-2": { "nodeType": "g", "children": [{ "nodeType": "path", "d": path(10_000), "fill": "#00ff00" }] } } });
+        let objects: Vec<Value> = (0..200).map(|i| object(&format!("o{i}"), "vectorshape", (0, 0, 50, 50), 1 + i % 2, None, json!([]))).collect();
+        let layers = json!([{ "isBaseLayer": true, "objects": objects }]);
+        // A file each, and one file that every other slide names.
+        let slides: Vec<Value> = (0..20).map(|i| json!({ "id": format!("s{i}"), "title": "S", "html5url": format!("html5/data/js/{}.js", i.min(10)) })).collect();
+        let files: Vec<(String, Vec<u8>)> = (0..=10).map(|i| (format!("html5/data/js/{i}.js"), js(&json!({ "slideLayers": layers })))).collect();
+        let (data, paths) = (js(&json!({ "scenes": [{ "slides": slides }] })), js(&drawings));
+        let mut all: Vec<(&str, &[u8])> = vec![("story.html", b""), ("html5/data/js/data.js", &data), ("html5/data/js/paths.js", &paths)];
+        all.extend(files.iter().map(|(p, b)| (p.as_str(), b.as_slice())));
+        let got = crate::import(&zip_of(&all)).unwrap();
+        let notes = got.notes.join("\n");
+        assert!(serde_json::to_vec(&got.course).unwrap().len() < super::MAX_WRITTEN);
+        assert_eq!(got.assets.len(), 1, "the long drawing is one file, however often it is used");
+        assert!(got.assets[0].bytes.starts_with(b"<svg") && got.assets[0].mime_type == "image/svg+xml");
+        assert!(notes.contains("the most a course can have (x") && notes.contains("data is missing or can't be read (x9)"), "{notes}");
+        let one = got.course.slides().next().unwrap();
+        assert!(one.base.blocks.len() >= 100, "{}", one.base.blocks.len());
+    }
+
+    #[test]
+    fn a_text_of_endless_looks_is_cut() {
+        let spans: Vec<Value> = (0..60_000).map(|i| json!({ "text": "ab ", "style": { "fontSize": 10 + i % 50, "foregroundColor": format!("#{i:06x}") } })).collect();
+        let mut o = object("a", "vectorshape", (0, 0, 50, 50), 1, None, json!([]));
+        o["textLib"] = json!([{ "vartext": { "blocks": [{ "spans": spans }] } }]);
+        let data = js(&json!({ "scenes": [{ "slides": [{ "id": "s", "title": "S", "slideLayers": [{ "isBaseLayer": true, "objects": [o] }] }] }] }));
+        let got = crate::import(&zip_of(&[("story.html", b""), ("html5/data/js/data.js", &data)])).unwrap();
+        let block = serde_json::to_value(&got.course.slides().next().unwrap().base.blocks[0]).unwrap();
+        assert!(block["content"]["en"].as_str().unwrap().starts_with("<p>ab ab "), "{block}");
+        assert!(got.notes.iter().any(|n| n.contains("the looks of parts of very long texts")), "{:?}", got.notes);
     }
 
     #[test]
