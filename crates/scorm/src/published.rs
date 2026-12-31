@@ -32,6 +32,8 @@ const MAX_LAYERS: usize = 50;
 const MAX_COURSE_OBJECTS: usize = 20_000;
 /// Bytes of one file of data: reading it takes some twenty times as much.
 const MAX_DATA: usize = 16 * 1024 * 1024;
+/// Bytes of all slides' files that are read.
+const MAX_READ: usize = 128 * 1024 * 1024;
 const MAX_TRIGGERS: usize = 200;
 const MAX_DRAWING: usize = 200_000;
 /// Actions read in one course: a group of actions can run itself.
@@ -173,6 +175,7 @@ struct Course<'a> {
     scores: BTreeMap<&'static str, Id>,
     actions_read: usize,
     objects_made: usize,
+    read: usize,
     written: usize,
     /// Slides' files already read: each is one slide's.
     files: HashSet<String>,
@@ -220,11 +223,16 @@ impl<'a> Course<'a> {
             scores: BTreeMap::new(),
             actions_read: 0,
             objects_made: 0,
+            read: 0,
             written: 0,
             files: HashSet::new(),
             pictures: HashMap::new(),
             weight: 0,
         }
+    }
+
+    fn is_full(&self) -> bool {
+        self.written > MAX_WRITTEN || self.objects_made >= MAX_COURSE_OBJECTS
     }
 
     fn count(&mut self, what: &'static str) {
@@ -290,9 +298,17 @@ impl<'a> Course<'a> {
         let id = self.slides.get(s(listed, "id")).cloned().unwrap_or_default();
         let mut out = model::content_slide(&name, &[], None);
         out["id"] = json!(id);
+        if self.is_full() || self.read > MAX_READ {
+            self.count("what is on the slides after the most an import takes");
+            return out;
+        }
+        deadline::check_now();
         // The slide's own file; a small one can be in the course's.
         let file = format!("{}{}", self.from.root, s(listed, "html5url"));
-        let own = cx.pkg.get(&file).filter(|_| self.files.insert(file.clone())).and_then(provided);
+        let own = cx.pkg.get(&file).filter(|_| self.files.insert(file.clone())).and_then(|f| {
+            self.read += f.len();
+            provided(f)
+        });
         if own.is_none() && arr(listed, "slideLayers").iter().all(|l| arr(l, "objects").is_empty()) {
             self.count("slides whose data is missing or can't be read");
             return out;
@@ -431,8 +447,8 @@ impl<'a> Course<'a> {
             if !shown.is_empty() && !shown.contains_key(id) && depth == 0 {
                 continue;
             }
-            if self.written > MAX_WRITTEN || self.objects_made >= MAX_COURSE_OBJECTS {
-                self.count("objects past the most a course can have");
+            if self.is_full() {
+                self.count("objects past the most an import takes");
                 continue;
             }
             match self.object(cx, o, here) {
@@ -1758,7 +1774,7 @@ mod tests {
         assert!(serde_json::to_vec(&got.course).unwrap().len() < super::MAX_WRITTEN);
         assert_eq!(got.assets.len(), 1, "the long drawing is one file, however often it is used");
         assert!(got.assets[0].bytes.starts_with(b"<svg") && got.assets[0].mime_type == "image/svg+xml");
-        assert!(notes.contains("the most a course can have (x") && notes.contains("data is missing or can't be read (x9)"), "{notes}");
+        assert!(notes.contains("the most an import takes (x") && notes.contains("data is missing or can't be read (x9)"), "{notes}");
         let one = got.course.slides().next().unwrap();
         assert!(one.base.blocks.len() >= 100, "{}", one.base.blocks.len());
     }
@@ -1778,7 +1794,7 @@ mod tests {
         let got = crate::import(&zip_of(&all)).unwrap();
         let made: usize = got.course.slides().map(|s| s.base.blocks.len() + s.base.layers.iter().map(|l| l.blocks.len()).sum::<usize>()).sum();
         assert!((1..=super::MAX_COURSE_OBJECTS).contains(&made), "{made}");
-        assert!(got.notes.join("\n").contains("the most a course can have (x"), "{:?}", got.notes);
+        assert!(got.notes.join("\n").contains("what is on the slides after the most an import takes (x"), "{:?}", got.notes);
     }
 
     #[test]

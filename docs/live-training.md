@@ -111,8 +111,11 @@ moves until you make teams again.
   latest. It also ends if the course is no longer shared, or if whoever started
   it may no longer publish.
 - Nothing of a session is kept. A server that restarts ends its sessions.
-- **A class behind one address**, as in an office or a school, holds a connection
-  for each learner. The server allows 64 for one address unless you raise
-  `SCORMCRAFT_MAX_CONNECTIONS_PER_IP`.
+- **A class behind one address**, as in an office or a school, needs more
+  connections than the server allows. A learner's browser opens up to seven while
+  the course loads, and keeps one. The server takes 64 from one address, enough for
+  about nine who join at the same moment; others may not get in. Set
+  `SCORMCRAFT_MAX_CONNECTIONS_PER_IP` to seven for each learner: 210 for a class of
+  30. For more than 70 learners, raise `SCORMCRAFT_MAX_CONNECTIONS` (512) as well.
 - **Behind a proxy**, WebSockets must be let through for `/play/` as well as
   for `/api/`.

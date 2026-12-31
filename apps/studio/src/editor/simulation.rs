@@ -477,7 +477,9 @@ mod record {
 
     /// It stops by itself this long after the last click, so that an author who
     /// forgot about it isn't recorded.
-    const FORGOTTEN: std::time::Duration = std::time::Duration::from_secs(5 * 60);
+    fn is_forgotten(since: std::time::Duration) -> bool {
+        since > std::time::Duration::from_secs(5 * 60)
+    }
 
     /// Work that waits for the system, off the window's thread.
     async fn away<T: Send + 'static>(work: impl FnOnce() -> Result<T, String> + Send + 'static) -> Result<T, String> {
@@ -510,7 +512,7 @@ mod record {
                     if r.clicks() != last.0 {
                         last = (r.clicks(), std::time::Instant::now());
                     }
-                    if window.is_focused() || r.ended() || r.clicks() >= MAX_CLICKS || last.1.elapsed() > FORGOTTEN {
+                    if window.is_focused() || r.ended() || r.clicks() >= MAX_CLICKS || is_forgotten(last.1.elapsed()) {
                         break;
                     }
                 }

@@ -42,18 +42,20 @@ Not in the course's page. A course may come from someone else, so its scripts
 run in a worker, in a sandboxed frame with an origin of its own. There is no
 `document` and no `window`, and scripts can't reach the page, the LMS, cookies,
 storage, files or the internet. They can only make the calls above, and the
-player checks each. A script that keeps its thread busy for five seconds without
-a pause, or for most of half a minute with short ones, is stopped; after the
-third time, no more scripts run until the course is opened again. Short bursts
-of work and memory aren't measured: like any web page, a course can use the
-computer while it is open. Scripts may make 500 calls a second, a text they set may have
+player checks each. A script is stopped when it keeps its thread busy for five
+seconds without a pause, or when it is too busy to answer the player within a
+moment for more than half of the last 30 seconds. After the third time, no more
+scripts run until the course is opened again. Very short bursts of work, and
+memory, aren't measured: like any web page, a course can use the computer while
+it is open. Scripts may make 500 calls a second, a text they set may have
 5,000 characters, and scripts that set each other off by way of triggers are
 stopped after 50 rounds in a second.
 
 In a course that knows the learner's name, variables are not filled in in the
 addresses of links, so a click doesn't send the name to another site. The name
 is still not a secret from the course: it can do something else for each name,
-such as show a picture from another site, which then learns which one it was.
+such as show a picture from another site, which then learns which one it was, or
+keep the name in a variable of its own, which is saved with the learner's place.
 Open courses from people you don't trust without giving them the learner's name.
 
 That also means a script written to change the page (`document.querySelector`)

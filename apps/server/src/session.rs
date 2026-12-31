@@ -388,9 +388,16 @@ mod tests {
         }
         assert!(all.start(tenant.clone(), Id::new(), user).is_err());
 
+        for n in MAX_EACH..MAX_TENANT {
+            assert!(all.start(tenant.clone(), Id::new(), Id::new()).is_ok(), "{n}");
+        }
+        assert!(all.start(tenant, Id::new(), Id::new()).is_err(), "as many as one organisation may have");
+        let other = all.start(Id::new(), Id::new(), Id::new()).unwrap();
+        all.stop(&other.code);
+
         let (seat, _rx) = all.open(&i.code, Role::Trainer).unwrap();
         assert!(seat.receive("{}").is_err());
         assert_eq!(seat.receive(r#"{"type":"end"}"#).unwrap_err().0, close::OVER);
-        assert!(all.at(&token).is_none() && all.at(&i.code).is_none() && all.all().trainers.len() == MAX_EACH - 1);
+        assert!(all.at(&token).is_none() && all.at(&i.code).is_none() && all.all().trainers.len() == MAX_TENANT - 1);
     }
 }

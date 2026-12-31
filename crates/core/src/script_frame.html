@@ -89,7 +89,7 @@
 (() => {
   // How many seconds a script may keep the worker busy, how often that may
   // happen, and what may be asked in a second.
-  const LONGEST = 5, LATE = 250, WINDOW = 30, MOST_LATE = 15, CHANCES = 3, MOST = 500, MOST_TEXT = 1e6, MOST_MESSAGES = 5000;
+  const LONGEST = 5, LATE = 75, WINDOW = 30, MOST_LATE = 15, CHANCES = 3, MOST = 500, MOST_TEXT = 1e6, MOST_MESSAGES = 5000;
   const NAME = 200, TEXT = 5000, PART = 50;
   const player = window.parent;
   const say = (m) => player.postMessage(JSON.stringify(m), '*');
@@ -146,7 +146,7 @@
       const m = read(e.data);
       if (!m || messages > MOST_MESSAGES) { end('a script did something it may not, and was stopped'); return; }
       if (m.pong) {
-        if (m.pong === ping) { ping = ''; if (performance.now() - pinged > LATE) busy[busy.length - 1] = true; }
+        if (m.pong === ping) { ping = ''; if (performance.now() - pinged > LATE && !document.hidden) busy[busy.length - 1] = true; }
         return;
       }
       const held = asked > MOST || text > MOST_TEXT;
@@ -161,7 +161,8 @@
   // counted, not read off a clock: a computer that slept is not a stuck script.
   setInterval(() => {
     if (!worker) return;
-    busy.push(!!ping);
+    // In a page nobody sees, answers are late for other reasons.
+    busy.push(!!ping && !document.hidden);
     if (busy.length > WINDOW) busy.shift();
     if (busy.filter(Boolean).length > MOST_LATE) { end('a script kept the computer too busy, and was stopped'); return; }
     if (!ping) {
