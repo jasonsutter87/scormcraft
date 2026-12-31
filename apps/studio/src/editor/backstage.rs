@@ -97,6 +97,7 @@ pub fn Backstage() -> Element {
                         }
                         if cfg!(feature = "desktop") {
                             div { class: "backstage-card", crate::VoiceSettings {} }
+                            div { class: "backstage-card", crate::ListenerSettings {} }
                             div { class: "backstage-card",
                                 h2 { {tr("AI assistants")} }
                                 p { class: "studio-muted", {tr("Let an assistant such as Claude build and change your courses in this app.")} }

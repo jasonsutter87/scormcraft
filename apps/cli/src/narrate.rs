@@ -88,19 +88,32 @@ pub fn package(course: &Course, files: &[(String, Vec<u8>)]) -> Result<Vec<u8>, 
 /// Download the speech model into `dir`, for [`run`] and for a server's
 /// `SCORMCRAFT_KOKORO_DIR`.
 pub fn download_voices(dir: &str) -> Result<(), String> {
+    fetch(scormcraft_tts::download::Pack::Voices, dir)?;
+    say(&format!("the voices are in {dir}"));
+    Ok(())
+}
+
+/// Download a Whisper model into `dir`, for a server's
+/// `SCORMCRAFT_WHISPER_DIR`.
+pub fn download_listener(dir: &str, quick: bool) -> Result<(), String> {
+    use scormcraft_tts::download::Pack;
+    fetch(if quick { Pack::ListenQuick } else { Pack::ListenWell }, dir)?;
+    say(&format!("the model is in {dir}"));
+    Ok(())
+}
+
+fn fetch(pack: scormcraft_tts::download::Pack, dir: &str) -> Result<(), String> {
     use scormcraft_tts::download;
-    let total = download::total_bytes() / 1_000_000;
+    let total = download::total_bytes(pack) / 1_000_000;
     let mut last = u64::MAX;
-    download::download(Path::new(dir), &std::sync::atomic::AtomicBool::new(false), &mut |done| {
+    download::download(pack, Path::new(dir), &std::sync::atomic::AtomicBool::new(false), &mut |done| {
         let mb = done / 1_000_000;
         if mb / 10 != last / 10 {
             say(&format!("{mb} of {total} MB"));
             last = mb;
         }
     })
-    .map_err(|e| e.to_string())?;
-    say(&format!("the voices are in {dir}"));
-    Ok(())
+    .map_err(|e| e.to_string())
 }
 
 /// Narrate the course at `course_path` from the script at `script_path`,

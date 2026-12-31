@@ -127,15 +127,136 @@ fn push_trimmed(out: &mut Vec<String>, s: &mut String) {
     s.clear();
 }
 
-/// Cues for sentences already timed by the speech engine, in ms.
-pub fn cues_from_timed<'a>(timed: impl IntoIterator<Item = (&'a str, f64, f64)>) -> Vec<CaptionCue> {
-    let mut cues: Vec<CaptionCue> = timed
-        .into_iter()
-        .filter(|(t, s, e)| !t.trim().is_empty() && e > s)
-        .map(|(text, start, end)| CaptionCue { id: Id::new(), start, end, text: text.trim().to_owned() })
-        .collect();
-    sort(&mut cues);
+/// Words and when they are said, in ms.
+type Timed = (String, f64, f64);
+
+/// Whether a letter is written without spaces between words, and wide.
+fn is_wide(c: char) -> bool {
+    matches!(c, '\u{0e00}'..='\u{0eff}' | '\u{1100}'..='\u{11ff}' | '\u{2e80}'..='\u{9fff}' | '\u{f900}'..='\u{faff}' | '\u{ff00}'..='\u{ffef}' | '\u{20000}'..='\u{3ffff}')
+}
+
+fn width(s: &str) -> usize {
+    s.chars().map(|c| if is_wide(c) { 2 } else { 1 }).sum()
+}
+
+fn join(a: &mut String, b: &str) {
+    let tight = a.chars().last().is_some_and(is_wide) && b.chars().next().is_some_and(is_wide);
+    if !a.is_empty() && !b.is_empty() && !tight {
+        a.push(' ');
+    }
+    a.push_str(b);
+}
+
+/// Cues out of timed words from anywhere: in order, inside the recording,
+/// none overlapping. Words left with less than [`MIN_CUE_MS`] join the cue
+/// before them, or else the one after, so nothing said goes missing.
+fn tidy(timed: impl IntoIterator<Item = Timed>, duration: f64) -> Vec<CaptionCue> {
+    let mut timed: Vec<Timed> = timed.into_iter().filter(|(t, s, e)| !t.trim().is_empty() && e > s && *s < duration).collect();
+    timed.sort_by(|a, b| a.1.total_cmp(&b.1));
+    let mut cues: Vec<CaptionCue> = Vec::new();
+    // Too short, with nothing before it.
+    let mut waiting: Option<Timed> = None;
+    for (text, start, end) in timed {
+        let (text, end) = (text.trim(), end.min(duration));
+        let mut start = start.max(cues.last().map_or(0.0, |c| c.end));
+        let mut words = String::new();
+        if let Some((w, s, _)) = waiting.take() {
+            words = w;
+            start = start.min(s);
+        }
+        join(&mut words, text);
+        if end - start >= MIN_CUE_MS {
+            cues.push(CaptionCue { id: Id::new(), start, end, text: words });
+        } else if let Some(c) = cues.last_mut() {
+            if c.text != words {
+                join(&mut c.text, &words);
+            }
+            c.end = c.end.max(end);
+        } else {
+            waiting = Some((words, start, end));
+        }
+    }
+    if let Some((text, start, _)) = waiting {
+        // All there is: give it the time it needs, if the recording has it.
+        let end = (start + MIN_CUE_MS).min(duration);
+        let start = (end - MIN_CUE_MS).max(0.0);
+        if end - start >= MIN_CUE_MS {
+            cues.push(CaptionCue { id: Id::new(), start, end, text });
+        }
+    }
     cues
+}
+
+/// Cues for sentences already timed by the speech engine.
+pub fn cues_from_timed(timed: impl IntoIterator<Item = Timed>, duration: f64) -> Vec<CaptionCue> {
+    tidy(timed, duration)
+}
+
+/// The widest a heard subtitle gets: two lines of 42 letters.
+const MAX_WIDTH: usize = 84;
+/// Lines further apart than this, in ms, are never one sentence.
+const SAME_BREATH_MS: f64 = 400.0;
+
+fn ends_sentence(s: &str) -> bool {
+    s.trim_end_matches(['"', '\'', '”', '’', ')', '»', '」']).ends_with(['.', '!', '?', '…', '。', '！', '？', '؟', '।'])
+}
+
+/// Cues for what was heard in a recording. The listener breaks its lines
+/// anywhere, so a sentence is put together first and then, if it is long,
+/// split at a good place, sharing out its time by length.
+pub fn cues_from_heard(lines: Vec<Timed>, duration: f64) -> Vec<CaptionCue> {
+    let mut whole: Vec<CaptionCue> = Vec::new();
+    for c in tidy(lines, duration) {
+        match whole.last_mut().filter(|p| !ends_sentence(&p.text) && c.start - p.end < SAME_BREATH_MS && width(&p.text) < 3 * MAX_WIDTH) {
+            Some(p) => {
+                join(&mut p.text, &c.text);
+                p.end = c.end;
+            }
+            None => whole.push(c),
+        }
+    }
+    let mut out = Vec::new();
+    for c in whole {
+        split(c, &mut out);
+    }
+    out
+}
+
+fn split(cue: CaptionCue, out: &mut Vec<CaptionCue>) {
+    let all = width(&cue.text);
+    let length = cue.end - cue.start;
+    if all <= MAX_WIDTH || length < 2.0 * MIN_CUE_MS {
+        return out.push(cue);
+    }
+    // Near the middle, but rather after a sentence or a comma.
+    let mut best: Option<(f64, usize)> = None;
+    let mut seen = 0;
+    let mut chars = cue.text.char_indices().peekable();
+    while let Some((at, c)) = chars.next() {
+        seen += if is_wide(c) { 2 } else { 1 };
+        let Some((next_at, next)) = chars.peek().copied() else { break };
+        let stop = matches!(next, '。' | '，' | '、' | '！' | '？' | '」' | '）' | '・' | 'ー');
+        if !(next.is_whitespace() || (is_wide(c) && is_wide(next) && !stop)) {
+            continue;
+        }
+        let bonus = if ends_sentence(&cue.text[..at + c.len_utf8()]) {
+            0.3
+        } else if matches!(c, ',' | ';' | ':' | '，' | '、' | '；' | '،') {
+            0.2
+        } else {
+            0.0
+        };
+        let cost = (seen as f64 / all as f64 - 0.5).abs() - bonus;
+        let share = length * seen as f64 / all as f64;
+        if share >= MIN_CUE_MS && length - share >= MIN_CUE_MS && best.is_none_or(|(b, _)| cost < b) {
+            best = Some((cost, next_at));
+        }
+    }
+    let Some((_, at)) = best else { return out.push(cue) };
+    let (a, b) = cue.text.split_at(at);
+    let middle = cue.start + length * width(a) as f64 / all as f64;
+    split(CaptionCue { id: Id::new(), start: cue.start, end: middle, text: a.trim().to_owned() }, out);
+    split(CaptionCue { id: Id::new(), start: middle, end: cue.end, text: b.trim().to_owned() }, out);
 }
 
 /// Cues for a script read aloud in a recording: one per sentence, sharing
@@ -237,8 +358,8 @@ fn plain(line: &str) -> String {
     out.trim().to_owned()
 }
 
-/// Read an SRT or WebVTT file. Cues it can't read are skipped; overlapping
-/// ones are trimmed to start when the one before ends.
+/// Read an SRT or WebVTT file. Cues it can't read, and those after the end
+/// of the recording, are skipped; the rest are made to fit ([`tidy`]).
 pub fn parse_subtitles(text: &str, duration: f64) -> Vec<CaptionCue> {
     let text = text.trim_start_matches('\u{feff}').replace("\r\n", "\n");
     let webvtt = text.split_whitespace().next() == Some("WEBVTT");
@@ -257,20 +378,10 @@ pub fn parse_subtitles(text: &str, duration: f64) -> Vec<CaptionCue> {
                 // Strip real tags first. Decode &amp; last so &amp;lt; stays literal &lt;.
                 text = text.replace("&lt;", "<").replace("&gt;", ">").replace("&amp;", "&");
             }
-            cues.push(CaptionCue { id: Id::new(), start, end: end.min(duration), text });
+            cues.push((text, start, end));
         }
     }
-    sort(&mut cues);
-    let mut last_end = 0.0;
-    cues.retain_mut(|c| {
-        c.start = c.start.max(last_end);
-        let keep = c.end - c.start >= MIN_CUE_MS;
-        if keep {
-            last_end = c.end;
-        }
-        keep
-    });
-    cues
+    tidy(cues, duration)
 }
 
 /// `ms` for people: `1:05.3`.
@@ -334,8 +445,57 @@ mod tests {
 
     #[test]
     fn timed_sentences_become_cues_in_order() {
-        let cues = cues_from_timed([("Two.", 1200.0, 2000.0), ("One.", 0.0, 1000.0), (" ", 2000.0, 2500.0), ("Bad.", 3000.0, 3000.0)]);
-        assert_eq!(cues.iter().map(|c| c.text.as_str()).collect::<Vec<_>>(), ["One.", "Two."]);
+        let cues = cues_from_timed(timed(&[("Two.", 1200.0, 2000.0), ("One.", 0.0, 1000.0), (" ", 2000.0, 2500.0), ("Bad.", 3000.0, 3000.0)]), 9000.0);
+        assert_eq!(texts(&cues), ["One.", "Two."]);
+    }
+
+    fn timed(lines: &[(&str, f64, f64)]) -> Vec<Timed> {
+        lines.iter().map(|(t, s, e)| (t.to_string(), *s, *e)).collect()
+    }
+
+    fn texts(cues: &[CaptionCue]) -> Vec<&str> {
+        cues.iter().map(|c| c.text.as_str()).collect()
+    }
+
+    #[test]
+    fn heard_lines_fit_the_recording_and_no_word_goes_missing() {
+        // The recogniser runs past a 5 s recording, and over the line before.
+        let cues = cues_from_heard(timed(&[("One.", 0.0, 2000.0), ("Two.", 1900.0, 5200.0)]), 5000.0);
+        assert_eq!(spans(&cues), [(0.0, 2000.0), (2000.0, 5000.0)]);
+        // Written to a file and read back, they stay.
+        for file in [to_srt(&cues), to_vtt(&cues)] {
+            assert_eq!(spans(&parse_subtitles(&file, 5000.0)), spans(&cues));
+        }
+        // Only 150 ms left for the second: its words join the first.
+        let cues = cues_from_heard(timed(&[("One.", 0.0, 2000.0), ("Two.", 1900.0, 2150.0)]), 5000.0);
+        assert_eq!((texts(&cues), spans(&cues)), (vec!["One. Two."], vec![(0.0, 2150.0)]));
+        // At the start there is only the one after.
+        let cues = cues_from_heard(timed(&[("Oh.", 0.0, 100.0), ("Hello.", 100.0, 1000.0)]), 5000.0);
+        assert_eq!((texts(&cues), spans(&cues)), (vec!["Oh. Hello."], vec![(0.0, 1000.0)]));
+        let cues = cues_from_heard(timed(&[("Oh.", 4950.0, 5000.0)]), 5000.0);
+        assert_eq!(spans(&cues), [(4800.0, 5000.0)]);
+        assert!(cues_from_heard(vec![], 5000.0).is_empty());
+    }
+
+    #[test]
+    fn heard_sentences_are_put_together_and_long_ones_split_well() {
+        let cues = cues_from_heard(
+            timed(&[
+                ("Welcome.", 0.0, 1000.0),
+                ("In the next 10 minutes, you will learn how to spot a hazard, who to call, and where to", 1000.0, 7000.0),
+                ("meet outside.", 7000.0, 8000.0),
+                ("Next", 9000.0, 10_000.0),
+            ]),
+            10_000.0,
+        );
+        assert_eq!(texts(&cues), ["Welcome.", "In the next 10 minutes, you will learn how to spot a hazard,", "who to call, and where to meet outside.", "Next"]);
+        assert!(cues.windows(2).all(|w| w[0].end <= w[1].start) && cues[1].end == cues[2].start);
+        assert_eq!((cues[1].start, cues[2].end), (1000.0, 8000.0));
+        // No spaces to split at.
+        let long = "消防安全コースへようこそ".repeat(8);
+        let cues = cues_from_heard(timed(&[(&long, 0.0, 9000.0)]), 9000.0);
+        assert!(cues.len() > 1 && cues.iter().all(|c| width(&c.text) <= MAX_WIDTH));
+        assert_eq!(texts(&cues).concat(), long);
     }
 
     /// Speech with silences at 0-300, 1900-2300 and 4100-4500 ms of 5 s.

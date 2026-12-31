@@ -287,7 +287,7 @@ fn list_voices(dir: &Path) -> Result<BTreeMap<String, VoiceInfo>, TtsError> {
 }
 
 /// ONNX Runtime allows one environment per process, so loads share it.
-fn environment() -> Result<&'static Environment, TtsError> {
+pub(crate) fn environment() -> Result<&'static Environment, TtsError> {
     static ENV: OnceLock<Result<Environment, String>> = OnceLock::new();
     ENV.get_or_init(|| ort::environment::init().with_name("scormcraft-tts").build().map_err(|e| e.to_string()))
         .as_ref()

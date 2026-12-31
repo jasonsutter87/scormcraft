@@ -383,6 +383,27 @@ pub struct VoiceoverResponse {
     pub sentences: Vec<VoiceoverSentence>,
 }
 
+/// Whether the server can write down what is said in a recording.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenInfo {
+    pub available: bool,
+}
+
+/// Samples a second in the sound sent to be listened to: 16-bit, one channel.
+pub const LISTEN_RATE: u32 = 16_000;
+/// Most seconds of sound in one request. A longer recording is sent in parts.
+pub const LISTEN_SECONDS: u32 = 30;
+
+/// What was heard in one part of a recording, in ms from the part's start.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ListenResponse {
+    pub lines: Vec<VoiceoverSentence>,
+    /// How far it got: the next part starts here.
+    pub until_ms: u64,
+}
+
 // ---------------------------------------------------------------------------
 // Review
 // ---------------------------------------------------------------------------

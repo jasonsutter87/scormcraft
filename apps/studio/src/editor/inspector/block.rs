@@ -851,6 +851,9 @@ fn KindPanel(block: Block, locale: String) -> Element {
         },
         BlockKind::Video { src, .. } | BlockKind::Audio { src, .. } => rsx! {
             {media_section(doc, &block, src)}
+            if super::captions::can_have(&block) {
+                super::captions::VideoSubtitles { key: "{block.id()} {src} {locale}", block: block.clone(), locale: locale.clone() }
+            }
             if super::panorama::can_be(&block) {
                 super::panorama::PanoramaSection { block: block.clone() }
             }

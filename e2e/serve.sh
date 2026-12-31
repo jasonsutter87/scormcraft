@@ -19,6 +19,7 @@ SCORMCRAFT_MEDIA_DIR="$DATA/media" \
 SCORMCRAFT_IMPORTS_PER_MINUTE=1000 \
 SCORMCRAFT_LTI_PRIVATE=1 \
 SCORMCRAFT_KOKORO_DIR=models/kokoro \
+SCORMCRAFT_WHISPER_DIR=${E2E_WHISPER_DIR:-models/whisper} \
 SCORMCRAFT_PLAYER_DIR=${E2E_PLAYER_DIR:-target/dx/scormcraft-player-web/release/web/public} \
 SCORMCRAFT_STUDIO_DIR=${E2E_STUDIO_DIR:-target/dx/scormcraft-studio/release/web/public} \
 exec ${E2E_SERVER:-target/release/scormcraft-server}

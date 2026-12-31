@@ -9,7 +9,7 @@ use crate::http::{Req, Resp};
 use crate::trf;
 use scormcraft_api::{
     AddMemberRequest, CourseApprovals, ReactionInfo, ReviewQueueItem, RevisionDiff, SetApprovalRequest, SetReactionRequest, AssetInfo, ChangePasswordRequest, UpdateAccountRequest, AssetUsage, RevisionInfo, CancelInvitationRequest, CommentCountsInfo, MembersInfo, CommentInfo, CourseResponse, CourseSummary, CreateReviewLinkRequest, ErrorBody,
-    GenerateVoiceoverRequest, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
+    GenerateVoiceoverRequest, ListenInfo, ListenResponse, ImportResponse, LoginRequest, Me, NewCommentRequest, Page, RenewReviewLinkRequest, ReviewLinkCreated,
     ReviewLinkInfo, ReviewSession, SessionResponse, SetResolvedRequest, SignupRequest, ThemePackResponse, UpdateCourseRequest,
     VoiceoverResponse, VoicesResponse, API_PREFIX, CSRF_HEADER, MAX_PAGE_SIZE, REVIEW_PATH,
 };
@@ -279,6 +279,15 @@ pub async fn voices(tenant: &Id) -> ApiResult<VoicesResponse> {
 /// as an asset.
 pub async fn generate_voiceover(tenant: &Id, req: &GenerateVoiceoverRequest) -> ApiResult<VoiceoverResponse> {
     send_json("POST", format!("{API_PREFIX}/tenants/{tenant}/voiceover/generate"), req).await
+}
+
+pub async fn listen_info(tenant: &Id) -> ApiResult<ListenInfo> {
+    get(&format!("{API_PREFIX}/tenants/{tenant}/voiceover/listen")).await
+}
+
+/// What is said in a part of a recording, spoken in `language`.
+pub async fn listen(tenant: &Id, language: &str, last: bool, pcm: Vec<u8>) -> ApiResult<ListenResponse> {
+    finish(req("POST", format!("{API_PREFIX}/tenants/{tenant}/voiceover/listen?language={language}&last={last}")).header("content-type", "application/octet-stream").body(pcm)).await
 }
 
 // Review, for members.
