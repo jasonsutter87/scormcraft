@@ -59,6 +59,22 @@ pub(crate) struct Ctx<'a> {
 }
 
 impl<'a> Ctx<'a> {
+    pub(crate) fn new(pkg: &'a Package, manifest: &'a Manifest) -> Self {
+        Ctx {
+            pkg,
+            manifest,
+            locale: model::locale_or_en(manifest.language.as_deref().unwrap_or("")),
+            assets: AssetSink::default(),
+            notes: manifest.notes.clone().into(),
+            pools: Vec::new(),
+            has_quiz: false,
+            parsed: Vec::new(),
+            parses: 0,
+            work: 0,
+            work_said: false,
+        }
+    }
+
     #[cfg(test)]
     pub(crate) fn for_tests(pkg: &'a Package, manifest: &'a Manifest) -> Self {
         Ctx { pkg, manifest, locale: "en".into(), assets: AssetSink::default(), notes: Notes::default(), pools: Vec::new(), has_quiz: false, parsed: Vec::new(), parses: 0, work: 0, work_said: false }
@@ -66,20 +82,7 @@ impl<'a> Ctx<'a> {
 }
 
 pub fn build(pkg: &Package, manifest: &Manifest) -> Result<Built, ImportError> {
-    let locale = model::locale_or_en(manifest.language.as_deref().unwrap_or(""));
-    let mut cx = Ctx {
-        pkg,
-        manifest,
-        locale,
-        assets: AssetSink::default(),
-        notes: manifest.notes.clone().into(),
-        pools: Vec::new(),
-        has_quiz: false,
-        parsed: Vec::new(),
-        parses: 0,
-        work: 0,
-        work_said: false,
-    };
+    let mut cx = Ctx::new(pkg, manifest);
     let course_title = manifest.title.clone().unwrap_or_default();
 
     let mut scenes: Vec<Value> = Vec::new();
