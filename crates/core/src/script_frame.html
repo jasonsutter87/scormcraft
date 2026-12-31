@@ -1,0 +1,122 @@
+<!doctype html>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; base-uri 'none'; form-action 'none'">
+<title>Scripts</title>
+<!--
+  Where a course's JavaScript runs. This page is in a frame with an origin of
+  its own, which can't reach the player, its storage or the network. The
+  scripts run in a worker inside it, on a thread of their own: one that never
+  ends is stopped, and the course goes on.
+
+  The player says: { at, course, world, run: [{ where, code }] }
+  This page says: "ready", { at, calls: [...] } or { problem }, as JSON.
+-->
+<script type="text/plain" id="worker">
+(() => {
+  const post = self.postMessage.bind(self);
+  const has = (o, k) => Object.prototype.hasOwnProperty.call(o, k);
+  const run = self.eval;
+  let world = { slide: '', variables: {}, objects: {} };
+  let at = '';
+  let calls = [];
+  const flush = () => { const c = calls; calls = []; if (c.length) post({ at, calls: c }); };
+  const call = (c) => { if (calls.push(c) === 1) Promise.resolve().then(flush); };
+  const known = (what, all, name) => { if (!has(all, name)) throw new Error(`there is no ${what} "${name}"`); };
+  const course = Object.freeze({
+    get slide() { return world.slide; },
+    get(name) { known('variable', world.variables, name); return world.variables[name]; },
+    set(name, value) {
+      known('variable', world.variables, name);
+      if (typeof value !== typeof world.variables[name] || (typeof value === 'number' && !Number.isFinite(value))) {
+        throw new Error(`"${name}" holds a ${typeof world.variables[name]}, and was given ${typeof value === 'number' ? value : `a ${typeof value}`}`);
+      }
+      world.variables[name] = value;
+      call({ do: 'set', name, value });
+    },
+    state(object) { known('object', world.objects, object); return world.objects[object]; },
+    setState(object, state) {
+      known('object', world.objects, object);
+      world.objects[object] = String(state);
+      call({ do: 'state', object, state: String(state) });
+    },
+    show(object) { course.setState(object, 'normal'); },
+    hide(object) { course.setState(object, 'hidden'); },
+    showLayer(layer) { call({ do: 'showLayer', layer: String(layer) }); },
+    hideLayer(layer) { call({ do: 'hideLayer', layer: String(layer) }); },
+    goTo(slide) { call({ do: 'goTo', slide: String(slide) }); },
+    next() { call({ do: 'next' }); },
+    previous() { call({ do: 'previous' }); },
+    lockNext() { call({ do: 'lock' }); },
+    unlockNext() { call({ do: 'unlock' }); },
+  });
+  const give = (name, value) => Object.defineProperty(self, name, { value, enumerable: true });
+  give('course', course);
+  // Scripts written for Storyline.
+  const player = Object.freeze({
+    GetVar: (name) => (has(world.variables, name) ? world.variables[name] : undefined),
+    SetVar: (name, value) => course.set(name, value),
+  });
+  give('GetPlayer', () => player);
+  const said = (e) => String((e && e.message) || e).slice(0, 300);
+  self.addEventListener('unhandledrejection', (e) => post({ problem: said(e.reason) }));
+  self.addEventListener('error', (e) => { e.preventDefault(); post({ problem: said(e) }); });
+  self.addEventListener('message', (e) => {
+    const m = e.data;
+    world = m.world;
+    at = m.at;
+    for (const { where, code } of m.run) {
+      try { run(code); } catch (x) { post({ problem: `${where}: ${said(x)}` }); }
+    }
+    flush();
+    post({ done: m.n });
+  });
+})();
+</script>
+<script>
+(() => {
+  // How long scripts may take at a time, and how much they may ask in a second.
+  const LONGEST = 5000, MOST = 500;
+  const player = window.parent;
+  const say = (m) => player.postMessage(JSON.stringify(m), '*');
+  const url = URL.createObjectURL(new Blob([document.getElementById('worker').textContent], { type: 'text/javascript' }));
+  let worker, n = 0, first = '', timer = 0, waiting = 0, second = 0, asked = 0;
+  const start = () => {
+    worker = new Worker(url);
+    worker.onmessage = (e) => {
+      const m = e.data || {};
+      if (typeof m.done === 'number') {
+        if (m.done === waiting) { clearTimeout(timer); waiting = 0; }
+        return;
+      }
+      const now = Math.floor(performance.now() / 1000);
+      if (now !== second) { second = now; asked = 0; }
+      asked += Array.isArray(m.calls) ? m.calls.length : 1;
+      if (asked <= MOST) say(m);
+      else if (asked - (m.calls || [0]).length <= MOST) say({ problem: 'a script asked for too much at once, and was held back' });
+    };
+    worker.onerror = (e) => { e.preventDefault(); say({ problem: String(e.message || 'a script failed').slice(0, 300) }); };
+  };
+  const send = (m) => {
+    waiting = ++n;
+    worker.postMessage({ ...m, n });
+    clearTimeout(timer);
+    timer = setTimeout(() => {
+      worker.terminate();
+      waiting = 0;
+      say({ problem: 'a script took too long, and was stopped' });
+      start();
+      // The course's own functions, for what comes next.
+      if (first && !m.run.some((r) => r.code === first)) send({ ...m, run: [{ where: 'Course', code: first }] });
+    }, LONGEST);
+  };
+  window.addEventListener('message', (e) => {
+    if (e.source !== player) return;
+    let m;
+    try { m = JSON.parse(e.data); } catch { return; }
+    if (typeof m.course === 'string') first = m.course;
+    send({ at: m.at, world: m.world, run: m.run });
+  });
+  start();
+  say('ready');
+})();
+</script>

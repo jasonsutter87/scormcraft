@@ -60,6 +60,7 @@ use scormcraft_core::{Id, LocaleKey, MediaSrc};
 use serde::{Deserialize, Serialize};
 
 use crate::guard;
+use crate::script::{action, Call, World, MAX_CALLS};
 use crate::grade::{grade_freeform, grade_question, Answer, Grade, GradeError};
 use crate::learner::Learner;
 use crate::interact::{builtin_action, clicked_state, shown_state, Pointer};
@@ -147,6 +148,9 @@ pub enum Input {
     /// The learner jumped to a time on the slide's timeline, in ms (a
     /// transcript line, the seekbar).
     Seek { ms: f64 },
+    /// What the course's JavaScript asks for, which it was run for on `slide_id`.
+    /// Nothing happens when the learner has left that slide, but for variables.
+    Script { slide_id: Id, calls: Vec<Call> },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -214,6 +218,10 @@ pub enum Effect {
     /// One input ran [`MAX_CHAIN_ACTIONS`] trigger actions and the chain was
     /// stopped. The slide is the one whose triggers were running.
     TriggerLimit { slide_id: Id },
+    /// The host runs this in the sandbox of the course's scripts.
+    RunJavaScript { code: String },
+    /// A script asked for something that can't be done.
+    ScriptProblem { message: String },
 }
 
 // ---------------------------------------------------------------------------
@@ -857,6 +865,7 @@ impl Player {
                 }
             }
             Input::Click { block_id } => self.click(block_id, &mut fx, &mut queue),
+            Input::Script { slide_id, calls } => self.script(&slide_id, &calls, &mut fx, &mut queue),
             Input::Hover { block_id } => {
                 self.set_pointer(&block_id, Some(Pointer::Over), &mut fx, &mut queue);
                 queue.push_back((TriggerEvent::Hover { target_id: block_id }, 0));
@@ -963,6 +972,34 @@ impl Player {
             }
             Some(Err(reason)) => fx.push(Effect::Refused { reason }),
             None => {}
+        }
+    }
+
+    /// Do what a script asks, one call after the other, until it leaves the slide.
+    fn script(&mut self, from: &Id, calls: &[Call], fx: &mut Vec<Effect>, queue: &mut Queue) {
+        let course = Arc::clone(&self.course);
+        for call in calls.iter().take(MAX_CALLS) {
+            let slide = self.current_slide();
+            if slide.id() != from && !matches!(call, Call::Set { .. }) {
+                continue;
+            }
+            match action(call, &course, slide) {
+                Ok(a) => {
+                    self.act(&a, 0, fx, queue);
+                    self.run_triggers(queue, fx);
+                }
+                Err(message) => fx.push(Effect::ScriptProblem { message }),
+            }
+        }
+    }
+
+    /// The course as its scripts see it now.
+    pub fn script_world(&self) -> World {
+        let slide = self.current_slide();
+        World {
+            slide: slide.base.name.clone(),
+            variables: self.course.variables.iter().filter_map(|v| Some((v.name.clone(), self.state.variables.get(&v.id)?.clone()))).collect(),
+            objects: slide.all_blocks().into_iter().filter_map(|b| Some((b.base.name.clone()?, self.block_state(b).to_owned()))).collect(),
         }
     }
 
@@ -1794,6 +1831,7 @@ impl Player {
                 self.update_status(fx);
             }
             TriggerAction::ExitCourse => fx.push(Effect::ExitCourse),
+            TriggerAction::RunJavaScript { code } => fx.push(Effect::RunJavaScript { code: code.clone() }),
             TriggerAction::PlayMedia { object_id } => fx.push(Effect::PlayMedia { block_id: object_id.clone() }),
             TriggerAction::PauseMedia { object_id } => fx.push(Effect::PauseMedia { block_id: object_id.clone() }),
             TriggerAction::PauseTimeline => self.set_paused(true, fx),

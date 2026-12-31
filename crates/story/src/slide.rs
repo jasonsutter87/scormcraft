@@ -333,6 +333,7 @@ fn base(id: Id, name: String) -> SlideBase {
         scroll: None,
         scroll_height: None,
         grid_config: None,
+        script: None,
     }
 }
 

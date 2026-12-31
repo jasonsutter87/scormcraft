@@ -107,6 +107,9 @@ fn MoreMenu() -> Element {
             MenuItem { icon: "notes", label: if (ui.notes)() { tr("Hide notes") } else { tr("Show notes") }, onclick: move |_| ui.toggle(crate::editor::dock::PanelId::Notes) }
             if !interface::simple() {
                 MenuItem { icon: "variable", label: tr("Variables…"), onclick: move |_| ui.variables_dialog.set(true) }
+                if !crate::editor::interface::simple() {
+                    MenuItem { icon: "trigger", label: tr("JavaScript…"), onclick: move |_| ui.scripts_dialog.set(true) }
+                }
                 MenuItem { icon: "trigger", label: tr("All triggers…"), onclick: move |_| ui.trigger_list.set(true) }
             }
             MenuItem { icon: "settings", label: tr("Appearance…"), onclick: move |_| crate::skin::store::open_appearance() }

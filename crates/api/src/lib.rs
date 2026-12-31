@@ -389,6 +389,10 @@ pub struct VoiceoverResponse {
 
 /// Where anyone takes a course shared by link: this, the token, then `/`.
 pub const PLAY_PATH: &str = "/play/";
+
+/// The page a course's JavaScript runs in while the studio previews it
+/// (`scormcraft_core::SCRIPT_FRAME`).
+pub const SCRIPT_FRAME_PATH: &str = "/script-frame";
 /// Where a learner types the code of a live session.
 pub const JOIN_PATH: &str = "/join";
 

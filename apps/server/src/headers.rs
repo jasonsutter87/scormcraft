@@ -14,7 +14,9 @@
 //! - inline styles, which scormcraft-render emits for every block;
 //! - images, audio, video and fonts from its own origin (the API's media
 //!   routes) and from https, since a course may point at https media;
-//! - frames for the two video providers scormcraft-render embeds.
+//! - frames for the two video providers scormcraft-render embeds, and for the
+//!   page a course's JavaScript runs in. That page alone may be framed by the
+//!   studio, and its own policy gives it an origin of its own.
 //!
 //! An `Embed` block's `srcdoc` frame inherits this policy, so embedded
 //! scripts don't run in the studio; they run in a published player under
@@ -28,6 +30,11 @@ use axum::http::HeaderValue;
 use axum::middleware::Next;
 use axum::response::Response;
 use sha2::{Digest, Sha256};
+
+/// For the page a course's JavaScript runs in: whoever opens it, it has no
+/// origin, no network and no way out.
+pub const SCRIPT_CSP: &str = "sandbox allow-scripts; default-src 'none'; script-src 'unsafe-inline' 'unsafe-eval' blob:; worker-src blob:; base-uri 'none'; \
+    form-action 'none'; frame-ancestors 'self'";
 
 /// For JSON and errors: nothing may load, nothing may frame it.
 pub const API_CSP: &str = "default-src 'none'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'";
@@ -62,7 +69,7 @@ pub fn studio_csp(index_html: &str) -> String {
     format!(
         "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'{hashes}; style-src 'self' 'unsafe-inline'; \
          img-src 'self' data: blob: https:; media-src 'self' data: blob: https:; font-src 'self' data: https:; \
-         connect-src 'self'; frame-src https://www.youtube-nocookie.com https://player.vimeo.com; \
+         connect-src 'self'; frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com; \
          object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
     )
 }
@@ -108,6 +115,7 @@ pub async fn security_headers(policy: Policy, req: Request, next: Next) -> Respo
     let shared = path.strip_prefix(scormcraft_api::PLAY_PATH).is_some_and(|rest| !rest.is_empty() && !rest.starts_with('/'))
         // An LMS opens these in a frame of its own.
         || path.starts_with(scormcraft_api::LTI_PATH);
+    let scripts = path == scormcraft_api::SCRIPT_FRAME_PATH;
     let mut res = next.run(req).await;
     let h = res.headers_mut();
     if !h.contains_key(CONTENT_SECURITY_POLICY) {
@@ -122,7 +130,7 @@ pub async fn security_headers(policy: Policy, req: Request, next: Next) -> Respo
     }
     h.insert(X_CONTENT_TYPE_OPTIONS, HeaderValue::from_static("nosniff"));
     if !shared {
-        h.insert(X_FRAME_OPTIONS, HeaderValue::from_static("DENY"));
+        h.insert(X_FRAME_OPTIONS, HeaderValue::from_static(if scripts { "SAMEORIGIN" } else { "DENY" }));
     }
     h.insert(REFERRER_POLICY, HeaderValue::from_static("strict-origin-when-cross-origin"));
     h.insert("permissions-policy", HeaderValue::from_static(if shared { PLAY_PERMISSIONS } else { PERMISSIONS_POLICY }));

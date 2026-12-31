@@ -248,6 +248,7 @@ pub fn action_phrase(action: &TriggerAction, l: &Lookup) -> Phrase {
         }
         TriggerAction::SubmitResults => say(tr("Submit results"), vec![]),
         TriggerAction::ExitCourse => say(tr("Exit the course"), vec![]),
+        TriggerAction::RunJavaScript { .. } => say(tr("Run JavaScript"), vec![]),
         TriggerAction::PlayMedia { object_id } => say(tr("Play {object}"), vec![("object", object(l, object_id))]),
         TriggerAction::PauseMedia { object_id } => say(tr("Pause {object}"), vec![("object", object(l, object_id))]),
         TriggerAction::PauseTimeline => say(tr("Pause the timeline"), vec![]),

@@ -956,6 +956,9 @@ pub enum TriggerAction {
     /// to how they began, and the first slide plays. What has been reported
     /// to the LMS (completion, pass or fail) stands.
     RestartCourse,
+    /// Run JavaScript, in the sandbox of the course's scripts.
+    #[serde(rename = "runJavaScript")]
+    RunJavaScript { code: String },
 }
 
 static CLASS_RX: std::sync::LazyLock<regex::Regex> =
@@ -972,6 +975,7 @@ impl Validate for TriggerAction {
                 }
             }
             TriggerAction::ShowFeedback { message, .. } => v.nested("message", message),
+            TriggerAction::RunJavaScript { code } => v.max_len("code", code, MAX_SCRIPT),
             TriggerAction::AddClass { class_name, .. } => {
                 v.max_len("className", class_name, MAX_NAME);
                 if !CLASS_RX.is_match(class_name) {

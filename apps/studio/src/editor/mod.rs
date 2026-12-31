@@ -59,6 +59,7 @@ mod video;
 mod review_file;
 mod review_progress;
 mod ribbon;
+mod scripts;
 mod simulation;
 mod skin_editor;
 mod slide_props;
@@ -510,6 +511,9 @@ fn Workspace(tenant: Id, course: Arc<Course>, revision: u64) -> Element {
             }
             if (ui.question_file)() {
                 question_file::QuestionFileDialog {}
+            }
+            if (ui.scripts_dialog)() {
+                scripts::ScriptsDialog {}
             }
             if (ui.simulation)() {
                 simulation::SimulationDialog {}

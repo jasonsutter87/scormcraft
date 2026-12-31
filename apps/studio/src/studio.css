@@ -1483,6 +1483,11 @@ a.studio-button { text-decoration: none; display: inline-flex; align-items: cent
 .panorama-places li { display: flex; align-items: center; gap: 4px; padding: 4px 0; }
 .panorama-places li span { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
+/* JavaScript */
+.script-code { font-family: ui-monospace, Menlo, Consolas, monospace; font-size: 13px; line-height: 1.5; tab-size: 2; white-space: pre; overflow: auto; width: 100%; }
+.script-calls { display: grid; grid-template-columns: auto 1fr; gap: 6px 16px; margin: 12px 0; font-size: 13px; }
+.script-calls dd { margin: 0; }
+
 /* Classic ribbon layout: the editor laid out like an Office app. Every rule
    below is scoped to `.office` (set on the editor only while the active skin
    uses the ribbon layout), so the floating skins keep their own look. Corners

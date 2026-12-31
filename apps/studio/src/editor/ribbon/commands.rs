@@ -55,6 +55,7 @@ pub enum Cmd {
     ChangeDesign,
     MakeMaster,
     Variables,
+    Scripts,
     AllTriggers,
     Voiceover,
     // Insert
@@ -140,6 +141,7 @@ impl Cmd {
             Cmd::ChangeDesign,
             Cmd::MakeMaster,
             Cmd::Variables,
+            Cmd::Scripts,
             Cmd::AllTriggers,
             Cmd::Voiceover,
             Cmd::InsertText,
@@ -469,6 +471,7 @@ const SLIDES: &[Group] = &[
         items: &[
             Big(btn(Variables, mark("Variables"), mark("Variables: create and manage the course's variables"), "variable")),
             Big(btn(AllTriggers, mark("All Triggers"), mark("Every trigger in the course: search, check and change many at once"), "trigger")),
+            Big(btn(Scripts, mark("JavaScript"), mark("JavaScript: for the whole course and for this slide"), "trigger")),
         ],
     },
 ];

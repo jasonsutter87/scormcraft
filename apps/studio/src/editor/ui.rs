@@ -66,6 +66,8 @@ pub struct Ui {
     /// The trigger being edited in the dialog, if one is open.
     pub trigger_editor: Signal<Option<TriggerDraft>>,
     pub variables_dialog: Signal<bool>,
+    /// The course's and the slide's JavaScript.
+    pub scripts_dialog: Signal<bool>,
     /// Help > About SCORMCraft is open.
     pub about_dialog: Signal<bool>,
     /// Saving a slide and components to a theme.
@@ -171,6 +173,7 @@ impl Ui {
             triggers_pane: Signal::new(docked),
             trigger_editor: Signal::new(None),
             variables_dialog: Signal::new(false),
+            scripts_dialog: Signal::new(false),
             about_dialog: Signal::new(false),
             save_theme: Signal::new(false),
             masters_dialog: Signal::new(false),

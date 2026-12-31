@@ -6164,6 +6164,13 @@
             }
           ]
         },
+        "script": {
+          "description": "JavaScript that runs each time the slide opens, before its triggers.",
+          "type": [
+            "string",
+            "null"
+          ]
+        },
         "scroll": {
           "anyOf": [
             {
@@ -7973,6 +7980,23 @@
             "type"
           ],
           "type": "object"
+        },
+        {
+          "description": "Run JavaScript, in the sandbox of the course's scripts.",
+          "properties": {
+            "code": {
+              "type": "string"
+            },
+            "type": {
+              "const": "runJavaScript",
+              "type": "string"
+            }
+          },
+          "required": [
+            "type",
+            "code"
+          ],
+          "type": "object"
         }
       ]
     },
@@ -8970,6 +8994,13 @@
         "showResults": true,
         "trackInteractions": true
       }
+    },
+    "script": {
+      "description": "JavaScript that runs when the course starts, such as functions for the\ncourse's triggers. It runs in a sandbox: see `docs/javascript.md`.",
+      "type": [
+        "string",
+        "null"
+      ]
     },
     "slideMasters": {
       "default": [],
